@@ -39,7 +39,19 @@ const (
 	errCodeTransactionCanceled = "TransactionCanceledException"
 
 	msgConditionalRequestFailed = "The conditional request failed"
+	msgMissingAttribute         = "The provided expression refers to an attribute that does not exist in the item"
+
+	// Cancellation reason codes reported in a TransactionCanceledException.
+	cancellationReasonNone                   = "None"
+	cancellationReasonConditionalCheckFailed = "ConditionalCheckFailed"
+	cancellationReasonValidationError        = "ValidationError"
+
+	funcListAppend = "list_append"
 )
+
+// attributeTypeDescriptors lists the DynamoDB type descriptors in the order
+// attributeTypeDescriptor probes them.
+var attributeTypeDescriptors = []string{"S", "N", "B", "SS", "NS", "BS", "M", "L", "NULL", "BOOL"}
 
 // Storage defines the interface for DynamoDB storage operations.
 type Storage interface {
@@ -1452,20 +1464,28 @@ func (m *MemoryStorage) attributeValuesEqual(a, b AttributeValue) bool {
 }
 
 // applyUpdateExpression applies an update expression to an item.
-// Supports SET, ADD, DELETE, and REMOVE clauses. A malformed expression is a
-// ValidationException and leaves the item untouched.
+// Supports SET, ADD, DELETE, and REMOVE clauses. A malformed expression, or one
+// that cannot be evaluated against the item, is a ValidationException; the
+// item passed in is never modified.
 func (m *MemoryStorage) applyUpdateExpression(item Item, updateExpr string, exprNames map[string]string, exprValues map[string]AttributeValue) (Item, error) {
 	clauses, err := parseUpdateClauses(updateExpr)
 	if err != nil {
 		return nil, err
 	}
 
+	// Work on a copy so that a clause that fails halfway leaves the stored item
+	// as it was.
+	item = m.copyItem(item)
+
 	for _, clause := range clauses {
 		body := resolveUpdateNames(clause.body, exprNames)
 
 		switch clause.action {
 		case updateActionSet:
-			item = applySetClause(item, body, exprValues)
+			item, err = applySetClause(item, body, exprValues)
+			if err != nil {
+				return nil, err
+			}
 		case updateActionAdd:
 			item = applyAddClause(item, body, exprValues)
 		case updateActionDel:
@@ -1563,8 +1583,9 @@ func topLevelAttribute(path string) string {
 }
 
 // applySetClause handles SET attr = :val, SET attr = if_not_exists(attr, :val)
-// and SET attr = list_append(a, b).
-func applySetClause(item Item, clause string, exprValues map[string]AttributeValue) Item {
+// and SET attr = list_append(a, b). It returns a ValidationException when a
+// list_append operand cannot be evaluated.
+func applySetClause(item Item, clause string, exprValues map[string]AttributeValue) (Item, error) {
 	assignments := splitAssignments(clause)
 	for _, assignment := range assignments {
 		parts := strings.SplitN(strings.TrimSpace(assignment), "=", 2)
@@ -1582,10 +1603,13 @@ func applySetClause(item Item, clause string, exprValues map[string]AttributeVal
 			continue
 		}
 
-		if strings.HasPrefix(valueExpr, "list_append(") && strings.HasSuffix(valueExpr, ")") {
-			if val, ok := evaluateListAppend(item, valueExpr, exprValues); ok {
-				item[attrName] = val
+		if strings.HasPrefix(valueExpr, funcListAppend+"(") && strings.HasSuffix(valueExpr, ")") {
+			val, err := evaluateListAppend(item, valueExpr, exprValues)
+			if err != nil {
+				return nil, err
 			}
+
+			item[attrName] = val
 
 			continue
 		}
@@ -1602,31 +1626,109 @@ func applySetClause(item Item, clause string, exprValues map[string]AttributeVal
 		}
 	}
 
-	return item
+	return item, nil
 }
 
-// evaluateListAppend handles list_append(a, b), where a and b are paths, placeholders
-// or if_not_exists(...), and both must resolve to lists.
-func evaluateListAppend(item Item, expr string, exprValues map[string]AttributeValue) (AttributeValue, bool) {
-	inner := strings.TrimSuffix(strings.TrimPrefix(expr, "list_append("), ")")
+// evaluateListAppend evaluates list_append(a, b), where a and b are paths,
+// placeholders or if_not_exists(...). Like DynamoDB it rejects, with a
+// ValidationException, an operand that does not exist in the item and an
+// operand that is not a list.
+func evaluateListAppend(item Item, expr string, exprValues map[string]AttributeValue) (AttributeValue, error) {
+	inner := strings.TrimSuffix(strings.TrimPrefix(expr, funcListAppend+"("), ")")
 
 	args := splitAssignments(inner)
 	if len(args) != 2 {
-		return AttributeValue{}, false
+		return AttributeValue{}, newValidationException(fmt.Sprintf(
+			"%sIncorrect number of operands for operator or function; operator or function: %s, number of operands: %d",
+			updateExpressionPrefix, funcListAppend, len(args)))
 	}
 
-	first := resolveSetOperand(item, strings.TrimSpace(args[0]), exprValues)
-	second := resolveSetOperand(item, strings.TrimSpace(args[1]), exprValues)
+	var list []*AttributeValue
 
-	if first.L == nil || second.L == nil {
-		return AttributeValue{}, false
+	for _, arg := range args {
+		val, err := resolveListAppendOperand(item, strings.TrimSpace(arg), exprValues)
+		if err != nil {
+			return AttributeValue{}, err
+		}
+
+		if val.L == nil {
+			return AttributeValue{}, newValidationException(fmt.Sprintf(
+				"%sIncorrect operand type for operator or function; operator or function: %s, operand type: %s",
+				updateExpressionPrefix, funcListAppend, attributeTypeDescriptor(&val)))
+		}
+
+		list = append(list, val.L...)
 	}
 
-	list := make([]*AttributeValue, 0, len(first.L)+len(second.L))
-	list = append(list, first.L...)
-	list = append(list, second.L...)
+	if list == nil {
+		list = []*AttributeValue{}
+	}
 
-	return AttributeValue{L: list}, true
+	return AttributeValue{L: list}, nil
+}
+
+// resolveListAppendOperand resolves one list_append operand to its value. A
+// path that is absent from the item, or a value placeholder that was not
+// supplied, is a ValidationException.
+func resolveListAppendOperand(item Item, token string, exprValues map[string]AttributeValue) (AttributeValue, error) {
+	if strings.HasPrefix(token, "if_not_exists(") {
+		path, def, ok := splitIfNotExists(token)
+		if !ok {
+			return AttributeValue{}, newValidationException(updateExpressionPrefix + "Syntax error; token: " + token)
+		}
+
+		if val, found := resolveItemPath(item, path); found {
+			return val, nil
+		}
+
+		return lookupValuePlaceholder(def, exprValues)
+	}
+
+	if strings.HasPrefix(token, ":") {
+		return lookupValuePlaceholder(token, exprValues)
+	}
+
+	val, found := resolveItemPath(item, token)
+	if !found {
+		return AttributeValue{}, newValidationException(msgMissingAttribute)
+	}
+
+	return val, nil
+}
+
+// lookupValuePlaceholder returns the expression attribute value for name.
+func lookupValuePlaceholder(name string, exprValues map[string]AttributeValue) (AttributeValue, error) {
+	val, ok := exprValues[name]
+	if !ok {
+		return AttributeValue{}, newValidationException(
+			"An expression attribute value used in expression is not defined; attribute value: " + name)
+	}
+
+	return val, nil
+}
+
+// splitIfNotExists splits if_not_exists(path, default) into its two arguments.
+func splitIfNotExists(token string) (path, def string, ok bool) {
+	inner := strings.TrimSuffix(strings.TrimPrefix(token, "if_not_exists("), ")")
+
+	path, def, ok = strings.Cut(inner, ",")
+	if !ok {
+		return "", "", false
+	}
+
+	return strings.TrimSpace(path), strings.TrimSpace(def), true
+}
+
+// attributeTypeDescriptor returns the DynamoDB type descriptor (S, N, M, ...)
+// of av, or "" when av has no type set.
+func attributeTypeDescriptor(av *AttributeValue) string {
+	for _, typ := range attributeTypeDescriptors {
+		if matchesAttributeType(*av, typ) {
+			return typ
+		}
+	}
+
+	return ""
 }
 
 // splitAssignments splits a SET clause into individual assignments, respecting parentheses.
@@ -2003,9 +2105,9 @@ func fillCancellationReasons(reasons []CancellationReason) {
 	for i := range reasons {
 		switch reasons[i].Code {
 		case "":
-			reasons[i].Code = "None"
-		case "ConditionalCheckFailed":
-			reasons[i].Message = "The conditional request failed"
+			reasons[i].Code = cancellationReasonNone
+		case cancellationReasonConditionalCheckFailed:
+			reasons[i].Message = msgConditionalRequestFailed
 		}
 	}
 }
@@ -2104,12 +2206,34 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return nil, err
 	}
 
+	if err := m.checkUpdateExpressionEvaluates(td, upd); err != nil {
+		return nil, err
+	}
+
 	return m.checkTransactCondition(upd.TableName, upd.Key, ConditionInput{
 		Expression:                          upd.ConditionExpression,
 		ExprNames:                           upd.ExpressionAttributeNames,
 		ExprValues:                          upd.ExpressionAttributeValues,
 		ReturnValuesOnConditionCheckFailure: upd.ReturnValuesOnConditionCheckFailure,
 	})
+}
+
+// checkUpdateExpressionEvaluates dry-runs upd's update expression against the
+// current item so that an expression that cannot be evaluated rejects the whole
+// transaction before any action is applied.
+func (m *MemoryStorage) checkUpdateExpressionEvaluates(td *tableData, upd *TransactUpdate) error {
+	if upd.UpdateExpression == "" {
+		return nil
+	}
+
+	item, ok := td.Items[m.serializeKey(td.Table, upd.Key)]
+	if !ok {
+		item = upd.Key
+	}
+
+	_, err := m.applyUpdateExpression(item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
+
+	return err
 }
 
 // validateTransactConditionCheck validates a ConditionCheck action's key and condition.
@@ -2148,11 +2272,11 @@ func (m *MemoryStorage) checkTransactCondition(tableName string, keyOrItem Item,
 
 	ok, err := evaluateCondition(existing, cond)
 	if err != nil {
-		return &CancellationReason{Code: "ValidationError", Message: err.Error()}, nil //nolint:nilerr // Condition error is returned as cancellation reason, not as error.
+		return &CancellationReason{Code: cancellationReasonValidationError, Message: err.Error()}, nil //nolint:nilerr // Condition error is returned as cancellation reason, not as error.
 	}
 
 	if !ok {
-		reason := &CancellationReason{Code: "ConditionalCheckFailed"}
+		reason := &CancellationReason{Code: cancellationReasonConditionalCheckFailed}
 		if cond.ReturnValuesOnConditionCheckFailure == ReturnValuesOnConditionCheckFailureAllOld && existing != nil {
 			reason.Item = m.copyItem(existing)
 		}
