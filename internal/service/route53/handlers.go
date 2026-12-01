@@ -275,10 +275,11 @@ func byNameStartIndex(zones []*HostedZone, dnsname, hostedZoneID string) int {
 }
 
 // ListHostedZonesByName handles the ListHostedZonesByName API. Hosted zones
-// are sorted ASCII-ascending on Name (matching the AWS contract used by data
-// sources such as aws_route53_zone). The dnsname query parameter, when
-// supplied, filters to zones with Name >= dnsname; an exact-match dnsname
-// yields a single-zone response with that zone first.
+// are ordered by name with the labels reversed (matching the AWS contract used
+// by data sources such as aws_route53_zone), and zones that share a name by
+// zone ID. The dnsname query parameter, when supplied, filters to zones that
+// sort at or after dnsname in that order; an exact-match dnsname yields a
+// response that starts with that zone.
 func (s *Service) ListHostedZonesByName(w http.ResponseWriter, r *http.Request) {
 	dnsname := normalizeDNSName(r.URL.Query().Get("dnsname"))
 	hostedZoneID := r.URL.Query().Get("hostedzoneid")

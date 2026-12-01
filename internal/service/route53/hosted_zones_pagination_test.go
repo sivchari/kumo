@@ -29,7 +29,7 @@ func TestListHostedZonesReturnsEveryZoneAcrossPages(t *testing.T) {
 	marker := ""
 
 	for range len(want) + 1 {
-		query := url.Values{"maxitems": {"1"}}
+		query := url.Values{qMaxItems: {"1"}}
 		if marker != "" {
 			query.Set("marker", marker)
 		}
