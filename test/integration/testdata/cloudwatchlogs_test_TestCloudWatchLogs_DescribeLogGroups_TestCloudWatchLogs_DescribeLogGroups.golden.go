@@ -2,6 +2,7 @@
   "LogGroups": [
     {
       "Arn": "arn:aws:logs:us-east-1:000000000000:log-group:test-describe-groups-alpha",
+      "BearerTokenAuthenticationEnabled": null,
       "CreationTime": 1774251925091,
       "DataProtectionStatus": "",
       "DeletionProtectionEnabled": null,
@@ -16,6 +17,7 @@
     },
     {
       "Arn": "arn:aws:logs:us-east-1:000000000000:log-group:test-describe-groups-beta",
+      "BearerTokenAuthenticationEnabled": null,
       "CreationTime": 1774251925092,
       "DataProtectionStatus": "",
       "DeletionProtectionEnabled": null,
