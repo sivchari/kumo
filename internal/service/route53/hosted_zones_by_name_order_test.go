@@ -45,7 +45,7 @@ func TestListHostedZonesByNameUsesReversedLabelOrder(t *testing.T) {
 
 	var got []string
 
-	query := url.Values{"maxitems": {"1"}}
+	query := url.Values{qMaxItems: {"1"}}
 
 	for range 5 {
 		page := listByName(t, service, query)
@@ -55,7 +55,7 @@ func TestListHostedZonesByNameUsesReversedLabelOrder(t *testing.T) {
 			break
 		}
 
-		query = url.Values{"maxitems": {"1"}, "dnsname": {page.NextName}, "hostedzoneid": {page.NextZoneID}}
+		query = url.Values{qMaxItems: {"1"}, "dnsname": {page.NextName}, "hostedzoneid": {page.NextZoneID}}
 	}
 
 	want := []string{"/hostedzone/Z2", "/hostedzone/Z1", "/hostedzone/Z3", "/hostedzone/Z4"}
