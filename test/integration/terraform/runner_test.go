@@ -256,7 +256,7 @@ func runFixture(t *testing.T, bin, srcDir string, lockFile []byte) {
 			return
 		}
 
-		if err := tf.Destroy(context.Background()); err != nil {
+		if err := retryOnRace(t, "terraform destroy (cleanup)", func() error { return tf.Destroy(context.Background()) }); err != nil {
 			t.Errorf("terraform destroy (cleanup): %v", err)
 		}
 	})
@@ -355,7 +355,7 @@ func applyStep(t *testing.T, tf *tfexec.Terraform, workDir, configDir string, st
 		distributionApplyMu.Lock()
 	}
 
-	err := tf.Apply(t.Context(), opts...)
+	err := retryOnRace(t, "terraform apply", func() error { return tf.Apply(t.Context(), opts...) })
 
 	if serialize {
 		distributionApplyMu.Unlock()
@@ -476,7 +476,18 @@ func assertPlanHasNoChanges(t *testing.T, tf *tfexec.Terraform, workDir string) 
 	ctx := t.Context()
 	planFile := filepath.Join(workDir, "idempotency.tfplan")
 
-	hasChanges, err := tf.Plan(ctx, tfexec.Out(planFile))
+	var hasChanges bool
+
+	err := retryOnRace(t, "terraform plan", func() error {
+		var planErr error
+
+		hasChanges, planErr = tf.Plan(ctx, tfexec.Out(planFile))
+		if planErr != nil {
+			return fmt.Errorf("plan: %w", planErr)
+		}
+
+		return nil
+	})
 	if err != nil {
 		t.Fatalf("terraform plan: %v", err)
 	}
