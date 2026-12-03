@@ -471,3 +471,19 @@ func TestMemoryStorage_NotifyReachesEveryCapturedWaiter(t *testing.T) {
 		}
 	}
 }
+
+func TestMD5OfMessageAttributes(t *testing.T) {
+	t.Parallel()
+
+	// Value the AWS Java SDK v2 computes for this attribute.
+	got := md5OfMessageAttributes(map[string]MessageAttributeValue{
+		"kind": {DataType: "String", StringValue: "order"},
+	})
+	if want := "8cc3ab13200b21b0d17b28c4d98ec74a"; got != want {
+		t.Errorf("md5OfMessageAttributes() = %q, want %q", got, want)
+	}
+
+	if got := md5OfMessageAttributes(nil); got != "" {
+		t.Errorf("md5OfMessageAttributes(nil) = %q, want empty", got)
+	}
+}

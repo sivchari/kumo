@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/md5" //nolint:gosec // MD5 is required by SQS spec for message body hash
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -596,6 +597,38 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	s.saveLocked()
 
 	return msg, nil
+}
+
+// md5OfMessageAttributes returns the MD5 of the message attributes as SQS
+// computes it: names sorted, then each name, data type and value written with
+// a 4-byte length prefix, and a transport byte (1 string, 2 binary) before the
+// value. SDKs that verify checksums (Java v2) reject responses without it.
+func md5OfMessageAttributes(attrs map[string]MessageAttributeValue) string {
+	if len(attrs) == 0 {
+		return ""
+	}
+
+	h := md5.New() //nolint:gosec // MD5 is required by SQS spec
+	writeLen := func(b []byte) {
+		_ = binary.Write(h, binary.BigEndian, uint32(len(b))) //nolint:gosec // attribute sizes are far below 4 GiB
+		h.Write(b)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(attrs)) {
+		attr := attrs[name]
+		writeLen([]byte(name))
+		writeLen([]byte(attr.DataType))
+
+		if strings.HasPrefix(attr.DataType, "Binary") {
+			h.Write([]byte{2})
+			writeLen(attr.BinaryValue)
+		} else {
+			h.Write([]byte{1})
+			writeLen([]byte(attr.StringValue))
+		}
+	}
+
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // buildMessage creates a new Message with the given parameters.
