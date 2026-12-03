@@ -233,9 +233,10 @@ func (s *Service) SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSONResponse(w, SendMessageResponse{
-		MessageID:        msg.MessageID,
-		MD5OfMessageBody: msg.MD5OfBody,
-		SequenceNumber:   msg.SequenceNumber,
+		MessageID:              msg.MessageID,
+		MD5OfMessageBody:       msg.MD5OfBody,
+		MD5OfMessageAttributes: md5OfMessageAttributes(msg.MessageAttributes),
+		SequenceNumber:         msg.SequenceNumber,
 	})
 }
 
@@ -302,10 +303,11 @@ func (s *Service) processBatchEntries(ctx context.Context, queueURL string, entr
 		}
 
 		resp.Successful = append(resp.Successful, SendMessageBatchResultEntry{
-			ID:               entry.ID,
-			MessageID:        msg.MessageID,
-			MD5OfMessageBody: msg.MD5OfBody,
-			SequenceNumber:   msg.SequenceNumber,
+			ID:                     entry.ID,
+			MessageID:              msg.MessageID,
+			MD5OfMessageBody:       msg.MD5OfBody,
+			MD5OfMessageAttributes: md5OfMessageAttributes(msg.MessageAttributes),
+			SequenceNumber:         msg.SequenceNumber,
 		})
 	}
 
@@ -377,13 +379,14 @@ func convertMessagesToResponse(messages []*Message) []MessageResponse {
 
 	for i, msg := range messages {
 		result[i] = MessageResponse{
-			MessageID:         msg.MessageID,
-			ReceiptHandle:     msg.ReceiptHandle,
-			MD5OfBody:         msg.MD5OfBody,
-			Body:              msg.Body,
-			Attributes:        msg.Attributes,
-			MessageAttributes: msg.MessageAttributes,
-			SequenceNumber:    msg.SequenceNumber,
+			MessageID:              msg.MessageID,
+			ReceiptHandle:          msg.ReceiptHandle,
+			MD5OfBody:              msg.MD5OfBody,
+			MD5OfMessageAttributes: md5OfMessageAttributes(msg.MessageAttributes),
+			Body:                   msg.Body,
+			Attributes:             msg.Attributes,
+			MessageAttributes:      msg.MessageAttributes,
+			SequenceNumber:         msg.SequenceNumber,
 		}
 	}
 
