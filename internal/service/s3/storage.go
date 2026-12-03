@@ -991,8 +991,9 @@ func (s *MemoryStorage) ListObjects(_ context.Context, bucket, prefix, delimiter
 
 	keys := make([]string, 0, len(b.Objects))
 
-	for key := range b.Objects {
-		if prefix == "" || strings.HasPrefix(key, prefix) {
+	for key, obj := range b.Objects {
+		// A delete marker as the current version means the key is deleted.
+		if !obj.IsDeleteMarker && (prefix == "" || strings.HasPrefix(key, prefix)) {
 			keys = append(keys, key)
 		}
 	}
