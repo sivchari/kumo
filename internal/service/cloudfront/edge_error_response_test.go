@@ -193,94 +193,104 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var originHits, pageHits atomic.Int64
-
-			content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				originHits.Add(1)
-				if tc.originCC != "" {
-					w.Header().Set("Cache-Control", tc.originCC)
-				}
-				http.Error(w, "origin error", tc.status)
-			}))
-			t.Cleanup(content.Close)
-
-			pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				page := pageHits.Add(1)
-				w.Header().Set("Content-Type", "text/html")
-				w.Header().Set("X-Custom-Page", strconv.FormatInt(page, 10))
-				_, _ = w.Write([]byte("page-" + strconv.FormatInt(page, 10)))
-			}))
-			t.Cleanup(pages.Close)
-
-			svc := newErrorPageDistribution(t, content.URL, pages.URL, &DefaultCacheBehaviorXML{},
-				CustomErrorResponseXML{
-					ErrorCode:          tc.status,
-					ResponsePagePath:   page404Path,
-					ResponseCode:       "200",
-					ErrorCachingMinTTL: tc.minTTL,
-				})
-
-			request := func(wantPage string) {
-				t.Helper()
-				response := callEdge(t, svc, http.MethodGet, missingPath, nil)
-				if response.Code != http.StatusOK || response.Body.String() != wantPage {
-					t.Errorf("got %d %q, want 200 %q", response.Code, response.Body.String(), wantPage)
-				}
-				wantPageNumber := strings.TrimPrefix(wantPage, "page-")
-				if got := response.Header().Get("X-Custom-Page"); got != wantPageNumber {
-					t.Errorf("X-Custom-Page = %q, want %q", got, wantPageNumber)
-				}
-				if got := response.Header().Get("Content-Type"); got != "text/html" {
-					t.Errorf("Content-Type = %q, want text/html", got)
-				}
-			}
-
-			request("page-1")
-			if tc.wantCached {
-				request("page-1")
-			} else {
-				request("page-2")
-			}
-
-			wantHits := int64(1)
-			if !tc.wantCached {
-				wantHits = 2
-			}
-			if got := originHits.Load(); got != wantHits {
-				t.Errorf("content origin requests = %d, want %d", got, wantHits)
-			}
-			if got := pageHits.Load(); got != wantHits {
-				t.Errorf("custom page requests = %d, want %d", got, wantHits)
-			}
-
-			if !tc.wantCached {
-				return
-			}
-
-			for _, ttl := range edgeCacheEntryTTLs(svc.edgeCache) {
-				if ttl != tc.wantTTL {
-					t.Errorf("cached response TTL = %s, want %s", ttl, tc.wantTTL)
-				}
-			}
-
-			setEdgeCacheAge(t, svc.edgeCache, tc.wantTTL/2)
-			request("page-1")
-			if got := originHits.Load(); got != 1 {
-				t.Errorf("content origin requests before expiry = %d, want 1", got)
-			}
-			if got := pageHits.Load(); got != 1 {
-				t.Errorf("custom page requests before expiry = %d, want 1", got)
-			}
-
-			setEdgeCacheAge(t, svc.edgeCache, tc.wantTTL+time.Second)
-			request("page-2")
-			if got := originHits.Load(); got != 2 {
-				t.Errorf("content origin requests after expiry = %d, want 2", got)
-			}
-			if got := pageHits.Load(); got != 2 {
-				t.Errorf("custom page requests after expiry = %d, want 2", got)
-			}
+			checkErrorCachingMinTTL(t, tc.status, tc.minTTL, tc.originCC, tc.wantTTL, tc.wantCached)
 		})
+	}
+}
+
+func TestEdge_CustomErrorResponseConfiguredMinTTL(t *testing.T) {
+	ttl := int64(30)
+	checkErrorCachingMinTTL(t, http.StatusNotFound, &ttl, "", 30*time.Second, true)
+}
+
+func checkErrorCachingMinTTL(t *testing.T, status int, minTTL *int64, originCC string, wantTTL time.Duration, wantCached bool) {
+	t.Helper()
+	var originHits, pageHits atomic.Int64
+
+	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		originHits.Add(1)
+		if originCC != "" {
+			w.Header().Set("Cache-Control", originCC)
+		}
+		http.Error(w, "origin error", status)
+	}))
+	t.Cleanup(content.Close)
+
+	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		page := pageHits.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("X-Custom-Page", strconv.FormatInt(page, 10))
+		_, _ = w.Write([]byte("page-" + strconv.FormatInt(page, 10)))
+	}))
+	t.Cleanup(pages.Close)
+
+	svc := newErrorPageDistribution(t, content.URL, pages.URL, &DefaultCacheBehaviorXML{},
+		CustomErrorResponseXML{
+			ErrorCode:          status,
+			ResponsePagePath:   page404Path,
+			ResponseCode:       "200",
+			ErrorCachingMinTTL: minTTL,
+		})
+
+	request := func(wantPage string) {
+		t.Helper()
+		response := callEdge(t, svc, http.MethodGet, missingPath, nil)
+		if response.Code != http.StatusOK || response.Body.String() != wantPage {
+			t.Errorf("got %d %q, want 200 %q", response.Code, response.Body.String(), wantPage)
+		}
+		wantPageNumber := strings.TrimPrefix(wantPage, "page-")
+		if got := response.Header().Get("X-Custom-Page"); got != wantPageNumber {
+			t.Errorf("X-Custom-Page = %q, want %q", got, wantPageNumber)
+		}
+		if got := response.Header().Get("Content-Type"); got != "text/html" {
+			t.Errorf("Content-Type = %q, want text/html", got)
+		}
+	}
+
+	request("page-1")
+	if wantCached {
+		request("page-1")
+	} else {
+		request("page-2")
+	}
+
+	wantHits := int64(1)
+	if !wantCached {
+		wantHits = 2
+	}
+	if got := originHits.Load(); got != wantHits {
+		t.Errorf("content origin requests = %d, want %d", got, wantHits)
+	}
+	if got := pageHits.Load(); got != wantHits {
+		t.Errorf("custom page requests = %d, want %d", got, wantHits)
+	}
+
+	if !wantCached {
+		return
+	}
+
+	for _, ttl := range edgeCacheEntryTTLs(svc.edgeCache) {
+		if ttl != wantTTL {
+			t.Errorf("cached response TTL = %s, want %s", ttl, wantTTL)
+		}
+	}
+
+	setEdgeCacheAge(t, svc.edgeCache, wantTTL/2)
+	request("page-1")
+	if got := originHits.Load(); got != 1 {
+		t.Errorf("content origin requests before expiry = %d, want 1", got)
+	}
+	if got := pageHits.Load(); got != 1 {
+		t.Errorf("custom page requests before expiry = %d, want 1", got)
+	}
+
+	setEdgeCacheAge(t, svc.edgeCache, wantTTL+time.Second)
+	request("page-2")
+	if got := originHits.Load(); got != 2 {
+		t.Errorf("content origin requests after expiry = %d, want 2", got)
+	}
+	if got := pageHits.Load(); got != 2 {
+		t.Errorf("custom page requests after expiry = %d, want 2", got)
 	}
 }
 
