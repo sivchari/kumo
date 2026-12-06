@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -168,6 +169,115 @@ func createErrorPageDistribution(t *testing.T, svc *Service, contentURL string, 
 	}
 
 	return svc
+}
+
+func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
+	ttl30 := int64(30)
+	ttl0 := int64(0)
+	cases := []struct {
+		name       string
+		status     int
+		minTTL     *int64
+		originCC   string
+		cacheFor   time.Duration
+		wantCached bool
+	}{
+		{name: "configured minimum caches error and page", status: http.StatusNotFound, minTTL: &ttl30, cacheFor: 30 * time.Second, wantCached: true},
+		{name: "unset 4xx minimum defaults to ten seconds", status: http.StatusNotFound, cacheFor: 10 * time.Second, wantCached: true},
+		{name: "unset 5xx minimum defaults to ten seconds", status: http.StatusInternalServerError, cacheFor: 10 * time.Second, wantCached: true},
+		{name: "explicit zero disables error caching despite origin freshness", status: http.StatusNotFound, minTTL: &ttl0, originCC: "public, max-age=45", wantCached: false},
+		{name: "404 no-store disables error caching", status: http.StatusNotFound, minTTL: &ttl30, originCC: "no-store", wantCached: false},
+		{name: "500 no-store uses the configured minimum", status: http.StatusInternalServerError, minTTL: &ttl30, originCC: "no-store, max-age=45", cacheFor: 30 * time.Second, wantCached: true},
+		{name: "origin max age extends minimum", status: http.StatusNotFound, minTTL: &ttl30, originCC: "public, max-age=45", cacheFor: 45 * time.Second, wantCached: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+			var originHits, pageHits atomic.Int64
+
+			content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				originHits.Add(1)
+				if tc.originCC != "" {
+					w.Header().Set("Cache-Control", tc.originCC)
+				}
+				http.Error(w, "origin error", tc.status)
+			}))
+			t.Cleanup(content.Close)
+
+			pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				page := pageHits.Add(1)
+				w.Header().Set("Content-Type", "text/html")
+				w.Header().Set("X-Custom-Page", strconv.FormatInt(page, 10))
+				_, _ = w.Write([]byte("page-" + strconv.FormatInt(page, 10)))
+			}))
+			t.Cleanup(pages.Close)
+
+			svc := newErrorPageDistribution(t, content.URL, pages.URL, &DefaultCacheBehaviorXML{},
+				CustomErrorResponseXML{
+					ErrorCode:          tc.status,
+					ResponsePagePath:   page404Path,
+					ResponseCode:       "200",
+					ErrorCachingMinTTL: tc.minTTL,
+				})
+			svc.edgeCache.now = func() time.Time { return now }
+
+			request := func(wantPage string) {
+				t.Helper()
+				response := callEdge(t, svc, http.MethodGet, missingPath, nil)
+				if response.Code != http.StatusOK || response.Body.String() != wantPage {
+					t.Errorf("got %d %q, want 200 %q", response.Code, response.Body.String(), wantPage)
+				}
+				wantPageNumber := strings.TrimPrefix(wantPage, "page-")
+				if got := response.Header().Get("X-Custom-Page"); got != wantPageNumber {
+					t.Errorf("X-Custom-Page = %q, want %q", got, wantPageNumber)
+				}
+				if got := response.Header().Get("Content-Type"); got != "text/html" {
+					t.Errorf("Content-Type = %q, want text/html", got)
+				}
+			}
+
+			request("page-1")
+			if tc.wantCached {
+				request("page-1")
+			} else {
+				request("page-2")
+			}
+
+			wantHits := int64(1)
+			if !tc.wantCached {
+				wantHits = 2
+			}
+			if got := originHits.Load(); got != wantHits {
+				t.Errorf("content origin requests = %d, want %d", got, wantHits)
+			}
+			if got := pageHits.Load(); got != wantHits {
+				t.Errorf("custom page requests = %d, want %d", got, wantHits)
+			}
+
+			if !tc.wantCached {
+				return
+			}
+
+			now = now.Add(tc.cacheFor - time.Nanosecond)
+			request("page-1")
+			if got := originHits.Load(); got != 1 {
+				t.Errorf("content origin requests before expiry = %d, want 1", got)
+			}
+			if got := pageHits.Load(); got != 1 {
+				t.Errorf("custom page requests before expiry = %d, want 1", got)
+			}
+
+			now = now.Add(2 * time.Nanosecond)
+			request("page-2")
+			if got := originHits.Load(); got != 2 {
+				t.Errorf("content origin requests after expiry = %d, want 2", got)
+			}
+			if got := pageHits.Load(); got != 2 {
+				t.Errorf("custom page requests after expiry = %d, want 2", got)
+			}
+		})
+	}
 }
 
 // TestEdge_CustomErrorResponseReplacesOriginError — an origin 404 is replaced
