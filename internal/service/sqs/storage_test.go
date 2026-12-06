@@ -392,6 +392,60 @@ func TestMemoryStorage_ReceiveMessageAfterPersistedReload(t *testing.T) {
 	}
 }
 
+func TestMemoryStorage_InflightMessageAfterPersistedReload(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	ctx := t.Context()
+
+	s1 := NewMemoryStorage("http://localhost:4566", WithDataDir(dir))
+	if _, err := s1.CreateQueue(ctx, "inflight-queue", nil, nil); err != nil {
+		t.Fatalf("CreateQueue() error = %v", err)
+	}
+
+	queueURL := "http://localhost:4566/000000000000/inflight-queue"
+	if _, err := s1.SendMessage(ctx, queueURL, "work", 0, nil, "", ""); err != nil {
+		t.Fatalf("SendMessage() error = %v", err)
+	}
+
+	// received but not deleted when kumo stops
+	received, err := s1.ReceiveMessage(ctx, queueURL, 1, 30, nil)
+	if err != nil || len(received) != 1 {
+		t.Fatalf("ReceiveMessage() = %#v, %v", received, err)
+	}
+
+	if err := s1.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	s2 := NewMemoryStorage("http://localhost:4566", WithDataDir(dir))
+
+	t.Cleanup(func() { _ = s2.Close() })
+
+	attrs, err := s2.GetQueueAttributes(ctx, queueURL, []string{"All"})
+	if err != nil {
+		t.Fatalf("GetQueueAttributes() error = %v", err)
+	}
+
+	if attrs["ApproximateNumberOfMessagesNotVisible"] != "1" {
+		t.Fatalf("ApproximateNumberOfMessagesNotVisible = %q, want 1", attrs["ApproximateNumberOfMessagesNotVisible"])
+	}
+
+	// the receipt handle still works, and the message comes back once visible
+	if err := s2.ChangeMessageVisibility(ctx, queueURL, received[0].ReceiptHandle, 0); err != nil {
+		t.Fatalf("ChangeMessageVisibility() error = %v", err)
+	}
+
+	msgs, err := s2.ReceiveMessage(ctx, queueURL, 10, 30, nil)
+	if err != nil {
+		t.Fatalf("ReceiveMessage() error = %v", err)
+	}
+
+	if len(msgs) != 1 || msgs[0].Body != "work" {
+		t.Fatalf("unexpected messages after reload: %#v", msgs)
+	}
+}
+
 func TestMemoryStorage_FIFODeduplicationCacheAfterReload(t *testing.T) {
 	t.Parallel()
 

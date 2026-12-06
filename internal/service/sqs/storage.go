@@ -114,9 +114,9 @@ type MemoryStorage struct {
 type QueueData struct {
 	Queue              *Queue                        `json:"queue"`
 	Messages           []*Message                    `json:"messages"`
-	Inflight           map[string]*Message           `json:"-"`               // receiptHandle -> message
-	DeduplicationCache map[string]DeduplicationEntry `json:"-"`               // deduplicationID -> entry (FIFO only)
-	SequenceCounter    uint64                        `json:"sequenceCounter"` // Per-queue sequence number (FIFO only)
+	Inflight           map[string]*Message           `json:"inflight,omitempty"` // receiptHandle -> message
+	DeduplicationCache map[string]DeduplicationEntry `json:"-"`                  // deduplicationID -> entry (FIFO only)
+	SequenceCounter    uint64                        `json:"sequenceCounter"`    // Per-queue sequence number (FIFO only)
 	notify             chan struct{}                 // closed and replaced on every state change that may make messages receivable; see broadcastLocked
 }
 
