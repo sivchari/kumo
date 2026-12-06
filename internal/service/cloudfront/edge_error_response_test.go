@@ -182,13 +182,13 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 		wantTTL    time.Duration
 		wantCached bool
 	}{
-		{name: "configured minimum caches error and page", status: http.StatusNotFound, minTTL: &ttl30, wantTTL: 30 * time.Second, wantCached: true},
-		{name: "unset 4xx minimum defaults to ten seconds", status: http.StatusNotFound, wantTTL: 10 * time.Second, wantCached: true},
-		{name: "unset 5xx minimum defaults to ten seconds", status: http.StatusInternalServerError, wantTTL: 10 * time.Second, wantCached: true},
-		{name: "explicit zero disables error caching despite origin freshness", status: http.StatusNotFound, minTTL: &ttl0, originCC: "public, max-age=45", wantCached: false},
-		{name: "404 no-store disables error caching", status: http.StatusNotFound, minTTL: &ttl30, originCC: "no-store", wantCached: false},
-		{name: "500 no-store uses the configured minimum", status: http.StatusInternalServerError, minTTL: &ttl30, originCC: "no-store, max-age=45", wantTTL: 30 * time.Second, wantCached: true},
-		{name: "origin max age extends minimum", status: http.StatusNotFound, minTTL: &ttl30, originCC: "public, max-age=45", wantTTL: 45 * time.Second, wantCached: true},
+		{name: "configured_minimum_caches_error_and_page", status: http.StatusNotFound, minTTL: &ttl30, wantTTL: 30 * time.Second, wantCached: true},
+		{name: "unset_4xx_minimum_defaults_to_ten_seconds", status: http.StatusNotFound, wantTTL: 10 * time.Second, wantCached: true},
+		{name: "unset_5xx_minimum_defaults_to_ten_seconds", status: http.StatusInternalServerError, wantTTL: 10 * time.Second, wantCached: true},
+		{name: "explicit_zero_disables_error_caching_despite_origin_freshness", status: http.StatusNotFound, minTTL: &ttl0, originCC: "public, max-age=45", wantCached: false},
+		{name: "404_no_store_disables_error_caching", status: http.StatusNotFound, minTTL: &ttl30, originCC: "no-store", wantCached: false},
+		{name: "500_no_store_uses_configured_minimum", status: http.StatusInternalServerError, minTTL: &ttl30, originCC: "no-store, max-age=45", wantTTL: 30 * time.Second, wantCached: true},
+		{name: "origin_max_age_extends_minimum", status: http.StatusNotFound, minTTL: &ttl30, originCC: "public, max-age=45", wantTTL: 45 * time.Second, wantCached: true},
 	}
 
 	for _, tc := range cases {
