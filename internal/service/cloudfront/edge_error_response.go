@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sivchari/kumo/internal/service/cloudfront/cache"
 )
@@ -16,6 +17,8 @@ import (
 // page, after CloudFront's "X-Cache: Error from cloudfront" (see the sample
 // responses in the blog post cited on customErrorWriter).
 const errorPageCacheTag = "Error from kumo"
+
+const defaultErrorCachingMinTTL = 10 * time.Second
 
 // customErrorPageCodes are the HTTP status codes CloudFront can return a
 // custom error page for:
@@ -50,6 +53,93 @@ func customErrorPageFor(dist *Distribution, status int) *CustomErrorResponse {
 	}
 
 	return nil
+}
+
+func errorCachingMinimumTTL(dist *Distribution, status int) time.Duration {
+	if status < http.StatusBadRequest || status >= 600 || status == http.StatusRequestedRangeNotSatisfiable {
+		return 0
+	}
+
+	if dist != nil && dist.DistributionConfig != nil && dist.DistributionConfig.CustomErrorResponses != nil {
+		for _, entry := range dist.DistributionConfig.CustomErrorResponses.Items {
+			if entry.ErrorCode != status {
+				continue
+			}
+
+			if entry.ErrorCachingMinTTL == nil {
+				return defaultErrorCachingMinTTL
+			}
+
+			if *entry.ErrorCachingMinTTL < 0 {
+				return 0
+			}
+
+			return time.Duration(*entry.ErrorCachingMinTTL) * time.Second
+		}
+	}
+
+	return defaultErrorCachingMinTTL
+}
+
+func errorResponseCacheTTL(dist *Distribution, status int, header http.Header, cfg cache.DistributionConfig, now time.Time) (time.Duration, bool) {
+	minimumTTL := errorCachingMinimumTTL(dist, status)
+	if minimumTTL == 0 || status == http.StatusRequestedRangeNotSatisfiable || cfg.CachePolicy && cfg.MaxTTL == 0 {
+		return 0, false
+	}
+
+	if !errorResponseCacheable(status, header) {
+		return 0, false
+	}
+
+	noStore := cacheControlHasDirective(header, "no-store", "no-cache", "private")
+	if noStore {
+		if status == http.StatusNotFound || status == http.StatusGone || status == http.StatusRequestURITooLong || status == http.StatusNotImplemented {
+			return 0, false
+		}
+
+		return minimumTTL, true
+	}
+
+	// Error responses use their own minimum TTL. Only explicit origin
+	// freshness can extend it; a cache behavior's default TTL must not.
+	originCfg := cache.DistributionConfig{MaxTTL: cfg.MaxTTL, CachePolicy: cfg.CachePolicy}
+	originTTL := cache.EffectiveTTL(header, originCfg, now)
+	if originTTL > minimumTTL {
+		return originTTL, true
+	}
+
+	return minimumTTL, true
+}
+
+func errorResponseCacheable(status int, header http.Header) bool {
+	switch status {
+	case http.StatusNotFound, http.StatusRequestURITooLong, http.StatusInternalServerError,
+		http.StatusNotImplemented, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusMethodNotAllowed, http.StatusPreconditionFailed, http.StatusUnsupportedMediaType:
+		return cacheControlHasDirective(header, "max-age", "s-maxage")
+	default:
+		cacheable, _ := cache.IsCacheable(header, status)
+		return cacheable
+	}
+}
+
+func cacheControlHasDirective(header http.Header, directives ...string) bool {
+	wanted := make(map[string]struct{}, len(directives))
+	for _, directive := range directives {
+		wanted[directive] = struct{}{}
+	}
+
+	for _, line := range header.Values("Cache-Control") {
+		for _, part := range strings.Split(line, ",") {
+			name, _, _ := strings.Cut(strings.TrimSpace(part), "=")
+			if _, ok := wanted[strings.ToLower(strings.TrimSpace(name))]; ok {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // customErrorStatus is the status the viewer gets with the custom error page:
@@ -95,15 +185,11 @@ func hasCustomErrorPages(dist *Distribution) bool {
 // so errors the edge produces itself, such as a 403 for a missing signed
 // cookie, are replaced as well.
 //
-// TODO: apply ErrorCachingMinTTL. It is stored and returned by the API, but
-// the edge caches an error response only by the cache behavior's TTLs and the
-// origin's headers, like any other response, and never caches the custom
-// error page. CloudFront caches error responses "for a default duration of 10
-// seconds", or for the Error Caching Minimum TTL configured for the status
-// code
-// (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/custom-error-pages-expiration.html),
-// and caches the custom error page with them (HTTPStatusCodes.html, cited on
-// writeErrorPage).
+// Error responses use the configured ErrorCachingMinTTL, or CloudFront's
+// 10-second default, instead of the cache behavior's default TTL. The custom
+// error page is cached under its own distribution-scoped key with the same
+// effective error TTL, extended when the origin supplies a longer freshness
+// lifetime.
 type customErrorWriter struct {
 	svc    *Service
 	viewer http.ResponseWriter
@@ -237,7 +323,8 @@ func (cw *customErrorWriter) Flush() {
 // only through an error status (their example is the 404 for a deleted page),
 // so keeping the original response for a 3xx is kumo's choice.
 func (cw *customErrorWriter) writeErrorPage(entry *CustomErrorResponse, status int) bool {
-	page, err := cw.svc.fetchErrorPage(cw.r.Context(), cw.dist, entry.ResponsePagePath)
+	pageTTL := cw.errorCacheTTL(status)
+	page, err := cw.svc.fetchErrorPage(cw.r.Context(), cw.dist, entry.ResponsePagePath, pageTTL)
 	if err != nil || (page.StatusCode >= http.StatusMultipleChoices && page.StatusCode < http.StatusBadRequest) {
 		return false
 	}
@@ -255,6 +342,17 @@ func (cw *customErrorWriter) writeErrorPage(entry *CustomErrorResponse, status i
 	_, _ = cw.viewer.Write(page.Body)
 
 	return true
+}
+
+func (cw *customErrorWriter) errorCacheTTL(status int) time.Duration {
+	behavior := resolveBehavior(cw.dist, cw.r.PathValue("path"))
+	cfg, ok := cw.svc.edgeCacheConfig(cw.r.Context(), behavior)
+	if !ok {
+		return 0
+	}
+
+	ttl, _ := errorResponseCacheTTL(cw.dist, status, cw.header, cfg, cw.svc.edgeCache.currentTime())
+	return ttl
 }
 
 // Headers that keepOriginalHeaders replaces or merges on the response that
@@ -329,12 +427,11 @@ func mergeVary(dst, original http.Header) {
 // access control signing is, so a private origin behind an origin access
 // control can hold the pages.
 //
-// The page is not cached: every error that is replaced fetches it from its
-// origin again. That is intentional for now, while CloudFront "also caches
-// the custom error page" for the error caching minimum TTL or the max-age of
-// the error response, whichever is longer (HTTPStatusCodes.html, cited on
-// writeErrorPage); see the TODO on customErrorWriter.
-func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePath string) (*originResponse, error) {
+// The page is cached independently from the requested object so repeated
+// origin errors reuse the page body and headers without another page-origin
+// request. The key includes the distribution and resolved page URL; Vary
+// handling and expiry use the shared edge cache.
+func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePath string, minimumTTL time.Duration) (*originResponse, error) {
 	path := strings.TrimPrefix(pagePath, "/")
 	behavior := resolveBehavior(dist, path)
 
@@ -358,7 +455,28 @@ func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePa
 		return nil, fmt.Errorf("build custom error page request: %w", err)
 	}
 
-	return fetchOrigin(upstreamTarget{url: pageURL, signing: signing, client: errorPageClient}, req)
+	distID := dist.ID
+	if distID == "" && dist.DistributionConfig != nil {
+		distID = dist.DistributionConfig.CallerReference
+	}
+	cacheKey := "\x00custom-error-page:" + pageURL
+	if entry, hit := s.edgeCache.lookup(distID, cacheKey, req); hit {
+		age := entry.age(s.edgeCache.currentTime())
+		if age < entry.TTL && !cache.MustRevalidate(entry.Header) {
+			return &originResponse{StatusCode: entry.StatusCode, Header: entry.Header.Clone(), Body: append([]byte(nil), entry.Body...)}, nil
+		}
+	}
+
+	page, err := fetchOrigin(upstreamTarget{url: pageURL, signing: signing, client: errorPageClient}, req)
+	if err != nil {
+		return nil, err
+	}
+
+	if cfg, ok := s.edgeCacheConfig(ctx, behavior); ok {
+		storeIfCacheableWithMinimumTTL(s.edgeCache, distID, cacheKey, req, page, cfg, minimumTTL)
+	}
+
+	return page, nil
 }
 
 // errorPageClient requests custom error pages without following redirects:

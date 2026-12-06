@@ -40,6 +40,7 @@ type cacheEntry struct {
 	StoredAt             time.Time
 	InitialAge           time.Duration // Age the upstream reported on store
 	TTL                  time.Duration
+	ErrorResponse        bool              // ErrorCachingMinTTL, not ordinary behavior TTLs, controls freshness
 	StaleWhileRevalidate time.Duration     // window after TTL during which a stale serve+async revalidate is allowed (CDN-Cache-Control only)
 	StaleIfError         time.Duration     // window after TTL during which an origin error allows serving stale (CDN-Cache-Control only)
 	Vary                 []string          // header names that pinned this variant
@@ -50,8 +51,8 @@ type cacheEntry struct {
 
 // age is the entry's current age — RFC 9111 §5.1: time we've held it
 // + Age the origin reported when we stored it.
-func (e *cacheEntry) age() time.Duration {
-	return time.Since(e.StoredAt) + e.InitialAge
+func (e *cacheEntry) age(now time.Time) time.Duration {
+	return now.Sub(e.StoredAt) + e.InitialAge
 }
 
 // edgeCache stores responses keyed by (distId, base) where base is
@@ -64,10 +65,19 @@ func (e *cacheEntry) age() time.Duration {
 type edgeCache struct {
 	mu      sync.Mutex
 	entries map[string]map[string][]*cacheEntry // distId → base → variants
+	now     func() time.Time
 }
 
 func newEdgeCache() *edgeCache {
-	return &edgeCache{entries: make(map[string]map[string][]*cacheEntry)}
+	return &edgeCache{entries: make(map[string]map[string][]*cacheEntry), now: time.Now}
+}
+
+func (c *edgeCache) currentTime() time.Time {
+	if c.now == nil {
+		return time.Now()
+	}
+
+	return c.now()
 }
 
 // lookup finds a variant whose Vary'd header values match those on the
@@ -323,7 +333,7 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 	base := cache.Key(r, nil)
 
 	// Request `no-store` bypasses the cache on both serve and store.
-	if !clientCC.NoStore && s.tryServeFromCache(w, r, distID, base, target, cfg, clientCC) {
+	if !clientCC.NoStore && s.tryServeFromCache(w, r, distID, base, target, cfg, clientCC, dist) {
 		return
 	}
 
@@ -341,7 +351,7 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 	}
 
 	if !clientCC.NoStore {
-		storeIfCacheable(s.edgeCache, distID, base, r, upstream, cfg)
+		storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
 	}
 
 	writeUpstream(w, upstream, "Miss from kumo", 0)
@@ -351,14 +361,14 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 // triggers a revalidation, or reports back that the caller must do a
 // fresh origin fetch. Returns true when the response has already been
 // written.
-func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, distID, base string, target upstreamTarget, cfg cache.DistributionConfig, clientCC cache.RequestDirectives) bool {
+func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, distID, base string, target upstreamTarget, cfg cache.DistributionConfig, clientCC cache.RequestDirectives, dist *Distribution) bool {
 	entry, hit := s.edgeCache.lookup(distID, base, r)
 	if !hit {
 		return false
 	}
 
-	age := entry.age()
-	serverForcesRevalidate := cache.MustRevalidate(entry.Header)
+	age := entry.age(s.edgeCache.currentTime())
+	serverForcesRevalidate := cache.MustRevalidate(entry.Header) && !entry.ErrorResponse
 	clientDecision := cache.EvaluateClient(clientCC, age, entry.TTL)
 
 	if !serverForcesRevalidate && clientDecision.Servable {
@@ -373,14 +383,14 @@ func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, dist
 	// revalidation refreshes the cache for the next request.
 	staleness := age - entry.TTL
 	if staleness > 0 && staleness <= entry.StaleWhileRevalidate && !serverForcesRevalidate && !clientCC.NoCache {
-		s.kickBackgroundRevalidate(distID, base, r, entry, target, cfg)
+		s.kickBackgroundRevalidate(distID, base, r, entry, target, cfg, dist)
 		serveFromCache(w, r, entry, age)
 
 		return true
 	}
 
 	if clientDecision.Revalidate || serverForcesRevalidate {
-		return s.revalidate(w, r, distID, base, entry, target, cfg)
+		return s.revalidate(w, r, distID, base, entry, target, cfg, dist)
 	}
 
 	return false
@@ -391,7 +401,7 @@ func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, dist
 // same key via a per-entry mutex flag. The current request is served
 // stale by the caller; this goroutine just keeps the cache fresh for
 // the next one.
-func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig) {
+func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) {
 	entry.revalidateMu.Lock()
 	if entry.revalidating {
 		entry.revalidateMu.Unlock()
@@ -424,13 +434,13 @@ func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request,
 		}
 
 		if upstream.StatusCode == http.StatusNotModified {
-			s.edgeCache.store(distID, base, refreshedEntry(entry, upstream.Header, cfg, time.Now()))
+			s.edgeCache.store(distID, base, refreshedEntry(entry, upstream.Header, cfg, s.edgeCache.currentTime(), dist))
 
 			return
 		}
 
 		// 200 — replace via the normal store path.
-		storeIfCacheable(s.edgeCache, distID, base, cloned, upstream, cfg)
+		storeEdgeResponse(s.edgeCache, distID, base, cloned, upstream, cfg, dist)
 	}()
 }
 
@@ -461,7 +471,7 @@ func serveFromCache(w http.ResponseWriter, r *http.Request, entry *cacheEntry, a
 // when it served a response (either 304-refreshed cache or 200-replaced
 // cache), false when the caller should fall through to a normal miss
 // fetch (e.g. the cached entry has no validators).
-func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, base string, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig) bool {
+func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, base string, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) bool {
 	cond := cache.ConditionalHeaders(entry.Header)
 	if len(cond) == 0 {
 		return false
@@ -476,7 +486,7 @@ func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, bas
 
 	if upstream.StatusCode == http.StatusNotModified {
 		// Refresh: keep the cached body, update headers + reset TTL.
-		refreshed := refreshedEntry(entry, upstream.Header, cfg, time.Now())
+		refreshed := refreshedEntry(entry, upstream.Header, cfg, s.edgeCache.currentTime(), dist)
 		s.edgeCache.store(distID, base, refreshed)
 
 		serveFromCache(w, r, refreshed, 0)
@@ -485,7 +495,7 @@ func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, bas
 	}
 
 	// 200 (or anything else) — replace the cache entry.
-	storeIfCacheable(s.edgeCache, distID, base, r, upstream, cfg)
+	storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
 	writeUpstream(w, upstream, "Miss from kumo", 0)
 
 	return true
@@ -494,7 +504,7 @@ func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, bas
 // refreshedEntry returns a replacement cache entry with the headers a
 // 304 response brought back. RFC 9111 Section 4.3.4 says the cache
 // replaces validators / cache directives but keeps the rest.
-func refreshedEntry(entry *cacheEntry, fresh http.Header, cfg cache.DistributionConfig, now time.Time) *cacheEntry {
+func refreshedEntry(entry *cacheEntry, fresh http.Header, cfg cache.DistributionConfig, now time.Time, dist *Distribution) *cacheEntry {
 	header := entry.Header.Clone()
 
 	for _, h := range []string{"Cache-Control", "ETag", "Last-Modified", "Expires", "Vary", "Date"} {
@@ -510,13 +520,19 @@ func refreshedEntry(entry *cacheEntry, fresh http.Header, cfg cache.Distribution
 		varyValues[k] = v
 	}
 
+	ttl := cache.EffectiveTTL(header, cfg, now)
+	if entry.ErrorResponse {
+		ttl, _ = errorResponseCacheTTL(dist, entry.StatusCode, header, cfg, now)
+	}
+
 	return &cacheEntry{
 		StatusCode:           entry.StatusCode,
 		Header:               header,
 		Body:                 append([]byte(nil), entry.Body...),
 		StoredAt:             now,
 		InitialAge:           entry.InitialAge,
-		TTL:                  cache.EffectiveTTL(header, cfg, now),
+		TTL:                  ttl,
+		ErrorResponse:        entry.ErrorResponse,
 		StaleWhileRevalidate: entry.StaleWhileRevalidate,
 		StaleIfError:         entry.StaleIfError,
 		Vary:                 vary,
@@ -1046,27 +1062,69 @@ func storeIfCacheable(c *edgeCache, distID, base string, r *http.Request, resp *
 		return
 	}
 
-	ttl := cache.EffectiveTTL(resp.Header, cfg, time.Now())
+	now := c.currentTime()
+	ttl := cache.EffectiveTTL(resp.Header, cfg, now)
 	if ttl == 0 {
 		return
 	}
 
+	storeCacheEntry(c, distID, base, r, resp, ttl, now, false)
+}
+
+func storeEdgeResponse(c *edgeCache, distID, base string, r *http.Request, resp *originResponse, cfg cache.DistributionConfig, dist *Distribution) {
+	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < 600 {
+		now := c.currentTime()
+		ttl, cacheable := errorResponseCacheTTL(dist, resp.StatusCode, resp.Header, cfg, now)
+		if !cacheable || ttl == 0 || cache.VaryDisablesCache(resp.Header) {
+			return
+		}
+
+		storeCacheEntry(c, distID, base, r, resp, ttl, now, true)
+
+		return
+	}
+
+	storeIfCacheable(c, distID, base, r, resp, cfg)
+}
+
+func storeIfCacheableWithMinimumTTL(c *edgeCache, distID, base string, r *http.Request, resp *originResponse, cfg cache.DistributionConfig, minimumTTL time.Duration) {
+	if cache.VaryDisablesCache(resp.Header) {
+		return
+	}
+
+	cacheable, _ := cache.IsCacheable(resp.Header, resp.StatusCode)
+	if !cacheable && minimumTTL <= 0 {
+		return
+	}
+
+	now := c.currentTime()
+	ttl := cache.EffectiveTTL(resp.Header, cfg, now)
+	if minimumTTL > ttl {
+		ttl = minimumTTL
+	}
+	if ttl <= 0 {
+		return
+	}
+
+	storeCacheEntry(c, distID, base, r, resp, ttl, now, false)
+}
+
+func storeCacheEntry(c *edgeCache, distID, base string, r *http.Request, resp *originResponse, ttl time.Duration, now time.Time, errorResponse bool) {
 	vary := cache.VaryHeaders(resp.Header)
 	values := make(map[string]string, len(vary))
-
 	for _, name := range vary {
 		values[name] = r.Header.Get(name)
 	}
 
 	stale := cache.ReadCDNStaleDirectives(resp.Header)
-
 	c.store(distID, base, &cacheEntry{
 		StatusCode:           resp.StatusCode,
 		Header:               resp.Header.Clone(),
 		Body:                 append([]byte(nil), resp.Body...),
-		StoredAt:             time.Now(),
+		StoredAt:             now,
 		InitialAge:           cache.InitialAge(resp.Header),
 		TTL:                  ttl,
+		ErrorResponse:        errorResponse,
 		StaleWhileRevalidate: stale.StaleWhileRevalidate,
 		StaleIfError:         stale.StaleIfError,
 		Vary:                 vary,
