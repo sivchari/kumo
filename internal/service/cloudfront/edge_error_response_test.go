@@ -179,21 +179,20 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 		status     int
 		minTTL     *int64
 		originCC   string
-		cacheFor   time.Duration
+		wantTTL    time.Duration
 		wantCached bool
 	}{
-		{name: "configured minimum caches error and page", status: http.StatusNotFound, minTTL: &ttl30, cacheFor: 30 * time.Second, wantCached: true},
-		{name: "unset 4xx minimum defaults to ten seconds", status: http.StatusNotFound, cacheFor: 10 * time.Second, wantCached: true},
-		{name: "unset 5xx minimum defaults to ten seconds", status: http.StatusInternalServerError, cacheFor: 10 * time.Second, wantCached: true},
+		{name: "configured minimum caches error and page", status: http.StatusNotFound, minTTL: &ttl30, wantTTL: 30 * time.Second, wantCached: true},
+		{name: "unset 4xx minimum defaults to ten seconds", status: http.StatusNotFound, wantTTL: 10 * time.Second, wantCached: true},
+		{name: "unset 5xx minimum defaults to ten seconds", status: http.StatusInternalServerError, wantTTL: 10 * time.Second, wantCached: true},
 		{name: "explicit zero disables error caching despite origin freshness", status: http.StatusNotFound, minTTL: &ttl0, originCC: "public, max-age=45", wantCached: false},
 		{name: "404 no-store disables error caching", status: http.StatusNotFound, minTTL: &ttl30, originCC: "no-store", wantCached: false},
-		{name: "500 no-store uses the configured minimum", status: http.StatusInternalServerError, minTTL: &ttl30, originCC: "no-store, max-age=45", cacheFor: 30 * time.Second, wantCached: true},
-		{name: "origin max age extends minimum", status: http.StatusNotFound, minTTL: &ttl30, originCC: "public, max-age=45", cacheFor: 45 * time.Second, wantCached: true},
+		{name: "500 no-store uses the configured minimum", status: http.StatusInternalServerError, minTTL: &ttl30, originCC: "no-store, max-age=45", wantTTL: 30 * time.Second, wantCached: true},
+		{name: "origin max age extends minimum", status: http.StatusNotFound, minTTL: &ttl30, originCC: "public, max-age=45", wantTTL: 45 * time.Second, wantCached: true},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			now := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
 			var originHits, pageHits atomic.Int64
 
 			content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -220,7 +219,6 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 					ResponseCode:       "200",
 					ErrorCachingMinTTL: tc.minTTL,
 				})
-			svc.edgeCache.now = func() time.Time { return now }
 
 			request := func(wantPage string) {
 				t.Helper()
@@ -259,7 +257,13 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 				return
 			}
 
-			now = now.Add(tc.cacheFor - time.Nanosecond)
+			for _, ttl := range edgeCacheEntryTTLs(svc.edgeCache) {
+				if ttl != tc.wantTTL {
+					t.Errorf("cached response TTL = %s, want %s", ttl, tc.wantTTL)
+				}
+			}
+
+			setEdgeCacheAge(t, svc.edgeCache, tc.wantTTL/2)
 			request("page-1")
 			if got := originHits.Load(); got != 1 {
 				t.Errorf("content origin requests before expiry = %d, want 1", got)
@@ -268,7 +272,7 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 				t.Errorf("custom page requests before expiry = %d, want 1", got)
 			}
 
-			now = now.Add(2 * time.Nanosecond)
+			setEdgeCacheAge(t, svc.edgeCache, tc.wantTTL+time.Second)
 			request("page-2")
 			if got := originHits.Load(); got != 2 {
 				t.Errorf("content origin requests after expiry = %d, want 2", got)
@@ -277,6 +281,37 @@ func TestEdge_CustomErrorResponseRespectsErrorCachingMinTTL(t *testing.T) {
 				t.Errorf("custom page requests after expiry = %d, want 2", got)
 			}
 		})
+	}
+}
+
+func edgeCacheEntryTTLs(c *edgeCache) []time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var ttls []time.Duration
+	for _, byBase := range c.entries {
+		for _, variants := range byBase {
+			for _, entry := range variants {
+				ttls = append(ttls, entry.TTL)
+			}
+		}
+	}
+	return ttls
+}
+
+func setEdgeCacheAge(t *testing.T, c *edgeCache, age time.Duration) {
+	t.Helper()
+
+	storedAt := time.Now().Add(-age)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, byBase := range c.entries {
+		for _, variants := range byBase {
+			for _, entry := range variants {
+				entry.StoredAt = storedAt
+			}
+		}
 	}
 }
 
