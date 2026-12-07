@@ -104,6 +104,7 @@ func errorResponseCacheTTL(dist *Distribution, status int, header http.Header, c
 	// freshness can extend it; a cache behavior's default TTL must not.
 	originCfg := cache.DistributionConfig{MaxTTL: cfg.MaxTTL, CachePolicy: cfg.CachePolicy}
 	originTTL := cache.EffectiveTTL(header, originCfg, now)
+
 	if originTTL > minimumTTL {
 		return originTTL, true
 	}
@@ -120,6 +121,7 @@ func errorResponseCacheable(status int, header http.Header) bool {
 		return cacheControlHasDirective(header, "max-age", "s-maxage")
 	default:
 		cacheable, _ := cache.IsCacheable(header, status)
+
 		return cacheable
 	}
 }
@@ -325,6 +327,7 @@ func (cw *customErrorWriter) Flush() {
 func (cw *customErrorWriter) writeErrorPage(entry *CustomErrorResponse, status int) bool {
 	pageTTL := cw.errorCacheTTL(status)
 	page, err := cw.svc.fetchErrorPage(cw.r.Context(), cw.dist, entry.ResponsePagePath, pageTTL)
+
 	if err != nil || (page.StatusCode >= http.StatusMultipleChoices && page.StatusCode < http.StatusBadRequest) {
 		return false
 	}
@@ -347,11 +350,13 @@ func (cw *customErrorWriter) writeErrorPage(entry *CustomErrorResponse, status i
 func (cw *customErrorWriter) errorCacheTTL(status int) time.Duration {
 	behavior := resolveBehavior(cw.dist, cw.r.PathValue("path"))
 	cfg, ok := cw.svc.edgeCacheConfig(cw.r.Context(), behavior)
+
 	if !ok {
 		return 0
 	}
 
 	ttl, _ := errorResponseCacheTTL(cw.dist, status, cw.header, cfg, cw.svc.edgeCache.currentTime())
+
 	return ttl
 }
 
@@ -459,6 +464,7 @@ func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePa
 	if distID == "" && dist.DistributionConfig != nil {
 		distID = dist.DistributionConfig.CallerReference
 	}
+
 	cacheKey := "\x00custom-error-page:" + pageURL
 	if entry, hit := s.edgeCache.lookup(distID, cacheKey, req); hit {
 		age := entry.age(s.edgeCache.currentTime())

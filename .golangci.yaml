@@ -341,7 +341,9 @@ linters:
         text: "G704|G705"
       - path: internal/service/cloudfront/edge_error_response\.go
         linters: [gosec]
-        text: "G704"
+        # G705 is expected: custom-page headers and body are proxied from
+        # the configured page origin, as with regular CloudFront origins.
+        text: "G704|G705"
       - path: internal/service/cloudfront/edge_test\.go
         linters: [gosec]
         text: "G705"
