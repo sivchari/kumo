@@ -1064,6 +1064,7 @@ func storeIfCacheable(c *edgeCache, distID, base string, r *http.Request, resp *
 
 	now := c.currentTime()
 	ttl := cache.EffectiveTTL(resp.Header, cfg, now)
+
 	if ttl == 0 {
 		return
 	}
@@ -1075,6 +1076,7 @@ func storeEdgeResponse(c *edgeCache, distID, base string, r *http.Request, resp 
 	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < 600 {
 		now := c.currentTime()
 		ttl, cacheable := errorResponseCacheTTL(dist, resp.StatusCode, resp.Header, cfg, now)
+
 		if !cacheable || ttl == 0 || cache.VaryDisablesCache(resp.Header) {
 			return
 		}
@@ -1099,9 +1101,11 @@ func storeIfCacheableWithMinimumTTL(c *edgeCache, distID, base string, r *http.R
 
 	now := c.currentTime()
 	ttl := cache.EffectiveTTL(resp.Header, cfg, now)
+
 	if minimumTTL > ttl {
 		ttl = minimumTTL
 	}
+
 	if ttl <= 0 {
 		return
 	}
@@ -1112,6 +1116,7 @@ func storeIfCacheableWithMinimumTTL(c *edgeCache, distID, base string, r *http.R
 func storeCacheEntry(c *edgeCache, distID, base string, r *http.Request, resp *originResponse, ttl time.Duration, now time.Time, errorResponse bool) {
 	vary := cache.VaryHeaders(resp.Header)
 	values := make(map[string]string, len(vary))
+
 	for _, name := range vary {
 		values[name] = r.Header.Get(name)
 	}

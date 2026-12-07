@@ -19,15 +19,16 @@ import (
 )
 
 const (
-	originContent  = "content"
-	originPages    = "pages"
-	errorsPattern  = "/errors/*"
-	page404Path    = "/errors/404.html"
-	page403Path    = "/errors/403.html"
-	page404Body    = "<h1>not here</h1>"
-	page403Body    = "<h1>sign in first</h1>"
-	missingPath    = "/missing.txt"
-	contentMissing = "origin 404 body"
+	originContent   = "content"
+	originPages     = "pages"
+	errorsPattern   = "/errors/*"
+	page404Path     = "/errors/404.html"
+	page403Path     = "/errors/403.html"
+	page404Body     = "<h1>not here</h1>"
+	page403Body     = "<h1>sign in first</h1>"
+	missingPath     = "/missing.txt"
+	contentMissing  = "origin 404 body"
+	htmlContentType = "text/html"
 
 	// Request header names the CORS and Vary tests send or vary on.
 	headerOrigin         = "Origin"
@@ -61,10 +62,10 @@ func newPagesOrigin(t *testing.T) *httptest.Server {
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case page404Path:
-			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Type", htmlContentType)
 			_, _ = w.Write([]byte(page404Body))
 		case page403Path:
-			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("Content-Type", htmlContentType)
 			_, _ = w.Write([]byte(page403Body))
 		default:
 			http.Error(w, "no such page", http.StatusNotFound)
@@ -96,7 +97,7 @@ func newRecordingPagesOrigin(t *testing.T) (*httptest.Server, func() pageRequest
 		last = pageRequest{method: r.Method, header: r.Header.Clone()}
 		mu.Unlock()
 
-		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Type", htmlContentType)
 		_, _ = w.Write([]byte(page404Body))
 	}))
 	t.Cleanup(origin.Close)
@@ -205,20 +206,24 @@ func TestEdge_CustomErrorResponseConfiguredMinTTL(t *testing.T) {
 
 func checkErrorCachingMinTTL(t *testing.T, status int, minTTL *int64, originCC string, wantTTL time.Duration, wantCached bool) {
 	t.Helper()
+
 	var originHits, pageHits atomic.Int64
 
 	content := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		originHits.Add(1)
+
 		if originCC != "" {
 			w.Header().Set("Cache-Control", originCC)
 		}
+
 		http.Error(w, "origin error", status)
 	}))
 	t.Cleanup(content.Close)
 
 	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		page := pageHits.Add(1)
-		w.Header().Set("Content-Type", "text/html")
+
+		w.Header().Set("Content-Type", htmlContentType)
 		w.Header().Set("X-Custom-Page", strconv.FormatInt(page, 10))
 		_, _ = w.Write([]byte("page-" + strconv.FormatInt(page, 10)))
 	}))
@@ -234,20 +239,18 @@ func checkErrorCachingMinTTL(t *testing.T, status int, minTTL *int64, originCC s
 
 	request := func(wantPage string) {
 		t.Helper()
-		response := callEdge(t, svc, http.MethodGet, missingPath, nil)
-		if response.Code != http.StatusOK || response.Body.String() != wantPage {
-			t.Errorf("got %d %q, want 200 %q", response.Code, response.Body.String(), wantPage)
-		}
-		wantPageNumber := strings.TrimPrefix(wantPage, "page-")
-		if got := response.Header().Get("X-Custom-Page"); got != wantPageNumber {
-			t.Errorf("X-Custom-Page = %q, want %q", got, wantPageNumber)
-		}
-		if got := response.Header().Get("Content-Type"); got != "text/html" {
-			t.Errorf("Content-Type = %q, want text/html", got)
-		}
+
+		assertCustomErrorPageResponse(t, callEdge(t, svc, http.MethodGet, missingPath, nil), wantPage)
 	}
 
+	checkErrorCachingMinTTLRequests(t, svc, &originHits, &pageHits, request, wantTTL, wantCached)
+}
+
+func checkErrorCachingMinTTLRequests(t *testing.T, svc *Service, originHits, pageHits *atomic.Int64, request func(string), wantTTL time.Duration, wantCached bool) {
+	t.Helper()
+
 	request("page-1")
+
 	if wantCached {
 		request("page-1")
 	} else {
@@ -258,12 +261,8 @@ func checkErrorCachingMinTTL(t *testing.T, status int, minTTL *int64, originCC s
 	if !wantCached {
 		wantHits = 2
 	}
-	if got := originHits.Load(); got != wantHits {
-		t.Errorf("content origin requests = %d, want %d", got, wantHits)
-	}
-	if got := pageHits.Load(); got != wantHits {
-		t.Errorf("custom page requests = %d, want %d", got, wantHits)
-	}
+
+	assertErrorCachingMinTTLHitCounts(t, originHits, pageHits, wantHits, "after the initial requests")
 
 	if !wantCached {
 		return
@@ -276,21 +275,44 @@ func checkErrorCachingMinTTL(t *testing.T, status int, minTTL *int64, originCC s
 	}
 
 	setEdgeCacheAge(t, svc.edgeCache, wantTTL/2)
+
 	request("page-1")
-	if got := originHits.Load(); got != 1 {
-		t.Errorf("content origin requests before expiry = %d, want 1", got)
-	}
-	if got := pageHits.Load(); got != 1 {
-		t.Errorf("custom page requests before expiry = %d, want 1", got)
-	}
+
+	assertErrorCachingMinTTLHitCounts(t, originHits, pageHits, 1, "before expiry")
 
 	setEdgeCacheAge(t, svc.edgeCache, wantTTL+time.Second)
+
 	request("page-2")
-	if got := originHits.Load(); got != 2 {
-		t.Errorf("content origin requests after expiry = %d, want 2", got)
+
+	assertErrorCachingMinTTLHitCounts(t, originHits, pageHits, 2, "after expiry")
+}
+
+func assertErrorCachingMinTTLHitCounts(t *testing.T, originHits, pageHits *atomic.Int64, want int64, when string) {
+	t.Helper()
+
+	if got := originHits.Load(); got != want {
+		t.Errorf("content origin requests %s = %d, want %d", when, got, want)
 	}
-	if got := pageHits.Load(); got != 2 {
-		t.Errorf("custom page requests after expiry = %d, want 2", got)
+
+	if got := pageHits.Load(); got != want {
+		t.Errorf("custom page requests %s = %d, want %d", when, got, want)
+	}
+}
+
+func assertCustomErrorPageResponse(t *testing.T, response *httptest.ResponseRecorder, wantPage string) {
+	t.Helper()
+
+	if response.Code != http.StatusOK || response.Body.String() != wantPage {
+		t.Errorf("got %d %q, want 200 %q", response.Code, response.Body.String(), wantPage)
+	}
+
+	wantPageNumber := strings.TrimPrefix(wantPage, "page-")
+	if got := response.Header().Get("X-Custom-Page"); got != wantPageNumber {
+		t.Errorf("X-Custom-Page = %q, want %q", got, wantPageNumber)
+	}
+
+	if got := response.Header().Get("Content-Type"); got != htmlContentType {
+		t.Errorf("Content-Type = %q, want %q", got, htmlContentType)
 	}
 }
 
@@ -299,6 +321,7 @@ func edgeCacheEntryTTLs(c *edgeCache) []time.Duration {
 	defer c.mu.Unlock()
 
 	var ttls []time.Duration
+
 	for _, byBase := range c.entries {
 		for _, variants := range byBase {
 			for _, entry := range variants {
@@ -306,6 +329,7 @@ func edgeCacheEntryTTLs(c *edgeCache) []time.Duration {
 			}
 		}
 	}
+
 	return ttls
 }
 
@@ -313,6 +337,7 @@ func setEdgeCacheAge(t *testing.T, c *edgeCache, age time.Duration) {
 	t.Helper()
 
 	storedAt := time.Now().Add(-age)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -352,8 +377,8 @@ func TestEdge_CustomErrorResponseReplacesOriginError(t *testing.T) {
 				t.Errorf("got %d %q, want %d %q", w.Code, w.Body.String(), tc.want, page404Body)
 			}
 
-			if got := w.Header().Get("Content-Type"); got != "text/html" {
-				t.Errorf("Content-Type = %q, want the page's text/html", got)
+			if got := w.Header().Get("Content-Type"); got != htmlContentType {
+				t.Errorf("Content-Type = %q, want %q", got, htmlContentType)
 			}
 
 			if got := w.Header().Get(headerXCache); got != errorPageCacheTag {
@@ -547,7 +572,7 @@ func TestEdge_CustomErrorPageKeepsOriginalCORSNotCookies(t *testing.T) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Add("Set-Cookie", "page=1")
 		w.Header().Set("ETag", `"page"`)
-		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Type", htmlContentType)
 		_, _ = w.Write([]byte(page404Body))
 	}))
 	t.Cleanup(pages.Close)
@@ -565,7 +590,7 @@ func TestEdge_CustomErrorPageKeepsOriginalCORSNotCookies(t *testing.T) {
 		"Access-Control-Expose-Headers": {"X-Trace"},
 		"Set-Cookie":                    {"page=1"},
 		"Etag":                          {`"page"`},
-		"Content-Type":                  {"text/html"},
+		"Content-Type":                  {htmlContentType},
 		headerXCache:                    {errorPageCacheTag},
 	} {
 		if got := w.Header().Values(name); !slices.Equal(got, want) {
