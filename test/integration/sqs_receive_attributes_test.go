@@ -54,7 +54,7 @@ func TestSQS_ReceiveMessage_AttributeSelection(t *testing.T) {
 		{
 			name: "system_name_not_on_message",
 			input: sqs.ReceiveMessageInput{
-				MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameSenderId},
+				MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameMessageGroupId},
 			},
 		},
 		{

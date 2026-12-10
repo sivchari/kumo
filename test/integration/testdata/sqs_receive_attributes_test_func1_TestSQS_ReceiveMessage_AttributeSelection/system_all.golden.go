@@ -2,16 +2,17 @@
   "Messages": [
     {
       "Attributes": {
-        "ApproximateFirstReceiveTimestamp": "1796875949262",
+        "ApproximateFirstReceiveTimestamp": "1796891663972",
         "ApproximateReceiveCount": "1",
-        "SentTimestamp": "1796875949261"
+        "SenderId": "000000000000",
+        "SentTimestamp": "1796891663972"
       },
       "Body": "attribute selection",
       "MD5OfBody": "44cd05f33d490ae971bf4de82512613b",
       "MD5OfMessageAttributes": null,
       "MessageAttributes": null,
-      "MessageId": "2cfad96a-6678-4e96-8642-c1d04ac6ee69",
-      "ReceiptHandle": "28f95743-7a22-4bbc-bc50-4939381172c5"
+      "MessageId": "bcef8bf0-163e-4df7-a322-f082a388ced0",
+      "ReceiptHandle": "ace04d51-7645-48f8-9164-565ec517ed4e"
     }
   ],
   "ResultMetadata": {}

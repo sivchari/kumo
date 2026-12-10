@@ -75,6 +75,20 @@ const (
 	dataTypeString                = "String"
 )
 
+// defaultAccountID is the account that owns every queue and, with no
+// authentication in kumo, the SenderId reported for every message.
+const defaultAccountID = "000000000000"
+
+// Names of the system attributes SQS reports on a received message, besides
+// the receive counters and timestamps.
+const (
+	systemAttributeSenderID                 = "SenderId"
+	systemAttributeMessageGroupID           = "MessageGroupId"
+	systemAttributeMessageDeduplicationID   = "MessageDeduplicationId"
+	systemAttributeSequenceNumber           = "SequenceNumber"
+	systemAttributeDeadLetterQueueSourceArn = "DeadLetterQueueSourceArn"
+)
+
 // Bounds SQS accepts for WaitTimeSeconds and ReceiveMessageWaitTimeSeconds.
 const (
 	minReceiveWaitSeconds = 0
@@ -272,7 +286,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 		return nil, err
 	}
 
-	queueURL := fmt.Sprintf("%s/000000000000/%s", s.baseURL, name)
+	queueURL := fmt.Sprintf("%s/%s/%s", s.baseURL, defaultAccountID, name)
 
 	if qd, exists := s.Queues[queueURL]; exists {
 		return qd.Queue, nil
@@ -290,7 +304,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 	queue := &Queue{
 		Name:                      name,
 		URL:                       queueURL,
-		ARN:                       fmt.Sprintf("arn:aws:sqs:us-east-1:000000000000:%s", name),
+		ARN:                       fmt.Sprintf("arn:aws:sqs:us-east-1:%s:%s", defaultAccountID, name),
 		Tags:                      maps.Clone(tags),
 		CreatedTimestamp:          now,
 		LastModifiedTimestamp:     now,
@@ -641,7 +655,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 		dedupID = result.DedupID
 	}
 
-	msg := buildMessage(body, now, delay, messageAttributes, messageGroupID, messageDeduplicationID, sequenceNumber)
+	msg := buildMessage(body, now, delay, messageAttributes, messageGroupID, dedupID, sequenceNumber)
 	applySystemAttributes(msg, o.systemAttributes)
 
 	if qd.Queue.FifoQueue {
@@ -712,9 +726,30 @@ func md5OfMessageAttributes(attrs map[string]MessageAttributeValue) string {
 }
 
 // buildMessage creates a new Message with the given parameters.
+// messageDeduplicationID is the effective ID (explicit or content-based) and is
+// empty for standard queues.
 func buildMessage(body string, now time.Time, delay int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID, sequenceNumber string) *Message {
 	// MD5 is required by SQS specification for message body hash.
 	md5Hash := md5.Sum([]byte(body)) //nolint:gosec // MD5 is required by SQS spec
+
+	attrs := map[string]string{
+		systemAttributeSenderID:            defaultAccountID,
+		"SentTimestamp":                    fmt.Sprintf("%d", now.UnixMilli()),
+		"ApproximateReceiveCount":          "0",
+		"ApproximateFirstReceiveTimestamp": "",
+	}
+
+	if messageGroupID != "" {
+		attrs[systemAttributeMessageGroupID] = messageGroupID
+	}
+
+	if messageDeduplicationID != "" {
+		attrs[systemAttributeMessageDeduplicationID] = messageDeduplicationID
+	}
+
+	if sequenceNumber != "" {
+		attrs[systemAttributeSequenceNumber] = sequenceNumber
+	}
 
 	return &Message{
 		MessageID:              uuid.New().String(),
@@ -726,11 +761,7 @@ func buildMessage(body string, now time.Time, delay int, messageAttributes map[s
 		MessageGroupID:         messageGroupID,
 		MessageDeduplicationID: messageDeduplicationID,
 		SequenceNumber:         sequenceNumber,
-		Attributes: map[string]string{
-			"SentTimestamp":                    fmt.Sprintf("%d", now.UnixMilli()),
-			"ApproximateReceiveCount":          "0",
-			"ApproximateFirstReceiveTimestamp": "",
-		},
+		Attributes:             attrs,
 	}
 }
 
@@ -876,7 +907,7 @@ func (s *MemoryStorage) deliverMessage(qd *QueueData, msg *Message, now time.Tim
 	}
 
 	if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount > qd.Queue.MaxReceiveCount {
-		s.moveToDeadLetterQueue(qd.Queue.DeadLetterTargetArn, msg)
+		s.moveToDeadLetterQueue(qd.Queue.ARN, qd.Queue.DeadLetterTargetArn, msg)
 
 		return false
 	}
@@ -1186,7 +1217,7 @@ func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 		// Check DLQ redrive policy: if the message has already been received
 		// MaxReceiveCount times, move it to the DLQ.
 		if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount >= qd.Queue.MaxReceiveCount {
-			s.moveToDeadLetterQueue(qd.Queue.DeadLetterTargetArn, msg)
+			s.moveToDeadLetterQueue(qd.Queue.ARN, qd.Queue.DeadLetterTargetArn, msg)
 
 			continue
 		}
@@ -1196,33 +1227,41 @@ func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 	}
 }
 
-// moveToDeadLetterQueue moves a message to the dead letter queue. Must be called under lock.
-func (s *MemoryStorage) moveToDeadLetterQueue(dlqArn string, msg *Message) {
+// moveToDeadLetterQueue moves a message from the queue identified by sourceArn
+// to the dead letter queue. Must be called under lock.
+func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Message) {
 	if dlqArn == "" {
 		return
 	}
 
 	for _, qd := range s.Queues {
-		if qd.Queue.ARN == dlqArn {
-			dlqMsg := &Message{
-				MessageID:         msg.MessageID,
-				Body:              msg.Body,
-				MD5OfBody:         msg.MD5OfBody,
-				Attributes:        maps.Clone(msg.Attributes),
-				MessageAttributes: msg.MessageAttributes,
-				SentTimestamp:     msg.SentTimestamp,
-				VisibleAt:         time.Now(),
-				ReceiveCount:      0,
-
-				MessageSystemAttributes: msg.MessageSystemAttributes,
-			}
-
-			qd.Messages = append(qd.Messages, dlqMsg)
-
-			qd.broadcastLocked()
-
-			return
+		if qd.Queue.ARN != dlqArn {
+			continue
 		}
+
+		dlqMsg := &Message{
+			MessageID:              msg.MessageID,
+			Body:                   msg.Body,
+			MD5OfBody:              msg.MD5OfBody,
+			Attributes:             maps.Clone(msg.Attributes),
+			MessageAttributes:      msg.MessageAttributes,
+			SentTimestamp:          msg.SentTimestamp,
+			VisibleAt:              time.Now(),
+			ReceiveCount:           0,
+			MessageGroupID:         msg.MessageGroupID,
+			MessageDeduplicationID: msg.MessageDeduplicationID,
+			SequenceNumber:         msg.SequenceNumber,
+
+			MessageSystemAttributes: msg.MessageSystemAttributes,
+		}
+
+		dlqMsg.Attributes[systemAttributeDeadLetterQueueSourceArn] = sourceArn
+
+		qd.Messages = append(qd.Messages, dlqMsg)
+
+		qd.broadcastLocked()
+
+		return
 	}
 }
 

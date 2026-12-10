@@ -215,7 +215,6 @@ type MessageResponse struct {
 	Attributes             map[string]string                `json:"Attributes,omitempty"`
 	MD5OfMessageAttributes string                           `json:"MD5OfMessageAttributes,omitempty"`
 	MessageAttributes      map[string]MessageAttributeValue `json:"MessageAttributes,omitempty"`
-	SequenceNumber         string                           `json:"SequenceNumber,omitempty"`
 }
 
 // DeleteMessageRequest is the request for DeleteMessage.
