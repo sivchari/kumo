@@ -81,9 +81,15 @@ func errorCachingMinimumTTL(dist *Distribution, status int) time.Duration {
 	return defaultErrorCachingMinTTL
 }
 
+// errorResponseCacheTTL returns how long an error response is cached: the
+// greater of ErrorCachingMinTTL and the origin's max-age, s-maxage or Expires
+// freshness, which the cache behavior's MaxTTL caps. A minimum TTL of 0 only
+// removes the floor, so an origin that sends freshness still gets it cached.
+// https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/custom-error-pages-expiration.html
 func errorResponseCacheTTL(dist *Distribution, status int, header http.Header, cfg cache.DistributionConfig, now time.Time) (time.Duration, bool) {
 	minimumTTL := errorCachingMinimumTTL(dist, status)
-	if minimumTTL == 0 || status == http.StatusRequestedRangeNotSatisfiable || cfg.CachePolicy && cfg.MaxTTL == 0 {
+
+	if status == http.StatusRequestedRangeNotSatisfiable || cfg.CachePolicy && cfg.MaxTTL == 0 {
 		return 0, false
 	}
 
@@ -91,25 +97,22 @@ func errorResponseCacheTTL(dist *Distribution, status int, header http.Header, c
 		return 0, false
 	}
 
-	noStore := cacheControlHasDirective(header, "no-store", "no-cache", "private")
-	if noStore {
+	if cacheControlHasDirective(header, "no-store", "no-cache", "private") {
+		// Only these codes honor the directives; every other error code
+		// ignores them and is cached for the minimum TTL alone.
 		if status == http.StatusNotFound || status == http.StatusGone || status == http.StatusRequestURITooLong || status == http.StatusNotImplemented {
 			return 0, false
 		}
 
-		return minimumTTL, true
+		return minimumTTL, minimumTTL > 0
 	}
 
 	// Error responses use their own minimum TTL. Only explicit origin
 	// freshness can extend it; a cache behavior's default TTL must not.
 	originCfg := cache.DistributionConfig{MaxTTL: cfg.MaxTTL, CachePolicy: cfg.CachePolicy}
-	originTTL := cache.EffectiveTTL(header, originCfg, now)
+	ttl := max(cache.EffectiveTTL(header, originCfg, now), minimumTTL)
 
-	if originTTL > minimumTTL {
-		return originTTL, true
-	}
-
-	return minimumTTL, true
+	return ttl, ttl > 0
 }
 
 func errorResponseCacheable(status int, header http.Header) bool {
@@ -347,6 +350,12 @@ func (cw *customErrorWriter) writeErrorPage(entry *CustomErrorResponse, status i
 	return true
 }
 
+// errorCacheTTL is the TTL of the custom error page: the error response's own,
+// from errorResponseCacheTTL. CloudFront's documentation also says "If a cache
+// behavior is also configured for the error page path, CloudFront uses the
+// cache behavior TTL instead", but does not say which TTLs of the behavior
+// that covers or how they combine with the error caching minimum TTL, so the
+// page's behavior only sets the cache configuration the page is stored under.
 func (cw *customErrorWriter) errorCacheTTL(status int) time.Duration {
 	behavior := resolveBehavior(cw.dist, cw.r.PathValue("path"))
 	cfg, ok := cw.svc.edgeCacheConfig(cw.r.Context(), behavior)
@@ -355,7 +364,7 @@ func (cw *customErrorWriter) errorCacheTTL(status int) time.Duration {
 		return 0
 	}
 
-	ttl, _ := errorResponseCacheTTL(cw.dist, status, cw.header, cfg, cw.svc.edgeCache.currentTime())
+	ttl, _ := errorResponseCacheTTL(cw.dist, status, cw.header, cfg, time.Now())
 
 	return ttl
 }
@@ -461,13 +470,11 @@ func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePa
 	}
 
 	distID := dist.ID
-	if distID == "" && dist.DistributionConfig != nil {
-		distID = dist.DistributionConfig.CallerReference
-	}
 
 	cacheKey := "\x00custom-error-page:" + pageURL
+
 	if entry, hit := s.edgeCache.lookup(distID, cacheKey, req); hit {
-		age := entry.age(s.edgeCache.currentTime())
+		age := entry.age(time.Now())
 		if age < entry.TTL && !cache.MustRevalidate(entry.Header) {
 			return &originResponse{StatusCode: entry.StatusCode, Header: entry.Header.Clone(), Body: append([]byte(nil), entry.Body...)}, nil
 		}
