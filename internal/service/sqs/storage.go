@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/md5" //nolint:gosec // MD5 is required by SQS spec for message body hash
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -610,7 +609,8 @@ func md5OfMessageAttributes(attrs map[string]MessageAttributeValue) string {
 
 	h := md5.New() //nolint:gosec // MD5 is required by SQS spec
 	writeLen := func(b []byte) {
-		_ = binary.Write(h, binary.BigEndian, uint32(len(b))) //nolint:gosec // attribute sizes are far below 4 GiB
+		n := len(b)
+		h.Write([]byte{byte(n >> 24 & 0xff), byte(n >> 16 & 0xff), byte(n >> 8 & 0xff), byte(n & 0xff)})
 		h.Write(b)
 	}
 
