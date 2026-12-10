@@ -3033,3 +3033,79 @@ func TestDynamoDB_UpdateItemNestedDocumentPath(t *testing.T) {
 
 	golden.New(t).Assert(t.Name()+"_missing_parent", dynamoDBErrorSummary(t, err))
 }
+
+// TestDynamoDB_UpdateItemPathOperand verifies SET accepts an attribute path as
+// its value and rejects an operand that references a missing attribute or has the
+// wrong type, leaving the item untouched.
+func TestDynamoDB_UpdateItemPathOperand(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-table-update-path-operand"
+
+	createSimpleStringKeyTable(t, client, tableName)
+
+	key := map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "id-1"}}
+	numberValue := map[string]types.AttributeValue{":n": &types.AttributeValueMemberN{Value: "3"}}
+
+	if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: aws.String(tableName),
+		Item: map[string]types.AttributeValue{
+			"pk":    &types.AttributeValueMemberS{Value: "id-1"},
+			"count": &types.AttributeValueMemberN{Value: "4"},
+			"label": &types.AttributeValueMemberS{Value: "text"},
+		},
+	}); err != nil {
+		t.Fatalf("failed to put item: %v", err)
+	}
+
+	out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                 aws.String(tableName),
+		Key:                       key,
+		UpdateExpression:          aws.String("SET copied = #c, total = #c + :n"),
+		ExpressionAttributeNames:  map[string]string{"#c": "count"},
+		ExpressionAttributeValues: numberValue,
+		ReturnValues:              types.ReturnValueAllNew,
+	})
+	if err != nil {
+		t.Fatalf("UpdateItem failed: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+
+	tests := []struct {
+		name   string
+		expr   string
+		values map[string]types.AttributeValue
+	}{
+		{name: "missing_arithmetic_operand", expr: "SET a = b + :n", values: numberValue},
+		{name: "missing_path_operand", expr: "SET a = b"},
+		{name: "missing_nested_path_operand", expr: "SET a = b.c"},
+		{name: "non_number_arithmetic_operand", expr: "SET a = label + :n", values: numberValue},
+		{name: "undefined_value_placeholder", expr: "SET a = :nope"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+				TableName:                 aws.String(tableName),
+				Key:                       key,
+				UpdateExpression:          aws.String(tt.expr),
+				ExpressionAttributeValues: tt.values,
+			})
+			if err == nil {
+				t.Fatal("expected ValidationException from UpdateItem")
+			}
+
+			golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
+		})
+	}
+
+	got, err := client.GetItem(ctx, &dynamodb.GetItemInput{TableName: aws.String(tableName), Key: key, ConsistentRead: aws.Bool(true)})
+	if err != nil {
+		t.Fatalf("failed to get item: %v", err)
+	}
+
+	if _, ok := got.Item["a"]; ok || len(got.Item) != 5 {
+		t.Errorf("item must be unchanged after rejected updates, got %v", got.Item)
+	}
+}

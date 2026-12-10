@@ -10,23 +10,15 @@ const msgIncorrectOperandType = "An operand in the update expression has an inco
 // applySetActions applies the SET actions to item. Operands are read from
 // source, the item as it was before the update, so that "SET a = b, b = a"
 // swaps the two attributes as it does in DynamoDB.
+//
+// An operand that cannot be evaluated (a path missing from the item, an
+// undefined value placeholder, a non-number in arithmetic) is a
+// ValidationException.
 func applySetActions(item, source Item, actions []*updateAction, exprValues map[string]AttributeValue) error {
 	for _, action := range actions {
-		sv := &action.set
-
-		// A path operand ("SET a = b") and an operand that cannot be
-		// evaluated are skipped, not rejected, except for list_append.
-		if sv.op == "" && sv.left.kind == operandPath {
-			continue
-		}
-
-		val, err := evalSetValue(source, sv, exprValues)
+		val, err := evalSetValue(source, &action.set, exprValues)
 		if err != nil {
-			if sv.op == "" && sv.left.kind == operandFunc && sv.left.name == funcListAppend {
-				return err
-			}
-
-			continue
+			return err
 		}
 
 		if err := setPath(item, action.path, &val); err != nil {
@@ -129,9 +121,9 @@ func evalListAppend(item Item, fn updateOperand, exprValues map[string]Attribute
 // number and the elements of a set are merged into the existing set.
 func applyAddActions(item Item, actions []*updateAction, exprValues map[string]AttributeValue) error {
 	for _, action := range actions {
-		val, ok := exprValues[action.placeholder]
-		if !ok {
-			continue
+		val, err := lookupValuePlaceholder(action.placeholder, exprValues)
+		if err != nil {
+			return err
 		}
 
 		existing, exists := getPath(item, action.path)
@@ -150,9 +142,9 @@ func applyAddActions(item Item, actions []*updateAction, exprValues map[string]A
 // set. A set left empty is removed from the item.
 func applyDeleteActions(item Item, actions []*updateAction, exprValues map[string]AttributeValue) error {
 	for _, action := range actions {
-		val, ok := exprValues[action.placeholder]
-		if !ok {
-			continue
+		val, err := lookupValuePlaceholder(action.placeholder, exprValues)
+		if err != nil {
+			return err
 		}
 
 		existing, exists := getPath(item, action.path)
