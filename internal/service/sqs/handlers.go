@@ -371,23 +371,28 @@ func (s *Service) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSONResponse(w, ReceiveMessageResponse{
-		Messages: convertMessagesToResponse(messages),
+		Messages: convertMessagesToResponse(messages, newAttributeFilter(&req)),
 	})
 }
 
 // convertMessagesToResponse converts Message slice to MessageResponse slice.
-func convertMessagesToResponse(messages []*Message) []MessageResponse {
+// Attributes and MessageAttributes are limited to what the caller asked for,
+// and MD5OfMessageAttributes covers only the message attributes returned, which
+// is what SDKs verify.
+func convertMessagesToResponse(messages []*Message, filter *attributeFilter) []MessageResponse {
 	result := make([]MessageResponse, len(messages))
 
 	for i, msg := range messages {
+		messageAttributes := filter.messageAttributes(msg.MessageAttributes)
+
 		result[i] = MessageResponse{
 			MessageID:              msg.MessageID,
 			ReceiptHandle:          msg.ReceiptHandle,
 			MD5OfBody:              msg.MD5OfBody,
-			MD5OfMessageAttributes: md5OfMessageAttributes(msg.MessageAttributes),
+			MD5OfMessageAttributes: md5OfMessageAttributes(messageAttributes),
 			Body:                   msg.Body,
-			Attributes:             msg.Attributes,
-			MessageAttributes:      msg.MessageAttributes,
+			Attributes:             filter.systemAttributes(msg.Attributes),
+			MessageAttributes:      messageAttributes,
 			SequenceNumber:         msg.SequenceNumber,
 		}
 	}

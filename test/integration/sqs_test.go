@@ -860,8 +860,9 @@ func TestSQS_VisibilityTimeoutRedelivery(t *testing.T) {
 
 	waitFor(t, 10*time.Second, "message redelivered after visibility timeout", func() bool {
 		recvOutput3, err = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-			QueueUrl:            createOutput.QueueUrl,
-			MaxNumberOfMessages: 1,
+			QueueUrl:                    createOutput.QueueUrl,
+			MaxNumberOfMessages:         1,
+			MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameApproximateReceiveCount},
 		})
 		if err != nil {
 			t.Fatal(err)

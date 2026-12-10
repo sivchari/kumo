@@ -1,11 +1,7 @@
 {
   "Messages": [
     {
-      "Attributes": {
-        "ApproximateFirstReceiveTimestamp": "1786002413921",
-        "ApproximateReceiveCount": "1",
-        "SentTimestamp": "1786002413907"
-      },
+      "Attributes": null,
       "Body": "Hello, CLI SQS!",
       "MD5OfBody": "5351b8610fc6649deff840acebb24495",
       "MD5OfMessageAttributes": null,

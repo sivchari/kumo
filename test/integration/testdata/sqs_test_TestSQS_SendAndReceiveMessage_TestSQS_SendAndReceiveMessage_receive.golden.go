@@ -1,11 +1,7 @@
 {
   "Messages": [
     {
-      "Attributes": {
-        "ApproximateFirstReceiveTimestamp": "1774251928723",
-        "ApproximateReceiveCount": "1",
-        "SentTimestamp": "1774251928722"
-      },
+      "Attributes": null,
       "Body": "Hello, SQS!",
       "MD5OfBody": "982e00ffc10ba49378a8653ca8fecf47",
       "MD5OfMessageAttributes": null,
