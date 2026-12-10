@@ -140,19 +140,6 @@ func TestParseUpdateClauses_SyntaxError(t *testing.T) {
 	}
 }
 
-func TestResolveUpdateNames(t *testing.T) {
-	t.Parallel()
-
-	names := map[string]string{"#1": "one", "#10": "ten", "#n": "renamed"}
-
-	got := resolveUpdateNames("#1 = #10, #n = #undefined", names)
-
-	const want = "one = ten, renamed = #undefined"
-	if got != want {
-		t.Errorf("resolveUpdateNames() = %q, want %q", got, want)
-	}
-}
-
 // A name placeholder that resolves to a clause keyword must not split the
 // expression; the update used to be dropped silently.
 func TestUpdateItemKeywordNamedAttribute(t *testing.T) {

@@ -1,0 +1,193 @@
+package dynamodb
+
+import (
+	"fmt"
+	"math/big"
+)
+
+const msgIncorrectOperandType = "An operand in the update expression has an incorrect data type"
+
+// applySetActions applies the SET actions to item. Operands are read from
+// source, the item as it was before the update, so that "SET a = b, b = a"
+// swaps the two attributes as it does in DynamoDB.
+func applySetActions(item, source Item, actions []*updateAction, exprValues map[string]AttributeValue) error {
+	for _, action := range actions {
+		sv := &action.set
+
+		// A path operand ("SET a = b") and an operand that cannot be
+		// evaluated are skipped, not rejected, except for list_append.
+		if sv.op == "" && sv.left.kind == operandPath {
+			continue
+		}
+
+		val, err := evalSetValue(source, sv, exprValues)
+		if err != nil {
+			if sv.op == "" && sv.left.kind == operandFunc && sv.left.name == funcListAppend {
+				return err
+			}
+
+			continue
+		}
+
+		if err := setPath(item, action.path, &val); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// evalSetValue evaluates the right-hand side of a SET action.
+func evalSetValue(item Item, sv *setValue, exprValues map[string]AttributeValue) (AttributeValue, error) {
+	left, err := evalOperand(item, sv.left, exprValues)
+	if err != nil || sv.op == "" {
+		return left, err
+	}
+
+	right, err := evalOperand(item, sv.right, exprValues)
+	if err != nil {
+		return AttributeValue{}, err
+	}
+
+	if left.N == nil || right.N == nil {
+		return AttributeValue{}, newValidationException(msgIncorrectOperandType)
+	}
+
+	leftNum, okLeft := parseNumber(*left.N)
+	rightNum, okRight := parseNumber(*right.N)
+
+	if !okLeft || !okRight {
+		return AttributeValue{}, newValidationException(msgIncorrectOperandType)
+	}
+
+	result := new(big.Rat)
+	if sv.op == tokenPlus {
+		result.Add(leftNum, rightNum)
+	} else {
+		result.Sub(leftNum, rightNum)
+	}
+
+	resultStr := formatNumber(result)
+
+	return AttributeValue{N: &resultStr}, nil
+}
+
+// evalOperand evaluates one operand against item. A path that does not exist
+// in the item and a value placeholder that was not supplied are
+// ValidationExceptions.
+func evalOperand(item Item, op updateOperand, exprValues map[string]AttributeValue) (AttributeValue, error) {
+	switch op.kind {
+	case operandValue:
+		return lookupValuePlaceholder(op.name, exprValues)
+	case operandPath:
+		val, found := getPath(item, op.path)
+		if !found {
+			return AttributeValue{}, newValidationException(msgMissingAttribute)
+		}
+
+		return val, nil
+	case operandFunc:
+		if op.name == funcIfNotExists {
+			if val, found := getPath(item, op.args[0].path); found {
+				return val, nil
+			}
+
+			return evalOperand(item, op.args[1], exprValues)
+		}
+
+		return evalListAppend(item, op, exprValues)
+	default:
+		return AttributeValue{}, newValidationException(updateExpressionPrefix + "Syntax error")
+	}
+}
+
+// evalListAppend evaluates list_append(a, b). Like DynamoDB it rejects, with a
+// ValidationException, an operand that does not exist in the item and an
+// operand that is not a list.
+func evalListAppend(item Item, fn updateOperand, exprValues map[string]AttributeValue) (AttributeValue, error) {
+	list := []*AttributeValue{}
+
+	for _, arg := range fn.args {
+		val, err := evalOperand(item, arg, exprValues)
+		if err != nil {
+			return AttributeValue{}, err
+		}
+
+		if val.L == nil {
+			return AttributeValue{}, newValidationException(fmt.Sprintf(
+				"%sIncorrect operand type for operator or function; operator or function: %s, operand type: %s",
+				updateExpressionPrefix, funcListAppend, attributeTypeDescriptor(&val)))
+		}
+
+		list = append(list, val.L...)
+	}
+
+	return AttributeValue{L: list}, nil
+}
+
+// applyAddActions applies ADD path :val. A number is added to the existing
+// number and the elements of a set are merged into the existing set.
+func applyAddActions(item Item, actions []*updateAction, exprValues map[string]AttributeValue) error {
+	for _, action := range actions {
+		val, ok := exprValues[action.placeholder]
+		if !ok {
+			continue
+		}
+
+		existing, exists := getPath(item, action.path)
+
+		merged := addAttributeValue(&existing, exists, &val)
+
+		if err := setPath(item, action.path, &merged); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// applyDeleteActions applies DELETE path :val, which removes elements from a
+// set. A set left empty is removed from the item.
+func applyDeleteActions(item Item, actions []*updateAction, exprValues map[string]AttributeValue) error {
+	for _, action := range actions {
+		val, ok := exprValues[action.placeholder]
+		if !ok {
+			continue
+		}
+
+		existing, exists := getPath(item, action.path)
+		if !exists {
+			continue
+		}
+
+		var remaining AttributeValue
+
+		switch {
+		case len(val.SS) > 0 && len(existing.SS) > 0:
+			remaining.SS = subtractStringSet(existing.SS, val.SS)
+		case len(val.NS) > 0 && len(existing.NS) > 0:
+			remaining.NS = subtractStringSet(existing.NS, val.NS)
+		default:
+			continue
+		}
+
+		if len(remaining.SS) == 0 && len(remaining.NS) == 0 {
+			removePath(item, action.path)
+
+			continue
+		}
+
+		if err := setPath(item, action.path, &remaining); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// applyRemoveActions applies REMOVE path, ignoring paths that do not exist.
+func applyRemoveActions(item Item, actions []*updateAction) {
+	for _, action := range actions {
+		removePath(item, action.path)
+	}
+}

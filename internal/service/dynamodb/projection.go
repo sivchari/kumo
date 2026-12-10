@@ -5,19 +5,14 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 )
-
-// errMalformedProjectionPath marks a document path that cannot be parsed; the
-// path is skipped rather than rejected.
-var errMalformedProjectionPath = errors.New("dynamodb: malformed projection path")
 
 // projection is a parsed ProjectionExpression: the document paths to keep.
 // The zero value keeps every attribute.
 type projection struct {
 	active bool
-	paths  [][]projectionSegment
+	paths  [][]pathSegment
 }
 
 // parseProjectionExpression parses and validates a ProjectionExpression,
@@ -29,11 +24,11 @@ func parseProjectionExpression(expression string, exprNames map[string]string) (
 		return projection{}, nil
 	}
 
-	var paths [][]projectionSegment
+	var paths [][]pathSegment
 
 	for _, token := range strings.Split(expression, ",") {
-		path, err := parseProjectionPath(strings.TrimSpace(token), exprNames)
-		if errors.Is(err, errMalformedProjectionPath) {
+		path, err := parseDocumentPath(strings.TrimSpace(token), exprNames, projectionExpressionPrefix)
+		if errors.Is(err, errMalformedDocumentPath) {
 			continue
 		}
 
@@ -48,9 +43,9 @@ func parseProjectionExpression(expression string, exprNames map[string]string) (
 		for _, two := range paths[i+1:] {
 			if pathsOverlap(one, two) {
 				return projection{}, newValidationException(fmt.Sprintf(
-					"Invalid ProjectionExpression: Two document paths overlap with each other; "+
+					projectionExpressionPrefix+"Two document paths overlap with each other; "+
 						"must remove or rewrite one of these paths; path one: %s, path two: %s",
-					formatProjectionPath(one), formatProjectionPath(two)))
+					formatDocumentPath(one), formatDocumentPath(two)))
 			}
 		}
 	}
@@ -102,86 +97,6 @@ func (p projection) project(item Item) Item {
 	return projected
 }
 
-// pathsOverlap reports whether one path is equal to, or a prefix of, the other.
-func pathsOverlap(a, b []projectionSegment) bool {
-	n := min(len(a), len(b))
-
-	return slices.Equal(a[:n], b[:n])
-}
-
-// formatProjectionPath renders a path as DynamoDB reports it in validation
-// messages, e.g. "[a, [0], b]".
-func formatProjectionPath(path []projectionSegment) string {
-	parts := make([]string, len(path))
-
-	for i, seg := range path {
-		if seg.index >= 0 {
-			parts[i] = "[" + strconv.Itoa(seg.index) + "]"
-		} else {
-			parts[i] = seg.name
-		}
-	}
-
-	return "[" + strings.Join(parts, ", ") + "]"
-}
-
-// projectionSegment is one step of a document path: a map key, or a list
-// index when index >= 0.
-type projectionSegment struct {
-	name  string
-	index int
-}
-
-// parseProjectionPath splits a document path such as "#m.a[1].b" into
-// segments, resolving expression attribute names per segment. It returns
-// errMalformedProjectionPath for an unparseable path and a ValidationException
-// for a "#name" placeholder missing from exprNames.
-func parseProjectionPath(token string, exprNames map[string]string) ([]projectionSegment, error) {
-	if token == "" {
-		return nil, errMalformedProjectionPath
-	}
-
-	var path []projectionSegment
-
-	for _, part := range strings.Split(token, ".") {
-		name, rest, _ := strings.Cut(part, "[")
-		name = strings.TrimSpace(name)
-
-		if strings.HasPrefix(name, "#") {
-			resolved, ok := exprNames[name]
-			if !ok {
-				return nil, newValidationException(
-					"Invalid ProjectionExpression: An expression attribute name used in the document path is not defined; attribute name: " + name)
-			}
-
-			name = resolved
-		}
-
-		if name == "" {
-			return nil, errMalformedProjectionPath
-		}
-
-		path = append(path, projectionSegment{name: name, index: -1})
-
-		for rest != "" {
-			idx, after, ok := strings.Cut(rest, "]")
-			if !ok {
-				return nil, errMalformedProjectionPath
-			}
-
-			n, err := strconv.Atoi(strings.TrimSpace(idx))
-			if err != nil || n < 0 {
-				return nil, errMalformedProjectionPath
-			}
-
-			path = append(path, projectionSegment{index: n})
-			rest = strings.TrimPrefix(strings.TrimSpace(after), "[")
-		}
-	}
-
-	return path, nil
-}
-
 // projectionNode collects the parts of one attribute selected by a
 // projection, so that "m.a, m.b" and "l[0], l[2]" merge into one value.
 type projectionNode struct {
@@ -190,7 +105,7 @@ type projectionNode struct {
 	elems  map[int]*projectionNode
 }
 
-func (n *projectionNode) child(seg projectionSegment) *projectionNode {
+func (n *projectionNode) child(seg pathSegment) *projectionNode {
 	if seg.index >= 0 {
 		if n.elems == nil {
 			n.elems = make(map[int]*projectionNode)
@@ -216,7 +131,7 @@ func (n *projectionNode) child(seg projectionSegment) *projectionNode {
 
 // add records the part of value that path selects; the caller checks the
 // path exists.
-func (n *projectionNode) add(value *AttributeValue, path []projectionSegment) {
+func (n *projectionNode) add(value *AttributeValue, path []pathSegment) {
 	for _, seg := range path {
 		if seg.index >= 0 {
 			value = value.L[seg.index]
@@ -230,7 +145,7 @@ func (n *projectionNode) add(value *AttributeValue, path []projectionSegment) {
 	n.whole = value
 }
 
-func pathExists(value *AttributeValue, path []projectionSegment) bool {
+func pathExists(value *AttributeValue, path []pathSegment) bool {
 	for _, seg := range path {
 		switch {
 		case seg.index >= 0 && seg.index < len(value.L):

@@ -2972,3 +2972,64 @@ func TestDynamoDB_UpdateItemKeywordNamedAttribute(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
 }
+
+// TestDynamoDB_UpdateItemNestedDocumentPath verifies expression attribute names
+// are resolved per path segment, so SET #settings.#key writes into the Settings
+// map instead of creating a top-level attribute named "Settings.theme".
+func TestDynamoDB_UpdateItemNestedDocumentPath(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-table-update-nested-path"
+
+	createSimpleStringKeyTable(t, client, tableName)
+
+	key := map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "id-1"}}
+
+	if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: aws.String(tableName),
+		Item: map[string]types.AttributeValue{
+			"pk": &types.AttributeValueMemberS{Value: "id-1"},
+			"Settings": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{
+				"locale": &types.AttributeValueMemberS{Value: "en"},
+			}},
+			"Tags": &types.AttributeValueMemberL{Value: []types.AttributeValue{
+				&types.AttributeValueMemberS{Value: "a"},
+				&types.AttributeValueMemberS{Value: "b"},
+			}},
+		},
+	}); err != nil {
+		t.Fatalf("failed to put item: %v", err)
+	}
+
+	if _, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                aws.String(tableName),
+		Key:                      key,
+		UpdateExpression:         aws.String("SET #settings.#key = :val, Tags[0] = :tag"),
+		ExpressionAttributeNames: map[string]string{"#settings": "Settings", "#key": "theme"},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":val": &types.AttributeValueMemberS{Value: "dark"},
+			":tag": &types.AttributeValueMemberS{Value: "A"},
+		},
+	}); err != nil {
+		t.Fatalf("UpdateItem failed: %v", err)
+	}
+
+	got, err := client.GetItem(ctx, &dynamodb.GetItemInput{TableName: aws.String(tableName), Key: key, ConsistentRead: aws.Bool(true)})
+	if err != nil {
+		t.Fatalf("failed to get item: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), got)
+
+	_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                 aws.String(tableName),
+		Key:                       key,
+		UpdateExpression:          aws.String("SET Missing.child = :val"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":val": &types.AttributeValueMemberS{Value: "x"}},
+	})
+	if err == nil {
+		t.Fatal("expected ValidationException for a path whose parent does not exist")
+	}
+
+	golden.New(t).Assert(t.Name()+"_missing_parent", dynamoDBErrorSummary(t, err))
+}
