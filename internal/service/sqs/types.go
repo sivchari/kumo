@@ -196,6 +196,9 @@ type ReceiveMessageRequest struct {
 	ReceiveRequestAttemptID string   `json:"ReceiveRequestAttemptId,omitempty"`
 	VisibilityTimeout       int      `json:"VisibilityTimeout,omitempty"`
 	WaitTimeSeconds         *int     `json:"WaitTimeSeconds,omitempty"`
+
+	// MessageSystemAttributeNames supersedes the deprecated AttributeNames.
+	MessageSystemAttributeNames []string `json:"MessageSystemAttributeNames,omitempty"`
 }
 
 // ReceiveMessageResponse is the response for ReceiveMessage.
