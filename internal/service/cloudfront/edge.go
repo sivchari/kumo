@@ -65,19 +65,10 @@ func (e *cacheEntry) age(now time.Time) time.Duration {
 type edgeCache struct {
 	mu      sync.Mutex
 	entries map[string]map[string][]*cacheEntry // distId → base → variants
-	now     func() time.Time
 }
 
 func newEdgeCache() *edgeCache {
-	return &edgeCache{entries: make(map[string]map[string][]*cacheEntry), now: time.Now}
-}
-
-func (c *edgeCache) currentTime() time.Time {
-	if c.now == nil {
-		return time.Now()
-	}
-
-	return c.now()
+	return &edgeCache{entries: make(map[string]map[string][]*cacheEntry)}
 }
 
 // lookup finds a variant whose Vary'd header values match those on the
@@ -367,7 +358,7 @@ func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, dist
 		return false
 	}
 
-	age := entry.age(s.edgeCache.currentTime())
+	age := entry.age(time.Now())
 	serverForcesRevalidate := cache.MustRevalidate(entry.Header) && !entry.ErrorResponse
 	clientDecision := cache.EvaluateClient(clientCC, age, entry.TTL)
 
@@ -434,7 +425,7 @@ func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request,
 		}
 
 		if upstream.StatusCode == http.StatusNotModified {
-			s.edgeCache.store(distID, base, refreshedEntry(entry, upstream.Header, cfg, s.edgeCache.currentTime(), dist))
+			s.edgeCache.store(distID, base, refreshedEntry(entry, upstream.Header, cfg, time.Now(), dist))
 
 			return
 		}
@@ -486,7 +477,7 @@ func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, bas
 
 	if upstream.StatusCode == http.StatusNotModified {
 		// Refresh: keep the cached body, update headers + reset TTL.
-		refreshed := refreshedEntry(entry, upstream.Header, cfg, s.edgeCache.currentTime(), dist)
+		refreshed := refreshedEntry(entry, upstream.Header, cfg, time.Now(), dist)
 		s.edgeCache.store(distID, base, refreshed)
 
 		serveFromCache(w, r, refreshed, 0)
@@ -1062,7 +1053,7 @@ func storeIfCacheable(c *edgeCache, distID, base string, r *http.Request, resp *
 		return
 	}
 
-	now := c.currentTime()
+	now := time.Now()
 	ttl := cache.EffectiveTTL(resp.Header, cfg, now)
 
 	if ttl == 0 {
@@ -1074,7 +1065,7 @@ func storeIfCacheable(c *edgeCache, distID, base string, r *http.Request, resp *
 
 func storeEdgeResponse(c *edgeCache, distID, base string, r *http.Request, resp *originResponse, cfg cache.DistributionConfig, dist *Distribution) {
 	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < 600 {
-		now := c.currentTime()
+		now := time.Now()
 		ttl, cacheable := errorResponseCacheTTL(dist, resp.StatusCode, resp.Header, cfg, now)
 
 		if !cacheable || ttl == 0 || cache.VaryDisablesCache(resp.Header) {
@@ -1099,7 +1090,7 @@ func storeIfCacheableWithMinimumTTL(c *edgeCache, distID, base string, r *http.R
 		return
 	}
 
-	now := c.currentTime()
+	now := time.Now()
 	ttl := cache.EffectiveTTL(resp.Header, cfg, now)
 
 	if minimumTTL > ttl {
