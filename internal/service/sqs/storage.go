@@ -37,7 +37,7 @@ type Storage interface {
 	ListQueueTags(ctx context.Context, queueURL string) (map[string]string, error)
 	TagQueue(ctx context.Context, queueURL string, tags map[string]string) error
 	UntagQueue(ctx context.Context, queueURL string, tagKeys []string) error
-	SendMessage(ctx context.Context, queueURL, body string, delaySeconds int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID string) (*Message, error)
+	SendMessage(ctx context.Context, queueURL, body string, delaySeconds int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID string, opts ...SendOption) (*Message, error)
 	ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int) ([]*Message, error)
 	DeleteMessage(ctx context.Context, queueURL, receiptHandle string) error
 	ChangeMessageVisibility(ctx context.Context, queueURL, receiptHandle string, visibilityTimeout int) error
@@ -66,6 +66,13 @@ const (
 	errCodeInvalidParameterValue = "InvalidParameterValue"
 	errCodeInvalidAttributeValue = "InvalidAttributeValue"
 	errCodeMissingParameter      = "MissingParameter"
+)
+
+// systemAttributeAWSTraceHeader is the only message system attribute SQS
+// supports, and dataTypeString the only type it accepts for it.
+const (
+	systemAttributeAWSTraceHeader = "AWSTraceHeader"
+	dataTypeString                = "String"
 )
 
 // Bounds SQS accepts for WaitTimeSeconds and ReceiveMessageWaitTimeSeconds.
@@ -550,8 +557,59 @@ func (qd *QueueData) updateFIFOCache(dedupID, messageID string) {
 	qd.DeduplicationCache[dedupID] = entry
 }
 
+// SendOption configures optional parameters of Storage.SendMessage.
+type SendOption func(*sendOptions)
+
+type sendOptions struct {
+	systemAttributes map[string]MessageSystemAttributeValue
+}
+
+// WithMessageSystemAttributes attaches message system attributes to the message.
+func WithMessageSystemAttributes(attrs map[string]MessageSystemAttributeValue) SendOption {
+	return func(o *sendOptions) { o.systemAttributes = attrs }
+}
+
+// validateMessageSystemAttributes checks the system attributes of a send request.
+//
+// AWS documents AWSTraceHeader as the only supported system attribute, with the
+// String type and a non-empty value, but not the error code for a violation.
+// InvalidParameterValue is an assumption (ElasticMQ reports the same code).
+// The trace header format is not validated because AWS does not document the
+// error for a malformed value.
+func validateMessageSystemAttributes(attrs map[string]MessageSystemAttributeValue) error {
+	for _, name := range slices.Sorted(maps.Keys(attrs)) {
+		attr := attrs[name]
+
+		switch {
+		case name == "":
+			return invalidSystemAttribute("Message system attribute name must not be empty.")
+		case name != systemAttributeAWSTraceHeader:
+			return invalidSystemAttribute(fmt.Sprintf("Message system attribute name %q is not supported. The only supported message system attribute is %s.", name, systemAttributeAWSTraceHeader))
+		case attr.DataType != dataTypeString:
+			return invalidSystemAttribute(fmt.Sprintf("Message system attribute %q must have the data type %s.", name, dataTypeString))
+		case attr.StringValue == "":
+			return invalidSystemAttribute(fmt.Sprintf("Message system attribute %q must not have an empty value.", name))
+		}
+	}
+
+	return nil
+}
+
+func invalidSystemAttribute(msg string) error {
+	return &QueueError{Code: errCodeInvalidParameterValue, Message: msg}
+}
+
 // SendMessage sends a message to a queue.
-func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, delaySeconds int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID string) (*Message, error) {
+func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, delaySeconds int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID string, opts ...SendOption) (*Message, error) {
+	var o sendOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	if err := validateMessageSystemAttributes(o.systemAttributes); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -584,6 +642,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	}
 
 	msg := buildMessage(body, now, delay, messageAttributes, messageGroupID, messageDeduplicationID, sequenceNumber)
+	applySystemAttributes(msg, o.systemAttributes)
 
 	if qd.Queue.FifoQueue {
 		qd.updateFIFOCache(dedupID, msg.MessageID)
@@ -596,6 +655,27 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	s.saveLocked()
 
 	return msg, nil
+}
+
+// applySystemAttributes records the sender's system attributes on msg and
+// exposes AWSTraceHeader through Attributes, which is where ReceiveMessage
+// returns system attributes from.
+func applySystemAttributes(msg *Message, attrs map[string]MessageSystemAttributeValue) {
+	if len(attrs) == 0 {
+		return
+	}
+
+	msg.MessageSystemAttributes = attrs
+
+	if trace, ok := attrs[systemAttributeAWSTraceHeader]; ok {
+		msg.Attributes[systemAttributeAWSTraceHeader] = trace.StringValue
+	}
+}
+
+// md5OfMessageSystemAttributes returns the MD5 of the message system
+// attributes, which SQS computes the same way as for message attributes.
+func md5OfMessageSystemAttributes(attrs map[string]MessageSystemAttributeValue) string {
+	return md5OfMessageAttributes(attrs)
 }
 
 // md5OfMessageAttributes returns the MD5 of the message attributes as SQS
@@ -1133,6 +1213,8 @@ func (s *MemoryStorage) moveToDeadLetterQueue(dlqArn string, msg *Message) {
 				SentTimestamp:     msg.SentTimestamp,
 				VisibleAt:         time.Now(),
 				ReceiveCount:      0,
+
+				MessageSystemAttributes: msg.MessageSystemAttributes,
 			}
 
 			qd.Messages = append(qd.Messages, dlqMsg)
