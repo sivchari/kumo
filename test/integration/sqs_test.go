@@ -387,6 +387,123 @@ func TestSQS_FIFOQueue_CreateAndSendMessage(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("MessageId", "MD5OfMessageBody", "SequenceNumber", "ResultMetadata")).Assert(t.Name(), sendOutput)
 }
 
+func TestSQS_FIFOQueue_ReceiveSystemAttributes(t *testing.T) {
+	client := newSQSClient(t)
+	ctx := t.Context()
+	queueName := "test-queue-fifo-recv-attrs.fifo"
+
+	createOutput, err := client.CreateQueue(ctx, &sqs.CreateQueueInput{
+		QueueName: aws.String(queueName),
+		Attributes: map[string]string{
+			"FifoQueue":                 "true",
+			"ContentBasedDeduplication": "true",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{
+			QueueUrl: createOutput.QueueUrl,
+		})
+	})
+
+	// One message carries an explicit deduplication ID and the other relies on
+	// content-based deduplication, so both effective IDs are reported.
+	_, err = client.SendMessage(ctx, &sqs.SendMessageInput{
+		QueueUrl:               createOutput.QueueUrl,
+		MessageBody:            aws.String("explicit dedup"),
+		MessageGroupId:         aws.String("group1"),
+		MessageDeduplicationId: aws.String("dedup-explicit"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.SendMessage(ctx, &sqs.SendMessageInput{
+		QueueUrl:       createOutput.QueueUrl,
+		MessageBody:    aws.String("content based dedup"),
+		MessageGroupId: aws.String("group2"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recvOutput, err := client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+		QueueUrl:                    createOutput.QueueUrl,
+		MaxNumberOfMessages:         10,
+		MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameAll},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(recvOutput.Messages) != 2 {
+		t.Fatalf("expected 2 messages, got %d", len(recvOutput.Messages))
+	}
+
+	attributes := make([]map[string]string, 0, len(recvOutput.Messages))
+	for _, m := range recvOutput.Messages {
+		attributes = append(attributes, m.Attributes)
+	}
+
+	golden.New(t, golden.WithIgnoreFields(
+		"SentTimestamp", "ApproximateFirstReceiveTimestamp", "SequenceNumber",
+	)).Assert(t.Name(), attributes)
+}
+
+func TestSQS_FIFOQueue_ReceiveSelectedSystemAttributes(t *testing.T) {
+	client := newSQSClient(t)
+	ctx := t.Context()
+	queueName := "test-queue-fifo-recv-selected.fifo"
+
+	createOutput, err := client.CreateQueue(ctx, &sqs.CreateQueueInput{
+		QueueName: aws.String(queueName),
+		Attributes: map[string]string{
+			"FifoQueue": "true",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{
+			QueueUrl: createOutput.QueueUrl,
+		})
+	})
+
+	_, err = client.SendMessage(ctx, &sqs.SendMessageInput{
+		QueueUrl:               createOutput.QueueUrl,
+		MessageBody:            aws.String("selected attributes"),
+		MessageGroupId:         aws.String("group1"),
+		MessageDeduplicationId: aws.String("dedup1"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the requested names come back; SenderId and the dedup ID stay out.
+	recvOutput, err := client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+		QueueUrl:            createOutput.QueueUrl,
+		MaxNumberOfMessages: 1,
+		MessageSystemAttributeNames: []types.MessageSystemAttributeName{
+			types.MessageSystemAttributeNameMessageGroupId,
+			types.MessageSystemAttributeNameSequenceNumber,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(recvOutput.Messages) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(recvOutput.Messages))
+	}
+
+	golden.New(t, golden.WithIgnoreFields("SequenceNumber")).Assert(t.Name(), recvOutput.Messages[0].Attributes)
+}
+
 func TestSQS_FIFOQueue_GetAttributes(t *testing.T) {
 	client := newSQSClient(t)
 	ctx := t.Context()
@@ -996,8 +1113,9 @@ func TestSQS_VisibilityTimeoutDLQRedrive(t *testing.T) {
 		}
 
 		recvDLQ, err = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-			QueueUrl:            dlqOutput.QueueUrl,
-			MaxNumberOfMessages: 1,
+			QueueUrl:                    dlqOutput.QueueUrl,
+			MaxNumberOfMessages:         1,
+			MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameAll},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1010,6 +1128,10 @@ func TestSQS_VisibilityTimeoutDLQRedrive(t *testing.T) {
 	if dlqBody != "dlq-redrive-test" {
 		t.Fatalf("expected DLQ body %q, got %q", "dlq-redrive-test", dlqBody)
 	}
+
+	// The DLQ copy names the queue it was moved from; the timestamps depend on
+	// when the test ran, everything else is fixed.
+	golden.New(t, golden.WithIgnoreFields("SentTimestamp", "ApproximateFirstReceiveTimestamp")).Assert(t.Name()+"_dlq_attributes", recvDLQ.Messages[0].Attributes)
 
 	// Clean up DLQ message.
 	_, err = client.DeleteMessage(ctx, &sqs.DeleteMessageInput{

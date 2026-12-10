@@ -393,7 +393,6 @@ func convertMessagesToResponse(messages []*Message, filter *attributeFilter) []M
 			Body:                   msg.Body,
 			Attributes:             filter.systemAttributes(msg.Attributes),
 			MessageAttributes:      messageAttributes,
-			SequenceNumber:         msg.SequenceNumber,
 		}
 	}
 
