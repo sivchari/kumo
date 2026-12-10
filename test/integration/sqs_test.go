@@ -1330,3 +1330,143 @@ func TestSQS_QueueURLMatchesEndpoint(t *testing.T) {
 		t.Errorf("ListQueues QueueUrl = %q, want %q", got, want)
 	}
 }
+
+const sqsTestTraceHeader = "Root=1-5759e988-bd862e3fe1be46a994272793;Parent=53995c3f42cd8ad8;Sampled=1"
+
+func sqsTraceHeaderAttributes() map[string]types.MessageSystemAttributeValue {
+	return map[string]types.MessageSystemAttributeValue{
+		string(types.MessageSystemAttributeNameForSendsAWSTraceHeader): {
+			DataType:    aws.String("String"),
+			StringValue: aws.String(sqsTestTraceHeader),
+		},
+	}
+}
+
+func newSQSTestQueue(t *testing.T, client *sqs.Client, name string) *string {
+	t.Helper()
+
+	createOutput, err := client.CreateQueue(t.Context(), &sqs.CreateQueueInput{QueueName: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{QueueUrl: createOutput.QueueUrl})
+	})
+
+	return createOutput.QueueUrl
+}
+
+func TestSQS_SendMessage_SystemAttributes(t *testing.T) {
+	client := newSQSClient(t)
+	ctx := t.Context()
+	queueURL := newSQSTestQueue(t, client, "test-queue-system-attributes")
+
+	// The SDK verifies MD5OfMessageSystemAttributes against its own checksum, so
+	// a successful send also proves the algorithm matches AWS.
+	sendOutput, err := client.SendMessage(ctx, &sqs.SendMessageInput{
+		QueueUrl:                queueURL,
+		MessageBody:             aws.String("traced message"),
+		MessageSystemAttributes: sqsTraceHeaderAttributes(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("MessageId", "MD5OfMessageBody", "ResultMetadata")).Assert(t.Name()+"_send", sendOutput)
+
+	receiveOutput, err := client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+		QueueUrl:                    queueURL,
+		MaxNumberOfMessages:         1,
+		MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameAWSTraceHeader},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(receiveOutput.Messages) != 1 {
+		t.Fatalf("ReceiveMessage returned %d messages, want 1", len(receiveOutput.Messages))
+	}
+
+	msg := receiveOutput.Messages[0]
+
+	// Only the trace header is compared so the other system attributes, which
+	// depend on the requested names, do not tie this golden to filtering.
+	golden.New(t).Assert(t.Name()+"_receive", map[string]string{
+		"Body":           aws.ToString(msg.Body),
+		"AWSTraceHeader": msg.Attributes[string(types.MessageSystemAttributeNameAWSTraceHeader)],
+	})
+}
+
+func TestSQS_SendMessageBatch_SystemAttributes(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSTestQueue(t, client, "test-queue-batch-system-attributes")
+
+	batchOutput, err := client.SendMessageBatch(t.Context(), &sqs.SendMessageBatchInput{
+		QueueUrl: queueURL,
+		Entries: []types.SendMessageBatchRequestEntry{
+			{
+				Id:                      aws.String("traced"),
+				MessageBody:             aws.String("traced batch message"),
+				MessageSystemAttributes: sqsTraceHeaderAttributes(),
+			},
+			{
+				Id:          aws.String("plain"),
+				MessageBody: aws.String("plain batch message"),
+			},
+			{
+				Id:          aws.String("unsupported"),
+				MessageBody: aws.String("unsupported system attribute"),
+				MessageSystemAttributes: map[string]types.MessageSystemAttributeValue{
+					"NotSupported": {DataType: aws.String("String"), StringValue: aws.String("v")},
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("MessageId", "MD5OfMessageBody", "ResultMetadata")).Assert(t.Name(), batchOutput)
+}
+
+func TestSQS_SendMessage_InvalidSystemAttributes(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSTestQueue(t, client, "test-queue-invalid-system-attributes")
+
+	tests := []struct {
+		name  string
+		attrs map[string]types.MessageSystemAttributeValue
+	}{
+		{
+			name:  "unsupported_name",
+			attrs: map[string]types.MessageSystemAttributeValue{"NotSupported": {DataType: aws.String("String"), StringValue: aws.String("v")}},
+		},
+		{
+			name:  "binary_type",
+			attrs: map[string]types.MessageSystemAttributeValue{"AWSTraceHeader": {DataType: aws.String("Binary"), BinaryValue: []byte("v")}},
+		},
+		{
+			name:  "empty_value",
+			attrs: map[string]types.MessageSystemAttributeValue{"AWSTraceHeader": {DataType: aws.String("String"), StringValue: aws.String("")}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
+				QueueUrl:                queueURL,
+				MessageBody:             aws.String("body"),
+				MessageSystemAttributes: tt.attrs,
+			})
+
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("expected an API error, got %v", err)
+			}
+
+			golden.New(t).Assert(t.Name(), map[string]string{
+				"Code":    apiErr.ErrorCode(),
+				"Message": apiErr.ErrorMessage(),
+			})
+		})
+	}
+}

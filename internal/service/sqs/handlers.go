@@ -218,7 +218,7 @@ func (s *Service) SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg, err := s.storage.SendMessage(r.Context(), req.QueueURL, req.MessageBody, req.DelaySeconds, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID)
+	msg, err := s.storage.SendMessage(r.Context(), req.QueueURL, req.MessageBody, req.DelaySeconds, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID, WithMessageSystemAttributes(req.MessageSystemAttributes))
 	if err != nil {
 		var qErr *QueueError
 		if errors.As(err, &qErr) {
@@ -233,10 +233,11 @@ func (s *Service) SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSONResponse(w, SendMessageResponse{
-		MessageID:              msg.MessageID,
-		MD5OfMessageBody:       msg.MD5OfBody,
-		MD5OfMessageAttributes: md5OfMessageAttributes(msg.MessageAttributes),
-		SequenceNumber:         msg.SequenceNumber,
+		MessageID:                    msg.MessageID,
+		MD5OfMessageBody:             msg.MD5OfBody,
+		MD5OfMessageAttributes:       md5OfMessageAttributes(msg.MessageAttributes),
+		MD5OfMessageSystemAttributes: md5OfMessageSystemAttributes(msg.MessageSystemAttributes),
+		SequenceNumber:               msg.SequenceNumber,
 	})
 }
 
@@ -295,7 +296,7 @@ func (s *Service) processBatchEntries(ctx context.Context, queueURL string, entr
 			continue
 		}
 
-		msg, err := s.storage.SendMessage(ctx, queueURL, entry.MessageBody, entry.DelaySeconds, entry.MessageAttributes, entry.MessageGroupID, entry.MessageDeduplicationID)
+		msg, err := s.storage.SendMessage(ctx, queueURL, entry.MessageBody, entry.DelaySeconds, entry.MessageAttributes, entry.MessageGroupID, entry.MessageDeduplicationID, WithMessageSystemAttributes(entry.MessageSystemAttributes))
 		if err != nil {
 			resp.Failed = append(resp.Failed, s.batchEntryError(entry.ID, err))
 
@@ -303,11 +304,12 @@ func (s *Service) processBatchEntries(ctx context.Context, queueURL string, entr
 		}
 
 		resp.Successful = append(resp.Successful, SendMessageBatchResultEntry{
-			ID:                     entry.ID,
-			MessageID:              msg.MessageID,
-			MD5OfMessageBody:       msg.MD5OfBody,
-			MD5OfMessageAttributes: md5OfMessageAttributes(msg.MessageAttributes),
-			SequenceNumber:         msg.SequenceNumber,
+			ID:                           entry.ID,
+			MessageID:                    msg.MessageID,
+			MD5OfMessageBody:             msg.MD5OfBody,
+			MD5OfMessageAttributes:       md5OfMessageAttributes(msg.MessageAttributes),
+			MD5OfMessageSystemAttributes: md5OfMessageSystemAttributes(msg.MessageSystemAttributes),
+			SequenceNumber:               msg.SequenceNumber,
 		})
 	}
 

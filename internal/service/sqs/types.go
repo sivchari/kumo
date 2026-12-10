@@ -40,6 +40,11 @@ type Message struct {
 	MessageGroupID         string
 	MessageDeduplicationID string
 	SequenceNumber         string
+
+	// MessageSystemAttributes holds the system attributes the sender supplied
+	// (only AWSTraceHeader today); they are kept to compute the checksum and to
+	// carry them to a dead letter queue.
+	MessageSystemAttributes map[string]MessageSystemAttributeValue
 }
 
 // MessageAttributeValue represents a message attribute.
@@ -48,6 +53,10 @@ type MessageAttributeValue struct {
 	StringValue string `json:"StringValue,omitempty"`
 	BinaryValue []byte `json:"BinaryValue,omitempty"`
 }
+
+// MessageSystemAttributeValue represents a message system attribute. It has the
+// same wire shape as MessageAttributeValue, so the two share the checksum code.
+type MessageSystemAttributeValue = MessageAttributeValue
 
 // JSON Request/Response Types for AWS JSON 1.0 Protocol
 // AWS SQS API uses PascalCase for JSON field names.
@@ -123,6 +132,8 @@ type SendMessageRequest struct {
 	MessageAttributes      map[string]MessageAttributeValue `json:"MessageAttributes,omitempty"`
 	MessageDeduplicationID string                           `json:"MessageDeduplicationId,omitempty"`
 	MessageGroupID         string                           `json:"MessageGroupId,omitempty"`
+
+	MessageSystemAttributes map[string]MessageSystemAttributeValue `json:"MessageSystemAttributes,omitempty"`
 }
 
 // SendMessageResponse is the response for SendMessage.
@@ -148,6 +159,8 @@ type SendMessageBatchRequestEntry struct {
 	MessageAttributes      map[string]MessageAttributeValue `json:"MessageAttributes,omitempty"`
 	MessageDeduplicationID string                           `json:"MessageDeduplicationId,omitempty"`
 	MessageGroupID         string                           `json:"MessageGroupId,omitempty"`
+
+	MessageSystemAttributes map[string]MessageSystemAttributeValue `json:"MessageSystemAttributes,omitempty"`
 }
 
 // SendMessageBatchResponse is the response for SendMessageBatch.
@@ -158,11 +171,12 @@ type SendMessageBatchResponse struct {
 
 // SendMessageBatchResultEntry is a successful entry in a SendMessageBatch response.
 type SendMessageBatchResultEntry struct {
-	ID                     string `json:"Id"`
-	MessageID              string `json:"MessageId"`
-	MD5OfMessageBody       string `json:"MD5OfMessageBody"`
-	MD5OfMessageAttributes string `json:"MD5OfMessageAttributes,omitempty"`
-	SequenceNumber         string `json:"SequenceNumber,omitempty"`
+	ID                           string `json:"Id"`
+	MessageID                    string `json:"MessageId"`
+	MD5OfMessageBody             string `json:"MD5OfMessageBody"`
+	MD5OfMessageAttributes       string `json:"MD5OfMessageAttributes,omitempty"`
+	MD5OfMessageSystemAttributes string `json:"MD5OfMessageSystemAttributes,omitempty"`
+	SequenceNumber               string `json:"SequenceNumber,omitempty"`
 }
 
 // BatchResultErrorEntry is a failed entry in a batch response.
