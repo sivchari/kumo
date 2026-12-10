@@ -1474,24 +1474,30 @@ func (m *MemoryStorage) applyUpdateExpression(item Item, updateExpr string, expr
 	}
 
 	// Work on a copy so that a clause that fails halfway leaves the stored item
-	// as it was.
+	// as it was. SET operands read from a second copy, the item before the
+	// update.
+	source := m.copyItem(item)
 	item = m.copyItem(item)
 
 	for _, clause := range clauses {
-		body := resolveUpdateNames(clause.body, exprNames)
+		actions, err := parseUpdateActions(clause, exprNames)
+		if err != nil {
+			return nil, err
+		}
 
 		switch clause.action {
 		case updateActionSet:
-			item, err = applySetClause(item, body, exprValues)
-			if err != nil {
-				return nil, err
-			}
+			err = applySetActions(item, source, actions, exprValues)
 		case updateActionAdd:
-			item = applyAddClause(item, body, exprValues)
+			err = applyAddActions(item, actions, exprValues)
 		case updateActionDel:
-			item = applyDeleteClause(item, body, exprValues)
+			err = applyDeleteActions(item, actions, exprValues)
 		case updateActionRem:
-			item = applyRemoveClause(item, body)
+			applyRemoveActions(item, actions)
+		}
+
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -1524,10 +1530,13 @@ func validateUpdateExpressionDoesNotTouchKeys(updateExpr string, exprNames map[s
 	}
 
 	for _, clause := range clauses {
-		clause.body = resolveUpdateNames(clause.body, exprNames)
+		actions, err := parseUpdateActions(clause, exprNames)
+		if err != nil {
+			return err
+		}
 
-		for _, path := range updatedAttributePaths(clause) {
-			attrName := topLevelAttribute(path)
+		for _, action := range actions {
+			attrName := action.path[0].name
 			if _, ok := keyNames[attrName]; ok {
 				return &TableError{
 					Code:    errCodeValidation,
@@ -1538,162 +1547,6 @@ func validateUpdateExpressionDoesNotTouchKeys(updateExpr string, exprNames map[s
 	}
 
 	return nil
-}
-
-func updatedAttributePaths(clause updateClause) []string {
-	switch clause.action {
-	case updateActionSet:
-		assignments := splitAssignments(clause.body)
-		paths := make([]string, 0, len(assignments))
-
-		for _, assignment := range assignments {
-			parts := strings.SplitN(strings.TrimSpace(assignment), "=", 2)
-			if len(parts) == 2 {
-				paths = append(paths, parts[0])
-			}
-		}
-
-		return paths
-	case updateActionAdd, updateActionDel:
-		actions := strings.Split(clause.body, ",")
-		paths := make([]string, 0, len(actions))
-
-		for _, action := range actions {
-			fields := strings.Fields(strings.TrimSpace(action))
-			if len(fields) > 0 {
-				paths = append(paths, fields[0])
-			}
-		}
-
-		return paths
-	case updateActionRem:
-		return strings.Split(clause.body, ",")
-	default:
-		return nil
-	}
-}
-
-func topLevelAttribute(path string) string {
-	path = strings.TrimSpace(path)
-	if idx := strings.IndexAny(path, ".["); idx >= 0 {
-		return strings.TrimSpace(path[:idx])
-	}
-
-	return path
-}
-
-// applySetClause handles SET attr = :val, SET attr = if_not_exists(attr, :val)
-// and SET attr = list_append(a, b). It returns a ValidationException when a
-// list_append operand cannot be evaluated.
-func applySetClause(item Item, clause string, exprValues map[string]AttributeValue) (Item, error) {
-	assignments := splitAssignments(clause)
-	for _, assignment := range assignments {
-		parts := strings.SplitN(strings.TrimSpace(assignment), "=", 2)
-		if len(parts) != 2 {
-			continue
-		}
-
-		attrName := strings.TrimSpace(parts[0])
-		valueExpr := strings.TrimSpace(parts[1])
-
-		// Handle if_not_exists(attr, :val) — but only if not combined with arithmetic.
-		if strings.HasPrefix(valueExpr, "if_not_exists(") && !containsArithmeticOp(valueExpr) {
-			applyIfNotExists(item, attrName, valueExpr, exprValues)
-
-			continue
-		}
-
-		if strings.HasPrefix(valueExpr, funcListAppend+"(") && strings.HasSuffix(valueExpr, ")") {
-			val, err := evaluateListAppend(item, valueExpr, exprValues)
-			if err != nil {
-				return nil, err
-			}
-
-			item[attrName] = val
-
-			continue
-		}
-
-		// Handle arithmetic: path + :val, path - :val, if_not_exists(...) + :val
-		if val, ok := evaluateSetArithmetic(item, valueExpr, exprValues); ok {
-			item[attrName] = val
-
-			continue
-		}
-
-		if val, ok := exprValues[valueExpr]; ok {
-			item[attrName] = val
-		}
-	}
-
-	return item, nil
-}
-
-// evaluateListAppend evaluates list_append(a, b), where a and b are paths,
-// placeholders or if_not_exists(...). Like DynamoDB it rejects, with a
-// ValidationException, an operand that does not exist in the item and an
-// operand that is not a list.
-func evaluateListAppend(item Item, expr string, exprValues map[string]AttributeValue) (AttributeValue, error) {
-	inner := strings.TrimSuffix(strings.TrimPrefix(expr, funcListAppend+"("), ")")
-
-	args := splitAssignments(inner)
-	if len(args) != 2 {
-		return AttributeValue{}, newValidationException(fmt.Sprintf(
-			"%sIncorrect number of operands for operator or function; operator or function: %s, number of operands: %d",
-			updateExpressionPrefix, funcListAppend, len(args)))
-	}
-
-	var list []*AttributeValue
-
-	for _, arg := range args {
-		val, err := resolveListAppendOperand(item, strings.TrimSpace(arg), exprValues)
-		if err != nil {
-			return AttributeValue{}, err
-		}
-
-		if val.L == nil {
-			return AttributeValue{}, newValidationException(fmt.Sprintf(
-				"%sIncorrect operand type for operator or function; operator or function: %s, operand type: %s",
-				updateExpressionPrefix, funcListAppend, attributeTypeDescriptor(&val)))
-		}
-
-		list = append(list, val.L...)
-	}
-
-	if list == nil {
-		list = []*AttributeValue{}
-	}
-
-	return AttributeValue{L: list}, nil
-}
-
-// resolveListAppendOperand resolves one list_append operand to its value. A
-// path that is absent from the item, or a value placeholder that was not
-// supplied, is a ValidationException.
-func resolveListAppendOperand(item Item, token string, exprValues map[string]AttributeValue) (AttributeValue, error) {
-	if strings.HasPrefix(token, "if_not_exists(") {
-		path, def, ok := splitIfNotExists(token)
-		if !ok {
-			return AttributeValue{}, newValidationException(updateExpressionPrefix + "Syntax error; token: " + token)
-		}
-
-		if val, found := resolveItemPath(item, path); found {
-			return val, nil
-		}
-
-		return lookupValuePlaceholder(def, exprValues)
-	}
-
-	if strings.HasPrefix(token, ":") {
-		return lookupValuePlaceholder(token, exprValues)
-	}
-
-	val, found := resolveItemPath(item, token)
-	if !found {
-		return AttributeValue{}, newValidationException(msgMissingAttribute)
-	}
-
-	return val, nil
 }
 
 // lookupValuePlaceholder returns the expression attribute value for name.
@@ -1707,18 +1560,6 @@ func lookupValuePlaceholder(name string, exprValues map[string]AttributeValue) (
 	return val, nil
 }
 
-// splitIfNotExists splits if_not_exists(path, default) into its two arguments.
-func splitIfNotExists(token string) (path, def string, ok bool) {
-	inner := strings.TrimSuffix(strings.TrimPrefix(token, "if_not_exists("), ")")
-
-	path, def, ok = strings.Cut(inner, ",")
-	if !ok {
-		return "", "", false
-	}
-
-	return strings.TrimSpace(path), strings.TrimSpace(def), true
-}
-
 // attributeTypeDescriptor returns the DynamoDB type descriptor (S, N, M, ...)
 // of av, or "" when av has no type set.
 func attributeTypeDescriptor(av *AttributeValue) string {
@@ -1729,186 +1570,6 @@ func attributeTypeDescriptor(av *AttributeValue) string {
 	}
 
 	return ""
-}
-
-// splitAssignments splits a SET clause into individual assignments, respecting parentheses.
-func splitAssignments(clause string) []string {
-	var result []string
-
-	depth := 0
-	start := 0
-
-	for i, ch := range clause {
-		switch ch {
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case ',':
-			if depth == 0 {
-				result = append(result, clause[start:i])
-				start = i + 1
-			}
-		}
-	}
-
-	result = append(result, clause[start:])
-
-	return result
-}
-
-// containsArithmeticOp checks if expression contains + or - operators outside of parentheses.
-func containsArithmeticOp(expr string) bool {
-	depth := 0
-
-	for i, ch := range expr {
-		switch ch {
-		case '(':
-			depth++
-		case ')':
-			depth--
-		case '+', '-':
-			if depth == 0 && i > 0 && expr[i-1] == ' ' {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// evaluateSetArithmetic handles "path + :val" and "path - :val" expressions.
-func evaluateSetArithmetic(item Item, expr string, exprValues map[string]AttributeValue) (AttributeValue, bool) {
-	for _, op := range []string{" + ", " - "} {
-		idx := strings.Index(expr, op)
-		if idx == -1 {
-			continue
-		}
-
-		leftToken := strings.TrimSpace(expr[:idx])
-		rightToken := strings.TrimSpace(expr[idx+len(op):])
-
-		left := resolveSetOperand(item, leftToken, exprValues)
-		right := resolveSetOperand(item, rightToken, exprValues)
-
-		if left.N == nil || right.N == nil {
-			return AttributeValue{}, false
-		}
-
-		leftNum, okLeft := parseNumber(*left.N)
-		rightNum, okRight := parseNumber(*right.N)
-
-		if !okLeft || !okRight {
-			return AttributeValue{}, false
-		}
-
-		result := new(big.Rat)
-		if op == " + " {
-			result.Add(leftNum, rightNum)
-		} else {
-			result.Sub(leftNum, rightNum)
-		}
-
-		resultStr := formatNumber(result)
-
-		return AttributeValue{N: &resultStr}, true
-	}
-
-	return AttributeValue{}, false
-}
-
-// resolveSetOperand resolves a token to an AttributeValue for SET expressions.
-// Supports: :placeholder, path, and if_not_exists(path, :default).
-func resolveSetOperand(item Item, token string, exprValues map[string]AttributeValue) AttributeValue {
-	if strings.HasPrefix(token, "if_not_exists(") {
-		return resolveIfNotExists(item, token, exprValues)
-	}
-
-	if strings.HasPrefix(token, ":") {
-		if val, ok := exprValues[token]; ok {
-			return val
-		}
-
-		return AttributeValue{}
-	}
-
-	if val, ok := item[token]; ok {
-		return val
-	}
-
-	return AttributeValue{}
-}
-
-// resolveIfNotExists evaluates if_not_exists(path, :default) and returns the resolved value.
-func resolveIfNotExists(item Item, token string, exprValues map[string]AttributeValue) AttributeValue {
-	inner := strings.TrimPrefix(token, "if_not_exists(")
-	inner = strings.TrimSuffix(inner, ")")
-
-	parts := strings.SplitN(inner, ",", 2)
-	if len(parts) != 2 {
-		return AttributeValue{}
-	}
-
-	path := strings.TrimSpace(parts[0])
-	defaultPlaceholder := strings.TrimSpace(parts[1])
-
-	if val, ok := item[path]; ok {
-		return val
-	}
-
-	if val, ok := exprValues[defaultPlaceholder]; ok {
-		return val
-	}
-
-	return AttributeValue{}
-}
-
-// applyIfNotExists handles the if_not_exists(attr, :val) function within a SET clause.
-func applyIfNotExists(item Item, attrName, valueExpr string, exprValues map[string]AttributeValue) {
-	inner := strings.TrimPrefix(valueExpr, "if_not_exists(")
-	inner = strings.TrimSuffix(inner, ")")
-
-	ifParts := strings.SplitN(inner, ",", 2)
-	if len(ifParts) != 2 {
-		return
-	}
-
-	checkAttr := strings.TrimSpace(ifParts[0])
-	if _, exists := item[checkAttr]; exists {
-		return
-	}
-
-	defaultPlaceholder := strings.TrimSpace(ifParts[1])
-
-	if val, ok := exprValues[defaultPlaceholder]; ok {
-		item[attrName] = val
-	}
-}
-
-// applyAddClause handles ADD attr :val.
-// For numbers: atomically increments the value.
-// For sets (SS, NS, BS): adds elements to the set.
-func applyAddClause(item Item, clause string, exprValues map[string]AttributeValue) Item {
-	actions := strings.Split(clause, ",")
-	for _, action := range actions {
-		parts := strings.Fields(strings.TrimSpace(action))
-		if len(parts) != 2 {
-			continue
-		}
-
-		attrName := parts[0]
-		valuePlaceholder := parts[1]
-
-		val, ok := exprValues[valuePlaceholder]
-		if !ok {
-			continue
-		}
-
-		existing, exists := item[attrName]
-		item[attrName] = addAttributeValue(&existing, exists, &val)
-	}
-
-	return item
 }
 
 // addAttributeValue merges a new value into an existing attribute for the ADD operation.
@@ -1947,63 +1608,6 @@ func addAttributeValue(existing *AttributeValue, exists bool, val *AttributeValu
 	default:
 		return *val
 	}
-}
-
-// applyDeleteClause handles DELETE attr :val.
-// Removes elements from a set (SS, NS, BS).
-func applyDeleteClause(item Item, clause string, exprValues map[string]AttributeValue) Item {
-	actions := strings.Split(clause, ",")
-	for _, action := range actions {
-		parts := strings.Fields(strings.TrimSpace(action))
-		if len(parts) != 2 {
-			continue
-		}
-
-		attrName := parts[0]
-		valuePlaceholder := parts[1]
-
-		val, ok := exprValues[valuePlaceholder]
-		if !ok {
-			continue
-		}
-
-		existing, exists := item[attrName]
-		if !exists {
-			continue
-		}
-
-		switch {
-		// DELETE from StringSet
-		case len(val.SS) > 0 && len(existing.SS) > 0:
-			remaining := subtractStringSet(existing.SS, val.SS)
-			if len(remaining) == 0 {
-				delete(item, attrName)
-			} else {
-				item[attrName] = AttributeValue{SS: remaining}
-			}
-
-		// DELETE from NumberSet
-		case len(val.NS) > 0 && len(existing.NS) > 0:
-			remaining := subtractStringSet(existing.NS, val.NS)
-			if len(remaining) == 0 {
-				delete(item, attrName)
-			} else {
-				item[attrName] = AttributeValue{NS: remaining}
-			}
-		}
-	}
-
-	return item
-}
-
-// applyRemoveClause handles REMOVE attr1, attr2, ...
-func applyRemoveClause(item Item, clause string) Item {
-	attrs := strings.Split(clause, ",")
-	for _, attr := range attrs {
-		delete(item, strings.TrimSpace(attr))
-	}
-
-	return item
 }
 
 // addNumbers adds two DynamoDB number strings.
