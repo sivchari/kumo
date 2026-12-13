@@ -65,24 +65,26 @@ func (d *QueryProtocolDispatcher) RegisterAction(action, servicePrefix, serviceI
 
 // ServeHTTP implements http.Handler and dispatches to the appropriate service.
 func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	svcID := parseServiceFromUserAgent(r.Header.Get("User-Agent"))
+
 	if err := r.ParseForm(); err != nil {
-		writeQueryError(w, "InvalidParameterValue", "Failed to parse form data")
+		writeQueryError(w, isEC2Request(svcID, ""), "InvalidParameterValue", "Failed to parse form data")
 
 		return
 	}
+
+	ec2 := isEC2Request(svcID, r.FormValue("Version"))
 
 	action := r.FormValue("Action")
 	if action == "" {
-		writeQueryError(w, "MissingAction", "Action parameter is required")
+		writeQueryError(w, ec2, "MissingAction", "Action parameter is required")
 
 		return
 	}
 
-	svcID := parseServiceFromUserAgent(r.Header.Get("User-Agent"))
-
 	entry, err := d.resolveHandler(svcID, action)
 	if err != nil {
-		writeQueryError(w, err.code, err.message)
+		writeQueryError(w, ec2, err.code, err.message)
 
 		return
 	}
@@ -269,12 +271,15 @@ func assignFormValue(result map[string]any, key string, values []string) {
 // parseFormValue converts a form value string to appropriate JSON type.
 // Numeric strings are converted to numbers for proper JSON unmarshaling.
 func parseFormValue(s string) any {
-	if i, err := strconv.ParseInt(s, 10, 64); err == nil {
+	if i, err := strconv.ParseInt(s, 10, 64); err == nil && strconv.FormatInt(i, 10) == s {
 		return i
 	}
 
-	if b, err := strconv.ParseBool(s); err == nil {
-		return b
+	switch s {
+	case "true":
+		return true
+	case "false":
+		return false
 	}
 
 	return s
@@ -583,15 +588,32 @@ func (e *messageAttributeEntry) attribute() map[string]string {
 	return attr
 }
 
-// writeQueryError writes an AWS Query protocol ErrorResponse. It is written
-// before any service is chosen, so it carries no service namespace.
-func writeQueryError(w http.ResponseWriter, code, message string) {
+const ec2APIVersion = "2016-11-15"
+
+// isEC2Request reports whether a Query request targets EC2.
+func isEC2Request(svcID, version string) bool {
+	return svcID == "ec2" || version == ec2APIVersion
+}
+
+// writeQueryError writes an AWS Query protocol error response, in EC2's
+// shape when ec2 is set.
+func writeQueryError(w http.ResponseWriter, ec2 bool, code, message string) {
 	requestID := uuid.New().String()
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	w.Header().Set("x-amzn-RequestId", requestID)
 	w.WriteHeader(http.StatusBadRequest)
 	_, _ = w.Write([]byte(xml.Header))
+
+	if ec2 {
+		_ = xml.NewEncoder(w).Encode(ec2QueryErrorResponse{
+			Errors:    ec2QueryErrors{Error: ec2QueryError{Code: code, Message: message}},
+			RequestID: requestID,
+		})
+
+		return
+	}
+
 	_ = xml.NewEncoder(w).Encode(queryErrorResponse{
 		Error:     queryError{Type: "Sender", Code: code, Message: message},
 		RequestID: requestID,
@@ -606,6 +628,21 @@ type queryErrorResponse struct {
 
 type queryError struct {
 	Type    string `xml:"Type"`
+	Code    string `xml:"Code"`
+	Message string `xml:"Message"`
+}
+
+type ec2QueryErrorResponse struct {
+	XMLName   xml.Name       `xml:"Response"`
+	Errors    ec2QueryErrors `xml:"Errors"`
+	RequestID string         `xml:"RequestID"`
+}
+
+type ec2QueryErrors struct {
+	Error ec2QueryError `xml:"Error"`
+}
+
+type ec2QueryError struct {
 	Code    string `xml:"Code"`
 	Message string `xml:"Message"`
 }
