@@ -1,9 +1,14 @@
 package cloudwatch
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -499,13 +504,68 @@ func errorFaultType(status int) string {
 // decodeCloudWatchRequest decodes the JSON request body into req, writing the
 // standard CloudWatch decode-failure error and returning false on failure.
 func decodeCloudWatchRequest(w http.ResponseWriter, r *http.Request, req any) bool {
-	if err := service.ReadJSONRequest(r, req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err == nil && len(body) > 0 {
+		if param, found := findNullListEntry(body); found {
+			writeCloudWatchError(w, r, errInvalidParameter, "The parameter "+param+" must not be null.", http.StatusBadRequest)
+
+			return false
+		}
+
+		err = json.Unmarshal(body, req)
+	}
+
+	if err != nil {
 		writeCloudWatchError(w, r, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
 
 		return false
 	}
 
 	return true
+}
+
+// findNullListEntry returns the Query-style name of the first null list
+// entry in a JSON body, such as MetricData.member.1.Dimensions.member.2.
+// JSON clients send such nulls, where Query clients drop them.
+func findNullListEntry(body []byte) (string, bool) {
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return "", false
+	}
+
+	return findNullListEntryIn(v, "")
+}
+
+func findNullListEntryIn(v any, path string) (string, bool) {
+	switch v := v.(type) {
+	case map[string]any:
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			if found, ok := findNullListEntryIn(v[key], joinParamPath(path, key)); ok {
+				return found, true
+			}
+		}
+	case []any:
+		for i, entry := range v {
+			entryPath := joinParamPath(path, "member."+strconv.Itoa(i+1))
+			if entry == nil {
+				return entryPath, true
+			}
+
+			if found, ok := findNullListEntryIn(entry, entryPath); ok {
+				return found, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+func joinParamPath(path, name string) string {
+	if path == "" {
+		return name
+	}
+
+	return path + "." + name
 }
 
 // requireCloudWatchParameter writes the standard CloudWatch MissingParameter
