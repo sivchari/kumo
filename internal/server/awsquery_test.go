@@ -260,41 +260,140 @@ func TestQueryDispatcher_UnknownService(t *testing.T) {
 	}
 }
 
-func TestQueryDispatcher_UnknownAction(t *testing.T) {
+const codeUnknownAction = "UnknownAction"
+
+var dispatcherErrorTests = []struct {
+	name      string
+	userAgent string
+	body      string
+	wantEC2   bool
+	wantCode  string
+}{
+	{
+		name:      "EC2 unknown action",
+		userAgent: "aws-sdk-go-v2/1.36.3 api/ec2#1.0.0 os/linux",
+		body:      "Action=NonExistentAction&Version=2016-11-15",
+		wantEC2:   true,
+		wantCode:  codeUnknownAction,
+	},
+	{
+		name:     "EC2 recognised by Version without a User-Agent",
+		body:     "Action=NonExistentAction&Version=2016-11-15",
+		wantEC2:  true,
+		wantCode: codeUnknownAction,
+	},
+	{
+		name:      "EC2 missing action",
+		userAgent: "aws-sdk-go-v2/1.36.3 api/ec2#1.0.0 os/linux",
+		body:      "Version=2016-11-15",
+		wantEC2:   true,
+		wantCode:  "MissingAction",
+	},
+	{
+		name:      "STS unknown action",
+		userAgent: "aws-sdk-go-v2/1.36.3 api/sts#1.0.0 os/linux",
+		body:      "Action=NonExistentAction&Version=2011-06-15",
+		wantCode:  codeUnknownAction,
+	},
+	{
+		name:      "SNS unknown action",
+		userAgent: "aws-sdk-go-v2/1.36.3 api/sns#1.0.0 os/linux",
+		body:      "Action=NonExistentAction&Version=2010-03-31",
+		wantCode:  codeUnknownAction,
+	},
+	{
+		name:      "RDS unknown action",
+		userAgent: "aws-sdk-go-v2/1.36.3 api/rds#1.0.0 os/linux",
+		body:      "Action=NonExistentAction&Version=2014-10-31",
+		wantCode:  codeUnknownAction,
+	},
+	{
+		name:      "CloudWatch missing action",
+		userAgent: "aws-cli/2.27.25 api/cloudwatch#2010-08-01",
+		body:      "Version=2010-08-01",
+		wantCode:  "MissingAction",
+	},
+	{
+		name:      "unknown service",
+		userAgent: "aws-sdk-go-v2/1.36.3 api/nosuchservice#1.0.0 os/linux",
+		body:      "Action=DescribeInstances&Version=2010-03-31",
+		wantCode:  "UnknownService",
+	},
+}
+
+func TestQueryDispatcher_ErrorsAreXMLInTheServiceShape(t *testing.T) {
 	t.Parallel()
 
 	d := NewQueryProtocolDispatcher()
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 
-	d.RegisterAction("DescribeInstances", "EC2", "ec2", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
+	d.RegisterAction("DescribeInstances", "EC2", "ec2", ok)
+	d.RegisterAction("GetCallerIdentity", "AWSSecurityTokenServiceV20110615", "sts", ok)
+	d.RegisterAction("CreateTopic", "AmazonSimpleNotificationService", "sns", ok)
+	d.RegisterAction("DescribeDBInstances", "AmazonRDSv19", "rds", ok)
+	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", "cloudwatch", ok)
 
-	body := strings.NewReader("Action=NonExistentAction&Version=2016-11-15")
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", body)
+	for _, tt := range dispatcherErrorTests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "aws-sdk-go-v2/1.36.3 api/ec2#1.0.0 os/linux")
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("User-Agent", tt.userAgent)
 
-	rec := httptest.NewRecorder()
+			rec := httptest.NewRecorder()
+			d.ServeHTTP(rec, req)
 
-	d.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400", rec.Code)
+			}
 
-	if rec.Code != http.StatusBadRequest {
-		t.Errorf("expected status 400, got %d", rec.Code)
+			if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/xml") {
+				t.Errorf("Content-Type = %q, want text/xml", rec.Header().Get("Content-Type"))
+			}
+
+			gotCode, gotRoot := decodeDispatcherError(t, rec.Body.Bytes())
+
+			wantRoot := "ErrorResponse"
+			if tt.wantEC2 {
+				wantRoot = "Response"
+			}
+
+			if gotRoot != wantRoot || gotCode != tt.wantCode {
+				t.Errorf("got <%s> code %q, want <%s> code %q; body=%s", gotRoot, gotCode, wantRoot, tt.wantCode, rec.Body.String())
+			}
+		})
 	}
+}
 
-	if !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/xml") {
-		t.Errorf("Content-Type = %q, want text/xml", rec.Header().Get("Content-Type"))
-	}
+func decodeDispatcherError(t *testing.T, body []byte) (code, root string) {
+	t.Helper()
 
 	var resp struct {
-		XMLName xml.Name `xml:"ErrorResponse"`
-		Code    string   `xml:"Error>Code"`
+		XMLName   xml.Name
+		Code      string `xml:"Error>Code"`
+		EC2Code   string `xml:"Errors>Error>Code"`
+		RequestID string `xml:"RequestId"`
+		EC2ReqID  string `xml:"RequestID"`
 	}
 
-	if err := xml.Unmarshal(rec.Body.Bytes(), &resp); err != nil || resp.Code != "UnknownAction" {
-		t.Errorf("expected an XML UnknownAction error, got %s (%v)", rec.Body.String(), err)
+	if err := xml.Unmarshal(body, &resp); err != nil {
+		t.Fatalf("error body is not XML: %v body=%s", err, body)
 	}
+
+	if resp.XMLName.Local == "Response" {
+		if resp.EC2ReqID == "" {
+			t.Errorf("EC2 error has no RequestID: %s", body)
+		}
+
+		return resp.EC2Code, resp.XMLName.Local
+	}
+
+	if resp.RequestID == "" {
+		t.Errorf("error has no RequestId: %s", body)
+	}
+
+	return resp.Code, resp.XMLName.Local
 }
 
 const formValueKey = "Value"
@@ -318,7 +417,7 @@ var formToJSONTests = []struct {
 		},
 	},
 	{
-		name: "struct member list (Tags)",
+		name: "struct member list (SNS CreateTopic / RDS AddTagsToResource Tags)",
 		form: url.Values{
 			"Action":              {"CreateTopic"},
 			"Tags.member.1.Key":   {"env"},
@@ -365,7 +464,7 @@ var formToJSONTests = []struct {
 		},
 	},
 	{
-		name: "scalar list inside a member",
+		name: "scalar list inside a member (RDS DescribeDBInstances Filters)",
 		form: url.Values{
 			"Filters.member.1.Name":            {"engine"},
 			"Filters.member.1.Values.member.1": {"postgres"},
@@ -375,6 +474,93 @@ var formToJSONTests = []struct {
 			"Filters": []any{
 				map[string]any{"Name": "engine", "Values": []any{"postgres", "mysql"}},
 			},
+		},
+	},
+	{
+		name: "several struct lists side by side (CloudFormation CreateStack)",
+		form: url.Values{
+			"StackName":                          {"app"},
+			"Parameters.member.1.ParameterKey":   {"Env"},
+			"Parameters.member.1.ParameterValue": {"prod"},
+			"Parameters.member.2.ParameterKey":   {"Size"},
+			"Parameters.member.2.ParameterValue": {"3"},
+			"Capabilities.member.1":              {"CAPABILITY_IAM"},
+			"NotificationARNs.member.1":          {"arn:aws:sns:us-east-1:000000000000:t"},
+		},
+		want: map[string]any{
+			"StackName": "app",
+			"Parameters": []any{
+				map[string]any{"ParameterKey": "Env", "ParameterValue": "prod"},
+				map[string]any{"ParameterKey": "Size", "ParameterValue": float64(3)},
+			},
+			"Capabilities":     []any{"CAPABILITY_IAM"},
+			"NotificationARNs": []any{"arn:aws:sns:us-east-1:000000000000:t"},
+		},
+	},
+	{
+		name: "struct and scalar lists nested in members (ELBv2 CreateRule)",
+		form: url.Values{
+			"Conditions.member.1.Field":                                           {"path-pattern"},
+			"Conditions.member.1.Values.member.1":                                 {"/api/*"},
+			"Actions.member.1.Type":                                               {"forward"},
+			"Actions.member.1.ForwardConfig.TargetGroups.member.1.TargetGroupArn": {"arn:tg/a"},
+			"Actions.member.1.ForwardConfig.TargetGroups.member.1.Weight":         {"80"},
+			"Actions.member.1.ForwardConfig.TargetGroups.member.2.TargetGroupArn": {"arn:tg/b"},
+			"Actions.member.1.ForwardConfig.TargetGroups.member.2.Weight":         {"20"},
+		},
+		want: map[string]any{
+			"Conditions": []any{
+				map[string]any{"Field": "path-pattern", "Values": []any{"/api/*"}},
+			},
+			"Actions": []any{
+				map[string]any{
+					"Type": "forward",
+					"ForwardConfig": map[string]any{
+						"TargetGroups": []any{
+							map[string]any{"TargetGroupArn": "arn:tg/a", "Weight": float64(80)},
+							map[string]any{"TargetGroupArn": "arn:tg/b", "Weight": float64(20)},
+						},
+					},
+				},
+			},
+		},
+	},
+	{
+		name: "dotted top-level fields stay flat (SES SendEmail)",
+		form: url.Values{
+			"Source":                           {"a@example.com"},
+			"Destination.ToAddresses.member.1": {"b@example.com"},
+			"Message.Subject.Data":             {"hi"},
+			"Message.Body.Text.Data":           {"body"},
+		},
+		want: map[string]any{
+			"Source":                  "a@example.com",
+			"Destination.ToAddresses": []any{"b@example.com"},
+			"Message.Subject.Data":    "hi",
+			"Message.Body.Text.Data":  "body",
+		},
+	},
+	{
+		name: "only canonical numbers and booleans are converted",
+		form: url.Values{
+			"Count":    {"42"},
+			"Offset":   {"-5"},
+			"Disabled": {"false"},
+			"OwnerId":  {"012345678901"},
+			"Signed":   {"+5"},
+			"Letter":   {"t"},
+			"Upper":    {"TRUE"},
+			"Zip":      {"0042"},
+		},
+		want: map[string]any{
+			"Count":    float64(42),
+			"Offset":   float64(-5),
+			"Disabled": false,
+			"OwnerId":  "012345678901",
+			"Signed":   "+5",
+			"Letter":   "t",
+			"Upper":    "TRUE",
+			"Zip":      "0042",
 		},
 	},
 	{
