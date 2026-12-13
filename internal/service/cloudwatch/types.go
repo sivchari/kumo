@@ -24,17 +24,23 @@ func (t CBORTime) ToRFC3339() string {
 }
 
 // jsonTimestamp is a timestamp on the AWS JSON wire: epoch seconds with
-// millisecond precision. Requests may also send it as a string, which is what
-// the Query protocol's form-to-JSON conversion produces.
+// millisecond precision.
 type jsonTimestamp struct {
 	time.Time
 }
+
+// Epoch seconds of 0001-01-01T00:00:00Z and 9999-12-31T23:59:59Z.
+const (
+	minEpochSeconds = -62135596800
+	maxEpochSeconds = 253402300799
+)
 
 func (t *jsonTimestamp) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(data, []byte("null")) {
 		return nil
 	}
 
+	// Strings come from the Query protocol's form-to-JSON conversion.
 	if bytes.HasPrefix(data, []byte(`"`)) {
 		var s string
 		if err := json.Unmarshal(data, &s); err != nil {
@@ -54,6 +60,10 @@ func (t *jsonTimestamp) UnmarshalJSON(data []byte) error {
 	seconds, err := strconv.ParseFloat(string(data), 64)
 	if err != nil {
 		return fmt.Errorf("invalid epoch timestamp: %w", err)
+	}
+
+	if math.IsNaN(seconds) || seconds < minEpochSeconds || seconds > maxEpochSeconds {
+		return fmt.Errorf("epoch timestamp %s is out of range", data)
 	}
 
 	t.Time = time.UnixMilli(int64(math.Round(seconds * 1000))).UTC()

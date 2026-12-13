@@ -17,7 +17,13 @@ import (
 	"time"
 
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/sivchari/golden"
 )
+
+// These tests send hand-built HTTP requests instead of going through an SDK:
+// aws-sdk-go-v2 always speaks RPC v2 CBOR to CloudWatch, so it cannot produce
+// the AWS JSON 1.0 requests of aws-sdk-js-v3, boto3 and AWS CLI v2, nor the
+// Query requests of older SDKs.
 
 // postCloudWatchJSON sends a SigV4-signed AWS JSON 1.0 request, the wire
 // format aws-sdk-js-v3 uses for CloudWatch, and returns the response body.
@@ -84,8 +90,6 @@ func TestCloudWatch_JSONProtocol_AlarmLifecycle(t *testing.T) {
 
 	var described struct {
 		MetricAlarms []struct {
-			AlarmName                          string
-			StateValue                         string
 			StateUpdatedTimestamp              float64
 			AlarmConfigurationUpdatedTimestamp float64
 		}
@@ -101,13 +105,23 @@ func TestCloudWatch_JSONProtocol_AlarmLifecycle(t *testing.T) {
 	}
 
 	alarm := described.MetricAlarms[0]
-	if alarm.AlarmName != alarmName || alarm.StateValue != "INSUFFICIENT_DATA" {
-		t.Errorf("alarm = %+v", alarm)
-	}
-
 	if alarm.StateUpdatedTimestamp <= 0 || alarm.AlarmConfigurationUpdatedTimestamp <= 0 {
 		t.Errorf("alarm timestamps = %v / %v, want epoch seconds", alarm.StateUpdatedTimestamp, alarm.AlarmConfigurationUpdatedTimestamp)
 	}
+
+	golden.New(t, golden.WithIgnoreFields("AlarmArn", "StateUpdatedTimestamp", "AlarmConfigurationUpdatedTimestamp")).Assert(t.Name(), jsonValue(t, body))
+}
+
+// jsonValue decodes body into maps and slices, which golden can filter.
+func jsonValue(t *testing.T, body []byte) any {
+	t.Helper()
+
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatalf("not JSON: %v body=%s", err, body)
+	}
+
+	return v
 }
 
 func TestCloudWatch_JSONProtocol_MetricDataRoundTrip(t *testing.T) {
@@ -115,13 +129,6 @@ func TestCloudWatch_JSONProtocol_MetricDataRoundTrip(t *testing.T) {
 		"Namespace": "Kumo/JSONProtocol",
 		"MetricData": [{"MetricName": "Latency", "Timestamp": 1760608800.5, "Value": 7}]
 	}`)
-
-	var result struct {
-		MetricDataResults []struct {
-			Timestamps []float64
-			Values     []float64
-		}
-	}
 
 	body := postCloudWatchJSON(t.Context(), t, "GetMetricData", `{
 		"StartTime": 1760608700,
@@ -135,18 +142,8 @@ func TestCloudWatch_JSONProtocol_MetricDataRoundTrip(t *testing.T) {
 			}
 		}]
 	}`)
-	if err := json.Unmarshal(body, &result); err != nil {
-		t.Fatalf("GetMetricData is not JSON with epoch timestamps: %v body=%s", err, body)
-	}
 
-	if len(result.MetricDataResults) != 1 {
-		t.Fatalf("expected 1 result, body=%s", body)
-	}
-
-	got := result.MetricDataResults[0]
-	if len(got.Timestamps) != 1 || got.Timestamps[0] != 1760608800.5 || got.Values[0] != 7 {
-		t.Errorf("result = %+v, want one datapoint at 1760608800.5 with value 7", got)
-	}
+	golden.New(t).Assert(t.Name(), jsonValue(t, body))
 }
 
 // postCloudWatchQuery sends a SigV4-signed AWS Query request, the wire format
@@ -224,6 +221,7 @@ func TestCloudWatch_QueryProtocol_MetricsAndAlarmState(t *testing.T) {
 	}
 
 	var stats struct {
+		Label      string `xml:"GetMetricStatisticsResult>Label"`
 		Datapoints []struct {
 			Timestamp string  `xml:"Timestamp"`
 			Sum       float64 `xml:"Sum"`
@@ -234,9 +232,11 @@ func TestCloudWatch_QueryProtocol_MetricsAndAlarmState(t *testing.T) {
 		t.Fatalf("GetMetricStatistics is not XML: %v body=%s", err, body)
 	}
 
-	if len(stats.Datapoints) != 1 || stats.Datapoints[0].Sum != 7 || stats.Datapoints[0].Timestamp != timestamp.Format(time.RFC3339) {
-		t.Errorf("datapoints = %+v, want Sum 7 at %s", stats.Datapoints, timestamp.Format(time.RFC3339))
+	if len(stats.Datapoints) != 1 || stats.Datapoints[0].Timestamp != timestamp.Format(time.RFC3339) {
+		t.Errorf("datapoints = %+v, want one at %s", stats.Datapoints, timestamp.Format(time.RFC3339))
 	}
+
+	golden.New(t, golden.WithIgnoreFields("Timestamp")).Assert(t.Name()+"_statistics", structValue(t, stats))
 
 	status, body = postCloudWatchQuery(ctx, t, "SetAlarmState", url.Values{
 		"AlarmName":   {"query-protocol-missing-alarm"},
@@ -245,14 +245,30 @@ func TestCloudWatch_QueryProtocol_MetricsAndAlarmState(t *testing.T) {
 	})
 
 	var errResp struct {
-		Code string `xml:"Error>Code"`
+		Type    string `xml:"Error>Type"`
+		Code    string `xml:"Error>Code"`
+		Message string `xml:"Error>Message"`
 	}
 
 	if err := xml.Unmarshal(body, &errResp); err != nil {
 		t.Fatalf("SetAlarmState error is not XML: %v body=%s", err, body)
 	}
 
-	if status != http.StatusNotFound || errResp.Code != "ResourceNotFound" {
-		t.Errorf("SetAlarmState on a missing alarm: status %d code %q, want 404 ResourceNotFound", status, errResp.Code)
+	if status != http.StatusNotFound {
+		t.Errorf("SetAlarmState on a missing alarm: status %d, want 404", status)
 	}
+
+	golden.New(t).Assert(t.Name()+"_missing_alarm", errResp)
+}
+
+// structValue converts v to maps and slices, which golden can filter.
+func structValue(t *testing.T, v any) any {
+	t.Helper()
+
+	body, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return jsonValue(t, body)
 }
