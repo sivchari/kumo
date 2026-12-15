@@ -138,13 +138,16 @@ type QueueData struct {
 	Inflight           map[string]*Message           `json:"inflight,omitempty"` // receiptHandle -> message
 	DeduplicationCache map[string]DeduplicationEntry `json:"-"`                  // deduplicationID -> entry (FIFO only)
 	SequenceCounter    uint64                        `json:"sequenceCounter"`    // Per-queue sequence number (FIFO only)
-	notify             chan struct{}                 // closed and replaced on every state change that may make messages receivable; see broadcastLocked
+	notify             chan struct{}                 // closed and replaced when a queue mutation may make a message receivable; time passing is not a mutation, see nextVisibleAt
 }
 
 // broadcastLocked wakes every receiver currently long polling on the queue.
-// It closes the current notify channel and installs a fresh one for the next
-// state change, so all waiters that captured the old channel are released at
-// once (a send on a buffered channel would wake only one of them).
+// Call it after a mutation that may make a message receivable: a send, a
+// visibility change, a FIFO delete that unlocks a message group, or a move to
+// a dead letter queue. It closes the current notify channel and installs a
+// fresh one for the next change, so all waiters that captured the old channel
+// are released at once (a send on a buffered channel would wake only one of
+// them). Time passing is not a mutation; receivers cover it with nextVisibleAt.
 // The caller must hold MemoryStorage.mu for writing.
 func (qd *QueueData) broadcastLocked() {
 	if qd.notify != nil {
@@ -564,6 +567,30 @@ func (qd *QueueData) messageCounts(now time.Time) (visible, delayed int) {
 	return visible, delayed
 }
 
+// nextVisibleAt returns the earliest time after now at which a message in
+// Messages or Inflight becomes receivable, or the zero Time if there is none.
+// Messages whose VisibleAt has already passed are skipped: they are receivable
+// now, or held back by a FIFO group lock that only a mutation can release.
+func (qd *QueueData) nextVisibleAt(now time.Time) time.Time {
+	var next time.Time
+
+	consider := func(visibleAt time.Time) {
+		if visibleAt.After(now) && (next.IsZero() || visibleAt.Before(next)) {
+			next = visibleAt
+		}
+	}
+
+	for _, msg := range qd.Messages {
+		consider(msg.VisibleAt)
+	}
+
+	for _, msg := range qd.Inflight {
+		consider(msg.VisibleAt)
+	}
+
+	return next
+}
+
 // updateFIFOCache updates the deduplication cache with the message ID.
 func (qd *QueueData) updateFIFOCache(dedupID, messageID string) {
 	entry := qd.DeduplicationCache[dedupID]
@@ -776,7 +803,7 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 	}
 
 	// Try to receive messages immediately.
-	result, notify, err := s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout)
+	result, notify, visibleAt, err := s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -790,22 +817,30 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 	defer timer.Stop()
 
 	for {
+		// A nil channel is never selected, so no message to wait for means no wake-up.
+		var visible <-chan time.Time
+		if !visibleAt.IsZero() {
+			visible = time.After(time.Until(visibleAt))
+		}
+
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("receive message cancelled: %w", ctx.Err())
 		case <-timer.C:
 			return []*Message{}, nil
-		case <-notify:
-			// The woken channel is closed; wait on the fresh one captured
-			// under the lock, or the loop would spin on the closed channel.
-			result, notify, err = s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout)
-			if err != nil {
-				return nil, err
-			}
+		case <-notify: // a mutation may have made a message receivable
+		case <-visible: // a delay or visibility timeout has run out
+		}
 
-			if len(result) > 0 {
-				return result, nil
-			}
+		// Both inputs are replaced: the woken notify channel is closed and
+		// would spin the loop, and visibleAt is now in the past.
+		result, notify, visibleAt, err = s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(result) > 0 {
+			return result, nil
 		}
 	}
 }
@@ -838,14 +873,16 @@ func (s *MemoryStorage) receiveWaitTime(queueURL string, requested *int) (int, e
 }
 
 // receiveMessagesLocked attempts to receive messages while holding the lock.
-// Returns the notify channel for long polling if no messages are available.
-func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visibilityTimeout int) ([]*Message, <-chan struct{}, error) {
+// Returns what long polling waits on if no messages are available: the notify
+// channel and the time the next message becomes visible (zero if none will).
+// Both are read under the same lock as the delivery, so no change is missed.
+func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visibilityTimeout int) ([]*Message, <-chan struct{}, time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	_, qd, err := s.resolveQueueData(queueURL)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, time.Time{}, err
 	}
 
 	if visibilityTimeout == 0 {
@@ -891,7 +928,7 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 
 	s.saveLocked()
 
-	return result, qd.notify, nil
+	return result, qd.notify, qd.nextVisibleAt(now), nil
 }
 
 // deliverMessage makes a message invisible and adds it to inflight.
@@ -934,6 +971,8 @@ func (s *MemoryStorage) ChangeMessageVisibility(_ context.Context, queueURL, rec
 
 	msg.VisibleAt = time.Now().Add(time.Duration(visibilityTimeout) * time.Second)
 
+	qd.broadcastLocked()
+
 	s.saveLocked()
 
 	return nil
@@ -954,6 +993,11 @@ func (s *MemoryStorage) DeleteMessage(_ context.Context, queueURL, receiptHandle
 	}
 
 	delete(qd.Inflight, receiptHandle)
+
+	// Removing the in-flight message releases its FIFO message group lock.
+	if qd.Queue.FifoQueue {
+		qd.broadcastLocked()
+	}
 
 	s.saveLocked()
 
@@ -1208,7 +1252,7 @@ type redrivePolicy struct {
 // DLQ instead. Must be called under lock.
 func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 	for handle, msg := range qd.Inflight {
-		if !msg.VisibleAt.Before(now) {
+		if msg.VisibleAt.After(now) {
 			continue
 		}
 

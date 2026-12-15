@@ -499,7 +499,7 @@ func TestMemoryStorage_NotifyReachesEveryCapturedWaiter(t *testing.T) {
 	waiters := make([]<-chan struct{}, 2)
 
 	for i := range waiters {
-		msgs, notify, err := s.receiveMessagesLocked(queueURL, 1, 0)
+		msgs, notify, _, err := s.receiveMessagesLocked(queueURL, 1, 0)
 		if err != nil {
 			t.Fatalf("receiveMessagesLocked: %v", err)
 		}
