@@ -418,3 +418,230 @@ func TestMemoryStorage_GetQueueAttributes_DelayedMessageBecomesVisible(t *testin
 		}
 	})
 }
+
+// mustReceiveWithVisibility receives one message without waiting, hiding it for
+// visibilityTimeout seconds.
+func mustReceiveWithVisibility(t *testing.T, s *MemoryStorage, queueURL string, visibilityTimeout int) *Message {
+	t.Helper()
+
+	msgs, err := s.ReceiveMessage(context.Background(), queueURL, 1, visibilityTimeout, new(0))
+	if err != nil {
+		t.Fatalf("ReceiveMessage: %v", err)
+	}
+
+	if len(msgs) != 1 {
+		t.Fatalf("ReceiveMessage: got %d messages, want 1", len(msgs))
+	}
+
+	return msgs[0]
+}
+
+// mustReceiveResult reads one long poller result and fails on a receive error.
+func mustReceiveResult(t *testing.T, results <-chan longPollResult) longPollResult {
+	t.Helper()
+
+	res := <-results
+	if res.err != nil {
+		t.Fatalf("ReceiveMessage: %v", res.err)
+	}
+
+	return res
+}
+
+func TestMemoryStorage_LongPollWakesOnDelayExpiry(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		queueURL := mustCreateQueue(t, s, "longpoll-delay", nil)
+
+		const delaySeconds = 5
+
+		sent, err := s.SendMessage(context.Background(), queueURL, "delayed", delaySeconds, nil, "", "")
+		if err != nil {
+			t.Fatalf("SendMessage: %v", err)
+		}
+
+		results := startLongPollers(s, queueURL, 1)
+
+		res := mustReceiveResult(t, results)
+		if len(res.msgs) != 1 || res.msgs[0].MessageID != sent.MessageID {
+			t.Fatalf("long poll: got %d messages, want the delayed message %s", len(res.msgs), sent.MessageID)
+		}
+
+		if res.elapsed != delaySeconds*time.Second {
+			t.Fatalf("long poll returned after %v, want %v", res.elapsed, delaySeconds*time.Second)
+		}
+	})
+}
+
+func TestMemoryStorage_LongPollWakesOnVisibilityTimeoutExpiry(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		queueURL := mustCreateQueue(t, s, "longpoll-visibility", nil)
+
+		const visibilityTimeout = 5
+
+		if _, err := s.SendMessage(context.Background(), queueURL, "body", 0, nil, "", ""); err != nil {
+			t.Fatalf("SendMessage: %v", err)
+		}
+
+		first := mustReceiveWithVisibility(t, s, queueURL, visibilityTimeout)
+
+		results := startLongPollers(s, queueURL, 1)
+
+		res := mustReceiveResult(t, results)
+		if len(res.msgs) != 1 || res.msgs[0].MessageID != first.MessageID {
+			t.Fatalf("long poll: got %d messages, want the redelivered message %s", len(res.msgs), first.MessageID)
+		}
+
+		if res.elapsed != visibilityTimeout*time.Second {
+			t.Fatalf("long poll returned after %v, want %v", res.elapsed, visibilityTimeout*time.Second)
+		}
+	})
+}
+
+func TestMemoryStorage_LongPollWakesOnChangeMessageVisibility(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		initialTimeout int
+		changeAfter    time.Duration
+		newTimeout     int
+		wantElapsed    time.Duration
+	}{
+		{name: "zero", initialTimeout: 30, changeAfter: 3 * time.Second, newTimeout: 0, wantElapsed: 3 * time.Second},
+		{name: "shorten", initialTimeout: 30, changeAfter: 3 * time.Second, newTimeout: 2, wantElapsed: 5 * time.Second},
+		{name: "extend", initialTimeout: 5, changeAfter: 2 * time.Second, newTimeout: 10, wantElapsed: 12 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				queueURL := mustCreateQueue(t, s, "longpoll-change-visibility", nil)
+
+				if _, err := s.SendMessage(context.Background(), queueURL, "body", 0, nil, "", ""); err != nil {
+					t.Fatalf("SendMessage: %v", err)
+				}
+
+				first := mustReceiveWithVisibility(t, s, queueURL, tt.initialTimeout)
+
+				results := startLongPollers(s, queueURL, 1)
+
+				synctest.Wait()
+
+				time.Sleep(tt.changeAfter)
+
+				if err := s.ChangeMessageVisibility(context.Background(), queueURL, first.ReceiptHandle, tt.newTimeout); err != nil {
+					t.Fatalf("ChangeMessageVisibility: %v", err)
+				}
+
+				res := mustReceiveResult(t, results)
+				if len(res.msgs) != 1 || res.msgs[0].MessageID != first.MessageID {
+					t.Fatalf("long poll: got %d messages, want the message %s", len(res.msgs), first.MessageID)
+				}
+
+				if res.elapsed != tt.wantElapsed {
+					t.Fatalf("long poll returned after %v, want %v", res.elapsed, tt.wantElapsed)
+				}
+			})
+		})
+	}
+}
+
+func TestMemoryStorage_LongPollWakesOnFIFODelete(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		queueURL := mustCreateQueue(t, s, "longpoll-fifo.fifo", map[string]string{attrFifoQueue: attrValueTrue})
+
+		const groupID = "g"
+
+		first, err := s.SendMessage(ctx, queueURL, "first", 0, nil, groupID, "dedup-1")
+		if err != nil {
+			t.Fatalf("SendMessage(first): %v", err)
+		}
+
+		second, err := s.SendMessage(ctx, queueURL, "second", 0, nil, groupID, "dedup-2")
+		if err != nil {
+			t.Fatalf("SendMessage(second): %v", err)
+		}
+
+		head := mustReceiveWithVisibility(t, s, queueURL, 30)
+		if head.MessageID != first.MessageID {
+			t.Fatalf("head message = %s, want %s", head.MessageID, first.MessageID)
+		}
+
+		results := startLongPollers(s, queueURL, 1)
+
+		synctest.Wait()
+
+		const deleteAfter = 3 * time.Second
+
+		time.Sleep(deleteAfter)
+
+		if err := s.DeleteMessage(ctx, queueURL, head.ReceiptHandle); err != nil {
+			t.Fatalf("DeleteMessage: %v", err)
+		}
+
+		res := mustReceiveResult(t, results)
+		if len(res.msgs) != 1 || res.msgs[0].MessageID != second.MessageID {
+			t.Fatalf("long poll: got %d messages, want the second message %s", len(res.msgs), second.MessageID)
+		}
+
+		if res.elapsed != deleteAfter {
+			t.Fatalf("long poll returned after %v, want %v (immediately on delete)", res.elapsed, deleteAfter)
+		}
+	})
+}
+
+func TestMemoryStorage_LongPollDelayedMessageWakesOneReceiver(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		queueURL := mustCreateQueue(t, s, "longpoll-delay-two", nil)
+
+		const delaySeconds = 5
+
+		sent, err := s.SendMessage(context.Background(), queueURL, "delayed", delaySeconds, nil, "", "")
+		if err != nil {
+			t.Fatalf("SendMessage: %v", err)
+		}
+
+		results := startLongPollers(s, queueURL, 2)
+
+		winner := mustReceiveResult(t, results)
+		if len(winner.msgs) != 1 || winner.msgs[0].MessageID != sent.MessageID {
+			t.Fatalf("first receiver: got %d messages, want the delayed message %s", len(winner.msgs), sent.MessageID)
+		}
+
+		if winner.elapsed != delaySeconds*time.Second {
+			t.Fatalf("first receiver returned after %v, want %v", winner.elapsed, delaySeconds*time.Second)
+		}
+
+		// A spinning loser would keep synctest.Wait from ever returning.
+		synctest.Wait()
+
+		if got := len(results); got != 0 {
+			t.Fatalf("losing receiver returned early: got %d results, want 0", got)
+		}
+
+		loser := mustReceiveResult(t, results)
+		if len(loser.msgs) != 0 {
+			t.Fatalf("losing receiver got %d messages, want 0", len(loser.msgs))
+		}
+
+		if loser.elapsed != 20*time.Second {
+			t.Fatalf("losing receiver returned after %v, want the full 20s wait", loser.elapsed)
+		}
+	})
+}
