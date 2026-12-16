@@ -6,6 +6,9 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CLUSTER_NAME="${CLUSTER_NAME:-kumo-e2e}"
 KUMO_IMAGE="${KUMO_IMAGE:-ghcr.io/sivchari/kumo:e2e-local}"
 ACK_SQS_CHART_VERSION="${ACK_SQS_CHART_VERSION:-1.4.1}"
+# Kyverno chart 3.10.0 ships Kyverno v1.20.0. Pinned so a new Kyverno release
+# cannot change the e2e result on its own.
+KYVERNO_CHART_VERSION="${KYVERNO_CHART_VERSION:-3.10.0}"
 QUEUE_NAME="helm-e2e-$(date +%s)"
 
 KUMO_NS="kumo-system"
@@ -115,6 +118,7 @@ main() {
   helm repo add kyverno https://kyverno.github.io/kyverno/ --force-update >/dev/null
   helm install kyverno kyverno/kyverno \
     -n kyverno \
+    --version "$KYVERNO_CHART_VERSION" \
     --create-namespace \
     --set admissionController.replicas=2 \
     --set backgroundController.enabled=false \
@@ -123,7 +127,7 @@ main() {
     --set features.policyExceptions.enabled=true \
     --wait \
     --timeout 3m
-  "${KUBECTL[@]}" wait --for=condition=Established "crd/clusterpolicies.kyverno.io" --timeout=120s >/dev/null
+  "${KUBECTL[@]}" wait --for=condition=Established "crd/mutatingpolicies.policies.kyverno.io" --timeout=120s >/dev/null
 
   echo "Install kumo chart"
   helm install "$KUMO_RELEASE" "$REPO_ROOT/charts/kumo" \

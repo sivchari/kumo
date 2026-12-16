@@ -21,10 +21,15 @@ persistence:
 
 # -- AWS environment variable injection settings (requires Kyverno)
 injection:
-  # -- Enable Kyverno ClusterPolicy for automatic AWS_ENDPOINT_URL injection
+  # -- Enable a Kyverno policy for automatic AWS_ENDPOINT_URL injection
   enabled: false
 
-  # -- ClusterPolicy failurePolicy (Fail or Ignore)
+  # -- Kyverno policy kind to render. MutatingPolicy (policies.kyverno.io/v1)
+  # needs Kyverno 1.17 or later and is the only kind Kyverno 1.20 accepts.
+  # Set ClusterPolicy (kyverno.io/v1) for Kyverno releases before 1.17.
+  policyKind: MutatingPolicy
+
+  # -- Policy failurePolicy (Fail or Ignore)
   failurePolicy: Fail
 
   # -- Maintainer-owned opt-in label key for AWS env injection.
@@ -34,7 +39,7 @@ injection:
   # -- Value required on namespaceLabelKey for opt-in injection.
   namespaceLabelValue: "enabled"
 
-  # -- Advanced override for the Kyverno namespaceSelector.
+  # -- Advanced override for the policy namespaceSelector.
   # Leave empty to use namespaceLabelKey/namespaceLabelValue.
   namespaceSelector: {}
 

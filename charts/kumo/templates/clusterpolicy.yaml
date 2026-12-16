@@ -1,7 +1,7 @@
-{{- if .Values.injection.enabled }}
-{{- $kumoEndpoint := printf "http://%s.%s.svc.cluster.local:4566" (include "kumo.fullname" .) .Release.Namespace }}
-{{- $defaultNamespaceSelector := dict "matchLabels" (dict .Values.injection.namespaceLabelKey .Values.injection.namespaceLabelValue) }}
-{{- $namespaceSelector := .Values.injection.namespaceSelector | default $defaultNamespaceSelector }}
+{{- if and .Values.injection.enabled (eq .Values.injection.policyKind "ClusterPolicy") }}
+{{- $env := include "kumo.injectionEnv" . }}
+# Legacy kyverno.io/v1 policy for Kyverno releases before 1.17. Kyverno 1.20
+# rejects it; use the default MutatingPolicy there.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -24,7 +24,7 @@ spec:
               kinds:
                 - Pod
               namespaceSelector:
-{{ toYaml $namespaceSelector | indent 16 }}
+                {{- include "kumo.injectionNamespaceSelector" . | nindent 16 }}
       exclude:
         any:
           - resources:
@@ -36,23 +36,9 @@ spec:
             containers:
               - (name): "*"
                 env:
-                  - name: AWS_ENDPOINT_URL
-                    value: {{ $kumoEndpoint | quote }}
-                  - name: AWS_ACCESS_KEY_ID
-                    value: {{ .Values.injection.aws.accessKeyId | quote }}
-                  - name: AWS_SECRET_ACCESS_KEY
-                    value: {{ .Values.injection.aws.secretAccessKey | quote }}
-                  - name: AWS_DEFAULT_REGION
-                    value: {{ .Values.injection.aws.region | quote }}
+                  {{- $env | nindent 18 }}
             initContainers:
               - (name): "*"
                 env:
-                  - name: AWS_ENDPOINT_URL
-                    value: {{ $kumoEndpoint | quote }}
-                  - name: AWS_ACCESS_KEY_ID
-                    value: {{ .Values.injection.aws.accessKeyId | quote }}
-                  - name: AWS_SECRET_ACCESS_KEY
-                    value: {{ .Values.injection.aws.secretAccessKey | quote }}
-                  - name: AWS_DEFAULT_REGION
-                    value: {{ .Values.injection.aws.region | quote }}
+                  {{- $env | nindent 18 }}
 {{- end }}
