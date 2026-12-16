@@ -179,8 +179,12 @@ EOF
 
   queue_url="$(wait_for_queue_url)"
   resolved_queue_url="$(aws sqs get-queue-url --queue-name "$QUEUE_NAME" --output json | jq -r '.QueueUrl // empty')"
-  if [[ "$resolved_queue_url" != "$queue_url" ]]; then
-    echo "ERROR: queue URL mismatch between Queue.status and sqs get-queue-url. status=${queue_url} get-queue-url=${resolved_queue_url}" >&2
+  # kumo returns a QueueUrl on the endpoint that served the request: ACK sees
+  # the in-cluster Service, this script the port-forward. Both must name the
+  # same queue path on their own endpoint.
+  if [[ "$queue_url" != "${KUMO_ENDPOINT}/"* || "$resolved_queue_url" != "${LOCAL_ENDPOINT}/"* \
+    || "${queue_url#"$KUMO_ENDPOINT"}" != "${resolved_queue_url#"$LOCAL_ENDPOINT"}" ]]; then
+    echo "ERROR: queue URL mismatch between Queue.status and sqs get-queue-url. status=${queue_url} (want ${KUMO_ENDPOINT}/...) get-queue-url=${resolved_queue_url} (want ${LOCAL_ENDPOINT}/...)" >&2
     exit 1
   fi
 
