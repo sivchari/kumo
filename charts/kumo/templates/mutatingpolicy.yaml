@@ -1,0 +1,79 @@
+{{- if .Values.injection.enabled }}
+{{- $policyKind := .Values.injection.policyKind }}
+{{- if not (has $policyKind (list "MutatingPolicy" "ClusterPolicy")) }}
+{{- fail (printf "injection.policyKind must be MutatingPolicy or ClusterPolicy, got %q" $policyKind) }}
+{{- end }}
+{{- if eq $policyKind "MutatingPolicy" }}
+{{- $env := include "kumo.injectionEnv" . | fromYamlArray }}
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: {{ include "kumo.fullname" . }}-inject-aws-env
+  labels:
+    {{- include "kumo.labels" . | nindent 4 }}
+  annotations:
+    policies.kyverno.io/title: Inject AWS kumo endpoint
+    policies.kyverno.io/description: >-
+      Inject AWS_ENDPOINT_URL environment variable into Pods
+      to redirect AWS API calls to kumo.
+spec:
+  failurePolicy: {{ .Values.injection.failurePolicy }}
+  reinvocationPolicy: IfNeeded
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+    mutateExisting:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+    namespaceSelector:
+      {{- include "kumo.injectionNamespaceSelector" . | nindent 6 }}
+  matchConditions:
+    - name: skip-kumo-namespace
+      expression: request.namespace != {{ .Release.Namespace | toJson }}
+  mutations:
+    # Env is a list keyed by name, so the apply configuration merges these
+    # entries into each container: other variables stay, same names are
+    # overwritten, as the ClusterPolicy patchStrategicMerge did.
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c, Object.spec.containers{
+                name: c.name,
+                env: [
+                  {{- range $i, $e := $env }}
+                  {{- if $i }},{{ end }}
+                  Object.spec.containers.env{name: {{ $e.name | toJson }}, value: {{ $e.value | toJson }}}
+                  {{- end }}
+                ]
+              })
+            }
+          }
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          has(object.spec.initContainers) ?
+          Object{
+            spec: Object.spec{
+              initContainers: object.spec.initContainers.map(c, Object.spec.initContainers{
+                name: c.name,
+                env: [
+                  {{- range $i, $e := $env }}
+                  {{- if $i }},{{ end }}
+                  Object.spec.initContainers.env{name: {{ $e.name | toJson }}, value: {{ $e.value | toJson }}}
+                  {{- end }}
+                ]
+              })
+            }
+          } :
+          Object{}
+{{- end }}
+{{- end }}

@@ -49,3 +49,33 @@ Selector labels
 app.kubernetes.io/name: {{ include "kumo.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+
+{{/*
+In-cluster kumo endpoint injected into Pods.
+*/}}
+{{- define "kumo.endpoint" -}}
+{{- printf "http://%s.%s.svc.cluster.local:4566" (include "kumo.fullname" .) .Release.Namespace }}
+{{- end }}
+
+{{/*
+Namespace selector for AWS env injection: the opt-in label unless
+injection.namespaceSelector overrides it.
+*/}}
+{{- define "kumo.injectionNamespaceSelector" -}}
+{{- $default := dict "matchLabels" (dict .Values.injection.namespaceLabelKey .Values.injection.namespaceLabelValue) }}
+{{- toYaml (.Values.injection.namespaceSelector | default $default) }}
+{{- end }}
+
+{{/*
+Environment variables injected into every container and init container.
+*/}}
+{{- define "kumo.injectionEnv" -}}
+- name: AWS_ENDPOINT_URL
+  value: {{ include "kumo.endpoint" . | quote }}
+- name: AWS_ACCESS_KEY_ID
+  value: {{ .Values.injection.aws.accessKeyId | quote }}
+- name: AWS_SECRET_ACCESS_KEY
+  value: {{ .Values.injection.aws.secretAccessKey | quote }}
+- name: AWS_DEFAULT_REGION
+  value: {{ .Values.injection.aws.region | quote }}
+{{- end }}
