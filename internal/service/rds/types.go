@@ -52,6 +52,7 @@ type DBCluster struct {
 	MultiAZ             bool
 	AvailabilityZones   []string
 	DBClusterMembers    []DBClusterMember
+	DBSubnetGroupName   string
 	VpcSecurityGroups   []VpcSecurityGroupMembership
 	StorageEncrypted    bool
 	DeletionProtection  bool
@@ -204,6 +205,7 @@ type ModifyDBInstanceInput struct {
 	DeletionProtection         *bool    `json:"DeletionProtection,omitempty"`
 	ApplyImmediately           bool     `json:"ApplyImmediately,omitempty"`
 	VpcSecurityGroupIDs        []string `json:"VpcSecurityGroupIDs,omitempty"`
+	DBSubnetGroupName          string   `json:"DBSubnetGroupName,omitempty"`
 }
 
 // ModifyDBInstanceOutput represents the output for ModifyDBInstance.
@@ -243,6 +245,7 @@ type CreateDBClusterInput struct {
 	Port                int32    `json:"Port,omitempty"`
 	AllocatedStorage    int32    `json:"AllocatedStorage,omitempty"`
 	AvailabilityZones   []string `json:"AvailabilityZones,omitempty"`
+	DBSubnetGroupName   string   `json:"DBSubnetGroupName,omitempty"`
 	VpcSecurityGroupIDs []string `json:"VpcSecurityGroupIDs,omitempty"`
 	StorageEncrypted    bool     `json:"StorageEncrypted,omitempty"`
 	DeletionProtection  bool     `json:"DeletionProtection,omitempty"`
@@ -313,7 +316,7 @@ type DeleteDBSubnetGroupInput struct {
 // DescribeDBSubnetGroupsInput represents the input for DescribeDBSubnetGroups.
 type DescribeDBSubnetGroupsInput struct {
 	DBSubnetGroupName string `json:"DBSubnetGroupName,omitempty"`
-	MaxRecords        int32  `json:"MaxRecords,omitempty"`
+	MaxRecords        *int32 `json:"MaxRecords,omitempty"`
 	Marker            string `json:"Marker,omitempty"`
 }
 
@@ -414,6 +417,12 @@ const (
 const (
 	// reservedDBSubnetGroupName is the name AWS reserves for the default group.
 	reservedDBSubnetGroupName = "default"
+	// maxSubnetGroupNameLength is the longest DB subnet group name AWS accepts.
+	maxSubnetGroupNameLength = 255
+	// minMaxRecords and defaultMaxRecords bound the MaxRecords of Describe calls;
+	// the default is also the maximum.
+	minMaxRecords     = 20
+	defaultMaxRecords = 100
 	// minSubnetGroupAZs is the number of distinct AZs a subnet group must cover.
 	minSubnetGroupAZs = 2
 

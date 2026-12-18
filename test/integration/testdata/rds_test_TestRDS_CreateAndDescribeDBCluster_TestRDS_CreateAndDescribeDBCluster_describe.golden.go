@@ -87,7 +87,7 @@
       "StorageEncrypted": false,
       "StorageThroughput": null,
       "StorageType": null,
-      "TagList": null,
+      "TagList": [],
       "UpgradeRolloutOrder": "",
       "VpcSecurityGroups": []
     }

@@ -78,6 +78,8 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
+
 	instance, err := s.storage.CreateDBInstance(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
@@ -163,6 +165,8 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 
 	instance, err := s.storage.ModifyDBInstance(r.Context(), &req)
 	if err != nil {
@@ -256,6 +260,8 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 
 	cluster, err := s.storage.CreateDBCluster(r.Context(), &req)
 	if err != nil {
@@ -533,7 +539,17 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		DeletionProtection:         inst.DeletionProtection,
 		VpcSecurityGroups:          XMLVpcSecurityGroups{Items: vpcSecurityGroups},
 		DBSubnetGroup:              dbSubnetGroup,
+		TagList:                    convertToXMLTagList(inst.Tags),
 	}
+}
+
+func convertToXMLTagList(tags []Tag) XMLTagList {
+	items := make([]XMLTag, 0, len(tags))
+	for _, tag := range tags {
+		items = append(items, XMLTag(tag))
+	}
+
+	return XMLTagList{Items: items}
 }
 
 func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
@@ -569,6 +585,8 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		VpcSecurityGroups:   XMLVpcSecurityGroups{Items: vpcSecurityGroups},
 		StorageEncrypted:    cluster.StorageEncrypted,
 		DeletionProtection:  cluster.DeletionProtection,
+		DBSubnetGroup:       cluster.DBSubnetGroupName,
+		TagList:             convertToXMLTagList(cluster.Tags),
 	}
 }
 
@@ -588,6 +606,7 @@ func convertToXMLDBSnapshot(snapshot *DBSnapshot) XMLDBSnapshot {
 		MasterUsername:       snapshot.MasterUsername,
 		StorageType:          snapshot.StorageType,
 		Encrypted:            snapshot.Encrypted,
+		TagList:              convertToXMLTagList(snapshot.Tags),
 	}
 }
 
@@ -713,6 +732,7 @@ type XMLDBInstance struct {
 	DeletionProtection         bool                 `xml:"DeletionProtection"`
 	VpcSecurityGroups          XMLVpcSecurityGroups `xml:"VpcSecurityGroups"`
 	DBSubnetGroup              *XMLDBSubnetGroup    `xml:"DBSubnetGroup,omitempty"`
+	TagList                    XMLTagList           `xml:"TagList"`
 }
 
 // XMLDBInstances is a list of XML DB instances.
@@ -758,6 +778,8 @@ type XMLDBCluster struct {
 	VpcSecurityGroups   XMLVpcSecurityGroups `xml:"VpcSecurityGroups"`
 	StorageEncrypted    bool                 `xml:"StorageEncrypted"`
 	DeletionProtection  bool                 `xml:"DeletionProtection"`
+	DBSubnetGroup       string               `xml:"DBSubnetGroup,omitempty"`
+	TagList             XMLTagList           `xml:"TagList"`
 }
 
 // XMLDBClusters is a list of XML DB clusters.
@@ -783,20 +805,21 @@ type XMLDBClusterMember struct {
 
 // XMLDBSnapshot is the XML representation of a DB snapshot.
 type XMLDBSnapshot struct {
-	DBSnapshotIdentifier string `xml:"DBSnapshotIdentifier"`
-	DBSnapshotArn        string `xml:"DBSnapshotArn"`
-	DBInstanceIdentifier string `xml:"DBInstanceIdentifier"`
-	Engine               string `xml:"Engine"`
-	EngineVersion        string `xml:"EngineVersion,omitempty"`
-	Status               string `xml:"Status"`
-	SnapshotType         string `xml:"SnapshotType"`
-	SnapshotCreateTime   string `xml:"SnapshotCreateTime"`
-	AllocatedStorage     int32  `xml:"AllocatedStorage"`
-	Port                 int32  `xml:"Port"`
-	AvailabilityZone     string `xml:"AvailabilityZone,omitempty"`
-	MasterUsername       string `xml:"MasterUsername,omitempty"`
-	StorageType          string `xml:"StorageType,omitempty"`
-	Encrypted            bool   `xml:"Encrypted"`
+	DBSnapshotIdentifier string     `xml:"DBSnapshotIdentifier"`
+	DBSnapshotArn        string     `xml:"DBSnapshotArn"`
+	DBInstanceIdentifier string     `xml:"DBInstanceIdentifier"`
+	Engine               string     `xml:"Engine"`
+	EngineVersion        string     `xml:"EngineVersion,omitempty"`
+	Status               string     `xml:"Status"`
+	SnapshotType         string     `xml:"SnapshotType"`
+	SnapshotCreateTime   string     `xml:"SnapshotCreateTime"`
+	AllocatedStorage     int32      `xml:"AllocatedStorage"`
+	Port                 int32      `xml:"Port"`
+	AvailabilityZone     string     `xml:"AvailabilityZone,omitempty"`
+	MasterUsername       string     `xml:"MasterUsername,omitempty"`
+	StorageType          string     `xml:"StorageType,omitempty"`
+	Encrypted            bool       `xml:"Encrypted"`
+	TagList              XMLTagList `xml:"TagList"`
 }
 
 // XMLErrorResponse is the XML error response.

@@ -36,7 +36,7 @@
     "Status": "available",
     "StorageThroughput": null,
     "StorageType": "gp2",
-    "TagList": null,
+    "TagList": [],
     "TdeCredentialArn": null,
     "Timezone": null,
     "VpcId": null

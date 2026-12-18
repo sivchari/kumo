@@ -117,7 +117,12 @@
       "StorageThroughput": null,
       "StorageType": "gp2",
       "StorageVolumeStatus": null,
-      "TagList": null,
+      "TagList": [
+        {
+          "Key": "build",
+          "Value": "42"
+        }
+      ],
       "TdeCredentialArn": null,
       "Timezone": null,
       "UpgradeRolloutOrder": "",
