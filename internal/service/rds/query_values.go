@@ -1,0 +1,181 @@
+package rds
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const (
+	// listFieldParts is the number of dot-separated parts in the key
+	// "<List>.<Member>.<N>.<Field>" the dispatcher leaves for lists of structs.
+	listFieldParts = 4
+	// listScalarParts is the number of parts in the key "<List>.<Member>s" the
+	// dispatcher builds for lists of scalars such as SubnetIds.SubnetIdentifier.N.
+	listScalarParts = 2
+	// listIndexPart is the position of N in "<List>.<Member>.<N>.<Field>".
+	listIndexPart = 2
+)
+
+// readQueryRequest decodes the JSON body the Query protocol dispatcher builds
+// from form fields into v, which must be a pointer to a struct.
+//
+// RDS names list members after the element ("Tags.Tag.1.Key",
+// "SubnetIds.SubnetIdentifier.1") instead of "member", which the dispatcher
+// does not fold into lists, so they are regrouped here. The dispatcher also
+// turns canonical integers and booleans into JSON numbers and booleans, so a
+// tag value "100" or a description "true" is turned back into a string when v
+// declares a string field.
+func readQueryRequest(r *http.Request, v any) error {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return fmt.Errorf("failed to read request body: %w", err)
+	}
+
+	if len(body) == 0 {
+		return nil
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+
+	var fields map[string]any
+	if err := dec.Decode(&fields); err != nil {
+		return fmt.Errorf("failed to decode request: %w", err)
+	}
+
+	fields = foldMemberLists(fields)
+	stringifyScalars(reflect.TypeOf(v), fields)
+
+	normalized, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("failed to encode request: %w", err)
+	}
+
+	if err := json.Unmarshal(normalized, v); err != nil {
+		return fmt.Errorf("failed to unmarshal request: %w", err)
+	}
+
+	return nil
+}
+
+// foldMemberLists regroups "<List>.<Member>.<N>.<Field>" keys into
+// {"<List>": [{"<Field>": ...}]} ordered by N, and "<List>.<Member>s" array
+// keys into "<List>".
+func foldMemberLists(fields map[string]any) map[string]any {
+	result := make(map[string]any, len(fields))
+	groups := make(map[string]map[int]map[string]any)
+
+	for key, value := range fields {
+		parts := strings.Split(key, ".")
+
+		switch len(parts) {
+		case listScalarParts:
+			if _, ok := value.([]any); ok {
+				result[parts[0]] = value
+
+				continue
+			}
+		case listFieldParts:
+			if n, err := strconv.Atoi(parts[listIndexPart]); err == nil {
+				if groups[parts[0]] == nil {
+					groups[parts[0]] = make(map[int]map[string]any)
+				}
+
+				if groups[parts[0]][n] == nil {
+					groups[parts[0]][n] = make(map[string]any)
+				}
+
+				groups[parts[0]][n][parts[listFieldParts-1]] = value
+
+				continue
+			}
+		}
+
+		result[key] = value
+	}
+
+	for list, byIndex := range groups {
+		indices := make([]int, 0, len(byIndex))
+		for n := range byIndex {
+			indices = append(indices, n)
+		}
+
+		slices.Sort(indices)
+
+		members := make([]any, 0, len(indices))
+		for _, n := range indices {
+			members = append(members, byIndex[n])
+		}
+
+		result[list] = members
+	}
+
+	return result
+}
+
+// stringifyScalars converts JSON numbers and booleans in data back to strings
+// wherever the Go type t declares a string. The conversion is lossless because
+// the dispatcher only produces numbers and booleans from their canonical text.
+// Containers in data are updated in place; the converted value is returned.
+func stringifyScalars(t reflect.Type, data any) any {
+	kind := t.Kind()
+
+	if kind == reflect.Pointer {
+		return stringifyScalars(t.Elem(), data)
+	}
+
+	if kind == reflect.String {
+		switch v := data.(type) {
+		case json.Number:
+			return v.String()
+		case bool:
+			return strconv.FormatBool(v)
+		}
+
+		return data
+	}
+
+	if items, ok := data.([]any); ok && kind == reflect.Slice {
+		for i := range items {
+			items[i] = stringifyScalars(t.Elem(), items[i])
+		}
+
+		return data
+	}
+
+	if obj, ok := data.(map[string]any); ok && kind == reflect.Struct {
+		for key, value := range obj {
+			if field, found := fieldByJSONName(t, key); found {
+				obj[key] = stringifyScalars(field.Type, value)
+			}
+		}
+	}
+
+	return data
+}
+
+// fieldByJSONName finds the field of struct type t that encoding/json would
+// fill from key, matching names case-insensitively as it does.
+func fieldByJSONName(t reflect.Type, key string) (reflect.StructField, bool) {
+	for i := range t.NumField() {
+		field := t.Field(i)
+
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "" {
+			name = field.Name
+		}
+
+		if strings.EqualFold(name, key) {
+			return field, true
+		}
+	}
+
+	return reflect.StructField{}, false
+}

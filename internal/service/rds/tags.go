@@ -1,0 +1,274 @@
+package rds
+
+import (
+	"context"
+	"encoding/xml"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+)
+
+// arnParts is the number of colon-separated parts in an RDS resource ARN:
+// arn:aws:rds:<region>:<account>:<type>:<id>.
+const arnParts = 7
+
+// ListTagsForResource handles the ListTagsForResource action.
+func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
+	var req ListTagsForResourceInput
+	if err := readQueryRequest(r, &req); err != nil {
+		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.ResourceName == "" {
+		missingParameter(w, "ResourceName")
+
+		return
+	}
+
+	tags, err := s.storage.ListTagsForResource(r.Context(), req.ResourceName)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	items := make([]XMLTag, 0, len(tags))
+	for _, tag := range tags {
+		items = append(items, XMLTag(tag))
+	}
+
+	writeXMLResponse(w, XMLListTagsForResourceResponse{
+		Xmlns:     rdsXMLNS,
+		TagList:   XMLTagList{Items: items},
+		RequestID: uuid.New().String(),
+	})
+}
+
+// AddTagsToResource handles the AddTagsToResource action.
+func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
+	var req AddTagsToResourceInput
+	if err := readQueryRequest(r, &req); err != nil {
+		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	switch {
+	case req.ResourceName == "":
+		missingParameter(w, "ResourceName")
+
+		return
+	case len(req.Tags) == 0:
+		missingParameter(w, "Tags")
+
+		return
+	}
+
+	for _, tag := range req.Tags {
+		if tag.Key == "" {
+			writeError(w, errInvalidParameterValue, "Tag keys must not be empty.", http.StatusBadRequest)
+
+			return
+		}
+	}
+
+	if err := s.storage.AddTagsToResource(r.Context(), req.ResourceName, req.Tags); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, XMLAddTagsToResourceResponse{
+		Xmlns:     rdsXMLNS,
+		RequestID: uuid.New().String(),
+	})
+}
+
+// RemoveTagsFromResource handles the RemoveTagsFromResource action.
+func (s *Service) RemoveTagsFromResource(w http.ResponseWriter, r *http.Request) {
+	var req RemoveTagsFromResourceInput
+	if err := readQueryRequest(r, &req); err != nil {
+		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	switch {
+	case req.ResourceName == "":
+		missingParameter(w, "ResourceName")
+
+		return
+	case len(req.TagKeys) == 0:
+		missingParameter(w, "TagKeys")
+
+		return
+	}
+
+	if err := s.storage.RemoveTagsFromResource(r.Context(), req.ResourceName, req.TagKeys); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, XMLRemoveTagsFromResourceResponse{
+		Xmlns:     rdsXMLNS,
+		RequestID: uuid.New().String(),
+	})
+}
+
+// ListTagsForResource returns the tags of the resource identified by arn.
+func (m *MemoryStorage) ListTagsForResource(_ context.Context, arn string) ([]Tag, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	tags, err := m.resourceTagsLocked(arn)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.Clone(*tags), nil
+}
+
+// AddTagsToResource adds tags to the resource identified by arn, replacing the
+// value of tags whose key is already present.
+func (m *MemoryStorage) AddTagsToResource(_ context.Context, arn string, tags []Tag) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	current, err := m.resourceTagsLocked(arn)
+	if err != nil {
+		return err
+	}
+
+	for _, tag := range tags {
+		if i := slices.IndexFunc(*current, func(t Tag) bool { return t.Key == tag.Key }); i >= 0 {
+			(*current)[i].Value = tag.Value
+
+			continue
+		}
+
+		*current = append(*current, tag)
+	}
+
+	m.saveLocked()
+
+	return nil
+}
+
+// RemoveTagsFromResource removes the tags with the given keys from the resource
+// identified by arn. Keys that are not present are ignored.
+func (m *MemoryStorage) RemoveTagsFromResource(_ context.Context, arn string, keys []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	current, err := m.resourceTagsLocked(arn)
+	if err != nil {
+		return err
+	}
+
+	*current = slices.DeleteFunc(*current, func(t Tag) bool { return slices.Contains(keys, t.Key) })
+
+	m.saveLocked()
+
+	return nil
+}
+
+// resourceTagsLocked returns the tag list of the resource identified by arn.
+// The caller must hold m.mu.
+func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
+	parts := strings.SplitN(arn, ":", arnParts)
+	if len(parts) != arnParts || parts[0] != "arn" || parts[2] != serviceName {
+		return nil, &Error{
+			Code:    errInvalidParameterValue,
+			Message: fmt.Sprintf("Invalid resource name: %s", arn),
+		}
+	}
+
+	resourceType, id := parts[5], parts[6]
+
+	switch resourceType {
+	case arnTypeInstance:
+		return m.instanceTagsLocked(arn, id)
+	case arnTypeCluster:
+		return m.clusterTagsLocked(arn, id)
+	case arnTypeSnapshot:
+		return m.snapshotTagsLocked(arn, id)
+	case arnTypeSubnetGroup:
+		return m.subnetGroupTagsLocked(arn, id)
+	default:
+		return nil, &Error{
+			Code:    errInvalidParameterValue,
+			Message: fmt.Sprintf("Unsupported resource type '%s' in resource name: %s", resourceType, arn),
+		}
+	}
+}
+
+func (m *MemoryStorage) instanceTagsLocked(arn, id string) (*[]Tag, error) {
+	if instance, ok := m.Instances[id]; ok && instance.DBInstanceArn == arn {
+		return &instance.Tags, nil
+	}
+
+	return nil, &Error{Code: errDBInstanceNotFound, Message: fmt.Sprintf("DB instance not found: %s", id)}
+}
+
+func (m *MemoryStorage) clusterTagsLocked(arn, id string) (*[]Tag, error) {
+	if cluster, ok := m.Clusters[id]; ok && cluster.DBClusterArn == arn {
+		return &cluster.Tags, nil
+	}
+
+	return nil, &Error{Code: errDBClusterNotFound, Message: fmt.Sprintf("DB cluster not found: %s", id)}
+}
+
+func (m *MemoryStorage) snapshotTagsLocked(arn, id string) (*[]Tag, error) {
+	if snapshot, ok := m.Snapshots[id]; ok && snapshot.DBSnapshotArn == arn {
+		return &snapshot.Tags, nil
+	}
+
+	return nil, &Error{Code: errDBSnapshotNotFound, Message: fmt.Sprintf("DB snapshot not found: %s", id)}
+}
+
+func (m *MemoryStorage) subnetGroupTagsLocked(arn, id string) (*[]Tag, error) {
+	if group, ok := m.SubnetGroups[id]; ok && group.DBSubnetGroupArn == arn {
+		return &group.Tags, nil
+	}
+
+	return nil, subnetGroupNotFoundError(id)
+}
+
+// XMLListTagsForResourceResponse is the XML response for ListTagsForResource.
+type XMLListTagsForResourceResponse struct {
+	XMLName   xml.Name   `xml:"ListTagsForResourceResponse"`
+	Xmlns     string     `xml:"xmlns,attr"`
+	TagList   XMLTagList `xml:"ListTagsForResourceResult>TagList"`
+	RequestID string     `xml:"ResponseMetadata>RequestId"`
+}
+
+// XMLAddTagsToResourceResponse is the XML response for AddTagsToResource.
+type XMLAddTagsToResourceResponse struct {
+	XMLName   xml.Name `xml:"AddTagsToResourceResponse"`
+	Xmlns     string   `xml:"xmlns,attr"`
+	RequestID string   `xml:"ResponseMetadata>RequestId"`
+}
+
+// XMLRemoveTagsFromResourceResponse is the XML response for RemoveTagsFromResource.
+type XMLRemoveTagsFromResourceResponse struct {
+	XMLName   xml.Name `xml:"RemoveTagsFromResourceResponse"`
+	Xmlns     string   `xml:"xmlns,attr"`
+	RequestID string   `xml:"ResponseMetadata>RequestId"`
+}
+
+// XMLTagList is a list of XML tags.
+type XMLTagList struct {
+	Items []XMLTag `xml:"Tag"`
+}
+
+// XMLTag is the XML representation of a tag.
+type XMLTag struct {
+	Key   string `xml:"Key"`
+	Value string `xml:"Value"`
+}

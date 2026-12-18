@@ -22,7 +22,8 @@ type DBInstance struct {
 	StorageType                string
 	MultiAZ                    bool
 	AvailabilityZone           string
-	DBSubnetGroup              *DBSubnetGroup
+	DBSubnetGroupName          string
+	DBSubnetGroup              *DBSubnetGroup `json:"-"`
 	VpcSecurityGroups          []VpcSecurityGroupMembership
 	DBParameterGroups          []DBParameterGroupStatus
 	BackupRetentionPeriod      int32
@@ -84,11 +85,25 @@ type Endpoint struct {
 }
 
 // DBSubnetGroup represents a DB subnet group.
+//
+// VpcID and Subnets are snapshots taken from the VPC layer when the group is
+// created or modified.
 type DBSubnetGroup struct {
-	DBSubnetGroupName        string `json:"DBSubnetGroupName,omitempty"`
-	DBSubnetGroupDescription string `json:"DBSubnetGroupDescription,omitempty"`
-	VpcID                    string `json:"VpcId,omitempty"`
-	SubnetGroupStatus        string `json:"SubnetGroupStatus,omitempty"`
+	DBSubnetGroupName        string   `json:"DBSubnetGroupName,omitempty"`
+	DBSubnetGroupDescription string   `json:"DBSubnetGroupDescription,omitempty"`
+	VpcID                    string   `json:"VpcId,omitempty"`
+	SubnetGroupStatus        string   `json:"SubnetGroupStatus,omitempty"`
+	DBSubnetGroupArn         string   `json:"DBSubnetGroupArn,omitempty"`
+	Subnets                  []Subnet `json:"Subnets,omitempty"`
+	SupportedNetworkTypes    []string `json:"SupportedNetworkTypes,omitempty"`
+	Tags                     []Tag    `json:"Tags,omitempty"`
+}
+
+// Subnet represents a subnet that belongs to a DB subnet group.
+type Subnet struct {
+	SubnetIdentifier       string `json:"SubnetIdentifier,omitempty"`
+	SubnetAvailabilityZone string `json:"SubnetAvailabilityZone,omitempty"`
+	SubnetStatus           string `json:"SubnetStatus,omitempty"`
 }
 
 // VpcSecurityGroupMembership represents a VPC security group membership.
@@ -275,6 +290,50 @@ type ModifyDBClusterInput struct {
 	ApplyImmediately    bool     `json:"ApplyImmediately,omitempty"`
 }
 
+// CreateDBSubnetGroupInput represents the input for CreateDBSubnetGroup.
+type CreateDBSubnetGroupInput struct {
+	DBSubnetGroupName        string   `json:"DBSubnetGroupName"`
+	DBSubnetGroupDescription string   `json:"DBSubnetGroupDescription"`
+	SubnetIDs                []string `json:"SubnetIds"`
+	Tags                     []Tag    `json:"Tags,omitempty"`
+}
+
+// ModifyDBSubnetGroupInput represents the input for ModifyDBSubnetGroup.
+type ModifyDBSubnetGroupInput struct {
+	DBSubnetGroupName        string   `json:"DBSubnetGroupName"`
+	DBSubnetGroupDescription string   `json:"DBSubnetGroupDescription,omitempty"`
+	SubnetIDs                []string `json:"SubnetIds"`
+}
+
+// DeleteDBSubnetGroupInput represents the input for DeleteDBSubnetGroup.
+type DeleteDBSubnetGroupInput struct {
+	DBSubnetGroupName string `json:"DBSubnetGroupName"`
+}
+
+// DescribeDBSubnetGroupsInput represents the input for DescribeDBSubnetGroups.
+type DescribeDBSubnetGroupsInput struct {
+	DBSubnetGroupName string `json:"DBSubnetGroupName,omitempty"`
+	MaxRecords        int32  `json:"MaxRecords,omitempty"`
+	Marker            string `json:"Marker,omitempty"`
+}
+
+// ListTagsForResourceInput represents the input for ListTagsForResource.
+type ListTagsForResourceInput struct {
+	ResourceName string `json:"ResourceName"`
+}
+
+// AddTagsToResourceInput represents the input for AddTagsToResource.
+type AddTagsToResourceInput struct {
+	ResourceName string `json:"ResourceName"`
+	Tags         []Tag  `json:"Tags"`
+}
+
+// RemoveTagsFromResourceInput represents the input for RemoveTagsFromResource.
+type RemoveTagsFromResourceInput struct {
+	ResourceName string   `json:"ResourceName"`
+	TagKeys      []string `json:"TagKeys"`
+}
+
 // CreateDBSnapshotInput represents the input for CreateDBSnapshot.
 type CreateDBSnapshotInput struct {
 	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier"`
@@ -320,6 +379,14 @@ const (
 	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
 	errInvalidParameterValue       = "InvalidParameterValue"
 	errInvalidParameterCombination = "InvalidParameterCombination"
+	errMissingParameter            = "MissingParameter"
+	errInternalFailure             = "InternalFailure"
+
+	errDBSubnetGroupAlreadyExists   = "DBSubnetGroupAlreadyExists"
+	errDBSubnetGroupNotFound        = "DBSubnetGroupNotFoundFault"
+	errDBSubnetGroupDoesNotCoverAZs = "DBSubnetGroupDoesNotCoverEnoughAZs"
+	errInvalidSubnet                = "InvalidSubnet"
+	errInvalidDBSubnetGroupState    = "InvalidDBSubnetGroupStateFault"
 )
 
 // DB instance states.
@@ -338,6 +405,26 @@ const (
 	DBClusterStatusAvailable = "available"
 	DBClusterStatusCreating  = "creating"
 	DBClusterStatusDeleting  = "deleting"
+)
+
+// DB subnet group constants.
+const (
+	// reservedDBSubnetGroupName is the name AWS reserves for the default group.
+	reservedDBSubnetGroupName = "default"
+	// minSubnetGroupAZs is the number of distinct AZs a subnet group must cover.
+	minSubnetGroupAZs = 2
+
+	subnetGroupStatusComplete = "Complete"
+	subnetStatusActive        = "Active"
+	networkTypeIPv4           = "IPV4"
+)
+
+// ARN resource types.
+const (
+	arnTypeInstance    = "db"
+	arnTypeCluster     = "cluster"
+	arnTypeSnapshot    = "snapshot"
+	arnTypeSubnetGroup = "subgrp"
 )
 
 // DB snapshot states.

@@ -116,6 +116,7 @@ func New(config Config) *Server {
 	wireSNStoLambda(registry)
 	wireS3toSNS(registry)
 	wireCloudWatchToSNS(registry)
+	wireRDStoEC2(registry)
 
 	hasJSONServices := len(jsonDispatcher.handlers) > 0
 	hasQueryServices := len(queryDispatcher.handlers) > 0
