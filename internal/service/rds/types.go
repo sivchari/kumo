@@ -100,6 +100,34 @@ type DBSubnetGroup struct {
 	Tags                     []Tag    `json:"Tags,omitempty"`
 }
 
+// DBParameterGroup represents a DB parameter group.
+//
+// Parameters holds only the parameters a caller has set; kumo has no catalog of
+// engine parameters, so there are no defaults to report.
+type DBParameterGroup struct {
+	DBParameterGroupName   string      `json:"DBParameterGroupName,omitempty"`
+	DBParameterGroupFamily string      `json:"DBParameterGroupFamily,omitempty"`
+	Description            string      `json:"Description,omitempty"`
+	DBParameterGroupArn    string      `json:"DBParameterGroupArn,omitempty"`
+	Parameters             []Parameter `json:"Parameters,omitempty"`
+	Tags                   []Tag       `json:"Tags,omitempty"`
+}
+
+// Parameter represents a parameter a caller has set on a DB parameter group.
+type Parameter struct {
+	ParameterName  string `json:"ParameterName,omitempty"`
+	ParameterValue string `json:"ParameterValue"`
+	ApplyMethod    string `json:"ApplyMethod,omitempty"`
+}
+
+// ParameterInput is a parameter in a Modify or Reset request. ParameterValue is
+// a pointer so that an empty value can be told from a missing one.
+type ParameterInput struct {
+	ParameterName  string  `json:"ParameterName,omitempty"`
+	ParameterValue *string `json:"ParameterValue,omitempty"`
+	ApplyMethod    string  `json:"ApplyMethod,omitempty"`
+}
+
 // Subnet represents a subnet that belongs to a DB subnet group.
 type Subnet struct {
 	SubnetIdentifier       string `json:"SubnetIdentifier,omitempty"`
@@ -148,6 +176,7 @@ type CreateDBInstanceInput struct {
 	MultiAZ                    bool     `json:"MultiAZ,omitempty"`
 	AvailabilityZone           string   `json:"AvailabilityZone,omitempty"`
 	DBSubnetGroupName          string   `json:"DBSubnetGroupName,omitempty"`
+	DBParameterGroupName       string   `json:"DBParameterGroupName,omitempty"`
 	VpcSecurityGroupIDs        []string `json:"VpcSecurityGroupIDs,omitempty"`
 	BackupRetentionPeriod      int32    `json:"BackupRetentionPeriod,omitempty"`
 	PreferredBackupWindow      string   `json:"PreferredBackupWindow,omitempty"`
@@ -206,6 +235,7 @@ type ModifyDBInstanceInput struct {
 	ApplyImmediately           bool     `json:"ApplyImmediately,omitempty"`
 	VpcSecurityGroupIDs        []string `json:"VpcSecurityGroupIDs,omitempty"`
 	DBSubnetGroupName          string   `json:"DBSubnetGroupName,omitempty"`
+	DBParameterGroupName       string   `json:"DBParameterGroupName,omitempty"`
 }
 
 // ModifyDBInstanceOutput represents the output for ModifyDBInstance.
@@ -320,6 +350,47 @@ type DescribeDBSubnetGroupsInput struct {
 	Marker            string `json:"Marker,omitempty"`
 }
 
+// CreateDBParameterGroupInput represents the input for CreateDBParameterGroup.
+type CreateDBParameterGroupInput struct {
+	DBParameterGroupName   string `json:"DBParameterGroupName"`
+	DBParameterGroupFamily string `json:"DBParameterGroupFamily"`
+	Description            string `json:"Description"`
+	Tags                   []Tag  `json:"Tags,omitempty"`
+}
+
+// DescribeDBParameterGroupsInput represents the input for DescribeDBParameterGroups.
+type DescribeDBParameterGroupsInput struct {
+	DBParameterGroupName string `json:"DBParameterGroupName,omitempty"`
+	MaxRecords           *int32 `json:"MaxRecords,omitempty"`
+	Marker               string `json:"Marker,omitempty"`
+}
+
+// ModifyDBParameterGroupInput represents the input for ModifyDBParameterGroup.
+type ModifyDBParameterGroupInput struct {
+	DBParameterGroupName string           `json:"DBParameterGroupName"`
+	Parameters           []ParameterInput `json:"Parameters"`
+}
+
+// ResetDBParameterGroupInput represents the input for ResetDBParameterGroup.
+type ResetDBParameterGroupInput struct {
+	DBParameterGroupName string           `json:"DBParameterGroupName"`
+	ResetAllParameters   *bool            `json:"ResetAllParameters,omitempty"`
+	Parameters           []ParameterInput `json:"Parameters,omitempty"`
+}
+
+// DeleteDBParameterGroupInput represents the input for DeleteDBParameterGroup.
+type DeleteDBParameterGroupInput struct {
+	DBParameterGroupName string `json:"DBParameterGroupName"`
+}
+
+// DescribeDBParametersInput represents the input for DescribeDBParameters.
+type DescribeDBParametersInput struct {
+	DBParameterGroupName string `json:"DBParameterGroupName"`
+	Source               string `json:"Source,omitempty"`
+	MaxRecords           *int32 `json:"MaxRecords,omitempty"`
+	Marker               string `json:"Marker,omitempty"`
+}
+
 // ListTagsForResourceInput represents the input for ListTagsForResource.
 type ListTagsForResourceInput struct {
 	ResourceName string `json:"ResourceName"`
@@ -393,6 +464,10 @@ const (
 	errDBSubnetGroupDoesNotCoverAZs = "DBSubnetGroupDoesNotCoverEnoughAZs"
 	errInvalidSubnet                = "InvalidSubnet"
 	errInvalidDBSubnetGroupState    = "InvalidDBSubnetGroupStateFault"
+
+	errDBParameterGroupAlreadyExists = "DBParameterGroupAlreadyExists"
+	errDBParameterGroupNotFound      = "DBParameterGroupNotFound"
+	errInvalidDBParameterGroupState  = "InvalidDBParameterGroupState"
 )
 
 // DB instance states.
@@ -431,12 +506,37 @@ const (
 	networkTypeIPv4           = "IPV4"
 )
 
+// DB parameter group constants.
+const (
+	// maxParameterGroupNameLength is the longest DB parameter group name AWS accepts.
+	maxParameterGroupNameLength = 255
+	// maxParametersPerRequest is the most parameters Modify and Reset accept in one request.
+	maxParametersPerRequest = 20
+	// defaultParameterGroupPrefix starts the names of the groups AWS creates
+	// for each engine family; callers cannot create, modify or delete them.
+	defaultParameterGroupPrefix = "default."
+
+	applyMethodImmediate     = "immediate"
+	applyMethodPendingReboot = "pending-reboot"
+
+	parameterSourceUser          = "user"
+	parameterSourceSystem        = "system"
+	parameterSourceEngineDefault = "engine-default"
+
+	// parameterApplyTypeDynamic is reported for every parameter because kumo has
+	// no catalog to tell dynamic from static parameters.
+	parameterApplyTypeDynamic = "dynamic"
+
+	parameterApplyStatusInSync = "in-sync"
+)
+
 // ARN resource types.
 const (
 	arnTypeInstance    = "db"
 	arnTypeCluster     = "cluster"
 	arnTypeSnapshot    = "snapshot"
 	arnTypeSubnetGroup = "subgrp"
+	arnTypeParamGroup  = "pg"
 )
 
 // DB snapshot states.

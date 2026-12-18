@@ -195,6 +195,8 @@ func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
 		return m.snapshotTagsLocked(arn, id)
 	case arnTypeSubnetGroup:
 		return m.subnetGroupTagsLocked(arn, id)
+	case arnTypeParamGroup:
+		return m.parameterGroupTagsLocked(arn, id)
 	default:
 		return nil, &Error{
 			Code:    errInvalidParameterValue,
@@ -233,6 +235,14 @@ func (m *MemoryStorage) subnetGroupTagsLocked(arn, id string) (*[]Tag, error) {
 	}
 
 	return nil, subnetGroupNotFoundError(id)
+}
+
+func (m *MemoryStorage) parameterGroupTagsLocked(arn, id string) (*[]Tag, error) {
+	if group, ok := m.ParameterGroups[id]; ok && group.DBParameterGroupArn == arn {
+		return &group.Tags, nil
+	}
+
+	return nil, parameterGroupNotFoundError(id)
 }
 
 // XMLListTagsForResourceResponse is the XML response for ListTagsForResource.

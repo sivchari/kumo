@@ -531,9 +531,15 @@ func resolveMaxRecords(maxRecords *int32) (int, error) {
 
 // pageSubnetGroups returns the page of groups, which must be ordered by name,
 // that follows marker and the marker for the next page, or "" on the last page.
-// The marker encodes the name of the last group returned, so a page stays
-// stable when groups are created or deleted between requests.
 func pageSubnetGroups(groups []DBSubnetGroup, maxRecords int, marker string) ([]DBSubnetGroup, string, error) {
+	return pageByName(groups, func(g DBSubnetGroup) string { return g.DBSubnetGroupName }, maxRecords, marker)
+}
+
+// pageByName returns the page of items, which must be ordered by name, that
+// follows marker and the marker for the next page, or "" on the last page. The
+// marker encodes the name of the last item returned, so a page stays stable when
+// items are created or deleted between requests.
+func pageByName[T any](items []T, nameOf func(T) string, maxRecords int, marker string) ([]T, string, error) {
 	if marker != "" {
 		decoded, err := base64.RawURLEncoding.DecodeString(marker)
 		if err != nil {
@@ -545,24 +551,24 @@ func pageSubnetGroups(groups []DBSubnetGroup, maxRecords int, marker string) ([]
 
 		last := string(decoded)
 
-		start, _ := slices.BinarySearchFunc(groups, last, func(g DBSubnetGroup, name string) int {
-			return strings.Compare(g.DBSubnetGroupName, name)
+		start, _ := slices.BinarySearchFunc(items, last, func(item T, name string) int {
+			return strings.Compare(nameOf(item), name)
 		})
-		// A marker naming an existing group resumes after it.
-		if start < len(groups) && groups[start].DBSubnetGroupName == last {
+		// A marker naming an existing item resumes after it.
+		if start < len(items) && nameOf(items[start]) == last {
 			start++
 		}
 
-		groups = groups[start:]
+		items = items[start:]
 	}
 
-	if len(groups) <= maxRecords {
-		return groups, "", nil
+	if len(items) <= maxRecords {
+		return items, "", nil
 	}
 
-	groups = groups[:maxRecords]
+	items = items[:maxRecords]
 
-	return groups, base64.RawURLEncoding.EncodeToString([]byte(groups[maxRecords-1].DBSubnetGroupName)), nil
+	return items, base64.RawURLEncoding.EncodeToString([]byte(nameOf(items[maxRecords-1]))), nil
 }
 
 func (m *MemoryStorage) dbSubnetGroupArn(name string) string {
