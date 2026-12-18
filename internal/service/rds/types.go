@@ -367,15 +367,18 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 }
 
-// Error codes.
+// Error codes are the wire codes AWS sends. They differ from the SDK shape
+// names for some errors, for example DBInstanceNotFound for
+// DBInstanceNotFoundFault, and clients such as the AWS SDK and Terraform match
+// on them.
 const (
-	errDBInstanceNotFound          = "DBInstanceNotFoundFault"
-	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExistsFault"
+	errDBInstanceNotFound          = "DBInstanceNotFound"
+	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
 	errDBClusterNotFound           = "DBClusterNotFoundFault"
 	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
-	errDBSnapshotNotFound          = "DBSnapshotNotFoundFault"
-	errDBSnapshotAlreadyExists     = "DBSnapshotAlreadyExistsFault"
-	errInvalidDBInstanceState      = "InvalidDBInstanceStateFault"
+	errDBSnapshotNotFound          = "DBSnapshotNotFound"
+	errDBSnapshotAlreadyExists     = "DBSnapshotAlreadyExists"
+	errInvalidDBInstanceState      = "InvalidDBInstanceState"
 	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
 	errInvalidParameterValue       = "InvalidParameterValue"
 	errInvalidParameterCombination = "InvalidParameterCombination"

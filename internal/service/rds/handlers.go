@@ -472,9 +472,11 @@ func handleError(w http.ResponseWriter, err error) {
 		return
 	}
 
-	writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+	writeError(w, errInternalFailure, "Internal server error", http.StatusInternalServerError)
 }
 
+// statusForCode returns the HTTP status the RDS model assigns to code: 404 for
+// the NotFound faults and 400 for every other client error.
 func statusForCode(code string) int {
 	switch code {
 	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBSubnetGroupNotFound:
