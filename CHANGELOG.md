@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.35.0](https://github.com/sivchari/kumo/compare/v0.34.0...v0.35.0) - 2026-12-18
+- fix(s3): stop DELETE ?tagging / ?cors and PUT ?acl falling through by @sivchari in https://github.com/sivchari/kumo/pull/1090
+- feat(ec2): add DescribeRegions and DescribeAvailabilityZones by @sivchari in https://github.com/sivchari/kumo/pull/1091
+- feat(rds): add DB subnet groups and resource tagging by @sivchari in https://github.com/sivchari/kumo/pull/1093
+- ci(release): publish container images to Docker Hub via dockers_v2 by @sivchari in https://github.com/sivchari/kumo/pull/1094
+- release v0.35.0 by @sivchari in https://github.com/sivchari/kumo/pull/1096
+
 ## [v0.34.0](https://github.com/sivchari/kumo/compare/v0.33.1...v0.34.0) - 2026-12-16
 - ci: switch read-only checks from pull_request_target to pull_request by @sivchari in https://github.com/sivchari/kumo/pull/1035
 - fix(sqs): return QueueUrl on the endpoint that served the request by @sivchari in https://github.com/sivchari/kumo/pull/1037
