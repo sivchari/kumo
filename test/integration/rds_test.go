@@ -793,3 +793,96 @@ func TestRDS_ResourceTags(t *testing.T) {
 		golden.New(t).Assert(t.Name()+"_missing_"+res.name, rdsErrorOf(t, err))
 	}
 }
+
+func TestRDS_ErrorCodes(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	instanceID := "test-error-codes-instance"
+	clusterID := "test-error-codes-cluster"
+	snapshotID := "test-error-codes-snapshot"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBSnapshot(context.Background(), &rds.DeleteDBSnapshotInput{DBSnapshotIdentifier: aws.String(snapshotID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	createInstance := func() error {
+		_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			DBInstanceClass:      aws.String("db.t3.micro"),
+			Engine:               aws.String("mysql"),
+		})
+
+		return err
+	}
+	createCluster := func() error {
+		_, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			Engine:              aws.String("aurora-mysql"),
+		})
+
+		return err
+	}
+	createSnapshot := func() error {
+		_, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
+			DBSnapshotIdentifier: aws.String(snapshotID),
+			DBInstanceIdentifier: aws.String(instanceID),
+		})
+
+		return err
+	}
+
+	_, missingInstanceErr := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if missingInstanceErr == nil {
+		t.Fatal("expected error when describing a missing instance, got nil")
+	}
+
+	// The SDK deserializes into the typed fault by wire code, which is what
+	// callers such as Terraform match on.
+	var notFound *types.DBInstanceNotFoundFault
+	if !errors.As(missingInstanceErr, &notFound) {
+		t.Errorf("expected *types.DBInstanceNotFoundFault, got %T: %v", missingInstanceErr, missingInstanceErr)
+	}
+
+	if err := createInstance(); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	if err := createCluster(); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	if err := createSnapshot(); err != nil {
+		t.Fatalf("failed to create snapshot: %v", err)
+	}
+
+	_, notStoppedErr := client.StartDBInstance(ctx, &rds.StartDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+	_, missingSnapshotErr := client.DeleteDBSnapshot(ctx, &rds.DeleteDBSnapshotInput{DBSnapshotIdentifier: aws.String("test-error-codes-missing-snapshot")})
+	_, missingClusterErr := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String("test-error-codes-missing-cluster")})
+
+	cases := []struct {
+		name string
+		err  error
+	}{
+		{name: "instance_missing", err: missingInstanceErr},
+		{name: "instance_duplicate", err: createInstance()},
+		{name: "instance_not_stopped", err: notStoppedErr},
+		{name: "cluster_missing", err: missingClusterErr},
+		{name: "cluster_duplicate", err: createCluster()},
+		{name: "snapshot_missing", err: missingSnapshotErr},
+		{name: "snapshot_duplicate", err: createSnapshot()},
+	}
+
+	errs := make(map[string]*rdsError, len(cases))
+
+	for _, tc := range cases {
+		if tc.err == nil {
+			t.Fatalf("%s: expected an error, got nil", tc.name)
+		}
+
+		errs[tc.name] = rdsErrorOf(t, tc.err)
+	}
+	golden.New(t).Assert(t.Name(), errs)
+}
