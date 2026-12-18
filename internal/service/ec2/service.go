@@ -23,12 +23,14 @@ func init() {
 // Service implements the EC2 service.
 type Service struct {
 	storage Storage
+	region  string
 }
 
 // New creates a new EC2 service.
 func New(storage Storage) *Service {
 	return &Service{
 		storage: storage,
+		region:  regionFromEnv(),
 	}
 }
 
@@ -112,6 +114,9 @@ func (s *Service) Actions() []string {
 		"ModifyVpcAttribute",
 		"DescribeVpcAttribute",
 		"ModifySubnetAttribute",
+		// Region / availability zone discovery
+		"DescribeRegions",
+		"DescribeAvailabilityZones",
 	}
 }
 

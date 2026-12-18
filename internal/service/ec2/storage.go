@@ -161,6 +161,7 @@ type MemoryStorage struct {
 	RouteTables      map[string]*RouteTable      `json:"routeTables"`
 	NatGateways      map[string]*NatGateway      `json:"natGateways"`
 	dataDir          string
+	region           string
 }
 
 // NewMemoryStorage creates a new in-memory EC2 storage.
@@ -175,6 +176,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		InternetGateways: make(map[string]*InternetGateway),
 		RouteTables:      make(map[string]*RouteTable),
 		NatGateways:      make(map[string]*NatGateway),
+		region:           regionFromEnv(),
 	}
 	for _, o := range opts {
 		o(s)
@@ -1077,7 +1079,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	}
 
 	if subnet.AvailabilityZone == "" {
-		subnet.AvailabilityZone = "us-east-1a"
+		subnet.AvailabilityZone = defaultZoneName(m.region)
 	}
 
 	m.Subnets[subnet.SubnetID] = subnet
