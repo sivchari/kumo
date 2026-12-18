@@ -949,6 +949,15 @@ func TestEC2_DescribeAvailabilityZones_UnknownName(t *testing.T) {
 	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
 }
 
+func TestEC2_DescribeAvailabilityZones_UnknownID(t *testing.T) {
+	client := newEC2Client(t)
+
+	_, err := client.DescribeAvailabilityZones(t.Context(), &ec2.DescribeAvailabilityZonesInput{
+		ZoneIds: []string{"use1-az9"},
+	})
+	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+}
+
 func TestEC2_DescribeAvailabilityZones_UnknownFilter(t *testing.T) {
 	client := newEC2Client(t)
 
