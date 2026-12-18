@@ -4,7 +4,8 @@ RUN apk add --no-cache ca-certificates \
     && addgroup -S kumo && adduser -S kumo -G kumo \
     && mkdir -p /data && chown kumo:kumo /data
 
-COPY kumo /usr/local/bin/kumo
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/kumo /usr/local/bin/kumo
 
 USER kumo
 
