@@ -9,8 +9,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-
-	"github.com/sivchari/kumo/internal/service"
 )
 
 const rdsXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
@@ -19,40 +17,44 @@ const rdsXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	action := extractAction(r)
 
-	switch action {
-	case "CreateDBInstance":
-		s.CreateDBInstance(w, r)
-	case "DeleteDBInstance":
-		s.DeleteDBInstance(w, r)
-	case "DescribeDBInstances":
-		s.DescribeDBInstances(w, r)
-	case "ModifyDBInstance":
-		s.ModifyDBInstance(w, r)
-	case "StartDBInstance":
-		s.StartDBInstance(w, r)
-	case "StopDBInstance":
-		s.StopDBInstance(w, r)
-	case "CreateDBCluster":
-		s.CreateDBCluster(w, r)
-	case "DeleteDBCluster":
-		s.DeleteDBCluster(w, r)
-	case "DescribeDBClusters":
-		s.DescribeDBClusters(w, r)
-	case "ModifyDBCluster":
-		s.ModifyDBCluster(w, r)
-	case "CreateDBSnapshot":
-		s.CreateDBSnapshot(w, r)
-	case "DeleteDBSnapshot":
-		s.DeleteDBSnapshot(w, r)
-	default:
+	handler, ok := s.actionHandlers()[action]
+	if !ok {
 		writeError(w, errInvalidParameterValue, fmt.Sprintf("The action '%s' is not valid", action), http.StatusBadRequest)
+
+		return
+	}
+
+	handler(w, r)
+}
+
+func (s *Service) actionHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"CreateDBInstance":       s.CreateDBInstance,
+		"DeleteDBInstance":       s.DeleteDBInstance,
+		"DescribeDBInstances":    s.DescribeDBInstances,
+		"ModifyDBInstance":       s.ModifyDBInstance,
+		"StartDBInstance":        s.StartDBInstance,
+		"StopDBInstance":         s.StopDBInstance,
+		"CreateDBCluster":        s.CreateDBCluster,
+		"DeleteDBCluster":        s.DeleteDBCluster,
+		"DescribeDBClusters":     s.DescribeDBClusters,
+		"ModifyDBCluster":        s.ModifyDBCluster,
+		"CreateDBSnapshot":       s.CreateDBSnapshot,
+		"DeleteDBSnapshot":       s.DeleteDBSnapshot,
+		"CreateDBSubnetGroup":    s.CreateDBSubnetGroup,
+		"DescribeDBSubnetGroups": s.DescribeDBSubnetGroups,
+		"ModifyDBSubnetGroup":    s.ModifyDBSubnetGroup,
+		"DeleteDBSubnetGroup":    s.DeleteDBSubnetGroup,
+		"ListTagsForResource":    s.ListTagsForResource,
+		"AddTagsToResource":      s.AddTagsToResource,
+		"RemoveTagsFromResource": s.RemoveTagsFromResource,
 	}
 }
 
 // CreateDBInstance handles the CreateDBInstance action.
 func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -93,7 +95,7 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 // DeleteDBInstance handles the DeleteDBInstance action.
 func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -122,7 +124,7 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 // DescribeDBInstances handles the DescribeDBInstances action.
 func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBInstancesInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -150,7 +152,7 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 // ModifyDBInstance handles the ModifyDBInstance action.
 func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -179,7 +181,7 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 // StartDBInstance handles the StartDBInstance action.
 func (s *Service) StartDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req StartDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -208,7 +210,7 @@ func (s *Service) StartDBInstance(w http.ResponseWriter, r *http.Request) {
 // StopDBInstance handles the StopDBInstance action.
 func (s *Service) StopDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req StopDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -237,7 +239,7 @@ func (s *Service) StopDBInstance(w http.ResponseWriter, r *http.Request) {
 // CreateDBCluster handles the CreateDBCluster action.
 func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -272,7 +274,7 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 // DeleteDBCluster handles the DeleteDBCluster action.
 func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -301,7 +303,7 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 // DescribeDBClusters handles the DescribeDBClusters action.
 func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBClustersInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -329,7 +331,7 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 // ModifyDBCluster handles the ModifyDBCluster action.
 func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -358,7 +360,7 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 // CreateDBSnapshot handles the CreateDBSnapshot action.
 func (s *Service) CreateDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBSnapshotInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -393,7 +395,7 @@ func (s *Service) CreateDBSnapshot(w http.ResponseWriter, r *http.Request) {
 // DeleteDBSnapshot handles the DeleteDBSnapshot action.
 func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBSnapshotInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -459,17 +461,27 @@ func writeError(w http.ResponseWriter, code, message string, status int) {
 func handleError(w http.ResponseWriter, err error) {
 	var rdsErr *Error
 	if errors.As(err, &rdsErr) {
-		status := http.StatusBadRequest
-		if rdsErr.Code == errDBInstanceNotFound || rdsErr.Code == errDBClusterNotFound || rdsErr.Code == errDBSnapshotNotFound {
-			status = http.StatusNotFound
-		}
+		writeError(w, rdsErr.Code, rdsErr.Message, statusForCode(rdsErr.Code))
 
-		writeError(w, rdsErr.Code, rdsErr.Message, status)
+		return
+	}
+
+	if errors.Is(err, ErrSubnetResolverNotConfigured) {
+		writeError(w, errInternalFailure, err.Error(), http.StatusInternalServerError)
 
 		return
 	}
 
 	writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+}
+
+func statusForCode(code string) int {
+	switch code {
+	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBSubnetGroupNotFound:
+		return http.StatusNotFound
+	default:
+		return http.StatusBadRequest
+	}
 }
 
 // Conversion functions.
@@ -482,6 +494,13 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 			Port:         inst.Endpoint.Port,
 			HostedZoneID: inst.Endpoint.HostedZoneID,
 		}
+	}
+
+	var dbSubnetGroup *XMLDBSubnetGroup
+
+	if inst.DBSubnetGroup != nil {
+		converted := convertToXMLDBSubnetGroup(inst.DBSubnetGroup)
+		dbSubnetGroup = &converted
 	}
 
 	vpcSecurityGroups := make([]XMLVpcSecurityGroupMembership, 0, len(inst.VpcSecurityGroups))
@@ -511,6 +530,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		StorageEncrypted:           inst.StorageEncrypted,
 		DeletionProtection:         inst.DeletionProtection,
 		VpcSecurityGroups:          XMLVpcSecurityGroups{Items: vpcSecurityGroups},
+		DBSubnetGroup:              dbSubnetGroup,
 	}
 }
 
@@ -690,6 +710,7 @@ type XMLDBInstance struct {
 	StorageEncrypted           bool                 `xml:"StorageEncrypted"`
 	DeletionProtection         bool                 `xml:"DeletionProtection"`
 	VpcSecurityGroups          XMLVpcSecurityGroups `xml:"VpcSecurityGroups"`
+	DBSubnetGroup              *XMLDBSubnetGroup    `xml:"DBSubnetGroup,omitempty"`
 }
 
 // XMLDBInstances is a list of XML DB instances.

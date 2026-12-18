@@ -31,6 +31,13 @@ type Storage interface {
 	ModifyDBCluster(ctx context.Context, input *ModifyDBClusterInput) (*DBCluster, error)
 	CreateDBSnapshot(ctx context.Context, input *CreateDBSnapshotInput) (*DBSnapshot, error)
 	DeleteDBSnapshot(ctx context.Context, identifier string) (*DBSnapshot, error)
+	CreateDBSubnetGroup(ctx context.Context, group *DBSubnetGroup) (*DBSubnetGroup, error)
+	DescribeDBSubnetGroups(ctx context.Context, name string) ([]DBSubnetGroup, error)
+	ModifyDBSubnetGroup(ctx context.Context, name, description, vpcID string, subnets []Subnet) (*DBSubnetGroup, error)
+	DeleteDBSubnetGroup(ctx context.Context, name string) error
+	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
+	AddTagsToResource(ctx context.Context, arn string, tags []Tag) error
+	RemoveTagsFromResource(ctx context.Context, arn string, keys []string) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -51,19 +58,21 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu        sync.RWMutex           `json:"-"`
-	Instances map[string]*DBInstance `json:"instances"`
-	Clusters  map[string]*DBCluster  `json:"clusters"`
-	Snapshots map[string]*DBSnapshot `json:"snapshots"`
-	dataDir   string
+	mu           sync.RWMutex              `json:"-"`
+	Instances    map[string]*DBInstance    `json:"instances"`
+	Clusters     map[string]*DBCluster     `json:"clusters"`
+	Snapshots    map[string]*DBSnapshot    `json:"snapshots"`
+	SubnetGroups map[string]*DBSubnetGroup `json:"subnetGroups"`
+	dataDir      string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
-		Instances: make(map[string]*DBInstance),
-		Clusters:  make(map[string]*DBCluster),
-		Snapshots: make(map[string]*DBSnapshot),
+		Instances:    make(map[string]*DBInstance),
+		Clusters:     make(map[string]*DBCluster),
+		Snapshots:    make(map[string]*DBSnapshot),
+		SubnetGroups: make(map[string]*DBSubnetGroup),
 	}
 	for _, o := range opts {
 		o(s)
@@ -116,6 +125,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Snapshots = make(map[string]*DBSnapshot)
 	}
 
+	if m.SubnetGroups == nil {
+		m.SubnetGroups = make(map[string]*DBSubnetGroup)
+	}
+
 	return nil
 }
 
@@ -153,12 +166,30 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		}
 	}
 
+	if input.DBSubnetGroupName != "" {
+		if _, exists := m.SubnetGroups[input.DBSubnetGroupName]; !exists {
+			return nil, subnetGroupNotFoundError(input.DBSubnetGroupName)
+		}
+	}
+
 	instance := m.buildDBInstance(input)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
 	m.saveLocked()
 
-	return instance, nil
+	return m.instanceViewLocked(instance), nil
+}
+
+// instanceViewLocked returns a copy of instance with its DB subnet group
+// resolved, so callers never see the stored instance. The caller must hold m.mu.
+func (m *MemoryStorage) instanceViewLocked(instance *DBInstance) *DBInstance {
+	view := *instance
+
+	if group, exists := m.SubnetGroups[instance.DBSubnetGroupName]; exists {
+		view.DBSubnetGroup = cloneSubnetGroup(group)
+	}
+
+	return &view
 }
 
 func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstance {
@@ -193,6 +224,7 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		StorageType:                storageType,
 		MultiAZ:                    input.MultiAZ,
 		AvailabilityZone:           availabilityZone,
+		DBSubnetGroupName:          input.DBSubnetGroupName,
 		BackupRetentionPeriod:      input.BackupRetentionPeriod,
 		PreferredBackupWindow:      input.PreferredBackupWindow,
 		PreferredMaintenanceWindow: input.PreferredMaintenanceWindow,
@@ -226,7 +258,7 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _
 
 	m.saveLocked()
 
-	return instance, nil
+	return m.instanceViewLocked(instance), nil
 }
 
 // DescribeDBInstances describes DB instances.
@@ -243,12 +275,12 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 			}
 		}
 
-		return []DBInstance{*instance}, nil
+		return []DBInstance{*m.instanceViewLocked(instance)}, nil
 	}
 
 	instances := make([]DBInstance, 0, len(m.Instances))
 	for _, instance := range m.Instances {
-		instances = append(instances, *instance)
+		instances = append(instances, *m.instanceViewLocked(instance))
 	}
 
 	return instances, nil
@@ -271,7 +303,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 
 	m.saveLocked()
 
-	return instance, nil
+	return m.instanceViewLocked(instance), nil
 }
 
 func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceInput) {
@@ -344,7 +376,7 @@ func (m *MemoryStorage) StartDBInstance(_ context.Context, identifier string) (*
 
 	m.saveLocked()
 
-	return instance, nil
+	return m.instanceViewLocked(instance), nil
 }
 
 // StopDBInstance stops a running DB instance.
@@ -371,7 +403,7 @@ func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*D
 
 	m.saveLocked()
 
-	return instance, nil
+	return m.instanceViewLocked(instance), nil
 }
 
 // CreateDBCluster creates a new DB cluster.
@@ -585,15 +617,19 @@ func (m *MemoryStorage) DeleteDBSnapshot(_ context.Context, identifier string) (
 // Helper functions.
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:rds:%s:%s:db:%s", defaultRegion, defaultAccountID, identifier)
+	return m.arn(arnTypeInstance, identifier)
 }
 
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:rds:%s:%s:cluster:%s", defaultRegion, defaultAccountID, identifier)
+	return m.arn(arnTypeCluster, identifier)
 }
 
 func (m *MemoryStorage) dbSnapshotArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:rds:%s:%s:snapshot:%s", defaultRegion, defaultAccountID, identifier)
+	return m.arn(arnTypeSnapshot, identifier)
+}
+
+func (m *MemoryStorage) arn(resourceType, identifier string) string {
+	return fmt.Sprintf("arn:aws:rds:%s:%s:%s:%s", defaultRegion, defaultAccountID, resourceType, identifier)
 }
 
 func (m *MemoryStorage) getDefaultPort(engine string) int32 {

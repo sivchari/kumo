@@ -8,6 +8,9 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
+// serviceName is the service name, and the service segment of RDS ARNs.
+const serviceName = "rds"
+
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
@@ -24,6 +27,7 @@ func init() {
 // Service implements the RDS service.
 type Service struct {
 	storage Storage
+	subnets SubnetResolver
 }
 
 // New creates a new RDS service.
@@ -35,7 +39,7 @@ func New(storage Storage) *Service {
 
 // Name returns the service name.
 func (s *Service) Name() string {
-	return "rds"
+	return serviceName
 }
 
 // RegisterRoutes registers routes with the router.
@@ -65,12 +69,19 @@ func (s *Service) Actions() []string {
 		"ModifyDBCluster",
 		"CreateDBSnapshot",
 		"DeleteDBSnapshot",
+		"CreateDBSubnetGroup",
+		"DescribeDBSubnetGroups",
+		"ModifyDBSubnetGroup",
+		"DeleteDBSubnetGroup",
+		"ListTagsForResource",
+		"AddTagsToResource",
+		"RemoveTagsFromResource",
 	}
 }
 
 // ServiceIdentifier returns the SDK service identifier for User-Agent disambiguation.
 func (s *Service) ServiceIdentifier() string {
-	return "rds"
+	return serviceName
 }
 
 // QueryProtocol is a marker method that indicates RDS uses AWS Query protocol.
