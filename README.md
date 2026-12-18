@@ -178,6 +178,12 @@ Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (
 docker run -p 4566:4566 ghcr.io/sivchari/kumo:latest
 ```
 
+The same image is also published to Docker Hub as `sivchari/kumo`:
+
+```bash
+docker run -p 4566:4566 sivchari/kumo:latest
+```
+
 With data persistence:
 
 ```bash
