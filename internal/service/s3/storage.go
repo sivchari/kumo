@@ -125,6 +125,7 @@ type Storage interface {
 	// Object tagging
 	PutObjectTagging(ctx context.Context, bucket, key string, tags map[string]string) error
 	GetObjectTagging(ctx context.Context, bucket, key string) (map[string]string, error)
+	DeleteObjectTagging(ctx context.Context, bucket, key string) error
 
 	// Bucket tagging
 	PutBucketTagging(ctx context.Context, bucket string, tags map[string]string) error
@@ -134,6 +135,10 @@ type Storage interface {
 	// Object ACL
 	PutObjectACL(ctx context.Context, bucket, key string, acl *ObjectACL) error
 	GetObjectACL(ctx context.Context, bucket, key string) (*ObjectACL, error)
+
+	// Bucket ACL
+	PutBucketACL(ctx context.Context, bucket string, acl *ObjectACL) error
+	GetBucketACL(ctx context.Context, bucket string) (*ObjectACL, error)
 
 	// Notification and CORS
 	SetEventBridgeNotification(ctx context.Context, bucket string, enabled bool)
@@ -146,6 +151,7 @@ type Storage interface {
 	GetTopicConfigurations(ctx context.Context, bucket string) []TopicConfiguration
 	SetCORSConfiguration(ctx context.Context, bucket string, rules []CORSRule)
 	GetCORSRules(ctx context.Context, bucket string) []CORSRule
+	DeleteBucketCORS(ctx context.Context, bucket string) error
 
 	PutPublicAccessBlock(ctx context.Context, bucket string, cfg PublicAccessBlockConfig) error
 	GetPublicAccessBlock(ctx context.Context, bucket string) (*PublicAccessBlockConfig, error)
@@ -231,6 +237,7 @@ type MemoryBucket struct {
 	Policy                  string                        `json:"policy,omitempty"`                  // bucket policy JSON document (empty == not configured)
 	Logging                 *BucketLoggingConfig          `json:"logging,omitempty"`                 // server access logging target (nil == disabled)
 	ObjectACLs              map[string]*ObjectACL         `json:"objectAcls,omitempty"`              // per-object ACL (key -> ACL)
+	BucketACL               *ObjectACL                    `json:"bucketAcl,omitempty"`               // bucket ACL (nil == default owner FULL_CONTROL)
 	Website                 *WebsiteConfiguration         `json:"website,omitempty"`                 // static-site-hosting configuration
 	Lifecycle               *LifecycleConfiguration       `json:"lifecycle,omitempty"`               // expiration / transition rules
 	ObjectRestores          map[string]*RestoreState      `json:"objectRestores,omitempty"`          // per-object restore state (key -> state)
@@ -779,6 +786,29 @@ func (s *MemoryStorage) GetObjectTagging(_ context.Context, bucket, key string) 
 	}
 
 	return obj.Tags, nil
+}
+
+// DeleteObjectTagging removes an object's tag set. Real S3 answers 204 whether or
+// not the object had tags, so this is idempotent.
+func (s *MemoryStorage) DeleteObjectTagging(_ context.Context, bucket, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	bd, exists := s.Buckets[bucket]
+	if !exists {
+		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist}
+	}
+
+	obj, exists := bd.Objects[key]
+	if !exists {
+		return &BucketError{Code: errCodeNoSuchKey, Message: msgKeyNotExist}
+	}
+
+	obj.Tags = nil
+
+	s.saveLocked()
+
+	return nil
 }
 
 // PutBucketTagging replaces a bucket's tag set. Real S3 keeps at most 50 tags
@@ -1801,6 +1831,24 @@ func (s *MemoryStorage) GetCORSRules(_ context.Context, bucket string) []CORSRul
 	if b, exists := s.Buckets[bucket]; exists {
 		return b.CORSRules
 	}
+
+	return nil
+}
+
+// DeleteBucketCORS removes a bucket's CORS configuration. Real S3 answers 204
+// whether or not one was configured, so this is idempotent.
+func (s *MemoryStorage) DeleteBucketCORS(_ context.Context, bucket string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	b, exists := s.Buckets[bucket]
+	if !exists {
+		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
+	}
+
+	b.CORSRules = nil
+
+	s.saveLocked()
 
 	return nil
 }

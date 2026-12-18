@@ -9,7 +9,8 @@ import (
 	"net/http"
 )
 
-// ObjectACL is the in-memory model of an object's Access Control List.
+// ObjectACL is the in-memory model of an object's (or, via bucket_acl.go, a
+// bucket's) Access Control List.
 // kumo doesn't enforce ACL at request time (no permission check on
 // GetObject / PutObject), but persisting the ACL means tools that
 // PutObjectAcl + GetObjectAcl in roundtrip — Cloudtrail-style audit
@@ -29,6 +30,15 @@ type ACLGrant struct {
 	GranteeURI  string // Group URI
 	DisplayName string
 	Permission  string // "FULL_CONTROL" | "READ" | "WRITE" | "READ_ACP" | "WRITE_ACP"
+}
+
+// cannedACLPrivate is the canned ACL that grants the owner FULL_CONTROL only.
+const cannedACLPrivate = "private"
+
+// defaultACL returns the ACL applied to a bucket or object that never had one
+// set: private, owned by the emulator's fixed owner.
+func defaultACL() *ObjectACL {
+	return &ObjectACL{CannedACL: cannedACLPrivate, OwnerID: ownerID, OwnerName: ownerDisplayName}
 }
 
 // XML wire types — match S3's AccessControlPolicy schema.
@@ -179,7 +189,7 @@ func decodeObjectACL(body []byte, cannedHeader string) (*ObjectACL, error) {
 
 	canned := cannedHeader
 	if canned == "" {
-		canned = "private"
+		canned = cannedACLPrivate
 	}
 
 	return &ObjectACL{CannedACL: canned, OwnerID: ownerID, OwnerName: ownerDisplayName}, nil
@@ -289,5 +299,5 @@ func (s *MemoryStorage) GetObjectACL(_ context.Context, bucket, key string) (*Ob
 		return acl, nil
 	}
 
-	return &ObjectACL{CannedACL: "private", OwnerID: ownerID, OwnerName: ownerDisplayName}, nil
+	return defaultACL(), nil
 }

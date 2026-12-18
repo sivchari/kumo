@@ -46,6 +46,7 @@ const (
 	errCodeMalformedXML          = "MalformedXML"
 	errCodeInvalidTag            = "InvalidTag"
 	errCodePreconditionFailed    = "PreconditionFailed"
+	errCodeNotImplemented        = "NotImplemented"
 	errCodeAuthQueryParamsError  = "AuthorizationQueryParametersError"
 	errCodeInvalidPolicyDocument = "InvalidPolicyDocument"
 	msgBucketNotExist            = "The specified bucket does not exist"
@@ -154,7 +155,30 @@ const (
 	subresourceNotification      = "notification"
 	subresourceTagging           = "tagging"
 	subresourceObjectLock        = "object-lock"
+	subresourceACL               = "acl"
+	subresourceRetention         = "retention"
+	subresourceLegalHold         = "legal-hold"
 )
+
+// bucketUnmodelledSubresources lists bucket sub-resources kumo has no storage
+// for. A mutating request carrying one must be refused: left alone it would
+// fall through to the plain bucket handler (DeleteBucket / CreateBucket).
+var bucketUnmodelledSubresources = []string{
+	"replication",
+	"ownershipControls",
+	"analytics",
+	"inventory",
+	"metrics",
+	"intelligent-tiering",
+}
+
+// objectUnmodelledSubresources lists object sub-resources kumo has no storage
+// for. A PUT carrying one must be refused: left alone its XML body would
+// overwrite the object content.
+var objectUnmodelledSubresources = []string{
+	subresourceRetention,
+	subresourceLegalHold,
+}
 
 // subresourceHandler pairs a bucket query-parameter key with the handler that
 // serves it. AWS treats sub-resource selectors as mutually exclusive, so the
@@ -180,6 +204,7 @@ var bucketGetSubresources = []subresourceHandler{
 	{subresourceNotification, (*Service).GetBucketNotificationConfiguration},
 	{subresourceTagging, (*Service).GetBucketTagging},
 	{subresourceObjectLock, (*Service).GetObjectLockConfiguration},
+	{subresourceACL, (*Service).GetBucketACL},
 }
 
 // bucketPutSubresources maps a PUT query-parameter key to its handler, in the
@@ -196,6 +221,7 @@ var bucketPutSubresources = []subresourceHandler{
 	{subresourceLifecycle, (*Service).PutBucketLifecycleConfiguration},
 	{subresourceTagging, (*Service).PutBucketTagging},
 	{subresourceObjectLock, (*Service).PutObjectLockConfiguration},
+	{subresourceACL, (*Service).PutBucketACL},
 }
 
 // bucketDeleteSubresources maps a DELETE query-parameter key to its handler, in
@@ -208,6 +234,7 @@ var bucketDeleteSubresources = []subresourceHandler{
 	{subresourceWebsite, (*Service).DeleteBucketWebsite},
 	{subresourceLifecycle, (*Service).DeleteBucketLifecycle},
 	{subresourceTagging, (*Service).DeleteBucketTagging},
+	{subresourceCORS, (*Service).DeleteBucketCors},
 }
 
 // dispatchBucketSubresource invokes the first registered sub-resource handler
@@ -253,8 +280,6 @@ func (s *Service) serveBucketSubresourceStub(w http.ResponseWriter, r *http.Requ
 	q := r.URL.Query()
 
 	switch {
-	case q.Has("acl"):
-		writeXMLResponse(w, defaultBucketACL())
 	case q.Has("location"):
 		writeXMLResponse(w, struct {
 			XMLName xml.Name `xml:"LocationConstraint"`
@@ -303,55 +328,6 @@ func bucketSubresourceErrorCode(q map[string][]string) (string, bool) {
 	return "", false
 }
 
-// defaultBucketACL builds the ACL response real S3 returns when the bucket has
-// no explicit ACL set: owner gets FULL_CONTROL.
-func defaultBucketACL() any {
-	type grantee struct {
-		XMLName     xml.Name `xml:"Grantee"`
-		XSI         string   `xml:"xmlns:xsi,attr"`
-		Type        string   `xml:"xsi:type,attr"`
-		ID          string   `xml:"ID,omitempty"`
-		DisplayName string   `xml:"DisplayName,omitempty"`
-	}
-
-	type grant struct {
-		XMLName    xml.Name `xml:"Grant"`
-		Grantee    grantee
-		Permission string `xml:"Permission"`
-	}
-
-	type owner struct {
-		XMLName     xml.Name `xml:"Owner"`
-		ID          string   `xml:"ID"`
-		DisplayName string   `xml:"DisplayName,omitempty"`
-	}
-
-	return struct {
-		XMLName           xml.Name `xml:"AccessControlPolicy"`
-		Xmlns             string   `xml:"xmlns,attr,omitempty"`
-		Owner             owner
-		AccessControlList struct {
-			Grant grant
-		} `xml:"AccessControlList"`
-	}{
-		Xmlns: s3Namespace,
-		Owner: owner{ID: ownerID, DisplayName: ownerDisplayName},
-		AccessControlList: struct {
-			Grant grant
-		}{
-			Grant: grant{
-				Grantee: grantee{
-					XSI:         xsiNamespaceAttr,
-					Type:        "CanonicalUser",
-					ID:          ownerID,
-					DisplayName: ownerDisplayName,
-				},
-				Permission: "FULL_CONTROL",
-			},
-		},
-	}
-}
-
 // handleBucketPost dispatches POST /{bucket} requests based on query parameters.
 func (s *Service) handleBucketPost(w http.ResponseWriter, r *http.Request) {
 	if _, ok := r.URL.Query()["delete"]; ok {
@@ -383,6 +359,10 @@ func (s *Service) handleObjectPut(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Has("tagging") {
 		s.PutObjectTagging(w, r)
 
+		return
+	}
+
+	if rejectUnmodelledSubresource(w, r, objectUnmodelledSubresources) {
 		return
 	}
 
@@ -434,6 +414,12 @@ func (s *Service) handleObjectGet(w http.ResponseWriter, r *http.Request) {
 
 // handleObjectDelete dispatches DELETE /{bucket}/{key} requests based on query parameters.
 func (s *Service) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has(subresourceTagging) {
+		s.DeleteObjectTagging(w, r)
+
+		return
+	}
+
 	if r.URL.Query().Get("uploadId") != "" {
 		s.AbortMultipartUpload(w, r)
 
@@ -1804,9 +1790,29 @@ func toCommonPrefixes(prefixes []string) []CommonPrefix {
 	return result
 }
 
+// rejectUnmodelledSubresource answers 501 NotImplemented and reports true when
+// the request carries one of the given sub-resource keys.
+func rejectUnmodelledSubresource(w http.ResponseWriter, r *http.Request, keys []string) bool {
+	query := r.URL.Query()
+
+	for _, key := range keys {
+		if query.Has(key) {
+			writeS3Error(w, r, errCodeNotImplemented, "The "+key+" sub-resource is not implemented", http.StatusNotImplemented)
+
+			return true
+		}
+	}
+
+	return false
+}
+
 // handleBucketPut routes PUT /{bucket} requests based on query parameters.
 func (s *Service) handleBucketPut(w http.ResponseWriter, r *http.Request) {
 	if dispatchBucketSubresource(s, w, r, bucketPutSubresources) {
+		return
+	}
+
+	if rejectUnmodelledSubresource(w, r, bucketUnmodelledSubresources) {
 		return
 	}
 
@@ -1816,6 +1822,10 @@ func (s *Service) handleBucketPut(w http.ResponseWriter, r *http.Request) {
 // handleBucketDelete dispatches DELETE /{bucket} requests based on query parameters.
 func (s *Service) handleBucketDelete(w http.ResponseWriter, r *http.Request) {
 	if dispatchBucketSubresource(s, w, r, bucketDeleteSubresources) {
+		return
+	}
+
+	if rejectUnmodelledSubresource(w, r, bucketUnmodelledSubresources) {
 		return
 	}
 
@@ -2688,6 +2698,19 @@ func (s *Service) GetBucketCors(w http.ResponseWriter, r *http.Request) {
 	writeXMLResponse(w, CORSConfiguration{CORSRules: rules})
 }
 
+// DeleteBucketCors handles DELETE /{bucket}?cors.
+func (s *Service) DeleteBucketCors(w http.ResponseWriter, r *http.Request) {
+	bucket := r.PathValue("bucket")
+
+	if err := s.storage.DeleteBucketCORS(r.Context(), bucket); err != nil {
+		writeBucketErrorOrInternal(w, r, err)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // handleMultipartError handles errors from multipart upload operations.
 func handleMultipartError(w http.ResponseWriter, r *http.Request, err error) {
 	var bucketErr *BucketError
@@ -2896,6 +2919,28 @@ func (s *Service) PutObjectTagging(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// DeleteObjectTagging handles DELETE /{bucket}/{key}?tagging. It removes the tag
+// set only; the object itself is untouched.
+func (s *Service) DeleteObjectTagging(w http.ResponseWriter, r *http.Request) {
+	bucket := r.PathValue("bucket")
+	key := r.PathValue("key")
+
+	if err := s.storage.DeleteObjectTagging(r.Context(), bucket, key); err != nil {
+		var bErr *BucketError
+		if errors.As(err, &bErr) {
+			writeS3Error(w, r, bErr.Code, bErr.Message, http.StatusNotFound)
+
+			return
+		}
+
+		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // GetObjectTagging handles GET /{bucket}/{key}?tagging.
