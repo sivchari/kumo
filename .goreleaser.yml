@@ -47,6 +47,7 @@ release:
 dockers:
   - image_templates:
       - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-amd64"
+      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-amd64{{ end }}'
     use: buildx
     goos: linux
     goarch: amd64
@@ -59,6 +60,7 @@ dockers:
 
   - image_templates:
       - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-arm64"
+      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-arm64{{ end }}'
     use: buildx
     goos: linux
     goarch: arm64
@@ -91,3 +93,13 @@ docker_manifests:
     image_templates:
       - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-amd64"
       - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-arm64"
+  # Docker Hub copies. DOCKERHUB_IMAGE is set only for the upstream repository,
+  # so forks render an empty name and goreleaser skips these manifests.
+  - name_template: '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}{{ end }}'
+    image_templates:
+      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-amd64{{ end }}'
+      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-arm64{{ end }}'
+  - name_template: '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:latest{{ end }}'
+    image_templates:
+      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-amd64{{ end }}'
+      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-arm64{{ end }}'
