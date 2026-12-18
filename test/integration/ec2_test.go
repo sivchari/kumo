@@ -4,11 +4,13 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -851,4 +853,204 @@ func TestEC2_ModifySubnetAttribute(t *testing.T) {
 	if got := descResult.Subnets[0].MapPublicIpOnLaunch; got == nil || !*got {
 		t.Errorf("after Modify, MapPublicIpOnLaunch = %v, want true", got)
 	}
+}
+
+// ec2APIError is the stable part of an EC2 API error, for golden comparison.
+type ec2APIError struct {
+	Code    string
+	Message string
+}
+
+func asEC2APIError(t *testing.T, err error) ec2APIError {
+	t.Helper()
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected an API error, got %v", err)
+	}
+
+	return ec2APIError{Code: apiErr.ErrorCode(), Message: apiErr.ErrorMessage()}
+}
+
+func TestEC2_DescribeAvailabilityZones(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	all, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_all", all)
+
+	allZones, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{
+		AllAvailabilityZones: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allZones.AvailabilityZones) != len(all.AvailabilityZones) {
+		t.Errorf("AllAvailabilityZones returned %d zones, want %d", len(allZones.AvailabilityZones), len(all.AvailabilityZones))
+	}
+
+	byName, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{
+		ZoneNames: []string{"us-east-1b"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_by_name", byName)
+
+	byID, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{
+		ZoneIds: []string{"use1-az3"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_by_id", byID)
+
+	byState, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{
+		Filters: []types.Filter{
+			{Name: aws.String("state"), Values: []string{"available"}},
+			{Name: aws.String("zone-name"), Values: []string{"us-east-1a", "us-east-1c"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_filter_state", byState)
+
+	noMatch, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{
+		Filters: []types.Filter{{Name: aws.String("state"), Values: []string{"impaired"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(noMatch.AvailabilityZones) != 0 {
+		t.Errorf("state=impaired returned %d zones, want 0", len(noMatch.AvailabilityZones))
+	}
+
+	wildcard, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{
+		Filters: []types.Filter{{Name: aws.String("zone-name"), Values: []string{"eu-*", "us-east-1?"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wildcard.AvailabilityZones) != len(all.AvailabilityZones) {
+		t.Errorf("zone-name wildcard returned %d zones, want %d", len(wildcard.AvailabilityZones), len(all.AvailabilityZones))
+	}
+}
+
+func TestEC2_DescribeAvailabilityZones_UnknownName(t *testing.T) {
+	client := newEC2Client(t)
+
+	_, err := client.DescribeAvailabilityZones(t.Context(), &ec2.DescribeAvailabilityZonesInput{
+		ZoneNames: []string{"us-east-1z"},
+	})
+	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+}
+
+func TestEC2_DescribeAvailabilityZones_UnknownFilter(t *testing.T) {
+	client := newEC2Client(t)
+
+	_, err := client.DescribeAvailabilityZones(t.Context(), &ec2.DescribeAvailabilityZonesInput{
+		Filters: []types.Filter{{Name: aws.String("bogus"), Values: []string{"x"}}},
+	})
+	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+}
+
+func TestEC2_DescribeAvailabilityZones_MatchesSubnet(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	zones, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vpcResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.9.0.0/16")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vpcID := *vpcResult.Vpc.VpcId
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{VpcId: aws.String(vpcID)})
+	})
+
+	subnet, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+		VpcId:     aws.String(vpcID),
+		CidrBlock: aws.String("10.9.1.0/24"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subnetID := *subnet.Subnet.SubnetId
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSubnet(context.Background(), &ec2.DeleteSubnetInput{SubnetId: aws.String(subnetID)})
+	})
+
+	for _, z := range zones.AvailabilityZones {
+		if aws.ToString(z.ZoneName) == aws.ToString(subnet.Subnet.AvailabilityZone) {
+			return
+		}
+	}
+
+	t.Errorf("default subnet zone %q is not among DescribeAvailabilityZones results", aws.ToString(subnet.Subnet.AvailabilityZone))
+}
+
+func TestEC2_DescribeRegions(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	enabled, err := client.DescribeRegions(ctx, &ec2.DescribeRegionsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_enabled", enabled)
+
+	all, err := client.DescribeRegions(ctx, &ec2.DescribeRegionsInput{AllRegions: aws.Bool(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_all", all)
+
+	byName, err := client.DescribeRegions(ctx, &ec2.DescribeRegionsInput{
+		RegionNames: []string{"us-east-1", "eu-west-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_by_name", byName)
+
+	filtered, err := client.DescribeRegions(ctx, &ec2.DescribeRegionsInput{
+		AllRegions: aws.Bool(true),
+		Filters: []types.Filter{
+			{Name: aws.String("opt-in-status"), Values: []string{"not-opted-in"}},
+			{Name: aws.String("region-name"), Values: []string{"af-*", "me-*"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_filter", filtered)
+
+	byEndpoint, err := client.DescribeRegions(ctx, &ec2.DescribeRegionsInput{
+		Filters: []types.Filter{{Name: aws.String("endpoint"), Values: []string{"ec2.us-west-2.amazonaws.com"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_filter_endpoint", byEndpoint)
+}
+
+func TestEC2_DescribeRegions_UnknownRegion(t *testing.T) {
+	client := newEC2Client(t)
+
+	_, err := client.DescribeRegions(t.Context(), &ec2.DescribeRegionsInput{
+		RegionNames: []string{"xx-nowhere-1"},
+	})
+	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
 }

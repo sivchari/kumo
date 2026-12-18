@@ -204,6 +204,16 @@ func TestCLI_DynamoDB_DescribeLimits(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
 }
 
+func TestCLI_EC2_DescribeAvailabilityZones(t *testing.T) {
+	out := runCLI(t, "ec2", "describe-availability-zones", "--zone-names", "us-east-1a")
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
+func TestCLI_EC2_DescribeRegions(t *testing.T) {
+	out := runCLI(t, "ec2", "describe-regions", "--region-names", "us-east-1")
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
 func TestCLI_Events_CreateBusAndPutEvents(t *testing.T) {
 	busName := "test-cli-events-bus"
 
