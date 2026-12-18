@@ -44,32 +44,23 @@ changelog:
 release:
   use_existing_draft: true
 
-dockers:
-  - image_templates:
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-amd64"
-      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-amd64{{ end }}'
-    use: buildx
-    goos: linux
-    goarch: amd64
+dockers_v2:
+  # One multi-platform build pushed to every registry. DOCKERHUB_IMAGE is set only
+  # for the upstream repository; forks render it empty and goreleaser ignores it.
+  - images:
+      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo"
+      - '{{ index .Env "DOCKERHUB_IMAGE" }}'
+    tags:
+      - "{{ .Version }}"
+      - latest
     dockerfile: docker/Dockerfile.goreleaser
-    build_flag_templates:
-      - "--platform=linux/amd64"
-      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
-      - "--label=org.opencontainers.image.version={{ .Version }}"
-      - "--label=org.opencontainers.image.source=https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
-
-  - image_templates:
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-arm64"
-      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-arm64{{ end }}'
-    use: buildx
-    goos: linux
-    goarch: arm64
-    dockerfile: docker/Dockerfile.goreleaser
-    build_flag_templates:
-      - "--platform=linux/arm64"
-      - "--label=org.opencontainers.image.title={{ .ProjectName }}"
-      - "--label=org.opencontainers.image.version={{ .Version }}"
-      - "--label=org.opencontainers.image.source=https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    labels:
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.source: "https://github.com/{{ .Env.GITHUB_REPOSITORY }}"
 
 homebrew_casks:
   - name: kumo
@@ -83,23 +74,3 @@ homebrew_casks:
       owner: "{{ .Env.GITHUB_REPOSITORY_OWNER }}"
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-
-docker_manifests:
-  - name_template: "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}"
-    image_templates:
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-amd64"
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-arm64"
-  - name_template: "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:latest"
-    image_templates:
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-amd64"
-      - "ghcr.io/{{ .Env.GITHUB_REPOSITORY_OWNER }}/kumo:{{ .Version }}-arm64"
-  # Docker Hub copies. DOCKERHUB_IMAGE is set only for the upstream repository,
-  # so forks render an empty name and goreleaser skips these manifests.
-  - name_template: '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}{{ end }}'
-    image_templates:
-      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-amd64{{ end }}'
-      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-arm64{{ end }}'
-  - name_template: '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:latest{{ end }}'
-    image_templates:
-      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-amd64{{ end }}'
-      - '{{ with index .Env "DOCKERHUB_IMAGE" }}{{ . }}:{{ $.Version }}-arm64{{ end }}'
