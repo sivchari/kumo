@@ -784,6 +784,7 @@ func TestRDS_ResourceTags(t *testing.T) {
 		{name: "cluster", arn: "arn:aws:rds:us-east-1:000000000000:cluster:test-tags-missing"},
 		{name: "snapshot", arn: "arn:aws:rds:us-east-1:000000000000:snapshot:test-tags-missing"},
 		{name: "subnet_group", arn: "arn:aws:rds:us-east-1:000000000000:subgrp:test-tags-missing"},
+		{name: "param_group", arn: "arn:aws:rds:us-east-1:000000000000:pg:test-tags-missing"},
 	}
 
 	for _, res := range missing {
@@ -1294,4 +1295,676 @@ func TestRDS_DBSubnetGroupName(t *testing.T) {
 	}); err != nil {
 		t.Errorf("a 255 character name was rejected: %v", err)
 	}
+}
+
+// rdsParameterGroupIgnore lists the dynamic fields of DB parameter group responses.
+var rdsParameterGroupIgnore = []string{"DBParameterGroupArn", "ResultMetadata"}
+
+func deleteRDSParameterGroupOnCleanup(t *testing.T, client *rds.Client, name string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBParameterGroup(context.Background(), &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(name)})
+	})
+}
+
+func createRDSParameterGroup(t *testing.T, client *rds.Client, name string) {
+	t.Helper()
+
+	_, err := client.CreateDBParameterGroup(t.Context(), &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(name),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+		Description:            aws.String(name),
+	})
+	if err != nil {
+		t.Fatalf("failed to create parameter group %s: %v", name, err)
+	}
+
+	deleteRDSParameterGroupOnCleanup(t, client, name)
+}
+
+func rdsParameter(name, value string, method types.ApplyMethod) types.Parameter {
+	return types.Parameter{ParameterName: aws.String(name), ParameterValue: aws.String(value), ApplyMethod: method}
+}
+
+func TestRDS_DBParameterGroupLifecycle(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	groupName := "test-pg-lifecycle"
+
+	deleteRDSParameterGroupOnCleanup(t, client, groupName)
+
+	createResult, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(groupName),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+		Description:            aws.String("lifecycle"),
+		Tags:                   []types.Tag{{Key: aws.String("build"), Value: aws.String("42")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsParameterGroupIgnore...)).Assert(t.Name()+"_create", createResult)
+
+	descResult, err := client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{DBParameterGroupName: aws.String(groupName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsParameterGroupIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	// A new group holds no user parameters.
+	paramsResult, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{
+		DBParameterGroupName: aws.String(groupName),
+		Source:               aws.String("user"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters_empty", paramsResult)
+
+	// Numeric values and both apply methods are returned as sent.
+	modifyResult, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		Parameters: []types.Parameter{
+			rdsParameter("max_connections", "100", types.ApplyMethodPendingReboot),
+			rdsParameter("slow_query_log", "1", types.ApplyMethodImmediate),
+			rdsParameter("long_query_time", "0.5", types.ApplyMethodImmediate),
+			rdsParameter("general_log", "ON", types.ApplyMethodImmediate),
+			rdsParameter("sql_mode", "", types.ApplyMethodImmediate),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_modify", modifyResult)
+
+	paramsResult, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{
+		DBParameterGroupName: aws.String(groupName),
+		Source:               aws.String("user"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters", paramsResult)
+
+	// Modifying a parameter again replaces its value and apply method.
+	if _, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		Parameters:           []types.Parameter{rdsParameter("max_connections", "200", types.ApplyMethodImmediate)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	paramsResult, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters_updated", paramsResult)
+
+	// The system source holds nothing because kumo has no parameter catalog.
+	systemResult, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{
+		DBParameterGroupName: aws.String(groupName),
+		Source:               aws.String("system"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters_system", systemResult)
+
+	// Reset removes only the listed parameters.
+	resetResult, err := client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		Parameters: []types.Parameter{
+			{ParameterName: aws.String("max_connections"), ApplyMethod: types.ApplyMethodImmediate},
+			{ParameterName: aws.String("not_set"), ApplyMethod: types.ApplyMethodImmediate},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_reset", resetResult)
+
+	paramsResult, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters_reset", paramsResult)
+
+	// ResetAllParameters removes the rest.
+	resetAllResult, err := client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		ResetAllParameters:   aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_reset_all", resetAllResult)
+
+	paramsResult, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters_reset_all", paramsResult)
+
+	if _, err := client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(groupName)}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{DBParameterGroupName: aws.String(groupName)})
+	if err == nil {
+		t.Fatal("expected error when describing a deleted parameter group, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_describe_deleted", rdsErrorOf(t, err))
+}
+
+func TestRDS_DBParameterGroupTags(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	groupName := "test-pg-tags"
+
+	deleteRDSParameterGroupOnCleanup(t, client, groupName)
+
+	createResult, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(groupName),
+		DBParameterGroupFamily: aws.String("postgres16"),
+		Description:            aws.String("tags"),
+		Tags:                   []types.Tag{{Key: aws.String("env"), Value: aws.String("dev")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	arn := createResult.DBParameterGroup.DBParameterGroupArn
+
+	created, err := client.ListTagsForResource(ctx, &rds.ListTagsForResourceInput{ResourceName: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_created", created)
+
+	if _, err := client.AddTagsToResource(ctx, &rds.AddTagsToResourceInput{
+		ResourceName: arn,
+		Tags: []types.Tag{
+			{Key: aws.String("env"), Value: aws.String("prod")},
+			{Key: aws.String("owner"), Value: aws.String("1000")},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	added, err := client.ListTagsForResource(ctx, &rds.ListTagsForResourceInput{ResourceName: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_added", added)
+
+	if _, err := client.RemoveTagsFromResource(ctx, &rds.RemoveTagsFromResourceInput{
+		ResourceName: arn,
+		TagKeys:      []string{"env"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := client.ListTagsForResource(ctx, &rds.ListTagsForResourceInput{ResourceName: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_removed", removed)
+}
+
+func TestRDS_DBParameterGroupErrors(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	groupName := "test-pg-errors"
+	missingName := "test-pg-errors-missing"
+
+	createRDSParameterGroup(t, client, groupName)
+
+	errs := make(map[string]*rdsError)
+
+	record := func(name string, err error) {
+		t.Helper()
+
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", name)
+		}
+
+		errs[name] = rdsErrorOf(t, err)
+	}
+
+	_, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(groupName),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+		Description:            aws.String("duplicate"),
+	})
+	record("create_duplicate", err)
+
+	_, err = client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{DBParameterGroupName: aws.String(missingName)})
+	record("describe_missing", err)
+
+	_, err = client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(missingName),
+		Parameters:           []types.Parameter{rdsParameter("max_connections", "1", types.ApplyMethodImmediate)},
+	})
+	record("modify_missing", err)
+
+	_, err = client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{
+		DBParameterGroupName: aws.String(missingName),
+		ResetAllParameters:   aws.Bool(true),
+	})
+	record("reset_missing", err)
+
+	_, err = client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(missingName)})
+	record("delete_missing", err)
+
+	_, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(missingName)})
+	record("describe_parameters_missing", err)
+
+	tooMany := make([]types.Parameter, 0, 21)
+	for i := range 21 {
+		tooMany = append(tooMany, rdsParameter(fmt.Sprintf("param_%02d", i), "1", types.ApplyMethodImmediate))
+	}
+
+	_, err = client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{DBParameterGroupName: aws.String(groupName), Parameters: tooMany})
+	record("modify_too_many", err)
+
+	_, err = client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{DBParameterGroupName: aws.String(groupName), Parameters: tooMany})
+	record("reset_too_many", err)
+
+	_, err = client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		Parameters:           []types.Parameter{rdsParameter("max_connections", "1", types.ApplyMethod("later"))},
+	})
+	record("modify_invalid_apply_method", err)
+
+	// None of the failed requests changed the group.
+	paramsResult, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(paramsResult.Parameters) != 0 {
+		t.Errorf("failed requests left %d parameters in the group", len(paramsResult.Parameters))
+	}
+
+	_, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName), Source: aws.String("bogus")})
+	record("describe_parameters_invalid_source", err)
+
+	// The default groups AWS owns cannot be changed.
+	_, err = client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String("default.mysql8.0"),
+		Parameters:           []types.Parameter{rdsParameter("max_connections", "1", types.ApplyMethodImmediate)},
+	})
+	record("modify_default", err)
+
+	_, err = client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{DBParameterGroupName: aws.String("default.mysql8.0"), ResetAllParameters: aws.Bool(true)})
+	record("reset_default", err)
+
+	_, err = client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String("default.mysql8.0")})
+	record("delete_default", err)
+
+	invalid := map[string]string{
+		"create_default_name":       "default.mysql8.0",
+		"create_starts_with_digit":  "1-group",
+		"create_ends_with_hyphen":   "group-",
+		"create_double_hyphen":      "my--group",
+		"create_underscore":         "my_group",
+		"create_too_long":           "g" + strings.Repeat("0", 255),
+		"create_starts_with_hyphen": "-group",
+		"create_disallowed_char":    "group!",
+		"create_with_space":         "my group",
+	}
+
+	for name, invalidName := range invalid {
+		_, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+			DBParameterGroupName:   aws.String(invalidName),
+			DBParameterGroupFamily: aws.String("mysql8.0"),
+			Description:            aws.String("invalid"),
+		})
+		record(name, err)
+	}
+
+	golden.New(t).Assert(t.Name(), errs)
+
+	// The longest valid name is accepted.
+	longest := "g" + strings.Repeat("0", 254)
+	deleteRDSParameterGroupOnCleanup(t, client, longest)
+
+	if _, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(longest),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+		Description:            aws.String("longest"),
+	}); err != nil {
+		t.Errorf("a 255 character name was rejected: %v", err)
+	}
+
+	// Exactly 20 parameters are accepted.
+	if _, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{DBParameterGroupName: aws.String(groupName), Parameters: tooMany[:20]}); err != nil {
+		t.Errorf("20 parameters were rejected: %v", err)
+	}
+}
+
+func TestRDS_DBParameterGroupName(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	givenName := "Test-PG-Mixed-Case"
+	storedName := "test-pg-mixed-case"
+
+	deleteRDSParameterGroupOnCleanup(t, client, storedName)
+
+	createResult, err := client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(givenName),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+		Description:            aws.String("mixed case"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsParameterGroupIgnore...)).Assert(t.Name()+"_create", createResult)
+
+	// Lookups are case insensitive because the name is stored lowercase.
+	descResult, err := client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{DBParameterGroupName: aws.String(givenName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsParameterGroupIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	_, err = client.CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(storedName),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+		Description:            aws.String("duplicate"),
+	})
+	if err == nil {
+		t.Fatal("expected error when creating a duplicate in another case, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_duplicate", rdsErrorOf(t, err))
+
+	modifyResult, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(givenName),
+		Parameters:           []types.Parameter{rdsParameter("max_connections", "10", types.ApplyMethodImmediate)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_modify", modifyResult)
+}
+
+func TestRDS_DBParameterGroupInstanceLinkage(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	groupName := "test-pg-linkage"
+	otherGroupName := "test-pg-linkage-other"
+	instanceID := "test-pg-linkage-instance"
+
+	createRDSParameterGroup(t, client, groupName)
+	createRDSParameterGroup(t, client, otherGroupName)
+
+	// An unknown group is rejected.
+	_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.t3.micro"),
+		Engine:               aws.String("mysql"),
+		DBParameterGroupName: aws.String("test-pg-linkage-missing"),
+	})
+	if err == nil {
+		t.Fatal("expected error when creating an instance with a missing parameter group, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_create_missing_group", rdsErrorOf(t, err))
+
+	createResult, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.t3.micro"),
+		Engine:               aws.String("mysql"),
+		DBParameterGroupName: aws.String(groupName),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_create", createResult)
+
+	deleted := false
+
+	t.Cleanup(func() {
+		if !deleted {
+			_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
+				DBInstanceIdentifier: aws.String(instanceID),
+				SkipFinalSnapshot:    aws.Bool(true),
+			})
+		}
+	})
+
+	descResult, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	// The group cannot be deleted while the instance uses it.
+	_, err = client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(groupName)})
+	if err == nil {
+		t.Fatal("expected error when deleting a parameter group in use, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_delete_in_use", rdsErrorOf(t, err))
+
+	// An unknown group is rejected on modify.
+	_, err = client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBParameterGroupName: aws.String("test-pg-linkage-missing"),
+		ApplyImmediately:     aws.Bool(true),
+	})
+	if err == nil {
+		t.Fatal("expected error when modifying an instance to a missing parameter group, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_modify_missing_group", rdsErrorOf(t, err))
+
+	modifyResult, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBParameterGroupName: aws.String(otherGroupName),
+		ApplyImmediately:     aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_modify", modifyResult)
+
+	// The first group is free again, the second is now in use.
+	if _, err := client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(groupName)}); err != nil {
+		t.Fatalf("failed to delete the parameter group the instance left: %v", err)
+	}
+
+	if _, err := client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(otherGroupName)}); err == nil {
+		t.Fatal("expected error when deleting the parameter group the instance moved to, got nil")
+	}
+
+	if _, err := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		SkipFinalSnapshot:    aws.Bool(true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted = true
+
+	if _, err := client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(otherGroupName)}); err != nil {
+		t.Fatalf("failed to delete the parameter group after its instance was deleted: %v", err)
+	}
+}
+
+func TestRDS_DescribeDBParameterGroupsPaging(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	const (
+		prefix   = "test-pg-paging-"
+		total    = 25
+		pageSize = 20
+	)
+
+	// Created out of order to show that pages follow name order.
+	for _, i := range []int{24, 3, 17, 0, 11, 22, 8, 5, 19, 1, 14, 9, 23, 6, 2, 21, 12, 7, 18, 4, 15, 10, 20, 13, 16} {
+		createRDSParameterGroup(t, client, fmt.Sprintf("%s%02d", prefix, i))
+	}
+
+	var (
+		names  []string
+		marker *string
+		pages  int
+	)
+
+	for {
+		out, err := client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{
+			MaxRecords: aws.Int32(pageSize),
+			Marker:     marker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pages++
+
+		if len(out.DBParameterGroups) > pageSize {
+			t.Fatalf("page %d has %d groups, want at most %d", pages, len(out.DBParameterGroups), pageSize)
+		}
+
+		if pages == 1 && (len(out.DBParameterGroups) != pageSize || out.Marker == nil) {
+			t.Fatalf("first page has %d groups and marker %v, want %d groups and a marker", len(out.DBParameterGroups), out.Marker, pageSize)
+		}
+
+		for _, group := range out.DBParameterGroups {
+			if name := aws.ToString(group.DBParameterGroupName); strings.HasPrefix(name, prefix) {
+				names = append(names, name)
+			}
+		}
+
+		if out.Marker == nil {
+			break
+		}
+
+		marker = out.Marker
+	}
+
+	if pages < 2 {
+		t.Errorf("walked %d pages, want at least 2", pages)
+	}
+
+	if len(names) != total {
+		t.Errorf("walked %d groups, want %d", len(names), total)
+	}
+	golden.New(t).Assert(t.Name()+"_names", names)
+
+	// MaxRecords must be between 20 and 100.
+	errs := make(map[string]*rdsError)
+
+	for name, maxRecords := range map[string]int32{"below_minimum": 19, "above_maximum": 101} {
+		_, err := client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{MaxRecords: aws.Int32(maxRecords)})
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", name)
+		}
+
+		errs[name] = rdsErrorOf(t, err)
+	}
+
+	_, err := client.DescribeDBParameterGroups(ctx, &rds.DescribeDBParameterGroupsInput{Marker: aws.String("not a marker!")})
+	if err == nil {
+		t.Fatal("invalid_marker: expected an error, got nil")
+	}
+
+	errs["invalid_marker"] = rdsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name()+"_errors", errs)
+}
+
+func TestRDS_DescribeDBParametersPaging(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	const (
+		total    = 25
+		pageSize = 20
+	)
+
+	groupName := "test-pg-params-paging"
+
+	createRDSParameterGroup(t, client, groupName)
+
+	// A request takes at most 20 parameters, so the 25 are set in two.
+	for _, batch := range [][2]int{{0, 13}, {13, total}} {
+		params := make([]types.Parameter, 0, pageSize)
+
+		// Set out of order to show that pages follow name order.
+		for i := batch[1] - 1; i >= batch[0]; i-- {
+			params = append(params, rdsParameter(fmt.Sprintf("param_%02d", i), fmt.Sprint(i), types.ApplyMethodImmediate))
+		}
+
+		if _, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+			DBParameterGroupName: aws.String(groupName),
+			Parameters:           params,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var (
+		names  []string
+		marker *string
+		pages  int
+	)
+
+	for {
+		out, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{
+			DBParameterGroupName: aws.String(groupName),
+			Source:               aws.String("user"),
+			MaxRecords:           aws.Int32(pageSize),
+			Marker:               marker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pages++
+
+		if len(out.Parameters) > pageSize {
+			t.Fatalf("page %d has %d parameters, want at most %d", pages, len(out.Parameters), pageSize)
+		}
+
+		for _, param := range out.Parameters {
+			names = append(names, aws.ToString(param.ParameterName)+"="+aws.ToString(param.ParameterValue))
+		}
+
+		if out.Marker == nil {
+			break
+		}
+
+		marker = out.Marker
+	}
+
+	if pages != 2 {
+		t.Errorf("walked %d pages, want 2", pages)
+	}
+	golden.New(t).Assert(t.Name()+"_names", names)
+
+	// MaxRecords must be between 20 and 100.
+	errs := make(map[string]*rdsError)
+
+	for name, maxRecords := range map[string]int32{"below_minimum": 19, "above_maximum": 101} {
+		_, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName), MaxRecords: aws.Int32(maxRecords)})
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", name)
+		}
+
+		errs[name] = rdsErrorOf(t, err)
+	}
+
+	_, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName), Marker: aws.String("not a marker!")})
+	if err == nil {
+		t.Fatal("invalid_marker: expected an error, got nil")
+	}
+
+	errs["invalid_marker"] = rdsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name()+"_errors", errs)
 }
