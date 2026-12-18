@@ -36,6 +36,12 @@ type Storage interface {
 	DescribeDBSubnetGroups(ctx context.Context, name string) ([]DBSubnetGroup, error)
 	ModifyDBSubnetGroup(ctx context.Context, name, description, vpcID string, subnets []Subnet) (*DBSubnetGroup, error)
 	DeleteDBSubnetGroup(ctx context.Context, name string) error
+	CreateDBParameterGroup(ctx context.Context, group *DBParameterGroup) (*DBParameterGroup, error)
+	DescribeDBParameterGroups(ctx context.Context, name string) ([]DBParameterGroup, error)
+	ModifyDBParameterGroup(ctx context.Context, name string, params []Parameter) error
+	ResetDBParameterGroup(ctx context.Context, name string, names []string, resetAll bool) error
+	DeleteDBParameterGroup(ctx context.Context, name string) error
+	DescribeDBParameters(ctx context.Context, name string) ([]Parameter, error)
 	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
 	AddTagsToResource(ctx context.Context, arn string, tags []Tag) error
 	RemoveTagsFromResource(ctx context.Context, arn string, keys []string) error
@@ -59,21 +65,23 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu           sync.RWMutex              `json:"-"`
-	Instances    map[string]*DBInstance    `json:"instances"`
-	Clusters     map[string]*DBCluster     `json:"clusters"`
-	Snapshots    map[string]*DBSnapshot    `json:"snapshots"`
-	SubnetGroups map[string]*DBSubnetGroup `json:"subnetGroups"`
-	dataDir      string
+	mu              sync.RWMutex                 `json:"-"`
+	Instances       map[string]*DBInstance       `json:"instances"`
+	Clusters        map[string]*DBCluster        `json:"clusters"`
+	Snapshots       map[string]*DBSnapshot       `json:"snapshots"`
+	SubnetGroups    map[string]*DBSubnetGroup    `json:"subnetGroups"`
+	ParameterGroups map[string]*DBParameterGroup `json:"parameterGroups"`
+	dataDir         string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
-		Instances:    make(map[string]*DBInstance),
-		Clusters:     make(map[string]*DBCluster),
-		Snapshots:    make(map[string]*DBSnapshot),
-		SubnetGroups: make(map[string]*DBSubnetGroup),
+		Instances:       make(map[string]*DBInstance),
+		Clusters:        make(map[string]*DBCluster),
+		Snapshots:       make(map[string]*DBSnapshot),
+		SubnetGroups:    make(map[string]*DBSubnetGroup),
+		ParameterGroups: make(map[string]*DBParameterGroup),
 	}
 	for _, o := range opts {
 		o(s)
@@ -130,6 +138,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.SubnetGroups = make(map[string]*DBSubnetGroup)
 	}
 
+	if m.ParameterGroups == nil {
+		m.ParameterGroups = make(map[string]*DBParameterGroup)
+	}
+
 	return nil
 }
 
@@ -173,6 +185,12 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		}
 	}
 
+	if input.DBParameterGroupName != "" {
+		if _, exists := m.ParameterGroups[input.DBParameterGroupName]; !exists {
+			return nil, parameterGroupNotFoundError(input.DBParameterGroupName)
+		}
+	}
+
 	instance := m.buildDBInstance(input)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
@@ -186,6 +204,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 func (m *MemoryStorage) instanceViewLocked(instance *DBInstance) *DBInstance {
 	view := *instance
 	view.Tags = slices.Clone(instance.Tags)
+	view.DBParameterGroups = slices.Clone(instance.DBParameterGroups)
 
 	if group, exists := m.SubnetGroups[instance.DBSubnetGroupName]; exists {
 		view.DBSubnetGroup = cloneSubnetGroup(group)
@@ -227,6 +246,7 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		MultiAZ:                    input.MultiAZ,
 		AvailabilityZone:           availabilityZone,
 		DBSubnetGroupName:          input.DBSubnetGroupName,
+		DBParameterGroups:          parameterGroupStatuses(input.DBParameterGroupName),
 		BackupRetentionPeriod:      input.BackupRetentionPeriod,
 		PreferredBackupWindow:      input.PreferredBackupWindow,
 		PreferredMaintenanceWindow: input.PreferredMaintenanceWindow,
@@ -307,6 +327,12 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
+	if input.DBParameterGroupName != "" {
+		if _, exists := m.ParameterGroups[input.DBParameterGroupName]; !exists {
+			return nil, parameterGroupNotFoundError(input.DBParameterGroupName)
+		}
+	}
+
 	applyDBInstanceModifications(instance, input)
 
 	m.saveLocked()
@@ -317,6 +343,10 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceInput) {
 	if input.DBSubnetGroupName != "" {
 		instance.DBSubnetGroupName = input.DBSubnetGroupName
+	}
+
+	if input.DBParameterGroupName != "" {
+		instance.DBParameterGroups = parameterGroupStatuses(input.DBParameterGroupName)
 	}
 
 	if input.DBInstanceClass != "" {

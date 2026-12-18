@@ -29,25 +29,31 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"CreateDBInstance":       s.CreateDBInstance,
-		"DeleteDBInstance":       s.DeleteDBInstance,
-		"DescribeDBInstances":    s.DescribeDBInstances,
-		"ModifyDBInstance":       s.ModifyDBInstance,
-		"StartDBInstance":        s.StartDBInstance,
-		"StopDBInstance":         s.StopDBInstance,
-		"CreateDBCluster":        s.CreateDBCluster,
-		"DeleteDBCluster":        s.DeleteDBCluster,
-		"DescribeDBClusters":     s.DescribeDBClusters,
-		"ModifyDBCluster":        s.ModifyDBCluster,
-		"CreateDBSnapshot":       s.CreateDBSnapshot,
-		"DeleteDBSnapshot":       s.DeleteDBSnapshot,
-		"CreateDBSubnetGroup":    s.CreateDBSubnetGroup,
-		"DescribeDBSubnetGroups": s.DescribeDBSubnetGroups,
-		"ModifyDBSubnetGroup":    s.ModifyDBSubnetGroup,
-		"DeleteDBSubnetGroup":    s.DeleteDBSubnetGroup,
-		"ListTagsForResource":    s.ListTagsForResource,
-		"AddTagsToResource":      s.AddTagsToResource,
-		"RemoveTagsFromResource": s.RemoveTagsFromResource,
+		"CreateDBInstance":          s.CreateDBInstance,
+		"DeleteDBInstance":          s.DeleteDBInstance,
+		"DescribeDBInstances":       s.DescribeDBInstances,
+		"ModifyDBInstance":          s.ModifyDBInstance,
+		"StartDBInstance":           s.StartDBInstance,
+		"StopDBInstance":            s.StopDBInstance,
+		"CreateDBCluster":           s.CreateDBCluster,
+		"DeleteDBCluster":           s.DeleteDBCluster,
+		"DescribeDBClusters":        s.DescribeDBClusters,
+		"ModifyDBCluster":           s.ModifyDBCluster,
+		"CreateDBSnapshot":          s.CreateDBSnapshot,
+		"DeleteDBSnapshot":          s.DeleteDBSnapshot,
+		"CreateDBSubnetGroup":       s.CreateDBSubnetGroup,
+		"DescribeDBSubnetGroups":    s.DescribeDBSubnetGroups,
+		"ModifyDBSubnetGroup":       s.ModifyDBSubnetGroup,
+		"DeleteDBSubnetGroup":       s.DeleteDBSubnetGroup,
+		"CreateDBParameterGroup":    s.CreateDBParameterGroup,
+		"DescribeDBParameterGroups": s.DescribeDBParameterGroups,
+		"ModifyDBParameterGroup":    s.ModifyDBParameterGroup,
+		"ResetDBParameterGroup":     s.ResetDBParameterGroup,
+		"DeleteDBParameterGroup":    s.DeleteDBParameterGroup,
+		"DescribeDBParameters":      s.DescribeDBParameters,
+		"ListTagsForResource":       s.ListTagsForResource,
+		"AddTagsToResource":         s.AddTagsToResource,
+		"RemoveTagsFromResource":    s.RemoveTagsFromResource,
 	}
 }
 
@@ -79,6 +85,7 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
+	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
 	instance, err := s.storage.CreateDBInstance(r.Context(), &req)
 	if err != nil {
@@ -167,6 +174,7 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
+	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
 	instance, err := s.storage.ModifyDBInstance(r.Context(), &req)
 	if err != nil {
@@ -485,7 +493,8 @@ func handleError(w http.ResponseWriter, err error) {
 // the NotFound faults and 400 for every other client error.
 func statusForCode(code string) int {
 	switch code {
-	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBSubnetGroupNotFound:
+	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBSubnetGroupNotFound,
+		errDBParameterGroupNotFound:
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest
@@ -539,6 +548,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		DeletionProtection:         inst.DeletionProtection,
 		VpcSecurityGroups:          XMLVpcSecurityGroups{Items: vpcSecurityGroups},
 		DBSubnetGroup:              dbSubnetGroup,
+		DBParameterGroups:          convertToXMLDBParameterGroupStatuses(inst.DBParameterGroups),
 		TagList:                    convertToXMLTagList(inst.Tags),
 	}
 }
@@ -710,29 +720,30 @@ type XMLDeleteDBSnapshotResponse struct {
 
 // XMLDBInstance is the XML representation of a DB instance.
 type XMLDBInstance struct {
-	DBInstanceIdentifier       string               `xml:"DBInstanceIdentifier"`
-	DBInstanceClass            string               `xml:"DBInstanceClass"`
-	Engine                     string               `xml:"Engine"`
-	EngineVersion              string               `xml:"EngineVersion,omitempty"`
-	DBInstanceStatus           string               `xml:"DBInstanceStatus"`
-	MasterUsername             string               `xml:"MasterUsername,omitempty"`
-	DBName                     string               `xml:"DBName,omitempty"`
-	Endpoint                   *XMLEndpoint         `xml:"Endpoint,omitempty"`
-	AllocatedStorage           int32                `xml:"AllocatedStorage"`
-	InstanceCreateTime         string               `xml:"InstanceCreateTime"`
-	DBInstanceArn              string               `xml:"DBInstanceArn"`
-	StorageType                string               `xml:"StorageType,omitempty"`
-	MultiAZ                    bool                 `xml:"MultiAZ"`
-	AvailabilityZone           string               `xml:"AvailabilityZone,omitempty"`
-	BackupRetentionPeriod      int32                `xml:"BackupRetentionPeriod"`
-	PreferredBackupWindow      string               `xml:"PreferredBackupWindow,omitempty"`
-	PreferredMaintenanceWindow string               `xml:"PreferredMaintenanceWindow,omitempty"`
-	PubliclyAccessible         bool                 `xml:"PubliclyAccessible"`
-	StorageEncrypted           bool                 `xml:"StorageEncrypted"`
-	DeletionProtection         bool                 `xml:"DeletionProtection"`
-	VpcSecurityGroups          XMLVpcSecurityGroups `xml:"VpcSecurityGroups"`
-	DBSubnetGroup              *XMLDBSubnetGroup    `xml:"DBSubnetGroup,omitempty"`
-	TagList                    XMLTagList           `xml:"TagList"`
+	DBInstanceIdentifier       string                       `xml:"DBInstanceIdentifier"`
+	DBInstanceClass            string                       `xml:"DBInstanceClass"`
+	Engine                     string                       `xml:"Engine"`
+	EngineVersion              string                       `xml:"EngineVersion,omitempty"`
+	DBInstanceStatus           string                       `xml:"DBInstanceStatus"`
+	MasterUsername             string                       `xml:"MasterUsername,omitempty"`
+	DBName                     string                       `xml:"DBName,omitempty"`
+	Endpoint                   *XMLEndpoint                 `xml:"Endpoint,omitempty"`
+	AllocatedStorage           int32                        `xml:"AllocatedStorage"`
+	InstanceCreateTime         string                       `xml:"InstanceCreateTime"`
+	DBInstanceArn              string                       `xml:"DBInstanceArn"`
+	StorageType                string                       `xml:"StorageType,omitempty"`
+	MultiAZ                    bool                         `xml:"MultiAZ"`
+	AvailabilityZone           string                       `xml:"AvailabilityZone,omitempty"`
+	BackupRetentionPeriod      int32                        `xml:"BackupRetentionPeriod"`
+	PreferredBackupWindow      string                       `xml:"PreferredBackupWindow,omitempty"`
+	PreferredMaintenanceWindow string                       `xml:"PreferredMaintenanceWindow,omitempty"`
+	PubliclyAccessible         bool                         `xml:"PubliclyAccessible"`
+	StorageEncrypted           bool                         `xml:"StorageEncrypted"`
+	DeletionProtection         bool                         `xml:"DeletionProtection"`
+	VpcSecurityGroups          XMLVpcSecurityGroups         `xml:"VpcSecurityGroups"`
+	DBSubnetGroup              *XMLDBSubnetGroup            `xml:"DBSubnetGroup,omitempty"`
+	DBParameterGroups          *XMLDBParameterGroupStatuses `xml:"DBParameterGroups,omitempty"`
+	TagList                    XMLTagList                   `xml:"TagList"`
 }
 
 // XMLDBInstances is a list of XML DB instances.
