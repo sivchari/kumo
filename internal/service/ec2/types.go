@@ -935,3 +935,60 @@ type XMLNetworkInterface struct {
 	SubnetID           string `xml:"subnetId,omitempty"`
 	Status             string `xml:"status,omitempty"`
 }
+
+// XMLDescribeRegionsResponse is the XML response for DescribeRegions.
+type XMLDescribeRegionsResponse struct {
+	XMLName    xml.Name     `xml:"DescribeRegionsResponse"`
+	Xmlns      string       `xml:"xmlns,attr"`
+	RequestID  string       `xml:"requestId"`
+	RegionInfo XMLRegionSet `xml:"regionInfo"`
+}
+
+// XMLRegionSet wraps the region members.
+type XMLRegionSet struct {
+	Items []XMLRegion `xml:"item"`
+}
+
+// XMLRegion is a single region description.
+type XMLRegion struct {
+	OptInStatus    string `xml:"optInStatus"`
+	RegionName     string `xml:"regionName"`
+	RegionEndpoint string `xml:"regionEndpoint"`
+}
+
+// XMLDescribeAvailabilityZonesResponse is the XML response for DescribeAvailabilityZones.
+type XMLDescribeAvailabilityZonesResponse struct {
+	XMLName              xml.Name                `xml:"DescribeAvailabilityZonesResponse"`
+	Xmlns                string                  `xml:"xmlns,attr"`
+	RequestID            string                  `xml:"requestId"`
+	AvailabilityZoneInfo XMLAvailabilityZoneInfo `xml:"availabilityZoneInfo"`
+}
+
+// XMLAvailabilityZoneInfo wraps the availability zone members.
+type XMLAvailabilityZoneInfo struct {
+	Items []XMLAvailabilityZone `xml:"item"`
+}
+
+// XMLAvailabilityZone is a single availability zone description.
+type XMLAvailabilityZone struct {
+	ZoneName           string                    `xml:"zoneName"`
+	ZoneState          string                    `xml:"zoneState"`
+	OptInStatus        string                    `xml:"optInStatus"`
+	MessageSet         XMLAvailabilityZoneMsgSet `xml:"messageSet"`
+	RegionName         string                    `xml:"regionName"`
+	ZoneID             string                    `xml:"zoneId"`
+	GroupName          string                    `xml:"groupName"`
+	NetworkBorderGroup string                    `xml:"networkBorderGroup"`
+	ZoneType           string                    `xml:"zoneType"`
+}
+
+// XMLAvailabilityZoneMsgSet wraps the availability zone messages. kumo never
+// reports any, so it always serializes empty.
+type XMLAvailabilityZoneMsgSet struct {
+	Items []XMLAvailabilityZoneMessage `xml:"item"`
+}
+
+// XMLAvailabilityZoneMessage is a single availability zone message.
+type XMLAvailabilityZoneMessage struct {
+	Message string `xml:"message"`
+}

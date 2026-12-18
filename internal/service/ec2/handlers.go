@@ -1347,6 +1347,9 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"ModifyVpcAttribute":    s.ModifyVpcAttribute,
 		"DescribeVpcAttribute":  s.DescribeVpcAttribute,
 		"ModifySubnetAttribute": s.ModifySubnetAttribute,
+		// Region / availability zone discovery
+		"DescribeRegions":           s.DescribeRegions,
+		"DescribeAvailabilityZones": s.DescribeAvailabilityZones,
 	}
 
 	return handlers[action]

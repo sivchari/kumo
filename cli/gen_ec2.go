@@ -41,11 +41,13 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DeleteSubnetCmd(),
 		newEC2DeleteTagsCmd(),
 		newEC2DeleteVpcCmd(),
+		newEC2DescribeAvailabilityZonesCmd(),
 		newEC2DescribeInstancesCmd(),
 		newEC2DescribeInternetGatewaysCmd(),
 		newEC2DescribeKeyPairsCmd(),
 		newEC2DescribeNatGatewaysCmd(),
 		newEC2DescribeNetworkInterfacesCmd(),
+		newEC2DescribeRegionsCmd(),
 		newEC2DescribeRouteTablesCmd(),
 		newEC2DescribeSecurityGroupsCmd(),
 		newEC2DescribeSubnetsCmd(),
@@ -1576,6 +1578,78 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
+	var allAvailabilityZones bool
+	var dryRun bool
+	var filters string
+	var zoneIds []string
+	var zoneNames []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-availability-zones",
+		Short: "DescribeAvailabilityZones",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeAvailabilityZonesInput{}
+
+			if allAvailabilityZones {
+				input.AllAvailabilityZones = aws.Bool(allAvailabilityZones)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-availability-zones: parse --filters: %w", err)
+				}
+			}
+
+			if len(zoneIds) > 0 {
+				input.ZoneIds = zoneIds
+			}
+
+			if len(zoneNames) > 0 {
+				input.ZoneNames = zoneNames
+			}
+
+			out, err := client.DescribeAvailabilityZones(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-availability-zones failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&allAvailabilityZones, "all-availability-zones", false, "All availability zones")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().StringArrayVar(&zoneIds, "zone-ids", nil, "Zone ids")
+
+	cmd.Flags().StringArrayVar(&zoneNames, "zone-names", nil, "Zone names")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DescribeInstancesCmd() *cobra.Command {
 	var dryRun bool
 	var filters string
@@ -1944,6 +2018,71 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&networkInterfaceIds, "network-interface-ids", nil, "Network interface ids")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeRegionsCmd() *cobra.Command {
+	var allRegions bool
+	var dryRun bool
+	var filters string
+	var regionNames []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-regions",
+		Short: "DescribeRegions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeRegionsInput{}
+
+			if allRegions {
+				input.AllRegions = aws.Bool(allRegions)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-regions: parse --filters: %w", err)
+				}
+			}
+
+			if len(regionNames) > 0 {
+				input.RegionNames = regionNames
+			}
+
+			out, err := client.DescribeRegions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-regions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&allRegions, "all-regions", false, "All regions")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().StringArrayVar(&regionNames, "region-names", nil, "Region names")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

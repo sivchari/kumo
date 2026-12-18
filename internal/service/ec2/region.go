@@ -1,0 +1,422 @@
+package ec2
+
+import (
+	"fmt"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// defaultRegion is the region kumo emulates when AWS_DEFAULT_REGION is unset.
+const defaultRegion = "us-east-1"
+
+// Opt-in statuses reported by DescribeRegions and DescribeAvailabilityZones.
+const (
+	optInNotRequired = "opt-in-not-required"
+	optInOptedIn     = "opted-in"
+	optInNotOptedIn  = "not-opted-in"
+)
+
+// zoneTypeAvailabilityZone is the ZoneType of a regular availability zone.
+// kumo does not emulate Local Zones or Wavelength Zones.
+const zoneTypeAvailabilityZone = "availability-zone"
+
+// defaultZoneCount is the number of availability zones kumo exposes in a
+// region that has no entry in zoneCounts.
+const defaultZoneCount = 3
+
+// zoneCounts lists the regions whose number of availability zones differs
+// from defaultZoneCount. The values follow what a typical AWS account sees
+// (us-east-1 has six zones, us-west-2 four, us-west-1 two); every other
+// region gets defaultZoneCount. Zones are named by appending consecutive
+// letters starting at "a" to the region name.
+var zoneCounts = map[string]int{
+	"us-east-1": 6,
+	"us-west-1": 2,
+	"us-west-2": 4,
+}
+
+// zoneLetters are the suffixes appended to a region name to build zone names.
+const zoneLetters = "abcdefghij"
+
+// compassWords are the region name segments abbreviated to their initial in
+// zone IDs.
+var compassWords = []string{"north", "south", "east", "west", "central"}
+
+// enabledRegions are the regions that are available to every account without
+// opting in.
+var enabledRegions = []string{
+	"ap-northeast-1", "ap-northeast-2", "ap-northeast-3",
+	"ap-south-1", "ap-southeast-1", "ap-southeast-2",
+	"ca-central-1",
+	"eu-central-1", "eu-north-1", "eu-west-1", "eu-west-2", "eu-west-3",
+	"sa-east-1",
+	"us-east-1", "us-east-2", "us-west-1", "us-west-2",
+}
+
+// optInRegions are the regions an account must opt in to before using them.
+var optInRegions = []string{
+	"af-south-1", "ap-east-1", "ap-south-2",
+	"ap-southeast-3", "ap-southeast-4", "ap-southeast-5", "ap-southeast-7",
+	"ca-west-1",
+	"eu-central-2", "eu-south-1", "eu-south-2",
+	"il-central-1", "me-central-1", "me-south-1", "mx-central-1",
+}
+
+// regionInfo describes one entry of DescribeRegions.
+type regionInfo struct {
+	Name        string
+	Endpoint    string
+	OptInStatus string
+}
+
+// zoneInfo describes one entry of DescribeAvailabilityZones.
+type zoneInfo struct {
+	Name               string
+	ID                 string
+	RegionName         string
+	State              string
+	ZoneType           string
+	GroupName          string
+	NetworkBorderGroup string
+	OptInStatus        string
+}
+
+// regionFromEnv returns the region kumo emulates. Every EC2 resource that
+// embeds a region or availability zone must derive it from here so that
+// DescribeRegions, DescribeAvailabilityZones and the resources agree.
+func regionFromEnv() string {
+	if r := os.Getenv("AWS_DEFAULT_REGION"); r != "" {
+		return r
+	}
+
+	return defaultRegion
+}
+
+// knownRegions returns every region kumo reports, in name order. The region
+// kumo emulates is always enabled for the caller, so it is reported as
+// opted-in when it normally requires opt-in and added when it is unknown.
+func knownRegions(current string) []regionInfo {
+	out := make([]regionInfo, 0, len(enabledRegions)+len(optInRegions)+1)
+	seen := false
+
+	add := func(name, status string) {
+		if name == current {
+			seen = true
+
+			if status == optInNotOptedIn {
+				status = optInOptedIn
+			}
+		}
+
+		out = append(out, regionInfo{
+			Name:        name,
+			Endpoint:    "ec2." + name + ".amazonaws.com",
+			OptInStatus: status,
+		})
+	}
+
+	for _, n := range enabledRegions {
+		add(n, optInNotRequired)
+	}
+
+	for _, n := range optInRegions {
+		add(n, optInNotOptedIn)
+	}
+
+	if !seen {
+		add(current, optInNotRequired)
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+
+	return out
+}
+
+// zonesInRegion returns the availability zones of the region, in name order.
+// Zone IDs are "<region code>-az<N>" with N following the zone letter, so they
+// are stable across calls and restarts.
+func zonesInRegion(region string) []*zoneInfo {
+	count, ok := zoneCounts[region]
+	if !ok {
+		count = defaultZoneCount
+	}
+
+	count = min(count, len(zoneLetters))
+	prefix := zoneIDPrefix(region)
+	zones := make([]*zoneInfo, 0, count)
+
+	for i := range count {
+		zones = append(zones, &zoneInfo{
+			Name:               region + string(zoneLetters[i]),
+			ID:                 prefix + "-az" + strconv.Itoa(i+1),
+			RegionName:         region,
+			State:              stateAvailable,
+			ZoneType:           zoneTypeAvailabilityZone,
+			GroupName:          region,
+			NetworkBorderGroup: region,
+			OptInStatus:        optInNotRequired,
+		})
+	}
+
+	return zones
+}
+
+// defaultZoneName returns the zone used when a request does not name one.
+func defaultZoneName(region string) string {
+	return zonesInRegion(region)[0].Name
+}
+
+// zoneIDPrefix derives the AWS-style region code used in zone IDs, e.g.
+// us-east-1 -> use1, ap-northeast-1 -> apne1, us-gov-west-1 -> usgw1.
+func zoneIDPrefix(region string) string {
+	parts := strings.Split(region, "-")
+	if len(parts) < 2 {
+		return region
+	}
+
+	var b strings.Builder
+
+	b.WriteString(parts[0])
+
+	for _, p := range parts[1 : len(parts)-1] {
+		b.WriteString(abbreviateSegment(p))
+	}
+
+	b.WriteString(parts[len(parts)-1])
+
+	return b.String()
+}
+
+// abbreviateSegment shortens a middle region name segment to its zone-ID
+// form: a run of compass words becomes their initials ("northeast" -> "ne"),
+// anything else its first letter ("gov" -> "g").
+func abbreviateSegment(s string) string {
+	var b strings.Builder
+
+	rest := s
+
+	for rest != "" {
+		matched := false
+
+		for _, w := range compassWords {
+			if after, ok := strings.CutPrefix(rest, w); ok {
+				b.WriteByte(w[0])
+
+				rest = after
+				matched = true
+
+				break
+			}
+		}
+
+		if !matched {
+			return s[:1]
+		}
+	}
+
+	return b.String()
+}
+
+// selectRegions applies RegionName.N, AllRegions and Filter.N semantics.
+// Without allRegions, regions the account has not opted in to are omitted.
+func selectRegions(current string, names []string, allRegions bool, filters map[string][]string) ([]regionInfo, error) {
+	all := knownRegions(current)
+
+	for _, n := range names {
+		if !containsRegion(all, n) {
+			return nil, &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("Invalid region: [%s]", n),
+			}
+		}
+	}
+
+	if err := validateFilterNames(filters, "endpoint", "opt-in-status", "region-name"); err != nil {
+		return nil, err
+	}
+
+	out := make([]regionInfo, 0, len(all))
+
+	for _, r := range all {
+		if !allRegions && r.OptInStatus == optInNotOptedIn {
+			continue
+		}
+
+		if len(names) > 0 && !containsString(names, r.Name) {
+			continue
+		}
+
+		if !matchFilters(filters, map[string]string{
+			"endpoint":      r.Endpoint,
+			"opt-in-status": r.OptInStatus,
+			"region-name":   r.Name,
+		}) {
+			continue
+		}
+
+		out = append(out, r)
+	}
+
+	return out, nil
+}
+
+// selectZones applies ZoneName.N, ZoneId.N and Filter.N semantics. kumo only
+// has regular availability zones that need no opt-in, so AllAvailabilityZones
+// never changes the result and is not a parameter.
+func selectZones(region string, names, ids []string, filters map[string][]string) ([]*zoneInfo, error) {
+	all := zonesInRegion(region)
+
+	for _, n := range names {
+		if !containsZone(all, func(z *zoneInfo) string { return z.Name }, n) {
+			return nil, &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("Invalid availability zone: [%s]", n),
+			}
+		}
+	}
+
+	for _, id := range ids {
+		if !containsZone(all, func(z *zoneInfo) string { return z.ID }, id) {
+			return nil, &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("Invalid availability zone id: [%s]", id),
+			}
+		}
+	}
+
+	if err := validateFilterNames(filters,
+		"group-name", "message", "opt-in-status", "parent-zone-id", "parent-zone-name",
+		"region-name", "state", "zone-id", "zone-name", "zone-type"); err != nil {
+		return nil, err
+	}
+
+	out := make([]*zoneInfo, 0, len(all))
+
+	for _, z := range all {
+		if len(names) > 0 && !containsString(names, z.Name) {
+			continue
+		}
+
+		if len(ids) > 0 && !containsString(ids, z.ID) {
+			continue
+		}
+
+		if !matchFilters(filters, map[string]string{
+			"group-name":    z.GroupName,
+			"opt-in-status": z.OptInStatus,
+			"region-name":   z.RegionName,
+			"state":         z.State,
+			"zone-id":       z.ID,
+			"zone-name":     z.Name,
+			"zone-type":     z.ZoneType,
+		}) {
+			continue
+		}
+
+		out = append(out, z)
+	}
+
+	return out, nil
+}
+
+func containsRegion(regions []regionInfo, name string) bool {
+	for _, r := range regions {
+		if r.Name == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+func containsZone(zones []*zoneInfo, key func(*zoneInfo) string, want string) bool {
+	for _, z := range zones {
+		if key(z) == want {
+			return true
+		}
+	}
+
+	return false
+}
+
+// validateFilterNames rejects filters the operation does not define, which is
+// what AWS does instead of silently ignoring them.
+func validateFilterNames(filters map[string][]string, valid ...string) error {
+	names := make([]string, 0, len(filters))
+	for name := range filters {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	for _, name := range names {
+		if !containsString(valid, name) {
+			return &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("The filter '%s' is invalid", name),
+			}
+		}
+	}
+
+	return nil
+}
+
+// matchFilters reports whether attrs satisfies every filter: values within a
+// filter are ORed, filters are ANDed. A valid filter name that kumo never
+// populates (e.g. "message") matches nothing.
+func matchFilters(filters map[string][]string, attrs map[string]string) bool {
+	for name, values := range filters {
+		got, ok := attrs[name]
+		if !ok {
+			return false
+		}
+
+		matched := false
+
+		for _, v := range values {
+			if wildcardMatch(v, got) {
+				matched = true
+
+				break
+			}
+		}
+
+		if !matched {
+			return false
+		}
+	}
+
+	return true
+}
+
+// wildcardMatch implements the EC2 filter wildcards: "*" matches any run of
+// characters (including none) and "?" matches exactly one character.
+func wildcardMatch(pattern, s string) bool {
+	p, i := 0, 0
+	star, mark := -1, 0
+
+	for i < len(s) {
+		switch {
+		case p < len(pattern) && (pattern[p] == '?' || pattern[p] == s[i]):
+			p++
+			i++
+		case p < len(pattern) && pattern[p] == '*':
+			star, mark = p, i
+			p++
+		case star >= 0:
+			mark++
+			i = mark
+			p = star + 1
+		default:
+			return false
+		}
+	}
+
+	for p < len(pattern) && pattern[p] == '*' {
+		p++
+	}
+
+	return p == len(pattern)
+}
