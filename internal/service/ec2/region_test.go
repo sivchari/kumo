@@ -32,24 +32,56 @@ func TestZoneIDPrefix(t *testing.T) {
 	}
 }
 
-func TestZonesInRegion_Count(t *testing.T) {
+func TestZonesInRegion(t *testing.T) {
 	t.Parallel()
 
-	tests := map[string]int{
-		defaultRegion:  6,
-		"us-west-2":    4,
-		"eu-central-1": defaultZoneCount,
-		"custom-1":     defaultZoneCount,
+	tests := []struct {
+		region string
+		names  []string
+		ids    []string
+	}{
+		{
+			region: defaultRegion,
+			names:  []string{"a", "b", "c", "d", "e", "f"},
+			ids:    []string{"use1-az1", "use1-az2", "use1-az3", "use1-az4", "use1-az5", "use1-az6"},
+		},
+		{
+			region: "us-west-2",
+			names:  []string{"a", "b", "c", "d"},
+			ids:    []string{"usw2-az1", "usw2-az2", "usw2-az3", "usw2-az4"},
+		},
+		{
+			// ap-northeast-1 has no "b"; IDs follow the letter, leaving a gap.
+			region: "ap-northeast-1",
+			names:  []string{"a", "c", "d"},
+			ids:    []string{"apne1-az1", "apne1-az3", "apne1-az4"},
+		},
+		{
+			region: "us-west-1",
+			names:  []string{"a", "b", "c"},
+			ids:    []string{"usw1-az1", "usw1-az2", "usw1-az3"},
+		},
+		{
+			region: "custom-1",
+			names:  []string{"a", "b", "c"},
+			ids:    []string{"custom1-az1", "custom1-az2", "custom1-az3"},
+		},
 	}
 
-	for region, want := range tests {
-		zones := zonesInRegion(region)
-		if len(zones) != want {
-			t.Fatalf("zonesInRegion(%q) returned %d zones, want %d", region, len(zones), want)
+	for _, tt := range tests {
+		zones := zonesInRegion(tt.region)
+		if len(zones) != len(tt.names) {
+			t.Fatalf("zonesInRegion(%q) returned %d zones, want %d", tt.region, len(zones), len(tt.names))
 		}
 
-		if zones[0].Name != region+"a" {
-			t.Errorf("first zone of %q = %q, want %q", region, zones[0].Name, region+"a")
+		for i, z := range zones {
+			if want := tt.region + tt.names[i]; z.Name != want {
+				t.Errorf("%s zone %d name = %q, want %q", tt.region, i, z.Name, want)
+			}
+
+			if z.ID != tt.ids[i] {
+				t.Errorf("%s zone %d id = %q, want %q", tt.region, i, z.ID, tt.ids[i])
+			}
 		}
 	}
 }

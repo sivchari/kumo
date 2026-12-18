@@ -22,23 +22,20 @@ const (
 // kumo does not emulate Local Zones or Wavelength Zones.
 const zoneTypeAvailabilityZone = "availability-zone"
 
-// defaultZoneCount is the number of availability zones kumo exposes in a
-// region that has no entry in zoneCounts.
-const defaultZoneCount = 3
+// defaultZoneLetters are the zone suffixes of a region that has no entry in
+// zoneLetters.
+const defaultZoneLetters = "abc"
 
-// zoneCounts lists the regions whose number of availability zones differs
-// from defaultZoneCount. The values follow what a typical AWS account sees
-// (us-east-1 has six zones, us-west-2 four, us-west-1 two); every other
-// region gets defaultZoneCount. Zones are named by appending consecutive
-// letters starting at "a" to the region name.
-var zoneCounts = map[string]int{
-	"us-east-1": 6,
-	"us-west-1": 2,
-	"us-west-2": 4,
+// zoneLetters lists the regions whose zone suffixes differ from
+// defaultZoneLetters. The table follows aws/aws-emulator
+// (services/common/src/aws_availability_zones.rs) and the AWS "Regions and
+// Zones" documentation: us-east-1 has six zones, us-west-2 four, and
+// ap-northeast-1 has no "b". A zone name is the region name plus its suffix.
+var zoneLetters = map[string]string{
+	"us-east-1":      "abcdef",
+	"us-west-2":      "abcd",
+	"ap-northeast-1": "acd",
 }
-
-// zoneLetters are the suffixes appended to a region name to build zone names.
-const zoneLetters = "abcdefghij"
 
 // compassWords are the region name segments abbreviated to their initial in
 // zone IDs.
@@ -135,22 +132,23 @@ func knownRegions(current string) []regionInfo {
 }
 
 // zonesInRegion returns the availability zones of the region, in name order.
-// Zone IDs are "<region code>-az<N>" with N following the zone letter, so they
-// are stable across calls and restarts.
+// A zone ID is "<region code>-az<N>" where N is the 1-based position of the
+// zone's letter in the alphabet (a -> az1, c -> az3, d -> az4). IDs are
+// therefore stable across calls and restarts, and a skipped letter leaves a
+// gap instead of renumbering the later zones.
 func zonesInRegion(region string) []*zoneInfo {
-	count, ok := zoneCounts[region]
+	letters, ok := zoneLetters[region]
 	if !ok {
-		count = defaultZoneCount
+		letters = defaultZoneLetters
 	}
 
-	count = min(count, len(zoneLetters))
 	prefix := zoneIDPrefix(region)
-	zones := make([]*zoneInfo, 0, count)
+	zones := make([]*zoneInfo, 0, len(letters))
 
-	for i := range count {
+	for _, l := range letters {
 		zones = append(zones, &zoneInfo{
-			Name:               region + string(zoneLetters[i]),
-			ID:                 prefix + "-az" + strconv.Itoa(i+1),
+			Name:               region + string(l),
+			ID:                 prefix + "-az" + strconv.Itoa(int(l-'a')+1),
 			RegionName:         region,
 			State:              stateAvailable,
 			ZoneType:           zoneTypeAvailabilityZone,
@@ -281,7 +279,7 @@ func selectZones(region string, names, ids []string, filters map[string][]string
 		if !containsZone(all, func(z *zoneInfo) string { return z.ID }, id) {
 			return nil, &Error{
 				Code:    errInvalidParameter,
-				Message: fmt.Sprintf("Invalid availability zone id: [%s]", id),
+				Message: fmt.Sprintf("Invalid availability zone: [%s]", id),
 			}
 		}
 	}
