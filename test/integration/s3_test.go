@@ -2602,3 +2602,281 @@ func TestS3_PresignedPost_SuccessActionStatus201(t *testing.T) {
 		t.Error("expected non-empty ETag in PostResponse")
 	}
 }
+
+func TestS3_DeleteObjectTagging(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := "test-delete-object-tagging"
+	key := "tagged-object"
+
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	})
+
+	if _, err := client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+		Body:   strings.NewReader("keep-me"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.PutObjectTagging(ctx, &s3.PutObjectTaggingInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+		Tagging: &types.Tagging{TagSet: []types.Tag{
+			{Key: aws.String("env"), Value: aws.String("test")},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	delOut, err := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		t.Fatalf("DeleteObjectTagging: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete", delOut)
+
+	// The tag set is gone.
+	tagOut, err := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_tags", tagOut.TagSet)
+
+	// The object itself survives.
+	if _, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		t.Fatalf("HeadObject after DeleteObjectTagging: %v", err)
+	}
+
+	getOut, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil {
+		t.Fatalf("GetObject after DeleteObjectTagging: %v", err)
+	}
+
+	body, _ := io.ReadAll(getOut.Body)
+	if string(body) != "keep-me" {
+		t.Errorf("body = %q, want %q", string(body), "keep-me")
+	}
+
+	// Deleting an empty tag set is idempotent.
+	if _, err := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		t.Errorf("second DeleteObjectTagging: %v", err)
+	}
+}
+
+func TestS3_DeleteObjectTagging_Errors(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := "test-delete-object-tagging-errors"
+
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	})
+
+	_, err := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String("missing")})
+	assertS3ErrorCode(t, err, "NoSuchKey")
+
+	_, err = client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: aws.String("test-delete-object-tagging-no-bucket"), Key: aws.String("k")})
+	assertS3ErrorCode(t, err, "NoSuchBucket")
+}
+
+func TestS3_DeleteBucketCors(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := "test-delete-bucket-cors"
+
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	})
+
+	if _, err := client.PutBucketCors(ctx, &s3.PutBucketCorsInput{
+		Bucket: aws.String(bucket),
+		CORSConfiguration: &types.CORSConfiguration{CORSRules: []types.CORSRule{{
+			AllowedMethods: []string{"GET"},
+			AllowedOrigins: []string{"https://example.com"},
+		}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	delOut, err := client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("DeleteBucketCors: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete", delOut)
+
+	_, err = client.GetBucketCors(ctx, &s3.GetBucketCorsInput{Bucket: aws.String(bucket)})
+	assertS3ErrorCode(t, err, "NoSuchCORSConfiguration")
+
+	// The bucket itself survives.
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatalf("HeadBucket after DeleteBucketCors: %v", err)
+	}
+
+	// Deleting an absent CORS configuration is idempotent.
+	if _, err := client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Errorf("second DeleteBucketCors: %v", err)
+	}
+
+	_, err = client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String("test-delete-bucket-cors-no-bucket")})
+	assertS3ErrorCode(t, err, "NoSuchBucket")
+}
+
+func TestS3_BucketAcl(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := "test-bucket-acl"
+
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	})
+
+	// Default ACL before any PutBucketAcl.
+	defOut, err := client.GetBucketAcl(ctx, &s3.GetBucketAclInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("GetBucketAcl (default): %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_default", defOut)
+
+	// PutBucketAcl with an explicit policy round-trips through GetBucketAcl.
+	putOut, err := client.PutBucketAcl(ctx, &s3.PutBucketAclInput{
+		Bucket: aws.String(bucket),
+		AccessControlPolicy: &types.AccessControlPolicy{
+			Owner: &types.Owner{ID: aws.String("custom-owner"), DisplayName: aws.String("custom")},
+			Grants: []types.Grant{
+				{
+					Grantee:    &types.Grantee{Type: types.TypeCanonicalUser, ID: aws.String("custom-owner"), DisplayName: aws.String("custom")},
+					Permission: types.PermissionFullControl,
+				},
+				{
+					Grantee:    &types.Grantee{Type: types.TypeGroup, URI: aws.String("http://acs.amazonaws.com/groups/global/AllUsers")},
+					Permission: types.PermissionRead,
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PutBucketAcl: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_put", putOut)
+
+	getOut, err := client.GetBucketAcl(ctx, &s3.GetBucketAclInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("GetBucketAcl (after put): %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", getOut)
+
+	// A canned ACL replaces the stored policy.
+	if _, err := client.PutBucketAcl(ctx, &s3.PutBucketAclInput{
+		Bucket: aws.String(bucket),
+		ACL:    types.BucketCannedACLPrivate,
+	}); err != nil {
+		t.Fatalf("PutBucketAcl (canned): %v", err)
+	}
+
+	cannedOut, err := client.GetBucketAcl(ctx, &s3.GetBucketAclInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("GetBucketAcl (canned): %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_canned", cannedOut)
+
+	// PutBucketAcl on an existing bucket must not be treated as CreateBucket.
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatalf("HeadBucket after PutBucketAcl: %v", err)
+	}
+}
+
+func TestS3_BucketAcl_Errors(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	missing := "test-bucket-acl-no-bucket"
+
+	_, err := client.GetBucketAcl(ctx, &s3.GetBucketAclInput{Bucket: aws.String(missing)})
+	assertS3ErrorCode(t, err, "NoSuchBucket")
+
+	_, err = client.PutBucketAcl(ctx, &s3.PutBucketAclInput{Bucket: aws.String(missing), ACL: types.BucketCannedACLPrivate})
+	assertS3ErrorCode(t, err, "NoSuchBucket")
+
+	// PutBucketAcl on a missing bucket must not create it.
+	if _, err = client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(missing)}); err == nil {
+		t.Fatal("PutBucketAcl created the bucket")
+	}
+}
+
+func TestS3_UnmodelledSubresources_DoNotFallThrough(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := "test-unmodelled-subresources"
+	key := "survivor"
+
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+	})
+
+	// DeleteBucketReplication must not delete the (empty) bucket.
+	_, err := client.DeleteBucketReplication(ctx, &s3.DeleteBucketReplicationInput{Bucket: aws.String(bucket)})
+	assertS3ErrorCode(t, err, "NotImplemented")
+
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
+		t.Fatalf("bucket deleted by DeleteBucketReplication: %v", err)
+	}
+
+	if _, err := client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+		Body:   strings.NewReader("original"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// PutObjectLegalHold must not overwrite the object with its XML body.
+	_, err = client.PutObjectLegalHold(ctx, &s3.PutObjectLegalHoldInput{
+		Bucket:    aws.String(bucket),
+		Key:       aws.String(key),
+		LegalHold: &types.ObjectLockLegalHold{Status: types.ObjectLockLegalHoldStatusOn},
+	})
+	assertS3ErrorCode(t, err, "NotImplemented")
+
+	getOut, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	body, _ := io.ReadAll(getOut.Body)
+	if string(body) != "original" {
+		t.Errorf("body = %q, want %q", string(body), "original")
+	}
+}
