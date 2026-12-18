@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -885,4 +886,412 @@ func TestRDS_ErrorCodes(t *testing.T) {
 		errs[tc.name] = rdsErrorOf(t, tc.err)
 	}
 	golden.New(t).Assert(t.Name(), errs)
+}
+
+var (
+	rdsInstanceIgnore = []string{"DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "VpcId", "SubnetIdentifier", "DBSubnetGroupArn", "ResultMetadata"}
+	rdsClusterIgnore  = []string{"DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "ResultMetadata"}
+)
+
+func createRDSSubnetGroup(t *testing.T, client *rds.Client, name string, subnetIDs []string) {
+	t.Helper()
+
+	_, err := client.CreateDBSubnetGroup(t.Context(), &rds.CreateDBSubnetGroupInput{
+		DBSubnetGroupName:        aws.String(name),
+		DBSubnetGroupDescription: aws.String(name),
+		SubnetIds:                subnetIDs,
+	})
+	if err != nil {
+		t.Fatalf("failed to create subnet group %s: %v", name, err)
+	}
+
+	deleteRDSSubnetGroupOnCleanup(t, client, name)
+}
+
+func TestRDS_DBClusterSubnetGroup(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	_, subnetIDs := createRDSTestNetwork(t, "10.65.0.0/16", "us-east-1a", "us-east-1b")
+	groupName := "test-cluster-subnet-group"
+	clusterID := "test-cluster-subnet-group-cluster"
+
+	createRDSSubnetGroup(t, client, groupName, subnetIDs)
+
+	// An unknown group is rejected.
+	_, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("aurora-mysql"),
+		DBSubnetGroupName:   aws.String("test-subnet-group-missing"),
+	})
+	if err == nil {
+		t.Fatal("expected error when creating a cluster in a missing subnet group, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_create_missing_group", rdsErrorOf(t, err))
+
+	createResult, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("aurora-mysql"),
+		DBSubnetGroupName:   aws.String(groupName),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsClusterIgnore...)).Assert(t.Name()+"_create", createResult)
+
+	deleted := false
+
+	t.Cleanup(func() {
+		if !deleted {
+			_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{
+				DBClusterIdentifier: aws.String(clusterID),
+				SkipFinalSnapshot:   aws.Bool(true),
+			})
+		}
+	})
+
+	descResult, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsClusterIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	// The group cannot be deleted while the cluster uses it.
+	_, err = client.DeleteDBSubnetGroup(ctx, &rds.DeleteDBSubnetGroupInput{DBSubnetGroupName: aws.String(groupName)})
+	if err == nil {
+		t.Fatal("expected error when deleting a subnet group in use by a cluster, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_delete_in_use", rdsErrorOf(t, err))
+
+	_, err = client.DeleteDBCluster(ctx, &rds.DeleteDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		SkipFinalSnapshot:   aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deleted = true
+
+	if _, err := client.DeleteDBSubnetGroup(ctx, &rds.DeleteDBSubnetGroupInput{DBSubnetGroupName: aws.String(groupName)}); err != nil {
+		t.Fatalf("failed to delete the subnet group after its cluster was deleted: %v", err)
+	}
+}
+
+func TestRDS_ModifyDBInstanceSubnetGroup(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	_, subnetIDs := createRDSTestNetwork(t, "10.66.0.0/16", "us-east-1a", "us-east-1b")
+	groupName := "test-modify-subnet-group-a"
+	otherGroupName := "test-modify-subnet-group-b"
+	instanceID := "test-modify-subnet-group-instance"
+
+	createRDSSubnetGroup(t, client, groupName, subnetIDs)
+	createRDSSubnetGroup(t, client, otherGroupName, subnetIDs[:2])
+
+	_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.t3.micro"),
+		Engine:               aws.String("mysql"),
+		DBSubnetGroupName:    aws.String(groupName),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			SkipFinalSnapshot:    aws.Bool(true),
+		})
+	})
+
+	// An unknown group is rejected and leaves the instance unchanged.
+	_, err = client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBSubnetGroupName:    aws.String("test-subnet-group-missing"),
+		ApplyImmediately:     aws.Bool(true),
+	})
+	if err == nil {
+		t.Fatal("expected error when moving an instance to a missing subnet group, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_missing_group", rdsErrorOf(t, err))
+
+	modifyResult, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBSubnetGroupName:    aws.String(otherGroupName),
+		ApplyImmediately:     aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_modify", modifyResult)
+
+	descResult, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	// The previous group is free again, the new one is in use.
+	if _, err := client.DeleteDBSubnetGroup(ctx, &rds.DeleteDBSubnetGroupInput{DBSubnetGroupName: aws.String(groupName)}); err != nil {
+		t.Fatalf("failed to delete the subnet group the instance moved away from: %v", err)
+	}
+
+	_, err = client.DeleteDBSubnetGroup(ctx, &rds.DeleteDBSubnetGroupInput{DBSubnetGroupName: aws.String(otherGroupName)})
+	if err == nil {
+		t.Fatal("expected error when deleting the subnet group the instance moved to, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_delete_in_use", rdsErrorOf(t, err))
+}
+
+func TestRDS_TagListOnDescribe(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	instanceID := "test-taglist-db-instance"
+	clusterID := "test-taglist-db-cluster"
+	snapshotID := "test-taglist-db-snapshot"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBSnapshot(context.Background(), &rds.DeleteDBSnapshotInput{DBSnapshotIdentifier: aws.String(snapshotID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	instance, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.t3.micro"),
+		Engine:               aws.String("mysql"),
+		Tags:                 []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}, {Key: aws.String("build"), Value: aws.String("42")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_instance_create", instance)
+
+	cluster, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("aurora-mysql"),
+		Tags:                []types.Tag{{Key: aws.String("tier"), Value: aws.String("1")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsClusterIgnore...)).Assert(t.Name()+"_cluster_create", cluster)
+
+	snapshot, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
+		DBSnapshotIdentifier: aws.String(snapshotID),
+		DBInstanceIdentifier: aws.String(instanceID),
+		Tags:                 []types.Tag{{Key: aws.String("kind"), Value: aws.String("manual")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("DBSnapshotArn", "DbiResourceId", "SnapshotCreateTime", "ResultMetadata")).Assert(t.Name()+"_snapshot_create", snapshot)
+
+	// Tags changed through the tagging API show up on Describe.
+	if _, err := client.AddTagsToResource(ctx, &rds.AddTagsToResourceInput{
+		ResourceName: instance.DBInstance.DBInstanceArn,
+		Tags:         []types.Tag{{Key: aws.String("build"), Value: aws.String("43")}, {Key: aws.String("owner"), Value: aws.String("team")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.AddTagsToResource(ctx, &rds.AddTagsToResourceInput{
+		ResourceName: cluster.DBCluster.DBClusterArn,
+		Tags:         []types.Tag{{Key: aws.String("owner"), Value: aws.String("team")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.RemoveTagsFromResource(ctx, &rds.RemoveTagsFromResourceInput{
+		ResourceName: instance.DBInstance.DBInstanceArn,
+		TagKeys:      []string{"env"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	instances, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsInstanceIgnore...)).Assert(t.Name()+"_instance_describe", instances)
+
+	clusters, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsClusterIgnore...)).Assert(t.Name()+"_cluster_describe", clusters)
+
+	deleted, err := client.DeleteDBSnapshot(ctx, &rds.DeleteDBSnapshotInput{DBSnapshotIdentifier: aws.String(snapshotID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("DBSnapshotArn", "DbiResourceId", "SnapshotCreateTime", "ResultMetadata")).Assert(t.Name()+"_snapshot_delete", deleted)
+}
+
+func TestRDS_DescribeDBSubnetGroupsPaging(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	const (
+		prefix   = "test-paging-group-"
+		total    = 25
+		pageSize = 20
+	)
+
+	_, subnetIDs := createRDSTestNetwork(t, "10.67.0.0/16", "us-east-1a", "us-east-1b")
+
+	// Created out of order to show that pages follow name order.
+	for _, i := range []int{24, 3, 17, 0, 11, 22, 8, 5, 19, 1, 14, 9, 23, 6, 2, 21, 12, 7, 18, 4, 15, 10, 20, 13, 16} {
+		createRDSSubnetGroup(t, client, fmt.Sprintf("%s%02d", prefix, i), subnetIDs)
+	}
+
+	var (
+		names  []string
+		marker *string
+		pages  int
+	)
+
+	for {
+		out, err := client.DescribeDBSubnetGroups(ctx, &rds.DescribeDBSubnetGroupsInput{
+			MaxRecords: aws.Int32(pageSize),
+			Marker:     marker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pages++
+
+		if len(out.DBSubnetGroups) > pageSize {
+			t.Fatalf("page %d has %d groups, want at most %d", pages, len(out.DBSubnetGroups), pageSize)
+		}
+
+		if pages == 1 && (len(out.DBSubnetGroups) != pageSize || out.Marker == nil) {
+			t.Fatalf("first page has %d groups and marker %v, want %d groups and a marker", len(out.DBSubnetGroups), out.Marker, pageSize)
+		}
+
+		for _, group := range out.DBSubnetGroups {
+			if name := aws.ToString(group.DBSubnetGroupName); strings.HasPrefix(name, prefix) {
+				names = append(names, name)
+			}
+		}
+
+		if out.Marker == nil {
+			break
+		}
+
+		marker = out.Marker
+	}
+
+	if pages < 2 {
+		t.Errorf("walked %d pages, want at least 2", pages)
+	}
+	golden.New(t).Assert(t.Name()+"_names", names)
+
+	// MaxRecords must be between 20 and 100.
+	errs := make(map[string]*rdsError)
+
+	for name, maxRecords := range map[string]int32{"below_minimum": 19, "above_maximum": 101, "zero": 0} {
+		_, err := client.DescribeDBSubnetGroups(ctx, &rds.DescribeDBSubnetGroupsInput{MaxRecords: aws.Int32(maxRecords)})
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", name)
+		}
+
+		errs[name] = rdsErrorOf(t, err)
+	}
+
+	_, err := client.DescribeDBSubnetGroups(ctx, &rds.DescribeDBSubnetGroupsInput{Marker: aws.String("not a marker!")})
+	if err == nil {
+		t.Fatal("invalid_marker: expected an error, got nil")
+	}
+
+	errs["invalid_marker"] = rdsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name()+"_errors", errs)
+
+	// The documented limits are accepted.
+	for _, maxRecords := range []int32{20, 100} {
+		if _, err := client.DescribeDBSubnetGroups(ctx, &rds.DescribeDBSubnetGroupsInput{MaxRecords: aws.Int32(maxRecords)}); err != nil {
+			t.Errorf("MaxRecords %d: unexpected error: %v", maxRecords, err)
+		}
+	}
+}
+
+func TestRDS_DBSubnetGroupName(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	_, subnetIDs := createRDSTestNetwork(t, "10.68.0.0/16", "us-east-1a", "us-east-1b")
+	givenName := "Test Subnet_Group.Mixed-Case"
+	storedName := "test subnet_group.mixed-case"
+
+	deleteRDSSubnetGroupOnCleanup(t, client, storedName)
+
+	createResult, err := client.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
+		DBSubnetGroupName:        aws.String(givenName),
+		DBSubnetGroupDescription: aws.String("mixed case"),
+		SubnetIds:                subnetIDs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsSubnetGroupIgnore...)).Assert(t.Name()+"_create", createResult)
+
+	// Lookups are case insensitive because the name is stored lowercase.
+	descResult, err := client.DescribeDBSubnetGroups(ctx, &rds.DescribeDBSubnetGroupsInput{DBSubnetGroupName: aws.String(givenName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields(rdsSubnetGroupIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	// The same name in another case is a duplicate.
+	_, err = client.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
+		DBSubnetGroupName:        aws.String(storedName),
+		DBSubnetGroupDescription: aws.String("duplicate"),
+		SubnetIds:                subnetIDs,
+	})
+	if err == nil {
+		t.Fatal("expected error when creating a duplicate in another case, got nil")
+	}
+	golden.New(t).Assert(t.Name()+"_duplicate", rdsErrorOf(t, err))
+
+	invalid := map[string]string{
+		"starts_with_digit":  "1-subnet-group",
+		"starts_with_hyphen": "-subnet-group",
+		"disallowed_char":    "subnet!group",
+		"too_long":           "g" + strings.Repeat("0", 255),
+		"reserved_upper":     "DEFAULT",
+	}
+
+	errs := make(map[string]*rdsError, len(invalid))
+
+	for name, groupName := range invalid {
+		_, err := client.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
+			DBSubnetGroupName:        aws.String(groupName),
+			DBSubnetGroupDescription: aws.String("invalid"),
+			SubnetIds:                subnetIDs,
+		})
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", name)
+		}
+
+		errs[name] = rdsErrorOf(t, err)
+	}
+	golden.New(t).Assert(t.Name()+"_invalid", errs)
+
+	// The longest valid name is accepted.
+	longest := "g" + strings.Repeat("0", 254)
+	deleteRDSSubnetGroupOnCleanup(t, client, longest)
+
+	if _, err := client.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
+		DBSubnetGroupName:        aws.String(longest),
+		DBSubnetGroupDescription: aws.String("longest"),
+		SubnetIds:                subnetIDs,
+	}); err != nil {
+		t.Errorf("a 255 character name was rejected: %v", err)
+	}
 }

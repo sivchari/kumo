@@ -89,7 +89,7 @@
     "StorageThroughput": null,
     "StorageType": "gp2",
     "StorageVolumeStatus": null,
-    "TagList": null,
+    "TagList": [],
     "TdeCredentialArn": null,
     "Timezone": null,
     "UpgradeRolloutOrder": "",

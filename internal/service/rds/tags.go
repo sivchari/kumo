@@ -37,14 +37,9 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]XMLTag, 0, len(tags))
-	for _, tag := range tags {
-		items = append(items, XMLTag(tag))
-	}
-
 	writeXMLResponse(w, XMLListTagsForResourceResponse{
 		Xmlns:     rdsXMLNS,
-		TagList:   XMLTagList{Items: items},
+		TagList:   convertToXMLTagList(tags),
 		RequestID: uuid.New().String(),
 	})
 }

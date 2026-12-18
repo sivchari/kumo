@@ -2,10 +2,12 @@ package rds
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -137,8 +139,64 @@ func sortedKeys(set map[string]struct{}) []string {
 	return keys
 }
 
+// subnetGroupNamePattern is the character set AWS allows in a DB subnet group
+// name: it starts with a letter and continues with letters, numbers, periods,
+// underscores, spaces or hyphens.
+var subnetGroupNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._ -]*$`)
+
+// normalizeSubnetGroupName returns the form in which AWS stores and matches DB
+// subnet group names, which is lowercase.
+func normalizeSubnetGroupName(name string) string {
+	return strings.ToLower(name)
+}
+
+// validateSubnetGroupName checks name against the CreateDBSubnetGroup
+// constraints. It returns an InvalidParameterValue error when name is too long,
+// uses characters AWS does not allow, or is the reserved name "default".
+func validateSubnetGroupName(name string) error {
+	switch {
+	case len(name) > maxSubnetGroupNameLength || !subnetGroupNamePattern.MatchString(name):
+		return &Error{
+			Code: errInvalidParameterValue,
+			Message: fmt.Sprintf(
+				"The parameter DBSubnetGroupName is not a valid identifier. It must start with a letter and contain no more than %d letters, numbers, periods, underscores, spaces, or hyphens.",
+				maxSubnetGroupNameLength,
+			),
+		}
+	case normalizeSubnetGroupName(name) == reservedDBSubnetGroupName:
+		return &Error{
+			Code:    errInvalidParameterValue,
+			Message: fmt.Sprintf("The DB subnet group name '%s' is reserved.", name),
+		}
+	default:
+		return nil
+	}
+}
+
+func missingParameterError(name string) error {
+	return &Error{
+		Code:    errMissingParameter,
+		Message: fmt.Sprintf("The request must contain the parameter %s", name),
+	}
+}
+
 func missingParameter(w http.ResponseWriter, name string) {
-	writeError(w, errMissingParameter, fmt.Sprintf("The request must contain the parameter %s", name), http.StatusBadRequest)
+	handleError(w, missingParameterError(name))
+}
+
+// validateCreateDBSubnetGroupInput checks the required parameters and the name
+// of a CreateDBSubnetGroup request.
+func validateCreateDBSubnetGroupInput(req *CreateDBSubnetGroupInput) error {
+	switch {
+	case req.DBSubnetGroupName == "":
+		return missingParameterError("DBSubnetGroupName")
+	case req.DBSubnetGroupDescription == "":
+		return missingParameterError("DBSubnetGroupDescription")
+	case len(req.SubnetIDs) == 0:
+		return missingParameterError("SubnetIds")
+	}
+
+	return validateSubnetGroupName(req.DBSubnetGroupName)
 }
 
 // CreateDBSubnetGroup handles the CreateDBSubnetGroup action.
@@ -150,24 +208,13 @@ func (s *Service) CreateDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch {
-	case req.DBSubnetGroupName == "":
-		missingParameter(w, "DBSubnetGroupName")
-
-		return
-	case req.DBSubnetGroupDescription == "":
-		missingParameter(w, "DBSubnetGroupDescription")
-
-		return
-	case len(req.SubnetIDs) == 0:
-		missingParameter(w, "SubnetIds")
-
-		return
-	case strings.EqualFold(req.DBSubnetGroupName, reservedDBSubnetGroupName):
-		writeError(w, errInvalidParameterValue, fmt.Sprintf("The DB subnet group name '%s' is reserved.", req.DBSubnetGroupName), http.StatusBadRequest)
+	if err := validateCreateDBSubnetGroupInput(&req); err != nil {
+		handleError(w, err)
 
 		return
 	}
+
+	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 
 	// Existence is checked before subnet validation, as AWS reports the
 	// conflict first; the storage layer re-checks under its lock.
@@ -206,8 +253,8 @@ func (s *Service) CreateDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 
 // DescribeDBSubnetGroups handles the DescribeDBSubnetGroups action.
 //
-// All matching groups are returned in a single page, so Marker and MaxRecords
-// are accepted but not applied.
+// Groups are returned ordered by name, at most MaxRecords per page; Marker
+// continues after the last group of the previous page.
 func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBSubnetGroupsInput
 	if err := readQueryRequest(r, &req); err != nil {
@@ -216,7 +263,21 @@ func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	groups, err := s.storage.DescribeDBSubnetGroups(r.Context(), req.DBSubnetGroupName)
+	maxRecords, err := resolveMaxRecords(req.MaxRecords)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	groups, err := s.storage.DescribeDBSubnetGroups(r.Context(), normalizeSubnetGroupName(req.DBSubnetGroupName))
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	groups, nextMarker, err := pageSubnetGroups(groups, maxRecords, req.Marker)
 	if err != nil {
 		handleError(w, err)
 
@@ -231,6 +292,7 @@ func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request)
 	writeXMLResponse(w, XMLDescribeDBSubnetGroupsResponse{
 		Xmlns:          rdsXMLNS,
 		DBSubnetGroups: XMLDBSubnetGroups{Items: items},
+		Marker:         nextMarker,
 		RequestID:      uuid.New().String(),
 	})
 }
@@ -254,6 +316,8 @@ func (s *Service) ModifyDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 
 	if _, err := s.storage.DescribeDBSubnetGroups(r.Context(), req.DBSubnetGroupName); err != nil {
 		handleError(w, err)
@@ -297,7 +361,7 @@ func (s *Service) DeleteDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.DeleteDBSubnetGroup(r.Context(), req.DBSubnetGroupName); err != nil {
+	if err := s.storage.DeleteDBSubnetGroup(r.Context(), normalizeSubnetGroupName(req.DBSubnetGroupName)); err != nil {
 		handleError(w, err)
 
 		return
@@ -396,7 +460,8 @@ func (m *MemoryStorage) ModifyDBSubnetGroup(_ context.Context, name, description
 	return cloneSubnetGroup(group), nil
 }
 
-// DeleteDBSubnetGroup deletes a subnet group that no DB instance uses.
+// DeleteDBSubnetGroup deletes a subnet group that no DB instance or DB cluster
+// uses.
 func (m *MemoryStorage) DeleteDBSubnetGroup(_ context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -405,20 +470,10 @@ func (m *MemoryStorage) DeleteDBSubnetGroup(_ context.Context, name string) erro
 		return subnetGroupNotFoundError(name)
 	}
 
-	var users []string
-
-	for id, instance := range m.Instances {
-		if instance.DBSubnetGroupName == name {
-			users = append(users, id)
-		}
-	}
-
-	if len(users) > 0 {
-		slices.Sort(users)
-
+	if user := m.subnetGroupUserLocked(name); user != "" {
 		return &Error{
 			Code:    errInvalidDBSubnetGroupState,
-			Message: fmt.Sprintf("Cannot delete the subnet group '%s' because at least one DB instance: %s is still using it.", name, users[0]),
+			Message: fmt.Sprintf("Cannot delete the subnet group '%s' because at least one %s is still using it.", name, user),
 		}
 	}
 
@@ -427,6 +482,87 @@ func (m *MemoryStorage) DeleteDBSubnetGroup(_ context.Context, name string) erro
 	m.saveLocked()
 
 	return nil
+}
+
+// subnetGroupUserLocked describes the first DB instance, or failing that the
+// first DB cluster by identifier, that uses the group name, or returns "" when
+// nothing does. The caller must hold m.mu.
+func (m *MemoryStorage) subnetGroupUserLocked(name string) string {
+	var instances, clusters []string
+
+	for id, instance := range m.Instances {
+		if instance.DBSubnetGroupName == name {
+			instances = append(instances, id)
+		}
+	}
+
+	for id, cluster := range m.Clusters {
+		if cluster.DBSubnetGroupName == name {
+			clusters = append(clusters, id)
+		}
+	}
+
+	switch {
+	case len(instances) > 0:
+		return "DB instance: " + slices.Min(instances)
+	case len(clusters) > 0:
+		return "DB cluster: " + slices.Min(clusters)
+	default:
+		return ""
+	}
+}
+
+// resolveMaxRecords returns the page size for a Describe request, applying the
+// default and rejecting values outside the AWS limits.
+func resolveMaxRecords(maxRecords *int32) (int, error) {
+	if maxRecords == nil {
+		return defaultMaxRecords, nil
+	}
+
+	if *maxRecords < minMaxRecords || *maxRecords > defaultMaxRecords {
+		return 0, &Error{
+			Code:    errInvalidParameterValue,
+			Message: fmt.Sprintf("Invalid value %d for MaxRecords. Must be between %d and %d.", *maxRecords, minMaxRecords, defaultMaxRecords),
+		}
+	}
+
+	return int(*maxRecords), nil
+}
+
+// pageSubnetGroups returns the page of groups, which must be ordered by name,
+// that follows marker and the marker for the next page, or "" on the last page.
+// The marker encodes the name of the last group returned, so a page stays
+// stable when groups are created or deleted between requests.
+func pageSubnetGroups(groups []DBSubnetGroup, maxRecords int, marker string) ([]DBSubnetGroup, string, error) {
+	if marker != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(marker)
+		if err != nil {
+			return nil, "", &Error{
+				Code:    errInvalidParameterValue,
+				Message: "Invalid Marker.",
+			}
+		}
+
+		last := string(decoded)
+
+		start, _ := slices.BinarySearchFunc(groups, last, func(g DBSubnetGroup, name string) int {
+			return strings.Compare(g.DBSubnetGroupName, name)
+		})
+		// A marker naming an existing group resumes after it.
+		if start < len(groups) && groups[start].DBSubnetGroupName == last {
+			start++
+		}
+
+		groups = groups[start:]
+	}
+
+	if len(groups) <= maxRecords {
+		return groups, "", nil
+	}
+
+	groups = groups[:maxRecords]
+
+	return groups, base64.RawURLEncoding.EncodeToString([]byte(groups[maxRecords-1].DBSubnetGroupName)), nil
 }
 
 func (m *MemoryStorage) dbSubnetGroupArn(name string) string {
@@ -478,6 +614,7 @@ type XMLDescribeDBSubnetGroupsResponse struct {
 	XMLName        xml.Name          `xml:"DescribeDBSubnetGroupsResponse"`
 	Xmlns          string            `xml:"xmlns,attr"`
 	DBSubnetGroups XMLDBSubnetGroups `xml:"DescribeDBSubnetGroupsResult>DBSubnetGroups"`
+	Marker         string            `xml:"DescribeDBSubnetGroupsResult>Marker,omitempty"`
 	RequestID      string            `xml:"ResponseMetadata>RequestId"`
 }
 

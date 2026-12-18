@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -184,6 +185,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 // resolved, so callers never see the stored instance. The caller must hold m.mu.
 func (m *MemoryStorage) instanceViewLocked(instance *DBInstance) *DBInstance {
 	view := *instance
+	view.Tags = slices.Clone(instance.Tags)
 
 	if group, exists := m.SubnetGroups[instance.DBSubnetGroupName]; exists {
 		view.DBSubnetGroup = cloneSubnetGroup(group)
@@ -299,6 +301,12 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
+	if input.DBSubnetGroupName != "" {
+		if _, exists := m.SubnetGroups[input.DBSubnetGroupName]; !exists {
+			return nil, subnetGroupNotFoundError(input.DBSubnetGroupName)
+		}
+	}
+
 	applyDBInstanceModifications(instance, input)
 
 	m.saveLocked()
@@ -307,6 +315,10 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 }
 
 func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceInput) {
+	if input.DBSubnetGroupName != "" {
+		instance.DBSubnetGroupName = input.DBSubnetGroupName
+	}
+
 	if input.DBInstanceClass != "" {
 		instance.DBInstanceClass = input.DBInstanceClass
 	}
@@ -418,6 +430,12 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		}
 	}
 
+	if input.DBSubnetGroupName != "" {
+		if _, exists := m.SubnetGroups[input.DBSubnetGroupName]; !exists {
+			return nil, subnetGroupNotFoundError(input.DBSubnetGroupName)
+		}
+	}
+
 	now := time.Now()
 
 	port := input.Port
@@ -442,6 +460,8 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		AllocatedStorage:    input.AllocatedStorage,
 		ClusterCreateTime:   now,
 		AvailabilityZones:   input.AvailabilityZones,
+		DBSubnetGroupName:   input.DBSubnetGroupName,
+		VpcSecurityGroups:   buildVpcSecurityGroups(input.VpcSecurityGroupIDs),
 		StorageEncrypted:    input.StorageEncrypted,
 		DeletionProtection:  input.DeletionProtection,
 		Tags:                input.Tags,
@@ -451,20 +471,11 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		cluster.AvailabilityZones = []string{defaultRegion + "a", defaultRegion + "b", defaultRegion + "c"}
 	}
 
-	if len(input.VpcSecurityGroupIDs) > 0 {
-		for _, sgID := range input.VpcSecurityGroupIDs {
-			cluster.VpcSecurityGroups = append(cluster.VpcSecurityGroups, VpcSecurityGroupMembership{
-				VpcSecurityGroupID: sgID,
-				Status:             "active",
-			})
-		}
-	}
-
 	m.Clusters[input.DBClusterIdentifier] = cluster
 
 	m.saveLocked()
 
-	return cluster, nil
+	return cloneCluster(cluster), nil
 }
 
 // DeleteDBCluster deletes a DB cluster.
@@ -486,7 +497,7 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 
 	m.saveLocked()
 
-	return cluster, nil
+	return cloneCluster(cluster), nil
 }
 
 // DescribeDBClusters describes DB clusters.
@@ -503,12 +514,12 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 			}
 		}
 
-		return []DBCluster{*cluster}, nil
+		return []DBCluster{*cloneCluster(cluster)}, nil
 	}
 
 	clusters := make([]DBCluster, 0, len(m.Clusters))
 	for _, cluster := range m.Clusters {
-		clusters = append(clusters, *cluster)
+		clusters = append(clusters, *cloneCluster(cluster))
 	}
 
 	return clusters, nil
@@ -545,7 +556,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 
 	m.saveLocked()
 
-	return cluster, nil
+	return cloneCluster(cluster), nil
 }
 
 // CreateDBSnapshot creates a DB snapshot.
@@ -591,7 +602,7 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 
 	m.saveLocked()
 
-	return snapshot, nil
+	return cloneSnapshot(snapshot), nil
 }
 
 // DeleteDBSnapshot deletes a DB snapshot.
@@ -611,10 +622,27 @@ func (m *MemoryStorage) DeleteDBSnapshot(_ context.Context, identifier string) (
 
 	m.saveLocked()
 
-	return snapshot, nil
+	return cloneSnapshot(snapshot), nil
 }
 
 // Helper functions.
+
+// cloneCluster copies cluster so callers can read its tags while tag updates
+// are applied to the stored cluster.
+func cloneCluster(cluster *DBCluster) *DBCluster {
+	clone := *cluster
+	clone.Tags = slices.Clone(cluster.Tags)
+
+	return &clone
+}
+
+// cloneSnapshot copies snapshot for the same reason as cloneCluster.
+func cloneSnapshot(snapshot *DBSnapshot) *DBSnapshot {
+	clone := *snapshot
+	clone.Tags = slices.Clone(snapshot.Tags)
+
+	return &clone
+}
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
 	return m.arn(arnTypeInstance, identifier)

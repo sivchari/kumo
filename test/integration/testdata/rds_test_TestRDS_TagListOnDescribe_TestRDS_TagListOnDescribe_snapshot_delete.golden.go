@@ -1,0 +1,50 @@
+{
+  "DBSnapshot": {
+    "AdditionalStorageVolumes": null,
+    "AllocatedStorage": 20,
+    "AvailabilityZone": "us-east-1a",
+    "BackupRetentionPeriod": null,
+    "DBInstanceIdentifier": "test-taglist-db-instance",
+    "DBSnapshotArn": "arn:aws:rds:us-east-1:000000000000:snapshot:test-taglist-db-snapshot",
+    "DBSnapshotIdentifier": "test-taglist-db-snapshot",
+    "DBSystemId": null,
+    "DbiResourceId": null,
+    "DedicatedLogVolume": null,
+    "Encrypted": false,
+    "Engine": "mysql",
+    "EngineVersion": null,
+    "IAMDatabaseAuthenticationEnabled": null,
+    "InstanceCreateTime": null,
+    "Iops": null,
+    "KmsKeyId": null,
+    "LicenseModel": null,
+    "MasterUsername": null,
+    "MultiTenant": null,
+    "OptionGroupName": null,
+    "OriginalSnapshotCreateTime": null,
+    "PercentProgress": null,
+    "Port": 3306,
+    "PreferredBackupWindow": null,
+    "ProcessorFeatures": null,
+    "SnapshotAvailabilityZone": null,
+    "SnapshotCreateTime": "2026-12-18T17:45:03.373Z",
+    "SnapshotDatabaseTime": null,
+    "SnapshotTarget": null,
+    "SnapshotType": "manual",
+    "SourceDBSnapshotIdentifier": null,
+    "SourceRegion": null,
+    "Status": "available",
+    "StorageThroughput": null,
+    "StorageType": "gp2",
+    "TagList": [
+      {
+        "Key": "kind",
+        "Value": "manual"
+      }
+    ],
+    "TdeCredentialArn": null,
+    "Timezone": null,
+    "VpcId": null
+  },
+  "ResultMetadata": {}
+}
