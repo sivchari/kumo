@@ -3,6 +3,7 @@ package ec2
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"net/netip"
@@ -178,11 +179,11 @@ func canonicalCIDR(cidr string, ipv6 bool) (string, error) {
 // and CIDRs canonicalized, ports fixed for the all-traffic protocol, and
 // client-supplied rule IDs and tags dropped. It rejects malformed sources.
 func normalizePermission(p *IPPermission) (IPPermission, error) {
-	out := IPPermission{
-		IPProtocol: normalizeProtocol(p.IPProtocol),
-		FromPort:   p.FromPort,
-		ToPort:     p.ToPort,
+	if p.portErr != nil {
+		return IPPermission{}, p.portErr
 	}
+
+	out := IPPermission{IPProtocol: normalizeProtocol(p.IPProtocol)}
 
 	if out.IPProtocol == "" {
 		return IPPermission{}, &Error{
@@ -191,8 +192,15 @@ func normalizePermission(p *IPPermission) (IPPermission, error) {
 		}
 	}
 
-	if out.IPProtocol == protocolAll {
-		out.FromPort, out.ToPort = allPorts, allPorts
+	if err := validateProtocol(out.IPProtocol); err != nil {
+		return IPPermission{}, err
+	}
+
+	var err error
+
+	out.FromPort, out.ToPort, err = canonicalPorts(out.IPProtocol, p.FromPort, p.ToPort, p.omitFromPort, p.omitToPort)
+	if err != nil {
+		return IPPermission{}, err
 	}
 
 	if err := normalizeSources(p, &out); err != nil {
@@ -317,13 +325,24 @@ func (m *MemoryStorage) eachRuleLocked(fn func(sg *SecurityGroup, egress bool, p
 }
 
 // ensureRuleIDsLocked gives every stored source that lacks a rule ID one, so
-// state persisted before rule IDs existed becomes addressable. The caller must
-// hold the lock.
+// state persisted before rule IDs existed becomes addressable. The ID is
+// derived from the group, side and rule, so it is the same on every load
+// whether or not the state was saved in between. Legacy state may hold the
+// same rule twice, so the occurrence number is part of the derivation. The
+// caller must hold the lock.
 func (m *MemoryStorage) ensureRuleIDsLocked() {
-	m.eachRuleLocked(func(_ *SecurityGroup, _ bool, _ *IPPermission, src *ruleSource) {
-		if src.meta.RuleID == "" {
-			src.meta.RuleID = newRuleID()
+	seen := make(map[string]int)
+
+	m.eachRuleLocked(func(sg *SecurityGroup, egress bool, p *IPPermission, src *ruleSource) {
+		if src.meta.RuleID != "" {
+			return
 		}
+
+		base := fmt.Sprintf("%s|%t|%s", sg.GroupID, egress, ruleKey(p, src))
+		seen[base]++
+
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%d", base, seen[base])))
+		src.meta.RuleID = securityGroupRuleIDPrefix + hex.EncodeToString(sum[:])[:ruleIDHexLength]
 	})
 }
 

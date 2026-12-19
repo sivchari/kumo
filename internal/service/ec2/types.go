@@ -59,6 +59,14 @@ type IPPermission struct {
 	IPv6Ranges       []IPv6Range
 	PrefixListIDs    []PrefixListRef
 	UserIDGroupPairs []UserIDGroupPair
+
+	// The fields below describe how the request spelled the ports. They are set
+	// by request parsing, not persisted, and a zero value means the ports were
+	// given as they appear in FromPort and ToPort.
+	omitFromPort bool
+	omitToPort   bool
+	// portErr is the error for a port that was not an integer.
+	portErr error
 }
 
 // RuleMeta is the identity AWS gives every source of a permission: the

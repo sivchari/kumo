@@ -1632,3 +1632,107 @@ func TestEC2_SecurityGroupRules_Errors(t *testing.T) {
 	})
 	golden.New(t).Assert(t.Name()+"_revoke_ids_and_permissions", asEC2APIError(t, err))
 }
+
+func TestEC2_SecurityGroupRules_PortErrors(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	group := newTestSecurityGroup(t, client, "kumo-test-sgr-ports")
+	cidr := []types.IpRange{{CidrIp: aws.String("10.8.0.0/16")}}
+
+	tests := []struct {
+		name     string
+		protocol string
+		from, to *int32
+	}{
+		{name: "tcp_without_ports", protocol: "tcp"},
+		{name: "tcp_without_to_port", protocol: "tcp", from: aws.Int32(22)},
+		{name: "icmp_without_ports", protocol: "icmp"},
+		{name: "icmpv6_with_one_end", protocol: "icmpv6", from: aws.Int32(128)},
+		{name: "from_above_to", protocol: "tcp", from: aws.Int32(443), to: aws.Int32(80)},
+		{name: "port_above_65535", protocol: "tcp", from: aws.Int32(1), to: aws.Int32(65536)},
+		{name: "port_below_minus_one", protocol: "udp", from: aws.Int32(-2), to: aws.Int32(10)},
+		{name: "only_from_is_all_ports", protocol: "tcp", from: aws.Int32(-1), to: aws.Int32(80)},
+		{name: "icmp_type_above_255", protocol: "icmp", from: aws.Int32(256), to: aws.Int32(0)},
+		{name: "icmp_all_types_needs_all_codes", protocol: "icmp", from: aws.Int32(-1), to: aws.Int32(0)},
+		{name: "unknown_protocol", protocol: "bogus", from: aws.Int32(1), to: aws.Int32(2)},
+	}
+
+	for _, tc := range tests {
+		_, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+			GroupId: aws.String(group),
+			IpPermissions: []types.IpPermission{{
+				IpProtocol: aws.String(tc.protocol), FromPort: tc.from, ToPort: tc.to, IpRanges: cidr,
+			}},
+		})
+		golden.New(t).Assert(t.Name()+"_"+tc.name, asEC2APIError(t, err))
+	}
+
+	// The flat members take the same validation.
+	_, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group), IpProtocol: aws.String("tcp"), CidrIp: aws.String("10.8.0.0/16"),
+	})
+	golden.New(t).Assert(t.Name()+"_flat_without_ports", asEC2APIError(t, err))
+
+	// Revoking names the same properties, so it is validated the same way.
+	_, err = client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol: aws.String("tcp"), FromPort: aws.Int32(443), ToPort: aws.Int32(80), IpRanges: cidr,
+		}},
+	})
+	golden.New(t).Assert(t.Name()+"_revoke_from_above_to", asEC2APIError(t, err))
+
+	// None of the rejected requests stored a rule.
+	rules, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{group}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rules.SecurityGroupRules) != 0 {
+		t.Errorf("%d rules stored by rejected requests", len(rules.SecurityGroupRules))
+	}
+}
+
+func TestEC2_SecurityGroupRules_PortRanges(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	group := newTestSecurityGroup(t, client, "kumo-test-sgr-port-ranges")
+	cidr := []types.IpRange{{CidrIp: aws.String("10.8.0.0/16")}}
+
+	out, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{
+			{IpProtocol: aws.String("icmp"), FromPort: aws.Int32(-1), ToPort: aws.Int32(-1), IpRanges: cidr},
+			{IpProtocol: aws.String("icmp"), FromPort: aws.Int32(8), ToPort: aws.Int32(0), IpRanges: cidr},
+			{IpProtocol: aws.String("icmpv6"), Ipv6Ranges: []types.Ipv6Range{{CidrIpv6: aws.String("2001:db8::/32")}}},
+			{IpProtocol: aws.String("tcp"), FromPort: aws.Int32(-1), ToPort: aws.Int32(-1), IpRanges: cidr},
+			{IpProtocol: aws.String("udp"), FromPort: aws.Int32(0), ToPort: aws.Int32(65535), IpRanges: cidr},
+			{IpProtocol: aws.String("47"), IpRanges: cidr},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).Assert(t.Name()+"_authorize", out)
+
+	// The flat members (what aws ec2 authorize-security-group-ingress --protocol
+	// --port --cidr sends) describe one rule.
+	flat, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group), IpProtocol: aws.String("tcp"), FromPort: aws.Int32(22), ToPort: aws.Int32(22), CidrIp: aws.String("10.9.0.0/16"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).Assert(t.Name()+"_authorize_flat", flat)
+
+	// The group view omits the ports of rules that have none to report.
+	groups, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{group}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("GroupId", "ResultMetadata")).Assert(t.Name()+"_describe_group", groups)
+}

@@ -59,7 +59,7 @@ func TestNormalizePermission(t *testing.T) {
 		FromPort:   22,
 		ToPort:     22,
 		IPRanges: []IPRange{{
-			CidrIP: "10.1.2.3/8", Description: "ssh",
+			CidrIP: "10.1.2.3/8", Description: descSSH,
 			RuleMeta: RuleMeta{RuleID: "sgr-client-supplied", Tags: []Tag{{Key: "k", Value: "v"}}},
 		}},
 	})
@@ -67,7 +67,7 @@ func TestNormalizePermission(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got.IPProtocol != protocolTCP || got.IPRanges[0].CidrIP != cidrTenSlash8 || got.IPRanges[0].Description != "ssh" {
+	if got.IPProtocol != protocolTCP || got.IPRanges[0].CidrIP != cidrTenSlash8 || got.IPRanges[0].Description != descSSH {
 		t.Errorf("normalizePermission = %+v", got)
 	}
 
@@ -346,22 +346,42 @@ func TestSecurityGroupRules_StableAcrossRestart(t *testing.T) {
 	}
 }
 
-func TestSecurityGroupRules_LegacyStateGetsRuleIDs(t *testing.T) {
+func TestSecurityGroupRules_LegacyStateGetsStableRuleIDs(t *testing.T) {
 	t.Parallel()
 
-	legacy := `{"securityGroups":{"sg-1":{"GroupID":"sg-1","GroupName":"old","IngressRules":[` +
-		`{"IPProtocol":"tcp","FromPort":22,"ToPort":22,"IPRanges":[{"CidrIP":"` + cidrTenSlash8 + `","Description":""}]}],"EgressRules":[]}}}`
+	// Legacy state has no rule IDs, and may hold the same rule twice because
+	// duplicates used to be accepted.
+	rule := `{"IPProtocol":"tcp","FromPort":22,"ToPort":22,"IPRanges":[{"CidrIP":"` + cidrTenSlash8 + `","Description":""}]}`
+	legacy := `{"securityGroups":{"sg-1":{"GroupID":"sg-1","GroupName":"old","IngressRules":[` + rule + `,` + rule + `],"EgressRules":[]}}}`
 
-	store := NewMemoryStorage()
-	if err := store.UnmarshalJSON([]byte(legacy)); err != nil {
-		t.Fatal(err)
+	load := func() []*SecurityGroupRule {
+		store := NewMemoryStorage()
+		if err := store.UnmarshalJSON([]byte(legacy)); err != nil {
+			t.Fatal(err)
+		}
+
+		rules, err := store.DescribeSecurityGroupRules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return rules
 	}
 
-	first, _ := store.DescribeSecurityGroupRules(t.Context())
-	second, _ := store.DescribeSecurityGroupRules(t.Context())
+	first, restarted := load(), load()
 
-	if len(first) != 1 || !strings.HasPrefix(first[0].RuleID, securityGroupRuleIDPrefix) || first[0].RuleID != second[0].RuleID {
-		t.Errorf("rules from legacy state = %+v then %+v", first, second)
+	if len(first) != 2 || first[0].RuleID == first[1].RuleID {
+		t.Fatalf("rules from legacy state = %+v, want two distinct IDs", first)
+	}
+
+	for i := range first {
+		if !strings.HasPrefix(first[i].RuleID, securityGroupRuleIDPrefix) || len(first[i].RuleID) != len(securityGroupRuleIDPrefix)+ruleIDHexLength {
+			t.Errorf("malformed legacy rule ID %q", first[i].RuleID)
+		}
+
+		if first[i].RuleID != restarted[i].RuleID {
+			t.Errorf("rule ID changed across a restart: %s then %s", first[i].RuleID, restarted[i].RuleID)
+		}
 	}
 }
 
@@ -520,13 +540,13 @@ func TestPermissionsFromForm_FlatMembers(t *testing.T) {
 	t.Parallel()
 
 	perms, err := permissionsFromForm(map[string][]string{
-		"IpProtocol": {protocolTCP}, "FromPort": {"22"}, "ToPort": {"22"}, "CidrIp": {cidrTenSlash8},
+		formKeyFlatIPProtocol: {protocolTCP}, "FromPort": {"22"}, "ToPort": {"22"}, formKeyFlatCidrIP: {cidrTenSlash8},
 	})
 	if err != nil || len(perms) != 1 || perms[0].IPProtocol != protocolTCP || perms[0].FromPort != 22 || perms[0].IPRanges[0].CidrIP != cidrTenSlash8 {
 		t.Fatalf("flat members = %+v, %v", perms, err)
 	}
 
-	perms, err = permissionsFromForm(map[string][]string{"IpProtocol": {protocolTCP}, "SourceSecurityGroupName": {groupDB}})
+	perms, err = permissionsFromForm(map[string][]string{formKeyFlatIPProtocol: {protocolTCP}, "SourceSecurityGroupName": {groupDB}})
 	if err != nil || len(perms) != 1 || perms[0].UserIDGroupPairs[0].GroupName != groupDB {
 		t.Fatalf("flat source group = %+v, %v", perms, err)
 	}
@@ -535,7 +555,7 @@ func TestPermissionsFromForm_FlatMembers(t *testing.T) {
 		t.Errorf("a request with no rule members = %+v, %v", perms, err)
 	}
 
-	_, err = permissionsFromForm(map[string][]string{formKeyIPProtocol1: {protocolTCP}, "CidrIp": {cidrTenSlash8}})
+	_, err = permissionsFromForm(map[string][]string{formKeyIPProtocol1: {protocolTCP}, formKeyFlatCidrIP: {cidrTenSlash8}})
 
 	var ec2Err *Error
 	if !errors.As(err, &ec2Err) || ec2Err.Code != errInvalidParameterCombination {
