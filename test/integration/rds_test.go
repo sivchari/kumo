@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/aws/smithy-go"
+	"github.com/aws/smithy-go/middleware"
 	"github.com/sivchari/golden"
 )
 
@@ -1967,4 +1968,143 @@ func TestRDS_DescribeDBParametersPaging(t *testing.T) {
 	errs["invalid_marker"] = rdsErrorOf(t, err)
 
 	golden.New(t).Assert(t.Name()+"_errors", errs)
+}
+
+// newRDSClientWithoutValidation returns a client that does not check required
+// parameters before sending, so a request can reach the server without them.
+func newRDSClientWithoutValidation(t *testing.T) *rds.Client {
+	t.Helper()
+
+	return rds.NewFromConfig(awsConfig(t), func(o *rds.Options) {
+		o.BaseEndpoint = aws.String(testEndpoint())
+		o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+			if _, err := stack.Initialize.Remove("OperationInputValidation"); err != nil {
+				return fmt.Errorf("remove input validation: %w", err)
+			}
+
+			return nil
+		})
+	})
+}
+
+func TestRDS_MissingParameter(t *testing.T) {
+	client := newRDSClientWithoutValidation(t)
+	ctx := t.Context()
+
+	cases := []struct {
+		name string
+		call func() error
+	}{
+		{name: "create_instance_identifier", call: func() error {
+			_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+				DBInstanceClass: aws.String("db.t3.micro"),
+				Engine:          aws.String("mysql"),
+			})
+
+			return err
+		}},
+		{name: "create_instance_class", call: func() error {
+			_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+				DBInstanceIdentifier: aws.String("test-missing-param-instance"),
+				Engine:               aws.String("mysql"),
+			})
+
+			return err
+		}},
+		{name: "create_instance_engine", call: func() error {
+			_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+				DBInstanceIdentifier: aws.String("test-missing-param-instance"),
+				DBInstanceClass:      aws.String("db.t3.micro"),
+			})
+
+			return err
+		}},
+		{name: "delete_instance", call: func() error {
+			_, err := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{})
+
+			return err
+		}},
+		{name: "modify_instance", call: func() error {
+			_, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{})
+
+			return err
+		}},
+		{name: "start_instance", call: func() error {
+			_, err := client.StartDBInstance(ctx, &rds.StartDBInstanceInput{})
+
+			return err
+		}},
+		{name: "stop_instance", call: func() error {
+			_, err := client.StopDBInstance(ctx, &rds.StopDBInstanceInput{})
+
+			return err
+		}},
+		{name: "create_cluster_identifier", call: func() error {
+			_, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{Engine: aws.String("aurora-mysql")})
+
+			return err
+		}},
+		{name: "create_cluster_engine", call: func() error {
+			_, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+				DBClusterIdentifier: aws.String("test-missing-param-cluster"),
+			})
+
+			return err
+		}},
+		{name: "delete_cluster", call: func() error {
+			_, err := client.DeleteDBCluster(ctx, &rds.DeleteDBClusterInput{})
+
+			return err
+		}},
+		{name: "modify_cluster", call: func() error {
+			_, err := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{})
+
+			return err
+		}},
+		{name: "create_snapshot_identifier", call: func() error {
+			_, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
+				DBInstanceIdentifier: aws.String("test-missing-param-instance"),
+			})
+
+			return err
+		}},
+		{name: "create_snapshot_instance", call: func() error {
+			_, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
+				DBSnapshotIdentifier: aws.String("test-missing-param-snapshot"),
+			})
+
+			return err
+		}},
+		{name: "delete_snapshot", call: func() error {
+			_, err := client.DeleteDBSnapshot(ctx, &rds.DeleteDBSnapshotInput{})
+
+			return err
+		}},
+		{name: "create_subnet_group_name", call: func() error {
+			_, err := client.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
+				DBSubnetGroupDescription: aws.String("missing name"),
+				SubnetIds:                []string{"subnet-00000000"},
+			})
+
+			return err
+		}},
+		{name: "delete_subnet_group", call: func() error {
+			_, err := client.DeleteDBSubnetGroup(ctx, &rds.DeleteDBSubnetGroupInput{})
+
+			return err
+		}},
+	}
+
+	errs := make(map[string]*rdsError, len(cases))
+
+	for _, tc := range cases {
+		err := tc.call()
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", tc.name)
+		}
+
+		errs[tc.name] = rdsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), errs)
 }
