@@ -1,9 +1,9 @@
 {
   "User": {
-    "Arn": "arn:aws:iam::123456789012:user/test-user",
-    "CreateDate": "2026-03-23T07:45:25.989081713Z",
+    "Arn": "arn:aws:iam::000000000000:user/test-user",
+    "CreateDate": "2026-12-19T13:51:34.360945Z",
     "Path": "/",
-    "UserId": "AIDA019B7994-19E9-450",
+    "UserId": "AIDA4DC0F7218EA446ADB",
     "UserName": "test-user",
     "PasswordLastUsed": null,
     "PermissionsBoundary": null,

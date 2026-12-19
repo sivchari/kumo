@@ -22,7 +22,7 @@
   "delete_missing_version": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,
-    "Message": "Policy arn:aws:iam::123456789012:policy/iam-ver/iam-ver-errors version v9 does not exist or is not attachable."
+    "Message": "Policy arn:aws:iam::000000000000:policy/iam-ver/iam-ver-errors version v9 does not exist or is not attachable."
   },
   "get_invalid_version_id": {
     "Code": "ValidationError",
@@ -37,7 +37,7 @@
   "get_missing_version": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,
-    "Message": "Policy arn:aws:iam::123456789012:policy/iam-ver/iam-ver-errors version v9 does not exist or is not attachable."
+    "Message": "Policy arn:aws:iam::000000000000:policy/iam-ver/iam-ver-errors version v9 does not exist or is not attachable."
   },
   "list_invalid_marker": {
     "Code": "ValidationError",
@@ -57,6 +57,6 @@
   "set_default_missing_version": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,
-    "Message": "Policy arn:aws:iam::123456789012:policy/iam-ver/iam-ver-errors version v9 does not exist or is not attachable."
+    "Message": "Policy arn:aws:iam::000000000000:policy/iam-ver/iam-ver-errors version v9 does not exist or is not attachable."
   }
 }

@@ -1,17 +1,17 @@
 {
   "Policy": {
-    "Arn": "arn:aws:iam::123456789012:policy/test-get-policy",
+    "Arn": "arn:aws:iam::000000000000:policy/test-get-policy",
     "AttachmentCount": 0,
-    "CreateDate": "2026-03-23T07:45:26.007290463Z",
+    "CreateDate": "2026-12-19T13:51:34.372465Z",
     "DefaultVersionId": "v1",
     "Description": "Test policy",
     "IsAttachable": true,
     "Path": "/",
     "PermissionsBoundaryUsageCount": null,
-    "PolicyId": "ANPAE22B3626-9B70-467",
+    "PolicyId": "ANPA31842DA5D8994F528",
     "PolicyName": "test-get-policy",
     "Tags": [],
-    "UpdateDate": "2026-03-23T07:45:26.007290463Z"
+    "UpdateDate": "2026-12-19T13:51:34.372465Z"
   },
   "ResultMetadata": {}
 }

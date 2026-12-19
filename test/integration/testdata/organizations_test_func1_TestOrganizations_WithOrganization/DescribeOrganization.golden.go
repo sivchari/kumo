@@ -1,6 +1,6 @@
 {
   "Organization": {
-    "Arn": "arn:aws:organizations::123456789012:organization/o-bf5f9c2d-c70",
+    "Arn": "arn:aws:organizations::000000000000:organization/o-61def65b-d75",
     "AvailablePolicyTypes": [
       {
         "Status": "ENABLED",
@@ -8,10 +8,10 @@
       }
     ],
     "FeatureSet": "ALL",
-    "Id": "o-bf5f9c2d-c70",
-    "MasterAccountArn": "arn:aws:organizations::123456789012:account/o-bf5f9c2d-c70/123456789012",
+    "Id": "o-61def65b-d75",
+    "MasterAccountArn": "arn:aws:organizations::000000000000:account/o-61def65b-d75/000000000000",
     "MasterAccountEmail": "master@example.com",
-    "MasterAccountId": "123456789012"
+    "MasterAccountId": "000000000000"
   },
   "ResultMetadata": {}
 }

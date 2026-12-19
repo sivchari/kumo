@@ -2,8 +2,8 @@
   "NextToken": null,
   "Roots": [
     {
-      "Arn": "arn:aws:organizations::123456789012:root/o-bf5f9c2d-c70/r-f81c",
-      "Id": "r-f81c",
+      "Arn": "arn:aws:organizations::000000000000:root/o-61def65b-d75/r-9742",
+      "Id": "r-9742",
       "Name": "Root",
       "PolicyTypes": [
         {

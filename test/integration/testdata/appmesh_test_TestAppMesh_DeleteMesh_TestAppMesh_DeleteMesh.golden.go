@@ -2,12 +2,12 @@
   "Mesh": {
     "MeshName": "delete-mesh",
     "Metadata": {
-      "Arn": "arn:aws:appmesh:us-east-1:123456789012:mesh/delete-mesh",
-      "CreatedAt": "2026-03-23T07:45:24.887Z",
-      "LastUpdatedAt": "2026-03-23T07:45:24.887Z",
-      "MeshOwner": "123456789012",
-      "ResourceOwner": "123456789012",
-      "Uid": "21107ace-fb05-47a3-9a2c-f71404db9d97",
+      "Arn": "arn:aws:appmesh:us-east-1:000000000000:mesh/delete-mesh",
+      "CreatedAt": "2026-12-19T13:51:34.228Z",
+      "LastUpdatedAt": "2026-12-19T13:51:34.228Z",
+      "MeshOwner": "000000000000",
+      "ResourceOwner": "000000000000",
+      "Uid": "efaf6b19-3150-4286-9c75-41e1dd903c6d",
       "Version": 1
     },
     "Spec": {

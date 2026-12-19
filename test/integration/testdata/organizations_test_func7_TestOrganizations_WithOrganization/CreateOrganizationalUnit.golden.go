@@ -1,7 +1,7 @@
 {
   "OrganizationalUnit": {
-    "Arn": "arn:aws:organizations::123456789012:ou/o-bf5f9c2d-c70/ou-cad9-7fefc948",
-    "Id": "ou-cad9-7fefc948",
+    "Arn": "arn:aws:organizations::000000000000:ou/o-61def65b-d75/ou-08d4-d03d92b8",
+    "Id": "ou-08d4-d03d92b8",
     "Name": "Test OU"
   },
   "ResultMetadata": {}
