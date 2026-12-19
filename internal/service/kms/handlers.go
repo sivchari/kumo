@@ -470,6 +470,8 @@ func keyToMetadata(key *Key) *KeyMetadata {
 		KeyManager:   string(key.KeyManager),
 		KeySpec:      string(key.KeySpec),
 		MultiRegion:  key.MultiRegion,
+
+		CustomerMasterKeySpec: string(key.KeySpec),
 	}
 
 	switch {

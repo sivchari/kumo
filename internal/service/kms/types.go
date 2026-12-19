@@ -182,25 +182,28 @@ type CreateKeyResponse struct {
 
 // KeyMetadata represents key metadata in API responses.
 type KeyMetadata struct {
-	AWSAccountID          string             `json:"AWSAccountId,omitempty"`
-	KeyID                 string             `json:"KeyId"`
-	Arn                   string             `json:"Arn"`
-	CreationDate          float64            `json:"CreationDate"`
-	Enabled               bool               `json:"Enabled"`
-	Description           string             `json:"Description,omitempty"`
-	KeyUsage              string             `json:"KeyUsage,omitempty"`
-	KeyState              string             `json:"KeyState"`
-	DeletionDate          *float64           `json:"DeletionDate,omitempty"`
-	ValidTo               *float64           `json:"ValidTo,omitempty"`
-	Origin                string             `json:"Origin,omitempty"`
-	CustomKeyStoreID      string             `json:"CustomKeyStoreId,omitempty"`
-	CloudHsmClusterID     string             `json:"CloudHsmClusterId,omitempty"`
-	ExpirationModel       string             `json:"ExpirationModel,omitempty"`
-	KeyManager            string             `json:"KeyManager,omitempty"`
-	KeySpec               string             `json:"KeySpec,omitempty"`
+	AWSAccountID      string   `json:"AWSAccountId,omitempty"`
+	KeyID             string   `json:"KeyId"`
+	Arn               string   `json:"Arn"`
+	CreationDate      float64  `json:"CreationDate"`
+	Enabled           bool     `json:"Enabled"`
+	Description       string   `json:"Description,omitempty"`
+	KeyUsage          string   `json:"KeyUsage,omitempty"`
+	KeyState          string   `json:"KeyState"`
+	DeletionDate      *float64 `json:"DeletionDate,omitempty"`
+	ValidTo           *float64 `json:"ValidTo,omitempty"`
+	Origin            string   `json:"Origin,omitempty"`
+	CustomKeyStoreID  string   `json:"CustomKeyStoreId,omitempty"`
+	CloudHsmClusterID string   `json:"CloudHsmClusterId,omitempty"`
+	ExpirationModel   string   `json:"ExpirationModel,omitempty"`
+	KeyManager        string   `json:"KeyManager,omitempty"`
+	KeySpec           string   `json:"KeySpec,omitempty"`
+	// CustomerMasterKeySpec is the deprecated alias of KeySpec. AWS still returns
+	// it, and terraform-provider-aws v5 reads it into customer_master_key_spec.
+	CustomerMasterKeySpec string             `json:"CustomerMasterKeySpec,omitempty"`
 	EncryptionAlgorithms  []string           `json:"EncryptionAlgorithms,omitempty"`
 	SigningAlgorithms     []string           `json:"SigningAlgorithms,omitempty"`
-	MultiRegion           bool               `json:"MultiRegion,omitempty"`
+	MultiRegion           bool               `json:"MultiRegion"`
 	MultiRegionConfig     *MultiRegionOutput `json:"MultiRegionConfiguration,omitempty"`
 	PendingDeletionWindow *int32             `json:"PendingDeletionWindowInDays,omitempty"`
 	MacAlgorithms         []string           `json:"MacAlgorithms,omitempty"`
