@@ -2,6 +2,7 @@ package sns
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -96,7 +97,7 @@ func buildSubscriptionAttributeView(sub *Subscription) map[string]string {
 		"Endpoint":                     sub.Endpoint,
 		"Owner":                        sub.Owner,
 		"PendingConfirmation":          "false",
-		"ConfirmationWasAuthenticated": "true",
+		"ConfirmationWasAuthenticated": strconv.FormatBool(sub.ConfirmationWasAuthenticated),
 	}
 
 	for k, v := range sub.SubscriptionAttributes {

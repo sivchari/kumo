@@ -1,0 +1,354 @@
+package sns
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
+)
+
+// Limits and error codes of PublishBatch.
+// See https://docs.aws.amazon.com/sns/latest/api/API_PublishBatch.html
+const (
+	maxBatchEntries    = 10
+	maxBatchBytes      = 262144
+	maxSubjectLen      = 100
+	maxFIFOIDLen       = 128
+	attrFifoTopic      = "FifoTopic"
+	attrContentDedup   = "ContentBasedDeduplication"
+	reservedAttrPrefix = "aws."
+	reservedAttrAmazon = "amazon."
+
+	errEmptyBatchRequest        = "EmptyBatchRequest"
+	errTooManyEntriesInBatch    = "TooManyEntriesInBatchRequest"
+	errBatchEntryIDsNotDistinct = "BatchEntryIdsNotDistinct"
+	errInvalidBatchEntryID      = "InvalidBatchEntryId"
+	errBatchRequestTooLong      = "BatchRequestTooLong"
+	errParameterValueInvalid    = "ParameterValueInvalid"
+
+	msgEmptyBatchRequest        = "The batch request doesn't contain any entries."
+	msgTooManyEntriesInBatch    = "The batch request contains more entries than permissible."
+	msgBatchEntryIDsNotDistinct = "Two or more batch entries in the request have the same Id."
+	msgInvalidBatchEntryID      = "The Id of a batch entry in a batch request doesn't abide by the specification."
+	msgBatchRequestTooLong      = "The length of all the batched messages put together is more than the limit."
+
+	msgEmptyMessage      = "Invalid parameter: Empty message"
+	msgInvalidSubject    = "Invalid parameter: Subject"
+	msgGroupIDRequired   = "Invalid parameter: The MessageGroupId parameter is required for FIFO topics"
+	msgDedupIDRequired   = "Invalid parameter: The topic should either have ContentBasedDeduplication enabled or MessageDeduplicationId provided explicitly"
+	msgDedupIDStandard   = "Invalid parameter: MessageDeduplicationId Reason: The request includes MessageDeduplicationId parameter that is not valid for this topic type"
+	msgReservedAttribute = "Message attribute names starting with 'AWS.' or 'Amazon.' are reserved for use by Amazon."
+)
+
+var (
+	// batchEntryIDPattern is the grammar of PublishBatchRequestEntry.Id.
+	batchEntryIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
+
+	// fifoIDPattern is the grammar of MessageGroupId and MessageDeduplicationId:
+	// 1 to 128 alphanumeric and punctuation characters.
+	fifoIDPattern = regexp.MustCompile(`^[\x21-\x7e]{1,128}$`)
+
+	// numberAttributePattern is the text a Number message attribute may hold.
+	numberAttributePattern = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+)
+
+// PublishBatch handles the PublishBatch action.
+func (s *Service) PublishBatch(w http.ResponseWriter, r *http.Request) {
+	var req publishBatchRequest
+	if err := service.ReadJSONRequest(r, &req); err != nil {
+		writeTopicError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.TopicArn == "" {
+		writeTopicError(w, errInvalidParameter, "TopicArn is required", http.StatusBadRequest)
+
+		return
+	}
+
+	entries := make([]PublishBatchEntry, 0, len(req.Entries))
+
+	for _, e := range req.Entries {
+		entries = append(entries, PublishBatchEntry{
+			ID:                     e.ID.String(),
+			Message:                e.Message.String(),
+			Subject:                e.Subject.String(),
+			MessageStructure:       e.MessageStructure.String(),
+			MessageDeduplicationID: e.MessageDeduplicationID.String(),
+			MessageGroupID:         e.MessageGroupID.String(),
+			MessageAttributes:      e.MessageAttributes,
+		})
+	}
+
+	result, err := s.storage.PublishBatch(r.Context(), req.TopicArn, entries)
+	if err != nil {
+		handleTopicError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, XMLPublishBatchResponse{
+		Xmlns:              snsXMLNS,
+		PublishBatchResult: toXMLPublishBatchResult(result),
+		ResponseMetadata:   ResponseMetadata{RequestID: uuid.New().String()},
+	})
+}
+
+// toXMLPublishBatchResult renders the outcome of a batch.
+func toXMLPublishBatchResult(result *PublishBatchResult) XMLPublishBatchResult {
+	out := XMLPublishBatchResult{
+		Successful: XMLPublishBatchSuccessList{Member: make([]XMLPublishBatchSuccess, 0, len(result.Successful))},
+		Failed:     XMLPublishBatchFailureList{Member: make([]XMLPublishBatchFailure, 0, len(result.Failed))},
+	}
+
+	for _, ok := range result.Successful {
+		out.Successful.Member = append(out.Successful.Member, XMLPublishBatchSuccess(ok))
+	}
+
+	for _, failure := range result.Failed {
+		out.Failed.Member = append(out.Failed.Member, XMLPublishBatchFailure(failure))
+	}
+
+	return out
+}
+
+// PublishBatch publishes up to ten messages to a topic.
+//
+// Batch-wide faults, and faults in the FIFO identifiers and message
+// attributes of any entry, refuse the whole call before anything is
+// published, as AWS validates them before it splits the batch. Faults in the
+// body of one entry only fail that entry, which is reported in Failed while
+// its siblings are published. Each published entry goes through Publish, so
+// it is delivered exactly like a single message.
+func (m *MemoryStorage) PublishBatch(ctx context.Context, topicARN string, entries []PublishBatchEntry) (*PublishBatchResult, error) {
+	m.mu.RLock()
+
+	topic, exists := m.Topics[topicARN]
+	if !exists {
+		m.mu.RUnlock()
+
+		return nil, &TopicError{
+			Code:    errNotFound,
+			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
+		}
+	}
+
+	fifo := topic.Attributes[attrFifoTopic] == attrValueTrue
+	contentDedup := topic.Attributes[attrContentDedup] == attrValueTrue
+
+	m.mu.RUnlock()
+
+	if err := validateBatch(entries, fifo, contentDedup); err != nil {
+		return nil, err
+	}
+
+	result := &PublishBatchResult{
+		Successful: make([]PublishBatchSuccess, 0, len(entries)),
+		Failed:     []PublishBatchFailure{},
+	}
+
+	for i := range entries {
+		entry := &entries[i]
+
+		fault := entryFault(entry, fifo)
+
+		if fault == nil {
+			messageID, err := m.Publish(ctx, topicARN, entry.Message, entry.MessageStructure, entry.Subject, entry.MessageGroupID, entry.MessageDeduplicationID, entry.MessageAttributes)
+			if err == nil {
+				result.Successful = append(result.Successful, PublishBatchSuccess{ID: entry.ID, MessageID: messageID})
+
+				continue
+			}
+
+			var tErr *TopicError
+			if !errors.As(err, &tErr) || tErr.Code != errInvalidParameter {
+				return nil, err
+			}
+
+			fault = tErr
+		}
+
+		result.Failed = append(result.Failed, PublishBatchFailure{
+			ID:          entry.ID,
+			Code:        fault.Code,
+			Message:     fault.Message,
+			SenderFault: true,
+		})
+	}
+
+	return result, nil
+}
+
+// validateBatch applies the checks that refuse a whole batch.
+func validateBatch(entries []PublishBatchEntry, fifo, contentDedup bool) error {
+	if err := validateBatchShape(entries); err != nil {
+		return err
+	}
+
+	for i := range entries {
+		if err := validateEntryAttributes(entries[i].MessageAttributes); err != nil {
+			return err
+		}
+
+		if fifo {
+			if err := validateFIFOIdentifiers(&entries[i], contentDedup); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// validateBatchShape checks the entry count, the entry Ids and the total size.
+func validateBatchShape(entries []PublishBatchEntry) error {
+	switch {
+	case len(entries) == 0:
+		return &TopicError{Code: errEmptyBatchRequest, Message: msgEmptyBatchRequest}
+	case len(entries) > maxBatchEntries:
+		return &TopicError{Code: errTooManyEntriesInBatch, Message: msgTooManyEntriesInBatch}
+	}
+
+	seen := make(map[string]struct{}, len(entries))
+	size := 0
+
+	for i := range entries {
+		id := entries[i].ID
+
+		if !batchEntryIDPattern.MatchString(id) {
+			return &TopicError{Code: errInvalidBatchEntryID, Message: msgInvalidBatchEntryID}
+		}
+
+		if _, dup := seen[id]; dup {
+			return &TopicError{Code: errBatchEntryIDsNotDistinct, Message: msgBatchEntryIDsNotDistinct}
+		}
+
+		seen[id] = struct{}{}
+		size += entrySize(&entries[i])
+	}
+
+	if size > maxBatchBytes {
+		return &TopicError{Code: errBatchRequestTooLong, Message: msgBatchRequestTooLong}
+	}
+
+	return nil
+}
+
+// entrySize returns the bytes SNS counts against the batch limit: the message
+// body plus the name, type and value of every message attribute.
+func entrySize(entry *PublishBatchEntry) int {
+	size := len(entry.Message)
+
+	for name, attr := range entry.MessageAttributes {
+		size += len(name) + len(attr.DataType) + len(attr.StringValue) + len(attr.BinaryValue)
+	}
+
+	return size
+}
+
+// validateEntryAttributes checks the names, types and Number values of the
+// message attributes. Attributes are visited by name so the reported fault
+// does not depend on map order.
+func validateEntryAttributes(attrs map[string]MessageAttribute) error {
+	names := make([]string, 0, len(attrs))
+	for name := range attrs {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	for _, name := range names {
+		lower := strings.ToLower(name)
+		if strings.HasPrefix(lower, reservedAttrPrefix) || strings.HasPrefix(lower, reservedAttrAmazon) {
+			return &TopicError{Code: errParameterValueInvalid, Message: msgReservedAttribute}
+		}
+
+		attr := attrs[name]
+
+		if attr.DataType == "" {
+			return &TopicError{
+				Code:    errParameterValueInvalid,
+				Message: fmt.Sprintf("The message attribute '%s' must contain non-empty message attribute type.", name),
+			}
+		}
+
+		base, _, _ := strings.Cut(attr.DataType, ".")
+		switch base {
+		case dataTypeString, dataTypeBinary:
+		case dataTypeNumber:
+			if !numberAttributePattern.MatchString(attr.StringValue) {
+				return &TopicError{
+					Code:    errParameterValueInvalid,
+					Message: fmt.Sprintf("Could not cast message attribute '%s' value to number.", name),
+				}
+			}
+		default:
+			return &TopicError{
+				Code:    errParameterValueInvalid,
+				Message: fmt.Sprintf("The message attribute '%s' has an invalid message attribute type, the set of supported type prefixes is Binary, Number, and String.", name),
+			}
+		}
+	}
+
+	return nil
+}
+
+// validateFIFOIdentifiers checks the group and deduplication ids of an entry
+// published to a FIFO topic.
+func validateFIFOIdentifiers(entry *PublishBatchEntry, contentDedup bool) error {
+	if entry.MessageGroupID == "" {
+		return &TopicError{Code: errInvalidParameter, Message: msgGroupIDRequired}
+	}
+
+	if !fifoIDPattern.MatchString(entry.MessageGroupID) {
+		return &TopicError{Code: errInvalidParameter, Message: fifoIDMessage("MessageGroupId")}
+	}
+
+	if entry.MessageDeduplicationID == "" {
+		if !contentDedup {
+			return &TopicError{Code: errInvalidParameter, Message: msgDedupIDRequired}
+		}
+
+		return nil
+	}
+
+	if !fifoIDPattern.MatchString(entry.MessageDeduplicationID) {
+		return &TopicError{Code: errInvalidParameter, Message: fifoIDMessage("MessageDeduplicationId")}
+	}
+
+	return nil
+}
+
+// entryFault returns the reason an entry fails on its own, or nil when the
+// entry can be published. The text of each fault is what Publish reports for
+// the same parameter.
+func entryFault(entry *PublishBatchEntry, fifo bool) *TopicError {
+	switch {
+	case entry.Message == "":
+		return &TopicError{Code: errInvalidParameter, Message: msgEmptyMessage}
+	case len(entry.Subject) > maxSubjectLen:
+		return &TopicError{Code: errInvalidParameter, Message: msgInvalidSubject}
+	case fifo:
+		return nil
+	case entry.MessageDeduplicationID != "":
+		return &TopicError{Code: errInvalidParameter, Message: msgDedupIDStandard}
+	case entry.MessageGroupID != "" && !fifoIDPattern.MatchString(entry.MessageGroupID):
+		return &TopicError{Code: errInvalidParameter, Message: fifoIDMessage("MessageGroupId")}
+	}
+
+	return nil
+}
+
+// fifoIDMessage is the fault text for a malformed MessageGroupId or
+// MessageDeduplicationId.
+func fifoIDMessage(parameter string) string {
+	return fmt.Sprintf("Invalid parameter: The %s parameter can only include alphanumeric and punctuation characters. 1 to %d in length", parameter, maxFIFOIDLen)
+}

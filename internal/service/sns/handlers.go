@@ -427,6 +427,8 @@ func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Re
 		"Subscribe":                 s.Subscribe,
 		"Unsubscribe":               s.Unsubscribe,
 		"Publish":                   s.Publish,
+		"PublishBatch":              s.PublishBatch,
+		"ConfirmSubscription":       s.ConfirmSubscription,
 		"ListSubscriptions":         s.ListSubscriptions,
 		"ListSubscriptionsByTopic":  s.ListSubscriptionsByTopic,
 		"GetSubscriptionAttributes": s.GetSubscriptionAttributes,
