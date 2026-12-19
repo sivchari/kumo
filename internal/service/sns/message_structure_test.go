@@ -238,6 +238,6 @@ func TestPublish_JSONStructureIsValidatedBeforeTopicLookup(t *testing.T) {
 
 	storage := NewMemoryStorage("http://localhost:4566")
 
-	_, err := storage.Publish(context.Background(), "arn:aws:sns:us-east-1:000000000000:missing", `not json`, messageStructureJSON, "", "", "", nil)
+	_, err := storage.Publish(context.Background(), missingTopicARN, `not json`, messageStructureJSON, "", "", "", nil)
 	assertStructureError(t, err, msgStructureParseFailed)
 }

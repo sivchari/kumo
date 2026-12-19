@@ -255,12 +255,6 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Message == "" {
-		writeTopicError(w, errInvalidParameter, "Message is required", http.StatusBadRequest)
-
-		return
-	}
-
 	result, err := s.storage.PublishMessage(r.Context(), topicARN, &PublishBatchEntry{
 		Message:                req.Message.String(),
 		Subject:                req.Subject.String(),

@@ -43,7 +43,7 @@ func refusedBatches() []refusedBatch {
 		{name: "no entries", entries: nil, wantCode: errEmptyBatchRequest},
 		{name: "too many entries", entries: batchEntries(tooMany...), wantCode: errTooManyEntriesInBatch},
 		{name: "empty id", entries: batchEntries(""), wantCode: errInvalidBatchEntryID},
-		{name: "id with a space", entries: batchEntries("a b"), wantCode: errInvalidBatchEntryID},
+		{name: "id with a space", entries: batchEntries(spacedID), wantCode: errInvalidBatchEntryID},
 		{name: "id of 81 characters", entries: batchEntries(strings.Repeat("a", 81)), wantCode: errInvalidBatchEntryID},
 		{name: "duplicate ids", entries: batchEntries("a", "b", "a"), wantCode: errBatchEntryIDsNotDistinct},
 		{
@@ -108,7 +108,8 @@ func TestEntryFault(t *testing.T) {
 		{name: "subject of 100 characters", entry: PublishBatchEntry{Message: "m", Subject: strings.Repeat("s", 100)}},
 		{name: "deduplication id on a standard topic", entry: PublishBatchEntry{Message: "m", MessageDeduplicationID: "d"}, want: msgDedupIDStandard},
 		{name: "deduplication id on a fifo topic", entry: PublishBatchEntry{Message: "m", MessageDeduplicationID: "d"}, fifo: true},
-		{name: "malformed group id on a standard topic", entry: PublishBatchEntry{Message: "m", MessageGroupID: "a b"}, want: fifoIDMessage("MessageGroupId")},
+		{name: "malformed group id on a standard topic", entry: PublishBatchEntry{Message: "m", MessageGroupID: spacedID}, want: fifoIDMessage("MessageGroupId")},
+		{name: "malformed deduplication id on a standard topic", entry: PublishBatchEntry{Message: "m", MessageDeduplicationID: spacedID}, want: fifoIDMessage("MessageDeduplicationId")},
 	}
 
 	for _, tt := range tests {
@@ -168,7 +169,7 @@ func TestPublishBatch_UnknownTopic(t *testing.T) {
 
 	store := NewMemoryStorage("")
 
-	_, err := store.PublishBatch(t.Context(), "arn:aws:sns:us-east-1:000000000000:missing", batchEntries("a"))
+	_, err := store.PublishBatch(t.Context(), missingTopicARN, batchEntries("a"))
 	expectTopicErrorCode(t, err, errNotFound)
 }
 

@@ -78,7 +78,7 @@ func TestConfirmSubscription_Errors(t *testing.T) {
 		token    string
 		wantCode string
 	}{
-		{"unknown topic", "arn:aws:sns:us-east-1:000000000000:missing", token, errNotFound},
+		{"unknown topic", missingTopicARN, token, errNotFound},
 		{"token of another topic", topicB, token, errInvalidParameter},
 		{"token that is not hex", topicA, "not-hex", errInvalidParameter},
 		{"token of odd length", topicA, "abc", errInvalidParameter},
