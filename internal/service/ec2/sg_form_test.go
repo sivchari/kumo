@@ -86,7 +86,7 @@ func TestParseIPPermissionsFromForm_MultipleIpRanges(t *testing.T) {
 		formKeyToPort1:                      {"443"},
 		formKeyCidrIP1:                      {cidrTenSlash8},
 		"IpPermissions.1.IpRanges.2.CidrIp": {cidrSeventeenSlash12},
-		"IpPermissions.1.IpRanges.3.CidrIp": {"192.168.0.0/16"},
+		"IpPermissions.1.IpRanges.3.CidrIp": {cidrOneNineTwo},
 	}
 
 	perms := parseIPPermissionsFromForm(form)

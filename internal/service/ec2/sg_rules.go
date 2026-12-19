@@ -39,6 +39,7 @@ const (
 
 	errCodeInvalidSecurityGroupRuleIDNotFound = "InvalidSecurityGroupRuleId.NotFound"
 	errCodeInvalidPermissionDuplicate         = "InvalidPermission.Duplicate"
+	errCodeInvalidPermissionNotFound          = "InvalidPermission.NotFound"
 	errCodeMissingParameter                   = "MissingParameter"
 )
 
@@ -503,12 +504,39 @@ func (m *MemoryStorage) AuthorizeSecurityGroupRules(_ context.Context, groupID, 
 	return created, nil
 }
 
+// RevokeResult is the outcome of a revoke.
+type RevokeResult struct {
+	// Revoked holds the rules the revoke removed.
+	Revoked []*SecurityGroupRule
+
+	// Unknown holds, one source per permission, the rules named by properties
+	// that the group did not hold. Only a group in the default VPC reports
+	// them; any other group fails the revoke instead.
+	Unknown []IPPermission
+}
+
 // RevokeSecurityGroupRules removes rules from one side of a security group and
-// returns the rules it removed. The rules are named either by ruleIDs, each of
-// which must be a rule of that side, or by permissions, which remove every
-// source that matches a stored rule's protocol, port range and source. A
-// permission that matches nothing removes nothing.
-func (m *MemoryStorage) RevokeSecurityGroupRules(_ context.Context, groupID, groupName string, egress bool, permissions []IPPermission, ruleIDs []string) ([]*SecurityGroupRule, error) {
+// returns the rules it removed. It behaves as RevokeSecurityGroupRulesDetailed
+// and drops the permissions that matched no rule.
+func (m *MemoryStorage) RevokeSecurityGroupRules(ctx context.Context, groupID, groupName string, egress bool, permissions []IPPermission, ruleIDs []string) ([]*SecurityGroupRule, error) {
+	res, err := m.RevokeSecurityGroupRulesDetailed(ctx, groupID, groupName, egress, permissions, ruleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	return res.Revoked, nil
+}
+
+// RevokeSecurityGroupRulesDetailed removes rules from one side of a security
+// group. The rules are named either by ruleIDs, each of which must be a rule of
+// that side, or by permissions, which remove every source that matches a
+// stored rule's protocol, port range and source.
+//
+// A source of permissions that matches no rule is handled as AWS does: a group
+// in a non-default VPC fails the whole revoke with InvalidPermission.NotFound
+// and removes nothing, while a group in the default VPC succeeds, removes the
+// rules that did match and reports the others in RevokeResult.Unknown.
+func (m *MemoryStorage) RevokeSecurityGroupRulesDetailed(_ context.Context, groupID, groupName string, egress bool, permissions []IPPermission, ruleIDs []string) (*RevokeResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -520,25 +548,30 @@ func (m *MemoryStorage) RevokeSecurityGroupRules(_ context.Context, groupID, gro
 	held := m.ruleViewsLocked(sg, egress, *sg.rulesOf(egress))
 
 	var (
-		doomed map[string]struct{}
-		err    error
+		doomed  map[string]struct{}
+		unknown []IPPermission
+		err     error
 	)
 
 	if len(ruleIDs) > 0 {
 		doomed, err = doomedByID(held, ruleIDs)
 	} else {
-		doomed, err = m.doomedByProperties(sg, egress, permissions)
+		doomed, unknown, err = m.doomedByProperties(sg, egress, permissions)
 	}
 
 	if err != nil {
 		return nil, err
 	}
 
-	var revoked []*SecurityGroupRule
+	if len(unknown) > 0 && !m.inDefaultVPCLocked(sg) {
+		return nil, invalidPermissionNotFound()
+	}
+
+	res := &RevokeResult{Unknown: unknown}
 
 	for _, v := range held {
 		if _, ok := doomed[v.RuleID]; ok {
-			revoked = append(revoked, v)
+			res.Revoked = append(res.Revoked, v)
 		}
 	}
 
@@ -548,7 +581,21 @@ func (m *MemoryStorage) RevokeSecurityGroupRules(_ context.Context, groupID, gro
 		m.saveLocked()
 	}
 
-	return revoked, nil
+	return res, nil
+}
+
+// inDefaultVPCLocked reports whether the security group lives in the default
+// VPC. kumo creates no default VPC of its own, so a group created without a VPC
+// ID, which AWS places in the account's default VPC, counts as one. The caller
+// must hold the lock.
+func (m *MemoryStorage) inDefaultVPCLocked(sg *SecurityGroup) bool {
+	if sg.VpcID == "" {
+		return true
+	}
+
+	vpc, ok := m.Vpcs[sg.VpcID]
+
+	return ok && vpc.IsDefault
 }
 
 // doomedByID returns the set of rule IDs to remove, each of which must be one
@@ -573,34 +620,60 @@ func doomedByID(held []*SecurityGroupRule, ruleIDs []string) (map[string]struct{
 }
 
 // doomedByProperties returns the set of rule IDs of one side of sg whose
-// protocol, port range and source a permission names. The caller must hold the
-// lock.
-func (m *MemoryStorage) doomedByProperties(sg *SecurityGroup, egress bool, permissions []IPPermission) (map[string]struct{}, error) {
+// protocol, port range and source a permission names, and the named sources
+// that match no rule, as one permission each. The caller must hold the lock.
+func (m *MemoryStorage) doomedByProperties(sg *SecurityGroup, egress bool, permissions []IPPermission) (map[string]struct{}, []IPPermission, error) {
 	prepared, err := m.preparePermissionsLocked(sg, permissions)
 	if err != nil {
-		return nil, err
-	}
-
-	wanted := make(map[string]struct{})
-
-	for i := range prepared {
-		prepared[i].eachSource(func(src *ruleSource) {
-			wanted[ruleKey(&prepared[i], src)] = struct{}{}
-		})
+		return nil, nil, err
 	}
 
 	doomed := make(map[string]struct{})
 	existing := *sg.rulesOf(egress)
+	held := make(map[string]string)
 
 	for i := range existing {
 		existing[i].eachSource(func(src *ruleSource) {
-			if _, hit := wanted[ruleKey(&existing[i], src)]; hit {
-				doomed[src.meta.RuleID] = struct{}{}
-			}
+			held[ruleKey(&existing[i], src)] = src.meta.RuleID
 		})
 	}
 
-	return doomed, nil
+	var unknown []IPPermission
+
+	for i := range prepared {
+		prepared[i].eachSource(func(src *ruleSource) {
+			if id, ok := held[ruleKey(&prepared[i], src)]; ok {
+				doomed[id] = struct{}{}
+
+				return
+			}
+
+			unknown = append(unknown, singleSourcePermission(&prepared[i], src))
+		})
+	}
+
+	return doomed, unknown, nil
+}
+
+// singleSourcePermission returns the permission that names only src, with the
+// protocol and ports of p.
+func singleSourcePermission(p *IPPermission, src *ruleSource) IPPermission {
+	out := IPPermission{IPProtocol: p.IPProtocol, FromPort: p.FromPort, ToPort: p.ToPort}
+
+	switch {
+	case src.cidrIPv4 != "":
+		out.IPRanges = []IPRange{{CidrIP: src.cidrIPv4, Description: src.description}}
+	case src.cidrIPv6 != "":
+		out.IPv6Ranges = []IPv6Range{{CidrIPv6: src.cidrIPv6, Description: src.description}}
+	case src.prefixListID != "":
+		out.PrefixListIDs = []PrefixListRef{{PrefixListID: src.prefixListID, Description: src.description}}
+	case src.group != nil:
+		pair := *src.group
+		pair.RuleMeta = RuleMeta{}
+		out.UserIDGroupPairs = []UserIDGroupPair{pair}
+	}
+
+	return out
 }
 
 // dropRules returns rules without the sources whose rule ID is in doomed. A
@@ -690,6 +763,13 @@ func securityGroupNotFound(groupID, groupName string) error {
 	return &Error{
 		Code:    errCodeInvalidGroupNotFound,
 		Message: fmt.Sprintf("The security group '%s' does not exist", name),
+	}
+}
+
+func invalidPermissionNotFound() error {
+	return &Error{
+		Code:    errCodeInvalidPermissionNotFound,
+		Message: "The specified rule does not exist in this security group.",
 	}
 }
 

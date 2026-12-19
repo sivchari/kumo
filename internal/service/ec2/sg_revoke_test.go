@@ -6,7 +6,17 @@ import (
 	"testing"
 )
 
-const cidrTenSlash16 = "10.0.0.0/16"
+const (
+	cidrTenSlash16 = "10.0.0.0/16"
+
+	// cidrOneNineTwo is the 192.168.0.0/16 range.
+	cidrOneNineTwo = "192.168.0.0/16"
+
+	// The VPC a revoke test puts its security group in.
+	vpcSetupNonDefault = "non-default VPC"
+	vpcSetupDefault    = "default VPC"
+	vpcSetupNone       = "no VPC ID"
+)
 
 // TestRevokeSecurityGroupIngress_RemovesMatchingCIDR exercises the
 // per-CIDR revoke semantics AWS implements: revoking
@@ -155,5 +165,117 @@ func TestRevokeSecurityGroup_NotFound(t *testing.T) {
 	var ec2Err *Error
 	if !errors.As(err, &ec2Err) || ec2Err.Code != errCodeInvalidGroupNotFound {
 		t.Fatalf("expected InvalidGroup.NotFound, got %v", err)
+	}
+}
+
+// newUnmatchedRevokeGroup creates a security group that holds one rule on tcp
+// port 22 from 10.0.0.0/8 on the side given, in the kind of VPC the setup names.
+func newUnmatchedRevokeGroup(t *testing.T, setup string, egress bool) (*MemoryStorage, string) {
+	t.Helper()
+
+	ctx := t.Context()
+	store := NewMemoryStorage()
+	req := &CreateSecurityGroupRequest{GroupName: "unmatched", GroupDescription: "unmatched"}
+
+	if setup != vpcSetupNone {
+		vpc, err := store.CreateVpc(ctx, &CreateVpcRequest{CidrBlock: cidrTenSlash16})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		store.Vpcs[vpc.VpcID].IsDefault = setup == vpcSetupDefault
+		req.VpcID = vpc.VpcID
+	}
+
+	sg, err := store.CreateSecurityGroup(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	held := IPPermission{IPProtocol: protocolTCP, FromPort: 22, ToPort: 22, IPRanges: []IPRange{{CidrIP: cidrTenSlash8}}}
+
+	if _, err := store.AuthorizeSecurityGroupRules(ctx, sg.GroupID, "", egress, []IPPermission{held}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	return store, sg.GroupID
+}
+
+// authorizedRuleCount returns the number of rules in the store other than the
+// default egress rules.
+func authorizedRuleCount(t *testing.T, store *MemoryStorage) int {
+	t.Helper()
+
+	all, err := store.DescribeSecurityGroupRules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return len(withoutDefaultEgress(all))
+}
+
+// TestRevokeSecurityGroupRules_UnmatchedPermission checks the two outcomes AWS
+// documents for a revoke that names a rule the group does not hold: an error
+// that revokes nothing outside the default VPC, and a success that lists the
+// unknown permissions inside it.
+func TestRevokeSecurityGroupRules_UnmatchedPermission(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		setup   string
+		egress  bool
+		wantErr bool
+	}{
+		{name: "ingress in a non-default VPC", setup: vpcSetupNonDefault, wantErr: true},
+		{name: "egress in a non-default VPC", setup: vpcSetupNonDefault, egress: true, wantErr: true},
+		{name: "ingress in the default VPC", setup: vpcSetupDefault},
+		{name: "egress in the default VPC", setup: vpcSetupDefault, egress: true},
+		{name: "ingress of a group created without a VPC ID", setup: vpcSetupNone},
+		{name: "egress of a group created without a VPC ID", setup: vpcSetupNone, egress: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, groupID := newUnmatchedRevokeGroup(t, tt.setup, tt.egress)
+
+			held := IPPermission{IPProtocol: protocolTCP, FromPort: 22, ToPort: 22, IPRanges: []IPRange{{CidrIP: cidrTenSlash8}}}
+			missing := IPPermission{IPProtocol: protocolTCP, FromPort: 80, ToPort: 80, IPRanges: []IPRange{{CidrIP: cidrOneNineTwo}}}
+
+			res, err := store.RevokeSecurityGroupRulesDetailed(t.Context(), groupID, "", tt.egress, []IPPermission{held, missing}, nil)
+
+			left := authorizedRuleCount(t, store)
+
+			if tt.wantErr {
+				var ec2Err *Error
+				if !errors.As(err, &ec2Err) || ec2Err.Code != errCodeInvalidPermissionNotFound {
+					t.Fatalf("revoke = %v, want %s", err, errCodeInvalidPermissionNotFound)
+				}
+
+				if left != 1 {
+					t.Errorf("%d rules left, want the failed revoke to remove none", left)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(res.Revoked) != 1 || res.Revoked[0].FromPort != 22 {
+				t.Errorf("revoked %+v, want only the rule that matched", res.Revoked)
+			}
+
+			if len(res.Unknown) != 1 || res.Unknown[0].FromPort != 80 || res.Unknown[0].IPRanges[0].CidrIP != cidrOneNineTwo {
+				t.Errorf("unknown %+v, want the permission that matched no rule", res.Unknown)
+			}
+
+			if left != 0 {
+				t.Errorf("%d rules left, want the matching rule revoked", left)
+			}
+		})
 	}
 }

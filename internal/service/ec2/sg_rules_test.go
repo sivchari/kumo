@@ -308,9 +308,10 @@ func TestRevokeSecurityGroupRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Properties that match nothing revoke nothing and are not an error.
+	// Properties that match nothing revoke nothing and, in the default VPC
+	// (which a group created without a VPC ID is in), are not an error.
 	revoked, err := store.RevokeSecurityGroupRules(ctx, web.GroupID, "", false, []IPPermission{
-		{IPProtocol: protocolTCP, FromPort: 443, ToPort: 443, IPRanges: []IPRange{{CidrIP: "192.168.0.0/16"}}},
+		{IPProtocol: protocolTCP, FromPort: 443, ToPort: 443, IPRanges: []IPRange{{CidrIP: cidrOneNineTwo}}},
 		{IPProtocol: protocolTCP, FromPort: 80, ToPort: 80, IPRanges: []IPRange{{CidrIP: cidrTenSlash8}}},
 	}, nil)
 	if err != nil || len(revoked) != 0 {

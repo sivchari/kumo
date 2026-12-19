@@ -1705,6 +1705,97 @@ func TestEC2_SecurityGroupRules_Errors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_revoke_ids_and_permissions", asEC2APIError(t, err))
 }
 
+// TestEC2_SecurityGroupRules_RevokeUnmatched checks what a revoke by properties
+// does with a rule the group does not hold: it fails and revokes nothing in a
+// non-default VPC, and succeeds in the default VPC, where it lists the rule as
+// unknown.
+func TestEC2_SecurityGroupRules_RevokeUnmatched(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	vpc, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.7.0.0/16")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{VpcId: vpc.Vpc.VpcId})
+	})
+
+	group, err := client.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
+		GroupName:   aws.String("kumo-test-sgr-unmatched-vpc"),
+		Description: aws.String("kumo-test-sgr-unmatched-vpc"),
+		VpcId:       vpc.Vpc.VpcId,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId})
+	})
+
+	inVPC := aws.ToString(group.GroupId)
+	inDefault := newTestSecurityGroup(t, client, "kumo-test-sgr-unmatched-default")
+
+	held := types.IpPermission{
+		IpProtocol: aws.String("tcp"), FromPort: aws.Int32(22), ToPort: aws.Int32(22),
+		IpRanges: []types.IpRange{{CidrIp: aws.String("10.0.0.0/8")}},
+	}
+	missing := types.IpPermission{
+		IpProtocol: aws.String("tcp"), FromPort: aws.Int32(80), ToPort: aws.Int32(80),
+		IpRanges: []types.IpRange{{CidrIp: aws.String("192.168.0.0/16")}},
+	}
+
+	for _, id := range []string{inVPC, inDefault} {
+		if _, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+			GroupId: aws.String(id), IpPermissions: []types.IpPermission{held},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err = client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId: aws.String(inVPC), IpPermissions: []types.IpPermission{held, missing},
+	})
+	golden.New(t).Assert(t.Name()+"_ingress_non_default_vpc", asEC2APIError(t, err))
+
+	_, err = client.RevokeSecurityGroupEgress(ctx, &ec2.RevokeSecurityGroupEgressInput{
+		GroupId: aws.String(inVPC), IpPermissions: []types.IpPermission{missing},
+	})
+	golden.New(t).Assert(t.Name()+"_egress_non_default_vpc", asEC2APIError(t, err))
+
+	// The failed revoke removed the rule that did match.
+	rules, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{inVPC}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rules.SecurityGroupRules) != 2 {
+		t.Errorf("%d rules left after the failed revoke, want the ingress rule and the default egress rule", len(rules.SecurityGroupRules))
+	}
+
+	ignore := golden.WithIgnoreFields("SecurityGroupRuleId", "GroupId", "ResultMetadata")
+
+	ingress, err := client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId: aws.String(inDefault), IpPermissions: []types.IpPermission{held, missing},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_ingress_default_vpc", ingress)
+
+	egress, err := client.RevokeSecurityGroupEgress(ctx, &ec2.RevokeSecurityGroupEgressInput{
+		GroupId: aws.String(inDefault), IpPermissions: []types.IpPermission{missing},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_egress_default_vpc", egress)
+}
+
 func TestEC2_SecurityGroupRules_PortErrors(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
