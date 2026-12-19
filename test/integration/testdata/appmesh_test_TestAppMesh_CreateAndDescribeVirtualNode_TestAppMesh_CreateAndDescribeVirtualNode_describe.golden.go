@@ -2,12 +2,12 @@
   "VirtualNode": {
     "MeshName": "vn-mesh",
     "Metadata": {
-      "Arn": "arn:aws:appmesh:us-east-1:123456789012:mesh/vn-mesh/virtualNode/test-vn",
-      "CreatedAt": "2026-03-23T07:45:24.89Z",
-      "LastUpdatedAt": "2026-03-23T07:45:24.89Z",
-      "MeshOwner": "123456789012",
-      "ResourceOwner": "123456789012",
-      "Uid": "862257ce-5acf-4bfd-b19a-d413ec3484de",
+      "Arn": "arn:aws:appmesh:us-east-1:000000000000:mesh/vn-mesh/virtualNode/test-vn",
+      "CreatedAt": "2026-12-19T13:51:34.232Z",
+      "LastUpdatedAt": "2026-12-19T13:51:34.232Z",
+      "MeshOwner": "000000000000",
+      "ResourceOwner": "000000000000",
+      "Uid": "ede7ec86-c8c9-4fae-9295-973c56d245de",
       "Version": 1
     },
     "Spec": {

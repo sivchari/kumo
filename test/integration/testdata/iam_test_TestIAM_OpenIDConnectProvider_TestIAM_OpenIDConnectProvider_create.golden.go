@@ -1,5 +1,5 @@
 {
-  "OpenIDConnectProviderArn": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com",
+  "OpenIDConnectProviderArn": "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com",
   "Tags": null,
   "ResultMetadata": {}
 }

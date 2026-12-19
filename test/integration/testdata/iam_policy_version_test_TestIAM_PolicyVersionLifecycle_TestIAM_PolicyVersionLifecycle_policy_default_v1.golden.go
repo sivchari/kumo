@@ -1,17 +1,17 @@
 {
   "Policy": {
-    "Arn": "arn:aws:iam::123456789012:policy/iam-ver/iam-ver-lifecycle",
+    "Arn": "arn:aws:iam::000000000000:policy/iam-ver/iam-ver-lifecycle",
     "AttachmentCount": 0,
-    "CreateDate": "2026-12-19T07:19:37.361824Z",
+    "CreateDate": "2026-12-19T13:51:34.329866Z",
     "DefaultVersionId": "v1",
     "Description": null,
     "IsAttachable": true,
     "Path": "/iam-ver/",
     "PermissionsBoundaryUsageCount": null,
-    "PolicyId": "ANPA443447BB58C44BF78",
+    "PolicyId": "ANPAE7CFB0603D1A436CB",
     "PolicyName": "iam-ver-lifecycle",
     "Tags": [],
-    "UpdateDate": "2026-12-19T07:19:37.36211Z"
+    "UpdateDate": "2026-12-19T13:51:34.330055Z"
   },
   "ResultMetadata": {}
 }

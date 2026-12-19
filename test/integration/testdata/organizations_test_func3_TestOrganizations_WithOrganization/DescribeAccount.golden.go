@@ -1,10 +1,10 @@
 {
   "Account": {
-    "Arn": "arn:aws:organizations::123456789012:account/o-bf5f9c2d-c70/123456789012",
+    "Arn": "arn:aws:organizations::000000000000:account/o-61def65b-d75/000000000000",
     "Email": "master@example.com",
-    "Id": "123456789012",
+    "Id": "000000000000",
     "JoinedMethod": "CREATED",
-    "JoinedTimestamp": "2026-03-23T07:45:26.146Z",
+    "JoinedTimestamp": "2026-12-19T13:51:34.424Z",
     "Name": "Management Account",
     "State": "ACTIVE",
     "Status": "ACTIVE"

@@ -27,7 +27,7 @@
   "detach_not_attached": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,
-    "Message": "Policy arn:aws:iam::123456789012:policy/iam-grp-managed/iam-grp-managed-policy was not found."
+    "Message": "Policy arn:aws:iam::000000000000:policy/iam-grp-managed/iam-grp-managed-policy was not found."
   },
   "list_attached_missing_group": {
     "Code": "NoSuchEntity",

@@ -1,9 +1,9 @@
 {
   "Groups": [
     {
-      "Arn": "arn:aws:iam::123456789012:group/iam-grp-page/iam-grp-page-c",
-      "CreateDate": "2026-12-19T07:19:37.316346Z",
-      "GroupId": "AGPA07FD2E6BCC5B45CAB",
+      "Arn": "arn:aws:iam::000000000000:group/iam-grp-page/iam-grp-page-c",
+      "CreateDate": "2026-12-19T13:51:34.302042Z",
+      "GroupId": "AGPAC59C87F12A404F52A",
       "GroupName": "iam-grp-page-c",
       "Path": "/iam-grp-page/"
     }

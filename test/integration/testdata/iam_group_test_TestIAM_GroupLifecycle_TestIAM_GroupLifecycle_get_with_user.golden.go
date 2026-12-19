@@ -1,17 +1,17 @@
 {
   "Group": {
-    "Arn": "arn:aws:iam::123456789012:group/iam-grp-life/iam-grp-life-group",
-    "CreateDate": "2026-12-19T07:19:37.289125Z",
-    "GroupId": "AGPAF2145AC2FAB749BDA",
+    "Arn": "arn:aws:iam::000000000000:group/iam-grp-life/iam-grp-life-group",
+    "CreateDate": "2026-12-19T13:51:34.277945Z",
+    "GroupId": "AGPAD0DE606544F6496BA",
     "GroupName": "iam-grp-life-group",
     "Path": "/iam-grp-life/"
   },
   "Users": [
     {
-      "Arn": "arn:aws:iam::123456789012:user/iam-grp-life-user",
-      "CreateDate": "2026-12-19T07:19:37.287951Z",
+      "Arn": "arn:aws:iam::000000000000:user/iam-grp-life-user",
+      "CreateDate": "2026-12-19T13:51:34.276943Z",
       "Path": "/",
-      "UserId": "AIDAB96C3D8C1E574E6AA",
+      "UserId": "AIDA3B0B48323FFB4DF5B",
       "UserName": "iam-grp-life-user",
       "PasswordLastUsed": null,
       "PermissionsBoundary": null,

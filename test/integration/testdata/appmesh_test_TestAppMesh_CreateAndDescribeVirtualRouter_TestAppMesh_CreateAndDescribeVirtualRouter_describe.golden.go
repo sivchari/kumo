@@ -2,12 +2,12 @@
   "VirtualRouter": {
     "MeshName": "vr-mesh",
     "Metadata": {
-      "Arn": "arn:aws:appmesh:us-east-1:123456789012:mesh/vr-mesh/virtualRouter/test-vr",
-      "CreatedAt": "2026-03-23T07:45:24.905Z",
-      "LastUpdatedAt": "2026-03-23T07:45:24.905Z",
-      "MeshOwner": "123456789012",
-      "ResourceOwner": "123456789012",
-      "Uid": "8a48b4fd-8c87-477b-912d-17308e68e096",
+      "Arn": "arn:aws:appmesh:us-east-1:000000000000:mesh/vr-mesh/virtualRouter/test-vr",
+      "CreatedAt": "2026-12-19T13:51:34.242Z",
+      "LastUpdatedAt": "2026-12-19T13:51:34.242Z",
+      "MeshOwner": "000000000000",
+      "ResourceOwner": "000000000000",
+      "Uid": "6897d3e8-2a23-41fb-8133-cbee48e41e93",
       "Version": 1
     },
     "Spec": {
