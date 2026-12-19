@@ -22,7 +22,8 @@ func init() {
 
 // Service implements the S3 Control service.
 type Service struct {
-	storage Storage
+	storage    Storage
+	bucketTags BucketTagStore
 }
 
 // New creates a new S3 Control service.
@@ -49,6 +50,12 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/v20180820/accesspoint/{name}", s.GetAccessPoint)
 	r.Handle("DELETE", "/v20180820/accesspoint/{name}", s.DeleteAccessPoint)
 	r.Handle("GET", "/v20180820/accesspoint", s.ListAccessPoints)
+
+	// Generic resource tagging. The ARN label is greedy ({ResourceArn+}) so
+	// resource types whose ARN holds a "/" still match.
+	r.Handle("GET", "/v20180820/tags/{resourceArn...}", s.ListTagsForResource)
+	r.Handle("POST", "/v20180820/tags/{resourceArn...}", s.TagResource)
+	r.Handle("DELETE", "/v20180820/tags/{resourceArn...}", s.UntagResource)
 }
 
 // Close saves the storage state if persistence is enabled.
