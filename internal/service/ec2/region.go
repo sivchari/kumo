@@ -286,7 +286,7 @@ func selectZones(region string, names, ids []string, filters map[string][]string
 
 	if err := validateFilterNames(filters,
 		"group-name", "message", "opt-in-status", "parent-zone-id", "parent-zone-name",
-		"region-name", "state", "zone-id", "zone-name", "zone-type"); err != nil {
+		"region-name", filterNameState, "zone-id", "zone-name", "zone-type"); err != nil {
 		return nil, err
 	}
 
@@ -305,7 +305,7 @@ func selectZones(region string, names, ids []string, filters map[string][]string
 			"group-name":    z.GroupName,
 			"opt-in-status": z.OptInStatus,
 			"region-name":   z.RegionName,
-			"state":         z.State,
+			filterNameState: z.State,
 			"zone-id":       z.ID,
 			"zone-name":     z.Name,
 			"zone-type":     z.ZoneType,

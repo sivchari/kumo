@@ -78,6 +78,7 @@ func (s *Service) Actions() []string {
 		"DescribeSecurityGroups",
 		"RevokeSecurityGroupIngress",
 		"RevokeSecurityGroupEgress",
+		"DescribeSecurityGroupRules",
 		// Key Pair operations
 		"CreateKeyPair",
 		"DeleteKeyPair",
@@ -117,6 +118,8 @@ func (s *Service) Actions() []string {
 		// Region / availability zone discovery
 		"DescribeRegions",
 		"DescribeAvailabilityZones",
+		// AMI catalog
+		"DescribeImages",
 	}
 }
 
