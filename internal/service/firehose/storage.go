@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -184,7 +185,7 @@ func (s *MemoryStorage) buildDeliveryStream(input *CreateDeliveryStreamInput) *D
 		streamType = DeliveryStreamType(input.DeliveryStreamType)
 	}
 
-	arn := fmt.Sprintf("arn:aws:firehose:us-east-1:000000000000:deliverystream/%s", input.DeliveryStreamName)
+	arn := fmt.Sprintf("arn:aws:firehose:us-east-1:%s:deliverystream/%s", service.AccountID(), input.DeliveryStreamName)
 
 	stream := &DeliveryStream{
 		DeliveryStreamName:   input.DeliveryStreamName,

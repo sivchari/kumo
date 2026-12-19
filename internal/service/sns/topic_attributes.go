@@ -255,7 +255,7 @@ func handleTopicError(w http.ResponseWriter, err error) {
 func buildTopicAttributeView(topic *Topic) map[string]string {
 	attrs := map[string]string{
 		"TopicArn":                topic.ARN,
-		"Owner":                   "000000000000",
+		"Owner":                   service.AccountID(),
 		"DisplayName":             topic.DisplayName,
 		"Policy":                  defaultTopicPolicy,
 		"SubscriptionsConfirmed":  "0",

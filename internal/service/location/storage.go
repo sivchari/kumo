@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -30,7 +31,6 @@ const (
 // Default values.
 const (
 	defaultRegion            = "us-east-1"
-	defaultAccountID         = "123456789012"
 	defaultPricingPlan       = "RequestBasedUsage"
 	defaultPositionFiltering = "TimeBased"
 	defaultMapStyle          = "VectorHereExplore"
@@ -119,7 +119,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		GeofenceCollections: make(map[string]*GeofenceCollection),
 		Trackers:            make(map[string]*Tracker),
 		region:              region,
-		accountID:           defaultAccountID,
+		accountID:           service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

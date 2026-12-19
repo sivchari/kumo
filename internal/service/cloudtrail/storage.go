@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -27,10 +28,7 @@ const (
 )
 
 // Default values.
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
-)
+const defaultRegion = "us-east-1"
 
 // Storage defines the CloudTrail storage interface.
 type Storage interface {
@@ -82,7 +80,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Trails:    make(map[string]*Trail),
 		region:    region,
-		accountID: defaultAccountID,
+		accountID: service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

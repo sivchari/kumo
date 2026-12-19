@@ -9,12 +9,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
 	defaultRegion                 = "us-east-1"
-	defaultAccountID              = "123456789012"
 	defaultFaceModelVersion       = "6.0"
 	defaultLabelModelVersion      = "3.0"
 	defaultTextModelVersion       = "3.0"
@@ -173,7 +173,7 @@ func (s *MemoryStorage) CreateCollection(_ context.Context, req *CreateCollectio
 		}
 	}
 
-	arn := fmt.Sprintf("arn:aws:rekognition:%s:%s:collection/%s", defaultRegion, defaultAccountID, req.CollectionID)
+	arn := fmt.Sprintf("arn:aws:rekognition:%s:%s:collection/%s", defaultRegion, service.AccountID(), req.CollectionID)
 
 	collection := &Collection{
 		CollectionID:      req.CollectionID,

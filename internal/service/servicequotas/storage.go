@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -21,10 +22,7 @@ const (
 )
 
 // Default values.
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
-)
+const defaultRegion = "us-east-1"
 
 // Quota status values.
 const (
@@ -107,7 +105,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		DefaultQuotas: make(map[string]map[string]*ServiceQuota),
 		Requests:      make(map[string]*QuotaChangeRequest),
 		region:        region,
-		accountID:     defaultAccountID,
+		accountID:     service.AccountID(),
 	}
 
 	for _, o := range opts {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -32,13 +33,17 @@ const (
 // Default values.
 const (
 	defaultRegion                     = "us-east-1"
-	defaultAccountID                  = "123456789012"
 	defaultFindingPublishingFrequency = "FIFTEEN_MINUTES"
 	defaultStatus                     = "ENABLED"
 	defaultJobStatus                  = "RUNNING"
-	defaultServiceRole                = "arn:aws:iam::123456789012:role/aws-service-role/macie.amazonaws.com/AWSServiceRoleForAmazonMacie"
 	defaultMaxResults                 = int32(100)
 )
+
+// defaultServiceRole returns the Macie service-linked role ARN for the
+// configured account.
+func defaultServiceRole() string {
+	return "arn:aws:iam::" + service.AccountID() + ":role/aws-service-role/macie.amazonaws.com/AWSServiceRoleForAmazonMacie"
+}
 
 // Storage defines the Macie2 service storage interface.
 type Storage interface {
@@ -123,7 +128,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		FindingsFilters:       make(map[string]*FindingsFilter),
 		Findings:              make(map[string]*Finding),
 		region:                region,
-		accountID:             defaultAccountID,
+		accountID:             service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)
@@ -226,7 +231,7 @@ func (m *MemoryStorage) EnableMacie(_ context.Context, req *EnableMacieRequest) 
 
 	m.Session = &MacieSession{
 		FindingPublishingFrequency: freq,
-		ServiceRole:                defaultServiceRole,
+		ServiceRole:                defaultServiceRole(),
 		Status:                     status,
 		CreatedAt:                  now,
 		UpdatedAt:                  now,

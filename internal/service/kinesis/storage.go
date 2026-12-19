@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -121,7 +122,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Streams:        make(map[string]*StreamData),
 		shardIterators: make(map[string]*shardIteratorData),
 		region:         region,
-		accountID:      "000000000000",
+		accountID:      service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

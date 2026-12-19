@@ -2,12 +2,12 @@
   "Mesh": {
     "MeshName": "test-mesh",
     "Metadata": {
-      "Arn": "arn:aws:appmesh:us-east-1:123456789012:mesh/test-mesh",
-      "CreatedAt": "2026-03-23T07:45:24.876Z",
-      "LastUpdatedAt": "2026-03-23T07:45:24.876Z",
-      "MeshOwner": "123456789012",
-      "ResourceOwner": "123456789012",
-      "Uid": "f31dfe71-3378-4ff1-80a7-6b2734182dc4",
+      "Arn": "arn:aws:appmesh:us-east-1:000000000000:mesh/test-mesh",
+      "CreatedAt": "2026-12-19T13:51:34.217Z",
+      "LastUpdatedAt": "2026-12-19T13:51:34.217Z",
+      "MeshOwner": "000000000000",
+      "ResourceOwner": "000000000000",
+      "Uid": "6474fb52-d9db-49e7-b529-9e89280efd5c",
       "Version": 1
     },
     "Spec": {

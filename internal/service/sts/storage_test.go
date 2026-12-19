@@ -2,6 +2,8 @@ package sts
 
 import (
 	"testing"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 type roleArnPartsCase struct {
@@ -39,14 +41,14 @@ func roleArnPartsTestCases() []roleArnPartsCase {
 			name:          "not an arn",
 			roleArn:       "not-an-arn",
 			wantPartition: fallbackPartition,
-			wantAccount:   defaultAccountID,
+			wantAccount:   service.AccountID(),
 			wantName:      fallbackRoleName,
 		},
 		{
 			name:          "empty",
 			roleArn:       "",
 			wantPartition: fallbackPartition,
-			wantAccount:   defaultAccountID,
+			wantAccount:   service.AccountID(),
 			wantName:      fallbackRoleName,
 		},
 		{

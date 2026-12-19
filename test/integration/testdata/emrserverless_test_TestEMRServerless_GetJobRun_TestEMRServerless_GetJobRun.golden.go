@@ -1,9 +1,9 @@
 {
   "JobRun": {
-    "ApplicationId": "296dc52fd6f847",
-    "Arn": "arn:aws:emr-serverless:us-east-1:123456789012:/applications/296dc52fd6f847/jobruns/0dd97ce3c7c74c",
-    "CreatedAt": "2026-03-23T07:45:25.798Z",
-    "CreatedBy": "arn:aws:iam::123456789012:user/test-user",
+    "ApplicationId": "7101f9068cdc42",
+    "Arn": "arn:aws:emr-serverless:us-east-1:000000000000:/applications/7101f9068cdc42/jobruns/45506a8c994c4c",
+    "CreatedAt": "2026-12-19T13:51:34.264Z",
+    "CreatedBy": "arn:aws:iam::000000000000:user/test-user",
     "ExecutionRole": "arn:aws:iam::123456789012:role/test-execution-role",
     "JobDriver": {
       "Value": {
@@ -12,11 +12,11 @@
         "SparkSubmitParameters": null
       }
     },
-    "JobRunId": "0dd97ce3c7c74c",
+    "JobRunId": "45506a8c994c4c",
     "ReleaseLabel": "emr-6.9.0",
     "State": "RUNNING",
     "StateDetails": null,
-    "UpdatedAt": "2026-03-23T07:45:25.798Z",
+    "UpdatedAt": "2026-12-19T13:51:34.264Z",
     "Attempt": null,
     "AttemptCreatedAt": null,
     "AttemptUpdatedAt": null,

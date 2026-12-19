@@ -14,12 +14,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/awsname"
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
+	defaultRegion = "us-east-1"
 
 	protocolSQS    = "sqs"
 	protocolLambda = "lambda"
@@ -458,7 +458,7 @@ func (m *MemoryStorage) Subscribe(_ context.Context, topicARN, protocol, endpoin
 		TopicARN:               topicARN,
 		Protocol:               protocol,
 		Endpoint:               endpoint,
-		Owner:                  defaultAccountID,
+		Owner:                  service.AccountID(),
 		SubscriptionAttributes: attributes,
 	}
 
@@ -992,7 +992,7 @@ func isValidTopicName(name string) bool {
 
 // buildTopicARN builds an ARN for a topic.
 func (m *MemoryStorage) buildTopicARN(name string) string {
-	return fmt.Sprintf("arn:aws:sns:%s:%s:%s", defaultRegion, defaultAccountID, name)
+	return fmt.Sprintf("arn:aws:sns:%s:%s:%s", defaultRegion, service.AccountID(), name)
 }
 
 // buildSubscriptionARN builds an ARN for a subscription.
@@ -1001,5 +1001,5 @@ func (m *MemoryStorage) buildSubscriptionARN(topicARN string) string {
 	topicName := parts[len(parts)-1]
 
 	return fmt.Sprintf("arn:aws:sns:%s:%s:%s:%s",
-		defaultRegion, defaultAccountID, topicName, uuid.New().String())
+		defaultRegion, service.AccountID(), topicName, uuid.New().String())
 }

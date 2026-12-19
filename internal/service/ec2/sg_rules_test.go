@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const (
@@ -153,7 +155,7 @@ func TestCreateSecurityGroup_DefaultEgressRule(t *testing.T) {
 
 	got := rules[0]
 	want := SecurityGroupRule{
-		RuleID: got.RuleID, ARN: got.ARN, GroupID: sg.GroupID, GroupOwnerID: defaultAccountID, IsEgress: true,
+		RuleID: got.RuleID, ARN: got.ARN, GroupID: sg.GroupID, GroupOwnerID: service.AccountID(), IsEgress: true,
 		IPProtocol: protocolAll, FromPort: allPorts, ToPort: allPorts, CidrIPv4: cidrAllIPv4,
 	}
 
@@ -211,7 +213,7 @@ func TestAuthorizeSecurityGroupRules_OneRulePerSource(t *testing.T) {
 
 		ids[r.RuleID] = true
 
-		if r.GroupID != web.GroupID || r.IsEgress || r.GroupOwnerID != defaultAccountID || len(r.Tags) != 1 {
+		if r.GroupID != web.GroupID || r.IsEgress || r.GroupOwnerID != service.AccountID() || len(r.Tags) != 1 {
 			t.Errorf("unexpected rule %+v", r)
 		}
 	}
@@ -221,7 +223,7 @@ func TestAuthorizeSecurityGroupRules_OneRulePerSource(t *testing.T) {
 	}
 
 	ref := rules[4].ReferencedGroup
-	if ref == nil || ref.GroupID != db.GroupID || ref.UserID != defaultAccountID || ref.GroupName != "" {
+	if ref == nil || ref.GroupID != db.GroupID || ref.UserID != service.AccountID() || ref.GroupName != "" {
 		t.Errorf("source group named by name was not resolved: %+v", ref)
 	}
 }

@@ -10,11 +10,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "000000000000"
 	defaultRegion    = "us-east-1"
 	defaultEngine    = "docdb"
 	defaultEngineVer = "5.0.0"
@@ -383,11 +383,11 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 // Helper functions.
 
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:docdb:%s:%s:cluster:%s", m.region, defaultAccountID, identifier)
+	return fmt.Sprintf("arn:aws:docdb:%s:%s:cluster:%s", m.region, service.AccountID(), identifier)
 }
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:docdb:%s:%s:db:%s", m.region, defaultAccountID, identifier)
+	return fmt.Sprintf("arn:aws:docdb:%s:%s:db:%s", m.region, service.AccountID(), identifier)
 }
 
 func generateID() string {

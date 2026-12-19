@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "123456789012"
-	defaultRegion    = "us-east-1"
+	defaultRegion = "us-east-1"
 )
 
 // Storage defines the interface for App Mesh storage operations.
@@ -199,7 +199,7 @@ func (m *MemoryStorage) CreateMesh(_ context.Context, req *CreateMeshInput) (*Me
 
 	now := time.Now()
 	uid := uuid.New().String()
-	arn := fmt.Sprintf("arn:aws:appmesh:%s:%s:mesh/%s", m.region, defaultAccountID, req.MeshName)
+	arn := fmt.Sprintf("arn:aws:appmesh:%s:%s:mesh/%s", m.region, service.AccountID(), req.MeshName)
 
 	mesh := &MeshData{
 		MeshName: req.MeshName,
@@ -207,8 +207,8 @@ func (m *MemoryStorage) CreateMesh(_ context.Context, req *CreateMeshInput) (*Me
 			Arn:           arn,
 			CreatedAt:     AWSTimestamp{now},
 			LastUpdatedAt: AWSTimestamp{now},
-			MeshOwner:     defaultAccountID,
-			ResourceOwner: defaultAccountID,
+			MeshOwner:     service.AccountID(),
+			ResourceOwner: service.AccountID(),
 			UID:           uid,
 			Version:       1,
 		},
@@ -370,7 +370,7 @@ func (m *MemoryStorage) CreateVirtualNode(_ context.Context, req *CreateVirtualN
 	now := time.Now()
 	uid := uuid.New().String()
 	arn := fmt.Sprintf("arn:aws:appmesh:%s:%s:mesh/%s/virtualNode/%s",
-		m.region, defaultAccountID, req.MeshName, req.VirtualNodeName)
+		m.region, service.AccountID(), req.MeshName, req.VirtualNodeName)
 
 	node := &VirtualNodeData{
 		MeshName:        req.MeshName,
@@ -379,8 +379,8 @@ func (m *MemoryStorage) CreateVirtualNode(_ context.Context, req *CreateVirtualN
 			Arn:           arn,
 			CreatedAt:     AWSTimestamp{now},
 			LastUpdatedAt: AWSTimestamp{now},
-			MeshOwner:     defaultAccountID,
-			ResourceOwner: defaultAccountID,
+			MeshOwner:     service.AccountID(),
+			ResourceOwner: service.AccountID(),
 			UID:           uid,
 			Version:       1,
 		},
@@ -541,7 +541,7 @@ func (m *MemoryStorage) CreateVirtualService(_ context.Context, req *CreateVirtu
 	now := time.Now()
 	uid := uuid.New().String()
 	arn := fmt.Sprintf("arn:aws:appmesh:%s:%s:mesh/%s/virtualService/%s",
-		m.region, defaultAccountID, req.MeshName, req.VirtualServiceName)
+		m.region, service.AccountID(), req.MeshName, req.VirtualServiceName)
 
 	service := &VirtualServiceData{
 		MeshName:           req.MeshName,
@@ -550,8 +550,8 @@ func (m *MemoryStorage) CreateVirtualService(_ context.Context, req *CreateVirtu
 			Arn:           arn,
 			CreatedAt:     AWSTimestamp{now},
 			LastUpdatedAt: AWSTimestamp{now},
-			MeshOwner:     defaultAccountID,
-			ResourceOwner: defaultAccountID,
+			MeshOwner:     service.AccountID(),
+			ResourceOwner: service.AccountID(),
 			UID:           uid,
 			Version:       1,
 		},
@@ -712,7 +712,7 @@ func (m *MemoryStorage) CreateVirtualRouter(_ context.Context, req *CreateVirtua
 	now := time.Now()
 	uid := uuid.New().String()
 	arn := fmt.Sprintf("arn:aws:appmesh:%s:%s:mesh/%s/virtualRouter/%s",
-		m.region, defaultAccountID, req.MeshName, req.VirtualRouterName)
+		m.region, service.AccountID(), req.MeshName, req.VirtualRouterName)
 
 	router := &VirtualRouterData{
 		MeshName:          req.MeshName,
@@ -721,8 +721,8 @@ func (m *MemoryStorage) CreateVirtualRouter(_ context.Context, req *CreateVirtua
 			Arn:           arn,
 			CreatedAt:     AWSTimestamp{now},
 			LastUpdatedAt: AWSTimestamp{now},
-			MeshOwner:     defaultAccountID,
-			ResourceOwner: defaultAccountID,
+			MeshOwner:     service.AccountID(),
+			ResourceOwner: service.AccountID(),
 			UID:           uid,
 			Version:       1,
 		},
@@ -899,7 +899,7 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteInput) (*
 	now := time.Now()
 	uid := uuid.New().String()
 	arn := fmt.Sprintf("arn:aws:appmesh:%s:%s:mesh/%s/virtualRouter/%s/route/%s",
-		m.region, defaultAccountID, req.MeshName, req.VirtualRouterName, req.RouteName)
+		m.region, service.AccountID(), req.MeshName, req.VirtualRouterName, req.RouteName)
 
 	route := &RouteData{
 		MeshName:          req.MeshName,
@@ -909,8 +909,8 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteInput) (*
 			Arn:           arn,
 			CreatedAt:     AWSTimestamp{now},
 			LastUpdatedAt: AWSTimestamp{now},
-			MeshOwner:     defaultAccountID,
-			ResourceOwner: defaultAccountID,
+			MeshOwner:     service.AccountID(),
+			ResourceOwner: service.AccountID(),
 			UID:           uid,
 			Version:       1,
 		},

@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -22,10 +23,7 @@ const (
 )
 
 // Default values.
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
-)
+const defaultRegion = "us-east-1"
 
 // Storage defines the DLM service storage interface.
 type Storage interface {
@@ -71,7 +69,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Policies:  make(map[string]*LifecyclePolicy),
 		region:    region,
-		accountID: defaultAccountID,
+		accountID: service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

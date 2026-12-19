@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "000000000000"
-	defaultRegion    = "us-east-1"
+	defaultRegion = "us-east-1"
 )
 
 // Storage defines the ElastiCache storage interface.
@@ -498,11 +498,11 @@ func (m *MemoryStorage) DescribeReplicationGroups(_ context.Context, groupID str
 // Helper functions.
 
 func (m *MemoryStorage) cacheClusterArn(clusterID string) string {
-	return fmt.Sprintf("arn:aws:elasticache:%s:%s:cluster:%s", m.region, defaultAccountID, clusterID)
+	return fmt.Sprintf("arn:aws:elasticache:%s:%s:cluster:%s", m.region, service.AccountID(), clusterID)
 }
 
 func (m *MemoryStorage) replicationGroupArn(groupID string) string {
-	return fmt.Sprintf("arn:aws:elasticache:%s:%s:replicationgroup:%s", m.region, defaultAccountID, groupID)
+	return fmt.Sprintf("arn:aws:elasticache:%s:%s:replicationgroup:%s", m.region, service.AccountID(), groupID)
 }
 
 func (m *MemoryStorage) getDefaultPort(engine string) int32 {

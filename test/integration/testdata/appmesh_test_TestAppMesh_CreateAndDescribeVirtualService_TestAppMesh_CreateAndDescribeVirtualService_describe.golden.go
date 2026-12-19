@@ -2,12 +2,12 @@
   "VirtualService": {
     "MeshName": "vs-mesh",
     "Metadata": {
-      "Arn": "arn:aws:appmesh:us-east-1:123456789012:mesh/vs-mesh/virtualService/test-vs.local",
-      "CreatedAt": "2026-03-23T07:45:24.9Z",
-      "LastUpdatedAt": "2026-03-23T07:45:24.9Z",
-      "MeshOwner": "123456789012",
-      "ResourceOwner": "123456789012",
-      "Uid": "9b771cb5-419b-4a36-85be-3db10db86c4e",
+      "Arn": "arn:aws:appmesh:us-east-1:000000000000:mesh/vs-mesh/virtualService/test-vs.local",
+      "CreatedAt": "2026-12-19T13:51:34.239Z",
+      "LastUpdatedAt": "2026-12-19T13:51:34.239Z",
+      "MeshOwner": "000000000000",
+      "ResourceOwner": "000000000000",
+      "Uid": "b55510a0-f02b-4ae2-bc3a-d32efc23d44f",
       "Version": 1
     },
     "Spec": {

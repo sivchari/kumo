@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -142,10 +143,7 @@ func (m *MemoryStorage) Close() error {
 	return nil
 }
 
-const (
-	accountID     = "123456789012"
-	defaultRegion = "us-east-1"
-)
+const defaultRegion = "us-east-1"
 
 var region = defaultRegion //nolint:gochecknoglobals // set once at init
 
@@ -157,7 +155,7 @@ func init() {
 
 // generatePipeArn generates an ARN for a pipe.
 func generatePipeArn(name string) string {
-	return fmt.Sprintf("arn:aws:pipes:%s:%s:pipe/%s", region, accountID, name)
+	return fmt.Sprintf("arn:aws:pipes:%s:%s:pipe/%s", region, service.AccountID(), name)
 }
 
 // CreatePipe creates a new pipe.

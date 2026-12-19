@@ -10,12 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
-)
-
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
 )
 
 const msgTimePeriodRequired = "TimePeriod.Start and TimePeriod.End are required"
@@ -284,7 +280,7 @@ func (s *MemoryStorage) CreateCostCategoryDefinition(_ context.Context, req *Cre
 		}
 	}
 
-	arn := fmt.Sprintf("arn:aws:ce::%s:costcategory/%s", defaultAccountID, uuid.New().String())
+	arn := fmt.Sprintf("arn:aws:ce::%s:costcategory/%s", service.AccountID(), uuid.New().String())
 	now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 
 	effectiveStart := req.EffectiveStart
@@ -459,7 +455,7 @@ func getMockDimensionValues(dimension, searchString string) []DimensionValueItem
 			"m5.xlarge",
 		},
 		"LINKED_ACCOUNT": {
-			defaultAccountID,
+			service.AccountID(),
 		},
 		"USAGE_TYPE": {
 			"DataTransfer-Out-Bytes",

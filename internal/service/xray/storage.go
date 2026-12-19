@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -347,8 +348,8 @@ func (s *MemoryStorage) CreateGroup(_ context.Context, input *CreateGroupInput) 
 		}
 	}
 
-	groupARN := fmt.Sprintf("arn:aws:xray:us-east-1:000000000000:group/%s/%s",
-		input.GroupName, uuid.New().String())
+	groupARN := fmt.Sprintf("arn:aws:xray:us-east-1:%s:group/%s/%s",
+		service.AccountID(), input.GroupName, uuid.New().String())
 
 	group := &Group{
 		GroupName:             input.GroupName,

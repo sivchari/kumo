@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -20,10 +21,7 @@ const (
 )
 
 // Default values.
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
-)
+const defaultRegion = "us-east-1"
 
 // Notebook instance statuses.
 const statusInService = "InService"
@@ -97,7 +95,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Models:            make(map[string]*Model),
 		Endpoints:         make(map[string]*Endpoint),
 		region:            region,
-		accountID:         defaultAccountID,
+		accountID:         service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)
