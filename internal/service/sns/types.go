@@ -34,8 +34,11 @@ type Subscription struct {
 }
 
 // CreateTopicRequest is the request for CreateTopic.
+//
+// Name is a flexString because the Query dispatcher turns a numeric topic name
+// such as "123" into a JSON number.
 type CreateTopicRequest struct {
-	Name       string            `json:"Name"`
+	Name       flexString        `json:"Name"`
 	Attributes map[string]string `json:"Attributes,omitempty"`
 	Tags       []Tag             `json:"Tags,omitempty"`
 }
@@ -67,10 +70,14 @@ type TopicEntry struct {
 }
 
 // SubscribeRequest is the request for Subscribe.
+//
+// Endpoint is a flexString because the Query dispatcher turns an endpoint made
+// of digits, such as an SMS phone number without a leading plus, into a JSON
+// number.
 type SubscribeRequest struct {
 	TopicARN              string            `json:"TopicArn"`
 	Protocol              string            `json:"Protocol"`
-	Endpoint              string            `json:"Endpoint,omitempty"`
+	Endpoint              flexString        `json:"Endpoint,omitempty"`
 	Attributes            map[string]string `json:"Attributes,omitempty"`
 	ReturnSubscriptionArn bool              `json:"ReturnSubscriptionArn,omitempty"`
 }
@@ -86,15 +93,18 @@ type UnsubscribeRequest struct {
 }
 
 // PublishRequest is the request for Publish.
+//
+// The free-form string members are flexStrings because the Query dispatcher
+// turns values such as "123" or "true" into JSON numbers and booleans.
 type PublishRequest struct {
 	TopicARN               string                      `json:"TopicArn,omitempty"`
 	TargetARN              string                      `json:"TargetArn,omitempty"`
-	Message                string                      `json:"Message"`
-	Subject                string                      `json:"Subject,omitempty"`
-	MessageStructure       string                      `json:"MessageStructure,omitempty"`
+	Message                flexString                  `json:"Message"`
+	Subject                flexString                  `json:"Subject,omitempty"`
+	MessageStructure       flexString                  `json:"MessageStructure,omitempty"`
 	MessageAttributes      map[string]MessageAttribute `json:"MessageAttributes,omitempty"`
-	MessageDeduplicationID string                      `json:"MessageDeduplicationId,omitempty"`
-	MessageGroupID         string                      `json:"MessageGroupId,omitempty"`
+	MessageDeduplicationID flexString                  `json:"MessageDeduplicationId,omitempty"`
+	MessageGroupID         flexString                  `json:"MessageGroupId,omitempty"`
 }
 
 // PublishResponse is the response for Publish.
@@ -146,6 +156,25 @@ type MessageAttribute struct {
 type Tag struct {
 	Key   string `json:"Key"`
 	Value string `json:"Value"`
+}
+
+// UnmarshalJSON implements json.Unmarshaler. A key or value the Query
+// dispatcher turned into a JSON number or boolean, such as the tag value "1",
+// is read back as the string it was sent as.
+func (t *Tag) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Key   flexString `json:"Key"`
+		Value flexString `json:"Value"`
+	}
+
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("tag: %w", err)
+	}
+
+	t.Key = raw.Key.String()
+	t.Value = raw.Value.String()
+
+	return nil
 }
 
 // ErrorResponse represents an SNS error response.

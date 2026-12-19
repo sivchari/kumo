@@ -266,6 +266,124 @@ func TestSNS_Publish(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("MessageId", "SequenceNumber", "ResultMetadata")).Assert(t.Name(), publishOutput)
 }
 
+// TestSNS_PublishNumericLookingValues publishes strings the Query dispatcher
+// would otherwise turn into JSON numbers and booleans.
+func TestSNS_PublishNumericLookingValues(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	topicARN := createSNSTestTopic(t, client, "test-publish-numeric-topic", nil)
+	rawQueueURL := createSNSTestQueue(t, "test-publish-numeric-raw-queue", nil)
+	subscribeSNSTestQueue(t, client, topicARN, "test-publish-numeric-raw-queue")
+
+	envelopeQueueURL := createSNSTestQueue(t, "test-publish-numeric-envelope-queue", nil)
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: topicARN,
+		Protocol: aws.String("sqs"),
+		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-publish-numeric-envelope-queue"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
+	})
+
+	out, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn: topicARN,
+		Message:  aws.String("123"),
+		Subject:  aws.String("456"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name(), out)
+
+	for _, message := range []string{"true", "false", "0"} {
+		if _, err := client.Publish(ctx, &sns.PublishInput{TopicArn: topicARN, Message: aws.String(message)}); err != nil {
+			t.Fatalf("Publish(%q): %v", message, err)
+		}
+	}
+
+	golden.New(t).Assert(t.Name()+"_raw", snsDeliveredFrom(receiveSNSTestMessages(t, rawQueueURL, 4)))
+
+	type envelope struct {
+		Message string `json:"Message"`
+		Subject string `json:"Subject"`
+	}
+
+	envelopes := make([]envelope, 0, 4)
+
+	for _, m := range receiveSNSTestMessages(t, envelopeQueueURL, 4) {
+		var e envelope
+		if err := json.Unmarshal([]byte(aws.ToString(m.Body)), &e); err != nil {
+			t.Fatal(err)
+		}
+
+		envelopes = append(envelopes, e)
+	}
+
+	sort.Slice(envelopes, func(i, j int) bool { return envelopes[i].Message < envelopes[j].Message })
+
+	golden.New(t).Assert(t.Name()+"_envelope", envelopes)
+}
+
+// TestSNS_NumericLookingNames covers the topic name, tags and endpoint that
+// the Query dispatcher would otherwise turn into JSON numbers and booleans.
+func TestSNS_NumericLookingNames(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	created, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
+		Name: aws.String("123"),
+		Tags: []snstypes.Tag{
+			{Key: aws.String("1"), Value: aws.String("2")},
+			{Key: aws.String("env"), Value: aws.String("true")},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{TopicArn: created.TopicArn})
+	})
+
+	if !strings.HasSuffix(aws.ToString(created.TopicArn), ":123") {
+		t.Errorf("TopicArn = %s, want the topic name 123", aws.ToString(created.TopicArn))
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: created.TopicArn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_tags", tags)
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: created.TopicArn,
+		Protocol: aws.String("sms"),
+		Endpoint: aws.String("15551234567"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
+	})
+
+	subs, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: created.TopicArn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("SubscriptionArn", "TopicArn", "ResultMetadata")).Assert(t.Name()+"_subscription", subs)
+}
+
 func TestSNS_CreateTopicIdempotent(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()
