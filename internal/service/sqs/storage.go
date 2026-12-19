@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/awsname"
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -74,10 +75,6 @@ const (
 	systemAttributeAWSTraceHeader = "AWSTraceHeader"
 	dataTypeString                = "String"
 )
-
-// defaultAccountID is the account that owns every queue and, with no
-// authentication in kumo, the SenderId reported for every message.
-const defaultAccountID = "000000000000"
 
 // Names of the system attributes SQS reports on a received message, besides
 // the receive counters and timestamps.
@@ -289,7 +286,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 		return nil, err
 	}
 
-	queueURL := fmt.Sprintf("%s/%s/%s", s.baseURL, defaultAccountID, name)
+	queueURL := fmt.Sprintf("%s/%s/%s", s.baseURL, service.AccountID(), name)
 
 	if qd, exists := s.Queues[queueURL]; exists {
 		return qd.Queue, nil
@@ -307,7 +304,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 	queue := &Queue{
 		Name:                      name,
 		URL:                       queueURL,
-		ARN:                       fmt.Sprintf("arn:aws:sqs:us-east-1:%s:%s", defaultAccountID, name),
+		ARN:                       fmt.Sprintf("arn:aws:sqs:us-east-1:%s:%s", service.AccountID(), name),
 		Tags:                      maps.Clone(tags),
 		CreatedTimestamp:          now,
 		LastModifiedTimestamp:     now,
@@ -760,7 +757,7 @@ func buildMessage(body string, now time.Time, delay int, messageAttributes map[s
 	md5Hash := md5.Sum([]byte(body)) //nolint:gosec // MD5 is required by SQS spec
 
 	attrs := map[string]string{
-		systemAttributeSenderID:            defaultAccountID,
+		systemAttributeSenderID:            service.AccountID(),
 		"SentTimestamp":                    fmt.Sprintf("%d", now.UnixMilli()),
 		"ApproximateReceiveCount":          "0",
 		"ApproximateFirstReceiveTimestamp": "",

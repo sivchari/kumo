@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const ec2XMLNS = "http://ec2.amazonaws.com/doc/2016-11-15/"
@@ -51,7 +53,7 @@ func (s *Service) RunInstances(w http.ResponseWriter, r *http.Request) {
 		Xmlns:         ec2XMLNS,
 		RequestID:     uuid.New().String(),
 		ReservationID: reservationID,
-		OwnerID:       defaultAccountID,
+		OwnerID:       service.AccountID(),
 		InstancesSet:  XMLInstancesSet{Items: xmlInstances},
 	})
 }

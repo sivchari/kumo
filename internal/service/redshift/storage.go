@@ -9,11 +9,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID    = "000000000000"
 	defaultRegion       = "us-east-1"
 	defaultNodeType     = "dc2.large"
 	defaultRedshiftPort = 5439
@@ -349,7 +349,7 @@ func (m *MemoryStorage) DescribeClusterSnapshots(_ context.Context, clusterIdent
 // Helper functions.
 
 func (m *MemoryStorage) clusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:redshift:%s:%s:cluster:%s", defaultRegion, defaultAccountID, identifier)
+	return fmt.Sprintf("arn:aws:redshift:%s:%s:cluster:%s", defaultRegion, service.AccountID(), identifier)
 }
 
 func generateID() string {

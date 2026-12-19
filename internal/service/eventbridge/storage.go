@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -144,7 +145,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		APIDestinations: make(map[string]*APIDestination),
 		Tags:            make(map[string][]Tag),
 		region:          region,
-		accountID:       "000000000000",
+		accountID:       service.AccountID(),
 		baseURL:         "http://localhost:4566",
 		logger:          slog.New(slog.NewTextHandler(os.Stdout, nil)),
 		httpClient:      &http.Client{Timeout: 5 * time.Second},
@@ -901,7 +902,7 @@ func (s *MemoryStorage) deliverToSQS(target *Target, payload []byte) {
 	}
 
 	queueName := parts[len(parts)-1]
-	sqsEndpoint := fmt.Sprintf("%s/000000000000/%s", s.baseURL, queueName)
+	sqsEndpoint := fmt.Sprintf("%s/%s/%s", s.baseURL, s.accountID, queueName)
 
 	reqBody := map[string]any{
 		"QueueUrl":    sqsEndpoint,

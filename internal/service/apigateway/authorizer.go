@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
@@ -29,11 +30,10 @@ const (
 	identityPrefixStageVar    = "stageVariables."
 	identityPrefixContext     = "context."
 
-	// executeAPIRegion and executeAPIAccount are kumo's conventional values,
-	// matching the Lambda service defaults. They appear in the methodArn that
-	// the authorizer's returned policy is matched against.
-	executeAPIRegion  = "us-east-1"
-	executeAPIAccount = "000000000000"
+	// executeAPIRegion is kumo's conventional region, matching the Lambda
+	// service default. It appears in the methodArn that the authorizer's
+	// returned policy is matched against.
+	executeAPIRegion = "us-east-1"
 
 	effectAllow = "Allow"
 	effectDeny  = "Deny"
@@ -250,7 +250,7 @@ func requestContextValue(reqCtx *AuthorizerRequestCtx, key string) (string, bool
 // Resource of the policy the authorizer returns.
 func buildMethodArn(apiID, stage, httpMethod, resourcePath string) string {
 	return fmt.Sprintf("arn:aws:execute-api:%s:%s:%s/%s/%s%s",
-		executeAPIRegion, executeAPIAccount, apiID, stage, httpMethod, resourcePath)
+		executeAPIRegion, service.AccountID(), apiID, stage, httpMethod, resourcePath)
 }
 
 // buildAuthorizerEvent builds the REQUEST-type authorizer input event.
@@ -286,7 +286,7 @@ func buildAuthorizerEvent(
 		StageVariables:        nonNilMap(stageVariables),
 		RequestContext: AuthorizerRequestCtx{
 			Path:         path,
-			AccountID:    executeAPIAccount,
+			AccountID:    service.AccountID(),
 			ResourceID:   resourceID,
 			Stage:        stage,
 			RequestID:    uuid.New().String(),

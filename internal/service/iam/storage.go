@@ -148,7 +148,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		OIDCProviders:    make(map[string]*OIDCProvider),
 		InstanceProfiles: make(map[string]*InstanceProfile),
 		Groups:           make(map[string]*Group),
-		accountID:        service.DefaultAccountID,
+		accountID:        service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

@@ -86,7 +86,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		DatasetGroups: make(map[string]*DatasetGroup),
 		Predictors:    make(map[string]*Predictor),
 		Forecasts:     make(map[string]*Forecast),
-		accountID:     service.DefaultAccountID,
+		accountID:     service.AccountID(),
 		region:        region,
 	}
 	for _, o := range opts {

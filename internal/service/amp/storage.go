@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -129,7 +130,7 @@ func (s *MemoryStorage) CreateWorkspace(_ context.Context, alias string, tags ma
 	ws := &Workspace{
 		WorkspaceID:        id,
 		Alias:              alias,
-		Arn:                fmt.Sprintf("arn:aws:aps:%s:000000000000:workspace/%s", defaultRegion, id),
+		Arn:                fmt.Sprintf("arn:aws:aps:%s:%s:workspace/%s", defaultRegion, service.AccountID(), id),
 		Status:             Status{StatusCode: "ACTIVE"},
 		PrometheusEndpoint: fmt.Sprintf("https://aps-workspaces.%s.amazonaws.com/workspaces/%s/", defaultRegion, id),
 		CreatedAt:          time.Now().UTC(),

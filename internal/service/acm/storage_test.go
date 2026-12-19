@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // duplicateTagSnapshot is a snapshot saved before kumo checked tags: the
@@ -151,7 +153,7 @@ func TestNewMemoryStorage_RegionFromEnv(t *testing.T) {
 				t.Fatalf("ImportCertificate: %v", err)
 			}
 
-			wantPrefix := "arn:aws:acm:" + tc.wantRegion + ":" + accountID + ":certificate/"
+			wantPrefix := "arn:aws:acm:" + tc.wantRegion + ":" + service.AccountID() + ":certificate/"
 
 			for _, arn := range []string{requested.CertificateArn, imported.CertificateArn} {
 				if !strings.HasPrefix(arn, wantPrefix) {

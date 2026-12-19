@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -19,8 +20,6 @@ const (
 	errListenerNotFound   = "ListenerNotFoundException"
 	errEndpointNotFound   = "EndpointGroupNotFoundException"
 	errAcceleratorEnabled = "AcceleratorNotDisabledException"
-
-	defaultAccountID = "000000000000"
 
 	msgAcceleratorNotFound   = "Accelerator not found"
 	msgListenerNotFound      = "Listener not found"
@@ -165,7 +164,7 @@ func (s *MemoryStorage) CreateAccelerator(_ context.Context, req *CreateAccelera
 	defer s.mu.Unlock()
 
 	acceleratorID := uuid.New().String()
-	arn := fmt.Sprintf("arn:aws:globalaccelerator::%s:accelerator/%s", defaultAccountID, acceleratorID)
+	arn := fmt.Sprintf("arn:aws:globalaccelerator::%s:accelerator/%s", service.AccountID(), acceleratorID)
 
 	enabled := true
 	if req.Enabled != nil {

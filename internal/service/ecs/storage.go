@@ -11,12 +11,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "000000000000"
-	defaultRegion    = "us-east-1"
+	defaultRegion = "us-east-1"
 
 	// Status constants.
 	statusActive   = "ACTIVE"
@@ -188,19 +188,19 @@ func newTimestamp() *Timestamp {
 }
 
 func (m *MemoryStorage) clusterArn(name string) string {
-	return fmt.Sprintf("arn:aws:ecs:%s:%s:cluster/%s", m.region, defaultAccountID, name)
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:cluster/%s", m.region, service.AccountID(), name)
 }
 
 func (m *MemoryStorage) taskDefinitionArn(family string, revision int) string {
-	return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s:%d", m.region, defaultAccountID, family, revision)
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s:%d", m.region, service.AccountID(), family, revision)
 }
 
 func (m *MemoryStorage) taskArn(clusterName, taskID string) string {
-	return fmt.Sprintf("arn:aws:ecs:%s:%s:task/%s/%s", m.region, defaultAccountID, clusterName, taskID)
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:task/%s/%s", m.region, service.AccountID(), clusterName, taskID)
 }
 
 func (m *MemoryStorage) serviceArn(clusterName, serviceName string) string {
-	return fmt.Sprintf("arn:aws:ecs:%s:%s:service/%s/%s", m.region, defaultAccountID, clusterName, serviceName)
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:service/%s/%s", m.region, service.AccountID(), clusterName, serviceName)
 }
 
 // CreateCluster creates a new ECS cluster.
@@ -486,7 +486,7 @@ func (m *MemoryStorage) createContainersFromDefinitions(defs []ContainerDefiniti
 
 	for i := range defs {
 		containers = append(containers, Container{
-			ContainerArn: fmt.Sprintf("arn:aws:ecs:%s:%s:container/%s", m.region, defaultAccountID, generateID()),
+			ContainerArn: fmt.Sprintf("arn:aws:ecs:%s:%s:container/%s", m.region, service.AccountID(), generateID()),
 			Name:         defs[i].Name,
 			Image:        defs[i].Image,
 			LastStatus:   statusRunning,
@@ -750,7 +750,7 @@ func (m *MemoryStorage) resolveTaskDefinitionArn(taskDefinition string) string {
 	// Try family:revision format.
 	parts := strings.Split(taskDefinition, ":")
 	if len(parts) == 2 {
-		return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s", m.region, defaultAccountID, taskDefinition)
+		return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s", m.region, service.AccountID(), taskDefinition)
 	}
 
 	// Try to find latest revision.
@@ -758,7 +758,7 @@ func (m *MemoryStorage) resolveTaskDefinitionArn(taskDefinition string) string {
 		return arns[len(arns)-1]
 	}
 
-	return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s:1", m.region, defaultAccountID, taskDefinition)
+	return fmt.Sprintf("arn:aws:ecs:%s:%s:task-definition/%s:1", m.region, service.AccountID(), taskDefinition)
 }
 
 func extractClusterName(arn string) string {

@@ -592,7 +592,7 @@ func buildUserPoolARN(pool *UserPool) string {
 		region = pool.ID[:i]
 	}
 
-	return "arn:aws:cognito-idp:" + region + ":000000000000:userpool/" + pool.ID
+	return "arn:aws:cognito-idp:" + region + ":" + service.AccountID() + ":userpool/" + pool.ID
 }
 
 // lambdaConfigToOutputOrEmpty wraps convertLambdaConfigToOutput, returning

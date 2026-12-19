@@ -10,13 +10,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "000000000000"
-	defaultRegion    = "us-east-1"
-	defaultMaxItems  = 100
+	defaultRegion   = "us-east-1"
+	defaultMaxItems = 100
 )
 
 // Storage defines the S3 Tables storage interface.
@@ -163,14 +163,14 @@ func (s *MemoryStorage) CreateTableBucket(_ context.Context, name string) (*Tabl
 	}
 
 	bucketID := uuid.New().String()
-	arn := fmt.Sprintf("arn:aws:s3tables:%s:%s:bucket/%s", defaultRegion, defaultAccountID, name)
+	arn := fmt.Sprintf("arn:aws:s3tables:%s:%s:bucket/%s", defaultRegion, service.AccountID(), name)
 
 	bucket := &TableBucket{
 		Arn:       arn,
 		ID:        bucketID,
 		Name:      name,
 		Type:      "customer",
-		OwnerID:   defaultAccountID,
+		OwnerID:   service.AccountID(),
 		CreatedAt: time.Now().UTC(),
 	}
 
@@ -314,9 +314,9 @@ func (s *MemoryStorage) CreateNamespace(_ context.Context, tableBucketArn string
 	ns := &Namespace{
 		Namespace:      namespace,
 		TableBucketArn: tableBucketArn,
-		OwnerID:        defaultAccountID,
+		OwnerID:        service.AccountID(),
 		CreatedAt:      time.Now().UTC(),
-		CreatedBy:      defaultAccountID,
+		CreatedBy:      service.AccountID(),
 	}
 
 	s.Namespaces[tableBucketArn][namespaceKey] = ns
@@ -455,7 +455,7 @@ func (s *MemoryStorage) CreateTable(_ context.Context, tableBucketArn, namespace
 
 	bucketName := extractBucketNameFromArn(tableBucketArn)
 	tableArn := fmt.Sprintf("arn:aws:s3tables:%s:%s:bucket/%s/table/%s/%s",
-		defaultRegion, defaultAccountID, bucketName, namespace, name)
+		defaultRegion, service.AccountID(), bucketName, namespace, name)
 
 	now := time.Now().UTC()
 	versionToken := uuid.New().String()
@@ -469,10 +469,10 @@ func (s *MemoryStorage) CreateTable(_ context.Context, tableBucketArn, namespace
 		Format:         format,
 		VersionToken:   versionToken,
 		CreatedAt:      now,
-		CreatedBy:      defaultAccountID,
+		CreatedBy:      service.AccountID(),
 		ModifiedAt:     now,
-		ModifiedBy:     defaultAccountID,
-		OwnerID:        defaultAccountID,
+		ModifiedBy:     service.AccountID(),
+		OwnerID:        service.AccountID(),
 	}
 
 	s.Tables[tableKey][name] = table

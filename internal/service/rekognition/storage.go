@@ -15,7 +15,6 @@ import (
 
 const (
 	defaultRegion                 = "us-east-1"
-	defaultAccountID              = service.DefaultAccountID
 	defaultFaceModelVersion       = "6.0"
 	defaultLabelModelVersion      = "3.0"
 	defaultTextModelVersion       = "3.0"
@@ -174,7 +173,7 @@ func (s *MemoryStorage) CreateCollection(_ context.Context, req *CreateCollectio
 		}
 	}
 
-	arn := fmt.Sprintf("arn:aws:rekognition:%s:%s:collection/%s", defaultRegion, defaultAccountID, req.CollectionID)
+	arn := fmt.Sprintf("arn:aws:rekognition:%s:%s:collection/%s", defaultRegion, service.AccountID(), req.CollectionID)
 
 	collection := &Collection{
 		CollectionID:      req.CollectionID,

@@ -10,13 +10,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "000000000000"
-	defaultRegion    = "us-east-1"
-	defaultPlatform  = "WEB"
+	defaultRegion   = "us-east-1"
+	defaultPlatform = "WEB"
 
 	errAppNotFound    = "NotFoundException"
 	errBranchNotFound = "NotFoundException"
@@ -169,7 +169,7 @@ func (m *MemoryStorage) CreateApp(_ context.Context, input *CreateAppInput) (*Ap
 	}
 
 	app := &App{
-		AppArn:                fmt.Sprintf("arn:aws:amplify:%s:%s:apps/%s", m.region, defaultAccountID, appID),
+		AppArn:                fmt.Sprintf("arn:aws:amplify:%s:%s:apps/%s", m.region, service.AccountID(), appID),
 		AppID:                 appID,
 		CreateTime:            now,
 		DefaultDomain:         fmt.Sprintf("%s.amplifyapp.com", appID),
@@ -312,7 +312,7 @@ func (m *MemoryStorage) CreateBranch(_ context.Context, appID string, input *Cre
 
 	branch := &Branch{
 		ActiveJobID:              "",
-		BranchArn:                fmt.Sprintf("arn:aws:amplify:%s:%s:apps/%s/branches/%s", m.region, defaultAccountID, appID, input.BranchName),
+		BranchArn:                fmt.Sprintf("arn:aws:amplify:%s:%s:apps/%s/branches/%s", m.region, service.AccountID(), appID, input.BranchName),
 		BranchName:               input.BranchName,
 		CreateTime:               now,
 		CustomDomains:            []string{},

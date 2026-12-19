@@ -65,7 +65,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Directories: make(map[string]*Directory),
 		Snapshots:   make(map[string]*Snapshot),
 		region:      region,
-		accountID:   service.DefaultAccountID,
+		accountID:   service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

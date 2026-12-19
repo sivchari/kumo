@@ -230,7 +230,7 @@ func (s *MemoryStorage) CreateDistribution(_ context.Context, config *CreateDist
 
 	dist := &Distribution{
 		ID:                     id,
-		ARN:                    fmt.Sprintf("arn:aws:cloudfront::000000000000:distribution/%s", id),
+		ARN:                    fmt.Sprintf("arn:aws:cloudfront::%s:distribution/%s", service.AccountID(), id),
 		Status:                 distributionStatusDeployed,
 		LastModifiedTime:       now,
 		DomainName:             fmt.Sprintf("%s.cloudfront.net", id),

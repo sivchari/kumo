@@ -33,10 +33,7 @@ const (
 )
 
 // Default values.
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = service.DefaultAccountID
-)
+const defaultRegion = "us-east-1"
 
 // Feature set values.
 const (
@@ -142,7 +139,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Policies:            make(map[string]*Policy),
 		PolicyAttachments:   make(map[string]map[string]bool),
 		region:              region,
-		accountID:           defaultAccountID,
+		accountID:           service.AccountID(),
 	}
 
 	for _, o := range opts {
@@ -235,7 +232,7 @@ func (m *MemoryStorage) initializeDefaultPolicy() {
 	m.Policies[defaultSCPID] = &Policy{
 		Content: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`,
 		PolicySummary: &PolicySummary{
-			ARN:         fmt.Sprintf("arn:aws:organizations::%s:policy/o-example/service_control_policy/%s", defaultAccountID, defaultSCPID),
+			ARN:         fmt.Sprintf("arn:aws:organizations::%s:policy/o-example/service_control_policy/%s", service.AccountID(), defaultSCPID),
 			AWSManaged:  true,
 			Description: "Allows access to every operation",
 			ID:          defaultSCPID,

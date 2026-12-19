@@ -26,7 +26,6 @@ const (
 // Default values.
 const (
 	defaultRegion    = "us-east-1"
-	defaultAccountID = service.DefaultAccountID
 	defaultIPAddress = "10.0.0.1"
 	defaultPort      = int32(7777)
 )
@@ -121,7 +120,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		GameSessions:   make(map[string]*GameSession),
 		PlayerSessions: make(map[string]*PlayerSession),
 		region:         region,
-		accountID:      defaultAccountID,
+		accountID:      service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
@@ -478,7 +479,7 @@ func assertAuthorizerRequestContext(t *testing.T, ctx *AuthorizerRequestCtx, api
 
 	if ctx.APIID != apiID || ctx.Stage != testStage || ctx.ResourcePath != testResourcePath ||
 		ctx.HTTPMethod != testHTTPMethod || ctx.Path != "/dev/items" || ctx.ResourceID != testResourceID ||
-		ctx.AccountID != executeAPIAccount || ctx.RequestID == "" {
+		ctx.AccountID != service.AccountID() || ctx.RequestID == "" {
 		t.Errorf("unexpected requestContext: %+v", ctx)
 	}
 

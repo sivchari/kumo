@@ -21,10 +21,7 @@ const (
 )
 
 // Default values.
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = service.DefaultAccountID
-)
+const defaultRegion = "us-east-1"
 
 // Notebook instance statuses.
 const statusInService = "InService"
@@ -98,7 +95,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Models:            make(map[string]*Model),
 		Endpoints:         make(map[string]*Endpoint),
 		region:            region,
-		accountID:         defaultAccountID,
+		accountID:         service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)
