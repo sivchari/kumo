@@ -420,6 +420,7 @@ Environment variables:
 | `KUMO_PORT` | `4566` | Server port |
 | `KUMO_LOG_LEVEL` | `info` | Log level (debug, info, warn, error) |
 | `KUMO_DATA_DIR` | (unset) | Directory for persistent storage. When unset, data is in-memory only. |
+| `KUMO_ACCOUNT_ID` | `000000000000` | AWS account ID used by every service and returned by STS `GetCallerIdentity`. Must be exactly 12 digits; kumo refuses to start otherwise. Resources restored from `KUMO_DATA_DIR` keep the ARNs they were created with. |
 | `KUMO_ACM_DNS_VALIDATION_DELAY` | (unset) | How long a DNS-validated ACM certificate stays `PENDING_VALIDATION` before it is issued, as a Go duration such as `30s`. When unset, it is issued as soon as it is requested. |
 
 ## Logging
