@@ -1507,3 +1507,63 @@ func TestKMS_DecryptErrors(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), outcomes)
 }
+
+func TestKMS_MultiRegionKey(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
+		Description: aws.String("Test multi-Region key"),
+		MultiRegion: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyID := aws.ToString(createOutput.KeyMetadata.KeyId)
+
+	t.Cleanup(func() {
+		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
+			KeyId:               aws.String(keyID),
+			PendingWindowInDays: aws.Int32(7),
+		})
+	})
+
+	if !strings.HasPrefix(keyID, "mrk-") {
+		t.Errorf("KeyId = %q, want the mrk- prefix of a multi-Region key", keyID)
+	}
+
+	cfg := createOutput.KeyMetadata.MultiRegionConfiguration
+	if cfg == nil || cfg.PrimaryKey == nil {
+		t.Fatalf("MultiRegionConfiguration = %+v, want a primary key", cfg)
+	}
+
+	if got, want := aws.ToString(cfg.PrimaryKey.Arn), aws.ToString(createOutput.KeyMetadata.Arn); got != want {
+		t.Errorf("PrimaryKey.Arn = %q, want the key ARN %q", got, want)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_create", createOutput)
+
+	describeOutput, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
+		KeyId: aws.String(keyID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_describe", describeOutput)
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("multi-Region")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: encrypted.CiphertextBlob})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(decrypted.Plaintext) != "multi-Region" {
+		t.Errorf("Plaintext = %q, want %q", decrypted.Plaintext, "multi-Region")
+	}
+}
