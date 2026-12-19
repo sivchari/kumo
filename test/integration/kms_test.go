@@ -1432,3 +1432,78 @@ func TestKMS_ReEncryptErrors(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), outcomes)
 }
+
+func TestKMS_DecryptErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	source := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Decrypt errors source")})
+	other := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Decrypt errors other")})
+	hmacKey := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Decrypt errors HMAC"),
+		KeyUsage:    types.KeyUsageTypeGenerateVerifyMac,
+		KeySpec:     types.KeySpecHmac256,
+	})
+	rsaEncrypt := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Decrypt errors RSA encryption"),
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(source), Plaintext: []byte("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blob := encrypted.CiphertextBlob
+
+	tampered := bytes.Clone(blob)
+	tampered[len(tampered)-1] ^= 0xff
+
+	cases := map[string]*kms.DecryptInput{
+		"key_mismatch":       {CiphertextBlob: blob, KeyId: aws.String(other)},
+		"key_not_found":      {CiphertextBlob: blob, KeyId: aws.String(kmsMissingKeyID)},
+		"invalid_ciphertext": {CiphertextBlob: []byte("not a ciphertext")},
+		// The 36-byte header names no key, so the ciphertext cannot be one of ours.
+		"unknown_ciphertext_key":    {CiphertextBlob: []byte(kmsMissingKeyID + strings.Repeat("x", 40))},
+		"ciphertext_asymmetric_key": {CiphertextBlob: []byte(rsaEncrypt + strings.Repeat("x", 40))},
+		"ciphertext_hmac_key":       {CiphertextBlob: []byte(hmacKey + strings.Repeat("x", 40))},
+		"ciphertext_tampered":       {CiphertextBlob: tampered},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases)+1)
+
+	for name, input := range cases {
+		_, err := client.Decrypt(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	pending := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Decrypt errors pending deletion")})
+
+	pendingEncrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(pending), Plaintext: []byte("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(pending), PendingWindowInDays: aws.Int32(7)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(source)}); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, ciphertext := range map[string][]byte{"key_disabled": blob, "key_pending_deletion": pendingEncrypted.CiphertextBlob} {
+		_, err = client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: ciphertext})
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}

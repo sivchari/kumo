@@ -525,35 +525,25 @@ func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Extract key ID from ciphertext (first 36 bytes).
-	if len(ciphertextBlob) < keyIDLength {
-		return nil, "", &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
-	}
-
-	embeddedKeyID := string(ciphertextBlob[:keyIDLength])
-
-	// If a key ID was specified, verify it matches.
-	if requestKeyID != "" {
-		key, err := s.getKeyLocked(requestKeyID)
-		if err != nil {
-			return nil, "", err
-		}
-
-		if key.KeyID != embeddedKeyID {
-			return nil, "", &ServiceError{Code: errIncorrectKey, Message: "The key ID in the ciphertext does not match the specified key."}
-		}
-	}
-
-	key, err := s.getKeyLocked(embeddedKeyID)
+	key, err := s.sourceKeyFromCiphertextLocked(ciphertextBlob, "Decrypt")
 	if err != nil {
 		return nil, "", err
 	}
 
-	if key.KeyState != KeyStateEnabled {
-		return nil, "", &ServiceError{
-			Code:    errDisabled,
-			Message: "Key " + embeddedKeyID + " is disabled.",
+	// If a key ID was specified, verify it matches.
+	if requestKeyID != "" {
+		requested, err := s.getKeyLocked(requestKeyID)
+		if err != nil {
+			return nil, "", err
 		}
+
+		if requested.KeyID != key.KeyID {
+			return nil, "", &ServiceError{Code: errIncorrectKey, Message: "The key ID in the ciphertext does not match the specified key."}
+		}
+	}
+
+	if err := requireEnabled(key); err != nil {
+		return nil, "", err
 	}
 
 	plaintext, err := openWithKey(key, ciphertextBlob)
@@ -562,6 +552,29 @@ func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[
 	}
 
 	return plaintext, key.KeyID, nil
+}
+
+// sourceKeyFromCiphertextLocked resolves the symmetric key named by the
+// ciphertext header, reporting a header that names no such key as
+// InvalidCiphertextException and a key not meant for encryption as
+// InvalidKeyUsageException. The caller must hold s.mu.
+func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, operation string) (*Key, error) {
+	if len(ciphertextBlob) < keyIDLength {
+		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
+	}
+
+	// The header is untrusted input, so look it up as a plain key ID: resolving
+	// it through getKeyLocked would also honor alias/ and ARN forms.
+	key, ok := s.Keys[string(ciphertextBlob[:keyIDLength])]
+	if !ok || len(key.KeyMaterial) == 0 {
+		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
+	}
+
+	if key.KeyUsage != KeyUsageEncryptDecrypt {
+		return nil, &ServiceError{Code: errInvalidKeyUsage, Message: key.Arn + " key usage is " + string(key.KeyUsage) + " which is not valid for " + operation + "."}
+	}
+
+	return key, nil
 }
 
 // openWithKey decrypts a blob produced by sealWithKey.
@@ -674,19 +687,9 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if len(ciphertextBlob) < keyIDLength {
-		return nil, nil, nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
-	}
-
-	// The header is untrusted input, so look it up as a plain key ID: resolving
-	// it through getKeyLocked would also honor alias/ and ARN forms.
-	source, ok := s.Keys[string(ciphertextBlob[:keyIDLength])]
-	if !ok || len(source.KeyMaterial) == 0 {
-		return nil, nil, nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
-	}
-
-	if source.KeyUsage != KeyUsageEncryptDecrypt {
-		return nil, nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: source.Arn + " key usage is " + string(source.KeyUsage) + " which is not valid for ReEncrypt."}
+	source, err := s.sourceKeyFromCiphertextLocked(ciphertextBlob, "ReEncrypt")
+	if err != nil {
+		return nil, nil, nil, err
 	}
 
 	if sourceKeyID != "" {
