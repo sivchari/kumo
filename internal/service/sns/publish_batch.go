@@ -134,24 +134,14 @@ func toXMLPublishBatchResult(result *PublishBatchResult) XMLPublishBatchResult {
 // its siblings are published. Each published entry goes through Publish, so
 // it is delivered exactly like a single message.
 func (m *MemoryStorage) PublishBatch(ctx context.Context, topicARN string, entries []PublishBatchEntry) (*PublishBatchResult, error) {
-	m.mu.RLock()
-
-	topic, exists := m.Topics[topicARN]
-	if !exists {
-		m.mu.RUnlock()
-
-		return nil, &TopicError{
-			Code:    errNotFound,
-			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
-		}
+	rules, notFound := m.rulesOf(topicARN)
+	if notFound != nil {
+		return nil, notFound
 	}
 
-	fifo := topic.Attributes[attrFifoTopic] == attrValueTrue
-	contentDedup := topic.Attributes[attrContentDedup] == attrValueTrue
+	fifo := rules.fifo
 
-	m.mu.RUnlock()
-
-	if err := validateBatch(entries, fifo, contentDedup); err != nil {
+	if err := validateBatch(entries, fifo, rules.contentDedup); err != nil {
 		return nil, err
 	}
 
@@ -169,46 +159,93 @@ func (m *MemoryStorage) PublishBatch(ctx context.Context, topicARN string, entri
 			continue
 		}
 
-		success, err := m.publishBatchEntry(ctx, topicARN, entry, fifo)
+		published, err := m.publishEntry(ctx, topicARN, entry, fifo)
 		if err != nil {
 			result.Failed = append(result.Failed, failedEntry(entry.ID, err))
 
 			continue
 		}
 
-		result.Successful = append(result.Successful, success)
+		result.Successful = append(result.Successful, PublishBatchSuccess{
+			ID:             entry.ID,
+			MessageID:      published.MessageID,
+			SequenceNumber: published.SequenceNumber,
+		})
 	}
 
 	return result, nil
 }
 
-// publishBatchEntry publishes one entry of a batch through Publish. On a FIFO
-// topic it also assigns the entry its sequence number.
-func (m *MemoryStorage) publishBatchEntry(ctx context.Context, topicARN string, entry *PublishBatchEntry, fifo bool) (PublishBatchSuccess, *TopicError) {
-	success := PublishBatchSuccess{ID: entry.ID}
+// topicRules holds what the topic decides about the messages published to it.
+type topicRules struct {
+	fifo         bool
+	contentDedup bool
+}
+
+// rulesOf reads the rules of a topic. A missing topic is NotFound.
+func (m *MemoryStorage) rulesOf(topicARN string) (topicRules, *TopicError) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	topic, exists := m.Topics[topicARN]
+	if !exists {
+		return topicRules{}, &TopicError{
+			Code:    errNotFound,
+			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
+		}
+	}
+
+	return topicRules{
+		fifo:         topic.Attributes[attrFifoTopic] == attrValueTrue,
+		contentDedup: topic.Attributes[attrContentDedup] == attrValueTrue,
+	}, nil
+}
+
+// publishEntry publishes one message through Publish, the way a single Publish
+// call and every entry of a batch are published. On a FIFO topic it also
+// assigns the message its sequence number.
+func (m *MemoryStorage) publishEntry(ctx context.Context, topicARN string, entry *PublishBatchEntry, fifo bool) (PublishResult, *TopicError) {
+	var published PublishResult
 
 	if fifo {
 		sequence, err := m.nextSequenceNumber(topicARN)
 		if err != nil {
-			return success, err
+			return published, err
 		}
 
-		success.SequenceNumber = sequence
+		published.SequenceNumber = sequence
 	}
 
 	messageID, err := m.Publish(ctx, topicARN, entry.Message, entry.MessageStructure, entry.Subject, entry.MessageGroupID, entry.MessageDeduplicationID, entry.MessageAttributes)
 	if err != nil {
 		var tErr *TopicError
 		if errors.As(err, &tErr) {
-			return success, tErr
+			return published, tErr
 		}
 
-		return success, &TopicError{Code: errInternalServiceError, Message: "Internal server error"}
+		return published, &TopicError{Code: errInternalServiceError, Message: "Internal server error"}
 	}
 
-	success.MessageID = messageID
+	published.MessageID = messageID
 
-	return success, nil
+	return published, nil
+}
+
+// PublishMessage publishes one message to a topic as the Publish API does. On
+// a FIFO topic the result carries the message's sequence number, drawn from
+// the same per-topic counter as PublishBatch.
+func (m *MemoryStorage) PublishMessage(ctx context.Context, topicARN string, message *PublishBatchEntry) (*PublishResult, error) {
+	rules, notFound := m.rulesOf(topicARN)
+	if notFound != nil {
+		return nil, notFound
+	}
+
+	published, err := m.publishEntry(ctx, topicARN, message, rules.fifo)
+	if err != nil {
+		return nil, err
+	}
+
+	return &published, nil
 }
 
 // nextSequenceNumber returns the sequence number of the next message of a
