@@ -41,17 +41,39 @@ const (
 	errDisabled          = "DisabledException"
 	errInvalidKeyUsage   = "InvalidKeyUsageException"
 	errInvalidSignature  = "KMSInvalidSignatureException"
+	errUnsupported       = "UnsupportedOperationException"
+	errValidation        = "ValidationException"
 
 	msgEncryptionFailed  = "Encryption failed"
 	msgInvalidCiphertext = "Invalid ciphertext"
 )
 
+// Data key specs accepted by GenerateDataKey and GenerateDataKeyWithoutPlaintext.
+const (
+	dataKeySpecAES256 = "AES_256"
+	dataKeySpecAES128 = "AES_128"
+)
+
+// Rotation limits from the AWS KMS EnableKeyRotation API reference.
+const (
+	minRotationPeriodInDays     int32 = 90
+	maxRotationPeriodInDays     int32 = 2560
+	defaultRotationPeriodInDays int32 = 365
+)
+
+// keyIDLength is the length of the key ID UUID embedded at the head of every
+// ciphertext blob.
+const keyIDLength = 36
+
+// originExternal is the Origin of a key whose material was imported.
+const originExternal = "EXTERNAL"
+
 // determineKeySize returns the key size based on key spec or number of bytes.
 func determineKeySize(keySpec string, numberOfBytes int32) int32 {
 	switch keySpec {
-	case "AES_256":
+	case dataKeySpecAES256:
 		return 32
-	case "AES_128":
+	case dataKeySpecAES128:
 		return 16
 	default:
 		if numberOfBytes > 0 {
@@ -76,6 +98,8 @@ type Storage interface {
 	Encrypt(ctx context.Context, keyID string, plaintext []byte, encryptionContext map[string]string) ([]byte, error)
 	Decrypt(ctx context.Context, ciphertextBlob []byte, encryptionContext map[string]string, keyID string) ([]byte, string, error)
 	GenerateDataKey(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, []byte, error)
+	GenerateDataKeyWithoutPlaintext(ctx context.Context, keyID string, keySpec string, numberOfBytes int32) ([]byte, *Key, error)
+	ReEncrypt(ctx context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string) ([]byte, *Key, *Key, error)
 
 	// Asymmetric operations.
 	Sign(ctx context.Context, keyID string, message []byte, algorithm SigningAlgorithm, messageType MessageType) ([]byte, *Key, error)
@@ -92,11 +116,17 @@ type Storage interface {
 	UntagResource(ctx context.Context, keyID string, tagKeys []string) error
 
 	// Rotation operations.
-	GetKeyRotationStatus(ctx context.Context, keyID string) (bool, error)
+	GetKeyRotationStatus(ctx context.Context, keyID string) (*RotationStatus, error)
+	EnableKeyRotation(ctx context.Context, keyID string, rotationPeriodInDays *int32) error
+	DisableKeyRotation(ctx context.Context, keyID string) error
+
+	// Metadata operations.
+	UpdateKeyDescription(ctx context.Context, keyID, description string) error
 
 	// Alias operations.
 	CreateAlias(ctx context.Context, aliasName, targetKeyID string) error
 	DeleteAlias(ctx context.Context, aliasName string) error
+	UpdateAlias(ctx context.Context, aliasName, targetKeyID string) error
 	ListAliases(ctx context.Context, keyID string, limit int32, marker string) ([]*Alias, string, error)
 	GetAlias(ctx context.Context, aliasName string) (*Alias, error)
 }
@@ -459,7 +489,13 @@ func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byt
 		}
 	}
 
-	// Use AES-GCM for encryption.
+	return sealWithKey(key, plaintext)
+}
+
+// sealWithKey encrypts plaintext with the key's AES-GCM material. The key ID
+// (36-byte UUID) and nonce are prepended so Decrypt can locate the key from the
+// ciphertext alone.
+func sealWithKey(key *Key, plaintext []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key.KeyMaterial)
 	if err != nil {
 		return nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
@@ -475,9 +511,8 @@ func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byt
 		return nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
 	}
 
-	// Prepend key ID (36 bytes UUID) + nonce to ciphertext for decryption lookup.
 	ciphertext := gcm.Seal(nil, nonce, plaintext, nil)
-	result := make([]byte, 0, 36+len(nonce)+len(ciphertext))
+	result := make([]byte, 0, len(key.KeyID)+len(nonce)+len(ciphertext))
 	result = append(result, []byte(key.KeyID)...)
 	result = append(result, nonce...)
 	result = append(result, ciphertext...)
@@ -491,11 +526,11 @@ func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[
 	defer s.mu.RUnlock()
 
 	// Extract key ID from ciphertext (first 36 bytes).
-	if len(ciphertextBlob) < 36 {
+	if len(ciphertextBlob) < keyIDLength {
 		return nil, "", &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
-	embeddedKeyID := string(ciphertextBlob[:36])
+	embeddedKeyID := string(ciphertextBlob[:keyIDLength])
 
 	// If a key ID was specified, verify it matches.
 	if requestKeyID != "" {
@@ -521,31 +556,40 @@ func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[
 		}
 	}
 
-	// Use AES-GCM for decryption.
+	plaintext, err := openWithKey(key, ciphertextBlob)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return plaintext, key.KeyID, nil
+}
+
+// openWithKey decrypts a blob produced by sealWithKey.
+func openWithKey(key *Key, ciphertextBlob []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key.KeyMaterial)
 	if err != nil {
-		return nil, "", &ServiceError{Code: errDependencyTimeout, Message: "Decryption failed"}
+		return nil, &ServiceError{Code: errDependencyTimeout, Message: "Decryption failed"}
 	}
 
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
-		return nil, "", &ServiceError{Code: errDependencyTimeout, Message: "Decryption failed"}
+		return nil, &ServiceError{Code: errDependencyTimeout, Message: "Decryption failed"}
 	}
 
 	nonceSize := gcm.NonceSize()
-	if len(ciphertextBlob) < 36+nonceSize {
-		return nil, "", &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
+	if len(ciphertextBlob) < keyIDLength+nonceSize {
+		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
-	nonce := ciphertextBlob[36 : 36+nonceSize]
-	ciphertext := ciphertextBlob[36+nonceSize:]
+	nonce := ciphertextBlob[keyIDLength : keyIDLength+nonceSize]
+	ciphertext := ciphertextBlob[keyIDLength+nonceSize:]
 
 	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
-		return nil, "", &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
+		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
-	return plaintext, key.KeyID, nil
+	return plaintext, nil
 }
 
 // GenerateDataKey generates a data key.
@@ -572,36 +616,143 @@ func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string
 		}
 	}
 
-	keySize := determineKeySize(keySpec, numberOfBytes)
+	return generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes))
+}
 
-	plaintext := make([]byte, keySize)
+// generateDataKeyLocked returns a random data key of keySize bytes together
+// with its encryption under key.
+func generateDataKeyLocked(key *Key, keySize int32) (plaintext, encryptedKey []byte, err error) {
+	if len(key.KeyMaterial) == 0 {
+		return nil, nil, &ServiceError{
+			Code:    errUnsupported,
+			Message: key.Arn + " is an asymmetric KMS key; data keys can only be generated under symmetric encryption KMS keys.",
+		}
+	}
+
+	plaintext = make([]byte, keySize)
 	if _, err := io.ReadFull(rand.Reader, plaintext); err != nil {
 		return nil, nil, &ServiceError{Code: errDependencyTimeout, Message: "Failed to generate data key"}
 	}
 
-	// Encrypt the data key using the KMS key.
-	block, err := aes.NewCipher(key.KeyMaterial)
+	encryptedKey, err = sealWithKey(key, plaintext)
 	if err != nil {
-		return nil, nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
+		return nil, nil, err
 	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
-	}
-
-	ciphertext := gcm.Seal(nil, nonce, plaintext, nil)
-	encryptedKey := make([]byte, 0, 36+len(nonce)+len(ciphertext))
-	encryptedKey = append(encryptedKey, []byte(key.KeyID)...)
-	encryptedKey = append(encryptedKey, nonce...)
-	encryptedKey = append(encryptedKey, ciphertext...)
 
 	return plaintext, encryptedKey, nil
+}
+
+// GenerateDataKeyWithoutPlaintext generates a data key and returns only its encrypted copy.
+func (s *MemoryStorage) GenerateDataKeyWithoutPlaintext(_ context.Context, keyID, keySpec string, numberOfBytes int32) ([]byte, *Key, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	key, err := s.getKeyLocked(keyID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := requireEnabled(key); err != nil {
+		return nil, nil, err
+	}
+
+	if key.KeyUsage != KeyUsageEncryptDecrypt {
+		return nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: key.Arn + " key usage is " + string(key.KeyUsage) + " which is not valid for GenerateDataKeyWithoutPlaintext."}
+	}
+
+	_, encryptedKey, err := generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return encryptedKey, key, nil
+}
+
+// ReEncrypt decrypts a ciphertext and encrypts the plaintext under another key
+// without the plaintext leaving the service.
+func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string) ([]byte, *Key, *Key, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if len(ciphertextBlob) < keyIDLength {
+		return nil, nil, nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
+	}
+
+	source, err := s.getKeyLocked(string(ciphertextBlob[:keyIDLength]))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	if sourceKeyID != "" {
+		requested, err := s.getKeyLocked(sourceKeyID)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+
+		if requested.KeyID != source.KeyID {
+			return nil, nil, nil, &ServiceError{Code: errIncorrectKey, Message: "The key ID in the request does not identify a key that can decrypt the ciphertext."}
+		}
+	}
+
+	destination, err := s.getKeyLocked(destinationKeyID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	if err := requireEnabled(source); err != nil {
+		return nil, nil, nil, err
+	}
+
+	if err := requireEnabled(destination); err != nil {
+		return nil, nil, nil, err
+	}
+
+	if destination.KeyUsage != KeyUsageEncryptDecrypt {
+		return nil, nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: destination.Arn + " key usage is " + string(destination.KeyUsage) + " which is not valid for ReEncrypt."}
+	}
+
+	if len(destination.KeyMaterial) == 0 {
+		return nil, nil, nil, &ServiceError{Code: errUnsupported, Message: destination.Arn + " is an asymmetric KMS key; ReEncrypt is only supported for symmetric encryption KMS keys."}
+	}
+
+	plaintext, err := openWithKey(source, ciphertextBlob)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	reEncrypted, err := sealWithKey(destination, plaintext)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	return reEncrypted, source, destination, nil
+}
+
+// requireEnabled rejects keys that cannot be used for cryptographic operations,
+// mirroring the AWS key state to error mapping.
+func requireEnabled(key *Key) error {
+	switch key.KeyState {
+	case KeyStateEnabled:
+		return nil
+	case KeyStatePendingDeletion:
+		return &ServiceError{Code: errInvalidKeyState, Message: key.Arn + " is pending deletion."}
+	case KeyStatePendingImport:
+		return &ServiceError{Code: errInvalidKeyState, Message: key.Arn + " is pending import."}
+	case KeyStateDisabled, KeyStateUnavailable:
+		return &ServiceError{Code: errDisabled, Message: key.Arn + " is disabled."}
+	}
+
+	return &ServiceError{Code: errDisabled, Message: key.Arn + " is disabled."}
+}
+
+// rejectPendingDeletion fails with KMSInvalidStateException for keys scheduled
+// for deletion, the only state that blocks metadata and rotation changes.
+func rejectPendingDeletion(key *Key) error {
+	if key.KeyState == KeyStatePendingDeletion {
+		return &ServiceError{Code: errInvalidKeyState, Message: key.Arn + " is pending deletion."}
+	}
+
+	return nil
 }
 
 // Sign signs a message with an asymmetric key.
@@ -732,6 +883,35 @@ func (s *MemoryStorage) DeleteAlias(_ context.Context, aliasName string) error {
 	}
 
 	delete(s.Aliases, aliasName)
+	s.saveLocked()
+
+	return nil
+}
+
+// UpdateAlias points an existing alias at a different key.
+func (s *MemoryStorage) UpdateAlias(_ context.Context, aliasName, targetKeyID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	alias, ok := s.Aliases[aliasName]
+	if !ok {
+		aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, defaultAccountID, aliasName)
+
+		return &ServiceError{Code: errNotFound, Message: "Alias " + aliasArn + " is not found."}
+	}
+
+	key, err := s.getKeyLocked(targetKeyID)
+	if err != nil {
+		return err
+	}
+
+	if err := rejectPendingDeletion(key); err != nil {
+		return err
+	}
+
+	alias.TargetKeyID = key.KeyID
+	alias.LastUpdatedDate = time.Now()
+
 	s.saveLocked()
 
 	return nil
@@ -881,16 +1061,125 @@ func (s *MemoryStorage) UntagResource(_ context.Context, keyID string, tagKeys [
 	return nil
 }
 
+// requireRotatable rejects keys that do not support automatic key rotation.
+// AWS supports it only for symmetric encryption keys whose material KMS created.
+func requireRotatable(key *Key) error {
+	if key.KeySpec != KeySpecSymmetricDefault || key.Origin == originExternal {
+		return &ServiceError{
+			Code:    errUnsupported,
+			Message: key.Arn + " does not support automatic key rotation; only symmetric encryption KMS keys with KMS-generated key material do.",
+		}
+	}
+
+	return nil
+}
+
 // GetKeyRotationStatus returns the rotation status for a key.
-func (s *MemoryStorage) GetKeyRotationStatus(_ context.Context, keyID string) (bool, error) {
+func (s *MemoryStorage) GetKeyRotationStatus(_ context.Context, keyID string) (*RotationStatus, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	_, err := s.getKeyLocked(keyID)
+	key, err := s.getKeyLocked(keyID)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 
-	// Rotation is not modeled in storage; always report disabled.
-	return false, nil
+	if err := rejectPendingDeletion(key); err != nil {
+		return nil, err
+	}
+
+	if err := requireRotatable(key); err != nil {
+		return nil, err
+	}
+
+	status := &RotationStatus{KeyID: key.KeyID, Enabled: key.RotationEnabled}
+	if key.RotationEnabled {
+		status.PeriodInDays = key.RotationPeriodInDays
+		status.NextRotationDate = key.NextRotationDate
+	}
+
+	return status, nil
+}
+
+// EnableKeyRotation turns on automatic rotation for a key. A nil
+// rotationPeriodInDays selects the AWS default of 365 days.
+func (s *MemoryStorage) EnableKeyRotation(_ context.Context, keyID string, rotationPeriodInDays *int32) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key, err := s.getKeyLocked(keyID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.requireRotationMutable(key); err != nil {
+		return err
+	}
+
+	period := defaultRotationPeriodInDays
+	if rotationPeriodInDays != nil {
+		period = *rotationPeriodInDays
+	}
+
+	next := time.Now().AddDate(0, 0, int(period))
+	key.RotationEnabled = true
+	key.RotationPeriodInDays = period
+	key.NextRotationDate = &next
+
+	s.saveLocked()
+
+	return nil
+}
+
+// DisableKeyRotation turns off automatic rotation for a key.
+func (s *MemoryStorage) DisableKeyRotation(_ context.Context, keyID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key, err := s.getKeyLocked(keyID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.requireRotationMutable(key); err != nil {
+		return err
+	}
+
+	key.RotationEnabled = false
+	key.RotationPeriodInDays = 0
+	key.NextRotationDate = nil
+
+	s.saveLocked()
+
+	return nil
+}
+
+// requireRotationMutable checks that the rotation setting of key may be changed.
+func (*MemoryStorage) requireRotationMutable(key *Key) error {
+	if err := requireEnabled(key); err != nil {
+		return err
+	}
+
+	return requireRotatable(key)
+}
+
+// UpdateKeyDescription replaces the description of a key.
+func (s *MemoryStorage) UpdateKeyDescription(_ context.Context, keyID, description string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	key, err := s.getKeyLocked(keyID)
+	if err != nil {
+		return err
+	}
+
+	if err := rejectPendingDeletion(key); err != nil {
+		return err
+	}
+
+	key.Description = description
+
+	s.saveLocked()
+
+	return nil
 }
