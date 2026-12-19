@@ -96,12 +96,38 @@ type AccessPointListItem struct {
 	BucketAccountID  string            `xml:"BucketAccountId,omitempty"`
 }
 
-// Error represents an S3 Control error response.
+// Tag is a key/value tag on an S3 resource.
+type Tag struct {
+	Key   string `xml:"Key"`
+	Value string `xml:"Value"`
+}
+
+// TagResourceRequest is the request body for TagResource.
+type TagResourceRequest struct {
+	XMLName xml.Name `xml:"TagResourceRequest"`
+	Tags    []Tag    `xml:"Tags>Tag"`
+}
+
+// ListTagsForResourceResult is the response for ListTagsForResource.
+type ListTagsForResourceResult struct {
+	XMLName xml.Name `xml:"ListTagsForResourceResult"`
+	Tags    []Tag    `xml:"Tags>Tag"`
+}
+
+// Error represents an S3 Control error. It is the <Error> element of
+// ErrorResponse and also the error value storage implementations return.
 type Error struct {
-	XMLName   xml.Name `xml:"Error"`
-	Code      string   `xml:"Code"`
-	Message   string   `xml:"Message"`
-	Resource  string   `xml:"Resource,omitempty"`
+	XMLName  xml.Name `xml:"Error"`
+	Code     string   `xml:"Code"`
+	Message  string   `xml:"Message"`
+	Resource string   `xml:"Resource,omitempty"`
+	URI      string   `xml:"URI,omitempty"`
+}
+
+// ErrorResponse is the XML envelope of an S3 Control error response.
+type ErrorResponse struct {
+	XMLName   xml.Name `xml:"ErrorResponse"`
+	Error     Error    `xml:"Error"`
 	RequestID string   `xml:"RequestId"`
 }
 
@@ -112,4 +138,8 @@ const (
 	ErrNoSuchPublicAccessBlockConfiguration = "NoSuchPublicAccessBlockConfiguration"
 	ErrInvalidRequest                       = "InvalidRequest"
 	ErrInternalError                        = "InternalError"
+	ErrNoSuchBucket                         = "NoSuchBucket"
+	ErrInvalidURI                           = "InvalidURI"
+	ErrInvalidTag                           = "InvalidTag"
+	ErrBadRequest                           = "BadRequest"
 )

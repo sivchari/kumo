@@ -252,7 +252,7 @@ func handleError(w http.ResponseWriter, err error) {
 		status := http.StatusBadRequest
 
 		switch s3Err.Code {
-		case ErrNoSuchAccessPoint, ErrNoSuchPublicAccessBlockConfiguration:
+		case ErrNoSuchAccessPoint, ErrNoSuchPublicAccessBlockConfiguration, ErrNoSuchBucket:
 			status = http.StatusNotFound
 		case ErrAccessPointAlreadyOwnedByYou:
 			status = http.StatusConflict
@@ -278,12 +278,16 @@ func writeXMLResponse(w http.ResponseWriter, v any) {
 
 // writeError writes an error response.
 func writeError(w http.ResponseWriter, code, message string, status int) {
+	writeErrorResponse(w, &Error{Code: code, Message: message}, status)
+}
+
+// writeErrorResponse writes err in the <ErrorResponse><Error> envelope the
+// S3 Control SDK clients decode.
+func writeErrorResponse(w http.ResponseWriter, err *Error, status int) {
+	requestID := uuid.New().String()
+
 	w.Header().Set("Content-Type", "application/xml")
-	w.Header().Set("X-Amz-Request-Id", uuid.New().String())
+	w.Header().Set("X-Amz-Request-Id", requestID)
 	w.WriteHeader(status)
-	_ = xml.NewEncoder(w).Encode(&Error{
-		Code:      code,
-		Message:   message,
-		RequestID: uuid.New().String(),
-	})
+	_ = xml.NewEncoder(w).Encode(&ErrorResponse{Error: *err, RequestID: requestID})
 }
