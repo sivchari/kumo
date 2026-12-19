@@ -632,3 +632,57 @@ func TestFormToJSON_MessageAttributesKeepRawValues(t *testing.T) {
 		t.Errorf("formToJSON(message attributes) = %v, want %v", got, want)
 	}
 }
+
+// TestFormToJSON_MemberMessageAttributes guards the message attributes of a
+// list member (SNS PublishBatch): they fold into the same name-keyed map as a
+// top-level request and keep their raw values.
+func TestFormToJSON_MemberMessageAttributes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		entries  = "PublishBatchRequestEntries"
+		prefix   = entries + ".member."
+		attrsKey = "MessageAttributes"
+		dataType = "DataType"
+		strValue = "StringValue"
+		numType  = "Number"
+		strType  = "String"
+	)
+
+	form := map[string][]string{
+		prefix + "1.Id":                                         {"1"},
+		prefix + "1.Message":                                    {"42"},
+		prefix + "1." + attrsKey + ".entry.1.Name":              {"qty"},
+		prefix + "1." + attrsKey + ".entry.1.Value." + dataType: {numType},
+		prefix + "1." + attrsKey + ".entry.1.Value." + strValue: {"007"},
+		prefix + "2.Id":                                         {"2"},
+		prefix + "2." + attrsKey + ".entry.1.Name":              {"label"},
+		prefix + "2." + attrsKey + ".entry.1.Value." + dataType: {strType},
+		prefix + "2." + attrsKey + ".entry.1.Value." + strValue: {"off"},
+	}
+
+	var got map[string]any
+	if err := json.Unmarshal(formToJSON(form), &got); err != nil {
+		t.Fatalf("failed to unmarshal formToJSON output: %v", err)
+	}
+
+	want := map[string]any{entries: []any{
+		map[string]any{
+			"Id":      float64(1),
+			"Message": float64(42),
+			attrsKey: map[string]any{
+				"qty": map[string]any{dataType: numType, strValue: "007"},
+			},
+		},
+		map[string]any{
+			"Id": float64(2),
+			attrsKey: map[string]any{
+				"label": map[string]any{dataType: strType, strValue: "off"},
+			},
+		},
+	}}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("formToJSON(member message attributes) = %v, want %v", got, want)
+	}
+}

@@ -254,18 +254,28 @@ func formToJSON(form map[string][]string) []byte {
 // attribute entries, whose values are kept verbatim.
 const messageAttributesPrefix = "MessageAttributes.entry."
 
+// messageAttributesInfix is the same prefix when the attributes belong to a
+// list member, as in "PublishBatchRequestEntries.member.1.MessageAttributes.entry.1.Name".
+const messageAttributesInfix = "." + messageAttributesPrefix
+
 // assignFormValue stores a non-indexed form field. Message attribute values
 // are opaque strings ("42" or "true" must stay strings); every other single
 // value goes through parseFormValue and repeated values become a list.
 func assignFormValue(result map[string]any, key string, values []string) {
 	switch {
-	case len(values) == 1 && strings.HasPrefix(key, messageAttributesPrefix):
+	case len(values) == 1 && isMessageAttributeKey(key):
 		result[key] = values[0]
 	case len(values) == 1:
 		result[key] = parseFormValue(values[0])
 	case len(values) > 1:
 		result[key] = values
 	}
+}
+
+// isMessageAttributeKey reports whether key addresses a message attribute,
+// either at the top level or inside a list member.
+func isMessageAttributeKey(key string) bool {
+	return strings.HasPrefix(key, messageAttributesPrefix) || strings.Contains(key, messageAttributesInfix)
 }
 
 // parseFormValue converts a form value string to appropriate JSON type.
@@ -324,14 +334,15 @@ func flattenMemberStructs(data map[string]any) map[string]any {
 	return result
 }
 
-// membersInOrder returns the members sorted by index, each with its dotted
-// field paths expanded by nestFields.
+// membersInOrder returns the members sorted by index, each with its message
+// attributes folded by flattenMessageAttributes and its dotted field paths
+// expanded by nestFields.
 func membersInOrder(byIndex map[int]map[string]any) []map[string]any {
 	indices := slices.Sorted(maps.Keys(byIndex))
 
 	arr := make([]map[string]any, 0, len(indices))
 	for _, i := range indices {
-		arr = append(arr, nestFields(byIndex[i]))
+		arr = append(arr, nestFields(flattenMessageAttributes(byIndex[i])))
 	}
 
 	return arr
