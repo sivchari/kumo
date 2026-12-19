@@ -1,8 +1,8 @@
 {
   "Group": {
-    "Arn": "arn:aws:iam::123456789012:group/test-cli-iam-group",
-    "CreateDate": "2026-12-19T07:25:45.943453Z",
-    "GroupId": "AGPAD58132E4E411486A8",
+    "Arn": "arn:aws:iam::000000000000:group/test-cli-iam-group",
+    "CreateDate": "2026-12-19T14:05:01.228978Z",
+    "GroupId": "AGPA01C438F00AB94EDCB",
     "GroupName": "test-cli-iam-group",
     "Path": "/"
   },
@@ -11,13 +11,13 @@
   "ResultMetadata": {},
   "Users": [
     {
-      "Arn": "arn:aws:iam::123456789012:user/test-cli-iam-user",
-      "CreateDate": "2026-12-19T07:25:45.923919Z",
+      "Arn": "arn:aws:iam::000000000000:user/test-cli-iam-user",
+      "CreateDate": "2026-12-19T14:05:01.208639Z",
       "PasswordLastUsed": null,
       "Path": "/",
       "PermissionsBoundary": null,
       "Tags": [],
-      "UserId": "AIDAD0C4FE522161468AB",
+      "UserId": "AIDA2350DF2FE80B4B9C8",
       "UserName": "test-cli-iam-user"
     }
   ]
