@@ -1119,6 +1119,14 @@ func TestKMS_UpdateKeyDescription(t *testing.T) {
 		t.Errorf("Description = %q, want empty", got)
 	}
 
+	// The 8192 limit counts characters, not bytes: 8192 three-byte runes fit.
+	if _, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
+		KeyId:       aws.String(keyID),
+		Description: aws.String(strings.Repeat("あ", 8192)),
+	}); err != nil {
+		t.Fatalf("update with 8192 multibyte characters: %v", err)
+	}
+
 	// A disabled key can still be updated.
 	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(keyID)}); err != nil {
 		t.Fatal(err)
@@ -1147,10 +1155,12 @@ func TestKMS_UpdateKeyDescriptionErrors(t *testing.T) {
 	}
 
 	tooLong := strings.Repeat("a", 8193)
+	tooLongMultibyte := strings.Repeat("あ", 8193)
 	cases := map[string]*kms.UpdateKeyDescriptionInput{
-		"not_found":        {KeyId: aws.String(kmsMissingKeyID), Description: aws.String("x")},
-		"pending_deletion": {KeyId: aws.String(pending), Description: aws.String("x")},
-		"too_long":         {KeyId: aws.String(keyID), Description: aws.String(tooLong)},
+		"not_found":          {KeyId: aws.String(kmsMissingKeyID), Description: aws.String("x")},
+		"pending_deletion":   {KeyId: aws.String(pending), Description: aws.String("x")},
+		"too_long":           {KeyId: aws.String(keyID), Description: aws.String(tooLong)},
+		"too_long_multibyte": {KeyId: aws.String(keyID), Description: aws.String(tooLongMultibyte)},
 	}
 	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
 
@@ -1163,6 +1173,7 @@ func TestKMS_UpdateKeyDescriptionErrors(t *testing.T) {
 		outcome := kmsErrorOf(t, err)
 		// The message echoes the rejected description; record only its shape.
 		outcome.Message = strings.ReplaceAll(outcome.Message, tooLong, "<DESCRIPTION>")
+		outcome.Message = strings.ReplaceAll(outcome.Message, tooLongMultibyte, "<DESCRIPTION>")
 		outcomes[name] = outcome
 	}
 
@@ -1358,6 +1369,16 @@ func TestKMS_ReEncryptErrors(t *testing.T) {
 		KeyUsage:    types.KeyUsageTypeSignVerify,
 		KeySpec:     types.KeySpecRsa2048,
 	})
+	hmacKey := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("ReEncrypt errors HMAC"),
+		KeyUsage:    types.KeyUsageTypeGenerateVerifyMac,
+		KeySpec:     types.KeySpecHmac256,
+	})
+	rsaEncrypt := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("ReEncrypt errors RSA encryption"),
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+		KeySpec:     types.KeySpecRsa2048,
+	})
 
 	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(disabled)}); err != nil {
 		t.Fatal(err)
@@ -1370,6 +1391,9 @@ func TestKMS_ReEncryptErrors(t *testing.T) {
 
 	blob := encrypted.CiphertextBlob
 
+	tampered := bytes.Clone(blob)
+	tampered[len(tampered)-1] ^= 0xff
+
 	cases := map[string]*kms.ReEncryptInput{
 		"destination_not_found": {CiphertextBlob: blob, DestinationKeyId: aws.String(kmsMissingKeyID)},
 		"destination_disabled":  {CiphertextBlob: blob, DestinationKeyId: aws.String(disabled)},
@@ -1377,6 +1401,11 @@ func TestKMS_ReEncryptErrors(t *testing.T) {
 		"source_key_mismatch":   {CiphertextBlob: blob, SourceKeyId: aws.String(other), DestinationKeyId: aws.String(other)},
 		"source_key_not_found":  {CiphertextBlob: blob, SourceKeyId: aws.String(kmsMissingKeyID), DestinationKeyId: aws.String(other)},
 		"invalid_ciphertext":    {CiphertextBlob: []byte("not a ciphertext"), DestinationKeyId: aws.String(other)},
+		// The 36-byte header names no key, so the ciphertext cannot be one of ours.
+		"unknown_ciphertext_key":    {CiphertextBlob: []byte(kmsMissingKeyID + strings.Repeat("x", 40)), DestinationKeyId: aws.String(other)},
+		"ciphertext_asymmetric_key": {CiphertextBlob: []byte(rsaEncrypt + strings.Repeat("x", 40)), DestinationKeyId: aws.String(other)},
+		"ciphertext_hmac_key":       {CiphertextBlob: []byte(hmacKey + strings.Repeat("x", 40)), DestinationKeyId: aws.String(other)},
+		"ciphertext_tampered":       {CiphertextBlob: tampered, DestinationKeyId: aws.String(other)},
 	}
 	outcomes := make(map[string]*kmsErrorOutcome, len(cases)+1)
 
