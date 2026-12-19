@@ -22,8 +22,17 @@ const (
 	// FIFO topic: 20 digits, as AWS issues them.
 	firstSequenceNumber uint64 = 10_000_000_000_000_000_000
 
-	maxBatchEntries    = 10
-	maxBatchBytes      = 262144
+	maxBatchEntries = 10
+	maxBatchBytes   = 262144
+
+	// defaultMaxMessageBytes is the size limit of a topic that does not set
+	// MaximumMessageSize, and ceilingMaxMessageBytes the largest value the
+	// attribute can take.
+	defaultMaxMessageBytes = 262144
+	ceilingMaxMessageBytes = 1048576
+	attrMaximumMessageSize = "MaximumMessageSize"
+	msgMessageTooLong      = "Invalid parameter: Message too long"
+
 	maxSubjectLen      = 100
 	maxFIFOIDLen       = 128
 	attrFifoTopic      = "FifoTopic"
@@ -180,6 +189,20 @@ func (m *MemoryStorage) PublishBatch(ctx context.Context, topicARN string, entri
 type topicRules struct {
 	fifo         bool
 	contentDedup bool
+
+	// maxBytes is the largest message the topic accepts.
+	maxBytes int
+}
+
+// maxMessageBytes returns the size limit of a topic: its MaximumMessageSize
+// attribute, capped at the largest value AWS allows, or the default.
+func maxMessageBytes(attrs map[string]string) int {
+	configured, err := strconv.Atoi(attrs[attrMaximumMessageSize])
+	if err != nil || configured <= 0 {
+		return defaultMaxMessageBytes
+	}
+
+	return min(configured, ceilingMaxMessageBytes)
 }
 
 // rulesOf reads the rules of a topic. A missing topic is NotFound.
@@ -198,6 +221,7 @@ func (m *MemoryStorage) rulesOf(topicARN string) (topicRules, *TopicError) {
 	return topicRules{
 		fifo:         topic.Attributes[attrFifoTopic] == attrValueTrue,
 		contentDedup: topic.Attributes[attrContentDedup] == attrValueTrue,
+		maxBytes:     maxMessageBytes(topic.Attributes),
 	}, nil
 }
 
@@ -234,10 +258,31 @@ func (m *MemoryStorage) publishEntry(ctx context.Context, topicARN string, entry
 // PublishMessage publishes one message to a topic as the Publish API does. On
 // a FIFO topic the result carries the message's sequence number, drawn from
 // the same per-topic counter as PublishBatch.
+//
+// The message is held to the checks PublishBatch applies to an entry. As in
+// AWS, the faults of the message itself and of its attributes are reported
+// before the topic is looked up, and the faults that depend on the topic
+// (size limit, FIFO ordering ids) after.
 func (m *MemoryStorage) PublishMessage(ctx context.Context, topicARN string, message *PublishBatchEntry) (*PublishResult, error) {
+	if _, err := messagesForStructure(message.Message, message.MessageStructure); err != nil {
+		return nil, err
+	}
+
+	if fault := messageFault(message); fault != nil {
+		return nil, fault
+	}
+
+	if err := validateEntryAttributes(message.MessageAttributes); err != nil {
+		return nil, err
+	}
+
 	rules, notFound := m.rulesOf(topicARN)
 	if notFound != nil {
 		return nil, notFound
+	}
+
+	if fault := topicFault(message, rules); fault != nil {
+		return nil, fault
 	}
 
 	published, err := m.publishEntry(ctx, topicARN, message, rules.fifo)
@@ -395,7 +440,7 @@ func validateEntryAttributes(attrs map[string]MessageAttribute) error {
 
 // validateFIFOIdentifiers checks the group and deduplication ids of an entry
 // published to a FIFO topic.
-func validateFIFOIdentifiers(entry *PublishBatchEntry, contentDedup bool) error {
+func validateFIFOIdentifiers(entry *PublishBatchEntry, contentDedup bool) *TopicError {
 	if entry.MessageGroupID == "" {
 		return &TopicError{Code: errInvalidParameter, Message: msgGroupIDRequired}
 	}
@@ -423,20 +468,57 @@ func validateFIFOIdentifiers(entry *PublishBatchEntry, contentDedup bool) error 
 // entry can be published. The text of each fault is what Publish reports for
 // the same parameter.
 func entryFault(entry *PublishBatchEntry, fifo bool) *TopicError {
+	if fault := messageFault(entry); fault != nil {
+		return fault
+	}
+
+	if fifo {
+		return nil
+	}
+
+	return standardTopicFault(entry)
+}
+
+// messageFault returns the reason a message is refused whatever the topic it
+// is published to: an empty body, a subject that is too long, or an ordering
+// id that is malformed. Publish and PublishBatch share it.
+func messageFault(entry *PublishBatchEntry) *TopicError {
 	switch {
 	case entry.Message == "":
 		return &TopicError{Code: errInvalidParameter, Message: msgEmptyMessage}
 	case len(entry.Subject) > maxSubjectLen:
 		return &TopicError{Code: errInvalidParameter, Message: msgInvalidSubject}
-	case fifo:
-		return nil
-	case entry.MessageDeduplicationID != "":
-		return &TopicError{Code: errInvalidParameter, Message: msgDedupIDStandard}
 	case entry.MessageGroupID != "" && !fifoIDPattern.MatchString(entry.MessageGroupID):
 		return &TopicError{Code: errInvalidParameter, Message: fifoIDMessage("MessageGroupId")}
+	case entry.MessageDeduplicationID != "" && !fifoIDPattern.MatchString(entry.MessageDeduplicationID):
+		return &TopicError{Code: errInvalidParameter, Message: fifoIDMessage("MessageDeduplicationId")}
 	}
 
 	return nil
+}
+
+// standardTopicFault returns the reason a standard topic refuses a message:
+// deduplication is a FIFO property.
+func standardTopicFault(entry *PublishBatchEntry) *TopicError {
+	if entry.MessageDeduplicationID != "" {
+		return &TopicError{Code: errInvalidParameter, Message: msgDedupIDStandard}
+	}
+
+	return nil
+}
+
+// topicFault returns the reason a topic refuses a message that passed
+// messageFault: a body past the topic's size limit, or the ordering ids its
+// type requires.
+func topicFault(entry *PublishBatchEntry, rules topicRules) *TopicError {
+	switch {
+	case entrySize(entry) > rules.maxBytes:
+		return &TopicError{Code: errInvalidParameter, Message: msgMessageTooLong}
+	case rules.fifo:
+		return validateFIFOIdentifiers(entry, rules.contentDedup)
+	default:
+		return standardTopicFault(entry)
+	}
 }
 
 // fifoIDMessage is the fault text for a malformed MessageGroupId or

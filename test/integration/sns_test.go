@@ -383,6 +383,146 @@ func TestSNS_PublishFIFO(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_delivered", snsDeliveredFrom(receiveSNSTestMessages(t, queueURL, 3)))
 }
 
+// TestSNS_PublishRefusals publishes messages a standard topic refuses with the
+// errors PublishBatch uses for the same faults.
+func TestSNS_PublishRefusals(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	topicARN := createSNSTestTopic(t, client, "test-publish-refusals-topic", nil)
+	smallTopicARN := createSNSTestTopic(t, client, "test-publish-refusals-small-topic", map[string]string{"MaximumMessageSize": "1024"})
+	queueURL := createSNSTestQueue(t, "test-publish-refusals-queue", nil)
+	subscribeSNSTestQueue(t, client, topicARN, "test-publish-refusals-queue")
+
+	input := func(mutate func(*sns.PublishInput)) *sns.PublishInput {
+		in := &sns.PublishInput{TopicArn: topicARN, Message: aws.String("m")}
+		mutate(in)
+
+		return in
+	}
+
+	withAttr := func(name string, attr snstypes.MessageAttributeValue) *sns.PublishInput {
+		return input(func(in *sns.PublishInput) {
+			in.MessageAttributes = map[string]snstypes.MessageAttributeValue{name: attr}
+		})
+	}
+
+	tests := map[string]*sns.PublishInput{
+		"empty_message":        input(func(in *sns.PublishInput) { in.Message = aws.String("") }),
+		"subject_too_long":     input(func(in *sns.PublishInput) { in.Subject = aws.String(strings.Repeat("s", 101)) }),
+		"group_id_malformed":   input(func(in *sns.PublishInput) { in.MessageGroupId = aws.String("has space") }),
+		"dedup_id_malformed":   input(func(in *sns.PublishInput) { in.MessageDeduplicationId = aws.String("has space") }),
+		"dedup_id_on_standard": input(func(in *sns.PublishInput) { in.MessageDeduplicationId = aws.String("d") }),
+		"message_too_long":     input(func(in *sns.PublishInput) { in.Message = aws.String(strings.Repeat("x", 262145)) }),
+		"structure_no_default": input(func(in *sns.PublishInput) {
+			in.Message = aws.String(`{"sqs":"no default"}`)
+			in.MessageStructure = aws.String("json")
+		}),
+		"reserved_attribute": withAttr("AWS.reserved", snstypes.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String("v")}),
+		"unknown_type":       withAttr("category", snstypes.MessageAttributeValue{DataType: aws.String("Boolean"), StringValue: aws.String("true")}),
+		"number_not_number":  withAttr("broken", snstypes.MessageAttributeValue{DataType: aws.String("Number"), StringValue: aws.String("not-a-number")}),
+		"topic_size_limit": {
+			TopicArn: smallTopicARN,
+			Message:  aws.String(strings.Repeat("x", 1025)),
+		},
+		"unknown_topic": input(func(in *sns.PublishInput) {
+			in.TopicArn = aws.String("arn:aws:sns:us-east-1:000000000000:test-publish-refusals-missing")
+		}),
+	}
+
+	got := make(map[string]snsError, len(tests))
+
+	for name, in := range tests {
+		_, err := client.Publish(ctx, in)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		got[name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+
+	expectNoSNSTestMessages(t, queueURL)
+
+	// A message at the limit is accepted.
+	if _, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn: smallTopicARN,
+		Message:  aws.String(strings.Repeat("x", 1024)),
+	}); err != nil {
+		t.Fatalf("message of the topic's size limit: %v", err)
+	}
+}
+
+// TestSNS_PublishFIFORefusals publishes messages a FIFO topic refuses for their
+// ordering ids.
+func TestSNS_PublishFIFORefusals(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	const (
+		topicName = "test-publish-fifo-refusals-topic.fifo"
+		queueName = "test-publish-fifo-refusals-queue.fifo"
+	)
+
+	topicARN := createSNSTestTopic(t, client, topicName, map[string]string{"FifoTopic": "true"})
+	contentTopicARN := createSNSTestTopic(t, client, "test-publish-fifo-refusals-content-topic.fifo", map[string]string{
+		"FifoTopic":                 "true",
+		"ContentBasedDeduplication": "true",
+	})
+	queueURL := createSNSTestQueue(t, queueName, map[string]string{"FifoQueue": "true"})
+	subscribeSNSTestQueue(t, client, topicARN, queueName)
+
+	input := func(group, dedup string) *sns.PublishInput {
+		in := &sns.PublishInput{TopicArn: topicARN, Message: aws.String("m")}
+		if group != "" {
+			in.MessageGroupId = aws.String(group)
+		}
+
+		if dedup != "" {
+			in.MessageDeduplicationId = aws.String(dedup)
+		}
+
+		return in
+	}
+
+	tests := map[string]*sns.PublishInput{
+		"missing_group_id":       input("", "d"),
+		"missing_dedup_id":       input("g", ""),
+		"group_id_too_long":      input(strings.Repeat("g", 129), "d"),
+		"dedup_id_too_long":      input("g", strings.Repeat("d", 129)),
+		"dedup_id_not_printable": input("g", "has space"),
+		"content_topic_no_group": {TopicArn: contentTopicARN, Message: aws.String("m")},
+	}
+
+	got := make(map[string]snsError, len(tests))
+
+	for name, in := range tests {
+		_, err := client.Publish(ctx, in)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		got[name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+
+	expectNoSNSTestMessages(t, queueURL)
+
+	// Content-based deduplication stands in for the deduplication id.
+	out, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn:       contentTopicARN,
+		Message:        aws.String("implicit"),
+		MessageGroupId: aws.String("g"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_content_based", out)
+}
+
 // TestSNS_TagAndUntagResource covers tag keys and values that look like
 // numbers or booleans.
 func TestSNS_TagAndUntagResource(t *testing.T) {
