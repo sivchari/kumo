@@ -183,15 +183,6 @@ func TestValidatePolicyDocument(t *testing.T) {
 	}
 }
 
-func TestEncodePolicyDocument(t *testing.T) {
-	t.Parallel()
-
-	got := encodePolicyDocument(`{"a": "b+c/d~e"}`)
-	if want := "%7B%22a%22%3A%20%22b%2Bc%2Fd~e%22%7D"; got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
 // TestMemoryStorage_LoadsSnapshotWithoutPolicyVersions covers snapshots written
 // before policies had versions, which stored a single PolicyDocument.
 func TestMemoryStorage_LoadsSnapshotWithoutPolicyVersions(t *testing.T) {

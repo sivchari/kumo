@@ -1,11 +1,11 @@
 {
   "Role": {
     "Arn": "arn:aws:iam::123456789012:role/test-update-role",
-    "CreateDate": "2026-08-06T03:25:16.615196Z",
+    "CreateDate": "2026-12-19T09:27:15.536783Z",
     "Path": "/",
-    "RoleId": "AROA52C92EF5-1B1B-432",
+    "RoleId": "AROAE6929B1C-514A-40D",
     "RoleName": "test-update-role",
-    "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[]}",
+    "AssumeRolePolicyDocument": "%7B%22Version%22%3A%222012-10-17%22%2C%22Statement%22%3A%5B%5D%7D",
     "Description": "after",
     "MaxSessionDuration": 10800,
     "PermissionsBoundary": null,

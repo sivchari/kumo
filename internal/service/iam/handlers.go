@@ -142,7 +142,7 @@ func (s *Service) CreateRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeIAMXMLResponse(w, CreateRoleResponse{
-		CreateRoleResult: CreateRoleResult{Role: *role},
+		CreateRoleResult: CreateRoleResult{Role: encodeRole(role)},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -282,7 +282,7 @@ func (s *Service) GetRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeIAMXMLResponse(w, GetRoleResponse{
-		GetRoleResult:    GetRoleResult{Role: *role},
+		GetRoleResult:    GetRoleResult{Role: encodeRole(role)},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -300,7 +300,7 @@ func (s *Service) ListRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeIAMXMLResponse(w, ListRolesResponse{
-		ListRolesResult:  ListRolesResult{Roles: roles, IsTruncated: false},
+		ListRolesResult:  ListRolesResult{Roles: encodeRoles(roles), IsTruncated: false},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -601,7 +601,7 @@ func (s *Service) ListInstanceProfilesForRole(w http.ResponseWriter, r *http.Req
 	}
 
 	writeIAMXMLResponse(w, ListInstanceProfilesForRoleResponseV2{
-		ListInstanceProfilesForRoleResult: ListInstanceProfilesForRoleResultV2{InstanceProfiles: profiles},
+		ListInstanceProfilesForRoleResult: ListInstanceProfilesForRoleResultV2{InstanceProfiles: encodeInstanceProfiles(profiles)},
 		ResponseMetadata:                  ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -623,7 +623,7 @@ func (s *Service) CreateInstanceProfile(w http.ResponseWriter, r *http.Request) 
 	}
 
 	writeIAMXMLResponse(w, CreateInstanceProfileResponse{
-		CreateInstanceProfileResult: CreateInstanceProfileResult{InstanceProfile: *profile},
+		CreateInstanceProfileResult: CreateInstanceProfileResult{InstanceProfile: encodeInstanceProfile(profile)},
 		ResponseMetadata:            ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -665,7 +665,7 @@ func (s *Service) GetInstanceProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeIAMXMLResponse(w, GetInstanceProfileResponse{
-		GetInstanceProfileResult: GetInstanceProfileResult{InstanceProfile: *profile},
+		GetInstanceProfileResult: GetInstanceProfileResult{InstanceProfile: encodeInstanceProfile(profile)},
 		ResponseMetadata:         ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -680,7 +680,7 @@ func (s *Service) ListInstanceProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeIAMXMLResponse(w, ListInstanceProfilesResponse{
-		ListInstanceProfilesResult: ListInstanceProfilesResult{InstanceProfiles: profiles},
+		ListInstanceProfilesResult: ListInstanceProfilesResult{InstanceProfiles: encodeInstanceProfiles(profiles)},
 		ResponseMetadata:           ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -783,7 +783,7 @@ func (s *Service) GetRolePolicy(w http.ResponseWriter, r *http.Request) {
 		GetRolePolicyResult: GetRolePolicyResult{
 			RoleName:       roleName,
 			PolicyName:     policyName,
-			PolicyDocument: doc,
+			PolicyDocument: encodePolicyDocument(doc),
 		},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})

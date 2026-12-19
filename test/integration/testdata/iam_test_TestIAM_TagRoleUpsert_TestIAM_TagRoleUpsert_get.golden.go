@@ -1,11 +1,11 @@
 {
   "Role": {
     "Arn": "arn:aws:iam::123456789012:role/test-tag-role-upsert",
-    "CreateDate": "2026-08-06T03:25:16.631112Z",
+    "CreateDate": "2026-12-19T09:27:15.540327Z",
     "Path": "/",
-    "RoleId": "AROA520E222E-3E48-46B",
+    "RoleId": "AROA4F3021CA-6BE0-42C",
     "RoleName": "test-tag-role-upsert",
-    "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[]}",
+    "AssumeRolePolicyDocument": "%7B%22Version%22%3A%222012-10-17%22%2C%22Statement%22%3A%5B%5D%7D",
     "Description": null,
     "MaxSessionDuration": 3600,
     "PermissionsBoundary": null,
