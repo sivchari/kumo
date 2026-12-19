@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.35.1](https://github.com/sivchari/kumo/compare/v0.35.0...v0.35.1) - 2026-12-19
+- fix(rds): return AWS wire error codes and finish DB subnet group integration by @sivchari in https://github.com/sivchari/kumo/pull/1095
+- feat(rds): add DB parameter groups by @sivchari in https://github.com/sivchari/kumo/pull/1098
+- feat(iam): add groups, group policies and policy versions by @sivchari in https://github.com/sivchari/kumo/pull/1101
+- feat(kms): add key rotation toggles, data key helpers and re-encrypt by @sivchari in https://github.com/sivchari/kumo/pull/1099
+- feat(sns): add ConfirmSubscription and PublishBatch by @sivchari in https://github.com/sivchari/kumo/pull/1100
+- feat(ec2): add DescribeImages and DescribeSecurityGroupRules by @sivchari in https://github.com/sivchari/kumo/pull/1102
+- fix(documentdb): return AWS wire error codes by @sivchari in https://github.com/sivchari/kumo/pull/1103
+- fix(rds): return MissingParameter for missing required parameters by @sivchari in https://github.com/sivchari/kumo/pull/1104
+- fix(iam): URL-encode policy documents in responses by @sivchari in https://github.com/sivchari/kumo/pull/1105
+- fix(kms): return AWS ciphertext errors from Decrypt by @sivchari in https://github.com/sivchari/kumo/pull/1106
+- fix(sns): publish follow-ups for numeric strings, FIFO sequence numbers, validation and a data race by @sivchari in https://github.com/sivchari/kumo/pull/1107
+- fix(ec2): fix security group revoke, default egress, data race and missing parameter errors by @sivchari in https://github.com/sivchari/kumo/pull/1108
+- feat(s3control): tag S3 buckets through ListTagsForResource, TagResource and UntagResource by @sivchari in https://github.com/sivchari/kumo/pull/1116
+- fix(kms): return MultiRegionConfiguration for multi-Region keys by @sivchari in https://github.com/sivchari/kumo/pull/1117
+- fix(ec2): scope security group names to their VPC by @sivchari in https://github.com/sivchari/kumo/pull/1118
+- test(terraform): resolve the provider account ID through STS by @sivchari in https://github.com/sivchari/kumo/pull/1114
+
 ## [v0.35.0](https://github.com/sivchari/kumo/compare/v0.34.0...v0.35.0) - 2026-12-18
 - fix(s3): stop DELETE ?tagging / ?cors and PUT ?acl falling through by @sivchari in https://github.com/sivchari/kumo/pull/1090
 - feat(ec2): add DescribeRegions and DescribeAvailabilityZones by @sivchari in https://github.com/sivchari/kumo/pull/1091
