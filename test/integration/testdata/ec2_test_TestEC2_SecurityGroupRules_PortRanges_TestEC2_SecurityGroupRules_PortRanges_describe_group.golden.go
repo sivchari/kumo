@@ -3,7 +3,7 @@
   "SecurityGroups": [
     {
       "Description": "kumo-test-sgr-port-ranges",
-      "GroupId": "sg-78d86cf9-6bb8-429",
+      "GroupId": "sg-52d3b14f-ea61-48a",
       "GroupName": "kumo-test-sgr-port-ranges",
       "IpPermissions": [
         {
@@ -105,7 +105,22 @@
           "UserIdGroupPairs": []
         }
       ],
-      "IpPermissionsEgress": [],
+      "IpPermissionsEgress": [
+        {
+          "FromPort": null,
+          "IpProtocol": "-1",
+          "IpRanges": [
+            {
+              "CidrIp": "0.0.0.0/0",
+              "Description": null
+            }
+          ],
+          "Ipv6Ranges": [],
+          "PrefixListIds": [],
+          "ToPort": null,
+          "UserIdGroupPairs": []
+        }
+      ],
       "OwnerId": "000000000000",
       "SecurityGroupArn": null,
       "Tags": [],

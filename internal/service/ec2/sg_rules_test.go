@@ -114,6 +114,72 @@ func newRuleTestStore(t *testing.T) (*MemoryStorage, *SecurityGroup, *SecurityGr
 	return store, web, db
 }
 
+// withoutDefaultEgress drops the allow-all egress rule every new security group
+// carries, so a test can count the rules it authorized itself.
+func withoutDefaultEgress(rules []*SecurityGroupRule) []*SecurityGroupRule {
+	out := make([]*SecurityGroupRule, 0, len(rules))
+
+	for _, r := range rules {
+		if r.IsEgress && r.IPProtocol == protocolAll && r.CidrIPv4 == cidrAllIPv4 {
+			continue
+		}
+
+		out = append(out, r)
+	}
+
+	return out
+}
+
+// TestCreateSecurityGroup_DefaultEgressRule checks that a new group carries the
+// allow-all egress rule AWS adds, under its own rule ID, in both views.
+func TestCreateSecurityGroup_DefaultEgressRule(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage()
+
+	sg, err := store.CreateSecurityGroup(t.Context(), &CreateSecurityGroupRequest{GroupName: "default-egress", GroupDescription: "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rules, err := store.DescribeSecurityGroupRules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rules) != 1 {
+		t.Fatalf("a new group has %d rules, want only the default egress rule", len(rules))
+	}
+
+	got := rules[0]
+	want := SecurityGroupRule{
+		RuleID: got.RuleID, ARN: got.ARN, GroupID: sg.GroupID, GroupOwnerID: defaultAccountID, IsEgress: true,
+		IPProtocol: protocolAll, FromPort: allPorts, ToPort: allPorts, CidrIPv4: cidrAllIPv4,
+	}
+
+	if !strings.HasPrefix(got.RuleID, securityGroupRuleIDPrefix) || !reflect.DeepEqual(*got, want) {
+		t.Errorf("default egress rule = %+v, want %+v", *got, want)
+	}
+
+	groups, err := store.DescribeSecurityGroups(t.Context(), []string{sg.GroupID}, nil)
+	if err != nil || len(groups) != 1 {
+		t.Fatalf("DescribeSecurityGroups = %v, %v", groups, err)
+	}
+
+	if len(groups[0].IngressRules) != 0 || len(groups[0].EgressRules) != 1 || groups[0].EgressRules[0].IPRanges[0].RuleID != got.RuleID {
+		t.Errorf("group rules = ingress %+v, egress %+v", groups[0].IngressRules, groups[0].EgressRules)
+	}
+
+	// Revoking the exact default rule, as Terraform's aws_security_group does,
+	// leaves the group with no egress.
+	revoked, err := store.RevokeSecurityGroupRules(t.Context(), sg.GroupID, "", true, []IPPermission{{
+		IPProtocol: protocolAll, FromPort: 0, ToPort: 0, IPRanges: []IPRange{{CidrIP: cidrAllIPv4}},
+	}}, nil)
+	if err != nil || len(revoked) != 1 || revoked[0].RuleID != got.RuleID {
+		t.Fatalf("revoke of default egress = %v, %v", revoked, err)
+	}
+}
+
 func TestAuthorizeSecurityGroupRules_OneRulePerSource(t *testing.T) {
 	t.Parallel()
 
@@ -221,7 +287,7 @@ func TestAuthorizeSecurityGroupRules_Atomic(t *testing.T) {
 	}
 
 	all, _ := store.DescribeSecurityGroupRules(t.Context())
-	if len(all) != 0 {
+	if all = withoutDefaultEgress(all); len(all) != 0 {
 		t.Errorf("%d rules stored by a rejected request", len(all))
 	}
 }
@@ -296,7 +362,7 @@ func TestRevokeSecurityGroupRules_ByPropertiesAndID(t *testing.T) {
 	}
 
 	left, _ := store.DescribeSecurityGroupRules(ctx)
-	if len(left) != 1 || left[0].RuleID != created[0].RuleID {
+	if left = withoutDefaultEgress(left); len(left) != 1 || left[0].RuleID != created[0].RuleID {
 		t.Errorf("rules left = %v, want only %s", left, created[0].RuleID)
 	}
 
@@ -339,6 +405,8 @@ func TestSecurityGroupRules_StableAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	rules = withoutDefaultEgress(rules)
 
 	if len(rules) != 1 || rules[0].RuleID != created[0].RuleID || !rules[0].IsEgress ||
 		rules[0].Description != "d" || len(rules[0].Tags) != 1 || rules[0].Tags[0].Value != "kept" {

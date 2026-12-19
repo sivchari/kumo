@@ -14,7 +14,6 @@ const (
 	formKeyToPort1        = "IpPermissions.1.ToPort"
 	cidrSeventeenSlash12  = "172.16.0.0/12"
 	filterBogus           = "bogus"
-	cidrAllIPv4           = "0.0.0.0/0"
 	cidrTenSlash8         = "10.0.0.0/8"
 	protocolTCP           = "tcp"
 )

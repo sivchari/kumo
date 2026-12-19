@@ -486,7 +486,7 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 		Description:  req.GroupDescription,
 		VpcID:        req.VpcID,
 		IngressRules: []IPPermission{},
-		EgressRules:  []IPPermission{},
+		EgressRules:  []IPPermission{defaultEgressPermission()},
 	}
 
 	m.SecurityGroups[sg.GroupID] = sg

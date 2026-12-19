@@ -24,6 +24,9 @@ const (
 	protocolAll = "-1"
 	allPorts    = -1
 
+	// cidrAllIPv4 is the IPv4 range that matches every address.
+	cidrAllIPv4 = "0.0.0.0/0"
+
 	// Page size bounds of DescribeSecurityGroupRules (EC2 API reference).
 	minSecurityGroupRulesMaxResults = 5
 	maxSecurityGroupRulesMaxResults = 1000
@@ -301,6 +304,18 @@ func (sg *SecurityGroup) rulesOf(egress bool) *[]IPPermission {
 	}
 
 	return &sg.IngressRules
+}
+
+// defaultEgressPermission returns the rule that allows all outbound traffic,
+// which AWS adds to every security group it creates. Clients that want the
+// group closed revoke it, as Terraform's aws_security_group does.
+func defaultEgressPermission() IPPermission {
+	return IPPermission{
+		IPProtocol: protocolAll,
+		FromPort:   allPorts,
+		ToPort:     allPorts,
+		IPRanges:   []IPRange{{CidrIP: cidrAllIPv4, RuleMeta: RuleMeta{RuleID: newRuleID()}}},
+	}
 }
 
 // newRuleID returns a fresh security group rule ID.
