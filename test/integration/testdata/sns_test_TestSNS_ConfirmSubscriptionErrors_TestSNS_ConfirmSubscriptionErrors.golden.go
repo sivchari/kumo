@@ -19,6 +19,11 @@
     "HTTPStatus": 400,
     "Message": "Invalid parameter: Token"
   },
+  "token_of_other_topic": {
+    "Code": "InvalidParameter",
+    "HTTPStatus": 400,
+    "Message": "Invalid parameter: Token"
+  },
   "unknown_topic": {
     "Code": "NotFound",
     "HTTPStatus": 404,

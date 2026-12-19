@@ -3,18 +3,18 @@
   "Successful": [
     {
       "Id": "a",
-      "MessageId": "801433b3-2e7c-47bd-addb-59ba54e7e6fe",
-      "SequenceNumber": null
+      "MessageId": "09312bb2-bafc-4eb4-aa54-924b442bc3ba",
+      "SequenceNumber": "10000000000000000000"
     },
     {
       "Id": "b",
-      "MessageId": "add59be2-749d-4140-8d62-1539caf356fa",
-      "SequenceNumber": null
+      "MessageId": "5d9aadf0-3a47-428d-b91f-91100d79dc52",
+      "SequenceNumber": "10000000000000000001"
     },
     {
       "Id": "c",
-      "MessageId": "4a3cf2bf-d090-4053-901e-191cf547b03c",
-      "SequenceNumber": null
+      "MessageId": "4c514f12-fc4d-4467-a22a-851459377148",
+      "SequenceNumber": "10000000000000000002"
     }
   ],
   "ResultMetadata": {}

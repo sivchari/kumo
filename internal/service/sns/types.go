@@ -17,6 +17,9 @@ type Topic struct {
 	CreatedTime   time.Time
 	Attributes    map[string]string
 	Subscriptions map[string]*Subscription
+
+	// LastSequence counts the FIFO messages published with a sequence number.
+	LastSequence uint64
 }
 
 // Subscription represents an SNS subscription.
@@ -403,8 +406,9 @@ type PublishBatchEntry struct {
 
 // PublishBatchSuccess is an entry PublishBatch published.
 type PublishBatchSuccess struct {
-	ID        string
-	MessageID string
+	ID             string
+	MessageID      string
+	SequenceNumber string
 }
 
 // PublishBatchFailure is an entry PublishBatch refused.
@@ -485,8 +489,9 @@ type XMLPublishBatchSuccessList struct {
 
 // XMLPublishBatchSuccess is a published entry.
 type XMLPublishBatchSuccess struct {
-	ID        string `xml:"Id"`
-	MessageID string `xml:"MessageId"`
+	ID             string `xml:"Id"`
+	MessageID      string `xml:"MessageId"`
+	SequenceNumber string `xml:"SequenceNumber,omitempty"`
 }
 
 // XMLPublishBatchFailureList wraps the refused entries.
