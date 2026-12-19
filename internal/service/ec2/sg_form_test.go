@@ -4,15 +4,19 @@ import "testing"
 
 // Security group rule literals shared across this file and sg_revoke_test.go.
 const (
-	formKeyIPProtocol1   = "IpPermissions.1.IpProtocol"
-	formKeyCidrIP1       = "IpPermissions.1.IpRanges.1.CidrIp"
-	formKeyFromPort1     = "IpPermissions.1.FromPort"
-	formKeyToPort1       = "IpPermissions.1.ToPort"
-	cidrSeventeenSlash12 = "172.16.0.0/12"
-	filterBogus          = "bogus"
-	cidrAllIPv4          = "0.0.0.0/0"
-	cidrTenSlash8        = "10.0.0.0/8"
-	protocolTCP          = "tcp"
+	formKeyIPProtocol1    = "IpPermissions.1.IpProtocol"
+	formKeyIPProtocol2    = "IpPermissions.2.IpProtocol"
+	formKeyFlatCidrIP     = "CidrIp"
+	formKeyFlatIPProtocol = "IpProtocol"
+	descSSH               = "ssh"
+	formKeyCidrIP1        = "IpPermissions.1.IpRanges.1.CidrIp"
+	formKeyFromPort1      = "IpPermissions.1.FromPort"
+	formKeyToPort1        = "IpPermissions.1.ToPort"
+	cidrSeventeenSlash12  = "172.16.0.0/12"
+	filterBogus           = "bogus"
+	cidrAllIPv4           = "0.0.0.0/0"
+	cidrTenSlash8         = "10.0.0.0/8"
+	protocolTCP           = "tcp"
 )
 
 // TestParseIPPermissionsFromForm covers the AWS Query wire shape for
@@ -27,7 +31,7 @@ func TestParseIPPermissionsFromForm(t *testing.T) {
 		formKeyFromPort1:                    {"22"},
 		formKeyToPort1:                      {"22"},
 		formKeyCidrIP1:                      {cidrAllIPv4},
-		"IpPermissions.2.IpProtocol":        {"-1"},
+		formKeyIPProtocol2:                  {"-1"},
 		"IpPermissions.2.FromPort":          {"0"},
 		"IpPermissions.2.ToPort":            {"0"},
 		"IpPermissions.2.IpRanges.1.CidrIp": {cidrTenSlash8},
@@ -58,7 +62,7 @@ func TestParseIPPermissionsFromForm(t *testing.T) {
 // position.
 func TestParseIPPermissionsFromForm_OutOfOrder(t *testing.T) {
 	form := map[string][]string{
-		"IpPermissions.2.IpProtocol":        {"udp"},
+		formKeyIPProtocol2:                  {"udp"},
 		"IpPermissions.2.IpRanges.1.CidrIp": {cidrTenSlash8},
 		formKeyIPProtocol1:                  {protocolTCP},
 		formKeyCidrIP1:                      {cidrAllIPv4},

@@ -365,13 +365,7 @@ func flatPermissionFromForm(form url.Values) (IPPermission, bool) {
 
 	p := IPPermission{IPProtocol: protocol}
 
-	if v, err := strconv.Atoi(form.Get("FromPort")); err == nil {
-		p.FromPort = v
-	}
-
-	if v, err := strconv.Atoi(form.Get("ToPort")); err == nil {
-		p.ToPort = v
-	}
+	p.setPorts(form["FromPort"], form["ToPort"])
 
 	if cidr != "" {
 		p.IPRanges = []IPRange{{CidrIP: cidr}}
@@ -491,13 +485,7 @@ func applyIPPermissionFormEntry(byIdx map[int]*permissionForm, key string, value
 func (f *permissionForm) permission() IPPermission {
 	p := IPPermission{IPProtocol: f.scalars["IpProtocol"]}
 
-	if v, err := strconv.Atoi(f.scalars["FromPort"]); err == nil {
-		p.FromPort = v
-	}
-
-	if v, err := strconv.Atoi(f.scalars["ToPort"]); err == nil {
-		p.ToPort = v
-	}
+	p.setPorts(f.scalarValues("FromPort"), f.scalarValues("ToPort"))
 
 	for _, e := range f.entries("IpRanges") {
 		p.IPRanges = append(p.IPRanges, IPRange{CidrIP: e["CidrIp"], Description: e["Description"]})
@@ -522,6 +510,17 @@ func (f *permissionForm) permission() IPPermission {
 	}
 
 	return p
+}
+
+// scalarValues returns the value of a scalar member, or nil when the request
+// left it out.
+func (f *permissionForm) scalarValues(member string) []string {
+	v, ok := f.scalars[member]
+	if !ok {
+		return nil
+	}
+
+	return []string{v}
 }
 
 // entries returns the members of each entry of a source list, ordered by M.
