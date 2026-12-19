@@ -5,6 +5,9 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -196,7 +199,7 @@ func TestEC2_AuthorizeSecurityGroupIngress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), ingressResult)
+	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).Assert(t.Name(), ingressResult)
 }
 
 func TestEC2_CreateAndDeleteKeyPair(t *testing.T) {
@@ -1062,4 +1065,570 @@ func TestEC2_DescribeRegions_UnknownRegion(t *testing.T) {
 		RegionNames: []string{"xx-nowhere-1"},
 	})
 	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+}
+
+func TestEC2_DescribeImages(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	all, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_all", all)
+
+	// data "aws_ami" with owners = ["amazon"] and a name wildcard.
+	amazon, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{
+		Owners: []string{"amazon"},
+		Filters: []types.Filter{
+			{Name: aws.String("name"), Values: []string{"al2023-ami-2023.*-x86_64"}},
+			{Name: aws.String("virtualization-type"), Values: []string{"hvm"}},
+			{Name: aws.String("root-device-type"), Values: []string{"ebs"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_amazon_al2023", amazon)
+
+	ubuntu, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{
+		Owners: []string{"099720109477"},
+		Filters: []types.Filter{
+			{Name: aws.String("architecture"), Values: []string{"arm64"}},
+			{Name: aws.String("name"), Values: []string{"ubuntu/images/hvm-ssd*/ubuntu-*-24.04-arm64-server-????????"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_ubuntu_arm64", ubuntu)
+
+	byID, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{
+		ImageIds: []string{"ami-0a1b2c3d4e5f60003"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_by_id", byID)
+
+	counts := []struct {
+		name  string
+		input ec2.DescribeImagesInput
+		want  int
+	}{
+		{"owner alias", ec2.DescribeImagesInput{Owners: []string{"amazon"}}, 3},
+		{"owner-alias filter", ec2.DescribeImagesInput{Filters: []types.Filter{{Name: aws.String("owner-alias"), Values: []string{"amazon"}}}}, 3},
+		{"owner-id filter", ec2.DescribeImagesInput{Filters: []types.Filter{{Name: aws.String("owner-id"), Values: []string{"099720109477"}}}}, 4},
+		{"self owns none", ec2.DescribeImagesInput{Owners: []string{"self"}}, 0},
+		{"marketplace has none", ec2.DescribeImagesInput{Owners: []string{"aws-marketplace"}}, 0},
+		{"executable by all", ec2.DescribeImagesInput{ExecutableUsers: []string{"all"}}, len(all.Images)},
+		{"state available", ec2.DescribeImagesInput{Filters: []types.Filter{{Name: aws.String("state"), Values: []string{"available"}}}}, len(all.Images)},
+		{"state pending", ec2.DescribeImagesInput{Filters: []types.Filter{{Name: aws.String("state"), Values: []string{"pending"}}}}, 0},
+		{"image-id OR", ec2.DescribeImagesInput{Filters: []types.Filter{{Name: aws.String("image-id"), Values: []string{"ami-0a1b2c3d4e5f60001", "ami-0a1b2c3d4e5f60002"}}}}, 2},
+		{"tag filter matches nothing", ec2.DescribeImagesInput{Filters: []types.Filter{{Name: aws.String("tag:Env"), Values: []string{"prod"}}}}, 0},
+		{"filters are ANDed", ec2.DescribeImagesInput{Filters: []types.Filter{
+			{Name: aws.String("architecture"), Values: []string{"x86_64"}},
+			{Name: aws.String("owner-alias"), Values: []string{"amazon"}},
+		}}, 2},
+	}
+	for _, tc := range counts {
+		got, err := client.DescribeImages(ctx, &tc.input)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+
+		if len(got.Images) != tc.want {
+			t.Errorf("%s: got %d images, want %d", tc.name, len(got.Images), tc.want)
+		}
+	}
+}
+
+func TestEC2_DescribeImages_Pagination(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	var (
+		ids   []string
+		token *string
+		pages int
+	)
+
+	for {
+		out, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{MaxResults: aws.Int32(3), NextToken: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		pages++
+
+		for _, img := range out.Images {
+			ids = append(ids, aws.ToString(img.ImageId))
+		}
+
+		if out.NextToken == nil {
+			break
+		}
+
+		token = out.NextToken
+	}
+
+	if pages != 3 || len(ids) != 7 {
+		t.Errorf("got %d pages and %d images, want 3 pages and 7 images", pages, len(ids))
+	}
+
+	if !sort.StringsAreSorted(ids) {
+		t.Errorf("images are not paged in image ID order: %v", ids)
+	}
+}
+
+func TestEC2_DescribeImages_Errors(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	_, err := client.DescribeImages(ctx, &ec2.DescribeImagesInput{ImageIds: []string{"not-an-ami"}})
+	golden.New(t).Assert(t.Name()+"_malformed_id", asEC2APIError(t, err))
+
+	_, err = client.DescribeImages(ctx, &ec2.DescribeImagesInput{ImageIds: []string{"ami-0123456789abcdef0"}})
+	golden.New(t).Assert(t.Name()+"_unknown_id", asEC2APIError(t, err))
+
+	_, err = client.DescribeImages(ctx, &ec2.DescribeImagesInput{
+		ImageIds: []string{"ami-0a1b2c3d4e5f60001", "ami-0123456789abcdef0", "ami-0123456789abcdef1"},
+	})
+	golden.New(t).Assert(t.Name()+"_unknown_ids", asEC2APIError(t, err))
+
+	_, err = client.DescribeImages(ctx, &ec2.DescribeImagesInput{
+		Filters: []types.Filter{{Name: aws.String("bogus"), Values: []string{"x"}}},
+	})
+	golden.New(t).Assert(t.Name()+"_unknown_filter", asEC2APIError(t, err))
+
+	_, err = client.DescribeImages(ctx, &ec2.DescribeImagesInput{Owners: []string{"someone"}})
+	golden.New(t).Assert(t.Name()+"_malformed_owner", asEC2APIError(t, err))
+
+	_, err = client.DescribeImages(ctx, &ec2.DescribeImagesInput{ExecutableUsers: []string{"someone"}})
+	golden.New(t).Assert(t.Name()+"_malformed_executable_user", asEC2APIError(t, err))
+
+	_, err = client.DescribeImages(ctx, &ec2.DescribeImagesInput{NextToken: aws.String("!!not-a-token!!")})
+	golden.New(t).Assert(t.Name()+"_bad_token", asEC2APIError(t, err))
+}
+
+// newTestSecurityGroup creates a security group that is deleted when the test
+// ends and returns its ID.
+func newTestSecurityGroup(t *testing.T, client *ec2.Client, name string) string {
+	t.Helper()
+
+	out, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName:   aws.String(name),
+		Description: aws.String(name),
+	})
+	if err != nil {
+		t.Fatalf("failed to create security group %s: %v", name, err)
+	}
+
+	id := aws.ToString(out.GroupId)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: aws.String(id)})
+	})
+
+	return id
+}
+
+// sortSecurityGroupRules orders rules by their content. Rule IDs are random,
+// so the order DescribeSecurityGroupRules reports them in is not stable
+// enough for a golden file.
+func sortSecurityGroupRules(rules []types.SecurityGroupRule) {
+	key := func(r types.SecurityGroupRule) string {
+		return fmt.Sprintf("%t|%s|%d|%s|%s|%s",
+			aws.ToBool(r.IsEgress), aws.ToString(r.IpProtocol), aws.ToInt32(r.FromPort),
+			aws.ToString(r.CidrIpv4), aws.ToString(r.CidrIpv6), aws.ToString(r.Description))
+	}
+
+	sort.Slice(rules, func(i, j int) bool { return key(rules[i]) < key(rules[j]) })
+}
+
+func ruleIDs(rules []types.SecurityGroupRule) []string {
+	ids := make([]string, 0, len(rules))
+	for _, r := range rules {
+		ids = append(ids, aws.ToString(r.SecurityGroupRuleId))
+	}
+
+	sort.Strings(ids)
+
+	return ids
+}
+
+func TestEC2_SecurityGroupRules(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	web := newTestSecurityGroup(t, client, "kumo-test-sgr-web")
+	db := newTestSecurityGroup(t, client, "kumo-test-sgr-db")
+
+	ignore := golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")
+
+	ingress, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(web),
+		IpPermissions: []types.IpPermission{
+			{
+				IpProtocol: aws.String("tcp"),
+				FromPort:   aws.Int32(443),
+				ToPort:     aws.Int32(443),
+				IpRanges:   []types.IpRange{{CidrIp: aws.String("10.1.2.3/8"), Description: aws.String("HTTPS from private")}},
+				Ipv6Ranges: []types.Ipv6Range{{CidrIpv6: aws.String("2001:db8::/32"), Description: aws.String("HTTPS over IPv6")}},
+			},
+			{
+				IpProtocol:       aws.String("tcp"),
+				FromPort:         aws.Int32(5432),
+				ToPort:           aws.Int32(5432),
+				UserIdGroupPairs: []types.UserIdGroupPair{{GroupId: aws.String(db), Description: aws.String("PostgreSQL from db")}},
+			},
+		},
+		TagSpecifications: []types.TagSpecification{{
+			ResourceType: types.ResourceTypeSecurityGroupRule,
+			Tags:         []types.Tag{{Key: aws.String("Name"), Value: aws.String("kumo-test-sgr")}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ingress.SecurityGroupRules) != 3 {
+		t.Fatalf("authorize returned %d rules, want one per source (3)", len(ingress.SecurityGroupRules))
+	}
+
+	for _, r := range ingress.SecurityGroupRules {
+		if !strings.HasPrefix(aws.ToString(r.SecurityGroupRuleId), "sgr-") {
+			t.Errorf("rule ID %q does not start with sgr-", aws.ToString(r.SecurityGroupRuleId))
+		}
+
+		if aws.ToString(r.GroupId) != web {
+			t.Errorf("rule group %q, want %q", aws.ToString(r.GroupId), web)
+		}
+	}
+
+	if got := aws.ToString(ingress.SecurityGroupRules[2].ReferencedGroupInfo.GroupId); got != db {
+		t.Errorf("referenced group %q, want %q", got, db)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_authorize_ingress", ingress)
+
+	egress, err := client.AuthorizeSecurityGroupEgress(ctx, &ec2.AuthorizeSecurityGroupEgressInput{
+		GroupId: aws.String(web),
+		IpPermissions: []types.IpPermission{
+			{
+				IpProtocol: aws.String("udp"),
+				FromPort:   aws.Int32(53),
+				ToPort:     aws.Int32(53),
+				IpRanges:   []types.IpRange{{CidrIp: aws.String("10.0.0.0/16")}},
+			},
+			{
+				IpProtocol: aws.String("-1"),
+				IpRanges:   []types.IpRange{{CidrIp: aws.String("0.0.0.0/0"), Description: aws.String("everything")}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_authorize_egress", egress)
+
+	byGroup, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{web}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(byGroup.SecurityGroupRules) != 5 {
+		t.Fatalf("group-id filter returned %d rules, want 5", len(byGroup.SecurityGroupRules))
+	}
+
+	// Rule IDs are stable: the same rules come back under the same IDs.
+	again, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{web}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := strings.Join(ruleIDs(again.SecurityGroupRules), ","), strings.Join(ruleIDs(byGroup.SecurityGroupRules), ","); got != want {
+		t.Errorf("rule IDs changed between calls: %s != %s", got, want)
+	}
+
+	var authorized []types.SecurityGroupRule
+
+	authorized = append(authorized, ingress.SecurityGroupRules...)
+	authorized = append(authorized, egress.SecurityGroupRules...)
+
+	if got, want := strings.Join(ruleIDs(authorized), ","), strings.Join(ruleIDs(byGroup.SecurityGroupRules), ","); got != want {
+		t.Errorf("described rule IDs %s != authorized rule IDs %s", got, want)
+	}
+
+	sortSecurityGroupRules(byGroup.SecurityGroupRules)
+	golden.New(t, ignore).Assert(t.Name()+"_describe_by_group", byGroup)
+
+	// The rule view and the group view agree.
+	groups, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{web}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("GroupId", "ResultMetadata")).Assert(t.Name()+"_describe_group", groups)
+
+	ingressIDs := ruleIDs(ingress.SecurityGroupRules)
+
+	byID, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{SecurityGroupRuleIds: ingressIDs[:2]})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := ruleIDs(byID.SecurityGroupRules); strings.Join(got, ",") != strings.Join(ingressIDs[:2], ",") {
+		t.Errorf("SecurityGroupRuleIds returned %v, want %v", got, ingressIDs[:2])
+	}
+
+	byTag, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{
+			{Name: aws.String("tag:Name"), Values: []string{"kumo-test-sgr"}},
+			{Name: aws.String("group-id"), Values: []string{web}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := strings.Join(ruleIDs(byTag.SecurityGroupRules), ","); got != strings.Join(ingressIDs, ",") {
+		t.Errorf("tag:Name filter returned %s, want the three ingress rules %s", got, strings.Join(ingressIDs, ","))
+	}
+
+	// Tags added later are visible through the rule and through DescribeTags.
+	egressID := aws.ToString(egress.SecurityGroupRules[0].SecurityGroupRuleId)
+
+	if _, err := client.CreateTags(ctx, &ec2.CreateTagsInput{
+		Resources: []string{egressID},
+		Tags:      []types.Tag{{Key: aws.String("Tier"), Value: aws.String("dns")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tagged, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("tag:Tier"), Values: []string{"dns"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(tagged.SecurityGroupRules) != 1 || aws.ToString(tagged.SecurityGroupRules[0].SecurityGroupRuleId) != egressID {
+		t.Errorf("tag:Tier filter returned %v, want only %s", ruleIDs(tagged.SecurityGroupRules), egressID)
+	}
+
+	tags, err := client.DescribeTags(ctx, &ec2.DescribeTagsInput{
+		Filters: []types.Filter{{Name: aws.String("resource-id"), Values: []string{egressID}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(tags.Tags) != 1 || tags.Tags[0].ResourceType != types.ResourceTypeSecurityGroupRule {
+		t.Errorf("DescribeTags returned %+v, want one security-group-rule tag", tags.Tags)
+	}
+
+	// Revoke by rule ID, which is how aws_vpc_security_group_ingress_rule
+	// deletes a rule.
+	v6ID := aws.ToString(ingress.SecurityGroupRules[1].SecurityGroupRuleId)
+
+	revoked, err := client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId:              aws.String(web),
+		SecurityGroupRuleIds: []string{v6ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_revoke_by_id", revoked)
+
+	// Revoke by properties.
+	revokedByProps, err := client.RevokeSecurityGroupEgress(ctx, &ec2.RevokeSecurityGroupEgressInput{
+		GroupId: aws.String(web),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol: aws.String("udp"),
+			FromPort:   aws.Int32(53),
+			ToPort:     aws.Int32(53),
+			IpRanges:   []types.IpRange{{CidrIp: aws.String("10.0.0.0/16")}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_revoke_by_properties", revokedByProps)
+
+	left, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{web}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(left.SecurityGroupRules) != 3 {
+		t.Errorf("%d rules left after two revokes, want 3", len(left.SecurityGroupRules))
+	}
+
+	// A rule is gone for good once revoked.
+	_, err = client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{SecurityGroupRuleIds: []string{v6ID}})
+	if apiErr := asEC2APIError(t, err); apiErr.Code != "InvalidSecurityGroupRuleId.NotFound" {
+		t.Errorf("describing a revoked rule returned %v", apiErr)
+	}
+}
+
+func TestEC2_SecurityGroupRules_Pagination(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	group := newTestSecurityGroup(t, client, "kumo-test-sgr-pages")
+
+	for port := range int32(7) {
+		_, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+			GroupId: aws.String(group),
+			IpPermissions: []types.IpPermission{{
+				IpProtocol: aws.String("tcp"),
+				FromPort:   aws.Int32(8000 + port),
+				ToPort:     aws.Int32(8000 + port),
+				IpRanges:   []types.IpRange{{CidrIp: aws.String("10.9.0.0/16")}},
+			}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	paginator := ec2.NewDescribeSecurityGroupRulesPaginator(client, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{group}}},
+	}, func(o *ec2.DescribeSecurityGroupRulesPaginatorOptions) { o.Limit = 5 })
+
+	var sizes []int
+
+	seen := make(map[string]bool)
+
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		sizes = append(sizes, len(page.SecurityGroupRules))
+
+		for _, id := range ruleIDs(page.SecurityGroupRules) {
+			if seen[id] {
+				t.Errorf("rule %s returned on two pages", id)
+			}
+
+			seen[id] = true
+		}
+	}
+
+	if fmt.Sprint(sizes) != "[5 2]" || len(seen) != 7 {
+		t.Errorf("page sizes %v and %d rules, want [5 2] and 7", sizes, len(seen))
+	}
+}
+
+func TestEC2_SecurityGroupRules_Errors(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	group := newTestSecurityGroup(t, client, "kumo-test-sgr-errors")
+	other := newTestSecurityGroup(t, client, "kumo-test-sgr-errors-other")
+
+	permission := []types.IpPermission{{
+		IpProtocol: aws.String("tcp"),
+		FromPort:   aws.Int32(22),
+		ToPort:     aws.Int32(22),
+		IpRanges:   []types.IpRange{{CidrIp: aws.String("192.168.0.0/16")}},
+	}}
+
+	out, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group), IpPermissions: permission,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The same rule, written with host bits that canonicalize to the stored CIDR.
+	_, err = client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol: aws.String("tcp"),
+			FromPort:   aws.Int32(22),
+			ToPort:     aws.Int32(22),
+			IpRanges:   []types.IpRange{{CidrIp: aws.String("192.168.7.9/16")}},
+		}},
+	})
+	golden.New(t).Assert(t.Name()+"_duplicate", asEC2APIError(t, err))
+
+	_, err = client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String("sg-0123456789abcdef0"), IpPermissions: permission,
+	})
+	golden.New(t).Assert(t.Name()+"_unknown_group", asEC2APIError(t, err))
+
+	_, err = client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol: aws.String("tcp"),
+			FromPort:   aws.Int32(22),
+			ToPort:     aws.Int32(22),
+			IpRanges:   []types.IpRange{{CidrIp: aws.String("10.0.0.0/33")}},
+		}},
+	})
+	golden.New(t).Assert(t.Name()+"_malformed_cidr", asEC2APIError(t, err))
+
+	_, err = client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol:       aws.String("tcp"),
+			FromPort:         aws.Int32(22),
+			ToPort:           aws.Int32(22),
+			UserIdGroupPairs: []types.UserIdGroupPair{{GroupId: aws.String("sg-0123456789abcdef0")}},
+		}},
+	})
+	golden.New(t).Assert(t.Name()+"_unknown_referenced_group", asEC2APIError(t, err))
+
+	_, err = client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		SecurityGroupRuleIds: []string{"sgr-0123456789abcdef0"},
+	})
+	golden.New(t).Assert(t.Name()+"_describe_unknown_rule", asEC2APIError(t, err))
+
+	_, err = client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("bogus"), Values: []string{"x"}}},
+	})
+	golden.New(t).Assert(t.Name()+"_unknown_filter", asEC2APIError(t, err))
+
+	_, err = client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{MaxResults: aws.Int32(2)})
+	golden.New(t).Assert(t.Name()+"_max_results_below_minimum", asEC2APIError(t, err))
+
+	_, err = client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId:              aws.String(group),
+		SecurityGroupRuleIds: []string{"sgr-0123456789abcdef0"},
+	})
+	golden.New(t).Assert(t.Name()+"_revoke_unknown_rule", asEC2APIError(t, err))
+
+	// A rule of another group cannot be revoked through this one.
+	_, err = client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId:              aws.String(other),
+		SecurityGroupRuleIds: []string{aws.ToString(out.SecurityGroupRules[0].SecurityGroupRuleId)},
+	})
+	if apiErr := asEC2APIError(t, err); apiErr.Code != "InvalidSecurityGroupRuleId.NotFound" {
+		t.Errorf("revoking another group's rule returned %v", apiErr)
+	}
+
+	// A rule of the other direction cannot be revoked through this one either.
+	_, err = client.RevokeSecurityGroupEgress(ctx, &ec2.RevokeSecurityGroupEgressInput{
+		GroupId:              aws.String(group),
+		SecurityGroupRuleIds: []string{aws.ToString(out.SecurityGroupRules[0].SecurityGroupRuleId)},
+	})
+	if apiErr := asEC2APIError(t, err); apiErr.Code != "InvalidSecurityGroupRuleId.NotFound" {
+		t.Errorf("revoking an ingress rule as egress returned %v", apiErr)
+	}
+
+	_, err = client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId:              aws.String(group),
+		SecurityGroupRuleIds: []string{aws.ToString(out.SecurityGroupRules[0].SecurityGroupRuleId)},
+		IpPermissions:        permission,
+	})
+	golden.New(t).Assert(t.Name()+"_revoke_ids_and_permissions", asEC2APIError(t, err))
 }
