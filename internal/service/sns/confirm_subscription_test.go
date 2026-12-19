@@ -30,12 +30,12 @@ func newConfirmFixture(t *testing.T) (store *MemoryStorage, topicA, topicB strin
 	return store, a.ARN, b.ARN, sub
 }
 
-func TestConfirmSubscription_TokenAloneIdentifiesTheSubscription(t *testing.T) {
+func TestConfirmSubscription_ConfirmsOnItsOwnTopic(t *testing.T) {
 	t.Parallel()
 
-	store, _, topicB, sub := newConfirmFixture(t)
+	store, topicA, _, sub := newConfirmFixture(t)
 
-	got, err := store.ConfirmSubscription(t.Context(), topicB, confirmationToken(sub.ARN), false)
+	got, err := store.ConfirmSubscription(t.Context(), topicA, confirmationToken(sub.ARN), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestConfirmSubscription_AuthenticateOnUnsubscribeSticks(t *testing.T) {
 func TestConfirmSubscription_Errors(t *testing.T) {
 	t.Parallel()
 
-	store, topicA, _, sub := newConfirmFixture(t)
+	store, topicA, topicB, sub := newConfirmFixture(t)
 	token := confirmationToken(sub.ARN)
 
 	tests := []struct {
@@ -79,6 +79,7 @@ func TestConfirmSubscription_Errors(t *testing.T) {
 		wantCode string
 	}{
 		{"unknown topic", "arn:aws:sns:us-east-1:000000000000:missing", token, errNotFound},
+		{"token of another topic", topicB, token, errInvalidParameter},
 		{"token that is not hex", topicA, "not-hex", errInvalidParameter},
 		{"token of odd length", topicA, "abc", errInvalidParameter},
 		{"token that is not an ARN", topicA, confirmationToken("not an arn"), errInvalidParameter},
@@ -106,4 +107,38 @@ func TestConfirmSubscription_RemovedSubscription(t *testing.T) {
 
 	_, err := store.ConfirmSubscription(t.Context(), topicA, confirmationToken(sub.ARN), false)
 	expectTopicErrorCode(t, err, errNotFound)
+}
+
+// TestGetSubscription_ReadsWhileConfirming guards the race between reading a
+// subscription for GetSubscriptionAttributes and confirming it.
+func TestGetSubscription_ReadsWhileConfirming(t *testing.T) {
+	t.Parallel()
+
+	store, topicA, _, sub := newConfirmFixture(t)
+	token := confirmationToken(sub.ARN)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for range 100 {
+			if _, err := store.ConfirmSubscription(t.Context(), topicA, token, true); err != nil {
+				t.Error(err)
+
+				return
+			}
+		}
+	}()
+
+	for range 100 {
+		got, err := store.GetSubscription(t.Context(), sub.ARN)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = buildSubscriptionAttributeView(got)
+	}
+
+	<-done
 }

@@ -807,7 +807,6 @@ func TestSNS_ConfirmSubscription(t *testing.T) {
 	ctx := t.Context()
 
 	topicARN := createSNSTestTopic(t, client, "test-confirm-topic", nil)
-	otherARN := createSNSTestTopic(t, client, "test-confirm-other-topic", nil)
 
 	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
 		TopicArn: topicARN,
@@ -825,9 +824,8 @@ func TestSNS_ConfirmSubscription(t *testing.T) {
 	token := snsConfirmationToken(aws.ToString(sub.SubscriptionArn))
 	ignore := golden.WithIgnoreFields("SubscriptionArn", "TopicArn", "ResultMetadata")
 
-	// The token identifies the subscription whichever topic is named.
 	confirmed, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{
-		TopicArn: otherARN,
+		TopicArn: topicARN,
 		Token:    aws.String(token),
 	})
 	if err != nil {
@@ -875,6 +873,7 @@ func TestSNS_ConfirmSubscriptionErrors(t *testing.T) {
 	ctx := t.Context()
 
 	topicARN := createSNSTestTopic(t, client, "test-confirm-errors-topic", nil)
+	otherARN := createSNSTestTopic(t, client, "test-confirm-errors-other-topic", nil)
 
 	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
 		TopicArn: topicARN,
@@ -908,6 +907,7 @@ func TestSNS_ConfirmSubscriptionErrors(t *testing.T) {
 		"unknown_topic":         {TopicArn: aws.String("arn:aws:sns:us-east-1:000000000000:test-confirm-missing"), Token: aws.String(snsConfirmationToken(aws.ToString(live.SubscriptionArn)))},
 		"empty_token":           {TopicArn: topicARN, Token: aws.String("")},
 		"malformed_token":       {TopicArn: topicARN, Token: aws.String("not-a-token")},
+		"token_of_other_topic":  {TopicArn: otherARN, Token: aws.String(snsConfirmationToken(aws.ToString(live.SubscriptionArn)))},
 		"unsubscribed_token":    {TopicArn: topicARN, Token: aws.String(token)},
 		"token_not_an_arn":      {TopicArn: topicARN, Token: aws.String(snsConfirmationToken("not an arn"))},
 		"numeric_looking_token": {TopicArn: topicARN, Token: aws.String("1234")},
@@ -1138,7 +1138,7 @@ func TestSNS_PublishBatchFIFO(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("MessageId", "SequenceNumber", "ResultMetadata")).Assert(t.Name(), out)
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name(), out)
 	golden.New(t).Assert(t.Name()+"_delivered", snsDeliveredFrom(receiveSNSTestMessages(t, queueURL, 3)))
 }
 
@@ -1172,6 +1172,6 @@ func TestSNS_PublishBatchFIFOContentBasedDeduplication(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("MessageId", "SequenceNumber", "ResultMetadata")).Assert(t.Name(), out)
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name(), out)
 	golden.New(t).Assert(t.Name()+"_delivered", snsDeliveredFrom(receiveSNSTestMessages(t, queueURL, 2)))
 }

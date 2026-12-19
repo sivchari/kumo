@@ -1,6 +1,7 @@
 package sns
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -169,4 +170,92 @@ func TestPublishBatch_UnknownTopic(t *testing.T) {
 
 	_, err := store.PublishBatch(t.Context(), "arn:aws:sns:us-east-1:000000000000:missing", batchEntries("a"))
 	expectTopicErrorCode(t, err, errNotFound)
+}
+
+func TestPublishBatch_SequenceNumbersOnFIFOTopics(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+
+	fifo, err := store.CreateTopic(t.Context(), "orders.fifo", map[string]string{attrFifoTopic: attrValueTrue}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	standard, err := store.CreateTopic(t.Context(), "orders", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries := []PublishBatchEntry{
+		{ID: "a", Message: "m", MessageGroupID: "g", MessageDeduplicationID: "d1"},
+		{ID: "b", Message: "m", MessageGroupID: "g", MessageDeduplicationID: "d2"},
+	}
+
+	for range 2 {
+		result, err := store.PublishBatch(t.Context(), fifo.ARN, entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(result.Successful) != 2 {
+			t.Fatalf("Successful = %+v, want 2 entries", result.Successful)
+		}
+
+		entries[0].MessageDeduplicationID += "x"
+		entries[1].MessageDeduplicationID += "x"
+	}
+
+	result, err := store.PublishBatch(t.Context(), fifo.ARN, entries[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := result.Successful[0].SequenceNumber, "10000000000000000004"; got != want {
+		t.Errorf("fifth SequenceNumber = %q, want %q", got, want)
+	}
+
+	plain, err := store.PublishBatch(t.Context(), standard.ARN, batchEntries("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := plain.Successful[0].SequenceNumber; got != "" {
+		t.Errorf("standard topic SequenceNumber = %q, want none", got)
+	}
+}
+
+// deletingPublisher deletes the topic when the first message is delivered.
+type deletingPublisher struct {
+	store    *MemoryStorage
+	topicARN string
+	calls    int
+}
+
+func (d *deletingPublisher) PublishToSQS(ctx context.Context, _, _, _, _ string, _ map[string]MessageAttribute) error {
+	d.calls++
+
+	return d.store.DeleteTopic(ctx, d.topicARN)
+}
+
+func TestPublishBatch_TopicDeletedMidBatch(t *testing.T) {
+	t.Parallel()
+
+	publisher := &deletingPublisher{}
+	store, topicARN := newTopicWithSQSSubscription(t, publisher, nil)
+	publisher.store = store
+	publisher.topicARN = topicARN
+
+	result, err := store.PublishBatch(t.Context(), topicARN, batchEntries("first", "second"))
+	if err != nil {
+		t.Fatalf("PublishBatch() error = %v, want per-entry outcomes", err)
+	}
+
+	if len(result.Successful) != 1 || result.Successful[0].ID != "first" {
+		t.Errorf("Successful = %+v, want only first", result.Successful)
+	}
+
+	if len(result.Failed) != 1 || result.Failed[0].ID != "second" || result.Failed[0].Code != errNotFound {
+		t.Errorf("Failed = %+v, want second as NotFound", result.Failed)
+	}
 }

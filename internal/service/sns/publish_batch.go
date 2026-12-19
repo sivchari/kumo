@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,6 +18,10 @@ import (
 // Limits and error codes of PublishBatch.
 // See https://docs.aws.amazon.com/sns/latest/api/API_PublishBatch.html
 const (
+	// firstSequenceNumber is the sequence number of the first message of a
+	// FIFO topic: 20 digits, as AWS issues them.
+	firstSequenceNumber uint64 = 10_000_000_000_000_000_000
+
 	maxBatchEntries    = 10
 	maxBatchBytes      = 262144
 	maxSubjectLen      = 100
@@ -158,33 +163,83 @@ func (m *MemoryStorage) PublishBatch(ctx context.Context, topicARN string, entri
 	for i := range entries {
 		entry := &entries[i]
 
-		fault := entryFault(entry, fifo)
+		if fault := entryFault(entry, fifo); fault != nil {
+			result.Failed = append(result.Failed, failedEntry(entry.ID, fault))
 
-		if fault == nil {
-			messageID, err := m.Publish(ctx, topicARN, entry.Message, entry.MessageStructure, entry.Subject, entry.MessageGroupID, entry.MessageDeduplicationID, entry.MessageAttributes)
-			if err == nil {
-				result.Successful = append(result.Successful, PublishBatchSuccess{ID: entry.ID, MessageID: messageID})
-
-				continue
-			}
-
-			var tErr *TopicError
-			if !errors.As(err, &tErr) || tErr.Code != errInvalidParameter {
-				return nil, err
-			}
-
-			fault = tErr
+			continue
 		}
 
-		result.Failed = append(result.Failed, PublishBatchFailure{
-			ID:          entry.ID,
-			Code:        fault.Code,
-			Message:     fault.Message,
-			SenderFault: true,
-		})
+		success, err := m.publishBatchEntry(ctx, topicARN, entry, fifo)
+		if err != nil {
+			result.Failed = append(result.Failed, failedEntry(entry.ID, err))
+
+			continue
+		}
+
+		result.Successful = append(result.Successful, success)
 	}
 
 	return result, nil
+}
+
+// publishBatchEntry publishes one entry of a batch through Publish. On a FIFO
+// topic it also assigns the entry its sequence number.
+func (m *MemoryStorage) publishBatchEntry(ctx context.Context, topicARN string, entry *PublishBatchEntry, fifo bool) (PublishBatchSuccess, *TopicError) {
+	success := PublishBatchSuccess{ID: entry.ID}
+
+	if fifo {
+		sequence, err := m.nextSequenceNumber(topicARN)
+		if err != nil {
+			return success, err
+		}
+
+		success.SequenceNumber = sequence
+	}
+
+	messageID, err := m.Publish(ctx, topicARN, entry.Message, entry.MessageStructure, entry.Subject, entry.MessageGroupID, entry.MessageDeduplicationID, entry.MessageAttributes)
+	if err != nil {
+		var tErr *TopicError
+		if errors.As(err, &tErr) {
+			return success, tErr
+		}
+
+		return success, &TopicError{Code: errInternalServiceError, Message: "Internal server error"}
+	}
+
+	success.MessageID = messageID
+
+	return success, nil
+}
+
+// nextSequenceNumber returns the sequence number of the next message of a
+// FIFO topic. Numbers increase by one per message, like the 128-bit numbers
+// AWS assigns.
+func (m *MemoryStorage) nextSequenceNumber(topicARN string) (string, *TopicError) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	topic, exists := m.Topics[topicARN]
+	if !exists {
+		return "", &TopicError{Code: errNotFound, Message: fmt.Sprintf("Topic does not exist: %s", topicARN)}
+	}
+
+	topic.LastSequence++
+
+	m.saveLocked()
+
+	return strconv.FormatUint(firstSequenceNumber+topic.LastSequence-1, 10), nil
+}
+
+// failedEntry reports an entry that could not be published. The topic
+// disappearing while a batch is in flight is reported here too, so the
+// outcome of every entry stays known to the caller.
+func failedEntry(id string, fault *TopicError) PublishBatchFailure {
+	return PublishBatchFailure{
+		ID:          id,
+		Code:        fault.Code,
+		Message:     fault.Message,
+		SenderFault: fault.Code != errInternalServiceError,
+	}
 }
 
 // validateBatch applies the checks that refuse a whole batch.

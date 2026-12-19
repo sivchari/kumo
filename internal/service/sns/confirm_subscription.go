@@ -17,7 +17,7 @@ const attrValueTrue = "true"
 //
 // kumo confirms every subscription when it is created and never delivers a
 // SubscriptionConfirmation message, so there is no pending subscription to
-// complete. The action resolves the token to its subscription, records
+// complete. The action resolves the token to its subscription on the topic, records
 // AuthenticateOnUnsubscribe on it and returns its ARN, which is what a client
 // sees when it confirms a subscription AWS considers pending.
 func (s *Service) ConfirmSubscription(w http.ResponseWriter, r *http.Request) {
@@ -58,9 +58,9 @@ func (s *Service) ConfirmSubscription(w http.ResponseWriter, r *http.Request) {
 
 // ConfirmSubscription confirms the subscription the token was minted for.
 //
-// Like AWS, the token alone identifies the subscription: topicARN only has to
-// name an existing topic, and a token already used confirms again to the same
-// ARN. A token whose subscription has since been removed is NotFound.
+// A token belongs to the topic of its subscription: naming another existing
+// topic is InvalidParameter. A token already used confirms again to the same
+// ARN, and a token whose subscription has since been removed is NotFound.
 func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token string, authenticateOnUnsubscribe bool) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -79,6 +79,10 @@ func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token s
 		return "", &TopicError{Code: errNotFound, Message: "Subscription does not exist"}
 	}
 
+	if subscription.TopicARN != topicARN {
+		return "", &TopicError{Code: errInvalidParameter, Message: "Invalid parameter: Token"}
+	}
+
 	if authenticateOnUnsubscribe && !subscription.ConfirmationWasAuthenticated {
 		subscription.ConfirmationWasAuthenticated = true
 
@@ -92,8 +96,8 @@ func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token s
 //
 // Subscriptions are confirmed on creation, so no message ever carries a
 // token to the subscriber. The token is the hex encoding of the subscription
-// ARN, which keeps it stable, independent of the topic and checkable without
-// stored state; clients must treat it as opaque, as they do in AWS.
+// ARN, which keeps it stable and checkable without stored state; clients must
+// treat it as opaque, as they do in AWS.
 func confirmationToken(subscriptionARN string) string {
 	return hex.EncodeToString([]byte(subscriptionARN))
 }
