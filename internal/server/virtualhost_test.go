@@ -136,6 +136,62 @@ func TestRouter_VirtualHostedStyleS3(t *testing.T) {
 	}
 }
 
+// TestRouter_S3ControlAccountHost covers the {accountId}.localhost host the AWS
+// SDK uses for S3 Control: it must reach the S3 Control route instead of being
+// rewritten into a request for a bucket named after the account.
+func TestRouter_S3ControlAccountHost(t *testing.T) {
+	t.Parallel()
+
+	const (
+		accountHost = "000000000000.localhost:4566"
+		tagsPath    = "/v20180820/tags/arn:aws:s3:::my-bucket"
+		resultTags  = "list-tags"
+		resultKey   = "get-object"
+	)
+
+	cases := []struct {
+		name string
+		host string
+		path string
+		want string
+	}{
+		{"account host with S3 Control path", accountHost, tagsPath, resultTags},
+		{"plain host with S3 Control path", pathStyleHost, tagsPath, resultTags},
+		{"account-like bucket with an object key", accountHost, "/some/key.txt", resultKey},
+		{"non-numeric 12-char bucket with S3 Control path", "abcdefghijkl.localhost:4566", tagsPath, resultKey},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+			var matched string
+
+			r.Handle(http.MethodGet, "/v20180820/tags/{resourceArn...}", func(w http.ResponseWriter, _ *http.Request) {
+				matched = resultTags
+
+				w.WriteHeader(http.StatusOK)
+			})
+			r.Handle(http.MethodGet, "/{bucket}/{key...}", func(w http.ResponseWriter, _ *http.Request) {
+				matched = resultKey
+
+				w.WriteHeader(http.StatusOK)
+			})
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+tc.host+tc.path, http.NoBody)
+			req.Host = tc.host
+
+			r.ServeHTTP(httptest.NewRecorder(), req)
+
+			if matched != tc.want {
+				t.Fatalf("host=%s path=%s: got handler %q, want %q", tc.host, tc.path, matched, tc.want)
+			}
+		})
+	}
+}
+
 // TestExtractBucketFromHost is a low-level test of the host-to-bucket
 // helper. It documents which host shapes are treated as virtual-hosted.
 func TestExtractBucketFromHost(t *testing.T) {
