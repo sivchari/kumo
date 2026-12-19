@@ -21,6 +21,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
@@ -260,6 +262,47 @@ func TestCLI_EC2_DescribeAvailabilityZones(t *testing.T) {
 func TestCLI_EC2_DescribeRegions(t *testing.T) {
 	out := runCLI(t, "ec2", "describe-regions", "--region-names", "us-east-1")
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
+func TestCLI_EC2_DescribeImages(t *testing.T) {
+	out := runCLI(t, "ec2", "describe-images", "--owners", "amazon",
+		"--filters", `[{"Name":"name","Values":["al2023-ami-2023.*-arm64"]}]`)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
+func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	group, err := client.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
+		GroupName:   aws.String("kumo-test-cli-sgr"),
+		Description: aws.String("kumo-test-cli-sgr"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	groupID := aws.ToString(group.GroupId)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: aws.String(groupID)})
+	})
+
+	if _, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(groupID),
+		IpPermissions: []ec2types.IpPermission{{
+			IpProtocol: aws.String("tcp"),
+			FromPort:   aws.Int32(8443),
+			ToPort:     aws.Int32(8443),
+			IpRanges:   []ec2types.IpRange{{CidrIp: aws.String("10.20.0.0/16"), Description: aws.String("cli rule")}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out := runCLI(t, "ec2", "describe-security-group-rules",
+		"--filters", `[{"Name":"group-id","Values":["`+groupID+`"]}]`)
+	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).Assert(t.Name(), out)
 }
 
 func TestCLI_Events_CreateBusAndPutEvents(t *testing.T) {
