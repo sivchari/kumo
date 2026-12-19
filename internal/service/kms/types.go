@@ -214,7 +214,7 @@ type KeyMetadata struct {
 type MultiRegionOutput struct {
 	MultiRegionKeyType string               `json:"MultiRegionKeyType,omitempty"`
 	PrimaryKey         *MultiRegionKeyInfo  `json:"PrimaryKey,omitempty"`
-	ReplicaKeys        []MultiRegionKeyInfo `json:"ReplicaKeys,omitempty"`
+	ReplicaKeys        []MultiRegionKeyInfo `json:"ReplicaKeys"`
 }
 
 // MultiRegionKeyInfo represents multi-region key info.
