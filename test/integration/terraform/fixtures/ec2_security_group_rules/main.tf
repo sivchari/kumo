@@ -50,12 +50,6 @@ resource "aws_vpc_security_group_ingress_rule" "web_https_v6" {
   }
 }
 
-# The rules below name CIDR sources only. The runner configures the provider
-# with skip_requesting_account_id, so the provider's account ID is empty and it
-# reads a referenced security group back as "<owner>/<group id>" (it only
-# drops the owner when it equals the provider's account). A
-# referenced_security_group_id rule would therefore never match its config.
-# Referenced groups are covered by the SDK tests (TestEC2_SecurityGroupRules).
 resource "aws_vpc_security_group_ingress_rule" "db_postgres" {
   security_group_id = aws_security_group.db.id
   description       = "PostgreSQL from the web subnet"
@@ -63,6 +57,19 @@ resource "aws_vpc_security_group_ingress_rule" "db_postgres" {
   ip_protocol       = "tcp"
   from_port         = 5432
   to_port           = 5432
+}
+
+# The provider reads a referenced group back as "<owner>/<group id>" and only
+# drops the owner when it equals its own account ID, which it resolves through
+# STS GetCallerIdentity. So this rule stays free of plan drift only while the
+# owner kumo reports for the group matches the account STS reports.
+resource "aws_vpc_security_group_ingress_rule" "db_from_web" {
+  security_group_id            = aws_security_group.db.id
+  description                  = "PostgreSQL from the web tier"
+  referenced_security_group_id = aws_security_group.web.id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
 }
 
 resource "aws_vpc_security_group_egress_rule" "web_dns" {
@@ -138,6 +145,21 @@ data "aws_vpc_security_group_rules" "web" {
     postcondition {
       condition     = length(self.ids) == 4
       error_message = "expected 4 rules on the web group, got ${jsonencode(self.ids)}"
+    }
+  }
+}
+
+data "aws_vpc_security_group_rule" "db_from_web" {
+  security_group_rule_id = aws_vpc_security_group_ingress_rule.db_from_web.id
+
+  lifecycle {
+    postcondition {
+      condition = (
+        self.security_group_id == aws_security_group.db.id
+        && self.referenced_security_group_id == aws_security_group.web.id
+        && self.from_port == 5432
+      )
+      error_message = "unexpected referenced-group rule read-back: ${jsonencode(self)}"
     }
   }
 }

@@ -490,7 +490,34 @@ func keyToMetadata(key *Key) *KeyMetadata {
 		metadata.PendingDeletionWindow = &key.PendingDeletionWindow
 	}
 
+	if key.MultiRegion {
+		metadata.MultiRegionConfig = multiRegionToOutput(key.MultiRegionConfig)
+	}
+
 	return metadata
+}
+
+// multiRegionToOutput converts a MultiRegionConfig to its response form.
+// ReplicaKeys is always a non-nil slice so it serializes as [] like AWS.
+func multiRegionToOutput(cfg *MultiRegionConfig) *MultiRegionOutput {
+	if cfg == nil {
+		return nil
+	}
+
+	out := &MultiRegionOutput{
+		MultiRegionKeyType: cfg.MultiRegionKeyType,
+		ReplicaKeys:        make([]MultiRegionKeyInfo, 0, len(cfg.ReplicaKeys)),
+	}
+
+	if cfg.PrimaryKey != nil {
+		out.PrimaryKey = &MultiRegionKeyInfo{Arn: cfg.PrimaryKey.Arn, Region: cfg.PrimaryKey.Region}
+	}
+
+	for _, r := range cfg.ReplicaKeys {
+		out.ReplicaKeys = append(out.ReplicaKeys, MultiRegionKeyInfo(r))
+	}
+
+	return out
 }
 
 // writeKMSResponse writes a JSON response.

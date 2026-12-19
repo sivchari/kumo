@@ -337,7 +337,7 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	// object ops). Without this rewrite the wildcard `/{bucket}` route
 	// can't see the bucket name and `HEAD /` returns 200, which the
 	// SDK reads as "bucket exists" → spurious BucketAlreadyExists.
-	if bucket := extractBucketFromHost(req.Host); bucket != "" {
+	if bucket := extractBucketFromHost(req.Host); bucket != "" && !isS3ControlAccountHost(bucket, req.URL.Path) {
 		req = req.Clone(req.Context())
 
 		// `/` (bucket-level op) → `/<bucket>`.
@@ -653,6 +653,35 @@ func extractBucketFromHost(host string) string {
 	}
 
 	return ""
+}
+
+const (
+	// s3ControlPathPrefix is the path prefix of every S3 Control API.
+	s3ControlPathPrefix = "/v20180820/"
+
+	// accountIDLength is the number of digits of an AWS account ID.
+	accountIDLength = 12
+)
+
+// isS3ControlAccountHost reports whether label, the leftmost host label of a
+// request for path, is the account ID the AWS SDK prepends to the host of an
+// S3 Control call, so the request must not be rewritten as a bucket request.
+//
+// The AWS SDK addresses S3 Control as {accountId}.<endpoint> even for a custom
+// endpoint, which for kumo is {accountId}.localhost. A 12-digit label is also
+// a valid bucket name, so the S3 Control path prefix disambiguates it.
+func isS3ControlAccountHost(label, path string) bool {
+	if len(label) != accountIDLength || !strings.HasPrefix(path, s3ControlPathPrefix) {
+		return false
+	}
+
+	for _, c := range label {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // responseWriter wraps http.ResponseWriter to capture the status code.

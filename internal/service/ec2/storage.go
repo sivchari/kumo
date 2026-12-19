@@ -42,6 +42,7 @@ var (
 const (
 	errCodeInvalidInstanceIDNotFound        = "InvalidInstanceID.NotFound"
 	errCodeInvalidGroupNotFound             = "InvalidGroup.NotFound"
+	errCodeInvalidGroupDuplicate            = "InvalidGroup.Duplicate"
 	errCodeInvalidKeyPairNotFound           = "InvalidKeyPair.NotFound"
 	errCodeInvalidVpcIDNotFound             = "InvalidVpcID.NotFound"
 	errCodeDependencyViolation              = "DependencyViolation"
@@ -476,12 +477,11 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	scope := m.vpcScopeLocked(req.VpcID)
+
 	for _, sg := range m.SecurityGroups {
-		if sg.GroupName == req.GroupName {
-			return nil, &Error{
-				Code:    "InvalidGroup.Duplicate",
-				Message: fmt.Sprintf("The security group '%s' already exists", req.GroupName),
-			}
+		if sg.GroupName == req.GroupName && m.vpcScopeLocked(sg.VpcID) == scope {
+			return nil, securityGroupDuplicate(req.GroupName, req.VpcID)
 		}
 	}
 
@@ -521,20 +521,16 @@ func (m *MemoryStorage) DeleteSecurityGroup(_ context.Context, groupID, groupNam
 		return nil
 	}
 
-	for id, sg := range m.SecurityGroups {
-		if sg.GroupName == groupName {
-			delete(m.SecurityGroups, id)
-
-			m.saveLocked()
-
-			return nil
-		}
+	sg := m.findSecurityGroup("", groupName)
+	if sg == nil {
+		return securityGroupNotFound("", groupName)
 	}
 
-	return &Error{
-		Code:    errCodeInvalidGroupNotFound,
-		Message: fmt.Sprintf("The security group '%s' does not exist", groupName),
-	}
+	delete(m.SecurityGroups, sg.GroupID)
+
+	m.saveLocked()
+
+	return nil
 }
 
 // AuthorizeSecurityGroupIngress adds ingress rules to a security group.
@@ -572,7 +568,9 @@ func (m *MemoryStorage) RevokeSecurityGroupEgress(ctx context.Context, groupID s
 }
 
 // DescribeSecurityGroups returns SGs filtered by GroupId / GroupName,
-// or every SG when both filters are empty. The groups are deep copies, so the
+// or every SG when both filters are empty. A GroupName names a group of the
+// default VPC only, as the AWS API does; callers look up a group of another
+// VPC by ID or by the group-name filter. The groups are deep copies, so the
 // caller may read them while rules are authorized or revoked.
 func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, groupNames []string) ([]*SecurityGroup, error) {
 	m.mu.RLock()
@@ -596,10 +594,8 @@ func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, grou
 	}
 
 	for _, name := range groupNames {
-		for _, sg := range m.SecurityGroups {
-			if sg.GroupName == name {
-				out = append(out, sg.clone())
-			}
+		if sg := m.findSecurityGroup("", name); sg != nil {
+			out = append(out, sg.clone())
 		}
 	}
 
@@ -785,14 +781,16 @@ func copyKeyPairInfo(kp *KeyPair) *KeyPair {
 	}
 }
 
-// findSecurityGroup finds a security group by ID or name.
+// findSecurityGroup finds a security group by ID or by name. A name is unique
+// only within a VPC, so it names a group of the default VPC, the only VPC in
+// which the AWS API accepts a group name. The caller must hold the lock.
 func (m *MemoryStorage) findSecurityGroup(groupID, groupName string) *SecurityGroup {
 	if groupID != "" {
 		return m.SecurityGroups[groupID]
 	}
 
 	for _, sg := range m.SecurityGroups {
-		if sg.GroupName == groupName {
+		if sg.GroupName == groupName && m.inDefaultVPCLocked(sg) {
 			return sg
 		}
 	}
@@ -800,7 +798,38 @@ func (m *MemoryStorage) findSecurityGroup(groupID, groupName string) *SecurityGr
 	return nil
 }
 
-// resolveSecurityGroups resolves security group IDs and names to GroupIdentifiers.
+// vpcScopeLocked returns the key that group names are unique within for a group
+// created in vpcID. A group without a VPC ID lives in the default VPC, so it
+// shares the scope of a group that names the default VPC by its ID. The caller
+// must hold the lock.
+func (m *MemoryStorage) vpcScopeLocked(vpcID string) string {
+	if vpcID != "" {
+		return vpcID
+	}
+
+	for id, vpc := range m.Vpcs {
+		if vpc.IsDefault {
+			return id
+		}
+	}
+
+	return ""
+}
+
+// securityGroupDuplicate is the InvalidGroup.Duplicate error of a group name
+// already taken within its VPC.
+func securityGroupDuplicate(groupName, vpcID string) error {
+	msg := fmt.Sprintf("The security group '%s' already exists", groupName)
+	if vpcID != "" {
+		msg += fmt.Sprintf(" for VPC '%s'", vpcID)
+	}
+
+	return &Error{Code: errCodeInvalidGroupDuplicate, Message: msg}
+}
+
+// resolveSecurityGroups resolves security group IDs and names to
+// GroupIdentifiers. A name names a group of the default VPC. The caller must
+// hold the lock.
 func (m *MemoryStorage) resolveSecurityGroups(groupIDs, groupNames []string) []GroupIdentifier {
 	var result []GroupIdentifier
 
@@ -814,15 +843,11 @@ func (m *MemoryStorage) resolveSecurityGroups(groupIDs, groupNames []string) []G
 	}
 
 	for _, name := range groupNames {
-		for _, sg := range m.SecurityGroups {
-			if sg.GroupName == name {
-				result = append(result, GroupIdentifier{
-					GroupID:   sg.GroupID,
-					GroupName: sg.GroupName,
-				})
-
-				break
-			}
+		if sg := m.findSecurityGroup("", name); sg != nil {
+			result = append(result, GroupIdentifier{
+				GroupID:   sg.GroupID,
+				GroupName: sg.GroupName,
+			})
 		}
 	}
 

@@ -1520,8 +1520,9 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 }
 
 // DescribeSecurityGroups handles the DescribeSecurityGroups action.
-// Filters honoured: GroupId.N, GroupName.N. Without either, every SG
-// in storage is returned.
+// Honoured: GroupId.N, GroupName.N and the group-id, group-name and vpc-id
+// filters. Without any, every SG in storage is returned. GroupName.N names a
+// group of the default VPC only; the group-name filter matches in every VPC.
 func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -1536,6 +1537,8 @@ func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request)
 
 		return
 	}
+
+	sgs = filterSecurityGroups(sgs, parseFiltersFromForm(r.Form))
 
 	items := make([]XMLSecurityGroup, 0, len(sgs))
 	for _, sg := range sgs {

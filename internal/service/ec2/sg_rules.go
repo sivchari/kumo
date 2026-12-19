@@ -274,7 +274,7 @@ func (m *MemoryStorage) resolveGroupPairsLocked(sg *SecurityGroup, p *IPPermissi
 
 		if pair.GroupID == "" {
 			for _, cand := range m.SecurityGroups {
-				if cand.GroupName == pair.GroupName && cand.VpcID == sg.VpcID {
+				if cand.GroupName == pair.GroupName && m.vpcScopeLocked(cand.VpcID) == m.vpcScopeLocked(sg.VpcID) {
 					pair.GroupID = cand.GroupID
 
 					break
@@ -784,7 +784,7 @@ func securityGroupRuleNotFound(id string) error {
 
 // securityGroupRuleFilterNames are the filters DescribeSecurityGroupRules
 // accepts besides "tag:<key>" (EC2 API reference).
-var securityGroupRuleFilterNames = []string{"group-id", "security-group-rule-id"}
+var securityGroupRuleFilterNames = []string{filterNameGroupID, "security-group-rule-id"}
 
 // selectSecurityGroupRules applies SecurityGroupRuleId.N, Filter.N and the
 // page request to all, which must be ordered by rule ID.
