@@ -67,19 +67,19 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
 
 	if req.DBInstanceClass == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceClass is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceClass")
 
 		return
 	}
 
 	if req.Engine == "" {
-		writeError(w, errInvalidParameterValue, "Engine is required", http.StatusBadRequest)
+		missingParameter(w, "Engine")
 
 		return
 	}
@@ -111,7 +111,7 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
@@ -168,7 +168,7 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
@@ -200,7 +200,7 @@ func (s *Service) StartDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
@@ -229,7 +229,7 @@ func (s *Service) StopDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
@@ -258,13 +258,13 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBClusterIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBClusterIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBClusterIdentifier")
 
 		return
 	}
 
 	if req.Engine == "" {
-		writeError(w, errInvalidParameterValue, "Engine is required", http.StatusBadRequest)
+		missingParameter(w, "Engine")
 
 		return
 	}
@@ -295,7 +295,7 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBClusterIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBClusterIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBClusterIdentifier")
 
 		return
 	}
@@ -352,7 +352,7 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBClusterIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBClusterIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBClusterIdentifier")
 
 		return
 	}
@@ -381,13 +381,13 @@ func (s *Service) CreateDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBSnapshotIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBSnapshotIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBSnapshotIdentifier")
 
 		return
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBInstanceIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
@@ -416,7 +416,7 @@ func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBSnapshotIdentifier == "" {
-		writeError(w, errInvalidParameterValue, "DBSnapshotIdentifier is required", http.StatusBadRequest)
+		missingParameter(w, "DBSnapshotIdentifier")
 
 		return
 	}
