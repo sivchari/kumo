@@ -22,40 +22,59 @@ func newIAMCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		newIAMAddRoleToInstanceProfileCmd(),
+		newIAMAddUserToGroupCmd(),
+		newIAMAttachGroupPolicyCmd(),
 		newIAMAttachRolePolicyCmd(),
 		newIAMAttachUserPolicyCmd(),
 		newIAMCreateAccessKeyCmd(),
+		newIAMCreateGroupCmd(),
 		newIAMCreateInstanceProfileCmd(),
 		newIAMCreateOpenIDConnectProviderCmd(),
 		newIAMCreatePolicyCmd(),
+		newIAMCreatePolicyVersionCmd(),
 		newIAMCreateRoleCmd(),
 		newIAMCreateUserCmd(),
 		newIAMDeleteAccessKeyCmd(),
+		newIAMDeleteGroupCmd(),
+		newIAMDeleteGroupPolicyCmd(),
 		newIAMDeleteInstanceProfileCmd(),
 		newIAMDeleteOpenIDConnectProviderCmd(),
 		newIAMDeletePolicyCmd(),
+		newIAMDeletePolicyVersionCmd(),
 		newIAMDeleteRoleCmd(),
 		newIAMDeleteRolePolicyCmd(),
 		newIAMDeleteUserCmd(),
+		newIAMDetachGroupPolicyCmd(),
 		newIAMDetachRolePolicyCmd(),
 		newIAMDetachUserPolicyCmd(),
+		newIAMGetGroupCmd(),
+		newIAMGetGroupPolicyCmd(),
 		newIAMGetInstanceProfileCmd(),
 		newIAMGetOpenIDConnectProviderCmd(),
 		newIAMGetPolicyCmd(),
+		newIAMGetPolicyVersionCmd(),
 		newIAMGetRoleCmd(),
 		newIAMGetRolePolicyCmd(),
 		newIAMGetUserCmd(),
 		newIAMListAccessKeysCmd(),
+		newIAMListAttachedGroupPoliciesCmd(),
 		newIAMListAttachedRolePoliciesCmd(),
+		newIAMListGroupPoliciesCmd(),
+		newIAMListGroupsCmd(),
+		newIAMListGroupsForUserCmd(),
 		newIAMListInstanceProfilesCmd(),
 		newIAMListInstanceProfilesForRoleCmd(),
 		newIAMListOpenIDConnectProvidersCmd(),
 		newIAMListPoliciesCmd(),
+		newIAMListPolicyVersionsCmd(),
 		newIAMListRolePoliciesCmd(),
 		newIAMListRolesCmd(),
 		newIAMListUsersCmd(),
+		newIAMPutGroupPolicyCmd(),
 		newIAMPutRolePolicyCmd(),
 		newIAMRemoveRoleFromInstanceProfileCmd(),
+		newIAMRemoveUserFromGroupCmd(),
+		newIAMSetDefaultPolicyVersionCmd(),
 		newIAMTagRoleCmd(),
 		newIAMUpdateAssumeRolePolicyCmd(),
 		newIAMUpdateOpenIDConnectProviderThumbprintCmd(),
@@ -104,6 +123,96 @@ func newIAMAddRoleToInstanceProfileCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMAddUserToGroupCmd() *cobra.Command {
+	var groupName string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "add-user-to-group",
+		Short: "AddUserToGroup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.AddUserToGroupInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.AddUserToGroup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("add-user-to-group failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMAttachGroupPolicyCmd() *cobra.Command {
+	var groupName string
+	var policyArn string
+
+	cmd := &cobra.Command{
+		Use:   "attach-group-policy",
+		Short: "AttachGroupPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.AttachGroupPolicyInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			_, err = client.AttachGroupPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("attach-group-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -236,6 +345,55 @@ func newIAMCreateAccessKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMCreateGroupCmd() *cobra.Command {
+	var groupName string
+	var path string
+
+	cmd := &cobra.Command{
+		Use:   "create-group",
+		Short: "CreateGroup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateGroupInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if path != "" {
+				input.Path = aws.String(path)
+			}
+
+			out, err := client.CreateGroup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-group failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&path, "path", "", "Path")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -443,6 +601,62 @@ func newIAMCreatePolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMCreatePolicyVersionCmd() *cobra.Command {
+	var policyArn string
+	var policyDocument string
+	var setAsDefault bool
+
+	cmd := &cobra.Command{
+		Use:   "create-policy-version",
+		Short: "CreatePolicyVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreatePolicyVersionInput{}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if policyDocument != "" {
+				input.PolicyDocument = aws.String(policyDocument)
+			}
+
+			if setAsDefault {
+				input.SetAsDefault = setAsDefault
+			}
+
+			out, err := client.CreatePolicyVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-policy-version failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
+
+	cmd.Flags().BoolVar(&setAsDefault, "set-as-default", false, "Set as default")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMCreateRoleCmd() *cobra.Command {
 	var assumeRolePolicyDocument string
 	var roleName string
@@ -643,6 +857,89 @@ func newIAMDeleteAccessKeyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMDeleteGroupCmd() *cobra.Command {
+	var groupName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-group",
+		Short: "DeleteGroup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteGroupInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			_, err = client.DeleteGroup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-group failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMDeleteGroupPolicyCmd() *cobra.Command {
+	var groupName string
+	var policyName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-group-policy",
+		Short: "DeleteGroupPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteGroupPolicyInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if policyName != "" {
+				input.PolicyName = aws.String(policyName)
+			}
+
+			_, err = client.DeleteGroupPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-group-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMDeleteInstanceProfileCmd() *cobra.Command {
 	var instanceProfileName string
 
@@ -751,6 +1048,51 @@ func newIAMDeletePolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMDeletePolicyVersionCmd() *cobra.Command {
+	var policyArn string
+	var versionId string
+
+	cmd := &cobra.Command{
+		Use:   "delete-policy-version",
+		Short: "DeletePolicyVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeletePolicyVersionInput{}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if versionId != "" {
+				input.VersionId = aws.String(versionId)
+			}
+
+			_, err = client.DeletePolicyVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-policy-version failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -878,6 +1220,51 @@ func newIAMDeleteUserCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMDetachGroupPolicyCmd() *cobra.Command {
+	var groupName string
+	var policyArn string
+
+	cmd := &cobra.Command{
+		Use:   "detach-group-policy",
+		Short: "DetachGroupPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DetachGroupPolicyInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			_, err = client.DetachGroupPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("detach-group-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMDetachRolePolicyCmd() *cobra.Command {
 	var policyArn string
 	var roleName string
@@ -962,6 +1349,111 @@ func newIAMDetachUserPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMGetGroupCmd() *cobra.Command {
+	var groupName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "get-group",
+		Short: "GetGroup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetGroupInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.GetGroup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-group failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMGetGroupPolicyCmd() *cobra.Command {
+	var groupName string
+	var policyName string
+
+	cmd := &cobra.Command{
+		Use:   "get-group-policy",
+		Short: "GetGroupPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetGroupPolicyInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if policyName != "" {
+				input.PolicyName = aws.String(policyName)
+			}
+
+			out, err := client.GetGroupPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-group-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1088,6 +1580,55 @@ func newIAMGetPolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMGetPolicyVersionCmd() *cobra.Command {
+	var policyArn string
+	var versionId string
+
+	cmd := &cobra.Command{
+		Use:   "get-policy-version",
+		Short: "GetPolicyVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetPolicyVersionInput{}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if versionId != "" {
+				input.VersionId = aws.String(versionId)
+			}
+
+			out, err := client.GetPolicyVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-policy-version failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1283,6 +1824,69 @@ func newIAMListAccessKeysCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListAttachedGroupPoliciesCmd() *cobra.Command {
+	var groupName string
+	var marker string
+	var maxItems int32
+	var pathPrefix string
+
+	cmd := &cobra.Command{
+		Use:   "list-attached-group-policies",
+		Short: "ListAttachedGroupPolicies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListAttachedGroupPoliciesInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if pathPrefix != "" {
+				input.PathPrefix = aws.String(pathPrefix)
+			}
+
+			out, err := client.ListAttachedGroupPolicies(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-attached-group-policies failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMListAttachedRolePoliciesCmd() *cobra.Command {
 	var roleName string
 	var marker string
@@ -1340,6 +1944,174 @@ func newIAMListAttachedRolePoliciesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMListGroupPoliciesCmd() *cobra.Command {
+	var groupName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-group-policies",
+		Short: "ListGroupPolicies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListGroupPoliciesInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.ListGroupPolicies(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-group-policies failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMListGroupsCmd() *cobra.Command {
+	var marker string
+	var maxItems int32
+	var pathPrefix string
+
+	cmd := &cobra.Command{
+		Use:   "list-groups",
+		Short: "ListGroups",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListGroupsInput{}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if pathPrefix != "" {
+				input.PathPrefix = aws.String(pathPrefix)
+			}
+
+			out, err := client.ListGroups(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-groups failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMListGroupsForUserCmd() *cobra.Command {
+	var userName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-groups-for-user",
+		Short: "ListGroupsForUser",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListGroupsForUserInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.ListGroupsForUser(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-groups-for-user failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1570,6 +2342,62 @@ func newIAMListPoliciesCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListPolicyVersionsCmd() *cobra.Command {
+	var policyArn string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-policy-versions",
+		Short: "ListPolicyVersions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListPolicyVersionsInput{}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.ListPolicyVersions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-policy-versions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMListRolePoliciesCmd() *cobra.Command {
 	var roleName string
 	var marker string
@@ -1738,6 +2566,58 @@ func newIAMListUsersCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMPutGroupPolicyCmd() *cobra.Command {
+	var groupName string
+	var policyDocument string
+	var policyName string
+
+	cmd := &cobra.Command{
+		Use:   "put-group-policy",
+		Short: "PutGroupPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.PutGroupPolicyInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if policyDocument != "" {
+				input.PolicyDocument = aws.String(policyDocument)
+			}
+
+			if policyName != "" {
+				input.PolicyName = aws.String(policyName)
+			}
+
+			_, err = client.PutGroupPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-group-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
+
+	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMPutRolePolicyCmd() *cobra.Command {
 	var policyDocument string
 	var policyName string
@@ -1829,6 +2709,96 @@ func newIAMRemoveRoleFromInstanceProfileCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMRemoveUserFromGroupCmd() *cobra.Command {
+	var groupName string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "remove-user-from-group",
+		Short: "RemoveUserFromGroup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.RemoveUserFromGroupInput{}
+
+			if groupName != "" {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.RemoveUserFromGroup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("remove-user-from-group failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMSetDefaultPolicyVersionCmd() *cobra.Command {
+	var policyArn string
+	var versionId string
+
+	cmd := &cobra.Command{
+		Use:   "set-default-policy-version",
+		Short: "SetDefaultPolicyVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.SetDefaultPolicyVersionInput{}
+
+			if policyArn != "" {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if versionId != "" {
+				input.VersionId = aws.String(versionId)
+			}
+
+			_, err = client.SetDefaultPolicyVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("set-default-policy-version failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

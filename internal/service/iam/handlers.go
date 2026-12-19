@@ -1042,8 +1042,13 @@ func getJSONValue(r *http.Request, key string) string {
 
 	r.Body = io.NopCloser(bytes.NewReader(body))
 
+	// The Query dispatcher turns canonical integers into JSON numbers, so a
+	// group named "12345678901234567890" must round-trip as text, not as a float64.
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+
 	var data map[string]any
-	if err := json.Unmarshal(body, &data); err != nil {
+	if err := dec.Decode(&data); err != nil {
 		return ""
 	}
 
@@ -1051,8 +1056,8 @@ func getJSONValue(r *http.Request, key string) string {
 		switch v := val.(type) {
 		case string:
 			return v
-		case float64:
-			return strconv.FormatFloat(v, 'f', -1, 64)
+		case json.Number:
+			return v.String()
 		case bool:
 			return strconv.FormatBool(v)
 		}
@@ -1166,10 +1171,8 @@ func handleIAMError(w http.ResponseWriter, err error) {
 		switch iamErr.Code {
 		case errNoSuchEntity:
 			status = http.StatusNotFound
-		case errDeleteConflict:
+		case errDeleteConflict, errEntityAlreadyExists, errLimitExceeded:
 			status = http.StatusConflict
-		case errLimitExceeded:
-			status = http.StatusBadRequest
 		}
 
 		writeIAMError(w, iamErr.Code, iamErr.Message, status)

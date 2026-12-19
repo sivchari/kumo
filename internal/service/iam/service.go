@@ -85,6 +85,28 @@ func (s *Service) initActionHandlers() {
 		"DeleteOpenIDConnectProvider":           s.DeleteOpenIDConnectProvider,
 		"ListOpenIDConnectProviders":            s.ListOpenIDConnectProviders,
 		"UpdateOpenIDConnectProviderThumbprint": s.UpdateOpenIDConnectProviderThumbprint,
+		// Policy versions
+		"CreatePolicyVersion":     s.CreatePolicyVersion,
+		"GetPolicyVersion":        s.GetPolicyVersion,
+		"DeletePolicyVersion":     s.DeletePolicyVersion,
+		"ListPolicyVersions":      s.ListPolicyVersions,
+		"SetDefaultPolicyVersion": s.SetDefaultPolicyVersion,
+		// Groups
+		"CreateGroup":         s.CreateGroup,
+		"DeleteGroup":         s.DeleteGroup,
+		"GetGroup":            s.GetGroup,
+		"ListGroups":          s.ListGroups,
+		"AddUserToGroup":      s.AddUserToGroup,
+		"RemoveUserFromGroup": s.RemoveUserFromGroup,
+		"ListGroupsForUser":   s.ListGroupsForUser,
+		// Group policies
+		"AttachGroupPolicy":         s.AttachGroupPolicy,
+		"DetachGroupPolicy":         s.DetachGroupPolicy,
+		"ListAttachedGroupPolicies": s.ListAttachedGroupPolicies,
+		"PutGroupPolicy":            s.PutGroupPolicy,
+		"GetGroupPolicy":            s.GetGroupPolicy,
+		"DeleteGroupPolicy":         s.DeleteGroupPolicy,
+		"ListGroupPolicies":         s.ListGroupPolicies,
 		// Instance profiles
 		"CreateInstanceProfile":         s.CreateInstanceProfile,
 		"DeleteInstanceProfile":         s.DeleteInstanceProfile,
