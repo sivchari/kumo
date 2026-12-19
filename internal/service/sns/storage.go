@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -476,9 +477,8 @@ func (m *MemoryStorage) Subscribe(_ context.Context, topicARN, protocol, endpoin
 
 // GetSubscription returns a subscription by ARN.
 //
-// The result is a copy taken under the lock, so its fields can be read while
-// other requests update the stored subscription. SubscriptionAttributes still
-// refers to the stored map.
+// The result is a snapshot taken under the lock, attributes included, so it
+// can be read while other requests update the stored subscription.
 func (m *MemoryStorage) GetSubscription(_ context.Context, subscriptionARN string) (*Subscription, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -491,9 +491,16 @@ func (m *MemoryStorage) GetSubscription(_ context.Context, subscriptionARN strin
 		}
 	}
 
-	snapshot := *subscription
+	return subscription.snapshot(), nil
+}
 
-	return &snapshot, nil
+// snapshot returns a copy of the subscription that shares no map with it. The
+// caller must hold the lock that guards the subscription.
+func (s *Subscription) snapshot() *Subscription {
+	clone := *s
+	clone.SubscriptionAttributes = maps.Clone(s.SubscriptionAttributes)
+
+	return &clone
 }
 
 // SetSubscriptionAttribute sets a single attribute on a subscription.
@@ -566,10 +573,11 @@ func (m *MemoryStorage) Publish(ctx context.Context, topicARN, message, messageS
 		}
 	}
 
-	// Copy subscriptions while holding read lock.
+	// Snapshot subscriptions while holding read lock, so delivery reads their
+	// attributes without racing SetSubscriptionAttribute.
 	subscriptions := make([]*Subscription, 0, len(topic.Subscriptions))
 	for _, sub := range topic.Subscriptions {
-		subscriptions = append(subscriptions, sub)
+		subscriptions = append(subscriptions, sub.snapshot())
 	}
 	m.mu.RUnlock()
 
