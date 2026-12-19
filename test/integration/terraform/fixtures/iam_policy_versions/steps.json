@@ -1,0 +1,8 @@
+[
+  {"name": "v1", "dir": "v1"},
+  {"name": "v2", "dir": "v2"},
+  {"name": "v3", "dir": "v3"},
+  {"name": "v4", "dir": "v4"},
+  {"name": "v5", "dir": "v5"},
+  {"name": "v6_prunes_oldest", "dir": "v6"}
+]
