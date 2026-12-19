@@ -29,9 +29,13 @@ func newKMSCmd() *cobra.Command {
 		newKMSDeleteAliasCmd(),
 		newKMSDescribeKeyCmd(),
 		newKMSDisableKeyCmd(),
+		newKMSDisableKeyRotationCmd(),
 		newKMSEnableKeyCmd(),
+		newKMSEnableKeyRotationCmd(),
 		newKMSEncryptCmd(),
 		newKMSGenerateDataKeyCmd(),
+		newKMSGenerateDataKeyWithoutPlaintextCmd(),
+		newKMSGenerateRandomCmd(),
 		newKMSGetKeyPolicyCmd(),
 		newKMSGetKeyRotationStatusCmd(),
 		newKMSGetPublicKeyCmd(),
@@ -40,9 +44,12 @@ func newKMSCmd() *cobra.Command {
 		newKMSListKeysCmd(),
 		newKMSListResourceTagsCmd(),
 		newKMSPutKeyPolicyCmd(),
+		newKMSReEncryptCmd(),
 		newKMSScheduleKeyDeletionCmd(),
 		newKMSTagResourceCmd(),
 		newKMSUntagResourceCmd(),
+		newKMSUpdateAliasCmd(),
+		newKMSUpdateKeyDescriptionCmd(),
 	)
 
 	cmd.AddCommand(KMSOverrideCommands()...)
@@ -437,6 +444,44 @@ func newKMSDisableKeyCmd() *cobra.Command {
 	return cmd
 }
 
+func newKMSDisableKeyRotationCmd() *cobra.Command {
+	var keyId string
+
+	cmd := &cobra.Command{
+		Use:   "disable-key-rotation",
+		Short: "DisableKeyRotation",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.DisableKeyRotationInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			_, err = client.DisableKeyRotation(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("disable-key-rotation failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newKMSEnableKeyCmd() *cobra.Command {
 	var keyId string
 
@@ -469,6 +514,51 @@ func newKMSEnableKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSEnableKeyRotationCmd() *cobra.Command {
+	var keyId string
+	var rotationPeriodInDays int32
+
+	cmd := &cobra.Command{
+		Use:   "enable-key-rotation",
+		Short: "EnableKeyRotation",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.EnableKeyRotationInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if rotationPeriodInDays != 0 {
+				input.RotationPeriodInDays = aws.Int32(rotationPeriodInDays)
+			}
+
+			_, err = client.EnableKeyRotation(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("enable-key-rotation failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().Int32Var(&rotationPeriodInDays, "rotation-period-in-days", 0, "Rotation period in days")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -638,6 +728,145 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
 
 	cmd.Flags().StringVar(&keySpec, "key-spec", "", "Key spec")
+
+	cmd.Flags().Int32Var(&numberOfBytes, "number-of-bytes", 0, "Number of bytes")
+
+	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
+	var keyId string
+	var dryRun bool
+	var encryptionContext string
+	var grantTokens []string
+	var keySpec string
+	var numberOfBytes int32
+
+	cmd := &cobra.Command{
+		Use:   "generate-data-key-without-plaintext",
+		Short: "GenerateDataKeyWithoutPlaintext",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.GenerateDataKeyWithoutPlaintextInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if encryptionContext != "" {
+				if err := json.Unmarshal([]byte(encryptionContext), &input.EncryptionContext); err != nil {
+					return fmt.Errorf("generate-data-key-without-plaintext: parse --encryption-context: %w", err)
+				}
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			if keySpec != "" {
+				input.KeySpec = types.DataKeySpec(keySpec)
+			}
+
+			if numberOfBytes != 0 {
+				input.NumberOfBytes = aws.Int32(numberOfBytes)
+			}
+
+			out, err := client.GenerateDataKeyWithoutPlaintext(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("generate-data-key-without-plaintext failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&encryptionContext, "encryption-context", "", "Encryption context (JSON)")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
+
+	cmd.Flags().StringVar(&keySpec, "key-spec", "", "Key spec")
+
+	cmd.Flags().Int32Var(&numberOfBytes, "number-of-bytes", 0, "Number of bytes")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSGenerateRandomCmd() *cobra.Command {
+	var customKeyStoreId string
+	var numberOfBytes int32
+	var recipient string
+
+	cmd := &cobra.Command{
+		Use:   "generate-random",
+		Short: "GenerateRandom",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.GenerateRandomInput{}
+
+			if customKeyStoreId != "" {
+				input.CustomKeyStoreId = aws.String(customKeyStoreId)
+			}
+
+			if numberOfBytes != 0 {
+				input.NumberOfBytes = aws.Int32(numberOfBytes)
+			}
+
+			if recipient != "" {
+				var val types.RecipientInfo
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), recipient); err != nil {
+					return fmt.Errorf("generate-random: parse --recipient: %w", err)
+				}
+				input.Recipient = &val
+			}
+
+			out, err := client.GenerateRandom(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("generate-random failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&customKeyStoreId, "custom-key-store-id", "", "Custom key store id")
 
 	cmd.Flags().Int32Var(&numberOfBytes, "number-of-bytes", 0, "Number of bytes")
 
@@ -1064,6 +1293,119 @@ func newKMSPutKeyPolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newKMSReEncryptCmd() *cobra.Command {
+	var destinationKeyId string
+	var ciphertextBlob string
+	var destinationEncryptionAlgorithm string
+	var destinationEncryptionContext string
+	var dryRun bool
+	var dryRunModifiers []string
+	var grantTokens []string
+	var sourceEncryptionAlgorithm string
+	var sourceEncryptionContext string
+	var sourceKeyId string
+
+	cmd := &cobra.Command{
+		Use:   "re-encrypt",
+		Short: "ReEncrypt",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.ReEncryptInput{}
+
+			if destinationKeyId != "" {
+				input.DestinationKeyId = aws.String(destinationKeyId)
+			}
+
+			if ciphertextBlob != "" {
+				decoded, err := base64.StdEncoding.DecodeString(ciphertextBlob)
+				if err != nil {
+					return fmt.Errorf("re-encrypt: decode --ciphertext-blob: %w", err)
+				}
+				input.CiphertextBlob = decoded
+			}
+
+			if destinationEncryptionAlgorithm != "" {
+				input.DestinationEncryptionAlgorithm = types.EncryptionAlgorithmSpec(destinationEncryptionAlgorithm)
+			}
+
+			if destinationEncryptionContext != "" {
+				if err := json.Unmarshal([]byte(destinationEncryptionContext), &input.DestinationEncryptionContext); err != nil {
+					return fmt.Errorf("re-encrypt: parse --destination-encryption-context: %w", err)
+				}
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			for _, s := range dryRunModifiers {
+				input.DryRunModifiers = append(input.DryRunModifiers, types.DryRunModifierType(s))
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			if sourceEncryptionAlgorithm != "" {
+				input.SourceEncryptionAlgorithm = types.EncryptionAlgorithmSpec(sourceEncryptionAlgorithm)
+			}
+
+			if sourceEncryptionContext != "" {
+				if err := json.Unmarshal([]byte(sourceEncryptionContext), &input.SourceEncryptionContext); err != nil {
+					return fmt.Errorf("re-encrypt: parse --source-encryption-context: %w", err)
+				}
+			}
+
+			if sourceKeyId != "" {
+				input.SourceKeyId = aws.String(sourceKeyId)
+			}
+
+			out, err := client.ReEncrypt(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("re-encrypt failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&destinationKeyId, "destination-key-id", "", "Destination key id")
+
+	cmd.Flags().StringVar(&ciphertextBlob, "ciphertext-blob", "", "Ciphertext blob (base64-encoded)")
+
+	cmd.Flags().StringVar(&destinationEncryptionAlgorithm, "destination-encryption-algorithm", "", "Destination encryption algorithm")
+
+	cmd.Flags().StringVar(&destinationEncryptionContext, "destination-encryption-context", "", "Destination encryption context (JSON)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringArrayVar(&dryRunModifiers, "dry-run-modifiers", nil, "Dry run modifiers")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
+
+	cmd.Flags().StringVar(&sourceEncryptionAlgorithm, "source-encryption-algorithm", "", "Source encryption algorithm")
+
+	cmd.Flags().StringVar(&sourceEncryptionContext, "source-encryption-context", "", "Source encryption context (JSON)")
+
+	cmd.Flags().StringVar(&sourceKeyId, "source-key-id", "", "Source key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newKMSScheduleKeyDeletionCmd() *cobra.Command {
 	var keyId string
 	var pendingWindowInDays int32
@@ -1201,6 +1543,96 @@ func newKMSUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSUpdateAliasCmd() *cobra.Command {
+	var aliasName string
+	var targetKeyId string
+
+	cmd := &cobra.Command{
+		Use:   "update-alias",
+		Short: "UpdateAlias",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.UpdateAliasInput{}
+
+			if aliasName != "" {
+				input.AliasName = aws.String(aliasName)
+			}
+
+			if targetKeyId != "" {
+				input.TargetKeyId = aws.String(targetKeyId)
+			}
+
+			_, err = client.UpdateAlias(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-alias failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&aliasName, "alias-name", "", "Alias name")
+
+	cmd.Flags().StringVar(&targetKeyId, "target-key-id", "", "Target key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSUpdateKeyDescriptionCmd() *cobra.Command {
+	var description string
+	var keyId string
+
+	cmd := &cobra.Command{
+		Use:   "update-key-description",
+		Short: "UpdateKeyDescription",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.UpdateKeyDescriptionInput{}
+
+			if description != "" {
+				input.Description = aws.String(description)
+			}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			_, err = client.UpdateKeyDescription(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-key-description failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

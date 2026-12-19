@@ -2,8 +2,11 @@
 package kms
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -14,6 +17,13 @@ import (
 
 // Default values.
 const defaultKeyPolicyName = "default"
+
+// Request limits from the AWS KMS API reference.
+const (
+	minRandomBytes       int32 = 1
+	maxRandomBytes       int32 = 1024
+	maxDescriptionLength       = 8192
+)
 
 // handlerFunc is a type alias for handler functions.
 type handlerFunc func(http.ResponseWriter, *http.Request)
@@ -44,6 +54,14 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"TagResource":          s.TagResource,
 		"UntagResource":        s.UntagResource,
 		"GetKeyRotationStatus": s.GetKeyRotationStatus,
+		// Rotation, data key and metadata operations.
+		"EnableKeyRotation":               s.EnableKeyRotation,
+		"DisableKeyRotation":              s.DisableKeyRotation,
+		"GenerateDataKeyWithoutPlaintext": s.GenerateDataKeyWithoutPlaintext,
+		"GenerateRandom":                  s.GenerateRandom,
+		"UpdateKeyDescription":            s.UpdateKeyDescription,
+		"UpdateAlias":                     s.UpdateAlias,
+		"ReEncrypt":                       s.ReEncrypt,
 	}
 }
 
@@ -489,7 +507,7 @@ func writeKMSError(w http.ResponseWriter, code, message string, status int) {
 // standard KMS decode-failure error and returning false on failure.
 func decodeKMSRequest(w http.ResponseWriter, r *http.Request, req any) bool {
 	if err := json.NewDecoder(r.Body).Decode(req); err != nil {
-		writeKMSError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+		writeKMSError(w, errValidation, "Invalid request body", http.StatusBadRequest)
 
 		return false
 	}
@@ -501,7 +519,7 @@ func decodeKMSRequest(w http.ResponseWriter, r *http.Request, req any) bool {
 // returns false if decodeErr is non-nil or keyID is empty.
 func requireKMSKeyID(w http.ResponseWriter, decodeErr error, keyID string) bool {
 	if decodeErr != nil || keyID == "" {
-		writeKMSError(w, "ValidationException", "KeyId is required", http.StatusBadRequest)
+		writeKMSError(w, errValidation, "KeyId is required", http.StatusBadRequest)
 
 		return false
 	}
@@ -663,14 +681,264 @@ func (s *Service) GetKeyRotationStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rotationEnabled, err := s.storage.GetKeyRotationStatus(r.Context(), req.KeyID)
+	status, err := s.storage.GetKeyRotationStatus(r.Context(), req.KeyID)
 	if err != nil {
 		handleKMSError(w, err)
 
 		return
 	}
 
-	writeKMSResponse(w, &GetKeyRotationStatusResponse{
-		KeyRotationEnabled: rotationEnabled,
+	resp := &GetKeyRotationStatusResponse{
+		KeyID:              status.KeyID,
+		KeyRotationEnabled: status.Enabled,
+	}
+
+	if status.Enabled {
+		resp.RotationPeriodInDays = &status.PeriodInDays
+
+		if status.NextRotationDate != nil {
+			next := float64(status.NextRotationDate.Unix())
+			resp.NextRotationDate = &next
+		}
+	}
+
+	writeKMSResponse(w, resp)
+}
+
+// EnableKeyRotation handles the EnableKeyRotation API.
+func (s *Service) EnableKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var req EnableKeyRotationRequest
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) {
+		return
+	}
+
+	if p := req.RotationPeriodInDays; p != nil {
+		if *p < minRotationPeriodInDays {
+			writeConstraintError(w, "rotationPeriodInDays", fmt.Sprint(*p), fmt.Sprintf("Member must have value greater than or equal to %d", minRotationPeriodInDays))
+
+			return
+		}
+
+		if *p > maxRotationPeriodInDays {
+			writeConstraintError(w, "rotationPeriodInDays", fmt.Sprint(*p), fmt.Sprintf("Member must have value less than or equal to %d", maxRotationPeriodInDays))
+
+			return
+		}
+	}
+
+	if err := s.storage.EnableKeyRotation(r.Context(), req.KeyID, req.RotationPeriodInDays); err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &EnableKeyRotationResponse{})
+}
+
+// DisableKeyRotation handles the DisableKeyRotation API.
+func (s *Service) DisableKeyRotation(w http.ResponseWriter, r *http.Request) {
+	var req DisableKeyRotationRequest
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) {
+		return
+	}
+
+	if err := s.storage.DisableKeyRotation(r.Context(), req.KeyID); err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &DisableKeyRotationResponse{})
+}
+
+// GenerateDataKeyWithoutPlaintext handles the GenerateDataKeyWithoutPlaintext API.
+func (s *Service) GenerateDataKeyWithoutPlaintext(w http.ResponseWriter, r *http.Request) {
+	var req GenerateDataKeyWithoutPlaintextRequest
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) {
+		return
+	}
+
+	if !validateDataKeySize(w, req.KeySpec, req.NumberOfBytes) {
+		return
+	}
+
+	var numberOfBytes int32
+	if req.NumberOfBytes != nil {
+		numberOfBytes = *req.NumberOfBytes
+	}
+
+	ciphertext, key, err := s.storage.GenerateDataKeyWithoutPlaintext(r.Context(), req.KeyID, req.KeySpec, numberOfBytes)
+	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &GenerateDataKeyWithoutPlaintextResponse{
+		CiphertextBlob: ciphertext,
+		KeyID:          key.Arn,
 	})
+}
+
+// validateDataKeySize writes a ValidationException and returns false unless
+// exactly one of keySpec and numberOfBytes is set and in range.
+func validateDataKeySize(w http.ResponseWriter, keySpec string, numberOfBytes *int32) bool {
+	switch {
+	case keySpec != "" && numberOfBytes != nil, keySpec == "" && numberOfBytes == nil:
+		writeKMSError(w, errValidation, "You must specify either the KeySpec or the NumberOfBytes parameter (but not both).", http.StatusBadRequest)
+
+		return false
+	case keySpec != "" && keySpec != dataKeySpecAES256 && keySpec != dataKeySpecAES128:
+		writeConstraintError(w, "keySpec", keySpec, fmt.Sprintf("Member must satisfy enum value set: [%s, %s]", dataKeySpecAES256, dataKeySpecAES128))
+
+		return false
+	case numberOfBytes != nil:
+		return validateByteCount(w, numberOfBytes)
+	default:
+		return true
+	}
+}
+
+// validateByteCount writes a ValidationException and returns false unless
+// numberOfBytes is within [minRandomBytes, maxRandomBytes].
+func validateByteCount(w http.ResponseWriter, numberOfBytes *int32) bool {
+	if numberOfBytes == nil {
+		writeConstraintError(w, "numberOfBytes", "", "Member must not be null")
+
+		return false
+	}
+
+	if *numberOfBytes < minRandomBytes {
+		writeConstraintError(w, "numberOfBytes", fmt.Sprint(*numberOfBytes), fmt.Sprintf("Member must have value greater than or equal to %d", minRandomBytes))
+
+		return false
+	}
+
+	if *numberOfBytes > maxRandomBytes {
+		writeConstraintError(w, "numberOfBytes", fmt.Sprint(*numberOfBytes), fmt.Sprintf("Member must have value less than or equal to %d", maxRandomBytes))
+
+		return false
+	}
+
+	return true
+}
+
+// GenerateRandom handles the GenerateRandom API.
+func (s *Service) GenerateRandom(w http.ResponseWriter, r *http.Request) {
+	var req GenerateRandomRequest
+	if !decodeKMSRequest(w, r, &req) || !validateByteCount(w, req.NumberOfBytes) {
+		return
+	}
+
+	random := make([]byte, *req.NumberOfBytes)
+	if _, err := io.ReadFull(rand.Reader, random); err != nil {
+		handleKMSError(w, &ServiceError{Code: errDependencyTimeout, Message: "Failed to generate random bytes"})
+
+		return
+	}
+
+	writeKMSResponse(w, &GenerateRandomResponse{Plaintext: random})
+}
+
+// UpdateKeyDescription handles the UpdateKeyDescription API.
+func (s *Service) UpdateKeyDescription(w http.ResponseWriter, r *http.Request) {
+	var req UpdateKeyDescriptionRequest
+	if !decodeKMSRequest(w, r, &req) || !requireKMSKeyID(w, nil, req.KeyID) {
+		return
+	}
+
+	if req.Description == nil {
+		writeConstraintError(w, "description", "", "Member must not be null")
+
+		return
+	}
+
+	if len(*req.Description) > maxDescriptionLength {
+		writeConstraintError(w, "description", *req.Description, fmt.Sprintf("Member must have length less than or equal to %d", maxDescriptionLength))
+
+		return
+	}
+
+	if err := s.storage.UpdateKeyDescription(r.Context(), req.KeyID, *req.Description); err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &UpdateKeyDescriptionResponse{})
+}
+
+// UpdateAlias handles the UpdateAlias API.
+func (s *Service) UpdateAlias(w http.ResponseWriter, r *http.Request) {
+	var req UpdateAliasRequest
+	if !decodeKMSRequest(w, r, &req) {
+		return
+	}
+
+	if req.AliasName == "" {
+		writeConstraintError(w, "aliasName", "", "Member must not be null")
+
+		return
+	}
+
+	if req.TargetKeyID == "" {
+		writeConstraintError(w, "targetKeyId", "", "Member must not be null")
+
+		return
+	}
+
+	if err := s.storage.UpdateAlias(r.Context(), req.AliasName, req.TargetKeyID); err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &UpdateAliasResponse{})
+}
+
+// ReEncrypt handles the ReEncrypt API.
+// Encryption contexts and algorithms are accepted but not enforced, matching Encrypt and Decrypt.
+func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
+	var req ReEncryptRequest
+	if !decodeKMSRequest(w, r, &req) {
+		return
+	}
+
+	if len(req.CiphertextBlob) == 0 {
+		writeConstraintError(w, "ciphertextBlob", "", "Member must not be null")
+
+		return
+	}
+
+	if req.DestinationKeyID == "" {
+		writeConstraintError(w, "destinationKeyId", "", "Member must not be null")
+
+		return
+	}
+
+	ciphertext, source, destination, err := s.storage.ReEncrypt(r.Context(), req.CiphertextBlob, req.SourceKeyID, req.DestinationKeyID)
+	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	writeKMSResponse(w, &ReEncryptResponse{
+		CiphertextBlob:                 ciphertext,
+		SourceKeyID:                    source.Arn,
+		KeyID:                          destination.Arn,
+		SourceEncryptionAlgorithm:      string(EncryptionAlgorithmSymmetricDefault),
+		DestinationEncryptionAlgorithm: string(EncryptionAlgorithmSymmetricDefault),
+	})
+}
+
+// writeConstraintError writes the single-field ValidationException AWS returns
+// when a request member violates its constraint. An empty value renders as null.
+func writeConstraintError(w http.ResponseWriter, field, value, constraint string) {
+	rendered := "null"
+	if value != "" {
+		rendered = "'" + value + "'"
+	}
+
+	writeKMSError(w, errValidation, fmt.Sprintf("1 validation error detected: Value %s at '%s' failed to satisfy constraint: %s", rendered, field, constraint), http.StatusBadRequest)
 }

@@ -112,11 +112,25 @@ type Key struct {
 	PendingDeletionWindow int32
 	Tags                  map[string]string
 	Policy                string // IAM key policy document
+	// RotationEnabled reports whether automatic key rotation is on.
+	RotationEnabled bool
+	// RotationPeriodInDays is the rotation interval; zero while rotation is off.
+	RotationPeriodInDays int32
+	// NextRotationDate is when the next rotation is due; nil while rotation is off.
+	NextRotationDate *time.Time
 	// Simulated key material for symmetric encryption/decryption (AES-GCM).
 	KeyMaterial []byte
 	// AsymmetricKey holds the PKCS#8 DER-encoded private key for asymmetric
 	// (RSA/ECC) keys used by Sign/Verify/GetPublicKey. Nil for symmetric keys.
 	AsymmetricKey []byte
+}
+
+// RotationStatus is the automatic rotation state of a key.
+type RotationStatus struct {
+	KeyID            string
+	Enabled          bool
+	PeriodInDays     int32
+	NextRotationDate *time.Time
 }
 
 // MultiRegionConfig represents multi-region key configuration.
@@ -458,8 +472,99 @@ type GetKeyRotationStatusRequest struct {
 }
 
 // GetKeyRotationStatusResponse is the response for GetKeyRotationStatus.
+// RotationPeriodInDays and NextRotationDate are present only while rotation is on.
 type GetKeyRotationStatusResponse struct {
-	KeyRotationEnabled bool `json:"KeyRotationEnabled"`
+	KeyID                string   `json:"KeyId"`
+	KeyRotationEnabled   bool     `json:"KeyRotationEnabled"`
+	RotationPeriodInDays *int32   `json:"RotationPeriodInDays,omitempty"`
+	NextRotationDate     *float64 `json:"NextRotationDate,omitempty"`
+}
+
+// EnableKeyRotationRequest is the request for EnableKeyRotation.
+type EnableKeyRotationRequest struct {
+	KeyID                string `json:"KeyId"`
+	RotationPeriodInDays *int32 `json:"RotationPeriodInDays,omitempty"`
+}
+
+// EnableKeyRotationResponse is the response for EnableKeyRotation.
+type EnableKeyRotationResponse struct{}
+
+// DisableKeyRotationRequest is the request for DisableKeyRotation.
+type DisableKeyRotationRequest struct {
+	KeyID string `json:"KeyId"`
+}
+
+// DisableKeyRotationResponse is the response for DisableKeyRotation.
+type DisableKeyRotationResponse struct{}
+
+// GenerateDataKeyWithoutPlaintextRequest is the request for GenerateDataKeyWithoutPlaintext.
+// NumberOfBytes is a pointer so an explicit 0 can be rejected.
+type GenerateDataKeyWithoutPlaintextRequest struct {
+	KeyID             string            `json:"KeyId"`
+	KeySpec           string            `json:"KeySpec,omitempty"`
+	NumberOfBytes     *int32            `json:"NumberOfBytes,omitempty"`
+	EncryptionContext map[string]string `json:"EncryptionContext,omitempty"`
+	GrantTokens       []string          `json:"GrantTokens,omitempty"`
+	DryRun            bool              `json:"DryRun,omitempty"`
+}
+
+// GenerateDataKeyWithoutPlaintextResponse is the response for GenerateDataKeyWithoutPlaintext.
+type GenerateDataKeyWithoutPlaintextResponse struct {
+	CiphertextBlob []byte `json:"CiphertextBlob"`
+	KeyID          string `json:"KeyId"`
+}
+
+// GenerateRandomRequest is the request for GenerateRandom.
+type GenerateRandomRequest struct {
+	NumberOfBytes    *int32         `json:"NumberOfBytes,omitempty"`
+	CustomKeyStoreID string         `json:"CustomKeyStoreId,omitempty"`
+	Recipient        *RecipientInfo `json:"Recipient,omitempty"`
+}
+
+// GenerateRandomResponse is the response for GenerateRandom.
+type GenerateRandomResponse struct {
+	Plaintext []byte `json:"Plaintext"`
+}
+
+// UpdateKeyDescriptionRequest is the request for UpdateKeyDescription.
+// Description is a pointer because an empty string is valid and clears it.
+type UpdateKeyDescriptionRequest struct {
+	KeyID       string  `json:"KeyId"`
+	Description *string `json:"Description"`
+}
+
+// UpdateKeyDescriptionResponse is the response for UpdateKeyDescription.
+type UpdateKeyDescriptionResponse struct{}
+
+// UpdateAliasRequest is the request for UpdateAlias.
+type UpdateAliasRequest struct {
+	AliasName   string `json:"AliasName"`
+	TargetKeyID string `json:"TargetKeyId"`
+}
+
+// UpdateAliasResponse is the response for UpdateAlias.
+type UpdateAliasResponse struct{}
+
+// ReEncryptRequest is the request for ReEncrypt.
+type ReEncryptRequest struct {
+	CiphertextBlob                 []byte            `json:"CiphertextBlob"`
+	SourceEncryptionContext        map[string]string `json:"SourceEncryptionContext,omitempty"`
+	SourceKeyID                    string            `json:"SourceKeyId,omitempty"`
+	DestinationKeyID               string            `json:"DestinationKeyId"`
+	DestinationEncryptionContext   map[string]string `json:"DestinationEncryptionContext,omitempty"`
+	SourceEncryptionAlgorithm      string            `json:"SourceEncryptionAlgorithm,omitempty"`
+	DestinationEncryptionAlgorithm string            `json:"DestinationEncryptionAlgorithm,omitempty"`
+	GrantTokens                    []string          `json:"GrantTokens,omitempty"`
+	DryRun                         bool              `json:"DryRun,omitempty"`
+}
+
+// ReEncryptResponse is the response for ReEncrypt.
+type ReEncryptResponse struct {
+	CiphertextBlob                 []byte `json:"CiphertextBlob"`
+	SourceKeyID                    string `json:"SourceKeyId"`
+	KeyID                          string `json:"KeyId"`
+	SourceEncryptionAlgorithm      string `json:"SourceEncryptionAlgorithm,omitempty"`
+	DestinationEncryptionAlgorithm string `json:"DestinationEncryptionAlgorithm,omitempty"`
 }
 
 // SignRequest is the request for Sign.
