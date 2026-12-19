@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -147,7 +148,7 @@ func (m *MemoryStorage) CreateDataSet(input *CreateDataSetInput) *DataSet {
 	now := time.Now().UTC()
 
 	ds := &DataSet{
-		Arn:         fmt.Sprintf("arn:aws:dataexchange:us-east-1:000000000000:data-sets/%s", id),
+		Arn:         fmt.Sprintf("arn:aws:dataexchange:us-east-1:%s:data-sets/%s", service.AccountID(), id),
 		AssetType:   input.AssetType,
 		CreatedAt:   now,
 		Description: input.Description,
@@ -246,7 +247,7 @@ func (m *MemoryStorage) CreateRevision(dataSetID string, input *CreateRevisionIn
 	now := time.Now().UTC()
 
 	rev := &Revision{
-		Arn:       fmt.Sprintf("arn:aws:dataexchange:us-east-1:000000000000:data-sets/%s/revisions/%s", dataSetID, id),
+		Arn:       fmt.Sprintf("arn:aws:dataexchange:us-east-1:%s:data-sets/%s/revisions/%s", service.AccountID(), dataSetID, id),
 		Comment:   input.Comment,
 		CreatedAt: now,
 		DataSetID: dataSetID,
@@ -362,7 +363,7 @@ func (m *MemoryStorage) CreateJob(input *CreateJobInput) *Job {
 	now := time.Now().UTC()
 
 	job := &Job{
-		Arn:       fmt.Sprintf("arn:aws:dataexchange:us-east-1:000000000000:jobs/%s", id),
+		Arn:       fmt.Sprintf("arn:aws:dataexchange:us-east-1:%s:jobs/%s", service.AccountID(), id),
 		CreatedAt: now,
 		ID:        id,
 		State:     "WAITING",

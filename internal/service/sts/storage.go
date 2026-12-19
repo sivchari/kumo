@@ -12,15 +12,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
-const (
-	defaultAccountID = "000000000000"
-
-	// Default credential expiration duration (1 hour).
-	defaultDurationSeconds = 3600
-)
+// Default credential expiration duration (1 hour).
+const defaultDurationSeconds = 3600
 
 // Storage defines the STS storage interface.
 type Storage interface {
@@ -169,9 +166,9 @@ func (m *MemoryStorage) AssumeRoleWithWebIdentity(_ context.Context, input *Assu
 // GetCallerIdentity returns the identity of the caller.
 func (m *MemoryStorage) GetCallerIdentity(_ context.Context) (*CallerIdentity, error) {
 	return &CallerIdentity{
-		Account: defaultAccountID,
-		Arn:     fmt.Sprintf("arn:aws:iam::%s:root", defaultAccountID),
-		UserID:  defaultAccountID,
+		Account: service.AccountID(),
+		Arn:     fmt.Sprintf("arn:aws:iam::%s:root", service.AccountID()),
+		UserID:  service.AccountID(),
 	}, nil
 }
 
@@ -190,8 +187,8 @@ func (m *MemoryStorage) GetFederationToken(_ context.Context, input *GetFederati
 	return &FederationTokenResult{
 		Credentials: creds,
 		FederatedUser: &FederatedUser{
-			Arn:             fmt.Sprintf("arn:aws:sts::%s:federated-user/%s", defaultAccountID, input.Name),
-			FederatedUserID: fmt.Sprintf("%s:%s", defaultAccountID, input.Name),
+			Arn:             fmt.Sprintf("arn:aws:sts::%s:federated-user/%s", service.AccountID(), input.Name),
+			FederatedUserID: fmt.Sprintf("%s:%s", service.AccountID(), input.Name),
 		},
 		PackedPolicySize: 0,
 	}, nil
@@ -209,10 +206,10 @@ const (
 // roleArnParts extracts the partition, account ID, and role name from an IAM
 // role ARN (arn:<partition>:iam::<account>:role/<path...>/<name>). Fallbacks
 // keep AssumeRole permissive: unparseable input yields fallbackPartition /
-// defaultAccountID / fallbackRoleName, and an empty partition segment also
+// the configured account ID / fallbackRoleName, and an empty partition segment also
 // defaults to fallbackPartition.
 func roleArnParts(roleArn string) (string, string, string) {
-	partition, accountID, roleName := fallbackPartition, defaultAccountID, fallbackRoleName
+	partition, accountID, roleName := fallbackPartition, service.AccountID(), fallbackRoleName
 
 	parts := strings.SplitN(roleArn, ":", 6)
 	if len(parts) != 6 || parts[2] != "iam" {

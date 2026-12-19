@@ -11,11 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
-
-// defaultAccountID is the default AWS account ID used in the emulator.
-const defaultAccountID = "000000000000"
 
 // defaultRegion is the default AWS region used in the emulator.
 const defaultRegion = "us-east-1"
@@ -410,7 +408,7 @@ func (s *MemoryStorage) ListMetrics(_ context.Context, req *ListMetricsRequest) 
 	// In a single-account emulator, all metrics are owned by the default account.
 	var owningAccounts []string
 	if len(metrics) > 0 {
-		owningAccounts = []string{defaultAccountID}
+		owningAccounts = []string{service.AccountID()}
 	}
 
 	return &ListMetricsResult{
@@ -425,7 +423,7 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 	defer s.mu.Unlock()
 
 	now := time.Now().UTC()
-	alarmARN := fmt.Sprintf("arn:aws:cloudwatch:%s:%s:alarm:%s", s.region, defaultAccountID, req.AlarmName)
+	alarmARN := fmt.Sprintf("arn:aws:cloudwatch:%s:%s:alarm:%s", s.region, service.AccountID(), req.AlarmName)
 
 	actionsEnabled := true
 	if req.ActionsEnabled != nil {
@@ -580,7 +578,7 @@ func (s *MemoryStorage) buildAlarmNotification(alarm *Alarm, previousState strin
 	return &alarmNotification{
 		AlarmName:        alarm.AlarmName,
 		AlarmDescription: alarm.AlarmDescription,
-		AWSAccountID:     defaultAccountID,
+		AWSAccountID:     service.AccountID(),
 		NewStateValue:    alarm.StateValue,
 		NewStateReason:   alarm.StateReason,
 		OldStateValue:    previousState,

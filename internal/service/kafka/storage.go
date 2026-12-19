@@ -78,7 +78,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Clusters:  make(map[string]*ClusterInfo),
 		region:    region,
-		accountID: service.DefaultAccountID,
+		accountID: service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

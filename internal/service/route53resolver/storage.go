@@ -82,7 +82,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Endpoints:    make(map[string]*ResolverEndpoint),
 		Rules:        make(map[string]*ResolverRule),
 		Associations: make(map[string]*ResolverRuleAssociation),
-		accountID:    service.DefaultAccountID,
+		accountID:    service.AccountID(),
 		region:       region,
 	}
 	for _, o := range opts {

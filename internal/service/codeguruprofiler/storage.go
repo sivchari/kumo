@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -131,7 +132,7 @@ func (m *MemoryStorage) CreateProfilingGroup(input *CreateProfilingGroupInput) *
 
 	group := &ProfilingGroup{
 		AgentOrchestrationConfig: input.AgentOrchestrationConfig,
-		Arn:                      fmt.Sprintf("arn:aws:codeguru-profiler:us-east-1:000000000000:profilingGroup/%s/%s", input.ProfilingGroupName, id),
+		Arn:                      fmt.Sprintf("arn:aws:codeguru-profiler:us-east-1:%s:profilingGroup/%s/%s", service.AccountID(), input.ProfilingGroupName, id),
 		ComputePlatform:          computePlatform,
 		CreatedAt:                now,
 		Name:                     input.ProfilingGroupName,

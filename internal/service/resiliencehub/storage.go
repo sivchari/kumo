@@ -175,7 +175,7 @@ func (s *MemoryStorage) CreateApp(req *CreateAppRequest) (*App, error) {
 	}
 
 	appID := uuid.New().String()
-	appARN := fmt.Sprintf("arn:aws:resiliencehub:us-east-1:%s:app/%s", service.DefaultAccountID, appID)
+	appARN := fmt.Sprintf("arn:aws:resiliencehub:us-east-1:%s:app/%s", service.AccountID(), appID)
 	now := float64(time.Now().Unix())
 
 	app := &App{
@@ -333,7 +333,7 @@ func (s *MemoryStorage) CreateResiliencyPolicy(req *CreateResiliencyPolicyReques
 	}
 
 	policyID := uuid.New().String()
-	policyARN := fmt.Sprintf("arn:aws:resiliencehub:us-east-1:%s:resiliency-policy/%s", service.DefaultAccountID, policyID)
+	policyARN := fmt.Sprintf("arn:aws:resiliencehub:us-east-1:%s:resiliency-policy/%s", service.AccountID(), policyID)
 	now := float64(time.Now().Unix())
 
 	policy := &ResiliencyPolicy{
@@ -463,7 +463,7 @@ func (s *MemoryStorage) StartAppAssessment(req *StartAppAssessmentRequest) (*App
 		}
 	}
 
-	assessmentARN := fmt.Sprintf("arn:aws:resiliencehub:us-east-1:%s:app-assessment/%s", service.DefaultAccountID, uuid.New().String())
+	assessmentARN := fmt.Sprintf("arn:aws:resiliencehub:us-east-1:%s:app-assessment/%s", service.AccountID(), uuid.New().String())
 	now := float64(time.Now().Unix())
 
 	var policy *ResiliencyPolicy

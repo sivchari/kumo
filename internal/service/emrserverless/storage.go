@@ -135,10 +135,7 @@ func (m *MemoryStorage) Close() error {
 	return nil
 }
 
-const (
-	accountID     = service.DefaultAccountID
-	defaultRegion = "us-east-1"
-)
+const defaultRegion = "us-east-1"
 
 var region = defaultRegion //nolint:gochecknoglobals // set once at init
 
@@ -160,12 +157,12 @@ func generateJobRunID() string {
 
 // generateApplicationArn generates an ARN for an application.
 func generateApplicationArn(applicationID string) string {
-	return fmt.Sprintf("arn:aws:emr-serverless:%s:%s:/applications/%s", region, accountID, applicationID)
+	return fmt.Sprintf("arn:aws:emr-serverless:%s:%s:/applications/%s", region, service.AccountID(), applicationID)
 }
 
 // generateJobRunArn generates an ARN for a job run.
 func generateJobRunArn(applicationID, jobRunID string) string {
-	return fmt.Sprintf("arn:aws:emr-serverless:%s:%s:/applications/%s/jobruns/%s", region, accountID, applicationID, jobRunID)
+	return fmt.Sprintf("arn:aws:emr-serverless:%s:%s:/applications/%s/jobruns/%s", region, service.AccountID(), applicationID, jobRunID)
 }
 
 // CreateApplication creates a new application.
@@ -536,7 +533,7 @@ func (m *MemoryStorage) StartJobRun(_ context.Context, req *StartJobRunInput) (*
 		ExecutionTimeoutMinutes: req.ExecutionTimeoutMinutes,
 		CreatedAt:               AWSTimestamp{Time: now},
 		UpdatedAt:               AWSTimestamp{Time: now},
-		CreatedBy:               fmt.Sprintf("arn:aws:iam::%s:user/test-user", accountID),
+		CreatedBy:               fmt.Sprintf("arn:aws:iam::%s:user/test-user", service.AccountID()),
 	}
 
 	m.JobRuns[req.ApplicationID][jobRunID] = jobRun

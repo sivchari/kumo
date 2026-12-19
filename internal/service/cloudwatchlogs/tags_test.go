@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -76,7 +77,7 @@ func numberedTags(n int) map[string]string {
 }
 
 func groupARN(s *MemoryStorage, name string) string {
-	return fmt.Sprintf("arn:aws:logs:%s:%s:log-group:%s", s.region, defaultAccountID, name)
+	return fmt.Sprintf("arn:aws:logs:%s:%s:log-group:%s", s.region, service.AccountID(), name)
 }
 
 func TestLogGroupTagsRoundTrip(t *testing.T) {

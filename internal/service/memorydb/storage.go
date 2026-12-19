@@ -11,8 +11,7 @@ import (
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
+	defaultRegion = "us-east-1"
 )
 
 // statusActive is the resource Status kumo reports once created, since every
@@ -181,7 +180,7 @@ func buildClusterBase(req *CreateClusterRequest) *Cluster {
 
 	return &Cluster{
 		ACLName:            req.ACLName,
-		ARN:                fmt.Sprintf("arn:aws:memorydb:%s:%s:cluster/%s", defaultRegion, defaultAccountID, req.ClusterName),
+		ARN:                fmt.Sprintf("arn:aws:memorydb:%s:%s:cluster/%s", defaultRegion, service.AccountID(), req.ClusterName),
 		AvailabilityMode:   "singleaz",
 		ClusterEndpoint:    &Endpoint{Address: fmt.Sprintf("%s.memorydb.%s.amazonaws.com", req.ClusterName, defaultRegion), Port: port},
 		Description:        req.Description,
@@ -399,7 +398,7 @@ func (m *MemoryStorage) CreateUser(_ context.Context, req *CreateUserRequest) (*
 	}
 
 	user := &User{
-		ARN:          fmt.Sprintf("arn:aws:memorydb:%s:%s:user/%s", defaultRegion, defaultAccountID, req.UserName),
+		ARN:          fmt.Sprintf("arn:aws:memorydb:%s:%s:user/%s", defaultRegion, service.AccountID(), req.UserName),
 		AccessString: req.AccessString,
 		Authentication: &Authentication{
 			PasswordCount: passwordCount,
@@ -482,7 +481,7 @@ func (m *MemoryStorage) CreateACL(_ context.Context, req *CreateACLRequest) (*AC
 	}
 
 	acl := &ACL{
-		ARN:                  fmt.Sprintf("arn:aws:memorydb:%s:%s:acl/%s", defaultRegion, defaultAccountID, req.ACLName),
+		ARN:                  fmt.Sprintf("arn:aws:memorydb:%s:%s:acl/%s", defaultRegion, service.AccountID(), req.ACLName),
 		Clusters:             []string{},
 		MinimumEngineVersion: "6.2.6",
 		Name:                 req.ACLName,

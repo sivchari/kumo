@@ -66,7 +66,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Brokers:        make(map[string]*Broker),
 		Configurations: make(map[string]*Configuration),
 		region:         region,
-		accountID:      service.DefaultAccountID,
+		accountID:      service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

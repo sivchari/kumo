@@ -12,8 +12,7 @@ import (
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
+	defaultRegion = "us-east-1"
 
 	errVaultNotFound = "ResourceNotFoundException"
 )
@@ -139,7 +138,7 @@ func (m *MemoryStorage) CreateVault(_ context.Context, vaultName string) (*Vault
 		CreationDate:     time.Now().UTC().Format(time.RFC3339),
 		NumberOfArchives: 0,
 		SizeInBytes:      0,
-		VaultARN:         fmt.Sprintf("arn:aws:glacier:%s:%s:vaults/%s", defaultRegion, defaultAccountID, vaultName),
+		VaultARN:         fmt.Sprintf("arn:aws:glacier:%s:%s:vaults/%s", defaultRegion, service.AccountID(), vaultName),
 		VaultName:        vaultName,
 	}
 
@@ -159,7 +158,7 @@ func (m *MemoryStorage) DescribeVault(_ context.Context, vaultName string) (*Vau
 	if !exists {
 		return nil, &ServiceError{
 			Code:    errVaultNotFound,
-			Message: fmt.Sprintf("Vault not found: arn:aws:glacier:%s:%s:vaults/%s", defaultRegion, defaultAccountID, vaultName),
+			Message: fmt.Sprintf("Vault not found: arn:aws:glacier:%s:%s:vaults/%s", defaultRegion, service.AccountID(), vaultName),
 		}
 	}
 
@@ -174,7 +173,7 @@ func (m *MemoryStorage) DeleteVault(_ context.Context, vaultName string) error {
 	if _, exists := m.Vaults[vaultName]; !exists {
 		return &ServiceError{
 			Code:    errVaultNotFound,
-			Message: fmt.Sprintf("Vault not found: arn:aws:glacier:%s:%s:vaults/%s", defaultRegion, defaultAccountID, vaultName),
+			Message: fmt.Sprintf("Vault not found: arn:aws:glacier:%s:%s:vaults/%s", defaultRegion, service.AccountID(), vaultName),
 		}
 	}
 

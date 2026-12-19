@@ -11,12 +11,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
 	snapshotName      = "verifiedpermissions"
-	accountID         = "000000000000"
 	validationModeOff = "OFF"
 	policyTypeStatic  = "STATIC"
 )
@@ -519,7 +519,7 @@ func newID(prefix string) string {
 
 // storeARN builds the policy-store ARN (the region segment is empty for AVP).
 func storeARN(id string) string {
-	return fmt.Sprintf("arn:aws:verifiedpermissions::%s:policy-store/%s", accountID, id)
+	return fmt.Sprintf("arn:aws:verifiedpermissions::%s:policy-store/%s", service.AccountID(), id)
 }
 
 // extractNamespaces returns the sorted top-level namespace keys of a Cedar

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -171,7 +172,7 @@ func (s *MemoryStorage) CreateComputeEnvironment(_ context.Context, input *Creat
 		}
 	}
 
-	ceARN := fmt.Sprintf("arn:aws:batch:us-east-1:000000000000:compute-environment/%s", input.ComputeEnvironmentName)
+	ceARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:compute-environment/%s", service.AccountID(), input.ComputeEnvironmentName)
 
 	state := input.State
 	if state == "" {
@@ -258,7 +259,7 @@ func (s *MemoryStorage) CreateJobQueue(_ context.Context, input *CreateJobQueueI
 		}
 	}
 
-	jqARN := fmt.Sprintf("arn:aws:batch:us-east-1:000000000000:job-queue/%s", input.JobQueueName)
+	jqARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:job-queue/%s", service.AccountID(), input.JobQueueName)
 
 	state := input.State
 	if state == "" {
@@ -347,7 +348,7 @@ func (s *MemoryStorage) RegisterJobDefinition(_ context.Context, input *Register
 	revision := s.JobDefRevisions[input.JobDefinitionName] + 1
 	s.JobDefRevisions[input.JobDefinitionName] = revision
 
-	jdARN := fmt.Sprintf("arn:aws:batch:us-east-1:000000000000:job-definition/%s:%d", input.JobDefinitionName, revision)
+	jdARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:job-definition/%s:%d", service.AccountID(), input.JobDefinitionName, revision)
 	jdKey := fmt.Sprintf("%s:%d", input.JobDefinitionName, revision)
 
 	jd := &JobDefinition{
@@ -402,7 +403,7 @@ func (s *MemoryStorage) SubmitJob(_ context.Context, input *SubmitJobInput) (*Jo
 	}
 
 	jobID := uuid.New().String()
-	jobARN := fmt.Sprintf("arn:aws:batch:us-east-1:000000000000:job/%s", jobID)
+	jobARN := fmt.Sprintf("arn:aws:batch:us-east-1:%s:job/%s", service.AccountID(), jobID)
 
 	job := &Job{
 		CreatedAt:          nowMillis(),

@@ -13,14 +13,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
-	defaultLimit     = 50
-	maxLimit         = 10000
+	defaultRegion = "us-east-1"
+	defaultLimit  = 50
+	maxLimit      = 10000
 
 	maxTagsPerResource = 50
 )
@@ -852,13 +852,13 @@ func findLogStreamStartIndex(streams []LogStreamResponse, nextToken string) int 
 // buildLogGroupARN builds an ARN for a log group.
 func (m *MemoryStorage) buildLogGroupARN(name string) string {
 	return fmt.Sprintf("arn:aws:logs:%s:%s:log-group:%s",
-		m.region, defaultAccountID, name)
+		m.region, service.AccountID(), name)
 }
 
 // buildLogStreamARN builds an ARN for a log stream.
 func (m *MemoryStorage) buildLogStreamARN(groupName, streamName string) string {
 	return fmt.Sprintf("arn:aws:logs:%s:%s:log-group:%s:log-stream:%s",
-		m.region, defaultAccountID, groupName, streamName)
+		m.region, service.AccountID(), groupName, streamName)
 }
 
 // filterEventsByTime filters events by time range.

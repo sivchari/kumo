@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -87,7 +88,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Repositories: make(map[string]*repositoryData),
 		region:       region,
-		accountID:    "000000000000",
+		accountID:    service.AccountID(),
 	}
 	for _, o := range opts {
 		o(s)

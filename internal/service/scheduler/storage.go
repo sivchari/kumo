@@ -22,7 +22,6 @@ const (
 // Default values.
 const (
 	defaultRegion    = "us-east-1"
-	defaultAccountID = service.DefaultAccountID
 	defaultGroupName = "default"
 	defaultTimezone  = "UTC"
 )
@@ -80,7 +79,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Schedules:      make(map[string]*Schedule),
 		ScheduleGroups: make(map[string]*ScheduleGroup),
 		region:         region,
-		accountID:      defaultAccountID,
+		accountID:      service.AccountID(),
 	}
 
 	for _, o := range opts {
@@ -93,7 +92,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 
 	ms.ScheduleGroups[defaultGroupName] = &ScheduleGroup{
 		Name:         defaultGroupName,
-		ARN:          generateScheduleGroupARN(ms.region, defaultAccountID, defaultGroupName),
+		ARN:          generateScheduleGroupARN(ms.region, service.AccountID(), defaultGroupName),
 		State:        ScheduleGroupStateActive,
 		CreationDate: time.Now(),
 	}
