@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -131,6 +132,9 @@ type Storage interface {
 	PutBucketTagging(ctx context.Context, bucket string, tags map[string]string) error
 	GetBucketTagging(ctx context.Context, bucket string) (map[string]string, error)
 	DeleteBucketTagging(ctx context.Context, bucket string) error
+	// UpdateBucketTagging rewrites a bucket's tag set atomically: update
+	// receives a private copy of the current tags and returns the new set.
+	UpdateBucketTagging(ctx context.Context, bucket string, update func(current map[string]string) (map[string]string, error)) error
 
 	// Object ACL
 	PutObjectACL(ctx context.Context, bucket, key string, acl *ObjectACL) error
@@ -868,6 +872,47 @@ func (s *MemoryStorage) DeleteBucketTagging(_ context.Context, bucket string) er
 	s.saveLocked()
 
 	return nil
+}
+
+// UpdateBucketTagging rewrites a bucket's tag set under the storage lock so
+// concurrent read-modify-write callers (S3 Control TagResource/UntagResource)
+// cannot lose each other's changes. An empty result clears the tag set, the same
+// as PutBucketTagging with no tags.
+func (s *MemoryStorage) UpdateBucketTagging(_ context.Context, bucket string, update func(current map[string]string) (map[string]string, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	b, exists := s.Buckets[bucket]
+	if !exists {
+		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
+	}
+
+	current := make(map[string]string, len(b.Tags))
+	for k, v := range b.Tags {
+		current[k] = v
+	}
+
+	updated, err := update(current)
+	if err != nil {
+		return fmt.Errorf("failed to update tags of bucket %s: %w", bucket, err)
+	}
+
+	if len(updated) == 0 {
+		b.Tags = nil
+	} else {
+		b.Tags = updated
+	}
+
+	s.saveLocked()
+
+	return nil
+}
+
+// IsNoSuchBucket reports whether err is the S3 NoSuchBucket error.
+func IsNoSuchBucket(err error) bool {
+	var bucketErr *BucketError
+
+	return errors.As(err, &bucketErr) && bucketErr.Code == errCodeNoSuchBucket
 }
 
 // DeleteObject deletes an object.
