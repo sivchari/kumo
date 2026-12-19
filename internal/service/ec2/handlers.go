@@ -189,7 +189,7 @@ func (s *Service) CreateSecurityGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	applyTagsOnCreate(r, s.storage, sg.GroupID, "security-group")
+	_ = applyTagsOnCreate(r, s.storage, sg.GroupID, "security-group")
 
 	writeEC2XMLResponse(w, XMLCreateSecurityGroupResponse{
 		Xmlns:     ec2XMLNS,
@@ -325,7 +325,7 @@ func (s *Service) CreateVpc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	applyTagsOnCreate(r, s.storage, vpc.VpcID, "vpc")
+	vpc.Tags = mergeTags(vpc.Tags, applyTagsOnCreate(r, s.storage, vpc.VpcID, "vpc"))
 
 	writeEC2XMLResponse(w, XMLCreateVpcResponse{
 		Xmlns:     ec2XMLNS,
@@ -335,23 +335,27 @@ func (s *Service) CreateVpc(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyTagsOnCreate copies TagSpecifications from the form (if any) onto the
-// just-created resource via the storage tag API. Storage.CreateTags upserts in
-// place, and the existing Storage.Create* methods return the storage-owned
-// pointer, so the caller's resource value reflects the new tags by the time
-// this returns — no further mutation needed. resourceType matches the AWS
-// TagSpecifications.ResourceType values: "vpc", "subnet", "internet-gateway",
-// "route-table", "security-group".
-func applyTagsOnCreate(r *http.Request, storage Storage, resourceID, resourceType string) {
+// just-created resource via the storage tag API and returns the tags it
+// applied. The Storage.Create* methods return a copy of the resource, so the
+// caller merges the returned tags into that copy to report them in its
+// response. resourceType matches the AWS TagSpecifications.ResourceType
+// values: "vpc", "subnet", "internet-gateway", "route-table",
+// "security-group".
+func applyTagsOnCreate(r *http.Request, storage Storage, resourceID, resourceType string) []Tag {
 	if err := r.ParseForm(); err != nil {
-		return
+		return nil
 	}
 
 	tags := parseTagSpecificationsForResourceType(r.Form, resourceType)
 	if len(tags) == 0 {
-		return
+		return nil
 	}
 
-	_ = storage.CreateTags(r.Context(), []string{resourceID}, tags)
+	if err := storage.CreateTags(r.Context(), []string{resourceID}, tags); err != nil {
+		return nil
+	}
+
+	return tags
 }
 
 // DeleteVpc handles the DeleteVpc action.
@@ -426,7 +430,7 @@ func (s *Service) CreateSubnet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	applyTagsOnCreate(r, s.storage, subnet.SubnetID, "subnet")
+	subnet.Tags = mergeTags(subnet.Tags, applyTagsOnCreate(r, s.storage, subnet.SubnetID, "subnet"))
 
 	writeEC2XMLResponse(w, XMLCreateSubnetResponse{
 		Xmlns:     ec2XMLNS,
@@ -499,7 +503,7 @@ func (s *Service) CreateInternetGateway(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	applyTagsOnCreate(r, s.storage, igw.InternetGatewayID, "internet-gateway")
+	igw.Tags = mergeTags(igw.Tags, applyTagsOnCreate(r, s.storage, igw.InternetGatewayID, "internet-gateway"))
 
 	writeEC2XMLResponse(w, XMLCreateInternetGatewayResponse{
 		Xmlns:           ec2XMLNS,
@@ -580,7 +584,7 @@ func (s *Service) CreateRouteTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	applyTagsOnCreate(r, s.storage, rt.RouteTableID, "route-table")
+	rt.Tags = mergeTags(rt.Tags, applyTagsOnCreate(r, s.storage, rt.RouteTableID, "route-table"))
 
 	writeEC2XMLResponse(w, XMLCreateRouteTableResponse{
 		Xmlns:      ec2XMLNS,
