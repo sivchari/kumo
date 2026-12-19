@@ -1,0 +1,10 @@
+[
+  {
+    "name": "initial",
+    "dir": "initial"
+  },
+  {
+    "name": "shrink_ingress",
+    "dir": "shrink"
+  }
+]

@@ -1257,12 +1257,83 @@ func ruleIDs(rules []types.SecurityGroupRule) []string {
 	return ids
 }
 
+// revokeDefaultEgress revokes the allow-all egress rule AWS adds to every new
+// security group, the way Terraform's aws_security_group does, so a test can
+// count the rules it authorizes itself.
+func revokeDefaultEgress(t *testing.T, client *ec2.Client, group string) {
+	t.Helper()
+
+	out, err := client.RevokeSecurityGroupEgress(t.Context(), &ec2.RevokeSecurityGroupEgressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol: aws.String("-1"),
+			IpRanges:   []types.IpRange{{CidrIp: aws.String("0.0.0.0/0")}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("failed to revoke the default egress rule of %s: %v", group, err)
+	}
+
+	if len(out.RevokedSecurityGroupRules) != 1 {
+		t.Fatalf("revoking the default egress rule of %s revoked %d rules, want 1", group, len(out.RevokedSecurityGroupRules))
+	}
+}
+
+// TestEC2_SecurityGroupRules_DefaultEgress checks that a new security group
+// carries the allow-all egress rule in both views, and that revoking it by its
+// properties removes it.
+func TestEC2_SecurityGroupRules_DefaultEgress(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	group := newTestSecurityGroup(t, client, "kumo-test-sgr-default-egress")
+	ignore := golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")
+
+	rules, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{{Name: aws.String("group-id"), Values: []string{group}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rules.SecurityGroupRules) != 1 || !strings.HasPrefix(aws.ToString(rules.SecurityGroupRules[0].SecurityGroupRuleId), "sgr-") {
+		t.Fatalf("a new group has rules %v, want only the default egress rule", ruleIDs(rules.SecurityGroupRules))
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_describe_rules", rules)
+
+	groups, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{group}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("GroupId", "ResultMetadata")).Assert(t.Name()+"_describe_group", groups)
+
+	revoked, err := client.RevokeSecurityGroupEgress(ctx, &ec2.RevokeSecurityGroupEgressInput{
+		GroupId: aws.String(group),
+		IpPermissions: []types.IpPermission{{
+			IpProtocol: aws.String("-1"),
+			IpRanges:   []types.IpRange{{CidrIp: aws.String("0.0.0.0/0")}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(revoked.RevokedSecurityGroupRules) != 1 ||
+		aws.ToString(revoked.RevokedSecurityGroupRules[0].SecurityGroupRuleId) != aws.ToString(rules.SecurityGroupRules[0].SecurityGroupRuleId) {
+		t.Errorf("revoked %+v, want the default rule %s", revoked.RevokedSecurityGroupRules, ruleIDs(rules.SecurityGroupRules))
+	}
+	golden.New(t, ignore).Assert(t.Name()+"_revoke", revoked)
+}
+
 func TestEC2_SecurityGroupRules(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
 
 	web := newTestSecurityGroup(t, client, "kumo-test-sgr-web")
 	db := newTestSecurityGroup(t, client, "kumo-test-sgr-db")
+
+	// The "-1 0.0.0.0/0" egress rule authorized below is the default rule.
+	revokeDefaultEgress(t, client, web)
 
 	ignore := golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")
 
@@ -1523,8 +1594,9 @@ func TestEC2_SecurityGroupRules_Pagination(t *testing.T) {
 		}
 	}
 
-	if fmt.Sprint(sizes) != "[5 2]" || len(seen) != 7 {
-		t.Errorf("page sizes %v and %d rules, want [5 2] and 7", sizes, len(seen))
+	// The 7 authorized rules and the default egress rule.
+	if fmt.Sprint(sizes) != "[5 3]" || len(seen) != 8 {
+		t.Errorf("page sizes %v and %d rules, want [5 3] and 8", sizes, len(seen))
 	}
 }
 
@@ -1691,8 +1763,9 @@ func TestEC2_SecurityGroupRules_PortErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(rules.SecurityGroupRules) != 0 {
-		t.Errorf("%d rules stored by rejected requests", len(rules.SecurityGroupRules))
+	// Only the default egress rule is there.
+	if len(rules.SecurityGroupRules) != 1 || !aws.ToBool(rules.SecurityGroupRules[0].IsEgress) {
+		t.Errorf("rules %v stored by rejected requests", ruleIDs(rules.SecurityGroupRules))
 	}
 }
 
