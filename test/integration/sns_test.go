@@ -331,6 +331,46 @@ func TestSNS_PublishNumericLookingValues(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_envelope", envelopes)
 }
 
+// TestSNS_TagAndUntagResource covers tag keys and values that look like
+// numbers or booleans.
+func TestSNS_TagAndUntagResource(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	topicARN := createSNSTestTopic(t, client, "test-tag-resource-topic", nil)
+
+	if _, err := client.TagResource(ctx, &sns.TagResourceInput{
+		ResourceArn: topicARN,
+		Tags: []snstypes.Tag{
+			{Key: aws.String("3"), Value: aws.String("0")},
+			{Key: aws.String("env"), Value: aws.String("false")},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tagged, err := client.ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_tagged", tagged)
+
+	if _, err := client.UntagResource(ctx, &sns.UntagResourceInput{
+		ResourceArn: topicARN,
+		TagKeys:     []string{"3"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	untagged, err := client.ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_untagged", untagged)
+}
+
 // TestSNS_NumericLookingNames covers the topic name, tags and endpoint that
 // the Query dispatcher would otherwise turn into JSON numbers and booleans.
 func TestSNS_NumericLookingNames(t *testing.T) {

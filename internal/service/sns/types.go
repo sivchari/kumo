@@ -384,18 +384,22 @@ type XMLTag struct {
 	Value string `xml:"Value"`
 }
 
-// XMLTagResourceResponse is the XML response for TagResource.
+// XMLTagResourceResponse is the XML response for TagResource. SNS answers with
+// an empty TagResourceResult element, which the AWS SDKs require.
 type XMLTagResourceResponse struct {
-	XMLName          struct{}         `xml:"TagResourceResponse"`
-	Xmlns            string           `xml:"xmlns,attr"`
-	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+	XMLName           struct{}         `xml:"TagResourceResponse"`
+	Xmlns             string           `xml:"xmlns,attr"`
+	TagResourceResult struct{}         `xml:"TagResourceResult"`
+	ResponseMetadata  ResponseMetadata `xml:"ResponseMetadata"`
 }
 
-// XMLUntagResourceResponse is the XML response for UntagResource.
+// XMLUntagResourceResponse is the XML response for UntagResource. SNS answers
+// with an empty UntagResourceResult element, which the AWS SDKs require.
 type XMLUntagResourceResponse struct {
-	XMLName          struct{}         `xml:"UntagResourceResponse"`
-	Xmlns            string           `xml:"xmlns,attr"`
-	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+	XMLName             struct{}         `xml:"UntagResourceResponse"`
+	Xmlns               string           `xml:"xmlns,attr"`
+	UntagResourceResult struct{}         `xml:"UntagResourceResult"`
+	ResponseMetadata    ResponseMetadata `xml:"ResponseMetadata"`
 }
 
 // confirmSubscriptionRequest is the request for ConfirmSubscription.
