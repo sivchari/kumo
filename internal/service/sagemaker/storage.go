@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -22,7 +23,7 @@ const (
 // Default values.
 const (
 	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
+	defaultAccountID = service.DefaultAccountID
 )
 
 // Notebook instance statuses.

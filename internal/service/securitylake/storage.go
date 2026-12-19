@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -90,7 +91,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Subscribers: make(map[string]*Subscriber),
 		LogSources:  make(map[string]*LogSource),
 		Tags:        make(map[string][]*Tag),
-		accountID:   "123456789012",
+		accountID:   service.DefaultAccountID,
 		region:      region,
 	}
 	for _, o := range opts {
