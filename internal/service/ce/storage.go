@@ -10,12 +10,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
 	defaultRegion    = "us-east-1"
-	defaultAccountID = "123456789012"
+	defaultAccountID = service.DefaultAccountID
 )
 
 const msgTimePeriodRequired = "TimePeriod.Start and TimePeriod.End are required"

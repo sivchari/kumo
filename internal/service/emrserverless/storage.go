@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -135,7 +136,7 @@ func (m *MemoryStorage) Close() error {
 }
 
 const (
-	accountID     = "123456789012"
+	accountID     = service.DefaultAccountID
 	defaultRegion = "us-east-1"
 )
 
