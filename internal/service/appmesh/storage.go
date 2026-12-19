@@ -10,11 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "123456789012"
+	defaultAccountID = service.DefaultAccountID
 	defaultRegion    = "us-east-1"
 )
 
