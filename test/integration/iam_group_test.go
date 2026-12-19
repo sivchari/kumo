@@ -333,6 +333,20 @@ func TestIAM_GroupCaseInsensitiveNames(t *testing.T) {
 	if name := aws.ToString(got.Group.GroupName); name != "Iam-Grp-Case" {
 		t.Errorf("GroupName: got %q, want the name the group was created with", name)
 	}
+
+	if _, err := client.PutGroupPolicy(ctx, &iam.PutGroupPolicyInput{
+		GroupName: aws.String("IAM-GRP-CASE"), PolicyName: aws.String("inline"), PolicyDocument: aws.String(iamS3ReadPolicy),
+	}); err != nil {
+		t.Fatalf("PutGroupPolicy by another case: %v", err)
+	}
+
+	// Actions that echo the group name report the stored name, not the request's.
+	policy, err := client.GetGroupPolicy(ctx, &iam.GetGroupPolicyInput{GroupName: aws.String("iam-grp-case"), PolicyName: aws.String("inline")})
+	if err != nil {
+		t.Fatalf("GetGroupPolicy by another case: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_group_policy", policy)
 }
 
 // TestIAM_GroupNumericNames covers names the Query dispatcher would otherwise

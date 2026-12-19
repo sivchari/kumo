@@ -400,22 +400,23 @@ func (s *MemoryStorage) PutGroupPolicy(_ context.Context, groupName, policyName,
 	return nil
 }
 
-// GetGroupPolicy returns the document of an inline policy on a group.
-func (s *MemoryStorage) GetGroupPolicy(_ context.Context, groupName, policyName string) (string, error) {
+// GetGroupPolicy returns an inline policy of a group. The result carries the
+// stored group name, which may differ in case from groupName.
+func (s *MemoryStorage) GetGroupPolicy(_ context.Context, groupName, policyName string) (*GroupPolicy, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	group, err := s.groupLocked(groupName)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	doc, ok := group.InlinePolicies[policyName]
 	if !ok {
-		return "", noSuchGroupPolicy(policyName)
+		return nil, noSuchGroupPolicy(policyName)
 	}
 
-	return doc, nil
+	return &GroupPolicy{GroupName: group.GroupName, PolicyName: policyName, PolicyDocument: doc}, nil
 }
 
 // DeleteGroupPolicy removes an inline policy from a group.
