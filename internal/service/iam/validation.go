@@ -3,7 +3,6 @@ package iam
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -170,10 +169,4 @@ func parsePageRequest(marker, maxItems string) (PageRequest, *Error) {
 	req.MaxItems = n
 
 	return req, nil
-}
-
-// encodePolicyDocument URL-encodes a policy document the way IAM reports it
-// (RFC 3986: only unreserved characters stay literal, a space is %20).
-func encodePolicyDocument(document string) string {
-	return strings.ReplaceAll(url.QueryEscape(document), "+", "%20")
 }
