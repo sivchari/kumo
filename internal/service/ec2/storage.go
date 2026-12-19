@@ -321,7 +321,12 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 
 	m.saveLocked()
 
-	return instances, reservationID, nil
+	launched := make([]*Instance, 0, len(instances))
+	for _, inst := range instances {
+		launched = append(launched, inst.clone())
+	}
+
+	return launched, reservationID, nil
 }
 
 // TerminateInstances terminates EC2 instances.
@@ -363,7 +368,7 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 	if len(instanceIDs) == 0 {
 		reservations := make([]*Reservation, 0, len(m.Reservations))
 		for _, r := range m.Reservations {
-			reservations = append(reservations, r)
+			reservations = append(reservations, r.clone())
 		}
 
 		return reservations, nil
@@ -391,7 +396,7 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 						}
 					}
 
-					reservationMap[resID].Instances = append(reservationMap[resID].Instances, instance)
+					reservationMap[resID].Instances = append(reservationMap[resID].Instances, instance.clone())
 				}
 			}
 		}
@@ -494,7 +499,7 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 
 	m.saveLocked()
 
-	return sg, nil
+	return sg.clone(), nil
 }
 
 // DeleteSecurityGroup deletes a security group.
@@ -568,7 +573,8 @@ func (m *MemoryStorage) RevokeSecurityGroupEgress(ctx context.Context, groupID s
 }
 
 // DescribeSecurityGroups returns SGs filtered by GroupId / GroupName,
-// or every SG when both filters are empty.
+// or every SG when both filters are empty. The groups are deep copies, so the
+// caller may read them while rules are authorized or revoked.
 func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, groupNames []string) ([]*SecurityGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -576,7 +582,7 @@ func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, grou
 	if len(groupIDs) == 0 && len(groupNames) == 0 {
 		out := make([]*SecurityGroup, 0, len(m.SecurityGroups))
 		for _, sg := range m.SecurityGroups {
-			out = append(out, sg)
+			out = append(out, sg.clone())
 		}
 
 		return out, nil
@@ -586,14 +592,14 @@ func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, grou
 
 	for _, id := range groupIDs {
 		if sg, ok := m.SecurityGroups[id]; ok {
-			out = append(out, sg)
+			out = append(out, sg.clone())
 		}
 	}
 
 	for _, name := range groupNames {
 		for _, sg := range m.SecurityGroups {
 			if sg.GroupName == name {
-				out = append(out, sg)
+				out = append(out, sg.clone())
 			}
 		}
 	}
@@ -650,7 +656,7 @@ func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, _ string) (*Ke
 
 	m.saveLocked()
 
-	return kp, nil
+	return kp.clone(), nil
 }
 
 // DeleteKeyPair deletes a key pair.
@@ -873,7 +879,7 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 
 	m.saveLocked()
 
-	return vpc, nil
+	return vpc.clone(), nil
 }
 
 // DeleteVpc deletes a VPC.
@@ -924,7 +930,7 @@ func (m *MemoryStorage) DescribeVpcs(_ context.Context, vpcIDs []string) ([]*Vpc
 	if len(vpcIDs) == 0 {
 		vpcs := make([]*Vpc, 0, len(m.Vpcs))
 		for _, vpc := range m.Vpcs {
-			vpcs = append(vpcs, vpc)
+			vpcs = append(vpcs, vpc.clone())
 		}
 
 		return vpcs, nil
@@ -941,7 +947,7 @@ func (m *MemoryStorage) DescribeVpcs(_ context.Context, vpcIDs []string) ([]*Vpc
 			}
 		}
 
-		vpcs = append(vpcs, vpc)
+		vpcs = append(vpcs, vpc.clone())
 	}
 
 	return vpcs, nil
@@ -978,7 +984,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 
 	m.saveLocked()
 
-	return subnet, nil
+	return subnet.clone(), nil
 }
 
 // DeleteSubnet deletes a subnet.
@@ -1010,7 +1016,7 @@ func (m *MemoryStorage) DescribeSubnets(_ context.Context, subnetIDs []string, f
 	if len(subnetIDs) == 0 {
 		for _, subnet := range m.Subnets {
 			if m.matchSubnetFilters(subnet, filters) {
-				subnets = append(subnets, subnet)
+				subnets = append(subnets, subnet.clone())
 			}
 		}
 
@@ -1027,7 +1033,7 @@ func (m *MemoryStorage) DescribeSubnets(_ context.Context, subnetIDs []string, f
 		}
 
 		if m.matchSubnetFilters(subnet, filters) {
-			subnets = append(subnets, subnet)
+			subnets = append(subnets, subnet.clone())
 		}
 	}
 
@@ -1071,7 +1077,7 @@ func (m *MemoryStorage) CreateInternetGateway(_ context.Context, _ *CreateIntern
 
 	m.saveLocked()
 
-	return igw, nil
+	return igw.clone(), nil
 }
 
 // AttachInternetGateway attaches an internet gateway to a VPC.
@@ -1177,7 +1183,7 @@ func (m *MemoryStorage) DescribeInternetGateways(_ context.Context, igwIDs []str
 	if len(igwIDs) == 0 {
 		igws := make([]*InternetGateway, 0, len(m.InternetGateways))
 		for _, igw := range m.InternetGateways {
-			igws = append(igws, igw)
+			igws = append(igws, igw.clone())
 		}
 
 		return igws, nil
@@ -1194,7 +1200,7 @@ func (m *MemoryStorage) DescribeInternetGateways(_ context.Context, igwIDs []str
 			}
 		}
 
-		igws = append(igws, igw)
+		igws = append(igws, igw.clone())
 	}
 
 	return igws, nil
@@ -1230,7 +1236,7 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 
 	m.saveLocked()
 
-	return rt, nil
+	return rt.clone(), nil
 }
 
 // CreateRoute creates a route in a route table.
@@ -1310,7 +1316,7 @@ func (m *MemoryStorage) DescribeRouteTables(_ context.Context, rtbIDs []string) 
 	if len(rtbIDs) == 0 {
 		rts := make([]*RouteTable, 0, len(m.RouteTables))
 		for _, rt := range m.RouteTables {
-			rts = append(rts, rt)
+			rts = append(rts, rt.clone())
 		}
 
 		return rts, nil
@@ -1327,7 +1333,7 @@ func (m *MemoryStorage) DescribeRouteTables(_ context.Context, rtbIDs []string) 
 			}
 		}
 
-		rts = append(rts, rt)
+		rts = append(rts, rt.clone())
 	}
 
 	return rts, nil
@@ -1365,7 +1371,7 @@ func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewa
 
 	m.saveLocked()
 
-	return natgw, nil
+	return natgw.clone(), nil
 }
 
 // DescribeNatGateways describes NAT gateways.
@@ -1376,7 +1382,7 @@ func (m *MemoryStorage) DescribeNatGateways(_ context.Context, natgwIDs []string
 	if len(natgwIDs) == 0 {
 		natgws := make([]*NatGateway, 0, len(m.NatGateways))
 		for _, natgw := range m.NatGateways {
-			natgws = append(natgws, natgw)
+			natgws = append(natgws, natgw.clone())
 		}
 
 		return natgws, nil
@@ -1393,7 +1399,7 @@ func (m *MemoryStorage) DescribeNatGateways(_ context.Context, natgwIDs []string
 			}
 		}
 
-		natgws = append(natgws, natgw)
+		natgws = append(natgws, natgw.clone())
 	}
 
 	return natgws, nil
