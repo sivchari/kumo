@@ -130,7 +130,69 @@ type Policy struct {
 	UpdateDate       time.Time `xml:"UpdateDate"`
 	Description      string    `xml:"Description,omitempty"`
 	Tags             []Tag     `xml:"Tags>member,omitempty"`
-	PolicyDocument   string    `xml:"-"`
+
+	// Versions holds every stored version, oldest first. The version named by
+	// DefaultVersionID is the operative one; no stored version carries its own
+	// default flag, so the two cannot disagree.
+	Versions []PolicyVersion `xml:"-"`
+	// LastVersion is the number of the newest version ever issued. It only grows,
+	// so a version ID is never reused after its version is deleted.
+	LastVersion int `xml:"-"`
+	// PolicyDocument receives the single document that snapshots written before
+	// policies had versions persisted, and is folded into Versions on load.
+	PolicyDocument string `xml:"-"`
+}
+
+// PolicyVersion represents one version of a managed policy.
+//
+// Document holds the plain JSON text; handlers URL-encode it when reporting.
+// IsDefaultVersion is only meaningful on values returned by storage, where it
+// is derived from the owning policy's DefaultVersionID.
+type PolicyVersion struct {
+	Document         string    `xml:"Document,omitempty"`
+	VersionID        string    `xml:"VersionId"`
+	IsDefaultVersion bool      `xml:"IsDefaultVersion"`
+	CreateDate       time.Time `xml:"CreateDate"`
+}
+
+// Group represents an IAM group. Members, AttachedPolicies and InlinePolicies
+// are stored with the group and never appear in the Group XML element.
+type Group struct {
+	Path             string            `xml:"Path"`
+	GroupName        string            `xml:"GroupName"`
+	GroupID          string            `xml:"GroupId"`
+	Arn              string            `xml:"Arn"`
+	CreateDate       time.Time         `xml:"CreateDate"`
+	Members          []string          `xml:"-"`
+	AttachedPolicies []AttachedPolicy  `xml:"-"`
+	InlinePolicies   map[string]string `xml:"-"`
+}
+
+// GroupMembership is a group with one page of its member users.
+type GroupMembership struct {
+	Group Group
+	Users []User
+	PageInfo
+}
+
+// PageRequest carries the Marker and MaxItems inputs of a paginated call.
+// A zero MaxItems selects the IAM default of 100.
+type PageRequest struct {
+	Marker   string
+	MaxItems int
+}
+
+// PageInfo reports whether a page was cut short and where the next one starts.
+type PageInfo struct {
+	IsTruncated bool
+	Marker      string
+}
+
+// Members wraps a list in the <member> elements IAM uses for every list
+// shape. Unlike a "Name>member" tag it keeps the container element when the
+// list is empty, which is what IAM returns for a required list.
+type Members[T any] struct {
+	Items []T `xml:"member"`
 }
 
 // AttachedPolicy represents a policy attached to a user or role.
@@ -584,6 +646,178 @@ type OIDCProviderEntry struct {
 // UpdateOpenIDConnectProviderThumbprintResponse is the response for
 // UpdateOpenIDConnectProviderThumbprint.
 type UpdateOpenIDConnectProviderThumbprintResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// CreateGroupResponse represents a CreateGroup response.
+type CreateGroupResponse struct {
+	CreateGroupResult CreateGroupResult `xml:"CreateGroupResult"`
+	ResponseMetadata  ResponseMetadata  `xml:"ResponseMetadata"`
+}
+
+// CreateGroupResult contains the result of CreateGroup.
+type CreateGroupResult struct {
+	Group Group `xml:"Group"`
+}
+
+// DeleteGroupResponse represents a DeleteGroup response.
+type DeleteGroupResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// GetGroupResponse represents a GetGroup response.
+type GetGroupResponse struct {
+	GetGroupResult   GetGroupResult   `xml:"GetGroupResult"`
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// GetGroupResult contains the result of GetGroup.
+type GetGroupResult struct {
+	Group       Group         `xml:"Group"`
+	Users       Members[User] `xml:"Users"`
+	IsTruncated bool          `xml:"IsTruncated"`
+	Marker      string        `xml:"Marker,omitempty"`
+}
+
+// ListGroupsResponse represents a ListGroups response.
+type ListGroupsResponse struct {
+	ListGroupsResult ListGroupsResult `xml:"ListGroupsResult"`
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListGroupsResult contains the result of ListGroups.
+type ListGroupsResult struct {
+	Groups      Members[Group] `xml:"Groups"`
+	IsTruncated bool           `xml:"IsTruncated"`
+	Marker      string         `xml:"Marker,omitempty"`
+}
+
+// AddUserToGroupResponse represents an AddUserToGroup response.
+type AddUserToGroupResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// RemoveUserFromGroupResponse represents a RemoveUserFromGroup response.
+type RemoveUserFromGroupResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListGroupsForUserResponse represents a ListGroupsForUser response.
+type ListGroupsForUserResponse struct {
+	ListGroupsForUserResult ListGroupsForUserResult `xml:"ListGroupsForUserResult"`
+	ResponseMetadata        ResponseMetadata        `xml:"ResponseMetadata"`
+}
+
+// ListGroupsForUserResult contains the result of ListGroupsForUser.
+type ListGroupsForUserResult struct {
+	Groups      Members[Group] `xml:"Groups"`
+	IsTruncated bool           `xml:"IsTruncated"`
+	Marker      string         `xml:"Marker,omitempty"`
+}
+
+// AttachGroupPolicyResponse represents an AttachGroupPolicy response.
+type AttachGroupPolicyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// DetachGroupPolicyResponse represents a DetachGroupPolicy response.
+type DetachGroupPolicyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListAttachedGroupPoliciesResponse represents a ListAttachedGroupPolicies response.
+type ListAttachedGroupPoliciesResponse struct {
+	ListAttachedGroupPoliciesResult ListAttachedGroupPoliciesResult `xml:"ListAttachedGroupPoliciesResult"`
+	ResponseMetadata                ResponseMetadata                `xml:"ResponseMetadata"`
+}
+
+// ListAttachedGroupPoliciesResult contains the result of ListAttachedGroupPolicies.
+type ListAttachedGroupPoliciesResult struct {
+	AttachedPolicies Members[AttachedPolicy] `xml:"AttachedPolicies"`
+	IsTruncated      bool                    `xml:"IsTruncated"`
+	Marker           string                  `xml:"Marker,omitempty"`
+}
+
+// PutGroupPolicyResponse represents a PutGroupPolicy response.
+type PutGroupPolicyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// GetGroupPolicyResponse represents a GetGroupPolicy response.
+type GetGroupPolicyResponse struct {
+	GetGroupPolicyResult GetGroupPolicyResult `xml:"GetGroupPolicyResult"`
+	ResponseMetadata     ResponseMetadata     `xml:"ResponseMetadata"`
+}
+
+// GetGroupPolicyResult contains the result of GetGroupPolicy. PolicyDocument
+// is URL-encoded, as IAM reports it.
+type GetGroupPolicyResult struct {
+	GroupName      string `xml:"GroupName"`
+	PolicyName     string `xml:"PolicyName"`
+	PolicyDocument string `xml:"PolicyDocument"`
+}
+
+// DeleteGroupPolicyResponse represents a DeleteGroupPolicy response.
+type DeleteGroupPolicyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListGroupPoliciesResponse represents a ListGroupPolicies response.
+type ListGroupPoliciesResponse struct {
+	ListGroupPoliciesResult ListGroupPoliciesResult `xml:"ListGroupPoliciesResult"`
+	ResponseMetadata        ResponseMetadata        `xml:"ResponseMetadata"`
+}
+
+// ListGroupPoliciesResult contains the result of ListGroupPolicies.
+type ListGroupPoliciesResult struct {
+	PolicyNames Members[string] `xml:"PolicyNames"`
+	IsTruncated bool            `xml:"IsTruncated"`
+	Marker      string          `xml:"Marker,omitempty"`
+}
+
+// CreatePolicyVersionResponse represents a CreatePolicyVersion response.
+type CreatePolicyVersionResponse struct {
+	CreatePolicyVersionResult CreatePolicyVersionResult `xml:"CreatePolicyVersionResult"`
+	ResponseMetadata          ResponseMetadata          `xml:"ResponseMetadata"`
+}
+
+// CreatePolicyVersionResult contains the result of CreatePolicyVersion.
+type CreatePolicyVersionResult struct {
+	PolicyVersion PolicyVersion `xml:"PolicyVersion"`
+}
+
+// GetPolicyVersionResponse represents a GetPolicyVersion response.
+type GetPolicyVersionResponse struct {
+	GetPolicyVersionResult GetPolicyVersionResult `xml:"GetPolicyVersionResult"`
+	ResponseMetadata       ResponseMetadata       `xml:"ResponseMetadata"`
+}
+
+// GetPolicyVersionResult contains the result of GetPolicyVersion. The
+// version's Document is URL-encoded, as IAM reports it.
+type GetPolicyVersionResult struct {
+	PolicyVersion PolicyVersion `xml:"PolicyVersion"`
+}
+
+// DeletePolicyVersionResponse represents a DeletePolicyVersion response.
+type DeletePolicyVersionResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListPolicyVersionsResponse represents a ListPolicyVersions response.
+type ListPolicyVersionsResponse struct {
+	ListPolicyVersionsResult ListPolicyVersionsResult `xml:"ListPolicyVersionsResult"`
+	ResponseMetadata         ResponseMetadata         `xml:"ResponseMetadata"`
+}
+
+// ListPolicyVersionsResult contains the result of ListPolicyVersions.
+type ListPolicyVersionsResult struct {
+	Versions    Members[PolicyVersion] `xml:"Versions"`
+	IsTruncated bool                   `xml:"IsTruncated"`
+	Marker      string                 `xml:"Marker,omitempty"`
+}
+
+// SetDefaultPolicyVersionResponse represents a SetDefaultPolicyVersion response.
+type SetDefaultPolicyVersionResponse struct {
 	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
 }
 

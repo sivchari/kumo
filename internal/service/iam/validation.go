@@ -1,0 +1,179 @@
+package iam
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+const (
+	maxNameLength   = 128
+	maxPathLength   = 512
+	maxArnLength    = 2048
+	minArnLength    = 20
+	minPageItems    = 1
+	maxPageItems    = 1000
+	nameConstraint  = `Member must satisfy regular expression pattern: [\w+=,.@-]+`
+	pathConstraint  = `Member must satisfy regular expression pattern: (/)|(/[!-\u007F]+/)`
+	pathPrefixRegex = `Member must satisfy regular expression pattern: /[!-\u007F]*`
+	versionIDRegex  = `Member must satisfy regular expression pattern: v[1-9][0-9]*(\.[A-Za-z0-9-]*)?`
+)
+
+var (
+	namePattern       = regexp.MustCompile(`^[\w+=,.@-]+$`)
+	pathPattern       = regexp.MustCompile(`^(/|/[\x21-\x7e]+/)$`)
+	pathPrefixPattern = regexp.MustCompile(`^/[\x21-\x7e]*$`)
+	versionIDPattern  = regexp.MustCompile(`^v[1-9]\d*(\.[A-Za-z0-9-]*)?$`)
+)
+
+// paramField converts a request parameter such as "GroupName" into the
+// lowerCamel member name IAM quotes in validation messages ("groupName").
+func paramField(param string) string {
+	if param == "" {
+		return param
+	}
+
+	return strings.ToLower(param[:1]) + param[1:]
+}
+
+// validationFailure builds the ValidationError IAM returns when one request
+// member breaks a constraint.
+func validationFailure(param, value, constraint string) *Error {
+	return &Error{
+		Code: errValidation,
+		Message: fmt.Sprintf("1 validation error detected: Value '%s' at '%s' failed to satisfy constraint: %s",
+			value, paramField(param), constraint),
+	}
+}
+
+// missingParam builds the ValidationError IAM returns when a required member
+// is absent.
+func missingParam(param string) *Error {
+	return &Error{
+		Code: errValidation,
+		Message: fmt.Sprintf("1 validation error detected: Value null at '%s' failed to satisfy constraint: Member must not be null",
+			paramField(param)),
+	}
+}
+
+// validateName checks a required IAM name (group, user or policy name).
+func validateName(param, value string) *Error {
+	switch {
+	case value == "":
+		return missingParam(param)
+	case len(value) > maxNameLength:
+		return validationFailure(param, value, "Member must have length less than or equal to 128")
+	case !namePattern.MatchString(value):
+		return validationFailure(param, value, nameConstraint)
+	}
+
+	return nil
+}
+
+// validatePath checks an optional entity path; an empty value means the default.
+func validatePath(param, value string) *Error {
+	switch {
+	case value == "":
+		return nil
+	case len(value) > maxPathLength:
+		return validationFailure(param, value, "Member must have length less than or equal to 512")
+	case !pathPattern.MatchString(value):
+		return validationFailure(param, value, pathConstraint)
+	}
+
+	return nil
+}
+
+// validatePathPrefix checks an optional PathPrefix filter.
+func validatePathPrefix(value string) *Error {
+	switch {
+	case value == "":
+		return nil
+	case len(value) > maxPathLength:
+		return validationFailure("PathPrefix", value, "Member must have length less than or equal to 512")
+	case !pathPrefixPattern.MatchString(value):
+		return validationFailure("PathPrefix", value, pathPrefixRegex)
+	}
+
+	return nil
+}
+
+// validatePolicyArn checks a required policy ARN.
+func validatePolicyArn(value string) *Error {
+	switch {
+	case value == "":
+		return missingParam("PolicyArn")
+	case len(value) < minArnLength:
+		return validationFailure("PolicyArn", value, "Member must have length greater than or equal to 20")
+	case len(value) > maxArnLength:
+		return validationFailure("PolicyArn", value, "Member must have length less than or equal to 2048")
+	case !strings.HasPrefix(value, "arn:"):
+		return &Error{Code: errInvalidInput, Message: fmt.Sprintf("ARN %s is not valid.", value)}
+	}
+
+	return nil
+}
+
+// validateVersionID checks a required policy version ID.
+func validateVersionID(value string) *Error {
+	switch {
+	case value == "":
+		return missingParam("VersionId")
+	case !versionIDPattern.MatchString(value):
+		return validationFailure("VersionId", value, versionIDRegex)
+	}
+
+	return nil
+}
+
+// validatePolicyDocument rejects documents that are not a JSON object with a
+// Statement element, the minimum IAM needs to accept a document.
+func validatePolicyDocument(param, document string) *Error {
+	if document == "" {
+		return missingParam(param)
+	}
+
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(document), &doc); err != nil {
+		return &Error{Code: errMalformedPolicy, Message: "Syntax errors in policy."}
+	}
+
+	if _, ok := doc["Statement"]; !ok {
+		return &Error{Code: errMalformedPolicy, Message: "Syntax errors in policy."}
+	}
+
+	return nil
+}
+
+// parsePageRequest reads the Marker and MaxItems members of a paginated call.
+func parsePageRequest(marker, maxItems string) (PageRequest, *Error) {
+	req := PageRequest{Marker: marker}
+	if maxItems == "" {
+		return req, nil
+	}
+
+	n, err := strconv.Atoi(maxItems)
+	if err != nil {
+		return PageRequest{}, validationFailure("MaxItems", maxItems, "Member must be an integer")
+	}
+
+	switch {
+	case n < minPageItems:
+		return PageRequest{}, validationFailure("MaxItems", maxItems, "Member must have value greater than or equal to 1")
+	case n > maxPageItems:
+		return PageRequest{}, validationFailure("MaxItems", maxItems, "Member must have value less than or equal to 1000")
+	}
+
+	req.MaxItems = n
+
+	return req, nil
+}
+
+// encodePolicyDocument URL-encodes a policy document the way IAM reports it
+// (RFC 3986: only unreserved characters stay literal, a space is %20).
+func encodePolicyDocument(document string) string {
+	return strings.ReplaceAll(url.QueryEscape(document), "+", "%20")
+}

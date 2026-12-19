@@ -17,6 +17,8 @@ import (
 )
 
 const (
+	msgDetachPoliciesFirst = "Cannot delete entity, must detach all policies first."
+
 	defaultPath     = "/"
 	defaultMaxItems = 100
 	accessKeyActive = "Active"
@@ -28,6 +30,9 @@ const (
 	errNoSuchEntity        = "NoSuchEntity"
 	errDeleteConflict      = "DeleteConflict"
 	errLimitExceeded       = "LimitExceeded"
+	errValidation          = "ValidationError"
+	errInvalidInput        = "InvalidInput"
+	errMalformedPolicy     = "MalformedPolicyDocument"
 )
 
 // Storage defines the IAM storage interface.
@@ -49,6 +54,28 @@ type Storage interface {
 	DeletePolicy(ctx context.Context, policyArn string) error
 	GetPolicy(ctx context.Context, policyArn string) (*Policy, error)
 	ListPolicies(ctx context.Context, pathPrefix string, maxItems int, onlyAttached bool) ([]Policy, error)
+
+	CreatePolicyVersion(ctx context.Context, policyArn, document string, setAsDefault bool) (*PolicyVersion, error)
+	GetPolicyVersion(ctx context.Context, policyArn, versionID string) (*PolicyVersion, error)
+	DeletePolicyVersion(ctx context.Context, policyArn, versionID string) error
+	ListPolicyVersions(ctx context.Context, policyArn string, page PageRequest) ([]PolicyVersion, PageInfo, error)
+	SetDefaultPolicyVersion(ctx context.Context, policyArn, versionID string) error
+
+	CreateGroup(ctx context.Context, groupName, path string) (*Group, error)
+	DeleteGroup(ctx context.Context, groupName string) error
+	GetGroup(ctx context.Context, groupName string, page PageRequest) (*GroupMembership, error)
+	ListGroups(ctx context.Context, pathPrefix string, page PageRequest) ([]Group, PageInfo, error)
+	AddUserToGroup(ctx context.Context, groupName, userName string) error
+	RemoveUserFromGroup(ctx context.Context, groupName, userName string) error
+	ListGroupsForUser(ctx context.Context, userName string, page PageRequest) ([]Group, PageInfo, error)
+
+	AttachGroupPolicy(ctx context.Context, groupName, policyArn string) error
+	DetachGroupPolicy(ctx context.Context, groupName, policyArn string) error
+	ListAttachedGroupPolicies(ctx context.Context, groupName, pathPrefix string, page PageRequest) ([]AttachedPolicy, PageInfo, error)
+	PutGroupPolicy(ctx context.Context, groupName, policyName, policyDocument string) error
+	GetGroupPolicy(ctx context.Context, groupName, policyName string) (string, error)
+	DeleteGroupPolicy(ctx context.Context, groupName, policyName string) error
+	ListGroupPolicies(ctx context.Context, groupName string, page PageRequest) ([]string, PageInfo, error)
 
 	AttachUserPolicy(ctx context.Context, userName, policyArn string) error
 	DetachUserPolicy(ctx context.Context, userName, policyArn string) error
@@ -105,6 +132,7 @@ type MemoryStorage struct {
 	AccessKeys       map[string]map[string]*AccessKey `json:"accessKeys"`       // userName -> accessKeyID -> AccessKey
 	OIDCProviders    map[string]*OIDCProvider         `json:"oidcProviders"`    // key is ARN
 	InstanceProfiles map[string]*InstanceProfile      `json:"instanceProfiles"` // key is name
+	Groups           map[string]*Group                `json:"groups"`           // key is the lower-cased name
 	accountID        string
 	dataDir          string
 }
@@ -118,6 +146,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		AccessKeys:       make(map[string]map[string]*AccessKey),
 		OIDCProviders:    make(map[string]*OIDCProvider),
 		InstanceProfiles: make(map[string]*InstanceProfile),
+		Groups:           make(map[string]*Group),
 		accountID:        "123456789012",
 	}
 	for _, o := range opts {
@@ -181,6 +210,14 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.InstanceProfiles == nil {
 		s.InstanceProfiles = make(map[string]*InstanceProfile)
+	}
+
+	if s.Groups == nil {
+		s.Groups = make(map[string]*Group)
+	}
+
+	for _, policy := range s.Policies {
+		migrateLegacyPolicy(policy)
 	}
 
 	return nil
@@ -259,7 +296,7 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 	if len(user.AttachedPolicies) > 0 {
 		return &Error{
 			Code:    errDeleteConflict,
-			Message: "Cannot delete entity, must detach all policies first.",
+			Message: msgDetachPoliciesFirst,
 		}
 	}
 
@@ -267,6 +304,13 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 		return &Error{
 			Code:    errDeleteConflict,
 			Message: "Cannot delete entity, must delete access keys first.",
+		}
+	}
+
+	if len(s.groupsOfUserLocked(userName)) > 0 {
+		return &Error{
+			Code:    errDeleteConflict,
+			Message: "Cannot delete entity, must remove users from group first.",
 		}
 	}
 
@@ -379,7 +423,7 @@ func (s *MemoryStorage) DeleteRole(_ context.Context, roleName string) error {
 	if len(role.AttachedPolicies) > 0 {
 		return &Error{
 			Code:    errDeleteConflict,
-			Message: "Cannot delete entity, must detach all policies first.",
+			Message: msgDetachPoliciesFirst,
 		}
 	}
 
@@ -553,14 +597,17 @@ func (s *MemoryStorage) CreatePolicy(_ context.Context, req *CreatePolicyRequest
 		UpdateDate:       now,
 		Description:      req.Description,
 		Tags:             req.Tags,
-		PolicyDocument:   req.PolicyDocument,
+		Versions: []PolicyVersion{
+			{Document: req.PolicyDocument, VersionID: "v1", CreateDate: now},
+		},
+		LastVersion: 1,
 	}
 
 	s.Policies[arn] = policy
 
 	s.saveLocked()
 
-	return policy, nil
+	return copyPolicy(policy), nil
 }
 
 // DeletePolicy deletes an IAM policy.
@@ -573,6 +620,14 @@ func (s *MemoryStorage) DeletePolicy(_ context.Context, policyArn string) error 
 		return &Error{
 			Code:    errNoSuchEntity,
 			Message: fmt.Sprintf("Policy %s does not exist.", policyArn),
+		}
+	}
+
+	if len(policy.Versions) > 1 {
+		return &Error{
+			Code: errDeleteConflict,
+			Message: "This policy has more than one version. Before you delete a policy, you must delete the policy's versions. " +
+				"The default version is deleted with the policy.",
 		}
 	}
 
@@ -603,7 +658,7 @@ func (s *MemoryStorage) GetPolicy(_ context.Context, policyArn string) (*Policy,
 		}
 	}
 
-	return policy, nil
+	return copyPolicy(policy), nil
 }
 
 // ListPolicies lists IAM policies.
@@ -913,7 +968,7 @@ func (s *MemoryStorage) ListAccessKeys(_ context.Context, userName string, maxIt
 
 // generateID generates a unique ID with a prefix.
 func generateID(prefix string) string {
-	return prefix + strings.ToUpper(uuid.New().String()[:17])
+	return prefix + strings.ToUpper(strings.ReplaceAll(uuid.New().String(), "-", "")[:17])
 }
 
 // generateAccessKeyID generates an AWS-style access key ID.
