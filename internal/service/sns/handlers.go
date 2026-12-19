@@ -36,7 +36,7 @@ func (s *Service) CreateTopic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	topic, err := s.storage.CreateTopic(r.Context(), req.Name, req.Attributes, req.Tags)
+	topic, err := s.storage.CreateTopic(r.Context(), req.Name.String(), req.Attributes, req.Tags)
 	if err != nil {
 		var sErr *TopicError
 		if errors.As(err, &sErr) {
@@ -162,7 +162,7 @@ func (s *Service) Subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subscription, err := s.storage.Subscribe(r.Context(), req.TopicARN, req.Protocol, req.Endpoint, req.Attributes)
+	subscription, err := s.storage.Subscribe(r.Context(), req.TopicARN, req.Protocol, req.Endpoint.String(), req.Attributes)
 	if err != nil {
 		var sErr *TopicError
 		if errors.As(err, &sErr) {
@@ -261,7 +261,7 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messageID, err := s.storage.Publish(r.Context(), topicARN, req.Message, req.MessageStructure, req.Subject, req.MessageGroupID, req.MessageDeduplicationID, req.MessageAttributes)
+	messageID, err := s.storage.Publish(r.Context(), topicARN, req.Message.String(), req.MessageStructure.String(), req.Subject.String(), req.MessageGroupID.String(), req.MessageDeduplicationID.String(), req.MessageAttributes)
 	if err != nil {
 		var sErr *TopicError
 		if errors.As(err, &sErr) {
