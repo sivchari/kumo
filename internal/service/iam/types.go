@@ -168,6 +168,13 @@ type Group struct {
 	InlinePolicies   map[string]string `xml:"-"`
 }
 
+// GroupPolicy is an inline policy embedded in a group.
+type GroupPolicy struct {
+	GroupName      string
+	PolicyName     string
+	PolicyDocument string
+}
+
 // GroupMembership is a group with one page of its member users.
 type GroupMembership struct {
 	Group Group

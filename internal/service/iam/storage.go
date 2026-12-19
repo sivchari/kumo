@@ -73,7 +73,7 @@ type Storage interface {
 	DetachGroupPolicy(ctx context.Context, groupName, policyArn string) error
 	ListAttachedGroupPolicies(ctx context.Context, groupName, pathPrefix string, page PageRequest) ([]AttachedPolicy, PageInfo, error)
 	PutGroupPolicy(ctx context.Context, groupName, policyName, policyDocument string) error
-	GetGroupPolicy(ctx context.Context, groupName, policyName string) (string, error)
+	GetGroupPolicy(ctx context.Context, groupName, policyName string) (*GroupPolicy, error)
 	DeleteGroupPolicy(ctx context.Context, groupName, policyName string) error
 	ListGroupPolicies(ctx context.Context, groupName string, page PageRequest) ([]string, PageInfo, error)
 

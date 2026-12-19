@@ -256,7 +256,7 @@ func (s *Service) GetGroupPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	document, err := s.storage.GetGroupPolicy(r.Context(), groupName, policyName)
+	policy, err := s.storage.GetGroupPolicy(r.Context(), groupName, policyName)
 	if err != nil {
 		handleIAMError(w, err)
 
@@ -265,9 +265,9 @@ func (s *Service) GetGroupPolicy(w http.ResponseWriter, r *http.Request) {
 
 	writeIAMXMLResponse(w, GetGroupPolicyResponse{
 		GetGroupPolicyResult: GetGroupPolicyResult{
-			GroupName:      groupName,
-			PolicyName:     policyName,
-			PolicyDocument: encodePolicyDocument(document),
+			GroupName:      policy.GroupName,
+			PolicyName:     policy.PolicyName,
+			PolicyDocument: encodePolicyDocument(policy.PolicyDocument),
 		},
 		ResponseMetadata: newMetadata(),
 	})
