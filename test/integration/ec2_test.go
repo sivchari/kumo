@@ -25,6 +25,24 @@ func newEC2Client(t *testing.T) *ec2.Client {
 	})
 }
 
+// TestEC2_MissingParameter checks that a request without a required parameter
+// fails with MissingParameter naming it. The SDK only validates the members its
+// model marks as required, so ImageId and InstanceIds reach the server.
+func TestEC2_MissingParameter(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	_, err := client.RunInstances(ctx, &ec2.RunInstancesInput{
+		InstanceType: types.InstanceTypeT2Micro,
+		MinCount:     aws.Int32(1),
+		MaxCount:     aws.Int32(1),
+	})
+	golden.New(t).Assert(t.Name()+"_run_instances_image_id", asEC2APIError(t, err))
+
+	_, err = client.StartInstances(ctx, &ec2.StartInstancesInput{InstanceIds: []string{}})
+	golden.New(t).Assert(t.Name()+"_start_instances_instance_ids", asEC2APIError(t, err))
+}
+
 func TestEC2_RunAndDescribeInstances(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()

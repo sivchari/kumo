@@ -1368,11 +1368,11 @@ func decodeEC2Form(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// requireEC2Parameter writes the standard EC2 InvalidParameterValue error
+// requireEC2Parameter writes the EC2 MissingParameter error for the parameter
 // and returns false if missing is true.
 func requireEC2Parameter(w http.ResponseWriter, missing bool, name string) bool {
 	if missing {
-		writeError(w, errInvalidParameter, name+" is required", http.StatusBadRequest)
+		writeError(w, errCodeMissingParameter, "The request must contain the parameter "+name, http.StatusBadRequest)
 
 		return false
 	}
