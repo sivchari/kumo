@@ -84,9 +84,11 @@ func (s *Service) authorizeSecurityGroupRules(w http.ResponseWriter, r *http.Req
 
 // RevokeSecurityGroupIngress removes the requested rules from the SG's
 // ingress list, named either by SecurityGroupRuleId.N or by rule properties.
-// terraform aws_security_group calls this on every Update where cidr_blocks
-// shrinks, and the aws_vpc_security_group_*_rule resources call it with rule
-// IDs on destroy, so the side effect must reach storage.
+// A named rule the group does not hold fails with InvalidPermission.NotFound
+// in a non-default VPC and is listed in UnknownIpPermissions in the default
+// VPC. terraform aws_security_group calls this on every Update where
+// cidr_blocks shrinks, and the aws_vpc_security_group_*_rule resources call it
+// with rule IDs on destroy, so the side effect must reach storage.
 func (s *Service) RevokeSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
 	s.revokeSecurityGroupRules(w, r, false)
 }
@@ -118,18 +120,24 @@ func (s *Service) revokeSecurityGroupRules(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	revoked, err := s.storage.RevokeSecurityGroupRules(r.Context(), groupID, groupName, egress, perms, ruleIDs)
+	res, err := s.storage.RevokeSecurityGroupRulesDetailed(r.Context(), groupID, groupName, egress, perms, ruleIDs)
 	if err != nil {
 		handleError(w, err)
 
 		return
 	}
 
-	set := XMLRevokedSecurityGroupRuleSet{Items: revokedSecurityGroupRulesToXML(revoked)}
+	set := XMLRevokedSecurityGroupRuleSet{Items: revokedSecurityGroupRulesToXML(res.Revoked)}
+
+	var unknown *XMLIPPermissionSet
+	if len(res.Unknown) > 0 {
+		unknown = &XMLIPPermissionSet{Items: ipPermissionsToXML(res.Unknown)}
+	}
 
 	if egress {
 		writeEC2XMLResponse(w, XMLRevokeSecurityGroupEgressResponse{
 			Xmlns: ec2XMLNS, RequestID: uuid.New().String(), Return: true, RevokedSecurityGroupRuleSet: set,
+			UnknownIPPermissionSet: unknown,
 		})
 
 		return
@@ -137,6 +145,7 @@ func (s *Service) revokeSecurityGroupRules(w http.ResponseWriter, r *http.Reques
 
 	writeEC2XMLResponse(w, XMLRevokeSecurityGroupIngressResponse{
 		Xmlns: ec2XMLNS, RequestID: uuid.New().String(), Return: true, RevokedSecurityGroupRuleSet: set,
+		UnknownIPPermissionSet: unknown,
 	})
 }
 

@@ -348,6 +348,7 @@ type XMLRevokeSecurityGroupIngressResponse struct {
 	Xmlns                       string                         `xml:"xmlns,attr"`
 	RequestID                   string                         `xml:"requestId"`
 	Return                      bool                           `xml:"return"`
+	UnknownIPPermissionSet      *XMLIPPermissionSet            `xml:"unknownIpPermissionSet,omitempty"`
 	RevokedSecurityGroupRuleSet XMLRevokedSecurityGroupRuleSet `xml:"revokedSecurityGroupRuleSet"`
 }
 
@@ -366,6 +367,7 @@ type XMLRevokeSecurityGroupEgressResponse struct {
 	Xmlns                       string                         `xml:"xmlns,attr"`
 	RequestID                   string                         `xml:"requestId"`
 	Return                      bool                           `xml:"return"`
+	UnknownIPPermissionSet      *XMLIPPermissionSet            `xml:"unknownIpPermissionSet,omitempty"`
 	RevokedSecurityGroupRuleSet XMLRevokedSecurityGroupRuleSet `xml:"revokedSecurityGroupRuleSet"`
 }
 

@@ -95,6 +95,7 @@ type Storage interface {
 	DescribeSecurityGroups(ctx context.Context, groupIDs, groupNames []string) ([]*SecurityGroup, error)
 	AuthorizeSecurityGroupRules(ctx context.Context, groupID, groupName string, egress bool, permissions []IPPermission, tags []Tag) ([]*SecurityGroupRule, error)
 	RevokeSecurityGroupRules(ctx context.Context, groupID, groupName string, egress bool, permissions []IPPermission, ruleIDs []string) ([]*SecurityGroupRule, error)
+	RevokeSecurityGroupRulesDetailed(ctx context.Context, groupID, groupName string, egress bool, permissions []IPPermission, ruleIDs []string) (*RevokeResult, error)
 	DescribeSecurityGroupRules(ctx context.Context) ([]*SecurityGroupRule, error)
 
 	// Key Pair operations
@@ -549,11 +550,9 @@ func (m *MemoryStorage) AuthorizeSecurityGroupEgress(ctx context.Context, groupI
 // RevokeSecurityGroupIngress removes the sources of the permissions from the
 // matching ingress rules. Match key is (IPProtocol, FromPort, ToPort) plus the
 // source: within a matching rule, only the specified sources are removed (per
-// AWS semantics). A rule left with no source is dropped entirely.
-//
-// Note: real AWS returns InvalidPermission.NotFound when the requested
-// rule/CIDR doesn't exist; for terraform compatibility we silently
-// no-op on misses.
+// AWS semantics). A rule left with no source is dropped entirely. A source that
+// matches no rule fails with InvalidPermission.NotFound outside the default
+// VPC; see RevokeSecurityGroupRulesDetailed.
 func (m *MemoryStorage) RevokeSecurityGroupIngress(ctx context.Context, groupID, groupName string, permissions []IPPermission) error {
 	_, err := m.RevokeSecurityGroupRules(ctx, groupID, groupName, false, permissions, nil)
 
