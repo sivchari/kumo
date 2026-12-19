@@ -1,9 +1,9 @@
 {
   "Role": {
-    "Arn": "arn:aws:iam::123456789012:role/test-update-role",
-    "CreateDate": "2026-12-19T09:27:15.536783Z",
+    "Arn": "arn:aws:iam::000000000000:role/test-update-role",
+    "CreateDate": "2026-12-19T13:51:34.407621Z",
     "Path": "/",
-    "RoleId": "AROAE6929B1C-514A-40D",
+    "RoleId": "AROA954B01D3D69B45758",
     "RoleName": "test-update-role",
     "AssumeRolePolicyDocument": "%7B%22Version%22%3A%222012-10-17%22%2C%22Statement%22%3A%5B%5D%7D",
     "Description": "after",

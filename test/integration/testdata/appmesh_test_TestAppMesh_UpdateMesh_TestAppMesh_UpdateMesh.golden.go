@@ -2,12 +2,12 @@
   "Mesh": {
     "MeshName": "update-mesh",
     "Metadata": {
-      "Arn": "arn:aws:appmesh:us-east-1:123456789012:mesh/update-mesh",
-      "CreatedAt": "2026-03-23T07:45:24.885Z",
-      "LastUpdatedAt": "2026-03-23T07:45:24.885Z",
-      "MeshOwner": "123456789012",
-      "ResourceOwner": "123456789012",
-      "Uid": "68569da0-9c64-4a14-990f-1aaf6ef176bf",
+      "Arn": "arn:aws:appmesh:us-east-1:000000000000:mesh/update-mesh",
+      "CreatedAt": "2026-12-19T13:51:34.224Z",
+      "LastUpdatedAt": "2026-12-19T13:51:34.225Z",
+      "MeshOwner": "000000000000",
+      "ResourceOwner": "000000000000",
+      "Uid": "e5c792f5-7c76-4d9d-8a74-a6da787e33d9",
       "Version": 2
     },
     "Spec": {

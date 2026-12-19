@@ -96,7 +96,7 @@ func TestOrganizations_WithOrganization(t *testing.T) {
 
 	t.Run("DescribeAccount_NotFound", func(t *testing.T) {
 		_, err := client.DescribeAccount(ctx, &organizations.DescribeAccountInput{
-			AccountId: aws.String("000000000000"),
+			AccountId: aws.String("999999999999"),
 		})
 		if err == nil {
 			t.Error("expected error")
