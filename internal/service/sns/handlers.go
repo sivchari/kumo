@@ -261,21 +261,16 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messageID, err := s.storage.Publish(r.Context(), topicARN, req.Message.String(), req.MessageStructure.String(), req.Subject.String(), req.MessageGroupID.String(), req.MessageDeduplicationID.String(), req.MessageAttributes)
+	result, err := s.storage.PublishMessage(r.Context(), topicARN, &PublishBatchEntry{
+		Message:                req.Message.String(),
+		Subject:                req.Subject.String(),
+		MessageStructure:       req.MessageStructure.String(),
+		MessageDeduplicationID: req.MessageDeduplicationID.String(),
+		MessageGroupID:         req.MessageGroupID.String(),
+		MessageAttributes:      req.MessageAttributes,
+	})
 	if err != nil {
-		var sErr *TopicError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeTopicError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeTopicError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
+		handleTopicError(w, err)
 
 		return
 	}
@@ -283,7 +278,8 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) {
 	writeXMLResponse(w, XMLPublishResponse{
 		Xmlns: snsXMLNS,
 		PublishResult: XMLPublishResult{
-			MessageID: messageID,
+			MessageID:      result.MessageID,
+			SequenceNumber: result.SequenceNumber,
 		},
 		ResponseMetadata: ResponseMetadata{
 			RequestID: uuid.New().String(),

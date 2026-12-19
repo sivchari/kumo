@@ -437,6 +437,13 @@ type PublishBatchEntry struct {
 	MessageAttributes      map[string]MessageAttribute
 }
 
+// PublishResult is the outcome of publishing one message. SequenceNumber is
+// set only for FIFO topics.
+type PublishResult struct {
+	MessageID      string
+	SequenceNumber string
+}
+
 // PublishBatchSuccess is an entry PublishBatch published.
 type PublishBatchSuccess struct {
 	ID             string

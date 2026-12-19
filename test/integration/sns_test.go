@@ -331,6 +331,58 @@ func TestSNS_PublishNumericLookingValues(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_envelope", envelopes)
 }
 
+// TestSNS_PublishFIFO publishes to a FIFO topic: Publish and PublishBatch draw
+// their sequence numbers from the same counter, and identifiers that look like
+// numbers stay strings.
+func TestSNS_PublishFIFO(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	const (
+		topicName = "test-publish-fifo-topic.fifo"
+		queueName = "test-publish-fifo-queue.fifo"
+	)
+
+	topicARN := createSNSTestTopic(t, client, topicName, map[string]string{"FifoTopic": "true"})
+	queueURL := createSNSTestQueue(t, queueName, map[string]string{"FifoQueue": "true"})
+	subscribeSNSTestQueue(t, client, topicARN, queueName)
+
+	first, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn:               topicARN,
+		Message:                aws.String("123"),
+		MessageGroupId:         aws.String("1"),
+		MessageDeduplicationId: aws.String("2"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	batch, err := client.PublishBatch(ctx, &sns.PublishBatchInput{
+		TopicArn: topicARN,
+		PublishBatchRequestEntries: []snstypes.PublishBatchRequestEntry{
+			{Id: aws.String("b"), Message: aws.String("batch"), MessageGroupId: aws.String("1"), MessageDeduplicationId: aws.String("3")},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn:               topicARN,
+		Message:                aws.String("true"),
+		MessageGroupId:         aws.String("group"),
+		MessageDeduplicationId: aws.String("dedup"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_first", first)
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_batch", batch)
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_second", second)
+	golden.New(t).Assert(t.Name()+"_delivered", snsDeliveredFrom(receiveSNSTestMessages(t, queueURL, 3)))
+}
+
 // TestSNS_TagAndUntagResource covers tag keys and values that look like
 // numbers or booleans.
 func TestSNS_TagAndUntagResource(t *testing.T) {
