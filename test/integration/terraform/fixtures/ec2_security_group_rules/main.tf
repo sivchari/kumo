@@ -50,13 +50,19 @@ resource "aws_vpc_security_group_ingress_rule" "web_https_v6" {
   }
 }
 
+# The rules below name CIDR sources only. The runner configures the provider
+# with skip_requesting_account_id, so the provider's account ID is empty and it
+# reads a referenced security group back as "<owner>/<group id>" (it only
+# drops the owner when it equals the provider's account). A
+# referenced_security_group_id rule would therefore never match its config.
+# Referenced groups are covered by the SDK tests (TestEC2_SecurityGroupRules).
 resource "aws_vpc_security_group_ingress_rule" "db_postgres" {
-  security_group_id            = aws_security_group.db.id
-  description                  = "PostgreSQL from the web tier"
-  referenced_security_group_id = aws_security_group.web.id
-  ip_protocol                  = "tcp"
-  from_port                    = 5432
-  to_port                      = 5432
+  security_group_id = aws_security_group.db.id
+  description       = "PostgreSQL from the web subnet"
+  cidr_ipv4         = "10.43.1.0/24"
+  ip_protocol       = "tcp"
+  from_port         = 5432
+  to_port           = 5432
 }
 
 resource "aws_vpc_security_group_egress_rule" "web_dns" {
@@ -69,11 +75,11 @@ resource "aws_vpc_security_group_egress_rule" "web_dns" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "web_postgres" {
-  security_group_id            = aws_security_group.web.id
-  referenced_security_group_id = aws_security_group.db.id
-  ip_protocol                  = "tcp"
-  from_port                    = 5432
-  to_port                      = 5432
+  security_group_id = aws_security_group.web.id
+  cidr_ipv4         = "10.43.2.0/24"
+  ip_protocol       = "tcp"
+  from_port         = 5432
+  to_port           = 5432
 }
 
 data "aws_vpc_security_group_rule" "https_v4" {
@@ -105,7 +111,7 @@ data "aws_vpc_security_group_rule" "web_postgres" {
       condition = (
         self.is_egress
         && self.security_group_id == aws_security_group.web.id
-        && self.referenced_security_group_id == aws_security_group.db.id
+        && self.cidr_ipv4 == "10.43.2.0/24"
         && self.from_port == 5432
         && self.to_port == 5432
       )
