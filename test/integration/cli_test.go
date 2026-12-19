@@ -288,6 +288,10 @@ func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {
 		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: aws.String(groupID)})
 	})
 
+	// Rules are ordered by their random IDs, so the default egress rule would
+	// make the order of the golden unstable.
+	revokeDefaultEgress(t, client, groupID)
+
 	if _, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
 		GroupId: aws.String(groupID),
 		IpPermissions: []ec2types.IpPermission{{
