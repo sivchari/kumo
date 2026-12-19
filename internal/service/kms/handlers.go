@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -855,7 +856,7 @@ func (s *Service) UpdateKeyDescription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(*req.Description) > maxDescriptionLength {
+	if utf8.RuneCountInString(*req.Description) > maxDescriptionLength {
 		writeConstraintError(w, "description", *req.Description, fmt.Sprintf("Member must have length less than or equal to %d", maxDescriptionLength))
 
 		return

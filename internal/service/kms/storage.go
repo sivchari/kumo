@@ -678,9 +678,15 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 		return nil, nil, nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
-	source, err := s.getKeyLocked(string(ciphertextBlob[:keyIDLength]))
-	if err != nil {
-		return nil, nil, nil, err
+	// The header is untrusted input, so look it up as a plain key ID: resolving
+	// it through getKeyLocked would also honor alias/ and ARN forms.
+	source, ok := s.Keys[string(ciphertextBlob[:keyIDLength])]
+	if !ok || len(source.KeyMaterial) == 0 {
+		return nil, nil, nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
+	}
+
+	if source.KeyUsage != KeyUsageEncryptDecrypt {
+		return nil, nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: source.Arn + " key usage is " + string(source.KeyUsage) + " which is not valid for ReEncrypt."}
 	}
 
 	if sourceKeyID != "" {
