@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID = "000000000000"
-	defaultRegion    = "us-east-1"
+	defaultRegion = "us-east-1"
 )
 
 // Storage defines the RDS storage interface.
@@ -687,7 +687,7 @@ func (m *MemoryStorage) dbSnapshotArn(identifier string) string {
 }
 
 func (m *MemoryStorage) arn(resourceType, identifier string) string {
-	return fmt.Sprintf("arn:aws:rds:%s:%s:%s:%s", defaultRegion, defaultAccountID, resourceType, identifier)
+	return fmt.Sprintf("arn:aws:rds:%s:%s:%s:%s", defaultRegion, service.AccountID(), resourceType, identifier)
 }
 
 func (m *MemoryStorage) getDefaultPort(engine string) int32 {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -156,7 +157,7 @@ func (s *MemoryStorage) CreateGraphqlAPI(_ context.Context, input *CreateGraphql
 	}
 
 	apiID := uuid.New().String()
-	apiARN := fmt.Sprintf("arn:aws:appsync:us-east-1:000000000000:apis/%s", apiID)
+	apiARN := fmt.Sprintf("arn:aws:appsync:us-east-1:%s:apis/%s", service.AccountID(), apiID)
 
 	api := &GraphqlAPI{
 		APIId:              apiID,
@@ -322,8 +323,8 @@ func (s *MemoryStorage) CreateDataSource(_ context.Context, input *CreateDataSou
 		}
 	}
 
-	dataSourceARN := fmt.Sprintf("arn:aws:appsync:us-east-1:000000000000:apis/%s/datasources/%s",
-		input.APIID, input.Name)
+	dataSourceARN := fmt.Sprintf("arn:aws:appsync:us-east-1:%s:apis/%s/datasources/%s",
+		service.AccountID(), input.APIID, input.Name)
 
 	dataSource := &DataSource{
 		DataSourceARN:            dataSourceARN,
@@ -384,8 +385,8 @@ func (s *MemoryStorage) CreateResolver(_ context.Context, input *CreateResolverI
 		}
 	}
 
-	resolverARN := fmt.Sprintf("arn:aws:appsync:us-east-1:000000000000:apis/%s/types/%s/resolvers/%s",
-		input.APIID, input.TypeName, input.FieldName)
+	resolverARN := fmt.Sprintf("arn:aws:appsync:us-east-1:%s:apis/%s/types/%s/resolvers/%s",
+		service.AccountID(), input.APIID, input.TypeName, input.FieldName)
 
 	resolver := &Resolver{
 		TypeName:                input.TypeName,

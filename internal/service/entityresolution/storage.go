@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
+	defaultRegion = "us-east-1"
 )
 
 // Storage defines the Entity Resolution storage interface.
@@ -158,7 +158,7 @@ func (m *MemoryStorage) CreateSchemaMapping(_ context.Context, req *CreateSchema
 	now := float64(time.Now().Unix())
 	schema := &SchemaMapping{
 		SchemaName:        req.SchemaName,
-		SchemaArn:         fmt.Sprintf("arn:aws:entityresolution:%s:%s:schemamapping/%s", defaultRegion, defaultAccountID, req.SchemaName),
+		SchemaArn:         fmt.Sprintf("arn:aws:entityresolution:%s:%s:schemamapping/%s", defaultRegion, service.AccountID(), req.SchemaName),
 		Description:       req.Description,
 		MappedInputFields: req.MappedInputFields,
 		CreatedAt:         now,
@@ -241,7 +241,7 @@ func (m *MemoryStorage) CreateMatchingWorkflow(_ context.Context, req *CreateMat
 	now := float64(time.Now().Unix())
 	workflow := &MatchingWorkflow{
 		WorkflowName:         req.WorkflowName,
-		WorkflowArn:          fmt.Sprintf("arn:aws:entityresolution:%s:%s:matchingworkflow/%s", defaultRegion, defaultAccountID, req.WorkflowName),
+		WorkflowArn:          fmt.Sprintf("arn:aws:entityresolution:%s:%s:matchingworkflow/%s", defaultRegion, service.AccountID(), req.WorkflowName),
 		Description:          req.Description,
 		InputSourceConfig:    req.InputSourceConfig,
 		OutputSourceConfig:   req.OutputSourceConfig,
@@ -327,7 +327,7 @@ func (m *MemoryStorage) CreateIDMappingWorkflow(_ context.Context, req *CreateID
 	now := float64(time.Now().Unix())
 	workflow := &IDMappingWorkflow{
 		WorkflowName:        req.WorkflowName,
-		WorkflowArn:         fmt.Sprintf("arn:aws:entityresolution:%s:%s:idmappingworkflow/%s", defaultRegion, defaultAccountID, req.WorkflowName),
+		WorkflowArn:         fmt.Sprintf("arn:aws:entityresolution:%s:%s:idmappingworkflow/%s", defaultRegion, service.AccountID(), req.WorkflowName),
 		Description:         req.Description,
 		InputSourceConfig:   req.InputSourceConfig,
 		OutputSourceConfig:  req.OutputSourceConfig,

@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -151,7 +152,7 @@ func (m *MemoryStorage) CreateVault(name string, input *CreateBackupVaultInput) 
 	}
 
 	vault := &Vault{
-		BackupVaultArn:  fmt.Sprintf("arn:aws:backup:us-east-1:000000000000:backup-vault:%s", name),
+		BackupVaultArn:  fmt.Sprintf("arn:aws:backup:us-east-1:%s:backup-vault:%s", service.AccountID(), name),
 		BackupVaultName: name,
 		CreationDate:    epochNow(),
 	}
@@ -232,7 +233,7 @@ func (m *MemoryStorage) CreatePlan(input *CreateBackupPlanInput) (*Plan, error) 
 	}
 
 	plan := &Plan{
-		BackupPlanArn: fmt.Sprintf("arn:aws:backup:us-east-1:000000000000:backup-plan:%s", planID),
+		BackupPlanArn: fmt.Sprintf("arn:aws:backup:us-east-1:%s:backup-plan:%s", service.AccountID(), planID),
 		BackupPlanID:  planID,
 		BackupPlan: &PlanData{
 			BackupPlanName: input.BackupPlan.BackupPlanName,

@@ -15,19 +15,22 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
-const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
-)
+const defaultRegion = "us-east-1"
 
-// defaultKeyPolicy is the AWS-default key policy returned for any key when
-// no explicit policy has been set. terraform-provider-aws hashes this for
-// drift detection so it must be a stable JSON document with the standard
-// AccountRootEnable statement.
-const defaultKeyPolicy = `{"Version":"2012-10-17","Id":"key-default-1","Statement":[{"Sid":"Enable IAM User Permissions","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::000000000000:root"},"Action":"kms:*","Resource":"*"}]}`
+// defaultKeyPolicyFormat is the AWS-default key policy returned for any key
+// when no explicit policy has been set, with the account ID as its only verb.
+// terraform-provider-aws hashes this for drift detection so it must be a
+// stable JSON document with the standard AccountRootEnable statement.
+const defaultKeyPolicyFormat = `{"Version":"2012-10-17","Id":"key-default-1","Statement":[{"Sid":"Enable IAM User Permissions","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::%s:root"},"Action":"kms:*","Resource":"*"}]}`
+
+// defaultKeyPolicy returns the default key policy for the configured account.
+func defaultKeyPolicy() string {
+	return fmt.Sprintf(defaultKeyPolicyFormat, service.AccountID())
+}
 
 // Error codes.
 const (
@@ -267,7 +270,7 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 	defer s.mu.Unlock()
 
 	keyID := uuid.New().String()
-	arn := fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", s.region, defaultAccountID, keyID)
+	arn := fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", s.region, service.AccountID(), keyID)
 
 	keyUsage := KeyUsageEncryptDecrypt
 	if req.KeyUsage != "" {
@@ -296,7 +299,7 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 
 	policy := req.Policy
 	if policy == "" {
-		policy = defaultKeyPolicy
+		policy = defaultKeyPolicy()
 	}
 
 	key := &Key{
@@ -867,7 +870,7 @@ func (s *MemoryStorage) CreateAlias(_ context.Context, aliasName, targetKeyID st
 		return err
 	}
 
-	aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, defaultAccountID, aliasName)
+	aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, service.AccountID(), aliasName)
 	now := time.Now()
 
 	s.Aliases[aliasName] = &Alias{
@@ -904,7 +907,7 @@ func (s *MemoryStorage) UpdateAlias(_ context.Context, aliasName, targetKeyID st
 
 	alias, ok := s.Aliases[aliasName]
 	if !ok {
-		aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, defaultAccountID, aliasName)
+		aliasArn := fmt.Sprintf("arn:aws:kms:%s:%s:%s", s.region, service.AccountID(), aliasName)
 
 		return &ServiceError{Code: errNotFound, Message: "Alias " + aliasArn + " is not found."}
 	}
@@ -987,7 +990,7 @@ func (s *MemoryStorage) GetKeyPolicy(_ context.Context, keyID string) (string, e
 
 	policy := key.Policy
 	if policy == "" {
-		policy = defaultKeyPolicy
+		policy = defaultKeyPolicy()
 	}
 
 	return policy, nil

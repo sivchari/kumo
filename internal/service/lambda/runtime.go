@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // runtimePickupTimeout bounds how long an invocation waits to be picked up by
@@ -254,7 +256,7 @@ func (s *Service) RuntimeNext(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Lambda-Runtime-Aws-Request-Id", inv.id)
 	w.Header().Set("Lambda-Runtime-Deadline-Ms", strconv.FormatInt(deadline, 10))
-	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", "arn:aws:lambda:local:000000000000:function:"+fn)
+	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", "arn:aws:lambda:local:"+service.AccountID()+":function:"+fn)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(inv.payload)
 }

@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	defaultAccountID = "000000000000"
 	defaultBlockSize = 524288 // 512 KiB
 
 	errSnapshotNotFound = "ResourceNotFoundException"
@@ -153,7 +152,7 @@ func (m *MemoryStorage) StartSnapshot(_ context.Context, req *StartSnapshotReque
 		BlockSize:        defaultBlockSize,
 		Description:      req.Description,
 		KmsKeyArn:        req.KmsKeyArn,
-		OwnerID:          defaultAccountID,
+		OwnerID:          service.AccountID(),
 		ParentSnapshotID: req.ParentSnapshotID,
 		SnapshotID:       snapshotID,
 		StartTime:        time.Now().Unix(),

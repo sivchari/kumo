@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // Owner terms DescribeImages accepts besides an account ID.
@@ -355,7 +357,7 @@ func isAccountID(s string) bool {
 func ownerMatches(img *imageInfo, term string) bool {
 	switch term {
 	case ownerSelf:
-		return img.OwnerID == defaultAccountID
+		return img.OwnerID == service.AccountID()
 	case ownerAliasAmazon, ownerAliasMarketplace, ownerAliasBackupVault:
 		return img.OwnerAlias == term
 	}
@@ -371,7 +373,7 @@ func executableByMatches(img *imageInfo, user string) bool {
 	case executableByAll:
 		return true
 	case ownerSelf:
-		return img.OwnerID == defaultAccountID
+		return img.OwnerID == service.AccountID()
 	}
 
 	return img.OwnerID == user

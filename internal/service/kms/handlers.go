@@ -459,7 +459,7 @@ func (s *Service) ListAliases(w http.ResponseWriter, r *http.Request) {
 // keyToMetadata converts a Key to KeyMetadata.
 func keyToMetadata(key *Key) *KeyMetadata {
 	metadata := &KeyMetadata{
-		AWSAccountID: defaultAccountID,
+		AWSAccountID: service.AccountID(),
 		KeyID:        key.KeyID,
 		Arn:          key.Arn,
 		CreationDate: float64(key.CreationDate.Unix()),

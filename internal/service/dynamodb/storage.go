@@ -19,17 +19,17 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 	"github.com/sivchari/kumo/internal/streams"
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
-	updateActionAdd  = "ADD"
-	updateActionDel  = "DELETE"
-	updateActionRem  = "REMOVE"
-	updateActionSet  = "SET"
+	defaultRegion   = "us-east-1"
+	updateActionAdd = "ADD"
+	updateActionDel = "DELETE"
+	updateActionRem = "REMOVE"
+	updateActionSet = "SET"
 
 	keyTypeHash  = "HASH"
 	keyTypeRange = "RANGE"
@@ -293,7 +293,7 @@ func (m *MemoryStorage) CreateTable(_ context.Context, req *CreateTableRequest) 
 		TableStatus:            statusActive,
 		ItemCount:              0,
 		TableSizeBytes:         0,
-		TableARN:               fmt.Sprintf("arn:aws:dynamodb:%s:%s:table/%s", m.region, defaultAccountID, req.TableName),
+		TableARN:               fmt.Sprintf("arn:aws:dynamodb:%s:%s:table/%s", m.region, service.AccountID(), req.TableName),
 		BillingMode:            billingMode,
 		DeletionProtection:     req.DeletionProtectionEnabled,
 		TableClass:             tableClass,

@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -57,9 +58,6 @@ const (
 
 // resourceRecordTypeCNAME is the type of DNS validation records.
 const resourceRecordTypeCNAME = "CNAME"
-
-// accountID is the AWS account ID kumo reports for every certificate.
-const accountID = "000000000000"
 
 // defaultRegion is the region of certificate ARNs when AWS_DEFAULT_REGION
 // is not set.
@@ -284,7 +282,7 @@ func validationRecord(domain string) *ResourceRecord {
 	base := strings.ToLower(strings.TrimPrefix(domain, wildcardPrefix))
 
 	digest := func(kind string) [sha256.Size]byte {
-		return sha256.Sum256([]byte(kind + "/" + accountID + "/" + base))
+		return sha256.Sum256([]byte(kind + "/" + service.AccountID() + "/" + base))
 	}
 
 	name := digest("name")
@@ -430,7 +428,7 @@ func (s *MemoryStorage) lookupLocked(arn string) (*Certificate, error) {
 // certificateARN returns the ARN of the certificate certID in the storage's
 // region.
 func (s *MemoryStorage) certificateARN(certID string) string {
-	return fmt.Sprintf("arn:aws:acm:%s:%s:certificate/%s", s.region, accountID, certID)
+	return fmt.Sprintf("arn:aws:acm:%s:%s:certificate/%s", s.region, service.AccountID(), certID)
 }
 
 // DescribeCertificate retrieves certificate details.

@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const (
@@ -268,7 +270,7 @@ func (m *MemoryStorage) resolveGroupPairsLocked(sg *SecurityGroup, p *IPPermissi
 	for i := range p.UserIDGroupPairs {
 		pair := &p.UserIDGroupPairs[i]
 
-		local := pair.UserID == "" || pair.UserID == defaultAccountID
+		local := pair.UserID == "" || pair.UserID == service.AccountID()
 
 		if pair.GroupID == "" {
 			for _, cand := range m.SecurityGroups {
@@ -291,7 +293,7 @@ func (m *MemoryStorage) resolveGroupPairsLocked(sg *SecurityGroup, p *IPPermissi
 		pair.GroupName = ""
 
 		if pair.UserID == "" {
-			pair.UserID = defaultAccountID
+			pair.UserID = service.AccountID()
 		}
 	}
 
@@ -366,9 +368,9 @@ func (m *MemoryStorage) ensureRuleIDsLocked() {
 func (m *MemoryStorage) ruleView(sg *SecurityGroup, egress bool, p *IPPermission, src *ruleSource) *SecurityGroupRule {
 	rule := &SecurityGroupRule{
 		RuleID:       src.meta.RuleID,
-		ARN:          fmt.Sprintf(securityGroupRuleARNFormat, m.region, defaultAccountID, src.meta.RuleID),
+		ARN:          fmt.Sprintf(securityGroupRuleARNFormat, m.region, service.AccountID(), src.meta.RuleID),
 		GroupID:      sg.GroupID,
-		GroupOwnerID: defaultAccountID,
+		GroupOwnerID: service.AccountID(),
 		IsEgress:     egress,
 		IPProtocol:   p.IPProtocol,
 		FromPort:     p.FromPort,

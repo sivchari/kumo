@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -148,7 +149,7 @@ func (m *MemoryStorage) AssociateRepository(input *AssociateRepositoryInput) *Re
 
 	id := uuid.New().String()
 	now := epochNow()
-	arn := fmt.Sprintf("arn:aws:codeguru-reviewer:us-east-1:000000000000:association:%s", id)
+	arn := fmt.Sprintf("arn:aws:codeguru-reviewer:us-east-1:%s:association:%s", service.AccountID(), id)
 
 	name, owner, providerType, connectionArn := extractRepoDetails(input.Repository)
 
@@ -263,7 +264,7 @@ func (m *MemoryStorage) CreateCodeReview(input *CreateCodeReviewInput) (*CodeRev
 
 	id := uuid.New().String()
 	now := epochNow()
-	arn := fmt.Sprintf("arn:aws:codeguru-reviewer:us-east-1:000000000000:association:%s:codereview:%s", assoc.AssociationID, id)
+	arn := fmt.Sprintf("arn:aws:codeguru-reviewer:us-east-1:%s:association:%s:codereview:%s", service.AccountID(), assoc.AssociationID, id)
 
 	review := &CodeReview{
 		AssociationArn:       assoc.AssociationArn,

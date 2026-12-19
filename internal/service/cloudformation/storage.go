@@ -359,7 +359,7 @@ func parseTemplateParameter(key string, value any) TemplateParameter {
 // Helper functions.
 
 func generateStackID(stackName string) string {
-	return "arn:aws:cloudformation:us-east-1:" + service.DefaultAccountID + ":stack/" + stackName + "/" + uuid.New().String()
+	return "arn:aws:cloudformation:us-east-1:" + service.AccountID() + ":stack/" + stackName + "/" + uuid.New().String()
 }
 
 func parseTemplateResources(templateBody, stackID, stackName string) []StackResource {

@@ -93,7 +93,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Databases:    make(map[string]*KxDatabase),
 		Users:        make(map[string]*KxUser),
 		Tags:         make(map[string]map[string]string),
-		accountID:    service.DefaultAccountID,
+		accountID:    service.AccountID(),
 		region:       region,
 	}
 	for _, o := range opts {

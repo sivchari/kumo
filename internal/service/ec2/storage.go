@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -36,8 +37,6 @@ var (
 	_ json.Marshaler   = (*MemoryStorage)(nil)
 	_ json.Unmarshaler = (*MemoryStorage)(nil)
 )
-
-const defaultAccountID = "000000000000"
 
 // Error codes.
 const (
@@ -315,7 +314,7 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 
 	m.Reservations[reservationID] = &Reservation{
 		ReservationID: reservationID,
-		OwnerID:       defaultAccountID,
+		OwnerID:       service.AccountID(),
 		Instances:     instances,
 	}
 

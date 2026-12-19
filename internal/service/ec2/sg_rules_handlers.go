@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const errInvalidParameterCombination = "InvalidParameterCombination"
@@ -288,7 +290,7 @@ func convertToXMLSecurityGroup(sg *SecurityGroup) XMLSecurityGroup {
 	}
 
 	return XMLSecurityGroup{
-		OwnerID:             defaultAccountID,
+		OwnerID:             service.AccountID(),
 		GroupID:             sg.GroupID,
 		GroupName:           sg.GroupName,
 		GroupDescription:    sg.Description,

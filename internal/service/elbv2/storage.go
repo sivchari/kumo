@@ -12,12 +12,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
+	defaultRegion = "us-east-1"
 )
 
 const (
@@ -265,7 +265,7 @@ func (m *MemoryStorage) checkDuplicateLoadBalancerName(name string) error {
 func (m *MemoryStorage) buildLoadBalancer(req *CreateLoadBalancerRequest, defaults loadBalancerDefaults) *LoadBalancer {
 	lbID := uuid.New().String()[:17]
 	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:loadbalancer/%s/%s/%s",
-		m.region, defaultAccountID, defaults.lbType[:3], req.Name, lbID)
+		m.region, service.AccountID(), defaults.lbType[:3], req.Name, lbID)
 	dnsName := fmt.Sprintf("%s-%s.%s.elb.amazonaws.com", req.Name, lbID[:8], m.region)
 
 	azs := make([]AvailabilityZone, 0, len(req.Subnets))
@@ -458,7 +458,7 @@ func (m *MemoryStorage) checkDuplicateTargetGroupName(name string) error {
 func (m *MemoryStorage) buildTargetGroup(req *CreateTargetGroupRequest, defaults *targetGroupDefaults) *TargetGroup {
 	tgID := uuid.New().String()[:17]
 	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:targetgroup/%s/%s",
-		m.region, defaultAccountID, req.Name, tgID)
+		m.region, service.AccountID(), req.Name, tgID)
 
 	return &TargetGroup{
 		TargetGroupArn:             arn,
@@ -657,7 +657,7 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 	lbType := lb.Type[:3]
 
 	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:listener/%s/%s/%s/%s",
-		m.region, defaultAccountID, lbType, lb.LoadBalancerName, lbID, listenerID)
+		m.region, service.AccountID(), lbType, lb.LoadBalancerName, lbID, listenerID)
 
 	listener := &Listener{
 		ListenerArn:     arn,

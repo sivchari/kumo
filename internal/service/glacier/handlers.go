@@ -8,6 +8,8 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // CreateVault handles PUT /-/vaults/{vaultName}.
@@ -28,7 +30,7 @@ func (s *Service) CreateVault(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("x-amzn-RequestId", uuid.New().String())
-	w.Header().Set("Location", fmt.Sprintf("/%s/vaults/%s", defaultAccountID, vaultName))
+	w.Header().Set("Location", fmt.Sprintf("/%s/vaults/%s", service.AccountID(), vaultName))
 	w.Header().Set("x-amz-glacier-version", "2012-06-01")
 
 	_ = vault

@@ -13,12 +13,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
 	defaultRegion         = "us-east-1"
-	defaultAccountID      = "000000000000"
 	defaultRecoveryWindow = 30
 	stageCurrent          = "AWSCURRENT"
 	stagePrevious         = "AWSPREVIOUS"
@@ -575,5 +575,5 @@ func (m *MemoryStorage) buildARN(name string) string {
 	suffix := uuid.New().String()[:6]
 
 	return fmt.Sprintf("arn:aws:secretsmanager:%s:%s:secret:%s-%s",
-		region, defaultAccountID, name, suffix)
+		region, service.AccountID(), name, suffix)
 }

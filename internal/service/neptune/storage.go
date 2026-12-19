@@ -9,11 +9,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
-	defaultAccountID   = "000000000000"
 	defaultRegion      = "us-east-1"
 	defaultEngine      = "neptune"
 	defaultEngineVer   = "1.3.0.0"
@@ -343,11 +343,11 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 // Helper functions.
 
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:neptune:%s:%s:cluster:%s", defaultRegion, defaultAccountID, identifier)
+	return fmt.Sprintf("arn:aws:neptune:%s:%s:cluster:%s", defaultRegion, service.AccountID(), identifier)
 }
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:neptune:%s:%s:db:%s", defaultRegion, defaultAccountID, identifier)
+	return fmt.Sprintf("arn:aws:neptune:%s:%s:db:%s", defaultRegion, service.AccountID(), identifier)
 }
 
 func generateID() string {

@@ -91,7 +91,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Subscribers: make(map[string]*Subscriber),
 		LogSources:  make(map[string]*LogSource),
 		Tags:        make(map[string][]*Tag),
-		accountID:   service.DefaultAccountID,
+		accountID:   service.AccountID(),
 		region:      region,
 	}
 	for _, o := range opts {

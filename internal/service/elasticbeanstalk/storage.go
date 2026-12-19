@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	defaultRegion    = "us-east-1"
-	defaultAccountID = "000000000000"
+	defaultRegion = "us-east-1"
 
 	errAppNotFound = "InvalidParameterValue"
 	errAppExists   = "InvalidParameterValue"
@@ -165,7 +164,7 @@ func (m *MemoryStorage) CreateApplication(_ context.Context, req *CreateApplicat
 		Description:     req.Description,
 		DateCreated:     now,
 		DateUpdated:     now,
-		ApplicationArn:  fmt.Sprintf("arn:aws:elasticbeanstalk:%s:%s:application/%s", m.region, defaultAccountID, req.ApplicationName),
+		ApplicationArn:  fmt.Sprintf("arn:aws:elasticbeanstalk:%s:%s:application/%s", m.region, service.AccountID(), req.ApplicationName),
 	}
 
 	m.Applications[req.ApplicationName] = app
@@ -267,7 +266,7 @@ func (m *MemoryStorage) CreateEnvironment(_ context.Context, req *CreateEnvironm
 		Health:            "Green",
 		DateCreated:       now,
 		DateUpdated:       now,
-		EnvironmentArn:    fmt.Sprintf("arn:aws:elasticbeanstalk:%s:%s:environment/%s/%s", m.region, defaultAccountID, req.ApplicationName, req.EnvironmentName),
+		EnvironmentArn:    fmt.Sprintf("arn:aws:elasticbeanstalk:%s:%s:environment/%s/%s", m.region, service.AccountID(), req.ApplicationName, req.EnvironmentName),
 	}
 
 	m.Environments[req.EnvironmentName] = env
