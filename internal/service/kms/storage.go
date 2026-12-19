@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +29,14 @@ const (
 // drift detection so it must be a stable JSON document with the standard
 // AccountRootEnable statement.
 const defaultKeyPolicy = `{"Version":"2012-10-17","Id":"key-default-1","Statement":[{"Sid":"Enable IAM User Permissions","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::000000000000:root"},"Action":"kms:*","Resource":"*"}]}`
+
+// Multi-Region key constants from the AWS KMS multi-Region keys documentation.
+const (
+	// multiRegionKeyIDPrefix starts the key ID of every multi-Region key.
+	multiRegionKeyIDPrefix = "mrk-"
+	// multiRegionKeyTypePrimary is the MultiRegionKeyType of a primary key.
+	multiRegionKeyTypePrimary = "PRIMARY"
+)
 
 // Error codes.
 const (
@@ -215,7 +224,25 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Aliases = make(map[string]*Alias)
 	}
 
+	// State saved before MultiRegionConfig existed holds multi-Region keys
+	// without it, which crashes terraform-provider-aws on read.
+	for _, key := range s.Keys {
+		if key.MultiRegion && key.MultiRegionConfig == nil {
+			key.MultiRegionConfig = newPrimaryMultiRegionConfig(key.Arn, s.region)
+		}
+	}
+
 	return nil
+}
+
+// newPrimaryMultiRegionConfig returns the configuration of a multi-Region
+// primary key that has no replicas yet.
+func newPrimaryMultiRegionConfig(arn, region string) *MultiRegionConfig {
+	return &MultiRegionConfig{
+		MultiRegionKeyType: multiRegionKeyTypePrimary,
+		PrimaryKey:         &MultiRegionKey{Arn: arn, Region: region},
+		ReplicaKeys:        []MultiRegionKey{},
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -261,13 +288,29 @@ func generateKeyMaterial(keySpec KeySpec) (symmetric, asymmetric []byte, err err
 	return material, nil, nil
 }
 
+// newKeyIdentity allocates the ID and ARN of a new key. A multi-Region key gets
+// the mrk- ID prefix and a PRIMARY configuration; other keys get a nil one.
+func (s *MemoryStorage) newKeyIdentity(multiRegion bool) (keyID, arn string, cfg *MultiRegionConfig) {
+	keyID = uuid.New().String()
+	if multiRegion {
+		keyID = multiRegionKeyIDPrefix + strings.ReplaceAll(keyID, "-", "")
+	}
+
+	arn = fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", s.region, defaultAccountID, keyID)
+
+	if multiRegion {
+		cfg = newPrimaryMultiRegionConfig(arn, s.region)
+	}
+
+	return keyID, arn, cfg
+}
+
 // CreateKey creates a new KMS key.
 func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Key, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	keyID := uuid.New().String()
-	arn := fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", s.region, defaultAccountID, keyID)
+	keyID, arn, multiRegionConfig := s.newKeyIdentity(req.MultiRegion)
 
 	keyUsage := KeyUsageEncryptDecrypt
 	if req.KeyUsage != "" {
@@ -300,21 +343,22 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 	}
 
 	key := &Key{
-		KeyID:         keyID,
-		Arn:           arn,
-		Description:   req.Description,
-		KeyState:      KeyStateEnabled,
-		KeyUsage:      keyUsage,
-		KeySpec:       keySpec,
-		KeyManager:    KeyManagerCustomer,
-		CreationDate:  time.Now(),
-		Enabled:       true,
-		Origin:        origin,
-		MultiRegion:   req.MultiRegion,
-		Tags:          tags,
-		Policy:        policy,
-		KeyMaterial:   keyMaterial,
-		AsymmetricKey: asymmetricKey,
+		KeyID:             keyID,
+		Arn:               arn,
+		Description:       req.Description,
+		KeyState:          KeyStateEnabled,
+		KeyUsage:          keyUsage,
+		KeySpec:           keySpec,
+		KeyManager:        KeyManagerCustomer,
+		CreationDate:      time.Now(),
+		Enabled:           true,
+		Origin:            origin,
+		MultiRegion:       req.MultiRegion,
+		MultiRegionConfig: multiRegionConfig,
+		Tags:              tags,
+		Policy:            policy,
+		KeyMaterial:       keyMaterial,
+		AsymmetricKey:     asymmetricKey,
 	}
 
 	s.Keys[keyID] = key
