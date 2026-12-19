@@ -58,6 +58,8 @@ func (s *Service) Actions() []string {
 		"Subscribe",
 		"Unsubscribe",
 		"Publish",
+		"PublishBatch",
+		"ConfirmSubscription",
 		"ListSubscriptions",
 		"ListSubscriptionsByTopic",
 		"GetSubscriptionAttributes",

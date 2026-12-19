@@ -2,6 +2,8 @@
 package sns
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -362,6 +364,142 @@ type XMLUntagResourceResponse struct {
 	XMLName          struct{}         `xml:"UntagResourceResponse"`
 	Xmlns            string           `xml:"xmlns,attr"`
 	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// confirmSubscriptionRequest is the request for ConfirmSubscription.
+//
+// Token and AuthenticateOnUnsubscribe use flexString because the Query
+// dispatcher turns numeric-looking and boolean-looking form values into JSON
+// numbers and booleans.
+type confirmSubscriptionRequest struct {
+	TopicArn                  string     `json:"TopicArn"`
+	Token                     flexString `json:"Token"`
+	AuthenticateOnUnsubscribe flexString `json:"AuthenticateOnUnsubscribe"`
+}
+
+// XMLConfirmSubscriptionResponse is the XML response for ConfirmSubscription.
+type XMLConfirmSubscriptionResponse struct {
+	XMLName                   struct{}                     `xml:"ConfirmSubscriptionResponse"`
+	Xmlns                     string                       `xml:"xmlns,attr"`
+	ConfirmSubscriptionResult XMLConfirmSubscriptionResult `xml:"ConfirmSubscriptionResult"`
+	ResponseMetadata          ResponseMetadata             `xml:"ResponseMetadata"`
+}
+
+// XMLConfirmSubscriptionResult contains the ConfirmSubscription result.
+type XMLConfirmSubscriptionResult struct {
+	SubscriptionArn string `xml:"SubscriptionArn"`
+}
+
+// PublishBatchEntry is one entry of a PublishBatch request.
+type PublishBatchEntry struct {
+	ID                     string
+	Message                string
+	Subject                string
+	MessageStructure       string
+	MessageDeduplicationID string
+	MessageGroupID         string
+	MessageAttributes      map[string]MessageAttribute
+}
+
+// PublishBatchSuccess is an entry PublishBatch published.
+type PublishBatchSuccess struct {
+	ID        string
+	MessageID string
+}
+
+// PublishBatchFailure is an entry PublishBatch refused.
+type PublishBatchFailure struct {
+	ID          string
+	Code        string
+	Message     string
+	SenderFault bool
+}
+
+// PublishBatchResult is the per-entry outcome of PublishBatch.
+type PublishBatchResult struct {
+	Successful []PublishBatchSuccess
+	Failed     []PublishBatchFailure
+}
+
+// publishBatchRequest is the request for PublishBatch.
+type publishBatchRequest struct {
+	TopicArn string                     `json:"TopicArn"`
+	Entries  publishBatchRequestEntries `json:"PublishBatchRequestEntries"`
+}
+
+// publishBatchRequestEntries is the list of entries of a PublishBatch
+// request. A client that sends an empty list serializes it as an empty form
+// value, which the Query dispatcher passes on as the empty string.
+type publishBatchRequestEntries []publishBatchRequestEntry
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (e *publishBatchRequestEntries) UnmarshalJSON(data []byte) error {
+	if string(data) == `""` {
+		*e = nil
+
+		return nil
+	}
+
+	var entries []publishBatchRequestEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return fmt.Errorf("publish batch entries: %w", err)
+	}
+
+	*e = entries
+
+	return nil
+}
+
+// publishBatchRequestEntry is one entry of publishBatchRequest. The string
+// fields use flexString because the Query dispatcher turns values such as
+// "1" or "true" into JSON numbers and booleans, and batch Ids are often
+// plain integers.
+type publishBatchRequestEntry struct {
+	ID                     flexString                  `json:"Id"`
+	Message                flexString                  `json:"Message"`
+	Subject                flexString                  `json:"Subject"`
+	MessageStructure       flexString                  `json:"MessageStructure"`
+	MessageDeduplicationID flexString                  `json:"MessageDeduplicationId"`
+	MessageGroupID         flexString                  `json:"MessageGroupId"`
+	MessageAttributes      map[string]MessageAttribute `json:"MessageAttributes"`
+}
+
+// XMLPublishBatchResponse is the XML response for PublishBatch.
+type XMLPublishBatchResponse struct {
+	XMLName            struct{}              `xml:"PublishBatchResponse"`
+	Xmlns              string                `xml:"xmlns,attr"`
+	PublishBatchResult XMLPublishBatchResult `xml:"PublishBatchResult"`
+	ResponseMetadata   ResponseMetadata      `xml:"ResponseMetadata"`
+}
+
+// XMLPublishBatchResult contains the PublishBatch result.
+type XMLPublishBatchResult struct {
+	Successful XMLPublishBatchSuccessList `xml:"Successful"`
+	Failed     XMLPublishBatchFailureList `xml:"Failed"`
+}
+
+// XMLPublishBatchSuccessList wraps the published entries.
+type XMLPublishBatchSuccessList struct {
+	Member []XMLPublishBatchSuccess `xml:"member"`
+}
+
+// XMLPublishBatchSuccess is a published entry.
+type XMLPublishBatchSuccess struct {
+	ID        string `xml:"Id"`
+	MessageID string `xml:"MessageId"`
+}
+
+// XMLPublishBatchFailureList wraps the refused entries.
+type XMLPublishBatchFailureList struct {
+	Member []XMLPublishBatchFailure `xml:"member"`
+}
+
+// XMLPublishBatchFailure is a refused entry.
+type XMLPublishBatchFailure struct {
+	ID          string `xml:"Id"`
+	Code        string `xml:"Code"`
+	Message     string `xml:"Message"`
+	SenderFault bool   `xml:"SenderFault"`
 }
 
 // getSubscriptionAttributesRequest is the request for GetSubscriptionAttributes.
