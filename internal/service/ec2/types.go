@@ -48,18 +48,76 @@ type SecurityGroup struct {
 	Tags         []Tag
 }
 
-// IPPermission represents an ingress or egress rule.
+// IPPermission represents an ingress or egress rule set: one protocol and
+// port range granted to any number of sources. AWS stores and addresses each
+// source as its own security group rule (see RuleMeta).
 type IPPermission struct {
-	IPProtocol string
-	FromPort   int
-	ToPort     int
-	IPRanges   []IPRange
+	IPProtocol       string
+	FromPort         int
+	ToPort           int
+	IPRanges         []IPRange
+	IPv6Ranges       []IPv6Range
+	PrefixListIDs    []PrefixListRef
+	UserIDGroupPairs []UserIDGroupPair
 }
 
-// IPRange represents a CIDR IP range.
+// RuleMeta is the identity AWS gives every source of a permission: the
+// security group rule ID and the tags that hang off it. Clients never supply
+// it; storage assigns it when the rule is authorized.
+type RuleMeta struct {
+	RuleID string `json:"ruleId,omitempty"`
+	Tags   []Tag  `json:"ruleTags,omitempty"`
+}
+
+// IPRange represents an IPv4 CIDR source.
 type IPRange struct {
 	CidrIP      string
 	Description string
+	RuleMeta
+}
+
+// IPv6Range represents an IPv6 CIDR source.
+type IPv6Range struct {
+	CidrIPv6    string
+	Description string
+	RuleMeta
+}
+
+// PrefixListRef represents a managed prefix list source.
+type PrefixListRef struct {
+	PrefixListID string
+	Description  string
+	RuleMeta
+}
+
+// UserIDGroupPair represents a referenced security group source.
+type UserIDGroupPair struct {
+	GroupID     string
+	GroupName   string
+	UserID      string
+	VpcID       string
+	Description string
+	RuleMeta
+}
+
+// SecurityGroupRule is the per-source view of a security group rule that
+// DescribeSecurityGroupRules reports.
+type SecurityGroupRule struct {
+	RuleID       string
+	ARN          string
+	GroupID      string
+	GroupOwnerID string
+	IsEgress     bool
+	IPProtocol   string
+	FromPort     int
+	ToPort       int
+	CidrIPv4     string
+	CidrIPv6     string
+	PrefixListID string
+	// ReferencedGroup is non-nil when the source is a security group.
+	ReferencedGroup *UserIDGroupPair
+	Description     string
+	Tags            []Tag
 }
 
 // KeyPair represents an EC2 key pair.
@@ -269,18 +327,38 @@ type XMLDeleteSecurityGroupResponse struct {
 
 // XMLAuthorizeSecurityGroupIngressResponse is the XML response for AuthorizeSecurityGroupIngress.
 type XMLAuthorizeSecurityGroupIngressResponse struct {
-	XMLName   xml.Name `xml:"AuthorizeSecurityGroupIngressResponse"`
-	Xmlns     string   `xml:"xmlns,attr"`
-	RequestID string   `xml:"requestId"`
-	Return    bool     `xml:"return"`
+	XMLName              xml.Name                `xml:"AuthorizeSecurityGroupIngressResponse"`
+	Xmlns                string                  `xml:"xmlns,attr"`
+	RequestID            string                  `xml:"requestId"`
+	Return               bool                    `xml:"return"`
+	SecurityGroupRuleSet XMLSecurityGroupRuleSet `xml:"securityGroupRuleSet"`
+}
+
+// XMLRevokeSecurityGroupIngressResponse is the XML response for RevokeSecurityGroupIngress.
+type XMLRevokeSecurityGroupIngressResponse struct {
+	XMLName                     xml.Name                       `xml:"RevokeSecurityGroupIngressResponse"`
+	Xmlns                       string                         `xml:"xmlns,attr"`
+	RequestID                   string                         `xml:"requestId"`
+	Return                      bool                           `xml:"return"`
+	RevokedSecurityGroupRuleSet XMLRevokedSecurityGroupRuleSet `xml:"revokedSecurityGroupRuleSet"`
 }
 
 // XMLAuthorizeSecurityGroupEgressResponse is the XML response for AuthorizeSecurityGroupEgress.
 type XMLAuthorizeSecurityGroupEgressResponse struct {
-	XMLName   xml.Name `xml:"AuthorizeSecurityGroupEgressResponse"`
-	Xmlns     string   `xml:"xmlns,attr"`
-	RequestID string   `xml:"requestId"`
-	Return    bool     `xml:"return"`
+	XMLName              xml.Name                `xml:"AuthorizeSecurityGroupEgressResponse"`
+	Xmlns                string                  `xml:"xmlns,attr"`
+	RequestID            string                  `xml:"requestId"`
+	Return               bool                    `xml:"return"`
+	SecurityGroupRuleSet XMLSecurityGroupRuleSet `xml:"securityGroupRuleSet"`
+}
+
+// XMLRevokeSecurityGroupEgressResponse is the XML response for RevokeSecurityGroupEgress.
+type XMLRevokeSecurityGroupEgressResponse struct {
+	XMLName                     xml.Name                       `xml:"RevokeSecurityGroupEgressResponse"`
+	Xmlns                       string                         `xml:"xmlns,attr"`
+	RequestID                   string                         `xml:"requestId"`
+	Return                      bool                           `xml:"return"`
+	RevokedSecurityGroupRuleSet XMLRevokedSecurityGroupRuleSet `xml:"revokedSecurityGroupRuleSet"`
 }
 
 // DescribeSecurityGroupsRequest carries the optional GroupId / GroupName
@@ -324,10 +402,49 @@ type XMLIPPermissionSet struct {
 
 // XMLIPPermission is one ingress / egress rule on the wire.
 type XMLIPPermission struct {
-	IPProtocol string      `xml:"ipProtocol"`
-	FromPort   int         `xml:"fromPort"`
-	ToPort     int         `xml:"toPort"`
-	IPRanges   XMLIPRanges `xml:"ipRanges"`
+	IPProtocol string `xml:"ipProtocol"`
+	// FromPort and ToPort are omitted for the all-traffic protocol, as AWS does.
+	FromPort      *int                `xml:"fromPort,omitempty"`
+	ToPort        *int                `xml:"toPort,omitempty"`
+	IPRanges      XMLIPRanges         `xml:"ipRanges"`
+	IPv6Ranges    XMLIPv6Ranges       `xml:"ipv6Ranges"`
+	PrefixListIDs XMLPrefixListIDs    `xml:"prefixListIds"`
+	Groups        XMLUserIDGroupPairs `xml:"groups"`
+}
+
+// XMLIPv6Ranges wraps the per-IPv6-CIDR <item> list.
+type XMLIPv6Ranges struct {
+	Items []XMLIPv6Range `xml:"item"`
+}
+
+// XMLIPv6Range is one IPv6 CIDR entry.
+type XMLIPv6Range struct {
+	CidrIPv6    string `xml:"cidrIpv6"`
+	Description string `xml:"description,omitempty"`
+}
+
+// XMLPrefixListIDs wraps the per-prefix-list <item> list.
+type XMLPrefixListIDs struct {
+	Items []XMLPrefixListID `xml:"item"`
+}
+
+// XMLPrefixListID is one prefix list entry.
+type XMLPrefixListID struct {
+	PrefixListID string `xml:"prefixListId"`
+	Description  string `xml:"description,omitempty"`
+}
+
+// XMLUserIDGroupPairs wraps the per-referenced-group <item> list.
+type XMLUserIDGroupPairs struct {
+	Items []XMLUserIDGroupPair `xml:"item"`
+}
+
+// XMLUserIDGroupPair is one referenced security group entry.
+type XMLUserIDGroupPair struct {
+	GroupID     string `xml:"groupId"`
+	UserID      string `xml:"userId"`
+	VpcID       string `xml:"vpcId,omitempty"`
+	Description string `xml:"description,omitempty"`
 }
 
 // XMLIPRanges wraps the per-CIDR <item> list.

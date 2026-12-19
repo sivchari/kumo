@@ -42,6 +42,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DeleteTagsCmd(),
 		newEC2DeleteVpcCmd(),
 		newEC2DescribeAvailabilityZonesCmd(),
+		newEC2DescribeImagesCmd(),
 		newEC2DescribeInstancesCmd(),
 		newEC2DescribeInternetGatewaysCmd(),
 		newEC2DescribeKeyPairsCmd(),
@@ -49,6 +50,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeNetworkInterfacesCmd(),
 		newEC2DescribeRegionsCmd(),
 		newEC2DescribeRouteTablesCmd(),
+		newEC2DescribeSecurityGroupRulesCmd(),
 		newEC2DescribeSecurityGroupsCmd(),
 		newEC2DescribeSubnetsCmd(),
 		newEC2DescribeTagsCmd(),
@@ -1650,6 +1652,106 @@ func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DescribeImagesCmd() *cobra.Command {
+	var dryRun bool
+	var executableUsers []string
+	var filters string
+	var imageIds []string
+	var includeDeprecated bool
+	var includeDisabled bool
+	var maxResults int32
+	var nextToken string
+	var owners []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-images",
+		Short: "DescribeImages",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeImagesInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if len(executableUsers) > 0 {
+				input.ExecutableUsers = executableUsers
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-images: parse --filters: %w", err)
+				}
+			}
+
+			if len(imageIds) > 0 {
+				input.ImageIds = imageIds
+			}
+
+			if includeDeprecated {
+				input.IncludeDeprecated = aws.Bool(includeDeprecated)
+			}
+
+			if includeDisabled {
+				input.IncludeDisabled = aws.Bool(includeDisabled)
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if len(owners) > 0 {
+				input.Owners = owners
+			}
+
+			out, err := client.DescribeImages(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-images failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringArrayVar(&executableUsers, "executable-users", nil, "Executable users")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().StringArrayVar(&imageIds, "image-ids", nil, "Image ids")
+
+	cmd.Flags().BoolVar(&includeDeprecated, "include-deprecated", false, "Include deprecated")
+
+	cmd.Flags().BoolVar(&includeDisabled, "include-disabled", false, "Include disabled")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&owners, "owners", nil, "Owners")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DescribeInstancesCmd() *cobra.Command {
 	var dryRun bool
 	var filters string
@@ -2155,6 +2257,78 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&routeTableIds, "route-table-ids", nil, "Route table ids")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var maxResults int32
+	var nextToken string
+	var securityGroupRuleIds []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-security-group-rules",
+		Short: "DescribeSecurityGroupRules",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeSecurityGroupRulesInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-security-group-rules: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if len(securityGroupRuleIds) > 0 {
+				input.SecurityGroupRuleIds = securityGroupRuleIds
+			}
+
+			out, err := client.DescribeSecurityGroupRules(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-security-group-rules failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&securityGroupRuleIds, "security-group-rule-ids", nil, "Security group rule ids")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

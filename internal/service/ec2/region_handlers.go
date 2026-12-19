@@ -16,7 +16,7 @@ func (s *Service) DescribeRegions(w http.ResponseWriter, r *http.Request) {
 	regions, err := selectRegions(
 		s.region,
 		parseIndexedListFromForm(r.Form, "RegionName"),
-		r.Form.Get("AllRegions") == "true",
+		r.Form.Get("AllRegions") == valueTrue,
 		parseFiltersFromForm(r.Form),
 	)
 	if err != nil {

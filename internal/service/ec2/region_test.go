@@ -127,7 +127,7 @@ func TestSelectZones_Errors(t *testing.T) {
 		{name: "unknown zone name", names: []string{defaultRegion + "z"}},
 		{name: "zone of another region", names: []string{"eu-west-1a"}},
 		{name: "unknown zone id", ids: []string{"use1-az9"}},
-		{name: "unknown filter", filters: map[string][]string{"bogus": {"x"}}},
+		{name: "unknown filter", filters: map[string][]string{filterBogus: {"x"}}},
 	}
 
 	for _, tt := range tests {

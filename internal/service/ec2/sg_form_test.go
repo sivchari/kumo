@@ -4,11 +4,15 @@ import "testing"
 
 // Security group rule literals shared across this file and sg_revoke_test.go.
 const (
-	formKeyIPProtocol1 = "IpPermissions.1.IpProtocol"
-	formKeyCidrIP1     = "IpPermissions.1.IpRanges.1.CidrIp"
-	cidrAllIPv4        = "0.0.0.0/0"
-	cidrTenSlash8      = "10.0.0.0/8"
-	protocolTCP        = "tcp"
+	formKeyIPProtocol1   = "IpPermissions.1.IpProtocol"
+	formKeyCidrIP1       = "IpPermissions.1.IpRanges.1.CidrIp"
+	formKeyFromPort1     = "IpPermissions.1.FromPort"
+	formKeyToPort1       = "IpPermissions.1.ToPort"
+	cidrSeventeenSlash12 = "172.16.0.0/12"
+	filterBogus          = "bogus"
+	cidrAllIPv4          = "0.0.0.0/0"
+	cidrTenSlash8        = "10.0.0.0/8"
+	protocolTCP          = "tcp"
 )
 
 // TestParseIPPermissionsFromForm covers the AWS Query wire shape for
@@ -20,8 +24,8 @@ const (
 func TestParseIPPermissionsFromForm(t *testing.T) {
 	form := map[string][]string{
 		formKeyIPProtocol1:                  {protocolTCP},
-		"IpPermissions.1.FromPort":          {"22"},
-		"IpPermissions.1.ToPort":            {"22"},
+		formKeyFromPort1:                    {"22"},
+		formKeyToPort1:                      {"22"},
 		formKeyCidrIP1:                      {cidrAllIPv4},
 		"IpPermissions.2.IpProtocol":        {"-1"},
 		"IpPermissions.2.FromPort":          {"0"},
@@ -75,10 +79,10 @@ func TestParseIPPermissionsFromForm_OutOfOrder(t *testing.T) {
 func TestParseIPPermissionsFromForm_MultipleIpRanges(t *testing.T) {
 	form := map[string][]string{
 		formKeyIPProtocol1:                  {protocolTCP},
-		"IpPermissions.1.FromPort":          {"443"},
-		"IpPermissions.1.ToPort":            {"443"},
+		formKeyFromPort1:                    {"443"},
+		formKeyToPort1:                      {"443"},
 		formKeyCidrIP1:                      {cidrTenSlash8},
-		"IpPermissions.1.IpRanges.2.CidrIp": {"172.16.0.0/12"},
+		"IpPermissions.1.IpRanges.2.CidrIp": {cidrSeventeenSlash12},
 		"IpPermissions.1.IpRanges.3.CidrIp": {"192.168.0.0/16"},
 	}
 
