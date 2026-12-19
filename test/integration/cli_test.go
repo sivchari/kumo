@@ -160,6 +160,53 @@ func TestCLI_KMS_EncryptDecryptRoundtrip(t *testing.T) {
 	}
 }
 
+func TestCLI_KMS_KeyRotation(t *testing.T) {
+	createOut := runCLI(t, "kms", "create-key", "--description", "CLI rotation key")
+	created := decodeCLIJSON(t, createOut)
+
+	keyMetadata, _ := created["KeyMetadata"].(map[string]any)
+
+	keyID, _ := keyMetadata["KeyId"].(string)
+	if keyID == "" {
+		t.Fatalf("create-key: no KeyMetadata.KeyId in output: %s", createOut)
+	}
+
+	client := newKMSClient(t)
+	t.Cleanup(func() {
+		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
+			KeyId:               aws.String(keyID),
+			PendingWindowInDays: aws.Int32(7),
+		})
+	})
+
+	runCLI(t, "kms", "enable-key-rotation", "--key-id", keyID, "--rotation-period-in-days", "180")
+
+	statusOut := runCLI(t, "kms", "get-key-rotation-status", "--key-id", keyID)
+	golden.New(t, golden.WithIgnoreFields(
+		"KeyId", "NextRotationDate", "ResultMetadata",
+	)).Assert(t.Name()+"_enabled", statusOut)
+
+	runCLI(t, "kms", "disable-key-rotation", "--key-id", keyID)
+
+	statusOut = runCLI(t, "kms", "get-key-rotation-status", "--key-id", keyID)
+	golden.New(t, golden.WithIgnoreFields(
+		"KeyId", "NextRotationDate", "ResultMetadata",
+	)).Assert(t.Name()+"_disabled", statusOut)
+
+	randomOut := runCLI(t, "kms", "generate-random", "--number-of-bytes", "16")
+
+	randomB64, _ := decodeCLIJSON(t, randomOut)["Plaintext"].(string)
+
+	random, err := base64.StdEncoding.DecodeString(randomB64)
+	if err != nil {
+		t.Fatalf("decode generate-random plaintext: %v", err)
+	}
+
+	if len(random) != 16 {
+		t.Errorf("generate-random returned %d bytes, want 16", len(random))
+	}
+}
+
 func TestCLI_DynamoDB_CreateTableAndListTables(t *testing.T) {
 	tableName := "test-cli-dynamodb-table"
 

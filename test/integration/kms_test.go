@@ -3,16 +3,23 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -714,4 +721,685 @@ func TestKMS_TagOperations(t *testing.T) {
 	if len(listOutput3.Tags) != 2 {
 		t.Errorf("expected 2 tags, got %d", len(listOutput3.Tags))
 	}
+}
+
+// kmsErrorOutcome is the code and message of a failed KMS call, recorded in
+// goldens.
+type kmsErrorOutcome struct {
+	Code    string
+	Message string
+}
+
+// kmsARNPattern matches key and alias ARNs, whose key IDs and region differ
+// between runs.
+var kmsARNPattern = regexp.MustCompile(`arn:aws:kms:[^:]+:[^:]+:(key/[0-9a-f-]{36}|alias/)`)
+
+// kmsErrorOf returns the code and normalized message of err, which must be a
+// KMS API error.
+func kmsErrorOf(t *testing.T, err error) *kmsErrorOutcome {
+	t.Helper()
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected an API error, got %v", err)
+	}
+
+	message := kmsARNPattern.ReplaceAllStringFunc(apiErr.ErrorMessage(), func(m string) string {
+		if strings.HasSuffix(m, "alias/") {
+			return "<ALIAS_ARN_PREFIX>alias/"
+		}
+
+		return "<KEY_ARN>"
+	})
+
+	return &kmsErrorOutcome{Code: apiErr.ErrorCode(), Message: message}
+}
+
+// kmsMissingKeyID is a well-formed key ID that no test creates.
+const kmsMissingKeyID = "00000000-0000-0000-0000-000000000000"
+
+// createKMSTestKey creates a key and schedules its deletion when the test ends.
+func createKMSTestKey(t *testing.T, client *kms.Client, input *kms.CreateKeyInput) string {
+	t.Helper()
+
+	out, err := client.CreateKey(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyID := aws.ToString(out.KeyMetadata.KeyId)
+
+	t.Cleanup(func() {
+		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
+			KeyId:               aws.String(keyID),
+			PendingWindowInDays: aws.Int32(7),
+		})
+	})
+
+	return keyID
+}
+
+func TestKMS_KeyRotation(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test key rotation")})
+	ignore := golden.WithIgnoreFields("ResultMetadata", "KeyId", "NextRotationDate")
+
+	status, err := client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_initial", status)
+
+	// Enabling without a period selects the 365 day default.
+	if _, err := client.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{KeyId: aws.String(keyID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err = client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_enabled_default", status)
+
+	if got := aws.ToString(status.KeyId); got != keyID {
+		t.Errorf("KeyId = %q, want %q", got, keyID)
+	}
+
+	// Enabling again with a custom period replaces the period.
+	if _, err := client.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{
+		KeyId:                aws.String(keyID),
+		RotationPeriodInDays: aws.Int32(90),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err = client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_enabled_custom", status)
+
+	if status.NextRotationDate == nil {
+		t.Fatal("NextRotationDate is missing while rotation is enabled")
+	}
+
+	if until := time.Until(*status.NextRotationDate); until < 89*24*time.Hour || until > 91*24*time.Hour {
+		t.Errorf("NextRotationDate is %v away, want about 90 days", until)
+	}
+
+	// Disabling clears the status and the period.
+	if _, err := client.DisableKeyRotation(ctx, &kms.DisableKeyRotationInput{KeyId: aws.String(keyID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err = client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_disabled", status)
+}
+
+func TestKMS_KeyRotationErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	symmetric := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Rotation errors symmetric")})
+	disabled := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Rotation errors disabled")})
+	pending := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Rotation errors pending deletion")})
+	asymmetric := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Rotation errors asymmetric"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecEccNistP256,
+	})
+
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(disabled)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
+		KeyId:               aws.String(pending),
+		PendingWindowInDays: aws.Int32(7),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	enable := func(keyID string, period *int32) func() error {
+		return func() error {
+			_, err := client.EnableKeyRotation(ctx, &kms.EnableKeyRotationInput{KeyId: aws.String(keyID), RotationPeriodInDays: period})
+			if err != nil {
+				return fmt.Errorf("EnableKeyRotation: %w", err)
+			}
+
+			return nil
+		}
+	}
+	disable := func(keyID string) func() error {
+		return func() error {
+			_, err := client.DisableKeyRotation(ctx, &kms.DisableKeyRotationInput{KeyId: aws.String(keyID)})
+			if err != nil {
+				return fmt.Errorf("DisableKeyRotation: %w", err)
+			}
+
+			return nil
+		}
+	}
+	status := func(keyID string) func() error {
+		return func() error {
+			_, err := client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(keyID)})
+			if err != nil {
+				return fmt.Errorf("GetKeyRotationStatus: %w", err)
+			}
+
+			return nil
+		}
+	}
+
+	cases := map[string]func() error{
+		"enable_period_below_minimum":     enable(symmetric, aws.Int32(89)),
+		"enable_period_above_maximum":     enable(symmetric, aws.Int32(2561)),
+		"enable_not_found":                enable(kmsMissingKeyID, nil),
+		"enable_disabled_key":             enable(disabled, nil),
+		"enable_pending_deletion_key":     enable(pending, nil),
+		"enable_asymmetric_key":           enable(asymmetric, nil),
+		"disable_not_found":               disable(kmsMissingKeyID),
+		"disable_disabled_key":            disable(disabled),
+		"disable_pending_deletion_key":    disable(pending),
+		"disable_asymmetric_key":          disable(asymmetric),
+		"get_status_not_found":            status(kmsMissingKeyID),
+		"get_status_asymmetric_key":       status(asymmetric),
+		"get_status_pending_deletion_key": status(pending),
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for name, call := range cases {
+		err := call()
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	// A rejected request must leave rotation untouched.
+	out, err := client.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(symmetric)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if out.KeyRotationEnabled {
+		t.Error("rotation enabled after rejected EnableKeyRotation calls")
+	}
+}
+
+func TestKMS_GenerateDataKeyWithoutPlaintext(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test data key without plaintext")})
+
+	cases := []struct {
+		name  string
+		input *kms.GenerateDataKeyWithoutPlaintextInput
+		size  int
+	}{
+		{"aes256", &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes256}, 32},
+		{"aes128", &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes128}, 16},
+		{"number_of_bytes", &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), NumberOfBytes: aws.Int32(64)}, 64},
+	}
+
+	for _, tc := range cases {
+		out, err := client.GenerateDataKeyWithoutPlaintext(ctx, tc.input)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "CiphertextBlob")).Assert(t.Name()+"_"+tc.name, out)
+
+		if len(out.CiphertextBlob) == 0 {
+			t.Fatalf("%s: ciphertext is empty", tc.name)
+		}
+
+		// The encrypted key decrypts to a key of the requested size.
+		decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: out.CiphertextBlob})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+
+		if len(decrypted.Plaintext) != tc.size {
+			t.Errorf("%s: data key is %d bytes, want %d", tc.name, len(decrypted.Plaintext), tc.size)
+		}
+	}
+}
+
+func TestKMS_GenerateDataKeyWithoutPlaintextErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	symmetric := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Data key errors symmetric")})
+	disabled := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Data key errors disabled")})
+	signing := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Data key errors signing"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+	rsaEncrypt := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Data key errors RSA encryption"),
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(disabled)}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]*kms.GenerateDataKeyWithoutPlaintextInput{
+		"not_found":                {KeyId: aws.String(kmsMissingKeyID), KeySpec: types.DataKeySpecAes256},
+		"disabled_key":             {KeyId: aws.String(disabled), KeySpec: types.DataKeySpecAes256},
+		"signing_key":              {KeyId: aws.String(signing), KeySpec: types.DataKeySpecAes256},
+		"asymmetric_encryption":    {KeyId: aws.String(rsaEncrypt), KeySpec: types.DataKeySpecAes256},
+		"neither_spec_nor_bytes":   {KeyId: aws.String(symmetric)},
+		"both_spec_and_bytes":      {KeyId: aws.String(symmetric), KeySpec: types.DataKeySpecAes256, NumberOfBytes: aws.Int32(32)},
+		"number_of_bytes_zero":     {KeyId: aws.String(symmetric), NumberOfBytes: aws.Int32(0)},
+		"number_of_bytes_too_many": {KeyId: aws.String(symmetric), NumberOfBytes: aws.Int32(1025)},
+		"invalid_key_spec":         {KeyId: aws.String(symmetric), KeySpec: types.DataKeySpec("AES_512")},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for name, input := range cases {
+		_, err := client.GenerateDataKeyWithoutPlaintext(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+func TestKMS_GenerateRandom(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	out, err := client.GenerateRandom(ctx, &kms.GenerateRandomInput{NumberOfBytes: aws.Int32(32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "Plaintext")).Assert(t.Name()+"_32", out)
+
+	if len(out.Plaintext) != 32 {
+		t.Errorf("got %d bytes, want 32", len(out.Plaintext))
+	}
+
+	maxOut, err := client.GenerateRandom(ctx, &kms.GenerateRandomInput{NumberOfBytes: aws.Int32(1024)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(maxOut.Plaintext) != 1024 {
+		t.Errorf("got %d bytes, want 1024", len(maxOut.Plaintext))
+	}
+
+	// Two draws must differ, otherwise the bytes are not random.
+	again, err := client.GenerateRandom(ctx, &kms.GenerateRandomInput{NumberOfBytes: aws.Int32(32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if bytes.Equal(out.Plaintext, again.Plaintext) {
+		t.Error("two GenerateRandom calls returned identical bytes")
+	}
+
+	cases := map[string]*kms.GenerateRandomInput{
+		"missing":  {},
+		"zero":     {NumberOfBytes: aws.Int32(0)},
+		"too_many": {NumberOfBytes: aws.Int32(1025)},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for name, input := range cases {
+		_, err := client.GenerateRandom(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_errors", outcomes)
+}
+
+func TestKMS_UpdateKeyDescription(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Before update")})
+	ignore := golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")
+
+	updateOut, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
+		KeyId:       aws.String(keyID),
+		Description: aws.String("After update"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_update", updateOut)
+
+	describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_described", describeOut)
+
+	// An empty description is valid and clears the description.
+	if _, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
+		KeyId:       aws.String(keyID),
+		Description: aws.String(""),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	describeOut, err = client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(describeOut.KeyMetadata.Description); got != "" {
+		t.Errorf("Description = %q, want empty", got)
+	}
+
+	// A disabled key can still be updated.
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(keyID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
+		KeyId:       aws.String(keyID),
+		Description: aws.String("Updated while disabled"),
+	}); err != nil {
+		t.Fatalf("update of a disabled key: %v", err)
+	}
+}
+
+func TestKMS_UpdateKeyDescriptionErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update description errors")})
+	pending := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update description pending deletion")})
+
+	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
+		KeyId:               aws.String(pending),
+		PendingWindowInDays: aws.Int32(7),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tooLong := strings.Repeat("a", 8193)
+	cases := map[string]*kms.UpdateKeyDescriptionInput{
+		"not_found":        {KeyId: aws.String(kmsMissingKeyID), Description: aws.String("x")},
+		"pending_deletion": {KeyId: aws.String(pending), Description: aws.String("x")},
+		"too_long":         {KeyId: aws.String(keyID), Description: aws.String(tooLong)},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for name, input := range cases {
+		_, err := client.UpdateKeyDescription(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcome := kmsErrorOf(t, err)
+		// The message echoes the rejected description; record only its shape.
+		outcome.Message = strings.ReplaceAll(outcome.Message, tooLong, "<DESCRIPTION>")
+		outcomes[name] = outcome
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+func TestKMS_UpdateAlias(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	first := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update alias first")})
+	second := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update alias second")})
+	aliasName := "alias/test-update-alias"
+
+	if _, err := client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(first)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
+	})
+
+	updateOut, err := client.UpdateAlias(ctx, &kms.UpdateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_update", updateOut)
+
+	// The alias now resolves to the second key and no longer lists under the first.
+	describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(describeOut.KeyMetadata.KeyId); got != second {
+		t.Errorf("alias resolves to %q, want %q", got, second)
+	}
+
+	listOut, err := client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(first)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, alias := range listOut.Aliases {
+		if aws.ToString(alias.AliasName) == aliasName {
+			t.Errorf("alias %s still lists under the first key", aliasName)
+		}
+	}
+
+	listOut, err = client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var found *types.AliasListEntry
+
+	for i := range listOut.Aliases {
+		if aws.ToString(listOut.Aliases[i].AliasName) == aliasName {
+			found = &listOut.Aliases[i]
+		}
+	}
+
+	if found == nil {
+		t.Fatalf("alias %s not listed under the second key", aliasName)
+	}
+
+	if found.LastUpdatedDate == nil || found.CreationDate == nil {
+		t.Fatal("alias dates are missing")
+	}
+
+	if found.LastUpdatedDate.Before(*found.CreationDate) {
+		t.Error("LastUpdatedDate is before CreationDate")
+	}
+}
+
+func TestKMS_UpdateAliasErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update alias errors")})
+	pending := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update alias pending deletion")})
+	aliasName := "alias/test-update-alias-errors"
+
+	if _, err := client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(keyID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
+	})
+
+	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
+		KeyId:               aws.String(pending),
+		PendingWindowInDays: aws.Int32(7),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]*kms.UpdateAliasInput{
+		"alias_not_found":    {AliasName: aws.String("alias/test-update-alias-missing"), TargetKeyId: aws.String(keyID)},
+		"key_not_found":      {AliasName: aws.String(aliasName), TargetKeyId: aws.String(kmsMissingKeyID)},
+		"key_pending_delete": {AliasName: aws.String(aliasName), TargetKeyId: aws.String(pending)},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for name, input := range cases {
+		_, err := client.UpdateAlias(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	// Rejected updates must leave the alias on its original key.
+	describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(describeOut.KeyMetadata.KeyId); got != keyID {
+		t.Errorf("alias resolves to %q after rejected updates, want %q", got, keyID)
+	}
+}
+
+func TestKMS_ReEncrypt(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	source := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt source")})
+	destination := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt destination")})
+	plaintext := []byte("re-encrypt me")
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(source), Plaintext: plaintext})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reEncrypted, err := client.ReEncrypt(ctx, &kms.ReEncryptInput{
+		CiphertextBlob:   encrypted.CiphertextBlob,
+		SourceKeyId:      aws.String(source),
+		DestinationKeyId: aws.String(destination),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "CiphertextBlob", "KeyId", "SourceKeyId")).Assert(t.Name(), reEncrypted)
+
+	if !strings.HasSuffix(aws.ToString(reEncrypted.SourceKeyId), source) || !strings.HasSuffix(aws.ToString(reEncrypted.KeyId), destination) {
+		t.Errorf("unexpected key IDs: source=%s destination=%s", aws.ToString(reEncrypted.SourceKeyId), aws.ToString(reEncrypted.KeyId))
+	}
+
+	if bytes.Equal(reEncrypted.CiphertextBlob, encrypted.CiphertextBlob) {
+		t.Error("re-encrypted ciphertext equals the original")
+	}
+
+	// The new ciphertext decrypts under the destination key only.
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: reEncrypted.CiphertextBlob, KeyId: aws.String(destination)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(decrypted.Plaintext, plaintext) {
+		t.Errorf("plaintext = %q, want %q", decrypted.Plaintext, plaintext)
+	}
+
+	if _, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: reEncrypted.CiphertextBlob, KeyId: aws.String(source)}); err == nil {
+		t.Error("ciphertext still decrypts under the source key")
+	}
+
+	// SourceKeyId may be omitted for symmetric ciphertext.
+	if _, err := client.ReEncrypt(ctx, &kms.ReEncryptInput{
+		CiphertextBlob:   encrypted.CiphertextBlob,
+		DestinationKeyId: aws.String(destination),
+	}); err != nil {
+		t.Fatalf("ReEncrypt without SourceKeyId: %v", err)
+	}
+}
+
+func TestKMS_ReEncryptErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	source := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt errors source")})
+	other := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt errors other")})
+	disabled := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt errors disabled")})
+	signing := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("ReEncrypt errors signing"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(disabled)}); err != nil {
+		t.Fatal(err)
+	}
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(source), Plaintext: []byte("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blob := encrypted.CiphertextBlob
+
+	cases := map[string]*kms.ReEncryptInput{
+		"destination_not_found": {CiphertextBlob: blob, DestinationKeyId: aws.String(kmsMissingKeyID)},
+		"destination_disabled":  {CiphertextBlob: blob, DestinationKeyId: aws.String(disabled)},
+		"destination_signing":   {CiphertextBlob: blob, DestinationKeyId: aws.String(signing)},
+		"source_key_mismatch":   {CiphertextBlob: blob, SourceKeyId: aws.String(other), DestinationKeyId: aws.String(other)},
+		"source_key_not_found":  {CiphertextBlob: blob, SourceKeyId: aws.String(kmsMissingKeyID), DestinationKeyId: aws.String(other)},
+		"invalid_ciphertext":    {CiphertextBlob: []byte("not a ciphertext"), DestinationKeyId: aws.String(other)},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases)+1)
+
+	for name, input := range cases {
+		_, err := client.ReEncrypt(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	// A disabled source key cannot decrypt either.
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(source)}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.ReEncrypt(ctx, &kms.ReEncryptInput{CiphertextBlob: blob, DestinationKeyId: aws.String(other)})
+	if err == nil {
+		t.Fatal("source_disabled: expected an error")
+	}
+
+	outcomes["source_disabled"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
 }
