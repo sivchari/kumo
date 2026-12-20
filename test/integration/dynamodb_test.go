@@ -5,8 +5,13 @@ package integration
 import (
 	"context"
 	"errors"
+	"net/url"
+	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	awsv1 "github.com/aws/aws-sdk-go/aws"
 	awsv1creds "github.com/aws/aws-sdk-go/aws/credentials"
@@ -3107,5 +3112,705 @@ func TestDynamoDB_UpdateItemPathOperand(t *testing.T) {
 
 	if _, ok := got.Item["a"]; ok || len(got.Item) != 5 {
 		t.Errorf("item must be unchanged after rejected updates, got %v", got.Item)
+	}
+}
+
+// backupARNPattern is the shape of a DynamoDB BackupArn:
+// arn:aws:dynamodb:<region>:<account>:table/<table>/backup/<millis>-<8 hex>.
+var backupARNPattern = regexp.MustCompile(`^arn:aws:dynamodb:[a-z0-9-]+:\d{12}:table/[^/]+/backup/\d{13,14}-[0-9a-f]{8}$`)
+
+// backupDynamicFields are the values of the backup responses that change on
+// every run.
+var backupDynamicFields = []string{
+	"ResultMetadata", "BackupArn", "BackupCreationDateTime", "TableId", "TableArn",
+	"TableCreationDateTime", "SourceTableArn", "SourceBackupArn", "RestoreDateTime", "CreationDateTime",
+	"LastUpdateDateTime",
+}
+
+// dynamoDBErrorCode returns the API error code of err, failing when err is nil
+// or is not an API error.
+func dynamoDBErrorCode(t *testing.T, err error) string {
+	t.Helper()
+
+	if err == nil {
+		t.Fatal("expected an error, got none")
+	}
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected an API error, got: %T: %v", err, err)
+	}
+
+	return apiErr.ErrorCode()
+}
+
+// createBackupSourceTable creates a provisioned table with a GSI and an LSI,
+// so a backup records every index kind.
+func createBackupSourceTable(t *testing.T, client *dynamodb.Client, tableName string) {
+	t.Helper()
+
+	_, err := client.CreateTable(t.Context(), &dynamodb.CreateTableInput{
+		TableName: aws.String(tableName),
+		KeySchema: []types.KeySchemaElement{
+			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
+			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
+		},
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("gsi_pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("lsi_sk"), AttributeType: types.ScalarAttributeTypeS},
+		},
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{
+			IndexName: aws.String("gsi-index"),
+			KeySchema: []types.KeySchemaElement{
+				{AttributeName: aws.String("gsi_pk"), KeyType: types.KeyTypeHash},
+			},
+			Projection:            &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(3), WriteCapacityUnits: aws.Int64(4)},
+		}},
+		LocalSecondaryIndexes: []types.LocalSecondaryIndex{{
+			IndexName: aws.String("lsi-index"),
+			KeySchema: []types.KeySchemaElement{
+				{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
+				{AttributeName: aws.String("lsi_sk"), KeyType: types.KeyTypeRange},
+			},
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
+		}},
+		ProvisionedThroughput: &types.ProvisionedThroughput{ReadCapacityUnits: aws.Int64(5), WriteCapacityUnits: aws.Int64(6)},
+	})
+	if err != nil {
+		t.Fatalf("failed to create table: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String(tableName)})
+	})
+}
+
+func putBackupSourceItem(t *testing.T, client *dynamodb.Client, tableName, pk, sk, value string) {
+	t.Helper()
+
+	_, err := client.PutItem(t.Context(), &dynamodb.PutItemInput{
+		TableName: aws.String(tableName),
+		Item: map[string]types.AttributeValue{
+			"pk":     &types.AttributeValueMemberS{Value: pk},
+			"sk":     &types.AttributeValueMemberS{Value: sk},
+			"gsi_pk": &types.AttributeValueMemberS{Value: "g-" + pk},
+			"lsi_sk": &types.AttributeValueMemberS{Value: "l-" + sk},
+			"value":  &types.AttributeValueMemberS{Value: value},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to put item: %v", err)
+	}
+}
+
+// createBackup takes a backup and removes it when the test ends.
+func createBackup(t *testing.T, client *dynamodb.Client, tableName, backupName string) *dynamodb.CreateBackupOutput {
+	t.Helper()
+
+	out, err := client.CreateBackup(t.Context(), &dynamodb.CreateBackupInput{
+		TableName:  aws.String(tableName),
+		BackupName: aws.String(backupName),
+	})
+	if err != nil {
+		t.Fatalf("failed to create backup: %v", err)
+	}
+
+	arn := aws.ToString(out.BackupDetails.BackupArn)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteBackup(context.Background(), &dynamodb.DeleteBackupInput{BackupArn: aws.String(arn)})
+	})
+
+	return out
+}
+
+func TestDynamoDB_BackupLifecycle(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-backup-lifecycle"
+
+	createBackupSourceTable(t, client, tableName)
+	putBackupSourceItem(t, client, tableName, "p1", "s1", "v1")
+	putBackupSourceItem(t, client, tableName, "p2", "s1", "v2")
+
+	opts := golden.WithIgnoreFields(backupDynamicFields...)
+
+	created := createBackup(t, client, tableName, "lifecycle.backup_1")
+	golden.New(t, opts).Assert(t.Name()+"_create", created)
+
+	backupArn := aws.ToString(created.BackupDetails.BackupArn)
+	if !backupARNPattern.MatchString(backupArn) {
+		t.Fatalf("BackupArn %q does not match the AWS format", backupArn)
+	}
+
+	if want := "table/" + tableName + "/backup/"; !strings.Contains(backupArn, want) {
+		t.Fatalf("BackupArn %q does not name the source table (want %q)", backupArn, want)
+	}
+
+	described, err := client.DescribeBackup(ctx, &dynamodb.DescribeBackupInput{BackupArn: aws.String(backupArn)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_describe", described)
+
+	listed, err := client.ListBackups(ctx, &dynamodb.ListBackupsInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_list", listed)
+
+	deleted, err := client.DeleteBackup(ctx, &dynamodb.DeleteBackupInput{BackupArn: aws.String(backupArn)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_delete", deleted)
+
+	_, err = client.DescribeBackup(ctx, &dynamodb.DescribeBackupInput{BackupArn: aws.String(backupArn)})
+	if code := dynamoDBErrorCode(t, err); code != "BackupNotFoundException" {
+		t.Fatalf("DescribeBackup after delete = %s, want BackupNotFoundException", code)
+	}
+
+	_, err = client.DeleteBackup(ctx, &dynamodb.DeleteBackupInput{BackupArn: aws.String(backupArn)})
+	if code := dynamoDBErrorCode(t, err); code != "BackupNotFoundException" {
+		t.Fatalf("second DeleteBackup = %s, want BackupNotFoundException", code)
+	}
+}
+
+// TestDynamoDB_BackupAcceptsTableARN verifies CreateBackup and ListBackups
+// take the table's ARN in TableName, as their documentation states.
+func TestDynamoDB_BackupAcceptsTableARN(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-backup-table-arn"
+
+	createSimpleStringKeyTable(t, client, tableName)
+
+	desc, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tableARN := aws.ToString(desc.Table.TableArn)
+	created := createBackup(t, client, tableARN, "by-arn")
+
+	if got := aws.ToString(created.BackupDetails.BackupName); got != "by-arn" {
+		t.Fatalf("BackupName = %q", got)
+	}
+
+	listed, err := client.ListBackups(ctx, &dynamodb.ListBackupsInput{TableName: aws.String(tableARN)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.BackupSummaries) != 1 || aws.ToString(listed.BackupSummaries[0].TableName) != tableName {
+		t.Fatalf("ListBackups by table ARN = %v", listed.BackupSummaries)
+	}
+}
+
+// TestDynamoDB_BackupRestore verifies a restore reproduces the data and
+// schema of the instant the backup was taken, even after the source table
+// changed and was deleted.
+func TestDynamoDB_BackupRestore(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	sourceName := "test-backup-restore-source"
+	targetName := "test-backup-restore-target"
+
+	createBackupSourceTable(t, client, sourceName)
+	putBackupSourceItem(t, client, sourceName, "p1", "s1", "before")
+	putBackupSourceItem(t, client, sourceName, "p2", "s1", "deleted-later")
+
+	_, err := client.TagResource(ctx, &dynamodb.TagResourceInput{
+		ResourceArn: aws.String("arn:aws:dynamodb:us-east-1:000000000000:table/" + sourceName),
+		Tags:        []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	backup := createBackup(t, client, sourceName, "restore-source")
+	backupArn := backup.BackupDetails.BackupArn
+
+	// Changes made after the backup must not reach the restored table.
+	putBackupSourceItem(t, client, sourceName, "p1", "s1", "after")
+	putBackupSourceItem(t, client, sourceName, "p3", "s1", "added-later")
+
+	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+		TableName: aws.String(sourceName),
+		Key: map[string]types.AttributeValue{
+			"pk": &types.AttributeValueMemberS{Value: "p2"},
+			"sk": &types.AttributeValueMemberS{Value: "s1"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A backup outlives the table it was taken from.
+	if _, err = client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(sourceName)}); err != nil {
+		t.Fatal(err)
+	}
+
+	listed, err := client.ListBackups(ctx, &dynamodb.ListBackupsInput{TableName: aws.String(sourceName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.BackupSummaries) != 1 {
+		t.Fatalf("backups of the deleted table = %d, want 1", len(listed.BackupSummaries))
+	}
+
+	opts := golden.WithIgnoreFields(backupDynamicFields...)
+
+	restored, err := client.RestoreTableFromBackup(ctx, &dynamodb.RestoreTableFromBackupInput{
+		TargetTableName: aws.String(targetName),
+		BackupArn:       backupArn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String(targetName)})
+	})
+
+	golden.New(t, opts).Assert(t.Name()+"_restore", restored)
+
+	if got := aws.ToString(restored.TableDescription.RestoreSummary.SourceBackupArn); got != aws.ToString(backupArn) {
+		t.Fatalf("RestoreSummary.SourceBackupArn = %q, want %q", got, aws.ToString(backupArn))
+	}
+
+	described, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(targetName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_describe", described)
+
+	scanned, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String(targetName), ConsistentRead: aws.Bool(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sort.Slice(scanned.Items, func(i, j int) bool {
+		return scanned.Items[i]["pk"].(*types.AttributeValueMemberS).Value < scanned.Items[j]["pk"].(*types.AttributeValueMemberS).Value
+	})
+	golden.New(t, opts).Assert(t.Name()+"_scan", scanned)
+
+	// The restored GSI serves queries over the restored items.
+	queried, err := client.Query(ctx, &dynamodb.QueryInput{
+		TableName:                 aws.String(targetName),
+		IndexName:                 aws.String("gsi-index"),
+		KeyConditionExpression:    aws.String("gsi_pk = :g"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":g": &types.AttributeValueMemberS{Value: "g-p1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(queried.Items) != 1 {
+		t.Fatalf("GSI query on the restored table returned %d items, want 1", len(queried.Items))
+	}
+
+	// Tags are not carried over: "you must manually set up ... Tags".
+	tags, err := client.ListTagsOfResource(ctx, &dynamodb.ListTagsOfResourceInput{ResourceArn: restored.TableDescription.TableArn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(tags.Tags) != 0 {
+		t.Fatalf("restored table carries tags %v, want none", tags.Tags)
+	}
+
+	_, err = client.RestoreTableFromBackup(ctx, &dynamodb.RestoreTableFromBackupInput{
+		TargetTableName: aws.String(targetName),
+		BackupArn:       backupArn,
+	})
+	if code := dynamoDBErrorCode(t, err); code != "TableAlreadyExistsException" {
+		t.Fatalf("restore over an existing table = %s, want TableAlreadyExistsException", code)
+	}
+}
+
+// TestDynamoDB_BackupRestoreOverrides verifies the overrides of
+// RestoreTableFromBackup.
+func TestDynamoDB_BackupRestoreOverrides(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	sourceName := "test-backup-overrides-source"
+
+	createBackupSourceTable(t, client, sourceName)
+	putBackupSourceItem(t, client, sourceName, "p1", "s1", "v1")
+
+	backupArn := createBackup(t, client, sourceName, "overrides-source").BackupDetails.BackupArn
+	opts := golden.WithIgnoreFields(backupDynamicFields...)
+
+	restoreTable := func(t *testing.T, name string, input *dynamodb.RestoreTableFromBackupInput) *dynamodb.RestoreTableFromBackupOutput {
+		t.Helper()
+
+		input.TargetTableName = aws.String(name)
+		input.BackupArn = backupArn
+
+		out, err := client.RestoreTableFromBackup(ctx, input)
+		if err != nil {
+			t.Fatalf("restore %s: %v", name, err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String(name)})
+		})
+
+		return out
+	}
+
+	t.Run("on_demand", func(t *testing.T) {
+		out := restoreTable(t, "test-backup-overrides-on-demand", &dynamodb.RestoreTableFromBackupInput{
+			BillingModeOverride: types.BillingModePayPerRequest,
+		})
+		golden.New(t, opts).Assert(t.Name(), out)
+	})
+
+	t.Run("provisioned_throughput", func(t *testing.T) {
+		out := restoreTable(t, "test-backup-overrides-throughput", &dynamodb.RestoreTableFromBackupInput{
+			ProvisionedThroughputOverride: &types.ProvisionedThroughput{
+				ReadCapacityUnits: aws.Int64(11), WriteCapacityUnits: aws.Int64(12),
+			},
+			GlobalSecondaryIndexOverride: []types.GlobalSecondaryIndex{{
+				IndexName: aws.String("gsi-index"),
+				KeySchema: []types.KeySchemaElement{
+					{AttributeName: aws.String("gsi_pk"), KeyType: types.KeyTypeHash},
+				},
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+				ProvisionedThroughput: &types.ProvisionedThroughput{
+					ReadCapacityUnits: aws.Int64(21), WriteCapacityUnits: aws.Int64(22),
+				},
+			}},
+		})
+		golden.New(t, opts).Assert(t.Name(), out)
+	})
+
+	t.Run("exclude_indexes", func(t *testing.T) {
+		out := restoreTable(t, "test-backup-overrides-no-indexes", &dynamodb.RestoreTableFromBackupInput{
+			GlobalSecondaryIndexOverride: []types.GlobalSecondaryIndex{},
+			LocalSecondaryIndexOverride:  []types.LocalSecondaryIndex{},
+		})
+		golden.New(t, opts).Assert(t.Name(), out)
+	})
+
+	errorTests := []struct {
+		name  string
+		input dynamodb.RestoreTableFromBackupInput
+	}{
+		{
+			name: "unknown_gsi",
+			input: dynamodb.RestoreTableFromBackupInput{GlobalSecondaryIndexOverride: []types.GlobalSecondaryIndex{{
+				IndexName:  aws.String("no-such-index"),
+				KeySchema:  []types.KeySchemaElement{{AttributeName: aws.String("gsi_pk"), KeyType: types.KeyTypeHash}},
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			}}},
+		},
+		{
+			name: "throughput_with_on_demand",
+			input: dynamodb.RestoreTableFromBackupInput{
+				BillingModeOverride: types.BillingModePayPerRequest,
+				ProvisionedThroughputOverride: &types.ProvisionedThroughput{
+					ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1),
+				},
+			},
+		},
+	}
+
+	for _, tt := range errorTests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.input.TargetTableName = aws.String("test-backup-overrides-" + strings.ReplaceAll(tt.name, "_", "-"))
+			tt.input.BackupArn = backupArn
+
+			_, err := client.RestoreTableFromBackup(ctx, &tt.input)
+			if err == nil {
+				t.Cleanup(func() {
+					_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: tt.input.TargetTableName})
+				})
+			}
+
+			golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
+		})
+	}
+}
+
+// TestDynamoDB_BackupRestoreFromOnDemandSource verifies an on-demand table
+// restores as provisioned only when the request supplies the throughput.
+func TestDynamoDB_BackupRestoreFromOnDemandSource(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	sourceName := "test-backup-on-demand-source"
+
+	createSimpleStringKeyTable(t, client, sourceName)
+
+	backupArn := createBackup(t, client, sourceName, "on-demand-source").BackupDetails.BackupArn
+
+	_, err := client.RestoreTableFromBackup(ctx, &dynamodb.RestoreTableFromBackupInput{
+		TargetTableName:     aws.String("test-backup-on-demand-restore"),
+		BackupArn:           backupArn,
+		BillingModeOverride: types.BillingModeProvisioned,
+	})
+	if code := dynamoDBErrorCode(t, err); code != "ValidationException" {
+		t.Fatalf("restore as PROVISIONED without throughput = %s, want ValidationException", code)
+	}
+
+	out, err := client.RestoreTableFromBackup(ctx, &dynamodb.RestoreTableFromBackupInput{
+		TargetTableName:     aws.String("test-backup-on-demand-restore"),
+		BackupArn:           backupArn,
+		BillingModeOverride: types.BillingModeProvisioned,
+		ProvisionedThroughputOverride: &types.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(2), WriteCapacityUnits: aws.Int64(3),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String("test-backup-on-demand-restore")})
+	})
+
+	golden.New(t, golden.WithIgnoreFields(backupDynamicFields...)).Assert(t.Name(), out)
+}
+
+func TestDynamoDB_ListBackupsFilters(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableA := "test-list-backups-a"
+	tableB := "test-list-backups-b"
+
+	createSimpleStringKeyTable(t, client, tableA)
+	createSimpleStringKeyTable(t, client, tableB)
+
+	var arns []string
+
+	for _, name := range []string{"first", "second", "third"} {
+		arns = append(arns, aws.ToString(createBackup(t, client, tableA, name).BackupDetails.BackupArn))
+	}
+
+	otherArn := aws.ToString(createBackup(t, client, tableB, "other").BackupDetails.BackupArn)
+
+	list := func(t *testing.T, input *dynamodb.ListBackupsInput) *dynamodb.ListBackupsOutput {
+		t.Helper()
+
+		out, err := client.ListBackups(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	arnsOf := func(out *dynamodb.ListBackupsOutput) []string {
+		var got []string
+		for _, s := range out.BackupSummaries {
+			got = append(got, aws.ToString(s.BackupArn))
+		}
+
+		return got
+	}
+
+	t.Run("table_filter", func(t *testing.T) {
+		got := arnsOf(list(t, &dynamodb.ListBackupsInput{TableName: aws.String(tableB)}))
+		if len(got) != 1 || got[0] != otherArn {
+			t.Fatalf("ListBackups(%s) = %v, want [%s]", tableB, got, otherArn)
+		}
+	})
+
+	t.Run("pagination", func(t *testing.T) {
+		var got []string
+
+		input := &dynamodb.ListBackupsInput{TableName: aws.String(tableA), Limit: aws.Int32(2)}
+
+		pages := 0
+
+		for {
+			out := list(t, input)
+			pages++
+
+			got = append(got, arnsOf(out)...)
+
+			if out.LastEvaluatedBackupArn == nil {
+				break
+			}
+
+			if pages == 1 && len(out.BackupSummaries) != 2 {
+				t.Fatalf("first page holds %d backups, want 2", len(out.BackupSummaries))
+			}
+
+			input.ExclusiveStartBackupArn = out.LastEvaluatedBackupArn
+		}
+
+		sort.Strings(arns)
+
+		if pages != 2 || !slices.Equal(got, arns) {
+			t.Fatalf("paged %d pages and got %v, want 2 pages and %v", pages, got, arns)
+		}
+	})
+
+	t.Run("time_range", func(t *testing.T) {
+		desc, err := client.DescribeBackup(ctx, &dynamodb.DescribeBackupInput{BackupArn: aws.String(otherArn)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		created := desc.BackupDescription.BackupDetails.BackupCreationDateTime
+
+		// The lower bound is inclusive and the upper bound exclusive.
+		if got := arnsOf(list(t, &dynamodb.ListBackupsInput{TableName: aws.String(tableB), TimeRangeLowerBound: created})); len(got) != 1 {
+			t.Fatalf("lower bound == creation time selected %v, want the backup", got)
+		}
+
+		if got := arnsOf(list(t, &dynamodb.ListBackupsInput{TableName: aws.String(tableB), TimeRangeUpperBound: created})); len(got) != 0 {
+			t.Fatalf("upper bound == creation time selected %v, want none", got)
+		}
+
+		later := created.Add(time.Second)
+		if got := arnsOf(list(t, &dynamodb.ListBackupsInput{TableName: aws.String(tableB), TimeRangeLowerBound: &later})); len(got) != 0 {
+			t.Fatalf("lower bound after creation selected %v, want none", got)
+		}
+
+		_, err = client.ListBackups(ctx, &dynamodb.ListBackupsInput{
+			TableName: aws.String(tableB), TimeRangeLowerBound: &later, TimeRangeUpperBound: created,
+		})
+		if code := dynamoDBErrorCode(t, err); code != "ValidationException" {
+			t.Fatalf("inverted time range = %s, want ValidationException", code)
+		}
+	})
+
+	t.Run("backup_type", func(t *testing.T) {
+		for _, tt := range []struct {
+			filter types.BackupTypeFilter
+			want   int
+		}{
+			{types.BackupTypeFilterUser, 1},
+			{types.BackupTypeFilterAll, 1},
+			{types.BackupTypeFilterSystem, 0},
+			{types.BackupTypeFilterAwsBackup, 0},
+		} {
+			got := arnsOf(list(t, &dynamodb.ListBackupsInput{TableName: aws.String(tableB), BackupType: tt.filter}))
+			if len(got) != tt.want {
+				t.Errorf("BackupType %s selected %d backups, want %d", tt.filter, len(got), tt.want)
+			}
+		}
+	})
+
+	t.Run("invalid_limit", func(t *testing.T) {
+		_, err := client.ListBackups(ctx, &dynamodb.ListBackupsInput{Limit: aws.Int32(101)})
+		if code := dynamoDBErrorCode(t, err); code != "ValidationException" {
+			t.Fatalf("Limit 101 = %s, want ValidationException", code)
+		}
+	})
+}
+
+func TestDynamoDB_BackupErrors(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-backup-errors"
+
+	createSimpleStringKeyTable(t, client, tableName)
+
+	wellFormedMissing := "arn:aws:dynamodb:us-east-1:000000000000:table/" + tableName + "/backup/01700000000000-abcdef01"
+
+	tests := []struct {
+		name string
+		call func() error
+		want string
+	}{
+		{"create_missing_table", func() error {
+			_, err := client.CreateBackup(ctx, &dynamodb.CreateBackupInput{TableName: aws.String("no-such-table"), BackupName: aws.String("snap")})
+
+			return err
+		}, "TableNotFoundException"},
+		{"create_short_backup_name", func() error {
+			_, err := client.CreateBackup(ctx, &dynamodb.CreateBackupInput{TableName: aws.String(tableName), BackupName: aws.String("ab")})
+
+			return err
+		}, "ValidationException"},
+		{"create_invalid_backup_name", func() error {
+			_, err := client.CreateBackup(ctx, &dynamodb.CreateBackupInput{TableName: aws.String(tableName), BackupName: aws.String("bad name!")})
+
+			return err
+		}, "ValidationException"},
+		{"describe_not_found", func() error {
+			_, err := client.DescribeBackup(ctx, &dynamodb.DescribeBackupInput{BackupArn: aws.String(wellFormedMissing)})
+
+			return err
+		}, "BackupNotFoundException"},
+		{"describe_malformed_arn", func() error {
+			_, err := client.DescribeBackup(ctx, &dynamodb.DescribeBackupInput{BackupArn: aws.String("arn:aws:dynamodb:us-east-1:000000000000:table/x/not-a-backup-arn")})
+
+			return err
+		}, "ValidationException"},
+		{"delete_not_found", func() error {
+			_, err := client.DeleteBackup(ctx, &dynamodb.DeleteBackupInput{BackupArn: aws.String(wellFormedMissing)})
+
+			return err
+		}, "BackupNotFoundException"},
+		{"restore_not_found", func() error {
+			_, err := client.RestoreTableFromBackup(ctx, &dynamodb.RestoreTableFromBackupInput{
+				TargetTableName: aws.String("test-backup-errors-restore"), BackupArn: aws.String(wellFormedMissing),
+			})
+
+			return err
+		}, "BackupNotFoundException"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if code := dynamoDBErrorCode(t, tt.call()); code != tt.want {
+				t.Fatalf("error code = %s, want %s", code, tt.want)
+			}
+		})
+	}
+}
+
+func TestDynamoDB_DescribeEndpoints(t *testing.T) {
+	client := newDynamoDBClient(t)
+
+	out, err := client.DescribeEndpoints(t.Context(), &dynamodb.DescribeEndpointsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.Endpoints) != 1 {
+		t.Fatalf("Endpoints = %v, want exactly one", out.Endpoints)
+	}
+
+	// The address is the host and port kumo is served at, without a scheme.
+	endpoint, err := url.Parse(testEndpoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(out.Endpoints[0].Address); got != endpoint.Host {
+		t.Fatalf("Address = %q, want %q", got, endpoint.Host)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "Address")).Assert(t.Name(), out)
+}
+
+func TestDynamoDB_DescribeTableReplicaAutoScaling(t *testing.T) {
+	client := newDynamoDBClient(t)
+	tableName := "test-replica-auto-scaling"
+
+	createSimpleStringKeyTable(t, client, tableName)
+
+	// kumo has no global tables, so neither an existing regional table nor a
+	// missing one has replicas whose auto scaling could be described.
+	for _, name := range []string{tableName, "test-replica-auto-scaling-missing"} {
+		_, err := client.DescribeTableReplicaAutoScaling(t.Context(), &dynamodb.DescribeTableReplicaAutoScalingInput{
+			TableName: aws.String(name),
+		})
+
+		golden.New(t).Assert(t.Name()+"_"+name, dynamoDBErrorSummary(t, err))
 	}
 }

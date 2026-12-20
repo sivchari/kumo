@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -24,18 +25,25 @@ func newDynamoDBCmd() *cobra.Command {
 	cmd.AddCommand(
 		newDynamoDBBatchGetItemCmd(),
 		newDynamoDBBatchWriteItemCmd(),
+		newDynamoDBCreateBackupCmd(),
 		newDynamoDBCreateTableCmd(),
+		newDynamoDBDeleteBackupCmd(),
 		newDynamoDBDeleteItemCmd(),
 		newDynamoDBDeleteTableCmd(),
+		newDynamoDBDescribeBackupCmd(),
 		newDynamoDBDescribeContinuousBackupsCmd(),
+		newDynamoDBDescribeEndpointsCmd(),
 		newDynamoDBDescribeLimitsCmd(),
 		newDynamoDBDescribeTableCmd(),
+		newDynamoDBDescribeTableReplicaAutoScalingCmd(),
 		newDynamoDBDescribeTimeToLiveCmd(),
 		newDynamoDBGetItemCmd(),
+		newDynamoDBListBackupsCmd(),
 		newDynamoDBListTablesCmd(),
 		newDynamoDBListTagsOfResourceCmd(),
 		newDynamoDBPutItemCmd(),
 		newDynamoDBQueryCmd(),
+		newDynamoDBRestoreTableFromBackupCmd(),
 		newDynamoDBScanCmd(),
 		newDynamoDBTagResourceCmd(),
 		newDynamoDBTransactGetItemsCmd(),
@@ -152,6 +160,55 @@ func newDynamoDBBatchWriteItemCmd() *cobra.Command {
 	cmd.Flags().StringVar(&returnConsumedCapacity, "return-consumed-capacity", "", "Return consumed capacity")
 
 	cmd.Flags().StringVar(&returnItemCollectionMetrics, "return-item-collection-metrics", "", "Return item collection metrics")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBCreateBackupCmd() *cobra.Command {
+	var backupName string
+	var tableName string
+
+	cmd := &cobra.Command{
+		Use:   "create-backup",
+		Short: "CreateBackup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.CreateBackupInput{}
+
+			if backupName != "" {
+				input.BackupName = aws.String(backupName)
+			}
+
+			if tableName != "" {
+				input.TableName = aws.String(tableName)
+			}
+
+			out, err := client.CreateBackup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-backup failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&backupName, "backup-name", "", "Backup name")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -348,6 +405,48 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 	return cmd
 }
 
+func newDynamoDBDeleteBackupCmd() *cobra.Command {
+	var backupArn string
+
+	cmd := &cobra.Command{
+		Use:   "delete-backup",
+		Short: "DeleteBackup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.DeleteBackupInput{}
+
+			if backupArn != "" {
+				input.BackupArn = aws.String(backupArn)
+			}
+
+			out, err := client.DeleteBackup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-backup failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&backupArn, "backup-arn", "", "Backup arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newDynamoDBDeleteItemCmd() *cobra.Command {
 	var key string
 	var tableName string
@@ -514,6 +613,48 @@ func newDynamoDBDeleteTableCmd() *cobra.Command {
 	return cmd
 }
 
+func newDynamoDBDescribeBackupCmd() *cobra.Command {
+	var backupArn string
+
+	cmd := &cobra.Command{
+		Use:   "describe-backup",
+		Short: "DescribeBackup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.DescribeBackupInput{}
+
+			if backupArn != "" {
+				input.BackupArn = aws.String(backupArn)
+			}
+
+			out, err := client.DescribeBackup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-backup failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&backupArn, "backup-arn", "", "Backup arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newDynamoDBDescribeContinuousBackupsCmd() *cobra.Command {
 	var tableName string
 
@@ -550,6 +691,41 @@ func newDynamoDBDescribeContinuousBackupsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBDescribeEndpointsCmd() *cobra.Command {
+
+	cmd := &cobra.Command{
+		Use:   "describe-endpoints",
+		Short: "DescribeEndpoints",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.DescribeEndpointsInput{}
+
+			out, err := client.DescribeEndpoints(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-endpoints failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -616,6 +792,48 @@ func newDynamoDBDescribeTableCmd() *cobra.Command {
 			out, err := client.DescribeTable(cmd.Context(), input)
 			if err != nil {
 				return fmt.Errorf("describe-table failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBDescribeTableReplicaAutoScalingCmd() *cobra.Command {
+	var tableName string
+
+	cmd := &cobra.Command{
+		Use:   "describe-table-replica-auto-scaling",
+		Short: "DescribeTableReplicaAutoScaling",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.DescribeTableReplicaAutoScalingInput{}
+
+			if tableName != "" {
+				input.TableName = aws.String(tableName)
+			}
+
+			out, err := client.DescribeTableReplicaAutoScaling(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-table-replica-auto-scaling failed: %w", err)
 			}
 
 			if err := writeOutput(out); err != nil {
@@ -759,6 +977,91 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 	cmd.Flags().StringVar(&projectionExpression, "projection-expression", "", "Projection expression")
 
 	cmd.Flags().StringVar(&returnConsumedCapacity, "return-consumed-capacity", "", "Return consumed capacity")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBListBackupsCmd() *cobra.Command {
+	var backupType string
+	var exclusiveStartBackupArn string
+	var limit int32
+	var tableName string
+	var timeRangeLowerBound string
+	var timeRangeUpperBound string
+
+	cmd := &cobra.Command{
+		Use:   "list-backups",
+		Short: "ListBackups",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.ListBackupsInput{}
+
+			if backupType != "" {
+				input.BackupType = types.BackupTypeFilter(backupType)
+			}
+
+			if exclusiveStartBackupArn != "" {
+				input.ExclusiveStartBackupArn = aws.String(exclusiveStartBackupArn)
+			}
+
+			if limit != 0 {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if tableName != "" {
+				input.TableName = aws.String(tableName)
+			}
+
+			if timeRangeLowerBound != "" {
+				parsed, err := time.Parse(time.RFC3339, timeRangeLowerBound)
+				if err != nil {
+					return fmt.Errorf("list-backups: parse --time-range-lower-bound: %w", err)
+				}
+				input.TimeRangeLowerBound = &parsed
+			}
+
+			if timeRangeUpperBound != "" {
+				parsed, err := time.Parse(time.RFC3339, timeRangeUpperBound)
+				if err != nil {
+					return fmt.Errorf("list-backups: parse --time-range-upper-bound: %w", err)
+				}
+				input.TimeRangeUpperBound = &parsed
+			}
+
+			out, err := client.ListBackups(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-backups failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&backupType, "backup-type", "", "Backup type")
+
+	cmd.Flags().StringVar(&exclusiveStartBackupArn, "exclusive-start-backup-arn", "", "Exclusive start backup arn")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
+
+	cmd.Flags().StringVar(&timeRangeLowerBound, "time-range-lower-bound", "", "Time range lower bound (RFC3339)")
+
+	cmd.Flags().StringVar(&timeRangeUpperBound, "time-range-upper-bound", "", "Time range upper bound (RFC3339)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1149,6 +1452,113 @@ func newDynamoDBQueryCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&scanIndexForward, "scan-index-forward", false, "Scan index forward")
 
 	cmd.Flags().StringVar(&selectValue, "select", "", "Select")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBRestoreTableFromBackupCmd() *cobra.Command {
+	var backupArn string
+	var targetTableName string
+	var billingModeOverride string
+	var globalSecondaryIndexOverride string
+	var localSecondaryIndexOverride string
+	var onDemandThroughputOverride string
+	var provisionedThroughputOverride string
+	var sSESpecificationOverride string
+
+	cmd := &cobra.Command{
+		Use:   "restore-table-from-backup",
+		Short: "RestoreTableFromBackup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.RestoreTableFromBackupInput{}
+
+			if backupArn != "" {
+				input.BackupArn = aws.String(backupArn)
+			}
+
+			if targetTableName != "" {
+				input.TargetTableName = aws.String(targetTableName)
+			}
+
+			if billingModeOverride != "" {
+				input.BillingModeOverride = types.BillingMode(billingModeOverride)
+			}
+
+			if globalSecondaryIndexOverride != "" {
+				if err := json.Unmarshal([]byte(globalSecondaryIndexOverride), &input.GlobalSecondaryIndexOverride); err != nil {
+					return fmt.Errorf("restore-table-from-backup: parse --global-secondary-index-override: %w", err)
+				}
+			}
+
+			if localSecondaryIndexOverride != "" {
+				if err := json.Unmarshal([]byte(localSecondaryIndexOverride), &input.LocalSecondaryIndexOverride); err != nil {
+					return fmt.Errorf("restore-table-from-backup: parse --local-secondary-index-override: %w", err)
+				}
+			}
+
+			if onDemandThroughputOverride != "" {
+				var val types.OnDemandThroughput
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), onDemandThroughputOverride); err != nil {
+					return fmt.Errorf("restore-table-from-backup: parse --on-demand-throughput-override: %w", err)
+				}
+				input.OnDemandThroughputOverride = &val
+			}
+
+			if provisionedThroughputOverride != "" {
+				var val types.ProvisionedThroughput
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), provisionedThroughputOverride); err != nil {
+					return fmt.Errorf("restore-table-from-backup: parse --provisioned-throughput-override: %w", err)
+				}
+				input.ProvisionedThroughputOverride = &val
+			}
+
+			if sSESpecificationOverride != "" {
+				var val types.SSESpecification
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), sSESpecificationOverride); err != nil {
+					return fmt.Errorf("restore-table-from-backup: parse --sse-specification-override: %w", err)
+				}
+				input.SSESpecificationOverride = &val
+			}
+
+			out, err := client.RestoreTableFromBackup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("restore-table-from-backup failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&backupArn, "backup-arn", "", "Backup arn")
+
+	cmd.Flags().StringVar(&targetTableName, "target-table-name", "", "Target table name")
+
+	cmd.Flags().StringVar(&billingModeOverride, "billing-mode-override", "", "Billing mode override")
+
+	cmd.Flags().StringVar(&globalSecondaryIndexOverride, "global-secondary-index-override", "", "Global secondary index override (JSON)")
+
+	cmd.Flags().StringVar(&localSecondaryIndexOverride, "local-secondary-index-override", "", "Local secondary index override (JSON)")
+
+	cmd.Flags().StringVar(&onDemandThroughputOverride, "on-demand-throughput-override", "", "On demand throughput override (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&provisionedThroughputOverride, "provisioned-throughput-override", "", "Provisioned throughput override (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&sSESpecificationOverride, "sse-specification-override", "", "Sse specification override (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

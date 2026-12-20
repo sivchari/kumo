@@ -76,6 +76,11 @@ type Storage interface {
 	TagResource(ctx context.Context, resourceArn string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error
 	DescribeContinuousBackups(ctx context.Context, tableName string) (*ContinuousBackupsDescription, error)
+	CreateBackup(ctx context.Context, tableName, backupName string) (*BackupDetails, error)
+	DeleteBackup(ctx context.Context, backupArn string) (*BackupDescription, error)
+	DescribeBackup(ctx context.Context, backupArn string) (*BackupDescription, error)
+	ListBackups(ctx context.Context, req *ListBackupsRequest) ([]BackupSummary, string, error)
+	RestoreTableFromBackup(ctx context.Context, req *RestoreTableFromBackupRequest) (*Table, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -96,9 +101,12 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu          sync.RWMutex          `json:"-"`
-	Tables      map[string]*tableData `json:"tables"`
-	Tags        map[string][]Tag      `json:"tags,omitempty"`
+	mu     sync.RWMutex          `json:"-"`
+	Tables map[string]*tableData `json:"tables"`
+	Tags   map[string][]Tag      `json:"tags,omitempty"`
+	// Backups outlive the tables they were taken from, so they are kept apart
+	// from Tables.
+	Backups     map[string]*Backup `json:"backups,omitempty"`
 	baseURL     string
 	region      string
 	dataDir     string
@@ -122,6 +130,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Tables:      make(map[string]*tableData),
 		Tags:        make(map[string][]Tag),
+		Backups:     make(map[string]*Backup),
 		baseURL:     baseURL,
 		region:      region,
 		stopTTL:     make(chan struct{}),
@@ -231,6 +240,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Tags = make(map[string][]Tag)
 	}
 
+	if m.Backups == nil {
+		m.Backups = make(map[string]*Backup)
+	}
+
 	return nil
 }
 
@@ -284,6 +297,7 @@ func (m *MemoryStorage) CreateTable(_ context.Context, req *CreateTableRequest) 
 
 	table := &Table{
 		Name:                   req.TableName,
+		TableID:                uuid.NewString(),
 		KeySchema:              req.KeySchema,
 		AttributeDefinitions:   req.AttributeDefinitions,
 		ProvisionedThroughput:  req.ProvisionedThroughput,
