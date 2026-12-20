@@ -52,7 +52,14 @@ type Router struct {
 	wellKnownMux        *http.ServeMux            // Dedicated mux for /{id}/.well-known/jwks.json
 	executeAPIHandlers  []executeAPIDispatch
 	functionURLHandlers []functionURLDispatch
+	linkActions         map[string]http.HandlerFunc // GET /?Action=<name> links, by action
 	logger              *slog.Logger
+}
+
+// AddLinkActionHandler registers the handler of an anonymous GET /?Action=<action>
+// link (see service.LinkActionService).
+func (r *Router) AddLinkActionHandler(action string, handler http.HandlerFunc) {
+	r.linkActions[action] = r.wrapHandler(http.MethodGet, "/", handler)
 }
 
 // AddExecuteAPIHandler registers a handler for virtual-hosted execute-api
@@ -74,6 +81,7 @@ func NewRouter(logger *slog.Logger) *Router {
 		routes:        make([]Route, 0),
 		prefixRouters: make(map[string]*http.ServeMux),
 		scopeRouters:  make(map[string]*http.ServeMux),
+		linkActions:   make(map[string]http.HandlerFunc),
 		logger:        logger,
 	}
 
@@ -309,6 +317,16 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		r.wellKnownMux.ServeHTTP(w, req)
 
 		return
+	}
+
+	// Links that services embed in messages (SNS SubscribeURL) are opened with
+	// a plain GET on "/", which S3 would otherwise answer as ListBuckets.
+	if req.Method == http.MethodGet && req.URL.Path == "/" {
+		if handler, ok := r.linkActions[req.URL.Query().Get("Action")]; ok {
+			handler(w, req)
+
+			return
+		}
 	}
 
 	// Virtual-hosted execute-api: a deployed API stage is invoked at

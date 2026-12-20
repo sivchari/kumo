@@ -31,6 +31,11 @@ type Subscription struct {
 	Owner                        string
 	ConfirmationWasAuthenticated bool
 	SubscriptionAttributes       map[string]string
+
+	// PendingConfirmation is true for an http or https subscription whose
+	// endpoint has not confirmed it yet; no message is delivered until then.
+	// State persisted before this field existed reads as confirmed.
+	PendingConfirmation bool
 }
 
 // CreateTopicRequest is the request for CreateTopic.
@@ -630,6 +635,22 @@ type snsNotificationEnvelope struct {
 	SigningCertURL    string                              `json:"SigningCertURL"`
 	UnsubscribeURL    string                              `json:"UnsubscribeURL"`
 	MessageAttributes map[string]snsNotificationAttribute `json:"MessageAttributes,omitempty"`
+}
+
+// snsConfirmationEnvelope is the body of a SubscriptionConfirmation message
+// posted to an http or https endpoint.
+// See https://docs.aws.amazon.com/sns/latest/dg/http-subscription-confirmation-json.html
+type snsConfirmationEnvelope struct {
+	Type             string `json:"Type"`
+	MessageID        string `json:"MessageId"`
+	Token            string `json:"Token"`
+	TopicArn         string `json:"TopicArn"`
+	Message          string `json:"Message"`
+	SubscribeURL     string `json:"SubscribeURL"`
+	Timestamp        string `json:"Timestamp"`
+	SignatureVersion string `json:"SignatureVersion"`
+	Signature        string `json:"Signature"`
+	SigningCertURL   string `json:"SigningCertURL"`
 }
 
 // snsNotificationAttribute represents a single message attribute in the

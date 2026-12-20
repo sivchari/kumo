@@ -181,10 +181,15 @@ func (s *Service) Subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	subscriptionARN := subscription.ARN
+	if awaitsConfirmation(subscription.Protocol) && !req.ReturnSubscriptionArn {
+		subscriptionARN = pendingConfirmationARN
+	}
+
 	writeXMLResponse(w, XMLSubscribeResponse{
 		Xmlns: snsXMLNS,
 		SubscribeResult: XMLSubscribeResult{
-			SubscriptionArn: subscription.ARN,
+			SubscriptionArn: subscriptionARN,
 		},
 		ResponseMetadata: ResponseMetadata{
 			RequestID: uuid.New().String(),
@@ -363,13 +368,20 @@ func (s *Service) ListSubscriptionsByTopic(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// convertSubscriptionsToXMLMembers converts subscriptions to XML members.
+// convertSubscriptionsToXMLMembers converts subscriptions to XML members. A
+// subscription that awaits confirmation is listed as "PendingConfirmation"
+// instead of by its ARN, as SNS does.
 func convertSubscriptionsToXMLMembers(subscriptions []*Subscription) []XMLSubscriptionMember {
 	members := make([]XMLSubscriptionMember, 0, len(subscriptions))
 
 	for _, sub := range subscriptions {
+		subscriptionARN := sub.ARN
+		if sub.PendingConfirmation {
+			subscriptionARN = pendingConfirmationListedARN
+		}
+
 		members = append(members, XMLSubscriptionMember{
-			SubscriptionArn: sub.ARN,
+			SubscriptionArn: subscriptionARN,
 			Owner:           sub.Owner,
 			Protocol:        sub.Protocol,
 			Endpoint:        sub.Endpoint,
@@ -418,7 +430,7 @@ func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Re
 		"Unsubscribe":               s.Unsubscribe,
 		"Publish":                   s.Publish,
 		"PublishBatch":              s.PublishBatch,
-		"ConfirmSubscription":       s.ConfirmSubscription,
+		actionConfirmSubscription:   s.ConfirmSubscription,
 		"ListSubscriptions":         s.ListSubscriptions,
 		"ListSubscriptionsByTopic":  s.ListSubscriptionsByTopic,
 		"GetSubscriptionAttributes": s.GetSubscriptionAttributes,

@@ -29,6 +29,8 @@ const (
 	dataTypeString = "String"
 
 	snsNotificationType       = "Notification"
+	signatureVersion          = "1"
+	signaturePlaceholder      = "EXAMPLE"
 	signingCertURLPlaceholder = "https://sns.us-east-1.amazonaws.com/SimpleNotificationService-0000000000000000000000.pem"
 
 	subscriptionAttrRawMessageDelivery = "RawMessageDelivery"
@@ -93,6 +95,7 @@ type MemoryStorage struct {
 	baseURL       string
 	SqsPublisher  SQSPublisher `json:"-"`
 	lambdaInvoker LambdaInvoker
+	http          *httpDeliverer
 	dataDir       string
 }
 
@@ -103,6 +106,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Subscriptions: make(map[string]*Subscription),
 		Tags:          make(map[string][]Tag),
 		baseURL:       baseURL,
+		http:          newHTTPDeliverer(),
 	}
 	for _, o := range opts {
 		o(s)
@@ -426,13 +430,39 @@ func (m *MemoryStorage) ListTopics(_ context.Context, nextToken string) ([]*Topi
 }
 
 // Subscribe creates a subscription.
+//
+// A subscription to an http or https endpoint starts pending (see
+// awaitsConfirmation): SNS posts a SubscriptionConfirmation to the endpoint,
+// and nothing else until the endpoint confirms it with ConfirmSubscription.
 func (m *MemoryStorage) Subscribe(_ context.Context, topicARN, protocol, endpoint string, attributes map[string]string) (*Subscription, error) {
+	subscription, created, err := m.createSubscription(topicARN, protocol, endpoint, attributes)
+	if err != nil {
+		return nil, err
+	}
+
+	if created.PendingConfirmation {
+		m.deliverConfirmation(created)
+	}
+
+	return subscription, nil
+}
+
+// awaitsConfirmation reports whether a new subscription of protocol is pending
+// until its endpoint confirms it.
+func awaitsConfirmation(protocol string) bool {
+	return protocol == protocolHTTP || protocol == protocolHTTPS
+}
+
+// createSubscription stores a new subscription. It returns the stored
+// subscription and a snapshot of it as created, which stays valid while the
+// subscription is confirmed.
+func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, attributes map[string]string) (stored, created *Subscription, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	topic, exists := m.Topics[topicARN]
 	if !exists {
-		return nil, &TopicError{
+		return nil, nil, &TopicError{
 			Code:    errNotFound,
 			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
 		}
@@ -445,7 +475,7 @@ func (m *MemoryStorage) Subscribe(_ context.Context, topicARN, protocol, endpoin
 	}
 
 	if !validProtocols[protocol] {
-		return nil, &TopicError{
+		return nil, nil, &TopicError{
 			Code:    "InvalidParameter",
 			Message: fmt.Sprintf("Invalid parameter: Protocol %s is not supported", protocol),
 		}
@@ -467,12 +497,16 @@ func (m *MemoryStorage) Subscribe(_ context.Context, topicARN, protocol, endpoin
 		subscription.ConfirmationWasAuthenticated = true
 	}
 
+	subscription.PendingConfirmation = awaitsConfirmation(protocol)
+
 	m.Subscriptions[subscriptionARN] = subscription
 	topic.Subscriptions[subscriptionARN] = subscription
 
 	m.saveLocked()
 
-	return subscription, nil
+	created = subscription.snapshot()
+
+	return subscription, created, nil
 }
 
 // GetSubscription returns a subscription by ARN.
@@ -769,6 +803,10 @@ func matchAnythingBut(obj map[string]json.RawMessage, value string, exists bool)
 // deliverMessage delivers the subscription's protocol entry of messages to a
 // subscription.
 func (m *MemoryStorage) deliverMessage(ctx context.Context, sub *Subscription, messages protocolMessages, subject, messageID, messageGroupID, messageDeduplicationID string, attributes map[string]MessageAttribute) error {
+	if sub.PendingConfirmation {
+		return nil
+	}
+
 	if sub.SubscriptionAttributes != nil {
 		if fp, ok := sub.SubscriptionAttributes["FilterPolicy"]; ok {
 			if !matchesFilterPolicy(fp, attributes) {
@@ -785,8 +823,7 @@ func (m *MemoryStorage) deliverMessage(ctx context.Context, sub *Subscription, m
 	case protocolLambda:
 		return m.deliverToLambda(ctx, sub, message, subject, messageID, attributes)
 	case protocolHTTP, protocolHTTPS:
-		// HTTP delivery not implemented in emulator.
-		return nil
+		return m.deliverToHTTP(sub, message, subject, messageID, attributes)
 	default:
 		// Other protocols not implemented.
 		return nil
@@ -873,8 +910,8 @@ func buildSNSNotificationEnvelope(sub *Subscription, message, subject, messageID
 		TopicArn:         sub.TopicARN,
 		Message:          message,
 		Timestamp:        now,
-		SignatureVersion: "1",
-		Signature:        "EXAMPLE",
+		SignatureVersion: signatureVersion,
+		Signature:        signaturePlaceholder,
 		SigningCertURL:   signingCertURLPlaceholder,
 		UnsubscribeURL:   unsubscribeURL(sub.ARN),
 	}
@@ -909,7 +946,7 @@ func (m *MemoryStorage) ListSubscriptions(_ context.Context, nextToken string) (
 
 	allSubs := make([]*Subscription, 0, len(m.Subscriptions))
 	for _, sub := range m.Subscriptions {
-		allSubs = append(allSubs, sub)
+		allSubs = append(allSubs, sub.snapshot())
 	}
 
 	sort.Slice(allSubs, func(i, j int) bool {
@@ -955,7 +992,7 @@ func (m *MemoryStorage) ListSubscriptionsByTopic(_ context.Context, topicARN, ne
 
 	allSubs := make([]*Subscription, 0, len(topic.Subscriptions))
 	for _, sub := range topic.Subscriptions {
-		allSubs = append(allSubs, sub)
+		allSubs = append(allSubs, sub.snapshot())
 	}
 
 	sort.Slice(allSubs, func(i, j int) bool {

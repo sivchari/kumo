@@ -59,7 +59,7 @@ func (s *Service) Actions() []string {
 		"Unsubscribe",
 		"Publish",
 		"PublishBatch",
-		"ConfirmSubscription",
+		actionConfirmSubscription,
 		"ListSubscriptions",
 		"ListSubscriptionsByTopic",
 		"GetSubscriptionAttributes",

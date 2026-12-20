@@ -177,6 +177,14 @@ func (s *Server) RegisterService(svc service.Service) {
 		s.logger.Debug("registered function URL handler", "name", svc.Name())
 	}
 
+	if linkSvc, ok := svc.(service.LinkActionService); ok {
+		for _, action := range linkSvc.LinkActions() {
+			s.router.AddLinkActionHandler(action, linkSvc.HandleLinkAction)
+		}
+
+		s.logger.Debug("registered link action handler", "name", svc.Name())
+	}
+
 	if querySvc, ok := svc.(service.QueryProtocolService); ok {
 		s.queryDispatcher.Register(querySvc.TargetPrefix(), querySvc.DispatchAction)
 

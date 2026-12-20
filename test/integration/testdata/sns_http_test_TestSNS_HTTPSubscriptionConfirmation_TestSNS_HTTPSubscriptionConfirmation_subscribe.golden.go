@@ -1,0 +1,4 @@
+{
+  "SubscriptionArn": "pending confirmation",
+  "ResultMetadata": {}
+}

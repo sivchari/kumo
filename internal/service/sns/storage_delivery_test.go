@@ -167,21 +167,26 @@ func TestPublish_EnvelopeUnsubscribeURLUsesSubscriptionARN(t *testing.T) {
 
 	ctx := context.Background()
 
-	subs, _, err := storage.ListSubscriptionsByTopic(ctx, topicARN, "")
-	if err != nil {
-		t.Fatalf("ListSubscriptionsByTopic() error = %v", err)
-	}
-
-	if len(subs) != 1 {
-		t.Fatalf("expected 1 subscription, got %d", len(subs))
-	}
-
-	sub := subs[0]
-
 	// Give the subscription an ARN in a distinct region to verify the
 	// UnsubscribeURL host is derived from the subscription's own region,
-	// not the topic's or a hardcoded default.
-	sub.ARN = "arn:aws:sns:ap-northeast-1:000000000000:test-topic:11111111-1111-1111-1111-111111111111"
+	// not the topic's or a hardcoded default. The listing returns snapshots,
+	// so the stored subscription is changed directly.
+	const subARN = "arn:aws:sns:ap-northeast-1:000000000000:test-topic:11111111-1111-1111-1111-111111111111"
+
+	storage.mu.Lock()
+
+	if len(storage.Subscriptions) != 1 {
+		storage.mu.Unlock()
+		t.Fatalf("expected 1 subscription, got %d", len(storage.Subscriptions))
+	}
+
+	for _, stored := range storage.Subscriptions {
+		stored.ARN = subARN
+	}
+
+	storage.mu.Unlock()
+
+	sub := &Subscription{ARN: subARN}
 
 	if _, err := storage.Publish(ctx, topicARN, "hello", "", "", "", "", nil); err != nil {
 		t.Fatalf("Publish() error = %v", err)
