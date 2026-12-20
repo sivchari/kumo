@@ -1,0 +1,6 @@
+{
+  "Attributes": {
+    "SqsManagedSseEnabled": "true"
+  },
+  "ResultMetadata": {}
+}
