@@ -704,3 +704,37 @@ func TestCLI_IAM_GroupAndPolicyVersionLifecycle(t *testing.T) {
 	listOut := runCLI(t, "iam", "list-policy-versions", "--policy-arn", policyArn)
 	golden.New(t, ignore).Assert(t.Name()+"_list_policy_versions", listOut)
 }
+
+func TestCLI_IAM_UserPolicyTagAndLoginProfile(t *testing.T) {
+	const userName = "test-cli-iam-user-policy"
+
+	ignore := golden.WithIgnoreFields("UserId", "CreateDate", "ResultMetadata")
+	client := newIAMClient(t)
+
+	runCLI(t, "iam", "create-user", "--user-name", userName)
+	t.Cleanup(func() { deleteIAMUserCompletely(client, userName) })
+
+	runCLI(t, "iam", "put-user-policy", "--user-name", userName, "--policy-name", "inline", "--policy-document", iamS3ReadPolicy)
+
+	getOut := runCLI(t, "iam", "get-user-policy", "--user-name", userName, "--policy-name", "inline")
+	golden.New(t, ignore).Assert(t.Name()+"_get_user_policy", getOut)
+
+	listOut := runCLI(t, "iam", "list-user-policies", "--user-name", userName)
+	golden.New(t, ignore).Assert(t.Name()+"_list_user_policies", listOut)
+
+	runCLI(t, "iam", "tag-user", "--user-name", userName, "--tags", "Key=Environment,Value=test", "--tags", "Key=Owner,Value=team-a")
+	runCLI(t, "iam", "untag-user", "--user-name", userName, "--tag-keys", "Owner")
+
+	tagsOut := runCLI(t, "iam", "list-user-tags", "--user-name", userName)
+	golden.New(t, ignore).Assert(t.Name()+"_list_user_tags", tagsOut)
+
+	runCLI(t, "iam", "create-login-profile", "--user-name", userName, "--password", iamStrongPassword)
+
+	profileOut := runCLI(t, "iam", "get-login-profile", "--user-name", userName)
+	golden.New(t, ignore).Assert(t.Name()+"_get_login_profile", profileOut)
+
+	runCLI(t, "iam", "update-user", "--user-name", userName, "--new-path", "/test-cli-iam/")
+
+	userOut := runCLI(t, "iam", "get-user", "--user-name", userName)
+	golden.New(t, ignore).Assert(t.Name()+"_get_user", userOut)
+}

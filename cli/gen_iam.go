@@ -29,6 +29,7 @@ func newIAMCmd() *cobra.Command {
 		newIAMCreateAccessKeyCmd(),
 		newIAMCreateGroupCmd(),
 		newIAMCreateInstanceProfileCmd(),
+		newIAMCreateLoginProfileCmd(),
 		newIAMCreateOpenIDConnectProviderCmd(),
 		newIAMCreatePolicyCmd(),
 		newIAMCreatePolicyVersionCmd(),
@@ -38,27 +39,33 @@ func newIAMCmd() *cobra.Command {
 		newIAMDeleteGroupCmd(),
 		newIAMDeleteGroupPolicyCmd(),
 		newIAMDeleteInstanceProfileCmd(),
+		newIAMDeleteLoginProfileCmd(),
 		newIAMDeleteOpenIDConnectProviderCmd(),
 		newIAMDeletePolicyCmd(),
 		newIAMDeletePolicyVersionCmd(),
 		newIAMDeleteRoleCmd(),
 		newIAMDeleteRolePolicyCmd(),
 		newIAMDeleteUserCmd(),
+		newIAMDeleteUserPolicyCmd(),
 		newIAMDetachGroupPolicyCmd(),
 		newIAMDetachRolePolicyCmd(),
 		newIAMDetachUserPolicyCmd(),
+		newIAMGetAccessKeyLastUsedCmd(),
 		newIAMGetGroupCmd(),
 		newIAMGetGroupPolicyCmd(),
 		newIAMGetInstanceProfileCmd(),
+		newIAMGetLoginProfileCmd(),
 		newIAMGetOpenIDConnectProviderCmd(),
 		newIAMGetPolicyCmd(),
 		newIAMGetPolicyVersionCmd(),
 		newIAMGetRoleCmd(),
 		newIAMGetRolePolicyCmd(),
 		newIAMGetUserCmd(),
+		newIAMGetUserPolicyCmd(),
 		newIAMListAccessKeysCmd(),
 		newIAMListAttachedGroupPoliciesCmd(),
 		newIAMListAttachedRolePoliciesCmd(),
+		newIAMListAttachedUserPoliciesCmd(),
 		newIAMListGroupPoliciesCmd(),
 		newIAMListGroupsCmd(),
 		newIAMListGroupsForUserCmd(),
@@ -68,17 +75,27 @@ func newIAMCmd() *cobra.Command {
 		newIAMListPoliciesCmd(),
 		newIAMListPolicyVersionsCmd(),
 		newIAMListRolePoliciesCmd(),
+		newIAMListRoleTagsCmd(),
 		newIAMListRolesCmd(),
+		newIAMListUserPoliciesCmd(),
+		newIAMListUserTagsCmd(),
 		newIAMListUsersCmd(),
 		newIAMPutGroupPolicyCmd(),
 		newIAMPutRolePolicyCmd(),
+		newIAMPutUserPolicyCmd(),
 		newIAMRemoveRoleFromInstanceProfileCmd(),
 		newIAMRemoveUserFromGroupCmd(),
 		newIAMSetDefaultPolicyVersionCmd(),
 		newIAMTagRoleCmd(),
+		newIAMTagUserCmd(),
+		newIAMUntagRoleCmd(),
+		newIAMUntagUserCmd(),
+		newIAMUpdateAccessKeyCmd(),
 		newIAMUpdateAssumeRolePolicyCmd(),
+		newIAMUpdateLoginProfileCmd(),
 		newIAMUpdateOpenIDConnectProviderThumbprintCmd(),
 		newIAMUpdateRoleCmd(),
+		newIAMUpdateUserCmd(),
 	)
 
 	return cmd
@@ -454,6 +471,62 @@ func newIAMCreateInstanceProfileCmd() *cobra.Command {
 	cmd.Flags().StringVar(&path, "path", "", "Path")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMCreateLoginProfileCmd() *cobra.Command {
+	var password string
+	var passwordResetRequired bool
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "create-login-profile",
+		Short: "CreateLoginProfile",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.CreateLoginProfileInput{}
+
+			if password != "" {
+				input.Password = aws.String(password)
+			}
+
+			if passwordResetRequired {
+				input.PasswordResetRequired = passwordResetRequired
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.CreateLoginProfile(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-login-profile failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&password, "password", "", "Password")
+
+	cmd.Flags().BoolVar(&passwordResetRequired, "password-reset-required", false, "Password reset required")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -978,6 +1051,44 @@ func newIAMDeleteInstanceProfileCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMDeleteLoginProfileCmd() *cobra.Command {
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-login-profile",
+		Short: "DeleteLoginProfile",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteLoginProfileInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeleteLoginProfile(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-login-profile failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMDeleteOpenIDConnectProviderCmd() *cobra.Command {
 	var openIDConnectProviderArn string
 
@@ -1220,6 +1331,51 @@ func newIAMDeleteUserCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMDeleteUserPolicyCmd() *cobra.Command {
+	var policyName string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-user-policy",
+		Short: "DeleteUserPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteUserPolicyInput{}
+
+			if policyName != "" {
+				input.PolicyName = aws.String(policyName)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeleteUserPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-user-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMDetachGroupPolicyCmd() *cobra.Command {
 	var groupName string
 	var policyArn string
@@ -1349,6 +1505,48 @@ func newIAMDetachUserPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMGetAccessKeyLastUsedCmd() *cobra.Command {
+	var accessKeyId string
+
+	cmd := &cobra.Command{
+		Use:   "get-access-key-last-used",
+		Short: "GetAccessKeyLastUsed",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetAccessKeyLastUsedInput{}
+
+			if accessKeyId != "" {
+				input.AccessKeyId = aws.String(accessKeyId)
+			}
+
+			out, err := client.GetAccessKeyLastUsed(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-access-key-last-used failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&accessKeyId, "access-key-id", "", "Access key id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1496,6 +1694,48 @@ func newIAMGetInstanceProfileCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMGetLoginProfileCmd() *cobra.Command {
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "get-login-profile",
+		Short: "GetLoginProfile",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetLoginProfileInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.GetLoginProfile(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-login-profile failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1768,6 +2008,55 @@ func newIAMGetUserCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMGetUserPolicyCmd() *cobra.Command {
+	var policyName string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "get-user-policy",
+		Short: "GetUserPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.GetUserPolicyInput{}
+
+			if policyName != "" {
+				input.PolicyName = aws.String(policyName)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			out, err := client.GetUserPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-user-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMListAccessKeysCmd() *cobra.Command {
 	var marker string
 	var maxItems int32
@@ -1938,6 +2227,69 @@ func newIAMListAttachedRolePoliciesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMListAttachedUserPoliciesCmd() *cobra.Command {
+	var userName string
+	var marker string
+	var maxItems int32
+	var pathPrefix string
+
+	cmd := &cobra.Command{
+		Use:   "list-attached-user-policies",
+		Short: "ListAttachedUserPolicies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListAttachedUserPoliciesInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if pathPrefix != "" {
+				input.PathPrefix = aws.String(pathPrefix)
+			}
+
+			out, err := client.ListAttachedUserPolicies(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-attached-user-policies failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
@@ -2454,6 +2806,62 @@ func newIAMListRolePoliciesCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListRoleTagsCmd() *cobra.Command {
+	var roleName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-role-tags",
+		Short: "ListRoleTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListRoleTagsInput{}
+
+			if roleName != "" {
+				input.RoleName = aws.String(roleName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.ListRoleTags(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-role-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMListRolesCmd() *cobra.Command {
 	var marker string
 	var maxItems int32
@@ -2504,6 +2912,118 @@ func newIAMListRolesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMListUserPoliciesCmd() *cobra.Command {
+	var userName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-user-policies",
+		Short: "ListUserPolicies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListUserPoliciesInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.ListUserPolicies(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-user-policies failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMListUserTagsCmd() *cobra.Command {
+	var userName string
+	var marker string
+	var maxItems int32
+
+	cmd := &cobra.Command{
+		Use:   "list-user-tags",
+		Short: "ListUserTags",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListUserTagsInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			if maxItems != 0 {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			out, err := client.ListUserTags(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-user-tags failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2664,6 +3184,58 @@ func newIAMPutRolePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMPutUserPolicyCmd() *cobra.Command {
+	var policyDocument string
+	var policyName string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "put-user-policy",
+		Short: "PutUserPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.PutUserPolicyInput{}
+
+			if policyDocument != "" {
+				input.PolicyDocument = aws.String(policyDocument)
+			}
+
+			if policyName != "" {
+				input.PolicyName = aws.String(policyName)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.PutUserPolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-user-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
+
+	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2854,6 +3426,197 @@ func newIAMTagRoleCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMTagUserCmd() *cobra.Command {
+	var tags []string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "tag-user",
+		Short: "TagUser",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.TagUserInput{}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-user: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.TagUser(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-user failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMUntagRoleCmd() *cobra.Command {
+	var roleName string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-role",
+		Short: "UntagRole",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagRoleInput{}
+
+			if roleName != "" {
+				input.RoleName = aws.String(roleName)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagRole(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-role failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMUntagUserCmd() *cobra.Command {
+	var tagKeys []string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "untag-user",
+		Short: "UntagUser",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UntagUserInput{}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.UntagUser(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-user failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMUpdateAccessKeyCmd() *cobra.Command {
+	var accessKeyId string
+	var status string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "update-access-key",
+		Short: "UpdateAccessKey",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateAccessKeyInput{}
+
+			if accessKeyId != "" {
+				input.AccessKeyId = aws.String(accessKeyId)
+			}
+
+			if status != "" {
+				input.Status = types.StatusType(status)
+			}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.UpdateAccessKey(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-access-key failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&accessKeyId, "access-key-id", "", "Access key id")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newIAMUpdateAssumeRolePolicyCmd() *cobra.Command {
 	var policyDocument string
 	var roleName string
@@ -2893,6 +3656,58 @@ func newIAMUpdateAssumeRolePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMUpdateLoginProfileCmd() *cobra.Command {
+	var userName string
+	var password string
+	var passwordResetRequired bool
+
+	cmd := &cobra.Command{
+		Use:   "update-login-profile",
+		Short: "UpdateLoginProfile",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateLoginProfileInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			if password != "" {
+				input.Password = aws.String(password)
+			}
+
+			if passwordResetRequired {
+				input.PasswordResetRequired = aws.Bool(passwordResetRequired)
+			}
+
+			_, err = client.UpdateLoginProfile(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-login-profile failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().StringVar(&password, "password", "", "Password")
+
+	cmd.Flags().BoolVar(&passwordResetRequired, "password-reset-required", false, "Password reset required")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2990,6 +3805,58 @@ func newIAMUpdateRoleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Description")
 
 	cmd.Flags().Int32Var(&maxSessionDuration, "max-session-duration", 0, "Max session duration")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newIAMUpdateUserCmd() *cobra.Command {
+	var userName string
+	var newPath string
+	var newUserName string
+
+	cmd := &cobra.Command{
+		Use:   "update-user",
+		Short: "UpdateUser",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateUserInput{}
+
+			if userName != "" {
+				input.UserName = aws.String(userName)
+			}
+
+			if newPath != "" {
+				input.NewPath = aws.String(newPath)
+			}
+
+			if newUserName != "" {
+				input.NewUserName = aws.String(newUserName)
+			}
+
+			_, err = client.UpdateUser(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-user failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	cmd.Flags().StringVar(&newPath, "new-path", "", "New path")
+
+	cmd.Flags().StringVar(&newUserName, "new-user-name", "", "New user name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
