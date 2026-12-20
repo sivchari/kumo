@@ -127,7 +127,14 @@ func (s *Service) GetTopicAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attrs := buildTopicAttributeView(topic)
+	counts, err := s.storage.SubscriptionCounts(r.Context(), req.TopicArn)
+	if err != nil {
+		handleTopicError(w, err)
+
+		return
+	}
+
+	attrs := buildTopicAttributeView(topic, counts)
 
 	entries := make([]XMLAttributeEntry, 0, len(attrs))
 	for k, v := range attrs {
@@ -238,8 +245,12 @@ func handleTopicError(w http.ResponseWriter, err error) {
 	var tErr *TopicError
 	if errors.As(err, &tErr) {
 		status := http.StatusBadRequest
-		if tErr.Code == errNotFound {
+
+		switch tErr.Code {
+		case errNotFound:
 			status = http.StatusNotFound
+		case errAuthorizationError:
+			status = http.StatusForbidden
 		}
 
 		writeTopicError(w, tErr.Code, tErr.Message, status)
@@ -252,15 +263,13 @@ func handleTopicError(w http.ResponseWriter, err error) {
 
 // buildTopicAttributeView merges the topic's stored attributes with the
 // AWS-managed defaults terraform-provider-aws expects to read after refresh.
-func buildTopicAttributeView(topic *Topic) map[string]string {
+// The subscription counts are the topic's subscriptions at the time of reading.
+func buildTopicAttributeView(topic *Topic, counts SubscriptionCounts) map[string]string {
 	attrs := map[string]string{
 		"TopicArn":                topic.ARN,
 		"Owner":                   service.AccountID(),
 		"DisplayName":             topic.DisplayName,
 		"Policy":                  defaultTopicPolicy,
-		"SubscriptionsConfirmed":  "0",
-		"SubscriptionsPending":    "0",
-		"SubscriptionsDeleted":    "0",
 		"DeliveryPolicy":          "",
 		"EffectiveDeliveryPolicy": "",
 	}
@@ -272,6 +281,10 @@ func buildTopicAttributeView(topic *Topic) map[string]string {
 	// Always reflect the canonical fields back from the topic record, even
 	// if the user wrote a stale value into the attribute map.
 	attrs["TopicArn"] = topic.ARN
+	attrs["SubscriptionsConfirmed"] = strconv.Itoa(counts.Confirmed)
+	attrs["SubscriptionsPending"] = strconv.Itoa(counts.Pending)
+	attrs["SubscriptionsDeleted"] = strconv.Itoa(counts.Deleted)
+
 	if topic.DisplayName != "" {
 		attrs["DisplayName"] = topic.DisplayName
 	}

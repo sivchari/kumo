@@ -63,6 +63,8 @@ type Storage interface {
 	PublishMessage(ctx context.Context, topicARN string, message *PublishBatchEntry) (*PublishResult, error)
 	PublishBatch(ctx context.Context, topicARN string, entries []PublishBatchEntry) (*PublishBatchResult, error)
 	ConfirmSubscription(ctx context.Context, topicARN, token string, authenticateOnUnsubscribe bool) (string, error)
+	UnsubscribeByLink(ctx context.Context, subscriptionARN string) error
+	SubscriptionCounts(ctx context.Context, topicARN string) (SubscriptionCounts, error)
 	ListSubscriptions(ctx context.Context, nextToken string) ([]*Subscription, string, error)
 	ListSubscriptionsByTopic(ctx context.Context, topicARN, nextToken string) ([]*Subscription, string, error)
 	ListTagsForResource(ctx context.Context, resourceArn string) ([]Tag, error)
@@ -92,6 +94,12 @@ type MemoryStorage struct {
 	Topics        map[string]*Topic        `json:"topics"`         // keyed by ARN
 	Subscriptions map[string]*Subscription `json:"subscriptions"`  // keyed by ARN
 	Tags          map[string][]Tag         `json:"tags,omitempty"` // keyed by resource ARN
+
+	// Deactivated holds the subscriptions an anonymous visit of their
+	// UnsubscribeURL removed, keyed by ARN, so the token of the
+	// UnsubscribeConfirmation can restore them.
+	Deactivated map[string]*Subscription `json:"deactivated,omitempty"`
+
 	baseURL       string
 	SqsPublisher  SQSPublisher `json:"-"`
 	lambdaInvoker LambdaInvoker
@@ -105,6 +113,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Topics:        make(map[string]*Topic),
 		Subscriptions: make(map[string]*Subscription),
 		Tags:          make(map[string][]Tag),
+		Deactivated:   make(map[string]*Subscription),
 		baseURL:       baseURL,
 		http:          newHTTPDeliverer(),
 	}
@@ -157,6 +166,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.Tags == nil {
 		m.Tags = make(map[string][]Tag)
+	}
+
+	if m.Deactivated == nil {
+		m.Deactivated = make(map[string]*Subscription)
 	}
 
 	return nil
@@ -298,6 +311,12 @@ func (m *MemoryStorage) DeleteTopic(_ context.Context, topicARN string) error {
 
 	for subARN := range topic.Subscriptions {
 		delete(m.Subscriptions, subARN)
+	}
+
+	for subARN, deactivated := range m.Deactivated {
+		if deactivated.TopicARN == topicARN {
+			delete(m.Deactivated, subARN)
+		}
 	}
 
 	delete(m.Topics, topicARN)
@@ -574,15 +593,51 @@ func (m *MemoryStorage) Unsubscribe(_ context.Context, subscriptionARN string) e
 		}
 	}
 
-	if topic, exists := m.Topics[subscription.TopicARN]; exists {
-		delete(topic.Subscriptions, subscriptionARN)
-	}
-
-	delete(m.Subscriptions, subscriptionARN)
+	m.removeSubscriptionLocked(subscription)
 
 	m.saveLocked()
 
 	return nil
+}
+
+// removeSubscriptionLocked drops the subscription from the storage and counts
+// it as deleted on its topic. The caller must hold the write lock.
+func (m *MemoryStorage) removeSubscriptionLocked(subscription *Subscription) {
+	if topic, exists := m.Topics[subscription.TopicARN]; exists {
+		delete(topic.Subscriptions, subscription.ARN)
+
+		topic.SubscriptionsDeleted++
+	}
+
+	delete(m.Subscriptions, subscription.ARN)
+}
+
+// SubscriptionCounts counts the confirmed and pending subscriptions the topic
+// holds, and the ones deleted from it.
+func (m *MemoryStorage) SubscriptionCounts(_ context.Context, topicARN string) (SubscriptionCounts, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	topic, exists := m.Topics[topicARN]
+	if !exists {
+		return SubscriptionCounts{}, &TopicError{Code: errNotFound, Message: "Topic does not exist: " + topicARN}
+	}
+
+	counts := SubscriptionCounts{Deleted: topic.SubscriptionsDeleted}
+
+	for _, subscription := range m.Subscriptions {
+		if subscription.TopicARN != topicARN {
+			continue
+		}
+
+		if subscription.PendingConfirmation {
+			counts.Pending++
+		} else {
+			counts.Confirmed++
+		}
+	}
+
+	return counts, nil
 }
 
 // Publish publishes a message to a topic.
