@@ -965,12 +965,53 @@ func (s *MemoryStorage) UpdateAlias(_ context.Context, aliasName, targetKeyID st
 		return err
 	}
 
+	if current, ok := s.Keys[alias.TargetKeyID]; ok {
+		if err := requireSameKeyKind(current, key); err != nil {
+			return err
+		}
+	}
+
 	alias.TargetKeyID = key.KeyID
 	alias.LastUpdatedDate = time.Now()
 
 	s.saveLocked()
 
 	return nil
+}
+
+// keyTypeFamily classifies a key spec as symmetric, asymmetric or HMAC.
+// A spec this service does not model is its own family, so it only matches itself.
+func keyTypeFamily(spec KeySpec) string {
+	switch spec {
+	case KeySpecSymmetricDefault:
+		return "symmetric"
+	case KeySpecRSA2048, KeySpecRSA3072, KeySpecRSA4096,
+		KeySpecECCNistP256, KeySpecECCNistP384, KeySpecECCNistP521, KeySpecECCSecgP256K1:
+		return "asymmetric"
+	case KeySpecHMAC224, KeySpecHMAC256, KeySpecHMAC384, KeySpecHMAC512:
+		return "HMAC"
+	default:
+		return string(spec)
+	}
+}
+
+// requireSameKeyKind rejects moving an alias between keys of a different type
+// (symmetric, asymmetric or HMAC) or key usage. The exact KeySpec may differ.
+//
+// The UpdateAlias reference states this rule but names no error code, so the
+// 400 ValidationException follows aws/aws-emulator rather than a captured AWS response.
+func requireSameKeyKind(current, target *Key) error {
+	if keyTypeFamily(current.KeySpec) == keyTypeFamily(target.KeySpec) && current.KeyUsage == target.KeyUsage {
+		return nil
+	}
+
+	return &ServiceError{
+		Code: errValidation,
+		Message: fmt.Sprintf(
+			"The new target KMS key must be the same type and have the same key usage as the current target KMS key: %s is %s with key usage %s, and %s is %s with key usage %s.",
+			current.Arn, current.KeySpec, current.KeyUsage, target.Arn, target.KeySpec, target.KeyUsage,
+		),
+	}
 }
 
 // ListAliases lists aliases.
