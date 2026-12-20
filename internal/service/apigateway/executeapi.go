@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
@@ -131,11 +132,11 @@ func authorizerErrorMessage(status int) string {
 	}
 }
 
-// baseURLOrDefault returns the configured base URL, defaulting to the local
-// kumo server when unset.
+// baseURLOrDefault returns the configured base URL, defaulting to the address
+// the kumo server listens on when unset.
 func (s *Service) baseURLOrDefault() string {
 	if s.baseURL == "" {
-		return execapi.DefaultBaseURL
+		return service.BaseURL()
 	}
 
 	return s.baseURL

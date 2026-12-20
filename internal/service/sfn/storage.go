@@ -90,7 +90,8 @@ func WithDataDir(dir string) Option {
 	}
 }
 
-// WithBaseURL sets the base URL for cross-service HTTP calls (SQS, Lambda).
+// WithBaseURL overrides the base URL for cross-service HTTP calls (SQS,
+// Lambda); without it the engine follows service.BaseURL.
 func WithBaseURL(url string) Option {
 	return func(s *MemoryStorage) {
 		s.baseURL = url
@@ -146,7 +147,6 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		MapRuns:       make(map[string]*MapRun),
 		region:        region,
 		accountID:     service.AccountID(),
-		baseURL:       defaultBaseURL,
 	}
 	for _, o := range opts {
 		o(s)

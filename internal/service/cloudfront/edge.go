@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/cloudfront/cache"
-	"github.com/sivchari/kumo/internal/service/execapi"
 	"github.com/sivchari/kumo/internal/vhost"
 )
 
@@ -874,14 +874,14 @@ func s3OriginURL(o *Origin, path string) (string, bool) {
 
 // localBackendURL is kumo's own base URL, used for origins kumo serves itself
 // (S3 buckets, Lambda function URLs, execute-api endpoints). KUMO_S3_BACKEND
-// keeps its historical precedence; otherwise KUMO_HOST / KUMO_PORT decide, as
-// for the other services' self-calls.
+// keeps its historical precedence; otherwise the address kumo listens on
+// decides, as for the other services' self-calls.
 func localBackendURL() string {
 	if base := os.Getenv("KUMO_S3_BACKEND"); base != "" {
 		return strings.TrimRight(base, "/")
 	}
 
-	return execapi.ResolveBaseURL()
+	return service.BaseURL()
 }
 
 // kumoHostedOrigin reports whether a custom origin's domain is a host kumo

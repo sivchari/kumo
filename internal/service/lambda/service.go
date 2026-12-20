@@ -6,10 +6,7 @@ import (
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
-	"github.com/sivchari/kumo/internal/service/execapi"
 )
-
-const defaultBaseURL = "http://localhost:4566"
 
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
@@ -20,28 +17,29 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage(defaultBaseURL, opts...), defaultBaseURL))
+	// An empty base URL follows the address the server listens on.
+	service.Register(New(NewMemoryStorage("", opts...), ""))
 }
 
 // Service implements the Lambda service.
 type Service struct {
 	storage Storage
 	baseURL string
-	// invokeBaseURL is the kumo endpoint used for in-process self-calls
-	// (function URL -> Invoke); it follows KUMO_HOST / KUMO_PORT like execapi.
+	// invokeBaseURL overrides the endpoint used for in-process self-calls
+	// (function URL -> Invoke); empty means BaseURL.
 	invokeBaseURL string
 	broker        *runtimeBroker
 	async         *asyncDispatcher
 }
 
-// New creates a new Lambda service.
+// New creates a new Lambda service. An empty baseURL resolves to
+// service.BaseURL at use time.
 func New(storage Storage, baseURL string) *Service {
 	return &Service{
-		storage:       storage,
-		baseURL:       baseURL,
-		invokeBaseURL: execapi.ResolveBaseURL(),
-		broker:        newRuntimeBroker(),
-		async:         newAsyncDispatcher(),
+		storage: storage,
+		baseURL: baseURL,
+		broker:  newRuntimeBroker(),
+		async:   newAsyncDispatcher(),
 	}
 }
 
@@ -51,7 +49,22 @@ func (s *Service) Name() string {
 }
 
 // BaseURL returns the kumo server base URL the service self-calls against.
-func (s *Service) BaseURL() string { return s.baseURL }
+func (s *Service) BaseURL() string {
+	if s.baseURL != "" {
+		return s.baseURL
+	}
+
+	return service.BaseURL()
+}
+
+// invokeURL returns the endpoint function URL requests invoke through.
+func (s *Service) invokeURL() string {
+	if s.invokeBaseURL != "" {
+		return s.invokeBaseURL
+	}
+
+	return s.BaseURL()
+}
 
 // RegisterRoutes registers the AWS-faithful Lambda routes and the
 // kumo-native Runtime API.

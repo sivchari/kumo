@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
-	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
 const (
@@ -28,10 +27,7 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	svc := New(NewMemoryStorage(opts...))
-	svc.baseURL = execapi.ResolveBaseURL()
-
-	service.Register(svc)
+	service.Register(New(NewMemoryStorage(opts...)))
 }
 
 // Service implements the API Gateway v2 service.

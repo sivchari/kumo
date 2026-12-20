@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -96,7 +97,27 @@ func TestLambda_GetFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified")).Assert(t.Name()+"_get", getOutput)
+	// Location is built from the address kumo listens on, so it varies with
+	// the port the server runs on; assert it against the test endpoint instead.
+	if getOutput.Code == nil {
+		t.Fatal("Code is nil")
+	}
+
+	location, err := url.Parse(aws.ToString(getOutput.Code.Location))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	endpoint, err := url.Parse(testEndpoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if location.Port() != endpoint.Port() || location.Path != "/lambda-code/"+functionName {
+		t.Errorf("Code.Location = %q, want port %q and path %q", location, endpoint.Port(), "/lambda-code/"+functionName)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "Location")).Assert(t.Name()+"_get", getOutput)
 }
 
 func TestLambda_ListFunctions(t *testing.T) {

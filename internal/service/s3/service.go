@@ -41,8 +41,6 @@ type SNSPublisher interface {
 	Publish(ctx context.Context, topicARN, message, subject string) error
 }
 
-const defaultBaseURL = "http://localhost:4566"
-
 // snsNotificationSubject is the Subject AWS attaches to S3 event
 // notification messages published to SNS.
 const snsNotificationSubject = "Amazon S3 Notification"
@@ -51,18 +49,13 @@ const snsNotificationSubject = "Amazon S3 Notification"
 var _ io.Closer = (*Service)(nil)
 
 func init() {
-	baseURL := defaultBaseURL
-
-	if port := os.Getenv("KUMO_PORT"); port != "" {
-		baseURL = fmt.Sprintf("http://localhost:%s", port)
-	}
-
 	var opts []Option
 	if dir := os.Getenv("KUMO_DATA_DIR"); dir != "" {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage(opts...), baseURL))
+	// An empty base URL follows the address the server listens on.
+	service.Register(New(NewMemoryStorage(opts...), ""))
 }
 
 // Service implements the S3 service.
@@ -75,13 +68,23 @@ type Service struct {
 	snsPublisher  SNSPublisher
 }
 
-// New creates a new S3 service.
+// New creates a new S3 service. An empty baseURL resolves to
+// service.BaseURL at use time.
 func New(storage Storage, baseURL string) *Service {
 	return &Service{
 		storage: storage,
 		baseURL: baseURL,
 		logger:  slog.New(slog.NewTextHandler(os.Stdout, nil)),
 	}
+}
+
+// selfURL returns the endpoint used for in-process calls back into kumo.
+func (s *Service) selfURL() string {
+	if s.baseURL != "" {
+		return s.baseURL
+	}
+
+	return service.BaseURL()
 }
 
 // Name returns the service name.
@@ -372,7 +375,7 @@ func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string
 
 // putEvents sends a PutEvents request to the internal EventBridge endpoint.
 func (s *Service) putEvents(ctx context.Context, body []byte, bucket, key string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+"/", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.selfURL()+"/", bytes.NewReader(body))
 	if err != nil {
 		s.logger.Error("failed to create EventBridge request", "error", err)
 

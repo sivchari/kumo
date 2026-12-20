@@ -52,7 +52,7 @@ func (s *Service) HandleFunctionURL(w http.ResponseWriter, r *http.Request, urlI
 		addCORSHeaders(w.Header(), cfg.Cors, origin)
 	}
 
-	execapi.ServeFunctionURL(w, r, s.invokeBaseURL, functionName, req)
+	execapi.ServeFunctionURL(w, r, s.invokeURL(), functionName, req)
 
 	return true
 }

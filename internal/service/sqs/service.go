@@ -8,8 +8,6 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-const defaultBaseURL = "http://localhost:4566"
-
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
@@ -19,7 +17,8 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage(defaultBaseURL, opts...), defaultBaseURL))
+	// An empty base URL follows the address the server listens on.
+	service.Register(New(NewMemoryStorage("", opts...), ""))
 }
 
 // Service implements the SQS service.
@@ -28,7 +27,8 @@ type Service struct {
 	baseURL string
 }
 
-// New creates a new SQS service.
+// New creates a new SQS service. An empty baseURL resolves to
+// service.BaseURL at use time.
 func New(storage Storage, baseURL string) *Service {
 	return &Service{
 		storage: storage,
@@ -78,7 +78,11 @@ func (s *Service) Storage() Storage {
 // SNS uses this to translate an SQS ARN (which is what subscribers send)
 // into the queue URL the storage layer keys queues by.
 func (s *Service) BaseURL() string {
-	return s.baseURL
+	if s.baseURL != "" {
+		return s.baseURL
+	}
+
+	return service.BaseURL()
 }
 
 // Meta returns the service's documentation metadata.
