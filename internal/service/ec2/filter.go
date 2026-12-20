@@ -14,6 +14,11 @@ const (
 	valueTrue       = "true"
 	valueFalse      = "false"
 	filterNameState = "state"
+
+	filterNameVPCID       = "vpc-id"
+	filterNameGroupName   = "group-name"
+	filterNameDescription = "description"
+	filterNameOwnerID     = "owner-id"
 )
 
 // tagFilterPrefix starts the filter names that match a tag: "tag:<key>" holds
@@ -89,9 +94,14 @@ type pageRequest struct {
 	NextToken  string
 }
 
+// maxPageResults is the largest MaxResults the paginated describes accept. The
+// EC2 API reference bounds it at 1000 for them, and leaves DescribeImages
+// otherwise unbounded.
+const maxPageResults = 1000
+
 // parsePageRequest reads MaxResults and NextToken from the form. MaxResults
-// must be within [minResults, maxResults] when it is given.
-func parsePageRequest(form url.Values, minResults, maxResults int) (pageRequest, error) {
+// must be within [minResults, maxPageResults] when it is given.
+func parsePageRequest(form url.Values, minResults int) (pageRequest, error) {
 	req := pageRequest{NextToken: form.Get("NextToken")}
 
 	raw := form.Get("MaxResults")
@@ -100,12 +110,12 @@ func parsePageRequest(form url.Values, minResults, maxResults int) (pageRequest,
 	}
 
 	n, err := strconv.Atoi(raw)
-	if err != nil || n < minResults || n > maxResults {
+	if err != nil || n < minResults || n > maxPageResults {
 		return pageRequest{}, &Error{
 			Code: errInvalidParameter,
 			Message: fmt.Sprintf(
 				"Value (%s) for parameter maxResults is invalid. Expecting a value between %d and %d.",
-				raw, minResults, maxResults),
+				raw, minResults, maxPageResults),
 		}
 	}
 

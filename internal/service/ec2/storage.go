@@ -136,6 +136,18 @@ type Storage interface {
 	CreateTags(ctx context.Context, resourceIDs []string, tags []Tag) error
 	DeleteTags(ctx context.Context, resourceIDs []string, tags []Tag) error
 	DescribeTags(ctx context.Context, filters map[string][]string) ([]TagDescription, error)
+
+	// Elastic IP address operations
+	AllocateAddress(ctx context.Context, req *AllocateAddressRequest) (*Address, error)
+	ReleaseAddress(ctx context.Context, allocationID, publicIP, networkBorderGroup string) error
+	AssociateAddress(ctx context.Context, req *AssociateAddressRequest) (string, error)
+	DisassociateAddress(ctx context.Context, associationID, publicIP string) error
+	DescribeAddresses(ctx context.Context, allocationIDs, publicIPs []string) ([]*Address, error)
+
+	// Network interface operations
+	CreateNetworkInterface(ctx context.Context, req *CreateNetworkInterfaceRequest) (*NetworkInterface, error)
+	DeleteNetworkInterface(ctx context.Context, id string) error
+	DescribeNetworkInterfaces(ctx context.Context, ids []string) ([]*NetworkInterface, error)
 }
 
 // InstanceStateChange represents an instance state change.
@@ -164,8 +176,12 @@ type MemoryStorage struct {
 	InternetGateways map[string]*InternetGateway `json:"internetGateways"`
 	RouteTables      map[string]*RouteTable      `json:"routeTables"`
 	NatGateways      map[string]*NatGateway      `json:"natGateways"`
-	dataDir          string
-	region           string
+	// Addresses are the Elastic IP addresses, by allocation ID.
+	Addresses map[string]*Address `json:"addresses"`
+	// NetworkInterfaces are the elastic network interfaces, by ID.
+	NetworkInterfaces map[string]*NetworkInterface `json:"networkInterfaces"`
+	dataDir           string
+	region            string
 }
 
 // NewMemoryStorage creates a new in-memory EC2 storage.
@@ -180,7 +196,10 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		InternetGateways: make(map[string]*InternetGateway),
 		RouteTables:      make(map[string]*RouteTable),
 		NatGateways:      make(map[string]*NatGateway),
-		region:           regionFromEnv(),
+
+		Addresses:         make(map[string]*Address),
+		NetworkInterfaces: make(map[string]*NetworkInterface),
+		region:            regionFromEnv(),
 	}
 	for _, o := range opts {
 		o(s)
@@ -255,6 +274,14 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.NatGateways == nil {
 		m.NatGateways = make(map[string]*NatGateway)
+	}
+
+	if m.Addresses == nil {
+		m.Addresses = make(map[string]*Address)
+	}
+
+	if m.NetworkInterfaces == nil {
+		m.NetworkInterfaces = make(map[string]*NetworkInterface)
 	}
 
 	m.ensureRuleIDsLocked()
@@ -347,6 +374,8 @@ func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []stri
 
 		prevState := instance.State
 		instance.State = InstanceState{Code: InstanceStateTerminated, Name: InstanceStateNameTerminated}
+
+		m.releaseInstanceAddressesLocked(id)
 
 		changes = append(changes, InstanceStateChange{
 			InstanceID:    id,
@@ -1023,6 +1052,15 @@ func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 		}
 	}
 
+	for _, eni := range m.NetworkInterfaces {
+		if eni.SubnetID == subnetID {
+			return &Error{
+				Code:    errCodeDependencyViolation,
+				Message: fmt.Sprintf("The subnet '%s' has dependencies and cannot be deleted.", subnetID),
+			}
+		}
+	}
+
 	delete(m.Subnets, subnetID)
 
 	m.saveLocked()
@@ -1072,7 +1110,7 @@ func (m *MemoryStorage) matchSubnetFilters(subnet *Subnet, filters map[string][]
 
 	for key, values := range filters {
 		switch key {
-		case "vpc-id":
+		case filterNameVPCID:
 			if !containsString(values, subnet.VpcID) {
 				return false
 			}
@@ -1627,6 +1665,14 @@ func (m *MemoryStorage) lookupTagsLocked(id string) ([]Tag, func([]Tag), error) 
 		return kp.Tags, func(t []Tag) { kp.Tags = t }, nil
 	}
 
+	if addr, ok := m.Addresses[id]; ok {
+		return addr.Tags, func(t []Tag) { addr.Tags = t }, nil
+	}
+
+	if eni, ok := m.NetworkInterfaces[id]; ok {
+		return eni.Tags, func(t []Tag) { eni.Tags = t }, nil
+	}
+
 	return nil, nil, &Error{
 		Code:    "InvalidID",
 		Message: fmt.Sprintf("The ID '%s' is not valid", id),
@@ -1681,6 +1727,14 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 		out[id] = func() []Tag { return v.Tags }
 	}
 
+	for id, v := range m.Addresses {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
+	for id, v := range m.NetworkInterfaces {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
 	m.ruleTagSourcesLocked(out)
 
 	return out
@@ -1699,6 +1753,9 @@ var resourceTypePrefixes = map[string]string{
 	"sg-":     "security-group",
 	"sgr-":    resourceTypeSecurityGroupRule,
 	"key-":    "key-pair",
+
+	allocationIDPrefix:       "elastic-ip",
+	networkInterfaceIDPrefix: "network-interface",
 }
 
 // resourceTypeForID maps an EC2 resource ID prefix to its resource-type string.

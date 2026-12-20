@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -387,6 +388,32 @@ func TestCLI_EC2_DescribeImages(t *testing.T) {
 	out := runCLI(t, "ec2", "describe-images", "--owners", "amazon",
 		"--filters", `[{"Name":"name","Values":["al2023-ami-2023.*-arm64"]}]`)
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
+func TestCLI_EC2_Address(t *testing.T) {
+	allocOut := runCLI(t, "ec2", "allocate-address", "--domain", "vpc")
+	golden.New(t, golden.WithIgnoreFields("AllocationId", "PublicIp", "ResultMetadata")).Assert(t.Name()+"_allocate", allocOut)
+
+	allocationID, _ := decodeCLIJSON(t, allocOut)["AllocationId"].(string)
+	if allocationID == "" {
+		t.Fatalf("allocate-address returned no AllocationId: %s", allocOut)
+	}
+
+	client := newEC2Client(t)
+
+	t.Cleanup(func() {
+		_, _ = client.ReleaseAddress(context.Background(), &ec2.ReleaseAddressInput{AllocationId: aws.String(allocationID)})
+	})
+
+	descOut := runCLI(t, "ec2", "describe-addresses", "--allocation-ids", allocationID)
+	golden.New(t, golden.WithIgnoreFields("AllocationId", "PublicIp", "ResultMetadata")).Assert(t.Name()+"_describe", descOut)
+
+	runCLI(t, "ec2", "release-address", "--allocation-id", allocationID)
+
+	_, stderr, err := runCLIExpectError(t, "ec2", "describe-addresses", "--allocation-ids", allocationID)
+	if err == nil || !strings.Contains(string(stderr), "InvalidAllocationID.NotFound") {
+		t.Errorf("describe-addresses after release = %v, stderr %q; want InvalidAllocationID.NotFound", err, stderr)
+	}
 }
 
 func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {

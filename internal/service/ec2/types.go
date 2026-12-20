@@ -1048,6 +1048,7 @@ type XMLDescribeNetworkInterfacesResponse struct {
 	Xmlns               string                 `xml:"xmlns,attr"`
 	RequestID           string                 `xml:"requestId"`
 	NetworkInterfaceSet XMLNetworkInterfaceSet `xml:"networkInterfaceSet"`
+	NextToken           string                 `xml:"nextToken,omitempty"`
 }
 
 // XMLNetworkInterfaceSet wraps the network interface members.
@@ -1057,10 +1058,23 @@ type XMLNetworkInterfaceSet struct {
 
 // XMLNetworkInterface is a single network interface description.
 type XMLNetworkInterface struct {
-	NetworkInterfaceID string `xml:"networkInterfaceId"`
-	VpcID              string `xml:"vpcId,omitempty"`
-	SubnetID           string `xml:"subnetId,omitempty"`
-	Status             string `xml:"status,omitempty"`
+	NetworkInterfaceID    string                          `xml:"networkInterfaceId"`
+	SubnetID              string                          `xml:"subnetId,omitempty"`
+	VpcID                 string                          `xml:"vpcId,omitempty"`
+	AvailabilityZone      string                          `xml:"availabilityZone,omitempty"`
+	Description           string                          `xml:"description,omitempty"`
+	OwnerID               string                          `xml:"ownerId,omitempty"`
+	RequesterManaged      bool                            `xml:"requesterManaged"`
+	Status                string                          `xml:"status,omitempty"`
+	MacAddress            string                          `xml:"macAddress,omitempty"`
+	PrivateIPAddress      string                          `xml:"privateIpAddress,omitempty"`
+	PrivateDNSName        string                          `xml:"privateDnsName,omitempty"`
+	SourceDestCheck       bool                            `xml:"sourceDestCheck"`
+	GroupSet              XMLGroupSet                     `xml:"groupSet"`
+	Association           *XMLNetworkInterfaceAssociation `xml:"association,omitempty"`
+	TagSet                XMLTagSet                       `xml:"tagSet"`
+	PrivateIPAddressesSet XMLNetworkInterfacePrivateIPSet `xml:"privateIpAddressesSet"`
+	InterfaceType         string                          `xml:"interfaceType,omitempty"`
 }
 
 // XMLDescribeRegionsResponse is the XML response for DescribeRegions.

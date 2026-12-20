@@ -29,9 +29,9 @@ const (
 	// cidrAllIPv4 is the IPv4 range that matches every address.
 	cidrAllIPv4 = "0.0.0.0/0"
 
-	// Page size bounds of DescribeSecurityGroupRules (EC2 API reference).
+	// minSecurityGroupRulesMaxResults is the smallest MaxResults of
+	// DescribeSecurityGroupRules (EC2 API reference).
 	minSecurityGroupRulesMaxResults = 5
-	maxSecurityGroupRulesMaxResults = 1000
 
 	// securityGroupRuleARNFormat is region, account ID, rule ID.
 	securityGroupRuleARNFormat = "arn:aws:ec2:%s:%s:security-group-rule/%s"

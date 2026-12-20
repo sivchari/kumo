@@ -22,6 +22,8 @@ func newEC2Cmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newEC2AllocateAddressCmd(),
+		newEC2AssociateAddressCmd(),
 		newEC2AssociateRouteTableCmd(),
 		newEC2AttachInternetGatewayCmd(),
 		newEC2AuthorizeSecurityGroupEgressCmd(),
@@ -29,6 +31,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateInternetGatewayCmd(),
 		newEC2CreateKeyPairCmd(),
 		newEC2CreateNatGatewayCmd(),
+		newEC2CreateNetworkInterfaceCmd(),
 		newEC2CreateRouteCmd(),
 		newEC2CreateRouteTableCmd(),
 		newEC2CreateSecurityGroupCmd(),
@@ -37,10 +40,13 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateVpcCmd(),
 		newEC2DeleteInternetGatewayCmd(),
 		newEC2DeleteKeyPairCmd(),
+		newEC2DeleteNetworkInterfaceCmd(),
 		newEC2DeleteSecurityGroupCmd(),
 		newEC2DeleteSubnetCmd(),
 		newEC2DeleteTagsCmd(),
 		newEC2DeleteVpcCmd(),
+		newEC2DescribeAddressesCmd(),
+		newEC2DescribeAddressesAttributeCmd(),
 		newEC2DescribeAvailabilityZonesCmd(),
 		newEC2DescribeImagesCmd(),
 		newEC2DescribeInstancesCmd(),
@@ -57,8 +63,10 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeVpcAttributeCmd(),
 		newEC2DescribeVpcsCmd(),
 		newEC2DetachInternetGatewayCmd(),
+		newEC2DisassociateAddressCmd(),
 		newEC2ModifySubnetAttributeCmd(),
 		newEC2ModifyVpcAttributeCmd(),
+		newEC2ReleaseAddressCmd(),
 		newEC2RevokeSecurityGroupEgressCmd(),
 		newEC2RevokeSecurityGroupIngressCmd(),
 		newEC2RunInstancesCmd(),
@@ -66,6 +74,183 @@ func newEC2Cmd() *cobra.Command {
 		newEC2StopInstancesCmd(),
 		newEC2TerminateInstancesCmd(),
 	)
+
+	return cmd
+}
+
+func newEC2AllocateAddressCmd() *cobra.Command {
+	var address string
+	var customerOwnedIpv4Pool string
+	var domain string
+	var dryRun bool
+	var ipamPoolId string
+	var networkBorderGroup string
+	var publicIpv4Pool string
+	var tagSpecifications string
+
+	cmd := &cobra.Command{
+		Use:   "allocate-address",
+		Short: "AllocateAddress",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.AllocateAddressInput{}
+
+			if address != "" {
+				input.Address = aws.String(address)
+			}
+
+			if customerOwnedIpv4Pool != "" {
+				input.CustomerOwnedIpv4Pool = aws.String(customerOwnedIpv4Pool)
+			}
+
+			if domain != "" {
+				input.Domain = types.DomainType(domain)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if ipamPoolId != "" {
+				input.IpamPoolId = aws.String(ipamPoolId)
+			}
+
+			if networkBorderGroup != "" {
+				input.NetworkBorderGroup = aws.String(networkBorderGroup)
+			}
+
+			if publicIpv4Pool != "" {
+				input.PublicIpv4Pool = aws.String(publicIpv4Pool)
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("allocate-address: parse --tag-specifications: %w", err)
+				}
+			}
+
+			out, err := client.AllocateAddress(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("allocate-address failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&address, "address", "", "Address")
+
+	cmd.Flags().StringVar(&customerOwnedIpv4Pool, "customer-owned-ipv-4-pool", "", "Customer owned ipv 4 pool")
+
+	cmd.Flags().StringVar(&domain, "domain", "", "Domain")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&ipamPoolId, "ipam-pool-id", "", "Ipam pool id")
+
+	cmd.Flags().StringVar(&networkBorderGroup, "network-border-group", "", "Network border group")
+
+	cmd.Flags().StringVar(&publicIpv4Pool, "public-ipv-4-pool", "", "Public ipv 4 pool")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2AssociateAddressCmd() *cobra.Command {
+	var allocationId string
+	var allowReassociation bool
+	var dryRun bool
+	var instanceId string
+	var networkInterfaceId string
+	var privateIpAddress string
+	var publicIp string
+
+	cmd := &cobra.Command{
+		Use:   "associate-address",
+		Short: "AssociateAddress",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.AssociateAddressInput{}
+
+			if allocationId != "" {
+				input.AllocationId = aws.String(allocationId)
+			}
+
+			if allowReassociation {
+				input.AllowReassociation = aws.Bool(allowReassociation)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if networkInterfaceId != "" {
+				input.NetworkInterfaceId = aws.String(networkInterfaceId)
+			}
+
+			if privateIpAddress != "" {
+				input.PrivateIpAddress = aws.String(privateIpAddress)
+			}
+
+			if publicIp != "" {
+				input.PublicIp = aws.String(publicIp)
+			}
+
+			out, err := client.AssociateAddress(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("associate-address failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&allocationId, "allocation-id", "", "Allocation id")
+
+	cmd.Flags().BoolVar(&allowReassociation, "allow-reassociation", false, "Allow reassociation")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().StringVar(&networkInterfaceId, "network-interface-id", "", "Network interface id")
+
+	cmd.Flags().StringVar(&privateIpAddress, "private-ip-address", "", "Private ip address")
+
+	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -664,6 +849,200 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
+	var subnetId string
+	var clientToken string
+	var connectionTrackingSpecification string
+	var description string
+	var dryRun bool
+	var enablePrimaryIpv6 bool
+	var groups []string
+	var interfaceType string
+	var ipv4PrefixCount int32
+	var ipv4Prefixes []string
+	var ipv6AddressCount int32
+	var ipv6Addresses []string
+	var ipv6PrefixCount int32
+	var ipv6Prefixes []string
+	var operator string
+	var privateIpAddress string
+	var privateIpAddresses []string
+	var secondaryPrivateIpAddressCount int32
+	var tagSpecifications string
+
+	cmd := &cobra.Command{
+		Use:   "create-network-interface",
+		Short: "CreateNetworkInterface",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateNetworkInterfaceInput{}
+
+			if subnetId != "" {
+				input.SubnetId = aws.String(subnetId)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if connectionTrackingSpecification != "" {
+				var val types.ConnectionTrackingSpecificationRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), connectionTrackingSpecification); err != nil {
+					return fmt.Errorf("create-network-interface: parse --connection-tracking-specification: %w", err)
+				}
+				input.ConnectionTrackingSpecification = &val
+			}
+
+			if description != "" {
+				input.Description = aws.String(description)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if enablePrimaryIpv6 {
+				input.EnablePrimaryIpv6 = aws.Bool(enablePrimaryIpv6)
+			}
+
+			if len(groups) > 0 {
+				input.Groups = groups
+			}
+
+			if interfaceType != "" {
+				input.InterfaceType = types.NetworkInterfaceCreationType(interfaceType)
+			}
+
+			if ipv4PrefixCount != 0 {
+				input.Ipv4PrefixCount = aws.Int32(ipv4PrefixCount)
+			}
+
+			for _, raw := range ipv4Prefixes {
+				var val types.Ipv4PrefixSpecificationRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-network-interface: parse --ipv-4-prefixes: %w", err)
+				}
+				input.Ipv4Prefixes = append(input.Ipv4Prefixes, val)
+			}
+
+			if ipv6AddressCount != 0 {
+				input.Ipv6AddressCount = aws.Int32(ipv6AddressCount)
+			}
+
+			for _, raw := range ipv6Addresses {
+				var val types.InstanceIpv6Address
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-network-interface: parse --ipv-6-addresses: %w", err)
+				}
+				input.Ipv6Addresses = append(input.Ipv6Addresses, val)
+			}
+
+			if ipv6PrefixCount != 0 {
+				input.Ipv6PrefixCount = aws.Int32(ipv6PrefixCount)
+			}
+
+			for _, raw := range ipv6Prefixes {
+				var val types.Ipv6PrefixSpecificationRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-network-interface: parse --ipv-6-prefixes: %w", err)
+				}
+				input.Ipv6Prefixes = append(input.Ipv6Prefixes, val)
+			}
+
+			if operator != "" {
+				var val types.OperatorRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), operator); err != nil {
+					return fmt.Errorf("create-network-interface: parse --operator: %w", err)
+				}
+				input.Operator = &val
+			}
+
+			if privateIpAddress != "" {
+				input.PrivateIpAddress = aws.String(privateIpAddress)
+			}
+
+			for _, raw := range privateIpAddresses {
+				var val types.PrivateIpAddressSpecification
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-network-interface: parse --private-ip-addresses: %w", err)
+				}
+				input.PrivateIpAddresses = append(input.PrivateIpAddresses, val)
+			}
+
+			if secondaryPrivateIpAddressCount != 0 {
+				input.SecondaryPrivateIpAddressCount = aws.Int32(secondaryPrivateIpAddressCount)
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("create-network-interface: parse --tag-specifications: %w", err)
+				}
+			}
+
+			out, err := client.CreateNetworkInterface(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-network-interface failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&subnetId, "subnet-id", "", "Subnet id")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().StringVar(&connectionTrackingSpecification, "connection-tracking-specification", "", "Connection tracking specification (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv-6", false, "Enable primary ipv 6")
+
+	cmd.Flags().StringArrayVar(&groups, "groups", nil, "Groups")
+
+	cmd.Flags().StringVar(&interfaceType, "interface-type", "", "Interface type")
+
+	cmd.Flags().Int32Var(&ipv4PrefixCount, "ipv-4-prefix-count", 0, "Ipv 4 prefix count")
+
+	cmd.Flags().StringArrayVar(&ipv4Prefixes, "ipv-4-prefixes", nil, "Ipv 4 prefixes (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().Int32Var(&ipv6AddressCount, "ipv-6-address-count", 0, "Ipv 6 address count")
+
+	cmd.Flags().StringArrayVar(&ipv6Addresses, "ipv-6-addresses", nil, "Ipv 6 addresses (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().Int32Var(&ipv6PrefixCount, "ipv-6-prefix-count", 0, "Ipv 6 prefix count")
+
+	cmd.Flags().StringArrayVar(&ipv6Prefixes, "ipv-6-prefixes", nil, "Ipv 6 prefixes (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().StringVar(&operator, "operator", "", "Operator (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&privateIpAddress, "private-ip-address", "", "Private ip address")
+
+	cmd.Flags().StringArrayVar(&privateIpAddresses, "private-ip-addresses", nil, "Private ip addresses (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().Int32Var(&secondaryPrivateIpAddressCount, "secondary-private-ip-address-count", 0, "Secondary private ip address count")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1378,6 +1757,51 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
+	var networkInterfaceId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-network-interface",
+		Short: "DeleteNetworkInterface",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteNetworkInterfaceInput{}
+
+			if networkInterfaceId != "" {
+				input.NetworkInterfaceId = aws.String(networkInterfaceId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.DeleteNetworkInterface(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-network-interface failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&networkInterfaceId, "network-interface-id", "", "Network interface id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 	var dryRun bool
 	var groupId string
@@ -1574,6 +1998,141 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeAddressesCmd() *cobra.Command {
+	var allocationIds []string
+	var dryRun bool
+	var filters string
+	var publicIps []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-addresses",
+		Short: "DescribeAddresses",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeAddressesInput{}
+
+			if len(allocationIds) > 0 {
+				input.AllocationIds = allocationIds
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-addresses: parse --filters: %w", err)
+				}
+			}
+
+			if len(publicIps) > 0 {
+				input.PublicIps = publicIps
+			}
+
+			out, err := client.DescribeAddresses(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-addresses failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&allocationIds, "allocation-ids", nil, "Allocation ids")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().StringArrayVar(&publicIps, "public-ips", nil, "Public ips")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
+	var allocationIds []string
+	var attribute string
+	var dryRun bool
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-addresses-attribute",
+		Short: "DescribeAddressesAttribute",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeAddressesAttributeInput{}
+
+			if len(allocationIds) > 0 {
+				input.AllocationIds = allocationIds
+			}
+
+			if attribute != "" {
+				input.Attribute = types.AddressAttributeName(attribute)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeAddressesAttribute(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-addresses-attribute failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&allocationIds, "allocation-ids", nil, "Allocation ids")
+
+	cmd.Flags().StringVar(&attribute, "attribute", "", "Attribute")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2731,6 +3290,58 @@ func newEC2DetachInternetGatewayCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DisassociateAddressCmd() *cobra.Command {
+	var associationId string
+	var dryRun bool
+	var publicIp string
+
+	cmd := &cobra.Command{
+		Use:   "disassociate-address",
+		Short: "DisassociateAddress",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DisassociateAddressInput{}
+
+			if associationId != "" {
+				input.AssociationId = aws.String(associationId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if publicIp != "" {
+				input.PublicIp = aws.String(publicIp)
+			}
+
+			_, err = client.DisassociateAddress(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("disassociate-address failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 	var subnetId string
 	var assignIpv6AddressOnCreation string
@@ -2932,6 +3543,65 @@ func newEC2ModifyVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&enableDnsSupport, "enable-dns-support", "", "Enable dns support (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&enableNetworkAddressUsageMetrics, "enable-network-address-usage-metrics", "", "Enable network address usage metrics (key=value,key2=value2)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ReleaseAddressCmd() *cobra.Command {
+	var allocationId string
+	var dryRun bool
+	var networkBorderGroup string
+	var publicIp string
+
+	cmd := &cobra.Command{
+		Use:   "release-address",
+		Short: "ReleaseAddress",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ReleaseAddressInput{}
+
+			if allocationId != "" {
+				input.AllocationId = aws.String(allocationId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if networkBorderGroup != "" {
+				input.NetworkBorderGroup = aws.String(networkBorderGroup)
+			}
+
+			if publicIp != "" {
+				input.PublicIp = aws.String(publicIp)
+			}
+
+			_, err = client.ReleaseAddress(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("release-address failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&allocationId, "allocation-id", "", "Allocation id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&networkBorderGroup, "network-border-group", "", "Network border group")
+
+	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

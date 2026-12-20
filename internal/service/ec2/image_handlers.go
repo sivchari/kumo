@@ -6,10 +6,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// maxImagesMaxResults bounds MaxResults of DescribeImages, which the EC2 API
-// reference leaves otherwise unbounded.
-const maxImagesMaxResults = 1000
-
 // DescribeImages handles the DescribeImages action against the built-in AMI
 // catalog (see imageCatalog). Honoured parameters: ImageId.N, Owner.N,
 // ExecutableBy.N, Filter.N, MaxResults and NextToken. IncludeDeprecated and
@@ -20,7 +16,7 @@ func (s *Service) DescribeImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := parsePageRequest(r.Form, 1, maxImagesMaxResults)
+	page, err := parsePageRequest(r.Form, 1)
 	if err != nil {
 		handleError(w, err)
 

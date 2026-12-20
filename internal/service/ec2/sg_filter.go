@@ -7,9 +7,9 @@ const filterNameGroupID = "group-id"
 // each mapped to the values a group holds for it. A group in the default VPC
 // created without a VPC ID holds no vpc-id value.
 var securityGroupFilters = map[string]func(*SecurityGroup) []string{
-	filterNameGroupID: func(sg *SecurityGroup) []string { return []string{sg.GroupID} },
-	"group-name":      func(sg *SecurityGroup) []string { return []string{sg.GroupName} },
-	"vpc-id": func(sg *SecurityGroup) []string {
+	filterNameGroupID:   func(sg *SecurityGroup) []string { return []string{sg.GroupID} },
+	filterNameGroupName: func(sg *SecurityGroup) []string { return []string{sg.GroupName} },
+	filterNameVPCID: func(sg *SecurityGroup) []string {
 		if sg.VpcID == "" {
 			return nil
 		}

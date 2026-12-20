@@ -97,8 +97,17 @@ func (s *Service) Actions() []string {
 		"DetachInternetGateway",
 		"DeleteInternetGateway",
 		"DescribeInternetGateways",
-		// Network interface — destroy-time stub
+		// Network interface operations
+		"CreateNetworkInterface",
+		"DeleteNetworkInterface",
 		"DescribeNetworkInterfaces",
+		// Elastic IP address operations
+		"AllocateAddress",
+		"ReleaseAddress",
+		"AssociateAddress",
+		"DisassociateAddress",
+		"DescribeAddresses",
+		"DescribeAddressesAttribute",
 		// Route Table operations
 		"CreateRouteTable",
 		"CreateRoute",

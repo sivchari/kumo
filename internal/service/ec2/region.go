@@ -302,13 +302,13 @@ func selectZones(region string, names, ids []string, filters map[string][]string
 		}
 
 		if !matchFilters(filters, map[string]string{
-			"group-name":    z.GroupName,
-			"opt-in-status": z.OptInStatus,
-			"region-name":   z.RegionName,
-			filterNameState: z.State,
-			"zone-id":       z.ID,
-			"zone-name":     z.Name,
-			"zone-type":     z.ZoneType,
+			filterNameGroupName: z.GroupName,
+			"opt-in-status":     z.OptInStatus,
+			"region-name":       z.RegionName,
+			filterNameState:     z.State,
+			"zone-id":           z.ID,
+			"zone-name":         z.Name,
+			"zone-type":         z.ZoneType,
 		}) {
 			continue
 		}
