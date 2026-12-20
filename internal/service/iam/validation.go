@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -19,13 +20,22 @@ const (
 	pathConstraint  = `Member must satisfy regular expression pattern: (/)|(/[!-\u007F]+/)`
 	pathPrefixRegex = `Member must satisfy regular expression pattern: /[!-\u007F]*`
 	versionIDRegex  = `Member must satisfy regular expression pattern: v[1-9][0-9]*(\.[A-Za-z0-9-]*)?`
+
+	minAccessKeyIDLength = 16
+	maxAccessKeyIDLength = 128
+	maxPasswordLength    = 128
+
+	accessKeyIDConstraint = `Member must satisfy regular expression pattern: [\w]+`
+	passwordConstraint    = `Member must satisfy regular expression pattern: [\u0009\u000A\u000D\` + `u0020-\` + `u00FF]+`
 )
 
 var (
-	namePattern       = regexp.MustCompile(`^[\w+=,.@-]+$`)
-	pathPattern       = regexp.MustCompile(`^(/|/[\x21-\x7e]+/)$`)
-	pathPrefixPattern = regexp.MustCompile(`^/[\x21-\x7e]*$`)
-	versionIDPattern  = regexp.MustCompile(`^v[1-9]\d*(\.[A-Za-z0-9-]*)?$`)
+	namePattern        = regexp.MustCompile(`^[\w+=,.@-]+$`)
+	pathPattern        = regexp.MustCompile(`^(/|/[\x21-\x7e]+/)$`)
+	pathPrefixPattern  = regexp.MustCompile(`^/[\x21-\x7e]*$`)
+	versionIDPattern   = regexp.MustCompile(`^v[1-9]\d*(\.[A-Za-z0-9-]*)?$`)
+	accessKeyIDPattern = regexp.MustCompile(`^\w+$`)
+	passwordPattern    = regexp.MustCompile(`^[\x09\x0A\x0D\x20-\x{FF}]+$`)
 )
 
 // paramField converts a request parameter such as "GroupName" into the
@@ -60,16 +70,98 @@ func missingParam(param string) *Error {
 
 // validateName checks a required IAM name (group, user or policy name).
 func validateName(param, value string) *Error {
+	return validateNameMax(param, value, maxNameLength)
+}
+
+// validateNameMax is validateName for a member whose length limit is below the
+// general 128 characters, such as a role name.
+func validateNameMax(param, value string, limit int) *Error {
 	switch {
 	case value == "":
 		return missingParam(param)
-	case len(value) > maxNameLength:
-		return validationFailure(param, value, "Member must have length less than or equal to 128")
+	case len(value) > limit:
+		return validationFailure(param, value, fmt.Sprintf("Member must have length less than or equal to %d", limit))
 	case !namePattern.MatchString(value):
 		return validationFailure(param, value, nameConstraint)
 	}
 
 	return nil
+}
+
+// validateOptionalNameMax checks a name that may be left out.
+func validateOptionalNameMax(param, value string, limit int) *Error {
+	if value == "" {
+		return nil
+	}
+
+	return validateNameMax(param, value, limit)
+}
+
+// validateAccessKeyID checks a required access key ID.
+func validateAccessKeyID(value string) *Error {
+	switch {
+	case value == "":
+		return missingParam("AccessKeyId")
+	case len(value) < minAccessKeyIDLength:
+		return validationFailure("AccessKeyId", value, "Member must have length greater than or equal to 16")
+	case len(value) > maxAccessKeyIDLength:
+		return validationFailure("AccessKeyId", value, "Member must have length less than or equal to 128")
+	case !accessKeyIDPattern.MatchString(value):
+		return validationFailure("AccessKeyId", value, accessKeyIDConstraint)
+	}
+
+	return nil
+}
+
+// validatePassword checks the syntax of a console password; whether it meets
+// the account password policy is checkPasswordPolicy's concern.
+func validatePassword(value string) *Error {
+	switch {
+	case value == "":
+		return missingParam("Password")
+	case utf8.RuneCountInString(value) > maxPasswordLength:
+		return validationFailure("Password", "****", "Member must have length less than or equal to 128")
+	case !passwordPattern.MatchString(value):
+		return validationFailure("Password", "****", passwordConstraint)
+	}
+
+	return nil
+}
+
+// parseOptionalBool reads a boolean member that may be left out.
+func parseOptionalBool(param, value string) (*bool, *Error) {
+	if value == "" {
+		return nil, nil
+	}
+
+	b, err := strconv.ParseBool(value)
+	if err != nil {
+		return nil, validationFailure(param, value, "Member must be a boolean")
+	}
+
+	return &b, nil
+}
+
+// parseOptionalRange reads an integer member that may be left out and must lie
+// within [lo, hi].
+func parseOptionalRange(param, value string, lo, hi int) (*int, *Error) {
+	if value == "" {
+		return nil, nil
+	}
+
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return nil, validationFailure(param, value, "Member must be an integer")
+	}
+
+	switch {
+	case n < lo:
+		return nil, validationFailure(param, value, fmt.Sprintf("Member must have value greater than or equal to %d", lo))
+	case n > hi:
+		return nil, validationFailure(param, value, fmt.Sprintf("Member must have value less than or equal to %d", hi))
+	}
+
+	return &n, nil
 }
 
 // validatePath checks an optional entity path; an empty value means the default.
@@ -130,9 +222,9 @@ func validateVersionID(value string) *Error {
 
 // validatePolicyDocument rejects documents that are not a JSON object with a
 // Statement element, the minimum IAM needs to accept a document.
-func validatePolicyDocument(param, document string) *Error {
+func validatePolicyDocument(document string) *Error {
 	if document == "" {
-		return missingParam(param)
+		return missingParam("PolicyDocument")
 	}
 
 	var doc map[string]json.RawMessage

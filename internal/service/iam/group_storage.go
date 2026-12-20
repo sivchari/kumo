@@ -36,6 +36,10 @@ func noSuchUser(name string) *Error {
 	return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("The user with name %s cannot be found.", name)}
 }
 
+func noSuchRole(name string) *Error {
+	return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("The role with name %s cannot be found.", name)}
+}
+
 // copyGroup returns a Group that shares no mutable state with g.
 func copyGroup(g *Group) Group {
 	out := *g
@@ -146,7 +150,7 @@ func (s *MemoryStorage) DeleteGroup(_ context.Context, groupName string) error {
 	case len(group.Members) > 0:
 		return &Error{Code: errDeleteConflict, Message: "Cannot delete entity, must remove users from group first."}
 	case len(group.InlinePolicies) > 0:
-		return &Error{Code: errDeleteConflict, Message: "Cannot delete entity, must delete policies first."}
+		return &Error{Code: errDeleteConflict, Message: msgDeletePoliciesFirst}
 	case len(group.AttachedPolicies) > 0:
 		return &Error{Code: errDeleteConflict, Message: msgDetachPoliciesFirst}
 	}
@@ -362,13 +366,19 @@ func (s *MemoryStorage) ListAttachedGroupPolicies(_ context.Context, groupName, 
 		return nil, PageInfo{}, err
 	}
 
+	return s.pageAttachedPoliciesLocked(group.AttachedPolicies, pathPrefix, attachedGroupPoliciesScope+groupKey(groupName), page)
+}
+
+// pageAttachedPoliciesLocked cuts one page out of the attached policies whose
+// path starts with pathPrefix, ordered by ARN; the caller must hold s.mu.
+func (s *MemoryStorage) pageAttachedPoliciesLocked(attached []AttachedPolicy, pathPrefix, scope string, page PageRequest) ([]AttachedPolicy, PageInfo, error) {
 	if pathPrefix == "" {
 		pathPrefix = defaultPath
 	}
 
-	matched := make([]AttachedPolicy, 0, len(group.AttachedPolicies))
+	matched := make([]AttachedPolicy, 0, len(attached))
 
-	for _, ap := range group.AttachedPolicies {
+	for _, ap := range attached {
 		if policy, ok := s.Policies[ap.PolicyArn]; ok && strings.HasPrefix(policy.Path, pathPrefix) {
 			matched = append(matched, ap)
 		}
@@ -376,7 +386,7 @@ func (s *MemoryStorage) ListAttachedGroupPolicies(_ context.Context, groupName, 
 
 	sort.Slice(matched, func(i, j int) bool { return matched[i].PolicyArn < matched[j].PolicyArn })
 
-	return paginate(matched, func(ap AttachedPolicy) string { return ap.PolicyArn }, attachedGroupPoliciesScope+groupKey(groupName), page, false)
+	return paginate(matched, func(ap AttachedPolicy) string { return ap.PolicyArn }, scope, page, false)
 }
 
 // PutGroupPolicy creates or replaces an inline policy on a group.

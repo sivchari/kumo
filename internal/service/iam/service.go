@@ -4,6 +4,7 @@ package iam
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 
@@ -68,10 +69,6 @@ func (s *Service) initActionHandlers() {
 		"DetachUserPolicy": s.DetachUserPolicy,
 		"AttachRolePolicy": s.AttachRolePolicy,
 		"DetachRolePolicy": s.DetachRolePolicy,
-		// Access keys
-		"CreateAccessKey": s.CreateAccessKey,
-		"DeleteAccessKey": s.DeleteAccessKey,
-		"ListAccessKeys":  s.ListAccessKeys,
 		// Inline role policies
 		"PutRolePolicy":               s.PutRolePolicy,
 		"GetRolePolicy":               s.GetRolePolicy,
@@ -114,6 +111,40 @@ func (s *Service) initActionHandlers() {
 		"ListInstanceProfiles":          s.ListInstanceProfiles,
 		"AddRoleToInstanceProfile":      s.AddRoleToInstanceProfile,
 		"RemoveRoleFromInstanceProfile": s.RemoveRoleFromInstanceProfile,
+	}
+
+	maps.Copy(s.actionHandlers, s.userAndTagActionHandlers())
+}
+
+// userAndTagActionHandlers returns the actions on users, their policies, login
+// profiles and access keys, together with the user and role tagging actions.
+func (s *Service) userAndTagActionHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		// Users
+		"UpdateUser": s.UpdateUser,
+		// Tags
+		"TagUser":      s.TagUser,
+		"UntagUser":    s.UntagUser,
+		"ListUserTags": s.ListUserTags,
+		"UntagRole":    s.UntagRole,
+		"ListRoleTags": s.ListRoleTags,
+		// Inline and attached user policies
+		"PutUserPolicy":            s.PutUserPolicy,
+		"GetUserPolicy":            s.GetUserPolicy,
+		"DeleteUserPolicy":         s.DeleteUserPolicy,
+		"ListUserPolicies":         s.ListUserPolicies,
+		"ListAttachedUserPolicies": s.ListAttachedUserPolicies,
+		// Login profiles
+		"CreateLoginProfile": s.CreateLoginProfile,
+		"GetLoginProfile":    s.GetLoginProfile,
+		"UpdateLoginProfile": s.UpdateLoginProfile,
+		"DeleteLoginProfile": s.DeleteLoginProfile,
+		// Access keys
+		"CreateAccessKey":      s.CreateAccessKey,
+		"DeleteAccessKey":      s.DeleteAccessKey,
+		"ListAccessKeys":       s.ListAccessKeys,
+		"UpdateAccessKey":      s.UpdateAccessKey,
+		"GetAccessKeyLastUsed": s.GetAccessKeyLastUsed,
 	}
 }
 
