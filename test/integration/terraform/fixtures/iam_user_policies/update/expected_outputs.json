@@ -1,0 +1,6 @@
+{
+  "renamed_arn": "arn:aws:iam::000000000000:user/tf-iam_user_policies/moved/tf-iam_user_policies-after",
+  "renamed_tags": "{\"Environment\":\"test\"}",
+  "demo_tags": "{\"Environment\":\"prod\"}",
+  "role_tags": "{\"Name\":\"tf-iam_user_policies\"}"
+}
