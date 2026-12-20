@@ -1302,6 +1302,83 @@ func TestKMS_UpdateAliasErrors(t *testing.T) {
 	}
 }
 
+func TestKMS_UpdateAliasKeyKind(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	symmetric := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update alias kind symmetric")})
+	symmetricOther := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Update alias kind symmetric other")})
+	rsaSign2048 := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Update alias kind rsa sign 2048"),
+		KeySpec:     types.KeySpecRsa2048,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+	rsaSign4096 := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Update alias kind rsa sign 4096"),
+		KeySpec:     types.KeySpecRsa4096,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+	rsaEncrypt := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Update alias kind rsa encrypt"),
+		KeySpec:     types.KeySpecRsa2048,
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+	})
+	hmac := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Update alias kind hmac"),
+		KeySpec:     types.KeySpecHmac256,
+		KeyUsage:    types.KeyUsageTypeGenerateVerifyMac,
+	})
+
+	cases := []struct {
+		name   string
+		source string
+		target string
+	}{
+		{"symmetric_to_asymmetric", symmetric, rsaSign2048},
+		{"asymmetric_usage_mismatch", rsaSign2048, rsaEncrypt},
+		{"hmac_to_symmetric", hmac, symmetric},
+		{"asymmetric_to_symmetric", rsaEncrypt, symmetric},
+		{"symmetric_to_symmetric", symmetric, symmetricOther},
+		{"asymmetric_same_usage_other_spec", rsaSign2048, rsaSign4096},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for _, tc := range cases {
+		aliasName := "alias/test-update-alias-kind-" + strings.ReplaceAll(tc.name, "_", "-")
+
+		if _, err := client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(tc.source)}); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
+		})
+
+		_, err := client.UpdateAlias(ctx, &kms.UpdateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(tc.target)})
+
+		wantKey := tc.source
+
+		if err == nil {
+			wantKey = tc.target
+			outcomes[tc.name] = &kmsErrorOutcome{}
+		} else {
+			outcomes[tc.name] = kmsErrorOf(t, err)
+		}
+
+		// A rejected update must leave the alias on its original key.
+		describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := aws.ToString(describeOut.KeyMetadata.KeyId); got != wantKey {
+			t.Errorf("%s: alias resolves to %q, want %q", tc.name, got, wantKey)
+		}
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
 func TestKMS_ReEncrypt(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
