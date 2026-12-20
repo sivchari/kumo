@@ -87,6 +87,19 @@ type FunctionURLHandler interface {
 	HandleFunctionURL(w http.ResponseWriter, r *http.Request, urlID string) bool
 }
 
+// LinkActionService is an optional interface for services that put a link to
+// one of their actions into a message, such as the SNS SubscribeURL. The link
+// is opened with an anonymous GET on "/?Action=<name>&...", which the router
+// hands to HandleLinkAction before it considers any other route.
+type LinkActionService interface {
+	// LinkActions returns the Action values reachable through such a link.
+	LinkActions() []string
+
+	// HandleLinkAction serves the link; the action and its parameters are in
+	// the query string of r.
+	HandleLinkAction(w http.ResponseWriter, r *http.Request)
+}
+
 // JSONProtocolService is an optional interface for services using AWS JSON 1.0 protocol.
 // Services implementing this interface will have their handlers dispatched via
 // a unified POST / endpoint based on the X-Amz-Target header.

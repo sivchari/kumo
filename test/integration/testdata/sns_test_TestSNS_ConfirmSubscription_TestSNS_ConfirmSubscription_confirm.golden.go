@@ -1,4 +1,4 @@
 {
-  "SubscriptionArn": "arn:aws:sns:us-east-1:000000000000:test-confirm-topic:7a7eeadd-5d6b-4236-b49d-c36de53d9b38",
+  "SubscriptionArn": "arn:aws:sns:us-east-1:000000000000:test-confirm-topic:264780ce-5c81-4aa5-9973-270b288e086f",
   "ResultMetadata": {}
 }

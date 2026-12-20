@@ -11,15 +11,18 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-const attrValueTrue = "true"
+const (
+	attrValueTrue = "true"
+
+	actionConfirmSubscription = "ConfirmSubscription"
+)
 
 // ConfirmSubscription handles the ConfirmSubscription action.
 //
-// kumo confirms every subscription when it is created and never delivers a
-// SubscriptionConfirmation message, so there is no pending subscription to
-// complete. The action resolves the token to its subscription on the topic, records
-// AuthenticateOnUnsubscribe on it and returns its ARN, which is what a client
-// sees when it confirms a subscription AWS considers pending.
+// The action resolves the token to its subscription on the topic, ends the
+// subscription's pending state, records AuthenticateOnUnsubscribe on it and
+// returns its ARN. The token is the one SNS posts to an http or https
+// endpoint in its SubscriptionConfirmation message.
 func (s *Service) ConfirmSubscription(w http.ResponseWriter, r *http.Request) {
 	var req confirmSubscriptionRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
@@ -28,21 +31,41 @@ func (s *Service) ConfirmSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.TopicArn == "" {
+	s.confirmSubscription(w, r, req.TopicArn, req.Token.String(), req.AuthenticateOnUnsubscribe.String())
+}
+
+// LinkActions returns the actions a link in an SNS message points to: the
+// SubscribeURL of a SubscriptionConfirmation.
+func (s *Service) LinkActions() []string {
+	return []string{actionConfirmSubscription}
+}
+
+// HandleLinkAction serves the anonymous GET a SubscribeURL leads to. The
+// parameters are the ones of the ConfirmSubscription action, in the query.
+func (s *Service) HandleLinkAction(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+
+	s.confirmSubscription(w, r, query.Get("TopicArn"), query.Get("Token"), query.Get("AuthenticateOnUnsubscribe"))
+}
+
+// confirmSubscription validates the parameters shared by both entry points
+// and answers with the ConfirmSubscription response.
+func (s *Service) confirmSubscription(w http.ResponseWriter, r *http.Request, topicARN, token, authenticateOnUnsubscribe string) {
+	if topicARN == "" {
 		writeTopicError(w, errInvalidParameter, "TopicArn is required", http.StatusBadRequest)
 
 		return
 	}
 
-	if req.Token == "" {
+	if token == "" {
 		writeTopicError(w, errInvalidParameter, "Token is required", http.StatusBadRequest)
 
 		return
 	}
 
-	authenticate := strings.EqualFold(req.AuthenticateOnUnsubscribe.String(), attrValueTrue)
+	authenticate := strings.EqualFold(authenticateOnUnsubscribe, attrValueTrue)
 
-	subscriptionARN, err := s.storage.ConfirmSubscription(r.Context(), req.TopicArn, req.Token.String(), authenticate)
+	subscriptionARN, err := s.storage.ConfirmSubscription(r.Context(), topicARN, token, authenticate)
 	if err != nil {
 		handleTopicError(w, err)
 
@@ -61,6 +84,7 @@ func (s *Service) ConfirmSubscription(w http.ResponseWriter, r *http.Request) {
 // A token belongs to the topic of its subscription: naming another existing
 // topic is InvalidParameter. A token already used confirms again to the same
 // ARN, and a token whose subscription has since been removed is NotFound.
+// Confirming ends the pending state of an http or https subscription.
 func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token string, authenticateOnUnsubscribe bool) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -83,21 +107,28 @@ func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token s
 		return "", &TopicError{Code: errInvalidParameter, Message: "Invalid parameter: Token"}
 	}
 
+	changed := subscription.PendingConfirmation
+
+	subscription.PendingConfirmation = false
+
 	if authenticateOnUnsubscribe && !subscription.ConfirmationWasAuthenticated {
 		subscription.ConfirmationWasAuthenticated = true
+		changed = true
+	}
 
+	if changed {
 		m.saveLocked()
 	}
 
 	return subscription.ARN, nil
 }
 
-// confirmationToken returns the token that confirms the subscription.
+// confirmationToken returns the token that confirms the subscription, the one
+// a SubscriptionConfirmation message carries to the endpoint.
 //
-// Subscriptions are confirmed on creation, so no message ever carries a
-// token to the subscriber. The token is the hex encoding of the subscription
-// ARN, which keeps it stable and checkable without stored state; clients must
-// treat it as opaque, as they do in AWS.
+// The token is the hex encoding of the subscription ARN, which keeps it stable
+// and checkable without stored state; clients must treat it as opaque, as they
+// do in AWS. It does not expire.
 func confirmationToken(subscriptionARN string) string {
 	return hex.EncodeToString([]byte(subscriptionARN))
 }

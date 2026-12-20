@@ -1,13 +1,20 @@
 package sns
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
-// newConfirmFixture returns storage holding two topics and an https
+// newConfirmFixture returns storage holding two topics and an http
 // subscription to the first.
 func newConfirmFixture(t *testing.T) (store *MemoryStorage, topicA, topicB string, sub *Subscription) {
 	t.Helper()
+
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(endpoint.Close)
 
 	ctx := t.Context()
 	store = NewMemoryStorage("")
@@ -22,7 +29,7 @@ func newConfirmFixture(t *testing.T) (store *MemoryStorage, topicA, topicB strin
 		t.Fatal(err)
 	}
 
-	sub, err = store.Subscribe(ctx, a.ARN, protocolHTTPS, "https://example.com/hook", nil)
+	sub, err = store.Subscribe(ctx, a.ARN, protocolHTTP, endpoint.URL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +51,17 @@ func TestConfirmSubscription_ConfirmsOnItsOwnTopic(t *testing.T) {
 		t.Errorf("ConfirmSubscription() = %q, want %q", got, sub.ARN)
 	}
 
-	if sub.ConfirmationWasAuthenticated {
+	confirmed, err := store.GetSubscription(t.Context(), sub.ARN)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if confirmed.ConfirmationWasAuthenticated {
 		t.Error("ConfirmationWasAuthenticated = true without AuthenticateOnUnsubscribe")
+	}
+
+	if confirmed.PendingConfirmation {
+		t.Error("PendingConfirmation = true after confirming")
 	}
 }
 
@@ -60,7 +76,12 @@ func TestConfirmSubscription_AuthenticateOnUnsubscribeSticks(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if !sub.ConfirmationWasAuthenticated {
+		got, err := store.GetSubscription(t.Context(), sub.ARN)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !got.ConfirmationWasAuthenticated {
 			t.Fatalf("ConfirmationWasAuthenticated = false after confirming with AuthenticateOnUnsubscribe=%v", authenticate)
 		}
 	}

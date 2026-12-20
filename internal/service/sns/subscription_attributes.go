@@ -96,7 +96,7 @@ func buildSubscriptionAttributeView(sub *Subscription) map[string]string {
 		"Protocol":                     sub.Protocol,
 		"Endpoint":                     sub.Endpoint,
 		"Owner":                        sub.Owner,
-		"PendingConfirmation":          "false",
+		"PendingConfirmation":          strconv.FormatBool(sub.PendingConfirmation),
 		"ConfirmationWasAuthenticated": strconv.FormatBool(sub.ConfirmationWasAuthenticated),
 	}
 

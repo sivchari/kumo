@@ -1002,9 +1002,10 @@ func snsErrorOf(t *testing.T, err error) snsError {
 	return snsError{Code: apiErr.ErrorCode(), HTTPStatus: respErr.HTTPStatusCode(), Message: apiErr.ErrorMessage()}
 }
 
-// snsConfirmationToken returns the token that confirms the subscription.
-// kumo confirms subscriptions on creation and sends no SubscriptionConfirmation
-// message, so the token is the hex encoding of the subscription ARN.
+// snsConfirmationToken returns the token that confirms the subscription: the
+// hex encoding of the subscription ARN. Tests that need a valid token for a
+// subscription they hold the ARN of derive it here; the token a
+// SubscriptionConfirmation carries is the same.
 func snsConfirmationToken(subscriptionARN string) string {
 	return hex.EncodeToString([]byte(subscriptionARN))
 }
@@ -1158,21 +1159,11 @@ func TestSNS_ConfirmSubscription(t *testing.T) {
 
 	topicARN := createSNSTestTopic(t, client, "test-confirm-topic", nil)
 
-	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicARN,
-		Protocol: aws.String("https"),
-		Endpoint: aws.String("https://example.com/hook"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
-	})
-
-	token := snsConfirmationToken(aws.ToString(sub.SubscriptionArn))
-	ignore := golden.WithIgnoreFields("SubscriptionArn", "TopicArn", "ResultMetadata")
+	// The token is the one kumo posts to the endpoint in its
+	// SubscriptionConfirmation.
+	_, _, msg := subscribeSNSHTTPEndpoint(t, client, topicARN, nil)
+	token := msg.Token
+	ignore := golden.WithIgnoreFields("SubscriptionArn", "TopicArn", "Endpoint", "ResultMetadata")
 
 	confirmed, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{
 		TopicArn: topicARN,
@@ -1184,8 +1175,15 @@ func TestSNS_ConfirmSubscription(t *testing.T) {
 
 	golden.New(t, ignore).Assert(t.Name()+"_confirm", confirmed)
 
-	if aws.ToString(confirmed.SubscriptionArn) != aws.ToString(sub.SubscriptionArn) {
-		t.Errorf("SubscriptionArn = %q, want %q", aws.ToString(confirmed.SubscriptionArn), aws.ToString(sub.SubscriptionArn))
+	sub := confirmed
+
+	listed, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.Subscriptions) != 1 || aws.ToString(listed.Subscriptions[0].SubscriptionArn) != aws.ToString(sub.SubscriptionArn) {
+		t.Errorf("listed subscriptions = %+v, want the confirmed subscription %q", listed.Subscriptions, aws.ToString(sub.SubscriptionArn))
 	}
 
 	before, err := client.GetSubscriptionAttributes(ctx, &sns.GetSubscriptionAttributesInput{SubscriptionArn: sub.SubscriptionArn})
@@ -1225,10 +1223,15 @@ func TestSNS_ConfirmSubscriptionErrors(t *testing.T) {
 	topicARN := createSNSTestTopic(t, client, "test-confirm-errors-topic", nil)
 	otherARN := createSNSTestTopic(t, client, "test-confirm-errors-other-topic", nil)
 
+	removedEndpoint, _ := newSNSHTTPEndpoint(t)
+
+	// ReturnSubscriptionArn gives the ARN of a subscription that is still
+	// pending, which Unsubscribe needs.
 	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicARN,
-		Protocol: aws.String("https"),
-		Endpoint: aws.String("https://example.com/hook"),
+		TopicArn:              topicARN,
+		Protocol:              aws.String("http"),
+		Endpoint:              aws.String(removedEndpoint),
+		ReturnSubscriptionArn: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1240,10 +1243,13 @@ func TestSNS_ConfirmSubscriptionErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	liveEndpoint, _ := newSNSHTTPEndpoint(t)
+
 	live, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicARN,
-		Protocol: aws.String("https"),
-		Endpoint: aws.String("https://example.com/live"),
+		TopicArn:              topicARN,
+		Protocol:              aws.String("http"),
+		Endpoint:              aws.String(liveEndpoint),
+		ReturnSubscriptionArn: true,
 	})
 	if err != nil {
 		t.Fatal(err)
