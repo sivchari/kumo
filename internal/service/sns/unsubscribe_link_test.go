@@ -117,7 +117,7 @@ func TestConfirmSubscription_RestoresDeactivatedSubscription(t *testing.T) {
 
 	nextPost(t, posts)
 
-	requireCounts(t, store, sub.TopicARN, SubscriptionCounts{Deleted: 1})
+	requireCounts(t, store, sub.TopicARN, SubscriptionCounts{})
 
 	got, err := store.ConfirmSubscription(t.Context(), sub.TopicARN, confirmationToken(sub.ARN), false)
 	if err != nil {
@@ -261,14 +261,7 @@ func TestUnsubscribeByLink_GoneSubscriptionIsAnswered(t *testing.T) {
 	nextPost(t, posts)
 	noPost(t, posts)
 
-	counts, err := store.SubscriptionCounts(t.Context(), sub.TopicARN)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if counts.Deleted != 1 {
-		t.Errorf("Deleted = %d after a repeated link, want 1", counts.Deleted)
-	}
+	requireCounts(t, store, sub.TopicARN, SubscriptionCounts{})
 }
 
 func TestSubscriptionCounts(t *testing.T) {
@@ -305,8 +298,8 @@ func TestSubscriptionCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, want := counts(), (SubscriptionCounts{Confirmed: 1, Deleted: 1}); got != want {
-		t.Errorf("deleted: counts = %+v, want %+v", got, want)
+	if got, want := counts(), (SubscriptionCounts{Confirmed: 1}); got != want {
+		t.Errorf("unsubscribed: counts = %+v, want %+v", got, want)
 	}
 
 	_, err := store.SubscriptionCounts(t.Context(), "arn:aws:sns:us-east-1:000000000000:missing")
@@ -314,6 +307,22 @@ func TestSubscriptionCounts(t *testing.T) {
 	var topicErr *TopicError
 	if !errors.As(err, &topicErr) || topicErr.Code != errNotFound {
 		t.Errorf("SubscriptionCounts on a missing topic = %v, want NotFound", err)
+	}
+}
+
+func TestBuildTopicAttributeView_SubscriptionCounts(t *testing.T) {
+	t.Parallel()
+
+	// A user-written value must not shadow the counts either.
+	topic := &Topic{ARN: "arn:aws:sns:us-east-1:000000000000:t", Attributes: map[string]string{"SubscriptionsPending": "9"}}
+
+	attrs := buildTopicAttributeView(topic, SubscriptionCounts{Confirmed: 2, Pending: 1})
+
+	want := map[string]string{"SubscriptionsConfirmed": "2", "SubscriptionsPending": "1", "SubscriptionsDeleted": "0"}
+	for name, value := range want {
+		if attrs[name] != value {
+			t.Errorf("%s = %q, want %q", name, attrs[name], value)
+		}
 	}
 }
 
