@@ -91,8 +91,13 @@ const (
 	attributeBoolean
 	// attributeEnum is one of a fixed set of values.
 	attributeEnum
-	// attributeText is a document or opaque string; an empty value removes it.
+	// attributeText is an opaque string; an empty value removes it.
 	attributeText
+	// attributeJSON is a JSON document; an empty value removes it.
+	attributeJSON
+	// attributeDesignator names a kind of queue and takes only the one value that
+	// designates it, since no attribute designates the other kind.
+	attributeDesignator
 )
 
 // attributeSpec describes one queue attribute a caller may supply.
@@ -106,6 +111,9 @@ type attributeSpec struct {
 	// allowed lists the values of an attributeEnum.
 	allowed []string
 
+	// designates is the only value an attributeDesignator takes.
+	designates string
+
 	// fifoOnly attributes apply to FIFO queues only.
 	fifoOnly bool
 }
@@ -116,15 +124,15 @@ var settableAttributes = []attributeSpec{
 	{name: queueAttrDelaySeconds, kind: attributeInteger, min: 0, max: maxDelaySeconds},
 	{name: queueAttrMaximumMessageSize, kind: attributeInteger, min: minMaximumMessageSize, max: maxMaximumMessageSize},
 	{name: queueAttrMessageRetentionPeriod, kind: attributeInteger, min: minMessageRetentionPeriod, max: maxMessageRetentionPeriod},
-	{name: attrPolicy, kind: attributeText},
+	{name: attrPolicy, kind: attributeJSON},
 	{name: queueAttrReceiveMessageWaitTime, kind: attributeInteger, min: minReceiveWaitSeconds, max: maxReceiveWaitSeconds},
 	{name: queueAttrVisibilityTimeout, kind: attributeInteger, min: 0, max: maxVisibilityTimeout},
-	{name: queueAttrRedrivePolicy, kind: attributeText},
-	{name: queueAttrRedriveAllowPolicy, kind: attributeText},
+	{name: queueAttrRedrivePolicy, kind: attributeJSON},
+	{name: queueAttrRedriveAllowPolicy, kind: attributeJSON},
 	{name: queueAttrKmsMasterKeyID, kind: attributeText},
 	{name: queueAttrKmsDataKeyReusePeriodSeconds, kind: attributeInteger, min: minKmsDataKeyReusePeriod, max: maxKmsDataKeyReusePeriod},
 	{name: queueAttrSqsManagedSseEnabled, kind: attributeBoolean},
-	{name: queueAttrFifoQueue, kind: attributeBoolean},
+	{name: queueAttrFifoQueue, kind: attributeDesignator, designates: attrValueTrue},
 	{name: queueAttrContentBasedDeduplication, kind: attributeBoolean, fifoOnly: true},
 	{name: queueAttrDeduplicationScope, kind: attributeEnum, allowed: []string{deduplicationScopeMessageGroup, deduplicationScopeQueue}, fifoOnly: true},
 	{name: queueAttrFifoThroughputLimit, kind: attributeEnum, allowed: []string{throughputLimitPerQueue, throughputLimitPerMessageGroup}, fifoOnly: true},
@@ -255,20 +263,13 @@ func attributeFaultFor(name, value string, onCreate, fifo bool) *attributeFault 
 		return unknownAttributeFault(name)
 	}
 
-	return attributeValueFault(spec, value)
+	return attributeValueFault(&spec, value)
 }
 
-func attributeValueFault(spec attributeSpec, value string) *attributeFault {
+func attributeValueFault(spec *attributeSpec, value string) *attributeFault {
 	switch spec.kind {
 	case attributeInteger:
-		n, err := strconv.Atoi(value)
-		if err != nil {
-			return invalidAttributeValueFault(faultMalformedValue, spec.name, "")
-		}
-
-		if n < spec.min || n > spec.max {
-			return invalidAttributeValueFault(faultOutOfBoundsValue, spec.name, "")
-		}
+		return integerFault(spec, value)
 	case attributeBoolean:
 		if value != attrValueTrue && value != attrValueFalse {
 			return invalidAttributeValueFault(faultMalformedValue, spec.name, "")
@@ -277,10 +278,49 @@ func attributeValueFault(spec attributeSpec, value string) *attributeFault {
 		if !slices.Contains(spec.allowed, value) {
 			return invalidAttributeValueFault(faultUnsupportedValue, spec.name, reasonValueNotSupported)
 		}
+	case attributeJSON:
+		if value != "" && !json.Valid([]byte(value)) {
+			return documentFault(spec.name)
+		}
+	case attributeDesignator:
+		// Any value but the designating one names an attribute the call does not
+		// have, because nothing designates a standard queue.
+		if value != spec.designates {
+			return unknownAttributeFault(spec.name)
+		}
 	case attributeText:
 	}
 
 	return nil
+}
+
+func integerFault(spec *attributeSpec, value string) *attributeFault {
+	n, err := strconv.Atoi(value)
+	if err != nil {
+		return invalidAttributeValueFault(faultMalformedValue, spec.name, "")
+	}
+
+	if n < spec.min || n > spec.max {
+		return invalidAttributeValueFault(faultOutOfBoundsValue, spec.name, "")
+	}
+
+	return nil
+}
+
+// documentFault is the refusal of a document attribute whose value is no JSON.
+// The two redrive attributes state the form their document takes; Policy names
+// the attribute alone.
+func documentFault(name string) *attributeFault {
+	switch name {
+	case queueAttrRedrivePolicy:
+		return invalidAttributeValueFault(faultMalformedValue, name, reasonRedrivePolicyNotMap)
+	case queueAttrRedriveAllowPolicy:
+		// SQS words an unreadable permission document like a permission type outside
+		// the published set, and judges both in the same step.
+		return invalidAttributeValueFault(faultUnsupportedValue, name, reasonRedriveAllowPolicyFormat)
+	default:
+		return invalidAttributeValueFault(faultMalformedValue, name, "")
+	}
 }
 
 // validateEncryptionChoice refuses a request that names both server-side
@@ -344,10 +384,10 @@ func applyQueueAttributes(q *Queue, attrs map[string]string) {
 		case attrPolicy:
 			q.Policy = val
 		case queueAttrRedriveAllowPolicy:
-			q.RedriveAllowPolicy = val
+			q.RedriveAllowPolicy = canonicalRedriveDocument(val)
 		case queueAttrRedrivePolicy:
-			q.RedrivePolicy = val
-			parseRedrivePolicy(q, val)
+			q.RedrivePolicy = canonicalRedriveDocument(val, redriveMemberMaxReceiveCount)
+			parseRedrivePolicy(q, q.RedrivePolicy)
 		}
 	}
 

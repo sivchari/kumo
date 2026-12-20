@@ -95,7 +95,7 @@ func (p *snsToSQSPublisher) PublishToSQS(ctx context.Context, endpoint, body, me
 		}
 	}
 
-	_, err := p.storage.SendMessage(ctx, queueURL, body, 0, mAttrs, messageGroupID, messageDeduplicationID)
+	_, err := p.storage.SendMessage(ctx, queueURL, body, 0, mAttrs, messageGroupID, messageDeduplicationID, sqs.WithServiceDelivery())
 	if err != nil {
 		return err //nolint:wrapcheck // adapter is a thin pass-through
 	}
@@ -173,7 +173,7 @@ type s3ToSQSPublisher struct {
 func (p *s3ToSQSPublisher) PublishToSQS(ctx context.Context, queueARN, body string) error {
 	queueURL := p.arnToQueueURL(queueARN)
 
-	_, err := p.storage.SendMessage(ctx, queueURL, body, 0, nil, "", "")
+	_, err := p.storage.SendMessage(ctx, queueURL, body, 0, nil, "", "", sqs.WithServiceDelivery())
 	if err != nil {
 		return err //nolint:wrapcheck // adapter is a thin pass-through
 	}

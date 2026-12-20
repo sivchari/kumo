@@ -1,12 +1,22 @@
 package sqs
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/sivchari/kumo/internal/service"
+)
+
+const (
+	// maxBatchPayloadBytes is the most the messages of one batch may weigh together.
+	// SQS fixes it at the largest MaximumMessageSize a queue admits.
+	maxBatchPayloadBytes = maxMaximumMessageSize
+
+	errCodeBatchRequestTooLong = "BatchRequestTooLong"
 )
 
 // CreateQueue handles the CreateQueue action.
@@ -275,9 +285,45 @@ func (s *Service) SendMessageBatch(w http.ResponseWriter, r *http.Request) {
 		seen[entry.ID] = struct{}{}
 	}
 
+	if !s.checkBatchPayload(r.Context(), w, req) {
+		return
+	}
+
 	resp := s.processBatchEntries(r.Context(), req.QueueURL, req.Entries)
 
 	writeJSONResponse(w, resp)
+}
+
+// checkBatchPayload refuses a batch whose messages together are longer than SQS
+// takes in one request, writing the error and returning false. The limit is
+// fixed; the queue's own MaximumMessageSize bounds each entry, not the sum. A
+// queue that does not exist is reported ahead of the size, as SQS does.
+func (s *Service) checkBatchPayload(ctx context.Context, w http.ResponseWriter, req SendMessageBatchRequest) bool {
+	total := 0
+	for _, entry := range req.Entries {
+		total += messageSize(entry.MessageBody, entry.MessageAttributes)
+	}
+
+	if total <= maxBatchPayloadBytes {
+		return true
+	}
+
+	if _, err := s.storage.GetQueue(ctx, req.QueueURL); err != nil {
+		var qErr *QueueError
+		if errors.As(err, &qErr) {
+			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
+		} else {
+			writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		}
+
+		return false
+	}
+
+	writeSQSError(w, errCodeBatchRequestTooLong,
+		fmt.Sprintf("Batch requests cannot be longer than %d bytes. You have sent %d bytes.", maxBatchPayloadBytes, total),
+		http.StatusBadRequest)
+
+	return false
 }
 
 // processBatchEntries processes individual entries in a SendMessageBatch request.
@@ -324,7 +370,7 @@ func (s *Service) batchEntryError(id string, err error) BatchResultErrorEntry {
 			ID:          id,
 			SenderFault: true,
 			Code:        qErr.Code,
-			Message:     qErr.Message,
+			Message:     cmp.Or(qErr.EntryMessage, qErr.Message),
 		}
 	}
 

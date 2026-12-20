@@ -1,6 +1,7 @@
 package sqs
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // MD5 is required by SQS spec for message body hash
 	"crypto/sha256"
@@ -17,7 +18,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
@@ -53,6 +53,10 @@ type Storage interface {
 type QueueError struct {
 	Code    string
 	Message string
+
+	// EntryMessage, when set, replaces Message where the fault is reported as the
+	// result of one entry of a batch.
+	EntryMessage string
 }
 
 func (e *QueueError) Error() string {
@@ -87,6 +91,15 @@ const (
 	systemAttributeMessageDeduplicationID   = "MessageDeduplicationId"
 	systemAttributeSequenceNumber           = "SequenceNumber"
 	systemAttributeDeadLetterQueueSourceArn = "DeadLetterQueueSourceArn"
+)
+
+// Queue name rules; the messages are the ones SQS answers a refused name with.
+const (
+	maxQueueNameLength  = 80
+	fifoQueueNameSuffix = ".fifo"
+
+	messageStandardQueueName = "Can only include alphanumeric characters, hyphens, or underscores. 1 to 80 in length"
+	messageFifoQueueName     = "The name of a FIFO queue can only include alphanumeric characters, hyphens, or underscores, must end with .fifo suffix and be 1 to 80 in length."
 )
 
 // Bounds SQS accepts for WaitTimeSeconds and ReceiveMessageWaitTimeSeconds.
@@ -296,29 +309,34 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if !isValidQueueName(name) {
-		return nil, &QueueError{
-			Code:    errCodeInvalidParameterValue,
-			Message: "Queue name contains invalid characters",
-		}
-	}
+	// Only the FifoQueue attribute designates a FIFO queue; a name ending in
+	// ".fifo" does not, and is refused for a standard queue.
+	isFifo := attributes[queueAttrFifoQueue] == attrValueTrue
 
-	isFifo := strings.HasSuffix(name, ".fifo")
-	if attributes[queueAttrFifoQueue] == attrValueTrue && !isFifo {
-		return nil, &QueueError{
-			Code:    errCodeInvalidParameterValue,
-			Message: "The queue name must end with .fifo for FIFO queues",
-		}
+	if err := validateQueueName(name, isFifo); err != nil {
+		return nil, err
 	}
 
 	if err := validateQueueAttributes(attributes, true, isFifo); err != nil {
 		return nil, err
 	}
 
+	if err := validateRedriveDocuments(attributes); err != nil {
+		return nil, err
+	}
+
 	queueURL := fmt.Sprintf("%s/%s/%s", s.queueBaseURL(), service.AccountID(), name)
 
 	if qd, exists := s.Queues[queueURL]; exists {
+		if err := recreateConflict(qd.Queue, attributes, tags); err != nil {
+			return nil, err
+		}
+
 		return qd.Queue, nil
+	}
+
+	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], isFifo); err != nil {
+		return nil, err
 	}
 
 	queue := newQueue(name, queueURL, tags, isFifo, time.Now())
@@ -370,8 +388,32 @@ func newQueue(name, queueURL string, tags map[string]string, isFifo bool, now ti
 	return queue
 }
 
-func isValidQueueName(name string) bool {
-	return awsname.IsValidMessagingResource(name, 80)
+// validateQueueName refuses a name a queue of the requested kind cannot carry. A
+// FIFO queue's name must end in ".fifo", a standard queue's name must not, and
+// both are 1 to 80 alphanumeric, hyphen or underscore characters before the suffix.
+func validateQueueName(name string, fifo bool) error {
+	base := name
+	suffixed := true
+
+	if fifo {
+		suffixed = strings.HasSuffix(name, fifoQueueNameSuffix)
+		base = strings.TrimSuffix(name, fifoQueueNameSuffix)
+	}
+
+	if suffixed && len(name) <= maxQueueNameLength && base != "" && !strings.ContainsFunc(base, func(r rune) bool { return !isQueueNameCharacter(r) }) {
+		return nil
+	}
+
+	message := messageStandardQueueName
+	if fifo {
+		message = messageFifoQueueName
+	}
+
+	return &QueueError{Code: errCodeInvalidParameterValue, Message: message}
+}
+
+func isQueueNameCharacter(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-'
 }
 
 // DeleteQueue deletes a queue.
@@ -496,6 +538,9 @@ type FifoResult struct {
 	SequenceNumber string   `json:"sequenceNumber"`
 	DedupID        string   `json:"dedupId"`
 	ExistingMsg    *Message `json:"existingMsg"`
+
+	// cacheKey is where the message's deduplication ID is remembered.
+	cacheKey string
 }
 
 // validateFIFO validates FIFO queue requirements and handles deduplication.
@@ -526,8 +571,10 @@ func (qd *QueueData) validateFIFO(body, messageGroupID, messageDeduplicationID s
 		}
 	}
 
+	cacheKey := qd.deduplicationKey(messageGroupID, dedupID)
+
 	// Check deduplication cache (5-minute window).
-	if entry, exists := qd.DeduplicationCache[dedupID]; exists {
+	if entry, exists := qd.DeduplicationCache[cacheKey]; exists {
 		for _, msg := range qd.Messages {
 			if msg.MessageID == entry.MessageID {
 				return &FifoResult{ExistingMsg: msg}, nil
@@ -537,7 +584,7 @@ func (qd *QueueData) validateFIFO(body, messageGroupID, messageDeduplicationID s
 
 	qd.SequenceCounter++
 
-	qd.DeduplicationCache[dedupID] = DeduplicationEntry{
+	qd.DeduplicationCache[cacheKey] = DeduplicationEntry{
 		MessageID: "",
 		ExpiresAt: now.Add(5 * time.Minute),
 	}
@@ -545,7 +592,20 @@ func (qd *QueueData) validateFIFO(body, messageGroupID, messageDeduplicationID s
 	return &FifoResult{
 		SequenceNumber: fmt.Sprintf("%d", qd.SequenceCounter),
 		DedupID:        dedupID,
+		cacheKey:       cacheKey,
 	}, nil
+}
+
+// deduplicationKey returns the key a deduplication ID is remembered under. With
+// DeduplicationScope=messageGroup the same ID in two groups is two IDs, so the
+// group is part of the key; at queue scope, the default, the ID alone is.
+func (qd *QueueData) deduplicationKey(messageGroupID, dedupID string) string {
+	if qd.Queue.DeduplicationScope != deduplicationScopeMessageGroup {
+		return dedupID
+	}
+
+	// NUL cannot occur in a group ID, so the pair never collides with another.
+	return messageGroupID + "\x00" + dedupID
 }
 
 // lockedMessageGroups returns the set of MessageGroupIDs that have in-flight
@@ -610,10 +670,10 @@ func (qd *QueueData) nextVisibleAt(now time.Time) time.Time {
 }
 
 // updateFIFOCache updates the deduplication cache with the message ID.
-func (qd *QueueData) updateFIFOCache(dedupID, messageID string) {
-	entry := qd.DeduplicationCache[dedupID]
+func (qd *QueueData) updateFIFOCache(cacheKey, messageID string) {
+	entry := qd.DeduplicationCache[cacheKey]
 	entry.MessageID = messageID
-	qd.DeduplicationCache[dedupID] = entry
+	qd.DeduplicationCache[cacheKey] = entry
 }
 
 // SendOption configures optional parameters of Storage.SendMessage.
@@ -621,11 +681,45 @@ type SendOption func(*sendOptions)
 
 type sendOptions struct {
 	systemAttributes map[string]MessageSystemAttributeValue
+	serviceDelivery  bool
 }
 
 // WithMessageSystemAttributes attaches message system attributes to the message.
 func WithMessageSystemAttributes(attrs map[string]MessageSystemAttributeValue) SendOption {
 	return func(o *sendOptions) { o.systemAttributes = attrs }
+}
+
+// WithServiceDelivery marks the send as a delivery another service makes for a
+// resource of its own, such as an SNS notification. The queue's
+// MaximumMessageSize bounds the requests a client makes of SQS, not what the
+// sending service already accepted under its own limits, so it does not apply.
+func WithServiceDelivery() SendOption {
+	return func(o *sendOptions) { o.serviceDelivery = true }
+}
+
+// messageSize is the size SQS weighs against MaximumMessageSize: the body plus
+// every part of every message attribute, name, data type and value alike.
+// System attributes do not count.
+func messageSize(body string, attrs map[string]MessageAttributeValue) int {
+	size := len(body)
+
+	for name, attr := range attrs {
+		size += len(name) + len(attr.DataType) + len(attr.StringValue) + len(attr.BinaryValue)
+	}
+
+	return size
+}
+
+// messageTooLongError refuses a message over the queue's MaximumMessageSize. SQS
+// words it differently for a single send and for one entry of a batch.
+func messageTooLongError(maximum int) *QueueError {
+	reason := fmt.Sprintf("Message must be shorter than %d bytes.", maximum)
+
+	return &QueueError{
+		Code:         errCodeInvalidParameterValue,
+		Message:      "One or more parameters are invalid. Reason: " + reason,
+		EntryMessage: "One or more parameters cannot be validated. Reason: " + reason,
+	}
 }
 
 // validateMessageSystemAttributes checks the system attributes of a send request.
@@ -677,6 +771,12 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 		return nil, err
 	}
 
+	// Judged before validateFIFO, which records the deduplication ID of the
+	// message it accepts, so a refused message leaves no trace.
+	if maximum := cmp.Or(qd.Queue.MaxMessageSize, defaultMaximumMessageSize); !o.serviceDelivery && messageSize(body, messageAttributes) > maximum {
+		return nil, messageTooLongError(maximum)
+	}
+
 	now := time.Now()
 	delay := delaySeconds
 
@@ -684,7 +784,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 		delay = qd.Queue.DelaySeconds
 	}
 
-	var sequenceNumber, dedupID string
+	var sequenceNumber, dedupID, cacheKey string
 
 	if qd.Queue.FifoQueue {
 		result, err := qd.validateFIFO(body, messageGroupID, messageDeduplicationID, now)
@@ -698,13 +798,14 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 
 		sequenceNumber = result.SequenceNumber
 		dedupID = result.DedupID
+		cacheKey = result.cacheKey
 	}
 
 	msg := buildMessage(body, now, delay, messageAttributes, messageGroupID, dedupID, sequenceNumber)
 	applySystemAttributes(msg, o.systemAttributes)
 
 	if qd.Queue.FifoQueue {
-		qd.updateFIFOCache(dedupID, msg.MessageID)
+		qd.updateFIFOCache(cacheKey, msg.MessageID)
 	}
 
 	qd.Messages = append(qd.Messages, msg)
@@ -1087,6 +1188,14 @@ func (s *MemoryStorage) SetQueueAttributes(_ context.Context, queueURL string, a
 	}
 
 	if err := validateQueueAttributes(attributes, false, qd.Queue.FifoQueue); err != nil {
+		return err
+	}
+
+	if err := validateRedriveDocuments(attributes); err != nil {
+		return err
+	}
+
+	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], qd.Queue.FifoQueue); err != nil {
 		return err
 	}
 

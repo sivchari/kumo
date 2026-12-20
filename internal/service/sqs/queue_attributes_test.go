@@ -380,18 +380,24 @@ func TestMemoryStorage_FifoQueueAttributes_HighThroughput(t *testing.T) {
 	}
 }
 
-func TestMemoryStorage_CreateQueue_FifoQueueFalseIsStandard(t *testing.T) {
+// FifoQueue only designates a FIFO queue, so any value but "true" names an
+// attribute a create does not have, and no queue is left behind.
+func TestMemoryStorage_CreateQueue_FifoQueueNotTrueIsRefused(t *testing.T) {
 	t.Parallel()
 
-	s := NewMemoryStorage(testBaseURL)
+	for _, value := range []string{attrValueFalse, "TRUE", "True", "1", "0", " true", "true ", "", "yes"} {
+		t.Run(value, func(t *testing.T) {
+			t.Parallel()
 
-	queue, err := s.CreateQueue(t.Context(), "explicitly-standard", map[string]string{queueAttrFifoQueue: attrValueFalse}, nil)
-	if err != nil {
-		t.Fatalf("CreateQueue() error = %v", err)
-	}
+			s := NewMemoryStorage(testBaseURL)
 
-	if _, ok := allQueueAttributes(t, s, queue.URL)[queueAttrFifoQueue]; ok {
-		t.Error("a standard queue reported FifoQueue")
+			_, err := s.CreateQueue(t.Context(), "explicitly-standard", map[string]string{queueAttrFifoQueue: value}, nil)
+			assertQueueError(t, err, errCodeInvalidAttributeName, unknownName(queueAttrFifoQueue))
+
+			if _, err := s.GetQueueURL(t.Context(), "explicitly-standard"); !errors.Is(err, ErrQueueDoesNotExist) {
+				t.Errorf("GetQueueURL() error = %v, want the refused create to leave no queue", err)
+			}
+		})
 	}
 }
 
@@ -434,6 +440,10 @@ func TestMemoryStorage_RedrivePolicies(t *testing.T) {
 
 	s := NewMemoryStorage(testBaseURL)
 
+	if _, err := s.CreateQueue(t.Context(), "dlq", nil, nil); err != nil {
+		t.Fatalf("CreateQueue(dlq) error = %v", err)
+	}
+
 	queue, err := s.CreateQueue(t.Context(), "redrive-queue", nil, nil)
 	if err != nil {
 		t.Fatalf("CreateQueue() error = %v", err)
@@ -452,7 +462,9 @@ func TestMemoryStorage_RedrivePolicies(t *testing.T) {
 	}
 
 	got = allQueueAttributes(t, s, queue.URL)
-	if got[queueAttrRedriveAllowPolicy] != allowPolicy || got[queueAttrRedrivePolicy] != redrive {
+	// The policy is reported in SQS's rendering: the count as a number.
+	const wantRedrive = `{"deadLetterTargetArn":"arn:aws:sqs:us-east-1:000000000000:dlq","maxReceiveCount":3}`
+	if got[queueAttrRedriveAllowPolicy] != allowPolicy || got[queueAttrRedrivePolicy] != wantRedrive {
 		t.Fatalf("redrive attributes = %v", got)
 	}
 
