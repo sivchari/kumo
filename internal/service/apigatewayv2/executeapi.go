@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
@@ -146,11 +147,11 @@ func (s *Service) integrationForRoute(r *http.Request, apiID string, route *Rout
 	return integration, true
 }
 
-// baseURLOrDefault returns the configured base URL, defaulting to the local
-// kumo server when unset.
+// baseURLOrDefault returns the configured base URL, defaulting to the address
+// the kumo server listens on when unset.
 func (s *Service) baseURLOrDefault() string {
 	if s.baseURL == "" {
-		return execapi.DefaultBaseURL
+		return service.BaseURL()
 	}
 
 	return s.baseURL

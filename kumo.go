@@ -18,6 +18,7 @@ import (
 	// single canonical list shared with the CLI and the README generator.
 	_ "github.com/sivchari/kumo/internal/registry"
 	"github.com/sivchari/kumo/internal/server"
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // Server is an in-process AWS service emulator.
@@ -34,6 +35,9 @@ type Server struct {
 // Use srv.URL as the BaseEndpoint for AWS SDK clients.
 func NewServer() *Server {
 	ts := httptest.NewServer(handler())
+
+	// Self-calls between services must reach this listener, not a fixed port.
+	_ = service.SetListenAddress(ts.Listener.Addr().String())
 
 	return &Server{
 		URL:        ts.URL,

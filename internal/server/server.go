@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -35,24 +34,14 @@ type Config struct {
 // KUMO_LOG_LEVEL (debug|info|warn|error) overrides the default INFO level —
 // useful when benchmarking, where per-request INFO logs dominate CPU.
 func DefaultConfig() Config {
-	cfg := Config{
-		Host:     "0.0.0.0",
-		Port:     4566,
+	host, port := service.EnvListenAddress()
+
+	return Config{
+		Host:     host,
+		Port:     port,
 		LogLevel: parseLogLevel(os.Getenv("KUMO_LOG_LEVEL"), slog.LevelInfo),
 		InitDir:  os.Getenv("KUMO_INIT_DIR"),
 	}
-
-	if host := os.Getenv("KUMO_HOST"); host != "" {
-		cfg.Host = host
-	}
-
-	if portStr := os.Getenv("KUMO_PORT"); portStr != "" {
-		if p, err := strconv.Atoi(portStr); err == nil {
-			cfg.Port = p
-		}
-	}
-
-	return cfg
 }
 
 func parseLogLevel(s string, def slog.Level) slog.Level {
@@ -241,6 +230,12 @@ func (s *Server) Start(readyCh ...chan struct{}) error {
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", s.Addr())
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %w", s.Addr(), err)
+	}
+
+	// Publish the bound address before readiness so self-calls never see a
+	// stale one; services resolve it lazily via service.BaseURL.
+	if err := service.SetListenAddress(ln.Addr().String()); err != nil {
+		s.logger.Warn("failed to publish listen address for self-calls", "error", err)
 	}
 
 	// Signal that the server is ready to accept connections.

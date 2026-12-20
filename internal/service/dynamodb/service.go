@@ -11,15 +11,13 @@ import (
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
-const defaultBaseURL = "http://localhost:4566"
-
 func init() {
 	var opts []Option
 	if dir := os.Getenv("KUMO_DATA_DIR"); dir != "" {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage(defaultBaseURL, opts...)))
+	service.Register(New(NewMemoryStorage("", opts...)))
 }
 
 // Service implements the DynamoDB service.

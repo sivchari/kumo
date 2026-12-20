@@ -154,7 +154,18 @@ func (qd *QueueData) broadcastLocked() {
 	qd.notify = make(chan struct{})
 }
 
-// NewMemoryStorage creates a new in-memory SQS storage.
+// queueBaseURL returns the base URL queue URLs are built from; an empty
+// configured value follows the address the server listens on.
+func (s *MemoryStorage) queueBaseURL() string {
+	if s.baseURL != "" {
+		return s.baseURL
+	}
+
+	return service.BaseURL()
+}
+
+// NewMemoryStorage creates a new in-memory SQS storage. An empty baseURL
+// resolves to service.BaseURL at use time.
 func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
 		Queues:  make(map[string]*QueueData),
@@ -286,7 +297,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 		return nil, err
 	}
 
-	queueURL := fmt.Sprintf("%s/%s/%s", s.baseURL, service.AccountID(), name)
+	queueURL := fmt.Sprintf("%s/%s/%s", s.queueBaseURL(), service.AccountID(), name)
 
 	if qd, exists := s.Queues[queueURL]; exists {
 		return qd.Queue, nil

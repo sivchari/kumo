@@ -204,7 +204,7 @@ func marshalResultWriterOutput(bucket, key, mapRunArn string) (string, error) {
 // path-style addressing S3 itself registers its routes under
 // (PUT /{bucket}/{key}).
 func (e *executionEngine) putS3Object(ctx context.Context, bucket, key string, body []byte) error {
-	url := fmt.Sprintf("%s/%s/%s", e.baseURL, bucket, key)
+	url := fmt.Sprintf("%s/%s/%s", e.selfURL(), bucket, key)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(body))
 	if err != nil {

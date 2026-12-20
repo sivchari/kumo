@@ -90,7 +90,8 @@ func WithDataDir(dir string) Option {
 	}
 }
 
-// WithBaseURL sets the base URL for internal service-to-service communication.
+// WithBaseURL overrides the base URL for internal service-to-service
+// communication; without it the storage follows service.BaseURL.
 func WithBaseURL(url string) Option {
 	return func(s *MemoryStorage) {
 		s.baseURL = url
@@ -128,6 +129,15 @@ type MemoryStorage struct {
 	deliveryCancel context.CancelFunc
 }
 
+// selfURL returns the endpoint used for in-process calls back into kumo.
+func (s *MemoryStorage) selfURL() string {
+	if s.baseURL != "" {
+		return s.baseURL
+	}
+
+	return service.BaseURL()
+}
+
 // NewMemoryStorage creates a new in-memory storage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -146,7 +156,6 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Tags:            make(map[string][]Tag),
 		region:          region,
 		accountID:       service.AccountID(),
-		baseURL:         "http://localhost:4566",
 		logger:          slog.New(slog.NewTextHandler(os.Stdout, nil)),
 		httpClient:      &http.Client{Timeout: 5 * time.Second},
 		deliveryCtx:     ctx,
@@ -902,7 +911,8 @@ func (s *MemoryStorage) deliverToSQS(target *Target, payload []byte) {
 	}
 
 	queueName := parts[len(parts)-1]
-	sqsEndpoint := fmt.Sprintf("%s/%s/%s", s.baseURL, s.accountID, queueName)
+	baseURL := s.selfURL()
+	sqsEndpoint := fmt.Sprintf("%s/%s/%s", baseURL, s.accountID, queueName)
 
 	reqBody := map[string]any{
 		"QueueUrl":    sqsEndpoint,
@@ -916,7 +926,7 @@ func (s *MemoryStorage) deliverToSQS(target *Target, payload []byte) {
 		return
 	}
 
-	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, s.baseURL+"/", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, baseURL+"/", bytes.NewReader(body))
 	if err != nil {
 		s.logger.Error("failed to create SQS request", "error", err, "queue", queueName)
 
@@ -961,7 +971,7 @@ func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) {
 	}
 
 	functionName := parts[6]
-	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", s.baseURL, functionName)
+	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", s.selfURL(), functionName)
 
 	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {

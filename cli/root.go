@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 var (
@@ -25,7 +27,7 @@ func NewRootCmd() *cobra.Command {
 		Short: "Lightweight AWS CLI for kumo",
 	}
 
-	cmd.PersistentFlags().StringVar(&endpointURL, "endpoint-url", "http://localhost:4566", "kumo endpoint URL")
+	cmd.PersistentFlags().StringVar(&endpointURL, "endpoint-url", service.BaseURL(), "kumo endpoint URL (default follows KUMO_HOST / KUMO_PORT)")
 	cmd.PersistentFlags().StringVar(&region, "region", "ap-northeast-1", "AWS region")
 	cmd.PersistentFlags().StringVar(&queryFlag, "query", "", "JMESPath query (limited support)")
 	cmd.PersistentFlags().StringVar(&outputFormat, "output", "", "Output format (json|text)")

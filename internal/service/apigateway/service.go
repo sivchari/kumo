@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
-	"github.com/sivchari/kumo/internal/service/execapi"
 )
 
 // Compile-time check that Service implements io.Closer.
@@ -19,10 +18,7 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	svc := New(NewMemoryStorage(opts...))
-	svc.baseURL = execapi.ResolveBaseURL()
-
-	service.Register(svc)
+	service.Register(New(NewMemoryStorage(opts...)))
 }
 
 // Service implements the API Gateway service.

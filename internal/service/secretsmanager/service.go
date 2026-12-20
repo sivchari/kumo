@@ -8,8 +8,6 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-const defaultBaseURL = "http://localhost:4566"
-
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
@@ -19,7 +17,7 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	service.Register(New(NewMemoryStorage(defaultBaseURL, opts...), defaultBaseURL))
+	service.Register(New(NewMemoryStorage("", opts...), ""))
 }
 
 // Service implements the Secrets Manager service.

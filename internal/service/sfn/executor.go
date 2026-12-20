@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // stateMachineDefinition represents a parsed Step Functions state machine definition.
@@ -224,6 +225,8 @@ func executionErrorCause(err error) string {
 
 // executionEngine executes a state machine definition.
 type executionEngine struct {
+	// baseURL overrides the server's own address for self-calls; empty means
+	// follow service.BaseURL at call time.
 	baseURL string
 	client  *http.Client
 
@@ -250,6 +253,15 @@ type executionEngine struct {
 	// starter since it is storage bookkeeping, not a real AWS call. Nil for
 	// engines built via newExecutionEngine in tests that never exercise it.
 	mapRuns mapRunTracker
+}
+
+// selfURL returns the endpoint used for calls back into kumo's own services.
+func (e *executionEngine) selfURL() string {
+	if e.baseURL != "" {
+		return e.baseURL
+	}
+
+	return service.BaseURL()
 }
 
 // newExecutionEngine creates a new execution engine.
@@ -674,7 +686,7 @@ func (e *executionEngine) executeSQSSendMessage(ctx context.Context, params map[
 		return "", fmt.Errorf("sqs sendMessage: marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.baseURL+"/", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.selfURL()+"/", bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("sqs sendMessage: create request: %w", err)
 	}
@@ -805,7 +817,7 @@ func (e *executionEngine) executeLambdaFunctionTask(ctx context.Context, name, r
 // callLambda performs the HTTP call to invoke a Lambda function and returns
 // the raw response body.
 func (e *executionEngine) callLambda(ctx context.Context, functionName string, payload []byte) ([]byte, error) {
-	invokeURL := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", e.baseURL, functionName)
+	invokeURL := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", e.selfURL(), functionName)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, invokeURL, bytes.NewReader(payload))
 	if err != nil {

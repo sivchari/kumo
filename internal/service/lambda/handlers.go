@@ -108,7 +108,7 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 		Configuration: functionToConfiguration(fn),
 		Code: &FunctionCodeLocation{
 			RepositoryType: "S3",
-			Location:       s.baseURL + "/lambda-code/" + fn.FunctionName,
+			Location:       s.BaseURL() + "/lambda-code/" + fn.FunctionName,
 		},
 		Tags: tags,
 	}

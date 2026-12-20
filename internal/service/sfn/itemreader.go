@@ -147,7 +147,7 @@ func readItemsFromS3ListObjectsV2(ctx context.Context, e *executionEngine, param
 // path-style addressing S3 itself registers its routes under
 // (GET /{bucket}/{key}).
 func (e *executionEngine) getS3Object(ctx context.Context, bucket, key string) ([]byte, error) {
-	url := fmt.Sprintf("%s/%s/%s", e.baseURL, bucket, key)
+	url := fmt.Sprintf("%s/%s/%s", e.selfURL(), bucket, key)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
@@ -233,7 +233,7 @@ func (e *executionEngine) getS3ListObjectsV2Page(ctx context.Context, bucket, pr
 		q.Set("continuation-token", continuationToken)
 	}
 
-	reqURL := fmt.Sprintf("%s/%s?%s", e.baseURL, bucket, q.Encode())
+	reqURL := fmt.Sprintf("%s/%s?%s", e.selfURL(), bucket, q.Encode())
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, http.NoBody)
 	if err != nil {

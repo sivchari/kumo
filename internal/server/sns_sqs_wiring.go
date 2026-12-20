@@ -64,7 +64,7 @@ func wireSNStoSQS(registry *service.Registry) {
 
 	snsStorage.SetSQSPublisher(&snsToSQSPublisher{
 		storage: sqsTyped.Storage(),
-		baseURL: sqsTyped.BaseURL(),
+		baseURL: sqsTyped.BaseURL,
 	})
 }
 
@@ -75,7 +75,7 @@ func wireSNStoSQS(registry *service.Registry) {
 // SQS endpoint.
 type snsToSQSPublisher struct {
 	storage sqs.Storage
-	baseURL string
+	baseURL func() string
 }
 
 // PublishToSQS hands a single message to the SQS storage layer. The
@@ -121,7 +121,7 @@ func (p *snsToSQSPublisher) endpointToQueueURL(endpoint string) string {
 	account := parts[4]
 	name := parts[5]
 
-	return p.baseURL + "/" + account + "/" + name
+	return p.baseURL() + "/" + account + "/" + name
 }
 
 // wireS3toSQS connects the S3 service to the SQS service so that
@@ -154,7 +154,7 @@ func wireS3toSQS(registry *service.Registry) {
 
 	s3Typed.SetSQSPublisher(&s3ToSQSPublisher{
 		storage: sqsTyped.Storage(),
-		baseURL: sqsTyped.BaseURL(),
+		baseURL: sqsTyped.BaseURL,
 	})
 }
 
@@ -164,7 +164,7 @@ func wireS3toSQS(registry *service.Registry) {
 // keys queues by, and sends the message.
 type s3ToSQSPublisher struct {
 	storage sqs.Storage
-	baseURL string
+	baseURL func() string
 }
 
 // PublishToSQS delivers an S3 event notification message to an SQS
@@ -198,7 +198,7 @@ func (p *s3ToSQSPublisher) arnToQueueURL(arn string) string {
 	account := parts[4]
 	name := parts[5]
 
-	return p.baseURL + "/" + account + "/" + name
+	return p.baseURL() + "/" + account + "/" + name
 }
 
 // wireS3toLambda connects the S3 service to the Lambda service so that
@@ -224,12 +224,11 @@ func wireS3toLambda(registry *service.Registry) {
 		return
 	}
 
-	lambdaTyped, ok := lambdaSvc.(*lambda.Service)
-	if !ok {
+	if _, ok := lambdaSvc.(*lambda.Service); !ok {
 		return
 	}
 
-	s3Typed.SetLambdaInvoker(newLambdaAsyncInvoker(lambdaTyped.BaseURL()))
+	s3Typed.SetLambdaInvoker(newLambdaAsyncInvoker())
 }
 
 // wireSNStoLambda connects the SNS service to the Lambda service so that
@@ -254,8 +253,7 @@ func wireSNStoLambda(registry *service.Registry) {
 		return
 	}
 
-	lambdaTyped, ok := lambdaSvc.(*lambda.Service)
-	if !ok {
+	if _, ok := lambdaSvc.(*lambda.Service); !ok {
 		return
 	}
 
@@ -264,7 +262,7 @@ func wireSNStoLambda(registry *service.Registry) {
 		return
 	}
 
-	snsStorage.SetLambdaInvoker(newLambdaAsyncInvoker(lambdaTyped.BaseURL()))
+	snsStorage.SetLambdaInvoker(newLambdaAsyncInvoker())
 }
 
 // lambdaAsyncInvoker adapts the Lambda service's HTTP invoke endpoint to
@@ -273,15 +271,24 @@ func wireSNStoLambda(registry *service.Registry) {
 // invocation-type header so the request rides Lambda's async dispatch
 // queue instead of blocking for a response.
 type lambdaAsyncInvoker struct {
+	// baseURL overrides the server's own address; empty means follow
+	// service.BaseURL at call time.
 	baseURL    string
 	httpClient *http.Client
 }
 
-func newLambdaAsyncInvoker(baseURL string) *lambdaAsyncInvoker {
+func newLambdaAsyncInvoker() *lambdaAsyncInvoker {
 	return &lambdaAsyncInvoker{
-		baseURL:    baseURL,
 		httpClient: &http.Client{Timeout: 5 * time.Second},
 	}
+}
+
+func (inv *lambdaAsyncInvoker) selfURL() string {
+	if inv.baseURL != "" {
+		return inv.baseURL
+	}
+
+	return service.BaseURL()
 }
 
 // InvokeAsync invokes the Lambda function identified by functionArn,
@@ -289,7 +296,7 @@ func newLambdaAsyncInvoker(baseURL string) *lambdaAsyncInvoker {
 func (inv *lambdaAsyncInvoker) InvokeAsync(ctx context.Context, functionArn string, payload []byte) error {
 	functionName := lambdaFunctionNameFromArn(functionArn)
 
-	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", inv.baseURL, functionName)
+	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", inv.selfURL(), functionName)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
