@@ -1644,3 +1644,312 @@ func TestKMS_MultiRegionKey(t *testing.T) {
 		t.Errorf("Plaintext = %q, want %q", decrypted.Plaintext, "multi-Region")
 	}
 }
+
+func TestKMS_EncryptionContext(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Encryption context")})
+	plaintext := []byte("bound to a context")
+	bound := map[string]string{"purpose": "test", "tenant": "a"}
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: plaintext, EncryptionContext: bound})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The same context decrypts, regardless of map order.
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{
+		CiphertextBlob:    encrypted.CiphertextBlob,
+		EncryptionContext: map[string]string{"tenant": "a", "purpose": "test"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(decrypted.Plaintext, plaintext) {
+		t.Errorf("plaintext = %q, want %q", decrypted.Plaintext, plaintext)
+	}
+
+	cases := map[string]map[string]string{
+		"different_value": {"purpose": "test", "tenant": "b"},
+		"different_key":   {"purpose": "test", "owner": "a"},
+		"missing":         nil,
+		"subset":          {"purpose": "test"},
+		"extra_key":       {"purpose": "test", "tenant": "a", "extra": "x"},
+		"case_differs":    {"Purpose": "test", "tenant": "a"},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases)+1)
+
+	for name, encryptionContext := range cases {
+		_, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: encrypted.CiphertextBlob, EncryptionContext: encryptionContext})
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	// A ciphertext made without a context rejects one at decrypt time.
+	plain, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: plaintext})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: plain.CiphertextBlob, EncryptionContext: bound})
+	if err == nil {
+		t.Fatal("unexpected_context: expected an error")
+	}
+
+	outcomes["unexpected_context"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	// An empty context is the same as none.
+	if _, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: plain.CiphertextBlob, EncryptionContext: map[string]string{}}); err != nil {
+		t.Errorf("empty context: %v", err)
+	}
+}
+
+func TestKMS_EncryptionContextInvalid(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Invalid encryption context")})
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome, 3)
+
+	_, err = client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data"), EncryptionContext: map[string]string{"k": ""}})
+	if err == nil {
+		t.Fatal("encrypt_empty_value: expected an error")
+	}
+
+	outcomes["encrypt_empty_value"] = kmsErrorOf(t, err)
+
+	_, err = client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("data"), EncryptionContext: map[string]string{"": "v"}})
+	if err == nil {
+		t.Fatal("encrypt_empty_key: expected an error")
+	}
+
+	outcomes["encrypt_empty_key"] = kmsErrorOf(t, err)
+
+	_, err = client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: encrypted.CiphertextBlob, EncryptionContext: map[string]string{"k": ""}})
+	if err == nil {
+		t.Fatal("decrypt_empty_value: expected an error")
+	}
+
+	outcomes["decrypt_empty_value"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+func TestKMS_ReEncryptEncryptionContext(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	source := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt context source")})
+	destination := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("ReEncrypt context destination")})
+	plaintext := []byte("re-encrypt with contexts")
+	sourceContext := map[string]string{"stage": "source"}
+	destinationContext := map[string]string{"stage": "destination"}
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(source), Plaintext: plaintext, EncryptionContext: sourceContext})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome, 4)
+
+	// The source context must match the one used at encryption time.
+	for name, encryptionContext := range map[string]map[string]string{
+		"source_context_wrong":   destinationContext,
+		"source_context_missing": nil,
+	} {
+		_, err := client.ReEncrypt(ctx, &kms.ReEncryptInput{
+			CiphertextBlob:          encrypted.CiphertextBlob,
+			SourceEncryptionContext: encryptionContext,
+			DestinationKeyId:        aws.String(destination),
+		})
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	reEncrypted, err := client.ReEncrypt(ctx, &kms.ReEncryptInput{
+		CiphertextBlob:               encrypted.CiphertextBlob,
+		SourceEncryptionContext:      sourceContext,
+		DestinationKeyId:             aws.String(destination),
+		DestinationEncryptionContext: destinationContext,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The new ciphertext is bound to the destination context only.
+	for name, encryptionContext := range map[string]map[string]string{
+		"destination_decrypt_with_source_context": sourceContext,
+		"destination_decrypt_without_context":     nil,
+	} {
+		_, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: reEncrypted.CiphertextBlob, EncryptionContext: encryptionContext})
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: reEncrypted.CiphertextBlob, EncryptionContext: destinationContext})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(decrypted.Plaintext, plaintext) {
+		t.Errorf("plaintext = %q, want %q", decrypted.Plaintext, plaintext)
+	}
+
+	// A context can be dropped by omitting the destination context.
+	dropped, err := client.ReEncrypt(ctx, &kms.ReEncryptInput{
+		CiphertextBlob:          encrypted.CiphertextBlob,
+		SourceEncryptionContext: sourceContext,
+		DestinationKeyId:        aws.String(destination),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: dropped.CiphertextBlob}); err != nil {
+		t.Errorf("decrypt without context: %v", err)
+	}
+}
+
+func TestKMS_GenerateDataKeyEncryptionContext(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Data key context")})
+	bound := map[string]string{"purpose": "data-key"}
+	wrong := map[string]string{"purpose": "other"}
+
+	dataKey, err := client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{
+		KeyId:             aws.String(keyID),
+		KeySpec:           types.DataKeySpecAes256,
+		EncryptionContext: bound,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	withoutPlaintext, err := client.GenerateDataKeyWithoutPlaintext(ctx, &kms.GenerateDataKeyWithoutPlaintextInput{
+		KeyId:             aws.String(keyID),
+		KeySpec:           types.DataKeySpecAes256,
+		EncryptionContext: bound,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: dataKey.CiphertextBlob, EncryptionContext: bound})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(decrypted.Plaintext, dataKey.Plaintext) {
+		t.Error("decrypted data key differs from the generated plaintext")
+	}
+
+	if _, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: withoutPlaintext.CiphertextBlob, EncryptionContext: bound}); err != nil {
+		t.Errorf("decrypt data key without plaintext: %v", err)
+	}
+
+	cases := map[string]*kms.DecryptInput{
+		"data_key_wrong_context":                     {CiphertextBlob: dataKey.CiphertextBlob, EncryptionContext: wrong},
+		"data_key_missing_context":                   {CiphertextBlob: dataKey.CiphertextBlob},
+		"data_key_without_plaintext_wrong_context":   {CiphertextBlob: withoutPlaintext.CiphertextBlob, EncryptionContext: wrong},
+		"data_key_without_plaintext_missing_context": {CiphertextBlob: withoutPlaintext.CiphertextBlob},
+	}
+	outcomes := make(map[string]*kmsErrorOutcome, len(cases))
+
+	for name, input := range cases {
+		_, err := client.Decrypt(ctx, input)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+func TestKMS_EncryptionContextUnsupportedAlgorithm(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	rsaKey := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Context on asymmetric key"),
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+	symmetric := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Context destination")})
+	encryptionContext := map[string]string{"k": "v"}
+
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(symmetric), Plaintext: []byte("data")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome, 4)
+
+	record := func(name string, err error) {
+		t.Helper()
+
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	_, err = client.Encrypt(ctx, &kms.EncryptInput{
+		KeyId:               aws.String(rsaKey),
+		Plaintext:           []byte("data"),
+		EncryptionAlgorithm: types.EncryptionAlgorithmSpecRsaesOaepSha256,
+		EncryptionContext:   encryptionContext,
+	})
+	record("encrypt", err)
+
+	_, err = client.Decrypt(ctx, &kms.DecryptInput{
+		CiphertextBlob:      encrypted.CiphertextBlob,
+		KeyId:               aws.String(rsaKey),
+		EncryptionAlgorithm: types.EncryptionAlgorithmSpecRsaesOaepSha256,
+		EncryptionContext:   encryptionContext,
+	})
+	record("decrypt", err)
+
+	_, err = client.ReEncrypt(ctx, &kms.ReEncryptInput{
+		CiphertextBlob:            encrypted.CiphertextBlob,
+		DestinationKeyId:          aws.String(symmetric),
+		SourceEncryptionAlgorithm: types.EncryptionAlgorithmSpecRsaesOaepSha256,
+		SourceEncryptionContext:   encryptionContext,
+	})
+	record("reencrypt_source", err)
+
+	_, err = client.ReEncrypt(ctx, &kms.ReEncryptInput{
+		CiphertextBlob:                 encrypted.CiphertextBlob,
+		DestinationKeyId:               aws.String(rsaKey),
+		DestinationEncryptionAlgorithm: types.EncryptionAlgorithmSpecRsaesOaepSha256,
+		DestinationEncryptionContext:   encryptionContext,
+	})
+	record("reencrypt_destination", err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}

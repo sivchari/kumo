@@ -224,6 +224,12 @@ func (s *Service) Encrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := rejectContextForAlgorithm(req.EncryptionAlgorithm, req.EncryptionContext); err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
 	ciphertext, err := s.storage.Encrypt(r.Context(), req.KeyID, req.Plaintext, req.EncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
@@ -244,6 +250,12 @@ func (s *Service) Encrypt(w http.ResponseWriter, r *http.Request) {
 func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 	var req DecryptRequest
 	if !decodeKMSRequest(w, r, &req) {
+		return
+	}
+
+	if err := rejectContextForAlgorithm(req.EncryptionAlgorithm, req.EncryptionContext); err != nil {
+		handleKMSError(w, err)
+
 		return
 	}
 
@@ -797,7 +809,7 @@ func (s *Service) GenerateDataKeyWithoutPlaintext(w http.ResponseWriter, r *http
 		numberOfBytes = *req.NumberOfBytes
 	}
 
-	ciphertext, key, err := s.storage.GenerateDataKeyWithoutPlaintext(r.Context(), req.KeyID, req.KeySpec, numberOfBytes)
+	ciphertext, key, err := s.storage.GenerateDataKeyWithoutPlaintext(r.Context(), req.KeyID, req.KeySpec, numberOfBytes, req.EncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
 
@@ -926,8 +938,20 @@ func (s *Service) UpdateAlias(w http.ResponseWriter, r *http.Request) {
 	writeKMSResponse(w, &UpdateAliasResponse{})
 }
 
+// rejectContextForAlgorithm fails with InvalidKeyUsageException when a
+// non-empty encryption context accompanies an algorithm other than
+// SYMMETRIC_DEFAULT, the only one that supports encryption contexts. AWS
+// documents the restriction but not the error, so this follows aws-emulator.
+func rejectContextForAlgorithm(algorithm string, encryptionContext map[string]string) error {
+	if len(encryptionContext) == 0 || algorithm == "" || algorithm == string(EncryptionAlgorithmSymmetricDefault) {
+		return nil
+	}
+
+	return &ServiceError{Code: errInvalidKeyUsage, Message: "Algorithm " + algorithm + " does not support an encryption context."}
+}
+
 // ReEncrypt handles the ReEncrypt API.
-// Encryption contexts and algorithms are accepted but not enforced, matching Encrypt and Decrypt.
+// Algorithms are accepted but not enforced, except that an encryption context requires SYMMETRIC_DEFAULT.
 func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
 	var req ReEncryptRequest
 	if !decodeKMSRequest(w, r, &req) {
@@ -946,7 +970,21 @@ func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ciphertext, source, destination, err := s.storage.ReEncrypt(r.Context(), req.CiphertextBlob, req.SourceKeyID, req.DestinationKeyID)
+	for _, check := range []struct {
+		algorithm         string
+		encryptionContext map[string]string
+	}{
+		{req.SourceEncryptionAlgorithm, req.SourceEncryptionContext},
+		{req.DestinationEncryptionAlgorithm, req.DestinationEncryptionContext},
+	} {
+		if err := rejectContextForAlgorithm(check.algorithm, check.encryptionContext); err != nil {
+			handleKMSError(w, err)
+
+			return
+		}
+	}
+
+	ciphertext, source, destination, err := s.storage.ReEncrypt(r.Context(), req.CiphertextBlob, req.SourceKeyID, req.DestinationKeyID, req.SourceEncryptionContext, req.DestinationEncryptionContext)
 	if err != nil {
 		handleKMSError(w, err)
 
