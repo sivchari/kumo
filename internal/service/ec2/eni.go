@@ -339,16 +339,16 @@ func (m *MemoryStorage) DescribeNetworkInterfaces(_ context.Context, ids []strin
 // networkInterfaceFilters are the DescribeNetworkInterfaces filters kumo
 // evaluates, each mapped to the values an interface holds for it.
 var networkInterfaceFilters = map[string]func(*NetworkInterface) []string{
-	"network-interface-id": func(n *NetworkInterface) []string { return []string{n.NetworkInterfaceID} },
-	"subnet-id":            func(n *NetworkInterface) []string { return []string{n.SubnetID} },
-	filterNameVPCID:        func(n *NetworkInterface) []string { return []string{n.VpcID} },
-	"availability-zone":    func(n *NetworkInterface) []string { return []string{n.AvailabilityZone} },
-	filterNameDescription:  func(n *NetworkInterface) []string { return []string{n.Description} },
-	filterNameOwnerID:      func(n *NetworkInterface) []string { return []string{n.OwnerID} },
-	"status":               func(n *NetworkInterface) []string { return []string{n.Status} },
-	"mac-address":          func(n *NetworkInterface) []string { return []string{n.MacAddress} },
-	"interface-type":       func(n *NetworkInterface) []string { return []string{n.InterfaceType} },
-	"private-ip-address":   func(n *NetworkInterface) []string { return []string{n.PrivateIPAddress} },
+	"network-interface-id":     func(n *NetworkInterface) []string { return []string{n.NetworkInterfaceID} },
+	"subnet-id":                func(n *NetworkInterface) []string { return []string{n.SubnetID} },
+	filterNameVPCID:            func(n *NetworkInterface) []string { return []string{n.VpcID} },
+	filterNameAvailabilityZone: func(n *NetworkInterface) []string { return []string{n.AvailabilityZone} },
+	filterNameDescription:      func(n *NetworkInterface) []string { return []string{n.Description} },
+	filterNameOwnerID:          func(n *NetworkInterface) []string { return []string{n.OwnerID} },
+	filterNameStatus:           func(n *NetworkInterface) []string { return []string{n.Status} },
+	"mac-address":              func(n *NetworkInterface) []string { return []string{n.MacAddress} },
+	"interface-type":           func(n *NetworkInterface) []string { return []string{n.InterfaceType} },
+	"private-ip-address":       func(n *NetworkInterface) []string { return []string{n.PrivateIPAddress} },
 	"addresses.private-ip-address": func(n *NetworkInterface) []string {
 		return []string{n.PrivateIPAddress}
 	},
@@ -437,13 +437,21 @@ func tagFilterValues(tags []Tag, name string) []string {
 		return tagValues(tags, key)
 	}
 
-	if name == "tag-key" {
+	switch name {
+	case "tag-key":
 		keys := make([]string, 0, len(tags))
 		for _, t := range tags {
 			keys = append(keys, t.Key)
 		}
 
 		return keys
+	case "tag-value":
+		values := make([]string, 0, len(tags))
+		for _, t := range tags {
+			values = append(values, t.Value)
+		}
+
+		return values
 	}
 
 	return nil

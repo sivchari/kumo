@@ -180,7 +180,7 @@ func (s *Service) DescribeSecurityGroupRules(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	page, err := parsePageRequest(r.Form, minSecurityGroupRulesMaxResults)
+	page, err := parsePageRequest(r.Form, minSecurityGroupRulesMaxResults, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 

@@ -1266,18 +1266,6 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"DetachInternetGateway":    s.DetachInternetGateway,
 		"DeleteInternetGateway":    s.DeleteInternetGateway,
 		"DescribeInternetGateways": s.DescribeInternetGateways,
-		// Network interface operations
-		"CreateNetworkInterface":    s.CreateNetworkInterface,
-		"DeleteNetworkInterface":    s.DeleteNetworkInterface,
-		"DescribeNetworkInterfaces": s.DescribeNetworkInterfaces,
-		// Elastic IP address operations
-		"AllocateAddress":     s.AllocateAddress,
-		"ReleaseAddress":      s.ReleaseAddress,
-		"AssociateAddress":    s.AssociateAddress,
-		"DisassociateAddress": s.DisassociateAddress,
-		"DescribeAddresses":   s.DescribeAddresses,
-
-		"DescribeAddressesAttribute": s.DescribeAddressesAttribute,
 		// Route table operations
 		"CreateRouteTable":    s.CreateRouteTable,
 		"CreateRoute":         s.CreateRoute,
@@ -1301,7 +1289,7 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"DescribeImages": s.DescribeImages,
 	}
 
-	return handlers[action]
+	return s.allHandlers(handlers)[action]
 }
 
 // convertToXMLInstance converts an Instance to XMLInstance.
@@ -1312,16 +1300,41 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 	}
 
 	return XMLInstance{
-		InstanceID:       inst.InstanceID,
-		ImageID:          inst.ImageID,
-		InstanceType:     inst.InstanceType,
-		InstanceState:    XMLInstanceState{Code: inst.State.Code, Name: inst.State.Name},
-		PrivateIPAddress: inst.PrivateIPAddress,
-		IPAddress:        inst.PublicIPAddress,
-		KeyName:          inst.KeyName,
-		LaunchTime:       inst.LaunchTime.Format("2006-01-02T15:04:05.000Z"),
-		GroupSet:         XMLGroupSet{Items: groupSet},
+		InstanceID:         inst.InstanceID,
+		ImageID:            inst.ImageID,
+		InstanceType:       inst.InstanceType,
+		InstanceState:      XMLInstanceState{Code: inst.State.Code, Name: inst.State.Name},
+		PrivateIPAddress:   inst.PrivateIPAddress,
+		IPAddress:          inst.PublicIPAddress,
+		KeyName:            inst.KeyName,
+		LaunchTime:         inst.LaunchTime.Format("2006-01-02T15:04:05.000Z"),
+		Placement:          XMLPlacement{AvailabilityZone: inst.AvailabilityZone},
+		GroupSet:           XMLGroupSet{Items: groupSet},
+		BlockDeviceMapping: convertToXMLBlockDevices(inst.BlockDeviceMappings),
 	}
+}
+
+// convertToXMLBlockDevices converts the volumes attached to an instance to
+// their wire form, or nil when none is attached.
+func convertToXMLBlockDevices(mappings []InstanceBlockDeviceMapping) *XMLInstanceBlockDeviceSet {
+	if len(mappings) == 0 {
+		return nil
+	}
+
+	items := make([]XMLInstanceBlockDevice, 0, len(mappings))
+	for _, bdm := range mappings {
+		items = append(items, XMLInstanceBlockDevice{
+			DeviceName: bdm.DeviceName,
+			Ebs: XMLInstanceEbsDevice{
+				VolumeID:            bdm.VolumeID,
+				Status:              bdm.Status,
+				AttachTime:          formatEC2Time(bdm.AttachTime),
+				DeleteOnTermination: bdm.DeleteOnTermination,
+			},
+		})
+	}
+
+	return &XMLInstanceBlockDeviceSet{Items: items}
 }
 
 // convertToXMLInstanceStateChangeSet converts instance state changes to XML format.

@@ -230,7 +230,7 @@ var imageFilterNames = []string{
 	"kernel-id",
 	"manifest-location",
 	"name",
-	"owner-alias",
+	filterNameOwnerAlias,
 	filterNameOwnerID,
 	"platform",
 	"product-code",
@@ -284,7 +284,7 @@ var imageFilterGetters = map[string]func(img *imageInfo) []string{
 	"is-public":                                  constant(valueTrue),
 	"manifest-location":                          one((*imageInfo).manifestLocation),
 	"name":                                       one(func(img *imageInfo) string { return img.Name }),
-	"owner-alias": func(img *imageInfo) []string {
+	filterNameOwnerAlias: func(img *imageInfo) []string {
 		if img.OwnerAlias == "" {
 			return nil
 		}

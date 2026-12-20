@@ -52,6 +52,7 @@ func (i *Instance) clone() *Instance {
 
 	out.SecurityGroups = slices.Clone(i.SecurityGroups)
 	out.Tags = slices.Clone(i.Tags)
+	out.BlockDeviceMappings = slices.Clone(i.BlockDeviceMappings)
 
 	return &out
 }
