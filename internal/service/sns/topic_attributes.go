@@ -283,7 +283,9 @@ func buildTopicAttributeView(topic *Topic, counts SubscriptionCounts) map[string
 	attrs["TopicArn"] = topic.ARN
 	attrs["SubscriptionsConfirmed"] = strconv.Itoa(counts.Confirmed)
 	attrs["SubscriptionsPending"] = strconv.Itoa(counts.Pending)
-	attrs["SubscriptionsDeleted"] = strconv.Itoa(counts.Deleted)
+	// SubscriptionsDeleted counts deletions still in flight in AWS, so it is 0
+	// once an unsubscribe has completed, which is always the case here.
+	attrs["SubscriptionsDeleted"] = "0"
 
 	if topic.DisplayName != "" {
 		attrs["DisplayName"] = topic.DisplayName

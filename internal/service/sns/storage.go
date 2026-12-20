@@ -600,30 +600,27 @@ func (m *MemoryStorage) Unsubscribe(_ context.Context, subscriptionARN string) e
 	return nil
 }
 
-// removeSubscriptionLocked drops the subscription from the storage and counts
-// it as deleted on its topic. The caller must hold the write lock.
+// removeSubscriptionLocked drops the subscription from the storage and from its
+// topic. The caller must hold the write lock.
 func (m *MemoryStorage) removeSubscriptionLocked(subscription *Subscription) {
 	if topic, exists := m.Topics[subscription.TopicARN]; exists {
 		delete(topic.Subscriptions, subscription.ARN)
-
-		topic.SubscriptionsDeleted++
 	}
 
 	delete(m.Subscriptions, subscription.ARN)
 }
 
 // SubscriptionCounts counts the confirmed and pending subscriptions the topic
-// holds, and the ones deleted from it.
+// holds.
 func (m *MemoryStorage) SubscriptionCounts(_ context.Context, topicARN string) (SubscriptionCounts, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	topic, exists := m.Topics[topicARN]
-	if !exists {
+	if _, exists := m.Topics[topicARN]; !exists {
 		return SubscriptionCounts{}, &TopicError{Code: errNotFound, Message: "Topic does not exist: " + topicARN}
 	}
 
-	counts := SubscriptionCounts{Deleted: topic.SubscriptionsDeleted}
+	var counts SubscriptionCounts
 
 	for _, subscription := range m.Subscriptions {
 		if subscription.TopicARN != topicARN {

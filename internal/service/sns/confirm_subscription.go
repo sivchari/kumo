@@ -118,7 +118,6 @@ func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token s
 
 		m.Subscriptions[subscriptionARN] = subscription
 		topic.Subscriptions[subscriptionARN] = subscription
-		topic.SubscriptionsDeleted = max(topic.SubscriptionsDeleted-1, 0)
 	}
 
 	if authenticateOnUnsubscribe && !subscription.ConfirmationWasAuthenticated {

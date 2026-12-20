@@ -20,18 +20,13 @@ type Topic struct {
 
 	// LastSequence counts the FIFO messages published with a sequence number.
 	LastSequence uint64
-
-	// SubscriptionsDeleted counts the subscriptions removed from the topic and
-	// not restored since; GetTopicAttributes reports it.
-	SubscriptionsDeleted int
 }
 
-// SubscriptionCounts is the census of a topic's subscriptions that
+// SubscriptionCounts is the census of a topic's live subscriptions that
 // GetTopicAttributes reports.
 type SubscriptionCounts struct {
 	Confirmed int
 	Pending   int
-	Deleted   int
 }
 
 // Subscription represents an SNS subscription.
