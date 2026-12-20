@@ -59,8 +59,11 @@ func (e *QueueError) Error() string {
 	return fmt.Sprintf("%s: %s", e.Code, e.Message)
 }
 
-// Attribute value for boolean true.
-const attrValueTrue = "true"
+// Attribute values for booleans.
+const (
+	attrValueTrue  = "true"
+	attrValueFalse = "false"
+)
 
 // Common error codes shared across QueueError instances.
 const (
@@ -293,7 +296,22 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := validateCreateQueue(name, attributes); err != nil {
+	if !isValidQueueName(name) {
+		return nil, &QueueError{
+			Code:    errCodeInvalidParameterValue,
+			Message: "Queue name contains invalid characters",
+		}
+	}
+
+	isFifo := strings.HasSuffix(name, ".fifo")
+	if attributes[queueAttrFifoQueue] == attrValueTrue && !isFifo {
+		return nil, &QueueError{
+			Code:    errCodeInvalidParameterValue,
+			Message: "The queue name must end with .fifo for FIFO queues",
+		}
+	}
+
+	if err := validateQueueAttributes(attributes, true, isFifo); err != nil {
 		return nil, err
 	}
 
@@ -303,32 +321,13 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 		return qd.Queue, nil
 	}
 
-	isFifo := strings.HasSuffix(name, ".fifo")
-	if attributes["FifoQueue"] == attrValueTrue && !isFifo {
-		return nil, &QueueError{
-			Code:    errCodeInvalidParameterValue,
-			Message: "The queue name must end with .fifo for FIFO queues",
-		}
-	}
-
-	now := time.Now()
-	queue := &Queue{
-		Name:                      name,
-		URL:                       queueURL,
-		ARN:                       fmt.Sprintf("arn:aws:sqs:us-east-1:%s:%s", service.AccountID(), name),
-		Tags:                      maps.Clone(tags),
-		CreatedTimestamp:          now,
-		LastModifiedTimestamp:     now,
-		VisibilityTimeout:         30,
-		MessageRetentionPeriod:    345600,
-		DelaySeconds:              0,
-		MaxMessageSize:            262144,
-		ReceiveWaitTimeSeconds:    0,
-		FifoQueue:                 isFifo,
-		ContentBasedDeduplication: attributes["ContentBasedDeduplication"] == attrValueTrue,
-	}
+	queue := newQueue(name, queueURL, tags, isFifo, time.Now())
 
 	applyQueueAttributes(queue, attributes)
+
+	if err := validateAttributeCombination(queue); err != nil {
+		return nil, err
+	}
 
 	qd := &QueueData{
 		Queue:    queue,
@@ -348,16 +347,27 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 	return queue, nil
 }
 
-// validateCreateQueue checks the queue name and attributes of a CreateQueue call.
-func validateCreateQueue(name string, attributes map[string]string) error {
-	if !isValidQueueName(name) {
-		return &QueueError{
-			Code:    errCodeInvalidParameterValue,
-			Message: "Queue name contains invalid characters",
-		}
+// newQueue returns a queue carrying the documented default of every attribute.
+func newQueue(name, queueURL string, tags map[string]string, isFifo bool, now time.Time) *Queue {
+	queue := &Queue{
+		Name:                   name,
+		URL:                    queueURL,
+		ARN:                    fmt.Sprintf("arn:aws:sqs:us-east-1:%s:%s", service.AccountID(), name),
+		Tags:                   maps.Clone(tags),
+		CreatedTimestamp:       now,
+		LastModifiedTimestamp:  now,
+		VisibilityTimeout:      defaultVisibilityTimeout,
+		MessageRetentionPeriod: defaultMessageRetentionPeriod,
+		MaxMessageSize:         defaultMaximumMessageSize,
+		FifoQueue:              isFifo,
 	}
 
-	return validateQueueAttributes(attributes)
+	if isFifo {
+		queue.DeduplicationScope = deduplicationScopeQueue
+		queue.FifoThroughputLimit = throughputLimitPerQueue
+	}
+
+	return queue
 }
 
 func isValidQueueName(name string) bool {
@@ -1040,34 +1050,18 @@ func (s *MemoryStorage) GetQueueAttributes(_ context.Context, queueURL string, a
 		return nil, err
 	}
 
+	if err := validateAttributeNames(attributeNames); err != nil {
+		return nil, err
+	}
+
 	visible, delayed := qd.messageCounts(time.Now())
 
-	q := qd.Queue
-	allAttrs := map[string]string{
-		"QueueArn":                              q.ARN,
-		"CreatedTimestamp":                      fmt.Sprintf("%d", q.CreatedTimestamp.Unix()),
-		"LastModifiedTimestamp":                 fmt.Sprintf("%d", q.LastModifiedTimestamp.Unix()),
-		"VisibilityTimeout":                     fmt.Sprintf("%d", q.VisibilityTimeout),
-		"MessageRetentionPeriod":                fmt.Sprintf("%d", q.MessageRetentionPeriod),
-		"DelaySeconds":                          fmt.Sprintf("%d", q.DelaySeconds),
-		"MaximumMessageSize":                    fmt.Sprintf("%d", q.MaxMessageSize),
-		"ReceiveMessageWaitTimeSeconds":         fmt.Sprintf("%d", q.ReceiveWaitTimeSeconds),
-		"ApproximateNumberOfMessages":           fmt.Sprintf("%d", visible),
-		"ApproximateNumberOfMessagesDelayed":    fmt.Sprintf("%d", delayed),
-		"ApproximateNumberOfMessagesNotVisible": fmt.Sprintf("%d", len(qd.Inflight)),
-		"FifoQueue":                             fmt.Sprintf("%t", q.FifoQueue),
-		"ContentBasedDeduplication":             fmt.Sprintf("%t", q.ContentBasedDeduplication),
-	}
+	allAttrs := qd.Queue.configuredAttributes()
+	allAttrs[queueAttrApproximateNumberOfMessages] = strconv.Itoa(visible)
+	allAttrs[queueAttrApproximateMessagesDelayed] = strconv.Itoa(delayed)
+	allAttrs[queueAttrApproximateMessagesNotVisible] = strconv.Itoa(len(qd.Inflight))
 
-	if q.Policy != "" {
-		allAttrs[attrPolicy] = q.Policy
-	}
-
-	if q.RedrivePolicy != "" {
-		allAttrs["RedrivePolicy"] = q.RedrivePolicy
-	}
-
-	if slices.Contains(attributeNames, "All") {
+	if slices.Contains(attributeNames, queueAttrAll) {
 		return allAttrs, nil
 	}
 
@@ -1092,12 +1086,22 @@ func (s *MemoryStorage) SetQueueAttributes(_ context.Context, queueURL string, a
 		return err
 	}
 
-	if err := validateQueueAttributes(attributes); err != nil {
+	if err := validateQueueAttributes(attributes, false, qd.Queue.FifoQueue); err != nil {
 		return err
 	}
 
-	applyQueueAttributes(qd.Queue, attributes)
-	qd.Queue.LastModifiedTimestamp = time.Now()
+	// The call is applied to a copy so a combination SQS refuses leaves the
+	// queue untouched.
+	updated := *qd.Queue
+
+	applyQueueAttributes(&updated, attributes)
+
+	if err := validateAttributeCombination(&updated); err != nil {
+		return err
+	}
+
+	updated.LastModifiedTimestamp = time.Now()
+	*qd.Queue = updated
 
 	s.saveLocked()
 
@@ -1205,55 +1209,6 @@ func (s *MemoryStorage) RemovePermission(_ context.Context, queueURL, label stri
 	return nil
 }
 
-// validateQueueAttributes rejects attribute values SQS refuses, before any of
-// them is applied, so a failed call leaves the queue unchanged.
-func validateQueueAttributes(attrs map[string]string) error {
-	val, ok := attrs["ReceiveMessageWaitTimeSeconds"]
-	if !ok {
-		return nil
-	}
-
-	wait, err := strconv.Atoi(val)
-	if err != nil || wait < minReceiveWaitSeconds || wait > maxReceiveWaitSeconds {
-		return &QueueError{
-			Code:    errCodeInvalidAttributeValue,
-			Message: fmt.Sprintf("Invalid value for the parameter ReceiveMessageWaitTimeSeconds. Reason: Must be between %d and %d, if provided.", minReceiveWaitSeconds, maxReceiveWaitSeconds),
-		}
-	}
-
-	return nil
-}
-
-func applyQueueAttributes(q *Queue, attrs map[string]string) {
-	for key, val := range attrs {
-		switch key {
-		case "VisibilityTimeout":
-			_, _ = fmt.Sscanf(val, "%d", &q.VisibilityTimeout)
-		case "MessageRetentionPeriod":
-			_, _ = fmt.Sscanf(val, "%d", &q.MessageRetentionPeriod)
-		case "DelaySeconds":
-			_, _ = fmt.Sscanf(val, "%d", &q.DelaySeconds)
-		case "MaximumMessageSize":
-			_, _ = fmt.Sscanf(val, "%d", &q.MaxMessageSize)
-		case "ReceiveMessageWaitTimeSeconds":
-			_, _ = fmt.Sscanf(val, "%d", &q.ReceiveWaitTimeSeconds)
-		case "ContentBasedDeduplication":
-			q.ContentBasedDeduplication = val == "true"
-		case attrPolicy:
-			q.Policy = val
-		case "RedrivePolicy":
-			q.RedrivePolicy = val
-			parseRedrivePolicy(q, val)
-		}
-	}
-}
-
-// redrivePolicy is used for JSON unmarshaling of RedrivePolicy attribute.
-type redrivePolicy struct {
-	DeadLetterTargetArn string      `json:"deadLetterTargetArn"`
-	MaxReceiveCount     json.Number `json:"maxReceiveCount"`
-}
-
 // requeueExpiredMessages moves inflight messages whose visibility timeout has
 // expired back to the message queue. If the queue has a DLQ configured and the
 // message's ReceiveCount has reached MaxReceiveCount, the message is moved to the
@@ -1314,23 +1269,5 @@ func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Mes
 		qd.broadcastLocked()
 
 		return
-	}
-}
-
-func parseRedrivePolicy(q *Queue, val string) {
-	var rp redrivePolicy
-	if err := json.Unmarshal([]byte(val), &rp); err != nil {
-		return
-	}
-
-	q.DeadLetterTargetArn = rp.DeadLetterTargetArn
-
-	if rp.MaxReceiveCount != "" {
-		n, err := rp.MaxReceiveCount.Int64()
-		if err != nil {
-			return
-		}
-
-		q.MaxReceiveCount = int(n)
 	}
 }

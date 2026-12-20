@@ -24,6 +24,22 @@ type Queue struct {
 	RedrivePolicy             string // JSON string: {"deadLetterTargetArn":"...","maxReceiveCount":"N"}
 	MaxReceiveCount           int    // Parsed from RedrivePolicy
 	DeadLetterTargetArn       string // Parsed from RedrivePolicy
+	RedriveAllowPolicy        string // JSON string: {"redrivePermission":"..."}
+
+	// KmsMasterKeyID is the SSE-KMS key the queue is encrypted with. Empty means
+	// the queue is not on SSE-KMS.
+	KmsMasterKeyID string
+	// KmsDataKeyReusePeriodSeconds is zero until a caller sets it, in which case
+	// a queue on SSE-KMS reports the documented default.
+	KmsDataKeyReusePeriodSeconds int
+	// SqsManagedSseDisabled is the inverse of SqsManagedSseEnabled, so a queue
+	// persisted before the attribute existed still reads as SSE-SQS enabled,
+	// which is the default for new queues.
+	SqsManagedSseDisabled bool
+	// DeduplicationScope and FifoThroughputLimit are empty on a queue persisted
+	// before they existed; FIFO queues then report their defaults.
+	DeduplicationScope  string
+	FifoThroughputLimit string
 }
 
 // Message represents an SQS message.

@@ -5,4 +5,11 @@ resource "aws_sqs_queue" "demo" {
   tags = {
     env = "terraform"
   }
+
+  lifecycle {
+    postcondition {
+      condition     = self.sqs_managed_sse_enabled == true
+      error_message = "a new queue must report SSE-SQS as enabled"
+    }
+  }
 }
