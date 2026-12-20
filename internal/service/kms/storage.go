@@ -2,8 +2,6 @@ package kms
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -110,8 +108,8 @@ type Storage interface {
 	Encrypt(ctx context.Context, keyID string, plaintext []byte, encryptionContext map[string]string) ([]byte, error)
 	Decrypt(ctx context.Context, ciphertextBlob []byte, encryptionContext map[string]string, keyID string) ([]byte, string, error)
 	GenerateDataKey(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, []byte, error)
-	GenerateDataKeyWithoutPlaintext(ctx context.Context, keyID string, keySpec string, numberOfBytes int32) ([]byte, *Key, error)
-	ReEncrypt(ctx context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string) ([]byte, *Key, *Key, error)
+	GenerateDataKeyWithoutPlaintext(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, *Key, error)
+	ReEncrypt(ctx context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string, sourceContext, destinationContext map[string]string) ([]byte, *Key, *Key, error)
 
 	// Asymmetric operations.
 	Sign(ctx context.Context, keyID string, message []byte, algorithm SigningAlgorithm, messageType MessageType) ([]byte, *Key, error)
@@ -512,8 +510,12 @@ func (s *MemoryStorage) ScheduleKeyDeletion(_ context.Context, keyID string, pen
 	return key, nil
 }
 
-// Encrypt encrypts plaintext using a key.
-func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byte, _ map[string]string) ([]byte, error) {
+// Encrypt encrypts plaintext using a key, binding the ciphertext to encryptionContext.
+func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byte, encryptionContext map[string]string) ([]byte, error) {
+	if _, err := encodeEncryptionContext(encryptionContext); err != nil {
+		return nil, err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -536,39 +538,16 @@ func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byt
 		}
 	}
 
-	return sealWithKey(key, plaintext)
+	return sealWithKey(key, plaintext, encryptionContext)
 }
 
-// sealWithKey encrypts plaintext with the key's AES-GCM material. The key ID
-// (36-byte UUID) and nonce are prepended so Decrypt can locate the key from the
-// ciphertext alone.
-func sealWithKey(key *Key, plaintext []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key.KeyMaterial)
-	if err != nil {
-		return nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
+// Decrypt decrypts ciphertext, failing with InvalidCiphertextException unless
+// encryptionContext matches the one bound at encryption time.
+func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, encryptionContext map[string]string, requestKeyID string) ([]byte, string, error) {
+	if _, err := encodeEncryptionContext(encryptionContext); err != nil {
+		return nil, "", err
 	}
 
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
-	}
-
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, &ServiceError{Code: errDependencyTimeout, Message: msgEncryptionFailed}
-	}
-
-	ciphertext := gcm.Seal(nil, nonce, plaintext, nil)
-	result := make([]byte, 0, len(key.KeyID)+len(nonce)+len(ciphertext))
-	result = append(result, []byte(key.KeyID)...)
-	result = append(result, nonce...)
-	result = append(result, ciphertext...)
-
-	return result, nil
-}
-
-// Decrypt decrypts ciphertext.
-func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[string]string, requestKeyID string) ([]byte, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -593,7 +572,7 @@ func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[
 		return nil, "", err
 	}
 
-	plaintext, err := openWithKey(key, ciphertextBlob)
+	plaintext, err := openWithKey(key, ciphertextBlob, encryptionContext)
 	if err != nil {
 		return nil, "", err
 	}
@@ -606,13 +585,14 @@ func (s *MemoryStorage) Decrypt(_ context.Context, ciphertextBlob []byte, _ map[
 // InvalidCiphertextException and a key not meant for encryption as
 // InvalidKeyUsageException. The caller must hold s.mu.
 func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, operation string) (*Key, error) {
-	if len(ciphertextBlob) < keyIDLength {
+	parsed, ok := parseCiphertext(ciphertextBlob)
+	if !ok {
 		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
 	// The header is untrusted input, so look it up as a plain key ID: resolving
 	// it through getKeyLocked would also honor alias/ and ARN forms.
-	key, ok := s.Keys[string(ciphertextBlob[:keyIDLength])]
+	key, ok := s.Keys[parsed.keyID]
 	if !ok || len(key.KeyMaterial) == 0 {
 		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
@@ -624,36 +604,12 @@ func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, ope
 	return key, nil
 }
 
-// openWithKey decrypts a blob produced by sealWithKey.
-func openWithKey(key *Key, ciphertextBlob []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key.KeyMaterial)
-	if err != nil {
-		return nil, &ServiceError{Code: errDependencyTimeout, Message: "Decryption failed"}
+// GenerateDataKey generates a data key whose encrypted copy is bound to encryptionContext.
+func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, []byte, error) {
+	if _, err := encodeEncryptionContext(encryptionContext); err != nil {
+		return nil, nil, err
 	}
 
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, &ServiceError{Code: errDependencyTimeout, Message: "Decryption failed"}
-	}
-
-	nonceSize := gcm.NonceSize()
-	if len(ciphertextBlob) < keyIDLength+nonceSize {
-		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
-	}
-
-	nonce := ciphertextBlob[keyIDLength : keyIDLength+nonceSize]
-	ciphertext := ciphertextBlob[keyIDLength+nonceSize:]
-
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
-	if err != nil {
-		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
-	}
-
-	return plaintext, nil
-}
-
-// GenerateDataKey generates a data key.
-func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string, numberOfBytes int32, _ map[string]string) ([]byte, []byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -676,12 +632,12 @@ func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string
 		}
 	}
 
-	return generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes))
+	return generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes), encryptionContext)
 }
 
 // generateDataKeyLocked returns a random data key of keySize bytes together
-// with its encryption under key.
-func generateDataKeyLocked(key *Key, keySize int32) (plaintext, encryptedKey []byte, err error) {
+// with its encryption under key, bound to encryptionContext.
+func generateDataKeyLocked(key *Key, keySize int32, encryptionContext map[string]string) (plaintext, encryptedKey []byte, err error) {
 	if len(key.KeyMaterial) == 0 {
 		return nil, nil, &ServiceError{
 			Code:    errUnsupported,
@@ -694,7 +650,7 @@ func generateDataKeyLocked(key *Key, keySize int32) (plaintext, encryptedKey []b
 		return nil, nil, &ServiceError{Code: errDependencyTimeout, Message: "Failed to generate data key"}
 	}
 
-	encryptedKey, err = sealWithKey(key, plaintext)
+	encryptedKey, err = sealWithKey(key, plaintext, encryptionContext)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -702,8 +658,13 @@ func generateDataKeyLocked(key *Key, keySize int32) (plaintext, encryptedKey []b
 	return plaintext, encryptedKey, nil
 }
 
-// GenerateDataKeyWithoutPlaintext generates a data key and returns only its encrypted copy.
-func (s *MemoryStorage) GenerateDataKeyWithoutPlaintext(_ context.Context, keyID, keySpec string, numberOfBytes int32) ([]byte, *Key, error) {
+// GenerateDataKeyWithoutPlaintext generates a data key and returns only its
+// encrypted copy, bound to encryptionContext.
+func (s *MemoryStorage) GenerateDataKeyWithoutPlaintext(_ context.Context, keyID, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, *Key, error) {
+	if _, err := encodeEncryptionContext(encryptionContext); err != nil {
+		return nil, nil, err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -720,7 +681,7 @@ func (s *MemoryStorage) GenerateDataKeyWithoutPlaintext(_ context.Context, keyID
 		return nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: key.Arn + " key usage is " + string(key.KeyUsage) + " which is not valid for GenerateDataKeyWithoutPlaintext."}
 	}
 
-	_, encryptedKey, err := generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes))
+	_, encryptedKey, err := generateDataKeyLocked(key, determineKeySize(keySpec, numberOfBytes), encryptionContext)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -729,8 +690,15 @@ func (s *MemoryStorage) GenerateDataKeyWithoutPlaintext(_ context.Context, keyID
 }
 
 // ReEncrypt decrypts a ciphertext and encrypts the plaintext under another key
-// without the plaintext leaving the service.
-func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string) ([]byte, *Key, *Key, error) {
+// without the plaintext leaving the service. The source ciphertext must match
+// sourceContext and the new one is bound to destinationContext.
+func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string, sourceContext, destinationContext map[string]string) ([]byte, *Key, *Key, error) {
+	for _, encryptionContext := range []map[string]string{sourceContext, destinationContext} {
+		if _, err := encodeEncryptionContext(encryptionContext); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -771,12 +739,12 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 		return nil, nil, nil, &ServiceError{Code: errUnsupported, Message: destination.Arn + " is an asymmetric KMS key; ReEncrypt is only supported for symmetric encryption KMS keys."}
 	}
 
-	plaintext, err := openWithKey(source, ciphertextBlob)
+	plaintext, err := openWithKey(source, ciphertextBlob, sourceContext)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 
-	reEncrypted, err := sealWithKey(destination, plaintext)
+	reEncrypted, err := sealWithKey(destination, plaintext, destinationContext)
 	if err != nil {
 		return nil, nil, nil, err
 	}
