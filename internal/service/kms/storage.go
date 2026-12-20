@@ -53,6 +53,13 @@ const (
 	errInvalidSignature  = "KMSInvalidSignatureException"
 	errUnsupported       = "UnsupportedOperationException"
 	errValidation        = "ValidationException"
+	errAccessDenied      = "AccessDeniedException"
+	errInvalidArn        = "InvalidArnException"
+	errInvalidGrantID    = "InvalidGrantIdException"
+	errInvalidGrantToken = "InvalidGrantTokenException"
+	errInvalidMarker     = "InvalidMarkerException"
+	errLimitExceeded     = "LimitExceededException"
+	errDryRunOperation   = "DryRunOperationException"
 
 	msgEncryptionFailed  = "Encryption failed"
 	msgInvalidCiphertext = "Invalid ciphertext"
@@ -139,6 +146,14 @@ type Storage interface {
 	UpdateAlias(ctx context.Context, aliasName, targetKeyID string) error
 	ListAliases(ctx context.Context, keyID string, limit int32, marker string) ([]*Alias, string, error)
 	GetAlias(ctx context.Context, aliasName string) (*Alias, error)
+
+	// Grant operations.
+	// CreateGrant returns the grant and the Origin of the key it was created on.
+	CreateGrant(ctx context.Context, keyID string, params *CreateGrantParams) (*Grant, string, error)
+	ListGrants(ctx context.Context, keyID string, filter *ListGrantsFilter, page GrantPage) ([]*Grant, string, error)
+	ListRetirableGrants(ctx context.Context, retiringPrincipal, retiringServicePrincipal string, page GrantPage) ([]*Grant, string, error)
+	RetireGrant(ctx context.Context, params *RetireGrantParams) error
+	RevokeGrant(ctx context.Context, keyID, grantID string, dryRun bool) error
 }
 
 // Option is a configuration option for MemoryStorage.
