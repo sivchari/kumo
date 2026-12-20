@@ -1,0 +1,102 @@
+package ec2
+
+import (
+	"context"
+	"encoding/xml"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// NAT gateway constants.
+const (
+	natGatewayStateDeleted = "deleted"
+
+	errCodeInvalidNatGatewayIDNotFound = "InvalidNatGatewayID.NotFound"
+)
+
+// claimNatAddressLocked binds the Elastic IP address a public NAT gateway is
+// created with, so that it cannot be released or reused while the gateway
+// holds it. An allocation ID that kumo did not allocate is accepted unchecked,
+// as CreateNatGateway always has. The caller must hold the lock.
+func (m *MemoryStorage) claimNatAddressLocked(allocationID string) error {
+	addr, ok := m.Addresses[allocationID]
+	if !ok {
+		return nil
+	}
+
+	if addr.AssociationID != "" {
+		return &Error{
+			Code:    errCodeResourceAlreadyAssociated,
+			Message: fmt.Sprintf("Elastic IP address %s is already associated", allocationID),
+		}
+	}
+
+	addr.AssociationID = newResourceID(associationIDPrefix)
+
+	return nil
+}
+
+// DeleteNatGateway deletes a NAT gateway. The gateway stays visible in the
+// deleted state, as AWS keeps it for about an hour, and the Elastic IP address
+// it held is disassociated but not released. Deleting a gateway that is
+// already deleted succeeds and changes nothing.
+func (m *MemoryStorage) DeleteNatGateway(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	natgw, ok := m.NatGateways[id]
+	if !ok {
+		return &Error{
+			Code:    errCodeInvalidNatGatewayIDNotFound,
+			Message: fmt.Sprintf("The natGateway ID '%s' does not exist", id),
+		}
+	}
+
+	if natgw.State == natGatewayStateDeleted {
+		return nil
+	}
+
+	natgw.State = natGatewayStateDeleted
+	natgw.DeleteTime = time.Now()
+
+	// The address is the gateway's own only while nothing else holds it.
+	if addr, ok := m.Addresses[natgw.AllocationID]; ok && addr.InstanceID == "" && addr.NetworkInterfaceID == "" {
+		m.detachAddressLocked(addr)
+	}
+
+	m.saveLocked()
+
+	return nil
+}
+
+// XMLDeleteNatGatewayResponse is the XML response for DeleteNatGateway.
+type XMLDeleteNatGatewayResponse struct {
+	XMLName      xml.Name `xml:"DeleteNatGatewayResponse"`
+	Xmlns        string   `xml:"xmlns,attr"`
+	RequestID    string   `xml:"requestId"`
+	NatGatewayID string   `xml:"natGatewayId"`
+}
+
+// DeleteNatGateway handles the DeleteNatGateway action. DryRun is not
+// supported.
+func (s *Service) DeleteNatGateway(w http.ResponseWriter, r *http.Request) {
+	if !decodeEC2Form(w, r) {
+		return
+	}
+
+	id := r.Form.Get("NatGatewayId")
+	if !requireEC2Parameter(w, id == "", "NatGatewayId") {
+		return
+	}
+
+	if err := s.storage.DeleteNatGateway(r.Context(), id); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeEC2XMLResponse(w, XMLDeleteNatGatewayResponse{Xmlns: ec2XMLNS, RequestID: uuid.New().String(), NatGatewayID: id})
+}

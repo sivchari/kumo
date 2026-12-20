@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -84,6 +85,8 @@ type Storage interface {
 	DescribeInstances(ctx context.Context, instanceIDs []string) ([]*Reservation, error)
 	StartInstances(ctx context.Context, instanceIDs []string) ([]InstanceStateChange, error)
 	StopInstances(ctx context.Context, instanceIDs []string) ([]InstanceStateChange, error)
+	RebootInstances(ctx context.Context, instanceIDs []string) error
+	ModifyInstanceAttribute(ctx context.Context, instanceID string, update *InstanceAttributeUpdate) error
 
 	// Security Group operations
 	CreateSecurityGroup(ctx context.Context, req *CreateSecurityGroupRequest) (*SecurityGroup, error)
@@ -102,6 +105,7 @@ type Storage interface {
 	CreateKeyPair(ctx context.Context, keyName, keyType string) (*KeyPair, error)
 	DeleteKeyPair(ctx context.Context, keyName, keyPairID string) error
 	DescribeKeyPairs(ctx context.Context, keyNames, keyPairIDs []string) ([]*KeyPair, error)
+	ImportKeyPair(ctx context.Context, keyName string, material []byte, tags []Tag) (*KeyPair, error)
 
 	// VPC operations
 	CreateVpc(ctx context.Context, req *CreateVpcRequest) (*Vpc, error)
@@ -131,6 +135,7 @@ type Storage interface {
 	// NAT Gateway operations
 	CreateNatGateway(ctx context.Context, req *CreateNatGatewayRequest) (*NatGateway, error)
 	DescribeNatGateways(ctx context.Context, natgwIDs []string) ([]*NatGateway, error)
+	DeleteNatGateway(ctx context.Context, id string) error
 
 	// Tag operations
 	CreateTags(ctx context.Context, resourceIDs []string, tags []Tag) error
@@ -365,6 +370,11 @@ func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []stri
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPITermination },
+		"terminated", "disableApiTermination"); err != nil {
+		return nil, err
+	}
+
 	var changes []InstanceStateChange
 
 	for _, id := range instanceIDs {
@@ -485,6 +495,11 @@ func (m *MemoryStorage) StartInstances(_ context.Context, instanceIDs []string) 
 func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPIStop },
+		"stopped", "disableApiStop"); err != nil {
+		return nil, err
+	}
 
 	var changes []InstanceStateChange
 
@@ -685,6 +700,8 @@ func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, _ string) (*Ke
 		KeyPairID:      "key-" + generateID(),
 		KeyMaterial:    string(privateKeyPEM),
 		CreateTime:     time.Now(),
+		KeyType:        keyTypeRSA,
+		PublicKey:      openSSHLine(pubKey, keyName),
 	}
 
 	m.KeyPairs[kp.KeyPairID] = kp
@@ -818,6 +835,9 @@ func copyKeyPairInfo(kp *KeyPair) *KeyPair {
 		KeyFingerprint: kp.KeyFingerprint,
 		KeyPairID:      kp.KeyPairID,
 		CreateTime:     kp.CreateTime,
+		KeyType:        kp.KeyType,
+		PublicKey:      kp.PublicKey,
+		Tags:           slices.Clone(kp.Tags),
 	}
 }
 
@@ -1438,6 +1458,10 @@ func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewa
 	} else {
 		natgw.ConnectivityType = "public"
 		natgw.AllocationID = req.AllocationID
+
+		if err := m.claimNatAddressLocked(req.AllocationID); err != nil {
+			return nil, err
+		}
 	}
 
 	m.NatGateways[natgw.NatGatewayID] = natgw

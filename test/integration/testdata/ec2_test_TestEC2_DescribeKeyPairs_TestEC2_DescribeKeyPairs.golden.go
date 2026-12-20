@@ -1,11 +1,11 @@
 {
   "KeyPairs": [
     {
-      "CreateTime": null,
-      "KeyFingerprint": "5d5c1f77936fc25f4e6e4c30f8d1fff2f6c4ae41b8d7d9da833bc139f3daab4e",
+      "CreateTime": "2026-12-20T09:26:41.515Z",
+      "KeyFingerprint": "e82c0a881f16e0930f9cbc5cd910c7114ac1bdc881201f4a4f0562b01e3e9aff",
       "KeyName": "test-describe-key-pair",
-      "KeyPairId": "key-ee191475-be66-4e8",
-      "KeyType": "",
+      "KeyPairId": "key-0c2f91f7-ca87-419",
+      "KeyType": "rsa",
       "PublicKey": null,
       "Tags": null
     }

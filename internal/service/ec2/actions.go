@@ -30,6 +30,11 @@ var resourceActions = []string{
 	"CreateSnapshot",
 	"DeleteSnapshot",
 	"DescribeSnapshots",
+	// Instance, key pair and NAT gateway operations
+	"RebootInstances",
+	"ModifyInstanceAttribute",
+	"ImportKeyPair",
+	"DeleteNatGateway",
 }
 
 // resourceHandlers returns the handlers of resourceActions.
@@ -52,6 +57,10 @@ func (s *Service) resourceHandlers() map[string]func(http.ResponseWriter, *http.
 		"CreateSnapshot":             s.CreateSnapshot,
 		"DeleteSnapshot":             s.DeleteSnapshot,
 		"DescribeSnapshots":          s.DescribeSnapshots,
+		"RebootInstances":            s.RebootInstances,
+		"ModifyInstanceAttribute":    s.ModifyInstanceAttribute,
+		"ImportKeyPair":              s.ImportKeyPair,
+		"DeleteNatGateway":           s.DeleteNatGateway,
 	}
 }
 

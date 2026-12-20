@@ -275,7 +275,7 @@ func TestEC2_DescribeKeyPairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("KeyPairId", "KeyFingerprint", "ResultMetadata")).Assert(t.Name(), descResult)
+	golden.New(t, golden.WithIgnoreFields("KeyPairId", "KeyFingerprint", "CreateTime", "ResultMetadata")).Assert(t.Name(), descResult)
 }
 
 func TestEC2_CreateAndDeleteVpc(t *testing.T) {
