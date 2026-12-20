@@ -295,11 +295,7 @@ func (s *Service) DescribeKeyPairs(w http.ResponseWriter, r *http.Request) {
 
 	xmlKeyPairs := make([]XMLKeyPairInfo, 0, len(keyPairs))
 	for _, kp := range keyPairs {
-		xmlKeyPairs = append(xmlKeyPairs, XMLKeyPairInfo{
-			KeyName:        kp.KeyName,
-			KeyFingerprint: kp.KeyFingerprint,
-			KeyPairID:      kp.KeyPairID,
-		})
+		xmlKeyPairs = append(xmlKeyPairs, convertToXMLKeyPairInfo(kp, req.IncludePublicKey))
 	}
 
 	writeEC2XMLResponse(w, XMLDescribeKeyPairsResponse{
@@ -307,6 +303,32 @@ func (s *Service) DescribeKeyPairs(w http.ResponseWriter, r *http.Request) {
 		RequestID: uuid.New().String(),
 		KeySet:    XMLKeyPairSet{Items: xmlKeyPairs},
 	})
+}
+
+// convertToXMLKeyPairInfo converts a key pair to its wire form. The public key
+// is reported only when the request asked for it, as AWS does.
+func convertToXMLKeyPairInfo(kp *KeyPair, includePublicKey bool) XMLKeyPairInfo {
+	info := XMLKeyPairInfo{
+		KeyName:        kp.KeyName,
+		KeyFingerprint: kp.KeyFingerprint,
+		KeyPairID:      kp.KeyPairID,
+		KeyType:        kp.KeyType,
+	}
+
+	if !kp.CreateTime.IsZero() {
+		info.CreateTime = formatEC2Time(kp.CreateTime)
+	}
+
+	if includePublicKey {
+		info.PublicKey = kp.PublicKey
+	}
+
+	if len(kp.Tags) > 0 {
+		set := convertToXMLTagSet(kp.Tags)
+		info.TagSet = &set
+	}
+
+	return info
 }
 
 // CreateVpc handles the CreateVpc action.
@@ -1309,6 +1331,8 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 		KeyName:            inst.KeyName,
 		LaunchTime:         inst.LaunchTime.Format("2006-01-02T15:04:05.000Z"),
 		Placement:          XMLPlacement{AvailabilityZone: inst.AvailabilityZone},
+		SourceDestCheck:    !inst.SourceDestCheckDisabled,
+		EbsOptimized:       inst.EbsOptimized,
 		GroupSet:           XMLGroupSet{Items: groupSet},
 		BlockDeviceMapping: convertToXMLBlockDevices(inst.BlockDeviceMappings),
 	}
@@ -1582,7 +1606,7 @@ func convertToXMLNatGateway(natgw *NatGateway) XMLNatGateway {
 		tags = append(tags, XMLTag(t))
 	}
 
-	return XMLNatGateway{
+	out := XMLNatGateway{
 		NatGatewayID:     natgw.NatGatewayID,
 		SubnetID:         natgw.SubnetID,
 		VpcID:            natgw.VpcID,
@@ -1590,4 +1614,10 @@ func convertToXMLNatGateway(natgw *NatGateway) XMLNatGateway {
 		ConnectivityType: natgw.ConnectivityType,
 		TagSet:           XMLTagSet{Items: tags},
 	}
+
+	if !natgw.DeleteTime.IsZero() {
+		out.DeleteTime = formatEC2Time(natgw.DeleteTime)
+	}
+
+	return out
 }

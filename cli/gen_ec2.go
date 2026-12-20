@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -43,6 +44,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateVpcCmd(),
 		newEC2DeleteInternetGatewayCmd(),
 		newEC2DeleteKeyPairCmd(),
+		newEC2DeleteNatGatewayCmd(),
 		newEC2DeleteNetworkInterfaceCmd(),
 		newEC2DeleteSecurityGroupCmd(),
 		newEC2DeleteSnapshotCmd(),
@@ -72,8 +74,11 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DetachInternetGatewayCmd(),
 		newEC2DetachVolumeCmd(),
 		newEC2DisassociateAddressCmd(),
+		newEC2ImportKeyPairCmd(),
+		newEC2ModifyInstanceAttributeCmd(),
 		newEC2ModifySubnetAttributeCmd(),
 		newEC2ModifyVpcAttributeCmd(),
+		newEC2RebootInstancesCmd(),
 		newEC2ReleaseAddressCmd(),
 		newEC2RevokeSecurityGroupEgressCmd(),
 		newEC2RevokeSecurityGroupIngressCmd(),
@@ -2067,6 +2072,55 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DeleteNatGatewayCmd() *cobra.Command {
+	var natGatewayId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-nat-gateway",
+		Short: "DeleteNatGateway",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteNatGatewayInput{}
+
+			if natGatewayId != "" {
+				input.NatGatewayId = aws.String(natGatewayId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.DeleteNatGateway(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-nat-gateway failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&natGatewayId, "nat-gateway-id", "", "Nat gateway id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
 	var networkInterfaceId string
 	var dryRun bool
@@ -3977,6 +4031,282 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2ImportKeyPairCmd() *cobra.Command {
+	var keyName string
+	var publicKeyMaterial string
+	var dryRun bool
+	var tagSpecifications string
+
+	cmd := &cobra.Command{
+		Use:   "import-key-pair",
+		Short: "ImportKeyPair",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ImportKeyPairInput{}
+
+			if keyName != "" {
+				input.KeyName = aws.String(keyName)
+			}
+
+			if publicKeyMaterial != "" {
+				decoded, err := base64.StdEncoding.DecodeString(publicKeyMaterial)
+				if err != nil {
+					return fmt.Errorf("import-key-pair: decode --public-key-material: %w", err)
+				}
+				input.PublicKeyMaterial = decoded
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("import-key-pair: parse --tag-specifications: %w", err)
+				}
+			}
+
+			out, err := client.ImportKeyPair(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("import-key-pair failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyName, "key-name", "", "Key name")
+
+	cmd.Flags().StringVar(&publicKeyMaterial, "public-key-material", "", "Public key material (base64-encoded)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
+	var instanceId string
+	var attribute string
+	var blockDeviceMappings string
+	var disableApiStop string
+	var disableApiTermination string
+	var dryRun bool
+	var ebsOptimized string
+	var enaSupport string
+	var enclaveOptions string
+	var groups []string
+	var instanceInitiatedShutdownBehavior string
+	var instanceType string
+	var kernel string
+	var ramdisk string
+	var sourceDestCheck string
+	var sriovNetSupport string
+	var userData string
+	var value string
+
+	cmd := &cobra.Command{
+		Use:   "modify-instance-attribute",
+		Short: "ModifyInstanceAttribute",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ModifyInstanceAttributeInput{}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if attribute != "" {
+				input.Attribute = types.InstanceAttributeName(attribute)
+			}
+
+			if blockDeviceMappings != "" {
+				if err := json.Unmarshal([]byte(blockDeviceMappings), &input.BlockDeviceMappings); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --block-device-mappings: %w", err)
+				}
+			}
+
+			if disableApiStop != "" {
+				var val types.AttributeBooleanValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), disableApiStop); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --disable-api-stop: %w", err)
+				}
+				input.DisableApiStop = &val
+			}
+
+			if disableApiTermination != "" {
+				var val types.AttributeBooleanValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), disableApiTermination); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --disable-api-termination: %w", err)
+				}
+				input.DisableApiTermination = &val
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if ebsOptimized != "" {
+				var val types.AttributeBooleanValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), ebsOptimized); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --ebs-optimized: %w", err)
+				}
+				input.EbsOptimized = &val
+			}
+
+			if enaSupport != "" {
+				var val types.AttributeBooleanValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), enaSupport); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --ena-support: %w", err)
+				}
+				input.EnaSupport = &val
+			}
+
+			if enclaveOptions != "" {
+				var val types.EnclaveOptionsRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), enclaveOptions); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --enclave-options: %w", err)
+				}
+				input.EnclaveOptions = &val
+			}
+
+			if len(groups) > 0 {
+				input.Groups = groups
+			}
+
+			if instanceInitiatedShutdownBehavior != "" {
+				var val types.AttributeValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), instanceInitiatedShutdownBehavior); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --instance-initiated-shutdown-behavior: %w", err)
+				}
+				input.InstanceInitiatedShutdownBehavior = &val
+			}
+
+			if instanceType != "" {
+				var val types.AttributeValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), instanceType); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --instance-type: %w", err)
+				}
+				input.InstanceType = &val
+			}
+
+			if kernel != "" {
+				var val types.AttributeValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), kernel); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --kernel: %w", err)
+				}
+				input.Kernel = &val
+			}
+
+			if ramdisk != "" {
+				var val types.AttributeValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), ramdisk); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --ramdisk: %w", err)
+				}
+				input.Ramdisk = &val
+			}
+
+			if sourceDestCheck != "" {
+				var val types.AttributeBooleanValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), sourceDestCheck); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --source-dest-check: %w", err)
+				}
+				input.SourceDestCheck = &val
+			}
+
+			if sriovNetSupport != "" {
+				var val types.AttributeValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), sriovNetSupport); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --sriov-net-support: %w", err)
+				}
+				input.SriovNetSupport = &val
+			}
+
+			if userData != "" {
+				var val types.BlobAttributeValue
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), userData); err != nil {
+					return fmt.Errorf("modify-instance-attribute: parse --user-data: %w", err)
+				}
+				input.UserData = &val
+			}
+
+			if value != "" {
+				input.Value = aws.String(value)
+			}
+
+			_, err = client.ModifyInstanceAttribute(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("modify-instance-attribute failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().StringVar(&attribute, "attribute", "", "Attribute")
+
+	cmd.Flags().StringVar(&blockDeviceMappings, "block-device-mappings", "", "Block device mappings (JSON)")
+
+	cmd.Flags().StringVar(&disableApiStop, "disable-api-stop", "", "Disable api stop (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&disableApiTermination, "disable-api-termination", "", "Disable api termination (key=value,key2=value2)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&ebsOptimized, "ebs-optimized", "", "Ebs optimized (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&enaSupport, "ena-support", "", "Ena support (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&enclaveOptions, "enclave-options", "", "Enclave options (key=value,key2=value2)")
+
+	cmd.Flags().StringArrayVar(&groups, "groups", nil, "Groups")
+
+	cmd.Flags().StringVar(&instanceInitiatedShutdownBehavior, "instance-initiated-shutdown-behavior", "", "Instance initiated shutdown behavior (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&instanceType, "instance-type", "", "Instance type (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&kernel, "kernel", "", "Kernel (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&ramdisk, "ramdisk", "", "Ramdisk (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&sourceDestCheck, "source-dest-check", "", "Source dest check (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&sriovNetSupport, "sriov-net-support", "", "Sriov net support (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&userData, "user-data", "", "User data (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&value, "value", "", "Value")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 	var subnetId string
 	var assignIpv6AddressOnCreation string
@@ -4178,6 +4508,51 @@ func newEC2ModifyVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&enableDnsSupport, "enable-dns-support", "", "Enable dns support (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&enableNetworkAddressUsageMetrics, "enable-network-address-usage-metrics", "", "Enable network address usage metrics (key=value,key2=value2)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2RebootInstancesCmd() *cobra.Command {
+	var instanceIds []string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "reboot-instances",
+		Short: "RebootInstances",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.RebootInstancesInput{}
+
+			if len(instanceIds) > 0 {
+				input.InstanceIds = instanceIds
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.RebootInstances(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("reboot-instances failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

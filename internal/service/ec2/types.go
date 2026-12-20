@@ -21,6 +21,14 @@ type Instance struct {
 	// placement; such an instance is placed in the default zone.
 	AvailabilityZone string
 
+	// The attributes ModifyInstanceAttribute sets. SourceDestCheckDisabled is
+	// negated so that an instance stored before kumo tracked it keeps AWS's
+	// default of checking.
+	DisableAPITermination   bool
+	DisableAPIStop          bool
+	SourceDestCheckDisabled bool
+	EbsOptimized            bool
+
 	// BlockDeviceMappings are the volumes attached to the instance. They are
 	// derived from the volumes when the instance is read and are not persisted.
 	BlockDeviceMappings []InstanceBlockDeviceMapping `json:"-"`
@@ -143,6 +151,10 @@ type KeyPair struct {
 	KeyMaterial    string
 	CreateTime     time.Time
 	Tags           []Tag
+	// KeyType and PublicKey are empty for a key pair stored before kumo
+	// tracked them.
+	KeyType   string
+	PublicKey string
 }
 
 // RunInstancesRequest represents a RunInstances request.
@@ -219,8 +231,9 @@ type DeleteKeyPairRequest struct {
 
 // DescribeKeyPairsRequest represents a DescribeKeyPairs request.
 type DescribeKeyPairsRequest struct {
-	KeyNames   []string `json:"KeyNames,omitempty"`
-	KeyPairIDs []string `json:"KeyPairIds,omitempty"`
+	KeyNames         []string `json:"KeyNames,omitempty"`
+	KeyPairIDs       []string `json:"KeyPairIds,omitempty"`
+	IncludePublicKey bool     `json:"IncludePublicKey,omitempty"`
 }
 
 // XML Response types for EC2.
@@ -251,6 +264,8 @@ type XMLInstance struct {
 	KeyName          string           `xml:"keyName,omitempty"`
 	LaunchTime       string           `xml:"launchTime"`
 	Placement        XMLPlacement     `xml:"placement"`
+	SourceDestCheck  bool             `xml:"sourceDestCheck"`
+	EbsOptimized     bool             `xml:"ebsOptimized"`
 	GroupSet         XMLGroupSet      `xml:"groupSet"`
 	// BlockDeviceMapping is omitted while no volume is attached.
 	BlockDeviceMapping *XMLInstanceBlockDeviceSet `xml:"blockDeviceMapping,omitempty"`
@@ -523,6 +538,11 @@ type XMLKeyPairInfo struct {
 	KeyName        string `xml:"keyName"`
 	KeyFingerprint string `xml:"keyFingerprint"`
 	KeyPairID      string `xml:"keyPairId"`
+	KeyType        string `xml:"keyType,omitempty"`
+	// TagSet is omitted while the key pair has no tags.
+	TagSet     *XMLTagSet `xml:"tagSet,omitempty"`
+	PublicKey  string     `xml:"publicKey,omitempty"`
+	CreateTime string     `xml:"createTime,omitempty"`
 }
 
 // XMLErrorResponse is the XML error response for EC2.
@@ -641,6 +661,8 @@ type NatGateway struct {
 	ConnectivityType string
 	AllocationID     string
 	Tags             []Tag
+	// DeleteTime is the zero time until the gateway is deleted.
+	DeleteTime time.Time
 }
 
 // VPC Request Types
@@ -915,6 +937,7 @@ type XMLNatGateway struct {
 	VpcID            string    `xml:"vpcId"`
 	State            string    `xml:"state"`
 	ConnectivityType string    `xml:"connectivityType"`
+	DeleteTime       string    `xml:"deleteTime,omitempty"`
 	TagSet           XMLTagSet `xml:"tagSet"`
 }
 
