@@ -191,17 +191,8 @@ func (s *Service) UpdateRole(w http.ResponseWriter, r *http.Request) {
 // alchemy all use this to add `Name` / `alchemy_stage` /
 // resource tracking tags after role creation.
 func (s *Service) TagRole(w http.ResponseWriter, r *http.Request) {
-	roleName := getFormValue(r, "RoleName")
-	if roleName == "" {
-		writeIAMError(w, errInvalidParameter, "RoleName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	tags := parseTags(r)
-	if len(tags) == 0 {
-		writeIAMError(w, errInvalidParameter, "Tags is required", http.StatusBadRequest)
-
+	roleName, tags := getFormValue(r, "RoleName"), parseTags(r)
+	if !checkParams(w, validateNameMax("RoleName", roleName, maxRoleNameLength), validateTags(tags)) {
 		return
 	}
 

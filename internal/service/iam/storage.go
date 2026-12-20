@@ -19,6 +19,7 @@ import (
 
 const (
 	msgDetachPoliciesFirst = "Cannot delete entity, must detach all policies first."
+	msgDeletePoliciesFirst = "Cannot delete entity, must delete policies first."
 
 	defaultPath     = "/"
 	defaultMaxItems = 100
@@ -42,6 +43,21 @@ type Storage interface {
 	DeleteUser(ctx context.Context, userName string) error
 	GetUser(ctx context.Context, userName string) (*User, error)
 	ListUsers(ctx context.Context, pathPrefix string, maxItems int) ([]User, error)
+	UpdateUser(ctx context.Context, userName string, newPath, newUserName *string) error
+	TagUser(ctx context.Context, userName string, tags []Tag) error
+	UntagUser(ctx context.Context, userName string, tagKeys []string) error
+	ListUserTags(ctx context.Context, userName string, page PageRequest) ([]Tag, PageInfo, error)
+
+	PutUserPolicy(ctx context.Context, userName, policyName, policyDocument string) error
+	GetUserPolicy(ctx context.Context, userName, policyName string) (*UserPolicy, error)
+	DeleteUserPolicy(ctx context.Context, userName, policyName string) error
+	ListUserPolicies(ctx context.Context, userName string, page PageRequest) ([]string, PageInfo, error)
+	ListAttachedUserPolicies(ctx context.Context, userName, pathPrefix string, page PageRequest) ([]AttachedPolicy, PageInfo, error)
+
+	CreateLoginProfile(ctx context.Context, userName string, passwordResetRequired bool, maxSigninSessionDuration *int) (*LoginProfile, error)
+	GetLoginProfile(ctx context.Context, userName string) (*LoginProfile, error)
+	UpdateLoginProfile(ctx context.Context, userName string, update LoginProfileUpdate) error
+	DeleteLoginProfile(ctx context.Context, userName string) error
 
 	CreateRole(ctx context.Context, req *CreateRoleRequest) (*Role, error)
 	DeleteRole(ctx context.Context, roleName string) error
@@ -50,6 +66,8 @@ type Storage interface {
 	UpdateRole(ctx context.Context, roleName string, description *string, maxSessionDuration *int) error
 	UpdateAssumeRolePolicy(ctx context.Context, roleName, policyDocument string) error
 	TagRole(ctx context.Context, roleName string, tags []Tag) error
+	UntagRole(ctx context.Context, roleName string, tagKeys []string) error
+	ListRoleTags(ctx context.Context, roleName string, page PageRequest) ([]Tag, PageInfo, error)
 
 	CreatePolicy(ctx context.Context, req *CreatePolicyRequest) (*Policy, error)
 	DeletePolicy(ctx context.Context, policyArn string) error
@@ -98,6 +116,8 @@ type Storage interface {
 	CreateAccessKey(ctx context.Context, userName string) (*AccessKey, error)
 	DeleteAccessKey(ctx context.Context, userName, accessKeyID string) error
 	ListAccessKeys(ctx context.Context, userName string, maxItems int) ([]AccessKeyMetadata, error)
+	UpdateAccessKey(ctx context.Context, userName, accessKeyID, status string) error
+	GetAccessKeyLastUsed(ctx context.Context, accessKeyID string) (userName string, lastUsed AccessKeyLastUsed, err error)
 
 	CreateInstanceProfile(ctx context.Context, name, path string) (*InstanceProfile, error)
 	DeleteInstanceProfile(ctx context.Context, name string) error
@@ -294,6 +314,13 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 		}
 	}
 
+	if len(user.InlinePolicies) > 0 {
+		return &Error{
+			Code:    errDeleteConflict,
+			Message: msgDeletePoliciesFirst,
+		}
+	}
+
 	if len(user.AttachedPolicies) > 0 {
 		return &Error{
 			Code:    errDeleteConflict,
@@ -305,6 +332,13 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 		return &Error{
 			Code:    errDeleteConflict,
 			Message: "Cannot delete entity, must delete access keys first.",
+		}
+	}
+
+	if user.LoginProfile != nil {
+		return &Error{
+			Code:    errDeleteConflict,
+			Message: "Cannot delete entity, must delete login profile first.",
 		}
 	}
 
@@ -481,35 +515,23 @@ func (s *MemoryStorage) UpdateRole(_ context.Context, roleName string, descripti
 }
 
 // TagRole upserts the given tags on a role. AWS-style "merge by key"
-// semantics: existing tags whose Key matches are overwritten, others
-// are appended unchanged.
+// semantics: existing tags whose key matches (case-insensitively) are
+// overwritten, others are appended unchanged.
 func (s *MemoryStorage) TagRole(_ context.Context, roleName string, tags []Tag) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	role, exists := s.Roles[roleName]
 	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+		return noSuchRole(roleName)
 	}
 
-	byKey := make(map[string]int, len(role.Tags))
-	for i, t := range role.Tags {
-		byKey[t.Key] = i
+	merged, err := mergeTags(role.Tags, tags, roleTagsQuota)
+	if err != nil {
+		return err
 	}
 
-	for _, t := range tags {
-		if i, ok := byKey[t.Key]; ok {
-			role.Tags[i].Value = t.Value
-
-			continue
-		}
-
-		role.Tags = append(role.Tags, t)
-		byKey[t.Key] = len(role.Tags) - 1
-	}
+	role.Tags = merged
 
 	s.saveLocked()
 

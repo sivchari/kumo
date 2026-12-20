@@ -171,7 +171,7 @@ func TestValidatePolicyDocument(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := validatePolicyDocument("PolicyDocument", tt.document)
+			err := validatePolicyDocument(tt.document)
 
 			switch {
 			case tt.code == "" && err != nil:

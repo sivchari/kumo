@@ -15,6 +15,43 @@ type User struct {
 	PasswordLastUsed *time.Time       `xml:"PasswordLastUsed,omitempty"`
 	Tags             []Tag            `xml:"Tags>member,omitempty"`
 	AttachedPolicies []AttachedPolicy `xml:"-"`
+	// InlinePolicies maps a policy name to its plain JSON document.
+	InlinePolicies map[string]string `xml:"-"`
+	// LoginProfile is the console password of the user, nil when it has none.
+	// The password itself is never stored.
+	LoginProfile *LoginProfile `xml:"-"`
+}
+
+// LoginProfile is the console sign-in configuration of a user.
+type LoginProfile struct {
+	UserName                 string    `xml:"UserName"`
+	CreateDate               time.Time `xml:"CreateDate"`
+	PasswordResetRequired    bool      `xml:"PasswordResetRequired"`
+	MaxSigninSessionDuration *int      `xml:"MaxSigninSessionDuration,omitempty"`
+}
+
+// LoginProfileUpdate holds the members an UpdateLoginProfile call changes; nil
+// members and a false ResetMaxSigninSessionDuration leave the profile as it is.
+type LoginProfileUpdate struct {
+	PasswordResetRequired         *bool
+	MaxSigninSessionDuration      *int
+	ResetMaxSigninSessionDuration bool
+}
+
+// UserPolicy is an inline policy embedded in a user.
+type UserPolicy struct {
+	UserName       string
+	PolicyName     string
+	PolicyDocument string
+}
+
+// AccessKeyLastUsed reports when and where an access key was last used.
+// Kumo does not track key usage, so it always carries the "N/A" values IAM
+// reports for a key that has never been used.
+type AccessKeyLastUsed struct {
+	LastUsedDate *time.Time `xml:"LastUsedDate,omitempty"`
+	ServiceName  string     `xml:"ServiceName"`
+	Region       string     `xml:"Region"`
 }
 
 // Role represents an IAM role.
@@ -826,6 +863,151 @@ type ListPolicyVersionsResult struct {
 // SetDefaultPolicyVersionResponse represents a SetDefaultPolicyVersion response.
 type SetDefaultPolicyVersionResponse struct {
 	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// PutUserPolicyResponse represents a PutUserPolicy response.
+type PutUserPolicyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// GetUserPolicyResponse represents a GetUserPolicy response.
+type GetUserPolicyResponse struct {
+	GetUserPolicyResult GetUserPolicyResult `xml:"GetUserPolicyResult"`
+	ResponseMetadata    ResponseMetadata    `xml:"ResponseMetadata"`
+}
+
+// GetUserPolicyResult contains the result of GetUserPolicy. PolicyDocument is
+// URL-encoded, as IAM reports it.
+type GetUserPolicyResult struct {
+	UserName       string `xml:"UserName"`
+	PolicyName     string `xml:"PolicyName"`
+	PolicyDocument string `xml:"PolicyDocument"`
+}
+
+// DeleteUserPolicyResponse represents a DeleteUserPolicy response.
+type DeleteUserPolicyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListUserPoliciesResponse represents a ListUserPolicies response.
+type ListUserPoliciesResponse struct {
+	ListUserPoliciesResult ListUserPoliciesResult `xml:"ListUserPoliciesResult"`
+	ResponseMetadata       ResponseMetadata       `xml:"ResponseMetadata"`
+}
+
+// ListUserPoliciesResult contains the result of ListUserPolicies.
+type ListUserPoliciesResult struct {
+	PolicyNames Members[string] `xml:"PolicyNames"`
+	IsTruncated bool            `xml:"IsTruncated"`
+	Marker      string          `xml:"Marker,omitempty"`
+}
+
+// ListAttachedUserPoliciesResponse represents a ListAttachedUserPolicies response.
+type ListAttachedUserPoliciesResponse struct {
+	ListAttachedUserPoliciesResult ListAttachedUserPoliciesResult `xml:"ListAttachedUserPoliciesResult"`
+	ResponseMetadata               ResponseMetadata               `xml:"ResponseMetadata"`
+}
+
+// ListAttachedUserPoliciesResult contains the result of ListAttachedUserPolicies.
+type ListAttachedUserPoliciesResult struct {
+	AttachedPolicies Members[AttachedPolicy] `xml:"AttachedPolicies"`
+	IsTruncated      bool                    `xml:"IsTruncated"`
+	Marker           string                  `xml:"Marker,omitempty"`
+}
+
+// UpdateUserResponse represents an UpdateUser response.
+type UpdateUserResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// TagUserResponse represents a TagUser response.
+type TagUserResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// UntagUserResponse represents an UntagUser response.
+type UntagUserResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListUserTagsResponse represents a ListUserTags response.
+type ListUserTagsResponse struct {
+	ListUserTagsResult ListUserTagsResult `xml:"ListUserTagsResult"`
+	ResponseMetadata   ResponseMetadata   `xml:"ResponseMetadata"`
+}
+
+// ListUserTagsResult contains the result of ListUserTags.
+type ListUserTagsResult struct {
+	Tags        Members[Tag] `xml:"Tags"`
+	IsTruncated bool         `xml:"IsTruncated"`
+	Marker      string       `xml:"Marker,omitempty"`
+}
+
+// UntagRoleResponse represents an UntagRole response.
+type UntagRoleResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// ListRoleTagsResponse represents a ListRoleTags response.
+type ListRoleTagsResponse struct {
+	ListRoleTagsResult ListRoleTagsResult `xml:"ListRoleTagsResult"`
+	ResponseMetadata   ResponseMetadata   `xml:"ResponseMetadata"`
+}
+
+// ListRoleTagsResult contains the result of ListRoleTags.
+type ListRoleTagsResult struct {
+	Tags        Members[Tag] `xml:"Tags"`
+	IsTruncated bool         `xml:"IsTruncated"`
+	Marker      string       `xml:"Marker,omitempty"`
+}
+
+// CreateLoginProfileResponse represents a CreateLoginProfile response.
+type CreateLoginProfileResponse struct {
+	CreateLoginProfileResult CreateLoginProfileResult `xml:"CreateLoginProfileResult"`
+	ResponseMetadata         ResponseMetadata         `xml:"ResponseMetadata"`
+}
+
+// CreateLoginProfileResult contains the result of CreateLoginProfile.
+type CreateLoginProfileResult struct {
+	LoginProfile LoginProfile `xml:"LoginProfile"`
+}
+
+// GetLoginProfileResponse represents a GetLoginProfile response.
+type GetLoginProfileResponse struct {
+	GetLoginProfileResult GetLoginProfileResult `xml:"GetLoginProfileResult"`
+	ResponseMetadata      ResponseMetadata      `xml:"ResponseMetadata"`
+}
+
+// GetLoginProfileResult contains the result of GetLoginProfile.
+type GetLoginProfileResult struct {
+	LoginProfile LoginProfile `xml:"LoginProfile"`
+}
+
+// UpdateLoginProfileResponse represents an UpdateLoginProfile response.
+type UpdateLoginProfileResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// DeleteLoginProfileResponse represents a DeleteLoginProfile response.
+type DeleteLoginProfileResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// UpdateAccessKeyResponse represents an UpdateAccessKey response.
+type UpdateAccessKeyResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// GetAccessKeyLastUsedResponse represents a GetAccessKeyLastUsed response.
+type GetAccessKeyLastUsedResponse struct {
+	GetAccessKeyLastUsedResult GetAccessKeyLastUsedResult `xml:"GetAccessKeyLastUsedResult"`
+	ResponseMetadata           ResponseMetadata           `xml:"ResponseMetadata"`
+}
+
+// GetAccessKeyLastUsedResult contains the result of GetAccessKeyLastUsed.
+type GetAccessKeyLastUsedResult struct {
+	UserName          string            `xml:"UserName"`
+	AccessKeyLastUsed AccessKeyLastUsed `xml:"AccessKeyLastUsed"`
 }
 
 // ResponseMetadata contains the request ID.
