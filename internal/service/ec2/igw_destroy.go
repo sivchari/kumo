@@ -61,17 +61,3 @@ func (s *Service) DeleteInternetGateway(w http.ResponseWriter, r *http.Request) 
 		Return:    true,
 	})
 }
-
-// DescribeNetworkInterfaces returns an empty NetworkInterfaceSet.
-//
-// terraform-provider-aws calls this during destroy of any subnet / IGW to
-// check for dangling ENIs that would block the delete (lingering
-// load-balancer ENIs, lambda VPC ENIs, etc.). kumo does not model ENIs
-// yet; reporting "no ENIs" lets destroy proceed.
-func (s *Service) DescribeNetworkInterfaces(w http.ResponseWriter, _ *http.Request) {
-	writeEC2XMLResponse(w, XMLDescribeNetworkInterfacesResponse{
-		Xmlns:               ec2XMLNS,
-		RequestID:           uuid.New().String(),
-		NetworkInterfaceSet: XMLNetworkInterfaceSet{Items: []XMLNetworkInterface{}},
-	})
-}

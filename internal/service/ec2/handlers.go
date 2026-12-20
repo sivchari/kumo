@@ -1266,8 +1266,18 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"DetachInternetGateway":    s.DetachInternetGateway,
 		"DeleteInternetGateway":    s.DeleteInternetGateway,
 		"DescribeInternetGateways": s.DescribeInternetGateways,
-		// Network interface — destroy-time stub
+		// Network interface operations
+		"CreateNetworkInterface":    s.CreateNetworkInterface,
+		"DeleteNetworkInterface":    s.DeleteNetworkInterface,
 		"DescribeNetworkInterfaces": s.DescribeNetworkInterfaces,
+		// Elastic IP address operations
+		"AllocateAddress":     s.AllocateAddress,
+		"ReleaseAddress":      s.ReleaseAddress,
+		"AssociateAddress":    s.AssociateAddress,
+		"DisassociateAddress": s.DisassociateAddress,
+		"DescribeAddresses":   s.DescribeAddresses,
+
+		"DescribeAddressesAttribute": s.DescribeAddressesAttribute,
 		// Route table operations
 		"CreateRouteTable":    s.CreateRouteTable,
 		"CreateRoute":         s.CreateRoute,
