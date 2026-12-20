@@ -16,7 +16,7 @@ func (s *Service) DescribeImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, err := parsePageRequest(r.Form, 1)
+	page, err := parsePageRequest(r.Form, 1, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 

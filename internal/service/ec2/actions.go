@@ -1,0 +1,64 @@
+package ec2
+
+import (
+	"maps"
+	"net/http"
+)
+
+// resourceActions are the actions on the resources added after the first
+// instance, VPC and security group operations: network interfaces, Elastic IP
+// addresses and EBS volumes and snapshots.
+var resourceActions = []string{
+	// Network interface operations
+	"CreateNetworkInterface",
+	"DeleteNetworkInterface",
+	"DescribeNetworkInterfaces",
+	// Elastic IP address operations
+	"AllocateAddress",
+	"ReleaseAddress",
+	"AssociateAddress",
+	"DisassociateAddress",
+	"DescribeAddresses",
+	"DescribeAddressesAttribute",
+	// EBS volume operations
+	"CreateVolume",
+	"DeleteVolume",
+	"DescribeVolumes",
+	"AttachVolume",
+	"DetachVolume",
+	// EBS snapshot operations
+	"CreateSnapshot",
+	"DeleteSnapshot",
+	"DescribeSnapshots",
+}
+
+// resourceHandlers returns the handlers of resourceActions.
+func (s *Service) resourceHandlers() map[string]func(http.ResponseWriter, *http.Request) {
+	return map[string]func(http.ResponseWriter, *http.Request){
+		"CreateNetworkInterface":     s.CreateNetworkInterface,
+		"DeleteNetworkInterface":     s.DeleteNetworkInterface,
+		"DescribeNetworkInterfaces":  s.DescribeNetworkInterfaces,
+		"AllocateAddress":            s.AllocateAddress,
+		"ReleaseAddress":             s.ReleaseAddress,
+		"AssociateAddress":           s.AssociateAddress,
+		"DisassociateAddress":        s.DisassociateAddress,
+		"DescribeAddresses":          s.DescribeAddresses,
+		"DescribeAddressesAttribute": s.DescribeAddressesAttribute,
+		"CreateVolume":               s.CreateVolume,
+		"DeleteVolume":               s.DeleteVolume,
+		"DescribeVolumes":            s.DescribeVolumes,
+		"AttachVolume":               s.AttachVolume,
+		"DetachVolume":               s.DetachVolume,
+		"CreateSnapshot":             s.CreateSnapshot,
+		"DeleteSnapshot":             s.DeleteSnapshot,
+		"DescribeSnapshots":          s.DescribeSnapshots,
+	}
+}
+
+// allHandlers merges the handlers of the resource actions into those of the
+// original operations.
+func (s *Service) allHandlers(base map[string]func(http.ResponseWriter, *http.Request)) map[string]func(http.ResponseWriter, *http.Request) {
+	maps.Copy(base, s.resourceHandlers())
+
+	return base
+}

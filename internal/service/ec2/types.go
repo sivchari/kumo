@@ -17,6 +17,13 @@ type Instance struct {
 	KeyName          string
 	LaunchTime       time.Time
 	Tags             []Tag
+	// AvailabilityZone is empty for an instance stored before kumo tracked
+	// placement; such an instance is placed in the default zone.
+	AvailabilityZone string
+
+	// BlockDeviceMappings are the volumes attached to the instance. They are
+	// derived from the volumes when the instance is read and are not persisted.
+	BlockDeviceMappings []InstanceBlockDeviceMapping `json:"-"`
 }
 
 // InstanceState represents the state of an instance.
@@ -147,6 +154,9 @@ type RunInstancesRequest struct {
 	KeyName          string   `json:"KeyName,omitempty"`
 	SecurityGroupIDs []string `json:"SecurityGroupIds,omitempty"`
 	SecurityGroups   []string `json:"SecurityGroups,omitempty"`
+	SubnetID         string   `json:"SubnetId,omitempty"`
+	// PlacementAZ is Placement.AvailabilityZone.
+	PlacementAZ string `json:"Placement.AvailabilityZone,omitempty"`
 }
 
 // TerminateInstancesRequest represents a TerminateInstances request.
@@ -240,7 +250,15 @@ type XMLInstance struct {
 	IPAddress        string           `xml:"ipAddress,omitempty"`
 	KeyName          string           `xml:"keyName,omitempty"`
 	LaunchTime       string           `xml:"launchTime"`
+	Placement        XMLPlacement     `xml:"placement"`
 	GroupSet         XMLGroupSet      `xml:"groupSet"`
+	// BlockDeviceMapping is omitted while no volume is attached.
+	BlockDeviceMapping *XMLInstanceBlockDeviceSet `xml:"blockDeviceMapping,omitempty"`
+}
+
+// XMLPlacement is the placement of an instance.
+type XMLPlacement struct {
+	AvailabilityZone string `xml:"availabilityZone"`
 }
 
 // XMLInstanceState represents the state of an instance in XML format.

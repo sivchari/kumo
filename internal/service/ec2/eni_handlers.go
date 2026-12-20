@@ -128,7 +128,7 @@ func (s *Service) DescribeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 
 	ids := parseIndexedListFromForm(r.Form, "NetworkInterfaceId")
 
-	page, err := parsePageRequest(r.Form, minNetworkInterfacesMaxResults)
+	page, err := parsePageRequest(r.Form, minNetworkInterfacesMaxResults, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 

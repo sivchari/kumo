@@ -148,6 +148,18 @@ type Storage interface {
 	CreateNetworkInterface(ctx context.Context, req *CreateNetworkInterfaceRequest) (*NetworkInterface, error)
 	DeleteNetworkInterface(ctx context.Context, id string) error
 	DescribeNetworkInterfaces(ctx context.Context, ids []string) ([]*NetworkInterface, error)
+
+	// EBS volume operations
+	CreateVolume(ctx context.Context, req *CreateVolumeRequest) (*Volume, error)
+	DeleteVolume(ctx context.Context, id string) error
+	DescribeVolumes(ctx context.Context, ids []string) ([]*Volume, error)
+	AttachVolume(ctx context.Context, volumeID, instanceID, device string) (*VolumeAttachment, error)
+	DetachVolume(ctx context.Context, volumeID, instanceID, device string) (*VolumeAttachment, error)
+
+	// EBS snapshot operations
+	CreateSnapshot(ctx context.Context, req *CreateSnapshotRequest) (*Snapshot, error)
+	DeleteSnapshot(ctx context.Context, id string) error
+	DescribeSnapshots(ctx context.Context, req *DescribeSnapshotsRequest) ([]*Snapshot, error)
 }
 
 // InstanceStateChange represents an instance state change.
@@ -180,8 +192,12 @@ type MemoryStorage struct {
 	Addresses map[string]*Address `json:"addresses"`
 	// NetworkInterfaces are the elastic network interfaces, by ID.
 	NetworkInterfaces map[string]*NetworkInterface `json:"networkInterfaces"`
-	dataDir           string
-	region            string
+	// Volumes are the EBS volumes, by ID.
+	Volumes map[string]*Volume `json:"volumes"`
+	// Snapshots are the EBS snapshots, by ID.
+	Snapshots map[string]*Snapshot `json:"snapshots"`
+	dataDir   string
+	region    string
 }
 
 // NewMemoryStorage creates a new in-memory EC2 storage.
@@ -199,6 +215,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 
 		Addresses:         make(map[string]*Address),
 		NetworkInterfaces: make(map[string]*NetworkInterface),
+		Volumes:           make(map[string]*Volume),
+		Snapshots:         make(map[string]*Snapshot),
 		region:            regionFromEnv(),
 	}
 	for _, o := range opts {
@@ -240,53 +258,33 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("failed to unmarshal: %w", err)
 	}
 
-	if m.Instances == nil {
-		m.Instances = make(map[string]*Instance)
-	}
-
-	if m.Reservations == nil {
-		m.Reservations = make(map[string]*Reservation)
-	}
-
-	if m.SecurityGroups == nil {
-		m.SecurityGroups = make(map[string]*SecurityGroup)
-	}
-
-	if m.KeyPairs == nil {
-		m.KeyPairs = make(map[string]*KeyPair)
-	}
-
-	if m.Vpcs == nil {
-		m.Vpcs = make(map[string]*Vpc)
-	}
-
-	if m.Subnets == nil {
-		m.Subnets = make(map[string]*Subnet)
-	}
-
-	if m.InternetGateways == nil {
-		m.InternetGateways = make(map[string]*InternetGateway)
-	}
-
-	if m.RouteTables == nil {
-		m.RouteTables = make(map[string]*RouteTable)
-	}
-
-	if m.NatGateways == nil {
-		m.NatGateways = make(map[string]*NatGateway)
-	}
-
-	if m.Addresses == nil {
-		m.Addresses = make(map[string]*Address)
-	}
-
-	if m.NetworkInterfaces == nil {
-		m.NetworkInterfaces = make(map[string]*NetworkInterface)
-	}
+	m.Instances = nonNilMap(m.Instances)
+	m.Reservations = nonNilMap(m.Reservations)
+	m.SecurityGroups = nonNilMap(m.SecurityGroups)
+	m.KeyPairs = nonNilMap(m.KeyPairs)
+	m.Vpcs = nonNilMap(m.Vpcs)
+	m.Subnets = nonNilMap(m.Subnets)
+	m.InternetGateways = nonNilMap(m.InternetGateways)
+	m.RouteTables = nonNilMap(m.RouteTables)
+	m.NatGateways = nonNilMap(m.NatGateways)
+	m.Addresses = nonNilMap(m.Addresses)
+	m.NetworkInterfaces = nonNilMap(m.NetworkInterfaces)
+	m.Volumes = nonNilMap(m.Volumes)
+	m.Snapshots = nonNilMap(m.Snapshots)
 
 	m.ensureRuleIDsLocked()
 
 	return nil
+}
+
+// nonNilMap returns the map, or a new empty one when a state stored before the
+// resource existed left it nil.
+func nonNilMap[V any](m map[string]V) map[string]V {
+	if m == nil {
+		return make(map[string]V)
+	}
+
+	return m
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -322,6 +320,11 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 		count = 1
 	}
 
+	zone, err := m.launchZoneLocked(req)
+	if err != nil {
+		return nil, "", err
+	}
+
 	reservationID := "r-" + generateID()
 	instances := make([]*Instance, 0, count)
 
@@ -335,6 +338,7 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 			KeyName:          req.KeyName,
 			LaunchTime:       time.Now(),
 			SecurityGroups:   m.resolveSecurityGroups(req.SecurityGroupIDs, req.SecurityGroups),
+			AvailabilityZone: zone,
 		}
 		instances = append(instances, instance)
 		m.Instances[instance.InstanceID] = instance
@@ -376,6 +380,7 @@ func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []stri
 		instance.State = InstanceState{Code: InstanceStateTerminated, Name: InstanceStateNameTerminated}
 
 		m.releaseInstanceAddressesLocked(id)
+		m.detachInstanceVolumesLocked(id)
 
 		changes = append(changes, InstanceStateChange{
 			InstanceID:    id,
@@ -396,8 +401,14 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 
 	if len(instanceIDs) == 0 {
 		reservations := make([]*Reservation, 0, len(m.Reservations))
+
 		for _, r := range m.Reservations {
-			reservations = append(reservations, r.clone())
+			view := r.clone()
+			for i, inst := range view.Instances {
+				view.Instances[i] = m.instanceViewLocked(inst)
+			}
+
+			reservations = append(reservations, view)
 		}
 
 		return reservations, nil
@@ -425,7 +436,7 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 						}
 					}
 
-					reservationMap[resID].Instances = append(reservationMap[resID].Instances, instance.clone())
+					reservationMap[resID].Instances = append(reservationMap[resID].Instances, m.instanceViewLocked(instance))
 				}
 			}
 		}
@@ -1114,7 +1125,7 @@ func (m *MemoryStorage) matchSubnetFilters(subnet *Subnet, filters map[string][]
 			if !containsString(values, subnet.VpcID) {
 				return false
 			}
-		case "availability-zone":
+		case filterNameAvailabilityZone:
 			if !containsString(values, subnet.AvailabilityZone) {
 				return false
 			}
@@ -1673,6 +1684,14 @@ func (m *MemoryStorage) lookupTagsLocked(id string) ([]Tag, func([]Tag), error) 
 		return eni.Tags, func(t []Tag) { eni.Tags = t }, nil
 	}
 
+	if vol, ok := m.Volumes[id]; ok {
+		return vol.Tags, func(t []Tag) { vol.Tags = t }, nil
+	}
+
+	if snap, ok := m.Snapshots[id]; ok {
+		return snap.Tags, func(t []Tag) { snap.Tags = t }, nil
+	}
+
 	return nil, nil, &Error{
 		Code:    "InvalidID",
 		Message: fmt.Sprintf("The ID '%s' is not valid", id),
@@ -1735,6 +1754,14 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 		out[id] = func() []Tag { return v.Tags }
 	}
 
+	for id, v := range m.Volumes {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
+	for id, v := range m.Snapshots {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
 	m.ruleTagSourcesLocked(out)
 
 	return out
@@ -1756,6 +1783,8 @@ var resourceTypePrefixes = map[string]string{
 
 	allocationIDPrefix:       "elastic-ip",
 	networkInterfaceIDPrefix: "network-interface",
+	volumeIDPrefix:           "volume",
+	snapshotIDPrefix:         "snapshot",
 }
 
 // resourceTypeForID maps an EC2 resource ID prefix to its resource-type string.

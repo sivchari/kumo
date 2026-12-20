@@ -224,7 +224,7 @@ func (s *Service) DescribeAddressesAttribute(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	page, err := parsePageRequest(r.Form, minAddressesAttributeMaxResults)
+	page, err := parsePageRequest(r.Form, minAddressesAttributeMaxResults, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
