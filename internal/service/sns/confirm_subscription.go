@@ -34,15 +34,9 @@ func (s *Service) ConfirmSubscription(w http.ResponseWriter, r *http.Request) {
 	s.confirmSubscription(w, r, req.TopicArn, req.Token.String(), req.AuthenticateOnUnsubscribe.String())
 }
 
-// LinkActions returns the actions a link in an SNS message points to: the
-// SubscribeURL of a SubscriptionConfirmation.
-func (s *Service) LinkActions() []string {
-	return []string{actionConfirmSubscription}
-}
-
-// HandleLinkAction serves the anonymous GET a SubscribeURL leads to. The
+// confirmSubscriptionLink serves the anonymous GET a SubscribeURL leads to. The
 // parameters are the ones of the ConfirmSubscription action, in the query.
-func (s *Service) HandleLinkAction(w http.ResponseWriter, r *http.Request) {
+func (s *Service) confirmSubscriptionLink(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 
 	s.confirmSubscription(w, r, query.Get("TopicArn"), query.Get("Token"), query.Get("AuthenticateOnUnsubscribe"))
@@ -84,12 +78,15 @@ func (s *Service) confirmSubscription(w http.ResponseWriter, r *http.Request, to
 // A token belongs to the topic of its subscription: naming another existing
 // topic is InvalidParameter. A token already used confirms again to the same
 // ARN, and a token whose subscription has since been removed is NotFound.
-// Confirming ends the pending state of an http or https subscription.
+// Confirming ends the pending state of an http or https subscription. The
+// token of an UnsubscribeConfirmation restores the subscription an anonymous
+// visit of its UnsubscribeURL removed.
 func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token string, authenticateOnUnsubscribe bool) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Topics[topicARN]; !exists {
+	topic, exists := m.Topics[topicARN]
+	if !exists {
 		return "", &TopicError{Code: errNotFound, Message: "Topic does not exist: " + topicARN}
 	}
 
@@ -99,17 +96,30 @@ func (m *MemoryStorage) ConfirmSubscription(_ context.Context, topicARN, token s
 	}
 
 	subscription, exists := m.Subscriptions[subscriptionARN]
+	restoring := false
+
 	if !exists {
-		return "", &TopicError{Code: errNotFound, Message: "Subscription does not exist"}
+		subscription, restoring = m.Deactivated[subscriptionARN]
+		if !restoring {
+			return "", &TopicError{Code: errNotFound, Message: "Subscription does not exist"}
+		}
 	}
 
 	if subscription.TopicARN != topicARN {
 		return "", &TopicError{Code: errInvalidParameter, Message: "Invalid parameter: Token"}
 	}
 
-	changed := subscription.PendingConfirmation
+	changed := subscription.PendingConfirmation || restoring
 
 	subscription.PendingConfirmation = false
+
+	if restoring {
+		delete(m.Deactivated, subscriptionARN)
+
+		m.Subscriptions[subscriptionARN] = subscription
+		topic.Subscriptions[subscriptionARN] = subscription
+		topic.SubscriptionsDeleted = max(topic.SubscriptionsDeleted-1, 0)
+	}
 
 	if authenticateOnUnsubscribe && !subscription.ConfirmationWasAuthenticated {
 		subscription.ConfirmationWasAuthenticated = true

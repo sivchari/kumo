@@ -19,7 +19,8 @@ import (
 )
 
 const (
-	snsConfirmationType = "SubscriptionConfirmation"
+	snsConfirmationType            = "SubscriptionConfirmation"
+	snsUnsubscribeConfirmationType = "UnsubscribeConfirmation"
 
 	// pendingConfirmationARN is the SubscriptionArn Subscribe returns for a
 	// subscription that awaits confirmation, unless ReturnSubscriptionArn is set.
@@ -175,15 +176,31 @@ func (d *httpDeliverer) post(req httpRequest) (retryable bool, err error) {
 // deliverConfirmation asks the endpoint of a pending http or https
 // subscription to confirm it.
 func (m *MemoryStorage) deliverConfirmation(sub *Subscription) {
+	m.deliverConfirmationMessage(sub, snsConfirmationType, fmt.Sprintf(confirmationMessageFormat, sub.TopicARN))
+}
+
+// deliverUnsubscribeConfirmation tells the endpoint of an http or https
+// subscription that it was deactivated, and how to restore it.
+func (m *MemoryStorage) deliverUnsubscribeConfirmation(sub *Subscription) {
+	m.deliverConfirmationMessage(sub, snsUnsubscribeConfirmationType, fmt.Sprintf(unsubscribeConfirmationMessageFormat, sub.ARN))
+}
+
+// deliverConfirmationMessage queues a SubscriptionConfirmation or an
+// UnsubscribeConfirmation, which differ in type and message. Both carry a
+// SubscribeURL that confirms the subscription; only the second one names the
+// subscription in a header, since the first one is for a subscription that has
+// no ARN yet.
+// See https://docs.aws.amazon.com/sns/latest/dg/http-unsubscribe-confirmation-json.html
+func (m *MemoryStorage) deliverConfirmationMessage(sub *Subscription, messageType, message string) {
 	messageID := uuid.NewString()
 	token := confirmationToken(sub.ARN)
 
 	body, err := json.Marshal(snsConfirmationEnvelope{
-		Type:             snsConfirmationType,
+		Type:             messageType,
 		MessageID:        messageID,
 		Token:            token,
 		TopicArn:         sub.TopicARN,
-		Message:          fmt.Sprintf(confirmationMessageFormat, sub.TopicARN),
+		Message:          message,
 		SubscribeURL:     service.BaseURL() + "/?Action=ConfirmSubscription&TopicArn=" + sub.TopicARN + "&Token=" + token,
 		Timestamp:        time.Now().UTC().Format(lambdaTimestampFmt),
 		SignatureVersion: signatureVersion,
@@ -191,13 +208,17 @@ func (m *MemoryStorage) deliverConfirmation(sub *Subscription) {
 		SigningCertURL:   signingCertURLPlaceholder,
 	})
 	if err != nil {
-		slog.Error("sns: failed to marshal subscription confirmation", "subscriptionArn", sub.ARN, "error", err)
+		slog.Error("sns: failed to marshal confirmation message", "type", messageType, "subscriptionArn", sub.ARN, "error", err)
 
 		return
 	}
 
-	header := httpMessageHeader(snsConfirmationType, messageID, sub.TopicARN)
+	header := httpMessageHeader(messageType, messageID, sub.TopicARN)
 	header.Set(headerContentType, httpContentType(sub))
+
+	if messageType == snsUnsubscribeConfirmationType {
+		header.Set(headerSubscriptionARN, sub.ARN)
+	}
 
 	m.http.enqueue(sub.ARN, httpRequest{url: sub.Endpoint, header: header, body: body})
 }

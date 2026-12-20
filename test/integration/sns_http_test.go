@@ -4,6 +4,7 @@ package integration
 
 import (
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,12 @@ import (
 	"github.com/sivchari/golden"
 )
 
-const snsHTTPWait = 10 * time.Second
+const (
+	snsHTTPWait = 10 * time.Second
+	// snsHTTPAbsence bounds how long a message that must not be sent could
+	// still be in flight on loopback.
+	snsHTTPAbsence = 300 * time.Millisecond
+)
 
 // snsHTTPPost is a request an SNS http endpoint received from kumo.
 type snsHTTPPost struct {
@@ -370,4 +376,309 @@ func TestSNS_HTTPSubscriptionReturnSubscriptionArn(t *testing.T) {
 	}
 
 	waitSNSHTTPPost(t, posts)
+}
+
+// snsSubscriptionCounts are the subscription counts GetTopicAttributes reports.
+type snsSubscriptionCounts struct {
+	Confirmed string
+	Pending   string
+	Deleted   string
+}
+
+func getSNSSubscriptionCounts(t *testing.T, client *sns.Client, topicARN *string) snsSubscriptionCounts {
+	t.Helper()
+
+	out, err := client.GetTopicAttributes(t.Context(), &sns.GetTopicAttributesInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return snsSubscriptionCounts{
+		Confirmed: out.Attributes["SubscriptionsConfirmed"],
+		Pending:   out.Attributes["SubscriptionsPending"],
+		Deleted:   out.Attributes["SubscriptionsDeleted"],
+	}
+}
+
+// snsLinkResponse is what following a link in an SNS message answers.
+type snsLinkResponse struct {
+	Status  int
+	XMLName string
+}
+
+// followSNSLink GETs a link of an SNS message as an anonymous client.
+func followSNSLink(t *testing.T, link string) snsLinkResponse {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, link, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var doc struct {
+		XMLName xml.Name
+	}
+	if err := xml.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatalf("GET %s answered %d with a body that is not XML: %v", link, resp.StatusCode, err)
+	}
+
+	return snsLinkResponse{Status: resp.StatusCode, XMLName: doc.XMLName.Space + " " + doc.XMLName.Local}
+}
+
+func decodeSNSNotification(t *testing.T, post snsHTTPPost) snsHTTPNotification {
+	t.Helper()
+
+	var note snsHTTPNotification
+	if err := json.Unmarshal([]byte(post.Body), &note); err != nil {
+		t.Fatalf("notification is not JSON: %v\n%s", err, post.Body)
+	}
+
+	if note.Type != "Notification" {
+		t.Fatalf("got a %s, want a Notification", note.Type)
+	}
+
+	return note
+}
+
+// requireNoSNSHTTPPost fails if the endpoint receives anything within a short span.
+func requireNoSNSHTTPPost(t *testing.T, posts <-chan snsHTTPPost) {
+	t.Helper()
+
+	select {
+	case p := <-posts:
+		t.Fatalf("endpoint received an unexpected %s message:\n%s", p.Header.Get("X-Amz-Sns-Message-Type"), p.Body)
+	case <-time.After(snsHTTPAbsence):
+	}
+}
+
+func TestSNS_HTTPUnsubscribeURL(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	topicARN := createSNSTestTopic(t, client, "test-http-unsubscribe-url-topic", nil)
+	posts, _, conf := subscribeSNSHTTPEndpoint(t, client, topicARN, nil)
+
+	confirmed, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{TopicArn: topicARN, Token: aws.String(conf.Token)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_counts_confirmed", getSNSSubscriptionCounts(t, client, topicARN))
+
+	publishSNSHTTP(t, client, topicARN, "bye")
+
+	note := decodeSNSNotification(t, waitSNSHTTPPost(t, posts))
+
+	// Following the UnsubscribeURL needs no credentials.
+	golden.New(t).Assert(t.Name()+"_link_response", followSNSLink(t, note.UnsubscribeURL))
+
+	listed, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.Subscriptions) != 0 {
+		t.Fatalf("subscriptions after the link = %+v, want none", listed.Subscriptions)
+	}
+
+	golden.New(t).Assert(t.Name()+"_counts_unsubscribed", getSNSSubscriptionCounts(t, client, topicARN))
+
+	// The endpoint is told, once.
+	post := waitSNSHTTPPost(t, posts)
+
+	var bye snsConfirmationMessage
+	if err := json.Unmarshal([]byte(post.Body), &bye); err != nil {
+		t.Fatalf("UnsubscribeConfirmation is not JSON: %v\n%s", err, post.Body)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("MessageId", "Token", "TopicArn", "Message", "SubscribeURL", "Timestamp")).Assert(t.Name()+"_unsubscribe_confirmation", bye)
+
+	wantMessage := "You have chosen to deactivate subscription " + aws.ToString(confirmed.SubscriptionArn) + ".\nTo cancel this operation and restore the subscription, visit the SubscribeURL included in this message."
+	if bye.Message != wantMessage || bye.TopicArn != aws.ToString(topicARN) || bye.Token == "" || bye.MessageId == "" {
+		t.Errorf("UnsubscribeConfirmation = %+v", bye)
+	}
+
+	wantHeaders := map[string]string{
+		"X-Amz-Sns-Message-Type":     "UnsubscribeConfirmation",
+		"X-Amz-Sns-Message-Id":       bye.MessageId,
+		"X-Amz-Sns-Topic-Arn":        aws.ToString(topicARN),
+		"X-Amz-Sns-Subscription-Arn": aws.ToString(confirmed.SubscriptionArn),
+		"Content-Type":               "text/plain; charset=UTF-8",
+		"User-Agent":                 "Amazon Simple Notification Service Agent",
+	}
+
+	for name, want := range wantHeaders {
+		if got := post.Header.Get(name); got != want {
+			t.Errorf("header %s = %q, want %q", name, got, want)
+		}
+	}
+
+	requireNoSNSHTTPPost(t, posts)
+
+	// Its token restores the subscription.
+	restored, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{TopicArn: topicARN, Token: aws.String(bye.Token)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(restored.SubscriptionArn) != aws.ToString(confirmed.SubscriptionArn) {
+		t.Errorf("restored SubscriptionArn = %q, want %q", aws.ToString(restored.SubscriptionArn), aws.ToString(confirmed.SubscriptionArn))
+	}
+
+	listed, err = client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.Subscriptions) != 1 || aws.ToString(listed.Subscriptions[0].SubscriptionArn) != aws.ToString(confirmed.SubscriptionArn) {
+		t.Fatalf("subscriptions after restoring = %+v, want the restored one", listed.Subscriptions)
+	}
+
+	golden.New(t).Assert(t.Name()+"_counts_restored", getSNSSubscriptionCounts(t, client, topicARN))
+
+	publishSNSHTTP(t, client, topicARN, "back")
+
+	if got := decodeSNSNotification(t, waitSNSHTTPPost(t, posts)).Message; got != "back" {
+		t.Errorf("Message after restoring = %q, want %q", got, "back")
+	}
+}
+
+func TestSNS_HTTPUnsubscribeConfirmationOnlyForTheLink(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	signedTopic := createSNSTestTopic(t, client, "test-http-unsub-signed-topic", nil)
+	linkTopic := createSNSTestTopic(t, client, "test-http-unsub-link-topic", nil)
+
+	// Both subscriptions share one endpoint, so its posts show their order.
+	endpoint, posts := newSNSHTTPEndpoint(t)
+
+	subscriptions := make(map[string]string, 2)
+
+	for _, topicARN := range []*string{signedTopic, linkTopic} {
+		if _, err := client.Subscribe(ctx, &sns.SubscribeInput{TopicArn: topicARN, Protocol: aws.String("http"), Endpoint: aws.String(endpoint)}); err != nil {
+			t.Fatal(err)
+		}
+
+		var conf snsConfirmationMessage
+		if err := json.Unmarshal([]byte(waitSNSHTTPPost(t, posts).Body), &conf); err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{TopicArn: topicARN, Token: aws.String(conf.Token)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		subscriptions[aws.ToString(topicARN)] = aws.ToString(out.SubscriptionArn)
+	}
+
+	// A signed Unsubscribe by the owner sends nothing.
+	if _, err := client.Unsubscribe(ctx, &sns.UnsubscribeInput{SubscriptionArn: aws.String(subscriptions[aws.ToString(signedTopic)])}); err != nil {
+		t.Fatal(err)
+	}
+
+	publishSNSHTTP(t, client, linkTopic, "hello")
+
+	note := decodeSNSNotification(t, waitSNSHTTPPost(t, posts))
+
+	if got := followSNSLink(t, note.UnsubscribeURL); got.Status != http.StatusOK {
+		t.Fatalf("GET UnsubscribeURL = %+v", got)
+	}
+
+	post := waitSNSHTTPPost(t, posts)
+
+	if got := post.Header.Get("X-Amz-Sns-Message-Type"); got != "UnsubscribeConfirmation" {
+		t.Fatalf("message type = %q, want UnsubscribeConfirmation\n%s", got, post.Body)
+	}
+
+	if got, want := post.Header.Get("X-Amz-Sns-Subscription-Arn"), subscriptions[aws.ToString(linkTopic)]; got != want {
+		t.Errorf("x-amz-sns-subscription-arn = %q, want %q", got, want)
+	}
+
+	requireNoSNSHTTPPost(t, posts)
+}
+
+func TestSNS_HTTPUnsubscribeURLRefusals(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	topicARN := createSNSTestTopic(t, client, "test-http-unsub-refusal-topic", nil)
+
+	// A subscription that asks for authenticated unsubscribes cannot be left
+	// through its link.
+	posts, _, conf := subscribeSNSHTTPEndpoint(t, client, topicARN, nil)
+
+	confirmed, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{
+		TopicArn:                  topicARN,
+		Token:                     aws.String(conf.Token),
+		AuthenticateOnUnsubscribe: aws.String("true"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	publishSNSHTTP(t, client, topicARN, "hello")
+
+	note := decodeSNSNotification(t, waitSNSHTTPPost(t, posts))
+
+	golden.New(t).Assert(t.Name()+"_authenticated", followSNSLink(t, note.UnsubscribeURL))
+
+	if _, err := client.GetSubscriptionAttributes(ctx, &sns.GetSubscriptionAttributesInput{SubscriptionArn: confirmed.SubscriptionArn}); err != nil {
+		t.Errorf("the refused link removed the subscription: %v", err)
+	}
+
+	requireNoSNSHTTPPost(t, posts)
+
+	// A subscription still pending cannot be left either.
+	endpoint, _ := newSNSHTTPEndpoint(t)
+
+	pending, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn:              topicARN,
+		Protocol:              aws.String("http"),
+		Endpoint:              aws.String(endpoint),
+		ReturnSubscriptionArn: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	link := strings.Replace(note.UnsubscribeURL, aws.ToString(confirmed.SubscriptionArn), aws.ToString(pending.SubscriptionArn), 1)
+
+	golden.New(t).Assert(t.Name()+"_pending", followSNSLink(t, link))
+}
+
+func TestSNS_TopicSubscriptionCounts(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	topicARN := createSNSTestTopic(t, client, "test-http-counts-topic", nil)
+
+	golden.New(t).Assert(t.Name()+"_empty", getSNSSubscriptionCounts(t, client, topicARN))
+
+	_, _, conf := subscribeSNSHTTPEndpoint(t, client, topicARN, nil)
+
+	golden.New(t).Assert(t.Name()+"_pending", getSNSSubscriptionCounts(t, client, topicARN))
+
+	confirmed, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{TopicArn: topicARN, Token: aws.String(conf.Token)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_confirmed", getSNSSubscriptionCounts(t, client, topicARN))
+
+	if _, err := client.Unsubscribe(ctx, &sns.UnsubscribeInput{SubscriptionArn: confirmed.SubscriptionArn}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_unsubscribed", getSNSSubscriptionCounts(t, client, topicARN))
 }

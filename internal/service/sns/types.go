@@ -20,6 +20,18 @@ type Topic struct {
 
 	// LastSequence counts the FIFO messages published with a sequence number.
 	LastSequence uint64
+
+	// SubscriptionsDeleted counts the subscriptions removed from the topic and
+	// not restored since; GetTopicAttributes reports it.
+	SubscriptionsDeleted int
+}
+
+// SubscriptionCounts is the census of a topic's subscriptions that
+// GetTopicAttributes reports.
+type SubscriptionCounts struct {
+	Confirmed int
+	Pending   int
+	Deleted   int
 }
 
 // Subscription represents an SNS subscription.
@@ -637,8 +649,8 @@ type snsNotificationEnvelope struct {
 	MessageAttributes map[string]snsNotificationAttribute `json:"MessageAttributes,omitempty"`
 }
 
-// snsConfirmationEnvelope is the body of a SubscriptionConfirmation message
-// posted to an http or https endpoint.
+// snsConfirmationEnvelope is the body of a SubscriptionConfirmation or an
+// UnsubscribeConfirmation message posted to an http or https endpoint.
 // See https://docs.aws.amazon.com/sns/latest/dg/http-subscription-confirmation-json.html
 type snsConfirmationEnvelope struct {
 	Type             string `json:"Type"`
