@@ -254,6 +254,54 @@ func TestCLI_DynamoDB_DescribeLimits(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
 }
 
+func TestCLI_DynamoDB_BackupAndRestore(t *testing.T) {
+	sourceName := "test-cli-dynamodb-backup-source"
+	targetName := "test-cli-dynamodb-backup-target"
+
+	client := newDynamoDBClient(t)
+	createSimpleStringKeyTable(t, client, sourceName)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
+			TableName: aws.String(targetName),
+		})
+	})
+
+	opts := golden.WithIgnoreFields(backupDynamicFields...)
+
+	createOut := runCLI(t, "dynamodb", "create-backup",
+		"--table-name", sourceName,
+		"--backup-name", "cli-backup",
+	)
+	golden.New(t, opts).Assert(t.Name()+"_create", createOut)
+
+	details, _ := decodeCLIJSON(t, createOut)["BackupDetails"].(map[string]any)
+
+	backupArn, _ := details["BackupArn"].(string)
+	if backupArn == "" {
+		t.Fatalf("create-backup returned no BackupArn: %s", createOut)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteBackup(context.Background(), &dynamodb.DeleteBackupInput{BackupArn: aws.String(backupArn)})
+	})
+
+	golden.New(t, opts).Assert(t.Name()+"_describe",
+		runCLI(t, "dynamodb", "describe-backup", "--backup-arn", backupArn))
+
+	golden.New(t, opts).Assert(t.Name()+"_list",
+		runCLI(t, "dynamodb", "list-backups", "--table-name", sourceName))
+
+	golden.New(t, opts).Assert(t.Name()+"_restore",
+		runCLI(t, "dynamodb", "restore-table-from-backup",
+			"--target-table-name", targetName,
+			"--backup-arn", backupArn,
+		))
+
+	golden.New(t, opts).Assert(t.Name()+"_delete",
+		runCLI(t, "dynamodb", "delete-backup", "--backup-arn", backupArn))
+}
+
 func TestCLI_EC2_DescribeAvailabilityZones(t *testing.T) {
 	out := runCLI(t, "ec2", "describe-availability-zones", "--zone-names", "us-east-1a")
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)

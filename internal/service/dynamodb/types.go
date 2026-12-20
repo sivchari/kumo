@@ -226,7 +226,10 @@ type GlobalSecondaryIndexDescription struct {
 
 // Table represents a DynamoDB table.
 type Table struct {
-	Name                   string
+	Name string
+	// TableID is the stable identifier DescribeTable and backups report. Tables
+	// persisted before it existed carry none until a backup assigns one.
+	TableID                string
 	KeySchema              []KeySchemaElement
 	AttributeDefinitions   []AttributeDefinition
 	ProvisionedThroughput  *ProvisionedThroughput
@@ -247,6 +250,8 @@ type Table struct {
 	TableClass             string
 	TableClassUpdatedAt    time.Time
 	WarmThroughput         *WarmThroughput
+	// Restore is set on a table created by RestoreTableFromBackup.
+	Restore *TableRestore
 }
 
 // WarmThroughput carries warm throughput settings in CreateTable requests.
@@ -300,6 +305,7 @@ type TableDescription struct {
 	DeletionProtectionEnabled bool                              `json:"DeletionProtectionEnabled"`
 	TableClassSummary         *TableClassSummary                `json:"TableClassSummary,omitempty"`
 	WarmThroughput            *WarmThroughputDescription        `json:"WarmThroughput,omitempty"`
+	RestoreSummary            *RestoreSummary                   `json:"RestoreSummary,omitempty"`
 }
 
 // TableClassSummary represents the table class in responses.
@@ -771,4 +777,168 @@ type ContinuousBackupsDescription struct {
 // PointInTimeRecoveryDescription describes the PITR status.
 type PointInTimeRecoveryDescription struct {
 	PointInTimeRecoveryStatus string `json:"PointInTimeRecoveryStatus"`
+}
+
+// BackupDetails describes a backup.
+type BackupDetails struct {
+	BackupArn              string  `json:"BackupArn"`
+	BackupName             string  `json:"BackupName"`
+	BackupSizeBytes        int64   `json:"BackupSizeBytes"`
+	BackupStatus           string  `json:"BackupStatus"`
+	BackupType             string  `json:"BackupType"`
+	BackupCreationDateTime float64 `json:"BackupCreationDateTime"`
+}
+
+// BackupSummary summarizes a backup in a ListBackups response.
+type BackupSummary struct {
+	TableName              string  `json:"TableName"`
+	TableID                string  `json:"TableId"`
+	TableArn               string  `json:"TableArn"`
+	BackupArn              string  `json:"BackupArn"`
+	BackupName             string  `json:"BackupName"`
+	BackupCreationDateTime float64 `json:"BackupCreationDateTime"`
+	BackupStatus           string  `json:"BackupStatus"`
+	BackupType             string  `json:"BackupType"`
+	BackupSizeBytes        int64   `json:"BackupSizeBytes"`
+}
+
+// SourceTableDetails describes the table a backup was taken from.
+type SourceTableDetails struct {
+	TableName             string                `json:"TableName"`
+	TableID               string                `json:"TableId"`
+	TableArn              string                `json:"TableArn"`
+	TableSizeBytes        int64                 `json:"TableSizeBytes"`
+	KeySchema             []KeySchemaElement    `json:"KeySchema"`
+	TableCreationDateTime float64               `json:"TableCreationDateTime"`
+	ProvisionedThroughput ProvisionedThroughput `json:"ProvisionedThroughput"`
+	ItemCount             int64                 `json:"ItemCount"`
+	BillingMode           string                `json:"BillingMode"`
+}
+
+// LocalSecondaryIndexInfo describes an LSI of a backed-up table.
+type LocalSecondaryIndexInfo struct {
+	IndexName  string             `json:"IndexName"`
+	KeySchema  []KeySchemaElement `json:"KeySchema"`
+	Projection Projection         `json:"Projection"`
+}
+
+// GlobalSecondaryIndexInfo describes a GSI of a backed-up table.
+type GlobalSecondaryIndexInfo struct {
+	IndexName             string                 `json:"IndexName"`
+	KeySchema             []KeySchemaElement     `json:"KeySchema"`
+	Projection            Projection             `json:"Projection"`
+	ProvisionedThroughput *ProvisionedThroughput `json:"ProvisionedThroughput,omitempty"`
+}
+
+// SourceTableFeatureDetails describes the features of a backed-up table.
+type SourceTableFeatureDetails struct {
+	LocalSecondaryIndexes  []LocalSecondaryIndexInfo  `json:"LocalSecondaryIndexes,omitempty"`
+	GlobalSecondaryIndexes []GlobalSecondaryIndexInfo `json:"GlobalSecondaryIndexes,omitempty"`
+	StreamDescription      *StreamSpecification       `json:"StreamDescription,omitempty"`
+	TimeToLiveDescription  *TimeToLiveDescription     `json:"TimeToLiveDescription,omitempty"`
+}
+
+// BackupDescription describes a backup and the table it was taken from.
+type BackupDescription struct {
+	BackupDetails             BackupDetails             `json:"BackupDetails"`
+	SourceTableDetails        SourceTableDetails        `json:"SourceTableDetails"`
+	SourceTableFeatureDetails SourceTableFeatureDetails `json:"SourceTableFeatureDetails"`
+}
+
+// RestoreSummary describes the restore a table was created by.
+type RestoreSummary struct {
+	SourceBackupArn   string  `json:"SourceBackupArn,omitempty"`
+	SourceTableArn    string  `json:"SourceTableArn,omitempty"`
+	RestoreDateTime   float64 `json:"RestoreDateTime"`
+	RestoreInProgress bool    `json:"RestoreInProgress"`
+}
+
+// CreateBackupRequest is the request for CreateBackup.
+type CreateBackupRequest struct {
+	TableName  string `json:"TableName"`
+	BackupName string `json:"BackupName"`
+}
+
+// CreateBackupResponse is the response for CreateBackup.
+type CreateBackupResponse struct {
+	BackupDetails BackupDetails `json:"BackupDetails"`
+}
+
+// DeleteBackupRequest is the request for DeleteBackup.
+type DeleteBackupRequest struct {
+	BackupArn string `json:"BackupArn"`
+}
+
+// DeleteBackupResponse is the response for DeleteBackup.
+type DeleteBackupResponse struct {
+	BackupDescription BackupDescription `json:"BackupDescription"`
+}
+
+// DescribeBackupRequest is the request for DescribeBackup.
+type DescribeBackupRequest struct {
+	BackupArn string `json:"BackupArn"`
+}
+
+// DescribeBackupResponse is the response for DescribeBackup.
+type DescribeBackupResponse struct {
+	BackupDescription BackupDescription `json:"BackupDescription"`
+}
+
+// ListBackupsRequest is the request for ListBackups.
+type ListBackupsRequest struct {
+	TableName               string   `json:"TableName,omitempty"`
+	Limit                   *int     `json:"Limit,omitempty"`
+	TimeRangeLowerBound     *float64 `json:"TimeRangeLowerBound,omitempty"`
+	TimeRangeUpperBound     *float64 `json:"TimeRangeUpperBound,omitempty"`
+	ExclusiveStartBackupArn string   `json:"ExclusiveStartBackupArn,omitempty"`
+	BackupType              string   `json:"BackupType,omitempty"`
+}
+
+// ListBackupsResponse is the response for ListBackups.
+type ListBackupsResponse struct {
+	BackupSummaries        []BackupSummary `json:"BackupSummaries"`
+	LastEvaluatedBackupArn string          `json:"LastEvaluatedBackupArn,omitempty"`
+}
+
+// RestoreTableFromBackupRequest is the request for RestoreTableFromBackup.
+//
+// The slice overrides distinguish "absent" (nil, keep every index of the
+// backup) from "empty" (non-nil, restore none of them).
+type RestoreTableFromBackupRequest struct {
+	TargetTableName               string                 `json:"TargetTableName"`
+	BackupArn                     string                 `json:"BackupArn"`
+	BillingModeOverride           string                 `json:"BillingModeOverride,omitempty"`
+	GlobalSecondaryIndexOverride  []GlobalSecondaryIndex `json:"GlobalSecondaryIndexOverride,omitempty"`
+	LocalSecondaryIndexOverride   []LocalSecondaryIndex  `json:"LocalSecondaryIndexOverride,omitempty"`
+	ProvisionedThroughputOverride *ProvisionedThroughput `json:"ProvisionedThroughputOverride,omitempty"`
+	SSESpecificationOverride      *SSESpecification      `json:"SSESpecificationOverride,omitempty"`
+}
+
+// SSESpecification carries server-side encryption settings. DynamoDB in kumo
+// does not encrypt data, so the settings are accepted and not applied.
+type SSESpecification struct {
+	Enabled        *bool  `json:"Enabled,omitempty"`
+	SSEType        string `json:"SSEType,omitempty"`
+	KMSMasterKeyID string `json:"KMSMasterKeyId,omitempty"`
+}
+
+// RestoreTableFromBackupResponse is the response for RestoreTableFromBackup.
+type RestoreTableFromBackupResponse struct {
+	TableDescription TableDescription `json:"TableDescription"`
+}
+
+// DescribeEndpointsResponse is the response for DescribeEndpoints.
+type DescribeEndpointsResponse struct {
+	Endpoints []Endpoint `json:"Endpoints"`
+}
+
+// Endpoint is a regional endpoint a client may cache for CachePeriodInMinutes.
+type Endpoint struct {
+	Address              string `json:"Address"`
+	CachePeriodInMinutes int64  `json:"CachePeriodInMinutes"`
+}
+
+// DescribeTableReplicaAutoScalingRequest is the request for DescribeTableReplicaAutoScaling.
+type DescribeTableReplicaAutoScalingRequest struct {
+	TableName string `json:"TableName"`
 }

@@ -454,11 +454,16 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 
 // tableToDescription converts a Table to TableDescription.
 func tableToDescription(table *Table) TableDescription {
+	tableID := table.TableID
+	if tableID == "" {
+		tableID = uuid.New().String()
+	}
+
 	desc := TableDescription{
 		TableName:                 table.Name,
 		TableStatus:               table.TableStatus,
 		TableARN:                  table.TableARN,
-		TableID:                   uuid.New().String(),
+		TableID:                   tableID,
 		CreationDateTime:          float64(table.CreationDateTime.Unix()),
 		KeySchema:                 table.KeySchema,
 		AttributeDefinitions:      table.AttributeDefinitions,
@@ -496,6 +501,8 @@ func tableToDescription(table *Table) TableDescription {
 	}
 
 	desc.WarmThroughput = warmThroughputDescription(table.WarmThroughput)
+
+	desc.RestoreSummary = restoreSummary(table.Restore)
 
 	for i := range table.GlobalSecondaryIndexes {
 		desc.GlobalSecondaryIndexes = append(desc.GlobalSecondaryIndexes, gsiToDescription(table, &table.GlobalSecondaryIndexes[i]))
@@ -935,6 +942,14 @@ func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Re
 		"TagResource":               s.TagResource,
 		"UntagResource":             s.UntagResource,
 		"DescribeContinuousBackups": s.DescribeContinuousBackups,
+
+		"CreateBackup":                    s.CreateBackup,
+		"DeleteBackup":                    s.DeleteBackup,
+		"DescribeBackup":                  s.DescribeBackup,
+		"ListBackups":                     s.ListBackups,
+		"RestoreTableFromBackup":          s.RestoreTableFromBackup,
+		"DescribeEndpoints":               s.DescribeEndpoints,
+		"DescribeTableReplicaAutoScaling": s.DescribeTableReplicaAutoScaling,
 	}
 }
 
