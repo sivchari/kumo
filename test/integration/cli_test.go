@@ -209,6 +209,77 @@ func TestCLI_KMS_KeyRotation(t *testing.T) {
 	}
 }
 
+func TestCLI_KMS_Grants(t *testing.T) {
+	createOut := runCLI(t, "kms", "create-key", "--description", "CLI grants key")
+
+	keyMetadata, _ := decodeCLIJSON(t, createOut)["KeyMetadata"].(map[string]any)
+
+	keyID, _ := keyMetadata["KeyId"].(string)
+	if keyID == "" {
+		t.Fatalf("create-key: no KeyMetadata.KeyId in output: %s", createOut)
+	}
+
+	client := newKMSClient(t)
+	t.Cleanup(func() {
+		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
+			KeyId:               aws.String(keyID),
+			PendingWindowInDays: aws.Int32(7),
+		})
+	})
+
+	grantOut := runCLI(t, "kms", "create-grant",
+		"--key-id", keyID,
+		"--grantee-principal", "arn:aws:iam::123456789012:role/cli-grantee",
+		"--retiring-principal", "arn:aws:iam::123456789012:user/cli-retiring-"+keyID,
+		"--operations", "Encrypt", "--operations", "Decrypt",
+		"--name", "cli-grant")
+	golden.New(t, golden.WithIgnoreFields("GrantId", "GrantToken", "ResultMetadata")).Assert(t.Name()+"_create", grantOut)
+
+	created := decodeCLIJSON(t, grantOut)
+
+	grantID, _ := created["GrantId"].(string)
+	grantToken, _ := created["GrantToken"].(string)
+
+	if grantID == "" || grantToken == "" {
+		t.Fatalf("create-grant: no GrantId or GrantToken in output: %s", grantOut)
+	}
+
+	listOut := runCLI(t, "kms", "list-grants", "--key-id", keyID)
+	golden.New(t, golden.WithIgnoreFields(
+		"KeyId", "GrantId", "CreationDate", "IssuingAccount", "RetiringPrincipal", "ResultMetadata",
+	)).Assert(t.Name()+"_list", listOut)
+
+	retirableOut := runCLI(t, "kms", "list-retirable-grants", "--retiring-principal", "arn:aws:iam::123456789012:user/cli-retiring-"+keyID)
+
+	if grants, _ := decodeCLIJSON(t, retirableOut)["Grants"].([]any); len(grants) != 1 {
+		t.Errorf("list-retirable-grants returned %d grants, want 1: %s", len(grants), retirableOut)
+	}
+
+	runCLI(t, "kms", "retire-grant", "--grant-token", grantToken)
+	assertCLIGrantCount(t, keyID, 0, "retire-grant")
+
+	revoked := runCLI(t, "kms", "create-grant",
+		"--key-id", keyID,
+		"--grantee-principal", "arn:aws:iam::123456789012:role/cli-grantee",
+		"--operations", "Encrypt")
+
+	revokedID, _ := decodeCLIJSON(t, revoked)["GrantId"].(string)
+	assertCLIGrantCount(t, keyID, 1, "create-grant")
+
+	runCLI(t, "kms", "revoke-grant", "--key-id", keyID, "--grant-id", revokedID)
+	assertCLIGrantCount(t, keyID, 0, "revoke-grant")
+}
+
+// assertCLIGrantCount fails the test unless list-grants reports want grants on keyID.
+func assertCLIGrantCount(t *testing.T, keyID string, want int, after string) {
+	t.Helper()
+
+	grants, _ := decodeCLIJSON(t, runCLI(t, "kms", "list-grants", "--key-id", keyID))["Grants"].([]any)
+	if len(grants) != want {
+		t.Errorf("grants after %s = %d, want %d", after, len(grants), want)
+	}
+}
+
 func TestCLI_DynamoDB_CreateTableAndListTables(t *testing.T) {
 	tableName := "test-cli-dynamodb-table"
 

@@ -118,6 +118,9 @@ type Key struct {
 	RotationPeriodInDays int32
 	// NextRotationDate is when the next rotation is due; nil while rotation is off.
 	NextRotationDate *time.Time
+	// Grants are the grants issued on this key. They live and persist with the
+	// key and outlive the key being disabled or scheduled for deletion.
+	Grants []*Grant
 	// Simulated key material for symmetric encryption/decryption (AES-GCM).
 	KeyMaterial []byte
 	// AsymmetricKey holds the PKCS#8 DER-encoded private key for asymmetric
@@ -621,3 +624,123 @@ type GetPublicKeyResponse struct {
 	EncryptionAlgorithms  []string `json:"EncryptionAlgorithms,omitempty"`
 	SigningAlgorithms     []string `json:"SigningAlgorithms,omitempty"`
 }
+
+// Grant is a grant on a KMS key. It is persisted with the key it applies to.
+type Grant struct {
+	GrantID string
+	// KeyID is the ID of the key the grant applies to, never an alias or ARN.
+	KeyID string
+	// KeyArn is what grant listings report as the entry's KeyId.
+	KeyArn string
+	// IssuingAccount is the ARN of the account that issued the grant.
+	IssuingAccount string
+	// Name is empty when the grant was created without one.
+	Name         string
+	CreationDate time.Time
+	// GranteePrincipal and GranteeServicePrincipal are mutually exclusive, as
+	// are RetiringPrincipal and RetiringServicePrincipal. Empty means unset.
+	GranteePrincipal         string
+	GranteeServicePrincipal  string
+	RetiringPrincipal        string
+	RetiringServicePrincipal string
+	// Operations are the permitted operations, de-duplicated and in the order
+	// the GrantOperation enum declares them.
+	Operations  []string
+	Constraints *GrantConstraints
+}
+
+// GrantConstraints restricts the permissions in a grant to requests that
+// carry a matching encryption context or originate from a source ARN.
+type GrantConstraints struct {
+	EncryptionContextEquals map[string]string `json:"EncryptionContextEquals,omitempty"`
+	EncryptionContextSubset map[string]string `json:"EncryptionContextSubset,omitempty"`
+	SourceArn               string            `json:"SourceArn,omitempty"`
+}
+
+// CreateGrantRequest is the request for CreateGrant. The optional strings are
+// pointers so an explicit empty value fails the length constraint instead of
+// reading as omitted.
+type CreateGrantRequest struct {
+	KeyID                    string            `json:"KeyId"`
+	GranteePrincipal         *string           `json:"GranteePrincipal,omitempty"`
+	GranteeServicePrincipal  *string           `json:"GranteeServicePrincipal,omitempty"`
+	RetiringPrincipal        *string           `json:"RetiringPrincipal,omitempty"`
+	RetiringServicePrincipal *string           `json:"RetiringServicePrincipal,omitempty"`
+	Operations               []string          `json:"Operations"`
+	Constraints              *GrantConstraints `json:"Constraints,omitempty"`
+	GrantTokens              []string          `json:"GrantTokens,omitempty"`
+	Name                     *string           `json:"Name,omitempty"`
+	DryRun                   *bool             `json:"DryRun,omitempty"`
+}
+
+// CreateGrantResponse is the response for CreateGrant.
+type CreateGrantResponse struct {
+	GrantToken string `json:"GrantToken"`
+	GrantID    string `json:"GrantId"`
+	KeyOrigin  string `json:"KeyOrigin,omitempty"`
+}
+
+// GrantListEntry is a grant in a ListGrants or ListRetirableGrants response.
+// Name is always present: the empty string for a grant created without one.
+type GrantListEntry struct {
+	KeyID                    string            `json:"KeyId"`
+	GrantID                  string            `json:"GrantId"`
+	Name                     string            `json:"Name"`
+	CreationDate             float64           `json:"CreationDate"`
+	GranteePrincipal         string            `json:"GranteePrincipal,omitempty"`
+	RetiringPrincipal        string            `json:"RetiringPrincipal,omitempty"`
+	IssuingAccount           string            `json:"IssuingAccount"`
+	Operations               []string          `json:"Operations"`
+	Constraints              *GrantConstraints `json:"Constraints,omitempty"`
+	GranteeServicePrincipal  string            `json:"GranteeServicePrincipal,omitempty"`
+	RetiringServicePrincipal string            `json:"RetiringServicePrincipal,omitempty"`
+}
+
+// ListGrantsRequest is the request for ListGrants.
+type ListGrantsRequest struct {
+	KeyID                   string  `json:"KeyId"`
+	Limit                   *int32  `json:"Limit,omitempty"`
+	Marker                  *string `json:"Marker,omitempty"`
+	GrantID                 *string `json:"GrantId,omitempty"`
+	GranteePrincipal        *string `json:"GranteePrincipal,omitempty"`
+	GranteeServicePrincipal *string `json:"GranteeServicePrincipal,omitempty"`
+}
+
+// ListRetirableGrantsRequest is the request for ListRetirableGrants.
+type ListRetirableGrantsRequest struct {
+	Limit                    *int32  `json:"Limit,omitempty"`
+	Marker                   *string `json:"Marker,omitempty"`
+	RetiringPrincipal        *string `json:"RetiringPrincipal,omitempty"`
+	RetiringServicePrincipal *string `json:"RetiringServicePrincipal,omitempty"`
+}
+
+// ListGrantsResponse is the response for ListGrants and ListRetirableGrants.
+// GrantCount is the number of grants in this page.
+type ListGrantsResponse struct {
+	Grants     []GrantListEntry `json:"Grants"`
+	NextMarker string           `json:"NextMarker,omitempty"`
+	Truncated  bool             `json:"Truncated"`
+	GrantCount int              `json:"GrantCount"`
+}
+
+// RetireGrantRequest is the request for RetireGrant. It identifies the grant
+// by GrantToken, or by KeyId together with GrantId.
+type RetireGrantRequest struct {
+	GrantToken *string `json:"GrantToken,omitempty"`
+	KeyID      *string `json:"KeyId,omitempty"`
+	GrantID    *string `json:"GrantId,omitempty"`
+	DryRun     *bool   `json:"DryRun,omitempty"`
+}
+
+// RetireGrantResponse is the response for RetireGrant.
+type RetireGrantResponse struct{}
+
+// RevokeGrantRequest is the request for RevokeGrant.
+type RevokeGrantRequest struct {
+	KeyID   string `json:"KeyId"`
+	GrantID string `json:"GrantId"`
+	DryRun  *bool  `json:"DryRun,omitempty"`
+}
+
+// RevokeGrantResponse is the response for RevokeGrant.
+type RevokeGrantResponse struct{}

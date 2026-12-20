@@ -63,6 +63,12 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"UpdateKeyDescription":            s.UpdateKeyDescription,
 		"UpdateAlias":                     s.UpdateAlias,
 		"ReEncrypt":                       s.ReEncrypt,
+		// Grant operations.
+		"CreateGrant":         s.CreateGrant,
+		"ListGrants":          s.ListGrants,
+		"ListRetirableGrants": s.ListRetirableGrants,
+		"RetireGrant":         s.RetireGrant,
+		"RevokeGrant":         s.RevokeGrant,
 	}
 }
 
@@ -589,6 +595,8 @@ func getErrorStatus(code string) int {
 		return http.StatusNotFound
 	case errAlreadyExists:
 		return http.StatusConflict
+	case errDryRunOperation:
+		return http.StatusPreconditionFailed
 	default:
 		return http.StatusBadRequest
 	}

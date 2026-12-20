@@ -24,6 +24,7 @@ func newKMSCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		newKMSCreateAliasCmd(),
+		newKMSCreateGrantCmd(),
 		newKMSCreateKeyCmd(),
 		newKMSDecryptCmd(),
 		newKMSDeleteAliasCmd(),
@@ -40,11 +41,15 @@ func newKMSCmd() *cobra.Command {
 		newKMSGetKeyRotationStatusCmd(),
 		newKMSGetPublicKeyCmd(),
 		newKMSListAliasesCmd(),
+		newKMSListGrantsCmd(),
 		newKMSListKeyPoliciesCmd(),
 		newKMSListKeysCmd(),
 		newKMSListResourceTagsCmd(),
+		newKMSListRetirableGrantsCmd(),
 		newKMSPutKeyPolicyCmd(),
 		newKMSReEncryptCmd(),
+		newKMSRetireGrantCmd(),
+		newKMSRevokeGrantCmd(),
 		newKMSScheduleKeyDeletionCmd(),
 		newKMSTagResourceCmd(),
 		newKMSUntagResourceCmd(),
@@ -96,6 +101,99 @@ func newKMSCreateAliasCmd() *cobra.Command {
 	cmd.Flags().StringVar(&aliasName, "alias-name", "", "Alias name")
 
 	cmd.Flags().StringVar(&targetKeyId, "target-key-id", "", "Target key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSCreateGrantCmd() *cobra.Command {
+	var granteePrincipal string
+	var keyId string
+	var operations []string
+	var constraints string
+	var dryRun bool
+	var grantTokens []string
+	var name string
+	var retiringPrincipal string
+
+	cmd := &cobra.Command{
+		Use:   "create-grant",
+		Short: "CreateGrant",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.CreateGrantInput{}
+
+			if granteePrincipal != "" {
+				input.GranteePrincipal = aws.String(granteePrincipal)
+			}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			for _, s := range operations {
+				input.Operations = append(input.Operations, types.GrantOperation(s))
+			}
+
+			if constraints != "" {
+				if err := json.Unmarshal([]byte(constraints), &input.Constraints); err != nil {
+					return fmt.Errorf("create-grant: parse --constraints: %w", err)
+				}
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if len(grantTokens) > 0 {
+				input.GrantTokens = grantTokens
+			}
+
+			if name != "" {
+				input.Name = aws.String(name)
+			}
+
+			if retiringPrincipal != "" {
+				input.RetiringPrincipal = aws.String(retiringPrincipal)
+			}
+
+			out, err := client.CreateGrant(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-grant failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&granteePrincipal, "grantee-principal", "", "Grantee principal")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringArrayVar(&operations, "operations", nil, "Operations")
+
+	cmd.Flags().StringVar(&constraints, "constraints", "", "Constraints (JSON)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&retiringPrincipal, "retiring-principal", "", "Retiring principal")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1073,6 +1171,76 @@ func newKMSListAliasesCmd() *cobra.Command {
 	return cmd
 }
 
+func newKMSListGrantsCmd() *cobra.Command {
+	var keyId string
+	var grantId string
+	var granteePrincipal string
+	var limit int32
+	var marker string
+
+	cmd := &cobra.Command{
+		Use:   "list-grants",
+		Short: "ListGrants",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.ListGrantsInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if grantId != "" {
+				input.GrantId = aws.String(grantId)
+			}
+
+			if granteePrincipal != "" {
+				input.GranteePrincipal = aws.String(granteePrincipal)
+			}
+
+			if limit != 0 {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			out, err := client.ListGrants(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-grants failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&grantId, "grant-id", "", "Grant id")
+
+	cmd.Flags().StringVar(&granteePrincipal, "grantee-principal", "", "Grantee principal")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newKMSListKeyPoliciesCmd() *cobra.Command {
 	var keyId string
 	var limit int32
@@ -1224,6 +1392,62 @@ func newKMSListResourceTagsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSListRetirableGrantsCmd() *cobra.Command {
+	var retiringPrincipal string
+	var limit int32
+	var marker string
+
+	cmd := &cobra.Command{
+		Use:   "list-retirable-grants",
+		Short: "ListRetirableGrants",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.ListRetirableGrantsInput{}
+
+			if retiringPrincipal != "" {
+				input.RetiringPrincipal = aws.String(retiringPrincipal)
+			}
+
+			if limit != 0 {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			out, err := client.ListRetirableGrants(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-retirable-grants failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&retiringPrincipal, "retiring-principal", "", "Retiring principal")
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
@@ -1400,6 +1624,117 @@ func newKMSReEncryptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sourceEncryptionContext, "source-encryption-context", "", "Source encryption context (JSON)")
 
 	cmd.Flags().StringVar(&sourceKeyId, "source-key-id", "", "Source key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSRetireGrantCmd() *cobra.Command {
+	var dryRun bool
+	var grantId string
+	var grantToken string
+	var keyId string
+
+	cmd := &cobra.Command{
+		Use:   "retire-grant",
+		Short: "RetireGrant",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.RetireGrantInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if grantId != "" {
+				input.GrantId = aws.String(grantId)
+			}
+
+			if grantToken != "" {
+				input.GrantToken = aws.String(grantToken)
+			}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			_, err = client.RetireGrant(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("retire-grant failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&grantId, "grant-id", "", "Grant id")
+
+	cmd.Flags().StringVar(&grantToken, "grant-token", "", "Grant token")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSRevokeGrantCmd() *cobra.Command {
+	var grantId string
+	var keyId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "revoke-grant",
+		Short: "RevokeGrant",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.RevokeGrantInput{}
+
+			if grantId != "" {
+				input.GrantId = aws.String(grantId)
+			}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.RevokeGrant(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("revoke-grant failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&grantId, "grant-id", "", "Grant id")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

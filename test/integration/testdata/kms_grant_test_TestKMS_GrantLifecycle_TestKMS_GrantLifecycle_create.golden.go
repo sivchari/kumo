@@ -1,0 +1,5 @@
+{
+  "GrantId": "2aa1632c3bf8c8a242dd7bc069cfc5c2185faa5ee21221784b833d92c03e6e35",
+  "GrantToken": "a3Vtby1ncmFudC10b2tlbi8xLzJhYTE2MzJjM2JmOGM4YTI0MmRkN2JjMDY5Y2ZjNWMyMTg1ZmFhNWVlMjEyMjE3ODRiODMzZDkyYzAzZTZlMzUvMWQ3YzdkMzZjMDg2NzAwOTdjODZmZGRkZTRjNDc3NTg=",
+  "ResultMetadata": {}
+}
