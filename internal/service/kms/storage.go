@@ -146,6 +146,12 @@ type Storage interface {
 	GetKeyRotationStatus(ctx context.Context, keyID string) (*RotationStatus, error)
 	EnableKeyRotation(ctx context.Context, keyID string, rotationPeriodInDays *int32) error
 	DisableKeyRotation(ctx context.Context, keyID string) error
+	// RotateKeyOnDemand rotates the key material of a symmetric encryption key
+	// and returns the key.
+	RotateKeyOnDemand(ctx context.Context, keyID string) (*Key, error)
+	// ListKeyRotations lists the key materials of a symmetric encryption key; see
+	// MemoryStorage.ListKeyRotations for the paging contract.
+	ListKeyRotations(ctx context.Context, keyID string, includeAll bool, limit int, marker string) ([]RotationEntry, string, error)
 
 	// Metadata operations.
 	UpdateKeyDescription(ctx context.Context, keyID, description string) error
@@ -192,9 +198,9 @@ type MemoryStorage struct {
 	ImportTokens map[string]*ImportToken `json:"importTokens"`
 	region       string
 	dataDir      string
-	// expiry holds the timer that ends each imported key's material, by key ID.
+	// expiry holds the timer that ends each expiring imported key material.
 	// Guarded by mu.
-	expiry map[string]*time.Timer
+	expiry map[expiryKey]*time.Timer
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -209,7 +215,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Aliases:      make(map[string]*Alias),
 		ImportTokens: make(map[string]*ImportToken),
 		region:       region,
-		expiry:       make(map[string]*time.Timer),
+		expiry:       make(map[expiryKey]*time.Timer),
 	}
 	for _, o := range opts {
 		o(s)
@@ -270,6 +276,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if key.MultiRegion && key.MultiRegionConfig == nil {
 			key.MultiRegionConfig = newPrimaryMultiRegionConfig(key.Arn, s.region)
 		}
+
+		key.migrateMaterials()
 	}
 
 	return nil
@@ -419,6 +427,8 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 		AsymmetricKey:     asymmetricKey,
 	}
 
+	key.adoptGeneratedMaterial()
+
 	s.Keys[keyID] = key
 	s.saveLocked()
 
@@ -429,6 +439,7 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 // expire at any time, so callers read a snapshot instead of the live key.
 func (k *Key) snapshot() *Key {
 	c := *k
+	c.snapshotMaterials()
 
 	return &c
 }
@@ -675,7 +686,7 @@ func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, ope
 	// The header is untrusted input, so look it up as a plain key ID: resolving
 	// it through getKeyLocked would also honor alias/ and ARN forms.
 	key, ok := s.Keys[parsed.keyID]
-	if !ok || (len(key.KeyMaterial) == 0 && key.KeyState != KeyStatePendingImport) {
+	if !ok || (isAsymmetricSpec(key.KeySpec) && key.KeyState != KeyStatePendingImport) {
 		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
@@ -724,7 +735,7 @@ func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string
 // generateDataKeyLocked returns a random data key of keySize bytes together
 // with its encryption under key, bound to encryptionContext.
 func generateDataKeyLocked(key *Key, keySize int32, encryptionContext map[string]string) (plaintext, encryptedKey []byte, err error) {
-	if len(key.KeyMaterial) == 0 {
+	if !key.usesMaterials() {
 		return nil, nil, &ServiceError{
 			Code:    errUnsupported,
 			Message: key.Arn + " is an asymmetric KMS key; data keys can only be generated under symmetric encryption KMS keys.",
@@ -821,7 +832,7 @@ func (s *MemoryStorage) ReEncrypt(_ context.Context, ciphertextBlob []byte, sour
 		return nil, nil, nil, &ServiceError{Code: errInvalidKeyUsage, Message: destination.Arn + " key usage is " + string(destination.KeyUsage) + " which is not valid for ReEncrypt."}
 	}
 
-	if len(destination.KeyMaterial) == 0 {
+	if !destination.usesMaterials() {
 		return nil, nil, nil, &ServiceError{Code: errUnsupported, Message: destination.Arn + " is an asymmetric KMS key; ReEncrypt is only supported for symmetric encryption KMS keys."}
 	}
 

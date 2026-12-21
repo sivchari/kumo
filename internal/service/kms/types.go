@@ -121,18 +121,87 @@ type Key struct {
 	// Grants are the grants issued on this key. They live and persist with the
 	// key and outlive the key being disabled or scheduled for deletion.
 	Grants []*Grant
+	// Materials are the key materials of a symmetric encryption key in the
+	// order they were added: the first material, each rotation and, last, any
+	// material pending rotation. It is empty for other key specs.
+	Materials []*KeyMaterialRecord
 	// ImportedKeyMaterialID identifies the key material first imported into an
-	// EXTERNAL key. It outlives DeleteImportedKeyMaterial and material expiry
-	// because only the same material may be imported again.
+	// asymmetric or HMAC EXTERNAL key. It outlives DeleteImportedKeyMaterial and
+	// material expiry because only the same material may be imported again.
 	ImportedKeyMaterialID string
-	// KeyMaterialDescription is the description given when the key material was
-	// last imported into a symmetric encryption key.
+	// KeyMaterialDescription is read only to migrate state saved before
+	// Materials existed; the description now lives in the KeyMaterialRecord.
 	KeyMaterialDescription string
-	// Simulated key material for symmetric encryption/decryption (AES-GCM).
+	// KeyMaterial is the HMAC key of an HMAC key. A symmetric encryption key
+	// keeps its AES keys in Materials; state saved before that is migrated on load.
 	KeyMaterial []byte
 	// AsymmetricKey holds the PKCS#8 DER-encoded private key for asymmetric
 	// (RSA/ECC) keys used by Sign/Verify/GetPublicKey. Nil for symmetric keys.
 	AsymmetricKey []byte
+}
+
+// Key material states of the RotationsListEntry API reference.
+const (
+	keyMaterialStateCurrent         = "CURRENT"
+	keyMaterialStateNonCurrent      = "NON_CURRENT"
+	keyMaterialStatePendingRotation = "PENDING_ROTATION"
+)
+
+// Import states of the RotationsListEntry API reference.
+const (
+	importStateImported      = "IMPORTED"
+	importStatePendingImport = "PENDING_IMPORT"
+)
+
+// Rotation types of the RotationsListEntry API reference.
+const (
+	rotationTypeOnDemand = "ON_DEMAND"
+)
+
+// KeyMaterialRecord is one key material of a symmetric encryption key. The
+// first material and every material added by a rotation stay on the key for
+// good so that ciphertexts sealed under them can still be opened.
+type KeyMaterialRecord struct {
+	// ID is the key material ID, derived from the key ID and the material.
+	ID string
+	// Material is the AES-256 key. It is nil while an EXTERNAL key's material is
+	// deleted or expired, which is when the record reports an ImportState of
+	// PENDING_IMPORT.
+	Material []byte
+	// State is CURRENT, NON_CURRENT or PENDING_ROTATION.
+	State string
+	// Description is the KeyMaterialDescription given at import.
+	Description string
+	// ExpirationModel and ValidTo are those of the current import; both are
+	// unset while the material is not imported.
+	ExpirationModel string
+	ValidTo         *time.Time
+	// RotationDate and RotationType are unset for the first material and for
+	// material pending rotation.
+	RotationDate *time.Time
+	RotationType string
+}
+
+// imported reports whether the record currently holds its material.
+func (r *KeyMaterialRecord) imported() bool {
+	return len(r.Material) > 0
+}
+
+// clone returns a copy that does not share mutable state with r.
+func (r *KeyMaterialRecord) clone() *KeyMaterialRecord {
+	c := *r
+
+	if r.ValidTo != nil {
+		validTo := *r.ValidTo
+		c.ValidTo = &validTo
+	}
+
+	if r.RotationDate != nil {
+		rotationDate := *r.RotationDate
+		c.RotationDate = &rotationDate
+	}
+
+	return &c
 }
 
 // RotationStatus is the automatic rotation state of a key.
@@ -799,4 +868,43 @@ type DeleteImportedKeyMaterialRequest struct {
 type DeleteImportedKeyMaterialResponse struct {
 	KeyID         string `json:"KeyId"`
 	KeyMaterialID string `json:"KeyMaterialId,omitempty"`
+}
+
+// RotateKeyOnDemandRequest is the request for RotateKeyOnDemand.
+type RotateKeyOnDemandRequest struct {
+	KeyID string `json:"KeyId"`
+}
+
+// RotateKeyOnDemandResponse is the response for RotateKeyOnDemand.
+type RotateKeyOnDemandResponse struct {
+	KeyID string `json:"KeyId"`
+}
+
+// ListKeyRotationsRequest is the request for ListKeyRotations.
+type ListKeyRotationsRequest struct {
+	KeyID              string  `json:"KeyId"`
+	IncludeKeyMaterial string  `json:"IncludeKeyMaterial,omitempty"`
+	Limit              *int32  `json:"Limit,omitempty"`
+	Marker             *string `json:"Marker,omitempty"`
+}
+
+// ListKeyRotationsResponse is the response for ListKeyRotations.
+type ListKeyRotationsResponse struct {
+	Rotations  []RotationsListEntry `json:"Rotations"`
+	NextMarker string               `json:"NextMarker,omitempty"`
+	Truncated  bool                 `json:"Truncated"`
+}
+
+// RotationsListEntry is one key material in a ListKeyRotations response. The
+// import members are present only for EXTERNAL keys.
+type RotationsListEntry struct {
+	KeyID                  string   `json:"KeyId"`
+	KeyMaterialID          string   `json:"KeyMaterialId"`
+	KeyMaterialState       string   `json:"KeyMaterialState"`
+	ImportState            string   `json:"ImportState,omitempty"`
+	ExpirationModel        string   `json:"ExpirationModel,omitempty"`
+	ValidTo                *float64 `json:"ValidTo,omitempty"`
+	KeyMaterialDescription string   `json:"KeyMaterialDescription,omitempty"`
+	RotationDate           *float64 `json:"RotationDate,omitempty"`
+	RotationType           string   `json:"RotationType,omitempty"`
 }

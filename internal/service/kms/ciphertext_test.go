@@ -27,7 +27,9 @@ func newTestSymmetricKey(t *testing.T) *Key {
 		t.Fatal(err)
 	}
 
-	return &Key{KeyID: uuid.New().String(), KeyMaterial: material}
+	keyID := uuid.New().String()
+
+	return &Key{KeyID: keyID, KeySpec: KeySpecSymmetricDefault, Materials: []*KeyMaterialRecord{newCurrentMaterial(keyID, material)}}
 }
 
 // sealLegacy builds a blob in the layout used before encryption contexts were
@@ -35,7 +37,7 @@ func newTestSymmetricKey(t *testing.T) *Key {
 func sealLegacy(t *testing.T, key *Key, plaintext []byte) []byte {
 	t.Helper()
 
-	block, err := aes.NewCipher(key.KeyMaterial)
+	block, err := aes.NewCipher(key.firstMaterial().Material)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +138,23 @@ func TestParseCiphertext(t *testing.T) {
 	keyID := uuid.New().String()
 	tail := []byte("sealed")
 
+	materialID := bytes.Repeat([]byte{0xab}, keyMaterialIDBytes)
+
 	tests := []struct {
-		name       string
-		blob       []byte
-		wantOK     bool
-		wantLegacy bool
+		name         string
+		blob         []byte
+		wantOK       bool
+		wantLegacy   bool
+		wantMaterial string
 	}{
 		{name: "versioned", blob: append(append([]byte{ciphertextVersion1}, keyID...), tail...), wantOK: true},
+		{
+			name:         "versioned with material",
+			blob:         append(append(append([]byte{ciphertextVersion2}, keyID...), materialID...), tail...),
+			wantOK:       true,
+			wantMaterial: strings.Repeat("ab", keyMaterialIDBytes),
+		},
+		{name: "material too short", blob: append(append([]byte{ciphertextVersion2}, keyID...), materialID[:31]...)},
 		{name: "legacy", blob: append([]byte(keyID), tail...), wantOK: true, wantLegacy: true},
 		{name: "multi-Region legacy", blob: append([]byte(multiRegionKeyIDPrefix+strings.Repeat("a", 32)), tail...), wantOK: true, wantLegacy: true},
 		{name: "empty blob", blob: nil},
@@ -171,6 +183,10 @@ func TestParseCiphertext(t *testing.T) {
 				t.Errorf("keyID = %q, want %q", got.keyID, keyID)
 			}
 
+			if got.materialID != tt.wantMaterial {
+				t.Errorf("materialID = %q, want %q", got.materialID, tt.wantMaterial)
+			}
+
 			if !bytes.Equal(got.sealed, tail) {
 				t.Errorf("sealed = %q, want %q", got.sealed, tail)
 			}
@@ -185,12 +201,12 @@ func TestParseCiphertext_KeyIDNeverLooksVersioned(t *testing.T) {
 	// legacy blob is never mistaken for a versioned one.
 	for range 1000 {
 		blob := []byte(uuid.New().String() + "x")
-		if blob[0] == ciphertextVersion1 {
-			t.Fatalf("UUID %q starts with the version byte", blob)
+		if blob[0] == ciphertextVersion1 || blob[0] == ciphertextVersion2 {
+			t.Fatalf("UUID %q starts with a version byte", blob)
 		}
 	}
 
-	if got := multiRegionKeyIDPrefix[0]; got == ciphertextVersion1 {
+	if got := multiRegionKeyIDPrefix[0]; got == ciphertextVersion1 || got == ciphertextVersion2 {
 		t.Fatalf("multi-Region prefix starts with the version byte %#x", got)
 	}
 }
