@@ -1,0 +1,4 @@
+{
+  "IsOptedOut": false,
+  "ResultMetadata": {}
+}
