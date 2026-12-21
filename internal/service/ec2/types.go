@@ -28,10 +28,38 @@ type Instance struct {
 	DisableAPIStop          bool
 	SourceDestCheckDisabled bool
 	EbsOptimized            bool
+	// UserData is the base64 text the caller supplied, kept as given.
+	UserData string
+	// ShutdownBehavior is stop or terminate; an instance stored before kumo
+	// tracked it stops.
+	ShutdownBehavior string
 
-	// BlockDeviceMappings are the volumes attached to the instance. They are
-	// derived from the volumes when the instance is read and are not persisted.
+	// The settings RunInstances takes. A zero CPUCoreCount or CPUThreadsPerCore
+	// keeps the default of the instance type; an empty CPUCredits keeps the
+	// default of the instance family.
+	SubnetID              string
+	VpcID                 string
+	MonitoringEnabled     bool
+	CPUCredits            string
+	CPUCoreCount          int
+	CPUThreadsPerCore     int
+	HibernationConfigured bool
+	EnclaveEnabled        bool
+	Tenancy               string
+	IamInstanceProfileARN string
+	Metadata              InstanceMetadata
+	// RootDeviceName is the device the root volume attaches as, which the image
+	// decides.
+	RootDeviceName string
+
+	// The fields below are derived when the instance is read and not persisted.
+	// BlockDeviceMappings are the volumes attached to the instance.
 	BlockDeviceMappings []InstanceBlockDeviceMapping `json:"-"`
+	// Architecture, PrivateDNSName and PublicDNSName come from the image, the
+	// instance type and the addresses.
+	Architecture   string `json:"-"`
+	PrivateDNSName string `json:"-"`
+	PublicDNSName  string `json:"-"`
 }
 
 // InstanceState represents the state of an instance.
@@ -168,7 +196,11 @@ type RunInstancesRequest struct {
 	SecurityGroups   []string `json:"SecurityGroups,omitempty"`
 	SubnetID         string   `json:"SubnetId,omitempty"`
 	// PlacementAZ is Placement.AvailabilityZone.
-	PlacementAZ string `json:"Placement.AvailabilityZone,omitempty"`
+	PlacementAZ      string `json:"Placement.AvailabilityZone,omitempty"`
+	PrivateIPAddress string `json:"PrivateIpAddress,omitempty"`
+	// Launch carries the parameters the JSON conversion of the form does not;
+	// the handler reads them from the form.
+	Launch LaunchSettings `json:"-"`
 }
 
 // TerminateInstancesRequest represents a TerminateInstances request.
@@ -269,11 +301,90 @@ type XMLInstance struct {
 	GroupSet         XMLGroupSet      `xml:"groupSet"`
 	// BlockDeviceMapping is omitted while no volume is attached.
 	BlockDeviceMapping *XMLInstanceBlockDeviceSet `xml:"blockDeviceMapping,omitempty"`
+
+	PrivateDNSName     string     `xml:"privateDnsName"`
+	DNSName            string     `xml:"dnsName"`
+	Architecture       string     `xml:"architecture"`
+	RootDeviceType     string     `xml:"rootDeviceType"`
+	RootDeviceName     string     `xml:"rootDeviceName"`
+	VirtualizationType string     `xml:"virtualizationType"`
+	Hypervisor         string     `xml:"hypervisor"`
+	EnaSupport         bool       `xml:"enaSupport"`
+	SriovNetSupport    string     `xml:"sriovNetSupport,omitempty"`
+	SubnetID           string     `xml:"subnetId,omitempty"`
+	VpcID              string     `xml:"vpcId,omitempty"`
+	TagSet             XMLTagSet  `xml:"tagSet"`
+	Monitoring         XMLMonitor `xml:"monitoring"`
+
+	IamInstanceProfile    *XMLIamInstanceProfile   `xml:"iamInstanceProfile,omitempty"`
+	CPUOptions            *XMLCPUOptions           `xml:"cpuOptions,omitempty"`
+	HibernationOptions    XMLConfigured            `xml:"hibernationOptions"`
+	EnclaveOptions        XMLEnabled               `xml:"enclaveOptions"`
+	MetadataOptions       XMLMetadataOptions       `xml:"metadataOptions"`
+	MaintenanceOptions    XMLMaintenanceOptions    `xml:"maintenanceOptions"`
+	PrivateDNSNameOptions XMLPrivateDNSNameOptions `xml:"privateDnsNameOptions"`
+	CapacityReservation   XMLCapacityReservation   `xml:"capacityReservationSpecification"`
 }
 
 // XMLPlacement is the placement of an instance.
 type XMLPlacement struct {
 	AvailabilityZone string `xml:"availabilityZone"`
+	GroupName        string `xml:"groupName"`
+	Tenancy          string `xml:"tenancy"`
+}
+
+// XMLMonitor is the monitoring state of an instance.
+type XMLMonitor struct {
+	State string `xml:"state"`
+}
+
+// XMLIamInstanceProfile is the instance profile an instance runs with.
+type XMLIamInstanceProfile struct {
+	Arn string `xml:"arn"`
+	ID  string `xml:"id"`
+}
+
+// XMLCPUOptions are the CPU options of an instance.
+type XMLCPUOptions struct {
+	CoreCount      int `xml:"coreCount"`
+	ThreadsPerCore int `xml:"threadsPerCore"`
+}
+
+// XMLConfigured is a feature that is configured or not.
+type XMLConfigured struct {
+	Configured bool `xml:"configured"`
+}
+
+// XMLEnabled is a feature that is enabled or not.
+type XMLEnabled struct {
+	Enabled bool `xml:"enabled"`
+}
+
+// XMLMetadataOptions are the instance metadata options of an instance.
+type XMLMetadataOptions struct {
+	State                   string `xml:"state"`
+	HTTPTokens              string `xml:"httpTokens"`
+	HTTPPutResponseHopLimit int    `xml:"httpPutResponseHopLimit"`
+	HTTPEndpoint            string `xml:"httpEndpoint"`
+	HTTPProtocolIPv6        string `xml:"httpProtocolIpv6"`
+	InstanceMetadataTags    string `xml:"instanceMetadataTags"`
+}
+
+// XMLMaintenanceOptions are the maintenance options of an instance.
+type XMLMaintenanceOptions struct {
+	AutoRecovery string `xml:"autoRecovery"`
+}
+
+// XMLPrivateDNSNameOptions are the private DNS name options of an instance.
+type XMLPrivateDNSNameOptions struct {
+	HostnameType                    string `xml:"hostnameType"`
+	EnableResourceNameDNSARecord    bool   `xml:"enableResourceNameDnsARecord"`
+	EnableResourceNameDNSAAAARecord bool   `xml:"enableResourceNameDnsAAAARecord"`
+}
+
+// XMLCapacityReservation is the capacity reservation an instance targets.
+type XMLCapacityReservation struct {
+	CapacityReservationPreference string `xml:"capacityReservationPreference"`
 }
 
 // XMLInstanceState represents the state of an instance in XML format.

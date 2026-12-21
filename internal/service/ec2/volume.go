@@ -604,40 +604,6 @@ func attachmentNotFound(volumeID, instanceID, device string) error {
 	return &Error{Code: errCodeInvalidAttachmentNotFound, Message: msg + "."}
 }
 
-// detachInstanceVolumesLocked detaches every volume from a terminated
-// instance. The volumes survive: only a root volume, which kumo does not
-// model, is deleted on termination. The caller must hold the lock.
-func (m *MemoryStorage) detachInstanceVolumesLocked(instanceID string) {
-	for _, vol := range m.Volumes {
-		vol.Attachments = slices.DeleteFunc(vol.Attachments, func(a VolumeAttachment) bool {
-			return a.InstanceID == instanceID
-		})
-
-		if len(vol.Attachments) == 0 {
-			vol.State = volumeStateAvailable
-		}
-	}
-}
-
-// launchZoneLocked resolves the availability zone of the instances a request
-// launches: Placement.AvailabilityZone, else the zone of the subnet the request
-// names, else the default zone. The caller must hold the lock.
-func (m *MemoryStorage) launchZoneLocked(req *RunInstancesRequest) (string, error) {
-	if req.PlacementAZ != "" {
-		if _, err := selectZones(m.region, []string{req.PlacementAZ}, nil, nil); err != nil {
-			return "", err
-		}
-
-		return req.PlacementAZ, nil
-	}
-
-	if subnet, ok := m.Subnets[req.SubnetID]; ok {
-		return subnet.AvailabilityZone, nil
-	}
-
-	return defaultZoneName(m.region), nil
-}
-
 // instanceZoneLocked returns the availability zone of the instance, which is
 // the default zone for an instance stored before kumo tracked placement.
 func (m *MemoryStorage) instanceZoneLocked(inst *Instance) string {
@@ -648,11 +614,13 @@ func (m *MemoryStorage) instanceZoneLocked(inst *Instance) string {
 	return inst.AvailabilityZone
 }
 
-// instanceViewLocked returns a copy of the instance with its placement and the
-// volumes attached to it as block device mappings. The caller must hold the lock.
+// instanceViewLocked returns a copy of the instance with its placement, the
+// settings that default when unset, and the volumes attached to it as block
+// device mappings. The caller must hold the lock.
 func (m *MemoryStorage) instanceViewLocked(inst *Instance) *Instance {
 	out := inst.clone()
 	out.AvailabilityZone = m.instanceZoneLocked(inst)
+	m.applyInstanceDefaults(out)
 
 	for _, vol := range m.Volumes {
 		for _, a := range vol.Attachments {

@@ -43,6 +43,12 @@ func TestEC2_MissingParameter(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_start_instances_instance_ids", asEC2APIError(t, err))
 }
 
+// instanceIgnore are the values of an instance that differ from run to run.
+var instanceIgnore = []string{
+	"InstanceId", "ReservationId", "RequesterId", "OwnerId", "LaunchTime", "PrivateIpAddress", "PrivateDnsName",
+	"VolumeId", "AttachTime", "ResultMetadata",
+}
+
 func TestEC2_RunAndDescribeInstances(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
@@ -57,7 +63,7 @@ func TestEC2_RunAndDescribeInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("InstanceId", "ReservationId", "RequesterId", "OwnerId", "LaunchTime", "PrivateIpAddress", "ResultMetadata")).Assert(t.Name()+"_run", runResult)
+	golden.New(t, golden.WithIgnoreFields(instanceIgnore...)).Assert(t.Name()+"_run", runResult)
 
 	instanceIDs := make([]string, 0, len(runResult.Instances))
 	for _, inst := range runResult.Instances {
@@ -77,7 +83,7 @@ func TestEC2_RunAndDescribeInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("InstanceId", "ReservationId", "RequesterId", "OwnerId", "LaunchTime", "PrivateIpAddress", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
+	golden.New(t, golden.WithIgnoreFields(instanceIgnore...)).Assert(t.Name()+"_describe", descResult)
 }
 
 func TestEC2_StartAndStopInstances(t *testing.T) {
