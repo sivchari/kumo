@@ -76,6 +76,13 @@ type Storage interface {
 	TagResource(ctx context.Context, resourceArn string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error
 	DescribeContinuousBackups(ctx context.Context, tableName string) (*ContinuousBackupsDescription, error)
+	UpdateContinuousBackups(ctx context.Context, req *UpdateContinuousBackupsRequest) (*ContinuousBackupsDescription, error)
+	ExportTableToPointInTime(ctx context.Context, req *ExportTableToPointInTimeRequest) (*ExportDescription, error)
+	DescribeExport(ctx context.Context, exportArn string) (*ExportDescription, error)
+	ListExports(ctx context.Context, req *ListExportsRequest) ([]ExportSummary, string, error)
+	ImportTable(ctx context.Context, req *ImportTableRequest) (*ImportTableDescription, error)
+	DescribeImport(ctx context.Context, importArn string) (*ImportTableDescription, error)
+	ListImports(ctx context.Context, req *ListImportsRequest) ([]ImportSummary, string, error)
 	CreateBackup(ctx context.Context, tableName, backupName string) (*BackupDetails, error)
 	DeleteBackup(ctx context.Context, backupArn string) (*BackupDescription, error)
 	DescribeBackup(ctx context.Context, backupArn string) (*BackupDescription, error)
@@ -106,13 +113,20 @@ type MemoryStorage struct {
 	Tags   map[string][]Tag      `json:"tags,omitempty"`
 	// Backups outlive the tables they were taken from, so they are kept apart
 	// from Tables.
-	Backups     map[string]*Backup `json:"backups,omitempty"`
+	Backups map[string]*Backup `json:"backups,omitempty"`
+	// Exports and Imports are the S3 export and import tasks, keyed by ARN.
+	Exports     map[string]*Export `json:"exports,omitempty"`
+	Imports     map[string]*Import `json:"imports,omitempty"`
 	baseURL     string
 	region      string
 	dataDir     string
 	stopTTL     chan struct{}
 	stopOnce    sync.Once
 	streamStore *streams.Store
+	// objectStore is the S3 access exports and imports use; nil until wired.
+	objectStore ObjectStore
+	// jobs tracks the exports and imports still running in the background.
+	jobs sync.WaitGroup
 }
 
 type tableData struct {
@@ -131,6 +145,8 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Tables:      make(map[string]*tableData),
 		Tags:        make(map[string][]Tag),
 		Backups:     make(map[string]*Backup),
+		Exports:     make(map[string]*Export),
+		Imports:     make(map[string]*Import),
 		baseURL:     baseURL,
 		region:      region,
 		stopTTL:     make(chan struct{}),
@@ -244,6 +260,16 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Backups = make(map[string]*Backup)
 	}
 
+	if m.Exports == nil {
+		m.Exports = make(map[string]*Export)
+	}
+
+	if m.Imports == nil {
+		m.Imports = make(map[string]*Import)
+	}
+
+	m.failInterruptedJobs()
+
 	return nil
 }
 
@@ -259,6 +285,8 @@ func (m *MemoryStorage) saveLocked() {
 // Close stops the TTL reaper and saves the storage state to disk if persistence is enabled.
 func (m *MemoryStorage) Close() error {
 	m.stopOnce.Do(func() { close(m.stopTTL) })
+
+	m.jobs.Wait()
 
 	if m.dataDir == "" {
 		return nil
@@ -276,6 +304,11 @@ func (m *MemoryStorage) CreateTable(_ context.Context, req *CreateTableRequest) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.createTableLocked(req)
+}
+
+// createTableLocked creates a table while the caller holds the write lock.
+func (m *MemoryStorage) createTableLocked(req *CreateTableRequest) (*Table, error) {
 	if _, exists := m.Tables[req.TableName]; exists {
 		return nil, &TableError{
 			Code:    "ResourceInUseException",
@@ -442,7 +475,9 @@ func (m *MemoryStorage) DescribeTable(_ context.Context, tableName string) (*Tab
 
 	td.Table.ItemCount = int64(len(td.Items))
 
-	return td.Table, nil
+	// A copy, because an import changes the status of a CREATING table in
+	// the background.
+	return cloneTable(td.Table), nil
 }
 
 // UpdateTable applies UpdateTable request changes to a table.
@@ -2190,8 +2225,6 @@ func convertAttrToStreamAttr(av AttributeValue) streams.AttributeValue {
 	return result
 }
 
-const continuousBackupsDisabled = "DISABLED"
-
 // ListTagsOfResource returns the tags for a given resource ARN.
 func (m *MemoryStorage) ListTagsOfResource(_ context.Context, resourceArn string) ([]Tag, error) {
 	m.mu.RLock()
@@ -2269,24 +2302,4 @@ func (m *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tag
 	m.saveLocked()
 
 	return nil
-}
-
-// DescribeContinuousBackups returns the continuous backups status for a table.
-func (m *MemoryStorage) DescribeContinuousBackups(_ context.Context, tableName string) (*ContinuousBackupsDescription, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if _, exists := m.Tables[tableName]; !exists {
-		return nil, &TableError{
-			Code:    "TableNotFoundException",
-			Message: "Table not found: " + tableName,
-		}
-	}
-
-	return &ContinuousBackupsDescription{
-		ContinuousBackupsStatus: continuousBackupsDisabled,
-		PointInTimeRecoveryDescription: PointInTimeRecoveryDescription{
-			PointInTimeRecoveryStatus: continuousBackupsDisabled,
-		},
-	}, nil
 }

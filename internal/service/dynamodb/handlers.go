@@ -950,6 +950,14 @@ func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Re
 		"RestoreTableFromBackup":          s.RestoreTableFromBackup,
 		"DescribeEndpoints":               s.DescribeEndpoints,
 		"DescribeTableReplicaAutoScaling": s.DescribeTableReplicaAutoScaling,
+
+		"UpdateContinuousBackups":  s.UpdateContinuousBackups,
+		"ExportTableToPointInTime": s.ExportTableToPointInTime,
+		"DescribeExport":           s.DescribeExport,
+		"ListExports":              s.ListExports,
+		"ImportTable":              s.ImportTable,
+		"DescribeImport":           s.DescribeImport,
+		"ListImports":              s.ListImports,
 	}
 }
 

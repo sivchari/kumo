@@ -33,12 +33,18 @@ func newDynamoDBCmd() *cobra.Command {
 		newDynamoDBDescribeBackupCmd(),
 		newDynamoDBDescribeContinuousBackupsCmd(),
 		newDynamoDBDescribeEndpointsCmd(),
+		newDynamoDBDescribeExportCmd(),
+		newDynamoDBDescribeImportCmd(),
 		newDynamoDBDescribeLimitsCmd(),
 		newDynamoDBDescribeTableCmd(),
 		newDynamoDBDescribeTableReplicaAutoScalingCmd(),
 		newDynamoDBDescribeTimeToLiveCmd(),
+		newDynamoDBExportTableToPointInTimeCmd(),
 		newDynamoDBGetItemCmd(),
+		newDynamoDBImportTableCmd(),
 		newDynamoDBListBackupsCmd(),
+		newDynamoDBListExportsCmd(),
+		newDynamoDBListImportsCmd(),
 		newDynamoDBListTablesCmd(),
 		newDynamoDBListTagsOfResourceCmd(),
 		newDynamoDBPutItemCmd(),
@@ -49,6 +55,7 @@ func newDynamoDBCmd() *cobra.Command {
 		newDynamoDBTransactGetItemsCmd(),
 		newDynamoDBTransactWriteItemsCmd(),
 		newDynamoDBUntagResourceCmd(),
+		newDynamoDBUpdateContinuousBackupsCmd(),
 		newDynamoDBUpdateItemCmd(),
 		newDynamoDBUpdateTableCmd(),
 		newDynamoDBUpdateTimeToLiveCmd(),
@@ -732,6 +739,90 @@ func newDynamoDBDescribeEndpointsCmd() *cobra.Command {
 	return cmd
 }
 
+func newDynamoDBDescribeExportCmd() *cobra.Command {
+	var exportArn string
+
+	cmd := &cobra.Command{
+		Use:   "describe-export",
+		Short: "DescribeExport",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.DescribeExportInput{}
+
+			if exportArn != "" {
+				input.ExportArn = aws.String(exportArn)
+			}
+
+			out, err := client.DescribeExport(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-export failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&exportArn, "export-arn", "", "Export arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBDescribeImportCmd() *cobra.Command {
+	var importArn string
+
+	cmd := &cobra.Command{
+		Use:   "describe-import",
+		Short: "DescribeImport",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.DescribeImportInput{}
+
+			if importArn != "" {
+				input.ImportArn = aws.String(importArn)
+			}
+
+			out, err := client.DescribeImport(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-import failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&importArn, "import-arn", "", "Import arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newDynamoDBDescribeLimitsCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
@@ -893,6 +984,124 @@ func newDynamoDBDescribeTimeToLiveCmd() *cobra.Command {
 	return cmd
 }
 
+func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
+	var s3Bucket string
+	var tableArn string
+	var clientToken string
+	var exportFormat string
+	var exportTime string
+	var exportType string
+	var incrementalExportSpecification string
+	var s3BucketOwner string
+	var s3Prefix string
+	var s3SseAlgorithm string
+	var s3SseKmsKeyId string
+
+	cmd := &cobra.Command{
+		Use:   "export-table-to-point-in-time",
+		Short: "ExportTableToPointInTime",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.ExportTableToPointInTimeInput{}
+
+			if s3Bucket != "" {
+				input.S3Bucket = aws.String(s3Bucket)
+			}
+
+			if tableArn != "" {
+				input.TableArn = aws.String(tableArn)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if exportFormat != "" {
+				input.ExportFormat = types.ExportFormat(exportFormat)
+			}
+
+			if exportTime != "" {
+				parsed, err := time.Parse(time.RFC3339, exportTime)
+				if err != nil {
+					return fmt.Errorf("export-table-to-point-in-time: parse --export-time: %w", err)
+				}
+				input.ExportTime = &parsed
+			}
+
+			if exportType != "" {
+				input.ExportType = types.ExportType(exportType)
+			}
+
+			if incrementalExportSpecification != "" {
+				if err := json.Unmarshal([]byte(incrementalExportSpecification), &input.IncrementalExportSpecification); err != nil {
+					return fmt.Errorf("export-table-to-point-in-time: parse --incremental-export-specification: %w", err)
+				}
+			}
+
+			if s3BucketOwner != "" {
+				input.S3BucketOwner = aws.String(s3BucketOwner)
+			}
+
+			if s3Prefix != "" {
+				input.S3Prefix = aws.String(s3Prefix)
+			}
+
+			if s3SseAlgorithm != "" {
+				input.S3SseAlgorithm = types.S3SseAlgorithm(s3SseAlgorithm)
+			}
+
+			if s3SseKmsKeyId != "" {
+				input.S3SseKmsKeyId = aws.String(s3SseKmsKeyId)
+			}
+
+			out, err := client.ExportTableToPointInTime(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("export-table-to-point-in-time failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&s3Bucket, "s-3-bucket", "", "S 3 bucket")
+
+	cmd.Flags().StringVar(&tableArn, "table-arn", "", "Table arn")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().StringVar(&exportFormat, "export-format", "", "Export format")
+
+	cmd.Flags().StringVar(&exportTime, "export-time", "", "Export time (RFC3339)")
+
+	cmd.Flags().StringVar(&exportType, "export-type", "", "Export type")
+
+	cmd.Flags().StringVar(&incrementalExportSpecification, "incremental-export-specification", "", "Incremental export specification (JSON)")
+
+	cmd.Flags().StringVar(&s3BucketOwner, "s-3-bucket-owner", "", "S 3 bucket owner")
+
+	cmd.Flags().StringVar(&s3Prefix, "s-3-prefix", "", "S 3 prefix")
+
+	cmd.Flags().StringVar(&s3SseAlgorithm, "s-3-sse-algorithm", "", "S 3 sse algorithm")
+
+	cmd.Flags().StringVar(&s3SseKmsKeyId, "s-3-sse-kms-key-id", "", "S 3 sse kms key id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newDynamoDBGetItemCmd() *cobra.Command {
 	var key string
 	var tableName string
@@ -983,6 +1192,91 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 	return cmd
 }
 
+func newDynamoDBImportTableCmd() *cobra.Command {
+	var inputFormat string
+	var s3BucketSource string
+	var tableCreationParameters string
+	var clientToken string
+	var inputCompressionType string
+	var inputFormatOptions string
+
+	cmd := &cobra.Command{
+		Use:   "import-table",
+		Short: "ImportTable",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.ImportTableInput{}
+
+			if inputFormat != "" {
+				input.InputFormat = types.InputFormat(inputFormat)
+			}
+
+			if s3BucketSource != "" {
+				var val types.S3BucketSource
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), s3BucketSource); err != nil {
+					return fmt.Errorf("import-table: parse --s-3-bucket-source: %w", err)
+				}
+				input.S3BucketSource = &val
+			}
+
+			if tableCreationParameters != "" {
+				if err := json.Unmarshal([]byte(tableCreationParameters), &input.TableCreationParameters); err != nil {
+					return fmt.Errorf("import-table: parse --table-creation-parameters: %w", err)
+				}
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if inputCompressionType != "" {
+				input.InputCompressionType = types.InputCompressionType(inputCompressionType)
+			}
+
+			if inputFormatOptions != "" {
+				if err := json.Unmarshal([]byte(inputFormatOptions), &input.InputFormatOptions); err != nil {
+					return fmt.Errorf("import-table: parse --input-format-options: %w", err)
+				}
+			}
+
+			out, err := client.ImportTable(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("import-table failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&inputFormat, "input-format", "", "Input format")
+
+	cmd.Flags().StringVar(&s3BucketSource, "s-3-bucket-source", "", "S 3 bucket source (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&tableCreationParameters, "table-creation-parameters", "", "Table creation parameters (JSON)")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().StringVar(&inputCompressionType, "input-compression-type", "", "Input compression type")
+
+	cmd.Flags().StringVar(&inputFormatOptions, "input-format-options", "", "Input format options (JSON)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newDynamoDBListBackupsCmd() *cobra.Command {
 	var backupType string
 	var exclusiveStartBackupArn string
@@ -1062,6 +1356,118 @@ func newDynamoDBListBackupsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&timeRangeLowerBound, "time-range-lower-bound", "", "Time range lower bound (RFC3339)")
 
 	cmd.Flags().StringVar(&timeRangeUpperBound, "time-range-upper-bound", "", "Time range upper bound (RFC3339)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBListExportsCmd() *cobra.Command {
+	var maxResults int32
+	var nextToken string
+	var tableArn string
+
+	cmd := &cobra.Command{
+		Use:   "list-exports",
+		Short: "ListExports",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.ListExportsInput{}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if tableArn != "" {
+				input.TableArn = aws.String(tableArn)
+			}
+
+			out, err := client.ListExports(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-exports failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&tableArn, "table-arn", "", "Table arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBListImportsCmd() *cobra.Command {
+	var nextToken string
+	var pageSize int32
+	var tableArn string
+
+	cmd := &cobra.Command{
+		Use:   "list-imports",
+		Short: "ListImports",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.ListImportsInput{}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if pageSize != 0 {
+				input.PageSize = aws.Int32(pageSize)
+			}
+
+			if tableArn != "" {
+				input.TableArn = aws.String(tableArn)
+			}
+
+			out, err := client.ListImports(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-imports failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().Int32Var(&pageSize, "page-size", 0, "Page size")
+
+	cmd.Flags().StringVar(&tableArn, "table-arn", "", "Table arn")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1928,6 +2334,59 @@ func newDynamoDBUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newDynamoDBUpdateContinuousBackupsCmd() *cobra.Command {
+	var pointInTimeRecoverySpecification string
+	var tableName string
+
+	cmd := &cobra.Command{
+		Use:   "update-continuous-backups",
+		Short: "UpdateContinuousBackups",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodb.UpdateContinuousBackupsInput{}
+
+			if pointInTimeRecoverySpecification != "" {
+				var val types.PointInTimeRecoverySpecification
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), pointInTimeRecoverySpecification); err != nil {
+					return fmt.Errorf("update-continuous-backups: parse --point-in-time-recovery-specification: %w", err)
+				}
+				input.PointInTimeRecoverySpecification = &val
+			}
+
+			if tableName != "" {
+				input.TableName = aws.String(tableName)
+			}
+
+			out, err := client.UpdateContinuousBackups(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-continuous-backups failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&pointInTimeRecoverySpecification, "point-in-time-recovery-specification", "", "Point in time recovery specification (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

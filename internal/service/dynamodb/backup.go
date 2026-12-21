@@ -817,6 +817,7 @@ func cloneTable(table *Table) *Table {
 	c.ProvisionedThroughput = clonePtr(table.ProvisionedThroughput)
 	c.WarmThroughput = clonePtr(table.WarmThroughput)
 	c.Restore = clonePtr(table.Restore)
+	c.PITR = clonePtr(table.PITR)
 
 	if table.GlobalSecondaryIndexes != nil {
 		c.GlobalSecondaryIndexes = make([]GlobalSecondaryIndex, len(table.GlobalSecondaryIndexes))

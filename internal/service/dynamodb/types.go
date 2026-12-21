@@ -252,6 +252,15 @@ type Table struct {
 	WarmThroughput         *WarmThroughput
 	// Restore is set on a table created by RestoreTableFromBackup.
 	Restore *TableRestore
+	// PITR holds the point in time recovery settings; nil while disabled.
+	PITR *PointInTimeRecovery
+}
+
+// PointInTimeRecovery records when point in time recovery was enabled on a
+// table and how far back it reaches.
+type PointInTimeRecovery struct {
+	EnabledAt  time.Time
+	PeriodDays int
 }
 
 // WarmThroughput carries warm throughput settings in CreateTable requests.
@@ -776,7 +785,28 @@ type ContinuousBackupsDescription struct {
 
 // PointInTimeRecoveryDescription describes the PITR status.
 type PointInTimeRecoveryDescription struct {
-	PointInTimeRecoveryStatus string `json:"PointInTimeRecoveryStatus"`
+	PointInTimeRecoveryStatus  string   `json:"PointInTimeRecoveryStatus"`
+	RecoveryPeriodInDays       *int     `json:"RecoveryPeriodInDays,omitempty"`
+	EarliestRestorableDateTime *float64 `json:"EarliestRestorableDateTime,omitempty"`
+	LatestRestorableDateTime   *float64 `json:"LatestRestorableDateTime,omitempty"`
+}
+
+// UpdateContinuousBackupsRequest is the request for UpdateContinuousBackups.
+type UpdateContinuousBackupsRequest struct {
+	TableName                        string                            `json:"TableName"`
+	PointInTimeRecoverySpecification *PointInTimeRecoverySpecification `json:"PointInTimeRecoverySpecification"`
+}
+
+// PointInTimeRecoverySpecification carries the point in time recovery settings
+// of an UpdateContinuousBackups request.
+type PointInTimeRecoverySpecification struct {
+	PointInTimeRecoveryEnabled *bool `json:"PointInTimeRecoveryEnabled"`
+	RecoveryPeriodInDays       *int  `json:"RecoveryPeriodInDays,omitempty"`
+}
+
+// UpdateContinuousBackupsResponse is the response for UpdateContinuousBackups.
+type UpdateContinuousBackupsResponse struct {
+	ContinuousBackupsDescription ContinuousBackupsDescription `json:"ContinuousBackupsDescription"`
 }
 
 // BackupDetails describes a backup.
@@ -941,4 +971,194 @@ type Endpoint struct {
 // DescribeTableReplicaAutoScalingRequest is the request for DescribeTableReplicaAutoScaling.
 type DescribeTableReplicaAutoScalingRequest struct {
 	TableName string `json:"TableName"`
+}
+
+// ExportTableToPointInTimeRequest is the request for ExportTableToPointInTime.
+type ExportTableToPointInTimeRequest struct {
+	TableArn                       string                          `json:"TableArn"`
+	S3Bucket                       string                          `json:"S3Bucket"`
+	S3BucketOwner                  string                          `json:"S3BucketOwner,omitempty"`
+	S3Prefix                       string                          `json:"S3Prefix,omitempty"`
+	S3SseAlgorithm                 string                          `json:"S3SseAlgorithm,omitempty"`
+	S3SseKmsKeyID                  string                          `json:"S3SseKmsKeyId,omitempty"`
+	ExportFormat                   string                          `json:"ExportFormat,omitempty"`
+	ExportType                     string                          `json:"ExportType,omitempty"`
+	ExportTime                     *float64                        `json:"ExportTime,omitempty"`
+	ClientToken                    *string                         `json:"ClientToken,omitempty"`
+	IncrementalExportSpecification *IncrementalExportSpecification `json:"IncrementalExportSpecification,omitempty"`
+}
+
+// IncrementalExportSpecification carries the parameters of an incremental export.
+type IncrementalExportSpecification struct {
+	ExportFromTime *float64 `json:"ExportFromTime,omitempty"`
+	ExportToTime   *float64 `json:"ExportToTime,omitempty"`
+	ExportViewType string   `json:"ExportViewType,omitempty"`
+}
+
+// ExportTableToPointInTimeResponse is the response for ExportTableToPointInTime.
+type ExportTableToPointInTimeResponse struct {
+	ExportDescription ExportDescription `json:"ExportDescription"`
+}
+
+// ExportDescription describes a table export.
+type ExportDescription struct {
+	ExportArn       string   `json:"ExportArn"`
+	ExportStatus    string   `json:"ExportStatus"`
+	ExportType      string   `json:"ExportType"`
+	ExportFormat    string   `json:"ExportFormat"`
+	ExportManifest  string   `json:"ExportManifest,omitempty"`
+	ExportTime      *float64 `json:"ExportTime,omitempty"`
+	StartTime       *float64 `json:"StartTime,omitempty"`
+	EndTime         *float64 `json:"EndTime,omitempty"`
+	TableArn        string   `json:"TableArn"`
+	TableID         string   `json:"TableId,omitempty"`
+	ClientToken     string   `json:"ClientToken,omitempty"`
+	S3Bucket        string   `json:"S3Bucket"`
+	S3BucketOwner   string   `json:"S3BucketOwner,omitempty"`
+	S3Prefix        string   `json:"S3Prefix,omitempty"`
+	S3SseAlgorithm  string   `json:"S3SseAlgorithm,omitempty"`
+	S3SseKmsKeyID   string   `json:"S3SseKmsKeyId,omitempty"`
+	FailureCode     string   `json:"FailureCode,omitempty"`
+	FailureMessage  string   `json:"FailureMessage,omitempty"`
+	ItemCount       *int64   `json:"ItemCount,omitempty"`
+	BilledSizeBytes *int64   `json:"BilledSizeBytes,omitempty"`
+}
+
+// DescribeExportRequest is the request for DescribeExport.
+type DescribeExportRequest struct {
+	ExportArn string `json:"ExportArn"`
+}
+
+// DescribeExportResponse is the response for DescribeExport.
+type DescribeExportResponse struct {
+	ExportDescription ExportDescription `json:"ExportDescription"`
+}
+
+// ListExportsRequest is the request for ListExports.
+type ListExportsRequest struct {
+	TableArn   string `json:"TableArn,omitempty"`
+	MaxResults *int   `json:"MaxResults,omitempty"`
+	NextToken  string `json:"NextToken,omitempty"`
+}
+
+// ListExportsResponse is the response for ListExports.
+type ListExportsResponse struct {
+	ExportSummaries []ExportSummary `json:"ExportSummaries"`
+	NextToken       string          `json:"NextToken,omitempty"`
+}
+
+// ExportSummary summarizes an export in a ListExports response.
+type ExportSummary struct {
+	ExportArn    string `json:"ExportArn"`
+	ExportStatus string `json:"ExportStatus"`
+	ExportType   string `json:"ExportType"`
+}
+
+// S3BucketSource names the S3 objects an import reads.
+type S3BucketSource struct {
+	S3Bucket      string `json:"S3Bucket"`
+	S3BucketOwner string `json:"S3BucketOwner,omitempty"`
+	S3KeyPrefix   string `json:"S3KeyPrefix,omitempty"`
+}
+
+// CsvOptions describes how CSV input is laid out.
+type CsvOptions struct {
+	Delimiter  string   `json:"Delimiter,omitempty"`
+	HeaderList []string `json:"HeaderList,omitempty"`
+}
+
+// InputFormatOptions carries the format-specific options of an import.
+type InputFormatOptions struct {
+	Csv *CsvOptions `json:"Csv,omitempty"`
+}
+
+// OnDemandThroughput caps the request units of an on-demand table.
+type OnDemandThroughput struct {
+	MaxReadRequestUnits  *int64 `json:"MaxReadRequestUnits,omitempty"`
+	MaxWriteRequestUnits *int64 `json:"MaxWriteRequestUnits,omitempty"`
+}
+
+// TableCreationParameters describes the table an import creates.
+type TableCreationParameters struct {
+	TableName              string                 `json:"TableName"`
+	AttributeDefinitions   []AttributeDefinition  `json:"AttributeDefinitions"`
+	KeySchema              []KeySchemaElement     `json:"KeySchema"`
+	BillingMode            string                 `json:"BillingMode,omitempty"`
+	ProvisionedThroughput  *ProvisionedThroughput `json:"ProvisionedThroughput,omitempty"`
+	OnDemandThroughput     *OnDemandThroughput    `json:"OnDemandThroughput,omitempty"`
+	SSESpecification       *SSESpecification      `json:"SSESpecification,omitempty"`
+	GlobalSecondaryIndexes []GlobalSecondaryIndex `json:"GlobalSecondaryIndexes,omitempty"`
+}
+
+// ImportTableRequest is the request for ImportTable.
+type ImportTableRequest struct {
+	ClientToken             *string                  `json:"ClientToken,omitempty"`
+	S3BucketSource          *S3BucketSource          `json:"S3BucketSource"`
+	InputFormat             string                   `json:"InputFormat"`
+	InputFormatOptions      *InputFormatOptions      `json:"InputFormatOptions,omitempty"`
+	InputCompressionType    string                   `json:"InputCompressionType,omitempty"`
+	TableCreationParameters *TableCreationParameters `json:"TableCreationParameters"`
+}
+
+// ImportTableResponse is the response for ImportTable.
+type ImportTableResponse struct {
+	ImportTableDescription ImportTableDescription `json:"ImportTableDescription"`
+}
+
+// ImportTableDescription describes a table import.
+type ImportTableDescription struct {
+	ImportArn               string                  `json:"ImportArn"`
+	ImportStatus            string                  `json:"ImportStatus"`
+	TableArn                string                  `json:"TableArn"`
+	TableID                 string                  `json:"TableId,omitempty"`
+	ClientToken             string                  `json:"ClientToken,omitempty"`
+	S3BucketSource          S3BucketSource          `json:"S3BucketSource"`
+	ErrorCount              int64                   `json:"ErrorCount"`
+	CloudWatchLogGroupArn   string                  `json:"CloudWatchLogGroupArn,omitempty"`
+	InputFormat             string                  `json:"InputFormat"`
+	InputFormatOptions      *InputFormatOptions     `json:"InputFormatOptions,omitempty"`
+	InputCompressionType    string                  `json:"InputCompressionType"`
+	TableCreationParameters TableCreationParameters `json:"TableCreationParameters"`
+	StartTime               *float64                `json:"StartTime,omitempty"`
+	EndTime                 *float64                `json:"EndTime,omitempty"`
+	ProcessedSizeBytes      int64                   `json:"ProcessedSizeBytes"`
+	ProcessedItemCount      int64                   `json:"ProcessedItemCount"`
+	ImportedItemCount       int64                   `json:"ImportedItemCount"`
+	FailureCode             string                  `json:"FailureCode,omitempty"`
+	FailureMessage          string                  `json:"FailureMessage,omitempty"`
+}
+
+// DescribeImportRequest is the request for DescribeImport.
+type DescribeImportRequest struct {
+	ImportArn string `json:"ImportArn"`
+}
+
+// DescribeImportResponse is the response for DescribeImport.
+type DescribeImportResponse struct {
+	ImportTableDescription ImportTableDescription `json:"ImportTableDescription"`
+}
+
+// ListImportsRequest is the request for ListImports.
+type ListImportsRequest struct {
+	TableArn  string `json:"TableArn,omitempty"`
+	PageSize  *int   `json:"PageSize,omitempty"`
+	NextToken string `json:"NextToken,omitempty"`
+}
+
+// ListImportsResponse is the response for ListImports.
+type ListImportsResponse struct {
+	ImportSummaryList []ImportSummary `json:"ImportSummaryList"`
+	NextToken         string          `json:"NextToken,omitempty"`
+}
+
+// ImportSummary summarizes an import in a ListImports response.
+type ImportSummary struct {
+	ImportArn             string         `json:"ImportArn"`
+	ImportStatus          string         `json:"ImportStatus"`
+	TableArn              string         `json:"TableArn"`
+	S3BucketSource        S3BucketSource `json:"S3BucketSource"`
+	CloudWatchLogGroupArn string         `json:"CloudWatchLogGroupArn,omitempty"`
+	InputFormat           string         `json:"InputFormat"`
+	StartTime             *float64       `json:"StartTime,omitempty"`
+	EndTime               *float64       `json:"EndTime,omitempty"`
 }
