@@ -1,9 +1,17 @@
 package cloudfront
 
 import (
+	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+// shortRunTimeout keeps the timeout tests fast; the runs they stop
+// would otherwise go on forever.
+const shortRunTimeout = 300 * time.Millisecond
 
 func TestRunFunction_HandlerMutatesRequest(t *testing.T) {
 	code := []byte(`
@@ -15,7 +23,7 @@ func TestRunFunction_HandlerMutatesRequest(t *testing.T) {
 	`)
 	event := `{"request":{"method":"GET","uri":"/x","headers":{}}}`
 
-	got := runFunction(code, event)
+	got := runFunction(t.Context(), code, event)
 	if got.Error != "" {
 		t.Fatalf("unexpected error: %s", got.Error)
 	}
@@ -30,15 +38,187 @@ func TestRunFunction_HandlerMutatesRequest(t *testing.T) {
 }
 
 func TestRunFunction_MissingHandlerReturnsError(t *testing.T) {
-	got := runFunction([]byte(`var x = 1;`), `{}`)
+	got := runFunction(t.Context(), []byte(`var x = 1;`), `{}`)
 	if got.Error == "" {
 		t.Fatalf("expected error when handler is missing")
 	}
 }
 
 func TestRunFunction_SyntaxErrorIsReported(t *testing.T) {
-	got := runFunction([]byte(`function handler(event) {`), `{}`)
+	got := runFunction(t.Context(), []byte(`function handler(event) {`), `{}`)
 	if got.Error == "" {
 		t.Fatalf("expected syntax error")
+	}
+}
+
+func TestRunFunction_NoHostFileSystem(t *testing.T) {
+	const escape = "kumo-function-escape.txt"
+
+	t.Cleanup(func() { _ = os.Remove(escape) })
+
+	// qjs:std stays importable, so this exercises the runtime's file
+	// system itself: runner.go is in the test's working directory.
+	code := []byte(`
+		async function handler(event) {
+			const std = await import("qjs:std");
+			const f = std.open("` + escape + `", "w");
+			if (f !== null) { f.puts("escaped"); f.close(); }
+			return { source: std.loadFile("runner.go"), opened: f !== null };
+		}
+	`)
+
+	got := runFunction(t.Context(), code, `{}`)
+	if got.Error != "" {
+		t.Fatalf("unexpected error: %s", got.Error)
+	}
+
+	if want := `{"source":null,"opened":false}`; got.Output != want {
+		t.Errorf("Output = %s, want %s", got.Output, want)
+	}
+
+	if _, err := os.Stat(escape); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the function created %s in kumo's working directory (stat error %v)", escape, err)
+	}
+}
+
+func TestRunFunction_QJSOnlyGlobalsAreRemoved(t *testing.T) {
+	// typeof does not throw for an undeclared name.
+	code := []byte(`
+		function handler(event) {
+			return {
+				std: typeof std, os: typeof os, bjson: typeof bjson, print: typeof print,
+				scriptArgs: typeof scriptArgs, setTimeout: typeof setTimeout,
+				setInterval: typeof setInterval, clearTimeout: typeof clearTimeout,
+				clearInterval: typeof clearInterval
+			};
+		}
+	`)
+
+	got := runFunction(t.Context(), code, `{}`)
+	if got.Error != "" {
+		t.Fatalf("unexpected error: %s", got.Error)
+	}
+
+	for _, name := range qjsOnlyGlobals {
+		if !strings.Contains(got.Output, `"`+name+`":"undefined"`) {
+			t.Errorf("%s is still defined: %s", name, got.Output)
+		}
+	}
+}
+
+func TestRunFunction_TimeoutCoversEveryPhase(t *testing.T) {
+	tests := map[string]string{
+		"top-level code": `for (;;) {} function handler(event) { return {}; }`,
+		"handler":        `function handler(event) { for (;;) {} }`,
+		"serialisation":  `function handler(event) { return { toJSON: function () { for (;;) {} } }; }`,
+		"pending await":  `async function handler(event) { await new Promise(function () {}); return {}; }`,
+	}
+
+	for name, code := range tests {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+
+			got := runFunctionWithin(t.Context(), shortRunTimeout, []byte(code), `{}`)
+			if got.Error != errExecutionTimeout.Error() {
+				t.Errorf("Error = %q, want %q", got.Error, errExecutionTimeout)
+			}
+
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("the run took %s after a %s timeout", elapsed, shortRunTimeout)
+			}
+		})
+	}
+}
+
+func TestRunFunction_StopsWhenTheRequestIsCanceled(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(shortRunTimeout, cancel)
+
+	got := runFunction(ctx, []byte(`function handler(event) { for (;;) {} }`), `{}`)
+	if got.Error != errExecutionCanceled.Error() {
+		t.Errorf("Error = %q, want %q", got.Error, errExecutionCanceled)
+	}
+}
+
+func TestRunFunction_AsyncHandler(t *testing.T) {
+	t.Run("resolved", func(t *testing.T) {
+		code := []byte(`
+			async function handler(event) {
+				const uri = await Promise.resolve(event.request.uri);
+				return { uri: uri };
+			}
+		`)
+
+		got := runFunction(t.Context(), code, `{"request":{"uri":"/async"}}`)
+		if got.Error != "" {
+			t.Fatalf("unexpected error: %s", got.Error)
+		}
+
+		if want := `{"uri":"/async"}`; got.Output != want {
+			t.Errorf("Output = %s, want %s", got.Output, want)
+		}
+	})
+
+	t.Run("rejected", func(t *testing.T) {
+		code := []byte(`async function handler(event) { throw new Error("rejected by the handler"); }`)
+
+		got := runFunction(t.Context(), code, `{}`)
+		if !strings.Contains(got.Error, "rejected by the handler") {
+			t.Errorf("Error = %q, want the rejection", got.Error)
+		}
+
+		if got.Output != "" {
+			t.Errorf("Output = %q, want none", got.Output)
+		}
+	})
+}
+
+func TestRunFunction_MemoryLimit(t *testing.T) {
+	t.Run("within the limit", func(t *testing.T) {
+		code := []byte(`
+			function handler(event) {
+				const chunks = [];
+				for (let i = 0; i < 4; i++) { chunks.push(new ArrayBuffer(8 << 20)); }
+				return { chunks: chunks.length };
+			}
+		`)
+
+		got := runFunction(t.Context(), code, `{}`)
+		if got.Error != "" || got.Output != `{"chunks":4}` {
+			t.Errorf("Output = %q, Error = %q; want 32 MiB to fit", got.Output, got.Error)
+		}
+	})
+
+	t.Run("over the limit", func(t *testing.T) {
+		// Many allocations below the limit, which qjs's own MemoryLimit
+		// would let through.
+		code := []byte(`
+			function handler(event) {
+				const chunks = [];
+				for (;;) { chunks.push(new ArrayBuffer(8 << 20)); }
+			}
+		`)
+
+		got := runFunction(t.Context(), code, `{}`)
+		if !strings.Contains(got.Error, "out of memory") {
+			t.Errorf("Error = %q, want out of memory", got.Error)
+		}
+	})
+}
+
+func TestRunFunction_ConsoleLineIsTruncated(t *testing.T) {
+	code := []byte(`function handler(event) { console.log("a".repeat(70000), "b"); console.log("dropped"); return {}; }`)
+
+	got := runFunction(t.Context(), code, `{}`)
+	if got.Error != "" {
+		t.Fatalf("unexpected error: %s", got.Error)
+	}
+
+	if len(got.LogLines) != 1 {
+		t.Fatalf("got %d lines, want 1: the second call comes after the byte cap", len(got.LogLines))
+	}
+
+	if len(got.LogLines[0]) != maxConsoleLogBytes {
+		t.Errorf("line of %d bytes, want %d", len(got.LogLines[0]), maxConsoleLogBytes)
 	}
 }

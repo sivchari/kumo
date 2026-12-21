@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/fastschema/qjs"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
 // runFunctionResult mirrors the AWS TestFunction response: stdout-like
@@ -22,11 +26,25 @@ type runFunctionResult struct {
 	Error    string
 }
 
-// defaultExecutionTimeout caps how long a TestFunction invocation can
-// run. Real CloudFront enforces 1ms; kumo gives orders of magnitude
-// more so test events with deliberate work still complete, while
-// runaway loops still terminate.
-const defaultExecutionTimeout = 5 * time.Second
+const (
+	// functionExecutionTimeout caps one TestFunction run, from
+	// evaluating the source to serialising the result. Real CloudFront
+	// enforces about 1ms; kumo gives orders of magnitude more so test
+	// events with deliberate work still complete, while runaway loops
+	// still terminate.
+	functionExecutionTimeout = 5 * time.Second
+
+	// functionMemoryLimit caps the WebAssembly memory of one run, which
+	// holds the whole QuickJS heap. CloudFront allows a function 2 MB,
+	// but QuickJS accounts memory differently, so kumo leaves room for
+	// any function that fits on CloudFront and still stops a runaway one
+	// before it exhausts kumo's memory.
+	functionMemoryLimit = 64 << 20
+
+	// maxConcurrentFunctionRuns bounds how many runs, and so how many
+	// functionMemoryLimit heaps, can be live at once.
+	maxConcurrentFunctionRuns = 4
+)
 
 // maxConsoleLogLines and maxConsoleLogBytes bound the console buffer.
 // Without these a handler can do `for (;;) console.log(big_string)` and
@@ -37,140 +55,249 @@ const (
 	maxConsoleLogBytes = 64 * 1024
 )
 
+// qjsOnlyGlobals are the globals qjs adds that CloudFront Functions do
+// not have: the qjs:std, qjs:os and qjs:bjson modules, timers, and the
+// print and scriptArgs helpers. Removing them makes a function that
+// relies on them fail as it would on CloudFront. They are not what keeps
+// the host out of reach: a function can still import("qjs:std"), which
+// is why newFunctionRuntime gives the runtime no file system.
+var qjsOnlyGlobals = []string{
+	"std", "os", "bjson", "print", "scriptArgs",
+	"setTimeout", "setInterval", "clearTimeout", "clearInterval",
+}
+
 var (
 	errExecutionTimeout      = errors.New("execution timeout")
+	errExecutionCanceled     = errors.New("execution canceled")
 	errMissingFunctionHandle = errors.New("function did not define a global `handler(event)`")
 )
 
+var functionRunSlots = make(chan struct{}, maxConcurrentFunctionRuns)
+
+// compileQuickJS compiles the QuickJS module once per process, before
+// any run's deadline starts, so the first TestFunction does not spend
+// its budget on compilation. qjs keeps the compiled module and the
+// runtime config of this first call, CloseOnContextDone included, for
+// every later runtime.
+var compileQuickJS = sync.OnceValue(func() error {
+	_, cleanup, err := newFunctionRuntime(context.Background())
+	if err != nil {
+		return err
+	}
+
+	cleanup()
+
+	return nil
+})
+
 // runFunction evaluates code with the given event JSON and returns the
 // captured output. The contract matches CloudFront Functions: the
-// script must define `function handler(event)`, the event is the
-// parsed eventJSON, and the handler's return value is JSON-serialised
-// into FunctionOutput. console.log calls accumulate into LogLines.
-func runFunction(code []byte, eventJSON string) (result runFunctionResult) {
-	logs := &console{}
+// script must define `function handler(event)`, which may be async,
+// the event is the parsed eventJSON, and the handler's return value is
+// JSON-serialised into FunctionOutput. console.log calls accumulate
+// into LogLines. The run stops when ctx is done or after
+// functionExecutionTimeout.
+func runFunction(ctx context.Context, code []byte, eventJSON string) runFunctionResult {
+	return runFunctionWithin(ctx, functionExecutionTimeout, code, eventJSON)
+}
 
-	var timedOut atomic.Bool
+func runFunctionWithin(parent context.Context, timeout time.Duration, code []byte, eventJSON string) (result runFunctionResult) {
+	if err := compileQuickJS(); err != nil {
+		return runFunctionResult{Error: err.Error()}
+	}
 
-	defer recoverRunFunction(&result, &logs, &timedOut)
+	select {
+	case functionRunSlots <- struct{}{}:
+		defer func() { <-functionRunSlots }()
+	case <-parent.Done():
+		return runFunctionResult{Error: errExecutionCanceled.Error()}
+	}
 
-	execCtx, cancel := context.WithCancel(context.Background())
+	execCtx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 
-	rt, ctx, err := newFunctionRuntime(execCtx)
+	logs := &console{}
+
+	defer recoverRunFunction(execCtx, &result, &logs)
+
+	rt, cleanup, err := newFunctionRuntime(execCtx)
 	if err != nil {
-		return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
+		return failedRun(execCtx, logs, err)
 	}
-	defer rt.Close()
+	defer cleanup()
+
+	ctx := rt.Context()
+
+	if err := removeQJSOnlyGlobals(ctx); err != nil {
+		return failedRun(execCtx, logs, err)
+	}
 
 	logs = installConsole(ctx)
 
 	if err := installEvent(ctx, eventJSON); err != nil {
-		return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
+		return failedRun(execCtx, logs, err)
 	}
 
-	value, handler, err := loadFunctionHandler(ctx, code)
+	encoded, err := evaluateFunction(ctx, code)
 	if err != nil {
-		return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
-	}
-
-	if value != nil {
-		defer value.Free()
-	}
-
-	defer handler.Free()
-
-	ev := ctx.Global().GetPropertyStr("event")
-	defer ev.Free()
-
-	out, err := invokeFunctionHandler(ctx, handler, ev, cancel, &timedOut)
-	if err != nil {
-		return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
-	}
-
-	defer out.Free()
-
-	encoded, err := encodeReturn(out)
-	if err != nil {
-		return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
+		return failedRun(execCtx, logs, err)
 	}
 
 	return runFunctionResult{LogLines: logs.lines(), Output: encoded}
 }
 
-func newFunctionRuntime(execCtx context.Context) (*qjs.Runtime, *qjs.Context, error) {
+// newFunctionRuntime starts a QuickJS runtime bound to execCtx. The
+// runtime's file system is a path that does not exist, inside a
+// directory created for this run, so the script can neither read nor
+// create files (qjs would otherwise mount kumo's working directory
+// read-write). Its stdout and stderr are discarded. The returned
+// cleanup closes the runtime and removes the directory.
+func newFunctionRuntime(execCtx context.Context) (*qjs.Runtime, func(), error) {
+	dir, err := os.MkdirTemp("", "kumo-cloudfront-function-")
+	if err != nil {
+		return nil, nil, fmt.Errorf("create function sandbox: %w", err)
+	}
+
 	rt, err := qjs.New(qjs.Option{
-		Context:            execCtx,
+		// qjs instantiates the module with this context, which is how
+		// the capped allocator reaches wazero.
+		Context:            experimental.WithMemoryAllocator(execCtx, cappedMemoryAllocator),
 		CloseOnContextDone: true,
+		CWD:                filepath.Join(dir, "no-file-system"),
+		Stdout:             io.Discard,
+		Stderr:             io.Discard,
 	})
 	if err != nil {
+		_ = os.RemoveAll(dir)
+
 		return nil, nil, fmt.Errorf("create qjs runtime: %w", err)
 	}
 
-	ctx := rt.Context()
+	cleanup := func() {
+		// Closing a runtime whose module wazero already closed, because
+		// execCtx ended, panics inside qjs; the run's result stands.
+		defer func() { _ = recover() }()
+		defer func() { _ = os.RemoveAll(dir) }()
 
-	return rt, ctx, nil
+		rt.Close()
+	}
+
+	return rt, cleanup, nil
 }
 
-func loadFunctionHandler(ctx *qjs.Context, code []byte) (*qjs.Value, *qjs.Value, error) {
+// cappedMemory backs a run's WebAssembly memory and refuses to grow it
+// past functionMemoryLimit. The module's malloc then fails and QuickJS
+// throws "out of memory". qjs's own MemoryLimit does not bound the heap:
+// in this build it refuses only a single allocation larger than the
+// limit, and many smaller ones pass.
+type cappedMemory struct {
+	buf []byte
+}
+
+var cappedMemoryAllocator = experimental.MemoryAllocatorFunc(func(capacity, _ uint64) experimental.LinearMemory {
+	return &cappedMemory{buf: make([]byte, 0, min(capacity, functionMemoryLimit))}
+})
+
+func (m *cappedMemory) Reallocate(size uint64) []byte {
+	if size > functionMemoryLimit {
+		return nil
+	}
+
+	if size <= uint64(cap(m.buf)) {
+		m.buf = m.buf[:size]
+
+		return m.buf
+	}
+
+	grown := make([]byte, size, min(max(size, 2*uint64(cap(m.buf))), functionMemoryLimit))
+	copy(grown, m.buf)
+	m.buf = grown
+
+	return m.buf
+}
+
+func (m *cappedMemory) Free() { m.buf = nil }
+
+func removeQJSOnlyGlobals(ctx *qjs.Context) error {
+	src := "delete globalThis." + strings.Join(qjsOnlyGlobals, "; delete globalThis.") + ";"
+
+	value, err := ctx.Eval("kumo-sandbox.js", qjs.Code(src))
+	if err != nil {
+		return fmt.Errorf("prepare function sandbox: %w", err)
+	}
+
+	value.Free()
+
+	return nil
+}
+
+// evaluateFunction runs the source, calls handler(event), waits for the
+// handler's promise if it returned one, and serialises the result.
+func evaluateFunction(ctx *qjs.Context, code []byte) (string, error) {
 	value, err := ctx.Eval("cloudfront-function.js", qjs.Code(string(code)))
 	if err != nil {
-		return nil, nil, fmt.Errorf("evaluate function source: %w", err)
+		return "", fmt.Errorf("evaluate function source: %w", err)
+	}
+
+	if value != nil {
+		value.Free()
 	}
 
 	handler := ctx.Global().GetPropertyStr("handler")
+	defer handler.Free()
+
 	if !handler.IsFunction() {
-		handler.Free()
-
-		if value != nil {
-			value.Free()
-		}
-
-		return nil, nil, errMissingFunctionHandle
+		return "", errMissingFunctionHandle
 	}
 
-	return value, handler, nil
-}
-
-func invokeFunctionHandler(
-	ctx *qjs.Context,
-	handler *qjs.Value,
-	ev *qjs.Value,
-	cancel context.CancelFunc,
-	timedOut *atomic.Bool,
-) (*qjs.Value, error) {
-	timer := time.AfterFunc(defaultExecutionTimeout, func() {
-		timedOut.Store(true)
-		cancel()
-	})
-	defer timer.Stop()
+	ev := ctx.Global().GetPropertyStr("event")
+	defer ev.Free()
 
 	out, err := ctx.Invoke(handler, ctx.Global(), ev)
-
-	if timedOut.Load() {
-		if out != nil {
-			out.Free()
-		}
-
-		return nil, errExecutionTimeout
-	}
-
 	if err != nil {
-		return nil, fmt.Errorf("invoke function handler: %w", err)
+		return "", fmt.Errorf("invoke function handler: %w", err)
 	}
 
-	return out, nil
+	if out.IsPromise() {
+		// Await takes ownership of the promise and returns the settled
+		// value, or the rejection as an error.
+		if out, err = out.Await(); err != nil {
+			return "", fmt.Errorf("invoke function handler: %w", err)
+		}
+	}
+
+	defer out.Free()
+
+	return encodeReturn(out)
 }
 
-func recoverRunFunction(result *runFunctionResult, logs **console, timedOut *atomic.Bool) {
+// failedRun reports err, or the end of the run's context when that is
+// what stopped the script.
+func failedRun(execCtx context.Context, logs *console, err error) runFunctionResult {
+	if ctxErr := runContextError(execCtx); ctxErr != nil {
+		err = ctxErr
+	}
+
+	return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
+}
+
+func runContextError(execCtx context.Context) error {
+	switch {
+	case errors.Is(execCtx.Err(), context.DeadlineExceeded):
+		return errExecutionTimeout
+	case execCtx.Err() != nil:
+		return errExecutionCanceled
+	default:
+		return nil
+	}
+}
+
+// recoverRunFunction turns a panic from qjs, which is how it reports a
+// module that wazero closed when the run's context ended, into the
+// run's error.
+func recoverRunFunction(execCtx context.Context, result *runFunctionResult, logs **console) {
 	if recovered := recover(); recovered != nil {
-		if timedOut.Load() {
-			*result = runFunctionResult{LogLines: (*logs).lines(), Error: errExecutionTimeout.Error()}
-
-			return
-		}
-
-		*result = runFunctionResult{LogLines: (*logs).lines(), Error: fmt.Sprint(recovered)}
+		*result = failedRun(execCtx, *logs, fmt.Errorf("%v", recovered))
 	}
 }
 
@@ -190,21 +317,32 @@ func (c *console) emit(args []*qjs.Value) {
 		return
 	}
 
-	parts := make([]string, 0, len(args))
-	for _, a := range args {
-		parts = append(parts, a.String())
+	// Build the line within the remaining budget: an oversize line is
+	// truncated rather than dropped, which makes debugging an
+	// over-logging script easier than a silent miss.
+	remaining := maxConsoleLogBytes - c.totalSize
+
+	var line strings.Builder
+
+	for i, a := range args {
+		if i > 0 && line.Len() < remaining {
+			line.WriteByte(' ')
+		}
+
+		part := a.String()
+		if room := remaining - line.Len(); len(part) > room {
+			part = part[:room]
+		}
+
+		line.WriteString(part)
+
+		if line.Len() >= remaining {
+			break
+		}
 	}
 
-	line := strings.Join(parts, " ")
-
-	// Truncate an oversize single line rather than dropping it: makes
-	// debugging an over-logging script easier than a silent miss.
-	if remaining := maxConsoleLogBytes - c.totalSize; len(line) > remaining {
-		line = line[:remaining]
-	}
-
-	c.buf = append(c.buf, line)
-	c.totalSize += len(line)
+	c.buf = append(c.buf, line.String())
+	c.totalSize += line.Len()
 }
 
 // installConsole exposes a console.log/info/warn/error global. The four

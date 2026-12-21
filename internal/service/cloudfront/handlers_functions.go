@@ -284,7 +284,7 @@ func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := runFunction(version.Code, eventJSON)
+	result := runFunction(r.Context(), version.Code, eventJSON)
 
 	writeXMLResponse(w, http.StatusOK, xmlTestResult{
 		Xmlns:                 cloudfrontXmlns,
