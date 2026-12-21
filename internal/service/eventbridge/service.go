@@ -51,6 +51,12 @@ func init() {
 	service.Register(New(NewMemoryStorage(opts...)))
 }
 
+// Storage returns the EventBridge storage so the server wiring layer can
+// connect rule targets to other services.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // Close saves the storage state if persistence is enabled.
 func (s *Service) Close() error {
 	if c, ok := s.storage.(io.Closer); ok {
