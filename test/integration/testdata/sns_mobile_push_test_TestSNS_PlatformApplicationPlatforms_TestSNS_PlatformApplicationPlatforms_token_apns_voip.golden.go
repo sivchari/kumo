@@ -1,0 +1,6 @@
+{
+  "Attributes": {
+    "ApplePlatformTeamID": "TEAM"
+  },
+  "ResultMetadata": {}
+}
