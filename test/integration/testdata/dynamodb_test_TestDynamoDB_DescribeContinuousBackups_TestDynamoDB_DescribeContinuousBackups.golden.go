@@ -1,6 +1,6 @@
 {
   "ContinuousBackupsDescription": {
-    "ContinuousBackupsStatus": "DISABLED",
+    "ContinuousBackupsStatus": "ENABLED",
     "PointInTimeRecoveryDescription": {
       "EarliestRestorableDateTime": null,
       "LatestRestorableDateTime": null,
