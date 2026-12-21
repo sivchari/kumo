@@ -58,6 +58,8 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		// Rotation, data key and metadata operations.
 		"EnableKeyRotation":               s.EnableKeyRotation,
 		"DisableKeyRotation":              s.DisableKeyRotation,
+		"RotateKeyOnDemand":               s.RotateKeyOnDemand,
+		"ListKeyRotations":                s.ListKeyRotations,
 		"GenerateDataKeyWithoutPlaintext": s.GenerateDataKeyWithoutPlaintext,
 		"GenerateRandom":                  s.GenerateRandom,
 		"UpdateKeyDescription":            s.UpdateKeyDescription,
@@ -523,8 +525,8 @@ func keyToMetadata(key *Key) *KeyMetadata {
 
 	metadata.ExpirationModel = key.ExpirationModel
 
-	if key.KeySpec == KeySpecSymmetricDefault {
-		metadata.CurrentKeyMaterialID = key.ImportedKeyMaterialID
+	if key.usesMaterials() {
+		metadata.CurrentKeyMaterialID = key.currentMaterialID()
 	}
 
 	return metadata

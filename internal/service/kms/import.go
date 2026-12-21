@@ -266,10 +266,10 @@ func (s *MemoryStorage) pruneImportTokensLocked(now time.Time) {
 // ImportKeyMaterial unwraps the key material in req and associates it with an
 // EXTERNAL key, which becomes Enabled unless it is disabled or pending deletion.
 //
-// A key keeps the identity of the first material imported into it, so after
-// DeleteImportedKeyMaterial or expiry only that same material is accepted.
-// Importing a second, different material into a symmetric key is the
-// on-demand rotation flow, which is not supported.
+// A key keeps the identity of the materials imported into it, so after
+// DeleteImportedKeyMaterial or expiry only those same materials are accepted.
+// Only a symmetric encryption key takes further, different material: it waits
+// pending rotation until RotateKeyOnDemand makes it current.
 func (s *MemoryStorage) ImportKeyMaterial(_ context.Context, req *ImportKeyMaterialRequest) (*ImportedKeyMaterial, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -300,22 +300,38 @@ func (s *MemoryStorage) ImportKeyMaterial(_ context.Context, req *ImportKeyMater
 	}
 
 	materialID := keyMaterialID(key.KeyID, symmetric, asymmetric)
-	if err := checkImportType(key, req, materialID); err != nil {
+
+	if key.usesMaterials() {
+		err = s.importSymmetricLocked(key, req, materialID, symmetric, validTo)
+	} else {
+		err = s.importSingleMaterialLocked(key, materialID, symmetric, asymmetric, validTo)
+	}
+
+	if err != nil {
 		return nil, err
+	}
+
+	s.saveLocked()
+
+	return &ImportedKeyMaterial{KeyArn: key.Arn, KeyMaterialID: materialID}, nil
+}
+
+// importSingleMaterialLocked stores the material of an asymmetric or HMAC key,
+// which accepts only the material first imported into it.
+func (s *MemoryStorage) importSingleMaterialLocked(key *Key, materialID string, symmetric, asymmetric []byte, validTo time.Time) error {
+	if key.ImportedKeyMaterialID != "" && materialID != key.ImportedKeyMaterialID {
+		return &ServiceError{Code: errIncorrectKeyMaterial, Message: "The key material is not the same key material that was previously imported into the KMS key."}
 	}
 
 	key.KeyMaterial = symmetric
 	key.AsymmetricKey = asymmetric
 	key.ImportedKeyMaterialID = materialID
-	key.ExpirationModel = req.ExpirationModel
+	key.ExpirationModel = expirationModelDoesNotExpire
 	key.ValidTo = nil
 
 	if !validTo.IsZero() {
+		key.ExpirationModel = expirationModelExpires
 		key.ValidTo = &validTo
-	}
-
-	if req.KeyMaterialDescription != nil {
-		key.KeyMaterialDescription = *req.KeyMaterialDescription
 	}
 
 	if key.KeyState == KeyStatePendingImport {
@@ -323,10 +339,9 @@ func (s *MemoryStorage) ImportKeyMaterial(_ context.Context, req *ImportKeyMater
 		key.Enabled = true
 	}
 
-	s.armExpiryLocked(key)
-	s.saveLocked()
+	s.armExpiryLocked(key.KeyID, materialID, key.ValidTo)
 
-	return &ImportedKeyMaterial{KeyArn: key.Arn, KeyMaterialID: materialID}, nil
+	return nil
 }
 
 // importTokenFor validates the key and the import token of req and returns the
@@ -536,43 +551,12 @@ func keyMaterialID(keyID string, symmetric, asymmetric []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// checkImportType applies the ImportType and KeyMaterialId rules of
-// ImportKeyMaterial given the identifier of the material being imported.
-func checkImportType(key *Key, req *ImportKeyMaterialRequest, materialID string) error {
-	hasHistory := key.ImportedKeyMaterialID != ""
-
-	importType := req.ImportType
-	if importType == "" {
-		importType = importTypeExistingMaterial
-		if !hasHistory {
-			importType = importTypeNewKeyMaterial
-		}
-	}
-
-	if importType == importTypeNewKeyMaterial && req.KeyMaterialID != "" {
-		return &ServiceError{Code: errValidation, Message: "KeyMaterialId cannot be specified with ImportType " + importTypeNewKeyMaterial + "."}
-	}
-
-	switch {
-	case importType == importTypeNewKeyMaterial && !hasHistory:
-		return nil
-	case importType == importTypeNewKeyMaterial && materialID == key.ImportedKeyMaterialID:
-		return &ServiceError{Code: errIncorrectKeyMaterial, Message: "Expected new key material, but the key material is already associated with the KMS key."}
-	case importType == importTypeNewKeyMaterial:
-		return &ServiceError{Code: errUnsupported, Message: "Importing additional key material for on-demand rotation is not supported."}
-	case !hasHistory:
-		return &ServiceError{Code: errIncorrectKeyMaterial, Message: "No key material has been imported into the KMS key, so there is none to reimport."}
-	case materialID != key.ImportedKeyMaterialID:
-		return &ServiceError{Code: errIncorrectKeyMaterial, Message: "The key material is not the same key material that was previously imported into the KMS key."}
-	case req.KeyMaterialID != "" && req.KeyMaterialID != materialID:
-		return &ServiceError{Code: errIncorrectKeyMaterial, Message: "The KeyMaterialId does not match the key material being imported."}
-	}
-
-	return nil
-}
-
 // DeleteImportedKeyMaterial removes the key material of an EXTERNAL key, which
 // returns to PendingImport. A key pending deletion keeps that state.
+//
+// A symmetric encryption key may hold several materials: keyMaterialID selects
+// one, and the current material is deleted when it is empty. The other key
+// types hold a single material.
 func (s *MemoryStorage) DeleteImportedKeyMaterial(_ context.Context, keyID, keyMaterialID string) (*ImportedKeyMaterial, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -586,20 +570,31 @@ func (s *MemoryStorage) DeleteImportedKeyMaterial(_ context.Context, keyID, keyM
 		return nil, &ServiceError{Code: errUnsupported, Message: key.Arn + " origin is " + key.Origin + " which is not valid for this operation."}
 	}
 
-	if keyMaterialID != "" && keyMaterialID != key.ImportedKeyMaterialID {
-		return nil, &ServiceError{Code: errNotFound, Message: "Key material " + keyMaterialID + " is not found."}
+	deletedID := key.ImportedKeyMaterialID
+
+	if key.usesMaterials() {
+		deletedID, err = s.deleteSymmetricMaterialLocked(key, keyMaterialID)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if keyMaterialID != "" && keyMaterialID != key.ImportedKeyMaterialID {
+			return nil, &ServiceError{Code: errNotFound, Message: "Key material " + keyMaterialID + " is not found."}
+		}
+
+		s.discardMaterialLocked(key)
 	}
 
-	s.discardMaterialLocked(key)
 	s.saveLocked()
 
-	return &ImportedKeyMaterial{KeyArn: key.Arn, KeyMaterialID: key.ImportedKeyMaterialID}, nil
+	return &ImportedKeyMaterial{KeyArn: key.Arn, KeyMaterialID: deletedID}, nil
 }
 
-// discardMaterialLocked removes the key material and its expiry from key and
-// moves the key to PendingImport unless it is pending deletion.
+// discardMaterialLocked removes the key material and its expiry from an
+// asymmetric or HMAC key and moves it to PendingImport unless it is pending
+// deletion.
 func (s *MemoryStorage) discardMaterialLocked(key *Key) {
-	s.stopExpiryLocked(key.KeyID)
+	s.stopExpiryLocked(key.KeyID, key.ImportedKeyMaterialID)
 
 	key.KeyMaterial = nil
 	key.AsymmetricKey = nil
@@ -612,41 +607,67 @@ func (s *MemoryStorage) discardMaterialLocked(key *Key) {
 	}
 }
 
-// armExpiryLocked schedules the end of key's imported material at its ValidTo.
-func (s *MemoryStorage) armExpiryLocked(key *Key) {
-	s.stopExpiryLocked(key.KeyID)
+// expiryKey identifies the expiry timer of one key material.
+type expiryKey struct {
+	keyID      string
+	materialID string
+}
 
-	if key.ValidTo == nil {
+// armExpiryLocked schedules the end of a key material at validTo, replacing the
+// earlier schedule of that material. A nil validTo means it does not expire.
+func (s *MemoryStorage) armExpiryLocked(keyID, materialID string, validTo *time.Time) {
+	s.stopExpiryLocked(keyID, materialID)
+
+	if validTo == nil {
 		return
 	}
 
-	keyID, validTo := key.KeyID, *key.ValidTo
+	at := *validTo
 
-	s.expiry[keyID] = time.AfterFunc(max(time.Until(validTo), 0), func() {
-		s.expireMaterial(keyID, validTo)
+	s.expiry[expiryKey{keyID, materialID}] = time.AfterFunc(max(time.Until(at), 0), func() {
+		s.expireMaterial(keyID, materialID, at)
 	})
 }
 
-// expireMaterial discards the material of keyID if it still expires at
-// validTo, i.e. it was not reimported with another expiry in the meantime.
-func (s *MemoryStorage) expireMaterial(keyID string, validTo time.Time) {
+// expireMaterial discards a key material if it still expires at validTo, i.e. it
+// was not reimported with another expiry in the meantime. Material pending
+// rotation is removed because it is not permanently associated with the key.
+func (s *MemoryStorage) expireMaterial(keyID, materialID string, validTo time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	key, ok := s.Keys[keyID]
-	if !ok || key.ValidTo == nil || !key.ValidTo.Equal(validTo) {
+	if !ok {
 		return
 	}
 
-	s.discardMaterialLocked(key)
+	if key.usesMaterials() {
+		record := key.materialByID(materialID)
+		if record == nil || record.ValidTo == nil || !record.ValidTo.Equal(validTo) {
+			return
+		}
+
+		if _, err := s.deleteSymmetricMaterialLocked(key, materialID); err != nil {
+			return
+		}
+	} else {
+		if key.ImportedKeyMaterialID != materialID || key.ValidTo == nil || !key.ValidTo.Equal(validTo) {
+			return
+		}
+
+		s.discardMaterialLocked(key)
+	}
+
 	s.saveLocked()
 }
 
-// stopExpiryLocked cancels the pending expiry of keyID.
-func (s *MemoryStorage) stopExpiryLocked(keyID string) {
-	if timer, ok := s.expiry[keyID]; ok {
+// stopExpiryLocked cancels the pending expiry of a key material.
+func (s *MemoryStorage) stopExpiryLocked(keyID, materialID string) {
+	id := expiryKey{keyID, materialID}
+
+	if timer, ok := s.expiry[id]; ok {
 		timer.Stop()
-		delete(s.expiry, keyID)
+		delete(s.expiry, id)
 	}
 }
 
@@ -655,8 +676,8 @@ func (s *MemoryStorage) stopExpiries() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for keyID := range s.expiry {
-		s.stopExpiryLocked(keyID)
+	for id := range s.expiry {
+		s.stopExpiryLocked(id.keyID, id.materialID)
 	}
 }
 
@@ -667,8 +688,16 @@ func (s *MemoryStorage) armLoadedExpiries() {
 	defer s.mu.Unlock()
 
 	for _, key := range s.Keys {
+		if key.usesMaterials() {
+			for _, record := range key.Materials {
+				s.armExpiryLocked(key.KeyID, record.ID, record.ValidTo)
+			}
+
+			continue
+		}
+
 		if key.ValidTo != nil {
-			s.armExpiryLocked(key)
+			s.armExpiryLocked(key.KeyID, key.ImportedKeyMaterialID, key.ValidTo)
 		}
 	}
 }
