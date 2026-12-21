@@ -145,6 +145,61 @@ func TestMemoryStorage_FIFODeduplicationWindow(t *testing.T) {
 	})
 }
 
+func TestMemoryStorage_FIFODeduplicationOutlivesDelete(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		queueURL := mustCreateQueue(t, s, "dedup-delete.fifo", map[string]string{attrFifoQueue: attrValueTrue})
+
+		const (
+			groupID = "g"
+			dedupID = "dedup-1"
+		)
+
+		first, err := s.SendMessage(ctx, queueURL, "payload", 0, nil, groupID, dedupID)
+		if err != nil {
+			t.Fatalf("first SendMessage: %v", err)
+		}
+
+		received := mustReceive(t, s, queueURL, 0)
+		if len(received) != 1 {
+			t.Fatalf("receive: got %d messages, want 1", len(received))
+		}
+
+		if err := s.DeleteMessage(ctx, queueURL, received[0].ReceiptHandle); err != nil {
+			t.Fatalf("DeleteMessage: %v", err)
+		}
+
+		time.Sleep(5*time.Minute - time.Second)
+
+		dup, err := s.SendMessage(ctx, queueURL, "payload", 0, nil, groupID, dedupID)
+		if err != nil {
+			t.Fatalf("duplicate SendMessage: %v", err)
+		}
+
+		if dup.MessageID != first.MessageID || dup.SequenceNumber != first.SequenceNumber {
+			t.Fatalf("resend after delete: got %s/%s, want the original %s/%s", dup.MessageID, dup.SequenceNumber, first.MessageID, first.SequenceNumber)
+		}
+
+		if got := mustReceive(t, s, queueURL, 0); len(got) != 0 {
+			t.Fatalf("receive after duplicate: got %d messages, want 0", len(got))
+		}
+
+		time.Sleep(2 * time.Second)
+
+		fresh, err := s.SendMessage(ctx, queueURL, "payload", 0, nil, groupID, dedupID)
+		if err != nil {
+			t.Fatalf("resend after window: %v", err)
+		}
+
+		if fresh.MessageID == first.MessageID {
+			t.Fatalf("resend after window: got deduplicated message %s, want a new one", fresh.MessageID)
+		}
+	})
+}
+
 func TestMemoryStorage_LongPollReturnsOnSend(t *testing.T) {
 	t.Parallel()
 
