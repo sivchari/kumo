@@ -23,6 +23,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -388,6 +389,25 @@ func TestCLI_EC2_DescribeImages(t *testing.T) {
 	out := runCLI(t, "ec2", "describe-images", "--owners", "amazon",
 		"--filters", `[{"Name":"name","Values":["al2023-ami-2023.*-arm64"]}]`)
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
+func TestCLI_EC2_DescribeInstanceTypes(t *testing.T) {
+	out := runCLI(t, "ec2", "describe-instance-types", "--instance-types", "t3.micro", "t4g.nano")
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
+func TestCLI_EC2_DescribeInstanceAttribute(t *testing.T) {
+	client := newEC2Client(t)
+
+	id := *runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		ImageId:                           aws.String("ami-0a1b2c3d4e5f60001"),
+		InstanceType:                      types.InstanceTypeT3Micro,
+		InstanceInitiatedShutdownBehavior: types.ShutdownBehaviorTerminate,
+	}).Instances[0].InstanceId
+
+	out := runCLI(t, "ec2", "describe-instance-attribute", "--instance-id", id,
+		"--attribute", "instanceInitiatedShutdownBehavior")
+	golden.New(t, golden.WithIgnoreFields("InstanceId", "ResultMetadata")).Assert(t.Name(), out)
 }
 
 func TestCLI_EC2_Address(t *testing.T) {
