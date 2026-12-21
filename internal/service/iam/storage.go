@@ -1023,6 +1023,10 @@ func (s *MemoryStorage) PutRolePolicy(_ context.Context, roleName, policyName, p
 		}
 	}
 
+	if err := checkInlinePolicyQuota(inlinePolicyRole, roleName, maxRoleInlinePolicySize, role.InlinePolicies, policyName, policyDocument); err != nil {
+		return err
+	}
+
 	if role.InlinePolicies == nil {
 		role.InlinePolicies = make(map[string]string)
 	}

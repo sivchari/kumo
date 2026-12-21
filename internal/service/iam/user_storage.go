@@ -6,14 +6,9 @@ import (
 	"maps"
 	"slices"
 	"time"
-	"unicode"
 )
 
 const (
-	// maxUserInlinePolicySize is the quota for the aggregate size of all inline
-	// policies of a user, counted in characters without white space.
-	maxUserInlinePolicySize = 2048
-
 	userPoliciesScope         = "user-policies:"
 	attachedUserPoliciesScope = "user-attached-policies:"
 
@@ -34,20 +29,6 @@ func noSuchLoginProfile(userName string) *Error {
 
 func noSuchAccessKey(accessKeyID string) *Error {
 	return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("The Access Key with id %s cannot be found.", accessKeyID)}
-}
-
-// policySize counts the characters of a policy document the way IAM measures
-// it against its quotas: white space does not count.
-func policySize(document string) int {
-	n := 0
-
-	for _, r := range document {
-		if !unicode.IsSpace(r) {
-			n++
-		}
-	}
-
-	return n
 }
 
 // UpdateUser changes the path and the name of a user. A rename carries the
@@ -129,19 +110,8 @@ func (s *MemoryStorage) PutUserPolicy(_ context.Context, userName, policyName, p
 		return noSuchUser(userName)
 	}
 
-	total := policySize(policyDocument)
-
-	for name, doc := range user.InlinePolicies {
-		if name != policyName {
-			total += policySize(doc)
-		}
-	}
-
-	if total > maxUserInlinePolicySize {
-		return &Error{
-			Code:    errLimitExceeded,
-			Message: fmt.Sprintf("Maximum policy size of %d bytes exceeded for user %s", maxUserInlinePolicySize, userName),
-		}
+	if err := checkInlinePolicyQuota(inlinePolicyUser, userName, maxUserInlinePolicySize, user.InlinePolicies, policyName, policyDocument); err != nil {
+		return err
 	}
 
 	if user.InlinePolicies == nil {
