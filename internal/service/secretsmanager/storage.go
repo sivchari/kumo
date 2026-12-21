@@ -39,8 +39,11 @@ type Storage interface {
 	DeleteSecret(ctx context.Context, secretID string, recoveryWindow int64, forceDelete bool) (*Secret, error)
 	RestoreSecret(ctx context.Context, secretID string) (*Secret, error)
 	ListSecrets(ctx context.Context, maxResults int, nextToken string, includePlannedDeletion bool) ([]*Secret, string, error)
+	SearchSecrets(ctx context.Context, query *SecretQuery) ([]*Secret, string, error)
 	DescribeSecret(ctx context.Context, secretID string) (*Secret, error)
 	UpdateSecret(ctx context.Context, req *UpdateSecretRequest) (*Secret, *SecretVersion, error)
+	ListSecretVersionIDs(ctx context.Context, secretID string, includeDeprecated bool, maxResults int, nextToken string) (*Secret, []*SecretVersion, string, error)
+	UpdateSecretVersionStage(ctx context.Context, req *UpdateSecretVersionStageRequest) (*Secret, error)
 	TagResource(ctx context.Context, secretID string, tags []Tag) error
 	UntagResource(ctx context.Context, secretID string, tagKeys []string) error
 	GetResourcePolicy(ctx context.Context, secretID string) (*Secret, string, error)
@@ -436,50 +439,6 @@ func (m *MemoryStorage) RestoreSecret(_ context.Context, secretID string) (*Secr
 	}
 
 	return secret.clone(), nil
-}
-
-// ListSecrets returns secrets ordered by name.
-func (m *MemoryStorage) ListSecrets(_ context.Context, maxResults int, nextToken string, includePlannedDeletion bool) ([]*Secret, string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	if maxResults <= 0 {
-		maxResults = 100
-	}
-
-	all := make([]*Secret, 0, len(m.Secrets))
-
-	for _, secret := range m.Secrets {
-		if m.expired(secret) || (secret.DeletedDate != nil && !includePlannedDeletion) {
-			continue
-		}
-
-		all = append(all, secret)
-	}
-
-	slices.SortFunc(all, func(a, b *Secret) int { return strings.Compare(a.Name, b.Name) })
-
-	startIdx := 0
-
-	if nextToken != "" {
-		if idx := slices.IndexFunc(all, func(s *Secret) bool { return s.Name == nextToken }); idx >= 0 {
-			startIdx = idx
-		}
-	}
-
-	endIdx := min(startIdx+maxResults, len(all))
-
-	result := make([]*Secret, 0, endIdx-startIdx)
-	for _, secret := range all[startIdx:endIdx] {
-		result = append(result, secret.clone())
-	}
-
-	var newNextToken string
-	if endIdx < len(all) {
-		newNextToken = all[endIdx].Name
-	}
-
-	return result, newNextToken, nil
 }
 
 // DescribeSecret returns secret metadata.

@@ -16,8 +16,8 @@ func TestValidateTags(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "empty", tags: nil},
-		{name: "plain", tags: []Tag{{Key: "env", Value: "dev"}}},
-		{name: "empty value is allowed", tags: []Tag{{Key: "env"}}},
+		{name: "plain", tags: []Tag{{Key: tagKeyEnv, Value: "dev"}}},
+		{name: "empty value is allowed", tags: []Tag{{Key: tagKeyEnv}}},
 		{name: "empty key", tags: []Tag{{Key: ""}}, wantErr: true},
 		{name: "key too long", tags: []Tag{{Key: strings.Repeat("k", 129)}}, wantErr: true},
 		{name: "value too long", tags: []Tag{{Key: "k", Value: strings.Repeat("v", 257)}}, wantErr: true},

@@ -153,7 +153,7 @@ type DeleteSecretResponse struct {
 // ListSecretsRequest is the request for ListSecrets.
 type ListSecretsRequest struct {
 	Filters                []Filter `json:"Filters,omitempty"`
-	MaxResults             int      `json:"MaxResults,omitempty"`
+	MaxResults             *int     `json:"MaxResults,omitempty"`
 	NextToken              string   `json:"NextToken,omitempty"`
 	SortBy                 string   `json:"SortBy,omitempty"`
 	SortOrder              string   `json:"SortOrder,omitempty"`
@@ -261,6 +261,45 @@ type TagResourceRequest struct {
 type UntagResourceRequest struct {
 	SecretID string   `json:"SecretId"`
 	TagKeys  []string `json:"TagKeys"`
+}
+
+// ListSecretVersionIDsRequest is the request for ListSecretVersionIds.
+type ListSecretVersionIDsRequest struct {
+	SecretID          string `json:"SecretId"`
+	IncludeDeprecated bool   `json:"IncludeDeprecated,omitempty"`
+	MaxResults        *int   `json:"MaxResults,omitempty"`
+	NextToken         string `json:"NextToken,omitempty"`
+}
+
+// ListSecretVersionIDsResponse is the response for ListSecretVersionIds.
+type ListSecretVersionIDsResponse struct {
+	ARN       string                    `json:"ARN"`
+	Name      string                    `json:"Name"`
+	NextToken string                    `json:"NextToken,omitempty"`
+	Versions  []SecretVersionsListEntry `json:"Versions"`
+}
+
+// SecretVersionsListEntry represents a version in the ListSecretVersionIds response.
+type SecretVersionsListEntry struct {
+	CreatedDate      float64  `json:"CreatedDate"`
+	KmsKeyIDs        []string `json:"KmsKeyIds,omitempty"`
+	LastAccessedDate *float64 `json:"LastAccessedDate,omitempty"`
+	VersionID        string   `json:"VersionId"`
+	VersionStages    []string `json:"VersionStages,omitempty"`
+}
+
+// UpdateSecretVersionStageRequest is the request for UpdateSecretVersionStage.
+type UpdateSecretVersionStageRequest struct {
+	SecretID            string `json:"SecretId"`
+	VersionStage        string `json:"VersionStage"`
+	MoveToVersionID     string `json:"MoveToVersionId,omitempty"`
+	RemoveFromVersionID string `json:"RemoveFromVersionId,omitempty"`
+}
+
+// UpdateSecretVersionStageResponse is the response for UpdateSecretVersionStage.
+type UpdateSecretVersionStageResponse struct {
+	ARN  string `json:"ARN"`
+	Name string `json:"Name"`
 }
 
 // GetRandomPasswordRequest is the request for GetRandomPassword.

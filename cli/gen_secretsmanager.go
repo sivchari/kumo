@@ -30,6 +30,7 @@ func newSecretsManagerCmd() *cobra.Command {
 		newSecretsManagerGetRandomPasswordCmd(),
 		newSecretsManagerGetResourcePolicyCmd(),
 		newSecretsManagerGetSecretValueCmd(),
+		newSecretsManagerListSecretVersionIdsCmd(),
 		newSecretsManagerListSecretsCmd(),
 		newSecretsManagerPutResourcePolicyCmd(),
 		newSecretsManagerPutSecretValueCmd(),
@@ -37,6 +38,7 @@ func newSecretsManagerCmd() *cobra.Command {
 		newSecretsManagerTagResourceCmd(),
 		newSecretsManagerUntagResourceCmd(),
 		newSecretsManagerUpdateSecretCmd(),
+		newSecretsManagerUpdateSecretVersionStageCmd(),
 	)
 
 	return cmd
@@ -488,6 +490,69 @@ func newSecretsManagerGetSecretValueCmd() *cobra.Command {
 	return cmd
 }
 
+func newSecretsManagerListSecretVersionIdsCmd() *cobra.Command {
+	var secretId string
+	var includeDeprecated bool
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-secret-version-ids",
+		Short: "ListSecretVersionIds",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.ListSecretVersionIdsInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			if includeDeprecated {
+				input.IncludeDeprecated = aws.Bool(includeDeprecated)
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListSecretVersionIds(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-secret-version-ids failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().BoolVar(&includeDeprecated, "include-deprecated", false, "Include deprecated")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newSecretsManagerListSecretsCmd() *cobra.Command {
 	var filters string
 	var includePlannedDeletion bool
@@ -922,6 +987,69 @@ func newSecretsManagerUpdateSecretCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretString, "secret-string", "", "Secret string")
 
 	cmd.Flags().StringVar(&typeValue, "type", "", "Type")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerUpdateSecretVersionStageCmd() *cobra.Command {
+	var secretId string
+	var versionStage string
+	var moveToVersionId string
+	var removeFromVersionId string
+
+	cmd := &cobra.Command{
+		Use:   "update-secret-version-stage",
+		Short: "UpdateSecretVersionStage",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.UpdateSecretVersionStageInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			if versionStage != "" {
+				input.VersionStage = aws.String(versionStage)
+			}
+
+			if moveToVersionId != "" {
+				input.MoveToVersionId = aws.String(moveToVersionId)
+			}
+
+			if removeFromVersionId != "" {
+				input.RemoveFromVersionId = aws.String(removeFromVersionId)
+			}
+
+			out, err := client.UpdateSecretVersionStage(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-secret-version-stage failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().StringVar(&versionStage, "version-stage", "", "Version stage")
+
+	cmd.Flags().StringVar(&moveToVersionId, "move-to-version-id", "", "Move to version id")
+
+	cmd.Flags().StringVar(&removeFromVersionId, "remove-from-version-id", "", "Remove from version id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
