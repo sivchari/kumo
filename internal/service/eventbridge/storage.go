@@ -127,6 +127,10 @@ type MemoryStorage struct {
 	// of outliving the server.
 	deliveryCtx    context.Context //nolint:containedctx // intentional: scopes background goroutines to storage lifetime
 	deliveryCancel context.CancelFunc
+	// snsPublisher and stateMachineStarter are the in-process hops to the
+	// SNS and Step Functions services, installed by the server wiring layer.
+	snsPublisher        SNSPublisher
+	stateMachineStarter StateMachineStarter
 }
 
 // selfURL returns the endpoint used for in-process calls back into kumo.
@@ -696,6 +700,14 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 			if isLambdaArn(target.Arn) {
 				go s.deliverToLambda(target, payload)
 			}
+
+			if isSNSArn(target.Arn) {
+				go s.deliverToSNS(s.snsPublisher, target, payload)
+			}
+
+			if isStateMachineArn(target.Arn) {
+				go s.deliverToStateMachine(s.stateMachineStarter, target, payload)
+			}
 		}
 
 		s.trimDeliveredEventsLocked()
@@ -712,6 +724,12 @@ func (s *MemoryStorage) trimDeliveredEventsLocked() {
 
 // buildEventPayload builds the CloudWatch Events envelope for delivery.
 func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *Target, entry *PutEventsRequestEntry) []byte {
+	// A constant Input replaces the event entirely; nothing from the event is
+	// passed to the target.
+	if target.Input != "" {
+		return []byte(target.Input)
+	}
+
 	payload := map[string]any{
 		"version":     "0",
 		"id":          eventID,
