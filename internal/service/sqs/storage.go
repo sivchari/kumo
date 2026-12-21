@@ -341,7 +341,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 		return qd.Queue, nil
 	}
 
-	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], isFifo); err != nil {
+	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], queueARN(name), isFifo); err != nil {
 		return nil, err
 	}
 
@@ -376,7 +376,7 @@ func newQueue(name, queueURL string, tags map[string]string, isFifo bool, now ti
 	queue := &Queue{
 		Name:                   name,
 		URL:                    queueURL,
-		ARN:                    fmt.Sprintf("arn:aws:sqs:us-east-1:%s:%s", service.AccountID(), name),
+		ARN:                    queueARN(name),
 		Tags:                   maps.Clone(tags),
 		CreatedTimestamp:       now,
 		LastModifiedTimestamp:  now,
@@ -1210,7 +1210,7 @@ func (s *MemoryStorage) SetQueueAttributes(_ context.Context, queueURL string, a
 		return err
 	}
 
-	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], qd.Queue.FifoQueue); err != nil {
+	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], qd.Queue.ARN, qd.Queue.FifoQueue); err != nil {
 		return err
 	}
 
