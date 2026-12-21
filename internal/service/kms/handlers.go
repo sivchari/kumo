@@ -69,6 +69,10 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"ListRetirableGrants": s.ListRetirableGrants,
 		"RetireGrant":         s.RetireGrant,
 		"RevokeGrant":         s.RevokeGrant,
+		// Imported key material operations.
+		"GetParametersForImport":    s.GetParametersForImport,
+		"ImportKeyMaterial":         s.ImportKeyMaterial,
+		"DeleteImportedKeyMaterial": s.DeleteImportedKeyMaterial,
 	}
 }
 
@@ -510,6 +514,17 @@ func keyToMetadata(key *Key) *KeyMetadata {
 
 	if key.MultiRegion {
 		metadata.MultiRegionConfig = multiRegionToOutput(key.MultiRegionConfig)
+	}
+
+	if key.ValidTo != nil {
+		validTo := epochSeconds(*key.ValidTo)
+		metadata.ValidTo = &validTo
+	}
+
+	metadata.ExpirationModel = key.ExpirationModel
+
+	if key.KeySpec == KeySpecSymmetricDefault {
+		metadata.CurrentKeyMaterialID = key.ImportedKeyMaterialID
 	}
 
 	return metadata

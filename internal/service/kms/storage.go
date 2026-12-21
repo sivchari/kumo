@@ -82,8 +82,13 @@ const (
 // ciphertext blob.
 const keyIDLength = 36
 
-// originExternal is the Origin of a key whose material was imported.
-const originExternal = "EXTERNAL"
+// Key origins from the AWS KMS CreateKey API reference.
+const (
+	// originAWSKMS is the Origin of a key whose material KMS generated.
+	originAWSKMS = "AWS_KMS"
+	// originExternal is the Origin of a key whose material is imported.
+	originExternal = "EXTERNAL"
+)
 
 // determineKeySize returns the key size based on key spec or number of bytes.
 func determineKeySize(keySpec string, numberOfBytes int32) int32 {
@@ -117,6 +122,11 @@ type Storage interface {
 	GenerateDataKey(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, []byte, error)
 	GenerateDataKeyWithoutPlaintext(ctx context.Context, keyID string, keySpec string, numberOfBytes int32, encryptionContext map[string]string) ([]byte, *Key, error)
 	ReEncrypt(ctx context.Context, ciphertextBlob []byte, sourceKeyID, destinationKeyID string, sourceContext, destinationContext map[string]string) ([]byte, *Key, *Key, error)
+
+	// Imported key material operations.
+	GetParametersForImport(ctx context.Context, keyID, wrappingAlgorithm, wrappingKeySpec string) (*ImportParameters, error)
+	ImportKeyMaterial(ctx context.Context, req *ImportKeyMaterialRequest) (*ImportedKeyMaterial, error)
+	DeleteImportedKeyMaterial(ctx context.Context, keyID, keyMaterialID string) (*ImportedKeyMaterial, error)
 
 	// Asymmetric operations.
 	Sign(ctx context.Context, keyID string, message []byte, algorithm SigningAlgorithm, messageType MessageType) ([]byte, *Key, error)
@@ -177,8 +187,14 @@ type MemoryStorage struct {
 	mu      sync.RWMutex      `json:"-"`
 	Keys    map[string]*Key   `json:"keys"`    // keyID -> Key
 	Aliases map[string]*Alias `json:"aliases"` // aliasName -> Alias
-	region  string
-	dataDir string
+	// ImportTokens are the import tokens GetParametersForImport issued, by
+	// hex-encoded token.
+	ImportTokens map[string]*ImportToken `json:"importTokens"`
+	region       string
+	dataDir      string
+	// expiry holds the timer that ends each imported key's material, by key ID.
+	// Guarded by mu.
+	expiry map[string]*time.Timer
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -189,9 +205,11 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		Keys:    make(map[string]*Key),
-		Aliases: make(map[string]*Alias),
-		region:  region,
+		Keys:         make(map[string]*Key),
+		Aliases:      make(map[string]*Alias),
+		ImportTokens: make(map[string]*ImportToken),
+		region:       region,
+		expiry:       make(map[string]*time.Timer),
 	}
 	for _, o := range opts {
 		o(s)
@@ -200,6 +218,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	if s.dataDir != "" {
 		_ = storage.Load(s.dataDir, "kms", s)
 	}
+
+	s.armLoadedExpiries()
 
 	return s
 }
@@ -240,6 +260,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Aliases = make(map[string]*Alias)
 	}
 
+	if s.ImportTokens == nil {
+		s.ImportTokens = make(map[string]*ImportToken)
+	}
+
 	// State saved before MultiRegionConfig existed holds multi-Region keys
 	// without it, which crashes terraform-provider-aws on read.
 	for _, key := range s.Keys {
@@ -273,6 +297,8 @@ func (s *MemoryStorage) saveLocked() {
 
 // Close saves the storage state to disk if persistence is enabled.
 func (s *MemoryStorage) Close() error {
+	s.stopExpiries()
+
 	if s.dataDir == "" {
 		return nil
 	}
@@ -321,6 +347,22 @@ func (s *MemoryStorage) newKeyIdentity(multiRegion bool) (keyID, arn string, cfg
 	return keyID, arn, cfg
 }
 
+// initialKeyMaterial returns the material and state a new key starts with. An
+// EXTERNAL key holds no material and waits in PendingImport until
+// ImportKeyMaterial supplies it.
+func initialKeyMaterial(origin string, keySpec KeySpec) (symmetric, asymmetric []byte, state KeyState, err error) {
+	if origin == originExternal {
+		return nil, nil, KeyStatePendingImport, nil
+	}
+
+	symmetric, asymmetric, err = generateKeyMaterial(keySpec)
+	if err != nil {
+		return nil, nil, "", err
+	}
+
+	return symmetric, asymmetric, KeyStateEnabled, nil
+}
+
 // CreateKey creates a new KMS key.
 func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Key, error) {
 	s.mu.Lock()
@@ -338,14 +380,14 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 		keySpec = KeySpec(req.KeySpec)
 	}
 
-	keyMaterial, asymmetricKey, err := generateKeyMaterial(keySpec)
-	if err != nil {
-		return nil, err
-	}
-
-	origin := "AWS_KMS"
+	origin := originAWSKMS
 	if req.Origin != "" {
 		origin = req.Origin
+	}
+
+	keyMaterial, asymmetricKey, keyState, err := initialKeyMaterial(origin, keySpec)
+	if err != nil {
+		return nil, err
 	}
 
 	tags := make(map[string]string)
@@ -362,12 +404,12 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 		KeyID:             keyID,
 		Arn:               arn,
 		Description:       req.Description,
-		KeyState:          KeyStateEnabled,
+		KeyState:          keyState,
 		KeyUsage:          keyUsage,
 		KeySpec:           keySpec,
 		KeyManager:        KeyManagerCustomer,
 		CreationDate:      time.Now(),
-		Enabled:           true,
+		Enabled:           keyState == KeyStateEnabled,
 		Origin:            origin,
 		MultiRegion:       req.MultiRegion,
 		MultiRegionConfig: multiRegionConfig,
@@ -383,12 +425,25 @@ func (s *MemoryStorage) CreateKey(_ context.Context, req *CreateKeyRequest) (*Ke
 	return key, nil
 }
 
+// snapshot returns a copy of the key's scalar state. Imported key material can
+// expire at any time, so callers read a snapshot instead of the live key.
+func (k *Key) snapshot() *Key {
+	c := *k
+
+	return &c
+}
+
 // GetKey retrieves a key by ID, ARN, or alias.
 func (s *MemoryStorage) GetKey(_ context.Context, keyID string) (*Key, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	return s.getKeyLocked(keyID)
+	key, err := s.getKeyLocked(keyID)
+	if err != nil {
+		return nil, err
+	}
+
+	return key.snapshot(), nil
 }
 
 // getKeyLocked retrieves a key without locking (caller must hold lock).
@@ -433,7 +488,7 @@ func (s *MemoryStorage) ListKeys(_ context.Context, limit int32, _ string) ([]*K
 	maxKeys := int(limit)
 
 	for _, key := range s.Keys {
-		keys = append(keys, key)
+		keys = append(keys, key.snapshot())
 
 		if len(keys) >= maxKeys {
 			break
@@ -460,6 +515,10 @@ func (s *MemoryStorage) EnableKey(_ context.Context, keyID string) error {
 		}
 	}
 
+	if err := rejectPendingImport(key); err != nil {
+		return err
+	}
+
 	key.KeyState = KeyStateEnabled
 	key.Enabled = true
 
@@ -483,6 +542,10 @@ func (s *MemoryStorage) DisableKey(_ context.Context, keyID string) error {
 			Code:    errInvalidKeyState,
 			Message: "Key " + keyID + " is pending deletion.",
 		}
+	}
+
+	if err := rejectPendingImport(key); err != nil {
+		return err
 	}
 
 	key.KeyState = KeyStateDisabled
@@ -522,7 +585,7 @@ func (s *MemoryStorage) ScheduleKeyDeletion(_ context.Context, keyID string, pen
 
 	s.saveLocked()
 
-	return key, nil
+	return key.snapshot(), nil
 }
 
 // Encrypt encrypts plaintext using a key, binding the ciphertext to encryptionContext.
@@ -536,6 +599,10 @@ func (s *MemoryStorage) Encrypt(_ context.Context, keyID string, plaintext []byt
 
 	key, err := s.getKeyLocked(keyID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := rejectPendingImport(key); err != nil {
 		return nil, err
 	}
 
@@ -608,7 +675,7 @@ func (s *MemoryStorage) sourceKeyFromCiphertextLocked(ciphertextBlob []byte, ope
 	// The header is untrusted input, so look it up as a plain key ID: resolving
 	// it through getKeyLocked would also honor alias/ and ARN forms.
 	key, ok := s.Keys[parsed.keyID]
-	if !ok || len(key.KeyMaterial) == 0 {
+	if !ok || (len(key.KeyMaterial) == 0 && key.KeyState != KeyStatePendingImport) {
 		return nil, &ServiceError{Code: errInvalidCiphertext, Message: msgInvalidCiphertext}
 	}
 
@@ -630,6 +697,10 @@ func (s *MemoryStorage) GenerateDataKey(_ context.Context, keyID, keySpec string
 
 	key, err := s.getKeyLocked(keyID)
 	if err != nil {
+		return nil, nil, err
+	}
+
+	if err := rejectPendingImport(key); err != nil {
 		return nil, nil, err
 	}
 
@@ -804,6 +875,10 @@ func (s *MemoryStorage) Sign(_ context.Context, keyID string, message []byte, al
 		return nil, nil, err
 	}
 
+	if err := rejectPendingImport(key); err != nil {
+		return nil, nil, err
+	}
+
 	if key.KeyState != KeyStateEnabled {
 		return nil, nil, &ServiceError{Code: errDisabled, Message: "Key " + keyID + " is disabled."}
 	}
@@ -830,6 +905,10 @@ func (s *MemoryStorage) Verify(_ context.Context, keyID string, message, signatu
 		return false, nil, err
 	}
 
+	if err := rejectPendingImport(key); err != nil {
+		return false, nil, err
+	}
+
 	if key.KeyState != KeyStateEnabled {
 		return false, nil, &ServiceError{Code: errDisabled, Message: "Key " + keyID + " is disabled."}
 	}
@@ -853,6 +932,11 @@ func (s *MemoryStorage) GetPublicKey(_ context.Context, keyID string) ([]byte, *
 
 	key, err := s.getKeyLocked(keyID)
 	if err != nil {
+		return nil, nil, err
+	}
+
+	// A key with no material has no public key to return.
+	if err := rejectPendingImport(key); err != nil {
 		return nil, nil, err
 	}
 
@@ -1236,6 +1320,12 @@ func (s *MemoryStorage) DisableKeyRotation(_ context.Context, keyID string) erro
 
 // requireRotationMutable checks that the rotation setting of key may be changed.
 func (*MemoryStorage) requireRotationMutable(key *Key) error {
+	// A key pending import has EXTERNAL origin, so rotation is unsupported
+	// rather than a state conflict.
+	if key.KeyState == KeyStatePendingImport {
+		return requireRotatable(key)
+	}
+
 	if err := requireEnabled(key); err != nil {
 		return err
 	}

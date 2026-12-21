@@ -121,6 +121,13 @@ type Key struct {
 	// Grants are the grants issued on this key. They live and persist with the
 	// key and outlive the key being disabled or scheduled for deletion.
 	Grants []*Grant
+	// ImportedKeyMaterialID identifies the key material first imported into an
+	// EXTERNAL key. It outlives DeleteImportedKeyMaterial and material expiry
+	// because only the same material may be imported again.
+	ImportedKeyMaterialID string
+	// KeyMaterialDescription is the description given when the key material was
+	// last imported into a symmetric encryption key.
+	KeyMaterialDescription string
 	// Simulated key material for symmetric encryption/decryption (AES-GCM).
 	KeyMaterial []byte
 	// AsymmetricKey holds the PKCS#8 DER-encoded private key for asymmetric
@@ -199,8 +206,11 @@ type KeyMetadata struct {
 	CustomKeyStoreID  string   `json:"CustomKeyStoreId,omitempty"`
 	CloudHsmClusterID string   `json:"CloudHsmClusterId,omitempty"`
 	ExpirationModel   string   `json:"ExpirationModel,omitempty"`
-	KeyManager        string   `json:"KeyManager,omitempty"`
-	KeySpec           string   `json:"KeySpec,omitempty"`
+	// CurrentKeyMaterialID is set once key material has been imported into a
+	// symmetric encryption key.
+	CurrentKeyMaterialID string `json:"CurrentKeyMaterialId,omitempty"`
+	KeyManager           string `json:"KeyManager,omitempty"`
+	KeySpec              string `json:"KeySpec,omitempty"`
 	// CustomerMasterKeySpec is the deprecated alias of KeySpec. AWS still returns
 	// it, and terraform-provider-aws v5 reads it into customer_master_key_spec.
 	CustomerMasterKeySpec string             `json:"CustomerMasterKeySpec,omitempty"`
@@ -744,3 +754,49 @@ type RevokeGrantRequest struct {
 
 // RevokeGrantResponse is the response for RevokeGrant.
 type RevokeGrantResponse struct{}
+
+// GetParametersForImportRequest is the request for GetParametersForImport.
+type GetParametersForImportRequest struct {
+	KeyID             string `json:"KeyId"`
+	WrappingAlgorithm string `json:"WrappingAlgorithm"`
+	WrappingKeySpec   string `json:"WrappingKeySpec"`
+}
+
+// GetParametersForImportResponse is the response for GetParametersForImport.
+type GetParametersForImportResponse struct {
+	KeyID             string  `json:"KeyId"`
+	ImportToken       []byte  `json:"ImportToken"`
+	PublicKey         []byte  `json:"PublicKey"`
+	ParametersValidTo float64 `json:"ParametersValidTo"`
+}
+
+// ImportKeyMaterialRequest is the request for ImportKeyMaterial. ValidTo is an
+// epoch timestamp in seconds.
+type ImportKeyMaterialRequest struct {
+	KeyID                  string   `json:"KeyId"`
+	ImportToken            []byte   `json:"ImportToken"`
+	EncryptedKeyMaterial   []byte   `json:"EncryptedKeyMaterial"`
+	ExpirationModel        string   `json:"ExpirationModel,omitempty"`
+	ValidTo                *float64 `json:"ValidTo,omitempty"`
+	ImportType             string   `json:"ImportType,omitempty"`
+	KeyMaterialDescription *string  `json:"KeyMaterialDescription,omitempty"`
+	KeyMaterialID          string   `json:"KeyMaterialId,omitempty"`
+}
+
+// ImportKeyMaterialResponse is the response for ImportKeyMaterial.
+type ImportKeyMaterialResponse struct {
+	KeyID         string `json:"KeyId"`
+	KeyMaterialID string `json:"KeyMaterialId"`
+}
+
+// DeleteImportedKeyMaterialRequest is the request for DeleteImportedKeyMaterial.
+type DeleteImportedKeyMaterialRequest struct {
+	KeyID         string `json:"KeyId"`
+	KeyMaterialID string `json:"KeyMaterialId,omitempty"`
+}
+
+// DeleteImportedKeyMaterialResponse is the response for DeleteImportedKeyMaterial.
+type DeleteImportedKeyMaterialResponse struct {
+	KeyID         string `json:"KeyId"`
+	KeyMaterialID string `json:"KeyMaterialId,omitempty"`
+}

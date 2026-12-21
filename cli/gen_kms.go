@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -28,6 +29,7 @@ func newKMSCmd() *cobra.Command {
 		newKMSCreateKeyCmd(),
 		newKMSDecryptCmd(),
 		newKMSDeleteAliasCmd(),
+		newKMSDeleteImportedKeyMaterialCmd(),
 		newKMSDescribeKeyCmd(),
 		newKMSDisableKeyCmd(),
 		newKMSDisableKeyRotationCmd(),
@@ -39,7 +41,9 @@ func newKMSCmd() *cobra.Command {
 		newKMSGenerateRandomCmd(),
 		newKMSGetKeyPolicyCmd(),
 		newKMSGetKeyRotationStatusCmd(),
+		newKMSGetParametersForImportCmd(),
 		newKMSGetPublicKeyCmd(),
+		newKMSImportKeyMaterialCmd(),
 		newKMSListAliasesCmd(),
 		newKMSListGrantsCmd(),
 		newKMSListKeyPoliciesCmd(),
@@ -449,6 +453,55 @@ func newKMSDeleteAliasCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&aliasName, "alias-name", "", "Alias name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSDeleteImportedKeyMaterialCmd() *cobra.Command {
+	var keyId string
+	var keyMaterialId string
+
+	cmd := &cobra.Command{
+		Use:   "delete-imported-key-material",
+		Short: "DeleteImportedKeyMaterial",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.DeleteImportedKeyMaterialInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if keyMaterialId != "" {
+				input.KeyMaterialId = aws.String(keyMaterialId)
+			}
+
+			out, err := client.DeleteImportedKeyMaterial(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-imported-key-material failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&keyMaterialId, "key-material-id", "", "Key material id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1066,6 +1119,62 @@ func newKMSGetKeyRotationStatusCmd() *cobra.Command {
 	return cmd
 }
 
+func newKMSGetParametersForImportCmd() *cobra.Command {
+	var keyId string
+	var wrappingAlgorithm string
+	var wrappingKeySpec string
+
+	cmd := &cobra.Command{
+		Use:   "get-parameters-for-import",
+		Short: "GetParametersForImport",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.GetParametersForImportInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if wrappingAlgorithm != "" {
+				input.WrappingAlgorithm = types.AlgorithmSpec(wrappingAlgorithm)
+			}
+
+			if wrappingKeySpec != "" {
+				input.WrappingKeySpec = types.WrappingKeySpec(wrappingKeySpec)
+			}
+
+			out, err := client.GetParametersForImport(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-parameters-for-import failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&wrappingAlgorithm, "wrapping-algorithm", "", "Wrapping algorithm")
+
+	cmd.Flags().StringVar(&wrappingKeySpec, "wrapping-key-spec", "", "Wrapping key spec")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newKMSGetPublicKeyCmd() *cobra.Command {
 	var keyId string
 	var grantTokens []string
@@ -1109,6 +1218,109 @@ func newKMSGetPublicKeyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSImportKeyMaterialCmd() *cobra.Command {
+	var encryptedKeyMaterial string
+	var importToken string
+	var keyId string
+	var expirationModel string
+	var importType string
+	var keyMaterialDescription string
+	var keyMaterialId string
+	var validTo string
+
+	cmd := &cobra.Command{
+		Use:   "import-key-material",
+		Short: "ImportKeyMaterial",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.ImportKeyMaterialInput{}
+
+			if encryptedKeyMaterial != "" {
+				decoded, err := base64.StdEncoding.DecodeString(encryptedKeyMaterial)
+				if err != nil {
+					return fmt.Errorf("import-key-material: decode --encrypted-key-material: %w", err)
+				}
+				input.EncryptedKeyMaterial = decoded
+			}
+
+			if importToken != "" {
+				decoded, err := base64.StdEncoding.DecodeString(importToken)
+				if err != nil {
+					return fmt.Errorf("import-key-material: decode --import-token: %w", err)
+				}
+				input.ImportToken = decoded
+			}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if expirationModel != "" {
+				input.ExpirationModel = types.ExpirationModelType(expirationModel)
+			}
+
+			if importType != "" {
+				input.ImportType = types.ImportType(importType)
+			}
+
+			if keyMaterialDescription != "" {
+				input.KeyMaterialDescription = aws.String(keyMaterialDescription)
+			}
+
+			if keyMaterialId != "" {
+				input.KeyMaterialId = aws.String(keyMaterialId)
+			}
+
+			if validTo != "" {
+				parsed, err := time.Parse(time.RFC3339, validTo)
+				if err != nil {
+					return fmt.Errorf("import-key-material: parse --valid-to: %w", err)
+				}
+				input.ValidTo = &parsed
+			}
+
+			out, err := client.ImportKeyMaterial(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("import-key-material failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&encryptedKeyMaterial, "encrypted-key-material", "", "Encrypted key material (base64-encoded)")
+
+	cmd.Flags().StringVar(&importToken, "import-token", "", "Import token (base64-encoded)")
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&expirationModel, "expiration-model", "", "Expiration model")
+
+	cmd.Flags().StringVar(&importType, "import-type", "", "Import type")
+
+	cmd.Flags().StringVar(&keyMaterialDescription, "key-material-description", "", "Key material description")
+
+	cmd.Flags().StringVar(&keyMaterialId, "key-material-id", "", "Key material id")
+
+	cmd.Flags().StringVar(&validTo, "valid-to", "", "Valid to (RFC3339)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
