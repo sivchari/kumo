@@ -86,6 +86,7 @@ type Storage interface {
 	StopInstances(ctx context.Context, instanceIDs []string) ([]InstanceStateChange, error)
 	RebootInstances(ctx context.Context, instanceIDs []string) error
 	ModifyInstanceAttribute(ctx context.Context, instanceID string, update *InstanceAttributeUpdate) error
+	DescribeInstanceAttribute(ctx context.Context, instanceID string) (*Instance, error)
 
 	// Security Group operations
 	CreateSecurityGroup(ctx context.Context, req *CreateSecurityGroupRequest) (*SecurityGroup, error)

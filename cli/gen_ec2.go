@@ -56,6 +56,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeAddressesAttributeCmd(),
 		newEC2DescribeAvailabilityZonesCmd(),
 		newEC2DescribeImagesCmd(),
+		newEC2DescribeInstanceAttributeCmd(),
 		newEC2DescribeInstanceTypesCmd(),
 		newEC2DescribeInstancesCmd(),
 		newEC2DescribeInternetGatewaysCmd(),
@@ -2760,6 +2761,62 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&owners, "owners", nil, "Owners")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeInstanceAttributeCmd() *cobra.Command {
+	var attribute string
+	var instanceId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "describe-instance-attribute",
+		Short: "DescribeInstanceAttribute",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeInstanceAttributeInput{}
+
+			if attribute != "" {
+				input.Attribute = types.InstanceAttributeName(attribute)
+			}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.DescribeInstanceAttribute(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-instance-attribute failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&attribute, "attribute", "", "Attribute")
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

@@ -214,7 +214,7 @@ func TestEC2_ModifyInstanceAttribute_Errors(t *testing.T) {
 			SourceDestCheck:       &types.AttributeBooleanValue{Value: aws.Bool(false)},
 			DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(true)},
 		},
-		"user_data": {InstanceId: aws.String(instanceID), UserData: &types.BlobAttributeValue{Value: []byte("#!/bin/sh")}},
+		"kernel": {InstanceId: aws.String(instanceID), Kernel: &types.AttributeValue{Value: aws.String("aki-00000000")}},
 		"bad_flag": {
 			InstanceId: aws.String(instanceID), Attribute: types.InstanceAttributeNameDisableApiTermination, Value: aws.String("maybe"),
 		},
