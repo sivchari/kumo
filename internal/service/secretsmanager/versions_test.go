@@ -15,6 +15,12 @@ const (
 
 	labelBlue = "blue"
 	tagKeyEnv = "env"
+
+	testName    = "unit"
+	testValue   = "one"
+	nameMissing = "missing"
+	nameNoValue = "no-value"
+	nameDoomed  = "doomed"
 )
 
 // stagesByVersion flattens a secret into version -> sorted labels.
@@ -32,8 +38,8 @@ func newTestSecret(t *testing.T, store *MemoryStorage) *Secret {
 	t.Helper()
 
 	secret, err := store.CreateSecret(t.Context(), &CreateSecretRequest{
-		Name:               "unit",
-		SecretString:       "one",
+		Name:               testName,
+		SecretString:       testValue,
 		ClientRequestToken: tokenV1,
 	})
 	if err != nil {
@@ -84,11 +90,11 @@ func TestPutSecretValue_StageMovement(t *testing.T) {
 			store := NewMemoryStorage("")
 			newTestSecret(t, store)
 
-			if _, _, err := store.PutSecretValue(t.Context(), "unit", tokenV2, "two", nil, tt.stages); err != nil {
+			if _, _, err := store.PutSecretValue(t.Context(), testName, tokenV2, "two", nil, tt.stages); err != nil {
 				t.Fatalf("PutSecretValue: %v", err)
 			}
 
-			got, err := store.DescribeSecret(t.Context(), "unit")
+			got, err := store.DescribeSecret(t.Context(), testName)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,12 +113,12 @@ func TestPutSecretValue_OnlyOnePreviousVersion(t *testing.T) {
 	newTestSecret(t, store)
 
 	for _, step := range []struct{ token, value string }{{tokenV2, "two"}, {tokenV3, "three"}} {
-		if _, _, err := store.PutSecretValue(t.Context(), "unit", step.token, step.value, nil, nil); err != nil {
+		if _, _, err := store.PutSecretValue(t.Context(), testName, step.token, step.value, nil, nil); err != nil {
 			t.Fatalf("PutSecretValue(%s): %v", step.value, err)
 		}
 	}
 
-	got, err := store.DescribeSecret(t.Context(), "unit")
+	got, err := store.DescribeSecret(t.Context(), testName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +141,7 @@ func TestPutSecretValue_Idempotency(t *testing.T) {
 		value    string
 		wantCode string
 	}{
-		{name: "same value is a no-op", value: "one"},
+		{name: "same value is a no-op", value: testValue},
 		{name: "different value is rejected", value: "other", wantCode: errResourceExists},
 	}
 
@@ -146,7 +152,7 @@ func TestPutSecretValue_Idempotency(t *testing.T) {
 			store := NewMemoryStorage("")
 			newTestSecret(t, store)
 
-			_, version, err := store.PutSecretValue(t.Context(), "unit", tokenV1, tt.value, nil, nil)
+			_, version, err := store.PutSecretValue(t.Context(), testName, tokenV1, tt.value, nil, nil)
 
 			if tt.wantCode == "" {
 				if err != nil {
@@ -175,7 +181,7 @@ func TestGetSecretValue_PlaceholderVersionHasNoValue(t *testing.T) {
 	newTestSecret(t, store)
 
 	store.mu.Lock()
-	live := store.Secrets["unit"]
+	live := store.Secrets[testName]
 	live.VersionIDs[tokenV2] = &SecretVersion{VersionID: tokenV2, CreatedDate: time.Now()}
 
 	if err := live.attachStage(tokenV2, stagePending); err != nil {
@@ -185,7 +191,7 @@ func TestGetSecretValue_PlaceholderVersionHasNoValue(t *testing.T) {
 
 	store.mu.Unlock()
 
-	_, _, err := store.GetSecretValue(t.Context(), "unit", "", stagePending)
+	_, _, err := store.GetSecretValue(t.Context(), testName, "", stagePending)
 
 	var sErr *SecretError
 	if !errors.As(err, &sErr) || sErr.Code != errResourceNotFound {
@@ -200,7 +206,7 @@ func TestDeleteSecret_RecoveryWindow(t *testing.T) {
 	store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
 	newTestSecret(t, store)
 
-	deleted, err := store.DeleteSecret(t.Context(), "unit", 7, false)
+	deleted, err := store.DeleteSecret(t.Context(), testName, 7, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +218,7 @@ func TestDeleteSecret_RecoveryWindow(t *testing.T) {
 	// A repeated delete keeps the original deletion date.
 	now = now.AddDate(0, 0, 1)
 
-	again, err := store.DeleteSecret(t.Context(), "unit", 30, false)
+	again, err := store.DeleteSecret(t.Context(), testName, 30, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +230,7 @@ func TestDeleteSecret_RecoveryWindow(t *testing.T) {
 	// Once the window has elapsed the secret is gone.
 	now = deleted.ScheduledDeletionDate.Add(time.Second)
 
-	_, err = store.DescribeSecret(t.Context(), "unit")
+	_, err = store.DescribeSecret(t.Context(), testName)
 
 	var sErr *SecretError
 	if !errors.As(err, &sErr) || sErr.Code != errResourceNotFound {

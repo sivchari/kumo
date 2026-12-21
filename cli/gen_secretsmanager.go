@@ -23,6 +23,7 @@ func newSecretsManagerCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newSecretsManagerBatchGetSecretValueCmd(),
 		newSecretsManagerCreateSecretCmd(),
 		newSecretsManagerDeleteResourcePolicyCmd(),
 		newSecretsManagerDeleteSecretCmd(),
@@ -39,7 +40,73 @@ func newSecretsManagerCmd() *cobra.Command {
 		newSecretsManagerUntagResourceCmd(),
 		newSecretsManagerUpdateSecretCmd(),
 		newSecretsManagerUpdateSecretVersionStageCmd(),
+		newSecretsManagerValidateResourcePolicyCmd(),
 	)
+
+	return cmd
+}
+
+func newSecretsManagerBatchGetSecretValueCmd() *cobra.Command {
+	var filters string
+	var maxResults int32
+	var nextToken string
+	var secretIdList []string
+
+	cmd := &cobra.Command{
+		Use:   "batch-get-secret-value",
+		Short: "BatchGetSecretValue",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.BatchGetSecretValueInput{}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("batch-get-secret-value: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if len(secretIdList) > 0 {
+				input.SecretIdList = secretIdList
+			}
+
+			out, err := client.BatchGetSecretValue(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("batch-get-secret-value failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&secretIdList, "secret-id-list", nil, "Secret id list")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1050,6 +1117,55 @@ func newSecretsManagerUpdateSecretVersionStageCmd() *cobra.Command {
 	cmd.Flags().StringVar(&moveToVersionId, "move-to-version-id", "", "Move to version id")
 
 	cmd.Flags().StringVar(&removeFromVersionId, "remove-from-version-id", "", "Remove from version id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerValidateResourcePolicyCmd() *cobra.Command {
+	var resourcePolicy string
+	var secretId string
+
+	cmd := &cobra.Command{
+		Use:   "validate-resource-policy",
+		Short: "ValidateResourcePolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.ValidateResourcePolicyInput{}
+
+			if resourcePolicy != "" {
+				input.ResourcePolicy = aws.String(resourcePolicy)
+			}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			out, err := client.ValidateResourcePolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("validate-resource-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourcePolicy, "resource-policy", "", "Resource policy")
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

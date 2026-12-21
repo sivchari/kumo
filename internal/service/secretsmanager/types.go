@@ -302,6 +302,57 @@ type UpdateSecretVersionStageResponse struct {
 	Name string `json:"Name"`
 }
 
+// BatchGetSecretValueRequest is the request for BatchGetSecretValue.
+type BatchGetSecretValueRequest struct {
+	Filters      []Filter `json:"Filters,omitempty"`
+	MaxResults   *int     `json:"MaxResults,omitempty"`
+	NextToken    string   `json:"NextToken,omitempty"`
+	SecretIDList []string `json:"SecretIdList,omitempty"`
+}
+
+// BatchGetSecretValueResponse is the response for BatchGetSecretValue.
+type BatchGetSecretValueResponse struct {
+	Errors       []APIErrorType     `json:"Errors,omitempty"`
+	NextToken    string             `json:"NextToken,omitempty"`
+	SecretValues []SecretValueEntry `json:"SecretValues"`
+}
+
+// APIErrorType describes why one secret of a batch could not be retrieved.
+type APIErrorType struct {
+	ErrorCode string `json:"ErrorCode"`
+	Message   string `json:"Message"`
+	SecretID  string `json:"SecretId"`
+}
+
+// SecretValueEntry is one retrieved secret in a BatchGetSecretValue response.
+type SecretValueEntry struct {
+	ARN           string   `json:"ARN"`
+	CreatedDate   float64  `json:"CreatedDate"`
+	Name          string   `json:"Name"`
+	SecretBinary  []byte   `json:"SecretBinary,omitempty"`
+	SecretString  string   `json:"SecretString,omitempty"`
+	VersionID     string   `json:"VersionId"`
+	VersionStages []string `json:"VersionStages"`
+}
+
+// ValidateResourcePolicyRequest is the request for ValidateResourcePolicy.
+type ValidateResourcePolicyRequest struct {
+	ResourcePolicy string `json:"ResourcePolicy"`
+	SecretID       string `json:"SecretId,omitempty"`
+}
+
+// ValidateResourcePolicyResponse is the response for ValidateResourcePolicy.
+type ValidateResourcePolicyResponse struct {
+	PolicyValidationPassed bool                    `json:"PolicyValidationPassed"`
+	ValidationErrors       []ValidationErrorsEntry `json:"ValidationErrors"`
+}
+
+// ValidationErrorsEntry is one failed check of ValidateResourcePolicy.
+type ValidationErrorsEntry struct {
+	CheckName    string `json:"CheckName"`
+	ErrorMessage string `json:"ErrorMessage"`
+}
+
 // GetRandomPasswordRequest is the request for GetRandomPassword.
 type GetRandomPasswordRequest struct {
 	ExcludeCharacters       string `json:"ExcludeCharacters,omitempty"`
