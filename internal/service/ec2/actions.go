@@ -35,6 +35,11 @@ var resourceActions = []string{
 	"ModifyInstanceAttribute",
 	"DescribeInstanceAttribute",
 	"DescribeInstanceTypes",
+	"MonitorInstances",
+	"UnmonitorInstances",
+	"DescribeInstanceCreditSpecifications",
+	"ModifyInstanceCreditSpecification",
+	"ModifyInstanceMetadataOptions",
 	"ImportKeyPair",
 	"DeleteNatGateway",
 }
@@ -63,8 +68,15 @@ func (s *Service) resourceHandlers() map[string]func(http.ResponseWriter, *http.
 		"ModifyInstanceAttribute":    s.ModifyInstanceAttribute,
 		"DescribeInstanceAttribute":  s.DescribeInstanceAttribute,
 		"DescribeInstanceTypes":      s.DescribeInstanceTypes,
+		"MonitorInstances":           s.MonitorInstances,
+		"UnmonitorInstances":         s.UnmonitorInstances,
 		"ImportKeyPair":              s.ImportKeyPair,
 		"DeleteNatGateway":           s.DeleteNatGateway,
+
+		// Instance credit specification and instance metadata options
+		"DescribeInstanceCreditSpecifications": s.DescribeInstanceCreditSpecifications,
+		"ModifyInstanceCreditSpecification":    s.ModifyInstanceCreditSpecification,
+		"ModifyInstanceMetadataOptions":        s.ModifyInstanceMetadataOptions,
 	}
 }
 

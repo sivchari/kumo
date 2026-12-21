@@ -57,6 +57,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeAvailabilityZonesCmd(),
 		newEC2DescribeImagesCmd(),
 		newEC2DescribeInstanceAttributeCmd(),
+		newEC2DescribeInstanceCreditSpecificationsCmd(),
 		newEC2DescribeInstanceTypesCmd(),
 		newEC2DescribeInstancesCmd(),
 		newEC2DescribeInternetGatewaysCmd(),
@@ -78,8 +79,11 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DisassociateAddressCmd(),
 		newEC2ImportKeyPairCmd(),
 		newEC2ModifyInstanceAttributeCmd(),
+		newEC2ModifyInstanceCreditSpecificationCmd(),
+		newEC2ModifyInstanceMetadataOptionsCmd(),
 		newEC2ModifySubnetAttributeCmd(),
 		newEC2ModifyVpcAttributeCmd(),
+		newEC2MonitorInstancesCmd(),
 		newEC2RebootInstancesCmd(),
 		newEC2ReleaseAddressCmd(),
 		newEC2RevokeSecurityGroupEgressCmd(),
@@ -88,6 +92,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2StartInstancesCmd(),
 		newEC2StopInstancesCmd(),
 		newEC2TerminateInstancesCmd(),
+		newEC2UnmonitorInstancesCmd(),
 	)
 
 	return cmd
@@ -2823,6 +2828,78 @@ func newEC2DescribeInstanceAttributeCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var instanceIds []string
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-instance-credit-specifications",
+		Short: "DescribeInstanceCreditSpecifications",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeInstanceCreditSpecificationsInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-instance-credit-specifications: parse --filters: %w", err)
+				}
+			}
+
+			if len(instanceIds) > 0 {
+				input.InstanceIds = instanceIds
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeInstanceCreditSpecifications(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-instance-credit-specifications failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 	var dryRun bool
 	var filters string
@@ -4444,6 +4521,150 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2ModifyInstanceCreditSpecificationCmd() *cobra.Command {
+	var instanceCreditSpecifications []string
+	var clientToken string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "modify-instance-credit-specification",
+		Short: "ModifyInstanceCreditSpecification",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ModifyInstanceCreditSpecificationInput{}
+
+			for _, raw := range instanceCreditSpecifications {
+				var val types.InstanceCreditSpecificationRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("modify-instance-credit-specification: parse --instance-credit-specifications: %w", err)
+				}
+				input.InstanceCreditSpecifications = append(input.InstanceCreditSpecifications, val)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.ModifyInstanceCreditSpecification(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("modify-instance-credit-specification failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&instanceCreditSpecifications, "instance-credit-specifications", nil, "Instance credit specifications (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
+	var instanceId string
+	var dryRun bool
+	var httpEndpoint string
+	var httpProtocolIpv6 string
+	var httpPutResponseHopLimit int32
+	var httpTokens string
+	var instanceMetadataTags string
+
+	cmd := &cobra.Command{
+		Use:   "modify-instance-metadata-options",
+		Short: "ModifyInstanceMetadataOptions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ModifyInstanceMetadataOptionsInput{}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if httpEndpoint != "" {
+				input.HttpEndpoint = types.InstanceMetadataEndpointState(httpEndpoint)
+			}
+
+			if httpProtocolIpv6 != "" {
+				input.HttpProtocolIpv6 = types.InstanceMetadataProtocolState(httpProtocolIpv6)
+			}
+
+			if httpPutResponseHopLimit != 0 {
+				input.HttpPutResponseHopLimit = aws.Int32(httpPutResponseHopLimit)
+			}
+
+			if httpTokens != "" {
+				input.HttpTokens = types.HttpTokensState(httpTokens)
+			}
+
+			if instanceMetadataTags != "" {
+				input.InstanceMetadataTags = types.InstanceMetadataTagsState(instanceMetadataTags)
+			}
+
+			out, err := client.ModifyInstanceMetadataOptions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("modify-instance-metadata-options failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&httpEndpoint, "http-endpoint", "", "Http endpoint")
+
+	cmd.Flags().StringVar(&httpProtocolIpv6, "http-protocol-ipv-6", "", "Http protocol ipv 6")
+
+	cmd.Flags().Int32Var(&httpPutResponseHopLimit, "http-put-response-hop-limit", 0, "Http put response hop limit")
+
+	cmd.Flags().StringVar(&httpTokens, "http-tokens", "", "Http tokens")
+
+	cmd.Flags().StringVar(&instanceMetadataTags, "instance-metadata-tags", "", "Instance metadata tags")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 	var subnetId string
 	var assignIpv6AddressOnCreation string
@@ -4645,6 +4866,55 @@ func newEC2ModifyVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&enableDnsSupport, "enable-dns-support", "", "Enable dns support (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&enableNetworkAddressUsageMetrics, "enable-network-address-usage-metrics", "", "Enable network address usage metrics (key=value,key2=value2)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2MonitorInstancesCmd() *cobra.Command {
+	var instanceIds []string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "monitor-instances",
+		Short: "MonitorInstances",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.MonitorInstancesInput{}
+
+			if len(instanceIds) > 0 {
+				input.InstanceIds = instanceIds
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.MonitorInstances(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("monitor-instances failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -5582,6 +5852,55 @@ func newEC2TerminateInstancesCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 
 	cmd.Flags().BoolVar(&skipOsShutdown, "skip-os-shutdown", false, "Skip os shutdown")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2UnmonitorInstancesCmd() *cobra.Command {
+	var instanceIds []string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "unmonitor-instances",
+		Short: "UnmonitorInstances",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.UnmonitorInstancesInput{}
+
+			if len(instanceIds) > 0 {
+				input.InstanceIds = instanceIds
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.UnmonitorInstances(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("unmonitor-instances failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

@@ -87,6 +87,10 @@ type Storage interface {
 	RebootInstances(ctx context.Context, instanceIDs []string) error
 	ModifyInstanceAttribute(ctx context.Context, instanceID string, update *InstanceAttributeUpdate) error
 	DescribeInstanceAttribute(ctx context.Context, instanceID string) (*Instance, error)
+	MonitorInstances(ctx context.Context, instanceIDs []string, enable bool) ([]InstanceMonitoring, error)
+	DescribeInstanceCreditSpecifications(ctx context.Context, instanceIDs []string) ([]InstanceCreditSpecification, error)
+	ModifyInstanceCreditSpecification(ctx context.Context, updates []InstanceCreditSpecification) ([]string, []CreditSpecificationFailure)
+	ModifyInstanceMetadataOptions(ctx context.Context, instanceID string, update InstanceMetadata) (*Instance, error)
 
 	// Security Group operations
 	CreateSecurityGroup(ctx context.Context, req *CreateSecurityGroupRequest) (*SecurityGroup, error)
