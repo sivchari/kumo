@@ -216,10 +216,7 @@ func TestSFN_GetExecutionHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Event ids come from a counter shared by every execution on the server,
-	// so PreviousEventId, which refers to one, depends on which tests ran
-	// before this one.
-	golden.New(t, golden.WithIgnoreFields("Id", "PreviousEventId", "Timestamp", "ResultMetadata")).Assert(t.Name(), historyOutput)
+	golden.New(t, golden.WithIgnoreFields("Timestamp", "ResultMetadata")).Assert(t.Name(), historyOutput)
 }
 
 func TestSFN_DeleteStateMachine(t *testing.T) {

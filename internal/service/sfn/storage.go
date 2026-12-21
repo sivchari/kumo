@@ -8,7 +8,6 @@ import (
 	"os"
 	"sort"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -114,11 +113,16 @@ type MemoryStorage struct {
 	MapRuns       map[string]*MapRun        `json:"mapRuns"`
 	region        string
 	accountID     string
-	EventCounter  int64 `json:"eventCounter"`
 	dataDir       string
 	baseURL       string
 	engine        *executionEngine
 }
+
+// firstHistoryEventID is the id of an execution's first history event. Events
+// are numbered sequentially within one execution's history, starting at one,
+// so the next id is always len(History) + firstHistoryEventID and needs no
+// counter of its own to persist.
+const firstHistoryEventID = 1
 
 // ExecutionData holds execution information and its history.
 type ExecutionData struct {
@@ -372,7 +376,8 @@ func (s *MemoryStorage) startExecutionAtDepth(_ context.Context, stateMachineArn
 	now := time.Now()
 	exec := s.createExecution(executionArn, stateMachineArn, execName, input, traceHeader, now)
 
-	startID := atomic.AddInt64(&s.EventCounter, 1)
+	const startID = firstHistoryEventID
+
 	history := []*HistoryEvent{
 		{
 			Timestamp: now, Type: HistoryEventTypeExecutionStarted, ID: startID, PreviousEventID: 0,
@@ -552,7 +557,7 @@ func (s *MemoryStorage) finishExecutionLocked(ed *ExecutionData, o *terminalOutc
 
 	event := o.event
 	event.Timestamp = now
-	event.ID = atomic.AddInt64(&s.EventCounter, 1)
+	event.ID = int64(len(ed.History)) + firstHistoryEventID
 	event.PreviousEventID = o.previousEventID
 	ed.History = append(ed.History, &event)
 
