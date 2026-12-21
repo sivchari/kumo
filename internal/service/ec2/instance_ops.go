@@ -22,6 +22,9 @@ const (
 	attrDisableAPIStop        = "disableApiStop"
 	attrSourceDestCheck       = "sourceDestCheck"
 	attrEbsOptimized          = "ebsOptimized"
+	attrUserData              = "userData"
+	attrShutdownBehavior      = "instanceInitiatedShutdownBehavior"
+	attrBlockDeviceMapping    = "blockDeviceMapping"
 
 	errCodeOperationNotPermitted = "OperationNotPermitted"
 )
@@ -30,30 +33,39 @@ const (
 // supported attribute to the attribute. The attribute's value is the Value
 // member of that parameter.
 var instanceAttributeParams = map[string]string{
-	"InstanceType.Value":          attrInstanceType,
-	"DisableApiTermination.Value": attrDisableAPITermination,
-	"DisableApiStop.Value":        attrDisableAPIStop,
-	"SourceDestCheck.Value":       attrSourceDestCheck,
-	"EbsOptimized.Value":          attrEbsOptimized,
+	"InstanceType.Value":                      attrInstanceType,
+	"DisableApiTermination.Value":             attrDisableAPITermination,
+	"DisableApiStop.Value":                    attrDisableAPIStop,
+	"SourceDestCheck.Value":                   attrSourceDestCheck,
+	"EbsOptimized.Value":                      attrEbsOptimized,
+	"UserData.Value":                          attrUserData,
+	"InstanceInitiatedShutdownBehavior.Value": attrShutdownBehavior,
 }
 
 // unsupportedInstanceAttributeParams are the parameters of attributes kumo
 // does not model, which it refuses rather than accepts without effect.
 var unsupportedInstanceAttributeParams = []string{
-	"UserData.Value", "InstanceInitiatedShutdownBehavior.Value", "Kernel.Value", "Ramdisk.Value",
-	"SriovNetSupport.Value", "EnaSupport.Value", "BlockDeviceMapping.1.DeviceName",
+	"Kernel.Value", "Ramdisk.Value", "SriovNetSupport.Value", "EnaSupport.Value",
 }
 
 // instanceTypePattern is the shape of an instance type name such as "t3.micro".
 var instanceTypePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*\.[a-z0-9-]+$`)
 
 // InstanceAttributeUpdate is the one attribute a ModifyInstanceAttribute
-// request changes. Value carries the instance type or the boolean as text;
-// GroupIDs carries the security groups of a groupSet change.
+// request changes. Value carries the instance type, the boolean or the text of
+// the attribute; GroupIDs carries the security groups of a groupSet change and
+// Devices the mappings of a blockDeviceMapping change.
 type InstanceAttributeUpdate struct {
 	Attribute string
 	Value     string
 	GroupIDs  []string
+	Devices   []DeviceAttributeUpdate
+}
+
+// DeviceAttributeUpdate is a change to the block device mapping of one device.
+type DeviceAttributeUpdate struct {
+	DeviceName          string
+	DeleteOnTermination *bool
 }
 
 // XMLRebootInstancesResponse is the XML response for RebootInstances.
@@ -141,19 +153,8 @@ func (m *MemoryStorage) ModifyInstanceAttribute(_ context.Context, instanceID st
 // must hold the lock.
 func (m *MemoryStorage) applyInstanceAttributeLocked(inst *Instance, update *InstanceAttributeUpdate) error {
 	switch update.Attribute {
-	case attrInstanceType:
-		if err := requireStopped(inst); err != nil {
-			return err
-		}
-
-		if !instanceTypePattern.MatchString(update.Value) {
-			return &Error{
-				Code:    errInvalidParameter,
-				Message: fmt.Sprintf("Invalid value '%s' for instanceType.", update.Value),
-			}
-		}
-
-		inst.InstanceType = update.Value
+	case attrInstanceType, attrEbsOptimized, attrUserData:
+		return applyStoppedAttribute(inst, update)
 	case attrGroupSet:
 		groups, err := m.groupIdentifiersLocked(update.GroupIDs)
 		if err != nil {
@@ -161,12 +162,14 @@ func (m *MemoryStorage) applyInstanceAttributeLocked(inst *Instance, update *Ins
 		}
 
 		inst.SecurityGroups = groups
-	case attrEbsOptimized:
-		if err := requireStopped(inst); err != nil {
-			return err
+	case attrShutdownBehavior:
+		if !validShutdownBehavior(update.Value) {
+			return invalidValue(attrShutdownBehavior, update.Value)
 		}
 
-		return setInstanceFlag(&inst.EbsOptimized, attrEbsOptimized, update.Value)
+		inst.ShutdownBehavior = update.Value
+	case attrBlockDeviceMapping:
+		return m.applyDeviceUpdatesLocked(inst, update.Devices)
 	case attrDisableAPITermination:
 		return setInstanceFlag(&inst.DisableAPITermination, attrDisableAPITermination, update.Value)
 	case attrDisableAPIStop:
@@ -182,6 +185,77 @@ func (m *MemoryStorage) applyInstanceAttributeLocked(inst *Instance, update *Ins
 		return &Error{
 			Code:    errInvalidParameter,
 			Message: fmt.Sprintf("The attribute '%s' cannot be modified", update.Attribute),
+		}
+	}
+
+	return nil
+}
+
+// applyStoppedAttribute applies an attribute that only a stopped instance
+// accepts: the instance type, EBS optimization and user data.
+func applyStoppedAttribute(inst *Instance, update *InstanceAttributeUpdate) error {
+	if err := requireStopped(inst); err != nil {
+		return err
+	}
+
+	switch update.Attribute {
+	case attrInstanceType:
+		if !instanceTypePattern.MatchString(update.Value) {
+			return &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("Invalid value '%s' for instanceType.", update.Value),
+			}
+		}
+
+		inst.InstanceType = update.Value
+	case attrEbsOptimized:
+		return setInstanceFlag(&inst.EbsOptimized, attrEbsOptimized, update.Value)
+	default:
+		if err := validateUserData(update.Value); err != nil {
+			return err
+		}
+
+		inst.UserData = update.Value
+	}
+
+	return nil
+}
+
+// applyDeviceUpdatesLocked changes whether the volumes attached to the instance
+// are deleted when it terminates. Every device must be attached, and none
+// changes unless all do. The caller must hold the lock.
+func (m *MemoryStorage) applyDeviceUpdatesLocked(inst *Instance, updates []DeviceAttributeUpdate) error {
+	attachments := make([]*VolumeAttachment, 0, len(updates))
+
+	for _, u := range updates {
+		a := m.deviceAttachmentLocked(inst.InstanceID, u.DeviceName)
+		if a == nil {
+			return &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("Invalid device name '%s' for instance '%s'.", u.DeviceName, inst.InstanceID),
+			}
+		}
+
+		attachments = append(attachments, a)
+	}
+
+	for i, u := range updates {
+		if u.DeleteOnTermination != nil {
+			attachments[i].DeleteOnTermination = *u.DeleteOnTermination
+		}
+	}
+
+	return nil
+}
+
+// deviceAttachmentLocked returns the attachment of the volume that is attached
+// to the instance as the device, or nil. The caller must hold the lock.
+func (m *MemoryStorage) deviceAttachmentLocked(instanceID, device string) *VolumeAttachment {
+	for _, vol := range m.Volumes {
+		for i := range vol.Attachments {
+			if a := &vol.Attachments[i]; a.InstanceID == instanceID && a.Device == device {
+				return a
+			}
 		}
 	}
 
@@ -258,11 +332,12 @@ func (s *Service) RebootInstances(w http.ResponseWriter, r *http.Request) {
 
 // ModifyInstanceAttribute handles the ModifyInstanceAttribute action.
 // Honoured, one per call: InstanceType.Value, GroupId.N, DisableApiTermination.Value,
-// DisableApiStop.Value, SourceDestCheck.Value and EbsOptimized.Value, or the
-// legacy Attribute and Value pair. The attributes DescribeInstances does not
-// report (UserData, InstanceInitiatedShutdownBehavior, Kernel, Ramdisk,
-// SriovNetSupport, EnaSupport, BlockDeviceMapping) are refused, and so is
-// DryRun.
+// DisableApiStop.Value, SourceDestCheck.Value, EbsOptimized.Value, UserData.Value,
+// InstanceInitiatedShutdownBehavior.Value and BlockDeviceMapping.N (the
+// DeleteOnTermination of an attached volume), or the legacy Attribute and Value
+// pair. The instance type, EBS optimization and user data change only while the
+// instance is stopped. Kernel, Ramdisk, SriovNetSupport and EnaSupport are
+// refused, and so is DryRun.
 func (s *Service) ModifyInstanceAttribute(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -289,6 +364,45 @@ func (s *Service) ModifyInstanceAttribute(w http.ResponseWriter, r *http.Request
 	writeEC2XMLResponse(w, XMLModifyInstanceAttributeResponse{Xmlns: ec2XMLNS, RequestID: uuid.New().String(), Return: true})
 }
 
+// parseDeviceUpdates reads the BlockDeviceMapping.N parameters of a
+// ModifyInstanceAttribute request. Only DeleteOnTermination of an attached
+// volume changes; a mapping that adds or suppresses a device is refused.
+func parseDeviceUpdates(form url.Values) ([]DeviceAttributeUpdate, error) {
+	groups := indexedGroups(form, "BlockDeviceMapping")
+	out := make([]DeviceAttributeUpdate, 0, len(groups))
+
+	for i, g := range groups {
+		if _, ok := g["NoDevice"]; ok || g["VirtualName"] != "" {
+			return nil, &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("The parameter BlockDeviceMapping.%d.NoDevice and VirtualName are not supported", i+1),
+			}
+		}
+
+		if g["DeviceName"] == "" {
+			return nil, &Error{
+				Code:    errCodeMissingParameter,
+				Message: fmt.Sprintf("The request must contain the parameter BlockDeviceMapping.%d.DeviceName", i+1),
+			}
+		}
+
+		update := DeviceAttributeUpdate{DeviceName: g["DeviceName"]}
+
+		if raw, ok := g["Ebs.DeleteOnTermination"]; ok {
+			b, err := strconv.ParseBool(raw)
+			if err != nil {
+				return nil, invalidValue("Ebs.DeleteOnTermination", raw)
+			}
+
+			update.DeleteOnTermination = &b
+		}
+
+		out = append(out, update)
+	}
+
+	return out, nil
+}
+
 // parseInstanceAttributeUpdate reads the one attribute a request changes.
 func parseInstanceAttributeUpdate(form url.Values) (*InstanceAttributeUpdate, error) {
 	var found []*InstanceAttributeUpdate
@@ -305,6 +419,15 @@ func parseInstanceAttributeUpdate(form url.Values) (*InstanceAttributeUpdate, er
 		found = append(found, &InstanceAttributeUpdate{Attribute: attr, Value: form.Get("Value"), GroupIDs: groups})
 	} else if len(groups) > 0 {
 		found = append(found, &InstanceAttributeUpdate{Attribute: attrGroupSet, GroupIDs: groups})
+	}
+
+	devices, err := parseDeviceUpdates(form)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(devices) > 0 {
+		found = append(found, &InstanceAttributeUpdate{Attribute: attrBlockDeviceMapping, Devices: devices})
 	}
 
 	for _, param := range unsupportedInstanceAttributeParams {

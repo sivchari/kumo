@@ -33,6 +33,7 @@ var resourceActions = []string{
 	// Instance, key pair and NAT gateway operations
 	"RebootInstances",
 	"ModifyInstanceAttribute",
+	"DescribeInstanceAttribute",
 	"DescribeInstanceTypes",
 	"ImportKeyPair",
 	"DeleteNatGateway",
@@ -60,6 +61,7 @@ func (s *Service) resourceHandlers() map[string]func(http.ResponseWriter, *http.
 		"DescribeSnapshots":          s.DescribeSnapshots,
 		"RebootInstances":            s.RebootInstances,
 		"ModifyInstanceAttribute":    s.ModifyInstanceAttribute,
+		"DescribeInstanceAttribute":  s.DescribeInstanceAttribute,
 		"DescribeInstanceTypes":      s.DescribeInstanceTypes,
 		"ImportKeyPair":              s.ImportKeyPair,
 		"DeleteNatGateway":           s.DeleteNatGateway,
