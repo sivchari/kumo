@@ -240,6 +240,29 @@ type UpdateSecretResponse struct {
 	VersionID string `json:"VersionId,omitempty"`
 }
 
+// RestoreSecretRequest is the request for RestoreSecret.
+type RestoreSecretRequest struct {
+	SecretID string `json:"SecretId"`
+}
+
+// RestoreSecretResponse is the response for RestoreSecret.
+type RestoreSecretResponse struct {
+	ARN  string `json:"ARN"`
+	Name string `json:"Name"`
+}
+
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	SecretID string `json:"SecretId"`
+	Tags     []Tag  `json:"Tags"`
+}
+
+// UntagResourceRequest is the request for UntagResource.
+type UntagResourceRequest struct {
+	SecretID string   `json:"SecretId"`
+	TagKeys  []string `json:"TagKeys"`
+}
+
 // GetRandomPasswordRequest is the request for GetRandomPassword.
 type GetRandomPasswordRequest struct {
 	ExcludeCharacters       string `json:"ExcludeCharacters,omitempty"`

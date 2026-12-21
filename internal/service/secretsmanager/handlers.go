@@ -256,6 +256,23 @@ func (s *Service) DeleteSecret(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// RestoreSecret handles the RestoreSecret action.
+func (s *Service) RestoreSecret(w http.ResponseWriter, r *http.Request) {
+	var req RestoreSecretRequest
+	if !decodeRequest(w, r, &req) || !requireSecretID(w, req.SecretID) {
+		return
+	}
+
+	secret, err := s.storage.RestoreSecret(r.Context(), req.SecretID)
+	if err != nil {
+		writeStorageError(w, err)
+
+		return
+	}
+
+	writeJSONResponse(w, RestoreSecretResponse{ARN: secret.ARN, Name: secret.Name})
+}
+
 // ListSecrets handles the ListSecrets action.
 func (s *Service) ListSecrets(w http.ResponseWriter, r *http.Request) {
 	var req ListSecretsRequest
@@ -464,30 +481,32 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	target := r.Header.Get("X-Amz-Target")
 	action := strings.TrimPrefix(target, "secretsmanager.")
 
-	switch action {
-	case "CreateSecret":
-		s.CreateSecret(w, r)
-	case "GetSecretValue":
-		s.GetSecretValue(w, r)
-	case "PutSecretValue":
-		s.PutSecretValue(w, r)
-	case "DeleteSecret":
-		s.DeleteSecret(w, r)
-	case "ListSecrets":
-		s.ListSecrets(w, r)
-	case "DescribeSecret":
-		s.DescribeSecret(w, r)
-	case "UpdateSecret":
-		s.UpdateSecret(w, r)
-	case "GetRandomPassword":
-		s.GetRandomPassword(w, r)
-	case "GetResourcePolicy":
-		s.GetResourcePolicy(w, r)
-	case "PutResourcePolicy":
-		s.PutResourcePolicy(w, r)
-	case "DeleteResourcePolicy":
-		s.DeleteResourcePolicy(w, r)
-	default:
+	handler, ok := s.actions()[action]
+	if !ok {
 		writeSecretsManagerError(w, errInvalidAction, "The action "+action+" is not valid", http.StatusBadRequest)
+
+		return
+	}
+
+	handler(w, r)
+}
+
+// actions maps each supported API action to its handler.
+func (s *Service) actions() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"CreateSecret":         s.CreateSecret,
+		"GetSecretValue":       s.GetSecretValue,
+		"PutSecretValue":       s.PutSecretValue,
+		"DeleteSecret":         s.DeleteSecret,
+		"RestoreSecret":        s.RestoreSecret,
+		"TagResource":          s.TagResource,
+		"UntagResource":        s.UntagResource,
+		"ListSecrets":          s.ListSecrets,
+		"DescribeSecret":       s.DescribeSecret,
+		"UpdateSecret":         s.UpdateSecret,
+		"GetRandomPassword":    s.GetRandomPassword,
+		"GetResourcePolicy":    s.GetResourcePolicy,
+		"PutResourcePolicy":    s.PutResourcePolicy,
+		"DeleteResourcePolicy": s.DeleteResourcePolicy,
 	}
 }
