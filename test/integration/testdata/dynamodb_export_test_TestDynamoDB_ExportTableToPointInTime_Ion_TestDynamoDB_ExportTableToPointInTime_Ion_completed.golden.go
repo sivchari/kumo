@@ -1,0 +1,23 @@
+{
+  "BilledSizeBytes": 386,
+  "ClientToken": "0e23405f-aa62-4103-b0c8-3ff1ae5f9ebf",
+  "EndTime": "2026-12-21T07:09:29.386Z",
+  "ExportArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-export-ion-table/export/01797836969386-4288be24",
+  "ExportFormat": "ION",
+  "ExportManifest": "AWSDynamoDB/01797836969386-4288be24/manifest-summary.json",
+  "ExportStatus": "COMPLETED",
+  "ExportTime": "2026-12-21T07:09:29.386Z",
+  "ExportType": "FULL_EXPORT",
+  "FailureCode": null,
+  "FailureMessage": null,
+  "IncrementalExportSpecification": null,
+  "ItemCount": 3,
+  "S3Bucket": "test-export-ion-bucket",
+  "S3BucketOwner": null,
+  "S3Prefix": null,
+  "S3SseAlgorithm": "AES256",
+  "S3SseKmsKeyId": null,
+  "StartTime": "2026-12-21T07:09:29.386Z",
+  "TableArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-export-ion-table",
+  "TableId": "22263f13-33ea-4dbb-b36b-adf9c9eb827c"
+}

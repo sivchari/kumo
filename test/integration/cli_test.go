@@ -15,13 +15,16 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
@@ -373,6 +376,100 @@ func TestCLI_DynamoDB_BackupAndRestore(t *testing.T) {
 
 	golden.New(t, opts).Assert(t.Name()+"_delete",
 		runCLI(t, "dynamodb", "delete-backup", "--backup-arn", backupArn))
+}
+
+func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
+	// Exports and imports outlive their table, so names unique to the run keep
+	// the ones of earlier runs out of the listings.
+	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
+	sourceName := "test-cli-dynamodb-export-source-" + suffix
+	targetName := "test-cli-dynamodb-export-target-" + suffix
+	bucket := "test-cli-dynamodb-export-bucket"
+
+	ddb := newDynamoDBClient(t)
+	s3c := newS3Client(t)
+
+	createExportBucket(t, s3c, bucket)
+	createSimpleStringKeyTable(t, ddb, sourceName)
+
+	_, err := ddb.PutItem(t.Context(), &dynamodb.PutItemInput{
+		TableName: aws.String(sourceName),
+		Item:      map[string]ddbtypes.AttributeValue{"pk": &ddbtypes.AttributeValueMemberS{Value: "cli-1"}},
+	})
+	if err != nil {
+		t.Fatalf("failed to put item: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = ddb.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String(targetName)})
+	})
+
+	// The table names and the S3 key prefix, which holds the export ID, change
+	// from run to run as well.
+	ignored := append(append([]string{"TableName", "S3KeyPrefix"}, exportIgnoredFields...), importIgnoredFields...)
+	opts := golden.WithIgnoreFields(ignored...)
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "EarliestRestorableDateTime", "LatestRestorableDateTime")).
+		Assert(t.Name()+"_update_continuous_backups", runCLI(t, "dynamodb", "update-continuous-backups",
+			"--table-name", sourceName,
+			"--point-in-time-recovery-specification", "PointInTimeRecoveryEnabled=true",
+		))
+
+	tableArn := tableARN(t, ddb, sourceName)
+
+	exportOut := runCLI(t, "dynamodb", "export-table-to-point-in-time",
+		"--table-arn", tableArn,
+		"--s-3-bucket", bucket,
+		"--s-3-prefix", "cli",
+	)
+	golden.New(t, opts).Assert(t.Name()+"_export", exportOut)
+
+	description, _ := decodeCLIJSON(t, exportOut)["ExportDescription"].(map[string]any)
+
+	exportArn, _ := description["ExportArn"].(string)
+	if exportArn == "" {
+		t.Fatalf("export-table-to-point-in-time returned no ExportArn: %s", exportOut)
+	}
+
+	done := waitForExport(t, ddb, exportArn)
+	if done.ExportStatus != ddbtypes.ExportStatusCompleted {
+		t.Fatalf("export status = %s, want COMPLETED", done.ExportStatus)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_describe_export",
+		runCLI(t, "dynamodb", "describe-export", "--export-arn", exportArn))
+
+	golden.New(t, opts).Assert(t.Name()+"_list_exports",
+		runCLI(t, "dynamodb", "list-exports", "--table-arn", tableArn))
+
+	exportID := exportArn[strings.LastIndex(exportArn, "/")+1:]
+
+	importOut := runCLI(t, "dynamodb", "import-table",
+		"--input-format", "DYNAMODB_JSON",
+		"--input-compression-type", "GZIP",
+		"--s-3-bucket-source", "S3Bucket="+bucket+",S3KeyPrefix=cli/AWSDynamoDB/"+exportID+"/data/",
+		"--table-creation-parameters", `{"TableName":"`+targetName+`","BillingMode":"PAY_PER_REQUEST",`+
+			`"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],`+
+			`"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"}]}`,
+	)
+	golden.New(t, opts).Assert(t.Name()+"_import", importOut)
+
+	importDescription, _ := decodeCLIJSON(t, importOut)["ImportTableDescription"].(map[string]any)
+
+	importArn, _ := importDescription["ImportArn"].(string)
+	if importArn == "" {
+		t.Fatalf("import-table returned no ImportArn: %s", importOut)
+	}
+
+	if finished := waitForImport(t, ddb, importArn); finished.ImportStatus != ddbtypes.ImportStatusCompleted {
+		t.Fatalf("import status = %s, want COMPLETED", finished.ImportStatus)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_describe_import",
+		runCLI(t, "dynamodb", "describe-import", "--import-arn", importArn))
+
+	golden.New(t, opts).Assert(t.Name()+"_list_imports",
+		runCLI(t, "dynamodb", "list-imports", "--table-arn", tableARN(t, ddb, targetName)))
 }
 
 func TestCLI_EC2_DescribeAvailabilityZones(t *testing.T) {

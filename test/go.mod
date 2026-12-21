@@ -93,6 +93,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/xray v1.36.17
 	github.com/aws/smithy-go v1.27.1
 	github.com/hashicorp/terraform-exec v0.25.2
+	github.com/klauspost/compress v1.20.5
 	github.com/sivchari/golden v0.3.0
 )
 
