@@ -56,6 +56,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeAddressesAttributeCmd(),
 		newEC2DescribeAvailabilityZonesCmd(),
 		newEC2DescribeImagesCmd(),
+		newEC2DescribeInstanceTypesCmd(),
 		newEC2DescribeInstancesCmd(),
 		newEC2DescribeInternetGatewaysCmd(),
 		newEC2DescribeKeyPairsCmd(),
@@ -2759,6 +2760,85 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&owners, "owners", nil, "Owners")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeInstanceTypesCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var includeUnsupportedInRegion bool
+	var instanceTypes []string
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-instance-types",
+		Short: "DescribeInstanceTypes",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeInstanceTypesInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-instance-types: parse --filters: %w", err)
+				}
+			}
+
+			if includeUnsupportedInRegion {
+				input.IncludeUnsupportedInRegion = aws.Bool(includeUnsupportedInRegion)
+			}
+
+			for _, s := range instanceTypes {
+				input.InstanceTypes = append(input.InstanceTypes, types.InstanceType(s))
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeInstanceTypes(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-instance-types failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().BoolVar(&includeUnsupportedInRegion, "include-unsupported-in-region", false, "Include unsupported in region")
+
+	cmd.Flags().StringArrayVar(&instanceTypes, "instance-types", nil, "Instance types")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
