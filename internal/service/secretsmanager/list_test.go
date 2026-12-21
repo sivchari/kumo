@@ -204,11 +204,11 @@ func TestUpdateSecretVersionStage(t *testing.T) {
 			store := NewMemoryStorage("")
 			newTestSecret(t, store)
 
-			if _, _, err := store.PutSecretValue(t.Context(), "unit", tokenV2, "two", nil, nil); err != nil {
+			if _, _, err := store.PutSecretValue(t.Context(), testName, tokenV2, "two", nil, nil); err != nil {
 				t.Fatal(err)
 			}
 
-			tt.req.SecretID = "unit"
+			tt.req.SecretID = testName
 
 			got, err := store.UpdateSecretVersionStage(t.Context(), &tt.req)
 
@@ -239,18 +239,18 @@ func TestListSecretVersionIDs_Deprecated(t *testing.T) {
 	newTestSecret(t, store)
 
 	for _, step := range []struct{ token, value string }{{tokenV2, "two"}, {tokenV3, "three"}} {
-		if _, _, err := store.PutSecretValue(t.Context(), "unit", step.token, step.value, nil, nil); err != nil {
+		if _, _, err := store.PutSecretValue(t.Context(), testName, step.token, step.value, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	// A placeholder without a value is never listed, even with IncludeDeprecated.
 	store.mu.Lock()
-	store.Secrets["unit"].VersionIDs["44444444-4444-4444-4444-444444444444"] = &SecretVersion{VersionID: "44444444-4444-4444-4444-444444444444"}
+	store.Secrets[testName].VersionIDs["44444444-4444-4444-4444-444444444444"] = &SecretVersion{VersionID: "44444444-4444-4444-4444-444444444444"}
 	store.mu.Unlock()
 
 	ids := func(includeDeprecated bool) []string {
-		_, versions, _, err := store.ListSecretVersionIDs(t.Context(), "unit", includeDeprecated, 0, "")
+		_, versions, _, err := store.ListSecretVersionIDs(t.Context(), testName, includeDeprecated, 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}

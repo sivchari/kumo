@@ -71,16 +71,16 @@ func TestTagResource_MergeAndUntag(t *testing.T) {
 	store := NewMemoryStorage("")
 	newTestSecret(t, store)
 
-	if err := store.TagResource(t.Context(), "unit", []Tag{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}); err != nil {
+	if err := store.TagResource(t.Context(), testName, []Tag{{Key: "a", Value: "1"}, {Key: "b", Value: "2"}}); err != nil {
 		t.Fatal(err)
 	}
 
 	// An existing key takes the new value; a new key is appended.
-	if err := store.TagResource(t.Context(), "unit", []Tag{{Key: "a", Value: changed}, {Key: "c", Value: "3"}}); err != nil {
+	if err := store.TagResource(t.Context(), testName, []Tag{{Key: "a", Value: changed}, {Key: "c", Value: "3"}}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := store.DescribeSecret(t.Context(), "unit")
+	got, err := store.DescribeSecret(t.Context(), testName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,11 +90,11 @@ func TestTagResource_MergeAndUntag(t *testing.T) {
 		t.Errorf("tags = %v, want %v", got.Tags, want)
 	}
 
-	if err := store.UntagResource(t.Context(), "unit", []string{"b", "missing"}); err != nil {
+	if err := store.UntagResource(t.Context(), testName, []string{"b", nameMissing}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err = store.DescribeSecret(t.Context(), "unit")
+	got, err = store.DescribeSecret(t.Context(), testName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,22 +111,22 @@ func TestTagResource_ScheduledForDeletion(t *testing.T) {
 	store := NewMemoryStorage("")
 	newTestSecret(t, store)
 
-	if _, err := store.DeleteSecret(t.Context(), "unit", 7, false); err != nil {
+	if _, err := store.DeleteSecret(t.Context(), testName, 7, false); err != nil {
 		t.Fatal(err)
 	}
 
-	err := store.TagResource(t.Context(), "unit", []Tag{{Key: "a"}})
+	err := store.TagResource(t.Context(), testName, []Tag{{Key: "a"}})
 
 	var sErr *SecretError
 	if !errors.As(err, &sErr) || sErr.Code != errInvalidRequest {
 		t.Fatalf("TagResource on a deleted secret: err = %v, want %s", err, errInvalidRequest)
 	}
 
-	if _, err := store.RestoreSecret(t.Context(), "unit"); err != nil {
+	if _, err := store.RestoreSecret(t.Context(), testName); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := store.TagResource(t.Context(), "unit", []Tag{{Key: "a"}}); err != nil {
+	if err := store.TagResource(t.Context(), testName, []Tag{{Key: "a"}}); err != nil {
 		t.Fatalf("TagResource after restore: %v", err)
 	}
 }

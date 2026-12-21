@@ -1,0 +1,203 @@
+package secretsmanager
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+)
+
+const (
+	errMalformedPolicy = "MalformedPolicyDocumentException"
+
+	maxPolicyLength = 20480
+)
+
+var (
+	// policyVersions are the policy language versions IAM accepts.
+	policyVersions = []string{"2012-10-17", "2008-10-17"}
+	// policyDocumentKeys are the members a policy document may have.
+	policyDocumentKeys = []string{"Version", "Id", "Statement"}
+	// policyStatementKeys are the members a statement may have.
+	policyStatementKeys = []string{
+		"Sid", "Effect", keyPrincipal, keyNotPrincipal, keyAction, keyNotAction, keyResource, keyNotResource, "Condition",
+	}
+)
+
+// Statement members that come in an allow/deny pair.
+const (
+	keyPrincipal    = "Principal"
+	keyNotPrincipal = "NotPrincipal"
+	keyAction       = "Action"
+	keyNotAction    = "NotAction"
+	keyResource     = "Resource"
+	keyNotResource  = "NotResource"
+)
+
+// checkPolicySyntax validates the structure of a resource policy: valid JSON,
+// a known Version, and statements that each carry an Effect, a principal, an
+// action and a resource of the right JSON types. It returns the first problem
+// found, or "" for a well-formed document.
+//
+// It does not check that action names exist, that resource ARNs belong to the
+// secret, or the contents of Condition blocks.
+func checkPolicySyntax(document string) string {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(document), &doc); err != nil {
+		return "The resource policy is not a valid JSON object."
+	}
+
+	for key := range doc {
+		if !slices.Contains(policyDocumentKeys, key) {
+			return "The policy document has an unknown element: " + key + "."
+		}
+	}
+
+	if raw, ok := doc["Version"]; ok {
+		var version string
+		if err := json.Unmarshal(raw, &version); err != nil || !slices.Contains(policyVersions, version) {
+			return "The policy Version must be 2012-10-17 or 2008-10-17."
+		}
+	}
+
+	statements, msg := policyStatements(doc["Statement"])
+	if msg != "" {
+		return msg
+	}
+
+	for _, stmt := range statements {
+		if msg := checkPolicyStatement(stmt); msg != "" {
+			return msg
+		}
+	}
+
+	return ""
+}
+
+// policyStatements decodes the Statement element, a statement object or a
+// non-empty array of them.
+func policyStatements(raw json.RawMessage) ([]map[string]json.RawMessage, string) {
+	if len(raw) == 0 {
+		return nil, "The policy document must have a Statement element."
+	}
+
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &list); err != nil {
+		var single map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &single); err != nil {
+			return nil, "The policy Statement must be an object or an array of objects."
+		}
+
+		list = []map[string]json.RawMessage{single}
+	}
+
+	if len(list) == 0 {
+		return nil, "The policy Statement must not be empty."
+	}
+
+	return list, ""
+}
+
+// checkPolicyStatement validates one statement of a resource policy.
+func checkPolicyStatement(stmt map[string]json.RawMessage) string {
+	for key := range stmt {
+		if !slices.Contains(policyStatementKeys, key) {
+			return "The policy statement has an unknown element: " + key + "."
+		}
+	}
+
+	var effect string
+	if err := json.Unmarshal(stmt["Effect"], &effect); err != nil || (effect != "Allow" && effect != "Deny") {
+		return "The policy statement Effect must be Allow or Deny."
+	}
+
+	for _, group := range [][2]string{
+		{keyPrincipal, keyNotPrincipal},
+		{keyAction, keyNotAction},
+		{keyResource, keyNotResource},
+	} {
+		if !hasExactlyOne(stmt, group[0], group[1]) {
+			return "The policy statement must have exactly one of " + group[0] + " or " + group[1] + "."
+		}
+	}
+
+	for _, key := range []string{keyAction, keyNotAction, keyResource, keyNotResource} {
+		if raw, ok := stmt[key]; ok && !isStringOrStringList(raw) {
+			return "The policy statement " + key + " must be a string or an array of strings."
+		}
+	}
+
+	if raw, ok := stmt["Condition"]; ok {
+		var condition map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &condition); err != nil {
+			return "The policy statement Condition must be an object."
+		}
+	}
+
+	return ""
+}
+
+// hasExactlyOne reports whether exactly one of the two members is present.
+func hasExactlyOne(stmt map[string]json.RawMessage, a, b string) bool {
+	_, hasA := stmt[a]
+	_, hasB := stmt[b]
+
+	return hasA != hasB
+}
+
+// isStringOrStringList reports whether raw is a non-empty string or a
+// non-empty array of non-empty strings.
+func isStringOrStringList(raw json.RawMessage) bool {
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		return single != ""
+	}
+
+	var list []string
+	if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 {
+		return false
+	}
+
+	return !slices.Contains(list, "")
+}
+
+// ValidateResourcePolicy handles the ValidateResourcePolicy action.
+//
+// It checks the policy syntax only. The broad-access analysis AWS performs with
+// Zelkova and the check that the policy does not lock out the caller are not
+// emulated, so a well-formed policy always passes.
+func (s *Service) ValidateResourcePolicy(w http.ResponseWriter, r *http.Request) {
+	var req ValidateResourcePolicyRequest
+	if !decodeRequest(w, r, &req) {
+		return
+	}
+
+	if req.ResourcePolicy == "" || len(req.ResourcePolicy) > maxPolicyLength {
+		writeSecretsManagerError(w, errInvalidParameter,
+			"ResourcePolicy must be between 1 and 20480 characters.", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.SecretID != "" {
+		if !requireSecretID(w, req.SecretID) {
+			return
+		}
+
+		if _, err := s.storage.DescribeSecret(r.Context(), req.SecretID); err != nil {
+			writeStorageError(w, err)
+
+			return
+		}
+	}
+
+	if msg := checkPolicySyntax(req.ResourcePolicy); msg != "" {
+		writeSecretsManagerError(w, errMalformedPolicy, msg, http.StatusBadRequest)
+
+		return
+	}
+
+	writeJSONResponse(w, ValidateResourcePolicyResponse{
+		PolicyValidationPassed: true,
+		ValidationErrors:       []ValidationErrorsEntry{},
+	})
+}

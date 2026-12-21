@@ -476,6 +476,8 @@ func (s *Service) actions() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		"CreateSecret":             s.CreateSecret,
 		"GetSecretValue":           s.GetSecretValue,
+		"BatchGetSecretValue":      s.BatchGetSecretValue,
+		"ValidateResourcePolicy":   s.ValidateResourcePolicy,
 		"PutSecretValue":           s.PutSecretValue,
 		"DeleteSecret":             s.DeleteSecret,
 		"RestoreSecret":            s.RestoreSecret,

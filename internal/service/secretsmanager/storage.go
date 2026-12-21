@@ -44,6 +44,7 @@ type Storage interface {
 	UpdateSecret(ctx context.Context, req *UpdateSecretRequest) (*Secret, *SecretVersion, error)
 	ListSecretVersionIDs(ctx context.Context, secretID string, includeDeprecated bool, maxResults int, nextToken string) (*Secret, []*SecretVersion, string, error)
 	UpdateSecretVersionStage(ctx context.Context, req *UpdateSecretVersionStageRequest) (*Secret, error)
+	BatchGetSecretValue(ctx context.Context, req *BatchGetSecretValueRequest) (*BatchGetSecretValueResult, error)
 	TagResource(ctx context.Context, secretID string, tags []Tag) error
 	UntagResource(ctx context.Context, secretID string, tagKeys []string) error
 	GetResourcePolicy(ctx context.Context, secretID string) (*Secret, string, error)
