@@ -1,9 +1,11 @@
 package secretsmanager
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
+	"sync"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -24,13 +26,29 @@ func init() {
 type Service struct {
 	storage Storage
 	baseURL string
+
+	// ctx is cancelled by Close and parents every background rotation.
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	invoker LambdaInvoker
+	jobs    map[string]*rotationJob // running rotations keyed by secret ARN
+	closed  bool
+	wg      sync.WaitGroup
 }
 
 // New creates a new Secrets Manager service.
 func New(storage Storage, baseURL string) *Service {
+	ctx, cancel := context.WithCancel(context.Background())
+
 	return &Service{
 		storage: storage,
 		baseURL: baseURL,
+		ctx:     ctx,
+		cancel:  cancel,
+		invoker: newHTTPLambdaInvoker(),
+		jobs:    make(map[string]*rotationJob),
 	}
 }
 
@@ -54,8 +72,16 @@ func (s *Service) TargetPrefix() string {
 // JSONProtocol is a marker method that indicates Secrets Manager uses AWS JSON 1.1 protocol.
 func (s *Service) JSONProtocol() {}
 
-// Close saves the storage state if persistence is enabled.
+// Close stops background rotations and saves the storage state if persistence
+// is enabled.
 func (s *Service) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+
+	s.cancel()
+	s.wg.Wait()
+
 	if c, ok := s.storage.(io.Closer); ok {
 		if err := c.Close(); err != nil {
 			return fmt.Errorf("failed to close storage: %w", err)

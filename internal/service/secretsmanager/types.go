@@ -353,6 +353,48 @@ type ValidationErrorsEntry struct {
 	ErrorMessage string `json:"ErrorMessage"`
 }
 
+// RotateSecretRequest is the request for RotateSecret.
+type RotateSecretRequest struct {
+	SecretID                       string                               `json:"SecretId"`
+	ClientRequestToken             string                               `json:"ClientRequestToken,omitempty"`
+	RotateImmediately              *bool                                `json:"RotateImmediately,omitempty"`
+	RotationLambdaARN              string                               `json:"RotationLambdaARN,omitempty"`
+	RotationRules                  *RotationRules                       `json:"RotationRules,omitempty"`
+	ExternalSecretRotationMetadata []ExternalSecretRotationMetadataItem `json:"ExternalSecretRotationMetadata,omitempty"`
+	ExternalSecretRotationRoleArn  string                               `json:"ExternalSecretRotationRoleArn,omitempty"`
+}
+
+// RotateSecretResponse is the response for RotateSecret.
+type RotateSecretResponse struct {
+	ARN       string `json:"ARN"`
+	Name      string `json:"Name"`
+	VersionID string `json:"VersionId,omitempty"`
+}
+
+// CancelRotateSecretRequest is the request for CancelRotateSecret.
+type CancelRotateSecretRequest struct {
+	SecretID string `json:"SecretId"`
+}
+
+// CancelRotateSecretResponse is the response for CancelRotateSecret.
+type CancelRotateSecretResponse struct {
+	ARN       string `json:"ARN"`
+	Name      string `json:"Name"`
+	VersionID string `json:"VersionId,omitempty"`
+}
+
+// RotationEvent is the payload Secrets Manager sends to a rotation Lambda
+// function for each step of a rotation.
+//
+// RotationToken is only sent when the function rotates the secret through an
+// assumed role or across accounts, which kumo does not model.
+type RotationEvent struct {
+	Step               string `json:"Step"`
+	SecretID           string `json:"SecretId"`
+	ClientRequestToken string `json:"ClientRequestToken"`
+	RotationToken      string `json:"RotationToken,omitempty"`
+}
+
 // GetRandomPasswordRequest is the request for GetRandomPassword.
 type GetRandomPasswordRequest struct {
 	ExcludeCharacters       string `json:"ExcludeCharacters,omitempty"`
