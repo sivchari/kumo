@@ -23,6 +23,7 @@ const (
 	filterNameStatus      = "status"
 
 	filterNameAvailabilityZone = "availability-zone"
+	filterNameHypervisor       = "hypervisor"
 )
 
 // tagFilterPrefix starts the filter names that match a tag: "tag:<key>" holds
