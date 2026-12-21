@@ -8,6 +8,9 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
+// serviceName is the name of the service in ARNs and in the registry.
+const serviceName = "sns"
+
 // Compile-time check that Service implements io.Closer.
 var _ io.Closer = (*Service)(nil)
 
@@ -35,7 +38,7 @@ func New(storage Storage) *Service {
 
 // Name returns the service name.
 func (s *Service) Name() string {
-	return "sns"
+	return serviceName
 }
 
 // RegisterRoutes registers routes with the router.
@@ -69,12 +72,25 @@ func (s *Service) Actions() []string {
 		"ListTagsForResource",
 		"TagResource",
 		"UntagResource",
+		"CheckIfPhoneNumberIsOptedOut",
+		"ListPhoneNumbersOptedOut",
+		"OptInPhoneNumber",
+		"CreatePlatformApplication",
+		"DeletePlatformApplication",
+		"GetPlatformApplicationAttributes",
+		"SetPlatformApplicationAttributes",
+		"ListPlatformApplications",
+		"CreatePlatformEndpoint",
+		"DeleteEndpoint",
+		"GetEndpointAttributes",
+		"SetEndpointAttributes",
+		"ListEndpointsByPlatformApplication",
 	}
 }
 
 // ServiceIdentifier returns the SDK service identifier for User-Agent disambiguation.
 func (s *Service) ServiceIdentifier() string {
-	return "sns"
+	return serviceName
 }
 
 // QueryProtocol is a marker method that indicates SNS uses AWS Query protocol.

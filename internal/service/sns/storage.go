@@ -70,6 +70,19 @@ type Storage interface {
 	ListTagsForResource(ctx context.Context, resourceArn string) ([]Tag, error)
 	TagResource(ctx context.Context, resourceArn string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error
+	CreatePlatformApplication(ctx context.Context, name, platform string, attributes map[string]string) (*PlatformApplication, error)
+	DeletePlatformApplication(ctx context.Context, applicationARN string) error
+	GetPlatformApplication(ctx context.Context, applicationARN string) (*PlatformApplication, error)
+	SetPlatformApplicationAttributes(ctx context.Context, applicationARN string, attributes map[string]string) error
+	ListPlatformApplications(ctx context.Context, nextToken string) ([]*PlatformApplication, string, error)
+	CreatePlatformEndpoint(ctx context.Context, applicationARN, token string, attributes map[string]string) (*PlatformEndpoint, error)
+	DeleteEndpoint(ctx context.Context, endpointARN string) error
+	GetEndpoint(ctx context.Context, endpointARN string) (*PlatformEndpoint, error)
+	SetEndpointAttributes(ctx context.Context, endpointARN string, attributes map[string]string) error
+	ListEndpointsByPlatformApplication(ctx context.Context, applicationARN, nextToken string) ([]*PlatformEndpoint, string, error)
+	IsPhoneNumberOptedOut(ctx context.Context, phoneNumber string) (bool, error)
+	ListOptedOutPhoneNumbers(ctx context.Context, nextToken string) ([]string, string, error)
+	OptInPhoneNumber(ctx context.Context, phoneNumber string) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -100,6 +113,16 @@ type MemoryStorage struct {
 	// UnsubscribeConfirmation can restore them.
 	Deactivated map[string]*Subscription `json:"deactivated,omitempty"`
 
+	// PlatformApplications and PlatformEndpoints are the mobile push state,
+	// keyed by ARN. A platform application keeps its credential.
+	PlatformApplications map[string]*PlatformApplication `json:"platformApplications,omitempty"`
+	PlatformEndpoints    map[string]*PlatformEndpoint    `json:"platformEndpoints,omitempty"`
+
+	// OptedOutPhoneNumbers holds the phone numbers whose holders opted out of
+	// SMS messages. SNS records an opt-out when the holder replies STOP to a
+	// message, so no API of kumo adds to it.
+	OptedOutPhoneNumbers map[string]struct{} `json:"optedOutPhoneNumbers,omitempty"`
+
 	baseURL       string
 	SqsPublisher  SQSPublisher `json:"-"`
 	lambdaInvoker LambdaInvoker
@@ -116,6 +139,10 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Deactivated:   make(map[string]*Subscription),
 		baseURL:       baseURL,
 		http:          newHTTPDeliverer(),
+
+		PlatformApplications: make(map[string]*PlatformApplication),
+		PlatformEndpoints:    make(map[string]*PlatformEndpoint),
+		OptedOutPhoneNumbers: make(map[string]struct{}),
 	}
 	for _, o := range opts {
 		o(s)
@@ -170,6 +197,18 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.Deactivated == nil {
 		m.Deactivated = make(map[string]*Subscription)
+	}
+
+	if m.PlatformApplications == nil {
+		m.PlatformApplications = make(map[string]*PlatformApplication)
+	}
+
+	if m.PlatformEndpoints == nil {
+		m.PlatformEndpoints = make(map[string]*PlatformEndpoint)
+	}
+
+	if m.OptedOutPhoneNumbers == nil {
+		m.OptedOutPhoneNumbers = make(map[string]struct{})
 	}
 
 	return nil
