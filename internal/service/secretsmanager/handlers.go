@@ -178,7 +178,13 @@ func (s *Service) PutSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if (req.SecretString == "") == (len(req.SecretBinary) == 0) {
+	if req.SecretString != "" && len(req.SecretBinary) > 0 {
+		writeSecretsManagerError(w, errInvalidParameter, "You can't specify both SecretString and SecretBinary.", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.SecretString == "" && len(req.SecretBinary) == 0 {
 		writeSecretsManagerError(w, errInvalidParameter, "You must provide either SecretString or SecretBinary.", http.StatusBadRequest)
 
 		return
