@@ -1,0 +1,8 @@
+{
+  "current": [
+    "AWSCURRENT"
+  ],
+  "pending": [
+    "AWSPENDING"
+  ]
+}

@@ -1,0 +1,9 @@
+[
+  [
+    "sm-batchf/a=value-a",
+    "sm-batchf/b=value-b"
+  ],
+  [
+    "sm-batchf/c=value-c"
+  ]
+]
