@@ -24,6 +24,7 @@ func newSecretsManagerCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		newSecretsManagerBatchGetSecretValueCmd(),
+		newSecretsManagerCancelRotateSecretCmd(),
 		newSecretsManagerCreateSecretCmd(),
 		newSecretsManagerDeleteResourcePolicyCmd(),
 		newSecretsManagerDeleteSecretCmd(),
@@ -36,6 +37,7 @@ func newSecretsManagerCmd() *cobra.Command {
 		newSecretsManagerPutResourcePolicyCmd(),
 		newSecretsManagerPutSecretValueCmd(),
 		newSecretsManagerRestoreSecretCmd(),
+		newSecretsManagerRotateSecretCmd(),
 		newSecretsManagerTagResourceCmd(),
 		newSecretsManagerUntagResourceCmd(),
 		newSecretsManagerUpdateSecretCmd(),
@@ -105,6 +107,48 @@ func newSecretsManagerBatchGetSecretValueCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&secretIdList, "secret-id-list", nil, "Secret id list")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerCancelRotateSecretCmd() *cobra.Command {
+	var secretId string
+
+	cmd := &cobra.Command{
+		Use:   "cancel-rotate-secret",
+		Short: "CancelRotateSecret",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.CancelRotateSecretInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			out, err := client.CancelRotateSecret(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("cancel-rotate-secret failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -872,6 +916,98 @@ func newSecretsManagerRestoreSecretCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerRotateSecretCmd() *cobra.Command {
+	var secretId string
+	var clientRequestToken string
+	var externalSecretRotationMetadata []string
+	var externalSecretRotationRoleArn string
+	var rotateImmediately bool
+	var rotationLambdaARN string
+	var rotationRules string
+
+	cmd := &cobra.Command{
+		Use:   "rotate-secret",
+		Short: "RotateSecret",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.RotateSecretInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			if clientRequestToken != "" {
+				input.ClientRequestToken = aws.String(clientRequestToken)
+			}
+
+			for _, raw := range externalSecretRotationMetadata {
+				var val types.ExternalSecretRotationMetadataItem
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("rotate-secret: parse --external-secret-rotation-metadata: %w", err)
+				}
+				input.ExternalSecretRotationMetadata = append(input.ExternalSecretRotationMetadata, val)
+			}
+
+			if externalSecretRotationRoleArn != "" {
+				input.ExternalSecretRotationRoleArn = aws.String(externalSecretRotationRoleArn)
+			}
+
+			if rotateImmediately {
+				input.RotateImmediately = aws.Bool(rotateImmediately)
+			}
+
+			if rotationLambdaARN != "" {
+				input.RotationLambdaARN = aws.String(rotationLambdaARN)
+			}
+
+			if rotationRules != "" {
+				var val types.RotationRulesType
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), rotationRules); err != nil {
+					return fmt.Errorf("rotate-secret: parse --rotation-rules: %w", err)
+				}
+				input.RotationRules = &val
+			}
+
+			out, err := client.RotateSecret(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("rotate-secret failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().StringVar(&clientRequestToken, "client-request-token", "", "Client request token")
+
+	cmd.Flags().StringArrayVar(&externalSecretRotationMetadata, "external-secret-rotation-metadata", nil, "External secret rotation metadata (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().StringVar(&externalSecretRotationRoleArn, "external-secret-rotation-role-arn", "", "External secret rotation role arn")
+
+	cmd.Flags().BoolVar(&rotateImmediately, "rotate-immediately", false, "Rotate immediately")
+
+	cmd.Flags().StringVar(&rotationLambdaARN, "rotation-lambda-arn", "", "Rotation lambda arn")
+
+	cmd.Flags().StringVar(&rotationRules, "rotation-rules", "", "Rotation rules (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
