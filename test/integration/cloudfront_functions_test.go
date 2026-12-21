@@ -317,6 +317,83 @@ func TestCloudFrontFunctions_TestFunction(t *testing.T) {
 	assertCloudFrontAPIError(t, err, "InvalidIfMatchVersion", http.StatusBadRequest)
 }
 
+// publishFunction creates and publishes a function and returns its ARN.
+func publishFunction(t *testing.T, client *cloudfront.Client, name string) *string {
+	t.Helper()
+
+	created := createFunction(t, client, name, minimalFunctionSource)
+
+	if _, err := client.PublishFunction(t.Context(), &cloudfront.PublishFunctionInput{Name: aws.String(name), IfMatch: created.ETag}); err != nil {
+		t.Fatalf("PublishFunction: %v", err)
+	}
+
+	return created.FunctionSummary.FunctionMetadata.FunctionARN
+}
+
+func functionAssociations(arn *string, eventType types.EventType) *types.FunctionAssociations {
+	return &types.FunctionAssociations{Quantity: aws.Int32(1), Items: []types.FunctionAssociation{{FunctionARN: arn, EventType: eventType}}}
+}
+
+func TestCloudFrontFunctions_CacheBehaviorAssociations(t *testing.T) {
+	client := newCloudFrontClient(t)
+	ctx := t.Context()
+
+	requestARN := publishFunction(t, client, "kumo-assoc-request-fn")
+	responseARN := publishFunction(t, client, "kumo-assoc-response-fn")
+
+	ordered := apiCacheBehavior(apiPathPattern, "assets")
+	ordered.FunctionAssociations = functionAssociations(responseARN, types.EventTypeViewerResponse)
+
+	config := &types.DistributionConfig{
+		CallerReference: aws.String(uniqueName("test-cf-function-associations")),
+		Comment:         aws.String("function associations"),
+		Enabled:         aws.Bool(true),
+		Origins:         &types.Origins{Quantity: aws.Int32(1), Items: []types.Origin{customOrigin("assets", "assets.example.com")}},
+		DefaultCacheBehavior: &types.DefaultCacheBehavior{
+			TargetOriginId:       aws.String("assets"),
+			ViewerProtocolPolicy: types.ViewerProtocolPolicyRedirectToHttps,
+			CachePolicyId:        aws.String(cachingDisabledID),
+			FunctionAssociations: functionAssociations(requestARN, types.EventTypeViewerRequest),
+		},
+		CacheBehaviors: &types.CacheBehaviors{Quantity: aws.Int32(1), Items: []types.CacheBehavior{ordered}},
+	}
+
+	created, err := client.CreateDistribution(ctx, &cloudfront.CreateDistributionInput{DistributionConfig: config})
+	if err != nil {
+		t.Fatalf("CreateDistribution: %v", err)
+	}
+
+	// Registered after the functions' cleanups, so it runs first.
+	t.Cleanup(func() {
+		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+	})
+
+	got, err := client.GetDistributionConfig(ctx, &cloudfront.GetDistributionConfigInput{Id: created.Distribution.Id})
+	if err != nil {
+		t.Fatalf("GetDistributionConfig: %v", err)
+	}
+
+	golden.New(t, cacheBehaviorGoldenIgnores).Assert(t.Name()+"_config", got)
+
+	described, err := client.DescribeFunction(ctx, &cloudfront.DescribeFunctionInput{Name: aws.String("kumo-assoc-request-fn")})
+	if err != nil {
+		t.Fatalf("DescribeFunction: %v", err)
+	}
+
+	if status := aws.ToString(described.FunctionSummary.Status); status != "DEPLOYED" {
+		t.Errorf("Status of an associated function = %q, want DEPLOYED", status)
+	}
+
+	_, err = client.DeleteFunction(ctx, &cloudfront.DeleteFunctionInput{Name: aws.String("kumo-assoc-request-fn"), IfMatch: described.ETag})
+	assertCloudFrontAPIError(t, err, "FunctionInUse", http.StatusConflict)
+
+	config.CallerReference = aws.String(uniqueName("test-cf-function-associations-invalid"))
+	config.DefaultCacheBehavior.FunctionAssociations = functionAssociations(requestARN, types.EventTypeOriginRequest)
+
+	_, err = client.CreateDistribution(ctx, &cloudfront.CreateDistributionInput{DistributionConfig: config})
+	assertCloudFrontAPIError(t, err, "InvalidFunctionAssociation", http.StatusBadRequest)
+}
+
 func TestCloudFrontFunctions_DeleteFunction(t *testing.T) {
 	t.Parallel()
 

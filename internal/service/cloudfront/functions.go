@@ -30,10 +30,17 @@ const (
 )
 
 const (
-	errNoSuchFunctionExists      = "NoSuchFunctionExists"
-	errFunctionAlreadyExists     = "FunctionAlreadyExists"
-	errFunctionInUse             = "FunctionInUse"
-	errFunctionSizeLimitExceeded = "FunctionSizeLimitExceeded"
+	errNoSuchFunctionExists       = "NoSuchFunctionExists"
+	errFunctionAlreadyExists      = "FunctionAlreadyExists"
+	errFunctionInUse              = "FunctionInUse"
+	errFunctionSizeLimitExceeded  = "FunctionSizeLimitExceeded"
+	errInvalidFunctionAssociation = "InvalidFunctionAssociation"
+)
+
+// The event types a cache behavior can run a CloudFront function on.
+const (
+	eventTypeViewerRequest  = "viewer-request"
+	eventTypeViewerResponse = "viewer-response"
 )
 
 // Function is the in-memory representation of a CloudFront Function. A

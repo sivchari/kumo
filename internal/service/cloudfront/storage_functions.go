@@ -147,13 +147,19 @@ func (s *MemoryStorage) PublishFunction(_ context.Context, name, ifMatch string)
 	return s.functionViewLocked(fn), nil
 }
 
-// DeleteFunction removes the function when ifMatch is its DEVELOPMENT ETag.
+// DeleteFunction removes the function when ifMatch is its DEVELOPMENT ETag
+// and no cache behavior runs it (FunctionInUse).
 func (s *MemoryStorage) DeleteFunction(_ context.Context, name, ifMatch string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, err := s.functionForWriteLocked(name, ifMatch); err != nil {
+	fn, err := s.functionForWriteLocked(name, ifMatch)
+	if err != nil {
 		return err
+	}
+
+	if id, used := s.distributionRunningFunctionLocked(fn.ARN); used {
+		return &Error{Code: errFunctionInUse, Message: fmt.Sprintf("Cannot delete the function because it's attached to a cache behavior of distribution %s.", id)}
 	}
 
 	delete(s.Functions, name)
@@ -205,7 +211,64 @@ func (s *MemoryStorage) functionStatusLocked(fn *Function) string {
 		return functionStatusUnpublished
 	}
 
+	if _, used := s.distributionRunningFunctionLocked(fn.ARN); used {
+		return functionStatusDeployed
+	}
+
 	return functionStatusUnassociated
+}
+
+// distributionRunningFunctionLocked returns the id of a distribution with a
+// default or ordered cache behavior associated with the function.
+func (s *MemoryStorage) distributionRunningFunctionLocked(arn string) (string, bool) {
+	return s.distributionReferencingLocked(func(b *DefaultCacheBehavior) bool {
+		return slices.ContainsFunc(b.FunctionAssociations, func(a FunctionAssociation) bool { return a.FunctionARN == arn })
+	})
+}
+
+// validateFunctionAssociationsLocked rejects a cache behavior whose
+// function associations CloudFront would refuse (InvalidFunctionAssociation):
+// an event type other than viewer-request and viewer-response, which are
+// the only ones CloudFront Functions run on, an event type given twice, or
+// an ARN that names no function published to the LIVE stage.
+func (s *MemoryStorage) validateFunctionAssociationsLocked(config *DistributionConfig) error {
+	for _, b := range config.behaviors() {
+		seen := make(map[string]bool, len(b.FunctionAssociations))
+
+		for _, a := range b.FunctionAssociations {
+			if a.EventType != eventTypeViewerRequest && a.EventType != eventTypeViewerResponse {
+				return invalidFunctionAssociation(fmt.Sprintf("The event type %q cannot run a CloudFront function; use %s or %s.", a.EventType, eventTypeViewerRequest, eventTypeViewerResponse))
+			}
+
+			if seen[a.EventType] {
+				return invalidFunctionAssociation(fmt.Sprintf("A cache behavior can have only one function association for the event type %s.", a.EventType))
+			}
+
+			seen[a.EventType] = true
+
+			if !s.functionPublishedLocked(a.FunctionARN) {
+				return invalidFunctionAssociation(fmt.Sprintf("The function %s does not exist or is not published to the LIVE stage.", a.FunctionARN))
+			}
+		}
+	}
+
+	return nil
+}
+
+func (s *MemoryStorage) functionPublishedLocked(arn string) bool {
+	for _, fn := range s.Functions {
+		if fn.ARN == arn {
+			_, live := fn.Stages[FunctionStageLive]
+
+			return live
+		}
+	}
+
+	return false
+}
+
+func invalidFunctionAssociation(message string) error {
+	return &Error{Code: errInvalidFunctionAssociation, Message: message}
 }
 
 // newFunctionVersion validates src and returns it as a DEVELOPMENT version

@@ -239,6 +239,10 @@ func (s *MemoryStorage) CreateDistribution(_ context.Context, config *CreateDist
 		return nil, err
 	}
 
+	if err := s.validateFunctionAssociationsLocked(distConfig); err != nil {
+		return nil, err
+	}
+
 	id := generateDistributionID()
 	etag := generateETag()
 	now := time.Now()
@@ -352,6 +356,10 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 	}
 
 	if err := s.validatePolicyReferencesLocked(distConfig); err != nil {
+		return nil, err
+	}
+
+	if err := s.validateFunctionAssociationsLocked(distConfig); err != nil {
 		return nil, err
 	}
 
@@ -714,6 +722,12 @@ func convertDefaultCacheBehaviorFromXML(behavior *DefaultCacheBehaviorXML) *Defa
 	convertForwardedValuesFromXML(behavior.ForwardedValues, result)
 	convertTrustedSignersFromXML(behavior.TrustedSigners, result)
 	convertTrustedKeyGroupsFromXML(behavior.TrustedKeyGroups, result)
+
+	if fa := behavior.FunctionAssociations; fa != nil && fa.Items != nil {
+		for _, a := range fa.Items.FunctionAssociations {
+			result.FunctionAssociations = append(result.FunctionAssociations, FunctionAssociation(a))
+		}
+	}
 
 	return result
 }
