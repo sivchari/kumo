@@ -12,6 +12,9 @@ const (
 	tokenV1 = "11111111-1111-1111-1111-111111111111"
 	tokenV2 = "22222222-2222-2222-2222-222222222222"
 	tokenV3 = "33333333-3333-3333-3333-333333333333"
+
+	labelBlue = "blue"
+	tagKeyEnv = "env"
 )
 
 // stagesByVersion flattens a secret into version -> sorted labels.
@@ -66,10 +69,10 @@ func TestPutSecretValue_StageMovement(t *testing.T) {
 		},
 		{
 			name:   "custom label alongside AWSCURRENT",
-			stages: []string{stageCurrent, "blue"},
+			stages: []string{stageCurrent, labelBlue},
 			want: map[string][]string{
 				tokenV1: {stagePrevious},
-				tokenV2: {stageCurrent, "blue"},
+				tokenV2: {stageCurrent, labelBlue},
 			},
 		},
 	}
