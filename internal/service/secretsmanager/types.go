@@ -8,14 +8,14 @@ import (
 )
 
 // Secret represents a secret in Secrets Manager.
+//
+// The secret value lives only in VersionIDs; the version holding the
+// AWSCURRENT staging label is the current value.
 type Secret struct {
 	ARN                            string
 	Name                           string
 	Description                    string
 	KmsKeyID                       string
-	VersionID                      string
-	SecretString                   string
-	SecretBinary                   []byte
 	CreatedDate                    time.Time
 	LastChangedDate                time.Time
 	LastAccessedDate               *time.Time
@@ -38,13 +38,17 @@ type Secret struct {
 }
 
 // SecretVersion represents a version of a secret.
+//
+// A version without a value is the placeholder a rotation creates for the
+// AWSPENDING label before the rotation function stores the new value.
 type SecretVersion struct {
-	VersionID     string
-	SecretString  string
-	SecretBinary  []byte
-	VersionStages []string
-	CreatedDate   time.Time
-	KmsKeyID      string
+	VersionID        string
+	SecretString     string
+	SecretBinary     []byte
+	VersionStages    []string
+	CreatedDate      time.Time
+	LastAccessedDate *time.Time
+	KmsKeyID         string
 }
 
 // Tag represents a tag.
@@ -118,6 +122,7 @@ type GetSecretValueResponse struct {
 type PutSecretValueRequest struct {
 	SecretID           string   `json:"SecretId"`
 	ClientRequestToken string   `json:"ClientRequestToken,omitempty"`
+	RotationToken      string   `json:"RotationToken,omitempty"`
 	SecretBinary       []byte   `json:"SecretBinary,omitempty"`
 	SecretString       string   `json:"SecretString,omitempty"`
 	VersionStages      []string `json:"VersionStages,omitempty"`
@@ -134,7 +139,7 @@ type PutSecretValueResponse struct {
 // DeleteSecretRequest is the request for DeleteSecret.
 type DeleteSecretRequest struct {
 	SecretID                   string `json:"SecretId"`
-	RecoveryWindowInDays       int64  `json:"RecoveryWindowInDays,omitempty"`
+	RecoveryWindowInDays       *int64 `json:"RecoveryWindowInDays,omitempty"`
 	ForceDeleteWithoutRecovery bool   `json:"ForceDeleteWithoutRecovery,omitempty"`
 }
 
@@ -150,6 +155,7 @@ type ListSecretsRequest struct {
 	Filters                []Filter `json:"Filters,omitempty"`
 	MaxResults             int      `json:"MaxResults,omitempty"`
 	NextToken              string   `json:"NextToken,omitempty"`
+	SortBy                 string   `json:"SortBy,omitempty"`
 	SortOrder              string   `json:"SortOrder,omitempty"`
 	IncludePlannedDeletion bool     `json:"IncludePlannedDeletion,omitempty"`
 }

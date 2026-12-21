@@ -18,8 +18,8 @@ func TestGetResourcePolicy_MissingSecret(t *testing.T) {
 	w := httptest.NewRecorder()
 	svc.DispatchAction(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status: got %d, want 404, body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status: got %d, want 400, body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -35,8 +35,8 @@ func TestPutResourcePolicy_MissingSecret(t *testing.T) {
 	w := httptest.NewRecorder()
 	svc.DispatchAction(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status: got %d, want 404, body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status: got %d, want 400, body=%s", w.Code, w.Body.String())
 	}
 }
 
@@ -52,7 +52,7 @@ func TestDeleteResourcePolicy_MissingSecret(t *testing.T) {
 	w := httptest.NewRecorder()
 	svc.DispatchAction(w, req)
 
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status: got %d, want 404, body=%s", w.Code, w.Body.String())
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status: got %d, want 400, body=%s", w.Code, w.Body.String())
 	}
 }

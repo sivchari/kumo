@@ -1,0 +1,249 @@
+package secretsmanager
+
+import (
+	"errors"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+)
+
+const (
+	tokenV1 = "11111111-1111-1111-1111-111111111111"
+	tokenV2 = "22222222-2222-2222-2222-222222222222"
+	tokenV3 = "33333333-3333-3333-3333-333333333333"
+)
+
+// stagesByVersion flattens a secret into version -> sorted labels.
+func stagesByVersion(s *Secret) map[string][]string {
+	out := make(map[string][]string, len(s.VersionIDs))
+
+	for id, v := range s.VersionIDs {
+		out[id] = slices.Sorted(slices.Values(v.VersionStages))
+	}
+
+	return out
+}
+
+func newTestSecret(t *testing.T, store *MemoryStorage) *Secret {
+	t.Helper()
+
+	secret, err := store.CreateSecret(t.Context(), &CreateSecretRequest{
+		Name:               "unit",
+		SecretString:       "one",
+		ClientRequestToken: tokenV1,
+	})
+	if err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+
+	return secret
+}
+
+func TestPutSecretValue_StageMovement(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		stages []string
+		want   map[string][]string
+	}{
+		{
+			name:   "default stage moves AWSCURRENT and sets AWSPREVIOUS",
+			stages: nil,
+			want: map[string][]string{
+				tokenV1: {stagePrevious},
+				tokenV2: {stageCurrent},
+			},
+		},
+		{
+			name:   "AWSPENDING leaves AWSCURRENT in place",
+			stages: []string{stagePending},
+			want: map[string][]string{
+				tokenV1: {stageCurrent},
+				tokenV2: {stagePending},
+			},
+		},
+		{
+			name:   "custom label alongside AWSCURRENT",
+			stages: []string{stageCurrent, "blue"},
+			want: map[string][]string{
+				tokenV1: {stagePrevious},
+				tokenV2: {stageCurrent, "blue"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := NewMemoryStorage("")
+			newTestSecret(t, store)
+
+			if _, _, err := store.PutSecretValue(t.Context(), "unit", tokenV2, "two", nil, tt.stages); err != nil {
+				t.Fatalf("PutSecretValue: %v", err)
+			}
+
+			got, err := store.DescribeSecret(t.Context(), "unit")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !maps.EqualFunc(stagesByVersion(got), tt.want, slices.Equal) {
+				t.Errorf("stages = %v, want %v", stagesByVersion(got), tt.want)
+			}
+		})
+	}
+}
+
+func TestPutSecretValue_OnlyOnePreviousVersion(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+	newTestSecret(t, store)
+
+	for _, step := range []struct{ token, value string }{{tokenV2, "two"}, {tokenV3, "three"}} {
+		if _, _, err := store.PutSecretValue(t.Context(), "unit", step.token, step.value, nil, nil); err != nil {
+			t.Fatalf("PutSecretValue(%s): %v", step.value, err)
+		}
+	}
+
+	got, err := store.DescribeSecret(t.Context(), "unit")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string][]string{
+		tokenV1: {},
+		tokenV2: {stagePrevious},
+		tokenV3: {stageCurrent},
+	}
+	if !maps.EqualFunc(stagesByVersion(got), want, slices.Equal) {
+		t.Errorf("stages = %v, want %v", stagesByVersion(got), want)
+	}
+}
+
+func TestPutSecretValue_Idempotency(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		value    string
+		wantCode string
+	}{
+		{name: "same value is a no-op", value: "one"},
+		{name: "different value is rejected", value: "other", wantCode: errResourceExists},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := NewMemoryStorage("")
+			newTestSecret(t, store)
+
+			_, version, err := store.PutSecretValue(t.Context(), "unit", tokenV1, tt.value, nil, nil)
+
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("PutSecretValue: %v", err)
+				}
+
+				if !slices.Equal(version.VersionStages, []string{stageCurrent}) {
+					t.Errorf("stages = %v, want [AWSCURRENT]", version.VersionStages)
+				}
+
+				return
+			}
+
+			var sErr *SecretError
+			if !errors.As(err, &sErr) || sErr.Code != tt.wantCode {
+				t.Fatalf("err = %v, want code %s", err, tt.wantCode)
+			}
+		})
+	}
+}
+
+func TestGetSecretValue_PlaceholderVersionHasNoValue(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+	newTestSecret(t, store)
+
+	store.mu.Lock()
+	live := store.Secrets["unit"]
+	live.VersionIDs[tokenV2] = &SecretVersion{VersionID: tokenV2, CreatedDate: time.Now()}
+
+	if err := live.attachStage(tokenV2, stagePending); err != nil {
+		store.mu.Unlock()
+		t.Fatal(err)
+	}
+
+	store.mu.Unlock()
+
+	_, _, err := store.GetSecretValue(t.Context(), "unit", "", stagePending)
+
+	var sErr *SecretError
+	if !errors.As(err, &sErr) || sErr.Code != errResourceNotFound {
+		t.Fatalf("err = %v, want %s", err, errResourceNotFound)
+	}
+}
+
+func TestDeleteSecret_RecoveryWindow(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
+	newTestSecret(t, store)
+
+	deleted, err := store.DeleteSecret(t.Context(), "unit", 7, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := now.AddDate(0, 0, 7); !deleted.ScheduledDeletionDate.Equal(want) {
+		t.Errorf("scheduled = %v, want %v", deleted.ScheduledDeletionDate, want)
+	}
+
+	// A repeated delete keeps the original deletion date.
+	now = now.AddDate(0, 0, 1)
+
+	again, err := store.DeleteSecret(t.Context(), "unit", 30, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !again.ScheduledDeletionDate.Equal(*deleted.ScheduledDeletionDate) {
+		t.Errorf("repeated delete moved the date to %v", again.ScheduledDeletionDate)
+	}
+
+	// Once the window has elapsed the secret is gone.
+	now = deleted.ScheduledDeletionDate.Add(time.Second)
+
+	_, err = store.DescribeSecret(t.Context(), "unit")
+
+	var sErr *SecretError
+	if !errors.As(err, &sErr) || sErr.Code != errResourceNotFound {
+		t.Fatalf("describe after window: err = %v, want %s", err, errResourceNotFound)
+	}
+}
+
+func TestDeleteSecret_ForceDeleteMissingSucceeds(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+
+	got, err := store.DeleteSecret(t.Context(), "never-created", 0, true)
+	if err != nil {
+		t.Fatalf("force delete of a missing secret: %v", err)
+	}
+
+	if got.Name != "never-created" || got.DeletedDate == nil {
+		t.Errorf("got %+v, want name never-created with a deletion date", got)
+	}
+
+	if _, err := store.DeleteSecret(t.Context(), "never-created", 0, false); err == nil {
+		t.Error("scheduled delete of a missing secret succeeded, want ResourceNotFoundException")
+	}
+}

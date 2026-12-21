@@ -1,12 +1,12 @@
 package secretsmanager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,11 +20,18 @@ import (
 const (
 	defaultRegion         = "us-east-1"
 	defaultRecoveryWindow = 30
+	minRecoveryWindow     = 7
+	maxRecoveryWindow     = 30
 	stageCurrent          = "AWSCURRENT"
 	stagePrevious         = "AWSPREVIOUS"
+	stagePending          = "AWSPENDING"
+	arnSecretMarker       = ":secret:"
 )
 
 // Storage defines the Secrets Manager storage interface.
+//
+// Every *Secret and *SecretVersion returned is a snapshot that the caller may
+// read without holding any lock.
 type Storage interface {
 	CreateSecret(ctx context.Context, req *CreateSecretRequest) (*Secret, error)
 	GetSecretValue(ctx context.Context, secretID, versionID, versionStage string) (*Secret, *SecretVersion, error)
@@ -48,6 +55,14 @@ func WithDataDir(dir string) Option {
 	}
 }
 
+// WithClock overrides the time source, so recovery windows and rotation
+// schedules can be tested without waiting.
+func WithClock(now func() time.Time) Option {
+	return func(s *MemoryStorage) {
+		s.now = now
+	}
+}
+
 // Compile-time interface checks.
 var (
 	_ json.Marshaler   = (*MemoryStorage)(nil)
@@ -61,6 +76,7 @@ type MemoryStorage struct {
 	Policies map[string]string  `json:"policies"` // keyed by secret name
 	baseURL  string
 	dataDir  string
+	now      func() time.Time
 }
 
 // NewMemoryStorage creates a new in-memory Secrets Manager storage.
@@ -69,6 +85,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Secrets:  make(map[string]*Secret),
 		Policies: make(map[string]string),
 		baseURL:  baseURL,
+		now:      time.Now,
 	}
 	for _, o := range opts {
 		o(s)
@@ -142,37 +159,64 @@ func (m *MemoryStorage) Close() error {
 	return nil
 }
 
+// newError builds a SecretError with a formatted message.
+func newError(code, format string, args ...any) *SecretError {
+	return &SecretError{Code: code, Message: fmt.Sprintf(format, args...)}
+}
+
+// secretNotFoundError returns a ResourceNotFoundException for the given secret ID.
+func secretNotFoundError(secretID string) *SecretError {
+	return newError(errResourceNotFound, "Secrets Manager can't find the specified secret: %s", secretID)
+}
+
+// errScheduledForDeletion returns the error for operations on a secret in its recovery window.
+func errScheduledForDeletion() *SecretError {
+	return newError(errInvalidRequest, "%s", msgSecretScheduledForDeletion)
+}
+
 // CreateSecret creates a new secret.
 func (m *MemoryStorage) CreateSecret(_ context.Context, req *CreateSecretRequest) (*Secret, error) {
+	if err := validateTags(req.Tags); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Secrets[req.Name]; exists {
-		return nil, &SecretError{
-			Code:    "ResourceExistsException",
-			Message: fmt.Sprintf("The operation failed because the secret %s already exists.", req.Name),
+	if existing, exists := m.Secrets[req.Name]; exists {
+		if !m.expired(existing) {
+			if existing.DeletedDate != nil {
+				return nil, newError(errInvalidRequest,
+					"You can't create this secret because a secret with this name is already scheduled for deletion.")
+			}
+
+			return nil, newError(errResourceExists,
+				"The operation failed because the secret %s already exists.", req.Name)
 		}
+
+		delete(m.Policies, req.Name)
 	}
 
-	now := time.Now()
-	versionID := uuid.New().String()
+	now := m.now()
 
 	secret := &Secret{
 		ARN:             m.buildARN(req.Name),
 		Name:            req.Name,
 		Description:     req.Description,
 		KmsKeyID:        req.KmsKeyID,
-		VersionID:       versionID,
-		SecretString:    req.SecretString,
-		SecretBinary:    req.SecretBinary,
 		CreatedDate:     now,
 		LastChangedDate: now,
-		Tags:            req.Tags,
+		Tags:            slices.Clone(req.Tags),
 		VersionIDs:      make(map[string]*SecretVersion),
 	}
 
 	if req.SecretString != "" || len(req.SecretBinary) > 0 {
-		version := &SecretVersion{
+		versionID := req.ClientRequestToken
+		if versionID == "" {
+			versionID = uuid.New().String()
+		}
+
+		secret.VersionIDs[versionID] = &SecretVersion{
 			VersionID:     versionID,
 			SecretString:  req.SecretString,
 			SecretBinary:  req.SecretBinary,
@@ -180,65 +224,40 @@ func (m *MemoryStorage) CreateSecret(_ context.Context, req *CreateSecretRequest
 			CreatedDate:   now,
 			KmsKeyID:      req.KmsKeyID,
 		}
-		secret.VersionIDs[versionID] = version
 	}
 
 	m.Secrets[req.Name] = secret
 
 	m.saveLocked()
 
-	return secret, nil
+	return secret.clone(), nil
 }
 
 // GetSecretValue retrieves a secret value.
 func (m *MemoryStorage) GetSecretValue(_ context.Context, secretID, versionID, versionStage string) (*Secret, *SecretVersion, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	// The read stamps LastAccessedDate, so it needs the write lock.
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	secret := m.findSecret(secretID)
 	if secret == nil {
-		return nil, nil, &SecretError{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Secrets Manager can't find the specified secret: %s", secretID),
-		}
+		return nil, nil, secretNotFoundError(secretID)
 	}
 
 	if secret.DeletedDate != nil {
-		return nil, nil, &SecretError{
-			Code:    errInvalidRequest,
-			Message: msgSecretScheduledForDeletion,
-		}
+		return nil, nil, errScheduledForDeletion()
 	}
 
-	if versionStage == "" && versionID == "" {
-		versionStage = stageCurrent
+	version, err := secret.readVersion(versionID, versionStage)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	var version *SecretVersion
-
-	if versionID != "" {
-		version = secret.VersionIDs[versionID]
-	} else {
-		for _, v := range secret.VersionIDs {
-			if slices.Contains(v.VersionStages, versionStage) {
-				version = v
-
-				break
-			}
-		}
-	}
-
-	if version == nil {
-		return nil, nil, &SecretError{
-			Code:    errResourceNotFound,
-			Message: "Secrets Manager can't find the specified secret version.",
-		}
-	}
-
-	now := time.Now()
+	now := m.now()
 	secret.LastAccessedDate = &now
+	version.LastAccessedDate = &now
 
-	return secret, version, nil
+	return secret.clone(), version.clone(), nil
 }
 
 // PutSecretValue puts a new value into an existing secret.
@@ -248,75 +267,123 @@ func (m *MemoryStorage) PutSecretValue(_ context.Context, secretID, clientToken,
 
 	secret := m.findSecret(secretID)
 	if secret == nil {
-		return nil, nil, &SecretError{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Secrets Manager can't find the specified secret: %s", secretID),
-		}
+		return nil, nil, secretNotFoundError(secretID)
 	}
 
 	if secret.DeletedDate != nil {
-		return nil, nil, &SecretError{
-			Code:    errInvalidRequest,
-			Message: msgSecretScheduledForDeletion,
-		}
+		return nil, nil, errScheduledForDeletion()
 	}
 
-	now := time.Now()
-	versionID := clientToken
-
-	if versionID == "" {
-		versionID = uuid.New().String()
+	version, err := m.putVersionLocked(secret, clientToken, secretString, secretBinary, versionStages)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	if len(versionStages) == 0 {
-		versionStages = []string{stageCurrent}
-	}
-
-	m.rotateVersionStages(secret)
-
-	version := &SecretVersion{
-		VersionID:     versionID,
-		SecretString:  secretString,
-		SecretBinary:  secretBinary,
-		VersionStages: versionStages,
-		CreatedDate:   now,
-		KmsKeyID:      secret.KmsKeyID,
-	}
-
-	secret.VersionIDs[versionID] = version
-	secret.VersionID = versionID
-	secret.SecretString = secretString
-	secret.SecretBinary = secretBinary
-	secret.LastChangedDate = now
 
 	m.saveLocked()
 
-	return secret, version, nil
+	return secret.clone(), version.clone(), nil
 }
 
-// DeleteSecret marks a secret for deletion.
+// putVersionLocked stores a value as a version of the secret and attaches the
+// staging labels, defaulting to AWSCURRENT.
+//
+// A repeated token with the same value is a no-op; with a different value it
+// fails because versions are immutable. A token naming a version that has no
+// value yet (the placeholder a rotation creates) fills that version in.
+func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString string, secretBinary []byte, stages []string) (*SecretVersion, error) {
+	if token == "" {
+		token = uuid.New().String()
+	}
+
+	version, exists := secret.VersionIDs[token]
+	if exists && version.hasValue() {
+		if version.SecretString == secretString && bytes.Equal(version.SecretBinary, secretBinary) {
+			return version, nil
+		}
+
+		return nil, newError(errResourceExists,
+			"You can't modify an existing secret version. The version %s already exists with a different secret value.", token)
+	}
+
+	now := m.now()
+	currentBefore := secret.currentVersionID()
+
+	if !exists {
+		version = &SecretVersion{VersionID: token, CreatedDate: now}
+		secret.VersionIDs[token] = version
+	}
+
+	version.SecretString = secretString
+	version.SecretBinary = secretBinary
+	version.KmsKeyID = secret.KmsKeyID
+
+	if len(stages) == 0 {
+		stages = []string{stageCurrent}
+	}
+
+	for _, stage := range stages {
+		if err := secret.attachStage(token, stage); err != nil {
+			return nil, err
+		}
+	}
+
+	secret.LastChangedDate = now
+
+	m.afterCurrentChange(secret, currentBefore)
+
+	return version, nil
+}
+
+// afterCurrentChange re-bases the automatic rotation schedule when the
+// AWSCURRENT version changed, since AWS counts a manual update as a rotation
+// for AutomaticallyAfterDays.
+func (m *MemoryStorage) afterCurrentChange(secret *Secret, currentBefore string) {
+	if secret.currentVersionID() == currentBefore {
+		return
+	}
+
+	if !secret.RotationEnabled || secret.RotationRules == nil || secret.RotationRules.AutomaticallyAfterDays <= 0 {
+		return
+	}
+
+	next := m.now().AddDate(0, 0, int(secret.RotationRules.AutomaticallyAfterDays))
+	secret.NextRotationDate = &next
+}
+
+// DeleteSecret marks a secret for deletion, or removes it immediately when
+// forceDelete is set.
+//
+// Like AWS, a forced delete of a secret that does not exist succeeds, and a
+// repeated scheduled delete keeps the original deletion date.
 func (m *MemoryStorage) DeleteSecret(_ context.Context, secretID string, recoveryWindow int64, forceDelete bool) (*Secret, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	now := m.now()
 	secret := m.findSecret(secretID)
-	if secret == nil {
-		return nil, &SecretError{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Secrets Manager can't find the specified secret: %s", secretID),
-		}
-	}
 
-	now := time.Now()
+	if secret == nil {
+		if !forceDelete {
+			return nil, secretNotFoundError(secretID)
+		}
+
+		return m.absentSecret(secretID, now), nil
+	}
 
 	if forceDelete {
 		delete(m.Secrets, secret.Name)
 		delete(m.Policies, secret.Name)
-		secret.DeletedDate = &now
+
+		deleted := secret.clone()
+		deleted.DeletedDate = &now
 
 		m.saveLocked()
 
-		return secret, nil
+		return deleted, nil
+	}
+
+	if secret.DeletedDate != nil {
+		return secret.clone(), nil
 	}
 
 	if recoveryWindow == 0 {
@@ -330,10 +397,22 @@ func (m *MemoryStorage) DeleteSecret(_ context.Context, secretID string, recover
 
 	m.saveLocked()
 
-	return secret, nil
+	return secret.clone(), nil
 }
 
-// ListSecrets returns all secrets.
+// absentSecret describes a secret that does not exist, for the response of a
+// forced delete that had nothing to delete.
+func (m *MemoryStorage) absentSecret(secretID string, now time.Time) *Secret {
+	if !strings.HasPrefix(secretID, "arn:") {
+		return &Secret{ARN: m.buildARN(secretID), Name: secretID, DeletedDate: &now}
+	}
+
+	_, name, _ := strings.Cut(secretID, arnSecretMarker)
+
+	return &Secret{ARN: secretID, Name: name, DeletedDate: &now}
+}
+
+// ListSecrets returns secrets ordered by name.
 func (m *MemoryStorage) ListSecrets(_ context.Context, maxResults int, nextToken string, includePlannedDeletion bool) ([]*Secret, string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -342,38 +421,36 @@ func (m *MemoryStorage) ListSecrets(_ context.Context, maxResults int, nextToken
 		maxResults = 100
 	}
 
-	allSecrets := make([]*Secret, 0, len(m.Secrets))
+	all := make([]*Secret, 0, len(m.Secrets))
 
 	for _, secret := range m.Secrets {
-		if secret.DeletedDate != nil && !includePlannedDeletion {
+		if m.expired(secret) || (secret.DeletedDate != nil && !includePlannedDeletion) {
 			continue
 		}
 
-		allSecrets = append(allSecrets, secret)
+		all = append(all, secret)
 	}
 
-	sort.Slice(allSecrets, func(i, j int) bool {
-		return allSecrets[i].Name < allSecrets[j].Name
-	})
+	slices.SortFunc(all, func(a, b *Secret) int { return strings.Compare(a.Name, b.Name) })
 
 	startIdx := 0
 
 	if nextToken != "" {
-		for i, s := range allSecrets {
-			if s.Name == nextToken {
-				startIdx = i
-
-				break
-			}
+		if idx := slices.IndexFunc(all, func(s *Secret) bool { return s.Name == nextToken }); idx >= 0 {
+			startIdx = idx
 		}
 	}
 
-	endIdx := min(startIdx+maxResults, len(allSecrets))
-	result := allSecrets[startIdx:endIdx]
+	endIdx := min(startIdx+maxResults, len(all))
+
+	result := make([]*Secret, 0, endIdx-startIdx)
+	for _, secret := range all[startIdx:endIdx] {
+		result = append(result, secret.clone())
+	}
 
 	var newNextToken string
-	if endIdx < len(allSecrets) {
-		newNextToken = allSecrets[endIdx].Name
+	if endIdx < len(all) {
+		newNextToken = all[endIdx].Name
 	}
 
 	return result, newNextToken, nil
@@ -386,13 +463,10 @@ func (m *MemoryStorage) DescribeSecret(_ context.Context, secretID string) (*Sec
 
 	secret := m.findSecret(secretID)
 	if secret == nil {
-		return nil, &SecretError{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Secrets Manager can't find the specified secret: %s", secretID),
-		}
+		return nil, secretNotFoundError(secretID)
 	}
 
-	return secret, nil
+	return secret.clone(), nil
 }
 
 // UpdateSecret updates a secret.
@@ -402,20 +476,12 @@ func (m *MemoryStorage) UpdateSecret(_ context.Context, req *UpdateSecretRequest
 
 	secret := m.findSecret(req.SecretID)
 	if secret == nil {
-		return nil, nil, &SecretError{
-			Code:    errResourceNotFound,
-			Message: fmt.Sprintf("Secrets Manager can't find the specified secret: %s", req.SecretID),
-		}
+		return nil, nil, secretNotFoundError(req.SecretID)
 	}
 
 	if secret.DeletedDate != nil {
-		return nil, nil, &SecretError{
-			Code:    errInvalidRequest,
-			Message: msgSecretScheduledForDeletion,
-		}
+		return nil, nil, errScheduledForDeletion()
 	}
-
-	now := time.Now()
 
 	if req.Description != "" {
 		secret.Description = req.Description
@@ -425,70 +491,39 @@ func (m *MemoryStorage) UpdateSecret(_ context.Context, req *UpdateSecretRequest
 		secret.KmsKeyID = req.KmsKeyID
 	}
 
-	version := m.createNewVersionIfNeeded(secret, req, now)
-	secret.LastChangedDate = now
+	var version *SecretVersion
+
+	if req.SecretString != "" || len(req.SecretBinary) > 0 {
+		created, err := m.putVersionLocked(secret, req.ClientRequestToken, req.SecretString, req.SecretBinary, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		version = created.clone()
+	}
+
+	secret.LastChangedDate = m.now()
 
 	m.saveLocked()
 
-	return secret, version, nil
+	return secret.clone(), version, nil
 }
 
-// createNewVersionIfNeeded creates a new secret version if value is provided.
-func (m *MemoryStorage) createNewVersionIfNeeded(secret *Secret, req *UpdateSecretRequest, now time.Time) *SecretVersion {
-	if req.SecretString == "" && len(req.SecretBinary) == 0 {
-		return nil
-	}
-
-	versionID := req.ClientRequestToken
-	if versionID == "" {
-		versionID = uuid.New().String()
-	}
-
-	m.rotateVersionStages(secret)
-
-	version := &SecretVersion{
-		VersionID:     versionID,
-		SecretString:  req.SecretString,
-		SecretBinary:  req.SecretBinary,
-		VersionStages: []string{stageCurrent},
-		CreatedDate:   now,
-		KmsKeyID:      secret.KmsKeyID,
-	}
-
-	secret.VersionIDs[versionID] = version
-	secret.VersionID = versionID
-	secret.SecretString = req.SecretString
-	secret.SecretBinary = req.SecretBinary
-
-	return version
+// expired reports whether the secret's recovery window has elapsed, at which
+// point AWS deletes it permanently.
+func (m *MemoryStorage) expired(secret *Secret) bool {
+	return secret.ScheduledDeletionDate != nil && !m.now().Before(*secret.ScheduledDeletionDate)
 }
 
-// rotateVersionStages moves AWSCURRENT to AWSPREVIOUS for all versions.
-func (m *MemoryStorage) rotateVersionStages(secret *Secret) {
-	for _, v := range secret.VersionIDs {
-		newStages := make([]string, 0)
-
-		for _, stage := range v.VersionStages {
-			if stage != stageCurrent {
-				newStages = append(newStages, stage)
-			} else {
-				newStages = append(newStages, stagePrevious)
-			}
-		}
-
-		v.VersionStages = newStages
-	}
-}
-
-// findSecret finds a secret by name or ARN.
+// findSecret finds a live secret by name or ARN. The caller must hold the lock.
 func (m *MemoryStorage) findSecret(secretID string) *Secret {
 	if secret, exists := m.Secrets[secretID]; exists {
-		return secret
+		return m.liveOrNil(secret)
 	}
 
 	for _, secret := range m.Secrets {
 		if secret.ARN == secretID {
-			return secret
+			return m.liveOrNil(secret)
 		}
 	}
 
@@ -496,16 +531,24 @@ func (m *MemoryStorage) findSecret(secretID string) *Secret {
 	// AWS allows GetSecretValue with "arn:aws:secretsmanager:REGION:ACCOUNT:secret:NAME"
 	// even though the full ARN is "arn:aws:secretsmanager:REGION:ACCOUNT:secret:NAME-SUFFIX".
 	if strings.HasPrefix(secretID, "arn:aws:secretsmanager:") {
-		parts := strings.SplitN(secretID, ":secret:", 2)
+		parts := strings.SplitN(secretID, arnSecretMarker, 2)
 		if len(parts) == 2 {
-			name := parts[1]
-			if secret, exists := m.Secrets[name]; exists {
-				return secret
+			if secret, exists := m.Secrets[parts[1]]; exists {
+				return m.liveOrNil(secret)
 			}
 		}
 	}
 
 	return nil
+}
+
+// liveOrNil hides a secret whose recovery window has elapsed.
+func (m *MemoryStorage) liveOrNil(secret *Secret) *Secret {
+	if m.expired(secret) {
+		return nil
+	}
+
+	return secret
 }
 
 // GetResourcePolicy returns the resource policy for a secret.
@@ -515,12 +558,10 @@ func (m *MemoryStorage) GetResourcePolicy(_ context.Context, secretID string) (*
 
 	secret := m.findSecret(secretID)
 	if secret == nil {
-		return nil, "", m.secretNotFoundError(secretID)
+		return nil, "", secretNotFoundError(secretID)
 	}
 
-	policy := m.Policies[secret.Name]
-
-	return secret, policy, nil
+	return secret.clone(), m.Policies[secret.Name], nil
 }
 
 // PutResourcePolicy attaches a resource policy to a secret.
@@ -530,14 +571,14 @@ func (m *MemoryStorage) PutResourcePolicy(_ context.Context, secretID, policy st
 
 	secret := m.findSecret(secretID)
 	if secret == nil {
-		return nil, m.secretNotFoundError(secretID)
+		return nil, secretNotFoundError(secretID)
 	}
 
 	m.Policies[secret.Name] = policy
 
 	m.saveLocked()
 
-	return secret, nil
+	return secret.clone(), nil
 }
 
 // DeleteResourcePolicy removes the resource policy from a secret.
@@ -547,22 +588,14 @@ func (m *MemoryStorage) DeleteResourcePolicy(_ context.Context, secretID string)
 
 	secret := m.findSecret(secretID)
 	if secret == nil {
-		return nil, m.secretNotFoundError(secretID)
+		return nil, secretNotFoundError(secretID)
 	}
 
 	delete(m.Policies, secret.Name)
 
 	m.saveLocked()
 
-	return secret, nil
-}
-
-// secretNotFoundError returns a ResourceNotFoundException for the given secret ID.
-func (m *MemoryStorage) secretNotFoundError(secretID string) *SecretError {
-	return &SecretError{
-		Code:    errResourceNotFound,
-		Message: fmt.Sprintf("Secrets Manager can't find the specified secret: %s", secretID),
-	}
+	return secret.clone(), nil
 }
 
 // buildARN builds an ARN for a secret.
@@ -574,6 +607,6 @@ func (m *MemoryStorage) buildARN(name string) string {
 
 	suffix := uuid.New().String()[:6]
 
-	return fmt.Sprintf("arn:aws:secretsmanager:%s:%s:secret:%s-%s",
-		region, service.AccountID(), name, suffix)
+	return fmt.Sprintf("arn:aws:secretsmanager:%s:%s%s%s-%s",
+		region, service.AccountID(), arnSecretMarker, name, suffix)
 }
