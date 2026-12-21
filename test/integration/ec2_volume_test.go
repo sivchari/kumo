@@ -180,9 +180,14 @@ func TestEC2_Volume_AttachDetach(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mappings := inst.Reservations[0].Instances[0].BlockDeviceMappings
-	if len(mappings) != 1 || *mappings[0].DeviceName != "/dev/sdf" || *mappings[0].Ebs.VolumeId != *vol.VolumeId {
-		t.Errorf("block device mappings = %+v, want %s at /dev/sdf", mappings, *vol.VolumeId)
+	// The root volume is attached from the launch, next to the new volume.
+	devices := map[string]string{}
+	for _, m := range inst.Reservations[0].Instances[0].BlockDeviceMappings {
+		devices[*m.DeviceName] = *m.Ebs.VolumeId
+	}
+
+	if len(devices) != 2 || devices["/dev/sdf"] != *vol.VolumeId || devices["/dev/xvda"] == "" {
+		t.Errorf("block device mappings = %v, want the root volume and %s at /dev/sdf", devices, *vol.VolumeId)
 	}
 
 	if got := aws.ToString(inst.Reservations[0].Instances[0].Placement.AvailabilityZone); got != testZone {

@@ -2,6 +2,8 @@
 package ec2
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -34,6 +36,27 @@ func (s *Service) RunInstances(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !requireEC2Parameter(w, req.ImageID == "", "ImageId") {
+		return
+	}
+
+	if err := r.ParseForm(); err != nil {
+		writeError(w, errInvalidParameter, "Failed to parse form data", http.StatusBadRequest)
+
+		return
+	}
+
+	launch, err := parseLaunchSettings(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	req.Launch = *launch
+
+	if err := mergeLaunchNetwork(&req); err != nil {
+		handleError(w, err)
+
 		return
 	}
 
@@ -1321,7 +1344,7 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 		groupSet = append(groupSet, XMLGroupIdentifier(sg))
 	}
 
-	return XMLInstance{
+	out := XMLInstance{
 		InstanceID:         inst.InstanceID,
 		ImageID:            inst.ImageID,
 		InstanceType:       inst.InstanceType,
@@ -1329,13 +1352,69 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 		PrivateIPAddress:   inst.PrivateIPAddress,
 		IPAddress:          inst.PublicIPAddress,
 		KeyName:            inst.KeyName,
-		LaunchTime:         inst.LaunchTime.Format("2006-01-02T15:04:05.000Z"),
-		Placement:          XMLPlacement{AvailabilityZone: inst.AvailabilityZone},
+		LaunchTime:         formatEC2Time(inst.LaunchTime),
+		Placement:          XMLPlacement{AvailabilityZone: inst.AvailabilityZone, Tenancy: inst.Tenancy},
 		SourceDestCheck:    !inst.SourceDestCheckDisabled,
 		EbsOptimized:       inst.EbsOptimized,
 		GroupSet:           XMLGroupSet{Items: groupSet},
 		BlockDeviceMapping: convertToXMLBlockDevices(inst.BlockDeviceMappings),
+		PrivateDNSName:     inst.PrivateDNSName,
+		DNSName:            inst.PublicDNSName,
+		Architecture:       inst.Architecture,
+		RootDeviceType:     rootDeviceEBS,
+		RootDeviceName:     inst.RootDeviceName,
+		VirtualizationType: virtualizationHVM,
+		Hypervisor:         hypervisorXen,
+		EnaSupport:         instanceEnaSupport(inst),
+		SriovNetSupport:    instanceSriovSupport(inst),
+		SubnetID:           inst.SubnetID,
+		VpcID:              inst.VpcID,
+		TagSet:             convertToXMLTagSet(inst.Tags),
+		Monitoring:         XMLMonitor{State: monitoringState(inst)},
+		HibernationOptions: XMLConfigured{Configured: inst.HibernationConfigured},
+		EnclaveOptions:     XMLEnabled{Enabled: inst.EnclaveEnabled},
+		MetadataOptions: XMLMetadataOptions{
+			State:                   metadataStateApplied,
+			HTTPTokens:              inst.Metadata.HTTPTokens,
+			HTTPPutResponseHopLimit: inst.Metadata.HTTPPutResponseHops,
+			HTTPEndpoint:            inst.Metadata.HTTPEndpoint,
+			HTTPProtocolIPv6:        inst.Metadata.HTTPProtocolIPv6,
+			InstanceMetadataTags:    inst.Metadata.InstanceMetadataTags,
+		},
+		MaintenanceOptions:    XMLMaintenanceOptions{AutoRecovery: autoRecoveryDefault},
+		PrivateDNSNameOptions: XMLPrivateDNSNameOptions{HostnameType: hostnameTypeIPName},
+		CapacityReservation:   XMLCapacityReservation{CapacityReservationPreference: capacityReservationOpen},
 	}
+
+	if inst.CPUCoreCount > 0 {
+		out.CPUOptions = &XMLCPUOptions{CoreCount: inst.CPUCoreCount, ThreadsPerCore: inst.CPUThreadsPerCore}
+	}
+
+	if inst.IamInstanceProfileARN != "" {
+		out.IamInstanceProfile = &XMLIamInstanceProfile{
+			Arn: inst.IamInstanceProfileARN,
+			ID:  instanceProfileID(inst.IamInstanceProfileARN),
+		}
+	}
+
+	return out
+}
+
+// monitoringState is the detailed monitoring state of an instance.
+func monitoringState(inst *Instance) string {
+	if inst.MonitoringEnabled {
+		return monitoringEnabled
+	}
+
+	return monitoringDisabled
+}
+
+// instanceProfileID derives the stable unique ID of an instance profile from
+// its ARN, in the shape IAM issues them.
+func instanceProfileID(arn string) string {
+	sum := sha256.Sum256([]byte(arn))
+
+	return "AIPA" + strings.ToUpper(hex.EncodeToString(sum[:]))[:instanceProfileIDLength]
 }
 
 // convertToXMLBlockDevices converts the volumes attached to an instance to

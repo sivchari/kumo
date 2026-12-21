@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -314,57 +313,6 @@ func (m *MemoryStorage) Close() error {
 	return nil
 }
 
-// RunInstances creates new EC2 instances.
-func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest) ([]*Instance, string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	count := max(req.MaxCount, req.MinCount)
-
-	if count <= 0 {
-		count = 1
-	}
-
-	zone, err := m.launchZoneLocked(req)
-	if err != nil {
-		return nil, "", err
-	}
-
-	reservationID := "r-" + generateID()
-	instances := make([]*Instance, 0, count)
-
-	for i := 0; i < count; i++ {
-		instance := &Instance{
-			InstanceID:       "i-" + generateID(),
-			ImageID:          req.ImageID,
-			InstanceType:     req.InstanceType,
-			State:            InstanceState{Code: InstanceStateRunning, Name: InstanceStateNameRunning},
-			PrivateIPAddress: generatePrivateIP(),
-			KeyName:          req.KeyName,
-			LaunchTime:       time.Now(),
-			SecurityGroups:   m.resolveSecurityGroups(req.SecurityGroupIDs, req.SecurityGroups),
-			AvailabilityZone: zone,
-		}
-		instances = append(instances, instance)
-		m.Instances[instance.InstanceID] = instance
-	}
-
-	m.Reservations[reservationID] = &Reservation{
-		ReservationID: reservationID,
-		OwnerID:       service.AccountID(),
-		Instances:     instances,
-	}
-
-	m.saveLocked()
-
-	launched := make([]*Instance, 0, len(instances))
-	for _, inst := range instances {
-		launched = append(launched, inst.clone())
-	}
-
-	return launched, reservationID, nil
-}
-
 // TerminateInstances terminates EC2 instances.
 func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
@@ -389,8 +337,12 @@ func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []stri
 		prevState := instance.State
 		instance.State = InstanceState{Code: InstanceStateTerminated, Name: InstanceStateNameTerminated}
 
+		if prevState.Code != InstanceStateTerminated {
+			m.releaseInstanceAddressLocked(instance)
+		}
+
 		m.releaseInstanceAddressesLocked(id)
-		m.detachInstanceVolumesLocked(id)
+		m.deleteInstanceVolumesLocked(id, false)
 
 		changes = append(changes, InstanceStateChange{
 			InstanceID:    id,

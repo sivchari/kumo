@@ -151,14 +151,20 @@ func (m *MemoryStorage) subnetIPLocked(subnet *Subnet, requested string) (string
 	}
 }
 
-// usedSubnetIPsLocked returns the private IPs the interfaces of a subnet hold.
-// The caller must hold the lock.
+// usedSubnetIPsLocked returns the private IPs the interfaces and the instances
+// of a subnet hold. The caller must hold the lock.
 func (m *MemoryStorage) usedSubnetIPsLocked(subnetID string) map[string]bool {
 	used := make(map[string]bool)
 
 	for _, eni := range m.NetworkInterfaces {
 		if eni.SubnetID == subnetID {
 			used[eni.PrivateIPAddress] = true
+		}
+	}
+
+	for _, inst := range m.Instances {
+		if inst.SubnetID == subnetID && inst.State.Code != InstanceStateTerminated {
+			used[inst.PrivateIPAddress] = true
 		}
 	}
 
