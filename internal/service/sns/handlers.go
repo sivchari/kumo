@@ -249,18 +249,19 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	topicARN := req.TopicARN
-	if topicARN == "" {
-		topicARN = req.TargetARN
+	// The target is a topic, or a mobile push endpoint when given as TargetArn.
+	target := req.TopicARN
+	if target == "" {
+		target = req.TargetARN
 	}
 
-	if topicARN == "" {
+	if target == "" {
 		writeTopicError(w, errInvalidParameter, "TopicArn or TargetArn is required", http.StatusBadRequest)
 
 		return
 	}
 
-	result, err := s.storage.PublishMessage(r.Context(), topicARN, &PublishBatchEntry{
+	result, err := s.storage.PublishMessage(r.Context(), target, &PublishBatchEntry{
 		Message:                req.Message.String(),
 		Subject:                req.Subject.String(),
 		MessageStructure:       req.MessageStructure.String(),
@@ -440,6 +441,20 @@ func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Re
 		"ListTagsForResource":       s.ListTagsForResource,
 		"TagResource":               s.TagResource,
 		"UntagResource":             s.UntagResource,
+
+		"CheckIfPhoneNumberIsOptedOut":       s.CheckIfPhoneNumberIsOptedOut,
+		"ListPhoneNumbersOptedOut":           s.ListPhoneNumbersOptedOut,
+		"OptInPhoneNumber":                   s.OptInPhoneNumber,
+		"CreatePlatformApplication":          s.CreatePlatformApplication,
+		"DeletePlatformApplication":          s.DeletePlatformApplication,
+		"GetPlatformApplicationAttributes":   s.GetPlatformApplicationAttributes,
+		"SetPlatformApplicationAttributes":   s.SetPlatformApplicationAttributes,
+		"ListPlatformApplications":           s.ListPlatformApplications,
+		"CreatePlatformEndpoint":             s.CreatePlatformEndpoint,
+		"DeleteEndpoint":                     s.DeleteEndpoint,
+		"GetEndpointAttributes":              s.GetEndpointAttributes,
+		"SetEndpointAttributes":              s.SetEndpointAttributes,
+		"ListEndpointsByPlatformApplication": s.ListEndpointsByPlatformApplication,
 	}
 }
 

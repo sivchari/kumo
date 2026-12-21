@@ -697,3 +697,256 @@ type snsLambdaMessage struct {
 	UnsubscribeURL    string                              `json:"UnsubscribeUrl"`
 	MessageAttributes map[string]snsNotificationAttribute `json:"MessageAttributes"`
 }
+
+// PlatformApplication is a mobile push platform application. Attributes holds
+// everything the application was configured with, the credential and the
+// principal included; see publicAttributes for what is read back.
+type PlatformApplication struct {
+	ARN        string
+	Name       string
+	Platform   string
+	Attributes map[string]string
+}
+
+// PlatformEndpoint is the registration of an app on a device with a platform
+// application. Attributes holds Token, Enabled and CustomUserData.
+type PlatformEndpoint struct {
+	ARN            string
+	ApplicationARN string
+	Attributes     map[string]string
+}
+
+// createPlatformApplicationRequest is the request for CreatePlatformApplication.
+// Name is a flexString because the Query dispatcher turns a numeric name into
+// a JSON number.
+type createPlatformApplicationRequest struct {
+	Name       flexString        `json:"Name"`
+	Platform   string            `json:"Platform"`
+	Attributes map[string]string `json:"Attributes"`
+}
+
+// platformApplicationARNRequest is the request of the actions that take only a
+// PlatformApplicationArn.
+type platformApplicationARNRequest struct {
+	PlatformApplicationArn string `json:"PlatformApplicationArn"`
+}
+
+// setPlatformApplicationAttributesRequest is the request for SetPlatformApplicationAttributes.
+type setPlatformApplicationAttributesRequest struct {
+	PlatformApplicationArn string            `json:"PlatformApplicationArn"`
+	Attributes             map[string]string `json:"Attributes"`
+}
+
+// listPlatformApplicationsRequest is the request for ListPlatformApplications.
+type listPlatformApplicationsRequest struct {
+	NextToken flexString `json:"NextToken"`
+}
+
+// createPlatformEndpointRequest is the request for CreatePlatformEndpoint.
+// Token and CustomUserData are flexStrings because the Query dispatcher turns
+// values such as "123" into JSON numbers.
+type createPlatformEndpointRequest struct {
+	PlatformApplicationArn string            `json:"PlatformApplicationArn"`
+	Token                  flexString        `json:"Token"`
+	CustomUserData         flexString        `json:"CustomUserData"`
+	Attributes             map[string]string `json:"Attributes"`
+}
+
+// endpointARNRequest is the request of the actions that take only an EndpointArn.
+type endpointARNRequest struct {
+	EndpointArn string `json:"EndpointArn"`
+}
+
+// setEndpointAttributesRequest is the request for SetEndpointAttributes.
+type setEndpointAttributesRequest struct {
+	EndpointArn string            `json:"EndpointArn"`
+	Attributes  map[string]string `json:"Attributes"`
+}
+
+// listEndpointsByPlatformApplicationRequest is the request for ListEndpointsByPlatformApplication.
+type listEndpointsByPlatformApplicationRequest struct {
+	PlatformApplicationArn string     `json:"PlatformApplicationArn"`
+	NextToken              flexString `json:"NextToken"`
+}
+
+// phoneNumberRequest is the request of the actions that take only a phoneNumber.
+// SNS spells the member in lower camel case for the SMS actions.
+type phoneNumberRequest struct {
+	PhoneNumber flexString `json:"phoneNumber"`
+}
+
+// listPhoneNumbersOptedOutRequest is the request for ListPhoneNumbersOptedOut.
+type listPhoneNumbersOptedOutRequest struct {
+	NextToken flexString `json:"nextToken"`
+}
+
+// XMLCreatePlatformApplicationResponse is the XML response for CreatePlatformApplication.
+type XMLCreatePlatformApplicationResponse struct {
+	XMLName                         struct{}                           `xml:"CreatePlatformApplicationResponse"`
+	Xmlns                           string                             `xml:"xmlns,attr"`
+	CreatePlatformApplicationResult XMLCreatePlatformApplicationResult `xml:"CreatePlatformApplicationResult"`
+	ResponseMetadata                ResponseMetadata                   `xml:"ResponseMetadata"`
+}
+
+// XMLCreatePlatformApplicationResult contains the CreatePlatformApplication result.
+type XMLCreatePlatformApplicationResult struct {
+	PlatformApplicationArn string `xml:"PlatformApplicationArn"`
+}
+
+// XMLDeletePlatformApplicationResponse is the XML response for DeletePlatformApplication.
+type XMLDeletePlatformApplicationResponse struct {
+	XMLName          struct{}         `xml:"DeletePlatformApplicationResponse"`
+	Xmlns            string           `xml:"xmlns,attr"`
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// XMLGetPlatformApplicationAttributesResponse is the XML response for GetPlatformApplicationAttributes.
+type XMLGetPlatformApplicationAttributesResponse struct {
+	XMLName                                struct{}                                  `xml:"GetPlatformApplicationAttributesResponse"`
+	Xmlns                                  string                                    `xml:"xmlns,attr"`
+	GetPlatformApplicationAttributesResult XMLGetPlatformApplicationAttributesResult `xml:"GetPlatformApplicationAttributesResult"`
+	ResponseMetadata                       ResponseMetadata                          `xml:"ResponseMetadata"`
+}
+
+// XMLGetPlatformApplicationAttributesResult contains the attribute map.
+type XMLGetPlatformApplicationAttributesResult struct {
+	Attributes XMLAttributesMap `xml:"Attributes"`
+}
+
+// XMLSetPlatformApplicationAttributesResponse is the XML response for SetPlatformApplicationAttributes.
+type XMLSetPlatformApplicationAttributesResponse struct {
+	XMLName          struct{}         `xml:"SetPlatformApplicationAttributesResponse"`
+	Xmlns            string           `xml:"xmlns,attr"`
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// XMLListPlatformApplicationsResponse is the XML response for ListPlatformApplications.
+type XMLListPlatformApplicationsResponse struct {
+	XMLName                        struct{}                          `xml:"ListPlatformApplicationsResponse"`
+	Xmlns                          string                            `xml:"xmlns,attr"`
+	ListPlatformApplicationsResult XMLListPlatformApplicationsResult `xml:"ListPlatformApplicationsResult"`
+	ResponseMetadata               ResponseMetadata                  `xml:"ResponseMetadata"`
+}
+
+// XMLListPlatformApplicationsResult contains the ListPlatformApplications result.
+type XMLListPlatformApplicationsResult struct {
+	PlatformApplications XMLPlatformApplications `xml:"PlatformApplications"`
+	NextToken            string                  `xml:"NextToken,omitempty"`
+}
+
+// XMLPlatformApplications wraps the platform application members.
+type XMLPlatformApplications struct {
+	Member []XMLPlatformApplicationMember `xml:"member"`
+}
+
+// XMLPlatformApplicationMember is a platform application in a list.
+type XMLPlatformApplicationMember struct {
+	PlatformApplicationArn string           `xml:"PlatformApplicationArn"`
+	Attributes             XMLAttributesMap `xml:"Attributes"`
+}
+
+// XMLCreatePlatformEndpointResponse is the XML response for CreatePlatformEndpoint.
+type XMLCreatePlatformEndpointResponse struct {
+	XMLName                      struct{}                        `xml:"CreatePlatformEndpointResponse"`
+	Xmlns                        string                          `xml:"xmlns,attr"`
+	CreatePlatformEndpointResult XMLCreatePlatformEndpointResult `xml:"CreatePlatformEndpointResult"`
+	ResponseMetadata             ResponseMetadata                `xml:"ResponseMetadata"`
+}
+
+// XMLCreatePlatformEndpointResult contains the CreatePlatformEndpoint result.
+type XMLCreatePlatformEndpointResult struct {
+	EndpointArn string `xml:"EndpointArn"`
+}
+
+// XMLDeleteEndpointResponse is the XML response for DeleteEndpoint.
+type XMLDeleteEndpointResponse struct {
+	XMLName          struct{}         `xml:"DeleteEndpointResponse"`
+	Xmlns            string           `xml:"xmlns,attr"`
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// XMLGetEndpointAttributesResponse is the XML response for GetEndpointAttributes.
+type XMLGetEndpointAttributesResponse struct {
+	XMLName                     struct{}                       `xml:"GetEndpointAttributesResponse"`
+	Xmlns                       string                         `xml:"xmlns,attr"`
+	GetEndpointAttributesResult XMLGetEndpointAttributesResult `xml:"GetEndpointAttributesResult"`
+	ResponseMetadata            ResponseMetadata               `xml:"ResponseMetadata"`
+}
+
+// XMLGetEndpointAttributesResult contains the attribute map.
+type XMLGetEndpointAttributesResult struct {
+	Attributes XMLAttributesMap `xml:"Attributes"`
+}
+
+// XMLSetEndpointAttributesResponse is the XML response for SetEndpointAttributes.
+type XMLSetEndpointAttributesResponse struct {
+	XMLName          struct{}         `xml:"SetEndpointAttributesResponse"`
+	Xmlns            string           `xml:"xmlns,attr"`
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
+// XMLListEndpointsByPlatformApplicationResponse is the XML response for ListEndpointsByPlatformApplication.
+type XMLListEndpointsByPlatformApplicationResponse struct {
+	XMLName                                  struct{}                                    `xml:"ListEndpointsByPlatformApplicationResponse"`
+	Xmlns                                    string                                      `xml:"xmlns,attr"`
+	ListEndpointsByPlatformApplicationResult XMLListEndpointsByPlatformApplicationResult `xml:"ListEndpointsByPlatformApplicationResult"`
+	ResponseMetadata                         ResponseMetadata                            `xml:"ResponseMetadata"`
+}
+
+// XMLListEndpointsByPlatformApplicationResult contains the ListEndpointsByPlatformApplication result.
+type XMLListEndpointsByPlatformApplicationResult struct {
+	Endpoints XMLEndpoints `xml:"Endpoints"`
+	NextToken string       `xml:"NextToken,omitempty"`
+}
+
+// XMLEndpoints wraps the endpoint members.
+type XMLEndpoints struct {
+	Member []XMLEndpointMember `xml:"member"`
+}
+
+// XMLEndpointMember is an endpoint in a list.
+type XMLEndpointMember struct {
+	EndpointArn string           `xml:"EndpointArn"`
+	Attributes  XMLAttributesMap `xml:"Attributes"`
+}
+
+// XMLCheckIfPhoneNumberIsOptedOutResponse is the XML response for CheckIfPhoneNumberIsOptedOut.
+type XMLCheckIfPhoneNumberIsOptedOutResponse struct {
+	XMLName                            struct{}                              `xml:"CheckIfPhoneNumberIsOptedOutResponse"`
+	Xmlns                              string                                `xml:"xmlns,attr"`
+	CheckIfPhoneNumberIsOptedOutResult XMLCheckIfPhoneNumberIsOptedOutResult `xml:"CheckIfPhoneNumberIsOptedOutResult"`
+	ResponseMetadata                   ResponseMetadata                      `xml:"ResponseMetadata"`
+}
+
+// XMLCheckIfPhoneNumberIsOptedOutResult contains the CheckIfPhoneNumberIsOptedOut result.
+type XMLCheckIfPhoneNumberIsOptedOutResult struct {
+	IsOptedOut bool `xml:"isOptedOut"`
+}
+
+// XMLListPhoneNumbersOptedOutResponse is the XML response for ListPhoneNumbersOptedOut.
+type XMLListPhoneNumbersOptedOutResponse struct {
+	XMLName                        struct{}                          `xml:"ListPhoneNumbersOptedOutResponse"`
+	Xmlns                          string                            `xml:"xmlns,attr"`
+	ListPhoneNumbersOptedOutResult XMLListPhoneNumbersOptedOutResult `xml:"ListPhoneNumbersOptedOutResult"`
+	ResponseMetadata               ResponseMetadata                  `xml:"ResponseMetadata"`
+}
+
+// XMLListPhoneNumbersOptedOutResult contains the ListPhoneNumbersOptedOut result.
+type XMLListPhoneNumbersOptedOutResult struct {
+	PhoneNumbers XMLPhoneNumbers `xml:"phoneNumbers"`
+	NextToken    string          `xml:"nextToken,omitempty"`
+}
+
+// XMLPhoneNumbers wraps the phone number members.
+type XMLPhoneNumbers struct {
+	Member []string `xml:"member"`
+}
+
+// XMLOptInPhoneNumberResponse is the XML response for OptInPhoneNumber. SNS
+// answers with an empty OptInPhoneNumberResult element, which the AWS SDKs require.
+type XMLOptInPhoneNumberResponse struct {
+	XMLName                struct{}         `xml:"OptInPhoneNumberResponse"`
+	Xmlns                  string           `xml:"xmlns,attr"`
+	OptInPhoneNumberResult struct{}         `xml:"OptInPhoneNumberResult"`
+	ResponseMetadata       ResponseMetadata `xml:"ResponseMetadata"`
+}

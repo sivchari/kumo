@@ -263,7 +263,13 @@ func (m *MemoryStorage) publishEntry(ctx context.Context, topicARN string, entry
 // AWS, the faults of the message itself and of its attributes are reported
 // before the topic is looked up, and the faults that depend on the topic
 // (size limit, FIFO ordering ids) after.
+//
+// A target that is a mobile push endpoint ARN is published to that endpoint.
 func (m *MemoryStorage) PublishMessage(ctx context.Context, topicARN string, message *PublishBatchEntry) (*PublishResult, error) {
+	if isEndpointARN(topicARN) {
+		return m.publishToEndpoint(topicARN, message)
+	}
+
 	if _, err := messagesForStructure(message.Message, message.MessageStructure); err != nil {
 		return nil, err
 	}
