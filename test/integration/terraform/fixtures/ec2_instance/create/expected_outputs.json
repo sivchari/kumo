@@ -1,0 +1,6 @@
+{
+  "full_instance_type": "t3.micro",
+  "full_root_volume_size": "20",
+  "arm_instance_type": "t4g.small",
+  "cpu_threads_per_core": "1"
+}

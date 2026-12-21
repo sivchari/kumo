@@ -1,0 +1,4 @@
+{
+  "full_shutdown_behavior": "stop",
+  "full_cpu_credits": "unlimited"
+}
