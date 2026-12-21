@@ -36,6 +36,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	route53Types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/sivchari/golden"
 )
@@ -1049,4 +1050,66 @@ func TestCLI_IAM_UserPolicyTagAndLoginProfile(t *testing.T) {
 
 	userOut := runCLI(t, "iam", "get-user", "--user-name", userName)
 	golden.New(t, ignore).Assert(t.Name()+"_get_user", userOut)
+}
+
+func TestCLI_SNS_MobilePushLifecycle(t *testing.T) {
+	ignore := golden.WithIgnoreFields("PlatformApplicationArn", "EndpointArn", "ResultMetadata")
+
+	createAppOut := runCLI(t, "sns", "create-platform-application", "--name", "test-cli-sns-push", "--platform", "GCM",
+		"--attributes", `{"PlatformCredential":"cli-secret-api-key"}`)
+	golden.New(t, ignore).Assert(t.Name()+"_create_application", createAppOut)
+
+	appARN, _ := decodeCLIJSON(t, createAppOut)["PlatformApplicationArn"].(string)
+	if appARN == "" {
+		t.Fatalf("create-platform-application: no PlatformApplicationArn in output: %s", createAppOut)
+	}
+
+	client := newSNSClient(t)
+	t.Cleanup(func() {
+		_, _ = client.DeletePlatformApplication(context.Background(), &sns.DeletePlatformApplicationInput{PlatformApplicationArn: aws.String(appARN)})
+	})
+
+	runCLI(t, "sns", "set-platform-application-attributes", "--platform-application-arn", appARN,
+		"--attributes", `{"SuccessFeedbackSampleRate":"25"}`)
+
+	getAppOut := runCLI(t, "sns", "get-platform-application-attributes", "--platform-application-arn", appARN)
+	golden.New(t, ignore).Assert(t.Name()+"_get_application_attributes", getAppOut)
+
+	listAppsOut := runCLI(t, "sns", "list-platform-applications")
+	if !strings.Contains(string(listAppsOut), appARN) {
+		t.Errorf("list-platform-applications does not list %s: %s", appARN, listAppsOut)
+	}
+
+	createEndpointOut := runCLI(t, "sns", "create-platform-endpoint", "--platform-application-arn", appARN,
+		"--token", "cli-device-token", "--custom-user-data", "cli-user")
+	golden.New(t, ignore).Assert(t.Name()+"_create_endpoint", createEndpointOut)
+
+	endpointARN, _ := decodeCLIJSON(t, createEndpointOut)["EndpointArn"].(string)
+	if endpointARN == "" {
+		t.Fatalf("create-platform-endpoint: no EndpointArn in output: %s", createEndpointOut)
+	}
+
+	runCLI(t, "sns", "set-endpoint-attributes", "--endpoint-arn", endpointARN, "--attributes", `{"Enabled":"false"}`)
+
+	getEndpointOut := runCLI(t, "sns", "get-endpoint-attributes", "--endpoint-arn", endpointARN)
+	golden.New(t, ignore).Assert(t.Name()+"_get_endpoint_attributes", getEndpointOut)
+
+	listEndpointsOut := runCLI(t, "sns", "list-endpoints-by-platform-application", "--platform-application-arn", appARN)
+	golden.New(t, ignore).Assert(t.Name()+"_list_endpoints", listEndpointsOut)
+
+	runCLI(t, "sns", "delete-endpoint", "--endpoint-arn", endpointARN)
+	runCLI(t, "sns", "delete-platform-application", "--platform-application-arn", appARN)
+}
+
+func TestCLI_SNS_PhoneNumberOptOut(t *testing.T) {
+	ignore := golden.WithIgnoreFields("ResultMetadata")
+
+	checkOut := runCLI(t, "sns", "check-if-phone-number-is-opted-out", "--phone-number", "+15555550101")
+	golden.New(t, ignore).Assert(t.Name()+"_check", checkOut)
+
+	listOut := runCLI(t, "sns", "list-phone-numbers-opted-out")
+	golden.New(t, ignore).Assert(t.Name()+"_list", listOut)
+
+	// OptInPhoneNumber has no output to print; the command must just succeed.
+	runCLI(t, "sns", "opt-in-phone-number", "--phone-number", "+15555550101")
 }
