@@ -1,0 +1,5 @@
+{
+  "PolicyValidationPassed": true,
+  "ValidationErrors": [],
+  "ResultMetadata": {}
+}

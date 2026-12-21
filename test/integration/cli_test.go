@@ -644,6 +644,55 @@ func TestCLI_ACM_TagLifecycle(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list_after_remove", listAfterOut)
 }
 
+func TestCLI_SecretsManager_TagVersionAndRestoreLifecycle(t *testing.T) {
+	name := "test-cli-secretsmanager"
+
+	createOut := runCLI(t, "secretsmanager", "create-secret", "--name", name, "--secret-string", "one")
+	created := decodeCLIJSON(t, createOut)
+
+	smCleanup(t, newSecretsManagerClient(t), name)
+
+	firstVersion, _ := created["VersionId"].(string)
+	if firstVersion == "" {
+		t.Fatalf("create-secret: no VersionId in output: %s", createOut)
+	}
+
+	runCLI(t, "secretsmanager", "tag-resource", "--secret-id", name, "--tags", "Key=env,Value=prod", "--tags", "Key=team,Value=web")
+	runCLI(t, "secretsmanager", "untag-resource", "--secret-id", name, "--tag-keys", "team")
+
+	describeOut := runCLI(t, "secretsmanager", "describe-secret", "--secret-id", name)
+	golden.New(t, golden.WithIgnoreFields(
+		"ARN", "CreatedDate", "LastChangedDate", "VersionIdsToStages", "ResultMetadata",
+	)).Assert(t.Name()+"_describe", describeOut)
+
+	secondOut := runCLI(t, "secretsmanager", "put-secret-value", "--secret-id", name, "--secret-string", "two")
+	secondVersion, _ := decodeCLIJSON(t, secondOut)["VersionId"].(string)
+
+	// Roll AWSCURRENT back to the first version.
+	runCLI(t, "secretsmanager", "update-secret-version-stage", "--secret-id", name,
+		"--version-stage", "AWSCURRENT", "--move-to-version-id", firstVersion, "--remove-from-version-id", secondVersion)
+
+	versionsOut := runCLI(t, "secretsmanager", "list-secret-version-ids", "--secret-id", name)
+	golden.New(t, golden.WithIgnoreFields(
+		"ARN", "CreatedDate", "VersionId", "LastAccessedDate", "ResultMetadata",
+	)).Assert(t.Name()+"_versions", versionsOut)
+
+	batchOut := runCLI(t, "secretsmanager", "batch-get-secret-value", "--secret-id-list", name)
+	golden.New(t, golden.WithIgnoreFields(
+		"ARN", "CreatedDate", "VersionId", "ResultMetadata",
+	)).Assert(t.Name()+"_batch_get", batchOut)
+
+	runCLI(t, "secretsmanager", "delete-secret", "--secret-id", name, "--recovery-window-in-days", "7")
+
+	restoreOut := runCLI(t, "secretsmanager", "restore-secret", "--secret-id", name)
+	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_restore", restoreOut)
+
+	getOut := runCLI(t, "secretsmanager", "get-secret-value", "--secret-id", name)
+	golden.New(t, golden.WithIgnoreFields(
+		"ARN", "CreatedDate", "VersionId", "ResultMetadata",
+	)).Assert(t.Name()+"_get", getOut)
+}
+
 func TestCLI_Lambda_FunctionLifecycle(t *testing.T) {
 	functionName := "test-cli-lambda-function"
 	code := `{"ZipFile":"` + base64.StdEncoding.EncodeToString([]byte("fake-zip-content")) + `"}`
