@@ -37,9 +37,12 @@ type Storage interface {
 	GetSecretValue(ctx context.Context, secretID, versionID, versionStage string) (*Secret, *SecretVersion, error)
 	PutSecretValue(ctx context.Context, secretID, clientToken, secretString string, secretBinary []byte, versionStages []string) (*Secret, *SecretVersion, error)
 	DeleteSecret(ctx context.Context, secretID string, recoveryWindow int64, forceDelete bool) (*Secret, error)
+	RestoreSecret(ctx context.Context, secretID string) (*Secret, error)
 	ListSecrets(ctx context.Context, maxResults int, nextToken string, includePlannedDeletion bool) ([]*Secret, string, error)
 	DescribeSecret(ctx context.Context, secretID string) (*Secret, error)
 	UpdateSecret(ctx context.Context, req *UpdateSecretRequest) (*Secret, *SecretVersion, error)
+	TagResource(ctx context.Context, secretID string, tags []Tag) error
+	UntagResource(ctx context.Context, secretID string, tagKeys []string) error
 	GetResourcePolicy(ctx context.Context, secretID string) (*Secret, string, error)
 	PutResourcePolicy(ctx context.Context, secretID, policy string) (*Secret, error)
 	DeleteResourcePolicy(ctx context.Context, secretID string) (*Secret, error)
@@ -410,6 +413,29 @@ func (m *MemoryStorage) absentSecret(secretID string, now time.Time) *Secret {
 	_, name, _ := strings.Cut(secretID, arnSecretMarker)
 
 	return &Secret{ARN: secretID, Name: name, DeletedDate: &now}
+}
+
+// RestoreSecret cancels the scheduled deletion of a secret. Restoring a secret
+// that is not scheduled for deletion succeeds without change.
+func (m *MemoryStorage) RestoreSecret(_ context.Context, secretID string) (*Secret, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	secret := m.findSecret(secretID)
+	if secret == nil {
+		return nil, secretNotFoundError(secretID)
+	}
+
+	if secret.DeletedDate != nil {
+		secret.DeletedDate = nil
+		secret.ScheduledDeletionDate = nil
+		secret.RecoveryWindowInDays = 0
+		secret.LastChangedDate = m.now()
+
+		m.saveLocked()
+	}
+
+	return secret.clone(), nil
 }
 
 // ListSecrets returns secrets ordered by name.

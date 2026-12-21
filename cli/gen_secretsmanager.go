@@ -33,6 +33,9 @@ func newSecretsManagerCmd() *cobra.Command {
 		newSecretsManagerListSecretsCmd(),
 		newSecretsManagerPutResourcePolicyCmd(),
 		newSecretsManagerPutSecretValueCmd(),
+		newSecretsManagerRestoreSecretCmd(),
+		newSecretsManagerTagResourceCmd(),
+		newSecretsManagerUntagResourceCmd(),
 		newSecretsManagerUpdateSecretCmd(),
 	)
 
@@ -695,6 +698,142 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretString, "secret-string", "", "Secret string")
 
 	cmd.Flags().StringArrayVar(&versionStages, "version-stages", nil, "Version stages")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerRestoreSecretCmd() *cobra.Command {
+	var secretId string
+
+	cmd := &cobra.Command{
+		Use:   "restore-secret",
+		Short: "RestoreSecret",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.RestoreSecretInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			out, err := client.RestoreSecret(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("restore-secret failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerTagResourceCmd() *cobra.Command {
+	var secretId string
+	var tags []string
+
+	cmd := &cobra.Command{
+		Use:   "tag-resource",
+		Short: "TagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.TagResourceInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			for _, raw := range tags {
+				var val types.Tag
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("tag-resource: parse --tags: %w", err)
+				}
+				input.Tags = append(input.Tags, val)
+			}
+
+			_, err = client.TagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("tag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerUntagResourceCmd() *cobra.Command {
+	var secretId string
+	var tagKeys []string
+
+	cmd := &cobra.Command{
+		Use:   "untag-resource",
+		Short: "UntagResource",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.UntagResourceInput{}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			if len(tagKeys) > 0 {
+				input.TagKeys = tagKeys
+			}
+
+			_, err = client.UntagResource(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("untag-resource failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
