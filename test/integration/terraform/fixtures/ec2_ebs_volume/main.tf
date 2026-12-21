@@ -2,9 +2,9 @@
 # no-changes plan after apply checks that DescribeVolumes and DescribeSnapshots
 # read back the size, type, IOPS, throughput and tags faithfully.
 #
-# aws_volume_attachment is not covered here: it needs an aws_instance, whose
-# create path reads DescribeInstanceTypes and the instance attributes, which
-# kumo does not serve. The attachment is covered by the SDK integration tests.
+# aws_volume_attachment is not covered here: it needs an aws_instance, which
+# the ec2_instance fixture covers. The attachment is covered by the SDK
+# integration tests.
 data "aws_availability_zones" "available" {
   state = "available"
 }
