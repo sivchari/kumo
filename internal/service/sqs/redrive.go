@@ -49,6 +49,7 @@ const (
 	reasonDeadLetterTargetOwner     = "Dead-letter target owner should be same as the source."
 	reasonDeadLetterTargetRegion    = "Dead-letter target must be in same region as the source."
 	reasonDeadLetterTargetQueueType = "Dead-letter queue must be same type of queue as the source.."
+	reasonRedriveAllowPolicyDenies  = "The value for the dead-letter queue's RedriveAllowPolicy attribute prevents you from completing this request."
 
 	reasonRedriveAllowPolicyFormat     = "Amazon SQS can't create the redrive allow policy, as it’s in an unsupported format."
 	reasonRedriveAllowPolicyByQueue    = "Amazon SQS can't create the redrive allow policy. When you specify the byQueue permission type, you must also specify one or more sourceQueueArns values."
@@ -335,14 +336,25 @@ func sourceQueueARNs(listed any) ([]string, bool) {
 	return arns, true
 }
 
+// queueARN returns the ARN of the queue called name.
+func queueARN(name string) string {
+	return fmt.Sprintf("arn:aws:sqs:%s:%s:%s", queueRegion, service.AccountID(), name)
+}
+
 // validateDeadLetterTarget checks the queue pair a RedrivePolicy links: the target
-// must exist and be of the source's own type. It must be called with s.mu held.
-func (s *MemoryStorage) validateDeadLetterTarget(policy string, sourceIsFifo bool) error {
+// must exist, be of the source's own type and admit the source under its own
+// RedriveAllowPolicy. It must be called with s.mu held.
+//
+// The permission is judged when the link is made, so a RedriveAllowPolicy tightened
+// afterwards does not unlink a source queue.
+func (s *MemoryStorage) validateDeadLetterTarget(policy, sourceARN string, sourceIsFifo bool) error {
 	if policy == "" {
 		return nil
 	}
 
-	target, ok := redriveTargetARN(documentMembers(policy))
+	members := documentMembers(policy)
+
+	target, ok := redriveTargetARN(members)
 	if !ok {
 		return nil
 	}
@@ -356,10 +368,43 @@ func (s *MemoryStorage) validateDeadLetterTarget(policy string, sourceIsFifo boo
 			return invalidParameterValueError(policy, queueAttrRedrivePolicy, reasonDeadLetterTargetQueueType)
 		}
 
+		if !admitsDeadLetterSource(qd.Queue.RedriveAllowPolicy, sourceARN) {
+			return invalidParameterValueError(refusedRedrivePolicyValue(members, target), queueAttrRedrivePolicy, reasonRedriveAllowPolicyDenies)
+		}
+
 		return nil
 	}
 
 	return invalidParameterValueError(policy, queueAttrRedrivePolicy, reasonDeadLetterTargetMissing)
+}
+
+// refusedRedrivePolicyValue renders the RedrivePolicy a permission refusal quotes
+// back: the two members as the request wrote them, not the document's own spelling.
+func refusedRedrivePolicyValue(members map[string]any, target string) string {
+	return fmt.Sprintf("RedrivePolicy(%s=%s, %s=%s)",
+		redriveMemberMaxReceiveCount, memberText(members[redriveMemberMaxReceiveCount]),
+		redriveMemberTargetARN, target)
+}
+
+// admitsDeadLetterSource reports whether a queue carrying allowPolicy as its
+// RedriveAllowPolicy accepts the queue sourceARN as a source queue. No policy means
+// allowAll, the documented default, and so does a document that names no
+// permission type, which validation refuses before it is stored.
+func admitsDeadLetterSource(allowPolicy, sourceARN string) bool {
+	members := documentMembers(allowPolicy)
+
+	permission, _ := redrivePermission(members)
+
+	switch permission {
+	case redrivePermissionDenyAll:
+		return false
+	case redrivePermissionByQueue:
+		arns, _ := sourceQueueARNs(members[redriveMemberSourceARNs])
+
+		return slices.Contains(arns, sourceARN)
+	default:
+		return true
+	}
 }
 
 // canonicalRedriveDocument renders a redrive document the way SQS reports it:

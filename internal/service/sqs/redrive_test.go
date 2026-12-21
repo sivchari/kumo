@@ -176,6 +176,42 @@ func TestMemoryStorage_SetQueueAttributes_RedrivePolicy(t *testing.T) {
 	}
 }
 
+func TestAdmitsDeadLetterSource(t *testing.T) {
+	t.Parallel()
+
+	const (
+		sourceARN = "arn:aws:sqs:us-east-1:000000000000:source"
+		otherARN  = "arn:aws:sqs:us-east-1:000000000000:other"
+	)
+
+	permission := func(name string) string {
+		return `{"` + redriveMemberPermission + `":"` + name + `"}`
+	}
+
+	tests := []struct {
+		name   string
+		policy string
+		want   bool
+	}{
+		{name: "no policy", policy: "", want: true},
+		{name: "allow all", policy: permission(redrivePermissionAllowAll), want: true},
+		{name: "deny all", policy: permission(redrivePermissionDenyAll), want: false},
+		{name: "by queue listing the source", policy: `{"redrivePermission":"byQueue","sourceQueueArns":["` + otherARN + `","` + sourceARN + `"]}`, want: true},
+		{name: "by queue not listing the source", policy: `{"redrivePermission":"byQueue","sourceQueueArns":["` + otherARN + `"]}`, want: false},
+		{name: "by queue with no list", policy: permission(redrivePermissionByQueue), want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := admitsDeadLetterSource(tt.policy, sourceARN); got != tt.want {
+				t.Errorf("admitsDeadLetterSource(%q) = %v, want %v", tt.policy, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestMemoryStorage_RedrivePolicy_ReadsBackOneRendering(t *testing.T) {
 	t.Parallel()
 
