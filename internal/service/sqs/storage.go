@@ -22,10 +22,16 @@ import (
 	"github.com/sivchari/kumo/internal/storage"
 )
 
+// deduplicationInterval is how long SQS remembers a MessageDeduplicationId.
+const deduplicationInterval = 5 * time.Minute
+
 // DeduplicationEntry holds deduplication information for FIFO queues.
+// It records the message a deduplication ID admitted so that a resend can be
+// answered for that message even after it has been received and deleted.
 type DeduplicationEntry struct {
-	MessageID string    `json:"messageId"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	MessageID      string    `json:"messageId"`
+	SequenceNumber string    `json:"sequenceNumber"`
+	ExpiresAt      time.Time `json:"expiresAt"`
 }
 
 // Storage defines the interface for SQS storage operations.
@@ -535,9 +541,12 @@ func (s *MemoryStorage) UntagQueue(_ context.Context, queueURL string, tagKeys [
 
 // FifoResult holds the result of FIFO validation and deduplication.
 type FifoResult struct {
-	SequenceNumber string   `json:"sequenceNumber"`
-	DedupID        string   `json:"dedupId"`
-	ExistingMsg    *Message `json:"existingMsg"`
+	SequenceNumber string `json:"sequenceNumber"`
+	DedupID        string `json:"dedupId"`
+
+	// Duplicate is the entry of the message the deduplication ID already
+	// admitted within the deduplication interval, or nil for a new message.
+	Duplicate *DeduplicationEntry `json:"duplicate"`
 
 	// cacheKey is where the message's deduplication ID is remembered.
 	cacheKey string
@@ -573,21 +582,13 @@ func (qd *QueueData) validateFIFO(body, messageGroupID, messageDeduplicationID s
 
 	cacheKey := qd.deduplicationKey(messageGroupID, dedupID)
 
-	// Check deduplication cache (5-minute window).
+	// SQS keeps tracking a deduplication ID for the whole interval, even after
+	// the message it admitted has been received and deleted.
 	if entry, exists := qd.DeduplicationCache[cacheKey]; exists {
-		for _, msg := range qd.Messages {
-			if msg.MessageID == entry.MessageID {
-				return &FifoResult{ExistingMsg: msg}, nil
-			}
-		}
+		return &FifoResult{DedupID: dedupID, Duplicate: &entry}, nil
 	}
 
 	qd.SequenceCounter++
-
-	qd.DeduplicationCache[cacheKey] = DeduplicationEntry{
-		MessageID: "",
-		ExpiresAt: now.Add(5 * time.Minute),
-	}
 
 	return &FifoResult{
 		SequenceNumber: fmt.Sprintf("%d", qd.SequenceCounter),
@@ -669,11 +670,14 @@ func (qd *QueueData) nextVisibleAt(now time.Time) time.Time {
 	return next
 }
 
-// updateFIFOCache updates the deduplication cache with the message ID.
-func (qd *QueueData) updateFIFOCache(cacheKey, messageID string) {
-	entry := qd.DeduplicationCache[cacheKey]
-	entry.MessageID = messageID
-	qd.DeduplicationCache[cacheKey] = entry
+// rememberDeduplication records that cacheKey admitted msg, so that a resend
+// within the deduplication interval is acknowledged and not delivered.
+func (qd *QueueData) rememberDeduplication(cacheKey string, msg *Message, now time.Time) {
+	qd.DeduplicationCache[cacheKey] = DeduplicationEntry{
+		MessageID:      msg.MessageID,
+		SequenceNumber: msg.SequenceNumber,
+		ExpiresAt:      now.Add(deduplicationInterval),
+	}
 }
 
 // SendOption configures optional parameters of Storage.SendMessage.
@@ -792,8 +796,8 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 			return nil, err
 		}
 
-		if result.ExistingMsg != nil {
-			return result.ExistingMsg, nil
+		if result.Duplicate != nil {
+			return acknowledgeDuplicate(result, body, messageAttributes, messageGroupID, o.systemAttributes, now), nil
 		}
 
 		sequenceNumber = result.SequenceNumber
@@ -805,7 +809,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	applySystemAttributes(msg, o.systemAttributes)
 
 	if qd.Queue.FifoQueue {
-		qd.updateFIFOCache(cacheKey, msg.MessageID)
+		qd.rememberDeduplication(cacheKey, msg, now)
 	}
 
 	qd.Messages = append(qd.Messages, msg)
@@ -815,6 +819,17 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	s.saveLocked()
 
 	return msg, nil
+}
+
+// acknowledgeDuplicate builds the reply to a send whose deduplication ID SQS
+// already accepted: the original MessageId and SequenceNumber, with the
+// checksums of this request. The message is not enqueued.
+func acknowledgeDuplicate(result *FifoResult, body string, messageAttributes map[string]MessageAttributeValue, messageGroupID string, systemAttributes map[string]MessageSystemAttributeValue, now time.Time) *Message {
+	msg := buildMessage(body, now, 0, messageAttributes, messageGroupID, result.DedupID, result.Duplicate.SequenceNumber)
+	msg.MessageID = result.Duplicate.MessageID
+	applySystemAttributes(msg, systemAttributes)
+
+	return msg
 }
 
 // applySystemAttributes records the sender's system attributes on msg and
