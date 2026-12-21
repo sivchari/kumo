@@ -47,6 +47,7 @@ func newKMSCmd() *cobra.Command {
 		newKMSListAliasesCmd(),
 		newKMSListGrantsCmd(),
 		newKMSListKeyPoliciesCmd(),
+		newKMSListKeyRotationsCmd(),
 		newKMSListKeysCmd(),
 		newKMSListResourceTagsCmd(),
 		newKMSListRetirableGrantsCmd(),
@@ -54,6 +55,7 @@ func newKMSCmd() *cobra.Command {
 		newKMSReEncryptCmd(),
 		newKMSRetireGrantCmd(),
 		newKMSRevokeGrantCmd(),
+		newKMSRotateKeyOnDemandCmd(),
 		newKMSScheduleKeyDeletionCmd(),
 		newKMSTagResourceCmd(),
 		newKMSUntagResourceCmd(),
@@ -1509,6 +1511,69 @@ func newKMSListKeyPoliciesCmd() *cobra.Command {
 	return cmd
 }
 
+func newKMSListKeyRotationsCmd() *cobra.Command {
+	var keyId string
+	var includeKeyMaterial string
+	var limit int32
+	var marker string
+
+	cmd := &cobra.Command{
+		Use:   "list-key-rotations",
+		Short: "ListKeyRotations",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.ListKeyRotationsInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			if includeKeyMaterial != "" {
+				input.IncludeKeyMaterial = types.IncludeKeyMaterial(includeKeyMaterial)
+			}
+
+			if limit != 0 {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if marker != "" {
+				input.Marker = aws.String(marker)
+			}
+
+			out, err := client.ListKeyRotations(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-key-rotations failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
+
+	cmd.Flags().StringVar(&includeKeyMaterial, "include-key-material", "", "Include key material")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newKMSListKeysCmd() *cobra.Command {
 	var limit int32
 	var marker string
@@ -1947,6 +2012,48 @@ func newKMSRevokeGrantCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newKMSRotateKeyOnDemandCmd() *cobra.Command {
+	var keyId string
+
+	cmd := &cobra.Command{
+		Use:   "rotate-key-on-demand",
+		Short: "RotateKeyOnDemand",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kms.NewFromConfig(cfg, func(o *kms.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kms.RotateKeyOnDemandInput{}
+
+			if keyId != "" {
+				input.KeyId = aws.String(keyId)
+			}
+
+			out, err := client.RotateKeyOnDemand(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("rotate-key-on-demand failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
