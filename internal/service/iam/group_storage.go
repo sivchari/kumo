@@ -399,6 +399,10 @@ func (s *MemoryStorage) PutGroupPolicy(_ context.Context, groupName, policyName,
 		return err
 	}
 
+	if err := checkInlinePolicyQuota(inlinePolicyGroup, group.GroupName, maxGroupInlinePolicySize, group.InlinePolicies, policyName, policyDocument); err != nil {
+		return err
+	}
+
 	if group.InlinePolicies == nil {
 		group.InlinePolicies = make(map[string]string)
 	}
