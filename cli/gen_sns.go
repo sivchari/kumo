@@ -22,17 +22,30 @@ func newSNSCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newSNSCheckIfPhoneNumberIsOptedOutCmd(),
 		newSNSConfirmSubscriptionCmd(),
+		newSNSCreatePlatformApplicationCmd(),
+		newSNSCreatePlatformEndpointCmd(),
 		newSNSCreateTopicCmd(),
+		newSNSDeleteEndpointCmd(),
+		newSNSDeletePlatformApplicationCmd(),
 		newSNSDeleteTopicCmd(),
+		newSNSGetEndpointAttributesCmd(),
+		newSNSGetPlatformApplicationAttributesCmd(),
 		newSNSGetSubscriptionAttributesCmd(),
 		newSNSGetTopicAttributesCmd(),
+		newSNSListEndpointsByPlatformApplicationCmd(),
+		newSNSListPhoneNumbersOptedOutCmd(),
+		newSNSListPlatformApplicationsCmd(),
 		newSNSListSubscriptionsCmd(),
 		newSNSListSubscriptionsByTopicCmd(),
 		newSNSListTagsForResourceCmd(),
 		newSNSListTopicsCmd(),
+		newSNSOptInPhoneNumberCmd(),
 		newSNSPublishCmd(),
 		newSNSPublishBatchCmd(),
+		newSNSSetEndpointAttributesCmd(),
+		newSNSSetPlatformApplicationAttributesCmd(),
 		newSNSSetSubscriptionAttributesCmd(),
 		newSNSSetTopicAttributesCmd(),
 		newSNSSubscribeCmd(),
@@ -40,6 +53,48 @@ func newSNSCmd() *cobra.Command {
 		newSNSUnsubscribeCmd(),
 		newSNSUntagResourceCmd(),
 	)
+
+	return cmd
+}
+
+func newSNSCheckIfPhoneNumberIsOptedOutCmd() *cobra.Command {
+	var phoneNumber string
+
+	cmd := &cobra.Command{
+		Use:   "check-if-phone-number-is-opted-out",
+		Short: "CheckIfPhoneNumberIsOptedOut",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.CheckIfPhoneNumberIsOptedOutInput{}
+
+			if phoneNumber != "" {
+				input.PhoneNumber = aws.String(phoneNumber)
+			}
+
+			out, err := client.CheckIfPhoneNumberIsOptedOut(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("check-if-phone-number-is-opted-out failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&phoneNumber, "phone-number", "", "Phone number")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -94,6 +149,129 @@ func newSNSConfirmSubscriptionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
 
 	cmd.Flags().StringVar(&authenticateOnUnsubscribe, "authenticate-on-unsubscribe", "", "Authenticate on unsubscribe")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSCreatePlatformApplicationCmd() *cobra.Command {
+	var attributes string
+	var name string
+	var platform string
+
+	cmd := &cobra.Command{
+		Use:   "create-platform-application",
+		Short: "CreatePlatformApplication",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.CreatePlatformApplicationInput{}
+
+			if attributes != "" {
+				if err := json.Unmarshal([]byte(attributes), &input.Attributes); err != nil {
+					return fmt.Errorf("create-platform-application: parse --attributes: %w", err)
+				}
+			}
+
+			if name != "" {
+				input.Name = aws.String(name)
+			}
+
+			if platform != "" {
+				input.Platform = aws.String(platform)
+			}
+
+			out, err := client.CreatePlatformApplication(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-platform-application failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&platform, "platform", "", "Platform")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSCreatePlatformEndpointCmd() *cobra.Command {
+	var platformApplicationArn string
+	var token string
+	var attributes string
+	var customUserData string
+
+	cmd := &cobra.Command{
+		Use:   "create-platform-endpoint",
+		Short: "CreatePlatformEndpoint",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.CreatePlatformEndpointInput{}
+
+			if platformApplicationArn != "" {
+				input.PlatformApplicationArn = aws.String(platformApplicationArn)
+			}
+
+			if token != "" {
+				input.Token = aws.String(token)
+			}
+
+			if attributes != "" {
+				if err := json.Unmarshal([]byte(attributes), &input.Attributes); err != nil {
+					return fmt.Errorf("create-platform-endpoint: parse --attributes: %w", err)
+				}
+			}
+
+			if customUserData != "" {
+				input.CustomUserData = aws.String(customUserData)
+			}
+
+			out, err := client.CreatePlatformEndpoint(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-platform-endpoint failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
+
+	cmd.Flags().StringVar(&token, "token", "", "Token")
+
+	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
+
+	cmd.Flags().StringVar(&customUserData, "custom-user-data", "", "Custom user data")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -169,6 +347,82 @@ func newSNSCreateTopicCmd() *cobra.Command {
 	return cmd
 }
 
+func newSNSDeleteEndpointCmd() *cobra.Command {
+	var endpointArn string
+
+	cmd := &cobra.Command{
+		Use:   "delete-endpoint",
+		Short: "DeleteEndpoint",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.DeleteEndpointInput{}
+
+			if endpointArn != "" {
+				input.EndpointArn = aws.String(endpointArn)
+			}
+
+			_, err = client.DeleteEndpoint(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-endpoint failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&endpointArn, "endpoint-arn", "", "Endpoint arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSDeletePlatformApplicationCmd() *cobra.Command {
+	var platformApplicationArn string
+
+	cmd := &cobra.Command{
+		Use:   "delete-platform-application",
+		Short: "DeletePlatformApplication",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.DeletePlatformApplicationInput{}
+
+			if platformApplicationArn != "" {
+				input.PlatformApplicationArn = aws.String(platformApplicationArn)
+			}
+
+			_, err = client.DeletePlatformApplication(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-platform-application failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newSNSDeleteTopicCmd() *cobra.Command {
 	var topicArn string
 
@@ -201,6 +455,90 @@ func newSNSDeleteTopicCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSGetEndpointAttributesCmd() *cobra.Command {
+	var endpointArn string
+
+	cmd := &cobra.Command{
+		Use:   "get-endpoint-attributes",
+		Short: "GetEndpointAttributes",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.GetEndpointAttributesInput{}
+
+			if endpointArn != "" {
+				input.EndpointArn = aws.String(endpointArn)
+			}
+
+			out, err := client.GetEndpointAttributes(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-endpoint-attributes failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&endpointArn, "endpoint-arn", "", "Endpoint arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSGetPlatformApplicationAttributesCmd() *cobra.Command {
+	var platformApplicationArn string
+
+	cmd := &cobra.Command{
+		Use:   "get-platform-application-attributes",
+		Short: "GetPlatformApplicationAttributes",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.GetPlatformApplicationAttributesInput{}
+
+			if platformApplicationArn != "" {
+				input.PlatformApplicationArn = aws.String(platformApplicationArn)
+			}
+
+			out, err := client.GetPlatformApplicationAttributes(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-platform-application-attributes failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -285,6 +623,139 @@ func newSNSGetTopicAttributesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSListEndpointsByPlatformApplicationCmd() *cobra.Command {
+	var platformApplicationArn string
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-endpoints-by-platform-application",
+		Short: "ListEndpointsByPlatformApplication",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.ListEndpointsByPlatformApplicationInput{}
+
+			if platformApplicationArn != "" {
+				input.PlatformApplicationArn = aws.String(platformApplicationArn)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListEndpointsByPlatformApplication(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-endpoints-by-platform-application failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSListPhoneNumbersOptedOutCmd() *cobra.Command {
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-phone-numbers-opted-out",
+		Short: "ListPhoneNumbersOptedOut",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.ListPhoneNumbersOptedOutInput{}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListPhoneNumbersOptedOut(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-phone-numbers-opted-out failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSListPlatformApplicationsCmd() *cobra.Command {
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-platform-applications",
+		Short: "ListPlatformApplications",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.ListPlatformApplicationsInput{}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListPlatformApplications(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-platform-applications failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -466,6 +937,44 @@ func newSNSListTopicsCmd() *cobra.Command {
 	return cmd
 }
 
+func newSNSOptInPhoneNumberCmd() *cobra.Command {
+	var phoneNumber string
+
+	cmd := &cobra.Command{
+		Use:   "opt-in-phone-number",
+		Short: "OptInPhoneNumber",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.OptInPhoneNumberInput{}
+
+			if phoneNumber != "" {
+				input.PhoneNumber = aws.String(phoneNumber)
+			}
+
+			_, err = client.OptInPhoneNumber(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("opt-in-phone-number failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&phoneNumber, "phone-number", "", "Phone number")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newSNSPublishCmd() *cobra.Command {
 	var message string
 	var messageAttributes string
@@ -611,6 +1120,100 @@ func newSNSPublishBatchCmd() *cobra.Command {
 	cmd.Flags().StringVar(&publishBatchRequestEntries, "publish-batch-request-entries", "", "Publish batch request entries (JSON)")
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSSetEndpointAttributesCmd() *cobra.Command {
+	var attributes string
+	var endpointArn string
+
+	cmd := &cobra.Command{
+		Use:   "set-endpoint-attributes",
+		Short: "SetEndpointAttributes",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.SetEndpointAttributesInput{}
+
+			if attributes != "" {
+				if err := json.Unmarshal([]byte(attributes), &input.Attributes); err != nil {
+					return fmt.Errorf("set-endpoint-attributes: parse --attributes: %w", err)
+				}
+			}
+
+			if endpointArn != "" {
+				input.EndpointArn = aws.String(endpointArn)
+			}
+
+			_, err = client.SetEndpointAttributes(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("set-endpoint-attributes failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
+
+	cmd.Flags().StringVar(&endpointArn, "endpoint-arn", "", "Endpoint arn")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSNSSetPlatformApplicationAttributesCmd() *cobra.Command {
+	var attributes string
+	var platformApplicationArn string
+
+	cmd := &cobra.Command{
+		Use:   "set-platform-application-attributes",
+		Short: "SetPlatformApplicationAttributes",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sns.NewFromConfig(cfg, func(o *sns.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sns.SetPlatformApplicationAttributesInput{}
+
+			if attributes != "" {
+				if err := json.Unmarshal([]byte(attributes), &input.Attributes); err != nil {
+					return fmt.Errorf("set-platform-application-attributes: parse --attributes: %w", err)
+				}
+			}
+
+			if platformApplicationArn != "" {
+				input.PlatformApplicationArn = aws.String(platformApplicationArn)
+			}
+
+			_, err = client.SetPlatformApplicationAttributes(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("set-platform-application-attributes failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
+
+	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
