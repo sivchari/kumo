@@ -8,16 +8,18 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
-// maxFunctionCodeBytes caps the decoded JS source size. Real CloudFront
-// limits to 10 KiB; kumo allows 256 KiB so test fixtures with bundled
-// dependencies still fit, but rejects anything that looks like a parser
-// memory-exhaustion attempt. maxRequestBodyBytes does the same for the
-// raw HTTP body before XML decode, defending against multi-GB streams.
+// maxFunctionCodeBytes is the largest FunctionCode the CloudFront API
+// accepts (FunctionBlob is at most 40960 bytes); larger code is rejected
+// with FunctionSizeLimitExceeded. maxRequestBodyBytes caps the raw HTTP
+// body before XML decode, defending against multi-GB streams.
 const (
-	maxFunctionCodeBytes = 256 * 1024
+	maxFunctionCodeBytes = 40960
 	maxRequestBodyBytes  = 1 * 1024 * 1024
 )
 
@@ -27,82 +29,235 @@ const (
 // map keys and should be rejected at the boundary.
 var functionNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}$`)
 
+// registerFunctionRoutes registers the CloudFront Functions operations.
+// CreateFunction / ListFunctions share the /function path with
+// method-based dispatch; the rest are keyed by Name with optional
+// /describe / /publish / /test suffixes.
+func (s *Service) registerFunctionRoutes(r service.Router) {
+	r.Handle("POST", "/2020-05-31/function", s.CreateFunction)
+	r.Handle("GET", "/2020-05-31/function", s.ListFunctions)
+	r.Handle("GET", "/2020-05-31/function/{Name}", s.GetFunction)
+	r.Handle("GET", "/2020-05-31/function/{Name}/describe", s.DescribeFunction)
+	r.Handle("PUT", "/2020-05-31/function/{Name}", s.UpdateFunction)
+	r.Handle("POST", "/2020-05-31/function/{Name}/publish", s.PublishFunction)
+	r.Handle("POST", "/2020-05-31/function/{Name}/test", s.TestFunction)
+	r.Handle("DELETE", "/2020-05-31/function/{Name}", s.DeleteFunction)
+}
+
 // CreateFunction handles POST /2020-05-31/function. Body is XML wrapping
-// Name + FunctionConfig + base64(FunctionCode).
+// Name + FunctionConfig + base64(FunctionCode) + optional Tags.
 func (s *Service) CreateFunction(w http.ResponseWriter, r *http.Request) {
-	body, err := readRequestBody(r)
-	if err != nil {
-		writeCloudFrontError(w, errMissingBody, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
 	var req xmlCreateFunctionRequest
-	if err := xml.Unmarshal(body, &req); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, "Invalid request body", http.StatusBadRequest)
-
+	if !readFunctionRequest(w, r, &req) {
 		return
 	}
 
 	if err := validateFunctionName(req.Name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
+		handleFunctionError(w, err)
 
 		return
 	}
 
-	code, err := decodeFunctionCode(req.FunctionCode)
-	if err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	fn, err := s.storage.CreateFunction(r.Context(), req.Name, req.FunctionConfig.Runtime, req.FunctionConfig.Comment, code)
+	src, err := functionSourceFromXML(req.FunctionConfig, req.FunctionCode)
 	if err != nil {
 		handleFunctionError(w, err)
 
 		return
 	}
 
-	w.Header().Set("ETag", fn.ETag)
+	var tags map[string]string
+	if req.Tags != nil {
+		tags = tagsFromXML(*req.Tags)
+	}
+
+	fn, err := s.storage.CreateFunction(r.Context(), req.Name, src, tags)
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	w.Header().Set("ETag", fn.Stages[FunctionStageDevelopment].ETag)
 	w.Header().Set("Location", "/2020-05-31/function/"+fn.Name)
 	writeXMLResponse(w, http.StatusCreated, functionSummaryResponse(fn, FunctionStageDevelopment))
 }
 
 // GetFunction handles GET /2020-05-31/function/{Name}. The function code
 // is streamed back as the body (Content-Type: application/octet-stream)
-// and the metadata rides on response headers.
+// and the stage's ETag rides on the response headers.
 func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("Name")
-	stage := r.URL.Query().Get("Stage")
-
-	if err := validateFunctionName(name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
+	fn, stage, ok := s.describeFunction(w, r)
+	if !ok {
 		return
 	}
 
-	fn, code, err := s.storage.GetFunction(r.Context(), name, stage)
+	version := fn.Stages[stage]
+
+	w.Header().Set("ETag", version.ETag)
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(version.Code)
+}
+
+// DescribeFunction handles GET /2020-05-31/function/{Name}/describe. It
+// returns just the metadata, not the code.
+func (s *Service) DescribeFunction(w http.ResponseWriter, r *http.Request) {
+	fn, stage, ok := s.describeFunction(w, r)
+	if !ok {
+		return
+	}
+
+	w.Header().Set("ETag", fn.Stages[stage].ETag)
+	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, stage))
+}
+
+// ListFunctions handles GET /2020-05-31/function.
+func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+
+	stage, err := functionStage(query.Get("Stage"))
 	if err != nil {
 		handleFunctionError(w, err)
 
 		return
 	}
 
-	w.Header().Set("ETag", fn.ETag)
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(code)
+	maxItems := functionListMaxItems
+
+	if raw := query.Get("MaxItems"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			writeCloudFrontError(w, errInvalidArgument, "MaxItems must be a positive integer.", http.StatusBadRequest)
+
+			return
+		}
+
+		maxItems = n
+	}
+
+	fns, nextMarker, err := s.storage.ListFunctions(r.Context(), stage, query.Get("Marker"), maxItems)
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	items := make([]xmlFunctionSummary, 0, len(fns))
+	for _, fn := range fns {
+		items = append(items, functionSummaryXML(fn, stage))
+	}
+
+	writeXMLResponse(w, http.StatusOK, xmlListFunctionsResult{
+		Xmlns:      cloudfrontXmlns,
+		NextMarker: nextMarker,
+		MaxItems:   maxItems,
+		Quantity:   len(items),
+		Items:      items,
+	})
 }
 
-// DescribeFunction handles GET /2020-05-31/function/{Name}/describe. It
-// returns just the metadata, not the code.
-func (s *Service) DescribeFunction(w http.ResponseWriter, r *http.Request) {
+// UpdateFunction handles PUT /2020-05-31/function/{Name}. Requires
+// If-Match.
+func (s *Service) UpdateFunction(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("Name")
-	stage := r.URL.Query().Get("Stage")
 
 	if err := validateFunctionName(name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	var req xmlUpdateFunctionRequest
+	if !readFunctionRequest(w, r, &req) {
+		return
+	}
+
+	src, err := functionSourceFromXML(req.FunctionConfig, req.FunctionCode)
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	fn, err := s.storage.UpdateFunction(r.Context(), name, src, r.Header.Get("If-Match"))
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	// The API model names UpdateFunction's ETag response header "ETtag",
+	// and the AWS SDKs read it from there; ETag is sent as well for
+	// clients that follow the other Function operations.
+	etag := fn.Stages[FunctionStageDevelopment].ETag
+	w.Header().Set("ETag", etag)
+	w.Header()["ETtag"] = []string{etag}
+	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, FunctionStageDevelopment))
+}
+
+// PublishFunction handles POST /2020-05-31/function/{Name}/publish.
+// Requires If-Match.
+func (s *Service) PublishFunction(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("Name")
+
+	if err := validateFunctionName(name); err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	fn, err := s.storage.PublishFunction(r.Context(), name, r.Header.Get("If-Match"))
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, FunctionStageLive))
+}
+
+// DeleteFunction handles DELETE /2020-05-31/function/{Name}. Requires
+// If-Match.
+func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("Name")
+
+	if err := validateFunctionName(name); err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	if err := s.storage.DeleteFunction(r.Context(), name, r.Header.Get("If-Match")); err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// TestFunction handles POST /2020-05-31/function/{Name}/test. Runs the
+// code of the requested stage against a base64-encoded JSON event and
+// returns the captured output. If-Match must carry that stage's ETag;
+// TestFunction reports a missing or different one as
+// InvalidIfMatchVersion, since PreconditionFailed is not among its errors.
+func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("Name")
+
+	if err := validateFunctionName(name); err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	var req xmlTestFunctionRequest
+	if !readFunctionRequest(w, r, &req) {
+		return
+	}
+
+	stage, err := functionStage(req.Stage)
+	if err != nil {
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -114,183 +269,22 @@ func (s *Service) DescribeFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("ETag", fn.ETag)
-	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, effectiveStage(stage)))
-}
+	version := fn.Stages[stage]
 
-// ListFunctions handles GET /2020-05-31/function.
-func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
-	stage := r.URL.Query().Get("Stage")
-
-	fns, err := s.storage.ListFunctions(r.Context(), stage)
-	if err != nil {
-		handleFunctionError(w, err)
-
-		return
-	}
-
-	items := make([]xmlFunctionSummary, 0, len(fns))
-	for _, fn := range fns {
-		items = append(items, functionSummaryXML(fn, effectiveStage(stage)))
-	}
-
-	writeXMLResponse(w, http.StatusOK, xmlListFunctionsResult{
-		Xmlns:    cloudfrontXmlns,
-		MaxItems: 100,
-		Quantity: len(items),
-		Items:    items,
-	})
-}
-
-// UpdateFunction handles PUT /2020-05-31/function/{Name}. Requires
-// If-Match header.
-func (s *Service) UpdateFunction(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("Name")
-
-	if err := validateFunctionName(name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	ifMatch := r.Header.Get("If-Match")
-	if ifMatch == "" {
-		writeCloudFrontError(w, errPreconditionFailed, "The If-Match header is required", http.StatusPreconditionFailed)
-
-		return
-	}
-
-	body, err := readRequestBody(r)
-	if err != nil {
-		writeCloudFrontError(w, errMissingBody, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	var req xmlUpdateFunctionRequest
-	if err := xml.Unmarshal(body, &req); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	code, err := decodeFunctionCode(req.FunctionCode)
-	if err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	fn, err := s.storage.UpdateFunction(r.Context(), name, req.FunctionConfig.Runtime, req.FunctionConfig.Comment, code, ifMatch)
-	if err != nil {
-		handleFunctionError(w, err)
-
-		return
-	}
-
-	w.Header().Set("ETag", fn.ETag)
-	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, FunctionStageDevelopment))
-}
-
-// PublishFunction handles POST /2020-05-31/function/{Name}/publish.
-// Requires If-Match.
-func (s *Service) PublishFunction(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("Name")
-
-	if err := validateFunctionName(name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	ifMatch := r.Header.Get("If-Match")
-	if ifMatch == "" {
-		writeCloudFrontError(w, errPreconditionFailed, "The If-Match header is required", http.StatusPreconditionFailed)
-
-		return
-	}
-
-	fn, err := s.storage.PublishFunction(r.Context(), name, ifMatch)
-	if err != nil {
-		handleFunctionError(w, err)
-
-		return
-	}
-
-	w.Header().Set("ETag", fn.ETag)
-	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, FunctionStageLive))
-}
-
-// DeleteFunction handles DELETE /2020-05-31/function/{Name}. Requires
-// If-Match.
-func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("Name")
-
-	if err := validateFunctionName(name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	ifMatch := r.Header.Get("If-Match")
-	if ifMatch == "" {
-		writeCloudFrontError(w, errPreconditionFailed, "The If-Match header is required", http.StatusPreconditionFailed)
-
-		return
-	}
-
-	if err := s.storage.DeleteFunction(r.Context(), name, ifMatch); err != nil {
-		handleFunctionError(w, err)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// TestFunction handles POST /2020-05-31/function/{Name}/test. Runs the
-// function code (per-stage) against a base64-encoded JSON event and
-// returns the captured output.
-func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("Name")
-
-	if err := validateFunctionName(name); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	body, err := readRequestBody(r)
-	if err != nil {
-		writeCloudFrontError(w, errMissingBody, err.Error(), http.StatusBadRequest)
-
-		return
-	}
-
-	var req xmlTestFunctionRequest
-	if err := xml.Unmarshal(body, &req); err != nil {
-		writeCloudFrontError(w, errInvalidArgument, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	stage := effectiveStage(req.Stage)
-
-	fn, code, err := s.storage.GetFunction(r.Context(), name, stage)
-	if err != nil {
-		handleFunctionError(w, err)
+	if ifMatch := r.Header.Get("If-Match"); ifMatch == "" || ifMatch != version.ETag {
+		writeCloudFrontError(w, errInvalidIfMatchVersion, "The If-Match version is missing or not valid for the resource.", http.StatusBadRequest)
 
 		return
 	}
 
 	eventJSON, err := decodeEventObject(req.EventObject)
 	if err != nil {
-		writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
+		handleFunctionError(w, invalidArgument(err.Error()))
 
 		return
 	}
 
-	result := runFunction(code, eventJSON)
+	result := runFunction(version.Code, eventJSON)
 
 	writeXMLResponse(w, http.StatusOK, xmlTestResult{
 		Xmlns:                 cloudfrontXmlns,
@@ -302,6 +296,35 @@ func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// describeFunction reads the function named in the path at the stage the
+// Stage query parameter names; on failure the error response has been
+// written.
+func (s *Service) describeFunction(w http.ResponseWriter, r *http.Request) (*Function, string, bool) {
+	name := r.PathValue("Name")
+
+	if err := validateFunctionName(name); err != nil {
+		handleFunctionError(w, err)
+
+		return nil, "", false
+	}
+
+	stage, err := functionStage(r.URL.Query().Get("Stage"))
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return nil, "", false
+	}
+
+	fn, err := s.storage.DescribeFunction(r.Context(), name, stage)
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return nil, "", false
+	}
+
+	return fn, stage, true
+}
+
 func functionSummaryResponse(fn *Function, stage string) xmlFunctionSummary {
 	summary := functionSummaryXML(fn, stage)
 	summary.Xmlns = cloudfrontXmlns
@@ -309,50 +332,66 @@ func functionSummaryResponse(fn *Function, stage string) xmlFunctionSummary {
 	return summary
 }
 
-// functionSummaryXML translates a Function into the wire shape AWS
-// returns from every Function endpoint. Status follows the simple rule
-// AWS uses on first edit: UNPUBLISHED until PublishFunction; UNASSOCIATED
-// after publish (kumo doesn't model distribution associations yet).
+// functionSummaryXML translates a Function at one stage into the wire
+// shape AWS returns from every Function endpoint.
 func functionSummaryXML(fn *Function, stage string) xmlFunctionSummary {
-	status := "UNPUBLISHED"
-	if _, hasLive := fn.Code[FunctionStageLive]; hasLive {
-		status = "UNASSOCIATED"
-	}
+	version := fn.Stages[stage]
 
 	return xmlFunctionSummary{
 		Name:   fn.Name,
-		Status: status,
+		Status: fn.Status,
 		FunctionConfig: xmlFunctionConfig{
-			Comment: fn.Comment,
-			Runtime: fn.Runtime,
+			Comment: version.Comment,
+			Runtime: version.Runtime,
 		},
 		FunctionMetadata: xmlFunctionMetadata{
-			FunctionARN:      "arn:aws:cloudfront::123456789012:function/" + fn.Name,
+			FunctionARN:      fn.ARN,
 			Stage:            stage,
 			CreatedTime:      fn.CreatedTime.UTC().Format("2006-01-02T15:04:05.000Z"),
-			LastModifiedTime: fn.LastModifiedTime.UTC().Format("2006-01-02T15:04:05.000Z"),
+			LastModifiedTime: version.LastModifiedTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		},
 	}
 }
 
+// functionStage validates a Stage parameter; an empty one means
+// DEVELOPMENT.
+func functionStage(stage string) (string, error) {
+	switch stage {
+	case "", FunctionStageDevelopment:
+		return FunctionStageDevelopment, nil
+	case FunctionStageLive:
+		return FunctionStageLive, nil
+	default:
+		return "", invalidArgument(fmt.Sprintf("Stage must be %s or %s.", FunctionStageDevelopment, FunctionStageLive))
+	}
+}
+
+func functionSourceFromXML(cfg xmlFunctionConfig, encodedCode string) (*FunctionSource, error) {
+	code, err := decodeFunctionCode(encodedCode)
+	if err != nil {
+		return nil, err
+	}
+
+	return &FunctionSource{Runtime: cfg.Runtime, Comment: cfg.Comment, Code: code}, nil
+}
+
 // decodeFunctionCode handles the base64 wrapping AWS uses for
-// FunctionCode. Empty payloads are rejected. The decoded output is
-// rejected when it exceeds maxFunctionCodeBytes — without that cap a
-// caller can submit a multi-megabyte JS source and stress the quickjs
-// (wazero) parser when TestFunction runs against it.
+// FunctionCode. Empty payloads are rejected, and so is code larger than
+// maxFunctionCodeBytes, which also keeps oversized sources away from the
+// QuickJS (wazero) parser when TestFunction runs them.
 func decodeFunctionCode(encoded string) ([]byte, error) {
 	encoded = strings.TrimSpace(encoded)
 	if encoded == "" {
-		return nil, errors.New("FunctionCode is required")
+		return nil, invalidArgument("FunctionCode is required.")
 	}
 
 	out, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("FunctionCode is not valid base64: %w", err)
+		return nil, invalidArgument(fmt.Sprintf("FunctionCode is not valid base64: %v", err))
 	}
 
 	if len(out) > maxFunctionCodeBytes {
-		return nil, fmt.Errorf("FunctionCode exceeds %d bytes", maxFunctionCodeBytes)
+		return nil, &Error{Code: errFunctionSizeLimitExceeded, Message: fmt.Sprintf("The function code is larger than %d bytes.", maxFunctionCodeBytes)}
 	}
 
 	return out, nil
@@ -362,33 +401,38 @@ func decodeFunctionCode(encoded string) ([]byte, error) {
 // alphanumeric / hyphen / underscore). Anything outside that set could
 // land in headers, ARNs, or storage map keys with surprising effects.
 func validateFunctionName(name string) error {
-	if name == "" {
-		return errors.New("Name is required")
-	}
-
 	if !functionNamePattern.MatchString(name) {
-		return errors.New("Name must match [a-zA-Z0-9_-]{1,64}")
+		return invalidArgument("Name must match [a-zA-Z0-9-_]{1,64}.")
 	}
 
 	return nil
 }
 
-// readRequestBody reads at most maxRequestBodyBytes from r.Body. Without
-// this cap, an attacker streaming a multi-GB request body would have
-// the entire payload buffered in memory before XML decode rejects it.
-func readRequestBody(r *http.Request) ([]byte, error) {
-	limited := io.LimitReader(r.Body, maxRequestBodyBytes+1)
-
-	body, err := io.ReadAll(limited)
+// readFunctionRequest decodes at most maxRequestBodyBytes of XML from
+// r.Body into v; on failure the error response has been written. Without
+// the cap, a multi-GB request body would be buffered in memory before XML
+// decode rejects it.
+func readFunctionRequest(w http.ResponseWriter, r *http.Request, v any) bool {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxRequestBodyBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read request body: %w", err)
+		writeCloudFrontError(w, errMissingBody, "Request body is missing", http.StatusBadRequest)
+
+		return false
 	}
 
 	if len(body) > maxRequestBodyBytes {
-		return nil, fmt.Errorf("request body exceeds %d bytes", maxRequestBodyBytes)
+		writeCloudFrontError(w, errInvalidArgument, fmt.Sprintf("The request body is larger than %d bytes.", maxRequestBodyBytes), http.StatusBadRequest)
+
+		return false
 	}
 
-	return body, nil
+	if err := xml.Unmarshal(body, v); err != nil {
+		writeCloudFrontError(w, errInvalidArgument, "Invalid request body", http.StatusBadRequest)
+
+		return false
+	}
+
+	return true
 }
 
 // decodeEventObject normalises TestFunction's EventObject field. It is
@@ -407,34 +451,30 @@ func decodeEventObject(encoded string) (string, error) {
 	return string(raw), nil
 }
 
-// handleFunctionError translates a storage Error into the appropriate
-// HTTP status / error code pair.
+// handleFunctionError maps CloudFront Functions errors to the statuses the
+// API reference documents: 404 for a missing function, 409 for a duplicate
+// name or a function still in use, 412 for a stale ETag, 413 for oversized
+// code and 400 for a missing If-Match header or an invalid argument.
 func handleFunctionError(w http.ResponseWriter, err error) {
-	var sErr *Error
-	if errors.As(err, &sErr) {
-		switch sErr.Code {
-		case "NoSuchFunctionExists":
-			writeCloudFrontError(w, sErr.Code, sErr.Message, http.StatusNotFound)
-
-			return
-		case "FunctionAlreadyExists":
-			writeCloudFrontError(w, sErr.Code, sErr.Message, http.StatusConflict)
-
-			return
-		case "InvalidIfMatchVersion":
-			writeCloudFrontError(w, errInvalidIfMatchVersion, sErr.Message, http.StatusBadRequest)
-
-			return
-		case "PreconditionFailed":
-			writeCloudFrontError(w, errPreconditionFailed, sErr.Message, http.StatusPreconditionFailed)
-
-			return
-		}
-
-		writeCloudFrontError(w, sErr.Code, sErr.Message, http.StatusBadRequest)
+	var cfErr *Error
+	if !errors.As(err, &cfErr) {
+		writeCloudFrontError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
 
 		return
 	}
 
-	writeCloudFrontError(w, errInvalidArgument, err.Error(), http.StatusBadRequest)
+	status := http.StatusBadRequest
+
+	switch cfErr.Code {
+	case errNoSuchFunctionExists:
+		status = http.StatusNotFound
+	case errFunctionAlreadyExists, errFunctionInUse:
+		status = http.StatusConflict
+	case errPreconditionFailed:
+		status = http.StatusPreconditionFailed
+	case errFunctionSizeLimitExceeded:
+		status = http.StatusRequestEntityTooLarge
+	}
+
+	writeCloudFrontError(w, cfErr.Code, cfErr.Message, status)
 }

@@ -43,12 +43,11 @@ type Storage interface {
 	// AWS, every function exists in DEVELOPMENT and (optionally) LIVE
 	// stages; PublishFunction promotes DEVELOPMENT → LIVE. Update /
 	// Delete / Publish require the caller's If-Match header to match
-	// the current ETag (passed in via ifMatch).
-	CreateFunction(ctx context.Context, name, runtime, comment string, code []byte) (*Function, error)
-	GetFunction(ctx context.Context, name, stage string) (*Function, []byte, error)
+	// the DEVELOPMENT ETag (passed in via ifMatch).
+	CreateFunction(ctx context.Context, name string, src *FunctionSource, tags map[string]string) (*Function, error)
 	DescribeFunction(ctx context.Context, name, stage string) (*Function, error)
-	ListFunctions(ctx context.Context, stage string) ([]*Function, error)
-	UpdateFunction(ctx context.Context, name, runtime, comment string, code []byte, ifMatch string) (*Function, error)
+	ListFunctions(ctx context.Context, stage, marker string, maxItems int) ([]*Function, string, error)
+	UpdateFunction(ctx context.Context, name string, src *FunctionSource, ifMatch string) (*Function, error)
 	PublishFunction(ctx context.Context, name, ifMatch string) (*Function, error)
 	DeleteFunction(ctx context.Context, name, ifMatch string) error
 
@@ -109,7 +108,7 @@ type MemoryStorage struct {
 	OriginAccessControls    map[string]*OriginAccessControl     `json:"originAccessControls,omitempty"`
 	CachePolicies           map[string]*CachePolicy             `json:"cachePolicies,omitempty"`
 	ResponseHeadersPolicies map[string]*ResponseHeadersPolicy   `json:"responseHeadersPolicies,omitempty"`
-	Functions               map[string]*Function                `json:"functions"` // function name -> Function
+	Functions               map[string]*Function                `json:"functions,omitempty"` // function name -> Function
 	signing                 signingStore
 	dataDir                 string
 }
@@ -175,14 +174,11 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Invalidations = make(map[string]map[string]*Invalidation)
 	}
 
-	if s.Functions == nil {
-		s.Functions = make(map[string]*Function)
-	}
-
 	s.ensureSigningInit()
 	s.ensureOACInit()
 	s.ensureCachePolicyInit()
 	s.ensureResponseHeadersPolicyInit()
+	s.ensureFunctionsInit()
 
 	return nil
 }

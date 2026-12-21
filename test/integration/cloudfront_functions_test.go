@@ -4,7 +4,8 @@ package integration
 
 import (
 	"context"
-	"encoding/base64"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -15,8 +16,13 @@ import (
 
 const minimalFunctionSource = `function handler(event) { return event.request; }`
 
-func encodedFunctionCode() []byte {
-	return []byte(base64.StdEncoding.EncodeToString([]byte(minimalFunctionSource)))
+// functionGoldenIgnores hides the per-run values: ETags and timestamps.
+var functionGoldenIgnores = golden.WithIgnoreFields("ETag", "CreatedTime", "LastModifiedTime", "ResultMetadata")
+
+// functionCode is the FunctionCode blob; the SDK base64-encodes it on the
+// wire.
+func functionCode(source string) []byte {
+	return []byte(source)
 }
 
 func functionConfig() *types.FunctionConfig {
@@ -24,6 +30,25 @@ func functionConfig() *types.FunctionConfig {
 		Comment: aws.String("kumo integration test"),
 		Runtime: types.FunctionRuntimeCloudfrontJs20,
 	}
+}
+
+// createFunction creates a function and deletes it on cleanup (with
+// whatever DEVELOPMENT ETag it has by then).
+func createFunction(t *testing.T, client *cloudfront.Client, name, source string) *cloudfront.CreateFunctionOutput {
+	t.Helper()
+
+	created, err := client.CreateFunction(t.Context(), &cloudfront.CreateFunctionInput{
+		Name:           aws.String(name),
+		FunctionCode:   functionCode(source),
+		FunctionConfig: functionConfig(),
+	})
+	if err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
+
+	t.Cleanup(func() { cleanupFunction(t, client, name) })
+
+	return created
 }
 
 func cleanupFunction(t *testing.T, client *cloudfront.Client, name string) {
@@ -46,26 +71,49 @@ func TestCloudFrontFunctions_CreateFunction(t *testing.T) {
 	t.Parallel()
 
 	client := newCloudFrontClient(t)
-	ctx := t.Context()
 	name := "kumo-create-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
+	result := createFunction(t, client, name, minimalFunctionSource)
 
-	result, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if aws.ToString(result.Location) != "/2020-05-31/function/"+name || aws.ToString(result.ETag) == "" {
+		t.Errorf("Location = %q, ETag = %q", aws.ToString(result.Location), aws.ToString(result.ETag))
 	}
 
-	golden.New(t, golden.WithIgnoreFields(
-		"ETag",
-		"Location",
-		"FunctionMetadata",
-		"ResultMetadata",
-	)).Assert(t.Name(), result)
+	golden.New(t, golden.WithIgnoreFields("ETag", "Location", "CreatedTime", "LastModifiedTime", "ResultMetadata")).Assert(t.Name(), result)
+}
+
+func TestCloudFrontFunctions_Tagging(t *testing.T) {
+	t.Parallel()
+
+	client := newCloudFrontClient(t)
+	ctx := t.Context()
+	name := "kumo-tagged-fn"
+
+	created := createFunction(t, client, name, minimalFunctionSource)
+	arn := created.FunctionSummary.FunctionMetadata.FunctionARN
+
+	if _, err := client.TagResource(ctx, &cloudfront.TagResourceInput{
+		Resource: arn,
+		Tags:     &types.Tags{Items: []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}, {Key: aws.String("team"), Value: aws.String("edge")}}},
+	}); err != nil {
+		t.Fatalf("TagResource: %v", err)
+	}
+
+	if _, err := client.UntagResource(ctx, &cloudfront.UntagResourceInput{
+		Resource: arn,
+		TagKeys:  &types.TagKeys{Items: []string{"team"}},
+	}); err != nil {
+		t.Fatalf("UntagResource: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &cloudfront.ListTagsForResourceInput{Resource: arn})
+	if err != nil {
+		t.Fatalf("ListTagsForResource: %v", err)
+	}
+
+	if len(tags.Tags.Items) != 1 || aws.ToString(tags.Tags.Items[0].Key) != "env" || aws.ToString(tags.Tags.Items[0].Value) != "test" {
+		t.Errorf("tags = %+v", tags.Tags.Items)
+	}
 }
 
 func TestCloudFrontFunctions_DescribeFunction(t *testing.T) {
@@ -75,15 +123,7 @@ func TestCloudFrontFunctions_DescribeFunction(t *testing.T) {
 	ctx := t.Context()
 	name := "kumo-describe-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
-
-	if _, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	}); err != nil {
-		t.Fatal(err)
-	}
+	created := createFunction(t, client, name, minimalFunctionSource)
 
 	described, err := client.DescribeFunction(ctx, &cloudfront.DescribeFunctionInput{
 		Name: aws.String(name),
@@ -92,35 +132,36 @@ func TestCloudFrontFunctions_DescribeFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields(
-		"ETag",
-		"FunctionMetadata",
-		"ResultMetadata",
-	)).Assert(t.Name(), described)
+	if aws.ToString(described.ETag) != aws.ToString(created.ETag) {
+		t.Errorf("DescribeFunction ETag = %q, want the CreateFunction ETag %q", aws.ToString(described.ETag), aws.ToString(created.ETag))
+	}
+
+	golden.New(t, functionGoldenIgnores).Assert(t.Name(), described)
+
+	_, err = client.DescribeFunction(ctx, &cloudfront.DescribeFunctionInput{
+		Name:  aws.String(name),
+		Stage: types.FunctionStageLive,
+	})
+	assertCloudFrontAPIError(t, err, "NoSuchFunctionExists", http.StatusNotFound)
 }
 
 func TestCloudFrontFunctions_GetFunction(t *testing.T) {
 	t.Parallel()
 
 	client := newCloudFrontClient(t)
-	ctx := t.Context()
 	name := "kumo-get-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
+	createFunction(t, client, name, minimalFunctionSource)
 
-	if _, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := client.GetFunction(ctx, &cloudfront.GetFunctionInput{
+	got, err := client.GetFunction(t.Context(), &cloudfront.GetFunctionInput{
 		Name: aws.String(name),
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if string(got.FunctionCode) != minimalFunctionSource {
+		t.Errorf("FunctionCode = %q, want %q", got.FunctionCode, minimalFunctionSource)
 	}
 
 	golden.New(t, golden.WithIgnoreFields(
@@ -133,28 +174,27 @@ func TestCloudFrontFunctions_ListFunctions(t *testing.T) {
 	t.Parallel()
 
 	client := newCloudFrontClient(t)
-	ctx := t.Context()
 	name := "kumo-list-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
+	createFunction(t, client, name, minimalFunctionSource)
 
-	if _, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	listed, err := client.ListFunctions(ctx, &cloudfront.ListFunctionsInput{
+	listed, err := client.ListFunctions(t.Context(), &cloudfront.ListFunctionsInput{
 		Stage: types.FunctionStageDevelopment,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if listed.FunctionList == nil || len(listed.FunctionList.Items) == 0 {
-		t.Fatalf("ListFunctions returned no items")
+	found := false
+
+	for _, item := range listed.FunctionList.Items {
+		if aws.ToString(item.Name) == name {
+			found = true
+		}
+	}
+
+	if !found {
+		t.Fatalf("ListFunctions did not return %s", name)
 	}
 }
 
@@ -165,16 +205,7 @@ func TestCloudFrontFunctions_UpdateFunction(t *testing.T) {
 	ctx := t.Context()
 	name := "kumo-update-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
-
-	created, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	created := createFunction(t, client, name, minimalFunctionSource)
 
 	updatedConfig := functionConfig()
 	updatedConfig.Comment = aws.String("kumo integration test (updated)")
@@ -182,18 +213,27 @@ func TestCloudFrontFunctions_UpdateFunction(t *testing.T) {
 	result, err := client.UpdateFunction(ctx, &cloudfront.UpdateFunctionInput{
 		Name:           aws.String(name),
 		IfMatch:        created.ETag,
-		FunctionCode:   encodedFunctionCode(),
+		FunctionCode:   functionCode(`function handler(event) { return event.response; }`),
 		FunctionConfig: updatedConfig,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields(
-		"ETag",
-		"FunctionMetadata",
-		"ResultMetadata",
-	)).Assert(t.Name(), result)
+	// The SDK reads UpdateFunction's ETag from the ETtag header.
+	if aws.ToString(result.ETag) == "" || aws.ToString(result.ETag) == aws.ToString(created.ETag) {
+		t.Errorf("UpdateFunction ETag = %q, want a new ETag", aws.ToString(result.ETag))
+	}
+
+	golden.New(t, functionGoldenIgnores).Assert(t.Name(), result)
+
+	_, err = client.UpdateFunction(ctx, &cloudfront.UpdateFunctionInput{
+		Name:           aws.String(name),
+		IfMatch:        created.ETag,
+		FunctionCode:   functionCode(minimalFunctionSource),
+		FunctionConfig: updatedConfig,
+	})
+	assertCloudFrontAPIError(t, err, "PreconditionFailed", http.StatusPreconditionFailed)
 }
 
 func TestCloudFrontFunctions_PublishFunction(t *testing.T) {
@@ -203,16 +243,7 @@ func TestCloudFrontFunctions_PublishFunction(t *testing.T) {
 	ctx := t.Context()
 	name := "kumo-publish-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
-
-	created, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	created := createFunction(t, client, name, minimalFunctionSource)
 
 	result, err := client.PublishFunction(ctx, &cloudfront.PublishFunctionInput{
 		Name:    aws.String(name),
@@ -222,10 +253,20 @@ func TestCloudFrontFunctions_PublishFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields(
-		"FunctionSummary",
-		"ResultMetadata",
-	)).Assert(t.Name(), result)
+	golden.New(t, functionGoldenIgnores).Assert(t.Name(), result)
+
+	// Publishing leaves the DEVELOPMENT ETag as it was and gives LIVE the
+	// same ETag.
+	for _, stage := range []types.FunctionStage{types.FunctionStageDevelopment, types.FunctionStageLive} {
+		described, err := client.DescribeFunction(ctx, &cloudfront.DescribeFunctionInput{Name: aws.String(name), Stage: stage})
+		if err != nil {
+			t.Fatalf("DescribeFunction(%s): %v", stage, err)
+		}
+
+		if aws.ToString(described.ETag) != aws.ToString(created.ETag) {
+			t.Errorf("%s ETag = %q, want %q", stage, aws.ToString(described.ETag), aws.ToString(created.ETag))
+		}
+	}
 }
 
 func TestCloudFrontFunctions_TestFunction(t *testing.T) {
@@ -235,32 +276,45 @@ func TestCloudFrontFunctions_TestFunction(t *testing.T) {
 	ctx := t.Context()
 	name := "kumo-test-fn"
 
-	t.Cleanup(func() { cleanupFunction(t, client, name) })
+	created := createFunction(t, client, name, `function handler(event) {
+	console.log("uri " + event.request.uri);
+	event.request.headers["x-kumo"] = { value: "1" };
+	return event.request;
+}`)
 
-	created, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
-		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
-		FunctionConfig: functionConfig(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	eventObject := base64.StdEncoding.EncodeToString([]byte(`{"version":"1.0","context":{"distributionId":"E1"},"viewer":{"ip":"1.2.3.4"},"request":{"uri":"/index.html","method":"GET","headers":{},"cookies":{},"querystring":{}}}`))
+	eventObject := []byte(`{"version":"1.0","context":{"distributionId":"E1"},"viewer":{"ip":"1.2.3.4"},"request":{"uri":"/index.html","method":"GET","headers":{},"cookies":{},"querystring":{}}}`)
 
 	result, err := client.TestFunction(ctx, &cloudfront.TestFunctionInput{
 		Name:        aws.String(name),
 		IfMatch:     created.ETag,
-		EventObject: []byte(eventObject),
+		EventObject: eventObject,
 		Stage:       types.FunctionStageDevelopment,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if result.TestResult == nil || result.TestResult.ComputeUtilization == nil {
-		t.Fatalf("TestFunction did not return TestResult.ComputeUtilization: %#v", result.TestResult)
+	tr := result.TestResult
+	if aws.ToString(tr.FunctionErrorMessage) != "" {
+		t.Fatalf("FunctionErrorMessage = %q", aws.ToString(tr.FunctionErrorMessage))
 	}
+
+	if out := aws.ToString(tr.FunctionOutput); !strings.Contains(out, `"x-kumo":{"value":"1"}`) || !strings.Contains(out, `"/index.html"`) {
+		t.Errorf("FunctionOutput = %s", out)
+	}
+
+	if len(tr.FunctionExecutionLogs) != 1 || tr.FunctionExecutionLogs[0] != "uri /index.html" {
+		t.Errorf("FunctionExecutionLogs = %q", tr.FunctionExecutionLogs)
+	}
+
+	golden.New(t, functionGoldenIgnores).Assert(t.Name(), result)
+
+	_, err = client.TestFunction(ctx, &cloudfront.TestFunctionInput{
+		Name:        aws.String(name),
+		IfMatch:     aws.String("Estale"),
+		EventObject: eventObject,
+	})
+	assertCloudFrontAPIError(t, err, "InvalidIfMatchVersion", http.StatusBadRequest)
 }
 
 func TestCloudFrontFunctions_DeleteFunction(t *testing.T) {
@@ -272,7 +326,7 @@ func TestCloudFrontFunctions_DeleteFunction(t *testing.T) {
 
 	created, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
 		Name:           aws.String(name),
-		FunctionCode:   encodedFunctionCode(),
+		FunctionCode:   functionCode(minimalFunctionSource),
 		FunctionConfig: functionConfig(),
 	})
 	if err != nil {
@@ -286,9 +340,8 @@ func TestCloudFrontFunctions_DeleteFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := client.DescribeFunction(ctx, &cloudfront.DescribeFunctionInput{
+	_, err = client.DescribeFunction(ctx, &cloudfront.DescribeFunctionInput{
 		Name: aws.String(name),
-	}); err == nil {
-		t.Fatalf("expected DescribeFunction to fail after delete")
-	}
+	})
+	assertCloudFrontAPIError(t, err, "NoSuchFunctionExists", http.StatusNotFound)
 }

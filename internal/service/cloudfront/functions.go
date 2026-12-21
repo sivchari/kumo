@@ -2,31 +2,10 @@ package cloudfront
 
 import (
 	"encoding/xml"
+	"maps"
+	"slices"
 	"time"
 )
-
-// Function is the in-memory representation of a CloudFront Function. A
-// function exists in two parallel stages — DEVELOPMENT (the most recent
-// edit) and LIVE (the published copy that real CloudFront would route
-// traffic through). PublishFunction promotes DEVELOPMENT to LIVE.
-type Function struct {
-	Name             string
-	Runtime          string // cloudfront-js-1.0 | cloudfront-js-2.0
-	Comment          string
-	CreatedTime      time.Time
-	LastModifiedTime time.Time
-
-	// Code holds the function source per stage. The DEVELOPMENT entry is
-	// always present after Create / Update; the LIVE entry only after
-	// PublishFunction. Real CloudFront returns the bytes verbatim
-	// (decoded from base64); kumo stores the decoded form.
-	Code map[string][]byte
-
-	// ETag is the opaque version identifier the API surfaces in
-	// response headers and requires on Update / Delete / Publish via
-	// If-Match. kumo regenerates it on every mutation.
-	ETag string
-}
 
 // FunctionStageDevelopment / FunctionStageLive are the two stages real
 // CloudFront exposes. ListFunctions / GetFunction / DescribeFunction /
@@ -36,21 +15,92 @@ const (
 	FunctionStageLive        = "LIVE"
 )
 
-// xmlCreateFunctionRequest is the request body shape for both
-// CreateFunction (POST /function) and UpdateFunction (PUT /function/{Name}).
+const (
+	functionRuntimeJS1 = "cloudfront-js-1.0"
+	functionRuntimeJS2 = "cloudfront-js-2.0"
+)
+
+// A function is UNPUBLISHED until it has a LIVE stage, UNASSOCIATED while
+// no cache behavior runs it, and DEPLOYED once one does. Like distributions,
+// kumo reports the settled status right away.
+const (
+	functionStatusUnpublished  = "UNPUBLISHED"
+	functionStatusUnassociated = "UNASSOCIATED"
+	functionStatusDeployed     = "DEPLOYED"
+)
+
+const (
+	errNoSuchFunctionExists      = "NoSuchFunctionExists"
+	errFunctionAlreadyExists     = "FunctionAlreadyExists"
+	errFunctionInUse             = "FunctionInUse"
+	errFunctionSizeLimitExceeded = "FunctionSizeLimitExceeded"
+)
+
+// Function is the in-memory representation of a CloudFront Function. A
+// function exists in two parallel stages — DEVELOPMENT (the most recent
+// edit, always present) and LIVE (the copy PublishFunction made, which cache
+// behaviors run).
+type Function struct {
+	Name        string                      `json:"name"`
+	ARN         string                      `json:"arn"`
+	CreatedTime time.Time                   `json:"createdTime"`
+	Stages      map[string]*FunctionVersion `json:"stages"`
+	Tags        map[string]string           `json:"tags,omitempty"`
+
+	// Status is derived from the stages and the cache behaviors when the
+	// function is read; it is not stored.
+	Status string `json:"-"`
+}
+
+// FunctionVersion is a function at one stage. Real CloudFront takes the
+// FunctionCode bytes verbatim (decoded from base64); kumo stores the
+// decoded form.
+type FunctionVersion struct {
+	Runtime          string    `json:"runtime"`
+	Comment          string    `json:"comment"`
+	Code             []byte    `json:"code"`
+	ETag             string    `json:"etag"`
+	LastModifiedTime time.Time `json:"lastModifiedTime"`
+}
+
+// FunctionSource is what CreateFunction and UpdateFunction write to the
+// DEVELOPMENT stage.
+type FunctionSource struct {
+	Runtime string
+	Comment string
+	Code    []byte
+}
+
+func (f *Function) clone() *Function {
+	out := *f
+
+	out.Stages = make(map[string]*FunctionVersion, len(f.Stages))
+
+	for stage, v := range f.Stages {
+		cp := *v
+		cp.Code = slices.Clone(v.Code)
+		out.Stages[stage] = &cp
+	}
+
+	out.Tags = maps.Clone(f.Tags)
+
+	return &out
+}
+
+// xmlCreateFunctionRequest is the request body shape for CreateFunction
+// (POST /function).
 type xmlCreateFunctionRequest struct {
 	XMLName        xml.Name          `xml:"CreateFunctionRequest"`
 	Name           string            `xml:"Name"`
 	FunctionConfig xmlFunctionConfig `xml:"FunctionConfig"`
 	FunctionCode   string            `xml:"FunctionCode"`
+	Tags           *TagsXML          `xml:"Tags"`
 }
 
-// xmlUpdateFunctionRequest is shape-equal but the wrapping element
-// differs ("UpdateFunctionRequest"); a separate type keeps the XML
-// element name correct for unmarshalling.
+// xmlUpdateFunctionRequest is the request body for UpdateFunction
+// (PUT /function/{Name}); the name travels in the path.
 type xmlUpdateFunctionRequest struct {
 	XMLName        xml.Name          `xml:"UpdateFunctionRequest"`
-	Name           string            `xml:"Name"`
 	FunctionConfig xmlFunctionConfig `xml:"FunctionConfig"`
 	FunctionCode   string            `xml:"FunctionCode"`
 }
@@ -61,8 +111,7 @@ type xmlFunctionConfig struct {
 }
 
 // xmlFunctionSummary is the AWS wire shape for a function. It is
-// returned from Create / Describe / List / Update / Publish — the four
-// endpoints all share this shape.
+// returned from Create / Describe / List / Update / Publish / Test.
 type xmlFunctionSummary struct {
 	XMLName          xml.Name            `xml:"FunctionSummary"`
 	Xmlns            string              `xml:"xmlns,attr,omitempty"`
@@ -95,7 +144,6 @@ type xmlListFunctionsResult struct {
 // the function at the edge); Stage is the stage to run against.
 type xmlTestFunctionRequest struct {
 	XMLName     xml.Name `xml:"TestFunctionRequest"`
-	IfMatch     string   `xml:"-"`
 	Stage       string   `xml:"Stage"`
 	EventObject string   `xml:"EventObject"`
 }
@@ -110,6 +158,8 @@ type xmlTestResult struct {
 	FunctionOutput        string             `xml:"FunctionOutput,omitempty"`
 }
 
+// xmlFunctionLogList is FunctionExecutionLogs, a plain list of strings
+// whose elements are named member.
 type xmlFunctionLogList struct {
-	Items []string `xml:"Items>member"`
+	Items []string `xml:"member"`
 }

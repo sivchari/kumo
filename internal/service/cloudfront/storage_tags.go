@@ -6,39 +6,37 @@ import (
 	"maps"
 )
 
-// TagResource adds or overwrites tags on the distribution identified by arn.
+// TagResource adds or overwrites tags on the distribution or function
+// identified by arn.
 func (s *MemoryStorage) TagResource(_ context.Context, arn string, tags map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	dist, err := s.distributionByARNLocked(arn)
+	current, err := s.resourceTagsByARNLocked(arn, true)
 	if err != nil {
 		return err
 	}
 
-	if dist.Tags == nil {
-		dist.Tags = make(map[string]string, len(tags))
-	}
-
-	maps.Copy(dist.Tags, tags)
+	maps.Copy(current, tags)
 
 	s.saveLocked()
 
 	return nil
 }
 
-// UntagResource removes the given tag keys from the distribution identified by arn.
+// UntagResource removes the given tag keys from the distribution or
+// function identified by arn.
 func (s *MemoryStorage) UntagResource(_ context.Context, arn string, keys []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	dist, err := s.distributionByARNLocked(arn)
+	current, err := s.resourceTagsByARNLocked(arn, false)
 	if err != nil {
 		return err
 	}
 
 	for _, k := range keys {
-		delete(dist.Tags, k)
+		delete(current, k)
 	}
 
 	s.saveLocked()
@@ -46,25 +44,42 @@ func (s *MemoryStorage) UntagResource(_ context.Context, arn string, keys []stri
 	return nil
 }
 
-// ListTagsForResource returns a copy of the tags on the distribution identified by arn.
+// ListTagsForResource returns a copy of the tags on the distribution or
+// function identified by arn.
 func (s *MemoryStorage) ListTagsForResource(_ context.Context, arn string) (map[string]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	dist, err := s.distributionByARNLocked(arn)
+	current, err := s.resourceTagsByARNLocked(arn, false)
 	if err != nil {
 		return nil, err
 	}
 
-	return maps.Clone(dist.Tags), nil
+	return maps.Clone(current), nil
 }
 
-// distributionByARNLocked finds the distribution with the given ARN. The
-// caller must hold s.mu.
-func (s *MemoryStorage) distributionByARNLocked(arn string) (*Distribution, error) {
+// resourceTagsByARNLocked returns the tag map of the distribution or
+// function with the given ARN. With create, a resource without tags gets an
+// empty map first, so the caller must hold the write lock; otherwise the
+// map may be nil and the read lock is enough.
+func (s *MemoryStorage) resourceTagsByARNLocked(arn string, create bool) (map[string]string, error) {
 	for _, d := range s.Distributions {
 		if d.ARN == arn {
-			return d, nil
+			if d.Tags == nil && create {
+				d.Tags = make(map[string]string)
+			}
+
+			return d.Tags, nil
+		}
+	}
+
+	for _, fn := range s.Functions {
+		if fn.ARN == arn {
+			if fn.Tags == nil && create {
+				fn.Tags = make(map[string]string)
+			}
+
+			return fn.Tags, nil
 		}
 	}
 

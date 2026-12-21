@@ -1,5 +1,5 @@
 {
-  "ETag": "Ea2e334eb7c2a51",
+  "ETag": "E4e0ad261-c49d-4229-a5dd-a1ab3429",
   "FunctionSummary": {
     "FunctionConfig": {
       "Comment": "kumo integration test",
@@ -7,9 +7,9 @@
       "KeyValueStoreAssociations": null
     },
     "FunctionMetadata": {
-      "FunctionARN": "arn:aws:cloudfront::123456789012:function/kumo-describe-fn",
-      "LastModifiedTime": "2026-07-03T13:56:45.297Z",
-      "CreatedTime": "2026-07-03T13:56:45.297Z",
+      "FunctionARN": "arn:aws:cloudfront::000000000000:function/kumo-describe-fn",
+      "LastModifiedTime": "2026-12-21T15:04:26.816Z",
+      "CreatedTime": "2026-12-21T15:04:26.816Z",
       "Stage": "DEVELOPMENT"
     },
     "Name": "kumo-describe-fn",

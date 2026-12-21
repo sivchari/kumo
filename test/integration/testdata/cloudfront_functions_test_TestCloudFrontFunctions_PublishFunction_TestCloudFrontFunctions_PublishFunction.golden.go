@@ -6,9 +6,9 @@
       "KeyValueStoreAssociations": null
     },
     "FunctionMetadata": {
-      "FunctionARN": "arn:aws:cloudfront::123456789012:function/kumo-publish-fn",
-      "LastModifiedTime": "2026-07-03T13:56:45.297Z",
-      "CreatedTime": "2026-07-03T13:56:45.296Z",
+      "FunctionARN": "arn:aws:cloudfront::000000000000:function/kumo-publish-fn",
+      "LastModifiedTime": "2026-12-21T15:04:26.819Z",
+      "CreatedTime": "2026-12-21T15:04:26.818Z",
       "Stage": "LIVE"
     },
     "Name": "kumo-publish-fn",

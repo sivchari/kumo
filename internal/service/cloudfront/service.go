@@ -62,17 +62,8 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("POST", "/2020-05-31/tagging", s.tagging)
 	r.Handle("GET", "/2020-05-31/tagging", s.ListTagsForResource)
 
-	// CloudFront Functions operations. CreateFunction / ListFunctions
-	// share the /function path with method-based dispatch; the rest are
-	// keyed by Name with optional /describe / /publish / /test suffixes.
-	r.Handle("POST", "/2020-05-31/function", s.CreateFunction)
-	r.Handle("GET", "/2020-05-31/function", s.ListFunctions)
-	r.Handle("GET", "/2020-05-31/function/{Name}", s.GetFunction)
-	r.Handle("GET", "/2020-05-31/function/{Name}/describe", s.DescribeFunction)
-	r.Handle("PUT", "/2020-05-31/function/{Name}", s.UpdateFunction)
-	r.Handle("POST", "/2020-05-31/function/{Name}/publish", s.PublishFunction)
-	r.Handle("POST", "/2020-05-31/function/{Name}/test", s.TestFunction)
-	r.Handle("DELETE", "/2020-05-31/function/{Name}", s.DeleteFunction)
+	// CloudFront Functions — JavaScript run by cache behaviors at the edge.
+	s.registerFunctionRoutes(r)
 
 	// PublicKey + KeyGroup — building blocks for signed URL / signed cookie verification.
 	r.Handle("POST", "/2020-05-31/public-key", s.CreatePublicKey)
