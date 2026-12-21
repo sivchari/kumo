@@ -44,7 +44,7 @@ func TestKMS_CreateAndDescribeKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
 
 	keyID := *createOutput.KeyMetadata.KeyId
 
@@ -56,7 +56,7 @@ func TestKMS_CreateAndDescribeKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_describe", describeOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_describe", describeOutput)
 }
 
 func TestKMS_ListKeys(t *testing.T) {
@@ -127,7 +127,7 @@ func TestKMS_EnableDisableKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_disabled", describeAfterDisable)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_disabled", describeAfterDisable)
 
 	// Enable key.
 	_, err = client.EnableKey(ctx, &kms.EnableKeyInput{
@@ -145,7 +145,7 @@ func TestKMS_EnableDisableKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_enabled", describeAfterEnable)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_enabled", describeAfterEnable)
 }
 
 func TestKMS_ScheduleKeyDeletion(t *testing.T) {
@@ -181,7 +181,7 @@ func TestKMS_ScheduleKeyDeletion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "DeletionDate")).Assert(t.Name()+"_describe", describeOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "DeletionDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_describe", describeOutput)
 }
 
 func TestKMS_EncryptDecrypt(t *testing.T) {
@@ -472,7 +472,7 @@ func TestKMS_SignVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
 
 	keyID := *createOutput.KeyMetadata.KeyId
 
@@ -539,7 +539,7 @@ func TestKMS_SignVerifyECC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
 
 	keyID := *createOutput.KeyMetadata.KeyId
 
@@ -1083,7 +1083,7 @@ func TestKMS_UpdateKeyDescription(t *testing.T) {
 	ctx := t.Context()
 
 	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Before update")})
-	ignore := golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")
+	ignore := golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")
 
 	updateOut, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
 		KeyId:       aws.String(keyID),
@@ -1619,7 +1619,7 @@ func TestKMS_MultiRegionKey(t *testing.T) {
 		t.Errorf("PrimaryKey.Arn = %q, want the key ARN %q", got, want)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
 
 	describeOutput, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
 		KeyId: aws.String(keyID),
@@ -1628,7 +1628,7 @@ func TestKMS_MultiRegionKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate")).Assert(t.Name()+"_describe", describeOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_describe", describeOutput)
 
 	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("multi-Region")})
 	if err != nil {
