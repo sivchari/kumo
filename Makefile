@@ -30,7 +30,7 @@ test-integration:
 	go test -C test -v -tags=integration ./integration
 
 test-terraform:
-	go test -C test -v -race -tags=integration -parallel 4 ./integration/terraform/...
+	go test -C test -v -race -tags=integration -parallel 4 -timeout 30m ./integration/terraform/...
 
 test-fuzz:
 	@grep -rl '^func Fuzz' internal/ | xargs -I{} dirname {} | sort -u | while read pkg; do \
