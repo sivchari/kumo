@@ -1,0 +1,7 @@
+{
+  "ImportToken": "0j7ijOx+g62hkeJo+PVu7O/6CspKLPr3FoPVwxpYoAdZCgwIoIVRXpg4Kao+M7jI",
+  "KeyId": "arn:aws:kms:us-east-1:000000000000:key/c735a43a-d70e-44dc-8a95-a44332bf49f4",
+  "ParametersValidTo": "2026-12-22T07:03:45Z",
+  "PublicKey": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAz2Lo67mJf7odrbyfP/ahiJC+dI9ImRc3LQQzxXNOHKoxMCLh+rt1/uB+24qcpSeGfrpwxKWCYDsrHKhkG3xRsIimZscFJBPQs7BAIgl3zVEb5ETnFsyQT2+CyFo47obLa7LP7jkBnATKYnZ8BMWGYDFMq2YuPDamjHZFOJ5WF6/3x0/4/teBgRDGEMOnki1i1+zW7OVU00z1lG15lRy/X4clHGth0xL1476kr5DE3rBBOplDF6S1dbDXeShw31trOqO9Q/0ml2VGmvF4IgTYynpeu79kSdGZqe11NMYkkIZCEmLbcPEgVTIxk0mIZRF8TljqEgl/tY3vSnlJNK/YJQIDAQAB",
+  "ResultMetadata": {}
+}
