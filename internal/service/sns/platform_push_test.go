@@ -7,7 +7,11 @@ import (
 	"testing"
 )
 
-const testPushCredential = "test-secret-credential"
+const (
+	testPushCredential = "test-secret-credential"
+	testTeamID         = "TEAM"
+	testChannelID      = "channel-1"
+)
 
 func gcmApplication(t *testing.T, store *MemoryStorage, name string) *PlatformApplication {
 	t.Helper()
@@ -28,7 +32,7 @@ func TestPlatformApplication_PublicAttributesHideTheCredential(t *testing.T) {
 	application, err := store.CreatePlatformApplication(t.Context(), "app", platformAPNS, map[string]string{
 		attrPlatformCredential:    testPushCredential,
 		attrPlatformPrincipal:     "principal",
-		attrApplePlatformTeamID:   "TEAM",
+		attrApplePlatformTeamID:   testTeamID,
 		attrApplePlatformBundleID: "bundle",
 	})
 	if err != nil {
@@ -36,7 +40,7 @@ func TestPlatformApplication_PublicAttributesHideTheCredential(t *testing.T) {
 	}
 
 	got := application.publicAttributes()
-	want := map[string]string{attrApplePlatformTeamID: "TEAM", attrApplePlatformBundleID: "bundle"}
+	want := map[string]string{attrApplePlatformTeamID: testTeamID, attrApplePlatformBundleID: "bundle"}
 
 	if !maps.Equal(got, want) {
 		t.Errorf("publicAttributes() = %v, want %v", got, want)
@@ -212,6 +216,104 @@ func TestPlatformEndpoint_DisabledEndpointRefusesPublish(t *testing.T) {
 
 	// The message is validated before the endpoint is looked at.
 	_, err = store.PublishMessage(t.Context(), endpoint.ARN, &PublishBatchEntry{Message: ""})
+	expectTopicErrorCode(t, err, errInvalidParameter)
+}
+
+func TestPlatformApplication_PlatformRules(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		platform       string
+		needsPrincipal bool
+		apple          bool
+	}{
+		{platformADM, true, false},
+		{platformAPNS, true, true},
+		{platformAPNSSandbox, true, true},
+		{platformAPNSVoIP, true, true},
+		{platformAPNSVoIPSandbox, true, true},
+		{platformMacOS, true, true},
+		{platformMacOSSandbox, true, true},
+		{platformBaidu, true, false},
+		{platformWNS, true, false},
+		{platformGCM, false, false},
+		{platformMPNS, false, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.platform, func(t *testing.T) {
+			t.Parallel()
+
+			store := NewMemoryStorage("")
+
+			credentialOnly := map[string]string{attrPlatformCredential: testPushCredential}
+
+			_, err := store.CreatePlatformApplication(t.Context(), "app", tt.platform, credentialOnly)
+			if tt.needsPrincipal {
+				expectTopicErrorCode(t, err, errInvalidParameter)
+			} else if err != nil {
+				t.Errorf("credential alone: %v", err)
+			}
+
+			withTeam := map[string]string{
+				attrPlatformCredential:  testPushCredential,
+				attrPlatformPrincipal:   "principal",
+				attrApplePlatformTeamID: testTeamID,
+			}
+
+			_, err = store.CreatePlatformApplication(t.Context(), "app-team", tt.platform, withTeam)
+			if tt.apple && err != nil {
+				t.Errorf("ApplePlatformTeamID on an Apple platform: %v", err)
+			}
+
+			if !tt.apple {
+				expectTopicErrorCode(t, err, errInvalidParameter)
+			}
+		})
+	}
+}
+
+func TestPlatformApplication_RefusesAnUnknownPlatform(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+
+	_, err := store.CreatePlatformApplication(t.Context(), "app", "SMOKE_SIGNAL", map[string]string{attrPlatformCredential: testPushCredential})
+	expectTopicErrorCode(t, err, errInvalidParameter)
+}
+
+func TestPlatformEndpoint_BaiduNeedsChannelAndUser(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+
+	application, err := store.CreatePlatformApplication(t.Context(), "baidu", platformBaidu, map[string]string{
+		attrPlatformCredential: testPushCredential,
+		attrPlatformPrincipal:  "api-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = store.CreatePlatformEndpoint(t.Context(), application.ARN, testChannelID, nil)
+	expectTopicErrorCode(t, err, errInvalidParameter)
+
+	_, err = store.CreatePlatformEndpoint(t.Context(), application.ARN, "other", map[string]string{attrEndpointChannelID: testChannelID, attrEndpointUserID: "user-1"})
+	expectTopicErrorCode(t, err, errInvalidParameter)
+
+	attrs := map[string]string{attrEndpointChannelID: testChannelID, attrEndpointUserID: "user-1"}
+
+	first, err := store.CreatePlatformEndpoint(t.Context(), application.ARN, testChannelID, attrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := store.CreatePlatformEndpoint(t.Context(), application.ARN, testChannelID, attrs)
+	if err != nil || again.ARN != first.ARN {
+		t.Errorf("idempotent create = %v, %v; want %s", again, err, first.ARN)
+	}
+
+	_, err = store.CreatePlatformEndpoint(t.Context(), application.ARN, testChannelID, map[string]string{attrEndpointChannelID: testChannelID, attrEndpointUserID: "user-2"})
 	expectTopicErrorCode(t, err, errInvalidParameter)
 }
 

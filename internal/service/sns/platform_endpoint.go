@@ -20,6 +20,10 @@ const (
 	attrEndpointEnabled        = "Enabled"
 	attrEndpointCustomUserData = "CustomUserData"
 
+	// ChannelId and UserId are the attributes of a Baidu endpoint.
+	attrEndpointChannelID = "ChannelId"
+	attrEndpointUserID    = "UserId"
+
 	attrValueFalse = "false"
 
 	// maxCustomUserDataBytes is the size CustomUserData must stay under: 2 KB.
@@ -43,6 +47,14 @@ func isEndpointARN(arn string) bool {
 	}
 
 	return parts[1] != "" && parts[2] != "" && parts[3] != ""
+}
+
+// platformOfEndpointARN returns the platform segment of an endpoint ARN.
+func platformOfEndpointARN(arn string) string {
+	resource, _ := snsResource(arn)
+	parts := strings.Split(resource, "/")
+
+	return parts[1]
 }
 
 // endpointARN builds the ARN of a new endpoint of the application.
@@ -74,8 +86,10 @@ func (e *PlatformEndpoint) publicAttributes() map[string]string {
 		attrEndpointEnabled: strconvBool(e.enabled()),
 	}
 
-	if data := e.Attributes[attrEndpointCustomUserData]; data != "" {
-		attrs[attrEndpointCustomUserData] = data
+	for _, name := range []string{attrEndpointCustomUserData, attrEndpointChannelID, attrEndpointUserID} {
+		if value := e.Attributes[name]; value != "" {
+			attrs[name] = value
+		}
 	}
 
 	return attrs
@@ -91,8 +105,9 @@ func strconvBool(v bool) string {
 }
 
 // normalizeEndpointAttributes checks the attributes of an endpoint and returns
-// them in the form they are stored: Enabled in lowercase.
-func normalizeEndpointAttributes(attrs map[string]string) (map[string]string, *TopicError) {
+// them in the form they are stored: Enabled in lowercase. ChannelId and UserId
+// belong to Baidu endpoints only.
+func normalizeEndpointAttributes(platform string, attrs map[string]string) (map[string]string, *TopicError) {
 	normalized := make(map[string]string, len(attrs))
 
 	for _, name := range slices.Sorted(maps.Keys(attrs)) {
@@ -109,6 +124,14 @@ func normalizeEndpointAttributes(attrs map[string]string) (map[string]string, *T
 				return nil, invalidParameter("Attributes Reason: Invalid value for attribute: %s", name)
 			}
 		case attrEndpointToken:
+			if value == "" {
+				return nil, invalidParameter("Attributes Reason: %s must not be empty", name)
+			}
+		case attrEndpointChannelID, attrEndpointUserID:
+			if platform != platformBaidu {
+				return nil, invalidParameter("Attributes Reason: Invalid attribute name: %s", name)
+			}
+
 			if value == "" {
 				return nil, invalidParameter("Attributes Reason: %s must not be empty", name)
 			}
@@ -136,7 +159,25 @@ func normalizeToken(platform, token string) string {
 // alike, with an absent Enabled meaning true.
 func sameEndpointSettings(a, b map[string]string) bool {
 	return a[attrEndpointCustomUserData] == b[attrEndpointCustomUserData] &&
+		a[attrEndpointChannelID] == b[attrEndpointChannelID] &&
+		a[attrEndpointUserID] == b[attrEndpointUserID] &&
 		(a[attrEndpointEnabled] != attrValueFalse) == (b[attrEndpointEnabled] != attrValueFalse)
+}
+
+// validateBaiduEndpoint checks what a Baidu endpoint needs on top of the rest:
+// ChannelId and UserId, and a token that holds the ChannelId.
+func validateBaiduEndpoint(token string, attrs map[string]string) *TopicError {
+	for _, name := range []string{attrEndpointChannelID, attrEndpointUserID} {
+		if attrs[name] == "" {
+			return invalidParameter("Attributes Reason: %s is required for a Baidu endpoint", name)
+		}
+	}
+
+	if !strings.Contains(token, attrs[attrEndpointChannelID]) {
+		return invalidParameter("Token Reason: The token of a Baidu endpoint must contain the %s", attrEndpointChannelID)
+	}
+
+	return nil
 }
 
 // endpointWithTokenLocked returns the endpoint of the application that holds
@@ -165,7 +206,9 @@ func (m *MemoryStorage) CreatePlatformEndpoint(_ context.Context, applicationARN
 		return nil, invalidParameter("Token Reason: Token must not be empty")
 	}
 
-	attrs, fault := normalizeEndpointAttributes(attributes)
+	platform := platformOfApplicationARN(applicationARN)
+
+	attrs, fault := normalizeEndpointAttributes(platform, attributes)
 	if fault != nil {
 		return nil, fault
 	}
@@ -179,6 +222,12 @@ func (m *MemoryStorage) CreatePlatformEndpoint(_ context.Context, applicationARN
 	}
 
 	attrs[attrEndpointToken] = normalizeToken(application.Platform, token)
+
+	if application.Platform == platformBaidu {
+		if fault := validateBaiduEndpoint(attrs[attrEndpointToken], attrs); fault != nil {
+			return nil, fault
+		}
+	}
 
 	if existing := m.endpointWithTokenLocked(applicationARN, attrs[attrEndpointToken], ""); existing != nil {
 		if !sameEndpointSettings(existing.Attributes, attrs) {
@@ -254,7 +303,7 @@ func (m *MemoryStorage) SetEndpointAttributes(_ context.Context, endpointARN str
 		return invalidParameter("Attributes Reason: at least one attribute is required")
 	}
 
-	attrs, fault := normalizeEndpointAttributes(attributes)
+	attrs, fault := normalizeEndpointAttributes(platformOfEndpointARN(endpointARN), attributes)
 	if fault != nil {
 		return fault
 	}

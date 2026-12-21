@@ -19,10 +19,17 @@ import (
 // Mobile push platform applications.
 // See https://docs.aws.amazon.com/sns/latest/api/API_CreatePlatformApplication.html
 const (
-	platformADM         = "ADM"
-	platformAPNS        = "APNS"
-	platformAPNSSandbox = "APNS_SANDBOX"
-	platformGCM         = "GCM"
+	platformADM             = "ADM"
+	platformAPNS            = "APNS"
+	platformAPNSSandbox     = "APNS_SANDBOX"
+	platformAPNSVoIP        = "APNS_VOIP"
+	platformAPNSVoIPSandbox = "APNS_VOIP_SANDBOX"
+	platformMacOS           = "MACOS"
+	platformMacOSSandbox    = "MACOS_SANDBOX"
+	platformBaidu           = "BAIDU"
+	platformGCM             = "GCM"
+	platformMPNS            = "MPNS"
+	platformWNS             = "WNS"
 
 	attrPlatformCredential        = "PlatformCredential"
 	attrPlatformPrincipal         = "PlatformPrincipal"
@@ -69,23 +76,41 @@ func invalidParameter(format string, args ...any) *TopicError {
 }
 
 // isSupportedPlatform reports whether platform is one CreatePlatformApplication accepts.
+//
+// The CreatePlatformApplication reference lists ADM, APNS, APNS_SANDBOX and GCM
+// as the platforms and gives credentials for Baidu, MPNS and WNS; the Apple
+// VoIP and macOS variants are what the SNS console offers. kumo accepts all of
+// them, as refusing a platform SNS accepts is the worse divergence.
 func isSupportedPlatform(platform string) bool {
 	switch platform {
-	case platformADM, platformAPNS, platformAPNSSandbox, platformGCM:
+	case platformADM, platformBaidu, platformGCM, platformMPNS, platformWNS:
+		return true
+	default:
+		return isAPNSPlatform(platform)
+	}
+}
+
+// isAPNSPlatform reports whether platform is one of the Apple platforms: APNS
+// and its sandbox, VoIP and macOS variants.
+func isAPNSPlatform(platform string) bool {
+	switch platform {
+	case platformAPNS, platformAPNSSandbox, platformAPNSVoIP, platformAPNSVoIPSandbox, platformMacOS, platformMacOSSandbox:
 		return true
 	default:
 		return false
 	}
 }
 
-// isAPNSPlatform reports whether platform is one of the two Apple platforms.
-func isAPNSPlatform(platform string) bool {
-	return platform == platformAPNS || platform == platformAPNSSandbox
+// principalRequired reports whether a platform application of platform needs a
+// PlatformPrincipal. GCM has none, and an MPNS application may go without the
+// TLS certificate.
+func principalRequired(platform string) bool {
+	return platform != platformGCM && platform != platformMPNS
 }
 
 // validatePlatformApplicationAttributes checks the attributes of a platform
-// application. On creation the credential, and for every platform but GCM the
-// principal, must be given: GCM has none.
+// application. On creation the credential, and for every platform that has
+// one the principal, must be given.
 func validatePlatformApplicationAttributes(platform string, attrs map[string]string, creating bool) *TopicError {
 	for _, name := range slices.Sorted(maps.Keys(attrs)) {
 		if _, known := platformApplicationAttributes[name]; !known {
@@ -105,7 +130,7 @@ func validatePlatformApplicationAttributes(platform string, attrs map[string]str
 		return invalidParameter("Attributes Reason: %s is required", attrPlatformCredential)
 	}
 
-	if platform != platformGCM && attrs[attrPlatformPrincipal] == "" {
+	if principalRequired(platform) && attrs[attrPlatformPrincipal] == "" {
 		return invalidParameter("Attributes Reason: %s is required for platform %s", attrPlatformPrincipal, platform)
 	}
 
@@ -120,7 +145,7 @@ func validatePlatformApplicationAttribute(platform, name, value string) *TopicEr
 			return invalidParameter("Attributes Reason: %s must not be empty", name)
 		}
 	case attrPlatformPrincipal:
-		if value == "" && platform != platformGCM {
+		if value == "" && principalRequired(platform) {
 			return invalidParameter("Attributes Reason: %s must not be empty", name)
 		}
 	case attrApplePlatformTeamID, attrApplePlatformBundleID:

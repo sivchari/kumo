@@ -698,3 +698,132 @@ func TestSNS_SMSOptOut(t *testing.T) {
 
 	golden.New(t).Assert(t.Name()+"_refusals", refusals)
 }
+
+// TestSNS_PlatformApplicationPlatforms creates an application on every
+// platform beyond GCM, with the credentials its platform has.
+func TestSNS_PlatformApplicationPlatforms(t *testing.T) {
+	client := newSNSClient(t)
+
+	withPrincipal := map[string]string{"PlatformCredential": pushCredential, "PlatformPrincipal": "principal"}
+	credentialOnly := map[string]string{"PlatformCredential": pushCredential}
+
+	platforms := map[string]map[string]string{
+		"ADM":               withPrincipal,
+		"APNS":              withPrincipal,
+		"APNS_SANDBOX":      withPrincipal,
+		"APNS_VOIP":         withPrincipal,
+		"APNS_VOIP_SANDBOX": withPrincipal,
+		"MACOS":             withPrincipal,
+		"MACOS_SANDBOX":     withPrincipal,
+		"BAIDU":             withPrincipal,
+		"WNS":               withPrincipal,
+		"MPNS":              credentialOnly,
+	}
+
+	arns := make(map[string]string, len(platforms))
+
+	for platform, attrs := range platforms {
+		arn := createSNSTestPlatformApplication(t, client, "test-platform-kinds-"+strings.ToLower(platform), platform, attrs)
+		arns[platform] = aws.ToString(arn)
+	}
+
+	golden.New(t).Assert(t.Name()+"_arns", arns)
+
+	// Every Apple platform takes the token-based attributes.
+	tokenBased := map[string]string{
+		"PlatformCredential":  pushCredential,
+		"PlatformPrincipal":   "signing-key-id",
+		"ApplePlatformTeamID": "TEAM",
+	}
+
+	for _, platform := range []string{"APNS_VOIP", "MACOS_SANDBOX"} {
+		arn := createSNSTestPlatformApplication(t, client, "test-platform-kinds-token-"+strings.ToLower(platform), platform, tokenBased)
+
+		got, err := client.GetPlatformApplicationAttributes(t.Context(), &sns.GetPlatformApplicationAttributesInput{PlatformApplicationArn: arn})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_token_"+strings.ToLower(platform), got)
+	}
+
+	refusals := make(map[string]snsError)
+
+	for name, in := range map[string]*sns.CreatePlatformApplicationInput{
+		"baidu_missing_principal": {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("BAIDU"), Attributes: credentialOnly},
+		"wns_missing_principal":   {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("WNS"), Attributes: credentialOnly},
+		"voip_missing_principal":  {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("APNS_VOIP"), Attributes: credentialOnly},
+		"apple_key_on_wns": {
+			Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("WNS"),
+			Attributes: map[string]string{"PlatformCredential": pushCredential, "PlatformPrincipal": "p", "ApplePlatformTeamID": "TEAM"},
+		},
+	} {
+		_, err := client.CreatePlatformApplication(t.Context(), in)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		refusals[name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_refusals", refusals)
+}
+
+// TestSNS_BaiduEndpoint registers a Baidu device, which needs a ChannelId and
+// a UserId and a token that holds the ChannelId.
+func TestSNS_BaiduEndpoint(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	appARN := createSNSTestPlatformApplication(t, client, "test-platform-baidu-endpoint", "BAIDU", map[string]string{
+		"PlatformCredential": pushCredential,
+		"PlatformPrincipal":  "api-key",
+	})
+
+	refusals := make(map[string]snsError)
+
+	for name, in := range map[string]*sns.CreatePlatformEndpointInput{
+		"no_attributes":  {PlatformApplicationArn: appARN, Token: aws.String("channel-1")},
+		"no_user_id":     {PlatformApplicationArn: appARN, Token: aws.String("channel-1"), Attributes: map[string]string{"ChannelId": "channel-1"}},
+		"token_lacks_id": {PlatformApplicationArn: appARN, Token: aws.String("other"), Attributes: map[string]string{"ChannelId": "channel-1", "UserId": "user-1"}},
+	} {
+		_, err := client.CreatePlatformEndpoint(ctx, in)
+		if err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+
+		refusals[name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_refusals", refusals)
+
+	endpoint, err := client.CreatePlatformEndpoint(ctx, &sns.CreatePlatformEndpointInput{
+		PlatformApplicationArn: appARN,
+		Token:                  aws.String("channel-1"),
+		Attributes:             map[string]string{"ChannelId": "channel-1", "UserId": "user-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := client.GetEndpointAttributes(ctx, &sns.GetEndpointAttributesInput{EndpointArn: endpoint.EndpointArn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", got)
+
+	// ChannelId belongs to Baidu endpoints only.
+	gcmARN := createSNSTestPlatformApplication(t, client, "test-platform-baidu-other", snsPlatformGCM, map[string]string{"PlatformCredential": pushCredential})
+
+	_, err = client.CreatePlatformEndpoint(ctx, &sns.CreatePlatformEndpointInput{
+		PlatformApplicationArn: gcmARN,
+		Token:                  aws.String("t"),
+		Attributes:             map[string]string{"ChannelId": "channel-1"},
+	})
+	if err == nil {
+		t.Fatal("expected a refusal for ChannelId on a GCM endpoint")
+	}
+
+	golden.New(t).Assert(t.Name()+"_channel_id_on_gcm", snsErrorOf(t, err))
+}
