@@ -1,0 +1,4 @@
+{
+  "platform": "GCM",
+  "failure_topic_matches": "yes"
+}
