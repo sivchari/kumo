@@ -123,7 +123,7 @@ func TestCLI_KMS_EncryptDecryptRoundtrip(t *testing.T) {
 	createOut := runCLI(t, "kms", "create-key", "--description", "CLI test key", "--key-usage", "ENCRYPT_DECRYPT")
 	created := decodeCLIJSON(t, createOut)
 	golden.New(t, golden.WithIgnoreFields(
-		"KeyId", "Arn", "CreationDate", "ResultMetadata",
+		"KeyId", "Arn", "CreationDate", "ResultMetadata", "CurrentKeyMaterialId",
 	)).Assert(t.Name()+"_create", createOut)
 
 	keyMetadata, _ := created["KeyMetadata"].(map[string]any)
