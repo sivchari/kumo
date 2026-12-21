@@ -13,6 +13,10 @@ const (
 	errInconsistentQuantities   = "InconsistentQuantities"
 )
 
+// msgInconsistentQuantities is the message of every InconsistentQuantities
+// error: a list whose Quantity is not the number of its Items.
+const msgInconsistentQuantities = "The value of Quantity and the size of Items don't match."
+
 // Cache policy enumerations and documented defaults.
 const (
 	cachePolicyTypeCustom  = "custom"

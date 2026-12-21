@@ -1,0 +1,76 @@
+package cloudfront
+
+import (
+	"encoding/base64"
+	"encoding/xml"
+	"strings"
+	"testing"
+)
+
+func TestFunctionSourceFromXML_RequiredFields(t *testing.T) {
+	t.Parallel()
+
+	code := base64.StdEncoding.EncodeToString([]byte("function handler(e) { return e.request; }"))
+
+	cases := map[string]struct {
+		config  string
+		wantErr string
+	}{
+		"no FunctionConfig":   {config: "", wantErr: "FunctionConfig is required."},
+		"no Comment":          {config: "<FunctionConfig><Runtime>cloudfront-js-2.0</Runtime></FunctionConfig>", wantErr: "FunctionConfig.Comment is required."},
+		"no Runtime":          {config: "<FunctionConfig><Comment>c</Comment></FunctionConfig>", wantErr: "FunctionConfig.Runtime is required."},
+		"empty Runtime":       {config: "<FunctionConfig><Comment>c</Comment><Runtime></Runtime></FunctionConfig>", wantErr: "Runtime must be"},
+		"empty Comment":       {config: "<FunctionConfig><Comment></Comment><Runtime>cloudfront-js-1.0</Runtime></FunctionConfig>"},
+		"Comment and Runtime": {config: "<FunctionConfig><Comment>c</Comment><Runtime>cloudfront-js-2.0</Runtime></FunctionConfig>"},
+	}
+
+	for name, tc := range cases {
+		body := "<CreateFunctionRequest><Name>fn</Name>" + tc.config + "<FunctionCode>" + code + "</FunctionCode></CreateFunctionRequest>"
+
+		var req xmlCreateFunctionRequest
+		if err := xml.Unmarshal([]byte(body), &req); err != nil {
+			t.Fatalf("%s: Unmarshal: %v", name, err)
+		}
+
+		src, err := functionSourceFromXML(req.FunctionConfig, req.FunctionCode)
+		if err == nil {
+			// The runtime is checked when the version is built.
+			_, err = newFunctionVersion(src)
+		}
+
+		switch {
+		case tc.wantErr == "" && err != nil:
+			t.Errorf("%s: unexpected error %v", name, err)
+		case tc.wantErr != "" && (err == nil || errorCode(t, err) != errInvalidArgument || !strings.Contains(err.Error(), tc.wantErr)):
+			t.Errorf("%s: err = %v, want InvalidArgument %q", name, err, tc.wantErr)
+		}
+	}
+}
+
+func TestDecodeEventObject(t *testing.T) {
+	t.Parallel()
+
+	encode := func(n int) *string {
+		s := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", n)))
+
+		return &s
+	}
+
+	empty := ""
+
+	if _, err := decodeEventObject(nil); err == nil {
+		t.Error("a missing EventObject was accepted")
+	}
+
+	if got, err := decodeEventObject(&empty); err != nil || got != "" {
+		t.Errorf("empty EventObject = %q, %v; want a null event", got, err)
+	}
+
+	if got, err := decodeEventObject(encode(maxFunctionEventObjectBytes)); err != nil || len(got) != maxFunctionEventObjectBytes {
+		t.Errorf("EventObject of %d bytes: len %d, err %v", maxFunctionEventObjectBytes, len(got), err)
+	}
+
+	if _, err := decodeEventObject(encode(maxFunctionEventObjectBytes + 1)); err == nil {
+		t.Errorf("EventObject of %d bytes was accepted", maxFunctionEventObjectBytes+1)
+	}
+}

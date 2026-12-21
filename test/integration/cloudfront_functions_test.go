@@ -315,6 +315,14 @@ func TestCloudFrontFunctions_TestFunction(t *testing.T) {
 		EventObject: eventObject,
 	})
 	assertCloudFrontAPIError(t, err, "InvalidIfMatchVersion", http.StatusBadRequest)
+
+	// FunctionEventObject is at most 40960 bytes.
+	_, err = client.TestFunction(ctx, &cloudfront.TestFunctionInput{
+		Name:        aws.String(name),
+		IfMatch:     created.ETag,
+		EventObject: []byte(`{"pad":"` + strings.Repeat("x", 40960) + `"}`),
+	})
+	assertCloudFrontAPIError(t, err, "InvalidArgument", http.StatusBadRequest)
 }
 
 // publishFunction creates and publishes a function and returns its ARN.

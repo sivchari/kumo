@@ -16,11 +16,14 @@ import (
 
 // maxFunctionCodeBytes is the largest FunctionCode the CloudFront API
 // accepts (FunctionBlob is at most 40960 bytes); larger code is rejected
-// with FunctionSizeLimitExceeded. maxRequestBodyBytes caps the raw HTTP
-// body before XML decode, defending against multi-GB streams.
+// with FunctionSizeLimitExceeded. maxFunctionEventObjectBytes is the same
+// limit on TestFunction's EventObject (FunctionEventObject), rejected with
+// InvalidArgument. maxRequestBodyBytes caps the raw HTTP body before XML
+// decode, defending against multi-GB streams.
 const (
-	maxFunctionCodeBytes = 40960
-	maxRequestBodyBytes  = 1 * 1024 * 1024
+	maxFunctionCodeBytes        = 40960
+	maxFunctionEventObjectBytes = 40960
+	maxRequestBodyBytes         = 1 * 1024 * 1024
 )
 
 // functionNamePattern matches the AWS-published format for function
@@ -366,13 +369,22 @@ func functionStage(stage string) (string, error) {
 	}
 }
 
-func functionSourceFromXML(cfg xmlFunctionConfig, encodedCode string) (*FunctionSource, error) {
+func functionSourceFromXML(cfg *xmlFunctionConfigInput, encodedCode string) (*FunctionSource, error) {
+	switch {
+	case cfg == nil:
+		return nil, invalidArgument("FunctionConfig is required.")
+	case cfg.Comment == nil:
+		return nil, invalidArgument("FunctionConfig.Comment is required.")
+	case cfg.Runtime == nil:
+		return nil, invalidArgument("FunctionConfig.Runtime is required.")
+	}
+
 	code, err := decodeFunctionCode(encodedCode)
 	if err != nil {
 		return nil, err
 	}
 
-	return &FunctionSource{Runtime: cfg.Runtime, Comment: cfg.Comment, Code: code}, nil
+	return &FunctionSource{Runtime: *cfg.Runtime, Comment: *cfg.Comment, Code: code}, nil
 }
 
 // decodeFunctionCode handles the base64 wrapping AWS uses for
@@ -435,17 +447,26 @@ func readFunctionRequest(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// decodeEventObject normalises TestFunction's EventObject field. It is
-// base64-encoded JSON; an empty value is treated as a null event.
-func decodeEventObject(encoded string) (string, error) {
-	encoded = strings.TrimSpace(encoded)
-	if encoded == "" {
+// decodeEventObject normalises TestFunction's EventObject field, which
+// the API model requires. It is base64-encoded JSON of at most
+// maxFunctionEventObjectBytes; an empty value is treated as a null event.
+func decodeEventObject(encoded *string) (string, error) {
+	if encoded == nil {
+		return "", errors.New("EventObject is required")
+	}
+
+	trimmed := strings.TrimSpace(*encoded)
+	if trimmed == "" {
 		return "", nil
 	}
 
-	raw, err := base64.StdEncoding.DecodeString(encoded)
+	raw, err := base64.StdEncoding.DecodeString(trimmed)
 	if err != nil {
 		return "", fmt.Errorf("EventObject is not valid base64: %w", err)
+	}
+
+	if len(raw) > maxFunctionEventObjectBytes {
+		return "", fmt.Errorf("EventObject is larger than %d bytes", maxFunctionEventObjectBytes)
 	}
 
 	return string(raw), nil

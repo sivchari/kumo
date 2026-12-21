@@ -85,17 +85,23 @@ func (s *MemoryStorage) ListFunctions(_ context.Context, stage, marker string, m
 		maxItems = functionListMaxItems
 	}
 
-	all := make([]*Function, 0, len(s.Functions))
+	matching := make([]*Function, 0, len(s.Functions))
 
 	for _, fn := range s.Functions {
 		if _, ok := fn.Stages[stage]; ok {
-			all = append(all, s.functionViewLocked(fn))
+			matching = append(matching, fn)
 		}
 	}
 
-	page, nextMarker := pageByID(all, func(f *Function) string { return f.Name }, marker, maxItems)
+	page, nextMarker := pageByID(matching, func(f *Function) string { return f.Name }, marker, maxItems)
 
-	return page, nextMarker, nil
+	out := make([]*Function, len(page))
+	for i, fn := range page {
+		out[i] = fn.cloneSummary()
+		out[i].Status = s.functionStatusLocked(fn)
+	}
+
+	return out, nextMarker, nil
 }
 
 // UpdateFunction replaces the DEVELOPMENT stage when ifMatch is its current
@@ -255,6 +261,36 @@ func (s *MemoryStorage) validateFunctionAssociationsLocked(config *DistributionC
 	return nil
 }
 
+// validateFunctionAssociationQuantities rejects, with InconsistentQuantities,
+// a FunctionAssociations whose Quantity is not the number of its Items. It
+// reads the request because the stored behaviors keep only the items.
+func validateFunctionAssociationQuantities(config *CreateDistributionRequest) error {
+	behaviors := []*DefaultCacheBehaviorXML{config.DefaultCacheBehavior}
+
+	if config.CacheBehaviors != nil {
+		for i := range config.CacheBehaviors.Items {
+			behaviors = append(behaviors, &config.CacheBehaviors.Items[i].DefaultCacheBehaviorXML)
+		}
+	}
+
+	for _, b := range behaviors {
+		if b == nil || b.FunctionAssociations == nil {
+			continue
+		}
+
+		items := 0
+		if b.FunctionAssociations.Items != nil {
+			items = len(b.FunctionAssociations.Items.FunctionAssociations)
+		}
+
+		if b.FunctionAssociations.Quantity != items {
+			return &Error{Code: errInconsistentQuantities, Message: msgInconsistentQuantities}
+		}
+	}
+
+	return nil
+}
+
 func (s *MemoryStorage) functionPublishedLocked(arn string) bool {
 	for _, fn := range s.Functions {
 		if fn.ARN == arn {
@@ -275,10 +311,6 @@ func invalidFunctionAssociation(message string) error {
 // with a fresh ETag. A missing runtime defaults to cloudfront-js-2.0.
 func newFunctionVersion(src *FunctionSource) (*FunctionVersion, error) {
 	runtime := src.Runtime
-	if runtime == "" {
-		runtime = functionRuntimeJS2
-	}
-
 	if runtime != functionRuntimeJS1 && runtime != functionRuntimeJS2 {
 		return nil, invalidArgument(fmt.Sprintf("Runtime must be %s or %s.", functionRuntimeJS1, functionRuntimeJS2))
 	}

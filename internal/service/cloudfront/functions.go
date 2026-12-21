@@ -94,22 +94,48 @@ func (f *Function) clone() *Function {
 	return &out
 }
 
+// cloneSummary copies f without its code and tags, which a function
+// summary does not carry.
+func (f *Function) cloneSummary() *Function {
+	out := *f
+
+	out.Stages = make(map[string]*FunctionVersion, len(f.Stages))
+
+	for stage, v := range f.Stages {
+		cp := *v
+		cp.Code = nil
+		out.Stages[stage] = &cp
+	}
+
+	out.Tags = nil
+
+	return &out
+}
+
 // xmlCreateFunctionRequest is the request body shape for CreateFunction
 // (POST /function).
 type xmlCreateFunctionRequest struct {
-	XMLName        xml.Name          `xml:"CreateFunctionRequest"`
-	Name           string            `xml:"Name"`
-	FunctionConfig xmlFunctionConfig `xml:"FunctionConfig"`
-	FunctionCode   string            `xml:"FunctionCode"`
-	Tags           *TagsXML          `xml:"Tags"`
+	XMLName        xml.Name                `xml:"CreateFunctionRequest"`
+	Name           string                  `xml:"Name"`
+	FunctionConfig *xmlFunctionConfigInput `xml:"FunctionConfig"`
+	FunctionCode   string                  `xml:"FunctionCode"`
+	Tags           *TagsXML                `xml:"Tags"`
 }
 
 // xmlUpdateFunctionRequest is the request body for UpdateFunction
 // (PUT /function/{Name}); the name travels in the path.
 type xmlUpdateFunctionRequest struct {
-	XMLName        xml.Name          `xml:"UpdateFunctionRequest"`
-	FunctionConfig xmlFunctionConfig `xml:"FunctionConfig"`
-	FunctionCode   string            `xml:"FunctionCode"`
+	XMLName        xml.Name                `xml:"UpdateFunctionRequest"`
+	FunctionConfig *xmlFunctionConfigInput `xml:"FunctionConfig"`
+	FunctionCode   string                  `xml:"FunctionCode"`
+}
+
+// xmlFunctionConfigInput is FunctionConfig as a request carries it. The
+// pointers tell a missing element, which the API model does not allow,
+// from an empty one, which it does for Comment.
+type xmlFunctionConfigInput struct {
+	Comment *string `xml:"Comment"`
+	Runtime *string `xml:"Runtime"`
 }
 
 type xmlFunctionConfig struct {
@@ -152,7 +178,7 @@ type xmlListFunctionsResult struct {
 type xmlTestFunctionRequest struct {
 	XMLName     xml.Name `xml:"TestFunctionRequest"`
 	Stage       string   `xml:"Stage"`
-	EventObject string   `xml:"EventObject"`
+	EventObject *string  `xml:"EventObject"`
 }
 
 type xmlTestResult struct {

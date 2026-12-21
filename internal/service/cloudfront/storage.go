@@ -46,6 +46,8 @@ type Storage interface {
 	// the DEVELOPMENT ETag (passed in via ifMatch).
 	CreateFunction(ctx context.Context, name string, src *FunctionSource, tags map[string]string) (*Function, error)
 	DescribeFunction(ctx context.Context, name, stage string) (*Function, error)
+	// ListFunctions returns one page of the functions that have the stage,
+	// as summaries without code or tags.
 	ListFunctions(ctx context.Context, stage, marker string, maxItems int) ([]*Function, string, error)
 	UpdateFunction(ctx context.Context, name string, src *FunctionSource, ifMatch string) (*Function, error)
 	PublishFunction(ctx context.Context, name, ifMatch string) (*Function, error)
@@ -222,6 +224,10 @@ func (s *MemoryStorage) CreateDistribution(_ context.Context, config *CreateDist
 		}
 	}
 
+	if err := validateFunctionAssociationQuantities(config); err != nil {
+		return nil, err
+	}
+
 	distConfig := newDistributionConfig(config)
 	if err := validateTargetOrigins(distConfig); err != nil {
 		return nil, err
@@ -340,6 +346,10 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 			Code:    errInvalidIfMatchVersion,
 			Message: "The If-Match version is missing or not valid for the resource",
 		}
+	}
+
+	if err := validateFunctionAssociationQuantities(config); err != nil {
+		return nil, err
 	}
 
 	distConfig := newDistributionConfig(config)
