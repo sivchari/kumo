@@ -1,0 +1,138 @@
+package acmpca
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// newRootCertificate creates a ROOT CA in s and self-signs its certificate.
+func newRootCertificate(t *testing.T, s *MemoryStorage) (arn, certificateARN string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	created, err := s.CreateCertificateAuthority(ctx, &CreateCertificateAuthorityInput{
+		CertificateAuthorityType: "ROOT",
+		CertificateAuthorityConfiguration: &CertificateAuthorityConfiguration{
+			KeyAlgorithm:     "EC_prime256v1",
+			SigningAlgorithm: "SHA256WITHECDSA",
+			Subject:          &ASN1Subject{CommonName: "persisted root"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	arn = created.CertificateAuthorityArn
+
+	csr, err := s.GetCertificateAuthorityCsr(ctx, &GetCertificateAuthorityCsrInput{CertificateAuthorityArn: arn})
+	if err != nil {
+		t.Fatalf("get CSR: %v", err)
+	}
+
+	return arn, issueRoot(t, s, arn, []byte(csr.Csr))
+}
+
+// issueRoot issues a root certificate for csr from the CA of arn.
+func issueRoot(t *testing.T, s *MemoryStorage, arn string, csr []byte) string {
+	t.Helper()
+
+	days := int64(30)
+
+	issued, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
+		CertificateAuthorityArn: arn,
+		Csr:                     csr,
+		SigningAlgorithm:        "SHA256WITHECDSA",
+		TemplateArn:             "arn:aws:acm-pca:::template/RootCACertificate/V1",
+		Validity:                &Validity{Type: validityDays, Value: &days},
+	})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+
+	return issued.CertificateArn
+}
+
+func TestMemoryStorage_Persistence(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	dir := t.TempDir()
+	before := NewMemoryStorage(WithDataDir(dir))
+	arn, certificateARN := newRootCertificate(t, before)
+	get := &GetCertificateInput{CertificateAuthorityArn: arn, CertificateArn: certificateARN}
+
+	want, err := before.GetCertificate(ctx, get)
+	if err != nil {
+		t.Fatalf("get certificate: %v", err)
+	}
+
+	csr, err := before.GetCertificateAuthorityCsr(ctx, &GetCertificateAuthorityCsrInput{CertificateAuthorityArn: arn})
+	if err != nil {
+		t.Fatalf("get CSR: %v", err)
+	}
+
+	if err := before.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	after := NewMemoryStorage(WithDataDir(dir))
+
+	t.Cleanup(func() { _ = after.Close() })
+
+	got, err := after.GetCertificate(ctx, get)
+	if err != nil {
+		t.Fatalf("get certificate after restart: %v", err)
+	}
+
+	if got.Certificate != want.Certificate {
+		t.Error("the certificate changed across a restart")
+	}
+
+	// Signing again needs the private key to have been restored.
+	issueRoot(t, after, arn, []byte(csr.Csr))
+}
+
+func TestMemoryStorage_SnapshotPermissions(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	s := NewMemoryStorage(WithDataDir(dir))
+	newRootCertificate(t, s)
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	files := 0
+
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("stat snapshot: %w", err)
+		}
+
+		files++
+
+		// The snapshot holds private keys.
+		if perm := info.Mode().Perm(); perm&0o077 != 0 {
+			t.Errorf("%s is accessible to others: %o", path, perm)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+
+	if files == 0 {
+		t.Error("no snapshot was written")
+	}
+}

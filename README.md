@@ -31,7 +31,7 @@
 
 Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (4 CPU / 8 GiB VM); memory is from `docker stats`.
 
-## Supported Services (83 services)
+## Supported Services (84 services)
 
 <!-- BEGIN SERVICES: auto-generated from each service's Meta(); run `make readme` to update. Do not edit by hand. -->
 ### Storage
@@ -86,6 +86,7 @@ Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (
 | Service | Description |
 |---------|-------------|
 | ACM | Certificate management |
+| ACM PCA | Private certificate authority |
 | Cognito | User authentication |
 | IAM | Identity and access management |
 | KMS | Key management |
