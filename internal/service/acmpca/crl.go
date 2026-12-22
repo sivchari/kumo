@@ -100,6 +100,11 @@ func (s *MemoryStorage) buildCRL(caARN string) (*crlObject, ObjectStore, error) 
 		return nil, nil, nil
 	}
 
+	// An expired CA revokes certificates but generates no CRL.
+	if s.refreshLocked(a) || a.CA.Status == statusExpired {
+		return nil, nil, nil
+	}
+
 	c := crlEnabled(&a.CA)
 	if c == nil {
 		return nil, nil, nil

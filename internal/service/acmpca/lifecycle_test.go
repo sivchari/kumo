@@ -202,6 +202,93 @@ func TestIssueCertificate_RenewExpiredRoot(t *testing.T) {
 	}
 }
 
+func TestImportCertificateAuthorityCertificate_Disabled(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	arn := activeRoot(t, s, days(30))
+	certificateARN := issueRoot(t, s, arn, csrOf(t, s, arn), days(60))
+
+	renewal, err := s.GetCertificate(context.Background(), &GetCertificateInput{CertificateAuthorityArn: arn, CertificateArn: certificateARN})
+	if err != nil {
+		t.Fatalf("get certificate: %v", err)
+	}
+
+	disable(t, s, arn)
+
+	_, err = s.ImportCertificateAuthorityCertificate(context.Background(), &ImportCertificateAuthorityCertificateInput{
+		CertificateAuthorityArn: arn,
+		Certificate:             []byte(renewal.Certificate),
+	})
+	requireCode(t, err, errInvalidState)
+}
+
+func TestCreateCertificateAuthorityAuditReport_Pending(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	s.SetObjectStore(&recordingStore{})
+
+	arn, _ := newRootCertificate(t, s)
+
+	_, err := s.CreateCertificateAuthorityAuditReport(context.Background(), &CreateCertificateAuthorityAuditReportInput{
+		CertificateAuthorityArn:   arn,
+		S3BucketName:              "audit-bucket",
+		AuditReportResponseFormat: "JSON",
+	})
+	requireCode(t, err, errInvalidState)
+}
+
+func TestRevokeCertificate_ExpiredAuthority(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	store := &recordingStore{}
+	s.SetObjectStore(store)
+
+	start := time.Now()
+	clock := start
+	s.now = func() time.Time { return clock }
+
+	enabled, expiration := true, int32(7)
+	arn := newSubordinate(t, s, &CrlConfiguration{Enabled: &enabled, ExpirationInDays: &expiration, S3BucketName: "crl-bucket"})
+	root := newExternalCA(t, "external root", newP256Key(t))
+
+	if _, err := s.ImportCertificateAuthorityCertificate(context.Background(), &ImportCertificateAuthorityCertificateInput{
+		CertificateAuthorityArn: arn,
+		Certificate:             root.sign(t, csrOf(t, s, arn), x509.KeyUsageCRLSign),
+		CertificateChain:        root.pem(),
+	}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	issued, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
+		CertificateAuthorityArn: arn,
+		Csr:                     newCSR(t, "leaf"),
+		SigningAlgorithm:        testSigningAlgorithm,
+		Validity:                days(1),
+	})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+
+	// Past the year the external CA signed for.
+	clock = start.AddDate(2, 0, 0)
+	published := len(store.keys)
+
+	if _, err := s.RevokeCertificate(context.Background(), &RevokeCertificateInput{
+		CertificateAuthorityArn: arn,
+		CertificateSerial:       serialFromARN(issued.CertificateArn),
+		RevocationReason:        "UNSPECIFIED",
+	}); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+
+	if len(store.keys) != published {
+		t.Error("an expired certificate authority published a CRL")
+	}
+}
+
 func TestMemoryStorage_FarFutureCertificate(t *testing.T) {
 	t.Parallel()
 
