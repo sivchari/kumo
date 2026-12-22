@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -80,6 +81,42 @@ func TestEventBridge_PutRule_InvalidEventPattern(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), codes)
+}
+
+// TestEventBridge_PutRule_NoPatternOrSchedule verifies that a rule needs an
+// EventPattern or a ScheduleExpression, also when it replaces one.
+func TestEventBridge_PutRule_NoPatternOrSchedule(t *testing.T) {
+	client := newEventBridgeClient(t)
+	name := aws.String("eb-no-pattern-or-schedule")
+
+	if _, err := client.PutRule(t.Context(), &eventbridge.PutRuleInput{
+		Name:         name,
+		EventPattern: aws.String(`{"source":["kumo.test"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteRule(context.Background(), &eventbridge.DeleteRuleInput{Name: name})
+	})
+
+	_, err := client.PutRule(t.Context(), &eventbridge.PutRuleInput{Name: name, Description: aws.String("replaced")})
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("PutRule() error = %v, want an API error", err)
+	}
+
+	rule, err := client.DescribeRule(t.Context(), &eventbridge.DescribeRuleInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]string{
+		"error":   apiErr.ErrorCode(),
+		"message": apiErr.ErrorMessage(),
+		"pattern": aws.ToString(rule.EventPattern),
+	})
 }
 
 // TestEventBridge_PutEvents_FailedEntries verifies that the entries that cannot

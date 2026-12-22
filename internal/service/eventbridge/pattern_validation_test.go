@@ -98,15 +98,17 @@ func TestValidateEventPattern_Refused(t *testing.T) {
 	}
 }
 
-// TestMemoryStorage_RestoredRuleWithRefusedPattern verifies that a rule whose
-// pattern PutRule would now refuse still loads and matches.
+// TestMemoryStorage_RestoredRuleWithRefusedPattern verifies that rules PutRule
+// would now refuse, for their pattern or for lacking one and a schedule, still
+// load.
 func TestMemoryStorage_RestoredRuleWithRefusedPattern(t *testing.T) {
 	t.Parallel()
 
 	snapshot := `{
 		"eventBuses": {"default": {"name": "default"}},
 		"rules": {"default": {"old": {"name": "old", "eventBusName": "default", "state": "ENABLED",
-			"eventPattern": "{\"source\":[\"restored\",{\"unknown\":1}],\"detail\":{}}"}}},
+			"eventPattern": "{\"source\":[\"restored\",{\"unknown\":1}],\"detail\":{}}"},
+			"empty": {"name": "empty", "eventBusName": "default", "state": "ENABLED"}}},
 		"targets": {"default:old": {"old": [{"id": "t", "arn": "arn:aws:kinesis:us-east-1:000000000000:stream/s"}]}}
 	}`
 
@@ -117,6 +119,10 @@ func TestMemoryStorage_RestoredRuleWithRefusedPattern(t *testing.T) {
 
 	if _, err := s.PutEvents(context.Background(), []PutEventsRequestEntry{{Source: "restored", DetailType: "d", Detail: `{}`}}); err != nil {
 		t.Fatal(err)
+	}
+
+	if _, err := s.DescribeRule(context.Background(), "", "empty"); err != nil {
+		t.Errorf("DescribeRule(empty) error = %v", err)
 	}
 
 	if got := s.GetDeliveredEvents(context.Background()); len(got) != 1 || got[0].RuleName != "old" {
