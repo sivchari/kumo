@@ -265,6 +265,13 @@ func checkChain(imported *importedCertificate) error {
 	child := imported.cert
 
 	for i, parent := range imported.chain {
+		// CheckSignatureFrom verifies the signature only, so the names that
+		// link the path are compared apart (RFC 5280, 6.1.3).
+		if !bytes.Equal(child.RawIssuer, parent.RawSubject) {
+			return newError(errCertificateMismatch, "The issuer %q of the certificate %q is not the subject %q of the next certificate in the chain",
+				child.Issuer.String(), child.Subject.String(), parent.Subject.String())
+		}
+
 		if err := child.CheckSignatureFrom(parent); err != nil {
 			return newError(errCertificateMismatch, "The certificate %q is not signed by %q in the chain: %v",
 				child.Subject.String(), parent.Subject.String(), err)
