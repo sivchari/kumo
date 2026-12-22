@@ -115,6 +115,8 @@ type PutEventsRequestEntry struct {
 	EventBusName string     `json:"EventBusName,omitempty"`
 	Time         *EpochTime `json:"Time,omitempty"`
 	Resources    []string   `json:"Resources,omitempty"`
+	// receivedAt is when the PutEvents call that carried the entry arrived.
+	receivedAt time.Time
 }
 
 // PutEventsResultEntry represents an entry in PutEvents response.
