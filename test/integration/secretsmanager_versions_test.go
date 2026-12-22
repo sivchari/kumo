@@ -104,6 +104,22 @@ func TestSecretsManager_ListSecretVersionIds_Errors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_max_results_too_large", smErrorOf(t, err))
 }
 
+func TestSecretsManager_PutSecretValue_FirstVersion(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	name := "sm-first-version"
+
+	if _, err := client.CreateSecret(t.Context(), &secretsmanager.CreateSecretInput{Name: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	smCleanup(t, client, name)
+
+	// The first version becomes current although only AWSPENDING was asked for.
+	v1 := smPutValue(t, client, name, "one", "AWSPENDING")
+
+	golden.New(t).Assert(t.Name(), smStages(t, client, name, map[string]string{v1: "v1"}))
+}
+
 func TestSecretsManager_StageLabelQuota(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	ctx := t.Context()

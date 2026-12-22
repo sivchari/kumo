@@ -364,8 +364,9 @@ func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString str
 	version.SecretBinary = secretBinary
 	version.KmsKeyID = secret.KmsKeyID
 
-	if len(stages) == 0 {
-		stages = []string{stageCurrent}
+	// The first version of a secret becomes current whatever labels it asks for.
+	if len(stages) == 0 || len(secret.VersionIDs) == 1 && !exists {
+		stages = append([]string{stageCurrent}, stages...)
 	}
 
 	for _, stage := range stages {
