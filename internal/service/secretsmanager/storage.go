@@ -510,6 +510,17 @@ func (m *MemoryStorage) UpdateSecret(_ context.Context, req *UpdateSecretRequest
 		return nil, nil, errScheduledForDeletion()
 	}
 
+	hasValue := req.SecretString != "" || len(req.SecretBinary) > 0
+
+	// Unlike PutSecretValue, UpdateSecret refuses any token already in use.
+	if hasValue && secret.VersionIDs[req.ClientRequestToken] != nil {
+		return nil, nil, newError(errResourceExists,
+			"You can't modify an existing secret version. The version %s already exists.", req.ClientRequestToken)
+	}
+
+	// Restored when the new value is refused.
+	description, kmsKeyID := secret.Description, secret.KmsKeyID
+
 	if req.Description != "" {
 		secret.Description = req.Description
 	}
@@ -520,9 +531,11 @@ func (m *MemoryStorage) UpdateSecret(_ context.Context, req *UpdateSecretRequest
 
 	var version *SecretVersion
 
-	if req.SecretString != "" || len(req.SecretBinary) > 0 {
+	if hasValue {
 		created, err := m.putVersionLocked(secret, req.ClientRequestToken, req.SecretString, req.SecretBinary, nil)
 		if err != nil {
+			secret.Description, secret.KmsKeyID = description, kmsKeyID
+
 			return nil, nil, err
 		}
 
