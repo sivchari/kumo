@@ -366,8 +366,7 @@ func (t *budgetActionTarget) ec2State(ctx context.Context, id string) (string, e
 	return "", nil
 }
 
-// startEC2 starts a stopping or stopped instance. A terminated instance stays
-// as it is.
+// startEC2 starts a stopped instance. A terminated instance stays as it is.
 func (t *budgetActionTarget) startEC2(ctx context.Context, id string) error {
 	state, err := t.ec2State(ctx, id)
 
@@ -376,7 +375,7 @@ func (t *budgetActionTarget) startEC2(ctx context.Context, id string) error {
 		return nil
 	}
 
-	if err != nil || (state != ec2.InstanceStateNameStopped && state != ec2.InstanceStateNameStopping) {
+	if err != nil || state != ec2.InstanceStateNameStopped {
 		return err
 	}
 
