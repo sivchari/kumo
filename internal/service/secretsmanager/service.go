@@ -6,12 +6,16 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// Compile-time check that Service implements io.Closer.
-var _ io.Closer = (*Service)(nil)
+// Compile-time interface checks.
+var (
+	_ io.Closer       = (*Service)(nil)
+	_ service.Starter = (*Service)(nil)
+)
 
 func init() {
 	var opts []Option
@@ -31,11 +35,15 @@ type Service struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu      sync.Mutex
-	invoker LambdaInvoker
-	jobs    map[string]*rotationJob // running rotations keyed by secret ARN
-	closed  bool
-	wg      sync.WaitGroup
+	// waitUntil times the rotation scheduler; tests replace it with a fake clock.
+	waitUntil func(at time.Time) <-chan time.Time
+
+	mu         sync.Mutex
+	invoker    LambdaInvoker
+	jobs       map[string]*rotationJob // running rotations keyed by secret ARN
+	scheduling bool
+	closed     bool
+	wg         sync.WaitGroup
 }
 
 // New creates a new Secrets Manager service.
@@ -43,12 +51,13 @@ func New(storage Storage, baseURL string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Service{
-		storage: storage,
-		baseURL: baseURL,
-		ctx:     ctx,
-		cancel:  cancel,
-		invoker: newHTTPLambdaInvoker(),
-		jobs:    make(map[string]*rotationJob),
+		storage:   storage,
+		baseURL:   baseURL,
+		ctx:       ctx,
+		cancel:    cancel,
+		waitUntil: timerUntil,
+		invoker:   newHTTPLambdaInvoker(),
+		jobs:      make(map[string]*rotationJob),
 	}
 }
 
@@ -72,8 +81,8 @@ func (s *Service) TargetPrefix() string {
 // JSONProtocol is a marker method that indicates Secrets Manager uses AWS JSON 1.1 protocol.
 func (s *Service) JSONProtocol() {}
 
-// Close stops background rotations and saves the storage state if persistence
-// is enabled.
+// Close stops the rotation scheduler and background rotations, and saves the
+// storage state if persistence is enabled.
 func (s *Service) Close() error {
 	s.mu.Lock()
 	s.closed = true
