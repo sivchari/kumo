@@ -34,15 +34,9 @@ var (
 
 // matchContentFilter dispatches to the appropriate content filter matcher.
 // A filter object has exactly one key indicating the filter type.
-func matchContentFilter(filter map[string]any, value any, exists bool) bool {
+func matchContentFilter(filter map[string]any, value any) bool {
 	for op, arg := range filter {
-		if op == opExists {
-			want, ok := arg.(bool)
-
-			return ok && want == exists
-		}
-
-		return exists && matchValueFilter(op, arg, value)
+		return matchValueFilter(op, arg, value)
 	}
 
 	return false
