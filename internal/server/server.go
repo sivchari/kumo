@@ -110,6 +110,7 @@ func New(config Config) *Server {
 	wireDynamoDBToS3(registry)
 	wireEventBridgeToSNS(registry)
 	wireEventBridgeToSFN(registry)
+	wireBudgetsActions(registry)
 
 	hasJSONServices := len(jsonDispatcher.handlers) > 0
 	hasQueryServices := len(queryDispatcher.handlers) > 0
