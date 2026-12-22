@@ -63,3 +63,30 @@ func TestSecretsManager_CreateSecret_ClientRequestToken(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_late_retry", late)
 }
+
+func TestSecretsManager_UpdateSecret_UsedClientRequestToken(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-update-used-token"
+
+	v1 := smCreateSecret(t, client, name, "value")
+
+	// Even with the same value, a token naming a version is refused, and
+	// nothing else of the request is applied.
+	_, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{
+		SecretId:           aws.String(name),
+		ClientRequestToken: aws.String(v1),
+		SecretString:       aws.String("value"),
+		Description:        aws.String("must not be applied"),
+	})
+	golden.New(t).Assert(t.Name()+"_error", smErrorOf(t, err))
+
+	described, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if described.Description != nil {
+		t.Errorf("Description = %q after a refused update, want none", aws.ToString(described.Description))
+	}
+}
