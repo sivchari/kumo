@@ -717,7 +717,7 @@ func TestSNS_PlatformApplicationPlatforms(t *testing.T) {
 		"MACOS_SANDBOX":     withPrincipal,
 		"BAIDU":             withPrincipal,
 		"WNS":               withPrincipal,
-		"MPNS":              credentialOnly,
+		"MPNS":              withPrincipal,
 	}
 
 	arns := make(map[string]string, len(platforms))
@@ -753,6 +753,7 @@ func TestSNS_PlatformApplicationPlatforms(t *testing.T) {
 		"baidu_missing_principal": {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("BAIDU"), Attributes: credentialOnly},
 		"wns_missing_principal":   {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("WNS"), Attributes: credentialOnly},
 		"voip_missing_principal":  {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("APNS_VOIP"), Attributes: credentialOnly},
+		"mpns_missing_principal":  {Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("MPNS"), Attributes: credentialOnly},
 		"apple_key_on_wns": {
 			Name: aws.String("test-platform-kinds-refused"), Platform: aws.String("WNS"),
 			Attributes: map[string]string{"PlatformCredential": pushCredential, "PlatformPrincipal": "p", "ApplePlatformTeamID": "TEAM"},
