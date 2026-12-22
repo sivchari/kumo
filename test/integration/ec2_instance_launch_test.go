@@ -137,7 +137,7 @@ func TestEC2_RunInstances_Settings(t *testing.T) {
 	}
 
 	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
-	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_terminate_protected", asEC2APIError(t, err))
+	golden.New(t).Assert(t.Name()+"_terminate_protected", asEC2APIErrorFor(t, err, id))
 
 	if _, err := client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
 		InstanceId:            aws.String(id),
@@ -148,7 +148,7 @@ func TestEC2_RunInstances_Settings(t *testing.T) {
 
 	// The stop protection of the launch refuses termination too.
 	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
-	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_terminate_stop_protected", asEC2APIError(t, err))
+	golden.New(t).Assert(t.Name()+"_terminate_stop_protected", asEC2APIErrorFor(t, err, id))
 
 	if _, err := client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
 		InstanceId:     aws.String(id),
