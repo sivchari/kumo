@@ -123,6 +123,77 @@ func requireCode(t *testing.T, err error, code string) {
 	}
 }
 
+// recordingStore is an object store that remembers the keys written to it.
+type recordingStore struct{ keys []string }
+
+func (*recordingStore) BucketExists(context.Context, string) (bool, error) { return true, nil }
+
+func (r *recordingStore) PutObject(_ context.Context, _, key, _ string, _ []byte) error {
+	r.keys = append(r.keys, key)
+
+	return nil
+}
+
+func TestImportCertificateAuthorityCertificate_CRLSign(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		usage   x509.KeyUsage
+		wantCRL bool
+	}{
+		{name: "cRLSign", usage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign, wantCRL: true},
+		{name: "no key usage extension", wantCRL: true},
+		{name: "key usage without cRLSign", usage: x509.KeyUsageCertSign},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := NewMemoryStorage()
+			store := &recordingStore{}
+			s.SetObjectStore(store)
+
+			enabled, expiration := true, int32(7)
+			arn := newSubordinate(t, s, &CrlConfiguration{Enabled: &enabled, ExpirationInDays: &expiration, S3BucketName: "crl-bucket"})
+			root := newExternalCA(t, "external root", newP256Key(t))
+
+			if _, err := s.ImportCertificateAuthorityCertificate(context.Background(), &ImportCertificateAuthorityCertificateInput{
+				CertificateAuthorityArn: arn,
+				Certificate:             root.sign(t, csrOf(t, s, arn), tt.usage),
+				CertificateChain:        root.pem(),
+			}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+
+			if got := len(store.keys) > 0; got != tt.wantCRL {
+				t.Errorf("CRL published = %t, want %t", got, tt.wantCRL)
+			}
+
+			issued, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
+				CertificateAuthorityArn: arn,
+				Csr:                     newCSR(t, "leaf"),
+				SigningAlgorithm:        testSigningAlgorithm,
+				Validity:                days(1),
+				ReturnValues:            returnValueCertificate,
+			})
+			if err != nil {
+				t.Fatalf("issue: %v", err)
+			}
+
+			leaf, err := parseCertificatePEM(issued.Certificate)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+
+			if got := len(leaf.CRLDistributionPoints) > 0; got != tt.wantCRL {
+				t.Errorf("distribution points = %v, want some %t", leaf.CRLDistributionPoints, tt.wantCRL)
+			}
+		})
+	}
+}
+
 func TestImportCertificateAuthorityCertificate_IssuerName(t *testing.T) {
 	t.Parallel()
 

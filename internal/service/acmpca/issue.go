@@ -219,28 +219,7 @@ func (s *MemoryStorage) newBuild(a *authority, req *issueRequest, key crypto.Sig
 		return nil, err
 	}
 
-	// A self-issued root certificate, the first one or a renewal, is not
-	// limited by the certificate it replaces.
-	if !selfIssued {
-		if a.CA.UsageMode == usageShortLived && notAfter.Sub(now) > maxShortLivedValidity {
-			return nil, newError(errInvalidArgs, "A short-lived certificate authority can only issue certificates valid for up to 7 days")
-		}
-
-		parent, err := parseCertificatePEM(a.Certificate)
-		if err != nil {
-			return nil, fmt.Errorf("issue certificate failed: %w", err)
-		}
-
-		if err := checkParentLimits(parent, &req.tpl, notAfter); err != nil {
-			return nil, err
-		}
-
-		if len(parent.SubjectKeyId) > 0 {
-			issuerKeyID = parent.SubjectKeyId
-		}
-	}
-
-	return &certBuild{
+	build := &certBuild{
 		key:           key,
 		issuerSubject: a.Subject,
 		issuerKeyID:   issuerKeyID,
@@ -252,7 +231,44 @@ func (s *MemoryStorage) newBuild(a *authority, req *issueRequest, key crypto.Sig
 		algorithm:     req.signing.algorithm,
 		notBefore:     notBefore,
 		notAfter:      notAfter,
-	}, nil
+	}
+
+	// A self-issued root certificate, the first one or a renewal, is not
+	// limited by the certificate it replaces.
+	if !selfIssued {
+		if err := applyIssuer(a, build, now); err != nil {
+			return nil, err
+		}
+	}
+
+	return build, nil
+}
+
+// applyIssuer limits b to what the CA and its certificate allow, and takes
+// from the certificate what b says about its issuer.
+func applyIssuer(a *authority, b *certBuild, now time.Time) error {
+	if a.CA.UsageMode == usageShortLived && b.notAfter.Sub(now) > maxShortLivedValidity {
+		return newError(errInvalidArgs, "A short-lived certificate authority can only issue certificates valid for up to 7 days")
+	}
+
+	parent, err := parseCertificatePEM(a.Certificate)
+	if err != nil {
+		return fmt.Errorf("issue certificate failed: %w", err)
+	}
+
+	if err := checkParentLimits(parent, &b.tpl, b.notAfter); err != nil {
+		return err
+	}
+
+	if len(parent.SubjectKeyId) > 0 {
+		b.issuerKeyID = parent.SubjectKeyId
+	}
+
+	if !canSignCRL(parent) {
+		b.crlURL = ""
+	}
+
+	return nil
 }
 
 // checkParentLimits enforces what the CA's own certificate allows of a
