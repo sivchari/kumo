@@ -2,8 +2,8 @@
   "StoppingInstances": [
     {
       "CurrentState": {
-        "Code": 80,
-        "Name": "stopped"
+        "Code": 64,
+        "Name": "stopping"
       },
       "InstanceId": "i-d8dc2ad2-76dc-439",
       "PreviousState": {

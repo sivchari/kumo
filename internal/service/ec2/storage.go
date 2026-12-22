@@ -318,45 +318,36 @@ func (m *MemoryStorage) Close() error {
 	return nil
 }
 
-// TerminateInstances terminates EC2 instances.
+// TerminateInstances terminates EC2 instances. Terminating a terminated
+// instance succeeds and changes nothing. Termination protection fails the
+// request, but as AWS documents, only the instances in the availability zones
+// of the protected ones are spared; those in other zones are still terminated.
 func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPITermination },
-		"terminated", "disableApiTermination"); err != nil {
+	instances, err := m.instancesLocked(instanceIDs)
+	if err != nil {
 		return nil, err
 	}
 
+	refused := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPITermination },
+		"terminated", "disableApiTermination")
+	protectedZones := m.protectedZonesLocked(instances)
+
 	var changes []InstanceStateChange
 
-	for _, id := range instanceIDs {
-		instance, exists := m.Instances[id]
-		if !exists {
-			return nil, &Error{
-				Code:    errCodeInvalidInstanceIDNotFound,
-				Message: fmt.Sprintf("The instance ID '%s' does not exist", id),
-			}
+	for _, inst := range instances {
+		if !protectedZones[m.instanceZoneLocked(inst)] {
+			changes = append(changes, m.terminateLocked(inst))
 		}
-
-		prevState := instance.State
-		instance.State = InstanceState{Code: InstanceStateTerminated, Name: InstanceStateNameTerminated}
-
-		if prevState.Code != InstanceStateTerminated {
-			m.releaseInstanceAddressLocked(instance)
-		}
-
-		m.releaseInstanceAddressesLocked(id)
-		m.deleteInstanceVolumesLocked(id, false)
-
-		changes = append(changes, InstanceStateChange{
-			InstanceID:    id,
-			CurrentState:  instance.State,
-			PreviousState: prevState,
-		})
 	}
 
 	m.saveLocked()
+
+	if refused != nil {
+		return nil, refused
+	}
 
 	return changes, nil
 }
@@ -417,30 +408,28 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 	return reservations, nil
 }
 
-// StartInstances starts stopped EC2 instances.
+// StartInstances starts stopped EC2 instances. Starting a running instance
+// changes nothing; a stopping or terminated one is refused.
 func (m *MemoryStorage) StartInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	instances, err := m.instancesLocked(instanceIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := requireStates(instances, "started",
+		InstanceStatePending, InstanceStateRunning, InstanceStateStopped); err != nil {
+		return nil, err
+	}
+
 	var changes []InstanceStateChange
 
-	for _, id := range instanceIDs {
-		instance, exists := m.Instances[id]
-		if !exists {
-			return nil, &Error{
-				Code:    errCodeInvalidInstanceIDNotFound,
-				Message: fmt.Sprintf("The instance ID '%s' does not exist", id),
-			}
-		}
-
-		prevState := instance.State
-		instance.State = InstanceState{Code: InstanceStateRunning, Name: InstanceStateNameRunning}
-
-		changes = append(changes, InstanceStateChange{
-			InstanceID:    id,
-			CurrentState:  instance.State,
-			PreviousState: prevState,
-		})
+	for _, inst := range instances {
+		changes = append(changes, changeState(inst,
+			InstanceState{Code: InstanceStatePending, Name: InstanceStateNamePending},
+			InstanceState{Code: InstanceStateRunning, Name: InstanceStateNameRunning}))
 	}
 
 	m.saveLocked()
@@ -448,10 +437,21 @@ func (m *MemoryStorage) StartInstances(_ context.Context, instanceIDs []string) 
 	return changes, nil
 }
 
-// StopInstances stops running EC2 instances.
+// StopInstances stops running EC2 instances. Stopping a stopped instance
+// changes nothing; a terminated one is refused.
 func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	instances, err := m.instancesLocked(instanceIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := requireStates(instances, "stopped",
+		InstanceStatePending, InstanceStateRunning, InstanceStateStopping, InstanceStateStopped); err != nil {
+		return nil, err
+	}
 
 	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPIStop },
 		"stopped", "disableApiStop"); err != nil {
@@ -460,23 +460,10 @@ func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) (
 
 	var changes []InstanceStateChange
 
-	for _, id := range instanceIDs {
-		instance, exists := m.Instances[id]
-		if !exists {
-			return nil, &Error{
-				Code:    errCodeInvalidInstanceIDNotFound,
-				Message: fmt.Sprintf("The instance ID '%s' does not exist", id),
-			}
-		}
-
-		prevState := instance.State
-		instance.State = InstanceState{Code: InstanceStateStopped, Name: InstanceStateNameStopped}
-
-		changes = append(changes, InstanceStateChange{
-			InstanceID:    id,
-			CurrentState:  instance.State,
-			PreviousState: prevState,
-		})
+	for _, inst := range instances {
+		changes = append(changes, changeState(inst,
+			InstanceState{Code: InstanceStateStopping, Name: InstanceStateNameStopping},
+			InstanceState{Code: InstanceStateStopped, Name: InstanceStateNameStopped}))
 	}
 
 	m.saveLocked()

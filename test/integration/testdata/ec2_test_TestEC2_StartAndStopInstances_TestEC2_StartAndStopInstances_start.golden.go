@@ -2,8 +2,8 @@
   "StartingInstances": [
     {
       "CurrentState": {
-        "Code": 16,
-        "Name": "running"
+        "Code": 0,
+        "Name": "pending"
       },
       "InstanceId": "i-d8dc2ad2-76dc-439",
       "PreviousState": {
