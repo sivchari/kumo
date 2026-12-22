@@ -31,9 +31,7 @@ func prepareBudget(in *Budget, t time.Time) *Budget {
 		b.CostTypes = withCostTypeDefaults(b.CostTypes)
 	}
 
-	if b.TimeUnit != timeUnitCustom {
-		applyDefaultTimePeriod(b, t)
-	}
+	applyDefaultTimePeriod(b, t)
 
 	updated := epochSeconds(t)
 	b.LastUpdatedTime = &updated
