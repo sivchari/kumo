@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 )
 
@@ -37,9 +38,19 @@ const (
 	fieldKey                       = "Key"
 )
 
+// fieldShowFilterExpression is shown by default, so only an explicit false
+// hides the filter.
+const fieldShowFilterExpression = "ShowFilterExpression"
+
 // fieldOverrides overrides flag derivation for specific fields, keyed by the
 // SDK Input struct's reflect.Type and then by Go field name.
 var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
+	reflect.TypeOf(budgets.DescribeBudgetInput{}): {
+		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
+	},
+	reflect.TypeOf(budgets.DescribeBudgetsInput{}): {
+		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
+	},
 	reflect.TypeOf(dynamodb.PutItemInput{}): {
 		"Item":                         {Kind: FlagCustomFunc, CustomFunc: decodeDynamoDBJSON},
 		fieldExpressionAttributeValues: {Kind: FlagCustomFunc, CustomFunc: decodeDynamoDBJSON},

@@ -8,6 +8,7 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -1190,6 +1191,29 @@ func TestCLI_Budgets_Lifecycle(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("LastUpdatedTime", "ResultMetadata")).
 		Assert(t.Name()+"_describe", run("describe-budget"))
+
+	// The filter expression is shown unless the flag is explicitly false.
+	const filtered = "test-cli-budget-filtered"
+
+	runCLI(t, "budgets", "create-budget", "--account-id", budgetsAccountID, "--budget",
+		`{"BudgetName":"`+filtered+`","BudgetType":"COST","TimeUnit":"MONTHLY","BudgetLimit":{"Amount":"1","Unit":"USD"},`+
+			`"FilterExpression":{"Dimensions":{"Key":"REGION","Values":["us-east-1"]}},"Metrics":["UnblendedCost"]}`)
+	t.Cleanup(func() { deleteTestBudget(newBudgetsClient(t), filtered) })
+
+	for command, args := range map[string][]string{
+		"describe-budget":  {"--budget-name", filtered},
+		"describe-budgets": nil,
+	} {
+		base := append([]string{"budgets", command, "--account-id", budgetsAccountID}, args...)
+
+		if out := runCLI(t, base...); !bytes.Contains(out, []byte("us-east-1")) {
+			t.Errorf("%s hides the filter expression by default: %s", command, out)
+		}
+
+		if out := runCLI(t, append(base, "--show-filter-expression=false")...); bytes.Contains(out, []byte("us-east-1")) {
+			t.Errorf("%s --show-filter-expression=false still shows the filter expression: %s", command, out)
+		}
+	}
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).
 		Assert(t.Name()+"_notifications", run("describe-notifications-for-budget"))
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).

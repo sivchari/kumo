@@ -33,7 +33,7 @@ func buildFlagView(f *FieldFlag, actionUse string, imports *importSet) (flagView
 		return intFlag(f, v, desc, "Int32Var", "aws.Int32"), nil
 	case FlagInt64:
 		return intFlag(f, v, desc, "Int64Var", "aws.Int64"), nil
-	case FlagBool:
+	case FlagBool, FlagBoolWhenSet:
 		return boolFlag(f, v, desc), nil
 	case FlagStringEnum:
 		imports.needTypes()
@@ -124,10 +124,13 @@ func intFlag(f *FieldFlag, v, desc, registerFn, wrapFn string) flagView {
 }
 
 func boolFlag(f *FieldFlag, v, desc string) flagView {
-	assign := fmt.Sprintf("if %s {\n\tinput.%s = %s\n}", v, f.FieldName, pointerWrap(f, "aws.Bool", v))
-	if !f.Pointer {
-		assign = fmt.Sprintf("if %s {\n\tinput.%s = %s\n}", v, f.FieldName, v)
+	// A value field cannot tell an unset flag from false, so only true is sent.
+	condition := v
+	if f.Kind == FlagBoolWhenSet {
+		condition = fmt.Sprintf("cmd.Flags().Changed(%q)", f.FlagName)
 	}
+
+	assign := fmt.Sprintf("if %s {\n\tinput.%s = %s\n}", condition, f.FieldName, pointerWrap(f, "aws.Bool", v))
 
 	return flagView{
 		VarName:  v,
