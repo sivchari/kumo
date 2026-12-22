@@ -4,7 +4,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 )
@@ -150,6 +154,86 @@ func TestDelivery_PeakConcurrency(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// failingEndpoint is an HTTP endpoint that fails every request and counts the
+// requests and the connections that carried them.
+type failingEndpoint struct {
+	server *httptest.Server
+	// done is closed once want requests have arrived.
+	done chan struct{}
+	want int32
+
+	requests    atomic.Int32
+	connections atomic.Int32
+}
+
+func newFailingEndpoint(t *testing.T, want int32) *failingEndpoint {
+	t.Helper()
+
+	e := &failingEndpoint{done: make(chan struct{}), want: want}
+	e.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		// A reply with a body is reusable only once the client has read it.
+		_, _ = w.Write([]byte(`{"message":"down"}`))
+
+		if e.requests.Add(1) == e.want {
+			close(e.done)
+		}
+	}))
+	e.server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			e.connections.Add(1)
+		}
+	}
+	e.server.Start()
+	t.Cleanup(e.server.Close)
+
+	return e
+}
+
+// putDestinationRule targets an API destination for endpoint with a rule
+// matching source.
+func putDestinationRule(t *testing.T, s *MemoryStorage, source, endpoint string, policy *RetryPolicy) {
+	t.Helper()
+
+	dest, err := s.CreateAPIDestination(context.Background(), &CreateAPIDestinationRequest{
+		Name:                         source,
+		InvocationEndpoint:           endpoint,
+		HTTPMethod:                   http.MethodPost,
+		InvocationRateLimitPerSecond: 10000,
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIDestination: %v", err)
+	}
+
+	putThrottleRule(t, s, source, policy, dest.Arn)
+}
+
+func TestDelivery_ReusesConnections(t *testing.T) {
+	t.Parallel()
+
+	const (
+		events  = 200
+		retries = 1
+	)
+
+	s := NewMemoryStorage()
+	s.logger = slog.New(slog.DiscardHandler)
+
+	t.Cleanup(func() { _ = s.Close() })
+
+	endpoint := newFailingEndpoint(t, events*(retries+1))
+
+	putDestinationRule(t, s, "reuse", endpoint.server.URL, &RetryPolicy{MaximumRetryAttempts: int32Ptr(retries)})
+	putManyEvents(t, s, "reuse", events)
+	<-endpoint.done
+
+	// The transport may finish dialing a spare connection, so the bound is its
+	// per-host limit rather than the number of attempts in flight.
+	if got := endpoint.connections.Load(); got > maxConcurrentAttempts {
+		t.Errorf("%d requests opened %d connections, want at most %d", endpoint.requests.Load(), got, maxConcurrentAttempts)
 	}
 }
 
