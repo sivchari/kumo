@@ -105,6 +105,10 @@ func (s *MemoryStorage) planAuditReport(in *CreateCertificateAuthorityAuditRepor
 		return nil, nil, nil, err
 	}
 
+	if a.CA.Status == statusPendingCertificate {
+		return nil, nil, nil, newError(errInvalidState, "A %s certificate authority has no audit report", statusPendingCertificate)
+	}
+
 	if s.objects == nil {
 		return nil, nil, nil, newError(errRequestFailed, "Audit reports need an S3 service, which is not available")
 	}

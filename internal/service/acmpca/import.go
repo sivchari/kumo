@@ -62,6 +62,10 @@ func (s *MemoryStorage) installCertificate(in *ImportCertificateAuthorityCertifi
 		return err
 	}
 
+	if a.CA.Status == statusDisabled {
+		return newError(errInvalidState, "The certificate of a %s certificate authority cannot be updated", statusDisabled)
+	}
+
 	now := s.now()
 
 	imported, err := verifyImport(a, in, now)
