@@ -13,6 +13,26 @@ const closeTimeout = 5 * time.Second
 // has the target, so that the event is dropped.
 var errDeliveryAbandoned = errors.New("eventbridge: target removed from rule")
 
+// errEventExpired is returned by a delivery check when the event has passed the
+// maximum age of the retry policy.
+var errEventExpired = errors.New("eventbridge: event passed its maximum age")
+
+// untilExpired extends check to reject the event once deadline has passed,
+// which it may while waiting for the rate limit or a slot.
+func untilExpired(check func() error, deadline time.Time) func() error {
+	return func() error {
+		if err := ask(check); err != nil {
+			return err
+		}
+
+		if time.Now().After(deadline) {
+			return errEventExpired
+		}
+
+		return nil
+	}
+}
+
 // startDelivery delivers event to a target of rule in the background, unless
 // kumo only records deliveries to that kind of target or is closing. Must be
 // called under lock, which keeps a delivery from starting while Close waits.
