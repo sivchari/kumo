@@ -403,6 +403,13 @@ func (s *MemoryStorage) migrateRuleARNs() {
 
 // PutRule creates or updates a rule.
 func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, error) {
+	// A rule that only has a schedule has no pattern.
+	if req.EventPattern != "" {
+		if err := validateEventPattern(req.EventPattern); err != nil {
+			return nil, err
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
