@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/appsync"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/aws/aws-sdk-go-v2/service/backup"
+	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
@@ -105,6 +106,11 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(backup.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/backup",
 		CLIName:    "Backup",
+	},
+	"budgets": {
+		ClientType: reflect.TypeOf(budgets.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/budgets",
+		CLIName:    "Budgets",
 	},
 	"dynamodb": {
 		ClientType: reflect.TypeOf(dynamodb.Client{}),
