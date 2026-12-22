@@ -14,9 +14,9 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// The wire types carry only `cbor` tags. The JSON 1.1 and Smithy RPC v2 CBOR
-// protocols share one model (see codec.go), so a single tag set names the
-// members of both.
+// The JSON 1.1 and Smithy RPC v2 CBOR protocols share one model (see codec.go),
+// so the `cbor` tags name the members of both. The `json` tags, on the types a
+// snapshot holds, name the keys of the KUMO_DATA_DIR file only.
 
 // Error is an AWS Private CA error with its exception name as the code.
 type Error = service.CodedError
@@ -117,119 +117,119 @@ type Empty struct{}
 
 // ASN1Subject is the X.500 distinguished name of a certificate.
 type ASN1Subject struct {
-	CommonName                 string            `cbor:"CommonName,omitempty"`
-	Country                    string            `cbor:"Country,omitempty"`
-	CustomAttributes           []CustomAttribute `cbor:"CustomAttributes,omitempty"`
-	DistinguishedNameQualifier string            `cbor:"DistinguishedNameQualifier,omitempty"`
-	GenerationQualifier        string            `cbor:"GenerationQualifier,omitempty"`
-	GivenName                  string            `cbor:"GivenName,omitempty"`
-	Initials                   string            `cbor:"Initials,omitempty"`
-	Locality                   string            `cbor:"Locality,omitempty"`
-	Organization               string            `cbor:"Organization,omitempty"`
-	OrganizationalUnit         string            `cbor:"OrganizationalUnit,omitempty"`
-	Pseudonym                  string            `cbor:"Pseudonym,omitempty"`
-	SerialNumber               string            `cbor:"SerialNumber,omitempty"`
-	State                      string            `cbor:"State,omitempty"`
-	Surname                    string            `cbor:"Surname,omitempty"`
-	Title                      string            `cbor:"Title,omitempty"`
+	CommonName                 string            `cbor:"CommonName,omitempty"                 json:"commonName,omitempty"`
+	Country                    string            `cbor:"Country,omitempty"                    json:"country,omitempty"`
+	CustomAttributes           []CustomAttribute `cbor:"CustomAttributes,omitempty"           json:"customAttributes,omitempty"`
+	DistinguishedNameQualifier string            `cbor:"DistinguishedNameQualifier,omitempty" json:"distinguishedNameQualifier,omitempty"`
+	GenerationQualifier        string            `cbor:"GenerationQualifier,omitempty"        json:"generationQualifier,omitempty"`
+	GivenName                  string            `cbor:"GivenName,omitempty"                  json:"givenName,omitempty"`
+	Initials                   string            `cbor:"Initials,omitempty"                   json:"initials,omitempty"`
+	Locality                   string            `cbor:"Locality,omitempty"                   json:"locality,omitempty"`
+	Organization               string            `cbor:"Organization,omitempty"               json:"organization,omitempty"`
+	OrganizationalUnit         string            `cbor:"OrganizationalUnit,omitempty"         json:"organizationalUnit,omitempty"`
+	Pseudonym                  string            `cbor:"Pseudonym,omitempty"                  json:"pseudonym,omitempty"`
+	SerialNumber               string            `cbor:"SerialNumber,omitempty"               json:"serialNumber,omitempty"`
+	State                      string            `cbor:"State,omitempty"                      json:"state,omitempty"`
+	Surname                    string            `cbor:"Surname,omitempty"                    json:"surname,omitempty"`
+	Title                      string            `cbor:"Title,omitempty"                      json:"title,omitempty"`
 }
 
 // CustomAttribute is an extra distinguished-name attribute.
 type CustomAttribute struct {
-	ObjectIdentifier string `cbor:"ObjectIdentifier"`
-	Value            string `cbor:"Value"`
+	ObjectIdentifier string `cbor:"ObjectIdentifier" json:"objectIdentifier"`
+	Value            string `cbor:"Value"            json:"value"`
 }
 
 // KeyUsage is the set of key usage bits of a certificate or CSR.
 type KeyUsage struct {
-	CRLSign          bool `cbor:"CRLSign,omitempty"`
-	DataEncipherment bool `cbor:"DataEncipherment,omitempty"`
-	DecipherOnly     bool `cbor:"DecipherOnly,omitempty"`
-	DigitalSignature bool `cbor:"DigitalSignature,omitempty"`
-	EncipherOnly     bool `cbor:"EncipherOnly,omitempty"`
-	KeyAgreement     bool `cbor:"KeyAgreement,omitempty"`
-	KeyCertSign      bool `cbor:"KeyCertSign,omitempty"`
-	KeyEncipherment  bool `cbor:"KeyEncipherment,omitempty"`
-	NonRepudiation   bool `cbor:"NonRepudiation,omitempty"`
+	CRLSign          bool `cbor:"CRLSign,omitempty"          json:"crlSign,omitempty"`
+	DataEncipherment bool `cbor:"DataEncipherment,omitempty" json:"dataEncipherment,omitempty"`
+	DecipherOnly     bool `cbor:"DecipherOnly,omitempty"     json:"decipherOnly,omitempty"`
+	DigitalSignature bool `cbor:"DigitalSignature,omitempty" json:"digitalSignature,omitempty"`
+	EncipherOnly     bool `cbor:"EncipherOnly,omitempty"     json:"encipherOnly,omitempty"`
+	KeyAgreement     bool `cbor:"KeyAgreement,omitempty"     json:"keyAgreement,omitempty"`
+	KeyCertSign      bool `cbor:"KeyCertSign,omitempty"      json:"keyCertSign,omitempty"`
+	KeyEncipherment  bool `cbor:"KeyEncipherment,omitempty"  json:"keyEncipherment,omitempty"`
+	NonRepudiation   bool `cbor:"NonRepudiation,omitempty"   json:"nonRepudiation,omitempty"`
 }
 
 // EdiPartyName is an EDI party name general name.
 type EdiPartyName struct {
-	PartyName    string `cbor:"PartyName"`
-	NameAssigner string `cbor:"NameAssigner,omitempty"`
+	PartyName    string `cbor:"PartyName"              json:"partyName"`
+	NameAssigner string `cbor:"NameAssigner,omitempty" json:"nameAssigner,omitempty"`
 }
 
 // OtherName is a general name of a type that has its own object identifier.
 type OtherName struct {
-	TypeID string `cbor:"TypeId"`
-	Value  string `cbor:"Value"`
+	TypeID string `cbor:"TypeId" json:"typeId"`
+	Value  string `cbor:"Value"  json:"value"`
 }
 
 // GeneralName is one X.509 general name; exactly one member is set.
 type GeneralName struct {
-	DirectoryName             *ASN1Subject  `cbor:"DirectoryName,omitempty"`
-	DNSName                   string        `cbor:"DnsName,omitempty"`
-	EdiPartyName              *EdiPartyName `cbor:"EdiPartyName,omitempty"`
-	IPAddress                 string        `cbor:"IpAddress,omitempty"`
-	OtherName                 *OtherName    `cbor:"OtherName,omitempty"`
-	RegisteredID              string        `cbor:"RegisteredId,omitempty"`
-	Rfc822Name                string        `cbor:"Rfc822Name,omitempty"`
-	UniformResourceIdentifier string        `cbor:"UniformResourceIdentifier,omitempty"`
+	DirectoryName             *ASN1Subject  `cbor:"DirectoryName,omitempty"             json:"directoryName,omitempty"`
+	DNSName                   string        `cbor:"DnsName,omitempty"                   json:"dnsName,omitempty"`
+	EdiPartyName              *EdiPartyName `cbor:"EdiPartyName,omitempty"              json:"ediPartyName,omitempty"`
+	IPAddress                 string        `cbor:"IpAddress,omitempty"                 json:"ipAddress,omitempty"`
+	OtherName                 *OtherName    `cbor:"OtherName,omitempty"                 json:"otherName,omitempty"`
+	RegisteredID              string        `cbor:"RegisteredId,omitempty"              json:"registeredId,omitempty"`
+	Rfc822Name                string        `cbor:"Rfc822Name,omitempty"                json:"rfc822Name,omitempty"`
+	UniformResourceIdentifier string        `cbor:"UniformResourceIdentifier,omitempty" json:"uniformResourceIdentifier,omitempty"`
 }
 
 // AccessMethod names how an AccessDescription location is used.
 type AccessMethod struct {
-	AccessMethodType       string `cbor:"AccessMethodType,omitempty"`
-	CustomObjectIdentifier string `cbor:"CustomObjectIdentifier,omitempty"`
+	AccessMethodType       string `cbor:"AccessMethodType,omitempty"       json:"accessMethodType,omitempty"`
+	CustomObjectIdentifier string `cbor:"CustomObjectIdentifier,omitempty" json:"customObjectIdentifier,omitempty"`
 }
 
 // AccessDescription is one entry of the subject information access extension.
 type AccessDescription struct {
-	AccessLocation *GeneralName  `cbor:"AccessLocation"`
-	AccessMethod   *AccessMethod `cbor:"AccessMethod"`
+	AccessLocation *GeneralName  `cbor:"AccessLocation" json:"accessLocation"`
+	AccessMethod   *AccessMethod `cbor:"AccessMethod"   json:"accessMethod"`
 }
 
 // CsrExtensions are the extensions added to the CA's own CSR.
 type CsrExtensions struct {
-	KeyUsage                 *KeyUsage           `cbor:"KeyUsage,omitempty"`
-	SubjectInformationAccess []AccessDescription `cbor:"SubjectInformationAccess,omitempty"`
+	KeyUsage                 *KeyUsage           `cbor:"KeyUsage,omitempty"                 json:"keyUsage,omitempty"`
+	SubjectInformationAccess []AccessDescription `cbor:"SubjectInformationAccess,omitempty" json:"subjectInformationAccess,omitempty"`
 }
 
 // CertificateAuthorityConfiguration is the key, signing and subject setup of a CA.
 type CertificateAuthorityConfiguration struct {
-	CsrExtensions    *CsrExtensions `cbor:"CsrExtensions,omitempty"`
-	KeyAlgorithm     string         `cbor:"KeyAlgorithm"`
-	SigningAlgorithm string         `cbor:"SigningAlgorithm"`
-	Subject          *ASN1Subject   `cbor:"Subject"`
+	CsrExtensions    *CsrExtensions `cbor:"CsrExtensions,omitempty" json:"csrExtensions,omitempty"`
+	KeyAlgorithm     string         `cbor:"KeyAlgorithm"            json:"keyAlgorithm"`
+	SigningAlgorithm string         `cbor:"SigningAlgorithm"        json:"signingAlgorithm"`
+	Subject          *ASN1Subject   `cbor:"Subject"                 json:"subject"`
 }
 
 // CrlDistributionPointExtensionConfiguration controls the CDP extension.
 type CrlDistributionPointExtensionConfiguration struct {
-	OmitExtension *bool `cbor:"OmitExtension"`
+	OmitExtension *bool `cbor:"OmitExtension" json:"omitExtension"`
 }
 
 // CrlConfiguration is the CRL half of a revocation configuration.
 type CrlConfiguration struct {
-	CrlDistributionPointExtensionConfiguration *CrlDistributionPointExtensionConfiguration `cbor:"CrlDistributionPointExtensionConfiguration,omitempty"`
-	CrlType                                    string                                      `cbor:"CrlType,omitempty"`
-	CustomCname                                string                                      `cbor:"CustomCname,omitempty"`
-	CustomPath                                 string                                      `cbor:"CustomPath,omitempty"`
-	Enabled                                    *bool                                       `cbor:"Enabled"`
-	ExpirationInDays                           *int32                                      `cbor:"ExpirationInDays,omitempty"`
-	S3BucketName                               string                                      `cbor:"S3BucketName,omitempty"`
-	S3ObjectACL                                string                                      `cbor:"S3ObjectAcl,omitempty"`
+	CrlDistributionPointExtensionConfiguration *CrlDistributionPointExtensionConfiguration `cbor:"CrlDistributionPointExtensionConfiguration,omitempty" json:"crlDistributionPointExtensionConfiguration,omitempty"`
+	CrlType                                    string                                      `cbor:"CrlType,omitempty"                                    json:"crlType,omitempty"`
+	CustomCname                                string                                      `cbor:"CustomCname,omitempty"                                json:"customCname,omitempty"`
+	CustomPath                                 string                                      `cbor:"CustomPath,omitempty"                                 json:"customPath,omitempty"`
+	Enabled                                    *bool                                       `cbor:"Enabled"                                              json:"enabled"`
+	ExpirationInDays                           *int32                                      `cbor:"ExpirationInDays,omitempty"                           json:"expirationInDays,omitempty"`
+	S3BucketName                               string                                      `cbor:"S3BucketName,omitempty"                               json:"s3BucketName,omitempty"`
+	S3ObjectACL                                string                                      `cbor:"S3ObjectAcl,omitempty"                                json:"s3ObjectAcl,omitempty"`
 }
 
 // OcspConfiguration is the OCSP half of a revocation configuration.
 type OcspConfiguration struct {
-	Enabled         *bool  `cbor:"Enabled"`
-	OcspCustomCname string `cbor:"OcspCustomCname,omitempty"`
+	Enabled         *bool  `cbor:"Enabled"                   json:"enabled"`
+	OcspCustomCname string `cbor:"OcspCustomCname,omitempty" json:"ocspCustomCname,omitempty"`
 }
 
 // RevocationConfiguration holds the CRL and OCSP settings of a CA.
 type RevocationConfiguration struct {
-	CrlConfiguration  *CrlConfiguration  `cbor:"CrlConfiguration,omitempty"`
-	OcspConfiguration *OcspConfiguration `cbor:"OcspConfiguration,omitempty"`
+	CrlConfiguration  *CrlConfiguration  `cbor:"CrlConfiguration,omitempty"  json:"crlConfiguration,omitempty"`
+	OcspConfiguration *OcspConfiguration `cbor:"OcspConfiguration,omitempty" json:"ocspConfiguration,omitempty"`
 }
 
 // ServiceAffiliation marks a CA as affiliated to an AWS service.
@@ -239,35 +239,35 @@ type ServiceAffiliation struct {
 
 // Tag is a key-value label of a CA.
 type Tag struct {
-	Key   string  `cbor:"Key"`
-	Value *string `cbor:"Value,omitempty"`
+	Key   string  `cbor:"Key"             json:"key"`
+	Value *string `cbor:"Value,omitempty" json:"value,omitempty"`
 }
 
 // CertificateAuthority describes a private CA.
 type CertificateAuthority struct {
-	Arn                               string                             `cbor:"Arn"`
-	CertificateAuthorityConfiguration *CertificateAuthorityConfiguration `cbor:"CertificateAuthorityConfiguration,omitempty"`
-	CreatedAt                         *Timestamp                         `cbor:"CreatedAt,omitempty"`
-	KeyStorageSecurityStandard        string                             `cbor:"KeyStorageSecurityStandard,omitempty"`
-	LastStateChangeAt                 *Timestamp                         `cbor:"LastStateChangeAt,omitempty"`
-	NotAfter                          *Timestamp                         `cbor:"NotAfter,omitempty"`
-	NotBefore                         *Timestamp                         `cbor:"NotBefore,omitempty"`
-	OwnerAccount                      string                             `cbor:"OwnerAccount,omitempty"`
-	RestorableUntil                   *Timestamp                         `cbor:"RestorableUntil,omitempty"`
-	RevocationConfiguration           *RevocationConfiguration           `cbor:"RevocationConfiguration,omitempty"`
-	Serial                            string                             `cbor:"Serial,omitempty"`
-	Status                            string                             `cbor:"Status,omitempty"`
-	Type                              string                             `cbor:"Type,omitempty"`
-	UsageMode                         string                             `cbor:"UsageMode,omitempty"`
+	Arn                               string                             `cbor:"Arn"                                         json:"arn"`
+	CertificateAuthorityConfiguration *CertificateAuthorityConfiguration `cbor:"CertificateAuthorityConfiguration,omitempty" json:"certificateAuthorityConfiguration,omitempty"`
+	CreatedAt                         *Timestamp                         `cbor:"CreatedAt,omitempty"                         json:"createdAt,omitempty"`
+	KeyStorageSecurityStandard        string                             `cbor:"KeyStorageSecurityStandard,omitempty"        json:"keyStorageSecurityStandard,omitempty"`
+	LastStateChangeAt                 *Timestamp                         `cbor:"LastStateChangeAt,omitempty"                 json:"lastStateChangeAt,omitempty"`
+	NotAfter                          *Timestamp                         `cbor:"NotAfter,omitempty"                          json:"notAfter,omitempty"`
+	NotBefore                         *Timestamp                         `cbor:"NotBefore,omitempty"                         json:"notBefore,omitempty"`
+	OwnerAccount                      string                             `cbor:"OwnerAccount,omitempty"                      json:"ownerAccount,omitempty"`
+	RestorableUntil                   *Timestamp                         `cbor:"RestorableUntil,omitempty"                   json:"restorableUntil,omitempty"`
+	RevocationConfiguration           *RevocationConfiguration           `cbor:"RevocationConfiguration,omitempty"           json:"revocationConfiguration,omitempty"`
+	Serial                            string                             `cbor:"Serial,omitempty"                            json:"serial,omitempty"`
+	Status                            string                             `cbor:"Status,omitempty"                            json:"status,omitempty"`
+	Type                              string                             `cbor:"Type,omitempty"                              json:"type,omitempty"`
+	UsageMode                         string                             `cbor:"UsageMode,omitempty"                         json:"usageMode,omitempty"`
 }
 
 // Permission is a permission granted to an AWS service principal on a CA.
 type Permission struct {
-	Actions                 []string   `cbor:"Actions,omitempty"`
-	CertificateAuthorityArn string     `cbor:"CertificateAuthorityArn,omitempty"`
-	CreatedAt               *Timestamp `cbor:"CreatedAt,omitempty"`
-	Principal               string     `cbor:"Principal,omitempty"`
-	SourceAccount           string     `cbor:"SourceAccount,omitempty"`
+	Actions                 []string   `cbor:"Actions,omitempty"                 json:"actions,omitempty"`
+	CertificateAuthorityArn string     `cbor:"CertificateAuthorityArn,omitempty" json:"certificateAuthorityArn,omitempty"`
+	CreatedAt               *Timestamp `cbor:"CreatedAt,omitempty"               json:"createdAt,omitempty"`
+	Principal               string     `cbor:"Principal,omitempty"               json:"principal,omitempty"`
+	SourceAccount           string     `cbor:"SourceAccount,omitempty"           json:"sourceAccount,omitempty"`
 }
 
 // Validity is a point in time or a span of time, as interpreted by Type.
