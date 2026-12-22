@@ -31,6 +31,22 @@ func newStoppableDBs(t *testing.T, ids ...string) *rds.MemoryStorage {
 	return storage
 }
 
+// newRunningInstance returns an EC2 storage holding one running instance.
+func newRunningInstance(t *testing.T) (*ec2.MemoryStorage, string) {
+	t.Helper()
+
+	storage := ec2.NewMemoryStorage()
+
+	instances, _, err := storage.RunInstances(t.Context(), &ec2.RunInstancesRequest{
+		ImageID: "ami-12345678", InstanceType: "t2.micro", MinCount: 1, MaxCount: 1,
+	})
+	if err != nil {
+		t.Fatalf("RunInstances: %v", err)
+	}
+
+	return storage, instances[0].InstanceID
+}
+
 func dbStatus(t *testing.T, storage rds.Storage, id string) string {
 	t.Helper()
 
@@ -166,16 +182,7 @@ func TestBudgetActionTarget_LeavesTerminatedInstances(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	storage := ec2.NewMemoryStorage()
-
-	instances, _, err := storage.RunInstances(ctx, &ec2.RunInstancesRequest{
-		ImageID: "ami-12345678", InstanceType: "t2.micro", MinCount: 1, MaxCount: 1,
-	})
-	if err != nil {
-		t.Fatalf("RunInstances: %v", err)
-	}
-
-	id := instances[0].InstanceID
+	storage, id := newRunningInstance(t)
 
 	if _, err := storage.TerminateInstances(ctx, []string{id}); err != nil {
 		t.Fatalf("TerminateInstances: %v", err)

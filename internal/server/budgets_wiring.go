@@ -91,18 +91,37 @@ func (t *budgetActionTarget) PlanAction(ctx context.Context, a *budgets.Action) 
 	return planned, nil
 }
 
-// ApplyAction makes changes. If one fails, it undoes the earlier ones before
-// returning the error.
+// ApplyAction makes the changes still needed and returns the ones it made:
+// someone else may have changed a target since the action was planned. If one
+// fails, it undoes the earlier ones before returning the error.
 func (t *budgetActionTarget) ApplyAction(ctx context.Context, changes []budgets.Change) ([]budgets.Change, error) {
-	for i, c := range changes {
-		if err := t.apply(ctx, c); err != nil {
-			left, rollbackErr := t.ReverseAction(ctx, changes[:i])
+	var made []budgets.Change
+
+	for _, c := range changes {
+		changed, err := t.applyIfNeeded(ctx, c)
+		if err != nil {
+			left, rollbackErr := t.ReverseAction(ctx, made)
 
 			return left, errors.Join(fmt.Errorf("failed to apply the action to %s: %w", c.Target, err), rollbackErr)
 		}
+
+		if changed {
+			made = append(made, c)
+		}
 	}
 
-	return changes, nil
+	return made, nil
+}
+
+// applyIfNeeded makes one change unless its target is already in that state,
+// and reports whether it did.
+func (t *budgetActionTarget) applyIfNeeded(ctx context.Context, c budgets.Change) (bool, error) {
+	needed, err := t.needed(ctx, c)
+	if err != nil || !needed {
+		return false, err
+	}
+
+	return t.apply(ctx, c)
 }
 
 // ReverseAction detaches the policies or starts the instances that changes
@@ -182,39 +201,36 @@ func (t *budgetActionTarget) needed(ctx context.Context, c budgets.Change) (bool
 	}
 }
 
-// apply makes one change. An instance that cannot be stopped in its current
-// state is an error.
-func (t *budgetActionTarget) apply(ctx context.Context, c budgets.Change) error {
+// apply makes one change that needed reported, so the service of c is known to
+// be available. It reports false when the service answers that the target was
+// already in that state. An instance that cannot be stopped is an error.
+func (t *budgetActionTarget) apply(ctx context.Context, c budgets.Change) (bool, error) {
 	var err error
+
+	made := true
 
 	switch c.Kind {
 	case budgets.ChangeEC2Instance:
-		if t.ec2 == nil {
-			return errActionTargetUnavailable
-		}
+		var states []ec2.InstanceStateChange
 
-		_, err = t.ec2.StopInstances(ctx, []string{c.Target})
+		states, err = t.ec2.StopInstances(ctx, []string{c.Target})
+		made = slices.ContainsFunc(states, func(s ec2.InstanceStateChange) bool { return s.PreviousState != s.CurrentState })
 	case budgets.ChangeRDSInstance:
-		if t.rds == nil {
-			return errActionTargetUnavailable
-		}
-
 		_, err = t.rds.StopDBInstance(ctx, c.Target)
 	case budgets.ChangeSCP:
-		if t.organizations == nil {
-			return errActionTargetUnavailable
-		}
-
 		err = t.organizations.AttachPolicy(ctx, c.Policy, c.Target)
+		if organizationsCode(err) == "DuplicatePolicyAttachmentException" {
+			return false, nil
+		}
 	default:
-		return t.attachIAM(ctx, c)
+		err = t.attachIAM(ctx, c)
 	}
 
 	if err != nil {
-		return fmt.Errorf("failed to change the target: %w", err)
+		return false, fmt.Errorf("failed to change the target: %w", err)
 	}
 
-	return nil
+	return made, nil
 }
 
 // undo reverts one change. A target that no longer exists, or is already in
@@ -265,10 +281,6 @@ func (t *budgetActionTarget) iamAttached(ctx context.Context, c budgets.Change) 
 }
 
 func (t *budgetActionTarget) attachIAM(ctx context.Context, c budgets.Change) error {
-	if t.iam == nil {
-		return errActionTargetUnavailable
-	}
-
 	attach := t.iam.AttachUserPolicy
 
 	switch c.Kind {
