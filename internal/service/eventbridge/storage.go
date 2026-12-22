@@ -690,6 +690,10 @@ func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleN
 
 // PutEvents puts events to the event bus, matches against rules, and records deliveries.
 func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestEntry) ([]PutEventsResultEntry, error) {
+	if err := checkEntries(entries); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -697,6 +701,12 @@ func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestE
 	receivedAt := time.Now()
 
 	for i, entry := range entries {
+		if rejected := rejectEntry(&entry); rejected != nil {
+			results[i] = *rejected
+
+			continue
+		}
+
 		entry.receivedAt = receivedAt
 		eventID := uuid.New().String()
 		results[i] = PutEventsResultEntry{EventID: eventID}
@@ -736,16 +746,10 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 		return
 	}
 
-	// Rules match the envelope that targets receive. It lacks a Detail that is
-	// not JSON, and such an event is not delivered.
-	envelope := s.buildEventEnvelope(eventID, entry)
+	// Rules match the envelope that targets receive.
+	event := s.buildEventEnvelope(eventID, entry)
 
-	event := envelope
-	if !json.Valid([]byte(entry.Detail)) {
-		event = nil
-	}
-
-	for _, rule := range matchingRules(rules, envelope) {
+	for _, rule := range matchingRules(rules, event) {
 		targetKey := eventBusName + ":" + rule.Name
 		ruleTargets := s.Targets[targetKey][rule.Name]
 
