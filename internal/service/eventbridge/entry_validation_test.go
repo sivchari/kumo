@@ -1,64 +1,34 @@
 package eventbridge
 
 import (
-	"context"
-	"errors"
-	"slices"
 	"testing"
 )
 
 const jsonNull = "null"
 
-// TestMemoryStorage_PutEvents_EntryValidation verifies that an entry that cannot
-// be sent fails on its own, without an EventId.
-func TestMemoryStorage_PutEvents_EntryValidation(t *testing.T) {
+// TestRejectEntry_Detail verifies the forms of Detail that the integration test
+// does not send.
+func TestRejectEntry_Detail(t *testing.T) {
 	t.Parallel()
 
-	results, err := NewMemoryStorage().PutEvents(context.Background(), []PutEventsRequestEntry{
-		{Source: "s", DetailType: "d", Detail: `{}`},
-		{DetailType: "d", Detail: `{}`},
-		{Source: "s", Detail: `{}`},
-		{Source: "s", DetailType: "d"},
-		{Source: "s", DetailType: "d", Detail: `{`},
-		{Source: "s", DetailType: "d", Detail: `[1]`},
-		{Source: "s", DetailType: "d", Detail: jsonNull},
-	})
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name   string
+		detail string
+		want   bool
+	}{
+		{name: jsonNull, detail: jsonNull, want: true},
+		{name: "object after whitespace", detail: "\r\n\t {}"},
+		{name: "two objects", detail: `{} {}`, want: true},
 	}
 
-	codes := make([]string, len(results))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	for i, result := range results {
-		codes[i] = result.ErrorCode
-
-		if (result.EventID == "") == (result.ErrorCode == "") {
-			t.Errorf("entry %d = %+v, want either an EventId or an ErrorCode", i, result)
-		}
-	}
-
-	want := []string{
-		"",
-		errCodeInvalidArgument, errCodeInvalidArgument, errCodeInvalidArgument,
-		errCodeMalformedDetail, errCodeMalformedDetail, errCodeMalformedDetail,
-	}
-	if !slices.Equal(codes, want) {
-		t.Errorf("error codes = %q, want %q", codes, want)
-	}
-}
-
-// TestMemoryStorage_PutEvents_NoCompleteEntry verifies that the request fails
-// when no entry has every required property.
-func TestMemoryStorage_PutEvents_NoCompleteEntry(t *testing.T) {
-	t.Parallel()
-
-	_, err := NewMemoryStorage().PutEvents(context.Background(), []PutEventsRequestEntry{
-		{Source: "s", DetailType: "d"},
-		{DetailType: "d", Detail: `{}`},
-	})
-
-	var serviceErr *ServiceError
-	if !errors.As(err, &serviceErr) || serviceErr.Code != errInvalidParameter {
-		t.Errorf("PutEvents() error = %v, want %s", err, errInvalidParameter)
+			got := rejectEntry(&PutEventsRequestEntry{Source: "s", DetailType: "d", Detail: tt.detail})
+			if (got != nil) != tt.want {
+				t.Errorf("rejectEntry(%q) = %+v, want rejected %v", tt.detail, got, tt.want)
+			}
+		})
 	}
 }
