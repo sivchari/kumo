@@ -1,0 +1,13 @@
+[
+  "awsAccountId",
+  "requestedByServicePrincipal",
+  "certificateArn",
+  "serial",
+  "subject",
+  "notBefore",
+  "notAfter",
+  "issuedAt",
+  "revokedAt",
+  "revocationReason",
+  "templateArn"
+]

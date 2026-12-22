@@ -22,6 +22,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
+	"github.com/aws/aws-sdk-go-v2/service/acmpca"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -1112,4 +1113,56 @@ func TestCLI_SNS_PhoneNumberOptOut(t *testing.T) {
 
 	// OptInPhoneNumber has no output to print; the command must just succeed.
 	runCLI(t, "sns", "opt-in-phone-number", "--phone-number", "+15555550101")
+}
+
+func TestCLI_ACMPCA_RootCertificateAuthority(t *testing.T) {
+	ignore := golden.WithIgnoreFields(
+		"CertificateAuthorityArn", "CertificateArn", "Arn", "CreatedAt", "LastStateChangeAt",
+		"NotBefore", "NotAfter", "Serial", "Certificate", "CertificateChain", "Csr", "ResultMetadata",
+	)
+
+	createOut := runCLI(t, "acm-pca", "create-certificate-authority",
+		"--certificate-authority-type", "ROOT",
+		"--certificate-authority-configuration",
+		`{"KeyAlgorithm":"EC_prime256v1","SigningAlgorithm":"SHA256WITHECDSA","Subject":{"CommonName":"kumo cli root"}}`)
+	golden.New(t, ignore).Assert(t.Name()+"_create", createOut)
+
+	arn, _ := decodeCLIJSON(t, createOut)["CertificateAuthorityArn"].(string)
+	if arn == "" {
+		t.Fatalf("create-certificate-authority: no CertificateAuthorityArn in output: %s", createOut)
+	}
+
+	t.Cleanup(func() {
+		client := newACMPCAClient(t)
+		ctx := context.Background()
+		_, _ = client.UpdateCertificateAuthority(ctx, &acmpca.UpdateCertificateAuthorityInput{
+			CertificateAuthorityArn: aws.String(arn),
+			Status:                  "DISABLED",
+		})
+		_, _ = client.DeleteCertificateAuthority(ctx, &acmpca.DeleteCertificateAuthorityInput{
+			CertificateAuthorityArn: aws.String(arn),
+		})
+	})
+
+	csrOut := runCLI(t, "acm-pca", "get-certificate-authority-csr", "--certificate-authority-arn", arn)
+	csr, _ := decodeCLIJSON(t, csrOut)["Csr"].(string)
+
+	issueOut := runCLI(t, "acm-pca", "issue-certificate", "--certificate-authority-arn", arn,
+		"--csr", base64.StdEncoding.EncodeToString([]byte(csr)),
+		"--signing-algorithm", "SHA256WITHECDSA",
+		"--template-arn", "arn:aws:acm-pca:::template/RootCACertificate/V1",
+		"--validity", "Type=DAYS,Value=30")
+	certificateARN, _ := decodeCLIJSON(t, issueOut)["CertificateArn"].(string)
+
+	getOut := runCLI(t, "acm-pca", "get-certificate",
+		"--certificate-authority-arn", arn, "--certificate-arn", certificateARN)
+	golden.New(t, ignore).Assert(t.Name()+"_get_certificate", getOut)
+
+	certificate, _ := decodeCLIJSON(t, getOut)["Certificate"].(string)
+
+	runCLI(t, "acm-pca", "import-certificate-authority-certificate", "--certificate-authority-arn", arn,
+		"--certificate", base64.StdEncoding.EncodeToString([]byte(certificate)))
+
+	describeOut := runCLI(t, "acm-pca", "describe-certificate-authority", "--certificate-authority-arn", arn)
+	golden.New(t, ignore).Assert(t.Name()+"_describe", describeOut)
 }
