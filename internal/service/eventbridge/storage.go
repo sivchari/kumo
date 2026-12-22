@@ -231,6 +231,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Tags = make(map[string][]Tag)
 	}
 
+	s.migrateRuleARNs()
+
 	return nil
 }
 
@@ -354,6 +356,38 @@ func (s *MemoryStorage) ListEventBuses(_ context.Context, namePrefix string, lim
 	return eventBuses, "", nil
 }
 
+// ruleARN returns the ARN of a rule, which names its event bus only when that
+// is not the default bus.
+func (s *MemoryStorage) ruleARN(eventBusName, ruleName string) string {
+	resource := ruleName
+	if eventBusName != defaultEventBusName {
+		resource = eventBusName + "/" + ruleName
+	}
+
+	return fmt.Sprintf("arn:aws:events:%s:%s:rule/%s", s.region, s.accountID, resource)
+}
+
+// migrateRuleARNs rewrites the default-bus rule ARNs of a snapshot that names
+// the bus in them, and moves the tags of those rules to the new ARNs. Must be
+// called under lock.
+func (s *MemoryStorage) migrateRuleARNs() {
+	for name, rule := range s.Rules[defaultEventBusName] {
+		prefix, ok := strings.CutSuffix(rule.Arn, ":rule/"+defaultEventBusName+"/"+name)
+		if !ok {
+			continue
+		}
+
+		arn := prefix + ":rule/" + name
+
+		if tags, tagged := s.Tags[rule.Arn]; tagged {
+			s.Tags[arn] = mergeTags(s.Tags[arn], tags)
+			delete(s.Tags, rule.Arn)
+		}
+
+		rule.Arn = arn
+	}
+}
+
 // PutRule creates or updates a rule.
 func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, error) {
 	s.mu.Lock()
@@ -377,7 +411,7 @@ func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, 
 
 	rule := &Rule{
 		Name:               req.Name,
-		Arn:                fmt.Sprintf("arn:aws:events:%s:%s:rule/%s/%s", s.region, s.accountID, eventBusName, req.Name),
+		Arn:                s.ruleARN(eventBusName, req.Name),
 		EventBusName:       eventBusName,
 		EventPattern:       req.EventPattern,
 		ScheduleExpression: req.ScheduleExpression,
@@ -1248,8 +1282,15 @@ func (s *MemoryStorage) TagResource(_ context.Context, arn string, tags []Tag) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	existing := s.Tags[arn]
+	s.Tags[arn] = mergeTags(s.Tags[arn], tags)
 
+	s.saveLocked()
+
+	return nil
+}
+
+// mergeTags adds tags to existing, replacing the values of keys it already has.
+func mergeTags(existing, tags []Tag) []Tag {
 	for _, newTag := range tags {
 		found := false
 
@@ -1267,11 +1308,7 @@ func (s *MemoryStorage) TagResource(_ context.Context, arn string, tags []Tag) e
 		}
 	}
 
-	s.Tags[arn] = existing
-
-	s.saveLocked()
-
-	return nil
+	return existing
 }
 
 // UntagResource removes tags from a resource.
