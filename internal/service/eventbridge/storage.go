@@ -737,7 +737,8 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 			})
 
 			if send := s.targetSender(target, event); send != nil {
-				go s.deliver(&delivery{ruleARN: rule.Arn, target: target, event: event, send: send})
+				dest := s.resolveAPIDestination(target.Arn)
+				go s.deliver(&delivery{ruleARN: rule.Arn, target: target, event: event, dest: dest, send: send})
 			}
 		}
 
@@ -1264,7 +1265,7 @@ func (s *MemoryStorage) CreateAPIDestination(_ context.Context, req *CreateAPIDe
 
 	rateLimit := req.InvocationRateLimitPerSecond
 	if rateLimit == 0 {
-		rateLimit = 300
+		rateLimit = defaultInvocationRate
 	}
 
 	now := time.Now()
