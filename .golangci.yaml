@@ -145,6 +145,10 @@ linters:
       - path: internal/service/batch/types\.go
         linters:
           - tagliatelle
+      # AWS Budgets API requires PascalCase JSON field names.
+      - path: internal/service/budgets/types\.go
+        linters:
+          - tagliatelle
       # AWS CloudWatch API requires PascalCase JSON field names.
       - path: internal/service/cloudwatch/types\.go
         linters:
