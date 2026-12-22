@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"context"
 	"encoding/base64"
 	"testing"
 
@@ -35,13 +34,7 @@ func runLaunchInstance(t *testing.T, client *ec2.Client, input *ec2.RunInstances
 
 	id := *out.Instances[0].InstanceId
 
-	t.Cleanup(func() {
-		_, _ = client.ModifyInstanceAttribute(context.Background(), &ec2.ModifyInstanceAttributeInput{
-			InstanceId:            aws.String(id),
-			DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(false)},
-		})
-		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
-	})
+	t.Cleanup(func() { terminateProtectedInstance(client, id) })
 
 	return out
 }
@@ -149,6 +142,17 @@ func TestEC2_RunInstances_Settings(t *testing.T) {
 	if _, err := client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
 		InstanceId:            aws.String(id),
 		DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(false)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The stop protection of the launch refuses termination too.
+	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_terminate_stop_protected", asEC2APIError(t, err))
+
+	if _, err := client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId:     aws.String(id),
+		DisableApiStop: &types.AttributeBooleanValue{Value: aws.Bool(false)},
 	}); err != nil {
 		t.Fatal(err)
 	}

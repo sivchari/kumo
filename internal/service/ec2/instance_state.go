@@ -84,13 +84,26 @@ func (m *MemoryStorage) holdsElasticIPLocked(instanceID string) bool {
 	return false
 }
 
+// checkTerminableLocked refuses a termination that names an instance with
+// termination or stop protection. The error names the termination protection
+// when the request hits both. The caller must hold the lock.
+func (m *MemoryStorage) checkTerminableLocked(instanceIDs []string) error {
+	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPITermination },
+		"terminated", attrDisableAPITermination); err != nil {
+		return err
+	}
+
+	return m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPIStop },
+		"terminated", attrDisableAPIStop)
+}
+
 // protectedZonesLocked returns the availability zones that hold an instance
-// with termination protection. The caller must hold the lock.
+// with termination or stop protection. The caller must hold the lock.
 func (m *MemoryStorage) protectedZonesLocked(instances []*Instance) map[string]bool {
 	zones := make(map[string]bool)
 
 	for _, inst := range instances {
-		if inst.DisableAPITermination {
+		if inst.DisableAPITermination || inst.DisableAPIStop {
 			zones[m.instanceZoneLocked(inst)] = true
 		}
 	}
