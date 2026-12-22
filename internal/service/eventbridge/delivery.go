@@ -118,13 +118,24 @@ func (s *MemoryStorage) deliver(d *delivery) {
 		slots = s.destinationThrottle
 	}
 
+	check := untilExpired(d.check, start.Add(maxAge))
+	// What an event that expires before its first attempt is reported with.
+	failure := &DeliveryError{Code: errorCodeThrottling, Message: "event expired while waiting to be sent"}
+
 	for retries := 0; ; retries++ {
-		err := s.attempt(slots, key, rate, d.check, d.send)
+		err := s.attempt(slots, key, rate, check, d.send)
 		if err == nil || errors.Is(err, errDeliveryAbandoned) || s.deliveryCtx.Err() != nil {
 			return
 		}
 
-		failure := asDeliveryError(err)
+		if errors.Is(err, errEventExpired) {
+			// The attempt that expired was not made, so it is not a retry.
+			s.deadLetter(d, failure, conditionMaximumEventAge, max(retries-1, 0))
+
+			return
+		}
+
+		failure = asDeliveryError(err)
 		// The longer of the backoff and the target's Retry-After applies.
 		delay := max(retryDelay(retries), failure.RetryAfter)
 

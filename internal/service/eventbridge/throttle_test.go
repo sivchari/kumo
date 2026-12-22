@@ -3,11 +3,13 @@ package eventbridge
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -272,6 +274,111 @@ func TestDelivery_InvocationRateLimit(t *testing.T) {
 		for i := 1; i < len(sent); i++ {
 			if gap := sent[i].Sub(sent[i-1]); gap < time.Second/rate {
 				t.Fatalf("request %d left %s after the one before, want at least %s", i, gap, time.Second/rate)
+			}
+		}
+	})
+}
+
+// bodyLog is a transport that accepts every request and keeps its body.
+type bodyLog struct {
+	mu     sync.Mutex
+	bodies []string
+}
+
+func (l *bodyLog) RoundTrip(req *http.Request) (*http.Response, error) {
+	var body strings.Builder
+	if _, err := io.Copy(&body, req.Body); err != nil {
+		return nil, fmt.Errorf("read request body: %w", err)
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.bodies = append(l.bodies, body.String())
+
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody}, nil
+}
+
+func (l *bodyLog) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return slices.Clone(l.bodies)
+}
+
+// putSlowRule targets an API destination that takes one request a second, with
+// events that expire after maxAge seconds going to a dead-letter queue.
+func putSlowRule(t *testing.T, s *MemoryStorage, source string, maxAge int32) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	dest, err := s.CreateAPIDestination(ctx, &CreateAPIDestinationRequest{
+		Name: source, InvocationEndpoint: "http://endpoint.test/" + source, InvocationRateLimitPerSecond: 1,
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIDestination: %v", err)
+	}
+
+	if _, err := s.PutRule(ctx, &PutRuleRequest{Name: source, EventPattern: `{"source":["` + source + `"]}`}); err != nil {
+		t.Fatalf("PutRule: %v", err)
+	}
+
+	target := TargetInput{
+		ID:               testTargetID1,
+		Arn:              dest.Arn,
+		RetryPolicy:      &RetryPolicy{MaximumEventAgeInSeconds: int32Ptr(maxAge)},
+		DeadLetterConfig: &DeadLetterConfig{Arn: "arn:aws:sqs:us-east-1:000000000000:dlq"},
+	}
+	if _, err := s.PutTargets(ctx, "", source, []TargetInput{target}); err != nil {
+		t.Fatalf("PutTargets: %v", err)
+	}
+}
+
+func TestDelivery_EventExpiresWhileWaiting(t *testing.T) {
+	t.Parallel()
+
+	const (
+		events = 100
+		maxAge = 60
+		// One attempt a second leaves a turn at every second up to the maximum age.
+		inTime = maxAge + 1
+	)
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		sends := &sendLog{status: http.StatusOK}
+		s.destinationClient = sends.client()
+		deadLetters := &bodyLog{}
+		s.httpClient = &http.Client{Transport: deadLetters}
+
+		putSlowRule(t, s, "slow", maxAge)
+
+		start := time.Now()
+
+		putManyEvents(t, s, "slow", events)
+		s.deliveries.Wait()
+
+		sent := sends.times("/slow")
+		if len(sent) != inTime {
+			t.Errorf("requests = %d, want %d", len(sent), inTime)
+		}
+
+		for _, at := range sent {
+			if age := at.Sub(start); age > maxAge*time.Second {
+				t.Errorf("an event was sent at age %s, past the maximum of %ds", age, maxAge)
+			}
+		}
+
+		expired := deadLetters.all()
+		if len(expired) != events-inTime {
+			t.Fatalf("dead-lettered events = %d, want %d", len(expired), events-inTime)
+		}
+
+		for _, want := range []string{conditionMaximumEventAge, errorCodeThrottling} {
+			if !strings.Contains(expired[0], want) {
+				t.Errorf("dead-letter message lacks %s: %s", want, expired[0])
 			}
 		}
 	})
