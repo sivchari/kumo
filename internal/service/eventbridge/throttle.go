@@ -16,6 +16,9 @@ const (
 	maxConcurrentAttemptsPerTarget = 16
 )
 
+// deliveryTimeout bounds one attempt over HTTP.
+const deliveryTimeout = 5 * time.Second
+
 // maxDrainBytes bounds how much of an unread reply is consumed so that its
 // connection can be reused.
 const maxDrainBytes = 64 * 1024
@@ -34,6 +37,17 @@ func newDeliveryTransport() *http.Transport {
 	transport.MaxConnsPerHost = maxConcurrentAttempts
 
 	return transport
+}
+
+// newDestinationClient returns the client for API destinations. It follows no
+// redirect: the credentials of the connection belong to the configured endpoint,
+// and net/http would repeat its API key header to whatever host the reply names.
+func newDestinationClient() *http.Client {
+	return &http.Client{
+		Timeout:       deliveryTimeout,
+		Transport:     newDeliveryTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 // drain consumes what is left of a reply; closing an unread one costs its

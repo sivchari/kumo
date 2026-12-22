@@ -37,7 +37,7 @@ func TestDelivery_StopsWhenConfigurationIsRemoved(t *testing.T) {
 				s := NewMemoryStorage()
 				s.logger = slog.New(slog.DiscardHandler)
 				log := &sendLog{status: http.StatusInternalServerError}
-				s.httpClient = log.client()
+				s.destinationClient = log.client()
 
 				putBusDestinationRule(t, s, name, "http://endpoint.test/"+name)
 
