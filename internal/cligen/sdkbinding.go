@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/aws/aws-sdk-go-v2/service/acm"
+	"github.com/aws/aws-sdk-go-v2/service/acmpca"
 	"github.com/aws/aws-sdk-go-v2/service/amplify"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
@@ -63,6 +64,12 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(acm.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/acm",
 		CLIName:    "ACM",
+	},
+	"acmpca": {
+		ClientType: reflect.TypeOf(acmpca.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/acmpca",
+		CLIName:    "ACMPCA",
+		CommandUse: "acm-pca",
 	},
 	"amplify": {
 		ClientType: reflect.TypeOf(amplify.Client{}),
