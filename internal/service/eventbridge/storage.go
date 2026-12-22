@@ -686,6 +686,19 @@ func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestE
 	return results, nil
 }
 
+// matchingRules returns the enabled rules whose pattern matches envelope.
+func matchingRules(rules map[string]*Rule, envelope []byte) []*Rule {
+	var matched []*Rule
+
+	for _, rule := range rules {
+		if rule.State == RuleStateEnabled && matchEventPattern(rule.EventPattern, envelope) {
+			matched = append(matched, rule)
+		}
+	}
+
+	return matched
+}
+
 // matchAndDeliver matches an event against rules, records deliveries, and performs HTTP delivery for API destinations. Must be called under lock.
 func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *PutEventsRequestEntry) {
 	rules, exists := s.Rules[eventBusName]
@@ -693,15 +706,8 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 		return
 	}
 
-	for _, rule := range rules {
-		if rule.State != RuleStateEnabled {
-			continue
-		}
-
-		if !matchEventPattern(rule.EventPattern, entry) {
-			continue
-		}
-
+	// Rules match the envelope that targets receive.
+	for _, rule := range matchingRules(rules, s.buildEventEnvelope(eventID, eventBusName, entry)) {
 		targetKey := eventBusName + ":" + rule.Name
 		ruleTargets := s.Targets[targetKey][rule.Name]
 
@@ -779,24 +785,23 @@ func eventResources(entry *PutEventsRequestEntry) []string {
 	return entry.Resources
 }
 
-// buildEventPayload builds the CloudWatch Events envelope for delivery.
-func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *Target, entry *PutEventsRequestEntry) []byte {
-	// A constant Input replaces the event entirely; nothing from the event is
-	// passed to the target.
-	if target.Input != "" {
-		return []byte(target.Input)
-	}
-
+// buildEventEnvelope builds the CloudWatch Events envelope of an event. A
+// Detail that is not JSON is left out of it, and it is nil when the envelope
+// cannot be encoded.
+func (s *MemoryStorage) buildEventEnvelope(eventID, eventBusName string, entry *PutEventsRequestEntry) []byte {
 	payload := map[string]any{
 		"version":     "0",
 		"id":          eventID,
 		"source":      entry.Source,
 		"detail-type": entry.DetailType,
-		"detail":      json.RawMessage(entry.Detail),
 		"region":      s.region,
 		"account":     s.accountID,
 		"time":        eventTime(entry),
 		"resources":   eventResources(entry),
+	}
+
+	if json.Valid([]byte(entry.Detail)) {
+		payload["detail"] = json.RawMessage(entry.Detail)
 	}
 
 	if eventBusName != defaultEventBusName {
@@ -807,6 +812,29 @@ func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *
 	if err != nil {
 		s.logger.Error("failed to marshal event payload", "error", err)
 
+		return nil
+	}
+
+	return body
+}
+
+// buildEventPayload builds what a target receives for an event. It is nil for
+// an event whose Detail is not JSON, unless the target has a constant Input.
+func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *Target, entry *PutEventsRequestEntry) []byte {
+	// A constant Input replaces the event entirely; nothing from the event is
+	// passed to the target.
+	if target.Input != "" {
+		return []byte(target.Input)
+	}
+
+	if !json.Valid([]byte(entry.Detail)) {
+		s.logger.Error("failed to build event payload", "error", "Detail is not valid JSON")
+
+		return nil
+	}
+
+	body := s.buildEventEnvelope(eventID, eventBusName, entry)
+	if body == nil {
 		return nil
 	}
 

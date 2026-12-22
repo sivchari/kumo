@@ -3,82 +3,56 @@ package eventbridge
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
-// matchEventPattern checks if an event matches an EventPattern.
-// EventPattern is a JSON object where each key maps to an array of acceptable values.
-// Pattern array elements can be literals (string/number) or content filter objects:
+// orOperator is the pattern key whose value lists alternative sets of fields.
+const orOperator = "$or"
+
+// matchEventPattern checks if the envelope of an event matches an EventPattern.
+// An EventPattern has the structure of the events it matches, with an array of
+// acceptable values at each leaf. Pattern array elements can be literals
+// (string/number) or content filter objects:
 //
 //	{"prefix": "x"}, {"suffix": "y"}, {"exists": true},
 //	{"anything-but": [...]}, {"numeric": [">", 0, "<", 10]},
 //	{"equals-ignore-case": "abc"}.
 //
 // An event matches if ALL keys in the pattern match.
-func matchEventPattern(patternJSON string, event *PutEventsRequestEntry) bool {
+func matchEventPattern(patternJSON string, envelope []byte) bool {
 	if patternJSON == "" {
 		return true
 	}
 
-	var pattern map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(patternJSON), &pattern); err != nil {
+	return matchObject(json.RawMessage(patternJSON), envelope)
+}
+
+// matchObject checks if the fields of value satisfy every field of the pattern.
+// A value that is not an object has no fields.
+func matchObject(pattern, value json.RawMessage) bool {
+	var conditions map[string]json.RawMessage
+	if err := json.Unmarshal(pattern, &conditions); err != nil {
 		return false
 	}
 
-	for key, rawValues := range pattern {
-		switch key {
-		case "source":
-			if !matchScalarField(rawValues, event.Source) {
-				return false
-			}
-		case "detail-type":
-			if !matchScalarField(rawValues, event.DetailType) {
-				return false
-			}
-		case "detail":
-			if !matchDetailField(rawValues, event.Detail) {
-				return false
+	fields := map[string]json.RawMessage{}
+	_ = json.Unmarshal(value, &fields)
+
+	for key, condition := range conditions {
+		if key == orOperator {
+			if alternatives := orAlternatives(condition); alternatives != nil {
+				matches := func(alternative json.RawMessage) bool { return matchObject(alternative, value) }
+				if !slices.ContainsFunc(alternatives, matches) {
+					return false
+				}
+
+				continue
 			}
 		}
-	}
 
-	return true
-}
-
-// matchScalarField checks if a top-level scalar string field matches the pattern array.
-// Top-level fields source/detail-type are always considered "exists" when non-empty.
-func matchScalarField(patternArr json.RawMessage, fieldValue string) bool {
-	exists := fieldValue != ""
-
-	value, err := json.Marshal(fieldValue)
-	if err != nil {
-		return false
-	}
-
-	if !exists {
-		return matchValueAgainstPatternArray(patternArr, nil, false)
-	}
-
-	return matchValueAgainstPatternArray(patternArr, value, true)
-}
-
-// matchDetailField checks if an event detail matches the detail pattern.
-// The detail pattern is a nested JSON object mapping field names to arrays of pattern elements.
-func matchDetailField(rawPattern json.RawMessage, detailJSON string) bool {
-	var pattern map[string]json.RawMessage
-	if err := json.Unmarshal(rawPattern, &pattern); err != nil {
-		return false
-	}
-
-	detail := map[string]json.RawMessage{}
-
-	if detailJSON != "" {
-		_ = json.Unmarshal([]byte(detailJSON), &detail)
-	}
-
-	for key, patternValue := range pattern {
-		detailValue, exists := detail[key]
-		if !matchDetailValue(patternValue, detailValue, exists) {
+		field, exists := fields[key]
+		if !matchField(condition, field, exists) {
 			return false
 		}
 	}
@@ -86,21 +60,48 @@ func matchDetailField(rawPattern json.RawMessage, detailJSON string) bool {
 	return true
 }
 
-// matchDetailValue checks if a detail value (or its absence) matches a pattern value.
-// Handles nested objects and pattern element arrays.
-func matchDetailValue(patternValue, detailValue json.RawMessage, exists bool) bool {
-	patternStr := strings.TrimSpace(string(patternValue))
+// orAlternatives returns the patterns an $or lists, or nil when the value does
+// not have the shape of the operator, two or more objects, which makes $or an
+// ordinary field name.
+func orAlternatives(condition json.RawMessage) []json.RawMessage {
+	var alternatives []map[string]json.RawMessage
+	if err := json.Unmarshal(condition, &alternatives); err != nil || len(alternatives) < 2 {
+		return nil
+	}
+
+	var raw []json.RawMessage
+	if err := json.Unmarshal(condition, &raw); err != nil {
+		return nil
+	}
+
+	return raw
+}
+
+// matchField checks if a field value (or its absence) matches its condition, a
+// nested pattern or an array of pattern elements. An array value matches when
+// any of its elements does, and an empty one is like a missing field.
+func matchField(condition, value json.RawMessage, exists bool) bool {
+	if exists && strings.HasPrefix(strings.TrimSpace(string(value)), "[") {
+		var elements []json.RawMessage
+		if err := json.Unmarshal(value, &elements); err != nil {
+			return false
+		}
+
+		if len(elements) == 0 {
+			return matchField(condition, nil, false)
+		}
+
+		return slices.ContainsFunc(elements, func(element json.RawMessage) bool {
+			return matchField(condition, element, true)
+		})
+	}
 
 	// Nested object pattern: requires the field to exist as an object.
-	if strings.HasPrefix(patternStr, "{") {
-		if !exists {
-			return false
-		}
-
-		return matchDetailField(patternValue, string(detailValue))
+	if strings.HasPrefix(strings.TrimSpace(string(condition)), "{") {
+		return exists && matchObject(condition, value)
 	}
 
-	return matchValueAgainstPatternArray(patternValue, detailValue, exists)
+	return matchValueAgainstPatternArray(condition, value, exists)
 }
 
 // matchValueAgainstPatternArray returns true if value matches at least one element in the pattern array.
