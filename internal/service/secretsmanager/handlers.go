@@ -139,10 +139,17 @@ func (s *Service) CreateSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A retried call reports the version it created, even if AWSCURRENT has
+	// moved on since.
+	versionID := req.ClientRequestToken
+	if secret.VersionIDs[versionID] == nil {
+		versionID = secret.currentVersionID()
+	}
+
 	writeJSONResponse(w, CreateSecretResponse{
 		ARN:       secret.ARN,
 		Name:      secret.Name,
-		VersionID: secret.currentVersionID(),
+		VersionID: versionID,
 	})
 }
 
