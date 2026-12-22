@@ -7,10 +7,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // gatedPublisher fails every publish to a topic that is not healthy, holding
@@ -157,6 +159,114 @@ func TestDelivery_PeakConcurrency(t *testing.T) {
 	}
 }
 
+// roundTripFunc is a transport that replies without a network, which lets a
+// test drive HTTP deliveries on a fake clock.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// sendLog records when each request left, by the path it was sent to.
+type sendLog struct {
+	status int
+
+	mu   sync.Mutex
+	sent map[string][]time.Time
+}
+
+func (l *sendLog) client() *http.Client {
+	l.sent = make(map[string][]time.Time)
+
+	return &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+
+		l.sent[req.URL.Path] = append(l.sent[req.URL.Path], time.Now())
+
+		return &http.Response{StatusCode: l.status, Header: http.Header{}, Body: http.NoBody}, nil
+	})}
+}
+
+func (l *sendLog) times(path string) []time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return slices.Clone(l.sent[path])
+}
+
+func TestDelivery_InvocationRateLimit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		events  = 40
+		retries = 2
+		rate    = 10
+	)
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		log := &sendLog{status: http.StatusInternalServerError}
+		s.httpClient = log.client()
+
+		putDestinationRule(t, s, "paced", "http://endpoint.test/paced", rate, &RetryPolicy{MaximumRetryAttempts: int32Ptr(retries)})
+		putManyEvents(t, s, "paced", events)
+
+		// Long enough on the fake clock for every attempt to have had its turn.
+		time.Sleep(events * (retries + 1) * time.Second)
+		synctest.Wait()
+
+		sent := log.times("/paced")
+		if len(sent) != events*(retries+1) {
+			t.Fatalf("requests = %d, want %d", len(sent), events*(retries+1))
+		}
+
+		for i := 1; i < len(sent); i++ {
+			if gap := sent[i].Sub(sent[i-1]); gap < time.Second/rate {
+				t.Fatalf("request %d left %s after the one before, want at least %s", i, gap, time.Second/rate)
+			}
+		}
+	})
+}
+
+func TestThrottle_RateWaitHoldsNoSharedSlot(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		limits := newThrottle()
+		ctx, cancel := context.WithCancel(context.Background())
+
+		// Enough rate-limited targets to use up the shared slots, were the
+		// waiting attempts to hold them.
+		for i := range maxConcurrentAttempts / maxConcurrentAttemptsPerTarget * 2 {
+			for range maxConcurrentAttemptsPerTarget {
+				go func() {
+					if release, ok := limits.acquire(ctx, fmt.Sprintf("paced-%d", i), 1); ok {
+						release()
+					}
+				}()
+			}
+		}
+
+		synctest.Wait()
+
+		start := time.Now()
+
+		release, ok := limits.acquire(ctx, "unlimited", 0)
+		if !ok {
+			t.Fatal("acquire failed")
+		}
+
+		release()
+
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("unlimited target waited %s", waited)
+		}
+
+		cancel()
+		synctest.Wait()
+	})
+}
+
 // failingEndpoint is an HTTP endpoint that fails every request and counts the
 // requests and the connections that carried them.
 type failingEndpoint struct {
@@ -195,14 +305,14 @@ func newFailingEndpoint(t *testing.T, want int32) *failingEndpoint {
 
 // putDestinationRule targets an API destination for endpoint with a rule
 // matching source.
-func putDestinationRule(t *testing.T, s *MemoryStorage, source, endpoint string, policy *RetryPolicy) {
+func putDestinationRule(t *testing.T, s *MemoryStorage, source, endpoint string, rate int32, policy *RetryPolicy) {
 	t.Helper()
 
 	dest, err := s.CreateAPIDestination(context.Background(), &CreateAPIDestinationRequest{
 		Name:                         source,
 		InvocationEndpoint:           endpoint,
 		HTTPMethod:                   http.MethodPost,
-		InvocationRateLimitPerSecond: 10000,
+		InvocationRateLimitPerSecond: rate,
 	})
 	if err != nil {
 		t.Fatalf("CreateAPIDestination: %v", err)
@@ -226,7 +336,7 @@ func TestDelivery_ReusesConnections(t *testing.T) {
 
 	endpoint := newFailingEndpoint(t, events*(retries+1))
 
-	putDestinationRule(t, s, "reuse", endpoint.server.URL, &RetryPolicy{MaximumRetryAttempts: int32Ptr(retries)})
+	putDestinationRule(t, s, "reuse", endpoint.server.URL, 10000, &RetryPolicy{MaximumRetryAttempts: int32Ptr(retries)})
 	putManyEvents(t, s, "reuse", events)
 	<-endpoint.done
 

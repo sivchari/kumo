@@ -78,7 +78,24 @@ type delivery struct {
 	// event is the matched event before any input transformation; it is the
 	// body of the dead-letter message.
 	event []byte
-	send  func() error
+	// dest is the API destination the target names, or nil.
+	dest *APIDestination
+	send func() error
+}
+
+// limits returns what bounds the attempts of d: the key that its concurrency
+// share and rate limit are counted under, and the rate limit, zero for none.
+func (d *delivery) limits() (string, int32) {
+	if d.dest == nil {
+		return d.target.Arn, 0
+	}
+
+	rate := d.dest.InvocationRateLimitPerSecond
+	if rate <= 0 {
+		rate = defaultInvocationRate
+	}
+
+	return d.dest.Arn, rate
 }
 
 // deliver sends an event to its target, retrying as the target's RetryPolicy
@@ -87,8 +104,10 @@ func (s *MemoryStorage) deliver(d *delivery) {
 	maxRetries, maxAge := retryLimits(d.target.RetryPolicy)
 	start := time.Now()
 
+	key, rate := d.limits()
+
 	for retries := 0; ; retries++ {
-		sent, err := s.attempt(d.target.Arn, d.send)
+		sent, err := s.attempt(key, rate, d.send)
 		if !sent || err == nil || s.deliveryCtx.Err() != nil {
 			return
 		}
@@ -114,8 +133,8 @@ func (s *MemoryStorage) deliver(d *delivery) {
 // attempt sends once while holding a delivery slot of target, so that waiting
 // for a retry holds none. It reports false when nothing was sent because the
 // storage is closing.
-func (s *MemoryStorage) attempt(target string, send func() error) (bool, error) {
-	release, ok := s.throttle.acquire(s.deliveryCtx, target)
+func (s *MemoryStorage) attempt(target string, rate int32, send func() error) (bool, error) {
+	release, ok := s.throttle.acquire(s.deliveryCtx, target, rate)
 	if !ok {
 		return false, nil
 	}
@@ -197,7 +216,7 @@ func (s *MemoryStorage) deadLetter(d *delivery, failure *DeliveryError, conditio
 		attributes["EXHAUSTED_RETRY_CONDITION"] = messageAttribute(attributeTypeString, condition)
 	}
 
-	_, err := s.attempt(config.Arn, func() error {
+	_, err := s.attempt(config.Arn, 0, func() error {
 		return s.sendToSQS(config.Arn, string(d.event), "", attributes)
 	})
 	if err != nil {
