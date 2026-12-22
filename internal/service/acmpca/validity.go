@@ -72,13 +72,17 @@ func relativeValidity(kind string, value int64, now time.Time) (time.Time, error
 
 	n := int(value)
 
+	// Calendar arithmetic in a local zone would gain or lose an hour across a
+	// daylight saving change.
+	now = now.UTC().Truncate(time.Second)
+
 	switch kind {
 	case validityDays:
-		return now.AddDate(0, 0, n).UTC().Truncate(time.Second), nil
+		return now.AddDate(0, 0, n), nil
 	case validityMonths:
-		return now.AddDate(0, n, 0).UTC().Truncate(time.Second), nil
+		return now.AddDate(0, n, 0), nil
 	default:
-		return now.AddDate(n, 0, 0).UTC().Truncate(time.Second), nil
+		return now.AddDate(n, 0, 0), nil
 	}
 }
 
