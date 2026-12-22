@@ -707,6 +707,19 @@ func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestE
 	return results, nil
 }
 
+// matchingRules returns the enabled rules whose pattern matches envelope.
+func matchingRules(rules map[string]*Rule, envelope []byte) []*Rule {
+	var matched []*Rule
+
+	for _, rule := range rules {
+		if rule.State == RuleStateEnabled && matchEventPattern(rule.EventPattern, envelope) {
+			matched = append(matched, rule)
+		}
+	}
+
+	return matched
+}
+
 // matchAndDeliver matches an event against rules, records deliveries, and performs HTTP delivery for API destinations. Must be called under lock.
 func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *PutEventsRequestEntry) {
 	rules, exists := s.Rules[eventBusName]
@@ -714,15 +727,16 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 		return
 	}
 
-	for _, rule := range rules {
-		if rule.State != RuleStateEnabled {
-			continue
-		}
+	// Rules match the envelope that targets receive. It lacks a Detail that is
+	// not JSON, and such an event is not delivered.
+	envelope := s.buildEventEnvelope(eventID, eventBusName, entry)
 
-		if !matchEventPattern(rule.EventPattern, entry) {
-			continue
-		}
+	event := envelope
+	if !json.Valid([]byte(entry.Detail)) {
+		event = nil
+	}
 
+	for _, rule := range matchingRules(rules, envelope) {
 		targetKey := eventBusName + ":" + rule.Name
 		ruleTargets := s.Targets[targetKey][rule.Name]
 
@@ -730,8 +744,6 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 		if entry.Time != nil {
 			entryTime = entry.Time.Format(time.RFC3339)
 		}
-
-		event := s.buildEventEnvelope(eventID, eventBusName, entry)
 
 		for _, target := range ruleTargets {
 			s.DeliveredEvents = append(s.DeliveredEvents, DeliveredEvent{
@@ -814,19 +826,23 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte) func() error 
 	}
 }
 
-// buildEventEnvelope builds the CloudWatch Events envelope of an event. It
-// returns nil when the event cannot be encoded.
+// buildEventEnvelope builds the CloudWatch Events envelope of an event. A
+// Detail that is not JSON is left out of it, and it is nil when the envelope
+// cannot be encoded.
 func (s *MemoryStorage) buildEventEnvelope(eventID, eventBusName string, entry *PutEventsRequestEntry) []byte {
 	payload := map[string]any{
 		"version":     "0",
 		"id":          eventID,
 		"source":      entry.Source,
 		"detail-type": entry.DetailType,
-		"detail":      json.RawMessage(entry.Detail),
 		"region":      s.region,
 		"account":     s.accountID,
 		"time":        eventTime(entry),
 		"resources":   eventResources(entry),
+	}
+
+	if json.Valid([]byte(entry.Detail)) {
+		payload["detail"] = json.RawMessage(entry.Detail)
 	}
 
 	if eventBusName != defaultEventBusName {
