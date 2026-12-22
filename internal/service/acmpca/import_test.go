@@ -96,7 +96,7 @@ func newSubordinate(t *testing.T, s *MemoryStorage, crl *CrlConfiguration) strin
 	in := &CreateCertificateAuthorityInput{
 		CertificateAuthorityType: "SUBORDINATE",
 		CertificateAuthorityConfiguration: &CertificateAuthorityConfiguration{
-			KeyAlgorithm:     "EC_prime256v1",
+			KeyAlgorithm:     keyAlgEC256,
 			SigningAlgorithm: testSigningAlgorithm,
 			Subject:          &ASN1Subject{CommonName: "subordinate"},
 		},

@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 // testSigningAlgorithm signs with the P-256 keys the tests use.
@@ -20,7 +22,7 @@ func newRootCertificate(t *testing.T, s *MemoryStorage) (arn, certificateARN str
 	created, err := s.CreateCertificateAuthority(ctx, &CreateCertificateAuthorityInput{
 		CertificateAuthorityType: "ROOT",
 		CertificateAuthorityConfiguration: &CertificateAuthorityConfiguration{
-			KeyAlgorithm:     "EC_prime256v1",
+			KeyAlgorithm:     keyAlgEC256,
 			SigningAlgorithm: testSigningAlgorithm,
 			Subject:          &ASN1Subject{CommonName: "persisted root"},
 		},
@@ -100,6 +102,69 @@ func TestMemoryStorage_Persistence(t *testing.T) {
 
 	// Signing again needs the private key to have been restored.
 	issueRoot(t, after, arn, []byte(csr.Csr), days(30))
+}
+
+func TestMemoryStorage_ExpiredTokens(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	start := time.Now()
+	clock := start
+	s.now = func() time.Time { return clock }
+
+	create := func(token string) string {
+		created, err := s.CreateCertificateAuthority(context.Background(), &CreateCertificateAuthorityInput{
+			CertificateAuthorityType: "ROOT",
+			CertificateAuthorityConfiguration: &CertificateAuthorityConfiguration{
+				KeyAlgorithm:     keyAlgEC256,
+				SigningAlgorithm: testSigningAlgorithm,
+				Subject:          &ASN1Subject{CommonName: token},
+			},
+			IdempotencyToken: token,
+		})
+		if err != nil {
+			t.Fatalf("create: %v", err)
+		}
+
+		return created.CertificateAuthorityArn
+	}
+
+	arn := create("create-token")
+	if _, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
+		CertificateAuthorityArn: arn,
+		Csr:                     csrOf(t, s, arn),
+		SigningAlgorithm:        testSigningAlgorithm,
+		TemplateArn:             "arn:aws:acm-pca:::template/RootCACertificate/V1",
+		Validity:                days(1),
+		IdempotencyToken:        "issue-token",
+	}); err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+
+	snapshot := func() string {
+		data, err := s.MarshalJSON()
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+
+		return string(data)
+	}
+
+	clock = start.Add(idempotencyWindow)
+
+	if got := snapshot(); !strings.Contains(got, `"create-token"`) || !strings.Contains(got, `"issue-token"`) {
+		t.Error("a token was forgotten within its window")
+	}
+
+	clock = start.Add(idempotencyWindow + time.Second)
+
+	if got := snapshot(); strings.Contains(got, `"create-token":`) || strings.Contains(got, `"issue-token":`) {
+		t.Error("an expired token is still in the snapshot")
+	}
+
+	if create("create-token") == arn {
+		t.Error("an expired token returned the old certificate authority")
+	}
 }
 
 func TestMemoryStorage_SnapshotPermissions(t *testing.T) {
