@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -27,12 +28,15 @@ type Timestamp time.Time
 // timestampTagNumber is the CBOR tag for an epoch-based date/time.
 const timestampTagNumber = 1
 
-// secondsPerNano converts a Unix time in nanoseconds to fractional seconds.
-const secondsPerNano = 1e9
+// nanosPerSecond scales the fraction of a second to nanoseconds.
+const nanosPerSecond = 1e9
 
 // epochSeconds returns t as seconds since the Unix epoch.
+//
+// The seconds and the fraction are converted apart: nanoseconds since the
+// epoch overflow an int64 after the year 2262, which a certificate can exceed.
 func (t Timestamp) epochSeconds() float64 {
-	return float64(time.Time(t).UnixNano()) / secondsPerNano
+	return float64(time.Time(t).Unix()) + float64(time.Time(t).Nanosecond())/nanosPerSecond
 }
 
 // MarshalJSON implements json.Marshaler.
@@ -47,7 +51,8 @@ func (t *Timestamp) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("invalid timestamp %q: %w", data, err)
 	}
 
-	*t = Timestamp(time.Unix(0, int64(seconds*secondsPerNano)).UTC())
+	whole, fraction := math.Modf(seconds)
+	*t = Timestamp(time.Unix(int64(whole), int64(math.Round(fraction*nanosPerSecond))).UTC())
 
 	return nil
 }

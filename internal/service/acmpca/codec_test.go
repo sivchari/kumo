@@ -58,6 +58,32 @@ func TestDecodeRequest_InvalidBlob(t *testing.T) {
 	}
 }
 
+func TestTimestamp_RoundTrip(t *testing.T) {
+	t.Parallel()
+
+	for _, want := range []time.Time{
+		time.Date(1969, time.December, 31, 23, 59, 59, 500000000, time.UTC),
+		time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC),
+		// Past what nanoseconds since the epoch can hold.
+		time.Date(2262, time.May, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC),
+	} {
+		data, err := Timestamp(want).MarshalJSON()
+		if err != nil {
+			t.Fatalf("marshal %s: %v", want, err)
+		}
+
+		var got Timestamp
+		if err := got.UnmarshalJSON(data); err != nil {
+			t.Fatalf("unmarshal %s: %v", data, err)
+		}
+
+		if !time.Time(got).Equal(want) {
+			t.Errorf("%s came back from %s as %s", want, data, time.Time(got).UTC())
+		}
+	}
+}
+
 func TestEncodeResponse_JSONTimestamp(t *testing.T) {
 	t.Parallel()
 
