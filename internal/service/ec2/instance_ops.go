@@ -26,7 +26,8 @@ const (
 	attrShutdownBehavior      = "instanceInitiatedShutdownBehavior"
 	attrBlockDeviceMapping    = "blockDeviceMapping"
 
-	errCodeOperationNotPermitted = "OperationNotPermitted"
+	errCodeOperationNotPermitted         = "OperationNotPermitted"
+	errCodeInvalidInstanceAttributeValue = "InvalidInstanceAttributeValue"
 )
 
 // instanceAttributeParams maps the request parameter that carries each
@@ -202,7 +203,7 @@ func applyStoppedAttribute(inst *Instance, update *InstanceAttributeUpdate) erro
 	case attrInstanceType:
 		if !instanceTypePattern.MatchString(update.Value) {
 			return &Error{
-				Code:    errInvalidParameter,
+				Code:    errCodeInvalidInstanceAttributeValue,
 				Message: fmt.Sprintf("Invalid value '%s' for instanceType.", update.Value),
 			}
 		}

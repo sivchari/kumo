@@ -196,6 +196,27 @@ func TestEC2_ModifyInstanceAttribute_Protection(t *testing.T) {
 	}
 }
 
+// An instance type that is not one is refused by both forms of the request.
+func TestEC2_ModifyInstanceAttribute_InvalidInstanceType(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	instanceID := runTestInstance(t, client)
+	stopTestInstance(t, client, instanceID)
+
+	cases := map[string]*ec2.ModifyInstanceAttributeInput{
+		"value": {InstanceId: aws.String(instanceID), InstanceType: &types.AttributeValue{Value: aws.String("huge")}},
+		"legacy_attribute": {
+			InstanceId: aws.String(instanceID), Attribute: types.InstanceAttributeNameInstanceType, Value: aws.String("huge"),
+		},
+	}
+
+	for name, input := range cases {
+		_, err := client.ModifyInstanceAttribute(ctx, input)
+		golden.New(t).Assert(t.Name()+"_"+name, asEC2APIError(t, err))
+	}
+}
+
 func TestEC2_ModifyInstanceAttribute_Errors(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
