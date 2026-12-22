@@ -163,11 +163,12 @@ func isStringOrStringList(raw json.RawMessage) bool {
 
 // grantsBroadAccess reports whether a well-formed policy certainly grants broad
 // access: an Allow statement has a wildcard principal and no Condition, and no
-// Deny statement could narrow it.
+// Deny statement could take that access away from the public.
 //
 // AWS decides this with the Zelkova reasoning engine. Policies whose verdict
-// depends on evaluating Condition blocks, Deny statements or NotPrincipal are
-// let through rather than guessed at.
+// depends on evaluating Condition blocks, or a Deny that uses a wildcard
+// principal or NotPrincipal, are let through rather than guessed at. A Deny that
+// names its principals leaves everyone else in, so it does not count.
 func grantsBroadAccess(document string) bool {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(document), &doc); err != nil {
@@ -179,11 +180,21 @@ func grantsBroadAccess(document string) bool {
 
 	for _, stmt := range statements {
 		var effect string
-		if err := json.Unmarshal(stmt["Effect"], &effect); err != nil || effect == "Deny" {
+		if err := json.Unmarshal(stmt["Effect"], &effect); err != nil {
 			return false
 		}
 
-		if isWildcardPrincipal(stmt[keyPrincipal]) && !hasCondition(stmt["Condition"]) {
+		wildcard := isWildcardPrincipal(stmt[keyPrincipal])
+
+		if effect == "Deny" {
+			if wildcard || stmt["NotPrincipal"] != nil {
+				return false
+			}
+
+			continue
+		}
+
+		if wildcard && !hasCondition(stmt["Condition"]) {
 			broad = true
 		}
 	}
