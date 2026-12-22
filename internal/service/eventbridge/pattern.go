@@ -2,6 +2,7 @@ package eventbridge
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 )
@@ -44,7 +45,7 @@ func matchEventPattern(patternJSON string, event map[string]any) bool {
 
 	compilePattern(pattern)
 
-	return matchObject(pattern, event)
+	return matchObject([]map[string]any{pattern}, event)
 }
 
 // compilePattern prepares the content filters of a pattern for matching.
@@ -73,25 +74,56 @@ func compilePattern(pattern map[string]any) {
 	}
 }
 
-// matchObject checks if the fields of value satisfy every field of the pattern.
-// A value that is not an object has no fields.
-func matchObject(pattern map[string]any, value any) bool {
-	fields, _ := value.(map[string]any)
+// matchObject checks if one object satisfies all the patterns at once.
+//
+// An $or is expanded into its alternatives, as aws/event-ruler compiles it into
+// one rule for each, so that the fields an alternative names have to be found
+// in the same array element as the fields beside the $or.
+func matchObject(patterns []map[string]any, value any) bool {
+	for i, pattern := range patterns {
+		alternatives, ok := orAlternatives(pattern[orOperator])
+		if !ok {
+			continue
+		}
 
-	for key, condition := range pattern {
-		if key == orOperator {
-			if alternatives, ok := orAlternatives(condition); ok {
-				matches := func(alternative map[string]any) bool { return matchObject(alternative, value) }
-				if !slices.ContainsFunc(alternatives, matches) {
-					return false
-				}
+		rest := maps.Clone(pattern)
+		delete(rest, orOperator)
+
+		return slices.ContainsFunc(alternatives, func(alternative map[string]any) bool {
+			expanded := append(slices.Clone(patterns), alternative)
+			expanded[i] = rest
+
+			return matchObject(expanded, value)
+		})
+	}
+
+	return matchFields(patterns, value)
+}
+
+// matchFields checks the fields of patterns that have no $or. A value that is
+// not an object has no fields. The nested patterns of a field are matched
+// together, so that one array element has to satisfy all of them.
+func matchFields(patterns []map[string]any, value any) bool {
+	fields, _ := value.(map[string]any)
+	nested := map[string][]map[string]any{}
+
+	for _, pattern := range patterns {
+		for name, condition := range pattern {
+			if object, ok := condition.(map[string]any); ok {
+				nested[name] = append(nested[name], object)
 
 				continue
 			}
-		}
 
-		field, exists := fields[key]
-		if !matchField(condition, field, exists) {
+			field, exists := fields[name]
+			if !matchLeaf(condition, field, exists) {
+				return false
+			}
+		}
+	}
+
+	for name, objects := range nested {
+		if !matchNested(objects, fields[name]) {
 			return false
 		}
 	}
@@ -154,34 +186,32 @@ func hasReservedName(pattern map[string]any) bool {
 	return false
 }
 
-// matchField checks if a field value (or its absence) matches its condition, a
-// nested pattern or an array of pattern elements.
-func matchField(condition, value any, exists bool) bool {
-	switch condition := condition.(type) {
-	case map[string]any:
-		return matchNested(condition, value)
-	case []any:
-		leaves := leafValues(value, exists)
-
-		return slices.ContainsFunc(condition, func(element any) bool {
-			return matchPatternElement(element, leaves)
-		})
+// matchLeaf checks if a field value (or its absence) matches a condition that
+// is not a nested pattern, an array of pattern elements.
+func matchLeaf(condition, value any, exists bool) bool {
+	elements, ok := condition.([]any)
+	if !ok {
+		return false
 	}
 
-	return false
+	leaves := leafValues(value, exists)
+
+	return slices.ContainsFunc(elements, func(element any) bool {
+		return matchPatternElement(element, leaves)
+	})
 }
 
-// matchNested checks if any object that a field holds matches a nested pattern.
-// A field without one, such as a missing field or an empty array, still
-// satisfies the conditions on the absence of its members.
-func matchNested(pattern map[string]any, value any) bool {
+// matchNested checks if any object that a field holds matches the nested
+// patterns. A field without one, such as a missing field or an empty array,
+// still satisfies the conditions on the absence of its members.
+func matchNested(patterns []map[string]any, value any) bool {
 	if elements, ok := value.([]any); ok && len(elements) > 0 {
 		return slices.ContainsFunc(elements, func(element any) bool {
-			return matchNested(pattern, element)
+			return matchNested(patterns, element)
 		})
 	}
 
-	return matchObject(pattern, value)
+	return matchObject(patterns, value)
 }
 
 // leafValues returns the values that the field of a leaf condition holds: the
