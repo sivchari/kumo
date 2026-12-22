@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/big"
@@ -112,6 +113,20 @@ func (s *MemoryStorage) buildCRL(caARN string) (*crlObject, ObjectStore, error) 
 	return &crlObject{bucket: c.S3BucketName, key: crlKey(caARN, c), body: body}, s.objects, nil
 }
 
+// errNoCRLSign explains why a CA has no CRL.
+var errNoCRLSign = errors.New("acmpca: the certificate of the certificate authority lacks the cRLSign key usage")
+
+// canSignCRL reports whether clients accept a CRL signed with cert: a key
+// usage extension, where there is one, has to include cRLSign (RFC 5280,
+// 6.3.3).
+//
+// The API accepts a CA certificate without it and does not say what becomes of
+// the CRL then. Such a CA publishes none, and the certificates it issues carry
+// no distribution point for it.
+func canSignCRL(cert *x509.Certificate) bool {
+	return cert.KeyUsage == 0 || cert.KeyUsage&x509.KeyUsageCRLSign != 0
+}
+
 // signCRL returns the DER CRL of the unexpired certificates a CA revoked.
 func signCRL(a *authority, now time.Time, lifetime time.Duration) ([]byte, error) {
 	issuer, err := parseCertificatePEM(a.Certificate)
@@ -122,6 +137,20 @@ func signCRL(a *authority, now time.Time, lifetime time.Duration) ([]byte, error
 	key, err := parseKey(a.Key)
 	if err != nil {
 		return nil, err
+	}
+
+	if !canSignCRL(issuer) {
+		return nil, errNoCRLSign
+	}
+
+	// CreateRevocationList demands the key usage and the key identifier even
+	// of a certificate that carries neither, as an external CA may sign it.
+	issuer.KeyUsage |= x509.KeyUsageCRLSign
+
+	if len(issuer.SubjectKeyId) == 0 {
+		if issuer.SubjectKeyId, err = subjectKeyID(key.Public()); err != nil {
+			return nil, err
+		}
 	}
 
 	list := &x509.RevocationList{
