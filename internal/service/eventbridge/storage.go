@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -952,18 +953,50 @@ func extractJSONPath(obj map[string]any, path string) any {
 	var current any = obj
 
 	for _, part := range parts {
-		m, ok := current.(map[string]any)
+		next, ok := jsonMember(current, part)
 		if !ok {
 			return nil
 		}
 
-		current, ok = m[part]
-		if !ok {
-			return nil
-		}
+		current = next
 	}
 
 	return current
+}
+
+// jsonMember follows one dot-separated part of a JSON path, a key optionally
+// followed by array indices such as ids[0][1], and reports false when value has
+// no such member.
+func jsonMember(value any, part string) (any, bool) {
+	key, indices, indexed := strings.Cut(part, "[")
+
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+
+	current, ok := object[key]
+	if !ok || !indexed {
+		return current, ok
+	}
+
+	indices, ok = strings.CutSuffix(indices, "]")
+	if !ok {
+		return nil, false
+	}
+
+	for _, text := range strings.Split(indices, "][") {
+		list, ok := current.([]any)
+
+		index, err := strconv.Atoi(text)
+		if !ok || err != nil || index < 0 || index >= len(list) {
+			return nil, false
+		}
+
+		current = list[index]
+	}
+
+	return current, true
 }
 
 // deliverToHTTP sends an event to an API Destination's HTTP endpoint.
