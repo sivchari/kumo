@@ -3,6 +3,7 @@ package eventbridge
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // Error codes of a PutEvents entry that EventBridge does not take.
@@ -47,8 +48,9 @@ func rejectEntry(entry *PutEventsRequestEntry) *PutEventsResultEntry {
 		}
 	}
 
-	var detail map[string]any
-	if err := json.Unmarshal([]byte(entry.Detail), &detail); err != nil || detail == nil {
+	// Decoding it would refuse a number too large for a float64.
+	object := strings.HasPrefix(strings.TrimLeft(entry.Detail, " \t\r\n"), "{")
+	if !object || !json.Valid([]byte(entry.Detail)) {
 		return &PutEventsResultEntry{ErrorCode: errCodeMalformedDetail, ErrorMessage: "Detail is malformed."}
 	}
 
