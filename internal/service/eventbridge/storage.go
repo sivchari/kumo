@@ -632,8 +632,10 @@ func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestE
 	defer s.mu.Unlock()
 
 	results := make([]PutEventsResultEntry, len(entries))
+	receivedAt := time.Now()
 
 	for i, entry := range entries {
+		entry.receivedAt = receivedAt
 		eventID := uuid.New().String()
 		results[i] = PutEventsResultEntry{EventID: eventID}
 
@@ -722,6 +724,27 @@ func (s *MemoryStorage) trimDeliveredEventsLocked() {
 	}
 }
 
+// eventTime returns the time field of an event: the entry's Time, or else the
+// time of the PutEvents call.
+func eventTime(entry *PutEventsRequestEntry) string {
+	at := entry.receivedAt
+	if entry.Time != nil {
+		at = entry.Time.Time
+	}
+
+	return at.UTC().Format(time.RFC3339)
+}
+
+// eventResources returns the resources field of an event, which is an empty
+// array rather than null when the entry names none.
+func eventResources(entry *PutEventsRequestEntry) []string {
+	if entry.Resources == nil {
+		return []string{}
+	}
+
+	return entry.Resources
+}
+
 // buildEventPayload builds the CloudWatch Events envelope for delivery.
 func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *Target, entry *PutEventsRequestEntry) []byte {
 	// A constant Input replaces the event entirely; nothing from the event is
@@ -738,7 +761,8 @@ func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *
 		"detail":      json.RawMessage(entry.Detail),
 		"region":      s.region,
 		"account":     s.accountID,
-		"time":        time.Now().Format(time.RFC3339),
+		"time":        eventTime(entry),
+		"resources":   eventResources(entry),
 	}
 
 	if eventBusName != defaultEventBusName {
