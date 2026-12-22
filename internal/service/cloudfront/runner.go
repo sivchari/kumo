@@ -8,20 +8,26 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/fastschema/qjs"
+	"github.com/google/uuid"
+	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
-// runFunctionResult mirrors the AWS TestFunction response: stdout-like
-// log lines from console.log calls, the JSON-serialised return value
-// of the handler (FunctionOutput), and any error message from the JS
-// runtime.
+// runFunctionResult is what one run produced: stdout-like log lines
+// from console.log calls, the JSON-serialised return value of the
+// handler (functionOutput turns it into FunctionOutput), and any error
+// message from the JS runtime.
 type runFunctionResult struct {
 	LogLines []string
 	Output   string
@@ -57,6 +63,10 @@ const (
 	maxConsoleLogBytes = 64 * 1024
 )
 
+// consoleNoString is logged for a value that has no string form, such as
+// a symbol or an object whose toString throws.
+const consoleNoString = "[value without a string form]"
+
 // qjsOnlyGlobals are the globals qjs adds that CloudFront Functions do
 // not have: the qjs:std, qjs:os and qjs:bjson modules, timers, and the
 // print and scriptArgs helpers. Removing them makes a function that
@@ -73,6 +83,7 @@ var (
 	errExecutionCanceled     = errors.New("execution canceled")
 	errMissingFunctionHandle = errors.New("function did not define a global `handler(event)`")
 	errFunctionWaited        = errors.New("function tried to sleep or wait for a timer, which CloudFront Functions do not support")
+	errFunctionCrashed       = errors.New("function crashed the JavaScript engine, most likely with a stack overflow: kumo has room for about 200 nested calls")
 )
 
 var functionRunSlots = make(chan struct{}, maxConcurrentFunctionRuns)
@@ -80,6 +91,10 @@ var functionRunSlots = make(chan struct{}, maxConcurrentFunctionRuns)
 var (
 	quickJSCompiled  atomic.Bool
 	quickJSCompileMu sync.Mutex
+
+	// waitlessWASI is the WASI module of every run, set by
+	// compileQuickJS (see newWaitlessWASI).
+	waitlessWASI api.Module
 )
 
 // compileQuickJS compiles the QuickJS module once per process, before
@@ -100,8 +115,13 @@ func compileQuickJS() error {
 		return nil
 	}
 
-	// Without the listener factory of newFunctionRuntime: a factory in
-	// the context would make wazero compile all of QuickJS for listeners.
+	wasi, err := newWaitlessWASI(context.Background())
+	if err != nil {
+		return err
+	}
+
+	waitlessWASI = wasi
+
 	_, cleanup, err := startQuickJS(context.Background())
 	if err != nil {
 		return err
@@ -117,14 +137,14 @@ func compileQuickJS() error {
 // captured output. The contract matches CloudFront Functions: the
 // script must define `function handler(event)`, which may be async,
 // the event is the parsed eventJSON, and the handler's return value is
-// JSON-serialised into FunctionOutput. console.log calls accumulate
+// JSON-serialised into Output. console.log calls accumulate
 // into LogLines. The run stops when ctx is done or after
 // functionExecutionTimeout.
 func runFunction(ctx context.Context, code []byte, eventJSON string) runFunctionResult {
 	return runFunctionWithin(ctx, functionExecutionTimeout, code, eventJSON)
 }
 
-func runFunctionWithin(parent context.Context, timeout time.Duration, code []byte, eventJSON string) (result runFunctionResult) {
+func runFunctionWithin(parent context.Context, timeout time.Duration, code []byte, eventJSON string) runFunctionResult {
 	if err := compileQuickJS(); err != nil {
 		return runFunctionResult{Error: err.Error()}
 	}
@@ -144,15 +164,25 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 	execCtx, cancel := context.WithTimeout(waitCtx, timeout)
 	defer cancel()
 
+	rt, cleanup, err := newFunctionRuntime(execCtx, func() { stopForWait(errFunctionWaited) })
+	if err != nil {
+		return failedRun(execCtx, &console{}, err)
+	}
+	defer cleanup()
+
+	result := runInRuntime(execCtx, rt, code, eventJSON)
+	if stackOverflowed(rt) {
+		// Whatever the script did after that, it did in a damaged engine.
+		return runFunctionResult{LogLines: result.LogLines, Error: errFunctionCrashed.Error()}
+	}
+
+	return result
+}
+
+func runInRuntime(execCtx context.Context, rt *qjs.Runtime, code []byte, eventJSON string) (result runFunctionResult) {
 	logs := &console{}
 
 	defer recoverRunFunction(execCtx, &result, &logs)
-
-	rt, cleanup, err := newFunctionRuntime(execCtx, func() { stopForWait(errFunctionWaited) })
-	if err != nil {
-		return failedRun(execCtx, logs, err)
-	}
-	defer cleanup()
 
 	ctx := rt.Context()
 
@@ -162,11 +192,12 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 
 	logs = installConsole(ctx)
 
-	if err := installEvent(ctx, eventJSON); err != nil {
+	event, err := parseEvent(ctx, eventJSON)
+	if err != nil {
 		return failedRun(execCtx, logs, err)
 	}
 
-	encoded, err := evaluateFunction(ctx, code)
+	encoded, err := evaluateFunction(ctx, code, event)
 	if err != nil {
 		return failedRun(execCtx, logs, err)
 	}
@@ -180,76 +211,122 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 
 // newFunctionRuntime starts a QuickJS runtime for one run, bound to
 // execCtx, that calls onWait and stops the run when it would block in
-// WASI poll_oneoff (see noWaitListeners).
+// WASI poll_oneoff (see newWaitlessWASI).
 func newFunctionRuntime(execCtx context.Context, onWait func()) (*qjs.Runtime, func(), error) {
-	// qjs instantiates its WASI host module with this context, and wazero
-	// compiles that module with the context's listeners.
-	return startQuickJS(experimental.WithFunctionListenerFactory(execCtx, noWaitListeners(onWait)))
+	return startQuickJS(context.WithValue(execCtx, onWaitKey{}, onWait))
 }
 
-// noWaitListeners stops a run that calls WASI poll_oneoff, which is how
-// qjs:os's sleep and timers wait; the module stays importable even with
-// the globals removed. wazero serves the wait with time.Sleep, which
-// neither the run's deadline nor the request can interrupt, so a long
-// sleep would hold a run slot for as long as it asks. CloudFront
-// Functions have no timers and run synchronously to completion, and a
-// run that does neither never calls poll_oneoff.
-func noWaitListeners(onWait func()) experimental.FunctionListenerFactory {
-	return experimental.FunctionListenerFactoryFunc(func(def api.FunctionDefinition) experimental.FunctionListener {
-		if def.ModuleName() != "wasi_snapshot_preview1" || def.Name() != "poll_oneoff" {
-			return nil
-		}
+// onWaitKey is the context key of a run's onWait function.
+type onWaitKey struct{}
 
-		return experimental.FunctionListenerFunc(func(context.Context, api.Module, api.FunctionDefinition, []uint64, experimental.StackIterator) {
-			// onWait ends the run's context, which matters when the wait
-			// comes from a Go callback such as console.log: qjs turns a
-			// panic there into an exception the script could catch.
-			// Elsewhere wazero turns the panic into the call's error, and
-			// qjs that into a panic that recoverRunFunction reports.
-			onWait()
-			panic(errFunctionWaited)
-		})
-	})
-}
+// newWaitlessWASI returns WASI with a poll_oneoff that stops the run.
+// That is how qjs:os's sleep and timers wait; the module stays importable
+// even with the globals removed. wazero serves the wait with time.Sleep,
+// which neither the run's deadline nor the request can interrupt, so a
+// long sleep would hold a run slot for as long as it asks. CloudFront
+// Functions have no timers and run synchronously to completion, and a run
+// that does neither never calls poll_oneoff.
+//
+// The module keeps no state of its own, so all runs share it. A wazero
+// function listener could stop the wait too, but wazero compiles
+// listener code for every runtime and never releases it.
+func newWaitlessWASI(ctx context.Context) (api.Module, error) {
+	runtime := wazero.NewRuntime(ctx)
 
-// startQuickJS starts a QuickJS runtime bound to ctx. The runtime's file
-// system is a path that does not exist, inside a directory created for
-// this run, so the script can neither read nor create files (qjs would
-// otherwise mount kumo's working directory read-write). Its stdout and
-// stderr are discarded. The returned cleanup closes the runtime and
-// removes the directory.
-func startQuickJS(ctx context.Context) (*qjs.Runtime, func(), error) {
-	dir, err := os.MkdirTemp("", "kumo-cloudfront-function-")
+	builder := runtime.NewHostModuleBuilder(wasi_snapshot_preview1.ModuleName)
+	wasi_snapshot_preview1.NewFunctionExporter().ExportFunctions(builder)
+
+	i32 := api.ValueTypeI32
+	builder.NewFunctionBuilder().
+		WithGoFunction(api.GoFunc(stopWaitingRun), []api.ValueType{i32, i32, i32, i32}, []api.ValueType{i32}).
+		Export("poll_oneoff")
+
+	compiled, err := builder.Compile(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create function sandbox: %w", err)
+		return nil, fmt.Errorf("compile WASI module: %w", err)
 	}
 
+	// Not builder.Instantiate or runtime.Module: they return a wrapper
+	// that wazero does not accept from an import resolver.
+	wasi, err := runtime.InstantiateModule(ctx, compiled, wazero.NewModuleConfig())
+	if err != nil {
+		return nil, fmt.Errorf("instantiate WASI module: %w", err)
+	}
+
+	return wasi, nil
+}
+
+func stopWaitingRun(ctx context.Context, _ []uint64) {
+	// onWait ends the run's context, which matters when the wait comes
+	// from a Go callback such as console.log: qjs turns a panic there into
+	// an exception the script could catch. Elsewhere wazero turns the
+	// panic into the call's error, and qjs that into a panic that
+	// recoverRunFunction reports.
+	if onWait, ok := ctx.Value(onWaitKey{}).(func()); ok {
+		onWait()
+	}
+
+	panic(errFunctionWaited)
+}
+
+// noFileSystem is the root of every run's file system: a path that does
+// not exist, in a directory that does not exist either and has a random
+// name. A script can neither read nor create files there, not even the
+// root itself (qjs would otherwise mount kumo's working directory
+// read-write), and kumo needs no writable directory for it.
+var noFileSystem = filepath.Join(os.TempDir(), "kumo-no-file-system-"+uuid.NewString(), "root")
+
+// startQuickJS starts a QuickJS runtime bound to ctx, without a file
+// system and with its stdout and stderr discarded. The returned cleanup
+// closes the runtime.
+func startQuickJS(ctx context.Context) (*qjs.Runtime, func(), error) {
 	rt, err := qjs.New(qjs.Option{
 		// qjs instantiates the module with this context, which is how
-		// the capped allocator reaches wazero.
-		Context:            experimental.WithMemoryAllocator(ctx, cappedMemoryAllocator),
+		// the capped allocator and the WASI module reach wazero.
+		Context: experimental.WithImportResolver(
+			experimental.WithMemoryAllocator(ctx, cappedMemoryAllocator), resolveFunctionImport),
 		CloseOnContextDone: true,
-		CWD:                filepath.Join(dir, "no-file-system"),
+		CWD:                noFileSystem,
 		Stdout:             io.Discard,
 		Stderr:             io.Discard,
 	})
 	if err != nil {
-		_ = os.RemoveAll(dir)
-
 		return nil, nil, fmt.Errorf("create qjs runtime: %w", err)
 	}
 
-	cleanup := func() {
-		// Closing a runtime whose module wazero already closed, because
-		// the run's context ended, panics inside qjs; the run's result
-		// stands.
-		defer func() { _ = recover() }()
-		defer func() { _ = os.RemoveAll(dir) }()
+	return rt, func() { closeQuickJS(rt) }, nil
+}
 
-		rt.Close()
+// resolveFunctionImport gives QuickJS waitlessWASI in place of the WASI
+// module qjs creates. Its other import comes from qjs.
+func resolveFunctionImport(name string) api.Module {
+	if name == wasi_snapshot_preview1.ModuleName {
+		return waitlessWASI
 	}
 
-	return rt, cleanup, nil
+	return nil
+}
+
+// closeQuickJS releases everything qjs.New created. qjs's own Close
+// closes only the QuickJS module and leaves the wazero runtime with the
+// host modules qjs compiles for every runtime; they would stay in the
+// compilation cache the runtimes share for as long as kumo runs. qjs does
+// not expose the wazero runtime, so it is read from the unexported field.
+// Closing it closes the QuickJS module as well.
+func closeQuickJS(rt *qjs.Runtime) {
+	field := reflect.ValueOf(rt).Elem().FieldByName("wrt")
+	if field.IsValid() && field.Type() == reflect.TypeFor[wazero.Runtime]() {
+		// The run's context may have ended, which must not stop this.
+		_ = (*(*wazero.Runtime)(unsafe.Pointer(field.UnsafeAddr()))).Close(context.Background()) //nolint:gosec // G103: the field's type is checked above
+
+		return
+	}
+
+	// Another version of qjs. Its Close panics when wazero already closed
+	// the module because the run's context ended; the run's result stands.
+	defer func() { _ = recover() }()
+
+	rt.Close()
 }
 
 // cappedMemory backs a run's WebAssembly memory and refuses to grow it
@@ -300,7 +377,7 @@ func removeQJSOnlyGlobals(ctx *qjs.Context) error {
 
 // evaluateFunction runs the source, calls handler(event), waits for the
 // handler's promise if it returned one, and serialises the result.
-func evaluateFunction(ctx *qjs.Context, code []byte) (string, error) {
+func evaluateFunction(ctx *qjs.Context, code []byte, event *qjs.Value) (string, error) {
 	value, err := ctx.Eval("cloudfront-function.js", qjs.Code(string(code)))
 	if err != nil {
 		return "", fmt.Errorf("evaluate function source: %w", err)
@@ -317,10 +394,7 @@ func evaluateFunction(ctx *qjs.Context, code []byte) (string, error) {
 		return "", errMissingFunctionHandle
 	}
 
-	ev := ctx.Global().GetPropertyStr("event")
-	defer ev.Free()
-
-	out, err := ctx.Invoke(handler, ctx.Global(), ev)
+	out, err := ctx.Invoke(handler, ctx.Global(), event)
 	if err != nil {
 		return "", fmt.Errorf("invoke function handler: %w", err)
 	}
@@ -339,16 +413,45 @@ func evaluateFunction(ctx *qjs.Context, code []byte) (string, error) {
 }
 
 // failedRun reports err, or what stopped the script when that was a
-// wait (without the stack traces wazero and qjs wrap it in) or the end
-// of the run's context.
+// wait, a crash of the engine (both without the stack traces wazero and
+// qjs wrap them in) or the end of the run's context.
 func failedRun(execCtx context.Context, logs *console, err error) runFunctionResult {
 	if errors.Is(err, errFunctionWaited) {
 		err = errFunctionWaited
 	} else if ctxErr := runContextError(execCtx); ctxErr != nil {
 		err = ctxErr
+	} else if isWasmTrap(err) {
+		err = errFunctionCrashed
 	}
 
 	return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
+}
+
+// The lowest KiB of the stack in qjs v0.0.6's QuickJS build, whose 64 KiB
+// stack ends at 165408, the initial value of its stack pointer. It stays
+// zero until a run has all but used up the stack.
+const (
+	stackGuardStart = 165408 - 64<<10
+	stackGuardSize  = 1 << 10
+)
+
+// stackOverflowed reports whether the run reached the end of QuickJS's
+// stack. This build does not check for it, and its constants lie below the
+// stack, so deep recursion overwrites them: the script then traps, fails
+// with an unrelated error or returns a wrong result
+// (https://github.com/fastschema/qjs/issues/47). The memory of a run whose
+// context ended is gone; that run failed anyway.
+func stackOverflowed(rt *qjs.Runtime) bool {
+	guard, err := rt.Mem().Read(stackGuardStart, stackGuardSize)
+
+	return err == nil && slices.ContainsFunc(guard, func(b byte) bool { return b != 0 })
+}
+
+// isWasmTrap reports whether err is a WebAssembly trap. wazero keeps the
+// type of its trap errors internal, which leaves their message to tell
+// them by.
+func isWasmTrap(err error) bool {
+	return strings.Contains(err.Error(), "wasm error: ")
 }
 
 func runContextError(execCtx context.Context) error {
@@ -404,7 +507,7 @@ func (c *console) emit(args []*qjs.Value) {
 			break
 		}
 
-		part := a.String()
+		part := consoleString(a)
 		if room := c.remaining() - line.Len(); len(part) > room {
 			part = part[:max(room, 0)]
 		}
@@ -425,6 +528,20 @@ func (c *console) emit(args []*qjs.Value) {
 
 	c.buf = append(c.buf, out)
 	c.totalSize += len(out)
+}
+
+// consoleString converts a logged value the way String(value) does, but
+// gives consoleNoString where that would throw: a log call should not
+// fail the function. qjs reports the exception as a panic and clears it.
+// A run that ended or overflowed its stack meanwhile still fails.
+func consoleString(v *qjs.Value) (s string) {
+	defer func() {
+		if recover() != nil {
+			s = consoleNoString
+		}
+	}()
+
+	return v.String()
 }
 
 func (c *console) remaining() int { return maxConsoleLogBytes - c.totalSize }
@@ -456,27 +573,22 @@ func installConsole(ctx *qjs.Context) *console {
 	return c
 }
 
-// installEvent decodes the JSON event into a JS object and binds it
-// to the global `event` name.
-func installEvent(ctx *qjs.Context, eventJSON string) error {
+// parseEvent decodes the JSON event into a JS value. The script sees it
+// only as the handler's argument, never as a global.
+func parseEvent(ctx *qjs.Context, eventJSON string) (*qjs.Value, error) {
 	if strings.TrimSpace(eventJSON) == "" {
-		ctx.Global().SetPropertyStr("event", ctx.NewNull())
-
-		return nil
+		return ctx.NewNull(), nil
 	}
 
 	var parsed any
 	if err := json.Unmarshal([]byte(eventJSON), &parsed); err != nil {
-		return fmt.Errorf("invalid event JSON: %w", err)
+		return nil, fmt.Errorf("invalid event JSON: %w", err)
 	}
 
-	ctx.Global().SetPropertyStr("event", ctx.ParseJSON(eventJSON))
-
-	return nil
+	return ctx.ParseJSON(eventJSON), nil
 }
 
-// encodeReturn serialises the handler's return value back into JSON
-// the way CloudFront returns FunctionOutput.
+// encodeReturn serialises the handler's return value back into JSON.
 func encodeReturn(v *qjs.Value) (string, error) {
 	if v == nil || v.IsUndefined() || v.IsNull() {
 		return "", nil

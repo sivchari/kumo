@@ -3,7 +3,10 @@ package cloudfront
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +77,8 @@ func TestRunFunction_NoHostFileSystem(t *testing.T) {
 			const std = await import("qjs:std");
 			const f = std.open("` + escape + `", "w");
 			if (f !== null) { f.puts("escaped"); f.close(); }
-			return { source: std.loadFile("runner.go"), opened: f !== null };
+			const os = await import("qjs:os");
+			return { source: std.loadFile("runner.go"), opened: f !== null, made: os.mkdir("/") === 0 || os.mkdir("/dir") === 0 };
 		}
 	`)
 
@@ -83,12 +87,120 @@ func TestRunFunction_NoHostFileSystem(t *testing.T) {
 		t.Fatalf("unexpected error: %s", got.Error)
 	}
 
-	if want := `{"source":null,"opened":false}`; got.Output != want {
+	if want := `{"source":null,"opened":false,"made":false}`; got.Output != want {
 		t.Errorf("Output = %s, want %s", got.Output, want)
+	}
+
+	if _, err := os.Stat(filepath.Dir(noFileSystem)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the function created %s (stat error %v)", filepath.Dir(noFileSystem), err)
 	}
 
 	if _, err := os.Stat(escape); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the function created %s in kumo's working directory (stat error %v)", escape, err)
+	}
+}
+
+func TestRunFunction_NeedsNoTemporaryDirectory(t *testing.T) {
+	// The Helm chart runs kumo with a read-only root file system, where
+	// /tmp cannot be written.
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+
+	got := runFunction(t.Context(), []byte(`function handler(event) { return { ok: true }; }`), `{}`)
+	if got.Error != "" || got.Output != `{"ok":true}` {
+		t.Errorf("Output = %q, Error = %q", got.Output, got.Error)
+	}
+}
+
+func TestRunFunction_ReleasesItsMemory(t *testing.T) {
+	const runs = 60
+
+	heapAfter := func(n int) uint64 {
+		for range n {
+			if got := runFunction(t.Context(), []byte(`function handler(event) { return {}; }`), `{}`); got.Error != "" {
+				t.Fatalf("unexpected error: %s", got.Error)
+			}
+		}
+
+		// Twice, so that memory freed by finalizers is collected too.
+		runtime.GC()
+		runtime.GC()
+
+		var stats runtime.MemStats
+
+		runtime.ReadMemStats(&stats)
+
+		return stats.HeapAlloc
+	}
+
+	before := heapAfter(5)
+	after := heapAfter(runs)
+
+	// A runtime that is not closed leaves about 45 KB per run behind.
+	if limit := before + runs*10<<10; after > limit {
+		t.Errorf("the heap grew from %d to %d bytes over %d runs", before, after, runs)
+	}
+}
+
+func TestRunFunction_EventIsOnlyTheHandlersArgument(t *testing.T) {
+	tests := map[string]struct{ code, want string }{
+		"not a global": {
+			code: `function handler(e) { return { global: typeof event, uri: e.request.uri }; }`,
+			want: `{"global":"undefined","uri":"/a"}`,
+		},
+		"not replaced by a top-level variable": {
+			code: `var event = { request: { uri: "/other" } }; function handler(e) { return { uri: e.request.uri, global: typeof event }; }`,
+			want: `{"uri":"/a","global":"object"}`,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := runFunction(t.Context(), []byte(tt.code), `{"request":{"uri":"/a"}}`)
+			if got.Error != "" || got.Output != tt.want {
+				t.Errorf("Output = %q, Error = %q; want %s", got.Output, got.Error, tt.want)
+			}
+		})
+	}
+}
+
+func TestRunFunction_StackOverflowIsReported(t *testing.T) {
+	tests := map[string]string{
+		"deep":                 `function f(n) { return n ? 1 + f(n - 1) : 0; } function handler(event) { return { depth: f(1000) }; }`,
+		"endless":              `function handler(event) { return handler(event) + 1; }`,
+		"caught by the script": `function f() { return 1 + f(); } function handler(event) { try { f(); } catch (e) { return { caught: true }; } }`,
+		// console.log calls toString from Go.
+		"in a logged toString": `
+			function f() { return 1 + f(); }
+			function handler(event) {
+				try { console.log({ toString: function () { return f(); } }); } catch (e) {}
+				return {};
+			}
+		`,
+	}
+
+	for name, code := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := runFunction(t.Context(), []byte(code), `{}`)
+			if got.Error != errFunctionCrashed.Error() {
+				t.Errorf("Output = %q, Error = %q; want %q", got.Output, got.Error, errFunctionCrashed)
+			}
+		})
+	}
+}
+
+func TestRunFunction_StackOverflowInALoggedToStringStopsTheRun(t *testing.T) {
+	// At these depths the script goes on in a damaged engine, and would
+	// fail with an unrelated error or even succeed.
+	for _, depth := range []int{271, 284, 320} {
+		code := fmt.Sprintf(`
+			function f(n) { return n ? 1 + f(n - 1) : 0; }
+			function handler(e) { try { console.log({toString(){return "v"+f(%d)}}) } catch (x) {} return {ok:1}; }
+		`, depth)
+
+		got := runFunction(t.Context(), []byte(code), `{}`)
+		if got.Error != errFunctionCrashed.Error() {
+			t.Errorf("depth %d: Output = %q, Error = %q, LogLines = %q; want %q", depth, got.Output, got.Error, got.LogLines, errFunctionCrashed)
+		}
 	}
 }
 
@@ -251,6 +363,29 @@ func TestRunFunction_WaitsAreStopped(t *testing.T) {
 
 			if elapsed := time.Since(start); elapsed > functionExecutionTimeout {
 				t.Errorf("the run took %s", elapsed)
+			}
+		})
+	}
+}
+
+func TestRunFunction_ConsoleAcceptsValuesWithoutAString(t *testing.T) {
+	tests := map[string]string{
+		"symbol":            `Symbol("x")`,
+		"null prototype":    `Object.create(null)`,
+		"throwing toString": `{ toString: function () { throw new Error("no string"); } }`,
+	}
+
+	for name, value := range tests {
+		t.Run(name, func(t *testing.T) {
+			code := []byte(`function handler(event) { console.log("before", ` + value + `, "after"); return { ok: true }; }`)
+
+			got := runFunction(t.Context(), code, `{}`)
+			if got.Error != "" || got.Output != `{"ok":true}` {
+				t.Fatalf("Output = %q, Error = %q; want the handler to go on", got.Output, got.Error)
+			}
+
+			if want := "before " + consoleNoString + " after"; len(got.LogLines) != 1 || got.LogLines[0] != want {
+				t.Errorf("LogLines = %q, want %q", got.LogLines, want)
 			}
 		})
 	}
