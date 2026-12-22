@@ -131,6 +131,8 @@ func (m *MemoryStorage) terminateLocked(inst *Instance) InstanceStateChange {
 	}
 
 	m.releaseInstanceAddressesLocked(inst.InstanceID)
+	// No public address is left, whether EC2 assigned it or it was Elastic.
+	inst.PublicIPAddress = ""
 	m.deleteInstanceVolumesLocked(inst.InstanceID, false)
 
 	return change
