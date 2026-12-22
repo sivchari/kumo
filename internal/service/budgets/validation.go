@@ -457,15 +457,17 @@ func validateBudgetTimePeriod(b *Budget) *Error {
 		tp = &TimePeriod{}
 	}
 
-	if b.TimeUnit == timeUnitCustom && (tp.Start == nil || tp.End == nil) {
-		return invalidParameter("TimePeriod Start and End are required for CUSTOM budgets")
-	}
-
 	if tp.End != nil && *tp.End > epochSeconds(defaultEndTime()) {
 		return invalidParameter("TimePeriod End must be before %s", defaultEndTime().Format("01/02/2006 15:04 MST"))
 	}
 
-	if tp.Start != nil && tp.End != nil && *tp.Start >= *tp.End {
+	// A budget without a start date gets one, which must precede the end too.
+	start := epochSeconds(periodStart(b.TimeUnit, now()))
+	if tp.Start != nil {
+		start = *tp.Start
+	}
+
+	if tp.End != nil && start >= *tp.End {
 		return invalidParameter("TimePeriod Start must be before End")
 	}
 

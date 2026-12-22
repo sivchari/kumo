@@ -46,12 +46,13 @@ func parseEpochKey(key string) (time.Time, bool) {
 }
 
 // periodStart returns the start of the budget period of unit that contains t.
+// A CUSTOM budget has no recurring period, so its default start is the day.
 func periodStart(unit string, t time.Time) time.Time {
 	t = t.UTC()
 	y, m, d := t.Date()
 
 	switch unit {
-	case timeUnitDaily:
+	case timeUnitDaily, timeUnitCustom:
 		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	case timeUnitWeekly:
 		day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
