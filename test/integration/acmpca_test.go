@@ -1314,8 +1314,18 @@ func TestACMPCA_FarFutureValidity(t *testing.T) {
 		t.Errorf("certificate ends at %s", notAfter)
 	}
 
-	// The SDK decodes a timestamp through nanoseconds itself, so the value is
-	// read off the wire.
+	described, err := client.DescribeCertificateAuthority(t.Context(), &acmpca.DescribeCertificateAuthorityInput{
+		CertificateAuthorityArn: aws.String(arn),
+	})
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+
+	if notAfter := aws.ToTime(described.CertificateAuthority.NotAfter); !notAfter.Equal(want) {
+		t.Errorf("described NotAfter = %s", notAfter.UTC())
+	}
+
+	// The same over JSON 1.1.
 	ca, _ := callPCA(t, "DescribeCertificateAuthority",
 		map[string]any{"CertificateAuthorityArn": arn})["CertificateAuthority"].(map[string]any)
 	if ca["NotAfter"] != float64(want.Unix()) || ca["Status"] != "ACTIVE" {
