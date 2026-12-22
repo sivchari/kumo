@@ -23,8 +23,11 @@ const (
 	errLimitExceeded        = "LimitExceededException"
 
 	msgSecretScheduledForDeletion = "You can't perform this operation on a secret that's scheduled for deletion."
-	msgSecretIDRequired           = "You must provide a value for the SecretId parameter."
-	msgParseFailed                = "Failed to parse request body"
+	// msgSecretMarkedForDeletion is the AWS wording that clients such as
+	// terraform-provider-aws match to treat a secret's sub-resources as gone.
+	msgSecretMarkedForDeletion = "You can't perform this operation on the secret because it was marked for deletion."
+	msgSecretIDRequired        = "You must provide a value for the SecretId parameter."
+	msgParseFailed             = "Failed to parse request body"
 )
 
 const (

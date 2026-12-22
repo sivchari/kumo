@@ -195,6 +195,12 @@ func errScheduledForDeletion() *SecretError {
 	return newError(errInvalidRequest, "%s", msgSecretScheduledForDeletion)
 }
 
+// errMarkedForDeletion returns the error of the policy and version operations
+// on a secret in its recovery window.
+func errMarkedForDeletion() *SecretError {
+	return newError(errInvalidRequest, "%s", msgSecretMarkedForDeletion)
+}
+
 // errVersionImmutable returns the error for a ClientRequestToken that names a
 // version holding a different value.
 func errVersionImmutable(token string) *SecretError {
@@ -591,7 +597,7 @@ func (m *MemoryStorage) findAccessibleSecret(secretID string) (*Secret, error) {
 	}
 
 	if secret.DeletedDate != nil {
-		return nil, errScheduledForDeletion()
+		return nil, errMarkedForDeletion()
 	}
 
 	return secret, nil
