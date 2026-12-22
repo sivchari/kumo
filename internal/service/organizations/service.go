@@ -24,6 +24,12 @@ func (s *Service) Name() string {
 	return "organizations"
 }
 
+// Storage exposes the underlying storage so that other services can act on the
+// same organization.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // TargetPrefix returns the target prefix for AWS JSON protocol.
 func (s *Service) TargetPrefix() string {
 	return "AWSOrganizationsV20161128"
