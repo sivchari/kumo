@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fastschema/qjs"
+	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
 )
 
@@ -70,25 +72,46 @@ var (
 	errExecutionTimeout      = errors.New("execution timeout")
 	errExecutionCanceled     = errors.New("execution canceled")
 	errMissingFunctionHandle = errors.New("function did not define a global `handler(event)`")
+	errFunctionWaited        = errors.New("function tried to sleep or wait for a timer, which CloudFront Functions do not support")
 )
 
 var functionRunSlots = make(chan struct{}, maxConcurrentFunctionRuns)
+
+var (
+	quickJSCompiled  atomic.Bool
+	quickJSCompileMu sync.Mutex
+)
 
 // compileQuickJS compiles the QuickJS module once per process, before
 // any run's deadline starts, so the first TestFunction does not spend
 // its budget on compilation. qjs keeps the compiled module and the
 // runtime config of this first call, CloseOnContextDone included, for
-// every later runtime.
-var compileQuickJS = sync.OnceValue(func() error {
-	_, cleanup, err := newFunctionRuntime(context.Background())
+// every later runtime. A failure is not remembered: the next run tries
+// again.
+func compileQuickJS() error {
+	if quickJSCompiled.Load() {
+		return nil
+	}
+
+	quickJSCompileMu.Lock()
+	defer quickJSCompileMu.Unlock()
+
+	if quickJSCompiled.Load() {
+		return nil
+	}
+
+	// Without the listener factory of newFunctionRuntime: a factory in
+	// the context would make wazero compile all of QuickJS for listeners.
+	_, cleanup, err := startQuickJS(context.Background())
 	if err != nil {
 		return err
 	}
 
 	cleanup()
+	quickJSCompiled.Store(true)
 
 	return nil
-})
+}
 
 // runFunction evaluates code with the given event JSON and returns the
 // captured output. The contract matches CloudFront Functions: the
@@ -113,14 +136,19 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 		return runFunctionResult{Error: errExecutionCanceled.Error()}
 	}
 
-	execCtx, cancel := context.WithTimeout(parent, timeout)
+	// A wait cancels the run with errFunctionWaited as the cause, so the
+	// run fails even if the script catches the exception qjs makes of it.
+	waitCtx, stopForWait := context.WithCancelCause(parent)
+	defer stopForWait(nil)
+
+	execCtx, cancel := context.WithTimeout(waitCtx, timeout)
 	defer cancel()
 
 	logs := &console{}
 
 	defer recoverRunFunction(execCtx, &result, &logs)
 
-	rt, cleanup, err := newFunctionRuntime(execCtx)
+	rt, cleanup, err := newFunctionRuntime(execCtx, func() { stopForWait(errFunctionWaited) })
 	if err != nil {
 		return failedRun(execCtx, logs, err)
 	}
@@ -143,16 +171,54 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 		return failedRun(execCtx, logs, err)
 	}
 
+	if errors.Is(context.Cause(execCtx), errFunctionWaited) {
+		return failedRun(execCtx, logs, errFunctionWaited)
+	}
+
 	return runFunctionResult{LogLines: logs.lines(), Output: encoded}
 }
 
-// newFunctionRuntime starts a QuickJS runtime bound to execCtx. The
-// runtime's file system is a path that does not exist, inside a
-// directory created for this run, so the script can neither read nor
-// create files (qjs would otherwise mount kumo's working directory
-// read-write). Its stdout and stderr are discarded. The returned
-// cleanup closes the runtime and removes the directory.
-func newFunctionRuntime(execCtx context.Context) (*qjs.Runtime, func(), error) {
+// newFunctionRuntime starts a QuickJS runtime for one run, bound to
+// execCtx, that calls onWait and stops the run when it would block in
+// WASI poll_oneoff (see noWaitListeners).
+func newFunctionRuntime(execCtx context.Context, onWait func()) (*qjs.Runtime, func(), error) {
+	// qjs instantiates its WASI host module with this context, and wazero
+	// compiles that module with the context's listeners.
+	return startQuickJS(experimental.WithFunctionListenerFactory(execCtx, noWaitListeners(onWait)))
+}
+
+// noWaitListeners stops a run that calls WASI poll_oneoff, which is how
+// qjs:os's sleep and timers wait; the module stays importable even with
+// the globals removed. wazero serves the wait with time.Sleep, which
+// neither the run's deadline nor the request can interrupt, so a long
+// sleep would hold a run slot for as long as it asks. CloudFront
+// Functions have no timers and run synchronously to completion, and a
+// run that does neither never calls poll_oneoff.
+func noWaitListeners(onWait func()) experimental.FunctionListenerFactory {
+	return experimental.FunctionListenerFactoryFunc(func(def api.FunctionDefinition) experimental.FunctionListener {
+		if def.ModuleName() != "wasi_snapshot_preview1" || def.Name() != "poll_oneoff" {
+			return nil
+		}
+
+		return experimental.FunctionListenerFunc(func(context.Context, api.Module, api.FunctionDefinition, []uint64, experimental.StackIterator) {
+			// onWait ends the run's context, which matters when the wait
+			// comes from a Go callback such as console.log: qjs turns a
+			// panic there into an exception the script could catch.
+			// Elsewhere wazero turns the panic into the call's error, and
+			// qjs that into a panic that recoverRunFunction reports.
+			onWait()
+			panic(errFunctionWaited)
+		})
+	})
+}
+
+// startQuickJS starts a QuickJS runtime bound to ctx. The runtime's file
+// system is a path that does not exist, inside a directory created for
+// this run, so the script can neither read nor create files (qjs would
+// otherwise mount kumo's working directory read-write). Its stdout and
+// stderr are discarded. The returned cleanup closes the runtime and
+// removes the directory.
+func startQuickJS(ctx context.Context) (*qjs.Runtime, func(), error) {
 	dir, err := os.MkdirTemp("", "kumo-cloudfront-function-")
 	if err != nil {
 		return nil, nil, fmt.Errorf("create function sandbox: %w", err)
@@ -161,7 +227,7 @@ func newFunctionRuntime(execCtx context.Context) (*qjs.Runtime, func(), error) {
 	rt, err := qjs.New(qjs.Option{
 		// qjs instantiates the module with this context, which is how
 		// the capped allocator reaches wazero.
-		Context:            experimental.WithMemoryAllocator(execCtx, cappedMemoryAllocator),
+		Context:            experimental.WithMemoryAllocator(ctx, cappedMemoryAllocator),
 		CloseOnContextDone: true,
 		CWD:                filepath.Join(dir, "no-file-system"),
 		Stdout:             io.Discard,
@@ -175,7 +241,8 @@ func newFunctionRuntime(execCtx context.Context) (*qjs.Runtime, func(), error) {
 
 	cleanup := func() {
 		// Closing a runtime whose module wazero already closed, because
-		// execCtx ended, panics inside qjs; the run's result stands.
+		// the run's context ended, panics inside qjs; the run's result
+		// stands.
 		defer func() { _ = recover() }()
 		defer func() { _ = os.RemoveAll(dir) }()
 
@@ -271,10 +338,13 @@ func evaluateFunction(ctx *qjs.Context, code []byte) (string, error) {
 	return encodeReturn(out)
 }
 
-// failedRun reports err, or the end of the run's context when that is
-// what stopped the script.
+// failedRun reports err, or what stopped the script when that was a
+// wait (without the stack traces wazero and qjs wrap it in) or the end
+// of the run's context.
 func failedRun(execCtx context.Context, logs *console, err error) runFunctionResult {
-	if ctxErr := runContextError(execCtx); ctxErr != nil {
+	if errors.Is(err, errFunctionWaited) {
+		err = errFunctionWaited
+	} else if ctxErr := runContextError(execCtx); ctxErr != nil {
 		err = ctxErr
 	}
 
@@ -283,6 +353,8 @@ func failedRun(execCtx context.Context, logs *console, err error) runFunctionRes
 
 func runContextError(execCtx context.Context) error {
 	switch {
+	case errors.Is(context.Cause(execCtx), errFunctionWaited):
+		return errFunctionWaited
 	case errors.Is(execCtx.Err(), context.DeadlineExceeded):
 		return errExecutionTimeout
 	case execCtx.Err() != nil:
@@ -297,7 +369,12 @@ func runContextError(execCtx context.Context) error {
 // run's error.
 func recoverRunFunction(execCtx context.Context, result *runFunctionResult, logs **console) {
 	if recovered := recover(); recovered != nil {
-		*result = failedRun(execCtx, *logs, fmt.Errorf("%v", recovered))
+		err, ok := recovered.(error)
+		if !ok {
+			err = fmt.Errorf("%v", recovered)
+		}
+
+		*result = failedRun(execCtx, *logs, err)
 	}
 }
 
@@ -313,36 +390,47 @@ type console struct {
 func (c *console) lines() []string { return append([]string(nil), c.buf...) }
 
 func (c *console) emit(args []*qjs.Value) {
-	if len(c.buf) >= maxConsoleLogLines || c.totalSize >= maxConsoleLogBytes {
-		return
-	}
-
-	// Build the line within the remaining budget: an oversize line is
-	// truncated rather than dropped, which makes debugging an
-	// over-logging script easier than a silent miss.
-	remaining := maxConsoleLogBytes - c.totalSize
-
+	// a.String() can run the script's toString, which can log in turn,
+	// so the budget is read again after every conversion, and no
+	// argument is converted once the budget is spent.
 	var line strings.Builder
 
 	for i, a := range args {
-		if i > 0 && line.Len() < remaining {
+		if i > 0 && line.Len() < c.remaining() {
 			line.WriteByte(' ')
 		}
 
+		if c.full() || line.Len() >= c.remaining() {
+			break
+		}
+
 		part := a.String()
-		if room := remaining - line.Len(); len(part) > room {
-			part = part[:room]
+		if room := c.remaining() - line.Len(); len(part) > room {
+			part = part[:max(room, 0)]
 		}
 
 		line.WriteString(part)
-
-		if line.Len() >= remaining {
-			break
-		}
 	}
 
-	c.buf = append(c.buf, line.String())
-	c.totalSize += line.Len()
+	if c.full() {
+		return
+	}
+
+	// Truncate an oversize line rather than drop it: that makes
+	// debugging an over-logging script easier than a silent miss.
+	out := line.String()
+	if len(out) > c.remaining() {
+		out = out[:c.remaining()]
+	}
+
+	c.buf = append(c.buf, out)
+	c.totalSize += len(out)
+}
+
+func (c *console) remaining() int { return maxConsoleLogBytes - c.totalSize }
+
+func (c *console) full() bool {
+	return len(c.buf) >= maxConsoleLogLines || c.totalSize >= maxConsoleLogBytes
 }
 
 // installConsole exposes a console.log/info/warn/error global. The four

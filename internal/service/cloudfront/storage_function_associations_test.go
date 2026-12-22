@@ -12,7 +12,7 @@ func associationRequest(callerRef string, def, ordered []FunctionAssociationXML)
 	behavior := func(assocs []FunctionAssociationXML) DefaultCacheBehaviorXML {
 		b := DefaultCacheBehaviorXML{TargetOriginID: "o"}
 		if assocs != nil {
-			b.FunctionAssociations = &FunctionAssociationsXML{Quantity: len(assocs), Items: &FunctionAssociationItemsXML{FunctionAssociations: assocs}}
+			b.FunctionAssociations = &FunctionAssociationsXML{Quantity: new(len(assocs)), Items: &FunctionAssociationItemsXML{FunctionAssociations: assocs}}
 		}
 
 		return b
@@ -189,6 +189,47 @@ func TestUpdateDistribution_FunctionAssociations(t *testing.T) {
 	}
 }
 
+// quantityCase breaks a valid request's association Quantity in one way.
+type quantityCase struct {
+	mutate func(*CreateDistributionRequest)
+	want   string
+}
+
+func quantityCases() map[string]quantityCase {
+	return map[string]quantityCase{
+		"default quantity without items": {
+			mutate: func(r *CreateDistributionRequest) {
+				r.DefaultCacheBehavior.FunctionAssociations = &FunctionAssociationsXML{Quantity: new(1)}
+			},
+			want: errInconsistentQuantities,
+		},
+		"default items with quantity 0": {
+			mutate: func(r *CreateDistributionRequest) {
+				r.DefaultCacheBehavior.FunctionAssociations.Quantity = new(0)
+			},
+			want: errInconsistentQuantities,
+		},
+		"ordered items with quantity 2": {
+			mutate: func(r *CreateDistributionRequest) {
+				r.CacheBehaviors.Items[0].FunctionAssociations.Quantity = new(2)
+			},
+			want: errInconsistentQuantities,
+		},
+		"default without quantity": {
+			mutate: func(r *CreateDistributionRequest) {
+				r.DefaultCacheBehavior.FunctionAssociations = &FunctionAssociationsXML{}
+			},
+			want: errInvalidArgument,
+		},
+		"ordered items without quantity": {
+			mutate: func(r *CreateDistributionRequest) {
+				r.CacheBehaviors.Items[0].FunctionAssociations.Quantity = nil
+			},
+			want: errInvalidArgument,
+		},
+	}
+}
+
 func TestFunctionAssociations_InconsistentQuantities(t *testing.T) {
 	t.Parallel()
 
@@ -197,36 +238,26 @@ func TestFunctionAssociations_InconsistentQuantities(t *testing.T) {
 	live := publishTestFunction(t, s, "live")
 	one := []FunctionAssociationXML{{FunctionARN: live.ARN, EventType: eventTypeViewerRequest}}
 
-	cases := map[string]func(*CreateDistributionRequest){
-		"default quantity without items": func(r *CreateDistributionRequest) {
-			r.DefaultCacheBehavior.FunctionAssociations = &FunctionAssociationsXML{Quantity: 1}
-		},
-		"default items with quantity 0": func(r *CreateDistributionRequest) {
-			r.DefaultCacheBehavior.FunctionAssociations.Quantity = 0
-		},
-		"ordered items with quantity 2": func(r *CreateDistributionRequest) {
-			r.CacheBehaviors.Items[0].FunctionAssociations.Quantity = 2
-		},
-	}
+	cases := quantityCases()
 
 	dist, err := s.CreateDistribution(ctx, associationRequest("quantities", one, one))
 	if err != nil {
 		t.Fatalf("CreateDistribution: %v", err)
 	}
 
-	for name, mutate := range cases {
+	for name, tc := range cases {
 		create := associationRequest("quantities-"+name, one, one)
-		mutate(create)
+		tc.mutate(create)
 
-		if _, err := s.CreateDistribution(ctx, create); err == nil || errorCode(t, err) != errInconsistentQuantities {
-			t.Errorf("CreateDistribution, %s: err = %v, want InconsistentQuantities", name, err)
+		if _, err := s.CreateDistribution(ctx, create); err == nil || errorCode(t, err) != tc.want {
+			t.Errorf("CreateDistribution, %s: err = %v, want %s", name, err, tc.want)
 		}
 
 		update := associationRequest("quantities", one, one)
-		mutate(update)
+		tc.mutate(update)
 
-		if _, err := s.UpdateDistribution(ctx, dist.ID, update, dist.ETag); err == nil || errorCode(t, err) != errInconsistentQuantities {
-			t.Errorf("UpdateDistribution, %s: err = %v, want InconsistentQuantities", name, err)
+		if _, err := s.UpdateDistribution(ctx, dist.ID, update, dist.ETag); err == nil || errorCode(t, err) != tc.want {
+			t.Errorf("UpdateDistribution, %s: err = %v, want %s", name, err, tc.want)
 		}
 	}
 }

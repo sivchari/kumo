@@ -261,9 +261,10 @@ func (s *MemoryStorage) validateFunctionAssociationsLocked(config *DistributionC
 	return nil
 }
 
-// validateFunctionAssociationQuantities rejects, with InconsistentQuantities,
-// a FunctionAssociations whose Quantity is not the number of its Items. It
-// reads the request because the stored behaviors keep only the items.
+// validateFunctionAssociationQuantities rejects a FunctionAssociations
+// without Quantity (InvalidArgument) or whose Quantity is not the number of
+// its Items (InconsistentQuantities). It reads the request because the
+// stored behaviors keep only the items.
 func validateFunctionAssociationQuantities(config *CreateDistributionRequest) error {
 	behaviors := []*DefaultCacheBehaviorXML{config.DefaultCacheBehavior}
 
@@ -283,8 +284,8 @@ func validateFunctionAssociationQuantities(config *CreateDistributionRequest) er
 			items = len(b.FunctionAssociations.Items.FunctionAssociations)
 		}
 
-		if b.FunctionAssociations.Quantity != items {
-			return &Error{Code: errInconsistentQuantities, Message: msgInconsistentQuantities}
+		if err := checkQuantity(b.FunctionAssociations.Quantity, items); err != nil {
+			return err
 		}
 	}
 

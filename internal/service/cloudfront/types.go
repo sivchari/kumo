@@ -406,7 +406,7 @@ type LambdaFunctionAssociationsXML struct {
 // Items element: encoding/xml writes an empty <Items/> for an empty
 // "Items>FunctionAssociation" slice even with omitempty.
 type FunctionAssociationsXML struct {
-	Quantity int                          `xml:"Quantity"`
+	Quantity *int                         `xml:"Quantity"`
 	Items    *FunctionAssociationItemsXML `xml:"Items,omitempty"`
 }
 

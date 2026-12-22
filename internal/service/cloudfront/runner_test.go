@@ -13,6 +13,17 @@ import (
 // would otherwise go on forever.
 const shortRunTimeout = 300 * time.Millisecond
 
+// compileBeforeTiming compiles QuickJS first, so a test's clock measures
+// the run and not the one-time compilation, which runs take outside
+// their deadline.
+func compileBeforeTiming(t *testing.T) {
+	t.Helper()
+
+	if err := compileQuickJS(); err != nil {
+		t.Fatalf("compile QuickJS: %v", err)
+	}
+}
+
 func TestRunFunction_HandlerMutatesRequest(t *testing.T) {
 	code := []byte(`
 		function handler(event) {
@@ -114,6 +125,8 @@ func TestRunFunction_TimeoutCoversEveryPhase(t *testing.T) {
 		"pending await":  `async function handler(event) { await new Promise(function () {}); return {}; }`,
 	}
 
+	compileBeforeTiming(t)
+
 	for name, code := range tests {
 		t.Run(name, func(t *testing.T) {
 			start := time.Now()
@@ -131,6 +144,8 @@ func TestRunFunction_TimeoutCoversEveryPhase(t *testing.T) {
 }
 
 func TestRunFunction_StopsWhenTheRequestIsCanceled(t *testing.T) {
+	compileBeforeTiming(t)
+
 	ctx, cancel := context.WithCancel(t.Context())
 	time.AfterFunc(shortRunTimeout, cancel)
 
@@ -206,6 +221,41 @@ func TestRunFunction_MemoryLimit(t *testing.T) {
 	})
 }
 
+func TestRunFunction_WaitsAreStopped(t *testing.T) {
+	compileBeforeTiming(t)
+
+	// wazero sleeps for these in time.Sleep, out of reach of the deadline.
+	tests := map[string]string{
+		"os.sleep":      `async function handler(event) { const os = await import("qjs:os"); os.sleep(60000); return {}; }`,
+		"os.setTimeout": `async function handler(event) { const os = await import("qjs:os"); await new Promise(function (r) { os.setTimeout(r, 60000); }); return {}; }`,
+		// console.log calls toString from Go, and qjs turns a panic in a
+		// Go callback into an exception the script could catch.
+		"caught in a logged toString": `
+			async function handler(event) {
+				const os = await import("qjs:os");
+				const sleeper = { toString: function () { os.sleep(60000); return "s"; } };
+				try { console.log(sleeper); } catch (e) { return { caught: String(e) }; }
+				return { caught: false };
+			}
+		`,
+	}
+
+	for name, code := range tests {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+
+			got := runFunction(t.Context(), []byte(code), `{}`)
+			if got.Error != errFunctionWaited.Error() {
+				t.Errorf("Error = %q, want %q", got.Error, errFunctionWaited)
+			}
+
+			if elapsed := time.Since(start); elapsed > functionExecutionTimeout {
+				t.Errorf("the run took %s", elapsed)
+			}
+		})
+	}
+}
+
 func TestRunFunction_ConsoleLineIsTruncated(t *testing.T) {
 	code := []byte(`function handler(event) { console.log("a".repeat(70000), "b"); console.log("dropped"); return {}; }`)
 
@@ -220,5 +270,62 @@ func TestRunFunction_ConsoleLineIsTruncated(t *testing.T) {
 
 	if len(got.LogLines[0]) != maxConsoleLogBytes {
 		t.Errorf("line of %d bytes, want %d", len(got.LogLines[0]), maxConsoleLogBytes)
+	}
+}
+
+func TestRunFunction_ConsoleConvertsNothingPastTheCap(t *testing.T) {
+	// Each handler logs counted once the cap is reached, and returns how
+	// many times its toString ran.
+	tests := map[string]string{
+		"spent by a nested log": `
+			const filler = { toString: function () { console.log("b".repeat(70000)); return "x"; } };
+			console.log(filler, counted);
+			console.log(counted);
+		`,
+		"spent by the separator": `
+			console.log("a".repeat(65535), counted);
+		`,
+	}
+
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			code := []byte(`
+				function handler(event) {
+					let conversions = 0;
+					const counted = { toString: function () { conversions++; return "counted"; } };
+					` + body + `
+					return { conversions: conversions };
+				}
+			`)
+
+			got := runFunction(t.Context(), code, `{}`)
+			if got.Output != `{"conversions":0}` {
+				t.Errorf("Output = %q, Error = %q; want no conversion past the cap", got.Output, got.Error)
+			}
+		})
+	}
+}
+
+func TestRunFunction_ConsoleNestedLogStaysWithinTheCap(t *testing.T) {
+	code := []byte(`
+		function handler(event) {
+			const nested = { toString: function () { console.log("b".repeat(40000)); return "c".repeat(40000); } };
+			console.log(nested);
+			return {};
+		}
+	`)
+
+	got := runFunction(t.Context(), code, `{}`)
+	if got.Error != "" {
+		t.Fatalf("unexpected error: %s", got.Error)
+	}
+
+	total := 0
+	for _, line := range got.LogLines {
+		total += len(line)
+	}
+
+	if total > maxConsoleLogBytes {
+		t.Errorf("logged %d bytes, over the cap of %d", total, maxConsoleLogBytes)
 	}
 }
