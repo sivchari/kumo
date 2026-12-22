@@ -494,6 +494,95 @@ func TestEventBridge_PutEvents_DeletedAPIDestination(t *testing.T) {
 	}
 }
 
+// TestEventBridge_PutEvents_APIDestinationRedirect verifies that a redirect is
+// not followed, so that the connection's credentials reach no other host, and
+// that the event is dead-lettered without a retry.
+func TestEventBridge_PutEvents_APIDestinationRedirect(t *testing.T) {
+	ebClient := newEventBridgeClient(t)
+	sqsClient := newSQSClient(t)
+	ctx := t.Context()
+
+	tests := []struct {
+		name   string
+		status int
+	}{
+		{name: "found", status: http.StatusFound},
+		{name: "temporary_redirect", status: http.StatusTemporaryRedirect},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := "eb-redirect-" + strings.ReplaceAll(tt.name, "_", "-")
+			source := "test.redirect." + tt.name
+
+			var redirected, followed atomic.Int32
+
+			other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				followed.Add(1)
+			}))
+			t.Cleanup(other.Close)
+
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				redirected.Add(1)
+				http.Redirect(w, r, other.URL, tt.status)
+			}))
+			t.Cleanup(endpoint.Close)
+
+			connection, err := ebClient.CreateConnection(ctx, &eventbridge.CreateConnectionInput{
+				Name:              aws.String(name),
+				AuthorizationType: ebtypes.ConnectionAuthorizationTypeApiKey,
+				AuthParameters: &ebtypes.CreateConnectionAuthRequestParameters{
+					ApiKeyAuthParameters: &ebtypes.CreateConnectionApiKeyAuthRequestParameters{
+						ApiKeyName:  aws.String("x-api-key"),
+						ApiKeyValue: aws.String("secret"),
+					},
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() {
+				_, _ = ebClient.DeleteConnection(context.Background(), &eventbridge.DeleteConnectionInput{Name: aws.String(name)})
+			})
+
+			destination, err := ebClient.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+				Name:               aws.String(name),
+				ConnectionArn:      connection.ConnectionArn,
+				InvocationEndpoint: aws.String(endpoint.URL),
+				HttpMethod:         ebtypes.ApiDestinationHttpMethodPost,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() {
+				_, _ = ebClient.DeleteApiDestination(context.Background(), &eventbridge.DeleteApiDestinationInput{Name: aws.String(name)})
+			})
+
+			dlqURL := createEventBridgeQueue(t, sqsClient, name+"-dlq", nil)
+
+			bus := putEventBridgeTargetRule(t, ebClient, name, source, ebtypes.Target{
+				Id:               aws.String("target"),
+				Arn:              destination.ApiDestinationArn,
+				DeadLetterConfig: &ebtypes.DeadLetterConfig{Arn: aws.String(ebQueueARNPrefix + name + "-dlq")},
+			})
+
+			putEventBridgeOrderEvent(t, ebClient, bus, source)
+
+			golden.New(t).Assert(t.Name(), receiveEventBridgeMessage(t, sqsClient, dlqURL))
+
+			if got := followed.Load(); got != 0 {
+				t.Errorf("redirect target received %d requests, want none", got)
+			}
+
+			if got := redirected.Load(); got != 1 {
+				t.Errorf("endpoint was called %d times, want 1", got)
+			}
+		})
+	}
+}
+
 // TestEventBridge_PutEvents_APIDestinationAuthorization verifies that requests
 // to an API destination carry the credentials of its connection.
 func TestEventBridge_PutEvents_APIDestinationAuthorization(t *testing.T) {

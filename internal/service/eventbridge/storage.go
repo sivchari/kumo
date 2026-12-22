@@ -123,6 +123,8 @@ type MemoryStorage struct {
 	// httpClient is shared across delivery goroutines so the underlying
 	// transport can pool connections instead of leaking one per event.
 	httpClient *http.Client
+	// destinationClient sends the requests to API destinations.
+	destinationClient *http.Client
 	// throttle bounds the delivery attempts in flight.
 	throttle *throttle
 	// deliveryCtx is cancelled by Close so in-flight async deliveries
@@ -157,19 +159,20 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		EventBuses:      make(map[string]*EventBus),
-		Rules:           make(map[string]map[string]*Rule),
-		Targets:         make(map[string]map[string][]*Target),
-		Connections:     make(map[string]*Connection),
-		APIDestinations: make(map[string]*APIDestination),
-		Tags:            make(map[string][]Tag),
-		region:          region,
-		accountID:       service.AccountID(),
-		logger:          slog.New(slog.NewTextHandler(os.Stdout, nil)),
-		httpClient:      &http.Client{Timeout: 5 * time.Second, Transport: newDeliveryTransport()},
-		throttle:        newThrottle(),
-		deliveryCtx:     ctx,
-		deliveryCancel:  cancel,
+		destinationClient: newDestinationClient(),
+		EventBuses:        make(map[string]*EventBus),
+		Rules:             make(map[string]map[string]*Rule),
+		Targets:           make(map[string]map[string][]*Target),
+		Connections:       make(map[string]*Connection),
+		APIDestinations:   make(map[string]*APIDestination),
+		Tags:              make(map[string][]Tag),
+		region:            region,
+		accountID:         service.AccountID(),
+		logger:            slog.New(slog.NewTextHandler(os.Stdout, nil)),
+		httpClient:        &http.Client{Timeout: deliveryTimeout, Transport: newDeliveryTransport()},
+		throttle:          newThrottle(),
+		deliveryCtx:       ctx,
+		deliveryCancel:    cancel,
 	}
 	for _, o := range opts {
 		o(s)
@@ -1019,7 +1022,7 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 	// The connection comes last: its values take precedence over the target's.
 	s.authorize(req, dest.ConnectionArn)
 
-	resp, err := s.httpClient.Do(req)
+	resp, err := s.destinationClient.Do(req)
 	if err != nil {
 		return transportError(err)
 	}
