@@ -9,7 +9,7 @@ import (
 func TestMatchEventPattern_Operators(t *testing.T) {
 	t.Parallel()
 
-	const detail = `{"service": "EventBridge", "path": "dir/lib/a.png", "star": "a*b\\c", "ip": "10.0.0.17", "ip6": "2001:db8::1", "count": 7}`
+	const detail = `{"service": "EventBridge", "path": "dir/lib/a.png", "star": "a*b\\c", "ip": "10.0.0.17", "ip6": "2001:db8::1", "count": 7, "wildcard": "a*"}`
 
 	tests := []struct {
 		name      string
@@ -27,6 +27,7 @@ func TestMatchEventPattern_Operators(t *testing.T) {
 		{name: "wildcard parts in order", condition: `{"path": [{"wildcard": "*png*lib*"}]}`},
 		{name: "wildcard escapes", condition: `{"star": [{"wildcard": "a\\*b\\\\*"}]}`, want: true},
 		{name: "wildcard on a number", condition: `{"count": [{"wildcard": "*"}]}`},
+		{name: "literal of a field named wildcard", condition: `{"wildcard": ["a*"]}`, want: true},
 		{name: "cidr", condition: `{"ip": [{"cidr": "10.0.0.0/24"}]}`, want: true},
 		{name: "cidr outside", condition: `{"ip": [{"cidr": "10.0.1.0/24"}]}`},
 		{name: "cidr IPv6", condition: `{"ip6": [{"cidr": "2001:db8::/32"}]}`, want: true},
