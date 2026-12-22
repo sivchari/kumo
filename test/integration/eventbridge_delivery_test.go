@@ -560,6 +560,90 @@ func TestEventBridge_PutEvents_DeletedAPIDestination(t *testing.T) {
 	}
 }
 
+// TestEventBridge_PutEvents_DeadLetterEnvelope verifies that a dead-letter
+// message carries the delivered envelope and the ARN of its default-bus rule.
+func TestEventBridge_PutEvents_DeadLetterEnvelope(t *testing.T) {
+	ebClient := newEventBridgeClient(t)
+	sqsClient := newSQSClient(t)
+	ctx := t.Context()
+
+	const (
+		name   = "eb-dlq-envelope"
+		source = "test.dlq.envelope"
+	)
+
+	dlqURL := createEventBridgeQueue(t, sqsClient, name+"-dlq", nil)
+
+	if _, err := ebClient.PutRule(ctx, &eventbridge.PutRuleInput{
+		Name:         aws.String(name),
+		EventPattern: aws.String(`{"source":["` + source + `"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = ebClient.RemoveTargets(context.Background(), &eventbridge.RemoveTargetsInput{
+			Rule: aws.String(name), Ids: []string{"target"},
+		})
+		_, _ = ebClient.DeleteRule(context.Background(), &eventbridge.DeleteRuleInput{Name: aws.String(name)})
+	})
+
+	if _, err := ebClient.PutTargets(ctx, &eventbridge.PutTargetsInput{
+		Rule: aws.String(name),
+		Targets: []ebtypes.Target{{
+			Id:               aws.String("target"),
+			Arn:              aws.String(ebQueueARNPrefix + name + "-missing"),
+			DeadLetterConfig: &ebtypes.DeadLetterConfig{Arn: aws.String(ebQueueARNPrefix + name + "-dlq")},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ebClient.PutEvents(ctx, &eventbridge.PutEventsInput{
+		Entries: []ebtypes.PutEventsRequestEntry{{
+			Source:     aws.String(source),
+			DetailType: aws.String("OrderCreated"),
+			Detail:     aws.String(`{"orderId": "o-1"}`),
+			Time:       aws.Time(time.Date(2024, time.January, 2, 3, 4, 5, 0, time.UTC)),
+			Resources:  []string{"arn:aws:s3:::orders"},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var message sqstypes.Message
+
+	waitFor(t, ebTargetDeliveryTimeout, "event reaches the dead-letter queue", func() bool {
+		out, err := sqsClient.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{
+			QueueUrl:              aws.String(dlqURL),
+			MessageAttributeNames: []string{"All"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(out.Messages) == 0 {
+			return false
+		}
+
+		message = out.Messages[0]
+
+		return true
+	})
+
+	var body map[string]any
+	if err := json.Unmarshal([]byte(aws.ToString(message.Body)), &body); err != nil {
+		t.Fatalf("message body is not the event: %v", err)
+	}
+
+	delete(body, "id")
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"Body":    body,
+		"RuleArn": aws.ToString(message.MessageAttributes["RULE_ARN"].StringValue),
+	})
+}
+
 // TestEventBridge_PutEvents_APIDestinationRedirect verifies that a redirect is
 // not followed, so that the connection's credentials reach no other host, and
 // that the event is dead-lettered without a retry.
