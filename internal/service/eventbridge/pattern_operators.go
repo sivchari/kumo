@@ -52,7 +52,7 @@ func matchValueFilter(op string, arg, value any) bool {
 	case opEqualsIgnoreCase:
 		return matchStringFilter(arg, value, strings.EqualFold)
 	case opWildcard:
-		return matchStringFilter(arg, value, matchWildcard)
+		return matchWildcard(arg, value)
 	case opCIDR:
 		return matchStringFilter(arg, value, matchCIDR)
 	case opNumeric:
@@ -229,14 +229,59 @@ func wildcardParts(pattern string) ([]string, error) {
 	return append(parts, string(literal)), nil
 }
 
-// matchWildcard reports whether value matches a pattern in which each
-// unescaped asterisk stands for any run of characters.
-func matchWildcard(value, pattern string) bool {
-	parts, err := wildcardParts(pattern)
-	if err != nil {
-		return false
+// wildcard is a parsed wildcard operand, the literal strings between its
+// unescaped asterisks, each of which stands for any run of characters.
+type wildcard []string
+
+// parseOperand returns the parsed form of a wildcard operand, a string. Any
+// other value, or a string that cannot be parsed, is returned as it is and
+// matches nothing.
+func parseOperand(operand any) any {
+	text, ok := operand.(string)
+	if !ok {
+		return operand
 	}
 
+	parts, err := wildcardParts(text)
+	if err != nil {
+		return operand
+	}
+
+	return wildcard(parts)
+}
+
+// compileFilter parses the wildcards of a content filter in place, so that they
+// are not parsed again for every value they are compared with.
+func compileFilter(filter map[string]any) {
+	if operand, ok := filter[opWildcard]; ok {
+		filter[opWildcard] = parseOperand(operand)
+	}
+
+	excluded, ok := filter[opAnythingBut].(map[string]any)
+	if !ok {
+		return
+	}
+
+	switch operand := excluded[opWildcard].(type) {
+	case string:
+		excluded[opWildcard] = parseOperand(operand)
+	case []any:
+		for i, element := range operand {
+			operand[i] = parseOperand(element)
+		}
+	}
+}
+
+// matchWildcard applies a parsed wildcard operand to a value.
+func matchWildcard(arg, value any) bool {
+	parts, parsed := arg.(wildcard)
+	actual, ok := value.(string)
+
+	return parsed && ok && parts.matches(actual)
+}
+
+// matches reports whether value matches the wildcard.
+func (parts wildcard) matches(value string) bool {
 	last := len(parts) - 1
 	if last == 0 {
 		return value == parts[0]

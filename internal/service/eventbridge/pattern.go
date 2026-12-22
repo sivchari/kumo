@@ -42,7 +42,35 @@ func matchEventPattern(patternJSON string, event map[string]any) bool {
 		return false
 	}
 
+	compilePattern(pattern)
+
 	return matchObject(pattern, event)
+}
+
+// compilePattern prepares the content filters of a pattern for matching.
+func compilePattern(pattern map[string]any) {
+	for name, condition := range pattern {
+		if name == orOperator {
+			if alternatives, ok := orAlternatives(condition); ok {
+				for _, alternative := range alternatives {
+					compilePattern(alternative)
+				}
+
+				continue
+			}
+		}
+
+		switch condition := condition.(type) {
+		case map[string]any:
+			compilePattern(condition)
+		case []any:
+			for _, element := range condition {
+				if filter, ok := element.(map[string]any); ok {
+					compileFilter(filter)
+				}
+			}
+		}
+	}
 }
 
 // matchObject checks if the fields of value satisfy every field of the pattern.
