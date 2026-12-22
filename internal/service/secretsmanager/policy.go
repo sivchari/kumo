@@ -8,6 +8,7 @@ import (
 
 const (
 	errMalformedPolicy = "MalformedPolicyDocumentException"
+	errPublicPolicy    = "PublicPolicyException"
 
 	maxPolicyLength = 20480
 )
@@ -160,6 +161,79 @@ func isStringOrStringList(raw json.RawMessage) bool {
 	return !slices.Contains(list, "")
 }
 
+// grantsBroadAccess reports whether a well-formed policy certainly grants broad
+// access: an Allow statement has a wildcard principal and no Condition, and no
+// Deny statement could narrow it.
+//
+// AWS decides this with the Zelkova reasoning engine. Policies whose verdict
+// depends on evaluating Condition blocks, Deny statements or NotPrincipal are
+// let through rather than guessed at.
+func grantsBroadAccess(document string) bool {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(document), &doc); err != nil {
+		return false
+	}
+
+	statements, _ := policyStatements(doc["Statement"])
+	broad := false
+
+	for _, stmt := range statements {
+		var effect string
+		if err := json.Unmarshal(stmt["Effect"], &effect); err != nil || effect == "Deny" {
+			return false
+		}
+
+		if isWildcardPrincipal(stmt[keyPrincipal]) && !hasCondition(stmt["Condition"]) {
+			broad = true
+		}
+	}
+
+	return broad
+}
+
+// isWildcardPrincipal reports whether a Principal element is "*" or names "*"
+// as an AWS principal.
+func isWildcardPrincipal(raw json.RawMessage) bool {
+	var principal string
+	if err := json.Unmarshal(raw, &principal); err == nil {
+		return principal == "*"
+	}
+
+	var principals map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &principals); err != nil {
+		return false
+	}
+
+	var single string
+	if err := json.Unmarshal(principals["AWS"], &single); err == nil {
+		return single == "*"
+	}
+
+	var list []string
+
+	return json.Unmarshal(principals["AWS"], &list) == nil && slices.Contains(list, "*")
+}
+
+// hasCondition reports whether a Condition element restricts the statement.
+func hasCondition(raw json.RawMessage) bool {
+	var condition map[string]json.RawMessage
+
+	return json.Unmarshal(raw, &condition) == nil && len(condition) > 0
+}
+
+// validPolicyLength answers with InvalidParameterException when a resource
+// policy is empty or longer than the documented limit.
+func validPolicyLength(w http.ResponseWriter, policy string) bool {
+	if policy == "" || len(policy) > maxPolicyLength {
+		writeSecretsManagerError(w, errInvalidParameter,
+			"ResourcePolicy must be between 1 and 20480 characters.", http.StatusBadRequest)
+
+		return false
+	}
+
+	return true
+}
+
 // ValidateResourcePolicy handles the ValidateResourcePolicy action.
 //
 // It checks the policy syntax only. The broad-access analysis AWS performs with
@@ -171,10 +245,7 @@ func (s *Service) ValidateResourcePolicy(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if req.ResourcePolicy == "" || len(req.ResourcePolicy) > maxPolicyLength {
-		writeSecretsManagerError(w, errInvalidParameter,
-			"ResourcePolicy must be between 1 and 20480 characters.", http.StatusBadRequest)
-
+	if !validPolicyLength(w, req.ResourcePolicy) {
 		return
 	}
 

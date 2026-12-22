@@ -415,7 +415,20 @@ func (s *Service) GetResourcePolicy(w http.ResponseWriter, r *http.Request) {
 // PutResourcePolicy attaches a resource policy to a secret.
 func (s *Service) PutResourcePolicy(w http.ResponseWriter, r *http.Request) {
 	var req PutResourcePolicyRequest
-	if !decodeRequest(w, r, &req) || !requireSecretID(w, req.SecretID) {
+	if !decodeRequest(w, r, &req) || !requireSecretID(w, req.SecretID) || !validPolicyLength(w, req.ResourcePolicy) {
+		return
+	}
+
+	if msg := checkPolicySyntax(req.ResourcePolicy); msg != "" {
+		writeSecretsManagerError(w, errMalformedPolicy, msg, http.StatusBadRequest)
+
+		return
+	}
+
+	if req.BlockPublicPolicy && grantsBroadAccess(req.ResourcePolicy) {
+		writeSecretsManagerError(w, errPublicPolicy,
+			"The resource policy grants broad access to the secret, which BlockPublicPolicy prevents.", http.StatusBadRequest)
+
 		return
 	}
 

@@ -555,6 +555,21 @@ func (m *MemoryStorage) findSecret(secretID string) *Secret {
 	return nil
 }
 
+// findAccessibleSecret finds a secret that is not scheduled for deletion. The
+// caller must hold the lock.
+func (m *MemoryStorage) findAccessibleSecret(secretID string) (*Secret, error) {
+	secret := m.findSecret(secretID)
+	if secret == nil {
+		return nil, secretNotFoundError(secretID)
+	}
+
+	if secret.DeletedDate != nil {
+		return nil, errScheduledForDeletion()
+	}
+
+	return secret, nil
+}
+
 // liveOrNil hides a secret whose recovery window has elapsed.
 func (m *MemoryStorage) liveOrNil(secret *Secret) *Secret {
 	if m.expired(secret) {
@@ -569,9 +584,9 @@ func (m *MemoryStorage) GetResourcePolicy(_ context.Context, secretID string) (*
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	secret := m.findSecret(secretID)
-	if secret == nil {
-		return nil, "", secretNotFoundError(secretID)
+	secret, err := m.findAccessibleSecret(secretID)
+	if err != nil {
+		return nil, "", err
 	}
 
 	return secret.clone(), m.Policies[secret.Name], nil
@@ -582,9 +597,9 @@ func (m *MemoryStorage) PutResourcePolicy(_ context.Context, secretID, policy st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	secret := m.findSecret(secretID)
-	if secret == nil {
-		return nil, secretNotFoundError(secretID)
+	secret, err := m.findAccessibleSecret(secretID)
+	if err != nil {
+		return nil, err
 	}
 
 	m.Policies[secret.Name] = policy
@@ -599,9 +614,9 @@ func (m *MemoryStorage) DeleteResourcePolicy(_ context.Context, secretID string)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	secret := m.findSecret(secretID)
-	if secret == nil {
-		return nil, secretNotFoundError(secretID)
+	secret, err := m.findAccessibleSecret(secretID)
+	if err != nil {
+		return nil, err
 	}
 
 	delete(m.Policies, secret.Name)

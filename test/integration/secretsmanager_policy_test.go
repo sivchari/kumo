@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -81,4 +82,105 @@ func TestSecretsManager_ValidateResourcePolicy_Errors(t *testing.T) {
 		})
 		golden.New(t).Assert(t.Name()+"_"+tt.name, smErrorOf(t, err))
 	}
+}
+
+const (
+	smPublicPolicy      = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
+	smConditionalPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*","Condition":{"StringEquals":{"aws:SourceVpc":"vpc-12345678"}}}]}`
+)
+
+func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-put-policy-errors"
+
+	smCreateSecret(t, client, name, "value")
+
+	tests := []struct {
+		name     string
+		secretID string
+		policy   string
+		block    bool
+	}{
+		{name: "missing_secret", secretID: "sm-no-such-secret", policy: smValidPolicy},
+		{name: "not_json", secretID: name, policy: `{"Statement":`},
+		{name: "not_a_policy", secretID: name, policy: `{}`},
+		{name: "missing_principal", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`},
+		{name: "empty_policy", secretID: name, policy: ``},
+		{name: "too_long", secretID: name, policy: `{"Id":"` + strings.Repeat("x", 20480) + `"}`},
+		{name: "public_policy_blocked", secretID: name, policy: smPublicPolicy, block: true},
+	}
+
+	for _, tt := range tests {
+		_, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
+			SecretId:          aws.String(tt.secretID),
+			ResourcePolicy:    aws.String(tt.policy),
+			BlockPublicPolicy: aws.Bool(tt.block),
+		})
+		golden.New(t).Assert(t.Name()+"_"+tt.name, smErrorOf(t, err))
+	}
+
+	// A rejected policy is not attached.
+	got, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.ResourcePolicy != nil {
+		t.Errorf("a rejected policy was attached: %s", aws.ToString(got.ResourcePolicy))
+	}
+}
+
+func TestSecretsManager_PutResourcePolicy_BlockPublicPolicy(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-block-public-policy"
+
+	smCreateSecret(t, client, name, "value")
+
+	// Policies that name an account, or restrict a wildcard principal with a
+	// Condition, pass the check.
+	for _, policy := range []string{smValidPolicy, smConditionalPolicy} {
+		if _, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
+			SecretId:          aws.String(name),
+			ResourcePolicy:    aws.String(policy),
+			BlockPublicPolicy: aws.Bool(true),
+		}); err != nil {
+			t.Fatalf("PutResourcePolicy(%s): %v", policy, err)
+		}
+	}
+
+	got, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name(), got)
+}
+
+func TestSecretsManager_ResourcePolicy_ScheduledForDeletion(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-policy-deleted-secret"
+
+	smCreateSecret(t, client, name, "value")
+
+	if _, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
+		SecretId:             aws.String(name),
+		RecoveryWindowInDays: aws.Int64(7),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
+		SecretId:       aws.String(name),
+		ResourcePolicy: aws.String(smValidPolicy),
+	})
+	golden.New(t).Assert(t.Name()+"_put", smErrorOf(t, err))
+
+	_, err = client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
+	golden.New(t).Assert(t.Name()+"_get", smErrorOf(t, err))
+
+	_, err = client.DeleteResourcePolicy(ctx, &secretsmanager.DeleteResourcePolicyInput{SecretId: aws.String(name)})
+	golden.New(t).Assert(t.Name()+"_delete", smErrorOf(t, err))
 }
