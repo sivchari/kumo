@@ -66,6 +66,26 @@ type Target struct {
 	InputPath        string            `json:"inputPath,omitempty"`
 	InputTransformer *InputTransformer `json:"inputTransformer,omitempty"`
 	HTTPParameters   *HTTPParameters   `json:"httpParameters,omitempty"`
+	SQSParameters    *SQSParameters    `json:"sqsParameters,omitempty"`
+	DeadLetterConfig *DeadLetterConfig `json:"deadLetterConfig,omitempty"`
+	RetryPolicy      *RetryPolicy      `json:"retryPolicy,omitempty"`
+}
+
+// SQSParameters holds the settings of an SQS queue target.
+type SQSParameters struct {
+	MessageGroupID string `json:"MessageGroupId,omitempty"`
+}
+
+// DeadLetterConfig names the SQS queue that receives undeliverable events.
+type DeadLetterConfig struct {
+	Arn string `json:"Arn,omitempty"`
+}
+
+// RetryPolicy limits the retries of a delivery. A nil field takes the
+// EventBridge default.
+type RetryPolicy struct {
+	MaximumRetryAttempts     *int32 `json:"MaximumRetryAttempts,omitempty"`
+	MaximumEventAgeInSeconds *int32 `json:"MaximumEventAgeInSeconds,omitempty"`
 }
 
 // EpochTime wraps time.Time to support JSON unmarshalling from both
@@ -264,6 +284,9 @@ type TargetInput struct {
 	InputPath        string                 `json:"InputPath,omitempty"`
 	InputTransformer *InputTransformerInput `json:"InputTransformer,omitempty"`
 	HTTPParameters   *HTTPParameters        `json:"HttpParameters,omitempty"`
+	SQSParameters    *SQSParameters         `json:"SqsParameters,omitempty"`
+	DeadLetterConfig *DeadLetterConfig      `json:"DeadLetterConfig,omitempty"`
+	RetryPolicy      *RetryPolicy           `json:"RetryPolicy,omitempty"`
 }
 
 // PutTargetsRequest is the request for PutTargets.
@@ -341,6 +364,9 @@ type TargetOutput struct {
 	InputPath        string                  `json:"InputPath,omitempty"`
 	InputTransformer *InputTransformerOutput `json:"InputTransformer,omitempty"`
 	HTTPParameters   *HTTPParameters         `json:"HttpParameters,omitempty"`
+	SQSParameters    *SQSParameters          `json:"SqsParameters,omitempty"`
+	DeadLetterConfig *DeadLetterConfig       `json:"DeadLetterConfig,omitempty"`
+	RetryPolicy      *RetryPolicy            `json:"RetryPolicy,omitempty"`
 }
 
 // ListTargetsByRuleResponse is the response for ListTargetsByRule.

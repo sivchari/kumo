@@ -529,6 +529,10 @@ func convertTargetInput(t *TargetInput) *Target {
 		Input:          t.Input,
 		InputPath:      t.InputPath,
 		HTTPParameters: t.HTTPParameters,
+
+		SQSParameters:    t.SQSParameters,
+		DeadLetterConfig: t.DeadLetterConfig,
+		RetryPolicy:      t.RetryPolicy,
 	}
 
 	if t.InputTransformer != nil {
@@ -543,6 +547,10 @@ func convertTargetInput(t *TargetInput) *Target {
 
 // PutTargets adds targets to a rule.
 func (s *MemoryStorage) PutTargets(_ context.Context, eventBusName, ruleName string, targets []TargetInput) ([]PutTargetsResultEntry, error) {
+	if err := validateTargets(targets); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -705,10 +713,12 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 		targetKey := eventBusName + ":" + rule.Name
 		ruleTargets := s.Targets[targetKey][rule.Name]
 
-		var eventTime string
+		var entryTime string
 		if entry.Time != nil {
-			eventTime = entry.Time.Format(time.RFC3339)
+			entryTime = entry.Time.Format(time.RFC3339)
 		}
+
+		event := s.buildEventEnvelope(eventID, eventBusName, entry)
 
 		for _, target := range ruleTargets {
 			s.DeliveredEvents = append(s.DeliveredEvents, DeliveredEvent{
@@ -720,29 +730,11 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 				RuleName:     rule.Name,
 				TargetID:     target.ID,
 				TargetArn:    target.Arn,
-				Time:         eventTime,
+				Time:         entryTime,
 			})
 
-			payload := s.buildEventPayload(eventID, eventBusName, target, entry)
-
-			if dest := s.resolveAPIDestination(target.Arn); dest != nil {
-				go s.deliverToHTTP(dest, target, payload)
-			}
-
-			if isSQSArn(target.Arn) {
-				go s.deliverToSQS(target, payload)
-			}
-
-			if isLambdaArn(target.Arn) {
-				go s.deliverToLambda(target, payload)
-			}
-
-			if isSNSArn(target.Arn) {
-				go s.deliverToSNS(s.snsPublisher, target, payload)
-			}
-
-			if isStateMachineArn(target.Arn) {
-				go s.deliverToStateMachine(s.stateMachineStarter, target, payload)
+			if send := s.targetSender(target, event); send != nil {
+				go s.deliver(&delivery{ruleARN: rule.Arn, target: target, event: event, send: send})
 			}
 		}
 
@@ -779,14 +771,41 @@ func eventResources(entry *PutEventsRequestEntry) []string {
 	return entry.Resources
 }
 
-// buildEventPayload builds the CloudWatch Events envelope for delivery.
-func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *Target, entry *PutEventsRequestEntry) []byte {
-	// A constant Input replaces the event entirely; nothing from the event is
-	// passed to the target.
-	if target.Input != "" {
-		return []byte(target.Input)
+// targetSender returns the attempt that delivers event to target, or nil when
+// kumo only records deliveries to that kind of target. Must be called under
+// lock.
+func (s *MemoryStorage) targetSender(target *Target, event []byte) func() error {
+	payload := buildTargetInput(event, target)
+	if payload == nil {
+		return nil
 	}
 
+	dest := s.resolveAPIDestination(target.Arn)
+	publisher, starter := s.snsPublisher, s.stateMachineStarter
+
+	switch {
+	case dest != nil:
+		return func() error { return s.deliverToHTTP(dest, target, payload) }
+	case strings.Contains(target.Arn, ":api-destination/"):
+		return func() error {
+			return &DeliveryError{Code: ErrorCodeNoResource, Message: "API destination does not exist: " + target.Arn}
+		}
+	case isSQSArn(target.Arn):
+		return func() error { return s.deliverToSQS(target, event, payload) }
+	case isLambdaArn(target.Arn):
+		return func() error { return s.deliverToLambda(target, payload) }
+	case isSNSArn(target.Arn) && publisher != nil:
+		return func() error { return s.deliverToSNS(publisher, target, payload) }
+	case isStateMachineArn(target.Arn) && starter != nil:
+		return func() error { return s.deliverToStateMachine(starter, target, payload) }
+	default:
+		return nil
+	}
+}
+
+// buildEventEnvelope builds the CloudWatch Events envelope of an event. It
+// returns nil when the event cannot be encoded.
+func (s *MemoryStorage) buildEventEnvelope(eventID, eventBusName string, entry *PutEventsRequestEntry) []byte {
 	payload := map[string]any{
 		"version":     "0",
 		"id":          eventID,
@@ -807,6 +826,21 @@ func (s *MemoryStorage) buildEventPayload(eventID, eventBusName string, target *
 	if err != nil {
 		s.logger.Error("failed to marshal event payload", "error", err)
 
+		return nil
+	}
+
+	return body
+}
+
+// buildTargetInput returns what the target receives for an event.
+func buildTargetInput(body []byte, target *Target) []byte {
+	// A constant Input replaces the event entirely; nothing from the event is
+	// passed to the target.
+	if target.Input != "" {
+		return []byte(target.Input)
+	}
+
+	if body == nil {
 		return nil
 	}
 
@@ -929,11 +963,7 @@ func extractJSONPath(obj map[string]any, path string) any {
 }
 
 // deliverToHTTP sends an event to an API Destination's HTTP endpoint.
-func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payload []byte) {
-	if payload == nil {
-		return
-	}
-
+func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payload []byte) error {
 	endpoint := expandEndpointPathParameters(dest.InvocationEndpoint, target.HTTPParameters)
 	method := dest.HTTPMethod
 
@@ -943,9 +973,7 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 
 	req, err := http.NewRequestWithContext(s.deliveryCtx, method, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		s.logger.Error("failed to create HTTP request for API destination", "error", err, "endpoint", endpoint)
-
-		return
+		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: err.Error()}
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -954,17 +982,18 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		s.logger.Error("failed to deliver event to API destination", "error", err, "endpoint", endpoint)
-
-		return
+		return transportError(err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
-	s.logger.Info("delivered event to API destination",
-		"endpoint", endpoint,
-		"status", resp.StatusCode,
-	)
+	if err := replyError(resp, apiDestinationFailure); err != nil {
+		return err
+	}
+
+	s.logger.Info("delivered event to API destination", "endpoint", endpoint)
+
+	return nil
 }
 
 // isSQSArn returns true if the ARN is an SQS queue ARN.
@@ -972,41 +1001,85 @@ func isSQSArn(arn string) bool {
 	return strings.Contains(arn, ":sqs:")
 }
 
-// deliverToSQS sends an event to an SQS queue via the local kumo SQS endpoint.
-func (s *MemoryStorage) deliverToSQS(target *Target, payload []byte) {
-	if payload == nil {
-		return
+// deliverToSQS sends an event to an SQS queue target. event is the matched
+// event that a JSON path in SqsParameters refers to.
+func (s *MemoryStorage) deliverToSQS(target *Target, event, payload []byte) error {
+	groupID, err := messageGroupID(target.SQSParameters, event)
+	if err != nil {
+		return err
 	}
 
+	if err := s.sendToSQS(target.Arn, string(payload), groupID, nil); err != nil {
+		return err
+	}
+
+	s.logger.Info("delivered event to SQS", "queue", target.Arn)
+
+	return nil
+}
+
+// messageGroupID returns the message group of an SQS target, resolving a JSON
+// path such as $.detail.orderId against the event.
+func messageGroupID(params *SQSParameters, event []byte) (string, error) {
+	if params == nil {
+		return "", nil
+	}
+
+	if !strings.HasPrefix(params.MessageGroupID, "$.") {
+		return params.MessageGroupID, nil
+	}
+
+	value, ok := extractJSONPathBytes(event, params.MessageGroupID).(string)
+	if !ok || value == "" {
+		return "", &DeliveryError{
+			Code:    ErrorCodeInvalidParameter,
+			Message: "MessageGroupId path does not match a string in the event: " + params.MessageGroupID,
+		}
+	}
+
+	return value, nil
+}
+
+// extractJSONPathBytes is extractJSONPath over encoded JSON.
+func extractJSONPathBytes(data []byte, path string) any {
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return nil
+	}
+
+	return extractJSONPath(obj, path)
+}
+
+// sendToSQS sends a message to an SQS queue via the local kumo SQS endpoint.
+func (s *MemoryStorage) sendToSQS(queueARN, message, groupID string, attributes map[string]any) error {
 	// Extract queue name from ARN: arn:aws:sqs:region:account:queue-name
-	parts := strings.Split(target.Arn, ":")
-	if len(parts) < 6 {
-		s.logger.Error("invalid SQS ARN", "arn", target.Arn)
-
-		return
+	parts := strings.Split(queueARN, ":")
+	if len(parts) < sqsARNSegments {
+		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: "invalid SQS ARN: " + queueARN}
 	}
 
-	queueName := parts[len(parts)-1]
 	baseURL := s.selfURL()
-	sqsEndpoint := fmt.Sprintf("%s/%s/%s", baseURL, s.accountID, queueName)
 
 	reqBody := map[string]any{
-		"QueueUrl":    sqsEndpoint,
-		"MessageBody": string(payload),
+		"QueueUrl":    fmt.Sprintf("%s/%s/%s", baseURL, s.accountID, parts[len(parts)-1]),
+		"MessageBody": message,
+	}
+	if groupID != "" {
+		reqBody["MessageGroupId"] = groupID
+	}
+
+	if len(attributes) > 0 {
+		reqBody["MessageAttributes"] = attributes
 	}
 
 	body, err := json.Marshal(reqBody)
 	if err != nil {
-		s.logger.Error("failed to marshal SQS SendMessage request", "error", err)
-
-		return
+		return fmt.Errorf("failed to marshal SQS SendMessage request: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, baseURL+"/", bytes.NewReader(body))
 	if err != nil {
-		s.logger.Error("failed to create SQS request", "error", err, "queue", queueName)
-
-		return
+		return fmt.Errorf("failed to create SQS request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
@@ -1014,17 +1087,12 @@ func (s *MemoryStorage) deliverToSQS(target *Target, payload []byte) {
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		s.logger.Error("failed to deliver event to SQS", "error", err, "queue", queueName)
-
-		return
+		return transportError(err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
-	s.logger.Info("delivered event to SQS",
-		"queue", queueName,
-		"status", resp.StatusCode,
-	)
+	return replyError(resp, serviceFailure)
 }
 
 // isLambdaArn returns true if the ARN is a Lambda function ARN.
@@ -1033,17 +1101,11 @@ func isLambdaArn(arn string) bool {
 }
 
 // deliverToLambda invokes a Lambda function asynchronously via the local kumo Lambda endpoint.
-func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) {
-	if payload == nil {
-		return
-	}
-
+func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) error {
 	// Lambda ARN: arn:aws:lambda:region:account:function:function-name[:qualifier]
 	parts := strings.Split(target.Arn, ":")
 	if len(parts) < 7 || parts[5] != "function" {
-		s.logger.Error("invalid Lambda ARN", "arn", target.Arn)
-
-		return
+		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: "invalid Lambda ARN: " + target.Arn}
 	}
 
 	functionName := parts[6]
@@ -1051,9 +1113,7 @@ func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) {
 
 	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		s.logger.Error("failed to create Lambda invoke request", "error", err, "function", functionName)
-
-		return
+		return fmt.Errorf("failed to create Lambda invoke request: %w", err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -1062,17 +1122,18 @@ func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) {
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		s.logger.Error("failed to deliver event to Lambda", "error", err, "function", functionName)
-
-		return
+		return transportError(err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
-	s.logger.Info("delivered event to Lambda",
-		"function", functionName,
-		"status", resp.StatusCode,
-	)
+	if err := replyError(resp, serviceFailure); err != nil {
+		return err
+	}
+
+	s.logger.Info("delivered event to Lambda", "function", functionName)
+
+	return nil
 }
 
 // expandEndpointPathParameters replaces each "*" wildcard in the invocation
