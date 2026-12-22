@@ -53,8 +53,9 @@ func lookupImage(id string) *imageInfo {
 	return nil
 }
 
-// RunInstances launches instances. An image outside the catalog launches with
-// the root volume of the default image, since kumo holds no real images.
+// RunInstances launches instances and returns them as pending; they read as
+// running from then on. An image outside the catalog launches with the root
+// volume of the default image, since kumo holds no real images.
 func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest) ([]*Instance, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -107,8 +108,13 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 	m.saveLocked()
 
 	launched := make([]*Instance, 0, len(instances))
+
 	for _, inst := range instances {
-		launched = append(launched, m.instanceViewLocked(inst))
+		// AWS answers a launch with pending instances. kumo completes it at
+		// once, so only this response shows them so.
+		view := m.instanceViewLocked(inst)
+		view.State = InstanceState{Code: InstanceStatePending, Name: InstanceStateNamePending}
+		launched = append(launched, view)
 	}
 
 	return launched, reservationID, nil

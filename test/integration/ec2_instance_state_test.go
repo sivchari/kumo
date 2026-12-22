@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -51,6 +52,26 @@ func assertInstanceState(t *testing.T, client *ec2.Client, id string, want types
 
 	if got := describeTestInstance(t, client, id).State.Name; got != want {
 		t.Errorf("state of %s = %s, want %s", id, got, want)
+	}
+}
+
+// A launch answers with a pending instance, which reads as running at once, so
+// that the SDK waiter returns.
+func TestEC2_InstanceState_Launch(t *testing.T) {
+	client := newEC2Client(t)
+
+	out := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		ImageId:      aws.String("ami-12345678"),
+		InstanceType: types.InstanceTypeT2Micro,
+	})
+	golden.New(t).Assert(t.Name()+"_run", out.Instances[0].State)
+
+	id := aws.ToString(out.Instances[0].InstanceId)
+	assertInstanceState(t, client, id, types.InstanceStateNameRunning)
+
+	if err := ec2.NewInstanceRunningWaiter(client).Wait(t.Context(),
+		&ec2.DescribeInstancesInput{InstanceIds: []string{id}}, time.Minute); err != nil {
+		t.Errorf("waiting for the instance to run: %v", err)
 	}
 }
 
