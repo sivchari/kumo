@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -101,6 +102,52 @@ func TestSecretsManager_ListSecretVersionIds_Errors(t *testing.T) {
 		MaxResults: aws.Int32(101),
 	})
 	golden.New(t).Assert(t.Name()+"_max_results_too_large", smErrorOf(t, err))
+}
+
+func TestSecretsManager_StageLabelQuota(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-stage-label-quota"
+
+	v1 := smCreateSecret(t, client, name, "one")
+
+	labels := make([]string, 19)
+	for i := range labels {
+		labels[i] = fmt.Sprintf("label-%02d", i)
+	}
+
+	// AWSCURRENT plus 19 labels fill the quota of 20 across all versions.
+	v2 := smPutValue(t, client, name, "two", labels...)
+	aliases := map[string]string{v1: "v1", v2: "v2"}
+
+	_, err := client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
+		SecretId:      aws.String(name),
+		SecretString:  aws.String("three"),
+		VersionStages: []string{"one-too-many"},
+	})
+	golden.New(t).Assert(t.Name()+"_put", smErrorOf(t, err))
+
+	_, err = client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId:        aws.String(name),
+		VersionStage:    aws.String("one-too-many"),
+		MoveToVersionId: aws.String(v1),
+	})
+	golden.New(t).Assert(t.Name()+"_update_stage", smErrorOf(t, err))
+
+	// The refused calls changed nothing.
+	golden.New(t).Assert(t.Name()+"_stages", smStages(t, client, name, aliases))
+
+	versions, err := client.ListSecretVersionIds(ctx, &secretsmanager.ListSecretVersionIdsInput{
+		SecretId:          aws.String(name),
+		IncludeDeprecated: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(versions.Versions) != 2 {
+		t.Errorf("versions = %d, want 2 after a refused put", len(versions.Versions))
+	}
 }
 
 // TestSecretsManager_RecentVersionsAreKept checks that more than 100 versions

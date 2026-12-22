@@ -197,7 +197,7 @@ func (s *Service) PutSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.VersionStages) > maxStagesPerVersion {
+	if len(req.VersionStages) > maxStageLabels {
 		writeSecretsManagerError(w, errInvalidParameter, "VersionStages can have at most 20 labels.", http.StatusBadRequest)
 
 		return

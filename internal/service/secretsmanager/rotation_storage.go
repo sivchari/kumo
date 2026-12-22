@@ -216,7 +216,8 @@ func (m *MemoryStorage) rotationToken(secret *Secret, requested string) (string,
 // AWSPENDING, so that version starts as a copy of the current value; a real
 // rotation starts empty and the createSecret step fills it in.
 func (m *MemoryStorage) preparePendingVersion(secret *Secret, token string, immediate bool) error {
-	if secret.VersionIDs[token] == nil {
+	created := secret.VersionIDs[token] == nil
+	if created {
 		version := &SecretVersion{VersionID: token, CreatedDate: m.now(), KmsKeyID: secret.KmsKeyID}
 
 		if current := secret.versionWithStage(stageCurrent); !immediate && current != nil {
@@ -227,7 +228,12 @@ func (m *MemoryStorage) preparePendingVersion(secret *Secret, token string, imme
 		secret.VersionIDs[token] = version
 	}
 
-	return secret.attachStage(token, stagePending)
+	err := secret.attachStage(token, stagePending)
+	if err != nil && created {
+		delete(secret.VersionIDs, token)
+	}
+
+	return err
 }
 
 // CompleteRotation records a successful rotation: LastRotatedDate becomes now
