@@ -82,8 +82,9 @@ func (m *MemoryStorage) UpdateSecretVersionStage(_ context.Context, req *UpdateS
 	return secret.clone(), nil
 }
 
-// moveStageLocked applies an UpdateSecretVersionStage request to the secret.
-func (m *MemoryStorage) moveStageLocked(secret *Secret, req *UpdateSecretVersionStageRequest) error {
+// checkStageMove validates an UpdateSecretVersionStage request against the
+// secret, where holder is the version that carries the label, or nil.
+func checkStageMove(secret *Secret, req *UpdateSecretVersionStageRequest, holder *SecretVersion) error {
 	if req.MoveToVersionID == "" && req.RemoveFromVersionID == "" {
 		return newError(errInvalidParameter, "You must specify MoveToVersionId, RemoveFromVersionId, or both.")
 	}
@@ -94,27 +95,40 @@ func (m *MemoryStorage) moveStageLocked(secret *Secret, req *UpdateSecretVersion
 		}
 	}
 
-	holder := secret.versionWithStage(req.VersionStage)
-
 	if req.RemoveFromVersionID != "" && (holder == nil || holder.VersionID != req.RemoveFromVersionID) {
 		return newError(errInvalidParameter,
 			"The staging label %s is not attached to version %s.", req.VersionStage, req.RemoveFromVersionID)
+	}
+
+	// A secret always has a current version.
+	if req.MoveToVersionID == "" && req.VersionStage == stageCurrent {
+		return newError(errInvalidParameter,
+			"You can only move the staging label %s to a different version; it can't be removed from the secret.", stageCurrent)
+	}
+
+	if holder != nil && req.MoveToVersionID != "" && holder.VersionID != req.MoveToVersionID && req.RemoveFromVersionID == "" {
+		return newError(errInvalidParameter,
+			"The staging label %s is attached to version %s. To move it, specify that version as RemoveFromVersionId.",
+			req.VersionStage, holder.VersionID)
+	}
+
+	return nil
+}
+
+// moveStageLocked applies an UpdateSecretVersionStage request to the secret.
+func (m *MemoryStorage) moveStageLocked(secret *Secret, req *UpdateSecretVersionStageRequest) error {
+	holder := secret.versionWithStage(req.VersionStage)
+
+	if err := checkStageMove(secret, req, holder); err != nil {
+		return err
 	}
 
 	currentBefore := secret.currentVersionID()
 
 	if req.MoveToVersionID == "" {
 		holder.VersionStages = slices.DeleteFunc(holder.VersionStages, func(l string) bool { return l == req.VersionStage })
-	} else {
-		if holder != nil && holder.VersionID != req.MoveToVersionID && req.RemoveFromVersionID == "" {
-			return newError(errInvalidParameter,
-				"The staging label %s is attached to version %s. To move it, specify that version as RemoveFromVersionId.",
-				req.VersionStage, holder.VersionID)
-		}
-
-		if err := secret.attachStage(req.MoveToVersionID, req.VersionStage); err != nil {
-			return err
-		}
+	} else if err := secret.attachStage(req.MoveToVersionID, req.VersionStage); err != nil {
+		return err
 	}
 
 	secret.LastChangedDate = m.now()
