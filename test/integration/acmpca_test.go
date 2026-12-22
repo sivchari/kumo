@@ -1150,6 +1150,46 @@ func TestACMPCA_InvalidRequests(t *testing.T) {
 	_, err := client.ListCertificateAuthorities(ctx, &acmpca.ListCertificateAuthoritiesInput{NextToken: aws.String("!")})
 	record("next_token", err)
 
+	// A CA that is deleted while pending, and one that never existed.
+	arn := createPCA(t, client, pcaCAInput(types.CertificateAuthorityTypeRoot,
+		types.KeyAlgorithmEcPrime256v1, types.SigningAlgorithmSha256withecdsa, "kumo invalid requests"))
+	unknown := "arn:aws:acm-pca:us-east-1:000000000000:certificate-authority/11111111-2222-3333-4444-555555555555"
+
+	getCertificate := func(certificateARN string) error {
+		_, err := client.GetCertificate(ctx, &acmpca.GetCertificateInput{
+			CertificateAuthorityArn: aws.String(arn), CertificateArn: aws.String(certificateARN),
+		})
+
+		return err
+	}
+	record("get_unknown_certificate", getCertificate(arn+"/certificate/00000000000000000000000000000001"))
+	record("get_certificate_invalid_arn", getCertificate("not-an-arn"))
+
+	listTags := func(arn string) error {
+		_, err := client.ListTags(ctx, &acmpca.ListTagsInput{CertificateAuthorityArn: aws.String(arn)})
+
+		return err
+	}
+	untag := func(arn, key string) error {
+		_, err := client.UntagCertificateAuthority(ctx, &acmpca.UntagCertificateAuthorityInput{
+			CertificateAuthorityArn: aws.String(arn), Tags: []types.Tag{{Key: aws.String(key)}},
+		})
+
+		return err
+	}
+	record("list_tags_unknown_ca", listTags(unknown))
+	record("untag_unknown_ca", untag(unknown, "env"))
+	record("untag_empty_key", untag(arn, ""))
+
+	if _, err := client.DeleteCertificateAuthority(ctx, &acmpca.DeleteCertificateAuthorityInput{
+		CertificateAuthorityArn: aws.String(arn),
+	}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	record("list_tags_deleted_ca", listTags(arn))
+	record("untag_deleted_ca", untag(arn, "env"))
+
 	assertACMPCAGolden(t, "errors", failures)
 }
 
@@ -1233,4 +1273,99 @@ func TestACMPCA_JSONProtocol(t *testing.T) {
 
 	call("UpdateCertificateAuthority", map[string]any{"CertificateAuthorityArn": arn, "Status": "DISABLED"})
 	call("DeleteCertificateAuthority", target)
+}
+
+// callPCA is postPCA for an operation that must succeed.
+func callPCA(t *testing.T, operation string, request map[string]any) map[string]any {
+	t.Helper()
+
+	status, out := postPCA(t, operation, request)
+	if status != http.StatusOK {
+		t.Fatalf("%s: status %d: %v", operation, status, out)
+	}
+
+	return out
+}
+
+// A certificate valid until the end of year 9999 is far past what a time in
+// nanoseconds can hold.
+func TestACMPCA_FarFutureValidity(t *testing.T) {
+	client := newACMPCAClient(t)
+	arn := createPCA(t, client, pcaCAInput(types.CertificateAuthorityTypeRoot,
+		types.KeyAlgorithmEcPrime256v1, types.SigningAlgorithmSha256withecdsa, "kumo far future root"))
+
+	_, got := issuePCA(t, client, &acmpca.IssueCertificateInput{
+		CertificateAuthorityArn: aws.String(arn),
+		Csr:                     pcaCSR(t, client, arn),
+		SigningAlgorithm:        types.SigningAlgorithmSha256withecdsa,
+		TemplateArn:             pcaTemplate("RootCACertificate"),
+		Validity:                pcaValidity(types.ValidityPeriodTypeEndDate, 99991231235959),
+	})
+
+	if _, err := client.ImportCertificateAuthorityCertificate(t.Context(), &acmpca.ImportCertificateAuthorityCertificateInput{
+		CertificateAuthorityArn: aws.String(arn),
+		Certificate:             []byte(aws.ToString(got.Certificate)),
+	}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	want := time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC)
+	if notAfter := parsePCACertificate(t, aws.ToString(got.Certificate)).NotAfter; !notAfter.Equal(want) {
+		t.Errorf("certificate ends at %s", notAfter)
+	}
+
+	// The SDK decodes a timestamp through nanoseconds itself, so the value is
+	// read off the wire.
+	ca, _ := callPCA(t, "DescribeCertificateAuthority",
+		map[string]any{"CertificateAuthorityArn": arn})["CertificateAuthority"].(map[string]any)
+	if ca["NotAfter"] != float64(want.Unix()) || ca["Status"] != "ACTIVE" {
+		t.Errorf("NotAfter = %v, status %v", ca["NotAfter"], ca["Status"])
+	}
+}
+
+func TestACMPCA_JSONProtocolErrorsAndTimestamps(t *testing.T) {
+	client := newACMPCAClient(t)
+	arn, _ := newECDSARoot(t, client, "kumo json errors root")
+	target := map[string]any{"CertificateAuthorityArn": arn}
+
+	callPCA(t, "CreatePermission", map[string]any{
+		"CertificateAuthorityArn": arn,
+		"Principal":               "acm.amazonaws.com",
+		"Actions":                 []string{"IssueCertificate", "GetCertificate", "ListPermissions"},
+	})
+
+	permissions, _ := callPCA(t, "ListPermissions", target)["Permissions"].([]any)
+	if len(permissions) != 1 {
+		t.Fatalf("permissions: %v", permissions)
+	}
+
+	permission, _ := permissions[0].(map[string]any)
+	if seconds, ok := permission["CreatedAt"].(float64); !ok || time.Since(time.Unix(int64(seconds), 0)).Abs() > time.Hour {
+		t.Errorf("CreatedAt = %v", permission["CreatedAt"])
+	}
+
+	failures := map[string]any{}
+
+	for name, attempt := range map[string]struct {
+		operation string
+		request   map[string]any
+	}{
+		"invalid_arn": {"DescribeCertificateAuthority", map[string]any{"CertificateAuthorityArn": "not-an-arn"}},
+		"unknown_certificate": {"GetCertificate", map[string]any{
+			"CertificateAuthorityArn": arn, "CertificateArn": arn + "/certificate/01",
+		}},
+		"blob_not_base64": {"IssueCertificate", map[string]any{"CertificateAuthorityArn": arn, "Csr": "not base64!"}},
+		"blob_not_a_string": {"ImportCertificateAuthorityCertificate", map[string]any{
+			"CertificateAuthorityArn": arn, "Certificate": 1,
+		}},
+		"blob_not_a_certificate": {"ImportCertificateAuthorityCertificate", map[string]any{
+			"CertificateAuthorityArn": arn, "Certificate": base64.StdEncoding.EncodeToString([]byte("text")),
+		}},
+		"unknown_operation": {"RotateCertificateAuthority", target},
+	} {
+		status, failure := postPCA(t, attempt.operation, attempt.request)
+		failures[name] = map[string]any{"status": status, "type": failure["__type"]}
+	}
+
+	assertACMPCAGolden(t, "errors", failures)
 }

@@ -15,8 +15,24 @@
     "Code": "InvalidArgsException",
     "HTTPStatus": 400
   },
+  "get_certificate_invalid_arn": {
+    "Code": "InvalidArnException",
+    "HTTPStatus": 400
+  },
+  "get_unknown_certificate": {
+    "Code": "ResourceNotFoundException",
+    "HTTPStatus": 400
+  },
   "invalid_arn": {
     "Code": "InvalidArnException",
+    "HTTPStatus": 400
+  },
+  "list_tags_deleted_ca": {
+    "Code": "InvalidStateException",
+    "HTTPStatus": 400
+  },
+  "list_tags_unknown_ca": {
+    "Code": "ResourceNotFoundException",
     "HTTPStatus": 400
   },
   "next_token": {
@@ -28,6 +44,18 @@
     "HTTPStatus": 400
   },
   "unknown_arn": {
+    "Code": "ResourceNotFoundException",
+    "HTTPStatus": 400
+  },
+  "untag_deleted_ca": {
+    "Code": "InvalidStateException",
+    "HTTPStatus": 400
+  },
+  "untag_empty_key": {
+    "Code": "InvalidTagException",
+    "HTTPStatus": 400
+  },
+  "untag_unknown_ca": {
     "Code": "ResourceNotFoundException",
     "HTTPStatus": 400
   }
