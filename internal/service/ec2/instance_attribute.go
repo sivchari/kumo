@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"regexp"
 
 	"github.com/google/uuid"
 )
@@ -89,10 +90,14 @@ func (m *MemoryStorage) DescribeInstanceAttribute(_ context.Context, instanceID 
 	return m.instanceViewLocked(inst), nil
 }
 
+// legacyInstanceIDPattern is the shape of the instance IDs kumo issued before
+// it followed AWS's, which persisted state may still hold.
+var legacyInstanceIDPattern = regexp.MustCompile(`^i-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{3}$`)
+
 // checkInstanceID rejects an ID that is not shaped like an instance ID, which
 // AWS answers before it looks the instance up.
 func checkInstanceID(id string) error {
-	if !hasResourceIDShape(id, instanceIDPrefix) {
+	if !hasResourceIDShape(id, instanceIDPrefix) && !legacyInstanceIDPattern.MatchString(id) {
 		return &Error{
 			Code:    errCodeInvalidInstanceIDMalformed,
 			Message: fmt.Sprintf("Invalid id: %q (expecting \"i-...\")", id),

@@ -2,10 +2,18 @@ package ec2
 
 import "slices"
 
-// instancesLocked returns the instances the IDs name, in request order. An ID
-// that names no instance fails the whole call, so that a request never applies
-// to only some of its instances. The caller must hold the lock.
+// instancesLocked returns the instances the IDs name, in request order. A
+// malformed ID, or one that names no instance, fails the whole call, so that a
+// request never applies to only some of its instances. The caller must hold the
+// lock.
 func (m *MemoryStorage) instancesLocked(ids []string) ([]*Instance, error) {
+	// A malformed ID is reported ahead of a missing instance.
+	for _, id := range ids {
+		if err := checkInstanceID(id); err != nil {
+			return nil, err
+		}
+	}
+
 	instances := make([]*Instance, 0, len(ids))
 
 	for _, id := range ids {
