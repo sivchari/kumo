@@ -249,6 +249,8 @@ func (s *Server) Start(readyCh ...chan struct{}) error {
 		s.logger.Warn("failed to publish listen address for self-calls", "error", err)
 	}
 
+	s.startServices()
+
 	// Signal that the server is ready to accept connections.
 	if len(readyCh) > 0 && readyCh[0] != nil {
 		close(readyCh[0])
@@ -259,6 +261,15 @@ func (s *Server) Start(readyCh ...chan struct{}) error {
 	}
 
 	return nil
+}
+
+// startServices starts the background work of the services that have any.
+func (s *Server) startServices() {
+	for _, svc := range s.registry.All() {
+		if starter, ok := svc.(service.Starter); ok {
+			starter.Start()
+		}
+	}
 }
 
 // Shutdown gracefully shuts down the server.

@@ -51,6 +51,13 @@ type SigV4Service interface {
 	SigningName() string
 }
 
+// Starter is an optional interface for services with background work that needs
+// the server to be listening, such as work that calls back into kumo.
+type Starter interface {
+	// Start begins the background work; the service's Close stops it.
+	Start()
+}
+
 // Router is the interface for registering HTTP routes.
 type Router interface {
 	// Handle registers a handler for the given method and pattern.

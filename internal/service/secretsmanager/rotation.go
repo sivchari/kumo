@@ -120,10 +120,14 @@ func (s *Service) startRotation(run *RotationRun) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.closed {
-		return
+	if !s.closed {
+		s.launchRotationLocked(run)
 	}
+}
 
+// launchRotationLocked starts the goroutine of a rotation while the caller
+// holds s.mu.
+func (s *Service) launchRotationLocked(run *RotationRun) {
 	if prev, running := s.jobs[run.SecretARN]; running {
 		prev.cancel()
 	}

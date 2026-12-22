@@ -53,6 +53,9 @@ type Storage interface {
 	GetResourcePolicy(ctx context.Context, secretID string) (*Secret, string, error)
 	PutResourcePolicy(ctx context.Context, secretID, policy string) (*Secret, error)
 	DeleteResourcePolicy(ctx context.Context, secretID string) (*Secret, error)
+	Changes() <-chan struct{}
+	NextRotationTime() (time.Time, bool)
+	BeginDueRotations() []*RotationRun
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -87,6 +90,7 @@ type MemoryStorage struct {
 	baseURL  string
 	dataDir  string
 	now      func() time.Time
+	changed  chan struct{} // signalled after each change
 }
 
 // NewMemoryStorage creates a new in-memory Secrets Manager storage.
@@ -96,6 +100,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Policies: make(map[string]string),
 		baseURL:  baseURL,
 		now:      time.Now,
+		changed:  make(chan struct{}, 1),
 	}
 	for _, o := range opts {
 		o(s)
@@ -147,8 +152,14 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// saveLocked persists the current state to disk while the caller holds the lock.
+// saveLocked records a state change while the caller holds the lock: it wakes
+// the rotation scheduler and persists the state to disk.
 func (m *MemoryStorage) saveLocked() {
+	select {
+	case m.changed <- struct{}{}:
+	default:
+	}
+
 	if m.dataDir == "" {
 		return
 	}
