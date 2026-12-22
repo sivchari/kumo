@@ -258,7 +258,9 @@ func (s *MemoryStorage) newBuild(a *authority, req *issueRequest, key crypto.Sig
 // checkParentLimits enforces what the CA's own certificate allows of a
 // certificate that ends at notAfter.
 func checkParentLimits(parent *x509.Certificate, tpl *certTemplate, notAfter time.Time) error {
-	if notAfter.After(parent.NotAfter) {
+	// An end-entity certificate may end with its issuer's, a CA certificate
+	// has to end before it.
+	if notAfter.After(parent.NotAfter) || (tpl.isCA && notAfter.Equal(parent.NotAfter)) {
 		return newError(errInvalidArgs, "The certificate validity exceeds that of the issuing certificate authority, which ends at %s",
 			parent.NotAfter.UTC().Format(time.RFC3339))
 	}
