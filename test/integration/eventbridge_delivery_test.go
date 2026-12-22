@@ -221,6 +221,69 @@ func TestEventBridge_PutTargetsInvalidDeliverySettings(t *testing.T) {
 	}
 }
 
+func TestEventBridge_PutTargetsExclusiveInputs(t *testing.T) {
+	client := newEventBridgeClient(t)
+
+	const (
+		input = `{"static": true}`
+		path  = "$.detail"
+		rule  = "eb-exclusive-inputs-rule"
+	)
+
+	transformer := &ebtypes.InputTransformer{InputTemplate: aws.String(`"constant"`)}
+
+	tests := []struct {
+		name   string
+		target ebtypes.Target
+	}{
+		{name: "input_and_input_path", target: ebtypes.Target{Input: aws.String(input), InputPath: aws.String(path)}},
+		{name: "input_and_transformer", target: ebtypes.Target{Input: aws.String(input), InputTransformer: transformer}},
+		{name: "input_path_and_transformer", target: ebtypes.Target{InputPath: aws.String(path), InputTransformer: transformer}},
+	}
+
+	if _, err := client.PutRule(t.Context(), &eventbridge.PutRuleInput{
+		Name:         aws.String(rule),
+		EventPattern: aws.String(`{"source": ["test.exclusive-inputs"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteRule(context.Background(), &eventbridge.DeleteRuleInput{Name: aws.String(rule)})
+	})
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.target.Id = aws.String("target")
+			tt.target.Arn = aws.String(ebQueueARNPrefix + "eb-exclusive-inputs")
+
+			_, err := client.PutTargets(t.Context(), &eventbridge.PutTargetsInput{
+				Rule:    aws.String(rule),
+				Targets: []ebtypes.Target{tt.target},
+			})
+
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("expected an API error, got %v", err)
+			}
+
+			golden.New(t).Assert(t.Name(), map[string]string{
+				"code":    apiErr.ErrorCode(),
+				"message": apiErr.ErrorMessage(),
+			})
+		})
+	}
+
+	out, err := client.ListTargetsByRule(t.Context(), &eventbridge.ListTargetsByRuleInput{Rule: aws.String(rule)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.Targets) != 0 {
+		t.Errorf("rejected requests stored %d targets", len(out.Targets))
+	}
+}
+
 func TestEventBridge_PutEvents_FIFOQueueTarget(t *testing.T) {
 	ebClient := newEventBridgeClient(t)
 	sqsClient := newSQSClient(t)

@@ -16,10 +16,20 @@ const (
 	maxEventAgeSeconds = 86400
 )
 
-// validateTargets checks the delivery settings of a PutTargets request, so
-// that an invalid entry rejects the request before any target is stored.
+// validateTargets checks the input and delivery settings of a PutTargets
+// request, so that an invalid entry rejects the request before any target is
+// stored.
 func validateTargets(targets []TargetInput) error {
 	for i := range targets {
+		// The wording is the one AWS returns; the documentation only says the
+		// three settings are mutually exclusive.
+		if inputSettings(&targets[i]) > 1 {
+			return &ServiceError{
+				Code:    errInvalidParameter,
+				Message: "Only one of Input, InputPath, or InputTransformer must be provided for target " + targets[i].ID,
+			}
+		}
+
 		if err := validateTarget(&targets[i]); err != nil {
 			return &ServiceError{
 				Code:    errInvalidParameter,
@@ -29,6 +39,20 @@ func validateTargets(targets []TargetInput) error {
 	}
 
 	return nil
+}
+
+// inputSettings returns how many of the mutually exclusive Input, InputPath
+// and InputTransformer a target sets.
+func inputSettings(t *TargetInput) int {
+	n := 0
+
+	for _, set := range []bool{t.Input != "", t.InputPath != "", t.InputTransformer != nil} {
+		if set {
+			n++
+		}
+	}
+
+	return n
 }
 
 // validateTarget returns an error naming the first invalid delivery setting.
