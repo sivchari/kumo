@@ -42,6 +42,12 @@ func (s *Service) Name() string {
 	return serviceName
 }
 
+// Storage exposes the underlying storage so that other services can act on the
+// same DB instances.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // RegisterRoutes registers routes with the router.
 // RDS uses Query protocol, so routes are registered via DispatchAction.
 func (s *Service) RegisterRoutes(_ service.Router) {
