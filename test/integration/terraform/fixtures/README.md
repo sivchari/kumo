@@ -97,3 +97,7 @@ written into the generated `provider.tf` (default `~> 5.0`):
 ```bash
 KUMO_TF_AWS_PROVIDER_VERSION="~> 6.0" make test-terraform
 ```
+
+A fixture that uses arguments only a newer provider major understands holds a
+`min_aws_provider_major` file containing that number (e.g. `6`); it is skipped
+when the selected provider is older.
