@@ -292,9 +292,11 @@ func TestEventBridge_PutEvents_FIFOQueueTarget(t *testing.T) {
 	tests := []struct {
 		name    string
 		groupID string
+		detail  string
 	}{
-		{name: "static", groupID: "orders"},
-		{name: "json_path", groupID: "$.detail.orderId"},
+		{name: "static", groupID: "orders", detail: `{"orderId": "o-1"}`},
+		{name: "json_path", groupID: "$.detail.orderId", detail: `{"orderId": "o-1"}`},
+		{name: "json_path_array_index", groupID: "$.detail.ids[1]", detail: `{"ids": ["o-1", "o-2"]}`},
 	}
 
 	for _, tt := range tests {
@@ -309,7 +311,21 @@ func TestEventBridge_PutEvents_FIFOQueueTarget(t *testing.T) {
 				SqsParameters: &ebtypes.SqsParameters{MessageGroupId: aws.String(tt.groupID)},
 			})
 
-			putEventBridgeOrderEvent(t, ebClient, bus, source)
+			out, err := ebClient.PutEvents(t.Context(), &eventbridge.PutEventsInput{
+				Entries: []ebtypes.PutEventsRequestEntry{{
+					EventBusName: aws.String(bus),
+					Source:       aws.String(source),
+					DetailType:   aws.String("OrderCreated"),
+					Detail:       aws.String(tt.detail),
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if out.FailedEntryCount != 0 {
+				t.Fatalf("PutEvents rejected %d entries", out.FailedEntryCount)
+			}
 
 			golden.New(t).Assert(t.Name(), receiveEventBridgeMessage(t, sqsClient, queueURL))
 		})
