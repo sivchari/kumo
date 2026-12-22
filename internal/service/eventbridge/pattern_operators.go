@@ -87,7 +87,8 @@ func matchAffixFilter(arg, value any, has func(value, affix string) bool) bool {
 }
 
 // matchAnythingButFilter handles {"anything-but": ...}, whose operand is a
-// value, a list of values, or an operator with the strings to exclude.
+// value, a list of values, or an operator with the strings to exclude. A value
+// of another type than the excluded ones is anything but them.
 func matchAnythingButFilter(arg, value any) bool {
 	if nested, ok := arg.(map[string]any); ok {
 		return matchAnythingButOperator(nested, value)
@@ -100,14 +101,7 @@ func matchAnythingButFilter(arg, value any) bool {
 
 	for _, excluded := range list {
 		switch excluded.(type) {
-		case string:
-			if _, ok := value.(string); !ok {
-				return false
-			}
-		case float64:
-			if _, ok := value.(float64); !ok {
-				return false
-			}
+		case string, float64:
 		default:
 			return false
 		}

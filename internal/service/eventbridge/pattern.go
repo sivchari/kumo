@@ -70,9 +70,9 @@ func matchObject(pattern map[string]any, value any) bool {
 	return true
 }
 
-// orAlternatives returns the patterns an $or lists, and reports false when the
-// value does not have the shape of the operator, two or more objects, which
-// makes $or an ordinary field name.
+// orAlternatives returns the patterns an $or lists. It reports false when the
+// value is not two or more non-empty objects without a reserved field name, in
+// which case EventBridge takes $or for an ordinary field name.
 func orAlternatives(condition any) ([]map[string]any, bool) {
 	list, ok := condition.([]any)
 	if !ok || len(list) < 2 {
@@ -83,7 +83,7 @@ func orAlternatives(condition any) ([]map[string]any, bool) {
 
 	for i, element := range list {
 		alternative, ok := element.(map[string]any)
-		if !ok && element != nil {
+		if !ok || len(alternative) == 0 || hasReservedName(alternative) {
 			return nil, false
 		}
 
@@ -91,6 +91,38 @@ func orAlternatives(condition any) ([]map[string]any, bool) {
 	}
 
 	return alternatives, true
+}
+
+// isReservedName reports whether a field inside $or cannot be named name,
+// because it is an operator or kept for a future one. The list is the one of
+// aws/event-ruler.
+func isReservedName(name string) bool {
+	switch name {
+	case "exact", opEqualsIgnoreCase, opPrefix, opSuffix, opAnythingBut, opExists,
+		opWildcard, opNumeric, opCIDR, "=", "<", "<=", ">", ">=",
+		"regex", "not-wildcard", "not-equals-ignore-case", "date-after",
+		"date-on-or-after", "date-before", "date-on-or-before", "in-date-range",
+		"ip-address-in-range", "ip-address-not-in-range":
+		return true
+	}
+
+	return false
+}
+
+// hasReservedName reports whether a field of the pattern, at any depth, has a
+// reserved name.
+func hasReservedName(pattern map[string]any) bool {
+	for name, condition := range pattern {
+		if isReservedName(name) {
+			return true
+		}
+
+		if nested, ok := condition.(map[string]any); ok && hasReservedName(nested) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // matchField checks if a field value (or its absence) matches its condition, a
