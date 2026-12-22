@@ -394,7 +394,10 @@ func (m *MemoryStorage) setupTableStream(table *Table, req *CreateTableRequest) 
 	})
 }
 
-// DeleteTable deletes a table.
+// DeleteTable deletes a table and its tags.
+//
+// A table that is still being created, which in kumo means one an import is
+// filling, is refused with ResourceInUseException.
 func (m *MemoryStorage) DeleteTable(_ context.Context, tableName string) (*Table, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -408,9 +411,19 @@ func (m *MemoryStorage) DeleteTable(_ context.Context, tableName string) (*Table
 	}
 
 	table := td.Table
+	if table.TableStatus == statusCreating {
+		return nil, &TableError{
+			Code:    errCodeResourceInUse,
+			Message: "Attempt to change a resource which is still in use: Table is being created: " + tableName,
+		}
+	}
+
 	table.TableStatus = "DELETING"
 
 	delete(m.Tables, tableName)
+	// The ARN is derived from the name, so a later table of the same name would
+	// otherwise inherit these tags.
+	delete(m.Tags, table.TableARN)
 
 	m.saveLocked()
 

@@ -300,6 +300,13 @@ func TestImport_TableIsCreatingWhileRunning(t *testing.T) {
 		t.Error("CreateBackup() of a CREATING table succeeded, want TableInUseException")
 	}
 
+	_, err = m.DeleteTable(t.Context(), testTargetTable)
+
+	var tErr *TableError
+	if !errors.As(err, &tErr) || tErr.Code != errCodeResourceInUse {
+		t.Errorf("DeleteTable() of a CREATING table error = %v, want %s", err, errCodeResourceInUse)
+	}
+
 	close(store.gate)
 	m.jobs.Wait()
 
@@ -522,6 +529,129 @@ func TestFailInterruptedJobs(t *testing.T) {
 
 	if got := m.Tables["t"].Table.TableStatus; got != statusActive {
 		t.Errorf("table status = %s, want %s so it is usable after the restart", got, statusActive)
+	}
+}
+
+func TestDeleteTable_RemovesTags(t *testing.T) {
+	t.Parallel()
+
+	m := newTestStorage(t)
+	req := &CreateTableRequest{
+		TableName:            testSourceTable,
+		KeySchema:            []KeySchemaElement{{AttributeName: "pk", KeyType: keyTypeHash}},
+		AttributeDefinitions: []AttributeDefinition{{AttributeName: "pk", AttributeType: "S"}},
+		Tags:                 []Tag{{Key: "team", Value: "platform"}},
+	}
+
+	table, err := m.CreateTable(t.Context(), req)
+	if err != nil {
+		t.Fatalf("CreateTable() error = %v", err)
+	}
+
+	if _, err := m.DeleteTable(t.Context(), testSourceTable); err != nil {
+		t.Fatalf("DeleteTable() error = %v", err)
+	}
+
+	req.Tags = nil
+	if _, err := m.CreateTable(t.Context(), req); err != nil {
+		t.Fatalf("CreateTable() error = %v", err)
+	}
+
+	tags, err := m.ListTagsOfResource(t.Context(), table.TableARN)
+	if err != nil || len(tags) != 0 {
+		t.Errorf("tags of the recreated table = %v, %v, want none", tags, err)
+	}
+}
+
+func TestImportTable_InvalidCsvOptions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		csv  CsvOptions
+	}{
+		{"delimiter_not_allowed", CsvOptions{Delimiter: "#"}},
+		{"delimiter_too_long", CsvOptions{Delimiter: ";;"}},
+		{"header_list_empty", CsvOptions{HeaderList: []string{}}},
+		{"header_list_too_long", CsvOptions{HeaderList: make([]string, 256)}},
+		{"header_empty", CsvOptions{HeaderList: []string{"pk", ""}}},
+		{"header_with_comma", CsvOptions{HeaderList: []string{"pk,name"}}},
+		{"header_with_quote", CsvOptions{HeaderList: []string{`"pk"`}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := newTestStorage(t)
+
+			_, err := m.ImportTable(t.Context(), &ImportTableRequest{
+				InputFormat:        inputFormatCSV,
+				InputFormatOptions: &InputFormatOptions{Csv: &tt.csv},
+				S3BucketSource:     &S3BucketSource{S3Bucket: testExportBucket},
+				TableCreationParameters: &TableCreationParameters{
+					TableName:            testTargetTable,
+					KeySchema:            []KeySchemaElement{{AttributeName: "pk", KeyType: keyTypeHash}},
+					AttributeDefinitions: []AttributeDefinition{{AttributeName: "pk", AttributeType: "S"}},
+				},
+			})
+
+			var tErr *TableError
+			if !errors.As(err, &tErr) || tErr.Code != "ValidationException" {
+				t.Errorf("ImportTable() error = %v, want ValidationException", err)
+			}
+		})
+	}
+}
+
+func TestExportTableToPointInTime_FilterSpecification(t *testing.T) {
+	t.Parallel()
+
+	m := newExportTestStorage(t, newMemoryObjectStore(testExportBucket))
+
+	source, err := m.DescribeTable(t.Context(), testSourceTable)
+	if err != nil {
+		t.Fatalf("DescribeTable() error = %v", err)
+	}
+
+	_, err = m.ExportTableToPointInTime(t.Context(), &ExportTableToPointInTimeRequest{
+		TableArn:            source.TableARN,
+		S3Bucket:            testExportBucket,
+		FilterSpecification: &struct{}{},
+	})
+
+	var tErr *TableError
+	if !errors.As(err, &tErr) || tErr.Code != "ValidationException" {
+		t.Errorf("ExportTableToPointInTime() error = %v, want ValidationException", err)
+	}
+}
+
+// TestListTasks_Retention keeps tasks older than the retention period out of
+// ListExports and ListImports.
+func TestListTasks_Retention(t *testing.T) {
+	t.Parallel()
+
+	const (
+		kept    = "started-inside-the-retention"
+		expired = "started-before-the-retention"
+		margin  = time.Hour
+	)
+
+	m := newTestStorage(t)
+
+	for arn, age := range map[string]time.Duration{kept: taskListRetention - margin, expired: taskListRetention + margin} {
+		m.Exports[arn] = &Export{ARN: arn, StartTime: time.Now().Add(-age)}
+		m.Imports[arn] = &Import{ARN: arn, StartTime: time.Now().Add(-age)}
+	}
+
+	exports, _, err := m.ListExports(t.Context(), &ListExportsRequest{})
+	if err != nil || len(exports) != 1 || exports[0].ExportArn != kept {
+		t.Errorf("ListExports() = %v, %v, want only %s", exports, err, kept)
+	}
+
+	imports, _, err := m.ListImports(t.Context(), &ListImportsRequest{})
+	if err != nil || len(imports) != 1 || imports[0].ImportArn != kept {
+		t.Errorf("ListImports() = %v, %v, want only %s", imports, err, kept)
 	}
 }
 

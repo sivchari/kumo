@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +18,20 @@ import (
 const (
 	s3KeyPrefixMaxLength = 1024
 	maxKeySchemaElements = 2
+
+	csvHeaderListMaxMembers = 255
+	csvHeaderMaxLength      = 65536
+)
+
+// CsvOptions patterns as DynamoDB documents them.
+const (
+	csvDelimiterPatternText = `[,;:|\t ]`
+	csvHeaderPatternText    = `[\x20-\x21\x23-\x2B\x2D-\x7E]*`
+)
+
+var (
+	csvDelimiterPattern = regexp.MustCompile(`^` + csvDelimiterPatternText + `$`)
+	csvHeaderPattern    = regexp.MustCompile(`^` + csvHeaderPatternText + `$`)
 )
 
 // importParams are the validated parameters of an ImportTable request.
@@ -285,6 +300,7 @@ func (m *MemoryStorage) finishImport(arn string, outcome *importOutcome) {
 	if td, ok := m.Tables[imp.TableName]; ok && td.Table.TableID == imp.TableID {
 		if outcome.dropTable {
 			delete(m.Tables, imp.TableName)
+			delete(m.Tags, td.Table.TableARN)
 		} else {
 			td.Items = outcome.items
 			td.Table.ItemCount = int64(len(outcome.items))
@@ -314,7 +330,7 @@ func (m *MemoryStorage) DescribeImport(_ context.Context, importArn string) (*Im
 	return &desc, nil
 }
 
-// ListImports lists imports in reverse ImportArn order.
+// ListImports lists the imports of the past 90 days in reverse ImportArn order.
 //
 // The returned token is empty when the page is the last one.
 func (m *MemoryStorage) ListImports(_ context.Context, req *ListImportsRequest) ([]ImportSummary, string, error) {
@@ -332,9 +348,10 @@ func (m *MemoryStorage) ListImports(_ context.Context, req *ListImportsRequest) 
 	defer m.mu.RUnlock()
 
 	arns := make([]string, 0, len(m.Imports))
+	oldest := time.Now().Add(-taskListRetention)
 
 	for arn, imp := range m.Imports {
-		if (req.TableArn == "" || imp.TableARN == req.TableArn) && (after == "" || arn < after) {
+		if imp.StartTime.After(oldest) && (req.TableArn == "" || imp.TableARN == req.TableArn) && (after == "" || arn < after) {
 			arns = append(arns, arn)
 		}
 	}
@@ -490,12 +507,45 @@ func (p *importParams) validate() *TableError {
 }
 
 func (p *importParams) validateCSVOptions() *TableError {
-	if p.options == nil || p.options.Csv == nil || p.options.Csv.Delimiter == "" {
+	if p.options == nil || p.options.Csv == nil {
 		return nil
 	}
 
-	if len([]rune(p.options.Csv.Delimiter)) != 1 {
-		return newValidationException("The CSV delimiter must be a single character")
+	delimiter := p.options.Csv.Delimiter
+	if delimiter != "" && !csvDelimiterPattern.MatchString(delimiter) {
+		return patternViolation("inputFormatOptions.csv.delimiter", delimiter, csvDelimiterPatternText)
+	}
+
+	return validateCSVHeaderList(p.options.Csv.HeaderList)
+}
+
+// validateCSVHeaderList checks the headers a request lists; nil means they come
+// from the file.
+func validateCSVHeaderList(headers []string) *TableError {
+	const field = "inputFormatOptions.csv.headerList"
+
+	if headers == nil {
+		return nil
+	}
+
+	if len(headers) == 0 {
+		return newValidationException(fmt.Sprintf(
+			"1 validation error detected: Value '[]' at '%s' failed to satisfy constraint: "+
+				"Member must have length greater than or equal to 1", field))
+	}
+
+	if len(headers) > csvHeaderListMaxMembers {
+		return maxLengthViolation(field, csvHeaderListMaxMembers)
+	}
+
+	for _, header := range headers {
+		if header == "" || len(header) > csvHeaderMaxLength || !csvHeaderPattern.MatchString(header) {
+			return newValidationException(fmt.Sprintf(
+				"1 validation error detected: Value at '%s' failed to satisfy constraint: "+
+					"Member must satisfy constraint: [Member must have length less than or equal to %d, "+
+					"Member must have length greater than or equal to 1, "+
+					"Member must satisfy regular expression pattern: %s]", field, csvHeaderMaxLength, csvHeaderPatternText))
+		}
 	}
 
 	return nil

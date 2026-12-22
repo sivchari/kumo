@@ -986,6 +986,9 @@ type ExportTableToPointInTimeRequest struct {
 	ExportTime                     *float64                        `json:"ExportTime,omitempty"`
 	ClientToken                    *string                         `json:"ClientToken,omitempty"`
 	IncrementalExportSpecification *IncrementalExportSpecification `json:"IncrementalExportSpecification,omitempty"`
+	// FilterSpecification only records that one was sent: an export that
+	// carries one is refused, so its members are never read.
+	FilterSpecification *struct{} `json:"FilterSpecification,omitempty"`
 }
 
 // IncrementalExportSpecification carries the parameters of an incremental export.

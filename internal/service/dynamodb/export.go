@@ -37,6 +37,9 @@ const (
 	// idempotencyWindow is how long a ClientToken keeps naming its task.
 	idempotencyWindow = 8 * time.Hour
 
+	// taskListRetention is how long ListExports and ListImports report a task.
+	taskListRetention = 90 * 24 * time.Hour
+
 	manifestTimeLayout = "2006-01-02T15:04:05.000Z"
 
 	exportS3BucketMaxLength = 255
@@ -298,7 +301,7 @@ func (m *MemoryStorage) DescribeExport(_ context.Context, exportArn string) (*Ex
 	return &desc, nil
 }
 
-// ListExports lists exports in reverse ExportArn order.
+// ListExports lists the exports of the past 90 days in reverse ExportArn order.
 //
 // The returned token is empty when the page is the last one.
 func (m *MemoryStorage) ListExports(_ context.Context, req *ListExportsRequest) ([]ExportSummary, string, error) {
@@ -316,9 +319,10 @@ func (m *MemoryStorage) ListExports(_ context.Context, req *ListExportsRequest) 
 	defer m.mu.RUnlock()
 
 	arns := make([]string, 0, len(m.Exports))
+	oldest := time.Now().Add(-taskListRetention)
 
 	for arn, export := range m.Exports {
-		if (req.TableArn == "" || export.TableARN == req.TableArn) && (after == "" || arn < after) {
+		if export.StartTime.After(oldest) && (req.TableArn == "" || export.TableARN == req.TableArn) && (after == "" || arn < after) {
 			arns = append(arns, arn)
 		}
 	}
@@ -419,6 +423,12 @@ func newExportParams(req *ExportTableToPointInTimeRequest) (*exportParams, error
 
 	if err := rejectUnsupportedExportType(req); err != nil {
 		return nil, err
+	}
+
+	// Exporting every item when a filter asked for some would hand the caller
+	// wrong data.
+	if req.FilterSpecification != nil {
+		return nil, newValidationException("FilterSpecification is not supported by kumo")
 	}
 
 	fingerprint, err := json.Marshal(struct {
