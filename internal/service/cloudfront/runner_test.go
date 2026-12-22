@@ -305,14 +305,14 @@ func TestRunFunction_MemoryLimit(t *testing.T) {
 		code := []byte(`
 			function handler(event) {
 				const chunks = [];
-				for (let i = 0; i < 4; i++) { chunks.push(new ArrayBuffer(8 << 20)); }
+				for (let i = 0; i < 4; i++) { chunks.push(new ArrayBuffer(2 << 20)); }
 				return { chunks: chunks.length };
 			}
 		`)
 
 		got := runFunction(t.Context(), code, `{}`)
 		if got.Error != "" || got.Output != `{"chunks":4}` {
-			t.Errorf("Output = %q, Error = %q; want 32 MiB to fit", got.Output, got.Error)
+			t.Errorf("Output = %q, Error = %q; want 8 MiB to fit", got.Output, got.Error)
 		}
 	})
 
@@ -322,13 +322,28 @@ func TestRunFunction_MemoryLimit(t *testing.T) {
 		code := []byte(`
 			function handler(event) {
 				const chunks = [];
-				for (;;) { chunks.push(new ArrayBuffer(8 << 20)); }
+				for (;;) { chunks.push(new ArrayBuffer(1 << 20)); }
 			}
 		`)
 
+		compileBeforeTiming(t)
+
+		var before, after runtime.MemStats
+
+		runtime.ReadMemStats(&before)
+
 		got := runFunction(t.Context(), code, `{}`)
+
+		runtime.ReadMemStats(&after)
+
 		if !strings.Contains(got.Error, "out of memory") {
 			t.Errorf("Error = %q, want out of memory", got.Error)
+		}
+
+		// The Helm chart limits kumo to 512 MiB, which several such runs
+		// at once and the garbage they leave have to fit in.
+		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 48<<20 {
+			t.Errorf("the run allocated %d MiB, want at most 48", allocated>>20)
 		}
 	})
 }

@@ -45,9 +45,11 @@ const (
 	// functionMemoryLimit caps the WebAssembly memory of one run, which
 	// holds the whole QuickJS heap. CloudFront allows a function 2 MB,
 	// but QuickJS accounts memory differently, so kumo leaves room for
-	// any function that fits on CloudFront and still stops a runaway one
-	// before it exhausts kumo's memory.
-	functionMemoryLimit = 64 << 20
+	// any function that fits on CloudFront. It must stay well below
+	// kumo's own memory: growing the memory copies it, so a run can leave
+	// twice the limit as garbage, and maxConcurrentFunctionRuns runs do
+	// so at once.
+	functionMemoryLimit = 16 << 20
 
 	// maxConcurrentFunctionRuns bounds how many runs, and so how many
 	// functionMemoryLimit heaps, can be live at once.
