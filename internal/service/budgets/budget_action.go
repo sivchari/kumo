@@ -220,9 +220,9 @@ func (s *Service) executeBudgetAction(ctx context.Context, req *ExecuteBudgetAct
 
 	// The effect runs outside the storage lock because it takes the locks of
 	// other services.
-	effectErr := s.runEffect(context.WithoutCancel(ctx), execution.effect, execution.action)
+	changes, effectErr := s.runEffect(context.WithoutCancel(ctx), execution)
 
-	s.storage.FinishExecution(execution, effectErr)
+	s.storage.FinishExecution(execution, changes, effectErr)
 
 	return &ExecuteBudgetActionResponse{
 		AccountID:     req.AccountID,

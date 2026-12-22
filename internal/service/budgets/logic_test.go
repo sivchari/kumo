@@ -149,6 +149,45 @@ func TestUnmarshalJSON_FailsInterruptedExecutions(t *testing.T) {
 	}
 }
 
+// What an execution changed must survive a restart, so that it can still be
+// reversed.
+func TestFinishExecution_PersistsChanges(t *testing.T) {
+	t.Parallel()
+
+	source := NewMemoryStorage()
+	source.Budgets["b"] = &BudgetRecord{
+		Budget:  &Budget{BudgetName: "b"},
+		Actions: []*ActionRecord{{Action: &Action{ActionID: "a", BudgetName: "b", Status: statusStandby}}},
+	}
+
+	execution, gerr := source.BeginExecution("b", "a", executionApprove)
+	if gerr != nil {
+		t.Fatalf("BeginExecution: %v", gerr)
+	}
+
+	change := Change{Kind: ChangeEC2Instance, Target: "i-1"}
+	source.FinishExecution(execution, []Change{change}, nil)
+
+	data, err := source.MarshalJSON()
+	if err != nil {
+		t.Fatalf("MarshalJSON: %v", err)
+	}
+
+	restored := NewMemoryStorage()
+	if err := restored.UnmarshalJSON(data); err != nil {
+		t.Fatalf("UnmarshalJSON: %v", err)
+	}
+
+	reverse, gerr := restored.BeginExecution("b", "a", executionReverse)
+	if gerr != nil {
+		t.Fatalf("BeginExecution: %v", gerr)
+	}
+
+	if !slices.Equal(reverse.applied, []Change{change}) {
+		t.Errorf("changes to reverse = %v, want %v", reverse.applied, change)
+	}
+}
+
 func TestValidateExpression_Filters(t *testing.T) {
 	t.Parallel()
 
