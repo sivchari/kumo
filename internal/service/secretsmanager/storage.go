@@ -297,7 +297,7 @@ func (m *MemoryStorage) GetSecretValue(_ context.Context, secretID, versionID, v
 	}
 
 	if secret.DeletedDate != nil {
-		return nil, nil, errScheduledForDeletion()
+		return nil, nil, errMarkedForDeletion()
 	}
 
 	version, err := secret.readVersion(versionID, versionStage)

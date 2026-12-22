@@ -70,7 +70,7 @@ func (m *MemoryStorage) UpdateSecretVersionStage(_ context.Context, req *UpdateS
 	}
 
 	if secret.DeletedDate != nil {
-		return nil, errScheduledForDeletion()
+		return nil, errMarkedForDeletion()
 	}
 
 	if err := m.moveStageLocked(secret, req); err != nil {
