@@ -96,6 +96,66 @@ func TestUnmarshalJSON_ReleasesStaleAddresses(t *testing.T) {
 	}
 }
 
+// The address a running instance holds shows that EC2 assigns it one, so it
+// gets a new one after giving that up to a stop or to an Elastic IP address.
+func TestAutoAssignPublicIP_LegacyRunningInstance(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	cycles := map[string]func(t *testing.T, store *MemoryStorage, id string){
+		"stop and start": func(t *testing.T, store *MemoryStorage, id string) {
+			t.Helper()
+
+			if _, err := store.StopInstances(ctx, []string{id}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := store.Instances[id].PublicIPAddress; got != "" {
+				t.Errorf("public IP of the stopped instance = %q, want none", got)
+			}
+
+			if _, err := store.StartInstances(ctx, []string{id}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"associate and disassociate": func(t *testing.T, store *MemoryStorage, id string) {
+			t.Helper()
+
+			addr, err := store.AllocateAddress(ctx, &AllocateAddressRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			association, err := store.AssociateAddress(ctx, &AssociateAddressRequest{AllocationID: addr.AllocationID, InstanceID: id})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := store.DisassociateAddress(ctx, association, ""); err != nil {
+				t.Fatal(err)
+			}
+		},
+	}
+
+	for name, cycle := range cycles {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := NewMemoryStorage()
+			inst := legacyInstance(t, store, InstanceState{Code: InstanceStateRunning, Name: InstanceStateNameRunning})
+			held := inst.PublicIPAddress
+			loaded := reload(t, store)
+
+			cycle(t, loaded, inst.InstanceID)
+
+			if got := loaded.Instances[inst.InstanceID].PublicIPAddress; got == "" || got == held {
+				t.Errorf("public IP = %q, want a new one in place of %q", got, held)
+			}
+		})
+	}
+}
+
 // A stopped instance that lost its stale address on loading gets a new one when
 // it starts.
 func TestStartInstances_LegacyStoppedInstance(t *testing.T) {
