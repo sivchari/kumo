@@ -13,10 +13,13 @@ type Instance struct {
 	State            InstanceState
 	PrivateIPAddress string
 	PublicIPAddress  string
-	SecurityGroups   []GroupIdentifier
-	KeyName          string
-	LaunchTime       time.Time
-	Tags             []Tag
+	// AutoAssignPublicIP records that EC2 assigns the instance a public IPv4
+	// address while it runs, so that a start after a stop assigns a new one.
+	AutoAssignPublicIP bool
+	SecurityGroups     []GroupIdentifier
+	KeyName            string
+	LaunchTime         time.Time
+	Tags               []Tag
 	// AvailabilityZone is empty for an instance stored before kumo tracked
 	// placement; such an instance is placed in the default zone.
 	AvailabilityZone string

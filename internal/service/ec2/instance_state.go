@@ -46,6 +46,44 @@ func changeState(inst *Instance, transitional, settled InstanceState) InstanceSt
 	return change
 }
 
+// releaseAutoPublicIPLocked gives up the public IPv4 address EC2 assigned to
+// the instance, as stopping it does. An Elastic IP address stays. The caller
+// must hold the lock.
+func (m *MemoryStorage) releaseAutoPublicIPLocked(inst *Instance) {
+	if inst.PublicIPAddress == "" || m.holdsElasticIPLocked(inst.InstanceID) {
+		return
+	}
+
+	// An instance stored before kumo tracked the setting shows it only by the
+	// address it holds.
+	inst.AutoAssignPublicIP = true
+	inst.PublicIPAddress = ""
+}
+
+// renewAutoPublicIPLocked assigns a starting instance a new public IPv4 address
+// if EC2 assigns it one and no Elastic IP address takes its place. The caller
+// must hold the lock.
+func (m *MemoryStorage) renewAutoPublicIPLocked(inst *Instance) {
+	// A state stored before stopping released the address still holds the old one.
+	m.releaseAutoPublicIPLocked(inst)
+
+	if inst.AutoAssignPublicIP && !m.holdsElasticIPLocked(inst.InstanceID) {
+		inst.PublicIPAddress = m.newPublicIPLocked()
+	}
+}
+
+// holdsElasticIPLocked reports whether an Elastic IP address is associated with
+// the instance. The caller must hold the lock.
+func (m *MemoryStorage) holdsElasticIPLocked(instanceID string) bool {
+	for _, a := range m.Addresses {
+		if a.InstanceID == instanceID {
+			return true
+		}
+	}
+
+	return false
+}
+
 // protectedZonesLocked returns the availability zones that hold an instance
 // with termination protection. The caller must hold the lock.
 func (m *MemoryStorage) protectedZonesLocked(instances []*Instance) map[string]bool {

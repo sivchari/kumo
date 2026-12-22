@@ -86,6 +86,7 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 
 		if launchesWithPublicIP(plan.subnet, req.Launch.Network.AssociatePublicIP) {
 			instance.PublicIPAddress = m.newPublicIPLocked()
+			instance.AutoAssignPublicIP = true
 		}
 
 		instances = append(instances, instance)
