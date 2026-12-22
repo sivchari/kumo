@@ -5,10 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net/netip"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -224,22 +222,15 @@ func checkCIDR(arg any) error {
 	return nil
 }
 
-// checkNumber returns the value of a number that a float64 holds exactly.
+// checkNumber returns the value of a number that numeric matching can compare.
 func checkNumber(arg any) (float64, error) {
 	number, ok := arg.(json.Number)
 	if !ok {
 		return 0, errNumericRange
 	}
 
-	value, err := number.Float64()
-	if err != nil {
-		return 0, errNumber
-	}
-
-	written, writtenOK := new(big.Rat).SetString(number.String())
-	held, heldOK := new(big.Rat).SetString(strconv.FormatFloat(value, 'g', -1, 64))
-
-	if !writtenOK || !heldOK || written.Cmp(held) != 0 {
+	value, ok := comparableNumber(number)
+	if !ok {
 		return 0, errNumber
 	}
 
