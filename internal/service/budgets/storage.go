@@ -38,7 +38,7 @@ type Storage interface {
 	UpdateAction(budgetName, actionID string, patch *Action) (oldA, newA *Action, err *Error)
 	DeleteAction(budgetName, actionID string) (*Action, *Error)
 	BeginExecution(budgetName, actionID, executionType string) (*Execution, *Error)
-	FinishExecution(e *Execution, effectErr error)
+	FinishExecution(e *Execution, changes []Change, effectErr error)
 	ListBudgetActions(budgetName string) ([]Action, *Error)
 	ListAccountActions(metrics []string) []Action
 	ListActionHistories(budgetName, actionID string) ([]ActionHistory, *Error)
@@ -65,11 +65,13 @@ var (
 	_ json.Unmarshaler = (*MemoryStorage)(nil)
 )
 
-// ActionRecord is a budget action with its history and tags.
+// ActionRecord is a budget action with its history and tags. Applied holds the
+// changes its executions made that have not been reversed.
 type ActionRecord struct {
 	Action  *Action         `json:"action"`
 	History []ActionHistory `json:"history"`
 	Tags    []ResourceTag   `json:"tags"`
+	Applied []Change        `json:"applied,omitempty"`
 }
 
 // BudgetRecord is a budget with the resources that belong to it.
@@ -786,9 +788,11 @@ func (m *MemoryStorage) DeleteAction(budgetName, actionID string) (*Action, *Err
 	return clone(ar.Action), nil
 }
 
-// Execution is an execution of a budget action that is in progress.
+// Execution is an execution of a budget action that is in progress. applied
+// is what earlier executions changed and have not reversed.
 type Execution struct {
 	action     *Action
+	applied    []Change
 	transition executionTransition
 	effect     effect
 }
@@ -814,12 +818,30 @@ func (m *MemoryStorage) BeginExecution(budgetName, actionID, executionType strin
 
 	m.saveLocked()
 
-	return &Execution{action: clone(ar.Action), transition: tr, effect: tr.effect}, nil
+	return &Execution{action: clone(ar.Action), applied: slices.Clone(ar.Applied), transition: tr, effect: tr.effect}, nil
+}
+
+// recordChanges updates what the action has changed: applying adds to it, and
+// reversing leaves what could not be undone. A reset keeps it, so that changes
+// that are still in effect can be reversed after a later execution.
+func recordChanges(ar *ActionRecord, e effect, changes []Change) {
+	switch e {
+	case effectApply:
+		for _, c := range changes {
+			if !slices.Contains(ar.Applied, c) {
+				ar.Applied = append(ar.Applied, c)
+			}
+		}
+	case effectReverse:
+		ar.Applied = changes
+	case effectNone:
+	}
 }
 
 // FinishExecution settles an execution according to the outcome of its
-// effect. It does nothing if the action's budget was deleted meanwhile.
-func (m *MemoryStorage) FinishExecution(e *Execution, effectErr error) {
+// effect, recording the changes the effect reported. It does nothing if the
+// action's budget was deleted meanwhile.
+func (m *MemoryStorage) FinishExecution(e *Execution, changes []Change, effectErr error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -838,6 +860,7 @@ func (m *MemoryStorage) FinishExecution(e *Execution, effectErr error) {
 
 	ar.Action.Status = status
 	ar.History = append(ar.History, historyEntry(ar.Action, eventSystem, status, message))
+	recordChanges(ar, e.effect, changes)
 
 	m.saveLocked()
 }

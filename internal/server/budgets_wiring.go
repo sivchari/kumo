@@ -75,13 +75,15 @@ type budgetActionTarget struct {
 // leaves alone the targets already in that state and, if one target fails,
 // undoes the others before returning the error. BLOCK_SERVICE actions have
 // nothing to apply to.
-func (t *budgetActionTarget) ApplyAction(ctx context.Context, a *budgets.Action) error {
+func (t *budgetActionTarget) ApplyAction(ctx context.Context, a *budgets.Action) ([]budgets.Change, error) {
 	var done []budgets.Change
 
 	for _, c := range plannedChanges(a.Definition) {
 		changed, err := t.apply(ctx, c)
 		if err != nil {
-			return errors.Join(fmt.Errorf("failed to apply the action to %s: %w", c.Target, err), t.undoAll(ctx, done))
+			left, rollbackErr := t.ReverseAction(ctx, done)
+
+			return left, errors.Join(fmt.Errorf("failed to apply the action to %s: %w", c.Target, err), rollbackErr)
 		}
 
 		if changed {
@@ -89,26 +91,25 @@ func (t *budgetActionTarget) ApplyAction(ctx context.Context, a *budgets.Action)
 		}
 	}
 
-	return nil
+	return done, nil
 }
 
-// ReverseAction detaches the policies of an action or starts its instances
-// again.
-func (t *budgetActionTarget) ReverseAction(ctx context.Context, a *budgets.Action) error {
-	return t.undoAll(ctx, plannedChanges(a.Definition))
-}
-
-// undoAll undoes every change it can and reports the ones that failed.
-func (t *budgetActionTarget) undoAll(ctx context.Context, changes []budgets.Change) error {
-	var errs []error
+// ReverseAction detaches the policies or starts the instances that changes
+// records, returning the ones it could not undo.
+func (t *budgetActionTarget) ReverseAction(ctx context.Context, changes []budgets.Change) ([]budgets.Change, error) {
+	var (
+		left []budgets.Change
+		errs []error
+	)
 
 	for _, c := range changes {
 		if err := t.undo(ctx, c); err != nil {
+			left = append(left, c)
 			errs = append(errs, fmt.Errorf("failed to reverse the action on %s: %w", c.Target, err))
 		}
 	}
 
-	return errors.Join(errs...)
+	return left, errors.Join(errs...)
 }
 
 // plannedChanges lists the modifications the definition of an action asks for.

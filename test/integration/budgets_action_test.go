@@ -262,6 +262,73 @@ func TestBudgets_IAMAction(t *testing.T) {
 	}
 }
 
+// TestBudgets_ActionReversal checks that reversing undoes what the execution
+// changed, even after the definition was updated, and leaves what was there
+// before.
+func TestBudgets_ActionReversal(t *testing.T) {
+	client := newBudgetsClient(t)
+	iamClient := newIAMClient(t)
+	ctx := t.Context()
+	name := "it-budget-action-reversal"
+	preexisting := "it-budget-action-preexisting"
+
+	createTestPolicyAndRole(t, iamClient)
+
+	if _, err := iamClient.CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName:                 aws.String(preexisting),
+		AssumeRolePolicyDocument: aws.String(budgetsAssumeRole),
+	}); err != nil {
+		t.Fatalf("failed to create role: %v", err)
+	}
+
+	policy, role := aws.String(budgetsPolicyArn), aws.String(preexisting)
+
+	t.Cleanup(func() {
+		_, _ = iamClient.DetachRolePolicy(context.Background(), &iam.DetachRolePolicyInput{RoleName: role, PolicyArn: policy})
+		_, _ = iamClient.DeleteRole(context.Background(), &iam.DeleteRoleInput{RoleName: role})
+	})
+
+	if _, err := iamClient.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{RoleName: role, PolicyArn: policy}); err != nil {
+		t.Fatalf("failed to attach policy: %v", err)
+	}
+
+	createTestBudget(t, client, monthlyCostBudget(name))
+
+	input := iamActionInput(name, budgetsTargetRole, budgetsPolicyArn)
+	input.Definition.IamActionDefinition.Roles = []string{budgetsTargetRole, preexisting}
+	actionID := createTestAction(t, client, input)
+
+	executeTestAction(t, client, name, actionID, types.ExecutionTypeApproveBudgetAction)
+
+	if _, err := client.UpdateBudgetAction(ctx, &budgets.UpdateBudgetActionInput{
+		AccountId:  aws.String(budgetsAccountID),
+		BudgetName: aws.String(name),
+		ActionId:   aws.String(actionID),
+		Definition: iamActionInput(name, "it-budget-action-other", budgetsPolicyArn).Definition,
+	}); err != nil {
+		t.Fatalf("failed to update action: %v", err)
+	}
+
+	executeTestAction(t, client, name, actionID, types.ExecutionTypeReverseBudgetAction)
+
+	if got := describeTestAction(t, client, name, actionID).Status; got != types.ActionStatusReverseSuccess {
+		t.Errorf("status after reversal = %s, want %s", got, types.ActionStatusReverseSuccess)
+	}
+
+	if got := attachedPolicies(t, iamClient); len(got) != 0 {
+		t.Errorf("policies the action attached are still there: %v", got)
+	}
+
+	kept, err := iamClient.ListAttachedRolePolicies(ctx, &iam.ListAttachedRolePoliciesInput{RoleName: role})
+	if err != nil {
+		t.Fatalf("failed to list attached role policies: %v", err)
+	}
+
+	if len(kept.AttachedPolicies) != 1 {
+		t.Errorf("reversal touched the attachment that existed before: %v", kept.AttachedPolicies)
+	}
+}
+
 // TestBudgets_ActionFailure checks that an action whose effect fails ends in
 // EXECUTION_FAILURE and can be retried once the cause is fixed.
 func TestBudgets_ActionFailure(t *testing.T) {
