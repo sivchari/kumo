@@ -27,8 +27,11 @@ type Change struct {
 // ActionTarget applies and reverses the effects of budget actions on the
 // services that the actions target.
 type ActionTarget interface {
-	ApplyAction(ctx context.Context, a *Action) error
-	ReverseAction(ctx context.Context, a *Action) error
+	// ApplyAction applies a and returns the changes left in effect: all it
+	// made when it succeeds, and those it could not roll back when it fails.
+	ApplyAction(ctx context.Context, a *Action) ([]Change, error)
+	// ReverseAction undoes changes and returns those it could not undo.
+	ReverseAction(ctx context.Context, changes []Change) ([]Change, error)
 }
 
 // SetActionTarget sets what ExecuteBudgetAction acts on. Without a target an
@@ -37,20 +40,29 @@ func (s *Service) SetActionTarget(target ActionTarget) {
 	s.target = target
 }
 
-// runEffect performs the effect of an execution on the action's target.
-func (s *Service) runEffect(ctx context.Context, e effect, a *Action) error {
-	if s.target == nil || e == effectNone {
-		return nil
+// runEffect performs the effect of an execution on the action's target and
+// returns the changes FinishExecution has to record. Reversing works on the
+// changes recorded earlier, not on the current definition of the action, which
+// may have been updated since.
+func (s *Service) runEffect(ctx context.Context, x *Execution) ([]Change, error) {
+	if s.target == nil || x.effect == effectNone {
+		return nil, nil
 	}
 
-	run := s.target.ApplyAction
-	if e == effectReverse {
-		run = s.target.ReverseAction
+	var (
+		changes []Change
+		err     error
+	)
+
+	if x.effect == effectReverse {
+		changes, err = s.target.ReverseAction(ctx, x.applied)
+	} else {
+		changes, err = s.target.ApplyAction(ctx, x.action)
 	}
 
-	if err := run(ctx, a); err != nil {
-		return fmt.Errorf("budget action %s: %w", a.ActionID, err)
+	if err != nil {
+		return changes, fmt.Errorf("budget action %s: %w", x.action.ActionID, err)
 	}
 
-	return nil
+	return changes, nil
 }

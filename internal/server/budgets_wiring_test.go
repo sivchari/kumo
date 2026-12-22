@@ -49,7 +49,28 @@ func stopRDSAction(ids ...string) *budgets.Action {
 	}}}
 }
 
-// An instance that is already stopped must not make the action fail.
+// applyAction applies action and returns what it changed.
+func applyAction(t *testing.T, target *budgetActionTarget, action *budgets.Action) []budgets.Change {
+	t.Helper()
+
+	changes, err := target.ApplyAction(t.Context(), action)
+	if err != nil {
+		t.Fatalf("ApplyAction: %v", err)
+	}
+
+	return changes
+}
+
+func reverseChanges(t *testing.T, target *budgetActionTarget, changes []budgets.Change) {
+	t.Helper()
+
+	if left, err := target.ReverseAction(t.Context(), changes); err != nil || len(left) != 0 {
+		t.Fatalf("ReverseAction: left %v, error %v", left, err)
+	}
+}
+
+// An instance that is already stopped must not make the action fail, and
+// reversing must not start it.
 func TestBudgetActionTarget_StopRDSInstances(t *testing.T) {
 	t.Parallel()
 
@@ -63,20 +84,20 @@ func TestBudgetActionTarget_StopRDSInstances(t *testing.T) {
 	target := &budgetActionTarget{rds: storage}
 	action := stopRDSAction("running", "stopped")
 
-	if err := target.ApplyAction(ctx, action); err != nil {
-		t.Fatalf("ApplyAction: %v", err)
-	}
+	changes := applyAction(t, target, action)
 
 	if got := dbStatus(t, storage, "running"); got != rds.DBInstanceStatusStopped {
 		t.Errorf("status after apply = %s, want %s", got, rds.DBInstanceStatusStopped)
 	}
 
-	if err := target.ReverseAction(ctx, action); err != nil {
-		t.Fatalf("ReverseAction: %v", err)
-	}
+	reverseChanges(t, target, changes)
 
 	if got := dbStatus(t, storage, "running"); got != rds.DBInstanceStatusAvailable {
 		t.Errorf("status after reverse = %s, want %s", got, rds.DBInstanceStatusAvailable)
+	}
+
+	if got := dbStatus(t, storage, "stopped"); got != rds.DBInstanceStatusStopped {
+		t.Errorf("status of the instance the action did not stop = %s, want %s", got, rds.DBInstanceStatusStopped)
 	}
 }
 
@@ -86,8 +107,9 @@ func TestBudgetActionTarget_RollsBackRDS(t *testing.T) {
 	storage := newStoppableDBs(t, "running")
 	target := &budgetActionTarget{rds: storage}
 
-	if err := target.ApplyAction(t.Context(), stopRDSAction("running", "missing")); err == nil {
-		t.Fatal("ApplyAction with a missing instance succeeded")
+	left, err := target.ApplyAction(t.Context(), stopRDSAction("running", "missing"))
+	if err == nil || len(left) != 0 {
+		t.Fatalf("ApplyAction with a missing instance: left %v, error %v", left, err)
 	}
 
 	if got := dbStatus(t, storage, "running"); got != rds.DBInstanceStatusAvailable {
@@ -116,7 +138,7 @@ func TestBudgetActionTarget_RollsBackIAM(t *testing.T) {
 		Roles:     []string{"role", "missing"},
 	}}}
 
-	if err := target.ApplyAction(ctx, action); err == nil {
+	if _, err := target.ApplyAction(ctx, action); err == nil {
 		t.Fatal("ApplyAction with a missing role succeeded")
 	}
 
@@ -155,11 +177,12 @@ func TestBudgetActionTarget_LeavesTerminatedInstances(t *testing.T) {
 		InstanceIDs:   []string{id},
 	}}}
 
-	for _, run := range []error{target.ApplyAction(ctx, action), target.ReverseAction(ctx, action)} {
-		if run != nil {
-			t.Fatalf("executing on a terminated instance: %v", run)
-		}
+	if changes := applyAction(t, target, action); len(changes) != 0 {
+		t.Errorf("changes on a terminated instance: %v", changes)
 	}
+
+	// An instance terminated after the action stopped it stays terminated.
+	reverseChanges(t, target, []budgets.Change{{Kind: budgets.ChangeEC2Instance, Target: id}})
 
 	state, err := target.ec2State(ctx, id)
 	if err != nil {
@@ -202,17 +225,13 @@ func TestBudgetActionTarget_AttachSCP(t *testing.T) {
 		t.Fatalf("DetachPolicy: %v", err)
 	}
 
-	if err := target.ApplyAction(ctx, action); err != nil {
-		t.Fatalf("ApplyAction: %v", err)
-	}
+	changes := applyAction(t, target, action)
 
 	if err := storage.AttachPolicy(ctx, defaultSCP, unit.ID); err == nil {
 		t.Error("attaching the policy again succeeded, so apply did not attach it")
 	}
 
-	if err := target.ReverseAction(ctx, action); err != nil {
-		t.Fatalf("ReverseAction: %v", err)
-	}
+	reverseChanges(t, target, changes)
 
 	if err := storage.AttachPolicy(ctx, defaultSCP, unit.ID); err != nil {
 		t.Errorf("attaching after the reversal failed, so reverse did not detach it: %v", err)
@@ -233,9 +252,12 @@ func TestBudgetActionTarget_UnavailableService(t *testing.T) {
 	} {
 		action := &budgets.Action{Definition: d}
 
-		for _, run := range []error{target.ApplyAction(t.Context(), action), target.ReverseAction(t.Context(), action)} {
-			if !errors.Is(run, errActionTargetUnavailable) {
-				t.Errorf("%s: error = %v, want %v", name, run, errActionTargetUnavailable)
+		_, applyErr := target.ApplyAction(t.Context(), action)
+		_, reverseErr := target.ReverseAction(t.Context(), plannedChanges(d))
+
+		for _, err := range []error{applyErr, reverseErr} {
+			if !errors.Is(err, errActionTargetUnavailable) {
+				t.Errorf("%s: error = %v, want %v", name, err, errActionTargetUnavailable)
 			}
 		}
 	}
