@@ -70,6 +70,14 @@ type FunctionVersion struct {
 	LastModifiedTime time.Time `json:"lastModifiedTime"`
 }
 
+// ListedFunction is an entry of ListFunctions: a function at one of its
+// stages.
+type ListedFunction struct {
+	*Function
+
+	Stage string
+}
+
 // FunctionSource is what CreateFunction and UpdateFunction write to the
 // DEVELOPMENT stage.
 type FunctionSource struct {

@@ -115,15 +115,18 @@ func (s *Service) DescribeFunction(w http.ResponseWriter, r *http.Request) {
 	writeXMLResponse(w, http.StatusOK, functionSummaryResponse(fn, stage))
 }
 
-// ListFunctions handles GET /2020-05-31/function.
+// ListFunctions handles GET /2020-05-31/function. Stage is a filter here:
+// unlike in the other operations, leaving it out does not mean DEVELOPMENT.
 func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 
-	stage, err := functionStage(query.Get("Stage"))
-	if err != nil {
-		handleFunctionError(w, err)
+	stage := query.Get("Stage")
+	if stage != "" {
+		if _, err := functionStage(stage); err != nil {
+			handleFunctionError(w, err)
 
-		return
+			return
+		}
 	}
 
 	maxItems := functionListMaxItems
@@ -148,7 +151,7 @@ func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]xmlFunctionSummary, 0, len(fns))
 	for _, fn := range fns {
-		items = append(items, functionSummaryXML(fn, stage))
+		items = append(items, functionSummaryXML(fn.Function, fn.Stage))
 	}
 
 	writeXMLResponse(w, http.StatusOK, xmlListFunctionsResult{

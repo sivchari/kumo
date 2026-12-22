@@ -75,9 +75,10 @@ func (s *MemoryStorage) DescribeFunction(_ context.Context, name, stage string) 
 }
 
 // ListFunctions returns the functions that have the requested stage, sorted
-// by name, starting after marker and limited to maxItems; nextMarker is the
-// last name returned when more remain.
-func (s *MemoryStorage) ListFunctions(_ context.Context, stage, marker string, maxItems int) ([]*Function, string, error) {
+// by name, starting after marker and limited to maxItems; nextMarker names
+// the last entry returned when more remain. Without a stage, CloudFront
+// lists a published function twice, once for each stage.
+func (s *MemoryStorage) ListFunctions(_ context.Context, stage, marker string, maxItems int) ([]ListedFunction, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -85,20 +86,30 @@ func (s *MemoryStorage) ListFunctions(_ context.Context, stage, marker string, m
 		maxItems = functionListMaxItems
 	}
 
-	matching := make([]*Function, 0, len(s.Functions))
+	matching := make([]ListedFunction, 0, len(s.Functions))
 
 	for _, fn := range s.Functions {
-		if _, ok := fn.Stages[stage]; ok {
-			matching = append(matching, fn)
+		for has := range fn.Stages {
+			if stage == "" || stage == has {
+				matching = append(matching, ListedFunction{Function: fn, Stage: has})
+			}
 		}
 	}
 
-	page, nextMarker := pageByID(matching, func(f *Function) string { return f.Name }, marker, maxItems)
+	page, nextMarker := pageByID(matching, func(f ListedFunction) string {
+		if stage != "" {
+			return f.Name
+		}
 
-	out := make([]*Function, len(page))
-	for i, fn := range page {
-		out[i] = fn.cloneSummary()
-		out[i].Status = s.functionStatusLocked(fn)
+		// A comma cannot be in a name and sorts before every character
+		// that can, so the entries are still sorted by name.
+		return f.Name + "," + f.Stage
+	}, marker, maxItems)
+
+	out := make([]ListedFunction, len(page))
+	for i, f := range page {
+		out[i] = ListedFunction{Function: f.cloneSummary(), Stage: f.Stage}
+		out[i].Status = s.functionStatusLocked(f.Function)
 	}
 
 	return out, nextMarker, nil

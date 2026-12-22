@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,6 +196,45 @@ func TestCloudFrontFunctions_ListFunctions(t *testing.T) {
 
 	if !found {
 		t.Fatalf("ListFunctions did not return %s", name)
+	}
+}
+
+func TestCloudFrontFunctions_ListFunctionsWithoutStage(t *testing.T) {
+	t.Parallel()
+
+	client := newCloudFrontClient(t)
+	name := "kumo-list-stages-fn"
+
+	publishFunction(t, client, name)
+
+	// One item per page, so the two stages of the function are on
+	// different pages.
+	var stages []types.FunctionStage
+
+	input := &cloudfront.ListFunctionsInput{MaxItems: aws.Int32(1)}
+
+	for {
+		listed, err := client.ListFunctions(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, item := range listed.FunctionList.Items {
+			if aws.ToString(item.Name) == name {
+				stages = append(stages, item.FunctionMetadata.Stage)
+			}
+		}
+
+		if aws.ToString(listed.FunctionList.NextMarker) == "" {
+			break
+		}
+
+		input.Marker = listed.FunctionList.NextMarker
+	}
+
+	want := []types.FunctionStage{types.FunctionStageDevelopment, types.FunctionStageLive}
+	if !slices.Equal(stages, want) {
+		t.Errorf("stages = %v, want %v", stages, want)
 	}
 }
 

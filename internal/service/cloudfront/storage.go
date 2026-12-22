@@ -47,8 +47,9 @@ type Storage interface {
 	CreateFunction(ctx context.Context, name string, src *FunctionSource, tags map[string]string) (*Function, error)
 	DescribeFunction(ctx context.Context, name, stage string) (*Function, error)
 	// ListFunctions returns one page of the functions that have the stage,
-	// as summaries without code or tags.
-	ListFunctions(ctx context.Context, stage, marker string, maxItems int) ([]*Function, string, error)
+	// or of every stage of every function without one, as summaries
+	// without code or tags.
+	ListFunctions(ctx context.Context, stage, marker string, maxItems int) ([]ListedFunction, string, error)
 	UpdateFunction(ctx context.Context, name string, src *FunctionSource, ifMatch string) (*Function, error)
 	PublishFunction(ctx context.Context, name, ifMatch string) (*Function, error)
 	DeleteFunction(ctx context.Context, name, ifMatch string) error

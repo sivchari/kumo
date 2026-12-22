@@ -3,6 +3,7 @@ package cloudfront
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -159,6 +160,47 @@ func TestListFunctionsByStage(t *testing.T) {
 	}
 }
 
+func TestListFunctionsWithoutStage(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := NewMemoryStorage()
+
+	// "a-b" sorts after "a" by name.
+	for _, name := range []string{"a-b", "a"} {
+		fn := createTestFunction(t, s, name)
+		if _, err := s.PublishFunction(ctx, name, fn.Stages[FunctionStageDevelopment].ETag); err != nil {
+			t.Fatalf("PublishFunction: %v", err)
+		}
+	}
+
+	createTestFunction(t, s, "b")
+
+	var got []string
+
+	for marker := ""; ; {
+		page, next, err := s.ListFunctions(ctx, "", marker, 2)
+		if err != nil {
+			t.Fatalf("ListFunctions: %v", err)
+		}
+
+		for _, f := range page {
+			got = append(got, f.Name+" "+f.Stage)
+		}
+
+		if next == "" {
+			break
+		}
+
+		marker = next
+	}
+
+	want := []string{"a DEVELOPMENT", "a LIVE", "a-b DEVELOPMENT", "a-b LIVE", "b DEVELOPMENT"}
+	if !slices.Equal(got, want) {
+		t.Errorf("functions = %q, want %q", got, want)
+	}
+}
+
 func TestFunctionTagsAndSnapshot(t *testing.T) {
 	t.Parallel()
 
@@ -204,7 +246,7 @@ func TestFunctionTagsAndSnapshot(t *testing.T) {
 	}
 }
 
-func functionNames(fns []*Function) []string {
+func functionNames(fns []ListedFunction) []string {
 	names := make([]string, 0, len(fns))
 	for _, fn := range fns {
 		names = append(names, fn.Name)
