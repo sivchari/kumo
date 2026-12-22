@@ -171,7 +171,7 @@ func buildEventNotification(bucket, key, eventName string, size int64, etag, con
 				ConfigurationID: configID,
 				Bucket: EventRecordBucket{
 					Name: bucket,
-					Arn:  "arn:aws:s3:::" + bucket,
+					Arn:  bucketARNPrefix + bucket,
 				},
 				Object: EventRecordObject{
 					Key:  url.QueryEscape(key),
@@ -344,6 +344,9 @@ func decodeFilterValue(value string) string {
 	return decoded
 }
 
+// bucketARNPrefix precedes the bucket name in a bucket ARN.
+const bucketARNPrefix = "arn:aws:s3:::"
+
 // emitObjectCreatedEvent sends an S3 Object Created event to EventBridge.
 func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string, size int64, etag string) {
 	if !s.storage.IsEventBridgeEnabled(ctx, bucket) {
@@ -367,6 +370,7 @@ func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string
 	body, _ := json.Marshal(map[string]any{
 		"Entries": []map[string]any{{
 			"Source": "aws.s3", "DetailType": "Object Created", "Detail": string(detailJSON),
+			"Resources": []string{bucketARNPrefix + bucket},
 		}},
 	})
 
