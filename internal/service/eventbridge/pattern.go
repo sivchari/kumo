@@ -33,7 +33,8 @@ func decodeEnvelope(envelope []byte) map[string]any {
 // An event matches if ALL keys in the pattern match.
 func matchEventPattern(patternJSON string, event map[string]any) bool {
 	if patternJSON == "" {
-		return true
+		// A rule without a pattern only runs on its schedule.
+		return false
 	}
 
 	var pattern map[string]any

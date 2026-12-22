@@ -15,10 +15,10 @@ func TestMatchEventPattern(t *testing.T) {
 		want    bool
 	}{
 		{
-			name:    "empty pattern matches everything",
+			name:    "empty pattern matches nothing",
 			pattern: "",
 			event:   PutEventsRequestEntry{Source: testEventSourceMyApp, DetailType: testDetailTypeOrder},
-			want:    true,
+			want:    false,
 		},
 		{
 			name:    "source match",
