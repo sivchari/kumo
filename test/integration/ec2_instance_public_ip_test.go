@@ -138,6 +138,96 @@ func TestEC2_InstanceState_PublicIP(t *testing.T) {
 	}
 }
 
+// Disassociating an Elastic IP address from a running instance assigns it a new
+// public IP address, if it was launched with one.
+func TestEC2_DisassociateAddress_PublicIP(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	subnetID := createTestSubnet(t, client, "10.77.0.0/16", "10.77.1.0/24")
+
+	for name, public := range map[string]bool{"assigned": true, "not_assigned": false} {
+		inst := runPublicIPInstance(t, client, subnetID, public)
+		associationID := inst.associateElasticIP(t, client)
+		golden.New(t).Assert(t.Name()+"_"+name+"_associated", inst.addressing(t, client))
+
+		if _, err := client.DisassociateAddress(ctx, &ec2.DisassociateAddressInput{
+			AssociationId: aws.String(associationID),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t).Assert(t.Name()+"_"+name+"_disassociated", inst.addressing(t, client))
+	}
+}
+
+// Releasing the disassociated Elastic IP address leaves the instance the public
+// IP address the disassociation assigned.
+func TestEC2_ReleaseAddress_PublicIP(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	subnetID := createTestSubnet(t, client, "10.78.0.0/16", "10.78.1.0/24")
+
+	inst := runPublicIPInstance(t, client, subnetID, true)
+	alloc := allocateTestAddress(t, client, &ec2.AllocateAddressInput{Domain: types.DomainTypeVpc})
+
+	associated, err := client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId: alloc.AllocationId, InstanceId: aws.String(inst.id),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DisassociateAddress(ctx, &ec2.DisassociateAddressInput{
+		AssociationId: associated.AssociationId,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assigned := aws.ToString(describeTestInstance(t, client, inst.id).PublicIpAddress)
+
+	if _, err := client.ReleaseAddress(ctx, &ec2.ReleaseAddressInput{AllocationId: alloc.AllocationId}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), inst.addressing(t, client))
+
+	if got := aws.ToString(describeTestInstance(t, client, inst.id).PublicIpAddress); got != assigned {
+		t.Errorf("public IP after the release = %q, want %q", got, assigned)
+	}
+}
+
+// Moving an Elastic IP address assigns a new public IP address to the instance
+// that loses it.
+func TestEC2_AssociateAddress_MovePublicIP(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	subnetID := createTestSubnet(t, client, "10.79.0.0/16", "10.79.1.0/24")
+
+	from := runPublicIPInstance(t, client, subnetID, true)
+	to := runPublicIPInstance(t, client, subnetID, true)
+	alloc := allocateTestAddress(t, client, &ec2.AllocateAddressInput{Domain: types.DomainTypeVpc})
+	from.elasticIP, to.elasticIP = aws.ToString(alloc.PublicIp), aws.ToString(alloc.PublicIp)
+
+	associate := func(instanceID string) {
+		t.Helper()
+
+		if _, err := client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+			AllocationId: alloc.AllocationId, InstanceId: aws.String(instanceID),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	associate(from.id)
+	associate(to.id)
+	golden.New(t).Assert(t.Name()+"_from", from.addressing(t, client))
+	golden.New(t).Assert(t.Name()+"_to", to.addressing(t, client))
+
+	associate(from.id)
+	golden.New(t).Assert(t.Name()+"_back_from", from.addressing(t, client))
+	golden.New(t).Assert(t.Name()+"_back_to", to.addressing(t, client))
+}
+
 // Terminating leaves the instance no public address, whether EC2 assigned it or
 // it was Elastic.
 func TestEC2_InstanceState_TerminatePublicIP(t *testing.T) {

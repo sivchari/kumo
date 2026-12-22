@@ -68,9 +68,9 @@ func (m *MemoryStorage) releaseAutoPublicIPLocked(inst *Instance) {
 	inst.PublicIPAddress = ""
 }
 
-// renewAutoPublicIPLocked assigns a starting instance a new public IPv4 address
-// if EC2 assigns it one and no Elastic IP address takes its place. The caller
-// must hold the lock.
+// renewAutoPublicIPLocked assigns the instance a new public IPv4 address if EC2
+// assigns it one and no Elastic IP address takes its place. The caller must
+// hold the lock.
 func (m *MemoryStorage) renewAutoPublicIPLocked(inst *Instance) {
 	// A state stored before stopping released the address still holds the old one.
 	m.releaseAutoPublicIPLocked(inst)
