@@ -711,8 +711,10 @@ func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestE
 func matchingRules(rules map[string]*Rule, envelope []byte) []*Rule {
 	var matched []*Rule
 
+	event := decodeEnvelope(envelope)
+
 	for _, rule := range rules {
-		if rule.State == RuleStateEnabled && matchEventPattern(rule.EventPattern, envelope) {
+		if rule.State == RuleStateEnabled && matchEventPattern(rule.EventPattern, event) {
 			matched = append(matched, rule)
 		}
 	}

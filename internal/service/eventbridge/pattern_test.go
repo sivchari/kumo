@@ -184,7 +184,7 @@ func TestMatchEventPattern(t *testing.T) {
 
 			envelope := NewMemoryStorage().buildEventEnvelope("event-id", defaultEventBusName, &tt.event)
 
-			got := matchEventPattern(tt.pattern, envelope)
+			got := matchEventPattern(tt.pattern, decodeEnvelope(envelope))
 			if got != tt.want {
 				t.Errorf("matchEventPattern() = %v, want %v", got, tt.want)
 			}
