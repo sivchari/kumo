@@ -111,8 +111,15 @@ func (s *MemoryStorage) deliver(d *delivery) {
 
 	key, rate := d.limits()
 
+	// API destinations have slots of their own: endpoints that hang must not
+	// hold up the AWS service targets.
+	slots := s.throttle
+	if d.dest != nil {
+		slots = s.destinationThrottle
+	}
+
 	for retries := 0; ; retries++ {
-		err := s.attempt(key, rate, d.check, d.send)
+		err := s.attempt(slots, key, rate, d.check, d.send)
 		if err == nil || errors.Is(err, errDeliveryAbandoned) || s.deliveryCtx.Err() != nil {
 			return
 		}
@@ -139,8 +146,8 @@ func (s *MemoryStorage) deliver(d *delivery) {
 // attempt sends once while holding a delivery slot of target, so that waiting
 // for a retry holds none. Nothing is sent when the storage is closing or check
 // rejects the delivery.
-func (s *MemoryStorage) attempt(target string, rate int32, check, send func() error) error {
-	release, err := s.throttle.acquire(s.deliveryCtx, target, rate, check)
+func (s *MemoryStorage) attempt(slots *throttle, target string, rate int32, check, send func() error) error {
+	release, err := slots.acquire(s.deliveryCtx, target, rate, check)
 	if err != nil {
 		return err
 	}
@@ -222,7 +229,7 @@ func (s *MemoryStorage) deadLetter(d *delivery, failure *DeliveryError, conditio
 		attributes["EXHAUSTED_RETRY_CONDITION"] = messageAttribute(attributeTypeString, condition)
 	}
 
-	err := s.attempt(config.Arn, 0, nil, func() error {
+	err := s.attempt(s.throttle, config.Arn, 0, nil, func() error {
 		return s.sendToSQS(config.Arn, string(d.event), "", attributes)
 	})
 	if err != nil {
