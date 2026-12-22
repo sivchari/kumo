@@ -26,6 +26,13 @@ type publicAddressing struct {
 	PrivateIPKept bool
 }
 
+// publicOnly is the public part of publicAddressing.
+type publicOnly struct {
+	State         types.InstanceStateName
+	PublicIP      string
+	PublicDNSName string
+}
+
 type publicIPTarget struct {
 	id        string
 	firstIP   string
@@ -128,6 +135,26 @@ func TestEC2_InstanceState_PublicIP(t *testing.T) {
 
 		startTestInstance(t, client, inst.id)
 		golden.New(t).Assert(t.Name()+"_"+name+"_started", inst.addressing(t, client))
+	}
+}
+
+// Terminating leaves the instance no public address, whether EC2 assigned it or
+// it was Elastic.
+func TestEC2_InstanceState_TerminatePublicIP(t *testing.T) {
+	client := newEC2Client(t)
+	subnetID := createTestSubnet(t, client, "10.76.0.0/16", "10.76.1.0/24")
+
+	for name, prepare := range map[string]func(*testing.T, *publicIPTarget){
+		"running": func(*testing.T, *publicIPTarget) {},
+		"stopped": func(t *testing.T, inst *publicIPTarget) { stopTestInstance(t, client, inst.id) },
+		"elastic": func(t *testing.T, inst *publicIPTarget) { inst.associateElasticIP(t, client) },
+	} {
+		inst := runPublicIPInstance(t, client, subnetID, true)
+		prepare(t, inst)
+		terminateTestInstance(t, client, inst.id)
+
+		got := inst.addressing(t, client)
+		golden.New(t).Assert(t.Name()+"_"+name, publicOnly{got.State, got.PublicIP, got.PublicDNSName})
 	}
 }
 
