@@ -94,37 +94,71 @@ func orAlternatives(condition any) ([]map[string]any, bool) {
 }
 
 // matchField checks if a field value (or its absence) matches its condition, a
-// nested pattern or an array of pattern elements. An array value matches when
-// any of its elements does, and an empty one is like a missing field.
+// nested pattern or an array of pattern elements.
 func matchField(condition, value any, exists bool) bool {
-	if elements, ok := value.([]any); ok {
-		if len(elements) == 0 {
-			return matchField(condition, nil, false)
-		}
-
-		return slices.ContainsFunc(elements, func(element any) bool {
-			return matchField(condition, element, true)
-		})
-	}
-
 	switch condition := condition.(type) {
 	case map[string]any:
-		// A nested pattern requires the field to exist as an object.
-		return exists && matchObject(condition, value)
+		return matchNested(condition, value)
 	case []any:
+		leaves := leafValues(value, exists)
+
 		return slices.ContainsFunc(condition, func(element any) bool {
-			return matchPatternElement(element, value, exists)
+			return matchPatternElement(element, leaves)
 		})
 	}
 
 	return false
 }
 
-// matchPatternElement matches a single pattern element (literal value or content filter object).
-func matchPatternElement(element, value any, exists bool) bool {
-	if filter, ok := element.(map[string]any); ok {
-		return matchContentFilter(filter, value, exists)
+// matchNested checks if any object that a field holds matches a nested pattern.
+// A field without one, such as a missing field or an empty array, still
+// satisfies the conditions on the absence of its members.
+func matchNested(pattern map[string]any, value any) bool {
+	if elements, ok := value.([]any); ok && len(elements) > 0 {
+		return slices.ContainsFunc(elements, func(element any) bool {
+			return matchNested(pattern, element)
+		})
 	}
 
-	return exists && reflect.DeepEqual(element, value)
+	return matchObject(pattern, value)
+}
+
+// leafValues returns the values that the field of a leaf condition holds: the
+// elements of an array, or the value itself. An object is not a leaf.
+func leafValues(value any, exists bool) []any {
+	if !exists {
+		return nil
+	}
+
+	switch value := value.(type) {
+	case map[string]any:
+		return nil
+	case []any:
+		var leaves []any
+		for _, element := range value {
+			leaves = append(leaves, leafValues(element, true)...)
+		}
+
+		return leaves
+	}
+
+	return []any{value}
+}
+
+// matchPatternElement matches a single pattern element, a literal value or a
+// content filter object, against the values of a field. The field exists when
+// it has any.
+func matchPatternElement(element any, leaves []any) bool {
+	filter, ok := element.(map[string]any)
+	if !ok {
+		return slices.ContainsFunc(leaves, func(leaf any) bool { return reflect.DeepEqual(element, leaf) })
+	}
+
+	if arg, ok := filter[opExists]; ok {
+		want, isBool := arg.(bool)
+
+		return isBool && want == (len(leaves) > 0)
+	}
+
+	return slices.ContainsFunc(leaves, func(leaf any) bool { return matchContentFilter(filter, leaf) })
 }
