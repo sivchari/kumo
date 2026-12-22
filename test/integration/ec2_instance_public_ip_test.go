@@ -228,6 +228,54 @@ func TestEC2_AssociateAddress_MovePublicIP(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_back_to", to.addressing(t, client))
 }
 
+// Moving an Elastic IP address to a network interface assigns the instance that
+// loses it a new public IP address.
+func TestEC2_AssociateAddress_MoveToNetworkInterface(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	subnetID := createTestSubnet(t, client, "10.80.0.0/16", "10.80.1.0/24")
+
+	inst := runPublicIPInstance(t, client, subnetID, true)
+	associationID := inst.associateElasticIP(t, client)
+
+	eni, err := client.CreateNetworkInterface(ctx, &ec2.CreateNetworkInterfaceInput{SubnetId: aws.String(subnetID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eniID := eni.NetworkInterface.NetworkInterfaceId
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteNetworkInterface(context.Background(), &ec2.DeleteNetworkInterfaceInput{NetworkInterfaceId: eniID})
+	})
+
+	addresses, err := client.DescribeAddresses(ctx, &ec2.DescribeAddressesInput{
+		Filters: []types.Filter{{Name: aws.String("association-id"), Values: []string{associationID}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId: addresses.Addresses[0].AllocationId, NetworkInterfaceId: eniID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_instance", inst.addressing(t, client))
+
+	described, err := client.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{
+		NetworkInterfaceIds: []string{aws.ToString(eniID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(described.NetworkInterfaces[0].Association.PublicIp); got != inst.elasticIP {
+		t.Errorf("public IP of the interface = %q, want %q", got, inst.elasticIP)
+	}
+}
+
 // Terminating leaves the instance no public address, whether EC2 assigned it or
 // it was Elastic.
 func TestEC2_InstanceState_TerminatePublicIP(t *testing.T) {
