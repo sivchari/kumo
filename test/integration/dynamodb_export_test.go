@@ -39,6 +39,34 @@ var importIgnoredFields = []string{
 	"ResultMetadata", "ImportArn", "TableId", "TableArn", "ClientToken", "StartTime", "EndTime", "CloudWatchLogGroupArn",
 }
 
+// compressedImportIgnoredFields are the fields to ignore for a finished import
+// of compressed objects. Their size depends on the compressor of the Go
+// toolchain, so assertProcessedSize checks it against the objects instead.
+var compressedImportIgnoredFields = append([]string{"ProcessedSizeBytes"}, importIgnoredFields...)
+
+// assertProcessedSize checks that an import processed every byte stored under
+// prefix.
+func assertProcessedSize(t *testing.T, client *s3.Client, bucket, prefix string, desc *types.ImportTableDescription) {
+	t.Helper()
+
+	listed, err := client.ListObjectsV2(t.Context(), &s3.ListObjectsV2Input{
+		Bucket: aws.String(bucket),
+		Prefix: aws.String(prefix),
+	})
+	if err != nil {
+		t.Fatalf("failed to list %s/%s: %v", bucket, prefix, err)
+	}
+
+	var want int64
+	for _, obj := range listed.Contents {
+		want += aws.ToInt64(obj.Size)
+	}
+
+	if got := aws.ToInt64(desc.ProcessedSizeBytes); want == 0 || got != want {
+		t.Fatalf("ProcessedSizeBytes = %d, want the %d bytes under %s/%s", got, want, bucket, prefix)
+	}
+}
+
 // createExportBucket creates a bucket and removes it, with its objects, when
 // the test ends.
 func createExportBucket(t *testing.T, client *s3.Client, bucket string) {
@@ -576,7 +604,10 @@ func TestDynamoDB_ExportImportRoundTrip(t *testing.T) {
 
 			finished := waitForImport(t, ddb, aws.ToString(imported.ImportTableDescription.ImportArn))
 
-			golden.New(t, golden.WithIgnoreFields(roundTripIgnored...)).Assert(t.Name()+"_completed", finished)
+			assertProcessedSize(t, s3c, bucket, dataPrefix, finished)
+
+			golden.New(t, golden.WithIgnoreFields(append([]string{"S3KeyPrefix"}, compressedImportIgnoredFields...)...)).
+				Assert(t.Name()+"_completed", finished)
 
 			table, err := ddb.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(targetName)})
 			if err != nil {
@@ -848,6 +879,14 @@ func importTableInput(bucket, prefix, tableName string, format types.InputFormat
 	}
 }
 
+// csvImportInput builds a CSV ImportTable request with the given options.
+func csvImportInput(bucket string, options types.CsvOptions) *dynamodb.ImportTableInput {
+	input := importTableInput(bucket, "", "test-import-errors-new", types.InputFormatCsv, "")
+	input.InputFormatOptions = &types.InputFormatOptions{Csv: &options}
+
+	return input
+}
+
 // TestDynamoDB_ImportTable_CSV imports CSV with the header in the file and with
 // the headers and delimiter in the request.
 func TestDynamoDB_ImportTable_CSV(t *testing.T) {
@@ -899,7 +938,8 @@ func TestDynamoDB_ImportTable_CSV(t *testing.T) {
 
 		done := waitForImport(t, ddb, aws.ToString(started.ImportTableDescription.ImportArn))
 
-		golden.New(t, golden.WithIgnoreFields(importIgnoredFields...)).Assert(t.Name()+"_completed", done)
+		assertProcessedSize(t, s3c, bucket, "headers/", done)
+		golden.New(t, golden.WithIgnoreFields(compressedImportIgnoredFields...)).Assert(t.Name()+"_completed", done)
 		golden.New(t).Assert(t.Name()+"_items", scanSorted(t, ddb, tableName))
 	})
 }
@@ -1020,6 +1060,8 @@ func TestDynamoDB_ImportTable_Errors(t *testing.T) {
 		{"invalid_bucket_name", badSource},
 		{"invalid_table_name", importTableInput(bucket, "", "x", types.InputFormatCsv, "")},
 		{"undefined_key_attribute", undefinedKey},
+		{"invalid_csv_delimiter", csvImportInput(bucket, types.CsvOptions{Delimiter: aws.String("#")})},
+		{"invalid_csv_header", csvImportInput(bucket, types.CsvOptions{HeaderList: []string{"pk,name"}})},
 	}
 
 	for _, tt := range tests {
