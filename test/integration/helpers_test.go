@@ -4,11 +4,13 @@ package integration
 
 import (
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/smithy-go/logging"
 )
 
 const (
@@ -51,5 +53,43 @@ func awsConfig(t *testing.T) aws.Config {
 		t.Fatalf("failed to load config: %v", err)
 	}
 
+	logRetries(t, &cfg)
+
 	return cfg
+}
+
+// logRetries makes the clients built from cfg write each SDK retry to the
+// test log.
+//
+// A retried request that sees state changed by its first attempt (a lost
+// response followed by a 412 or an empty receive) is otherwise invisible in a
+// failing test's output.
+func logRetries(t *testing.T, cfg *aws.Config) {
+	t.Helper()
+
+	var (
+		mu     sync.Mutex
+		closed bool
+	)
+
+	// A request still in flight in a goroutine can retry after the test has
+	// returned, and t.Logf panics once the test is done. Cleanups run last
+	// first, so this one, registered before any client is used, closes the
+	// logger after the cleanups that issue requests.
+	t.Cleanup(func() {
+		mu.Lock()
+		defer mu.Unlock()
+
+		closed = true
+	})
+
+	cfg.ClientLogMode |= aws.LogRetries
+	cfg.Logger = logging.LoggerFunc(func(_ logging.Classification, format string, v ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if !closed {
+			t.Logf("aws sdk: "+format, v...)
+		}
+	})
 }

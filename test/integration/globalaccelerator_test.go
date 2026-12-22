@@ -26,6 +26,8 @@ func newGlobalAcceleratorClient(t *testing.T) *globalaccelerator.Client {
 		t.Fatalf("failed to load config: %v", err)
 	}
 
+	logRetries(t, &cfg)
+
 	return globalaccelerator.NewFromConfig(cfg, func(o *globalaccelerator.Options) {
 		o.BaseEndpoint = aws.String(testEndpoint())
 	})
