@@ -395,6 +395,107 @@ func TestEventBridge_PutEvents_DeadLetterQueue(t *testing.T) {
 	}
 }
 
+// TestEventBridge_PutEvents_APIDestinationAuthorization verifies that requests
+// to an API destination carry the credentials of its connection.
+func TestEventBridge_PutEvents_APIDestinationAuthorization(t *testing.T) {
+	ebClient := newEventBridgeClient(t)
+	ctx := t.Context()
+
+	tests := []struct {
+		name          string
+		authorization ebtypes.ConnectionAuthorizationType
+		parameters    *ebtypes.CreateConnectionAuthRequestParameters
+		header        string
+		want          string
+	}{
+		{
+			name:          "api_key",
+			authorization: ebtypes.ConnectionAuthorizationTypeApiKey,
+			parameters: &ebtypes.CreateConnectionAuthRequestParameters{
+				ApiKeyAuthParameters: &ebtypes.CreateConnectionApiKeyAuthRequestParameters{
+					ApiKeyName:  aws.String("x-api-key"),
+					ApiKeyValue: aws.String("key-value"),
+				},
+			},
+			header: "X-Api-Key",
+			want:   "key-value",
+		},
+		{
+			name:          "basic",
+			authorization: ebtypes.ConnectionAuthorizationTypeBasic,
+			parameters: &ebtypes.CreateConnectionAuthRequestParameters{
+				BasicAuthParameters: &ebtypes.CreateConnectionBasicAuthRequestParameters{
+					Username: aws.String("user"),
+					Password: aws.String("pass"),
+				},
+			},
+			header: "Authorization",
+			want:   "Basic dXNlcjpwYXNz",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := "eb-auth-" + strings.ReplaceAll(tt.name, "_", "-")
+			source := "test.auth." + tt.name
+			received := make(chan string, 1)
+
+			endpoint := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				select {
+				case received <- r.Header.Get(tt.header):
+				default:
+				}
+			}))
+			t.Cleanup(endpoint.Close)
+
+			connection, err := ebClient.CreateConnection(ctx, &eventbridge.CreateConnectionInput{
+				Name:              aws.String(name),
+				AuthorizationType: tt.authorization,
+				AuthParameters:    tt.parameters,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() {
+				_, _ = ebClient.DeleteConnection(context.Background(), &eventbridge.DeleteConnectionInput{Name: aws.String(name)})
+			})
+
+			destination, err := ebClient.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+				Name:               aws.String(name),
+				ConnectionArn:      connection.ConnectionArn,
+				InvocationEndpoint: aws.String(endpoint.URL),
+				HttpMethod:         ebtypes.ApiDestinationHttpMethodPost,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() {
+				_, _ = ebClient.DeleteApiDestination(context.Background(), &eventbridge.DeleteApiDestinationInput{Name: aws.String(name)})
+			})
+
+			// The connection's value wins over the target's for the same header.
+			bus := putEventBridgeTargetRule(t, ebClient, name, source, ebtypes.Target{
+				Id:             aws.String("target"),
+				Arn:            destination.ApiDestinationArn,
+				HttpParameters: &ebtypes.HttpParameters{HeaderParameters: map[string]string{tt.header: "from-target"}},
+			})
+
+			putEventBridgeOrderEvent(t, ebClient, bus, source)
+
+			select {
+			case got := <-received:
+				if got != tt.want {
+					t.Errorf("%s = %q, want %q", tt.header, got, tt.want)
+				}
+			case <-time.After(ebTargetDeliveryTimeout):
+				t.Fatal("the endpoint received no request")
+			}
+		})
+	}
+}
+
 // TestEventBridge_PutEvents_RetryPolicy verifies how often an API destination
 // is called before the event reaches the dead-letter queue.
 func TestEventBridge_PutEvents_RetryPolicy(t *testing.T) {

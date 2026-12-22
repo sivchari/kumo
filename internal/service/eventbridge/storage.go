@@ -925,6 +925,8 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Amazon/EventBridge/ApiDestinations")
 	applyHTTPParameters(req, target.HTTPParameters)
+	// The connection comes last: its values take precedence over the target's.
+	s.authorize(req, dest.ConnectionArn)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
