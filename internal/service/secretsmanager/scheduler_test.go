@@ -358,6 +358,20 @@ func TestScheduler_SkipsSecretWithRunningRotation(t *testing.T) {
 	}
 }
 
+// exhaustStageLabels uses up the secret's label quota, so that a rotation
+// cannot attach AWSPENDING.
+func exhaustStageLabels(t *testing.T, store *MemoryStorage) {
+	t.Helper()
+
+	for _, label := range labels("a", maxStageLabels-1) {
+		if _, err := store.UpdateSecretVersionStage(t.Context(), &UpdateSecretVersionStageRequest{
+			SecretID: testName, VersionStage: label, MoveToVersionID: tokenV1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestBeginDueRotations(t *testing.T) {
 	t.Parallel()
 
@@ -384,6 +398,11 @@ func TestBeginDueRotations(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			c.Advance(weekly)
+		}},
+		{name: "cannot be prepared", arrange: func(t *testing.T, s *MemoryStorage, c *fakeClock) {
+			t.Helper()
+			exhaustStageLabels(t, s)
 			c.Advance(weekly)
 		}},
 	}
