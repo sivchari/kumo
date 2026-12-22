@@ -1,11 +1,14 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/sivchari/kumo/internal/service/budgets"
 	"github.com/sivchari/kumo/internal/service/ec2"
 	"github.com/sivchari/kumo/internal/service/organizations"
+	"github.com/sivchari/kumo/internal/service/rds"
 )
 
 // What someone else does between planning and applying is not the action's
@@ -81,6 +84,38 @@ func TestBudgetActionTarget_StopsRunningInstance(t *testing.T) {
 
 	if state != ec2.InstanceStateNameRunning {
 		t.Errorf("state after reversing = %s, want %s", state, ec2.InstanceStateNameRunning)
+	}
+}
+
+// stoppingEC2 and stoppingRDS report every instance as stopping, a state kumo
+// itself passes through too quickly to observe.
+type stoppingEC2 struct{ ec2.Storage }
+
+type stoppingRDS struct{ rds.Storage }
+
+func (stoppingEC2) DescribeInstances(context.Context, []string) ([]*ec2.Reservation, error) {
+	return []*ec2.Reservation{{Instances: []*ec2.Instance{
+		{State: ec2.InstanceState{Name: ec2.InstanceStateNameStopping}},
+	}}}, nil
+}
+
+func (stoppingRDS) DescribeDBInstances(context.Context, string) ([]rds.DBInstance, error) {
+	return []rds.DBInstance{{DBInstanceStatus: rds.DBInstanceStatusStopping}}, nil
+}
+
+// An instance that cannot be started yet stays on record.
+func TestBudgetActionTarget_KeepsStoppingInstances(t *testing.T) {
+	t.Parallel()
+
+	target := &budgetActionTarget{ec2: stoppingEC2{}, rds: stoppingRDS{}}
+	changes := []budgets.Change{
+		{Kind: budgets.ChangeEC2Instance, Target: "i-1"},
+		{Kind: budgets.ChangeRDSInstance, Target: "db"},
+	}
+
+	left, err := target.ReverseAction(t.Context(), changes)
+	if !errors.Is(err, errInstanceStopping) || len(left) != len(changes) {
+		t.Errorf("ReverseAction = %v, %v, want both changes left", left, err)
 	}
 }
 
