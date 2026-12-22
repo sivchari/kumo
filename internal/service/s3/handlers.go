@@ -467,7 +467,7 @@ func (s *Service) ListBuckets(w http.ResponseWriter, r *http.Request) {
 		bucketInfos[i] = BucketInfo{
 			Name:         b.Name,
 			CreationDate: b.CreationDate.Format(timeFormatISO),
-			BucketArn:    "arn:aws:s3:::" + b.Name,
+			BucketArn:    bucketARNPrefix + b.Name,
 		}
 	}
 

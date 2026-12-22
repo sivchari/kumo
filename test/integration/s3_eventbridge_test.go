@@ -134,7 +134,7 @@ func TestS3_EventBridgeNotification(t *testing.T) {
 	// 4. Create EventBridge rule matching S3 Object Created events for this bucket.
 	_, err = ebClient.PutRule(ctx, &eventbridge.PutRuleInput{
 		Name:         aws.String("s3-notif-rule"),
-		EventPattern: aws.String(`{"source": ["aws.s3"], "detail-type": ["Object Created"], "detail": {"bucket": {"name": ["` + bucketName + `"]}}}`),
+		EventPattern: aws.String(`{"source": ["aws.s3"], "detail-type": ["Object Created"], "resources": ["arn:aws:s3:::` + bucketName + `"], "detail": {"bucket": {"name": ["` + bucketName + `"]}}}`),
 		State:        ebtypes.RuleStateEnabled,
 	})
 	if err != nil {
