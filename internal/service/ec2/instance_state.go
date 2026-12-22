@@ -68,13 +68,24 @@ func (m *MemoryStorage) releaseAutoPublicIPLocked(inst *Instance) {
 	inst.PublicIPAddress = ""
 }
 
+// releaseStaleAddressesLocked gives up the public IPv4 addresses that state
+// persisted by older versions left on stopped and terminated instances. An
+// Elastic IP address stays on a stopped one. The caller must hold the lock.
+func (m *MemoryStorage) releaseStaleAddressesLocked() {
+	for _, inst := range m.Instances {
+		switch inst.State.Code {
+		case InstanceStateStopped:
+			m.releaseAutoPublicIPLocked(inst)
+		case InstanceStateTerminated:
+			inst.PublicIPAddress = ""
+		}
+	}
+}
+
 // renewAutoPublicIPLocked assigns the instance a new public IPv4 address if EC2
 // assigns it one and no Elastic IP address takes its place. The caller must
 // hold the lock.
 func (m *MemoryStorage) renewAutoPublicIPLocked(inst *Instance) {
-	// A state stored before stopping released the address still holds the old one.
-	m.releaseAutoPublicIPLocked(inst)
-
 	if inst.AutoAssignPublicIP && !m.holdsElasticIPLocked(inst.InstanceID) {
 		inst.PublicIPAddress = m.newPublicIPLocked()
 	}

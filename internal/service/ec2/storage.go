@@ -281,6 +281,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.Volumes = nonNilMap(m.Volumes)
 	m.Snapshots = nonNilMap(m.Snapshots)
 
+	m.releaseStaleAddressesLocked()
 	m.ensureRuleIDsLocked()
 
 	return nil
