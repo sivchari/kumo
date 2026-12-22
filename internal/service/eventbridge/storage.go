@@ -865,39 +865,35 @@ func buildTargetInput(body []byte, target *Target) []byte {
 		if resolved := resolveInputPath(body, target.InputPath); resolved != nil {
 			return resolved
 		}
+
+		// With InputPath only the part it selects is passed on, so a path that
+		// selects nothing must not pass the whole event. AWS does not document
+		// what it sends then; the empty match list is what LocalStack sends.
+		return []byte("[]")
 	}
 
 	return body
 }
 
-// resolveInputPath extracts a sub-field from payload using a simple JSONPath expression.
-// Supports paths like "$.detail", "$.detail.payload", "$.source".
+// resolveInputPath extracts the part of payload that inputPath selects, such as
+// $.detail.ids[0]. It returns nil when the path selects nothing.
 func resolveInputPath(payload []byte, inputPath string) []byte {
 	path := strings.TrimPrefix(inputPath, "$.")
 	if path == "" || path == "$" {
 		return payload
 	}
 
-	parts := strings.Split(path, ".")
-
-	var current any
-	if err := json.Unmarshal(payload, &current); err != nil {
+	var event map[string]any
+	if err := json.Unmarshal(payload, &event); err != nil {
 		return nil
 	}
 
-	for _, part := range parts {
-		obj, ok := current.(map[string]any)
-		if !ok {
-			return nil
-		}
-
-		current, ok = obj[part]
-		if !ok {
-			return nil
-		}
+	value, ok := lookupJSONPath(event, inputPath)
+	if !ok {
+		return nil
 	}
 
-	result, err := json.Marshal(current)
+	result, err := json.Marshal(value)
 	if err != nil {
 		return nil
 	}
@@ -949,25 +945,31 @@ func applyInputTransformer(payload []byte, transformer *InputTransformer) []byte
 // extractJSONPath extracts a value from a nested map using a simple JSONPath expression.
 // Supports paths like "$.detail.marker", "$.source".
 func extractJSONPath(obj map[string]any, path string) any {
+	value, _ := lookupJSONPath(obj, path)
+
+	return value
+}
+
+// lookupJSONPath is extractJSONPath that also reports whether the path exists,
+// which tells a missing member from a null one.
+func lookupJSONPath(obj map[string]any, path string) (any, bool) {
 	path = strings.TrimPrefix(path, "$.")
 	if path == "" || path == "$" {
-		return obj
+		return obj, true
 	}
-
-	parts := strings.Split(path, ".")
 
 	var current any = obj
 
-	for _, part := range parts {
+	for _, part := range strings.Split(path, ".") {
 		next, ok := jsonMember(current, part)
 		if !ok {
-			return nil
+			return nil, false
 		}
 
 		current = next
 	}
 
-	return current
+	return current, true
 }
 
 // jsonMember follows one dot-separated part of a JSON path, a key optionally
