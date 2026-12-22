@@ -370,18 +370,15 @@ func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString str
 
 // afterCurrentChange re-bases the automatic rotation schedule when the
 // AWSCURRENT version changed, since AWS counts a manual update as a rotation
-// for AutomaticallyAfterDays.
+// when it calculates the next rotation date.
 func (m *MemoryStorage) afterCurrentChange(secret *Secret, currentBefore string) {
-	if secret.currentVersionID() == currentBefore {
+	if !secret.RotationEnabled || secret.currentVersionID() == currentBefore {
 		return
 	}
 
-	if !secret.RotationEnabled || secret.RotationRules == nil || secret.RotationRules.AutomaticallyAfterDays <= 0 {
-		return
+	if next := nextRotation(secret.RotationRules, m.now()); next != nil {
+		secret.NextRotationDate = next
 	}
-
-	next := m.now().AddDate(0, 0, int(secret.RotationRules.AutomaticallyAfterDays))
-	secret.NextRotationDate = &next
 }
 
 // DeleteSecret marks a secret for deletion, or removes it immediately when
