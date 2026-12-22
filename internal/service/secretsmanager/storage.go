@@ -1,7 +1,6 @@
 package secretsmanager
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -185,7 +184,38 @@ func errScheduledForDeletion() *SecretError {
 	return newError(errInvalidRequest, "%s", msgSecretScheduledForDeletion)
 }
 
+// errVersionImmutable returns the error for a ClientRequestToken that names a
+// version holding a different value.
+func errVersionImmutable(token string) *SecretError {
+	return newError(errResourceExists,
+		"You can't modify an existing secret version. The version %s already exists with a different secret value.", token)
+}
+
+// recreateSecret answers a CreateSecret for a name that is taken: only a retry
+// naming a version that already holds the requested value succeeds.
+func recreateSecret(existing *Secret, req *CreateSecretRequest) (*Secret, error) {
+	if existing.DeletedDate != nil {
+		return nil, newError(errInvalidRequest,
+			"You can't create this secret because a secret with this name is already scheduled for deletion.")
+	}
+
+	version := existing.VersionIDs[req.ClientRequestToken]
+	if version == nil || (req.SecretString == "" && len(req.SecretBinary) == 0) {
+		return nil, newError(errResourceExists,
+			"The operation failed because the secret %s already exists.", req.Name)
+	}
+
+	if !version.sameValue(req.SecretString, req.SecretBinary) {
+		return nil, errVersionImmutable(req.ClientRequestToken)
+	}
+
+	return existing.clone(), nil
+}
+
 // CreateSecret creates a new secret.
+//
+// A repeated call whose ClientRequestToken already names a version of the
+// secret with the same value succeeds without change, so retries are safe.
 func (m *MemoryStorage) CreateSecret(_ context.Context, req *CreateSecretRequest) (*Secret, error) {
 	if err := validateTags(req.Tags); err != nil {
 		return nil, err
@@ -196,13 +226,7 @@ func (m *MemoryStorage) CreateSecret(_ context.Context, req *CreateSecretRequest
 
 	if existing, exists := m.Secrets[req.Name]; exists {
 		if !m.expired(existing) {
-			if existing.DeletedDate != nil {
-				return nil, newError(errInvalidRequest,
-					"You can't create this secret because a secret with this name is already scheduled for deletion.")
-			}
-
-			return nil, newError(errResourceExists,
-				"The operation failed because the secret %s already exists.", req.Name)
+			return recreateSecret(existing, req)
 		}
 
 		delete(m.Policies, req.Name)
@@ -308,12 +332,11 @@ func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString str
 
 	version, exists := secret.VersionIDs[token]
 	if exists && version.hasValue() {
-		if version.SecretString == secretString && bytes.Equal(version.SecretBinary, secretBinary) {
+		if version.sameValue(secretString, secretBinary) {
 			return version, nil
 		}
 
-		return nil, newError(errResourceExists,
-			"You can't modify an existing secret version. The version %s already exists with a different secret value.", token)
+		return nil, errVersionImmutable(token)
 	}
 
 	now := m.now()

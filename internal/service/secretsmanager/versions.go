@@ -1,6 +1,7 @@
 package secretsmanager
 
 import (
+	"bytes"
 	"maps"
 	"slices"
 	"time"
@@ -17,6 +18,11 @@ const (
 // cannot be empty in AWS, so an empty version is a rotation placeholder.
 func (v *SecretVersion) hasValue() bool {
 	return v.SecretString != "" || len(v.SecretBinary) > 0
+}
+
+// sameValue reports whether the version holds exactly this value.
+func (v *SecretVersion) sameValue(secretString string, secretBinary []byte) bool {
+	return v.SecretString == secretString && bytes.Equal(v.SecretBinary, secretBinary)
 }
 
 // clone returns a copy of the version whose staging labels are sorted.
