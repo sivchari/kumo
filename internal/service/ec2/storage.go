@@ -408,7 +408,8 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 	return reservations, nil
 }
 
-// StartInstances starts stopped EC2 instances. Starting a running instance
+// StartInstances starts stopped EC2 instances, assigning a new public IPv4
+// address to those configured to receive one. Starting a running instance
 // changes nothing; a stopping or terminated one is refused.
 func (m *MemoryStorage) StartInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
@@ -427,9 +428,14 @@ func (m *MemoryStorage) StartInstances(_ context.Context, instanceIDs []string) 
 	var changes []InstanceStateChange
 
 	for _, inst := range instances {
-		changes = append(changes, changeState(inst,
+		change := changeState(inst,
 			InstanceState{Code: InstanceStatePending, Name: InstanceStateNamePending},
-			InstanceState{Code: InstanceStateRunning, Name: InstanceStateNameRunning}))
+			InstanceState{Code: InstanceStateRunning, Name: InstanceStateNameRunning})
+		if change.PreviousState.Code == InstanceStateStopped {
+			m.renewAutoPublicIPLocked(inst)
+		}
+
+		changes = append(changes, change)
 	}
 
 	m.saveLocked()
@@ -437,8 +443,9 @@ func (m *MemoryStorage) StartInstances(_ context.Context, instanceIDs []string) 
 	return changes, nil
 }
 
-// StopInstances stops running EC2 instances. Stopping a stopped instance
-// changes nothing; a terminated one is refused.
+// StopInstances stops running EC2 instances, releasing the public IPv4
+// addresses EC2 assigned them. Stopping a stopped instance changes nothing; a
+// terminated one is refused.
 func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -461,9 +468,14 @@ func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) (
 	var changes []InstanceStateChange
 
 	for _, inst := range instances {
-		changes = append(changes, changeState(inst,
+		change := changeState(inst,
 			InstanceState{Code: InstanceStateStopping, Name: InstanceStateNameStopping},
-			InstanceState{Code: InstanceStateStopped, Name: InstanceStateNameStopped}))
+			InstanceState{Code: InstanceStateStopped, Name: InstanceStateNameStopped})
+		if change.PreviousState != change.CurrentState {
+			m.releaseAutoPublicIPLocked(inst)
+		}
+
+		changes = append(changes, change)
 	}
 
 	m.saveLocked()
