@@ -160,14 +160,15 @@ func chainOf(a *authority, issued *issuedCert) string {
 	return a.Certificate + a.Chain
 }
 
-// checkIssuable reports whether a may sign now. A CA that has not had its
-// certificate imported can only certify its own root key.
+// checkIssuable reports whether a may sign now. A CA that is not yet active,
+// or whose certificate has expired, can only certify its own root key.
 func checkIssuable(a *authority, tpl *certTemplate, selfIssued bool) error {
 	if tpl.root && a.CA.Type != caTypeRoot {
 		return newError(errInvalidArgs, "A root CA certificate template can only be used by a root CA")
 	}
 
-	if a.CA.Status == statusActive || (a.CA.Status == statusPendingCertificate && selfIssued) {
+	awaitsCertificate := a.CA.Status == statusPendingCertificate || a.CA.Status == statusExpired
+	if a.CA.Status == statusActive || (awaitsCertificate && selfIssued) {
 		return nil
 	}
 

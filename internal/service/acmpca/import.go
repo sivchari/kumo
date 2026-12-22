@@ -78,7 +78,12 @@ func (s *MemoryStorage) installCertificate(in *ImportCertificateAuthorityCertifi
 	a.CA.NotAfter = timestampOf(imported.cert.NotAfter)
 
 	if a.CA.Status == statusPendingCertificate || a.CA.Status == statusExpired {
-		a.setStatus(statusActive, now.UTC().Truncate(time.Second))
+		status := statusActive
+		if a.CA.Status == statusExpired && a.DisabledBeforeExpiry {
+			status = statusDisabled
+		}
+
+		a.setStatus(status, now.UTC().Truncate(time.Second))
 	}
 
 	s.saveLocked()

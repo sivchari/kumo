@@ -136,6 +136,72 @@ func TestIssueCertificate_EndsWithIssuer(t *testing.T) {
 	}
 }
 
+// expiredRoot returns a storage holding a ROOT CA whose certificate has
+// expired, after prepare changed the still valid CA.
+func expiredRoot(t *testing.T, prepare func(s *MemoryStorage, arn string)) (*MemoryStorage, string) {
+	t.Helper()
+
+	s := NewMemoryStorage()
+	start := time.Now()
+	clock := start
+	s.now = func() time.Time { return clock }
+
+	arn := activeRoot(t, s, days(1))
+	prepare(s, arn)
+
+	clock = start.AddDate(0, 0, 2)
+
+	if status := describeCA(t, s, arn).Status; status != statusExpired {
+		t.Fatalf("status = %s, want %s", status, statusExpired)
+	}
+
+	return s, arn
+}
+
+// disable disables the CA of arn.
+func disable(t *testing.T, s *MemoryStorage, arn string) {
+	t.Helper()
+
+	if _, err := s.UpdateCertificateAuthority(context.Background(), &UpdateCertificateAuthorityInput{
+		CertificateAuthorityArn: arn,
+		Status:                  statusDisabled,
+	}); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+}
+
+func TestIssueCertificate_RenewExpiredRoot(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		disabled bool
+		want     string
+	}{
+		{name: "active before it expired", want: statusActive},
+		{name: "disabled before it expired", disabled: true, want: statusDisabled},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s, arn := expiredRoot(t, func(s *MemoryStorage, arn string) {
+				if tt.disabled {
+					disable(t, s, arn)
+				}
+			})
+
+			requireCode(t, issueFrom(t, s, arn, "EndEntityCertificate", days(1)), errInvalidState)
+			importIssued(t, s, arn, issueRoot(t, s, arn, csrOf(t, s, arn), days(30)))
+
+			if status := describeCA(t, s, arn).Status; status != tt.want {
+				t.Errorf("status after the renewal = %s, want %s", status, tt.want)
+			}
+		})
+	}
+}
+
 func TestMemoryStorage_FarFutureCertificate(t *testing.T) {
 	t.Parallel()
 
