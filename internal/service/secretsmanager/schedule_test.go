@@ -153,6 +153,48 @@ func TestNextRotation_NoSchedule(t *testing.T) {
 	}
 }
 
+func TestPutSecretValue_RebasesNextRotation(t *testing.T) {
+	t.Parallel()
+
+	// A manual update counts as a rotation, whatever defines the schedule.
+	tests := []struct {
+		name  string
+		rules *RotationRules
+		want  time.Time
+	}{
+		{name: "days", rules: &RotationRules{AutomaticallyAfterDays: 10}, want: time.Date(2026, time.January, 19, 10, 30, 0, 0, time.UTC)},
+		{name: "rate", rules: &RotationRules{ScheduleExpression: "rate(10 days)"}, want: time.Date(2026, time.January, 19, 0, 0, 0, 0, time.UTC)},
+		{name: "cron keeps its calendar", rules: &RotationRules{ScheduleExpression: "cron(0 0 1 * ? *)"}, want: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2026, time.January, 4, 10, 30, 0, 0, time.UTC)
+			store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
+			newTestSecret(t, store)
+
+			if _, err := store.RotateSecret(t.Context(), &RotateSecretRequest{
+				SecretID: testName, RotationLambdaARN: lambdaARN, RotationRules: tt.rules, RotateImmediately: new(bool),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			now = now.AddDate(0, 0, 5)
+
+			secret, _, err := store.PutSecretValue(t.Context(), testName, tokenV2, "two", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if secret.NextRotationDate == nil || !secret.NextRotationDate.Equal(tt.want) {
+				t.Errorf("NextRotationDate = %v, want %v", secret.NextRotationDate, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidateRotationRules(t *testing.T) {
 	t.Parallel()
 
