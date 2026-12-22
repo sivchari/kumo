@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	// maxStagesPerVersion is the number of staging labels one version can carry.
-	maxStagesPerVersion = 20
+	// maxStageLabels is the number of staging labels the versions of one secret
+	// can carry between them.
+	maxStageLabels = 20
 	// maxStageLength is the longest staging label.
 	maxStageLength = 256
 )
@@ -197,12 +198,14 @@ func (s *Secret) attachStage(versionID, stage string) error {
 		return nil
 	}
 
-	if len(target.VersionStages) >= maxStagesPerVersion {
+	previousHolder := s.versionWithStage(stage)
+
+	// Checked before anything moves, so that a refused call changes nothing.
+	if added := s.labelsAdded(stage, previousHolder); added > 0 && s.labelCount()+added > maxStageLabels {
 		return newError(errLimitExceeded,
-			"The request failed because a secret version can have at most %d staging labels.", maxStagesPerVersion)
+			"The request failed because a secret can have at most %d staging labels across its versions.", maxStageLabels)
 	}
 
-	previousHolder := s.versionWithStage(stage)
 	if previousHolder != nil {
 		previousHolder.VersionStages = slices.DeleteFunc(previousHolder.VersionStages, func(l string) bool { return l == stage })
 	}
@@ -214,6 +217,31 @@ func (s *Secret) attachStage(versionID, stage string) error {
 	}
 
 	return nil
+}
+
+// labelCount returns the number of staging labels across all versions.
+func (s *Secret) labelCount() int {
+	count := 0
+	for _, v := range s.VersionIDs {
+		count += len(v.VersionStages)
+	}
+
+	return count
+}
+
+// labelsAdded returns by how many labels attaching stage would grow the secret:
+// moving a label adds none, except that moving AWSCURRENT may create
+// AWSPREVIOUS.
+func (s *Secret) labelsAdded(stage string, holder *SecretVersion) int {
+	if holder == nil {
+		return 1
+	}
+
+	if stage == stageCurrent && s.versionWithStage(stagePrevious) == nil {
+		return 1
+	}
+
+	return 0
 }
 
 // cloneTime returns a copy of an optional time.

@@ -2,6 +2,7 @@ package secretsmanager
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"testing"
@@ -254,6 +255,62 @@ func TestDeleteSecret_ForceDeleteMissingSucceeds(t *testing.T) {
 
 	if _, err := store.DeleteSecret(t.Context(), "never-created", 0, false); err == nil {
 		t.Error("scheduled delete of a missing secret succeeded, want ResourceNotFoundException")
+	}
+}
+
+// labels returns count distinct custom staging labels.
+func labels(prefix string, count int) []string {
+	out := make([]string, count)
+	for i := range out {
+		out[i] = fmt.Sprintf("%s-%d", prefix, i)
+	}
+
+	return out
+}
+
+func TestStageLabelQuota(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("")
+	newTestSecret(t, store)
+
+	// AWSCURRENT plus 19 custom labels fill the secret's quota.
+	if _, _, err := store.PutSecretValue(t.Context(), testName, tokenV2, "two", nil, labels("a", maxStageLabels-1)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Moving AWSCURRENT would add AWSPREVIOUS, a 21st label.
+	_, err := store.UpdateSecretVersionStage(t.Context(), &UpdateSecretVersionStageRequest{
+		SecretID: testName, VersionStage: stageCurrent, MoveToVersionID: tokenV2, RemoveFromVersionID: tokenV1,
+	})
+	assertSecretError(t, err, errLimitExceeded)
+
+	// A refused put leaves nothing behind, even when its first labels fit.
+	_, _, err = store.PutSecretValue(t.Context(), testName, tokenV3, "three", nil, []string{"a-0", "one-too-many"})
+	assertSecretError(t, err, errLimitExceeded)
+
+	got, err := store.DescribeSecret(t.Context(), testName)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.VersionIDs) != 2 || got.currentVersionID() != tokenV1 || len(got.VersionIDs[tokenV2].VersionStages) != maxStageLabels-1 {
+		t.Errorf("stages = %v, want them untouched by the refused calls", stagesByVersion(got))
+	}
+
+	// Moving an existing label does not grow the count.
+	if _, _, err := store.PutSecretValue(t.Context(), testName, tokenV3, "three", nil, []string{"a-0"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// assertSecretError checks that err carries the error code.
+func assertSecretError(t *testing.T, err error, code string) {
+	t.Helper()
+
+	var sErr *SecretError
+	if !errors.As(err, &sErr) || sErr.Code != code {
+		t.Fatalf("err = %v, want code %s", err, code)
 	}
 }
 

@@ -352,6 +352,8 @@ func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString str
 
 	now := m.now()
 	currentBefore := secret.currentVersionID()
+	// Restored when a label is refused, so that no half-written version stays.
+	before := secret.clone().VersionIDs
 
 	if !exists {
 		version = &SecretVersion{VersionID: token, CreatedDate: now}
@@ -368,6 +370,8 @@ func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString str
 
 	for _, stage := range stages {
 		if err := secret.attachStage(token, stage); err != nil {
+			secret.VersionIDs = before
+
 			return nil, err
 		}
 	}
