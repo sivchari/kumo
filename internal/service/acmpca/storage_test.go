@@ -33,21 +33,24 @@ func newRootCertificate(t *testing.T, s *MemoryStorage) (arn, certificateARN str
 		t.Fatalf("get CSR: %v", err)
 	}
 
-	return arn, issueRoot(t, s, arn, []byte(csr.Csr))
+	return arn, issueRoot(t, s, arn, []byte(csr.Csr), days(30))
+}
+
+// days returns a validity of n days.
+func days(n int64) *Validity {
+	return &Validity{Type: validityDays, Value: &n}
 }
 
 // issueRoot issues a root certificate for csr from the CA of arn.
-func issueRoot(t *testing.T, s *MemoryStorage, arn string, csr []byte) string {
+func issueRoot(t *testing.T, s *MemoryStorage, arn string, csr []byte, validity *Validity) string {
 	t.Helper()
-
-	days := int64(30)
 
 	issued, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
 		CertificateAuthorityArn: arn,
 		Csr:                     csr,
 		SigningAlgorithm:        "SHA256WITHECDSA",
 		TemplateArn:             "arn:aws:acm-pca:::template/RootCACertificate/V1",
-		Validity:                &Validity{Type: validityDays, Value: &days},
+		Validity:                validity,
 	})
 	if err != nil {
 		t.Fatalf("issue: %v", err)
@@ -93,7 +96,7 @@ func TestMemoryStorage_Persistence(t *testing.T) {
 	}
 
 	// Signing again needs the private key to have been restored.
-	issueRoot(t, after, arn, []byte(csr.Csr))
+	issueRoot(t, after, arn, []byte(csr.Csr), days(30))
 }
 
 func TestMemoryStorage_SnapshotPermissions(t *testing.T) {
