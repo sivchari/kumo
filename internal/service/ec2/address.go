@@ -257,8 +257,9 @@ func (a *Address) heldBy(t associationTarget) bool {
 
 // bindAddressLocked associates the address with the target under a new
 // association ID. An instance or interface holds one Elastic IP address at a
-// time, so the address it held before is disassociated and stays allocated.
-// The caller must hold the lock.
+// time, so the address it held before is disassociated and stays allocated. An
+// instance also gives up the public IP address EC2 assigned it. The caller must
+// hold the lock.
 func (m *MemoryStorage) bindAddressLocked(addr *Address, target associationTarget) {
 	m.detachAddressLocked(addr)
 
@@ -268,13 +269,20 @@ func (m *MemoryStorage) bindAddressLocked(addr *Address, target associationTarge
 		}
 	}
 
+	inst, toInstance := m.Instances[target.instanceID]
+	if toInstance {
+		// Released before the binding, while the address it holds still reads
+		// as the one EC2 assigned.
+		m.releaseAutoPublicIPLocked(inst)
+	}
+
 	addr.AssociationID = newResourceID(associationIDPrefix)
 	addr.InstanceID = target.instanceID
 	addr.NetworkInterfaceID = target.networkInterfaceID
 	addr.NetworkInterfaceOwnerID = target.ownerID
 	addr.PrivateIPAddress = target.privateIP
 
-	if inst, ok := m.Instances[target.instanceID]; ok {
+	if toInstance {
 		inst.PublicIPAddress = addr.PublicIP
 	}
 }
@@ -361,9 +369,11 @@ func checkPrivateIP(requested, held, resourceID string) error {
 }
 
 // detachAddressLocked clears the association of an address and the public IP
-// the instance reported for it. The caller must hold the lock.
+// the instance reported for it. A running instance that EC2 assigns a public IP
+// address gets a new one. The caller must hold the lock.
 func (m *MemoryStorage) detachAddressLocked(addr *Address) {
-	if inst, ok := m.Instances[addr.InstanceID]; ok && inst.PublicIPAddress == addr.PublicIP {
+	inst, held := m.Instances[addr.InstanceID]
+	if held && inst.PublicIPAddress == addr.PublicIP {
 		inst.PublicIPAddress = ""
 	}
 
@@ -372,6 +382,11 @@ func (m *MemoryStorage) detachAddressLocked(addr *Address) {
 	addr.NetworkInterfaceID = ""
 	addr.NetworkInterfaceOwnerID = ""
 	addr.PrivateIPAddress = ""
+
+	// A stopped instance gets its address when it starts.
+	if held && inst.State.Code == InstanceStateRunning {
+		m.renewAutoPublicIPLocked(inst)
+	}
 }
 
 // DisassociateAddress removes the association an association ID names (or,
