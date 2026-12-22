@@ -98,8 +98,10 @@ func putManyEvents(t *testing.T, s *MemoryStorage, source string, n int) {
 		entries[i] = PutEventsRequestEntry{Source: source, DetailType: testDetailTypeOrder, Detail: `{}`}
 	}
 
-	if _, err := s.PutEvents(context.Background(), entries); err != nil {
-		t.Fatalf("PutEvents: %v", err)
+	for batch := range slices.Chunk(entries, maxEntries) {
+		if _, err := s.PutEvents(context.Background(), batch); err != nil {
+			t.Fatalf("PutEvents: %v", err)
+		}
 	}
 }
 
