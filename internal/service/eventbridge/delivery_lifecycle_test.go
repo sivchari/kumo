@@ -1,0 +1,154 @@
+package eventbridge
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func TestDelivery_StopsWhenConfigurationIsRemoved(t *testing.T) {
+	t.Parallel()
+
+	const name = "removal"
+
+	ctx := context.Background()
+	tests := []struct {
+		remove func(s *MemoryStorage) error
+		name   string
+	}{
+		{name: "RemoveTargets", remove: func(s *MemoryStorage) error {
+			_, err := s.RemoveTargets(ctx, name, name, []string{testTargetID1}, false)
+
+			return err
+		}},
+		{name: "DeleteRule", remove: func(s *MemoryStorage) error { return s.DeleteRule(ctx, name, name, false) }},
+		{name: "DeleteEventBus", remove: func(s *MemoryStorage) error { return s.DeleteEventBus(ctx, name) }},
+		{name: "DeleteApiDestination", remove: func(s *MemoryStorage) error { return s.DeleteAPIDestination(ctx, name) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage()
+				s.logger = slog.New(slog.DiscardHandler)
+				log := &sendLog{status: http.StatusInternalServerError}
+				s.httpClient = log.client()
+
+				putBusDestinationRule(t, s, name, "http://endpoint.test/"+name)
+
+				entry := PutEventsRequestEntry{EventBusName: name, Source: name, DetailType: testDetailTypeOrder, Detail: `{}`}
+				if _, err := s.PutEvents(ctx, []PutEventsRequestEntry{entry}); err != nil {
+					t.Fatalf("PutEvents: %v", err)
+				}
+
+				time.Sleep(time.Second)
+				synctest.Wait()
+
+				if err := tt.remove(s); err != nil {
+					t.Fatalf("%s: %v", tt.name, err)
+				}
+
+				before := len(log.times("/" + name))
+				if before < 2 {
+					t.Fatalf("requests before removal = %d, want retries", before)
+				}
+
+				// Returns once the delivery has given up.
+				s.deliveries.Wait()
+
+				if after := len(log.times("/" + name)); after != before {
+					t.Errorf("requests after removal = %d, want none", after-before)
+				}
+			})
+		})
+	}
+}
+
+// putBusDestinationRule creates an event bus, an API destination for endpoint
+// and a rule between them, all called name.
+func putBusDestinationRule(t *testing.T, s *MemoryStorage, name, endpoint string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	if _, err := s.CreateEventBus(ctx, &CreateEventBusRequest{Name: name}); err != nil {
+		t.Fatalf("CreateEventBus: %v", err)
+	}
+
+	dest, err := s.CreateAPIDestination(ctx, &CreateAPIDestinationRequest{Name: name, InvocationEndpoint: endpoint})
+	if err != nil {
+		t.Fatalf("CreateAPIDestination: %v", err)
+	}
+
+	pattern := `{"source":["` + name + `"]}`
+	if _, err := s.PutRule(ctx, &PutRuleRequest{Name: name, EventBusName: name, EventPattern: pattern}); err != nil {
+		t.Fatalf("PutRule: %v", err)
+	}
+
+	if _, err := s.PutTargets(ctx, name, name, []TargetInput{{ID: testTargetID1, Arn: dest.Arn}}); err != nil {
+		t.Fatalf("PutTargets: %v", err)
+	}
+}
+
+// stubbornPublisher publishes only when its gate opens, whatever happens to
+// the context.
+type stubbornPublisher struct {
+	gate chan struct{}
+}
+
+func (p *stubbornPublisher) Publish(context.Context, string, string) error {
+	<-p.gate
+
+	return nil
+}
+
+func TestClose_WaitsForDeliveries(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// releaseAfter is when the delivery in progress returns.
+		releaseAfter time.Duration
+		want         time.Duration
+	}{
+		{name: "until they return", releaseAfter: time.Second, want: time.Second},
+		{name: "within a bound", releaseAfter: time.Hour, want: closeTimeout},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage()
+				s.logger = slog.New(slog.DiscardHandler)
+
+				publisher := &stubbornPublisher{gate: make(chan struct{})}
+				s.SetSNSPublisher(publisher)
+
+				putThrottleRule(t, s, "close", nil, testSNSTopicARN)
+				putManyEvents(t, s, "close", 1)
+				synctest.Wait()
+
+				time.AfterFunc(tt.releaseAfter, func() { close(publisher.gate) })
+
+				start := time.Now()
+
+				if err := s.Close(); err != nil {
+					t.Fatalf("Close: %v", err)
+				}
+
+				if waited := time.Since(start); waited != tt.want {
+					t.Errorf("Close took %s, want %s", waited, tt.want)
+				}
+
+				s.deliveries.Wait()
+			})
+		})
+	}
+}

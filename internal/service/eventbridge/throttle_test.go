@@ -240,7 +240,7 @@ func TestThrottle_RateWaitHoldsNoSharedSlot(t *testing.T) {
 		for i := range maxConcurrentAttempts / maxConcurrentAttemptsPerTarget * 2 {
 			for range maxConcurrentAttemptsPerTarget {
 				go func() {
-					if release, ok := limits.acquire(ctx, fmt.Sprintf("paced-%d", i), 1); ok {
+					if release, err := limits.acquire(ctx, fmt.Sprintf("paced-%d", i), 1, nil); err == nil {
 						release()
 					}
 				}()
@@ -251,9 +251,9 @@ func TestThrottle_RateWaitHoldsNoSharedSlot(t *testing.T) {
 
 		start := time.Now()
 
-		release, ok := limits.acquire(ctx, "unlimited", 0)
-		if !ok {
-			t.Fatal("acquire failed")
+		release, err := limits.acquire(ctx, "unlimited", 0, nil)
+		if err != nil {
+			t.Fatalf("acquire: %v", err)
 		}
 
 		release()

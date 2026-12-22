@@ -129,6 +129,8 @@ type MemoryStorage struct {
 	// of outliving the server.
 	deliveryCtx    context.Context //nolint:containedctx // intentional: scopes background goroutines to storage lifetime
 	deliveryCancel context.CancelFunc
+	// deliveries counts the delivery goroutines still running.
+	deliveries sync.WaitGroup
 	// snsPublisher and stateMachineStarter are the in-process hops to the
 	// SNS and Step Functions services, installed by the server wiring layer.
 	snsPublisher        SNSPublisher
@@ -246,10 +248,11 @@ func (s *MemoryStorage) saveLocked() {
 	storage.ScheduleSave(s.dataDir, "eventbridge", s.MarshalJSON)
 }
 
-// Close saves the storage state to disk if persistence is enabled.
+// Close stops the deliveries in progress and saves the storage state to disk if
+// persistence is enabled.
 func (s *MemoryStorage) Close() error {
 	if s.deliveryCancel != nil {
-		s.deliveryCancel()
+		s.stopDeliveries()
 	}
 
 	if s.dataDir == "" {
@@ -700,10 +703,7 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 				Time:         eventTime,
 			})
 
-			if send := s.targetSender(target, event); send != nil {
-				dest := s.resolveAPIDestination(target.Arn)
-				go s.deliver(&delivery{ruleARN: rule.Arn, target: target, event: event, dest: dest, send: send})
-			}
+			s.startDelivery(eventBusName, rule, target, event)
 		}
 
 		s.trimDeliveredEventsLocked()
