@@ -8,6 +8,9 @@ import (
 	"testing"
 )
 
+// testSigningAlgorithm signs with the P-256 keys the tests use.
+const testSigningAlgorithm = "SHA256WITHECDSA"
+
 // newRootCertificate creates a ROOT CA in s and self-signs its certificate.
 func newRootCertificate(t *testing.T, s *MemoryStorage) (arn, certificateARN string) {
 	t.Helper()
@@ -18,7 +21,7 @@ func newRootCertificate(t *testing.T, s *MemoryStorage) (arn, certificateARN str
 		CertificateAuthorityType: "ROOT",
 		CertificateAuthorityConfiguration: &CertificateAuthorityConfiguration{
 			KeyAlgorithm:     "EC_prime256v1",
-			SigningAlgorithm: "SHA256WITHECDSA",
+			SigningAlgorithm: testSigningAlgorithm,
 			Subject:          &ASN1Subject{CommonName: "persisted root"},
 		},
 	})
@@ -48,7 +51,7 @@ func issueRoot(t *testing.T, s *MemoryStorage, arn string, csr []byte, validity 
 	issued, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
 		CertificateAuthorityArn: arn,
 		Csr:                     csr,
-		SigningAlgorithm:        "SHA256WITHECDSA",
+		SigningAlgorithm:        testSigningAlgorithm,
 		TemplateArn:             "arn:aws:acm-pca:::template/RootCACertificate/V1",
 		Validity:                validity,
 	})

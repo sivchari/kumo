@@ -2,6 +2,12 @@ package acmpca
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -49,16 +55,94 @@ func csrOf(t *testing.T, s *MemoryStorage, arn string) []byte {
 	return []byte(out.Csr)
 }
 
+// endDate returns a validity ending at t.
+func endDate(t time.Time) *Validity {
+	value, _ := strconv.ParseInt(t.UTC().Format(endDateGeneralizedLayout), 10, 64)
+
+	return &Validity{Type: validityEndDate, Value: &value}
+}
+
+// activeRoot creates a ROOT CA with an imported certificate of the given
+// validity.
+func activeRoot(t *testing.T, s *MemoryStorage, validity *Validity) string {
+	t.Helper()
+
+	arn, _ := newRootCertificate(t, s)
+	importIssued(t, s, arn, issueRoot(t, s, arn, csrOf(t, s, arn), validity))
+
+	return arn
+}
+
+// newCSR returns a CSR for a new key.
+func newCSR(t *testing.T, commonName string) []byte {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+
+	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{Subject: pkix.Name{CommonName: commonName}}, key)
+	if err != nil {
+		t.Fatalf("create CSR: %v", err)
+	}
+
+	return []byte(encodePEM("CERTIFICATE REQUEST", der))
+}
+
+// issueFrom issues a certificate for a new key from the CA of arn.
+func issueFrom(t *testing.T, s *MemoryStorage, arn, template string, validity *Validity) error {
+	t.Helper()
+
+	_, err := s.IssueCertificate(context.Background(), &IssueCertificateInput{
+		CertificateAuthorityArn: arn,
+		Csr:                     newCSR(t, "child"),
+		SigningAlgorithm:        testSigningAlgorithm,
+		TemplateArn:             "arn:aws:acm-pca:::template/" + template + "/V1",
+		Validity:                validity,
+	})
+
+	return err
+}
+
+func TestIssueCertificate_EndsWithIssuer(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	end := time.Now().UTC().AddDate(1, 0, 0).Truncate(time.Second)
+	arn := activeRoot(t, s, endDate(end))
+
+	tests := []struct {
+		name     string
+		template string
+		end      time.Time
+		wantErr  bool
+	}{
+		{name: "end entity ending with the issuer", template: "EndEntityCertificate", end: end},
+		{name: "end entity outliving the issuer", template: "EndEntityCertificate", end: end.Add(time.Second), wantErr: true},
+		{name: "CA ending before the issuer", template: "SubordinateCACertificate_PathLen0", end: end.Add(-time.Second)},
+		{name: "CA ending with the issuer", template: "SubordinateCACertificate_PathLen0", end: end, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := issueFrom(t, s, arn, tt.template, endDate(tt.end))
+			if (err != nil) != tt.wantErr {
+				t.Errorf("error = %v, want error %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestMemoryStorage_FarFutureCertificate(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	before := NewMemoryStorage(WithDataDir(dir))
-	arn, _ := newRootCertificate(t, before)
-	endDate := int64(99991231235959)
-	importIssued(t, before, arn, issueRoot(t, before, arn, csrOf(t, before, arn), &Validity{Type: validityEndDate, Value: &endDate}))
-
 	want := time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC)
+	arn := activeRoot(t, before, endDate(want))
 
 	if got := time.Time(*describeCA(t, before, arn).NotAfter); !got.Equal(want) {
 		t.Fatalf("NotAfter = %s", got)
