@@ -96,13 +96,21 @@ func (m *MemoryStorage) holdsElasticIPLocked(instanceID string) bool {
 // termination or stop protection. The error names the termination protection
 // when the request hits both. The caller must hold the lock.
 func (m *MemoryStorage) checkTerminableLocked(instanceIDs []string) error {
-	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPITermination },
+	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return guards(i, i.DisableAPITermination) },
 		"terminated", attrDisableAPITermination); err != nil {
 		return err
 	}
 
-	return m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPIStop },
+	return m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return guards(i, i.DisableAPIStop) },
 		"terminated", attrDisableAPIStop)
+}
+
+// guards reports whether a protection attribute of the instance still refuses
+// its termination. It does not once the instance is terminated, so that
+// terminating it again succeeds: state persisted by older versions can hold a
+// terminated instance with a protection that nothing can clear.
+func guards(inst *Instance, protection bool) bool {
+	return protection && inst.State.Code != InstanceStateTerminated
 }
 
 // protectedZonesLocked returns the availability zones that hold an instance
@@ -111,7 +119,7 @@ func (m *MemoryStorage) protectedZonesLocked(instances []*Instance) map[string]b
 	zones := make(map[string]bool)
 
 	for _, inst := range instances {
-		if inst.DisableAPITermination || inst.DisableAPIStop {
+		if guards(inst, inst.DisableAPITermination || inst.DisableAPIStop) {
 			zones[m.instanceZoneLocked(inst)] = true
 		}
 	}
