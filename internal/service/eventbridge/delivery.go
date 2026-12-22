@@ -84,6 +84,8 @@ type delivery struct {
 	// dest is the API destination the target names, or nil.
 	dest *APIDestination
 	send func() error
+	// check, when set, reports why the event should no longer be sent.
+	check func() error
 }
 
 // limits returns what bounds the attempts of d: the key that its concurrency
@@ -110,8 +112,8 @@ func (s *MemoryStorage) deliver(d *delivery) {
 	key, rate := d.limits()
 
 	for retries := 0; ; retries++ {
-		sent, err := s.attempt(key, rate, d.send)
-		if !sent || err == nil || s.deliveryCtx.Err() != nil {
+		err := s.attempt(key, rate, d.check, d.send)
+		if err == nil || errors.Is(err, errDeliveryAbandoned) || s.deliveryCtx.Err() != nil {
 			return
 		}
 
@@ -135,17 +137,17 @@ func (s *MemoryStorage) deliver(d *delivery) {
 }
 
 // attempt sends once while holding a delivery slot of target, so that waiting
-// for a retry holds none. It reports false when nothing was sent because the
-// storage is closing.
-func (s *MemoryStorage) attempt(target string, rate int32, send func() error) (bool, error) {
-	release, ok := s.throttle.acquire(s.deliveryCtx, target, rate)
-	if !ok {
-		return false, nil
+// for a retry holds none. Nothing is sent when the storage is closing or check
+// rejects the delivery.
+func (s *MemoryStorage) attempt(target string, rate int32, check, send func() error) error {
+	release, err := s.throttle.acquire(s.deliveryCtx, target, rate, check)
+	if err != nil {
+		return err
 	}
 
 	defer release()
 
-	return true, send()
+	return send()
 }
 
 // nextAttempt reports whether a failed delivery is retried and, when retries
@@ -220,7 +222,7 @@ func (s *MemoryStorage) deadLetter(d *delivery, failure *DeliveryError, conditio
 		attributes["EXHAUSTED_RETRY_CONDITION"] = messageAttribute(attributeTypeString, condition)
 	}
 
-	_, err := s.attempt(config.Arn, 0, func() error {
+	err := s.attempt(config.Arn, 0, nil, func() error {
 		return s.sendToSQS(config.Arn, string(d.event), "", attributes)
 	})
 	if err != nil {

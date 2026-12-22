@@ -395,6 +395,89 @@ func TestEventBridge_PutEvents_DeadLetterQueue(t *testing.T) {
 	}
 }
 
+// TestEventBridge_PutEvents_DeletedAPIDestination verifies that retries to an
+// API destination end once it is deleted, with the event dead-lettered.
+func TestEventBridge_PutEvents_DeletedAPIDestination(t *testing.T) {
+	ebClient := newEventBridgeClient(t)
+	sqsClient := newSQSClient(t)
+	ctx := t.Context()
+
+	const (
+		name   = "eb-deleted-destination"
+		source = "test.deleted.destination"
+	)
+
+	called := make(chan struct{}, 1)
+	var calls atomic.Int32
+
+	// Retry-After leaves time to delete the destination before the retry.
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Retry-After", "2")
+		w.WriteHeader(http.StatusTooManyRequests)
+
+		select {
+		case called <- struct{}{}:
+		default:
+		}
+	}))
+	t.Cleanup(endpoint.Close)
+
+	connection, err := ebClient.CreateConnection(ctx, &eventbridge.CreateConnectionInput{
+		Name:              aws.String(name),
+		AuthorizationType: ebtypes.ConnectionAuthorizationTypeApiKey,
+		AuthParameters: &ebtypes.CreateConnectionAuthRequestParameters{
+			ApiKeyAuthParameters: &ebtypes.CreateConnectionApiKeyAuthRequestParameters{
+				ApiKeyName:  aws.String("x-api-key"),
+				ApiKeyValue: aws.String("secret"),
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = ebClient.DeleteConnection(context.Background(), &eventbridge.DeleteConnectionInput{Name: aws.String(name)})
+	})
+
+	destination, err := ebClient.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+		Name:               aws.String(name),
+		ConnectionArn:      connection.ConnectionArn,
+		InvocationEndpoint: aws.String(endpoint.URL),
+		HttpMethod:         ebtypes.ApiDestinationHttpMethodPost,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dlqURL := createEventBridgeQueue(t, sqsClient, name+"-dlq", nil)
+
+	bus := putEventBridgeTargetRule(t, ebClient, name, source, ebtypes.Target{
+		Id:               aws.String("target"),
+		Arn:              destination.ApiDestinationArn,
+		DeadLetterConfig: &ebtypes.DeadLetterConfig{Arn: aws.String(ebQueueARNPrefix + name + "-dlq")},
+	})
+
+	putEventBridgeOrderEvent(t, ebClient, bus, source)
+
+	select {
+	case <-called:
+	case <-time.After(ebTargetDeliveryTimeout):
+		t.Fatal("the endpoint received no request")
+	}
+
+	if _, err := ebClient.DeleteApiDestination(ctx, &eventbridge.DeleteApiDestinationInput{Name: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), receiveEventBridgeMessage(t, sqsClient, dlqURL))
+
+	if got := calls.Load(); got != 1 {
+		t.Errorf("endpoint was called %d times, want 1", got)
+	}
+}
+
 // TestEventBridge_PutEvents_APIDestinationAuthorization verifies that requests
 // to an API destination carry the credentials of its connection.
 func TestEventBridge_PutEvents_APIDestinationAuthorization(t *testing.T) {
