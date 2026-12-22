@@ -375,6 +375,7 @@ func (m *MemoryStorage) putVersionLocked(secret *Secret, token, secretString str
 	secret.LastChangedDate = now
 
 	m.afterCurrentChange(secret, currentBefore)
+	secret.pruneVersions(now)
 
 	return version, nil
 }

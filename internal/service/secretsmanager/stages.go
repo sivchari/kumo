@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 )
 
 const maxVersionsPerPage = 100
@@ -37,13 +36,7 @@ func (m *MemoryStorage) ListSecretVersionIDs(_ context.Context, secretID string,
 		}
 	}
 
-	slices.SortFunc(versions, func(a, b *SecretVersion) int {
-		if c := a.CreatedDate.Compare(b.CreatedDate); c != 0 {
-			return c
-		}
-
-		return strings.Compare(a.VersionID, b.VersionID)
-	})
+	slices.SortFunc(versions, compareByCreation)
 
 	if maxResults <= 0 {
 		maxResults = maxVersionsPerPage

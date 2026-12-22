@@ -256,3 +256,69 @@ func TestDeleteSecret_ForceDeleteMissingSucceeds(t *testing.T) {
 		t.Error("scheduled delete of a missing secret succeeded, want ResourceNotFoundException")
 	}
 }
+
+// putValues stores count new versions, a second apart.
+func putValues(t *testing.T, store *MemoryStorage, now *time.Time, count int) {
+	t.Helper()
+
+	for range count {
+		*now = now.Add(time.Second)
+
+		if _, _, err := store.PutSecretValue(t.Context(), testName, "", testValue, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPutSecretValue_PrunesDeprecatedVersions(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	store := NewMemoryStorage("", WithClock(func() time.Time { return now }))
+	newTestSecret(t, store)
+
+	// The oldest version keeps a label, the second oldest is the first to go.
+	if _, err := store.UpdateSecretVersionStage(t.Context(), &UpdateSecretVersionStageRequest{
+		SecretID: testName, VersionStage: labelBlue, MoveToVersionID: tokenV1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(time.Second)
+
+	if _, _, err := store.PutSecretValue(t.Context(), testName, tokenV2, "two", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	versionCount := func() (int, *Secret) {
+		secret, err := store.DescribeSecret(t.Context(), testName)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return len(secret.VersionIDs), secret
+	}
+
+	// Versions younger than 24 hours are all kept.
+	putValues(t, store, &now, maxVersionsPerSecret+3)
+
+	if got, _ := versionCount(); got != maxVersionsPerSecret+5 {
+		t.Fatalf("versions = %d, want %d while all are recent", got, maxVersionsPerSecret+5)
+	}
+
+	now = now.Add(versionRetention + time.Second)
+	putValues(t, store, &now, 1)
+
+	got, secret := versionCount()
+	if got != maxVersionsPerSecret {
+		t.Errorf("versions = %d, want %d", got, maxVersionsPerSecret)
+	}
+
+	if secret.VersionIDs[tokenV1] == nil {
+		t.Error("a labelled version was removed")
+	}
+
+	if secret.VersionIDs[tokenV2] != nil {
+		t.Error("the oldest deprecated version was kept")
+	}
+}

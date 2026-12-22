@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -13,6 +14,49 @@ const (
 	// maxStageLength is the longest staging label.
 	maxStageLength = 256
 )
+
+const (
+	// maxVersionsPerSecret is the number of versions above which Secrets
+	// Manager removes deprecated ones.
+	maxVersionsPerSecret = 100
+	// versionRetention is how long a version is kept whatever the count.
+	versionRetention = 24 * time.Hour
+)
+
+// compareByCreation orders versions from oldest to newest.
+func compareByCreation(a, b *SecretVersion) int {
+	if c := a.CreatedDate.Compare(b.CreatedDate); c != 0 {
+		return c
+	}
+
+	return strings.Compare(a.VersionID, b.VersionID)
+}
+
+// pruneVersions removes the oldest deprecated versions, those without a staging
+// label, while the secret holds more than 100 versions. Versions created less
+// than 24 hours ago are kept, so the count can stay above 100.
+func (s *Secret) pruneVersions(now time.Time) {
+	excess := len(s.VersionIDs) - maxVersionsPerSecret
+	if excess <= 0 {
+		return
+	}
+
+	cutoff := now.Add(-versionRetention)
+
+	var removable []*SecretVersion
+
+	for _, v := range s.VersionIDs {
+		if len(v.VersionStages) == 0 && v.CreatedDate.Before(cutoff) {
+			removable = append(removable, v)
+		}
+	}
+
+	slices.SortFunc(removable, compareByCreation)
+
+	for _, v := range removable[:min(excess, len(removable))] {
+		delete(s.VersionIDs, v.VersionID)
+	}
+}
 
 // hasValue reports whether the version holds a secret value. Secret values
 // cannot be empty in AWS, so an empty version is a rotation placeholder.
