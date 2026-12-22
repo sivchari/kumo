@@ -332,6 +332,72 @@ func TestEventBridge_PutEvents_FIFOQueueTarget(t *testing.T) {
 	}
 }
 
+// TestEventBridge_PutEvents_InputPathSelection verifies what a target with
+// InputPath receives: the selected part of the event, and nothing of the event
+// when the path selects nothing.
+func TestEventBridge_PutEvents_InputPathSelection(t *testing.T) {
+	ebClient := newEventBridgeClient(t)
+	sqsClient := newSQSClient(t)
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "array_index", path: "$.detail.items[1].id"},
+		{name: "null_value", path: "$.detail.note"},
+		{name: "no_match", path: "$.detail.items[5].id"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := "eb-input-path-" + strings.ReplaceAll(tt.name, "_", "-")
+			source := "test.inputpath." + tt.name
+			queueURL := createEventBridgeQueue(t, sqsClient, name, nil)
+
+			bus := putEventBridgeTargetRule(t, ebClient, name, source, ebtypes.Target{
+				Id:        aws.String("target"),
+				Arn:       aws.String(ebQueueARNPrefix + name),
+				InputPath: aws.String(tt.path),
+			})
+
+			out, err := ebClient.PutEvents(t.Context(), &eventbridge.PutEventsInput{
+				Entries: []ebtypes.PutEventsRequestEntry{{
+					EventBusName: aws.String(bus),
+					Source:       aws.String(source),
+					DetailType:   aws.String("OrderCreated"),
+					Detail:       aws.String(`{"items": [{"id": "first"}, {"id": "second"}], "note": null}`),
+				}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if out.FailedEntryCount != 0 {
+				t.Fatalf("PutEvents rejected %d entries", out.FailedEntryCount)
+			}
+
+			var body string
+
+			waitFor(t, ebTargetDeliveryTimeout, "input reaches the queue", func() bool {
+				received, err := sqsClient.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: aws.String(queueURL)})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if len(received.Messages) == 0 {
+					return false
+				}
+
+				body = aws.ToString(received.Messages[0].Body)
+
+				return true
+			})
+
+			golden.New(t).Assert(t.Name(), body)
+		})
+	}
+}
+
 // TestEventBridge_PutEvents_DeadLetterQueue verifies the failures that reach
 // the dead-letter queue without being retried.
 func TestEventBridge_PutEvents_DeadLetterQueue(t *testing.T) {
