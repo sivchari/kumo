@@ -22,6 +22,8 @@ type RotationRun struct {
 	// Immediate is true for a full rotation and false when RotateImmediately was
 	// off, in which case only the testSecret step runs.
 	Immediate bool
+	// Scheduled is true for a run the scheduler started.
+	Scheduled bool
 	// Secret is a snapshot taken after the configuration was applied.
 	Secret *Secret
 }
@@ -105,8 +107,9 @@ func (m *MemoryStorage) Changes() <-chan struct{} {
 	return m.changed
 }
 
-// NextRotationTime returns when the earliest scheduled rotation is due.
-func (m *MemoryStorage) NextRotationTime() (time.Time, bool) {
+// NextRotationTime returns when the earliest scheduled rotation is due, leaving
+// out the busy secrets, keyed by ARN.
+func (m *MemoryStorage) NextRotationTime(busy map[string]bool) (time.Time, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -116,7 +119,7 @@ func (m *MemoryStorage) NextRotationTime() (time.Time, bool) {
 	)
 
 	for _, secret := range m.Secrets {
-		if due, ok := rotationDue(secret); ok && (!found || due.Before(earliest)) {
+		if due, ok := rotationDue(secret); ok && !busy[secret.ARN] && (!found || due.Before(earliest)) {
 			earliest, found = due, true
 		}
 	}
@@ -124,11 +127,11 @@ func (m *MemoryStorage) NextRotationTime() (time.Time, bool) {
 	return earliest, found
 }
 
-// BeginDueRotations prepares every scheduled rotation that is due and returns
-// the runs the caller must execute. Each due secret counts as attempted, even
-// when its rotation cannot be prepared, so it is not due again before the
-// following rotation window.
-func (m *MemoryStorage) BeginDueRotations() []*RotationRun {
+// BeginDueRotations prepares every scheduled rotation that is due, except for
+// the busy secrets, and returns the runs the caller must execute. A secret
+// stays due until its run completes or is reported with FailScheduledRotation;
+// one whose rotation cannot be prepared counts as failed at once.
+func (m *MemoryStorage) BeginDueRotations(busy map[string]bool) []*RotationRun {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -137,14 +140,14 @@ func (m *MemoryStorage) BeginDueRotations() []*RotationRun {
 	var runs []*RotationRun
 
 	for _, secret := range m.Secrets {
-		if due, ok := rotationDue(secret); !ok || now.Before(due) {
+		if due, ok := rotationDue(secret); !ok || busy[secret.ARN] || now.Before(due) {
 			continue
 		}
 
-		secret.LastScheduledRotation = &now
-
 		token, err := m.prepareRotation(secret, "", true)
 		if err != nil {
+			secret.LastFailedRotation = &now
+
 			slog.Warn("scheduled rotation could not start", "secret", secret.ARN, "error", err)
 		} else {
 			secret.LastChangedDate = now
@@ -153,6 +156,7 @@ func (m *MemoryStorage) BeginDueRotations() []*RotationRun {
 				Token:     token,
 				LambdaARN: secret.RotationLambdaARN,
 				Immediate: true,
+				Scheduled: true,
 			})
 		}
 
@@ -162,17 +166,34 @@ func (m *MemoryStorage) BeginDueRotations() []*RotationRun {
 	return runs
 }
 
+// FailScheduledRotation records that a scheduled rotation failed, which puts off
+// the next attempt to the following rotation window.
+func (m *MemoryStorage) FailScheduledRotation(_ context.Context, secretID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	secret := m.findSecret(secretID)
+	if secret == nil {
+		return
+	}
+
+	now := m.now()
+	secret.LastFailedRotation = &now
+
+	m.saveLocked()
+}
+
 // rotationDue returns when the scheduler should next rotate the secret.
 //
-// That is NextRotationDate until the scheduler has attempted it. A failed
-// rotation leaves NextRotationDate in the past, as in AWS, and is retried in
-// the window that follows the last attempt.
+// That is NextRotationDate until a scheduled rotation has failed. A failed one
+// leaves NextRotationDate in the past, as in AWS, and is retried in the window
+// that follows the failure.
 func rotationDue(secret *Secret) (time.Time, bool) {
 	if !secret.RotationEnabled || secret.DeletedDate != nil || secret.NextRotationDate == nil {
 		return time.Time{}, false
 	}
 
-	last := secret.LastScheduledRotation
+	last := secret.LastFailedRotation
 	if last == nil || last.Before(*secret.NextRotationDate) {
 		return *secret.NextRotationDate, true
 	}

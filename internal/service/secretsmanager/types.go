@@ -30,7 +30,7 @@ type Secret struct {
 	OwningService                  string
 	NextRotationDate               *time.Time
 	LastRotationDate               *time.Time
-	LastScheduledRotation          *time.Time // last attempt by the scheduler
+	LastFailedRotation             *time.Time // last failure of a scheduled rotation
 	RecoveryWindowInDays           int64
 	ScheduledDeletionDate          *time.Time
 	Type                           string

@@ -272,9 +272,21 @@ func (s *Server) startServices() {
 	}
 }
 
+// stopServices cuts short the background work of the services that have any.
+func (s *Server) stopServices() {
+	for _, svc := range s.registry.All() {
+		if starter, ok := svc.(service.Starter); ok {
+			starter.Stop()
+		}
+	}
+}
+
 // Shutdown gracefully shuts down the server.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.logger.Info("shutting down server")
+
+	// Background work calls back into kumo, which is about to refuse it.
+	s.stopServices()
 
 	// Drain in-flight requests first so no handler mutates state after we take
 	// the final snapshot. Persistence is now debounced (see internal/storage), so

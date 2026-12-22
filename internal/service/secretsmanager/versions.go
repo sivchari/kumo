@@ -95,7 +95,7 @@ func (s *Secret) clone() *Secret {
 	c.DeletedDate = cloneTime(s.DeletedDate)
 	c.NextRotationDate = cloneTime(s.NextRotationDate)
 	c.LastRotationDate = cloneTime(s.LastRotationDate)
-	c.LastScheduledRotation = cloneTime(s.LastScheduledRotation)
+	c.LastFailedRotation = cloneTime(s.LastFailedRotation)
 	c.ScheduledDeletionDate = cloneTime(s.ScheduledDeletionDate)
 
 	if s.RotationRules != nil {

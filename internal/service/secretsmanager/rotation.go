@@ -143,7 +143,10 @@ func (s *Service) launchRotationLocked(run *RotationRun) {
 		defer s.wg.Done()
 		defer s.finishJob(run.SecretARN, job)
 
-		s.runRotation(ctx, run, invoker)
+		// A cancelled run was interrupted rather than failed: it stays due.
+		if !s.runRotation(ctx, run, invoker) && run.Scheduled && ctx.Err() == nil {
+			s.storage.FailScheduledRotation(context.WithoutCancel(ctx), run.SecretARN)
+		}
 	}()
 }
 
@@ -157,6 +160,11 @@ func (s *Service) finishJob(secretARN string, job *rotationJob) {
 
 	if s.jobs[secretARN] == job {
 		delete(s.jobs, secretARN)
+	}
+
+	select {
+	case s.finished <- struct{}{}:
+	default:
 	}
 }
 
@@ -177,8 +185,9 @@ func (s *Service) cancelRotation(secretARN string) {
 // and always removes its temporary AWSPENDING version.
 //
 // A step that fails ends the rotation and leaves the AWSPENDING version in
-// place, which blocks the next rotation until it is cleaned up, as in AWS.
-func (s *Service) runRotation(ctx context.Context, run *RotationRun, invoker LambdaInvoker) {
+// place, which blocks the next rotation until it is cleaned up, as in AWS. It
+// reports whether every step succeeded.
+func (s *Service) runRotation(ctx context.Context, run *RotationRun, invoker LambdaInvoker) bool {
 	// The cleanup must run even when the rotation was cancelled.
 	bg := context.WithoutCancel(ctx)
 
@@ -195,7 +204,7 @@ func (s *Service) runRotation(ctx context.Context, run *RotationRun, invoker Lam
 		if err != nil {
 			slog.Error("failed to encode rotation event", "secret", run.SecretARN, "step", step, "error", err)
 
-			return
+			return false
 		}
 
 		stepCtx, cancel := context.WithTimeout(ctx, rotationStepTimeout)
@@ -206,13 +215,15 @@ func (s *Service) runRotation(ctx context.Context, run *RotationRun, invoker Lam
 		if err != nil {
 			slog.Warn("rotation step failed", "secret", run.SecretARN, "step", step, "function", run.LambdaARN, "error", err)
 
-			return
+			return false
 		}
 	}
 
 	if run.Immediate {
 		_ = s.storage.CompleteRotation(bg, run.SecretARN, run.Token)
 	}
+
+	return true
 }
 
 // RotateSecret handles the RotateSecret action.

@@ -3,6 +3,7 @@ package secretsmanager
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -192,8 +193,134 @@ func TestScheduler_RunsOverdueRotationOnceAfterRestart(t *testing.T) {
 		t.Errorf("%d more rotation steps ran, want the missed windows collapsed into one rotation", len(events))
 	}
 
-	if at, ok := after.NextRotationTime(); !ok || !at.After(clock.Now()) {
+	if at, ok := after.NextRotationTime(nil); !ok || !at.After(clock.Now()) {
 		t.Errorf("NextRotationTime = %v, %v, want a later window", at, ok)
+	}
+}
+
+// failOnceInvoker holds its first invocation until release is closed and fails
+// it; later ones succeed and are reported on the channel.
+type failOnceInvoker struct {
+	channelInvoker
+
+	once             sync.Once
+	reached, release chan struct{}
+}
+
+func (f *failOnceInvoker) Invoke(ctx context.Context, arn string, payload []byte) error {
+	first := false
+
+	f.once.Do(func() { first = true })
+
+	if !first {
+		return f.channelInvoker.Invoke(ctx, arn, payload)
+	}
+
+	close(f.reached)
+	<-f.release
+
+	return errors.New("step failed")
+}
+
+func TestScheduler_RunsDueRotationAfterRunningOneFails(t *testing.T) {
+	t.Parallel()
+
+	clock := newFakeClock()
+	store := NewMemoryStorage("", WithClock(clock.Now))
+	newTestSecret(t, store)
+
+	invoker := &failOnceInvoker{
+		channelInvoker: make(channelInvoker, 16),
+		reached:        make(chan struct{}),
+		release:        make(chan struct{}),
+	}
+
+	svc := New(store, "")
+	svc.waitUntil = clock.Until
+	svc.SetLambdaInvoker(invoker)
+	svc.Start()
+
+	rotateOK(t, svc, `{"SecretId":"unit","RotationLambdaARN":"`+lambdaARN+`","RotationRules":{"AutomaticallyAfterDays":7}}`)
+	<-invoker.reached
+
+	// The next window opens while that rotation is still running.
+	clock.Advance(weekly)
+	close(invoker.release)
+	awaitRotation(t, invoker.channelInvoker)
+
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestScheduler_RunsInterruptedRotationAgain(t *testing.T) {
+	t.Parallel()
+
+	clock := newFakeClock()
+	store := NewMemoryStorage("", WithClock(clock.Now))
+	newTestSecret(t, store)
+	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
+	clock.Advance(weekly)
+
+	reached := make(chan struct{})
+	first := New(store, "")
+	first.waitUntil = clock.Until
+	first.SetLambdaInvoker(&blockingInvoker{reached: reached, release: make(chan struct{})})
+	first.Start()
+	<-reached
+
+	// Stopping cancels the rotation midway.
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	second, events := newScheduledService(store, clock)
+
+	awaitRotation(t, events)
+
+	if err := second.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.DescribeSecret(t.Context(), testName)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.LastFailedRotation != nil {
+		t.Errorf("LastFailedRotation = %v, want an interruption not to count as a failure", got.LastFailedRotation)
+	}
+}
+
+func TestScheduler_PutsOffFailedRotation(t *testing.T) {
+	t.Parallel()
+
+	clock := newFakeClock()
+	store := NewMemoryStorage("", WithClock(clock.Now))
+	newTestSecret(t, store)
+	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
+	clock.Advance(weekly)
+
+	invoker := &recordingInvoker{failSteps: []string{stepCreateSecret}}
+	svc := New(store, "")
+	svc.SetLambdaInvoker(invoker)
+
+	// Without Start, the test drives the scheduler by hand.
+	svc.startDueRotations()
+	svc.wg.Wait()
+	svc.startDueRotations()
+	svc.wg.Wait()
+
+	if got := invoker.steps(); len(got) != 1 {
+		t.Errorf("steps = %v, want one attempt in this window", got)
+	}
+
+	if at, ok := store.NextRotationTime(nil); !ok || !at.Equal(clock.Now().Add(weekly)) {
+		t.Errorf("NextRotationTime = %v, %v, want the following window", at, ok)
+	}
+
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -271,13 +398,19 @@ func TestBeginDueRotations(t *testing.T) {
 			configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 			tt.arrange(t, store, clock)
 
-			if got := len(store.BeginDueRotations()); got != tt.want {
-				t.Errorf("BeginDueRotations() returned %d runs, want %d", got, tt.want)
+			runs := store.BeginDueRotations(nil)
+			if len(runs) != tt.want {
+				t.Errorf("BeginDueRotations() returned %d runs, want %d", len(runs), tt.want)
 			}
 
-			// Whatever happened, the scheduler is never left with work that is
-			// already due, which would make it spin.
-			if at, ok := store.NextRotationTime(); ok && !at.After(clock.Now()) {
+			// With the started runs busy, the scheduler is never left with work
+			// that is already due, which would make it spin.
+			busy := make(map[string]bool)
+			for _, run := range runs {
+				busy[run.SecretARN] = true
+			}
+
+			if at, ok := store.NextRotationTime(busy); ok && !at.After(clock.Now()) {
 				t.Errorf("NextRotationTime = %v, not after %v", at, clock.Now())
 			}
 		})
@@ -295,15 +428,16 @@ func TestBeginDueRotations_FailedRotationIsRetriedNextWindow(t *testing.T) {
 	clock.Advance(weekly)
 	due := clock.Now()
 
-	first := store.BeginDueRotations()
+	first := store.BeginDueRotations(nil)
 	if len(first) != 1 {
 		t.Fatalf("runs = %d, want 1", len(first))
 	}
 
-	// The rotation never completes: NextRotationDate stays behind.
+	// The rotation fails: NextRotationDate stays behind.
+	store.FailScheduledRotation(t.Context(), first[0].SecretARN)
 	clock.Advance(weekly - time.Second)
 
-	if runs := store.BeginDueRotations(); len(runs) != 0 {
+	if runs := store.BeginDueRotations(nil); len(runs) != 0 {
 		t.Fatalf("retried %d rotations before the next window", len(runs))
 	}
 
@@ -318,7 +452,7 @@ func TestBeginDueRotations_FailedRotationIsRetriedNextWindow(t *testing.T) {
 
 	clock.Advance(time.Second)
 
-	retry := store.BeginDueRotations()
+	retry := store.BeginDueRotations(nil)
 	if len(retry) != 1 || retry[0].Token != first[0].Token {
 		t.Errorf("retry = %+v, want the outstanding rotation %s", retry, first[0].Token)
 	}
