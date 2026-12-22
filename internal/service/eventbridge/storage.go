@@ -122,6 +122,8 @@ type MemoryStorage struct {
 	// httpClient is shared across delivery goroutines so the underlying
 	// transport can pool connections instead of leaking one per event.
 	httpClient *http.Client
+	// throttle bounds the delivery attempts in flight.
+	throttle *throttle
 	// deliveryCtx is cancelled by Close so in-flight async deliveries
 	// (Lambda / SQS / API destination Invokes) abort on shutdown instead
 	// of outliving the server.
@@ -162,6 +164,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		accountID:       service.AccountID(),
 		logger:          slog.New(slog.NewTextHandler(os.Stdout, nil)),
 		httpClient:      &http.Client{Timeout: 5 * time.Second},
+		throttle:        newThrottle(),
 		deliveryCtx:     ctx,
 		deliveryCancel:  cancel,
 	}

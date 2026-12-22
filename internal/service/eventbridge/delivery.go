@@ -88,8 +88,8 @@ func (s *MemoryStorage) deliver(d *delivery) {
 	start := time.Now()
 
 	for retries := 0; ; retries++ {
-		err := d.send()
-		if err == nil || s.deliveryCtx.Err() != nil {
+		sent, err := s.attempt(d.target.Arn, d.send)
+		if !sent || err == nil || s.deliveryCtx.Err() != nil {
 			return
 		}
 
@@ -109,6 +109,20 @@ func (s *MemoryStorage) deliver(d *delivery) {
 		case <-time.After(delay):
 		}
 	}
+}
+
+// attempt sends once while holding a delivery slot of target, so that waiting
+// for a retry holds none. It reports false when nothing was sent because the
+// storage is closing.
+func (s *MemoryStorage) attempt(target string, send func() error) (bool, error) {
+	release, ok := s.throttle.acquire(s.deliveryCtx, target)
+	if !ok {
+		return false, nil
+	}
+
+	defer release()
+
+	return true, send()
 }
 
 // nextAttempt reports whether a failed delivery is retried and, when retries
@@ -183,7 +197,10 @@ func (s *MemoryStorage) deadLetter(d *delivery, failure *DeliveryError, conditio
 		attributes["EXHAUSTED_RETRY_CONDITION"] = messageAttribute(attributeTypeString, condition)
 	}
 
-	if err := s.sendToSQS(config.Arn, string(d.event), "", attributes); err != nil {
+	_, err := s.attempt(config.Arn, func() error {
+		return s.sendToSQS(config.Arn, string(d.event), "", attributes)
+	})
+	if err != nil {
 		s.logger.Error("failed to send event to dead-letter queue", "queue", config.Arn, "error", err)
 	}
 }
