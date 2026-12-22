@@ -38,6 +38,7 @@ type Storage interface {
 	UpdateAction(budgetName, actionID string, patch *Action) (oldA, newA *Action, err *Error)
 	DeleteAction(budgetName, actionID string) (*Action, *Error)
 	BeginExecution(budgetName, actionID, executionType string) (*Execution, *Error)
+	RecordPending(e *Execution, changes []Change) error
 	FinishExecution(e *Execution, changes []Change, effectErr error)
 	ListBudgetActions(budgetName string) ([]Action, *Error)
 	ListAccountActions(metrics []string) []Action
@@ -66,12 +67,14 @@ var (
 )
 
 // ActionRecord is a budget action with its history and tags. Applied holds the
-// changes its executions made that have not been reversed.
+// changes its executions made that have not been reversed, and Pending those a
+// running execution is about to make.
 type ActionRecord struct {
 	Action  *Action         `json:"action"`
 	History []ActionHistory `json:"history"`
 	Tags    []ResourceTag   `json:"tags"`
 	Applied []Change        `json:"applied,omitempty"`
+	Pending []Change        `json:"pending,omitempty"`
 }
 
 // BudgetRecord is a budget with the resources that belong to it.
@@ -142,7 +145,8 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 }
 
 // failInterruptedLocked ends the executions that a restart cut off, which
-// would otherwise stay locked forever.
+// would otherwise stay locked forever. How far they got is unknown, so what
+// they were about to change counts as changed; reversing skips the rest.
 func (m *MemoryStorage) failInterruptedLocked() {
 	for _, rec := range m.Budgets {
 		for _, ar := range rec.Actions {
@@ -151,6 +155,8 @@ func (m *MemoryStorage) failInterruptedLocked() {
 				continue
 			}
 
+			recordChanges(ar, effectApply, ar.Pending)
+			ar.Pending = nil
 			ar.Action.Status = failed
 			ar.History = append(ar.History, historyEntry(ar.Action, eventSystem, failed, "Budget action execution was interrupted"))
 		}
@@ -828,6 +834,41 @@ func (m *MemoryStorage) BeginExecution(budgetName, actionID, executionType strin
 	return &Execution{action: clone(ar.Action), applied: slices.Clone(ar.Applied), transition: tr, effect: tr.effect}, nil
 }
 
+// RecordPending records the changes an execution is about to make, on disk
+// before it returns when persistence is enabled. It fails if the action's
+// budget was deleted meanwhile.
+func (m *MemoryStorage) RecordPending(e *Execution, changes []Change) error {
+	if err := m.setPending(e, changes); err != nil {
+		return err
+	}
+
+	if m.dataDir == "" {
+		return nil
+	}
+
+	if err := storage.SaveNow(m.dataDir, serviceName, m); err != nil {
+		return fmt.Errorf("failed to save: %w", err)
+	}
+
+	return nil
+}
+
+func (m *MemoryStorage) setPending(e *Execution, changes []Change) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	_, ar, err := m.actionLocked(e.action.BudgetName, e.action.ActionID)
+	if err != nil {
+		return err
+	}
+
+	ar.Pending = slices.Clone(changes)
+
+	m.saveLocked()
+
+	return nil
+}
+
 // recordChanges updates what the action has changed: applying adds to it, and
 // reversing leaves what could not be undone. A reset keeps it, so that changes
 // that are still in effect can be reversed after a later execution.
@@ -868,6 +909,7 @@ func (m *MemoryStorage) FinishExecution(e *Execution, changes []Change, effectEr
 	ar.Action.Status = status
 	ar.History = append(ar.History, historyEntry(ar.Action, eventSystem, status, message))
 	recordChanges(ar, e.effect, changes)
+	ar.Pending = nil
 
 	m.saveLocked()
 }

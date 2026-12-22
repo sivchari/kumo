@@ -35,12 +35,7 @@ func Load(dataDir, name string, v json.Unmarshaler) error {
 // Save for synchronous, authoritative persistence (e.g. a service's Close), after
 // which the background flusher must not resurrect the entry.
 func Save(dataDir, name string, v json.Marshaler) error {
-	data, err := v.MarshalJSON()
-	if err != nil {
-		return fmt.Errorf("failed to marshal snapshot %s: %w", name, err)
-	}
-
-	if err := SaveBytes(dataDir, name, data); err != nil {
+	if err := SaveNow(dataDir, name, v); err != nil {
 		return err
 	}
 

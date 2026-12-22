@@ -14,10 +14,14 @@ type heldTarget struct {
 	release chan struct{}
 }
 
-func (h *heldTarget) ApplyAction(context.Context, *Action) ([]Change, error) {
+func (h *heldTarget) PlanAction(context.Context, *Action) ([]Change, error) {
 	close(h.started)
 	<-h.release
 
+	return nil, nil
+}
+
+func (h *heldTarget) ApplyAction(context.Context, []Change) ([]Change, error) {
 	return nil, nil
 }
 

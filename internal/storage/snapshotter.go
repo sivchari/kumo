@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"strconv"
 	"sync"
@@ -35,7 +37,39 @@ var (
 	snapMu      sync.Mutex
 	snapEntries = map[snapKey]*snapshotEntry{}
 	snapStarted bool
+
+	// writeMu is held from marshalling a snapshot until it is on disk, so that
+	// an older state never replaces a newer one.
+	writeMu sync.Mutex
 )
+
+// SaveNow marshals v and writes it to dataDir/{name}.json before returning, for
+// a change that has to be on disk before something outside the service happens.
+// The caller must not hold a lock that v.MarshalJSON takes.
+func SaveNow(dataDir, name string, v json.Marshaler) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+
+	data, err := v.MarshalJSON()
+	if err != nil {
+		return fmt.Errorf("failed to marshal snapshot %s: %w", name, err)
+	}
+
+	return SaveBytes(dataDir, name, data)
+}
+
+// flush writes one scheduled snapshot.
+func flush(key snapKey, marshal Marshaler) error {
+	writeMu.Lock()
+	defer writeMu.Unlock()
+
+	data, err := marshal()
+	if err != nil {
+		return err
+	}
+
+	return writeSnapshot(key.dataDir, key.name, data)
+}
 
 // ScheduleSave coalesces frequent persistence requests for a (dataDir, name) into
 // periodic background snapshots, instead of marshalling the whole store on every
@@ -151,12 +185,7 @@ func FlushSnapshots() {
 	// writeSnapshot does not create dataDir, so a flush racing with dataDir
 	// removal fails here instead of resurrecting the directory.
 	for _, j := range jobs {
-		data, err := j.marshal()
-		if err == nil {
-			err = writeSnapshot(j.key.dataDir, j.key.name, data)
-		}
-
-		if err != nil {
+		if err := flush(j.key, j.marshal); err != nil {
 			// Marshal or write failed: re-mark dirty so the next tick retries.
 			snapMu.Lock()
 
