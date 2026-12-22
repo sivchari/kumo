@@ -19,6 +19,10 @@ import (
 // not registered.
 var errActionTargetUnavailable = errors.New("server: the target service of the budget action is not available")
 
+// errInstanceStopping reports an instance that cannot be started again yet, so
+// its change has to stay on record.
+var errInstanceStopping = errors.New("server: the instance is still stopping")
+
 // wireBudgetsActions lets budget actions change the IAM, Organizations, EC2
 // and RDS resources they name. A service that is not registered leaves its
 // storage nil, and actions on it fail.
@@ -378,13 +382,18 @@ func (t *budgetActionTarget) ec2State(ctx context.Context, id string) (string, e
 	return "", nil
 }
 
-// startEC2 starts a stopped instance. A terminated instance stays as it is.
+// startEC2 starts a stopped instance. A terminated instance stays as it is,
+// and one that is still stopping is an error.
 func (t *budgetActionTarget) startEC2(ctx context.Context, id string) error {
 	state, err := t.ec2State(ctx, id)
 
 	var ec2Err *ec2.Error
 	if errors.As(err, &ec2Err) && ec2Err.Code == "InvalidInstanceID.NotFound" {
 		return nil
+	}
+
+	if state == ec2.InstanceStateNameStopping {
+		return errInstanceStopping
 	}
 
 	if err != nil || state != ec2.InstanceStateNameStopped {
@@ -422,6 +431,10 @@ func (t *budgetActionTarget) startRDS(ctx context.Context, id string) error {
 	var rdsErr *rds.Error
 	if errors.As(err, &rdsErr) && rdsErr.Code == "DBInstanceNotFound" {
 		return nil
+	}
+
+	if status == rds.DBInstanceStatusStopping {
+		return errInstanceStopping
 	}
 
 	if err != nil || status != rds.DBInstanceStatusStopped {
