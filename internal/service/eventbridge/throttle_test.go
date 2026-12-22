@@ -159,6 +159,55 @@ func TestDelivery_PeakConcurrency(t *testing.T) {
 	}
 }
 
+func TestDelivery_HangingDestinationsDoNotHoldUpServices(t *testing.T) {
+	t.Parallel()
+
+	const (
+		destinations = 8
+		events       = 100
+	)
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		s.destinationClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+
+			return nil, req.Context().Err()
+		})}
+
+		publisher := &gatedPublisher{healthy: testSNSTopicARN, gate: make(chan struct{})}
+		s.SetSNSPublisher(publisher)
+
+		// More hanging destinations than it takes to use up their slots.
+		for i := range destinations {
+			source := fmt.Sprintf("hang-%d", i)
+			putDestinationRule(t, s, source, "http://endpoint.test/"+source, defaultInvocationRate, nil)
+			putManyEvents(t, s, source, events)
+		}
+
+		// Past the rate limit's turns, so that the destinations hold every slot
+		// they can.
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		putThrottleRule(t, s, "healthy", nil, testSNSTopicARN)
+
+		start := time.Now()
+
+		putManyEvents(t, s, "healthy", events)
+		synctest.Wait()
+
+		if _, _, served := publisher.counts(); served != events {
+			t.Errorf("SNS target received %d events after %s, want %d", served, time.Since(start), events)
+		}
+
+		if err := s.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+}
+
 // roundTripFunc is a transport that replies without a network, which lets a
 // test drive HTTP deliveries on a fake clock.
 type roundTripFunc func(*http.Request) (*http.Response, error)
