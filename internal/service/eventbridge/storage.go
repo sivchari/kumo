@@ -163,7 +163,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		region:          region,
 		accountID:       service.AccountID(),
 		logger:          slog.New(slog.NewTextHandler(os.Stdout, nil)),
-		httpClient:      &http.Client{Timeout: 5 * time.Second},
+		httpClient:      &http.Client{Timeout: 5 * time.Second, Transport: newDeliveryTransport()},
 		throttle:        newThrottle(),
 		deliveryCtx:     ctx,
 		deliveryCancel:  cancel,
@@ -988,7 +988,10 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 		return transportError(err)
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	if err := replyError(resp, apiDestinationFailure); err != nil {
 		return err
@@ -1093,7 +1096,10 @@ func (s *MemoryStorage) sendToSQS(queueARN, message, groupID string, attributes 
 		return transportError(err)
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	return replyError(resp, serviceFailure)
 }
@@ -1128,7 +1134,10 @@ func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) error {
 		return transportError(err)
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	if err := replyError(resp, serviceFailure); err != nil {
 		return err
