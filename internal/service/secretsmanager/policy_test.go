@@ -2,6 +2,42 @@ package secretsmanager
 
 import "testing"
 
+func TestGrantsBroadAccess(t *testing.T) {
+	t.Parallel()
+
+	const (
+		allowAll  = `{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"}`
+		denyOther = `{"Effect":"Deny","Principal":"*","Action":"*","Resource":"*","Condition":{"StringNotEquals":{"aws:PrincipalOrgID":"o-1"}}}`
+	)
+
+	tests := []struct {
+		name     string
+		document string
+		want     bool
+	}{
+		{name: "wildcard principal", document: `{"Statement":[` + allowAll + `]}`, want: true},
+		{name: "single statement object", document: `{"Statement":` + allowAll + `}`, want: true},
+		{name: "wildcard AWS principal", document: `{"Statement":[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"*","Resource":"*"}]}`, want: true},
+		{name: "wildcard in AWS principal list", document: `{"Statement":[{"Effect":"Allow","Principal":{"AWS":["arn:aws:iam::123456789012:root","*"]},"Action":"*","Resource":"*"}]}`, want: true},
+		{name: "empty Condition", document: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*","Condition":{}}]}`, want: true},
+		{name: "account principal", document: `{"Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"*","Resource":"*"}]}`},
+		{name: "service principal", document: `{"Statement":[{"Effect":"Allow","Principal":{"Service":"s3.amazonaws.com"},"Action":"*","Resource":"*"}]}`},
+		{name: "Condition may narrow it", document: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*","Condition":{"StringEquals":{"aws:SourceVpc":"vpc-1"}}}]}`},
+		{name: "Deny may narrow it", document: `{"Statement":[` + allowAll + `,` + denyOther + `]}`},
+		{name: "Deny only", document: `{"Statement":[` + denyOther + `]}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := grantsBroadAccess(tt.document); got != tt.want {
+				t.Errorf("grantsBroadAccess(%s) = %v, want %v", tt.document, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCheckPolicySyntax(t *testing.T) {
 	t.Parallel()
 

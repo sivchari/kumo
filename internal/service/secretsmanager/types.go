@@ -445,8 +445,9 @@ type GetResourcePolicyResponse struct {
 
 // PutResourcePolicyRequest is the request for PutResourcePolicy.
 type PutResourcePolicyRequest struct {
-	SecretID       string `json:"SecretId"`
-	ResourcePolicy string `json:"ResourcePolicy"`
+	SecretID          string `json:"SecretId"`
+	ResourcePolicy    string `json:"ResourcePolicy"`
+	BlockPublicPolicy bool   `json:"BlockPublicPolicy,omitempty"`
 }
 
 // PutResourcePolicyResponse is the response for PutResourcePolicy.
