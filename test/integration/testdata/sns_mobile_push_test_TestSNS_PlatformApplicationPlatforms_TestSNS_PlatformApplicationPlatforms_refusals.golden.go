@@ -9,6 +9,11 @@
     "HTTPStatus": 400,
     "Message": "Invalid parameter: Attributes Reason: PlatformPrincipal is required for platform BAIDU"
   },
+  "mpns_missing_principal": {
+    "Code": "InvalidParameter",
+    "HTTPStatus": 400,
+    "Message": "Invalid parameter: Attributes Reason: PlatformPrincipal is required for platform MPNS"
+  },
   "voip_missing_principal": {
     "Code": "InvalidParameter",
     "HTTPStatus": 400,

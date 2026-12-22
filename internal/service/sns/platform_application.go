@@ -102,10 +102,10 @@ func isAPNSPlatform(platform string) bool {
 }
 
 // principalRequired reports whether a platform application of platform needs a
-// PlatformPrincipal. GCM has none, and an MPNS application may go without the
-// TLS certificate.
+// PlatformPrincipal. The CreatePlatformApplication reference requires it on
+// every platform except GCM.
 func principalRequired(platform string) bool {
-	return platform != platformGCM && platform != platformMPNS
+	return platform != platformGCM
 }
 
 // validatePlatformApplicationAttributes checks the attributes of a platform

@@ -237,7 +237,7 @@ func TestPlatformApplication_PlatformRules(t *testing.T) {
 		{platformBaidu, true, false},
 		{platformWNS, true, false},
 		{platformGCM, false, false},
-		{platformMPNS, false, false},
+		{platformMPNS, true, false},
 	}
 
 	for _, tt := range tests {
