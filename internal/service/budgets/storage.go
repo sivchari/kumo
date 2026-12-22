@@ -3,6 +3,7 @@ package budgets
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -145,8 +146,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 }
 
 // failInterruptedLocked ends the executions that a restart cut off, which
-// would otherwise stay locked forever. How far they got is unknown, so what
-// they were about to change counts as changed; reversing skips the rest.
+// would otherwise stay locked forever. How far they got is unknown, so all they
+// were about to change counts as changed. Reversing skips a target that is
+// still in its former state, but it cannot tell who changed one that is not: it
+// may undo what another action or user did there.
 func (m *MemoryStorage) failInterruptedLocked() {
 	for _, rec := range m.Budgets {
 		for _, ar := range rec.Actions {
@@ -889,7 +892,23 @@ func recordChanges(ar *ActionRecord, e effect, changes []Change) {
 // FinishExecution settles an execution according to the outcome of its
 // effect, recording the changes the effect reported. It does nothing if the
 // action's budget was deleted meanwhile.
+//
+// The outcome of an apply is on disk before it returns: a restart that found
+// the execution still running would count everything it planned as changed.
 func (m *MemoryStorage) FinishExecution(e *Execution, changes []Change, effectErr error) {
+	m.finish(e, changes, effectErr)
+
+	if m.dataDir == "" || e.effect != effectApply {
+		return
+	}
+
+	// The background writer retries what fails here.
+	if err := storage.SaveNow(m.dataDir, serviceName, m); err != nil {
+		slog.Warn("budgets: failed to save the outcome of an execution", "actionID", e.action.ActionID, "error", err)
+	}
+}
+
+func (m *MemoryStorage) finish(e *Execution, changes []Change, effectErr error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
