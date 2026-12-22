@@ -97,6 +97,9 @@ const (
 	// dynamodb's map[string]types.AttributeValue, decoded by
 	// cli.decodeDynamoDBJSON).
 	FlagCustomFunc
+	// FlagBoolWhenSet is a bool flag sent whenever the user set it, for
+	// fields where leaving it out does not mean false.
+	FlagBoolWhenSet
 )
 
 // FieldFlag is a single Input struct field classified as a CLI flag.

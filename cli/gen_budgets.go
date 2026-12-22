@@ -617,7 +617,7 @@ func newBudgetsDescribeBudgetCmd() *cobra.Command {
 				input.BudgetName = aws.String(budgetName)
 			}
 
-			if showFilterExpression {
+			if cmd.Flags().Changed("show-filter-expression") {
 				input.ShowFilterExpression = aws.Bool(showFilterExpression)
 			}
 
@@ -1229,7 +1229,7 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if showFilterExpression {
+			if cmd.Flags().Changed("show-filter-expression") {
 				input.ShowFilterExpression = aws.Bool(showFilterExpression)
 			}
 
