@@ -319,9 +319,10 @@ func (m *MemoryStorage) Close() error {
 }
 
 // TerminateInstances terminates EC2 instances. Terminating a terminated
-// instance succeeds and changes nothing. Termination protection fails the
-// request, but as AWS documents, only the instances in the availability zones
-// of the protected ones are spared; those in other zones are still terminated.
+// instance succeeds and changes nothing. Termination or stop protection fails
+// the request, but as AWS documents for termination protection, only the
+// instances in the availability zones of the protected ones are spared; those
+// in other zones are still terminated.
 func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []string) ([]InstanceStateChange, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -331,8 +332,7 @@ func (m *MemoryStorage) TerminateInstances(_ context.Context, instanceIDs []stri
 		return nil, err
 	}
 
-	refused := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPITermination },
-		"terminated", "disableApiTermination")
+	refused := m.checkTerminableLocked(instanceIDs)
 	protectedZones := m.protectedZonesLocked(instances)
 
 	var changes []InstanceStateChange
@@ -461,7 +461,7 @@ func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) (
 	}
 
 	if err := m.checkNotProtectedLocked(instanceIDs, func(i *Instance) bool { return i.DisableAPIStop },
-		"stopped", "disableApiStop"); err != nil {
+		"stopped", attrDisableAPIStop); err != nil {
 		return nil, err
 	}
 

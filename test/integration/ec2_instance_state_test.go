@@ -157,16 +157,71 @@ func runTestInstanceInZone(t *testing.T, client *ec2.Client, zone string) string
 
 	id := *out.Instances[0].InstanceId
 
-	t.Cleanup(func() {
-		ctx := context.Background()
-		_, _ = client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
-			InstanceId:            aws.String(id),
-			DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(false)},
-		})
-		_, _ = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
-	})
+	t.Cleanup(func() { terminateProtectedInstance(client, id) })
 
 	return id
+}
+
+// terminateProtectedInstance lifts both protections, which one request cannot
+// do, and terminates the instance, ignoring errors as cleanup does.
+func terminateProtectedInstance(client *ec2.Client, id string) {
+	ctx := context.Background()
+
+	_, _ = client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId:            aws.String(id),
+		DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(false)},
+	})
+	_, _ = client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId:     aws.String(id),
+		DisableApiStop: &types.AttributeBooleanValue{Value: aws.Bool(false)},
+	})
+	_, _ = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
+}
+
+// Stop protection also refuses termination, and spares the instances in the
+// zone of the protected one as termination protection does.
+func TestEC2_TerminateInstances_StopProtection(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	otherZone := runTestInstanceInZone(t, client, "us-east-1a")
+	protected := runTestInstanceInZone(t, client, "us-east-1b")
+	sameZone := runTestInstanceInZone(t, client, "us-east-1b")
+
+	modify := func(input *ec2.ModifyInstanceAttributeInput) {
+		t.Helper()
+
+		input.InstanceId = aws.String(protected)
+
+		if _, err := client.ModifyInstanceAttribute(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	modify(&ec2.ModifyInstanceAttributeInput{DisableApiStop: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
+
+	_, err := client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
+		InstanceIds: []string{otherZone, sameZone, protected},
+	})
+	golden.New(t).Assert(t.Name()+"_stop_protected", asEC2APIErrorFor(t, err, protected))
+
+	assertInstanceState(t, client, otherZone, types.InstanceStateNameTerminated)
+	assertInstanceState(t, client, sameZone, types.InstanceStateNameRunning)
+	assertInstanceState(t, client, protected, types.InstanceStateNameRunning)
+
+	modify(&ec2.ModifyInstanceAttributeInput{DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
+
+	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{protected}})
+	golden.New(t).Assert(t.Name()+"_both_protected", asEC2APIErrorFor(t, err, protected))
+
+	modify(&ec2.ModifyInstanceAttributeInput{DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(false)}})
+	modify(&ec2.ModifyInstanceAttributeInput{DisableApiStop: &types.AttributeBooleanValue{Value: aws.Bool(false)}})
+
+	terminated, err := client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{protected}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, stateChangeIgnore).Assert(t.Name()+"_lifted", terminated)
 }
 
 // Termination protection fails the request and spares the instances in the
