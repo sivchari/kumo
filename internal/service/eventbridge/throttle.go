@@ -2,6 +2,8 @@ package eventbridge
 
 import (
 	"context"
+	"io"
+	"net/http"
 	"sync"
 )
 
@@ -11,6 +13,32 @@ const (
 	maxConcurrentAttempts          = 64
 	maxConcurrentAttemptsPerTarget = 16
 )
+
+// maxDrainBytes bounds how much of an unread reply is consumed so that its
+// connection can be reused.
+const maxDrainBytes = 64 * 1024
+
+// newDeliveryTransport returns a transport that keeps a connection open for
+// every attempt that can be in flight, so that attempts reuse connections
+// instead of each taking an ephemeral port.
+func newDeliveryTransport() *http.Transport {
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+
+	transport.MaxIdleConns = maxConcurrentAttempts
+	transport.MaxIdleConnsPerHost = maxConcurrentAttempts
+	transport.MaxConnsPerHost = maxConcurrentAttempts
+
+	return transport
+}
+
+// drain consumes what is left of a reply; closing an unread one costs its
+// connection.
+func drain(body io.Reader) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, maxDrainBytes))
+}
 
 // throttle bounds the delivery attempts in flight, in total and per target.
 type throttle struct {
