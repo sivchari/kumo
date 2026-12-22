@@ -156,13 +156,16 @@ type authority struct {
 	Certificate string `json:"certificate,omitempty"`
 	Chain       string `json:"chain,omitempty"`
 	// PreviousStatus is the status a deleted CA returns to when restored.
-	PreviousStatus string                  `json:"previousStatus,omitempty"`
-	Tags           []Tag                   `json:"tags,omitempty"`
-	Permissions    []Permission            `json:"permissions,omitempty"`
-	Policy         *string                 `json:"policy,omitempty"`
-	Certs          map[string]*issuedCert  `json:"certs"`
-	IssueTokens    map[string]tokenEntry   `json:"issueTokens"`
-	Reports        map[string]*auditReport `json:"reports"`
+	PreviousStatus string `json:"previousStatus,omitempty"`
+	// DisabledBeforeExpiry keeps a CA disabled when it expired that way: a new
+	// certificate returns it to DISABLED rather than ACTIVE.
+	DisabledBeforeExpiry bool                    `json:"disabledBeforeExpiry,omitempty"`
+	Tags                 []Tag                   `json:"tags,omitempty"`
+	Permissions          []Permission            `json:"permissions,omitempty"`
+	Policy               *string                 `json:"policy,omitempty"`
+	Certs                map[string]*issuedCert  `json:"certs"`
+	IssueTokens          map[string]tokenEntry   `json:"issueTokens"`
+	Reports              map[string]*auditReport `json:"reports"`
 }
 
 // MemoryStorage implements Storage with in-memory data structures.
@@ -354,6 +357,7 @@ func (s *MemoryStorage) refreshLocked(a *authority) bool {
 		}
 	case statusActive, statusDisabled:
 		if a.CA.NotAfter != nil && now.After(time.Time(*a.CA.NotAfter)) {
+			a.DisabledBeforeExpiry = a.CA.Status == statusDisabled
 			a.setStatus(statusExpired, time.Time(*a.CA.NotAfter))
 		}
 	}
