@@ -1,6 +1,7 @@
 package eventbridge
 
 import (
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"reflect"
@@ -101,7 +102,7 @@ func matchAnythingButFilter(arg, value any) bool {
 
 	for _, excluded := range list {
 		switch excluded.(type) {
-		case string, float64:
+		case string, float64, json.Number:
 		default:
 			return false
 		}

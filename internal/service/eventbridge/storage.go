@@ -908,8 +908,8 @@ func resolveInputPath(payload []byte, inputPath string) []byte {
 		return payload
 	}
 
-	var event map[string]any
-	if err := json.Unmarshal(payload, &event); err != nil {
+	event := decodeObject(payload)
+	if event == nil {
 		return nil
 	}
 
@@ -930,8 +930,8 @@ func resolveInputPath(payload []byte, inputPath string) []byte {
 // It extracts values from the event JSON using InputPathsMap (simple JSONPath expressions),
 // then replaces <key> placeholders in InputTemplate with the extracted values.
 func applyInputTransformer(payload []byte, transformer *InputTransformer) []byte {
-	var event map[string]any
-	if err := json.Unmarshal(payload, &event); err != nil {
+	event := decodeObject(payload)
+	if event == nil {
 		return nil
 	}
 
@@ -1117,8 +1117,8 @@ func messageGroupID(params *SQSParameters, event []byte) (string, error) {
 
 // extractJSONPathBytes is extractJSONPath over encoded JSON.
 func extractJSONPathBytes(data []byte, path string) any {
-	var obj map[string]any
-	if err := json.Unmarshal(data, &obj); err != nil {
+	obj := decodeObject(data)
+	if obj == nil {
 		return nil
 	}
 

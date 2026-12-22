@@ -1,7 +1,6 @@
 package eventbridge
 
 import (
-	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
@@ -13,12 +12,7 @@ const orOperator = "$or"
 // decodeEnvelope decodes the envelope of an event for matching, so that it is
 // parsed once however many rules it is matched against.
 func decodeEnvelope(envelope []byte) map[string]any {
-	var event map[string]any
-	if err := json.Unmarshal(envelope, &event); err != nil {
-		return nil
-	}
-
-	return event
+	return decodeObject(envelope)
 }
 
 // matchEventPattern checks if the decoded envelope of an event matches an
@@ -38,8 +32,8 @@ func matchEventPattern(patternJSON string, event map[string]any) bool {
 		return false
 	}
 
-	var pattern map[string]any
-	if err := json.Unmarshal([]byte(patternJSON), &pattern); err != nil {
+	pattern := decodeObject([]byte(patternJSON))
+	if pattern == nil {
 		return false
 	}
 
