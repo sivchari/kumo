@@ -1,0 +1,76 @@
+//go:build integration
+
+package integration
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
+	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+	"github.com/aws/smithy-go"
+	"github.com/sivchari/golden"
+)
+
+// TestEventBridge_PutEvents_RequestLimits verifies the number of entries and
+// the total size a PutEvents request can have.
+func TestEventBridge_PutEvents_RequestLimits(t *testing.T) {
+	client := newEventBridgeClient(t)
+
+	const (
+		source     = "test.request.limits"
+		detailType = "Limits"
+		resource   = "arn:aws:s3:::limits"
+		limit      = 1 << 20
+		// timeSize is what a specified Time counts towards the size.
+		timeSize = 14
+	)
+
+	// sized returns an entry of the size EventBridge calculates for it.
+	sized := func(size int) ebtypes.PutEventsRequestEntry {
+		padding := size - timeSize - len(source) - len(detailType) - len(resource) - len(`{"p":""}`)
+
+		return ebtypes.PutEventsRequestEntry{
+			Time:       aws.Time(time.Unix(0, 0)),
+			Source:     aws.String(source),
+			DetailType: aws.String(detailType),
+			Resources:  []string{resource},
+			Detail:     aws.String(`{"p":"` + strings.Repeat("x", padding) + `"}`),
+		}
+	}
+
+	results := map[string]string{}
+
+	for name, entries := range map[string][]ebtypes.PutEventsRequestEntry{
+		"no entries":      {},
+		"ten entries":     slices.Repeat([]ebtypes.PutEventsRequestEntry{sized(1024)}, 10),
+		"eleven entries":  slices.Repeat([]ebtypes.PutEventsRequestEntry{sized(1024)}, 11),
+		"under the limit": {sized(limit - 1)},
+		"at the limit":    {sized(limit)},
+		"together at it":  {sized(limit / 2), sized(limit / 2)},
+	} {
+		out, err := client.PutEvents(t.Context(), &eventbridge.PutEventsInput{Entries: entries})
+		if err == nil {
+			if out.FailedEntryCount != 0 {
+				t.Fatalf("%s: %d entries failed", name, out.FailedEntryCount)
+			}
+
+			results[name] = "accepted"
+
+			continue
+		}
+
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) {
+			t.Fatalf("%s: PutEvents() error = %v, want an API error", name, err)
+		}
+
+		results[name] = apiErr.ErrorCode() + ": " + apiErr.ErrorMessage()
+	}
+
+	golden.New(t).Assert(t.Name(), results)
+}
