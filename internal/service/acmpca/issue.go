@@ -129,9 +129,7 @@ func (s *MemoryStorage) IssueCertificate(_ context.Context, in *IssueCertificate
 
 	a.Certs[issued.Serial] = issued
 
-	if in.IdempotencyToken != "" {
-		a.IssueTokens[in.IdempotencyToken] = tokenEntry{Arn: issued.Arn, At: s.now()}
-	}
+	s.rememberToken(a.IssueTokens, in.IdempotencyToken, issued.Arn)
 
 	s.saveLocked()
 

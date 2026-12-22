@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"sort"
@@ -230,6 +231,13 @@ func (s *MemoryStorage) MarshalJSON() ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// A snapshot keeps no token past its window.
+	s.pruneTokens(s.CreateTokens)
+
+	for _, a := range s.Authorities {
+		s.pruneTokens(a.IssueTokens)
+	}
+
 	type alias MemoryStorage
 
 	data, err := json.Marshal((*alias)(s))
@@ -398,17 +406,30 @@ func checkToken(token string) error {
 // recentToken returns the resource a token created if it is still remembered.
 func (s *MemoryStorage) recentToken(tokens map[string]tokenEntry, token string) (tokenEntry, bool) {
 	entry, ok := tokens[token]
-	if !ok || token == "" {
-		return tokenEntry{}, false
-	}
-
-	if s.now().Sub(entry.At) > idempotencyWindow {
-		delete(tokens, token)
-
+	if !ok || token == "" || s.expiredToken(entry) {
 		return tokenEntry{}, false
 	}
 
 	return entry, true
+}
+
+// rememberToken records that token created arn, unless there is no token.
+func (s *MemoryStorage) rememberToken(tokens map[string]tokenEntry, token, arn string) {
+	s.pruneTokens(tokens)
+
+	if token != "" {
+		tokens[token] = tokenEntry{Arn: arn, At: s.now()}
+	}
+}
+
+// pruneTokens forgets the tokens older than the idempotency window.
+func (s *MemoryStorage) pruneTokens(tokens map[string]tokenEntry) {
+	maps.DeleteFunc(tokens, func(_ string, entry tokenEntry) bool { return s.expiredToken(entry) })
+}
+
+// expiredToken reports whether the idempotency window of entry has passed.
+func (s *MemoryStorage) expiredToken(entry tokenEntry) bool {
+	return s.now().Sub(entry.At) > idempotencyWindow
 }
 
 // CreateCertificateAuthority creates a CA in the PENDING_CERTIFICATE state.
@@ -446,9 +467,7 @@ func (s *MemoryStorage) CreateCertificateAuthority(_ context.Context, in *Create
 
 	s.Authorities[a.CA.Arn] = a
 
-	if in.IdempotencyToken != "" {
-		s.CreateTokens[in.IdempotencyToken] = tokenEntry{Arn: a.CA.Arn, At: s.now()}
-	}
+	s.rememberToken(s.CreateTokens, in.IdempotencyToken, a.CA.Arn)
 
 	s.saveLocked()
 
