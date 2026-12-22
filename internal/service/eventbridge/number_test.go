@@ -4,32 +4,77 @@ import (
 	"testing"
 )
 
-// TestMatchEventPattern_LargeNumber verifies that a number too large for a
-// float64 is not taken for a number, and matches the literal written the same
-// way.
-func TestMatchEventPattern_LargeNumber(t *testing.T) {
+// TestMatchEventPattern_NumberRange verifies which event numbers numeric takes
+// for numbers, and that the others still match the literal written the same way.
+func TestMatchEventPattern_NumberRange(t *testing.T) {
 	t.Parallel()
 
-	const huge = "1e400"
+	const (
+		positive = `[{"numeric": [">", 0]}]`
+		zero     = `[{"numeric": ["=", 0]}]`
+		other    = `[{"anything-but": [5]}]`
+		huge     = "1e400"
+	)
 
 	tests := []struct {
 		name      string
 		condition string
+		number    string
 		want      bool
 	}{
-		{name: "numeric", condition: `[{"numeric": [">", 0]}]`},
-		{name: "literal written the same", condition: `[1e400]`, want: true},
-		{name: "anything-but a number", condition: `[{"anything-but": [5]}]`, want: true},
-		{name: "exists", condition: `[{"exists": true}]`, want: true},
+		{name: "largest exact integer", condition: positive, number: "9007199254740992", want: true},
+		{name: "integer a double rounds", condition: positive, number: "9007199254740993"},
+		{name: "exact integer out of range", condition: positive, number: "9007199254740994"},
+		{name: "decimal", condition: positive, number: "0.1", want: true},
+		{name: "too many digits", condition: positive, number: "0.10000000000000000001"},
+		{name: "too large for a double", condition: positive, number: huge},
+		{name: "too small for a double", condition: zero, number: "1e-999999999"},
+		{name: "zero with an exponent", condition: zero, number: "0.0e999999999", want: true},
+		{name: "literal is not rounded", condition: `[9007199254740992]`, number: "9007199254740993"},
+		{name: "literal written the same", condition: `[1e400]`, number: huge, want: true},
+		{name: "literal written another way", condition: `[10]`, number: "1e1", want: true},
+		{name: "anything-but a number", condition: other, number: huge, want: true},
+		{name: "exists", condition: `[{"exists": true}]`, number: huge, want: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			event := decodeEnvelope([]byte(`{"n": ` + huge + `}`))
+			event := decodeEnvelope([]byte(`{"n": ` + tt.number + `}`))
 			if got := matchEventPattern(`{"n": `+tt.condition+`}`, event); got != tt.want {
-				t.Errorf("matchEventPattern(%s) = %v, want %v", tt.condition, got, tt.want)
+				t.Errorf("matchEventPattern(%s) = %v, want %v for %s", tt.condition, got, tt.want, tt.number)
+			}
+		})
+	}
+}
+
+// TestBuildTargetInput_LargeNumber verifies that InputPath and InputTransformer
+// pass on a number that a float64 cannot hold.
+func TestBuildTargetInput_LargeNumber(t *testing.T) {
+	t.Parallel()
+
+	body := []byte(`{"detail": {"n": 1e400, "id": 9007199254740993}}`)
+
+	tests := []struct {
+		name   string
+		target Target
+		want   string
+	}{
+		{name: "input path", target: Target{InputPath: "$.detail"}, want: `{"id":9007199254740993,"n":1e400}`},
+		{
+			name:   "input transformer",
+			target: Target{InputTransformer: &InputTransformer{InputPathsMap: map[string]string{"n": "$.detail.n"}, InputTemplate: `{"n":<n>}`}},
+			want:   `{"n":1e400}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := string(buildTargetInput(body, &tt.target)); got != tt.want {
+				t.Errorf("buildTargetInput = %s, want %s", got, tt.want)
 			}
 		})
 	}

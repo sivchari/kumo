@@ -3,11 +3,49 @@ package eventbridge
 import (
 	"bytes"
 	"encoding/json"
+	"math"
+	"math/big"
+	"strconv"
+	"strings"
 )
 
+const (
+	// maxExactInteger is the largest magnitude that numeric matching compares.
+	maxExactInteger = 1 << 53
+	// exactDigits is the number of significant digits a float64 always holds.
+	exactDigits = 15
+)
+
+// comparableNumber returns the value of a number that numeric matching can
+// compare: one within ±2^53 that a float64 holds exactly.
+func comparableNumber(number json.Number) (float64, bool) {
+	value, err := number.Float64()
+	if err != nil || math.Abs(value) > maxExactInteger {
+		return 0, false
+	}
+
+	// Comparing exactly is slow, and events can hold many numbers.
+	if len(number) <= exactDigits && !strings.ContainsAny(number.String(), "eE") {
+		return value, true
+	}
+
+	if value == 0 {
+		// A number too small for a float64 rounds to zero as well, and its
+		// exponent is too large to compare it exactly.
+		mantissa, _, _ := strings.Cut(strings.ToLower(number.String()), "e")
+
+		return 0, !strings.ContainsAny(mantissa, "123456789")
+	}
+
+	written, writtenOK := new(big.Rat).SetString(number.String())
+	held, heldOK := new(big.Rat).SetString(strconv.FormatFloat(value, 'g', -1, 64))
+
+	return value, writtenOK && heldOK && written.Cmp(held) == 0
+}
+
 // decodeObject decodes a JSON object for matching, and returns nil for anything
-// that is not one. A number too large for a float64 stays a json.Number, which
-// only the same literal matches.
+// that is not one. A number that numeric matching can compare becomes a
+// float64. Any other stays a json.Number, which only the same literal matches.
 func decodeObject(data []byte) map[string]any {
 	if !json.Valid(data) {
 		return nil
@@ -26,8 +64,7 @@ func decodeObject(data []byte) map[string]any {
 	return object
 }
 
-// convertNumbers replaces the numbers within a decoded value that a float64 can
-// hold.
+// convertNumbers replaces the comparable numbers within a decoded value.
 func convertNumbers(value any) any {
 	switch value := value.(type) {
 	case map[string]any:
@@ -39,7 +76,7 @@ func convertNumbers(value any) any {
 			value[i] = convertNumbers(element)
 		}
 	case json.Number:
-		if number, err := value.Float64(); err == nil {
+		if number, ok := comparableNumber(value); ok {
 			return number
 		}
 	}

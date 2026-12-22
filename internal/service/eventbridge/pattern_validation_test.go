@@ -73,6 +73,8 @@ func TestValidateEventPattern_Refused(t *testing.T) {
 		{name: "numeric empty range", pattern: `{"source":[{"numeric":[">",5,"<",5]}]}`},
 		{name: "number a double cannot hold", pattern: `{"source":[{"numeric":["=",9007199254740993]}]}`},
 		{name: "number out of range", pattern: `{"source":[{"numeric":["=",1e400]}]}`},
+		{name: "integer beyond 2^53", pattern: `{"source":[{"numeric":["=",9007199254740994]}]}`},
+		{name: "anything-but beyond 2^53", pattern: `{"source":[{"anything-but":[-9007199254740994]}]}`},
 		{name: "anything-but mixed list", pattern: `{"source":[{"anything-but":["a",1]}]}`},
 		{name: "anything-but boolean", pattern: `{"source":[{"anything-but":true}]}`},
 		{name: "anything-but empty list", pattern: `{"source":[{"anything-but":[]}]}`},
