@@ -213,7 +213,7 @@ func (s *Service) runRotation(ctx context.Context, run *RotationRun, invoker Lam
 		cancel()
 
 		if err != nil {
-			slog.Warn("rotation step failed", "secret", run.SecretARN, "step", step, "function", run.LambdaARN, "error", err)
+			logStepError(ctx, run, step, err)
 
 			return false
 		}
@@ -224,6 +224,18 @@ func (s *Service) runRotation(ctx context.Context, run *RotationRun, invoker Lam
 	}
 
 	return true
+}
+
+// logStepError logs why a rotation ended at a step. A cancelled rotation was
+// interrupted; anything else, including a step timeout, is a failure.
+func logStepError(ctx context.Context, run *RotationRun, step string, err error) {
+	if ctx.Err() != nil {
+		slog.Info("rotation interrupted", "secret", run.SecretARN, "step", step, "function", run.LambdaARN)
+
+		return
+	}
+
+	slog.Warn("rotation step failed", "secret", run.SecretARN, "step", step, "function", run.LambdaARN, "error", err)
 }
 
 // RotateSecret handles the RotateSecret action.
