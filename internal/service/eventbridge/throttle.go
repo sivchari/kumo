@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-// Caps on the delivery attempts in flight. A target gets only a share of the
+// Caps on the delivery attempts in flight, applied separately to API
+// destinations and to AWS service targets. A target gets only a share of the
 // total, so that one that hangs or keeps failing leaves slots for the others.
 const (
 	maxConcurrentAttempts          = 64

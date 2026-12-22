@@ -125,8 +125,10 @@ type MemoryStorage struct {
 	httpClient *http.Client
 	// destinationClient sends the requests to API destinations.
 	destinationClient *http.Client
-	// throttle bounds the delivery attempts in flight.
-	throttle *throttle
+	// throttle bounds the delivery attempts in flight to AWS service targets,
+	// and destinationThrottle those to API destinations.
+	throttle            *throttle
+	destinationThrottle *throttle
 	// deliveryCtx is cancelled by Close so in-flight async deliveries
 	// (Lambda / SQS / API destination Invokes) abort on shutdown instead
 	// of outliving the server.
@@ -159,20 +161,21 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		destinationClient: newDestinationClient(),
-		EventBuses:        make(map[string]*EventBus),
-		Rules:             make(map[string]map[string]*Rule),
-		Targets:           make(map[string]map[string][]*Target),
-		Connections:       make(map[string]*Connection),
-		APIDestinations:   make(map[string]*APIDestination),
-		Tags:              make(map[string][]Tag),
-		region:            region,
-		accountID:         service.AccountID(),
-		logger:            slog.New(slog.NewTextHandler(os.Stdout, nil)),
-		httpClient:        &http.Client{Timeout: deliveryTimeout, Transport: newDeliveryTransport()},
-		throttle:          newThrottle(),
-		deliveryCtx:       ctx,
-		deliveryCancel:    cancel,
+		destinationClient:   newDestinationClient(),
+		EventBuses:          make(map[string]*EventBus),
+		Rules:               make(map[string]map[string]*Rule),
+		Targets:             make(map[string]map[string][]*Target),
+		Connections:         make(map[string]*Connection),
+		APIDestinations:     make(map[string]*APIDestination),
+		Tags:                make(map[string][]Tag),
+		region:              region,
+		accountID:           service.AccountID(),
+		logger:              slog.New(slog.NewTextHandler(os.Stdout, nil)),
+		httpClient:          &http.Client{Timeout: deliveryTimeout, Transport: newDeliveryTransport()},
+		throttle:            newThrottle(),
+		destinationThrottle: newThrottle(),
+		deliveryCtx:         ctx,
+		deliveryCancel:      cancel,
 	}
 	for _, o := range opts {
 		o(s)
