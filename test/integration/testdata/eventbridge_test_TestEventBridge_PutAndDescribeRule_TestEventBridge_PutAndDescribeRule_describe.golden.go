@@ -1,5 +1,5 @@
 {
-  "Arn": "arn:aws:events:us-east-1:000000000000:rule/default/test-rule",
+  "Arn": "arn:aws:events:us-east-1:000000000000:rule/test-rule",
   "CreatedBy": null,
   "Description": "Test rule",
   "EventBusName": "default",
