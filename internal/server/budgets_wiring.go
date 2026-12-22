@@ -71,27 +71,38 @@ type budgetActionTarget struct {
 	rds           rds.Storage
 }
 
-// ApplyAction attaches the policies of an action or stops its instances. It
-// leaves alone the targets already in that state and, if one target fails,
-// undoes the others before returning the error. BLOCK_SERVICE actions have
-// nothing to apply to.
-func (t *budgetActionTarget) ApplyAction(ctx context.Context, a *budgets.Action) ([]budgets.Change, error) {
-	var done []budgets.Change
+// PlanAction returns the policies an action has to attach or the instances it
+// has to stop; targets already in that state are left out. BLOCK_SERVICE
+// actions have nothing to change.
+func (t *budgetActionTarget) PlanAction(ctx context.Context, a *budgets.Action) ([]budgets.Change, error) {
+	var planned []budgets.Change
 
-	for _, c := range plannedChanges(a.Definition) {
-		changed, err := t.apply(ctx, c)
+	for _, c := range definedChanges(a.Definition) {
+		needed, err := t.needed(ctx, c)
 		if err != nil {
-			left, rollbackErr := t.ReverseAction(ctx, done)
-
-			return left, errors.Join(fmt.Errorf("failed to apply the action to %s: %w", c.Target, err), rollbackErr)
+			return nil, fmt.Errorf("failed to apply the action to %s: %w", c.Target, err)
 		}
 
-		if changed {
-			done = append(done, c)
+		if needed {
+			planned = append(planned, c)
 		}
 	}
 
-	return done, nil
+	return planned, nil
+}
+
+// ApplyAction makes changes. If one fails, it undoes the earlier ones before
+// returning the error.
+func (t *budgetActionTarget) ApplyAction(ctx context.Context, changes []budgets.Change) ([]budgets.Change, error) {
+	for i, c := range changes {
+		if err := t.apply(ctx, c); err != nil {
+			left, rollbackErr := t.ReverseAction(ctx, changes[:i])
+
+			return left, errors.Join(fmt.Errorf("failed to apply the action to %s: %w", c.Target, err), rollbackErr)
+		}
+	}
+
+	return changes, nil
 }
 
 // ReverseAction detaches the policies or starts the instances that changes
@@ -112,14 +123,17 @@ func (t *budgetActionTarget) ReverseAction(ctx context.Context, changes []budget
 	return left, errors.Join(errs...)
 }
 
-// plannedChanges lists the modifications the definition of an action asks for.
+// definedChanges lists the modifications the definition of an action asks for.
 // Principals may carry their IAM path, which the IAM storage does not key on.
-func plannedChanges(d *budgets.Definition) []budgets.Change {
+func definedChanges(d *budgets.Definition) []budgets.Change {
 	var changes []budgets.Change
 
 	add := func(kind, policy string, targets []string) {
 		for _, target := range targets {
-			changes = append(changes, budgets.Change{Kind: kind, Target: target[strings.LastIndex(target, "/")+1:], Policy: policy})
+			c := budgets.Change{Kind: kind, Target: target[strings.LastIndex(target, "/")+1:], Policy: policy}
+			if !slices.Contains(changes, c) {
+				changes = append(changes, c)
+			}
 		}
 	}
 
@@ -143,18 +157,64 @@ func plannedChanges(d *budgets.Definition) []budgets.Change {
 	return changes
 }
 
-// apply makes one change and reports whether the target needed it.
-func (t *budgetActionTarget) apply(ctx context.Context, c budgets.Change) (bool, error) {
+// needed reports whether the target of c is not yet in the state c asks for.
+// A terminated instance cannot be stopped, so it needs nothing.
+func (t *budgetActionTarget) needed(ctx context.Context, c budgets.Change) (bool, error) {
 	switch c.Kind {
 	case budgets.ChangeEC2Instance:
-		return t.stopEC2(ctx, c.Target)
+		state, err := t.ec2State(ctx, c.Target)
+
+		return state == ec2.InstanceStateNameRunning || state == ec2.InstanceStateNamePending, err
 	case budgets.ChangeRDSInstance:
-		return t.stopRDS(ctx, c.Target)
+		status, err := t.rdsStatus(ctx, c.Target)
+
+		return status != rds.DBInstanceStatusStopped && status != rds.DBInstanceStatusStopping, err
 	case budgets.ChangeSCP:
-		return t.attachSCP(ctx, c)
+		if t.organizations == nil {
+			return false, errActionTargetUnavailable
+		}
+
+		return !t.organizations.IsPolicyAttached(ctx, c.Policy, c.Target), nil
+	default:
+		attached, err := t.iamAttached(ctx, c)
+
+		return !attached, err
+	}
+}
+
+// apply makes one change. An instance that cannot be stopped in its current
+// state is an error.
+func (t *budgetActionTarget) apply(ctx context.Context, c budgets.Change) error {
+	var err error
+
+	switch c.Kind {
+	case budgets.ChangeEC2Instance:
+		if t.ec2 == nil {
+			return errActionTargetUnavailable
+		}
+
+		_, err = t.ec2.StopInstances(ctx, []string{c.Target})
+	case budgets.ChangeRDSInstance:
+		if t.rds == nil {
+			return errActionTargetUnavailable
+		}
+
+		_, err = t.rds.StopDBInstance(ctx, c.Target)
+	case budgets.ChangeSCP:
+		if t.organizations == nil {
+			return errActionTargetUnavailable
+		}
+
+		err = t.organizations.AttachPolicy(ctx, c.Policy, c.Target)
 	default:
 		return t.attachIAM(ctx, c)
 	}
+
+	if err != nil {
+		return fmt.Errorf("failed to change the target: %w", err)
+	}
+
+	return nil
 }
 
 // undo reverts one change. A target that no longer exists, or is already in
@@ -204,10 +264,9 @@ func (t *budgetActionTarget) iamAttached(ctx context.Context, c budgets.Change) 
 	return slices.ContainsFunc(attached, func(p iam.AttachedPolicy) bool { return p.PolicyArn == c.Policy }), nil
 }
 
-func (t *budgetActionTarget) attachIAM(ctx context.Context, c budgets.Change) (bool, error) {
-	attached, err := t.iamAttached(ctx, c)
-	if err != nil || attached {
-		return false, err
+func (t *budgetActionTarget) attachIAM(ctx context.Context, c budgets.Change) error {
+	if t.iam == nil {
+		return errActionTargetUnavailable
 	}
 
 	attach := t.iam.AttachUserPolicy
@@ -220,10 +279,10 @@ func (t *budgetActionTarget) attachIAM(ctx context.Context, c budgets.Change) (b
 	}
 
 	if err := attach(ctx, c.Target, c.Policy); err != nil {
-		return false, fmt.Errorf("failed to attach the policy: %w", err)
+		return fmt.Errorf("failed to attach the policy: %w", err)
 	}
 
-	return true, nil
+	return nil
 }
 
 func (t *budgetActionTarget) detachIAM(ctx context.Context, c budgets.Change) error {
@@ -262,23 +321,6 @@ func organizationsCode(err error) string {
 	}
 
 	return ""
-}
-
-func (t *budgetActionTarget) attachSCP(ctx context.Context, c budgets.Change) (bool, error) {
-	if t.organizations == nil {
-		return false, errActionTargetUnavailable
-	}
-
-	err := t.organizations.AttachPolicy(ctx, c.Policy, c.Target)
-	if organizationsCode(err) == "DuplicatePolicyAttachmentException" {
-		return false, nil
-	}
-
-	if err != nil {
-		return false, fmt.Errorf("failed to attach the SCP: %w", err)
-	}
-
-	return true, nil
 }
 
 func (t *budgetActionTarget) detachSCP(ctx context.Context, c budgets.Change) error {
@@ -324,21 +366,6 @@ func (t *budgetActionTarget) ec2State(ctx context.Context, id string) (string, e
 	return "", nil
 }
 
-// stopEC2 stops a pending or running instance. A terminated instance stays as
-// it is.
-func (t *budgetActionTarget) stopEC2(ctx context.Context, id string) (bool, error) {
-	state, err := t.ec2State(ctx, id)
-	if err != nil || (state != ec2.InstanceStateNameRunning && state != ec2.InstanceStateNamePending) {
-		return false, err
-	}
-
-	if _, err := t.ec2.StopInstances(ctx, []string{id}); err != nil {
-		return false, fmt.Errorf("failed to stop the instance: %w", err)
-	}
-
-	return true, nil
-}
-
 // startEC2 starts a stopping or stopped instance. A terminated instance stays
 // as it is.
 func (t *budgetActionTarget) startEC2(ctx context.Context, id string) error {
@@ -376,21 +403,6 @@ func (t *budgetActionTarget) rdsStatus(ctx context.Context, id string) (string, 
 	}
 
 	return instances[0].DBInstanceStatus, nil
-}
-
-// stopRDS stops a DB instance. One that cannot be stopped in its current
-// status is an error.
-func (t *budgetActionTarget) stopRDS(ctx context.Context, id string) (bool, error) {
-	status, err := t.rdsStatus(ctx, id)
-	if err != nil || status == rds.DBInstanceStatusStopped || status == rds.DBInstanceStatusStopping {
-		return false, err
-	}
-
-	if _, err := t.rds.StopDBInstance(ctx, id); err != nil {
-		return false, fmt.Errorf("failed to stop the DB instance: %w", err)
-	}
-
-	return true, nil
 }
 
 func (t *budgetActionTarget) startRDS(ctx context.Context, id string) error {

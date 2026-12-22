@@ -53,7 +53,12 @@ func stopRDSAction(ids ...string) *budgets.Action {
 func applyAction(t *testing.T, target *budgetActionTarget, action *budgets.Action) []budgets.Change {
 	t.Helper()
 
-	changes, err := target.ApplyAction(t.Context(), action)
+	planned, err := target.PlanAction(t.Context(), action)
+	if err != nil {
+		t.Fatalf("PlanAction: %v", err)
+	}
+
+	changes, err := target.ApplyAction(t.Context(), planned)
 	if err != nil {
 		t.Fatalf("ApplyAction: %v", err)
 	}
@@ -107,7 +112,12 @@ func TestBudgetActionTarget_RollsBackRDS(t *testing.T) {
 	storage := newStoppableDBs(t, "running")
 	target := &budgetActionTarget{rds: storage}
 
-	left, err := target.ApplyAction(t.Context(), stopRDSAction("running", "missing"))
+	if _, err := target.PlanAction(t.Context(), stopRDSAction("running", "missing")); err == nil {
+		t.Error("PlanAction with a missing instance succeeded")
+	}
+
+	// An instance that disappears between planning and applying.
+	left, err := target.ApplyAction(t.Context(), definedChanges(stopRDSAction("running", "missing").Definition))
 	if err == nil || len(left) != 0 {
 		t.Fatalf("ApplyAction with a missing instance: left %v, error %v", left, err)
 	}
@@ -138,7 +148,7 @@ func TestBudgetActionTarget_RollsBackIAM(t *testing.T) {
 		Roles:     []string{"role", "missing"},
 	}}}
 
-	if _, err := target.ApplyAction(ctx, action); err == nil {
+	if _, err := target.ApplyAction(ctx, definedChanges(action.Definition)); err == nil {
 		t.Fatal("ApplyAction with a missing role succeeded")
 	}
 
@@ -252,10 +262,11 @@ func TestBudgetActionTarget_UnavailableService(t *testing.T) {
 	} {
 		action := &budgets.Action{Definition: d}
 
-		_, applyErr := target.ApplyAction(t.Context(), action)
-		_, reverseErr := target.ReverseAction(t.Context(), plannedChanges(d))
+		_, planErr := target.PlanAction(t.Context(), action)
+		_, applyErr := target.ApplyAction(t.Context(), definedChanges(d))
+		_, reverseErr := target.ReverseAction(t.Context(), definedChanges(d))
 
-		for _, err := range []error{applyErr, reverseErr} {
+		for _, err := range []error{planErr, applyErr, reverseErr} {
 			if !errors.Is(err, errActionTargetUnavailable) {
 				t.Errorf("%s: error = %v, want %v", name, err, errActionTargetUnavailable)
 			}

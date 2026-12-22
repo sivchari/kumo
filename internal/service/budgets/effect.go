@@ -27,9 +27,12 @@ type Change struct {
 // ActionTarget applies and reverses the effects of budget actions on the
 // services that the actions target.
 type ActionTarget interface {
-	// ApplyAction applies a and returns the changes left in effect: all it
-	// made when it succeeds, and those it could not roll back when it fails.
-	ApplyAction(ctx context.Context, a *Action) ([]Change, error)
+	// PlanAction returns the changes applying a would make, leaving out the
+	// targets already in the wanted state.
+	PlanAction(ctx context.Context, a *Action) ([]Change, error)
+	// ApplyAction makes changes and returns those left in effect: all of them
+	// when it succeeds, and those it could not roll back when it fails.
+	ApplyAction(ctx context.Context, changes []Change) ([]Change, error)
 	// ReverseAction undoes changes and returns those it could not undo.
 	ReverseAction(ctx context.Context, changes []Change) ([]Change, error)
 }
@@ -57,7 +60,7 @@ func (s *Service) runEffect(ctx context.Context, x *Execution) ([]Change, error)
 	if x.effect == effectReverse {
 		changes, err = s.target.ReverseAction(ctx, x.applied)
 	} else {
-		changes, err = s.target.ApplyAction(ctx, x.action)
+		changes, err = s.apply(ctx, x)
 	}
 
 	if err != nil {
@@ -65,4 +68,24 @@ func (s *Service) runEffect(ctx context.Context, x *Execution) ([]Change, error)
 	}
 
 	return changes, nil
+}
+
+// apply records what the action is about to change before changing it, so that
+// it can still be reversed if kumo stops midway.
+func (s *Service) apply(ctx context.Context, x *Execution) ([]Change, error) {
+	planned, err := s.target.PlanAction(ctx, x.action)
+	if err != nil {
+		return nil, fmt.Errorf("failed to plan the changes: %w", err)
+	}
+
+	if err := s.storage.RecordPending(x, planned); err != nil {
+		return nil, fmt.Errorf("failed to record the changes: %w", err)
+	}
+
+	left, err := s.target.ApplyAction(ctx, planned)
+	if err != nil {
+		return left, fmt.Errorf("failed to apply the changes: %w", err)
+	}
+
+	return left, nil
 }

@@ -89,6 +89,7 @@ type Storage interface {
 	// Policy operations
 	AttachPolicy(ctx context.Context, policyID, targetID string) error
 	DetachPolicy(ctx context.Context, policyID, targetID string) error
+	IsPolicyAttached(ctx context.Context, policyID, targetID string) bool
 
 	// Root operations
 	ListRoots(ctx context.Context, maxResults int32, nextToken string) ([]*Root, string, error)
@@ -533,6 +534,14 @@ func (m *MemoryStorage) AttachPolicy(_ context.Context, policyID, targetID strin
 	m.saveLocked()
 
 	return nil
+}
+
+// IsPolicyAttached reports whether a policy is attached to a target.
+func (m *MemoryStorage) IsPolicyAttached(_ context.Context, policyID, targetID string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.PolicyAttachments[targetID][policyID]
 }
 
 // DetachPolicy detaches a policy from a target.
