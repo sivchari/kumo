@@ -16,6 +16,7 @@ import (
 	_ "github.com/sivchari/kumo/internal/service/athena"
 	_ "github.com/sivchari/kumo/internal/service/backup"
 	_ "github.com/sivchari/kumo/internal/service/batch"
+	_ "github.com/sivchari/kumo/internal/service/budgets"
 	_ "github.com/sivchari/kumo/internal/service/ce"
 	_ "github.com/sivchari/kumo/internal/service/cloudcontrol"
 	_ "github.com/sivchari/kumo/internal/service/cloudformation"

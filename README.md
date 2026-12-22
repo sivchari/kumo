@@ -31,7 +31,7 @@
 
 Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (4 CPU / 8 GiB VM); memory is from `docker stats`.
 
-## Supported Services (84 services)
+## Supported Services (85 services)
 
 <!-- BEGIN SERVICES: auto-generated from each service's Meta(); run `make readme` to update. Do not edit by hand. -->
 ### Storage
@@ -133,6 +133,7 @@ Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (
 | Service | Description |
 |---------|-------------|
 | Backup | Centralized backup service |
+| Budgets | Cost and usage budgets with alerts and actions |
 | Cloud Control API | Unified CRUD API for cloud resources |
 | CloudFormation | Infrastructure as code |
 | CodeConnections | Source code connections |
