@@ -447,7 +447,17 @@ func TestBudgets_ActionErrors(t *testing.T) {
 		ActionId: aws.String("00000000-0000-0000-0000-000000000000"),
 	})
 
+	// A budget that carries an action cannot become a kind without actions.
+	reservation := monthlyCostBudget(name)
+	reservation.BudgetType = utilization.BudgetType
+	reservation.BudgetLimit = nil
+	reservation.CostFilters = utilization.CostFilters
+	_, retypeErr := client.UpdateBudget(ctx, &budgets.UpdateBudgetInput{
+		AccountId: aws.String(budgetsAccountID), NewBudget: reservation,
+	})
+
 	golden.New(t).Assert(t.Name(), []budgetsErrorOutcome{
+		budgetsErrorOf(t, "retype a budget with actions", retypeErr),
 		budgetsErrorOf(t, "missing budget", create(func(in *budgets.CreateBudgetActionInput) {
 			in.BudgetName = aws.String("it-budget-missing")
 		})),
