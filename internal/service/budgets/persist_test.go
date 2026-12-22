@@ -62,6 +62,18 @@ func executeAndRestart(t *testing.T, target ActionTarget, executionTypes ...stri
 	return NewMemoryStorage(WithDataDir(dataDir)).Budgets["b"].Actions[0]
 }
 
+// A finished reversal must not be found still running after a crash, with the
+// changes it undid on record again.
+func TestFinishExecution_PersistsAReversal(t *testing.T) {
+	t.Parallel()
+
+	got := executeAndRestart(t, plannedTarget{}, executionApprove, executionReverse)
+
+	if got.Action.Status != statusReverseSuccess || len(got.Applied) != 0 {
+		t.Errorf("restarted action = %s with changes %v, want %s with none", got.Action.Status, got.Applied, statusReverseSuccess)
+	}
+}
+
 // A rolled-back execution changed nothing, which a crash must not turn into
 // everything it had planned.
 func TestFinishExecution_PersistsARollback(t *testing.T) {
