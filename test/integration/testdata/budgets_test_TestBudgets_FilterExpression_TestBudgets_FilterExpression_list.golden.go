@@ -1,5 +1,5 @@
-{
-  "Budget": {
+[
+  {
     "BudgetName": "it-budget-filter-expression",
     "BudgetType": "COST",
     "TimeUnit": "MONTHLY",
@@ -36,7 +36,7 @@
       "Tags": null
     },
     "HealthStatus": null,
-    "LastUpdatedTime": "2026-12-22T09:14:50Z",
+    "LastUpdatedTime": "2026-12-22T11:33:04Z",
     "Metrics": [
       "UnblendedCost"
     ],
@@ -47,6 +47,5 @@
       "End": "2087-06-15T00:00:00Z",
       "Start": "2024-01-01T00:00:00Z"
     }
-  },
-  "ResultMetadata": {}
-}
+  }
+]

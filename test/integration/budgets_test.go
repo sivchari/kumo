@@ -229,7 +229,7 @@ func TestBudgets_BudgetShapes(t *testing.T) {
 }
 
 // TestBudgets_FilterExpression checks that the filter expression of a budget
-// is returned only when asked for.
+// is returned unless ShowFilterExpression is false.
 func TestBudgets_FilterExpression(t *testing.T) {
 	client := newBudgetsClient(t)
 	name := "it-budget-filter-expression"
@@ -241,18 +241,33 @@ func TestBudgets_FilterExpression(t *testing.T) {
 	}
 	createTestBudget(t, client, budget)
 
-	budgetsGolden(t).Assert(t.Name()+"_hidden", describeTestBudget(t, client, name))
+	budgetsGolden(t).Assert(t.Name()+"_default", describeTestBudget(t, client, name))
+	budgetsGolden(t).Assert(t.Name()+"_list", listTestBudgets(t, client, name, 100))
 
-	shown, err := client.DescribeBudget(t.Context(), &budgets.DescribeBudgetInput{
+	hidden, err := client.DescribeBudget(t.Context(), &budgets.DescribeBudgetInput{
 		AccountId:            aws.String(budgetsAccountID),
 		BudgetName:           aws.String(name),
-		ShowFilterExpression: aws.Bool(true),
+		ShowFilterExpression: aws.Bool(false),
 	})
 	if err != nil {
 		t.Fatalf("failed to describe budget: %v", err)
 	}
 
-	budgetsGolden(t).Assert(t.Name()+"_shown", shown)
+	budgetsGolden(t).Assert(t.Name()+"_hidden", hidden)
+
+	listed, err := client.DescribeBudgets(t.Context(), &budgets.DescribeBudgetsInput{
+		AccountId:            aws.String(budgetsAccountID),
+		ShowFilterExpression: aws.Bool(false),
+	})
+	if err != nil {
+		t.Fatalf("failed to describe budgets: %v", err)
+	}
+
+	for _, b := range listed.Budgets {
+		if aws.ToString(b.BudgetName) == name && b.FilterExpression != nil {
+			t.Errorf("DescribeBudgets returned the filter expression although ShowFilterExpression is false")
+		}
+	}
 }
 
 func TestBudgets_BudgetErrors(t *testing.T) {

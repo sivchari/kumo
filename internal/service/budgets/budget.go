@@ -135,11 +135,20 @@ func zeroSpend(unit string) *Spend {
 	return &Spend{Amount: zeroAmount, Unit: unit}
 }
 
+// showFilterExpression reports whether a describe request asked to see filter
+// expressions. They are shown unless the flag is explicitly false: the sample
+// requests of the API reference omit it and their responses carry the filter,
+// and clients that never set it would otherwise lose the filter when they
+// write a budget back.
+func showFilterExpression(flag *bool) bool {
+	return flag == nil || *flag
+}
+
 // presentBudget renders a stored budget the way DescribeBudget reports it.
 //
 // kumo has no cost data, so the actual spend is zero and there is no forecast,
 // which AWS only produces once an account has weeks of usage history.
-func presentBudget(stored *Budget, showFilterExpression bool, t time.Time) *Budget {
+func presentBudget(stored *Budget, showFilter bool, t time.Time) *Budget {
 	b := clone(stored)
 	unit := spendUnit(b, t)
 
@@ -159,7 +168,7 @@ func presentBudget(stored *Budget, showFilterExpression bool, t time.Time) *Budg
 		b.AutoAdjustData.HistoricalOptions = &HistoricalOptions{}
 	}
 
-	if !showFilterExpression {
+	if !showFilter {
 		b.FilterExpression = nil
 	}
 
@@ -219,7 +228,7 @@ func (s *Service) describeBudget(req *DescribeBudgetRequest) (*DescribeBudgetRes
 		return nil, err
 	}
 
-	return &DescribeBudgetResponse{Budget: presentBudget(b, req.ShowFilterExpression != nil && *req.ShowFilterExpression, now())}, nil
+	return &DescribeBudgetResponse{Budget: presentBudget(b, showFilterExpression(req.ShowFilterExpression), now())}, nil
 }
 
 // describeBudgets implements the DescribeBudgets API.
@@ -238,7 +247,7 @@ func (s *Service) describeBudgets(req *DescribeBudgetsRequest) (*DescribeBudgets
 		return nil, err
 	}
 
-	showFilter := req.ShowFilterExpression != nil && *req.ShowFilterExpression
+	showFilter := showFilterExpression(req.ShowFilterExpression)
 	current := now()
 	out := make([]Budget, 0, len(page))
 
