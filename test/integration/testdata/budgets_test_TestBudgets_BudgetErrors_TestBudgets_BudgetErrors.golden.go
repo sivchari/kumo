@@ -35,9 +35,9 @@
     "Message": "At most 1 Metrics value can be specified"
   },
   {
-    "Name": "custom without period",
+    "Name": "custom period that already ended",
     "Code": "InvalidParameterException",
-    "Message": "TimePeriod Start and End are required for CUSTOM budgets"
+    "Message": "TimePeriod Start must be before End"
   },
   {
     "Name": "update missing",

@@ -228,6 +228,31 @@ func TestBudgets_BudgetShapes(t *testing.T) {
 	}
 }
 
+// TestBudgets_CustomPeriodDefaults checks the dates a CUSTOM budget without a
+// TimePeriod gets.
+func TestBudgets_CustomPeriodDefaults(t *testing.T) {
+	client := newBudgetsClient(t)
+	name := "it-budget-custom-defaults"
+
+	budget := monthlyCostBudget(name)
+	budget.TimeUnit = types.TimeUnitCustom
+	budget.TimePeriod = nil
+
+	before := time.Now().UTC().Truncate(24 * time.Hour)
+	createTestBudget(t, client, budget)
+	after := time.Now().UTC().Truncate(24 * time.Hour)
+
+	period := describeTestBudget(t, client, name).TimePeriod
+
+	if start := aws.ToTime(period.Start); !start.Equal(before) && !start.Equal(after) {
+		t.Errorf("default start = %s, want the current day", start)
+	}
+
+	if end := aws.ToTime(period.End); !end.Equal(time.Date(2087, time.June, 15, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("default end = %s, want 2087-06-15", end)
+	}
+}
+
 // TestBudgets_FilterExpression checks that the filter expression of a budget
 // is returned unless ShowFilterExpression is false.
 func TestBudgets_FilterExpression(t *testing.T) {
@@ -319,9 +344,9 @@ func TestBudgets_BudgetErrors(t *testing.T) {
 		budgetsErrorOf(t, "two metrics", create(budgetsAccountID, func(b *types.Budget) {
 			b.Metrics = []types.Metric{types.MetricBlendedCost, types.MetricUnblendedCost}
 		})),
-		budgetsErrorOf(t, "custom without period", create(budgetsAccountID, func(b *types.Budget) {
+		budgetsErrorOf(t, "custom period that already ended", create(budgetsAccountID, func(b *types.Budget) {
 			b.TimeUnit = types.TimeUnitCustom
-			b.TimePeriod = nil
+			b.TimePeriod = &types.TimePeriod{End: budgetStartDate()}
 		})),
 		budgetsErrorOf(t, "update missing", updateErr),
 		budgetsErrorOf(t, "delete missing", deleteErr),
