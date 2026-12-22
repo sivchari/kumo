@@ -52,7 +52,7 @@ func TestValidateEventPattern_Refused(t *testing.T) {
 	}{
 		{name: "not JSON", pattern: `{`},
 		{name: "not an object", pattern: `["a"]`},
-		{name: "null", pattern: `null`},
+		{name: jsonNull, pattern: jsonNull},
 		{name: "content after the object", pattern: `{"source":["a"]} {}`},
 		{name: "empty object", pattern: `{}`},
 		{name: "empty nested object", pattern: `{"detail":{}}`},
