@@ -103,6 +103,38 @@ func TestSecretsManager_ListSecretVersionIds_Errors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_max_results_too_large", smErrorOf(t, err))
 }
 
+// TestSecretsManager_RecentVersionsAreKept checks that more than 100 versions
+// survive while they are younger than 24 hours. Removal of older ones needs a
+// clock and is covered by a unit test.
+func TestSecretsManager_RecentVersionsAreKept(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	name := "sm-recent-versions"
+
+	smCreateSecret(t, client, name, "value")
+
+	for range 101 {
+		smPutValue(t, client, name, "value")
+	}
+
+	var total int
+
+	paginator := secretsmanager.NewListSecretVersionIdsPaginator(client, &secretsmanager.ListSecretVersionIdsInput{
+		SecretId:          aws.String(name),
+		IncludeDeprecated: aws.Bool(true),
+	})
+
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		total += len(page.Versions)
+	}
+
+	golden.New(t).Assert(t.Name(), struct{ Versions int }{Versions: total})
+}
+
 func TestSecretsManager_UpdateSecretVersionStage(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	ctx := t.Context()
