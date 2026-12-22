@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -102,12 +103,52 @@ provider "aws" {
 // providerTF renders the provider.tf body, taking the AWS provider version
 // constraint from KUMO_TF_AWS_PROVIDER_VERSION when set.
 func providerTF() string {
-	version := os.Getenv(providerVersionEnv)
-	if version == "" {
-		version = defaultAWSProviderVersion
+	return fmt.Sprintf(providerTFTemplate, providerVersion())
+}
+
+// providerVersion returns the AWS provider version constraint in use.
+func providerVersion() string {
+	if version := os.Getenv(providerVersionEnv); version != "" {
+		return version
 	}
 
-	return fmt.Sprintf(providerTFTemplate, version)
+	return defaultAWSProviderVersion
+}
+
+// minProviderFile is the optional per-fixture file naming the lowest AWS
+// provider major version whose schema the fixture needs.
+const minProviderFile = "min_aws_provider_major"
+
+// majorVersionPattern finds the major version of a version constraint.
+var majorVersionPattern = regexp.MustCompile(`\d+`)
+
+// skipUnsupportedProvider skips a fixture whose config the selected AWS
+// provider cannot parse.
+func skipUnsupportedProvider(t *testing.T, srcDir string) {
+	t.Helper()
+
+	raw, err := os.ReadFile(filepath.Clean(filepath.Join(srcDir, minProviderFile)))
+	if os.IsNotExist(err) {
+		return
+	}
+
+	if err != nil {
+		t.Fatalf("read %s: %v", minProviderFile, err)
+	}
+
+	required, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatalf("parse %s: %v", minProviderFile, err)
+	}
+
+	selected, err := strconv.Atoi(majorVersionPattern.FindString(providerVersion()))
+	if err != nil {
+		t.Fatalf("no major version in AWS provider constraint %q: %v", providerVersion(), err)
+	}
+
+	if selected < required {
+		t.Skipf("needs AWS provider %d or later, running %q", required, providerVersion())
+	}
 }
 
 // initMu serializes `terraform init`. terraform's plugin cache directory
@@ -151,6 +192,7 @@ func TestTerraformFixtures(t *testing.T) {
 
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			skipUnsupportedProvider(t, srcDir)
 			runFixture(t, bin, srcDir, lockFile)
 		})
 	}
