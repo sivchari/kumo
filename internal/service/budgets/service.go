@@ -36,11 +36,13 @@ func init() {
 type Service struct {
 	storage Storage
 	target  ActionTarget
+	// executing is the single slot an execution holds while it runs.
+	executing chan struct{}
 }
 
 // New creates a new AWS Budgets service.
 func New(storage Storage) *Service {
-	return &Service{storage: storage}
+	return &Service{storage: storage, executing: make(chan struct{}, 1)}
 }
 
 // Name returns the service name.

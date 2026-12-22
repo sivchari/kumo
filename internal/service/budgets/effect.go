@@ -43,6 +43,19 @@ func (s *Service) SetActionTarget(target ActionTarget) {
 	s.target = target
 }
 
+// completeExecution runs the effect of an execution and records its outcome.
+// Only one runs at a time: actions may name the same target, and one that
+// rolls back must not undo what another has found already in place. The effect
+// runs outside the storage lock because it takes the locks of other services.
+func (s *Service) completeExecution(ctx context.Context, x *Execution) {
+	s.executing <- struct{}{}
+	defer func() { <-s.executing }()
+
+	changes, err := s.runEffect(ctx, x)
+
+	s.storage.FinishExecution(x, changes, err)
+}
+
 // runEffect performs the effect of an execution on the action's target and
 // returns the changes FinishExecution has to record. Reversing works on the
 // changes recorded earlier, not on the current definition of the action, which
