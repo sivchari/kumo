@@ -2,8 +2,8 @@
   "TerminatingInstances": [
     {
       "CurrentState": {
-        "Code": 48,
-        "Name": "terminated"
+        "Code": 32,
+        "Name": "shutting-down"
       },
       "InstanceId": "i-ecf78207-488d-451",
       "PreviousState": {
