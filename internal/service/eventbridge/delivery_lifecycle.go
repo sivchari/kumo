@@ -1,0 +1,86 @@
+package eventbridge
+
+import (
+	"errors"
+	"slices"
+	"time"
+)
+
+// closeTimeout bounds how long Close waits for deliveries to stop.
+const closeTimeout = 5 * time.Second
+
+// errDeliveryAbandoned is returned by a delivery check when the rule no longer
+// has the target, so that the event is dropped.
+var errDeliveryAbandoned = errors.New("eventbridge: target removed from rule")
+
+// startDelivery delivers event to a target of rule in the background, unless
+// kumo only records deliveries to that kind of target or is closing. Must be
+// called under lock, which keeps a delivery from starting while Close waits.
+func (s *MemoryStorage) startDelivery(eventBusName string, rule *Rule, target *Target, event []byte) {
+	send := s.targetSender(target, event)
+	if send == nil || s.deliveryCtx.Err() != nil {
+		return
+	}
+
+	dest := s.resolveAPIDestination(target.Arn)
+	d := &delivery{
+		ruleARN: rule.Arn,
+		target:  target,
+		event:   event,
+		dest:    dest,
+		send:    send,
+		check:   s.deliveryCheck(eventBusName, rule.Name, target, dest),
+	}
+
+	s.deliveries.Go(func() { s.deliver(d) })
+}
+
+// stopDeliveries cancels the deliveries in progress and waits for them.
+func (s *MemoryStorage) stopDeliveries() {
+	s.mu.Lock()
+	s.deliveryCancel()
+	s.mu.Unlock()
+
+	s.waitForDeliveries()
+}
+
+// deliveryCheck returns the check that ends a delivery once the configuration
+// it was matched under is gone. An event for a removed target is dropped along
+// with the target's dead-letter settings, and one for a deleted API destination
+// is dead-lettered like any other event whose target does not exist.
+func (s *MemoryStorage) deliveryCheck(eventBusName, ruleName string, target *Target, dest *APIDestination) func() error {
+	return func() error {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+
+		// Removing a rule or its event bus removes its targets too.
+		targets := s.Targets[eventBusName+":"+ruleName][ruleName]
+		if !slices.ContainsFunc(targets, func(t *Target) bool { return t.ID == target.ID && t.Arn == target.Arn }) {
+			return errDeliveryAbandoned
+		}
+
+		if dest != nil && s.APIDestinations[dest.Name] != dest {
+			return &DeliveryError{Code: ErrorCodeNoResource, Message: "API destination does not exist: " + target.Arn}
+		}
+
+		return nil
+	}
+}
+
+// waitForDeliveries waits for the delivery goroutines to stop, for no longer
+// than closeTimeout.
+func (s *MemoryStorage) waitForDeliveries() {
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		s.deliveries.Wait()
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(closeTimeout):
+		s.logger.Warn("deliveries did not stop in time", "timeout", closeTimeout)
+	}
+}

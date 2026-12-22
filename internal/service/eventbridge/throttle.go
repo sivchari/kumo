@@ -2,6 +2,7 @@ package eventbridge
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -70,12 +71,20 @@ func newThrottle() *throttle {
 }
 
 // acquire waits until a delivery to target may be attempted and returns the
-// function that frees its slot, or false when ctx ends first. A rate above zero
-// limits the attempts to that many per second.
-func (t *throttle) acquire(ctx context.Context, target string, rate int32) (func(), bool) {
+// function that frees its slot. A rate above zero limits the attempts to that
+// many per second. The wait ends with the error of ctx, or with that of check,
+// which may be nil and is asked whether the delivery is still wanted.
+func (t *throttle) acquire(ctx context.Context, target string, rate int32, check func() error) (func(), error) {
 	own := t.of(target)
 	if !take(ctx, own.slots) {
-		return nil, false
+		return nil, waitError(ctx)
+	}
+
+	// An unwanted delivery must not use up a turn of the rate limit.
+	if err := ask(check); err != nil {
+		<-own.slots
+
+		return nil, err
 	}
 
 	// The turn is awaited before taking a shared slot, so that a slow rate
@@ -83,13 +92,36 @@ func (t *throttle) acquire(ctx context.Context, target string, rate int32) (func
 	if !t.awaitTurn(ctx, own, rate) || !take(ctx, t.total) {
 		<-own.slots
 
-		return nil, false
+		return nil, waitError(ctx)
 	}
 
-	return func() {
+	release := func() {
 		<-t.total
 		<-own.slots
-	}, true
+	}
+
+	// The configuration may have changed during the wait.
+	if err := ask(check); err != nil {
+		release()
+
+		return nil, err
+	}
+
+	return release, nil
+}
+
+// waitError is the error of a wait that the end of ctx cut short.
+func waitError(ctx context.Context) error {
+	return fmt.Errorf("eventbridge: wait for a delivery slot: %w", context.Cause(ctx))
+}
+
+// ask returns what check says, or nil without one.
+func ask(check func() error) error {
+	if check == nil {
+		return nil
+	}
+
+	return check()
 }
 
 func (t *throttle) of(target string) *targetThrottle {
