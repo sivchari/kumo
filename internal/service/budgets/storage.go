@@ -893,12 +893,13 @@ func recordChanges(ar *ActionRecord, e effect, changes []Change) {
 // effect, recording the changes the effect reported. It does nothing if the
 // action's budget was deleted meanwhile.
 //
-// The outcome of an apply is on disk before it returns: a restart that found
-// the execution still running would count everything it planned as changed.
+// The outcome of an apply or a reversal is on disk before it returns: a restart
+// that did not find it would count as changed what was never changed, or has
+// already been undone.
 func (m *MemoryStorage) FinishExecution(e *Execution, changes []Change, effectErr error) {
 	m.finish(e, changes, effectErr)
 
-	if m.dataDir == "" || e.effect != effectApply {
+	if m.dataDir == "" || e.effect == effectNone {
 		return
 	}
 
