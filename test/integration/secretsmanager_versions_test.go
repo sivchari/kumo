@@ -104,6 +104,21 @@ func TestSecretsManager_ListSecretVersionIds_Errors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_max_results_too_large", smErrorOf(t, err))
 }
 
+func TestSecretsManager_UpdateSecretVersionStage_KeepsCurrent(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	name := "sm-keep-current"
+
+	v1 := smCreateSecret(t, client, name, "one")
+
+	_, err := client.UpdateSecretVersionStage(t.Context(), &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId:            aws.String(name),
+		VersionStage:        aws.String("AWSCURRENT"),
+		RemoveFromVersionId: aws.String(v1),
+	})
+	golden.New(t).Assert(t.Name()+"_error", smErrorOf(t, err))
+	golden.New(t).Assert(t.Name()+"_stages", smStages(t, client, name, map[string]string{v1: "v1"}))
+}
+
 func TestSecretsManager_PutSecretValue_FirstVersion(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	name := "sm-first-version"
