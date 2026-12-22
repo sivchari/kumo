@@ -64,6 +64,9 @@ type DeliveryError struct {
 	// Retryable is false for failures that no retry can fix, such as a
 	// missing target or missing permission.
 	Retryable bool
+	// RetryAfter is the least time the target asked to be left alone before
+	// the next attempt.
+	RetryAfter time.Duration
 }
 
 // Error implements the error interface.
@@ -113,7 +116,8 @@ func (s *MemoryStorage) deliver(d *delivery) {
 		}
 
 		failure := asDeliveryError(err)
-		delay := retryDelay(retries)
+		// The longer of the backoff and the target's Retry-After applies.
+		delay := max(retryDelay(retries), failure.RetryAfter)
 
 		condition, retry := nextAttempt(failure, retries, maxRetries, time.Since(start)+delay, maxAge)
 		if !retry {
@@ -293,6 +297,42 @@ func serviceFailure(status int, body []byte) *DeliveryError {
 	}
 
 	return failure
+}
+
+// apiDestinationReply returns the classifier of the error reply that carries
+// header. A negative Retry-After ends the retries of the event.
+func apiDestinationReply(header http.Header) func(int, []byte) *DeliveryError {
+	return func(status int, body []byte) *DeliveryError {
+		failure := apiDestinationFailure(status, body)
+
+		if wait := retryAfter(header.Get("Retry-After"), time.Now()); wait < 0 {
+			failure.Retryable = false
+		} else {
+			failure.RetryAfter = wait
+		}
+
+		return failure
+	}
+}
+
+// retryAfter returns the wait a Retry-After value asks for: negative when the
+// destination asks for no retry, and zero when the value says nothing.
+func retryAfter(value string, now time.Time) time.Duration {
+	if seconds, err := strconv.Atoi(value); err == nil {
+		if seconds < 0 {
+			return -1
+		}
+
+		// Any wait beyond the longest event age ends the delivery all the same,
+		// and capping it there keeps the duration from overflowing.
+		return time.Duration(min(seconds, int(defaultMaximumEventAge/time.Second)+1)) * time.Second
+	}
+
+	if date, err := http.ParseTime(value); err == nil {
+		return max(date.Sub(now), 0)
+	}
+
+	return 0
 }
 
 // apiDestinationFailure classifies the error reply of an API destination,

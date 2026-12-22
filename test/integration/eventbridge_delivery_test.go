@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
@@ -406,10 +407,15 @@ func TestEventBridge_PutEvents_RetryPolicy(t *testing.T) {
 		status     int
 		maxRetries int32
 		wantCalls  int32
+		retryAfter string
+		// minElapsed is the least time the calls must be spread over.
+		minElapsed time.Duration
 	}{
 		{name: "retries_exhausted", status: http.StatusInternalServerError, maxRetries: 2, wantCalls: 3},
 		{name: "no_retries_allowed", status: http.StatusTooManyRequests, maxRetries: 0, wantCalls: 1},
 		{name: "not_retryable", status: http.StatusBadRequest, maxRetries: 2, wantCalls: 1},
+		{name: "retry_after_negative", status: http.StatusServiceUnavailable, maxRetries: 2, wantCalls: 1, retryAfter: "-1"},
+		{name: "retry_after_seconds", status: http.StatusTooManyRequests, maxRetries: 1, wantCalls: 2, retryAfter: "1", minElapsed: time.Second},
 	}
 
 	for _, tt := range tests {
@@ -421,6 +427,11 @@ func TestEventBridge_PutEvents_RetryPolicy(t *testing.T) {
 
 			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				calls.Add(1)
+
+				if tt.retryAfter != "" {
+					w.Header().Set("Retry-After", tt.retryAfter)
+				}
+
 				w.WriteHeader(tt.status)
 			}))
 			t.Cleanup(endpoint.Close)
@@ -466,12 +477,18 @@ func TestEventBridge_PutEvents_RetryPolicy(t *testing.T) {
 				RetryPolicy:      &ebtypes.RetryPolicy{MaximumRetryAttempts: aws.Int32(tt.maxRetries)},
 			})
 
+			start := time.Now()
+
 			putEventBridgeOrderEvent(t, ebClient, bus, source)
 
 			golden.New(t).Assert(t.Name(), receiveEventBridgeMessage(t, sqsClient, dlqURL))
 
 			if got := calls.Load(); got != tt.wantCalls {
 				t.Errorf("endpoint was called %d times, want %d", got, tt.wantCalls)
+			}
+
+			if elapsed := time.Since(start); elapsed < tt.minElapsed {
+				t.Errorf("delivery failed after %s, want at least %s", elapsed, tt.minElapsed)
 			}
 		})
 	}

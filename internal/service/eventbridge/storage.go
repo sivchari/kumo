@@ -994,7 +994,7 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 		_ = resp.Body.Close()
 	}()
 
-	if err := replyError(resp, apiDestinationFailure); err != nil {
+	if err := replyError(resp, apiDestinationReply(resp.Header)); err != nil {
 		return err
 	}
 
