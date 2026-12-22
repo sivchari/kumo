@@ -206,7 +206,7 @@ func TestDelivery_InvocationRateLimit(t *testing.T) {
 		s := NewMemoryStorage()
 		s.logger = slog.New(slog.DiscardHandler)
 		log := &sendLog{status: http.StatusInternalServerError}
-		s.httpClient = log.client()
+		s.destinationClient = log.client()
 
 		putDestinationRule(t, s, "paced", "http://endpoint.test/paced", rate, &RetryPolicy{MaximumRetryAttempts: int32Ptr(retries)})
 		putManyEvents(t, s, "paced", events)

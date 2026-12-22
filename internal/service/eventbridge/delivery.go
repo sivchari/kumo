@@ -248,7 +248,8 @@ func asDeliveryError(err error) *DeliveryError {
 // replyError returns the failure classify builds when the target's reply
 // refuses a delivery, and nil otherwise. The caller closes the body.
 func replyError(resp *http.Response, classify func(status int, body []byte) *DeliveryError) error {
-	if resp.StatusCode < http.StatusBadRequest {
+	// A redirect that was not followed delivered nothing.
+	if resp.StatusCode < http.StatusMultipleChoices {
 		return nil
 	}
 
