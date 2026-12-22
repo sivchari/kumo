@@ -3,6 +3,7 @@ package acmpca
 import (
 	"testing"
 	"time"
+	_ "time/tzdata"
 )
 
 func TestResolveValidity_Types(t *testing.T) {
@@ -38,6 +39,28 @@ func TestResolveValidity_Types(t *testing.T) {
 				t.Errorf("got %s, want %s", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestResolveValidity_DaylightSaving(t *testing.T) {
+	t.Parallel()
+
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("load location: %v", err)
+	}
+
+	// Daylight saving ends there on 1 November 2026.
+	now := time.Date(2026, time.October, 31, 12, 0, 0, 0, newYork)
+	week := int64(7)
+
+	got, err := resolveValidity(&Validity{Type: validityDays, Value: &week}, now)
+	if err != nil {
+		t.Fatalf("resolveValidity: %v", err)
+	}
+
+	if span := got.Sub(now); span != maxShortLivedValidity {
+		t.Errorf("7 days span %s", span)
 	}
 }
 
