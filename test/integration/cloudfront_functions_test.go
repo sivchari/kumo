@@ -295,11 +295,12 @@ func TestCloudFrontFunctions_TestFunction(t *testing.T) {
 	}
 
 	tr := result.TestResult
-	if aws.ToString(tr.FunctionErrorMessage) != "" {
-		t.Fatalf("FunctionErrorMessage = %q", aws.ToString(tr.FunctionErrorMessage))
+	// CloudFront returns an empty message rather than none.
+	if tr.FunctionErrorMessage == nil || *tr.FunctionErrorMessage != "" {
+		t.Fatalf("FunctionErrorMessage = %q (missing: %t), want an empty string", aws.ToString(tr.FunctionErrorMessage), tr.FunctionErrorMessage == nil)
 	}
 
-	if out := aws.ToString(tr.FunctionOutput); !strings.Contains(out, `"x-kumo":{"value":"1"}`) || !strings.Contains(out, `"/index.html"`) {
+	if out := aws.ToString(tr.FunctionOutput); !strings.HasPrefix(out, `{"request":{`) || !strings.Contains(out, `"x-kumo":{"value":"1"}`) || !strings.Contains(out, `"/index.html"`) {
 		t.Errorf("FunctionOutput = %s", out)
 	}
 

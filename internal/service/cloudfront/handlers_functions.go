@@ -2,6 +2,7 @@ package cloudfront
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -288,6 +289,12 @@ func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result := runFunction(r.Context(), version.Code, eventJSON)
+	if result.Error == "" {
+		result.Output, err = functionOutput(eventJSON, result.Output)
+		if err != nil {
+			result.Error = err.Error()
+		}
+	}
 
 	writeXMLResponse(w, http.StatusOK, xmlTestResult{
 		Xmlns:                 cloudfrontXmlns,
@@ -470,6 +477,40 @@ func decodeEventObject(encoded *string) (string, error) {
 	}
 
 	return string(raw), nil
+}
+
+var errFunctionReturn = errors.New("the handler must return a request or a response object")
+
+// functionOutput wraps what the handler returned, as JSON, the way
+// CloudFront reports it in FunctionOutput: {"request": ...} or
+// {"response": ...}. A viewer-response function returns a response; a
+// viewer-request function returns either, and only a response has a
+// statusCode. A handler that returned nothing has no output.
+func functionOutput(eventJSON, returned string) (string, error) {
+	if returned == "" {
+		return "", nil
+	}
+
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(returned), &object); err != nil || object == nil {
+		return "", errFunctionReturn
+	}
+
+	var event struct {
+		Context struct {
+			EventType string `json:"eventType"`
+		} `json:"context"`
+	}
+
+	// An event of another shape names no event type.
+	_ = json.Unmarshal([]byte(eventJSON), &event)
+
+	kind := "request"
+	if _, ok := object["statusCode"]; ok || event.Context.EventType == eventTypeViewerResponse {
+		kind = "response"
+	}
+
+	return `{"` + kind + `":` + returned + `}`, nil
 }
 
 // handleFunctionError maps CloudFront Functions errors to the statuses the

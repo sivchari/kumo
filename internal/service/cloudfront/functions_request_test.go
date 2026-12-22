@@ -3,6 +3,7 @@ package cloudfront
 import (
 	"encoding/base64"
 	"encoding/xml"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -72,5 +73,37 @@ func TestDecodeEventObject(t *testing.T) {
 
 	if _, err := decodeEventObject(encode(maxFunctionEventObjectBytes + 1)); err == nil {
 		t.Errorf("EventObject of %d bytes was accepted", maxFunctionEventObjectBytes+1)
+	}
+}
+
+func TestFunctionOutput(t *testing.T) {
+	const (
+		viewerRequest  = `{"context":{"eventType":"viewer-request"},"request":{}}`
+		viewerResponse = `{"context":{"eventType":"viewer-response"},"request":{},"response":{}}`
+		request        = `{"uri":"/a"}`
+	)
+
+	tests := map[string]struct{ event, returned, want string }{
+		"request":                       {viewerRequest, request, `{"request":` + request + `}`},
+		"response to a viewer request":  {viewerRequest, `{"statusCode":302}`, `{"response":{"statusCode":302}}`},
+		"response to a viewer response": {viewerResponse, `{"headers":{}}`, `{"response":{"headers":{}}}`},
+		"event without an event type":   {`{"request":{}}`, request, `{"request":` + request + `}`},
+		"nothing returned":              {viewerRequest, ``, ``},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := functionOutput(tt.event, tt.returned)
+			if err != nil || got != tt.want {
+				t.Errorf("functionOutput = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+
+	// JSON.stringify gives undefined for a function or a symbol.
+	for _, returned := range []string{`undefined`, `5`, `"text"`, `[]`} {
+		if got, err := functionOutput(viewerRequest, returned); !errors.Is(err, errFunctionReturn) {
+			t.Errorf("functionOutput(%s) = %q, %v; want %v", returned, got, err, errFunctionReturn)
+		}
 	}
 }

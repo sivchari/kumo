@@ -181,13 +181,15 @@ type xmlTestFunctionRequest struct {
 	EventObject *string  `xml:"EventObject"`
 }
 
+// xmlTestResult is the response body of TestFunction. CloudFront returns
+// an empty FunctionErrorMessage when the function succeeded.
 type xmlTestResult struct {
 	XMLName               xml.Name           `xml:"TestResult"`
 	Xmlns                 string             `xml:"xmlns,attr,omitempty"`
 	FunctionSummary       xmlFunctionSummary `xml:"FunctionSummary"`
 	ComputeUtilization    string             `xml:"ComputeUtilization"`
 	FunctionExecutionLogs xmlFunctionLogList `xml:"FunctionExecutionLogs"`
-	FunctionErrorMessage  string             `xml:"FunctionErrorMessage,omitempty"`
+	FunctionErrorMessage  string             `xml:"FunctionErrorMessage"`
 	FunctionOutput        string             `xml:"FunctionOutput,omitempty"`
 }
 

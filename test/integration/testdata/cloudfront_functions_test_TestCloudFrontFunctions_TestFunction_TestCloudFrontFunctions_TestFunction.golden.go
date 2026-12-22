@@ -1,11 +1,11 @@
 {
   "TestResult": {
     "ComputeUtilization": "0",
-    "FunctionErrorMessage": null,
+    "FunctionErrorMessage": "",
     "FunctionExecutionLogs": [
       "uri /index.html"
     ],
-    "FunctionOutput": "{\"uri\":\"/index.html\",\"method\":\"GET\",\"headers\":{\"x-kumo\":{\"value\":\"1\"}},\"cookies\":{},\"querystring\":{}}",
+    "FunctionOutput": "{\"request\":{\"uri\":\"/index.html\",\"method\":\"GET\",\"headers\":{\"x-kumo\":{\"value\":\"1\"}},\"cookies\":{},\"querystring\":{}}}",
     "FunctionSummary": {
       "FunctionConfig": {
         "Comment": "kumo integration test",
@@ -14,8 +14,8 @@
       },
       "FunctionMetadata": {
         "FunctionARN": "arn:aws:cloudfront::000000000000:function/kumo-test-fn",
-        "LastModifiedTime": "2026-12-21T15:04:26.818Z",
-        "CreatedTime": "2026-12-21T15:04:26.818Z",
+        "LastModifiedTime": "2026-12-22T01:34:58.274Z",
+        "CreatedTime": "2026-12-22T01:34:58.274Z",
         "Stage": "DEVELOPMENT"
       },
       "Name": "kumo-test-fn",

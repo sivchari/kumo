@@ -309,7 +309,7 @@ func invalidFunctionAssociation(message string) error {
 }
 
 // newFunctionVersion validates src and returns it as a DEVELOPMENT version
-// with a fresh ETag. A missing runtime defaults to cloudfront-js-2.0.
+// with a fresh ETag.
 func newFunctionVersion(src *FunctionSource) (*FunctionVersion, error) {
 	runtime := src.Runtime
 	if runtime != functionRuntimeJS1 && runtime != functionRuntimeJS2 {
