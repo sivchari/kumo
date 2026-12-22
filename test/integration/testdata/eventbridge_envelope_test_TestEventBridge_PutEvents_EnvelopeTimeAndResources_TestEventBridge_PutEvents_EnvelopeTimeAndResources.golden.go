@@ -4,7 +4,6 @@
     "orderId": "o-1"
   },
   "detail-type": "OrderCreated",
-  "event-bus-name": "eb-envelope-given-bus",
   "region": "us-east-1",
   "resources": [
     "arn:aws:s3:::orders",
