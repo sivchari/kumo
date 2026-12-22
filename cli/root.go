@@ -51,6 +51,7 @@ func NewRootCmd() *cobra.Command {
 	cmd.AddCommand(
 		newACMCmd(),
 		newAthenaCmd(),
+		newBudgetsCmd(),
 		newCloudFormationCmd(),
 		newCloudWatchCmd(),
 		newDynamoDBCmd(),
