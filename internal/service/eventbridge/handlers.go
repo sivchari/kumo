@@ -319,6 +319,10 @@ func (s *Service) ListTargetsByRule(w http.ResponseWriter, r *http.Request) {
 			Input:          target.Input,
 			InputPath:      target.InputPath,
 			HTTPParameters: target.HTTPParameters,
+
+			SQSParameters:    target.SQSParameters,
+			DeadLetterConfig: target.DeadLetterConfig,
+			RetryPolicy:      target.RetryPolicy,
 		}
 
 		if target.InputTransformer != nil {

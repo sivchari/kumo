@@ -2,6 +2,7 @@ package eventbridge
 
 import (
 	"context"
+	"fmt"
 	"strings"
 )
 
@@ -25,8 +26,12 @@ const (
 	arnServiceIndex      = 2
 	arnResourceTypeIndex = 5
 	snsARNSegments       = 6
+	sqsARNSegments       = 6
 	stateMachineSegments = 7
 )
+
+// arnScheme is the first segment of every ARN.
+const arnScheme = "arn"
 
 // resourceTypeStateMachine is the resource type of a Step Functions state
 // machine ARN (arn:aws:states:region:account:stateMachine:name).
@@ -38,7 +43,7 @@ func isSNSArn(arn string) bool {
 	parts := strings.SplitN(arn, ":", snsARNSegments)
 
 	return len(parts) == snsARNSegments &&
-		parts[0] == "arn" &&
+		parts[0] == arnScheme &&
 		parts[arnServiceIndex] == "sns" &&
 		parts[arnResourceTypeIndex] != "" &&
 		!strings.Contains(parts[arnResourceTypeIndex], ":")
@@ -51,7 +56,7 @@ func isStateMachineArn(arn string) bool {
 	parts := strings.SplitN(arn, ":", stateMachineSegments)
 
 	return len(parts) == stateMachineSegments &&
-		parts[0] == "arn" &&
+		parts[0] == arnScheme &&
 		parts[arnServiceIndex] == "states" &&
 		parts[arnResourceTypeIndex] == resourceTypeStateMachine &&
 		parts[stateMachineSegments-1] != ""
@@ -79,45 +84,25 @@ func (s *MemoryStorage) SetStateMachineStarter(st StateMachineStarter) {
 }
 
 // deliverToSNS publishes the event to an SNS topic target.
-func (s *MemoryStorage) deliverToSNS(publisher SNSPublisher, target *Target, payload []byte) {
-	if payload == nil {
-		return
-	}
-
-	if publisher == nil {
-		s.logger.Error("SNS target is not deliverable: no SNS publisher is wired", "topic", target.Arn)
-
-		return
-	}
-
+func (s *MemoryStorage) deliverToSNS(publisher SNSPublisher, target *Target, payload []byte) error {
 	if err := publisher.Publish(s.deliveryCtx, target.Arn, string(payload)); err != nil {
-		s.logger.Error("failed to deliver event to SNS", "error", err, "topic", target.Arn)
-
-		return
+		return fmt.Errorf("failed to deliver event to SNS: %w", err)
 	}
 
 	s.logger.Info("delivered event to SNS", "topic", target.Arn)
+
+	return nil
 }
 
 // deliverToStateMachine starts an execution of a Step Functions state machine
 // target. The execution name is left empty so Step Functions generates one,
 // as EventBridge does.
-func (s *MemoryStorage) deliverToStateMachine(starter StateMachineStarter, target *Target, payload []byte) {
-	if payload == nil {
-		return
-	}
-
-	if starter == nil {
-		s.logger.Error("state machine target is not deliverable: no Step Functions starter is wired", "stateMachine", target.Arn)
-
-		return
-	}
-
+func (s *MemoryStorage) deliverToStateMachine(starter StateMachineStarter, target *Target, payload []byte) error {
 	if err := starter.StartExecution(s.deliveryCtx, target.Arn, string(payload)); err != nil {
-		s.logger.Error("failed to deliver event to Step Functions", "error", err, "stateMachine", target.Arn)
-
-		return
+		return fmt.Errorf("failed to deliver event to Step Functions: %w", err)
 	}
 
 	s.logger.Info("delivered event to Step Functions", "stateMachine", target.Arn)
+
+	return nil
 }
