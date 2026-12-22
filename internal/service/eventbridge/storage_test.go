@@ -117,6 +117,7 @@ func TestExtractJSONPath(t *testing.T) {
 				"key": testFieldVal,
 			},
 			"count": float64(42),
+			"items": []any{map[string]any{"id": "first"}, []any{"a", "b"}},
 		},
 	}
 
@@ -125,6 +126,13 @@ func TestExtractJSONPath(t *testing.T) {
 		path string
 		want any
 	}{
+		{name: "array index then member", path: "$.detail.items[0].id", want: "first"},
+		{name: "consecutive array indices", path: "$.detail.items[1][1]", want: "b"},
+		{name: "array index out of range returns nil", path: "$.detail.items[2]", want: nil},
+		{name: "negative array index returns nil", path: "$.detail.items[-1]", want: nil},
+		{name: "index of a non-array returns nil", path: "$.detail.count[0]", want: nil},
+		{name: "unclosed index returns nil", path: "$.detail.items[0", want: nil},
+		{name: "empty index returns nil", path: "$.detail.items[]", want: nil},
 		{
 			name: "extract top-level string field",
 			path: testPathSource,
