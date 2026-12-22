@@ -141,6 +141,32 @@ func TestEC2_InstanceState_AllOrNothing(t *testing.T) {
 	assertInstanceState(t, client, stopped, types.InstanceStateNameStopped)
 }
 
+// A malformed ID is reported as such rather than as a missing instance, and
+// changes none of the other instances of the request.
+func TestEC2_InstanceState_MalformedID(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	running := runTestInstance(t, client)
+	stopped := runTestInstance(t, client)
+	stopTestInstance(t, client, stopped)
+
+	_, err := client.StopInstances(ctx, &ec2.StopInstancesInput{InstanceIds: []string{running, "i-nope"}})
+	golden.New(t).Assert(t.Name()+"_stop", asEC2APIError(t, err))
+
+	_, err = client.StartInstances(ctx, &ec2.StartInstancesInput{InstanceIds: []string{stopped, "i-nope"}})
+	golden.New(t).Assert(t.Name()+"_start", asEC2APIError(t, err))
+
+	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{running, "i-nope"}})
+	golden.New(t).Assert(t.Name()+"_terminate", asEC2APIError(t, err))
+
+	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{unknownInstanceID, "i-nope"}})
+	golden.New(t).Assert(t.Name()+"_after_unknown", asEC2APIError(t, err))
+
+	assertInstanceState(t, client, running, types.InstanceStateNameRunning)
+	assertInstanceState(t, client, stopped, types.InstanceStateNameStopped)
+}
+
 func runTestInstanceInZone(t *testing.T, client *ec2.Client, zone string) string {
 	t.Helper()
 
