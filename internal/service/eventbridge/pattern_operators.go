@@ -1,0 +1,274 @@
+package eventbridge
+
+import (
+	"errors"
+	"net/netip"
+	"reflect"
+	"slices"
+	"strings"
+)
+
+// The comparison operators of an event pattern.
+const (
+	opAnythingBut      = "anything-but"
+	opCIDR             = "cidr"
+	opEqualsIgnoreCase = "equals-ignore-case"
+	opExists           = "exists"
+	opNumeric          = "numeric"
+	opPrefix           = "prefix"
+	opSuffix           = "suffix"
+	opWildcard         = "wildcard"
+)
+
+// wildcardByte matches any run of characters, and wildcardEscape makes the
+// following wildcardByte or wildcardEscape literal.
+const (
+	wildcardByte   = '*'
+	wildcardEscape = '\\'
+)
+
+var (
+	errWildcardEscape      = errors.New(`only \* and \\ can be escaped in a wildcard`)
+	errConsecutiveWildcard = errors.New("consecutive wildcard characters are not supported")
+)
+
+// matchContentFilter dispatches to the appropriate content filter matcher.
+// A filter object has exactly one key indicating the filter type.
+func matchContentFilter(filter map[string]any, value any, exists bool) bool {
+	for op, arg := range filter {
+		if op == opExists {
+			want, ok := arg.(bool)
+
+			return ok && want == exists
+		}
+
+		return exists && matchValueFilter(op, arg, value)
+	}
+
+	return false
+}
+
+// matchValueFilter applies the operator op, which compares a value, to one.
+func matchValueFilter(op string, arg, value any) bool {
+	switch op {
+	case opPrefix:
+		return matchAffixFilter(arg, value, strings.HasPrefix)
+	case opSuffix:
+		return matchAffixFilter(arg, value, strings.HasSuffix)
+	case opEqualsIgnoreCase:
+		return matchStringFilter(arg, value, strings.EqualFold)
+	case opWildcard:
+		return matchStringFilter(arg, value, matchWildcard)
+	case opCIDR:
+		return matchStringFilter(arg, value, matchCIDR)
+	case opNumeric:
+		return matchNumericFilter(arg, value)
+	case opAnythingBut:
+		return matchAnythingButFilter(arg, value)
+	}
+
+	return false
+}
+
+// matchStringFilter applies a comparison of two strings, and matches nothing
+// when either of the operand and the value is not a string.
+func matchStringFilter(arg, value any, compare func(value, operand string) bool) bool {
+	operand, operandOK := arg.(string)
+	actual, actualOK := value.(string)
+
+	return operandOK && actualOK && compare(actual, operand)
+}
+
+// matchAffixFilter handles prefix and suffix, whose operand is a string or
+// {"equals-ignore-case": "..."}.
+func matchAffixFilter(arg, value any, has func(value, affix string) bool) bool {
+	nested, ok := arg.(map[string]any)
+	if !ok {
+		return matchStringFilter(arg, value, has)
+	}
+
+	return len(nested) == 1 && matchStringFilter(nested[opEqualsIgnoreCase], value, func(value, affix string) bool {
+		return has(strings.ToLower(value), strings.ToLower(affix))
+	})
+}
+
+// matchAnythingButFilter handles {"anything-but": ...}, whose operand is a
+// value, a list of values, or an operator with the strings to exclude.
+func matchAnythingButFilter(arg, value any) bool {
+	if nested, ok := arg.(map[string]any); ok {
+		return matchAnythingButOperator(nested, value)
+	}
+
+	list, ok := arg.([]any)
+	if !ok {
+		list = []any{arg}
+	}
+
+	for _, excluded := range list {
+		switch excluded.(type) {
+		case string:
+			if _, ok := value.(string); !ok {
+				return false
+			}
+		case float64:
+			if _, ok := value.(float64); !ok {
+				return false
+			}
+		default:
+			return false
+		}
+
+		if reflect.DeepEqual(excluded, value) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// matchAnythingButOperator handles anything-but over prefix, suffix, wildcard
+// and equals-ignore-case, which exclude one string or any of a list.
+func matchAnythingButOperator(operator map[string]any, value any) bool {
+	if len(operator) != 1 {
+		return false
+	}
+
+	for op, arg := range operator {
+		switch op {
+		case opPrefix, opSuffix, opWildcard, opEqualsIgnoreCase:
+		default:
+			return false
+		}
+
+		list, ok := arg.([]any)
+		if !ok {
+			list = []any{arg}
+		}
+
+		return !slices.ContainsFunc(list, func(excluded any) bool {
+			return matchValueFilter(op, excluded, value)
+		})
+	}
+
+	return false
+}
+
+// matchNumericFilter handles {"numeric": [op, num, op, num, ...]}.
+// Supported ops: =, !=, >, >=, <, <=.
+func matchNumericFilter(arg, value any) bool {
+	actual, ok := value.(float64)
+	if !ok {
+		return false
+	}
+
+	terms, ok := arg.([]any)
+	if !ok || len(terms)%2 != 0 {
+		return false
+	}
+
+	for i := 0; i < len(terms); i += 2 {
+		op, opOK := terms[i].(string)
+		operand, operandOK := terms[i+1].(float64)
+
+		if !opOK || !operandOK || !numericCompare(actual, op, operand) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func numericCompare(actual float64, op string, operand float64) bool {
+	switch op {
+	case "=":
+		return actual == operand
+	case "!=":
+		return actual != operand
+	case ">":
+		return actual > operand
+	case ">=":
+		return actual >= operand
+	case "<":
+		return actual < operand
+	case "<=":
+		return actual <= operand
+	}
+
+	return false
+}
+
+// matchCIDR reports whether value is an IPv4 or IPv6 address within block.
+func matchCIDR(value, block string) bool {
+	prefix, err := netip.ParsePrefix(block)
+	if err != nil {
+		return false
+	}
+
+	address, err := netip.ParseAddr(value)
+
+	return err == nil && prefix.Contains(address)
+}
+
+// wildcardParts splits a wildcard pattern at its unescaped asterisks into the
+// literal strings between them.
+func wildcardParts(pattern string) ([]string, error) {
+	var (
+		parts   []string
+		literal []byte
+	)
+
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case wildcardEscape:
+			i++
+			if i == len(pattern) || (pattern[i] != wildcardByte && pattern[i] != wildcardEscape) {
+				return nil, errWildcardEscape
+			}
+
+			literal = append(literal, pattern[i])
+		case wildcardByte:
+			if len(parts) > 0 && len(literal) == 0 && pattern[i-1] == wildcardByte {
+				return nil, errConsecutiveWildcard
+			}
+
+			parts = append(parts, string(literal))
+			literal = literal[:0]
+		default:
+			literal = append(literal, pattern[i])
+		}
+	}
+
+	return append(parts, string(literal)), nil
+}
+
+// matchWildcard reports whether value matches a pattern in which each
+// unescaped asterisk stands for any run of characters.
+func matchWildcard(value, pattern string) bool {
+	parts, err := wildcardParts(pattern)
+	if err != nil {
+		return false
+	}
+
+	last := len(parts) - 1
+	if last == 0 {
+		return value == parts[0]
+	}
+
+	value, ok := strings.CutPrefix(value, parts[0])
+	if !ok {
+		return false
+	}
+
+	value, ok = strings.CutSuffix(value, parts[last])
+	if !ok {
+		return false
+	}
+
+	for _, part := range parts[1:last] {
+		if _, value, ok = strings.Cut(value, part); !ok {
+			return false
+		}
+	}
+
+	return true
+}
