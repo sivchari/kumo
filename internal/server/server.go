@@ -108,6 +108,7 @@ func New(config Config) *Server {
 	wireRDStoEC2(registry)
 	wireS3ControlToS3(registry)
 	wireDynamoDBToS3(registry)
+	wireACMPCAToS3(registry)
 	wireEventBridgeToSNS(registry)
 	wireEventBridgeToSFN(registry)
 
