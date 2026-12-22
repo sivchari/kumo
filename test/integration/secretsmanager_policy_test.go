@@ -87,6 +87,8 @@ func TestSecretsManager_ValidateResourcePolicy_Errors(t *testing.T) {
 const (
 	smPublicPolicy      = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
 	smConditionalPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*","Condition":{"StringEquals":{"aws:SourceVpc":"vpc-12345678"}}}]}`
+	// smPublicWithDenyPolicy denies one account and leaves the rest of the public in.
+	smPublicWithDenyPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"},{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"secretsmanager:*","Resource":"*"}]}`
 )
 
 func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
@@ -109,6 +111,7 @@ func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
 		{name: "empty_policy", secretID: name, policy: ``},
 		{name: "too_long", secretID: name, policy: `{"Id":"` + strings.Repeat("x", 20480) + `"}`},
 		{name: "public_policy_blocked", secretID: name, policy: smPublicPolicy, block: true},
+		{name: "public_policy_with_deny_blocked", secretID: name, policy: smPublicWithDenyPolicy, block: true},
 	}
 
 	for _, tt := range tests {

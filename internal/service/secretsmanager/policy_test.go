@@ -25,6 +25,9 @@ func TestGrantsBroadAccess(t *testing.T) {
 		{name: "Condition may narrow it", document: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*","Condition":{"StringEquals":{"aws:SourceVpc":"vpc-1"}}}]}`},
 		{name: "Deny may narrow it", document: `{"Statement":[` + allowAll + `,` + denyOther + `]}`},
 		{name: "Deny only", document: `{"Statement":[` + denyOther + `]}`},
+		{name: "wildcard Deny without Condition", document: `{"Statement":[` + allowAll + `,{"Effect":"Deny","Principal":{"AWS":"*"},"Action":"*","Resource":"*"}]}`},
+		{name: "Deny with NotPrincipal", document: `{"Statement":[` + allowAll + `,{"Effect":"Deny","NotPrincipal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"*","Resource":"*"}]}`},
+		{name: "Deny of a named principal", document: `{"Statement":[{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"*","Resource":"*"},` + allowAll + `]}`, want: true},
 	}
 
 	for _, tt := range tests {
