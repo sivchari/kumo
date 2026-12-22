@@ -6,22 +6,31 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// starterService records whether the server started its background work.
+// starterService records the order in which the server drives it.
 type starterService struct {
-	started bool
+	calls []string
 }
 
 func (s *starterService) Name() string { return "starter-test" }
 
 func (s *starterService) RegisterRoutes(service.Router) {}
 
-func (s *starterService) Start() { s.started = true }
+func (s *starterService) Start() { s.calls = append(s.calls, "Start") }
+
+func (s *starterService) Stop() { s.calls = append(s.calls, "Stop") }
+
+func (s *starterService) Close() error {
+	s.calls = append(s.calls, "Close")
+
+	return nil
+}
 
 // newIsolatedServer returns a server that holds svc only. New would register
 // the process-wide service singletons, which Shutdown closes for good.
@@ -61,8 +70,8 @@ func TestServerStart_StartsServicesOnceListening(t *testing.T) {
 		t.Fatalf("Start: %v", err)
 	}
 
-	if !svc.started {
-		t.Error("the service was not started by the time the server was ready")
+	if !slices.Equal(svc.calls, []string{"Start"}) {
+		t.Errorf("calls = %v by the time the server was ready, want Start", svc.calls)
 	}
 
 	if err := srv.Shutdown(context.WithoutCancel(t.Context())); err != nil {
@@ -71,5 +80,9 @@ func TestServerStart_StartsServicesOnceListening(t *testing.T) {
 
 	if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		t.Errorf("Start returned %v", err)
+	}
+
+	if want := []string{"Start", "Stop", "Close"}; !slices.Equal(svc.calls, want) {
+		t.Errorf("calls = %v, want %v", svc.calls, want)
 	}
 }

@@ -54,8 +54,9 @@ type Storage interface {
 	PutResourcePolicy(ctx context.Context, secretID, policy string) (*Secret, error)
 	DeleteResourcePolicy(ctx context.Context, secretID string) (*Secret, error)
 	Changes() <-chan struct{}
-	NextRotationTime() (time.Time, bool)
-	BeginDueRotations() []*RotationRun
+	NextRotationTime(busy map[string]bool) (time.Time, bool)
+	BeginDueRotations(busy map[string]bool) []*RotationRun
+	FailScheduledRotation(ctx context.Context, secretID string)
 }
 
 // Option is a configuration option for MemoryStorage.

@@ -31,12 +31,15 @@ type Service struct {
 	storage Storage
 	baseURL string
 
-	// ctx is cancelled by Close and parents every background rotation.
+	// ctx is cancelled by Stop and parents every background rotation.
 	ctx    context.Context
 	cancel context.CancelFunc
 
 	// waitUntil times the rotation scheduler; tests replace it with a fake clock.
 	waitUntil func(at time.Time) <-chan time.Time
+	// finished wakes the scheduler when a rotation ends, since the secret may
+	// be due again.
+	finished chan struct{}
 
 	mu         sync.Mutex
 	invoker    LambdaInvoker
@@ -56,6 +59,7 @@ func New(storage Storage, baseURL string) *Service {
 		ctx:       ctx,
 		cancel:    cancel,
 		waitUntil: timerUntil,
+		finished:  make(chan struct{}, 1),
 		invoker:   newHTTPLambdaInvoker(),
 		jobs:      make(map[string]*rotationJob),
 	}
@@ -81,14 +85,21 @@ func (s *Service) TargetPrefix() string {
 // JSONProtocol is a marker method that indicates Secrets Manager uses AWS JSON 1.1 protocol.
 func (s *Service) JSONProtocol() {}
 
-// Close stops the rotation scheduler and background rotations, and saves the
-// storage state if persistence is enabled.
-func (s *Service) Close() error {
+// Stop ends the rotation scheduler and cancels running rotations without
+// waiting for them. A scheduled rotation cut short this way has not failed, so
+// it stays due and runs again after a restart.
+func (s *Service) Stop() {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
 
 	s.cancel()
+}
+
+// Close stops the rotation scheduler and background rotations, and saves the
+// storage state if persistence is enabled.
+func (s *Service) Close() error {
+	s.Stop()
 	s.wg.Wait()
 
 	if c, ok := s.storage.(io.Closer); ok {
