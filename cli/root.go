@@ -50,6 +50,7 @@ func NewRootCmd() *cobra.Command {
 	// Services covered by cli-gen (see internal/cligen and `make cli-gen`).
 	cmd.AddCommand(
 		newACMCmd(),
+		newACMPCACmd(),
 		newAthenaCmd(),
 		newCloudFormationCmd(),
 		newCloudWatchCmd(),
