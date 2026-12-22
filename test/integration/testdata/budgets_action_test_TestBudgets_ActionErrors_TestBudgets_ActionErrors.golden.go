@@ -1,5 +1,10 @@
 [
   {
+    "Name": "retype a budget with actions",
+    "Code": "InvalidParameterException",
+    "Message": "Actions are supported for COST and USAGE budgets only"
+  },
+  {
     "Name": "missing budget",
     "Code": "NotFoundException",
     "Message": "Budget it-budget-missing not found"

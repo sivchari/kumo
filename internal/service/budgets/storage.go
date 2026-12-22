@@ -339,6 +339,7 @@ func (m *MemoryStorage) ListBudgets(metrics []string) []Budget {
 }
 
 // UpdateBudget replaces a budget, keeping its notifications, actions and tags.
+// The new budget must still be able to carry each of those actions.
 func (m *MemoryStorage) UpdateBudget(b *Budget) *Error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -346,6 +347,12 @@ func (m *MemoryStorage) UpdateBudget(b *Budget) *Error {
 	rec, err := m.budgetLocked(b.BudgetName)
 	if err != nil {
 		return err
+	}
+
+	for _, ar := range rec.Actions {
+		if verr := validateActionBudget(b, ar.Action.ActionType); verr != nil {
+			return verr
+		}
 	}
 
 	rec.Budget = clone(b)
