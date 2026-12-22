@@ -178,7 +178,7 @@ func TestSecretsManager_RestoreSecret(t *testing.T) {
 	ctx := t.Context()
 	name := "sm-restore"
 
-	smCreateSecret(t, client, name, "value")
+	versionID := smCreateSecret(t, client, name, "value")
 
 	deleted, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
 		SecretId:             aws.String(name),
@@ -204,6 +204,11 @@ func TestSecretsManager_RestoreSecret(t *testing.T) {
 
 	_, err = client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)})
 	golden.New(t).Assert(t.Name()+"_get_while_deleted", smErrorOf(t, err))
+
+	_, err = client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId: aws.String(name), VersionStage: aws.String("blue"), MoveToVersionId: aws.String(versionID),
+	})
+	golden.New(t).Assert(t.Name()+"_move_stage_while_deleted", smErrorOf(t, err))
 
 	_, err = client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{SecretId: aws.String(name), SecretString: aws.String("x")})
 	golden.New(t).Assert(t.Name()+"_put_while_deleted", smErrorOf(t, err))
