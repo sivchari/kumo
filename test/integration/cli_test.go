@@ -1113,3 +1113,57 @@ func TestCLI_SNS_PhoneNumberOptOut(t *testing.T) {
 	// OptInPhoneNumber has no output to print; the command must just succeed.
 	runCLI(t, "sns", "opt-in-phone-number", "--phone-number", "+15555550101")
 }
+
+func TestCLI_Budgets_Lifecycle(t *testing.T) {
+	const (
+		name = "test-cli-budget"
+		// The budget starts on a fixed date so that the output does not
+		// depend on the current one.
+		budget       = `{"BudgetName":"test-cli-budget","BudgetType":"COST","TimeUnit":"MONTHLY","BudgetLimit":{"Amount":"100","Unit":"USD"},"TimePeriod":{"Start":"2024-01-01T00:00:00Z"}}`
+		notification = `{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80,"ThresholdType":"PERCENTAGE"}`
+	)
+
+	run := func(command string, args ...string) []byte {
+		base := []string{"budgets", command, "--account-id", budgetsAccountID, "--budget-name", name}
+
+		return runCLI(t, append(base, args...)...)
+	}
+
+	runCLI(t, "budgets", "create-budget", "--account-id", budgetsAccountID, "--budget", budget)
+	t.Cleanup(func() { deleteTestBudget(newBudgetsClient(t), name) })
+
+	run("create-notification", "--notification", notification,
+		"--subscribers", "SubscriptionType=EMAIL,Address=ops@example.com")
+
+	golden.New(t, golden.WithIgnoreFields("LastUpdatedTime", "ResultMetadata")).
+		Assert(t.Name()+"_describe", run("describe-budget"))
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).
+		Assert(t.Name()+"_notifications", run("describe-notifications-for-budget"))
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).
+		Assert(t.Name()+"_subscribers", run("describe-subscribers-for-notification", "--notification", notification))
+
+	createdOut := run("create-budget-action",
+		"--notification-type", "ACTUAL",
+		"--action-type", "APPLY_IAM_POLICY",
+		"--action-threshold", `{"ActionThresholdType":"PERCENTAGE","ActionThresholdValue":90}`,
+		"--approval-model", "MANUAL",
+		"--execution-role-arn", budgetsRoleArn,
+		"--definition", `{"IamActionDefinition":{"PolicyArn":"`+budgetsPolicyArn+`","Roles":["test-cli-budget-role"]}}`,
+		"--subscribers", "SubscriptionType=EMAIL,Address=ops@example.com",
+	)
+
+	actionID, _ := decodeCLIJSON(t, createdOut)["ActionId"].(string)
+	if actionID == "" {
+		t.Fatalf("create-budget-action: no ActionId in output: %s", createdOut)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ActionId", "ResultMetadata")).
+		Assert(t.Name()+"_action", run("describe-budget-action", "--action-id", actionID))
+
+	run("delete-budget-action", "--action-id", actionID)
+	run("delete-budget")
+
+	if _, stderr, err := runCLIExpectError(t, "budgets", "describe-budget", "--account-id", budgetsAccountID, "--budget-name", name); err == nil {
+		t.Errorf("describe-budget of a deleted budget succeeded, stderr: %s", stderr)
+	}
+}
