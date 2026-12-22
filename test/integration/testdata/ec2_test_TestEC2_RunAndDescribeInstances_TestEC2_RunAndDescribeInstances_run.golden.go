@@ -105,8 +105,8 @@
       "SpotInstanceRequestId": null,
       "SriovNetSupport": null,
       "State": {
-        "Code": 16,
-        "Name": "running"
+        "Code": 0,
+        "Name": "pending"
       },
       "StateReason": null,
       "StateTransitionReason": null,
@@ -222,8 +222,8 @@
       "SpotInstanceRequestId": null,
       "SriovNetSupport": null,
       "State": {
-        "Code": 16,
-        "Name": "running"
+        "Code": 0,
+        "Name": "pending"
       },
       "StateReason": null,
       "StateTransitionReason": null,
