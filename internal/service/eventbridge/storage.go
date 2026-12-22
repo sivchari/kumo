@@ -738,7 +738,7 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 
 	// Rules match the envelope that targets receive. It lacks a Detail that is
 	// not JSON, and such an event is not delivered.
-	envelope := s.buildEventEnvelope(eventID, eventBusName, entry)
+	envelope := s.buildEventEnvelope(eventID, entry)
 
 	event := envelope
 	if !json.Valid([]byte(entry.Detail)) {
@@ -838,7 +838,7 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte) func() error 
 // buildEventEnvelope builds the CloudWatch Events envelope of an event. A
 // Detail that is not JSON is left out of it, and it is nil when the envelope
 // cannot be encoded.
-func (s *MemoryStorage) buildEventEnvelope(eventID, eventBusName string, entry *PutEventsRequestEntry) []byte {
+func (s *MemoryStorage) buildEventEnvelope(eventID string, entry *PutEventsRequestEntry) []byte {
 	payload := map[string]any{
 		"version":     "0",
 		"id":          eventID,
@@ -852,10 +852,6 @@ func (s *MemoryStorage) buildEventEnvelope(eventID, eventBusName string, entry *
 
 	if json.Valid([]byte(entry.Detail)) {
 		payload["detail"] = json.RawMessage(entry.Detail)
-	}
-
-	if eventBusName != defaultEventBusName {
-		payload["event-bus-name"] = eventBusName
 	}
 
 	body, err := json.Marshal(payload)

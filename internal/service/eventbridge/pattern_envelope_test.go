@@ -55,7 +55,7 @@ func TestMatchEventPattern_Envelope(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			envelope := NewMemoryStorage().buildEventEnvelope("event-id", defaultEventBusName, &tt.event)
+			envelope := NewMemoryStorage().buildEventEnvelope("event-id", &tt.event)
 
 			if got := matchEventPattern(tt.pattern, decodeEnvelope(envelope)); got != tt.want {
 				t.Errorf("matchEventPattern(%s) = %v, want %v on %s", tt.pattern, got, tt.want, envelope)
