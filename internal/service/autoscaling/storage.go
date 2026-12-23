@@ -248,13 +248,18 @@ func newID() string {
 }
 
 // clone returns a deep copy of the exported fields of v, so that a caller can
-// read it without the lock.
+// read it without the lock. It panics if v cannot be encoded, which requests
+// cannot cause: the decoder refuses the values JSON cannot hold.
 func clone[T any](v T) T {
 	var out T
 
 	data, err := json.Marshal(v)
-	if err == nil {
-		_ = json.Unmarshal(data, &out)
+	if err != nil {
+		panic(fmt.Sprintf("autoscaling: cannot encode %T: %v", v, err))
+	}
+
+	if err := json.Unmarshal(data, &out); err != nil {
+		panic(fmt.Sprintf("autoscaling: cannot decode %T: %v", v, err))
 	}
 
 	return out
