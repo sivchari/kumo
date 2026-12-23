@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/sivchari/golden"
 )
 
@@ -94,6 +95,44 @@ func TestSQS_DelayQueue_ZeroMessageTimer(t *testing.T) {
 	bodies, _ := receiveSQSBodies(t, client, queueURL)
 
 	golden.New(t).Assert(t.Name(), bodies)
+}
+
+func TestSQS_FIFOQueue_MessageTimer(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-timer.fifo", map[string]string{"FifoQueue": "true"})
+
+	_, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
+		QueueUrl:               queueURL,
+		MessageBody:            aws.String("refused"),
+		MessageGroupId:         aws.String("group"),
+		MessageDeduplicationId: aws.String("refused"),
+		DelaySeconds:           5,
+	})
+	golden.New(t).Assert(t.Name()+"_send", sqsErrorFields(t, err))
+
+	batch, err := client.SendMessageBatch(t.Context(), &sqs.SendMessageBatchInput{
+		QueueUrl: queueURL,
+		Entries: []types.SendMessageBatchRequestEntry{{
+			Id:                     aws.String("refused"),
+			MessageBody:            aws.String("refused"),
+			MessageGroupId:         aws.String("group"),
+			MessageDeduplicationId: aws.String("refused-batch"),
+			DelaySeconds:           5,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_batch", batch)
+
+	callSQS(t, "SendMessage", map[string]any{
+		"QueueUrl": *queueURL, "MessageBody": "zero", "MessageGroupId": "group", "MessageDeduplicationId": "zero", "DelaySeconds": 0,
+	})
+
+	bodies, _ := receiveSQSBodies(t, client, queueURL)
+
+	golden.New(t).Assert(t.Name()+"_receive", bodies)
 }
 
 func TestSQS_ReceiveMessage_ZeroVisibilityTimeout(t *testing.T) {

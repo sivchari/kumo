@@ -722,13 +722,26 @@ func newSendOptions(delaySeconds int, opts []SendOption) sendOptions {
 }
 
 // delay returns how long a new message stays hidden: its own timer when the
-// sender set one, and the queue's DelaySeconds otherwise.
+// sender set one, and the queue's DelaySeconds otherwise. A FIFO queue has no
+// message timers, so the 0 it accepts as one leaves the queue's delay in force.
 func (o *sendOptions) delay(queue *Queue) int {
-	if o.messageTimer != nil {
+	if o.messageTimer != nil && !queue.FifoQueue {
 		return *o.messageTimer
 	}
 
 	return queue.DelaySeconds
+}
+
+// validateMessageTimer refuses a message timer the queue cannot take. A FIFO
+// queue takes only 0. AWS documents the restriction but not the wording of the
+// error, which follows the one LocalStack and moto report.
+func (o *sendOptions) validateMessageTimer(queue *Queue) error {
+	if o.messageTimer == nil || *o.messageTimer == 0 || !queue.FifoQueue {
+		return nil
+	}
+
+	return invalidParameterValueError(strconv.Itoa(*o.messageTimer), queueAttrDelaySeconds,
+		"The request include parameter that is not valid for this queue type.")
 }
 
 // WithMessageTimer sets the message's own DelaySeconds, which overrides the
@@ -829,6 +842,10 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	// message it accepts, so a refused message leaves no trace.
 	if maximum := cmp.Or(qd.Queue.MaxMessageSize, defaultMaximumMessageSize); !o.serviceDelivery && messageSize(body, messageAttributes) > maximum {
 		return nil, messageTooLongError(maximum)
+	}
+
+	if err := o.validateMessageTimer(qd.Queue); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
