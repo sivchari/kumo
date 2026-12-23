@@ -1534,3 +1534,14 @@ func TestCLI_RAM_ResourceShare(t *testing.T) {
 		"ram", "update-resource-share", "--resource-share-arn", arn, "--name", "test-cli-ram-renamed")
 	assertCLIGolden(t, ignore, "delete", "ram", "delete-resource-share", "--resource-share-arn", arn)
 }
+
+func TestCLI_CloudWatch_DescribeAlarmHistory(t *testing.T) {
+	alarmName := recordAlarmHistory(t, newCloudWatchClient(t))
+
+	out := runCLI(t, "cloudwatch", "describe-alarm-history",
+		"--alarm-name", alarmName,
+		"--history-item-type", "StateUpdate",
+		"--scan-by", "TimestampAscending",
+		"--max-records", "1")
+	golden.New(t, golden.WithIgnoreFields("AlarmName", "Timestamp", "NextToken", "ResultMetadata")).Assert(t.Name(), out)
+}

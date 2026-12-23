@@ -4,12 +4,14 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -486,4 +488,96 @@ func TestCloudWatch_TagOperations(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_untag", listOutput2)
+}
+
+func TestCloudWatch_DescribeAlarmHistory(t *testing.T) {
+	client := newCloudWatchClient(t)
+	ctx := t.Context()
+	alarmName := recordAlarmHistory(t, client)
+
+	input := &cloudwatch.DescribeAlarmHistoryInput{
+		AlarmName:       aws.String(alarmName),
+		HistoryItemType: types.HistoryItemTypeStateUpdate,
+	}
+
+	history, err := client.DescribeAlarmHistory(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g := golden.New(t, golden.WithIgnoreFields("AlarmName", "Timestamp", "ResultMetadata"), golden.WithIgnoreOrder(false))
+	g.Assert(t.Name(), history)
+
+	if _, err := client.DeleteAlarms(ctx, &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{alarmName}}); err != nil {
+		t.Fatal(err)
+	}
+
+	history, err = client.DescribeAlarmHistory(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_after_delete", history)
+}
+
+func TestCloudWatch_DescribeAlarmHistory_Errors(t *testing.T) {
+	client := newCloudWatchClient(t)
+
+	tests := []struct {
+		name  string
+		input *cloudwatch.DescribeAlarmHistoryInput
+	}{
+		{name: "max_records", input: &cloudwatch.DescribeAlarmHistoryInput{MaxRecords: aws.Int32(101)}},
+		{name: "next_token", input: &cloudwatch.DescribeAlarmHistoryInput{NextToken: aws.String("not-a-token")}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := client.DescribeAlarmHistory(t.Context(), tt.input)
+
+			var apiErr smithy.APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("expected an API error, got %v", err)
+			}
+
+			golden.New(t).Assert(tt.name, map[string]string{"Code": apiErr.ErrorCode(), "Message": apiErr.ErrorMessage()})
+		})
+	}
+}
+
+// recordAlarmHistory creates an alarm, moves it to ALARM and then OK, and
+// returns its name, which is unique because history outlives the alarm.
+func recordAlarmHistory(t *testing.T, client *cloudwatch.Client) string {
+	t.Helper()
+
+	alarmName := "test-alarm-history-" + uniqueSuffix()
+
+	if _, err := client.PutMetricAlarm(t.Context(), &cloudwatch.PutMetricAlarmInput{
+		AlarmName:          aws.String(alarmName),
+		MetricName:         aws.String("TestMetric"),
+		Namespace:          aws.String("TestNamespace"),
+		Statistic:          types.StatisticSum,
+		Period:             aws.Int32(60),
+		EvaluationPeriods:  aws.Int32(1),
+		Threshold:          aws.Float64(1),
+		ComparisonOperator: types.ComparisonOperatorGreaterThanOrEqualToThreshold,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteAlarms(context.Background(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{alarmName}})
+	})
+
+	for _, state := range []types.StateValue{types.StateValueAlarm, types.StateValueOk} {
+		if _, err := client.SetAlarmState(t.Context(), &cloudwatch.SetAlarmStateInput{
+			AlarmName:   aws.String(alarmName),
+			StateValue:  state,
+			StateReason: aws.String("test"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return alarmName
 }
