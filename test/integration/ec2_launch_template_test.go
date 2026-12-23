@@ -464,6 +464,18 @@ func TestEC2_LaunchTemplate_Tags(t *testing.T) {
 	}
 
 	assertLaunchTemplate(t, "_by_tag_key", byKey)
+
+	byValue, err := client.DescribeLaunchTemplates(ctx, &ec2.DescribeLaunchTemplatesInput{
+		Filters: []types.Filter{
+			{Name: aws.String("tag-value"), Values: []string{"added"}},
+			{Name: aws.String("launch-template-name"), Values: []string{"it-lt-tags"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to describe launch templates by tag value: %v", err)
+	}
+
+	assertLaunchTemplate(t, "_by_tag_value", byValue)
 }
 
 func TestEC2_LaunchTemplate_Errors(t *testing.T) {
