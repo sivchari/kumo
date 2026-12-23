@@ -169,6 +169,15 @@ type Storage interface {
 	CreateSnapshot(ctx context.Context, req *CreateSnapshotRequest) (*Snapshot, error)
 	DeleteSnapshot(ctx context.Context, id string) error
 	DescribeSnapshots(ctx context.Context, req *DescribeSnapshotsRequest) ([]*Snapshot, error)
+
+	// Launch template operations
+	CreateLaunchTemplate(ctx context.Context, in *NewLaunchTemplate) (*LaunchTemplate, error)
+	CreateLaunchTemplateVersion(ctx context.Context, in *NewLaunchTemplateVersion) (*LaunchTemplate, *LaunchTemplateVersion, error)
+	DescribeLaunchTemplates(ctx context.Context, ids, names []string) ([]*LaunchTemplate, error)
+	ModifyLaunchTemplate(ctx context.Context, ref LaunchTemplateRef, client ClientRequest) (*LaunchTemplate, error)
+	DeleteLaunchTemplate(ctx context.Context, ref LaunchTemplateRef) (*LaunchTemplate, error)
+	DeleteLaunchTemplateVersions(ctx context.Context, ref LaunchTemplateRef, numbers []int64) (t *LaunchTemplate, deleted, missing []int64, err error)
+	ResolveLaunchTemplate(ctx context.Context, ref LaunchTemplateRef) (*ResolvedLaunchTemplate, error)
 }
 
 // InstanceStateChange represents an instance state change.
@@ -205,8 +214,12 @@ type MemoryStorage struct {
 	Volumes map[string]*Volume `json:"volumes"`
 	// Snapshots are the EBS snapshots, by ID.
 	Snapshots map[string]*Snapshot `json:"snapshots"`
-	dataDir   string
-	region    string
+	// LaunchTemplates are the launch templates, by ID.
+	LaunchTemplates map[string]*LaunchTemplate `json:"launchTemplates"`
+	// LaunchTemplateClaims are the client tokens of launch template requests.
+	LaunchTemplateClaims map[string]launchTemplateClaim `json:"launchTemplateClaims"`
+	dataDir              string
+	region               string
 }
 
 // NewMemoryStorage creates a new in-memory EC2 storage.
@@ -227,6 +240,9 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Volumes:           make(map[string]*Volume),
 		Snapshots:         make(map[string]*Snapshot),
 		region:            regionFromEnv(),
+
+		LaunchTemplates:      make(map[string]*LaunchTemplate),
+		LaunchTemplateClaims: make(map[string]launchTemplateClaim),
 	}
 	for _, o := range opts {
 		o(s)
@@ -280,6 +296,8 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.NetworkInterfaces = nonNilMap(m.NetworkInterfaces)
 	m.Volumes = nonNilMap(m.Volumes)
 	m.Snapshots = nonNilMap(m.Snapshots)
+	m.LaunchTemplates = nonNilMap(m.LaunchTemplates)
+	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
 
 	m.releaseStaleAddressesLocked()
 	m.ensureRuleIDsLocked()
@@ -1680,12 +1698,22 @@ func (m *MemoryStorage) lookupTagsLocked(id string) ([]Tag, func([]Tag), error) 
 		return eni.Tags, func(t []Tag) { eni.Tags = t }, nil
 	}
 
+	return m.lookupLaterTagsLocked(id)
+}
+
+// lookupLaterTagsLocked is lookupTagsLocked for volumes, snapshots and launch
+// templates. The caller must hold the appropriate lock.
+func (m *MemoryStorage) lookupLaterTagsLocked(id string) ([]Tag, func([]Tag), error) {
 	if vol, ok := m.Volumes[id]; ok {
 		return vol.Tags, func(t []Tag) { vol.Tags = t }, nil
 	}
 
 	if snap, ok := m.Snapshots[id]; ok {
 		return snap.Tags, func(t []Tag) { snap.Tags = t }, nil
+	}
+
+	if lt, ok := m.LaunchTemplates[id]; ok {
+		return lt.Tags, func(t []Tag) { lt.Tags = t }, nil
 	}
 
 	return nil, nil, &Error{
@@ -1750,6 +1778,15 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 		out[id] = func() []Tag { return v.Tags }
 	}
 
+	m.laterTagSourcesLocked(out)
+	m.ruleTagSourcesLocked(out)
+
+	return out
+}
+
+// laterTagSourcesLocked adds volumes, snapshots and launch templates to the
+// tag sources. The caller must hold the lock.
+func (m *MemoryStorage) laterTagSourcesLocked(out map[string]func() []Tag) {
 	for id, v := range m.Volumes {
 		out[id] = func() []Tag { return v.Tags }
 	}
@@ -1758,9 +1795,9 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 		out[id] = func() []Tag { return v.Tags }
 	}
 
-	m.ruleTagSourcesLocked(out)
-
-	return out
+	for id, v := range m.LaunchTemplates {
+		out[id] = func() []Tag { return v.Tags }
+	}
 }
 
 // resourceTypePrefixes maps EC2 resource ID prefixes to their resource-type
@@ -1781,6 +1818,7 @@ var resourceTypePrefixes = map[string]string{
 	networkInterfaceIDPrefix: "network-interface",
 	volumeIDPrefix:           "volume",
 	snapshotIDPrefix:         "snapshot",
+	launchTemplateIDPrefix:   resourceTypeLaunchTemplate,
 }
 
 // resourceTypeForID maps an EC2 resource ID prefix to its resource-type string.
