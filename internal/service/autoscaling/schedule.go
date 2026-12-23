@@ -24,7 +24,7 @@ func (m *MemoryStorage) PutScheduledAction(_ context.Context, group string, acti
 
 		previous := r.ScheduledActions[stored.ScheduledActionName]
 
-		if err := m.checkScheduledAction(stored); err != nil {
+		if err := m.checkScheduledAction(stored, previous); err != nil {
 			return err
 		}
 
@@ -45,7 +45,9 @@ func (m *MemoryStorage) PutScheduledAction(_ context.Context, group string, acti
 	})
 }
 
-func (m *MemoryStorage) checkScheduledAction(a *ScheduledAction) error {
+// checkScheduledAction checks a scheduled action that replaces previous, which
+// is nil for a new one.
+func (m *MemoryStorage) checkScheduledAction(a, previous *ScheduledAction) error {
 	switch {
 	case a.ScheduledActionName == "":
 		return required("ScheduledActionName")
@@ -53,19 +55,26 @@ func (m *MemoryStorage) checkScheduledAction(a *ScheduledAction) error {
 		return validationError("At least one of MinSize, MaxSize or DesiredCapacity is required")
 	}
 
-	if err := m.checkScheduledTimes(a); err != nil {
+	if err := m.checkScheduledTimes(a, previous); err != nil {
 		return err
 	}
 
 	return checkScheduledSizes(a)
 }
 
+// startedAlready reports whether a resends the start time of a recurring
+// schedule, as Terraform does on every update, to the second it formats.
+func startedAlready(a, previous *ScheduledAction) bool {
+	return a.Recurrence != "" && previous != nil && previous.StartTime != nil &&
+		previous.StartTime.Truncate(time.Second).Equal(a.StartTime.Truncate(time.Second))
+}
+
 // checkScheduledTimes checks when a scheduled action is to run.
-func (m *MemoryStorage) checkScheduledTimes(a *ScheduledAction) error {
+func (m *MemoryStorage) checkScheduledTimes(a, previous *ScheduledAction) error {
 	switch {
 	case a.StartTime == nil && a.Recurrence == "":
 		return validationError("StartTime or Recurrence is required")
-	case a.StartTime != nil && a.StartTime.Before(m.now()):
+	case a.StartTime != nil && a.StartTime.Before(m.now()) && !startedAlready(a, previous):
 		return validationError("Given start time is in the past")
 	case a.EndTime != nil && a.StartTime != nil && !a.EndTime.After(*a.StartTime):
 		return validationError("EndTime must be after StartTime")
