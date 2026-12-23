@@ -21,6 +21,46 @@ func inNumericRange(value float64) bool {
 	return math.Abs(value) <= maxExactInteger
 }
 
+// roundedNumber returns the float64 nearest to a decoded number.
+func roundedNumber(value any) (float64, bool) {
+	switch value := value.(type) {
+	case float64:
+		return value, true
+	case json.Number:
+		number, err := value.Float64()
+
+		return number, err == nil
+	}
+
+	return 0, false
+}
+
+// refusedOperand reports whether a decoded operand is a number that PutRule does
+// not take for numeric matching.
+func refusedOperand(operand any) bool {
+	switch operand := operand.(type) {
+	case float64:
+		return !inNumericRange(operand)
+	case json.Number:
+		return true
+	}
+
+	return false
+}
+
+// numericValue returns what numeric matching compares an event value with. Only
+// a rounded comparison takes a number that is out of range or that a float64
+// cannot hold exactly.
+func numericValue(value any, rounded bool) (float64, bool) {
+	if rounded {
+		return roundedNumber(value)
+	}
+
+	number, ok := value.(float64)
+
+	return number, ok && inNumericRange(number)
+}
+
 // exactNumber returns the value of a number that a float64 holds exactly.
 func exactNumber(number json.Number) (float64, bool) {
 	value, err := number.Float64()

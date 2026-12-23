@@ -1,6 +1,8 @@
 package eventbridge
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 )
 
@@ -83,6 +85,67 @@ func TestBuildTargetInput_LargeNumber(t *testing.T) {
 
 			if got := string(buildTargetInput(body, &tt.target)); got != tt.want {
 				t.Errorf("buildTargetInput = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestMemoryStorage_RestoredRuleWithRefusedNumber verifies that a rule stored
+// with a number PutRule now refuses compares rounded numbers, as it did before
+// that check.
+func TestMemoryStorage_RestoredRuleWithRefusedNumber(t *testing.T) {
+	t.Parallel()
+
+	const (
+		beyond  = `[{"numeric": ["<", 9007199254740993]}]`
+		inexact = `[{"numeric": ["=", 0.10000000000000001]}]`
+		large   = `[{"numeric": ["<", 1e20]}]`
+		rounded = `[{"numeric": ["=", 9007199254740993]}]`
+		exclude = `[{"anything-but": [9007199254740993]}]`
+	)
+
+	tests := []struct {
+		name      string
+		condition string
+		number    string
+		want      bool
+	}{
+		{name: "operand beyond 2^53", condition: beyond, number: "1", want: true},
+		{name: "operand a double rounds", condition: inexact, number: "0.1", want: true},
+		{name: "event below a large operand", condition: large, number: "1e19", want: true},
+		{name: "event a double rounds", condition: rounded, number: "9007199254740993", want: true},
+		{name: "event that rounds the same", condition: rounded, number: "9007199254740992", want: true},
+		{name: "excluded after rounding", condition: exclude, number: "9007199254740992"},
+		{name: "not excluded", condition: exclude, number: "5", want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			pattern, err := json.Marshal(`{"detail": {"n": ` + tt.condition + `}}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			snapshot := `{
+				"eventBuses": {"default": {"name": "default"}},
+				"rules": {"default": {"old": {"name": "old", "eventBusName": "default", "state": "ENABLED", "eventPattern": ` + string(pattern) + `}}},
+				"targets": {"default:old": {"old": [{"id": "t", "arn": "arn:aws:kinesis:us-east-1:000000000000:stream/s"}]}}
+			}`
+
+			s := NewMemoryStorage()
+			if err := json.Unmarshal([]byte(snapshot), s); err != nil {
+				t.Fatal(err)
+			}
+
+			entry := PutEventsRequestEntry{Source: "restored", DetailType: "d", Detail: `{"n": ` + tt.number + `}`}
+			if _, err := s.PutEvents(context.Background(), []PutEventsRequestEntry{entry}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := len(s.GetDeliveredEvents(context.Background())) == 1; got != tt.want {
+				t.Errorf("%s delivered %s = %v, want %v", tt.condition, tt.number, got, tt.want)
 			}
 		})
 	}
