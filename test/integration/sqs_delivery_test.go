@@ -97,6 +97,30 @@ func TestSQS_DelayQueue_ZeroMessageTimer(t *testing.T) {
 	golden.New(t).Assert(t.Name(), bodies)
 }
 
+func TestSQS_SendMessage_DelaySecondsOutOfRange(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-timer-range", nil)
+
+	_, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
+		QueueUrl:     queueURL,
+		MessageBody:  aws.String("too late"),
+		DelaySeconds: 901,
+	})
+	golden.New(t).Assert(t.Name()+"_over", sqsErrorFields(t, err))
+
+	batch, err := client.SendMessageBatch(t.Context(), &sqs.SendMessageBatchInput{
+		QueueUrl: queueURL,
+		Entries: []types.SendMessageBatchRequestEntry{
+			{Id: aws.String("negative"), MessageBody: aws.String("too early"), DelaySeconds: -1},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_batch", batch)
+}
+
 func TestSQS_FIFOQueue_MessageTimer(t *testing.T) {
 	client := newSQSClient(t)
 	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-timer.fifo", map[string]string{"FifoQueue": "true"})

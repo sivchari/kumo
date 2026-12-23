@@ -734,16 +734,27 @@ func (o *sendOptions) delay(queue *Queue) int {
 	return queue.DelaySeconds
 }
 
-// validateMessageTimer refuses a message timer the queue cannot take. A FIFO
-// queue takes only 0. AWS documents the restriction but not the wording of the
-// error, which follows the one LocalStack and moto report.
+// validateMessageTimer refuses a message timer outside 0 to 900 seconds, and on
+// a FIFO queue any but 0. AWS documents both restrictions but not the wording of
+// the errors, which follows the one LocalStack and moto report.
 func (o *sendOptions) validateMessageTimer(queue *Queue) error {
-	if o.messageTimer == nil || *o.messageTimer == 0 || !queue.FifoQueue {
+	if o.messageTimer == nil {
 		return nil
 	}
 
-	return invalidParameterValueError(strconv.Itoa(*o.messageTimer), queueAttrDelaySeconds,
-		"The request include parameter that is not valid for this queue type.")
+	seconds := *o.messageTimer
+	refuse := func(reason string) error {
+		return invalidParameterValueError(strconv.Itoa(seconds), queueAttrDelaySeconds, reason)
+	}
+
+	switch {
+	case seconds < 0 || seconds > maxDelaySeconds:
+		return refuse(fmt.Sprintf("DelaySeconds must be >= 0 and <= %d.", maxDelaySeconds))
+	case seconds != 0 && queue.FifoQueue:
+		return refuse("The request include parameter that is not valid for this queue type.")
+	default:
+		return nil
+	}
 }
 
 // WithMessageTimer sets the message's own DelaySeconds, which overrides the
