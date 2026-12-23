@@ -83,6 +83,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DetachInternetGatewayCmd(),
 		newEC2DetachVolumeCmd(),
 		newEC2DisassociateAddressCmd(),
+		newEC2GetLaunchTemplateDataCmd(),
 		newEC2ImportKeyPairCmd(),
 		newEC2ModifyInstanceAttributeCmd(),
 		newEC2ModifyInstanceCreditSpecificationCmd(),
@@ -4750,6 +4751,55 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
+	var instanceId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "get-launch-template-data",
+		Short: "GetLaunchTemplateData",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.GetLaunchTemplateDataInput{}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.GetLaunchTemplateData(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-launch-template-data failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

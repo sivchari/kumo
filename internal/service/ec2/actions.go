@@ -50,6 +50,7 @@ var resourceActions = []string{
 	"ModifyLaunchTemplate",
 	"DeleteLaunchTemplate",
 	"DeleteLaunchTemplateVersions",
+	"GetLaunchTemplateData",
 }
 
 // launchTemplateHandlers returns the handlers of the launch template actions.
@@ -62,6 +63,7 @@ func (s *Service) launchTemplateHandlers() map[string]func(http.ResponseWriter, 
 		"ModifyLaunchTemplate":           s.ModifyLaunchTemplate,
 		"DeleteLaunchTemplate":           s.DeleteLaunchTemplate,
 		"DeleteLaunchTemplateVersions":   s.DeleteLaunchTemplateVersions,
+		"GetLaunchTemplateData":          s.GetLaunchTemplateData,
 	}
 }
 
