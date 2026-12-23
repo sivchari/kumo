@@ -34,6 +34,15 @@ const (
 	terminationPolicyOption = "TerminationPolicies"
 )
 
+// Bounds of the percentages of an instance maintenance policy.
+const (
+	clearPercentage  = -1
+	maxMinHealthy    = 100
+	minMaxHealthy    = 100
+	maxMaxHealthy    = 200
+	maxHealthySpread = 100
+)
+
 // NewGroup is a CreateAutoScalingGroup request with what it names in EC2
 // resolved.
 type NewGroup struct {
@@ -246,7 +255,35 @@ func checkSettings(s *GroupSettings) error {
 		return err
 	}
 
+	if err := checkMaintenancePolicy(s.InstanceMaintenancePolicy); err != nil {
+		return err
+	}
+
 	return checkTerminationPolicies(s.TerminationPolicies)
+}
+
+// checkMaintenancePolicy checks that a policy carries both percentages, and
+// that they are within their ranges or both clear the policy.
+func checkMaintenancePolicy(p *InstanceMaintenancePolicy) error {
+	if p == nil {
+		return nil
+	}
+
+	if p.MinHealthyPercentage == nil || p.MaxHealthyPercentage == nil {
+		return validationError("Both MinHealthyPercentage and MaxHealthyPercentage must be specified")
+	}
+
+	low, high := *p.MinHealthyPercentage, *p.MaxHealthyPercentage
+	if low == clearPercentage && high == clearPercentage {
+		return nil
+	}
+
+	if low < 0 || low > maxMinHealthy || high < minMaxHealthy || high > maxMaxHealthy || high-low > maxHealthySpread {
+		return validationError("MinHealthyPercentage must be 0 to %d and MaxHealthyPercentage %d to %d, at most %d apart, or both %d to clear the policy",
+			maxMinHealthy, minMaxHealthy, maxMaxHealthy, maxHealthySpread, clearPercentage)
+	}
+
+	return nil
 }
 
 func checkHealthCheckType(value string) error {
@@ -298,7 +335,6 @@ func applyOptions(g *Group, s *GroupSettings) {
 	assignSet(&g.ServiceLinkedRoleARN, s.ServiceLinkedRoleARN)
 	assignSet(&g.DesiredCapacityType, s.DesiredCapacityType)
 	assignSet(&g.DeletionProtection, s.DeletionProtection)
-	assignSet(&g.InstanceMaintenancePolicy, s.InstanceMaintenancePolicy)
 	assignSet(&g.CapacityReservationSpecification, s.CapacityReservationSpecification)
 	assignSet(&g.AvailabilityZoneDistribution, s.AvailabilityZoneDistribution)
 	assign(&g.DefaultCooldown, s.DefaultCooldown)
@@ -310,6 +346,13 @@ func applyOptions(g *Group, s *GroupSettings) {
 
 	if len(s.TerminationPolicies) > 0 {
 		g.TerminationPolicies = s.TerminationPolicies
+	}
+
+	if p := s.InstanceMaintenancePolicy; p != nil {
+		g.InstanceMaintenancePolicy = p
+		if *p.MinHealthyPercentage == clearPercentage {
+			g.InstanceMaintenancePolicy = nil
+		}
 	}
 
 	if s.MaxInstanceLifetime != nil {

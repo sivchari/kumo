@@ -635,6 +635,54 @@ func TestAutoScaling_RepeatedInstanceIDs(t *testing.T) {
 	assertEC2State(t, append(asgInstanceIDs(group), outside), ec2types.InstanceStateNameRunning)
 }
 
+// The values the API documents for clearing a setting.
+func TestAutoScaling_ClearedSettings(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := newTestASG(t, client, "asg-it-clear", 0, 1, 0)
+
+	update := func(input autoscaling.UpdateAutoScalingGroupInput) error {
+		input.AutoScalingGroupName = aws.String(name)
+		_, err := client.UpdateAutoScalingGroup(ctx, &input)
+
+		return err
+	}
+	policy := func(low, high *int32) autoscaling.UpdateAutoScalingGroupInput {
+		return autoscaling.UpdateAutoScalingGroupInput{
+			InstanceMaintenancePolicy: &types.InstanceMaintenancePolicy{MinHealthyPercentage: low, MaxHealthyPercentage: high},
+		}
+	}
+
+	set := policy(aws.Int32(90), aws.Int32(120))
+	set.DefaultInstanceWarmup = aws.Int32(60)
+	set.MaxInstanceLifetime = aws.Int32(86400)
+	set.Context = aws.String("blue")
+
+	if err := update(set); err != nil {
+		t.Fatal(err)
+	}
+
+	assertASG(t, "set", describeASG(t, client, name))
+
+	cleared := policy(aws.Int32(-1), aws.Int32(-1))
+	cleared.DefaultInstanceWarmup = aws.Int32(-1)
+	cleared.MaxInstanceLifetime = aws.Int32(0)
+	cleared.Context = aws.String("")
+
+	if err := update(cleared); err != nil {
+		t.Fatal(err)
+	}
+
+	assertASG(t, "cleared", describeASG(t, client, name))
+
+	assertASG(t, "errors", []asgErrorOutcome{
+		asgErrorOf(t, "onlyMinimum", update(policy(aws.Int32(90), nil))),
+		asgErrorOf(t, "onlyOneCleared", update(policy(aws.Int32(-1), aws.Int32(120)))),
+		asgErrorOf(t, "tooFarApart", update(policy(aws.Int32(50), aws.Int32(200)))),
+		asgErrorOf(t, "maximumBelowHundred", update(policy(aws.Int32(50), aws.Int32(90)))),
+	})
+}
+
 func TestAutoScaling_Tags(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()

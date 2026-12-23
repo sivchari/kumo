@@ -32,6 +32,12 @@ resource "aws_autoscaling_group" "this" {
   max_size             = 3
   desired_capacity     = 2
 
+  # Removed by the update step, which clears it.
+  instance_maintenance_policy {
+    min_healthy_percentage = 90
+    max_healthy_percentage = 120
+  }
+
   initial_lifecycle_hook {
     name                 = "tf-autoscaling-group-launch"
     lifecycle_transition = "autoscaling:EC2_INSTANCE_LAUNCHING"
