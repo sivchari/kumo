@@ -34,6 +34,12 @@ func New(storage Storage) *Service {
 	}
 }
 
+// Storage exposes the parameters to services that read them, such as EC2
+// resolving an image alias.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // Name returns the service name.
 func (s *Service) Name() string {
 	return "ssm"

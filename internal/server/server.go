@@ -106,6 +106,7 @@ func New(config Config) *Server {
 	wireS3toSNS(registry)
 	wireCloudWatchToSNS(registry)
 	wireRDStoEC2(registry)
+	wireEC2toSSM(registry)
 	wireS3ControlToS3(registry)
 	wireDynamoDBToS3(registry)
 	wireACMPCAToS3(registry)
