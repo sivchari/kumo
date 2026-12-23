@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -24,6 +25,8 @@ func init() {
 type Service struct {
 	storage Storage
 	region  string
+	// observeStateChange is set by OnInstanceStateChange.
+	observeStateChange func(ctx context.Context, instanceIDs []string)
 }
 
 // New creates a new EC2 service.
