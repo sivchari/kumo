@@ -387,16 +387,14 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 		return reservations, nil
 	}
 
+	if err := m.checkInstancesExistLocked(instanceIDs); err != nil {
+		return nil, err
+	}
+
 	reservationMap := make(map[string]*Reservation)
 
 	for _, id := range instanceIDs {
-		instance, exists := m.Instances[id]
-		if !exists {
-			return nil, &Error{
-				Code:    errCodeInvalidInstanceIDNotFound,
-				Message: fmt.Sprintf("The instance ID '%s' does not exist", id),
-			}
-		}
+		instance := m.Instances[id]
 
 		for resID, res := range m.Reservations {
 			for _, inst := range res.Instances {

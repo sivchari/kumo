@@ -92,13 +92,12 @@ func (m *MemoryStorage) RebootInstances(_ context.Context, instanceIDs []string)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	for _, id := range instanceIDs {
-		inst, ok := m.Instances[id]
-		if !ok {
-			return instanceNotFound(id)
-		}
+	if err := m.checkInstancesExistLocked(instanceIDs); err != nil {
+		return err
+	}
 
-		switch inst.State.Code {
+	for _, id := range instanceIDs {
+		switch m.Instances[id].State.Code {
 		case InstanceStateTerminated:
 		case InstanceStateRunning, InstanceStatePending:
 		default:
@@ -132,11 +131,11 @@ func (m *MemoryStorage) ModifyInstanceAttribute(_ context.Context, instanceID st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	inst, ok := m.Instances[instanceID]
-	if !ok {
-		return instanceNotFound(instanceID)
+	if err := m.checkInstancesExistLocked([]string{instanceID}); err != nil {
+		return err
 	}
 
+	inst := m.Instances[instanceID]
 	if inst.State.Code == InstanceStateTerminated || inst.State.Code == InstanceStateShuttingDown {
 		return instanceStateError(instanceID, "modified")
 	}
