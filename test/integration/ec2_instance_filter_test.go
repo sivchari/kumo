@@ -147,6 +147,7 @@ func TestEC2_DescribeInstances_Filters(t *testing.T) {
 		InstanceType:     types.InstanceTypeT3Micro,
 		SubnetId:         aws.String(subnetID),
 		SecurityGroupIds: []string{groupID},
+		ClientToken:      aws.String("web-" + f.run),
 	}, nameAndEnv("web", "prod"), "web0", "web1")
 	db := f.launch(t, &ec2.RunInstancesInput{
 		ImageId:            aws.String(amiAL2023ARM),
@@ -216,7 +217,8 @@ func TestEC2_DescribeInstances_Filters(t *testing.T) {
 		"block-device-mapping.volume-id":   {filter("block-device-mapping.volume-id", dbVolume)},
 		"root-device-type":                 {filter("root-device-type", "ebs")},
 		"attribute no instance has":        {filter("instance-lifecycle", "spot")},
-		"attribute kumo does not record":   {filter("client-token", "*")},
+		"attribute kumo does not record":   {filter("reason", "*")},
+		"client-token":                     {filter("client-token", "web-"+f.run)},
 	}
 
 	matches := make(map[string][]string, len(cases)+1)
@@ -249,6 +251,66 @@ func TestEC2_DescribeInstances_FilterErrors(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_errors", refused)
+}
+
+func TestEC2_RunInstances_ClientToken(t *testing.T) {
+	client := newEC2Client(t)
+	// A token of digits is still a string.
+	token := fmt.Sprint(time.Now().UnixNano())
+	input := &ec2.RunInstancesInput{
+		ImageId:     aws.String(amiAL2023X86),
+		MinCount:    aws.Int32(2),
+		MaxCount:    aws.Int32(2),
+		ClientToken: aws.String(token),
+	}
+
+	first, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := instanceIDs(first.Instances)
+
+	t.Cleanup(func() {
+		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: ids})
+	})
+
+	retry, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := client.DescribeInstances(t.Context(), &ec2.DescribeInstancesInput{
+		Filters: []types.Filter{filter("client-token", token)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input.InstanceType = types.InstanceTypeM5Large
+	_, err = client.RunInstances(t.Context(), input)
+
+	golden.New(t).Assert(t.Name()+"_retry", struct {
+		SameInstances   bool
+		SameReservation bool
+		Described       int
+		OtherParameters ec2APIError
+	}{
+		SameInstances:   slices.Equal(ids, instanceIDs(retry.Instances)),
+		SameReservation: aws.ToString(first.ReservationId) == aws.ToString(retry.ReservationId),
+		Described:       len(described.Reservations[0].Instances),
+		OtherParameters: asEC2APIError(t, err),
+	})
+}
+
+// instanceIDs returns the IDs of the instances, in order.
+func instanceIDs(instances []types.Instance) []string {
+	ids := make([]string, 0, len(instances))
+	for _, i := range instances {
+		ids = append(ids, aws.ToString(i.InstanceId))
+	}
+
+	return ids
 }
 
 // Pages count instances, so a reservation larger than a page spans two.

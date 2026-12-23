@@ -55,6 +55,11 @@ type Instance struct {
 	// decides.
 	RootDeviceName string
 
+	// ClientToken is the token of the launch, and LaunchDigest identifies its
+	// parameters.
+	ClientToken  string
+	LaunchDigest string
+
 	// The fields below are derived when the instance is read and not persisted.
 	// BlockDeviceMappings are the volumes attached to the instance.
 	BlockDeviceMappings []InstanceBlockDeviceMapping `json:"-"`

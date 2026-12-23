@@ -45,6 +45,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 
 	filterNameBootMode: instanceImageValues(func(img *imageInfo) string { return img.BootMode }),
 	"capacity-reservation-specification.capacity-reservation-preference": constantValue(capacityReservationOpen),
+	"client-token":  func(r *instanceRecord) []string { return nonEmpty(r.inst.ClientToken) },
 	"dns-name":      instancePublicDNSValues,
 	"ebs-optimized": func(r *instanceRecord) []string { return []string{boolString(r.inst.EbsOptimized)} },
 	filterNameEnaSupport: func(r *instanceRecord) []string {
@@ -144,7 +145,6 @@ var unheldInstanceFilters = []string{
 	"capacity-reservation-id",
 	"capacity-reservation-specification.capacity-reservation-target.capacity-reservation-id",
 	"capacity-reservation-specification.capacity-reservation-target.capacity-reservation-resource-group-arn",
-	"client-token",
 	"current-instance-boot-mode",
 	// Earlier API references document "group-id" and "group-name" for
 	// EC2-Classic instances only, of which there are none.
