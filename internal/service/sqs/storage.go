@@ -176,6 +176,7 @@ func compareQueueOrder(a, b *Message) int {
 }
 
 // broadcastLocked wakes every receiver currently long polling on the queue.
+// Deleting the queue calls it too, to end those polls.
 // Call it after a mutation that may make a message receivable: a send, a
 // visibility change, a FIFO delete that unlocks a message group, or a move to
 // a dead letter queue. It closes the current notify channel and installs a
@@ -442,12 +443,15 @@ func (s *MemoryStorage) DeleteQueue(_ context.Context, queueURL string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	storedURL, _, err := s.resolveQueueData(queueURL)
+	storedURL, qd, err := s.resolveQueueData(queueURL)
 	if err != nil {
 		return err
 	}
 
 	delete(s.Queues, storedURL)
+
+	// Long polls wake to find their queue gone.
+	qd.broadcastLocked()
 
 	s.saveLocked()
 
@@ -1005,6 +1009,33 @@ type ReceiveOption func(*receiveOptions)
 type receiveOptions struct {
 	// visibilityTimeout is the one the receive asks for, nil when it asks for none.
 	visibilityTimeout *int
+
+	// polled, when set, holds the queue the receive first found.
+	polled **QueueData
+}
+
+// pollingQueue ties the receives of one long poll to the queue the first of them
+// found, which it records in polled.
+func pollingQueue(polled **QueueData) ReceiveOption {
+	return func(o *receiveOptions) { o.polled = polled }
+}
+
+// stayOn refuses qd when the poll began on another queue: the one it polls has
+// been deleted, and qd only took over its URL.
+func (o *receiveOptions) stayOn(qd *QueueData) error {
+	if o.polled == nil {
+		return nil
+	}
+
+	if *o.polled == nil {
+		*o.polled = qd
+	}
+
+	if *o.polled != qd {
+		return ErrQueueDoesNotExist
+	}
+
+	return nil
 }
 
 // newReceiveOptions applies opts. A non-zero visibilityTimeout is a requested
@@ -1047,12 +1078,17 @@ func WithVisibilityTimeout(seconds *int) ReceiveOption {
 // ReceiveMessage receives messages from a queue.
 // The long-poll duration is waitTimeSeconds when the caller sent one, and the
 // queue's ReceiveMessageWaitTimeSeconds when it did not; a duration above zero
-// makes the call wait for a message to arrive.
+// makes the call wait for a message to arrive. Deleting the queue ends the wait
+// with ErrQueueDoesNotExist, also when a queue of the same name replaces it.
 func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int, opts ...ReceiveOption) ([]*Message, error) {
 	wait, err := s.receiveWaitTime(queueURL, waitTimeSeconds)
 	if err != nil {
 		return nil, err
 	}
+
+	var polled *QueueData
+
+	opts = append(slices.Clip(opts), pollingQueue(&polled))
 
 	// Try to receive messages immediately.
 	result, notify, visibleAt, err := s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout, opts...)
@@ -1136,6 +1172,10 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 
 	_, qd, err := s.resolveQueueData(queueURL)
 	if err != nil {
+		return nil, nil, time.Time{}, err
+	}
+
+	if err := o.stayOn(qd); err != nil {
 		return nil, nil, time.Time{}, err
 	}
 

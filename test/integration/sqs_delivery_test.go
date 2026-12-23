@@ -4,10 +4,12 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -198,6 +200,36 @@ func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {
 	redelivered, _ := receiveSQSBodies(t, client, queueURL)
 
 	golden.New(t).Assert(t.Name(), redelivered)
+}
+
+// AWS does not say what a long poll gets when its queue is deleted; kumo answers
+// with the error for a queue that does not exist.
+func TestSQS_DeleteQueue_EndsLongPoll(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-delete-polled", nil)
+
+	results := make(chan error, 1)
+
+	go func() {
+		_, err := client.ReceiveMessage(context.Background(), &sqs.ReceiveMessageInput{
+			QueueUrl:        queueURL,
+			WaitTimeSeconds: 20,
+		})
+		results <- err
+	}()
+
+	// Give the receive time to reach the queue before deleting it.
+	select {
+	case err := <-results:
+		t.Fatalf("ReceiveMessage returned before the queue was deleted: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	if _, err := client.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: queueURL}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), sqsErrorFields(t, <-results))
 }
 
 func TestSQS_FIFOQueue_RedeliveryKeepsOrder(t *testing.T) {
