@@ -1,4 +1,6 @@
 {
+  "EC2-Classic group-id": [],
+  "EC2-Classic group-name": [],
   "architecture": [
     "db"
   ],
@@ -30,6 +32,9 @@
   ],
   "escaped wildcard is literal": [],
   "filters are ANDed": [],
+  "iam-instance-profile.name": [
+    "db"
+  ],
   "image-id": [
     "web0",
     "web1"
