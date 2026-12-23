@@ -326,6 +326,94 @@ func TestMemoryStorage_LongPollDoesNotMoveToRecreatedQueue(t *testing.T) {
 	}
 }
 
+// The queue delay is retroactive on a FIFO queue and not on a standard one.
+func TestMemoryStorage_ChangedQueueDelay(t *testing.T) {
+	t.Parallel()
+
+	const changedAfter = 10 * time.Second
+
+	tests := []struct {
+		name          string
+		fifo          bool
+		delay         string
+		newDelay      string
+		wantVisibleAt time.Duration
+	}{
+		{name: "fifo shortened", fifo: true, delay: "30", newDelay: "15", wantVisibleAt: 15 * time.Second},
+		{name: "fifo shortened past", fifo: true, delay: "30", newDelay: "0", wantVisibleAt: changedAfter},
+		{name: "fifo extended", fifo: true, delay: "30", newDelay: "60", wantVisibleAt: 60 * time.Second},
+		{name: "standard shortened", delay: "30", newDelay: "0", wantVisibleAt: 30 * time.Second},
+		{name: "standard extended", delay: "30", newDelay: "60", wantVisibleAt: 30 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				ctx := context.Background()
+				name, attrs, groupID := "redelay", map[string]string{queueAttrDelaySeconds: tt.delay}, ""
+
+				if tt.fifo {
+					name, groupID = name+fifoQueueNameSuffix, testGroupID
+					attrs[attrFifoQueue] = attrValueTrue
+				}
+
+				queueURL := mustCreateQueue(t, s, name, attrs)
+				start := time.Now()
+
+				if _, err := s.SendMessage(ctx, queueURL, "body", 0, nil, groupID, groupID); err != nil {
+					t.Fatalf("SendMessage: %v", err)
+				}
+
+				time.Sleep(changedAfter)
+
+				if err := s.SetQueueAttributes(ctx, queueURL, map[string]string{queueAttrDelaySeconds: tt.newDelay}); err != nil {
+					t.Fatalf("SetQueueAttributes: %v", err)
+				}
+
+				for len(mustReceive(t, s, queueURL, 0)) == 0 {
+					time.Sleep(time.Second)
+				}
+
+				if got := time.Since(start); got != tt.wantVisibleAt {
+					t.Fatalf("message visible after %v, want %v", got, tt.wantVisibleAt)
+				}
+			})
+		})
+	}
+}
+
+func TestMemoryStorage_LongPollWakesOnFIFODelayChange(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		queueURL := mustCreateQueue(t, s, "redelay-poll.fifo", map[string]string{
+			attrFifoQueue:         attrValueTrue,
+			queueAttrDelaySeconds: "900",
+		})
+
+		mustSendFIFO(t, s, queueURL, "body")
+
+		results := startLongPollers(s, queueURL, 1)
+
+		synctest.Wait()
+
+		time.Sleep(3 * time.Second)
+
+		if err := s.SetQueueAttributes(context.Background(), queueURL, map[string]string{queueAttrDelaySeconds: "0"}); err != nil {
+			t.Fatalf("SetQueueAttributes: %v", err)
+		}
+
+		res := mustReceiveResult(t, results)
+		if len(res.msgs) != 1 || res.elapsed != 3*time.Second {
+			t.Fatalf("long poll: got %d messages after %v, want 1 after 3s", len(res.msgs), res.elapsed)
+		}
+	})
+}
+
 // A RedrivePolicy outlives its dead letter queue. Messages past
 // maxReceiveCount then have nowhere to go and must stay receivable.
 func TestMemoryStorage_MissingDeadLetterQueueKeepsMessage(t *testing.T) {

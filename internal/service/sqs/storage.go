@@ -176,7 +176,8 @@ func compareQueueOrder(a, b *Message) int {
 }
 
 // broadcastLocked wakes every receiver currently long polling on the queue.
-// Deleting the queue calls it too, to end those polls.
+// Deleting the queue calls it too, to end those polls, as does a new delay on a
+// FIFO queue.
 // Call it after a mutation that may make a message receivable: a send, a
 // visibility change, a FIFO delete that unlocks a message group, or a move to
 // a dead letter queue. It closes the current notify channel and installs a
@@ -1383,11 +1384,32 @@ func (s *MemoryStorage) SetQueueAttributes(_ context.Context, queueURL string, a
 	}
 
 	updated.LastModifiedTimestamp = time.Now()
+	delayChanged := updated.DelaySeconds != qd.Queue.DelaySeconds
 	*qd.Queue = updated
+
+	// The queue delay is retroactive on a FIFO queue only.
+	if updated.FifoQueue && delayChanged {
+		qd.redelayLocked()
+	}
 
 	s.saveLocked()
 
 	return nil
+}
+
+// redelayLocked applies the queue's DelaySeconds to the messages it holds that
+// have not been received yet, counting from when each was sent. The caller must
+// hold MemoryStorage.mu for writing.
+func (qd *QueueData) redelayLocked() {
+	delay := time.Duration(qd.Queue.DelaySeconds) * time.Second
+
+	for _, msg := range qd.Messages {
+		if msg.ReceiveCount == 0 {
+			msg.VisibleAt = msg.SentTimestamp.Add(delay)
+		}
+	}
+
+	qd.broadcastLocked()
 }
 
 // AddPermission adds a cross-account permission statement to a queue's
