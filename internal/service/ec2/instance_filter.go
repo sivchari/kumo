@@ -64,8 +64,10 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 
 		return []string{instanceProfileID(r.inst.IamInstanceProfileARN)}
 	},
-	filterNameImageID: func(r *instanceRecord) []string { return []string{r.inst.ImageID} },
-	"instance-id":     func(r *instanceRecord) []string { return []string{r.inst.InstanceID} },
+	// Only the AWS SDK for Java documents the filter by name.
+	"iam-instance-profile.name": instanceProfileNameValues,
+	filterNameImageID:           func(r *instanceRecord) []string { return []string{r.inst.ImageID} },
+	"instance-id":               func(r *instanceRecord) []string { return []string{r.inst.InstanceID} },
 	"instance-state-code": func(r *instanceRecord) []string {
 		return []string{strconv.Itoa(r.inst.State.Code)}
 	},
@@ -143,6 +145,10 @@ var unheldInstanceFilters = []string{
 	"capacity-reservation-specification.capacity-reservation-target.capacity-reservation-resource-group-arn",
 	"client-token",
 	"current-instance-boot-mode",
+	// Earlier API references document "group-id" and "group-name" for
+	// EC2-Classic instances only, of which there are none.
+	filterNameGroupID,
+	filterNameGroupName,
 	"host-id",
 	"instance-lifecycle",
 	"ipv6-address",
@@ -233,6 +239,13 @@ func instanceImageValues(get func(*imageInfo) string) func(*instanceRecord) []st
 
 		return nonEmpty(get(img))
 	}
+}
+
+func instanceProfileNameValues(r *instanceRecord) []string {
+	arn := r.inst.IamInstanceProfileARN
+
+	// The name is the last element of the ARN, after any path.
+	return nonEmpty(arn[strings.LastIndex(arn, "/")+1:])
 }
 
 func instanceZoneValues(r *instanceRecord) []string { return []string{r.inst.AvailabilityZone} }

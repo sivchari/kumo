@@ -149,8 +149,9 @@ func TestEC2_DescribeInstances_Filters(t *testing.T) {
 		SecurityGroupIds: []string{groupID},
 	}, nameAndEnv("web", "prod"), "web0", "web1")
 	db := f.launch(t, &ec2.RunInstancesInput{
-		ImageId:      aws.String(amiAL2023ARM),
-		InstanceType: types.InstanceTypeT4gSmall,
+		ImageId:            aws.String(amiAL2023ARM),
+		InstanceType:       types.InstanceTypeT4gSmall,
+		IamInstanceProfile: &types.IamInstanceProfileSpecification{Name: aws.String("filters-db-profile")},
 	}, nameAndEnv("db", "dev"), "db")
 
 	web0, web1 := aws.ToString(web.Instances[0].InstanceId), aws.ToString(web.Instances[1].InstanceId)
@@ -198,6 +199,9 @@ func TestEC2_DescribeInstances_Filters(t *testing.T) {
 		"network-interface.subnet-id":      {filter("network-interface.subnet-id", subnetID)},
 		"instance.group-id":                {filter("instance.group-id", groupID)},
 		"instance.group-name":              {filter("instance.group-name", groupName)},
+		"EC2-Classic group-id":             {filter("group-id", groupID)},
+		"EC2-Classic group-name":           {filter("group-name", groupName)},
+		"iam-instance-profile.name":        {filter("iam-instance-profile.name", "filters-db-profile")},
 		"private-ip-address":               {filter("private-ip-address", privateIP)},
 		"network-interface private ip":     {filter("network-interface.addresses.private-ip-address", privateIP)},
 		"ip-address":                       {filter("ip-address", aws.ToString(address.PublicIp))},
