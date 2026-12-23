@@ -157,7 +157,22 @@ type QueueData struct {
 	Inflight           map[string]*Message           `json:"inflight,omitempty"` // receiptHandle -> message
 	DeduplicationCache map[string]DeduplicationEntry `json:"-"`                  // deduplicationID -> entry (FIFO only)
 	SequenceCounter    uint64                        `json:"sequenceCounter"`    // Per-queue sequence number (FIFO only)
+	OrderCounter       uint64                        `json:"orderCounter"`       // Last QueueOrder handed out
 	notify             chan struct{}                 // closed and replaced when a queue mutation may make a message receivable; time passing is not a mutation, see nextVisibleAt
+}
+
+// enqueueLocked adds a message that joins the queue, behind all it already holds.
+// The caller must hold MemoryStorage.mu for writing.
+func (qd *QueueData) enqueueLocked(msg *Message) {
+	qd.OrderCounter++
+	msg.QueueOrder = qd.OrderCounter
+	qd.Messages = append(qd.Messages, msg)
+}
+
+// compareQueueOrder orders messages as they joined their queue. Messages without
+// a QueueOrder fall back to the time they were sent.
+func compareQueueOrder(a, b *Message) int {
+	return cmp.Or(cmp.Compare(a.QueueOrder, b.QueueOrder), a.SentTimestamp.Compare(b.SentTimestamp))
 }
 
 // broadcastLocked wakes every receiver currently long polling on the queue.
@@ -812,7 +827,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 		qd.rememberDeduplication(cacheKey, msg, now)
 	}
 
-	qd.Messages = append(qd.Messages, msg)
+	qd.enqueueLocked(msg)
 
 	qd.broadcastLocked()
 
@@ -1334,10 +1349,13 @@ func (s *MemoryStorage) RemovePermission(_ context.Context, queueURL, label stri
 }
 
 // requeueExpiredMessages moves inflight messages whose visibility timeout has
-// expired back to the message queue. If the queue has a DLQ configured and the
+// expired back to their place in the message queue, so a redelivery keeps the
+// order the messages joined in. If the queue has a DLQ configured and the
 // message's ReceiveCount has reached MaxReceiveCount, the message is moved to the
 // DLQ instead. Must be called under lock.
 func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
+	var expired []*Message
+
 	for handle, msg := range qd.Inflight {
 		if msg.VisibleAt.After(now) {
 			continue
@@ -1345,6 +1363,18 @@ func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 
 		delete(qd.Inflight, handle)
 
+		expired = append(expired, msg)
+	}
+
+	if len(expired) == 0 {
+		return
+	}
+
+	// Map iteration is unordered, and the order also decides how messages line
+	// up in the DLQ.
+	slices.SortFunc(expired, compareQueueOrder)
+
+	for _, msg := range expired {
 		// Check DLQ redrive policy: if the message has already been received
 		// MaxReceiveCount times, move it to the DLQ.
 		if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount >= qd.Queue.MaxReceiveCount {
@@ -1353,9 +1383,10 @@ func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 			continue
 		}
 
-		// Prepend the message so it is delivered first.
-		qd.Messages = append([]*Message{msg}, qd.Messages...)
+		qd.Messages = append(qd.Messages, msg)
 	}
+
+	slices.SortStableFunc(qd.Messages, compareQueueOrder)
 }
 
 // moveToDeadLetterQueue moves a message from the queue identified by sourceArn
@@ -1388,7 +1419,7 @@ func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Mes
 
 		dlqMsg.Attributes[systemAttributeDeadLetterQueueSourceArn] = sourceArn
 
-		qd.Messages = append(qd.Messages, dlqMsg)
+		qd.enqueueLocked(dlqMsg)
 
 		qd.broadcastLocked()
 
