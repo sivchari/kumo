@@ -102,6 +102,14 @@ func TestWildcardMatch(t *testing.T) {
 		{defaultRegion, false},
 		{"*east*b", false},
 		{"*east*a", true},
+		// "?" matches zero or one character.
+		{testZone + "?", true},
+		{"us-?east-1a", true},
+		{"us-e??-1a", false},
+		{testZone + "??b", false},
+		// A backslash makes a wildcard literal.
+		{`us-\*-1a`, false},
+		{`us-east-1\?`, false},
 	}
 
 	for _, tt := range tests {
