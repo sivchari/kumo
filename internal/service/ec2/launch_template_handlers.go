@@ -206,14 +206,15 @@ func checkResolveAlias(resolve bool, data url.Values) error {
 }
 
 // launchTemplateFilters are the DescribeLaunchTemplates filters besides
-// "tag:<key>" and "tag-key".
+// "tag:<key>", "tag-key" and "tag-value". The reference does not list the last
+// one, but the user guide filters resources by it.
 var launchTemplateFilters = map[string]func(*LaunchTemplate) []string{
 	launchFilterCreateTime: func(t *LaunchTemplate) []string { return []string{formatEC2Time(t.CreateTime)} },
 	"launch-template-name": func(t *LaunchTemplate) []string { return []string{t.Name} },
 }
 
 func filterLaunchTemplates(templates []*LaunchTemplate, filters map[string][]string) ([]*LaunchTemplate, error) {
-	if err := validateTaggedFilterNames(filters, filterNamesOf(launchTemplateFilters, "tag-key")...); err != nil {
+	if err := validateTaggedFilterNames(filters, filterNamesOf(launchTemplateFilters, "tag-key", "tag-value")...); err != nil {
 		return nil, err
 	}
 
