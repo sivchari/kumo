@@ -46,12 +46,13 @@ func TestEventBridge_PutEvents_RequestLimits(t *testing.T) {
 	results := map[string]string{}
 
 	for name, entries := range map[string][]ebtypes.PutEventsRequestEntry{
-		"no entries":      {},
-		"ten entries":     slices.Repeat([]ebtypes.PutEventsRequestEntry{sized(1024)}, 10),
-		"eleven entries":  slices.Repeat([]ebtypes.PutEventsRequestEntry{sized(1024)}, 11),
-		"under the limit": {sized(limit - 1)},
-		"at the limit":    {sized(limit)},
-		"together at it":  {sized(limit / 2), sized(limit / 2)},
+		"no entries":     {},
+		"ten entries":    slices.Repeat([]ebtypes.PutEventsRequestEntry{sized(1024)}, 10),
+		"eleven entries": slices.Repeat([]ebtypes.PutEventsRequestEntry{sized(1024)}, 11),
+		"at the limit":   {sized(limit)},
+		"over the limit": {sized(limit + 1)},
+		"together at it": {sized(limit / 2), sized(limit / 2)},
+		"together over":  {sized(limit / 2), sized(limit/2 + 1)},
 	} {
 		out, err := client.PutEvents(t.Context(), &eventbridge.PutEventsInput{Entries: entries})
 		if err == nil {
