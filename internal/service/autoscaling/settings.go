@@ -33,6 +33,19 @@ func notificationTypes() []string {
 	return []string{notifyLaunch, notifyLaunchError, notifyTerminate, notifyTerminateError, notifyTest}
 }
 
+// distinct returns the values without repeats, in the order each first appears.
+func distinct(values []string) []string {
+	out := make([]string, 0, len(values))
+
+	for _, value := range values {
+		if !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+
+	return out
+}
+
 // chosen returns the requested values, or all of them if none is requested.
 func chosen(requested, all []string) ([]string, error) {
 	if len(requested) == 0 {
@@ -45,7 +58,7 @@ func chosen(requested, all []string) ([]string, error) {
 		}
 	}
 
-	return requested, nil
+	return distinct(requested), nil
 }
 
 // SetMetrics enables or disables the collection of group metrics. kumo records
