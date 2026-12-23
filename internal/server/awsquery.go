@@ -166,6 +166,15 @@ func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandler
 	return entry, nil
 }
 
+// userAgentSpellings maps the api/ names of the SDKs that derive them from a
+// service ID of several words to the identifier the service registers. For
+// "Auto Scaling" the JavaScript SDK replaces the space with a hyphen and the
+// Java SDK with an underscore.
+var userAgentSpellings = map[string]string{
+	"auto-scaling": "autoscaling",
+	"auto_scaling": "autoscaling",
+}
+
 // parseServiceFromUserAgent extracts the service identifier from the AWS SDK v2 User-Agent header.
 // The User-Agent contains a token like "api/rds#1.5.0"; this function returns "rds".
 // Returns empty string if no api/ token is found.
@@ -184,6 +193,10 @@ func parseServiceFromUserAgent(userAgent string) string {
 		name, _, _ := strings.Cut(after, "#")
 		name, _, _ = strings.Cut(name, "/")
 		name = strings.ToLower(name)
+
+		if identifier, ok := userAgentSpellings[name]; ok {
+			return identifier
+		}
 
 		return name
 	}
