@@ -51,6 +51,16 @@ func TestParseServiceFromUserAgent(t *testing.T) {
 			userAgent: "aws-sdk-java/2.44.12 md/io#sync md/http#Apache ua/2.1 api/SNS#2.44.x os/Linux#6.1 lang/java#17 md/OpenJDK_64-Bit_Server_VM#17 md/vendor#OpenJDK md/en_US",
 			want:      "sns",
 		},
+		{
+			name:      "JavaScript sdk auto scaling",
+			userAgent: "aws-sdk-js/3.0.0 ua/2.1 os/linux lang/js md/nodejs#22.0.0 api/auto-scaling#3.0.0",
+			want:      "autoscaling",
+		},
+		{
+			name:      "Java sdk auto scaling",
+			userAgent: "aws-sdk-java/2.44.12 ua/2.1 api/Auto_Scaling#2.44.x os/Linux#6.1 lang/java#17",
+			want:      "autoscaling",
+		},
 	}
 
 	for _, tt := range tests {
