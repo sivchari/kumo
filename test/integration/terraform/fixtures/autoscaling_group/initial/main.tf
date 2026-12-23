@@ -87,17 +87,6 @@ resource "aws_autoscaling_notification" "this" {
   ]
 }
 
-# The group's instances must be real to EC2, with the group's tags.
-data "aws_instances" "members" {
-  instance_tags = {
-    "aws:autoscaling:groupName" = aws_autoscaling_group.this.name
-    "Name"                      = "tf-autoscaling-group-demo"
-  }
-
-  lifecycle {
-    postcondition {
-      condition     = length(self.ids) == 2
-      error_message = "expected 2 running instances, got ${jsonencode(self.ids)}"
-    }
-  }
-}
+# That the instances exist in EC2 with the group's tags is checked by the Go
+# integration tests: kumo's DescribeInstances ignores filters, so a tag lookup
+# here would also see the instances of other fixtures.
