@@ -57,6 +57,10 @@ type Message struct {
 	MessageDeduplicationID string
 	SequenceNumber         string
 
+	// QueueOrder is the message's place among those of the queue holding it, in
+	// the order they joined. It is zero on a message persisted before it existed.
+	QueueOrder uint64
+
 	// MessageSystemAttributes holds the system attributes the sender supplied
 	// (only AWSTraceHeader today); they are kept to compute the checksum and to
 	// carry them to a dead letter queue.
