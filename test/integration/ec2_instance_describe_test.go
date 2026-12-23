@@ -31,6 +31,24 @@ func describePrivateAddressing(t *testing.T, client *ec2.Client, id string) priv
 	}
 }
 
+// A malformed ID is reported as such rather than as a missing instance.
+func TestEC2_Instances_MalformedID(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	_, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{InstanceIds: []string{"i-nope"}})
+	golden.New(t).Assert(t.Name()+"_describe", asEC2APIError(t, err))
+
+	_, err = client.RebootInstances(ctx, &ec2.RebootInstancesInput{InstanceIds: []string{"i-nope"}})
+	golden.New(t).Assert(t.Name()+"_reboot", asEC2APIError(t, err))
+
+	_, err = client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId:      aws.String("i-nope"),
+		SourceDestCheck: &types.AttributeBooleanValue{Value: aws.Bool(false)},
+	})
+	golden.New(t).Assert(t.Name()+"_modify", asEC2APIError(t, err))
+}
+
 // A terminated instance has released its private IP address.
 func TestEC2_DescribeInstances_TerminatedPrivateIP(t *testing.T) {
 	client := newEC2Client(t)
