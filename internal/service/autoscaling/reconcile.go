@@ -55,8 +55,6 @@ type Step struct {
 	InstanceID      string
 	Launch          *LaunchSpec
 	TargetGroupARNs []string
-	// PropagatedTags are the keys of the tags to take off a detached instance.
-	PropagatedTags []string
 
 	revision int
 }
