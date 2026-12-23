@@ -46,9 +46,13 @@ const (
 	progressStarted   = 30
 )
 
-// startActivityLocked records a new activity of the instance.
+// startActivityLocked records a new activity of the instance. An instance has
+// one activity at a time, so one still unfinished is cancelled: the instance
+// is leaving before it got there.
 func (m *MemoryStorage) startActivityLocked(r *groupRecord, inst *instance, description string) *Activity {
 	now := m.now()
+
+	m.endActivityLocked(r, inst, activityCancelled, "")
 
 	if inst.ID != "" {
 		description += ": " + inst.ID
@@ -145,6 +149,8 @@ func notificationTypeOf(activity *Activity) string {
 	failed := activity.StatusCode == activityFailed
 
 	switch {
+	case activity.StatusCode == activityCancelled:
+		return ""
 	case strings.HasPrefix(activity.Description, describeTerminate) && failed:
 		return notifyTerminateError
 	case strings.HasPrefix(activity.Description, describeTerminate):
