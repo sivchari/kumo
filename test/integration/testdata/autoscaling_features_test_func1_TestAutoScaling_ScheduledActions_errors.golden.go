@@ -13,5 +13,10 @@
     "Name": "unknownGroup",
     "Code": "ValidationError",
     "Message": "AutoScalingGroup name not found - AutoScalingGroup: asg-it-schedule-missing not found"
+  },
+  {
+    "Name": "badRecurrence",
+    "Code": "ValidationError",
+    "Message": "Invalid Recurrence: a b c d e is not a cron expression of minute, hour, day of month, month and day of week"
   }
 ]
