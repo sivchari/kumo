@@ -468,7 +468,8 @@ func TestMemoryStorage_RedrivePolicies(t *testing.T) {
 		t.Fatalf("redrive attributes = %v", got)
 	}
 
-	if queue.MaxReceiveCount != 3 {
+	// CreateQueue returned a copy, so the queue is read again.
+	if queue = mustGetQueue(t, s, queue.URL); queue.MaxReceiveCount != 3 {
 		t.Fatalf("MaxReceiveCount = %d, want 3", queue.MaxReceiveCount)
 	}
 
@@ -484,9 +485,20 @@ func TestMemoryStorage_RedrivePolicies(t *testing.T) {
 		}
 	}
 
-	if queue.MaxReceiveCount != 0 || queue.DeadLetterTargetArn != "" {
+	if queue = mustGetQueue(t, s, queue.URL); queue.MaxReceiveCount != 0 || queue.DeadLetterTargetArn != "" {
 		t.Errorf("clearing RedrivePolicy left MaxReceiveCount = %d, DeadLetterTargetArn = %q", queue.MaxReceiveCount, queue.DeadLetterTargetArn)
 	}
+}
+
+func mustGetQueue(t *testing.T, s *MemoryStorage, queueURL string) *Queue {
+	t.Helper()
+
+	queue, err := s.GetQueue(t.Context(), queueURL)
+	if err != nil {
+		t.Fatalf("GetQueue() error = %v", err)
+	}
+
+	return queue
 }
 
 func TestValidateQueueAttributes_FaultOrderIsStable(t *testing.T) {
