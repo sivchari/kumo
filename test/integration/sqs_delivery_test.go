@@ -205,6 +205,34 @@ func TestSQS_ReceiveMessage_ZeroVisibilityTimeout(t *testing.T) {
 	golden.New(t).Assert(t.Name(), bodies)
 }
 
+func TestSQS_GetQueueAttributes_ReleasedMessageIsNotInFlight(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-released-count", nil)
+
+	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("released")}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, handles := receiveSQSBodies(t, client, queueURL)
+
+	for _, handle := range handles {
+		releaseSQSMessage(t, client, queueURL, handle)
+	}
+
+	output, err := client.GetQueueAttributes(t.Context(), &sqs.GetQueueAttributesInput{
+		QueueUrl: queueURL,
+		AttributeNames: []types.QueueAttributeName{
+			types.QueueAttributeNameApproximateNumberOfMessages,
+			types.QueueAttributeNameApproximateNumberOfMessagesNotVisible,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), output.Attributes)
+}
+
 func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {
 	client := newSQSClient(t)
 	dlqURL := newSQSAttributeTestQueue(t, client, "test-delivery-gone-dlq", nil)
