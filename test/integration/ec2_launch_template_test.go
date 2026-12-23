@@ -341,6 +341,42 @@ func TestEC2_LaunchTemplate_Describe(t *testing.T) {
 		}))
 }
 
+func TestEC2_LaunchTemplate_Tags(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	created := createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("it-lt-tags"),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{ImageId: aws.String("ami-tags")},
+	})
+	id := aws.ToString(created.LaunchTemplate.LaunchTemplateId)
+
+	if _, err := client.CreateTags(ctx, &ec2.CreateTagsInput{
+		Resources: []string{id},
+		Tags:      []types.Tag{{Key: aws.String("it-lt-tags"), Value: aws.String("added")}},
+	}); err != nil {
+		t.Fatalf("failed to tag the launch template: %v", err)
+	}
+
+	tags, err := client.DescribeTags(ctx, &ec2.DescribeTagsInput{
+		Filters: []types.Filter{{Name: aws.String("resource-id"), Values: []string{id}}},
+	})
+	if err != nil {
+		t.Fatalf("failed to describe tags: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResourceId", "ResultMetadata")).Assert(t.Name()+"_describe_tags", tags)
+
+	byKey, err := client.DescribeLaunchTemplates(ctx, &ec2.DescribeLaunchTemplatesInput{
+		Filters: []types.Filter{{Name: aws.String("tag-key"), Values: []string{"it-lt-tags"}}},
+	})
+	if err != nil {
+		t.Fatalf("failed to describe launch templates by tag key: %v", err)
+	}
+
+	assertLaunchTemplate(t, "_by_tag_key", byKey)
+}
+
 func TestEC2_LaunchTemplate_Errors(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
