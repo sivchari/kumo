@@ -42,6 +42,8 @@ func (s *Service) instanceOperations() map[string]operation {
 	}
 }
 
+// requireInstances checks that the request names a group and instances, and
+// drops the IDs it repeats: each instance counts once toward the capacity.
 func requireInstances(req *InstancesRequest) error {
 	if err := requireNames(groupName(req.AutoScalingGroupName)); err != nil {
 		return err
@@ -50,6 +52,8 @@ func requireInstances(req *InstancesRequest) error {
 	if len(req.InstanceIDs) == 0 {
 		return required("InstanceIds")
 	}
+
+	req.InstanceIDs = distinct(req.InstanceIDs)
 
 	return nil
 }

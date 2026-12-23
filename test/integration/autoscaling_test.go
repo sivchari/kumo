@@ -599,6 +599,42 @@ func TestAutoScaling_AttachDetachAndProtection(t *testing.T) {
 	})
 }
 
+func TestAutoScaling_RepeatedInstanceIDs(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	ec2Client := newEC2Client(t)
+	must := asgCheck(t)
+	name := newTestASG(t, client, "asg-it-repeated", 0, 5, 0)
+
+	run := must(ec2Client.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String(asgImageID), MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+		Placement: &ec2types.Placement{AvailabilityZone: aws.String(asgZoneA)},
+	})).(*ec2.RunInstancesOutput)
+	outside := aws.ToString(run.Instances[0].InstanceId)
+	t.Cleanup(func() {
+		_, _ = ec2Client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: []string{outside}})
+	})
+
+	repeated := []string{outside, outside, outside}
+
+	must(client.AttachInstances(ctx, &autoscaling.AttachInstancesInput{AutoScalingGroupName: aws.String(name), InstanceIds: repeated}))
+	assertASG(t, "attached", describeASG(t, client, name))
+	assertEC2State(t, []string{outside}, ec2types.InstanceStateNameRunning)
+
+	must(client.SetInstanceProtection(ctx, &autoscaling.SetInstanceProtectionInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: repeated, ProtectedFromScaleIn: aws.Bool(true),
+	}))
+	must(client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(4)}))
+
+	assertASG(t, "detach", must(client.DetachInstances(ctx, &autoscaling.DetachInstancesInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: repeated, ShouldDecrementDesiredCapacity: aws.Bool(true),
+	})))
+
+	group := describeASG(t, client, name)
+	assertASG(t, "detached", group)
+	assertEC2State(t, append(asgInstanceIDs(group), outside), ec2types.InstanceStateNameRunning)
+}
+
 func TestAutoScaling_Tags(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
