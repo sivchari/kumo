@@ -63,6 +63,8 @@ type Instance struct {
 	Architecture   string `json:"-"`
 	PrivateDNSName string `json:"-"`
 	PublicDNSName  string `json:"-"`
+	// LaunchIndex is the position of the instance in its reservation.
+	LaunchIndex int `json:"-"`
 }
 
 // InstanceState represents the state of an instance.
@@ -433,6 +435,7 @@ type XMLDescribeInstancesResponse struct {
 	Xmlns          string            `xml:"xmlns,attr"`
 	RequestID      string            `xml:"requestId"`
 	ReservationSet XMLReservationSet `xml:"reservationSet"`
+	NextToken      string            `xml:"nextToken,omitempty"`
 }
 
 // XMLReservationSet contains a list of reservations.

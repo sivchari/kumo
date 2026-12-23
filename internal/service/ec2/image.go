@@ -210,21 +210,21 @@ var imageCatalog = []imageInfo{
 // "kernel-id", are accepted and match nothing, as they do for an image that
 // lacks the attribute.
 var imageFilterNames = []string{
-	"architecture",
-	"block-device-mapping.delete-on-termination",
-	"block-device-mapping.device-name",
+	filterNameArchitecture,
+	filterNameDeleteOnTermination,
+	filterNameDeviceName,
 	"block-device-mapping.encrypted",
 	"block-device-mapping.snapshot-id",
 	"block-device-mapping.volume-size",
 	"block-device-mapping.volume-type",
-	"boot-mode",
+	filterNameBootMode,
 	"creation-date",
 	filterNameDescription,
-	"ena-support",
+	filterNameEnaSupport,
 	"free-tier-eligible",
 	filterNameHypervisor,
 	"image-allowed",
-	"image-id",
+	filterNameImageID,
 	"image-type",
 	"is-public",
 	"kernel-id",
@@ -237,8 +237,8 @@ var imageFilterNames = []string{
 	"product-code.type",
 	"public-ssm-parameter-name",
 	"ramdisk-id",
-	"root-device-name",
-	"root-device-type",
+	filterNameRootDeviceName,
+	filterNameRootDeviceType,
 	"source-image-id",
 	"source-image-region",
 	"source-instance-id",
@@ -247,7 +247,7 @@ var imageFilterNames = []string{
 	"state-reason-code",
 	"state-reason-message",
 	"tag-key",
-	"virtualization-type",
+	filterNameVirtualizationType,
 }
 
 // one returns a single-value filter getter.
@@ -267,23 +267,23 @@ func constant(value string) func(img *imageInfo) []string {
 // A documented filter that is absent here, such as "kernel-id", matches
 // nothing, as it does for an image that lacks the attribute.
 var imageFilterGetters = map[string]func(img *imageInfo) []string{
-	"architecture": one(func(img *imageInfo) string { return img.Architecture }),
-	"block-device-mapping.delete-on-termination": constant(valueTrue),
-	"block-device-mapping.device-name":           one(func(img *imageInfo) string { return img.RootDeviceName }),
-	"block-device-mapping.encrypted":             constant(valueFalse),
-	"block-device-mapping.snapshot-id":           one(func(img *imageInfo) string { return img.SnapshotID }),
-	"block-device-mapping.volume-size":           one(func(img *imageInfo) string { return strconv.Itoa(img.VolumeSize) }),
-	"block-device-mapping.volume-type":           one(func(img *imageInfo) string { return img.VolumeType }),
-	"boot-mode":                                  one(func(img *imageInfo) string { return img.BootMode }),
-	"creation-date":                              one(func(img *imageInfo) string { return img.CreationDate }),
-	"description":                                one(func(img *imageInfo) string { return img.Description }),
-	"ena-support":                                constant(valueTrue),
-	filterNameHypervisor:                         one(func(img *imageInfo) string { return img.Hypervisor }),
-	"image-id":                                   one(func(img *imageInfo) string { return img.ID }),
-	"image-type":                                 constant(imageTypeMachine),
-	"is-public":                                  constant(valueTrue),
-	"manifest-location":                          one((*imageInfo).manifestLocation),
-	"name":                                       one(func(img *imageInfo) string { return img.Name }),
+	filterNameArchitecture:             one(func(img *imageInfo) string { return img.Architecture }),
+	filterNameDeleteOnTermination:      constant(valueTrue),
+	filterNameDeviceName:               one(func(img *imageInfo) string { return img.RootDeviceName }),
+	"block-device-mapping.encrypted":   constant(valueFalse),
+	"block-device-mapping.snapshot-id": one(func(img *imageInfo) string { return img.SnapshotID }),
+	"block-device-mapping.volume-size": one(func(img *imageInfo) string { return strconv.Itoa(img.VolumeSize) }),
+	"block-device-mapping.volume-type": one(func(img *imageInfo) string { return img.VolumeType }),
+	filterNameBootMode:                 one(func(img *imageInfo) string { return img.BootMode }),
+	"creation-date":                    one(func(img *imageInfo) string { return img.CreationDate }),
+	"description":                      one(func(img *imageInfo) string { return img.Description }),
+	filterNameEnaSupport:               constant(valueTrue),
+	filterNameHypervisor:               one(func(img *imageInfo) string { return img.Hypervisor }),
+	filterNameImageID:                  one(func(img *imageInfo) string { return img.ID }),
+	"image-type":                       constant(imageTypeMachine),
+	"is-public":                        constant(valueTrue),
+	"manifest-location":                one((*imageInfo).manifestLocation),
+	"name":                             one(func(img *imageInfo) string { return img.Name }),
 	filterNameOwnerAlias: func(img *imageInfo) []string {
 		if img.OwnerAlias == "" {
 			return nil
@@ -291,12 +291,12 @@ var imageFilterGetters = map[string]func(img *imageInfo) []string{
 
 		return []string{img.OwnerAlias}
 	},
-	"owner-id":            one(func(img *imageInfo) string { return img.OwnerID }),
-	"root-device-name":    one(func(img *imageInfo) string { return img.RootDeviceName }),
-	"root-device-type":    constant(rootDeviceEBS),
-	"sriov-net-support":   one(func(img *imageInfo) string { return img.SriovNetSupport }),
-	filterNameState:       constant(imageStateAvailable),
-	"virtualization-type": constant(virtualizationHVM),
+	"owner-id":                   one(func(img *imageInfo) string { return img.OwnerID }),
+	filterNameRootDeviceName:     one(func(img *imageInfo) string { return img.RootDeviceName }),
+	filterNameRootDeviceType:     constant(rootDeviceEBS),
+	"sriov-net-support":          one(func(img *imageInfo) string { return img.SriovNetSupport }),
+	filterNameState:              constant(imageStateAvailable),
+	filterNameVirtualizationType: constant(virtualizationHVM),
 }
 
 // imageFilterValues returns the values the image holds for a filter name.
