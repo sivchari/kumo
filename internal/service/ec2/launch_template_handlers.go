@@ -36,8 +36,10 @@ const (
 
 	// Filter names of the launch template describes that other operations
 	// also spell.
-	launchFilterCreateTime = "create-time"
-	launchFilterImageID    = "image-id"
+	launchFilterCreateTime   = "create-time"
+	launchFilterImageID      = "image-id"
+	launchFilterInstanceType = "instance-type"
+	launchFilterKernelID     = "kernel-id"
 
 	errCodeLaunchTemplateNameMalformed = "InvalidLaunchTemplateName.MalformedException"
 	launchTemplateVersionDoesNotExist  = "launchTemplateVersionDoesNotExist"

@@ -21,8 +21,8 @@ var launchTemplateVersionDataFilters = map[string]string{
 	"http-tokens":             "MetadataOptions.HttpTokens",
 	"iam-instance-profile":    "IamInstanceProfile.Arn",
 	launchFilterImageID:       "ImageId",
-	"instance-type":           "InstanceType",
-	"kernel-id":               "KernelId",
+	launchFilterInstanceType:  "InstanceType",
+	launchFilterKernelID:      "KernelId",
 	"ram-disk-id":             "RamDiskId",
 }
 
