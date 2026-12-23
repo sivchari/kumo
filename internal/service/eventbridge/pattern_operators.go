@@ -107,12 +107,26 @@ func matchAnythingButFilter(arg, value any) bool {
 			return false
 		}
 
-		if reflect.DeepEqual(excluded, value) {
+		if excludes(excluded, value) {
 			return false
 		}
 	}
 
 	return true
+}
+
+// excludes reports whether value is the one anything-but excludes. A number that
+// a float64 cannot hold exactly is refused by PutRule, so it comes from a rule
+// stored before that check and is compared rounded, as it was then.
+func excludes(excluded, value any) bool {
+	if _, refused := excluded.(json.Number); !refused {
+		return reflect.DeepEqual(excluded, value)
+	}
+
+	operand, operandOK := roundedNumber(excluded)
+	actual, actualOK := roundedNumber(value)
+
+	return operandOK && actualOK && operand == actual
 }
 
 // matchAnythingButOperator handles anything-but over prefix, suffix, wildcard
@@ -144,20 +158,23 @@ func matchAnythingButOperator(operator map[string]any, value any) bool {
 
 // matchNumericFilter handles {"numeric": [op, num, op, num, ...]}.
 // Supported ops: =, !=, >, >=, <, <=.
+//
+// A rule with an operand that PutRule refuses was stored before that check, and
+// compares rounded numbers as it did then.
 func matchNumericFilter(arg, value any) bool {
-	actual, ok := value.(float64)
-	if !ok || !inNumericRange(actual) {
-		return false
-	}
-
 	terms, ok := arg.([]any)
 	if !ok || len(terms)%2 != 0 {
 		return false
 	}
 
+	actual, ok := numericValue(value, slices.ContainsFunc(terms, refusedOperand))
+	if !ok {
+		return false
+	}
+
 	for i := 0; i < len(terms); i += 2 {
 		op, opOK := terms[i].(string)
-		operand, operandOK := terms[i+1].(float64)
+		operand, operandOK := roundedNumber(terms[i+1])
 
 		if !opOK || !operandOK || !numericCompare(actual, op, operand) {
 			return false
