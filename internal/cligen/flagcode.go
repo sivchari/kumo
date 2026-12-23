@@ -17,6 +17,8 @@ var reservedLocalNames = map[string]bool{
 	"input": true, "out": true, "ctx": true, "decoded": true,
 	"parsed": true, "val": true, "raw": true,
 	"error": true,
+	// A field named Time would shadow the package that parses time flags.
+	"time": true,
 }
 
 // buildFlagView computes the Go source snippets (variable declaration, flag
