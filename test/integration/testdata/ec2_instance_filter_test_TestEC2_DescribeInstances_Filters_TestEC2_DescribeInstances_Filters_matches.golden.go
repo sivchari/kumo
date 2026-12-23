@@ -109,6 +109,9 @@
     "web0",
     "web1"
   ],
+  "tag-value": [
+    "db"
+  ],
   "values are ORed": [
     "db",
     "web0",
