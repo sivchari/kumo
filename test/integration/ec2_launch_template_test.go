@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/base64"
+	"math"
 	"strings"
 	"testing"
 
@@ -587,6 +588,20 @@ func TestEC2_LaunchTemplate_Errors(t *testing.T) {
 		LaunchTemplateName: name, Versions: []string{"$Latest"},
 	})
 	assertLaunchTemplateError(t, "_delete_alias", err, id)
+
+	for suffix, value := range map[string]float64{"_nan": math.NaN(), "_infinity": math.Inf(1)} {
+		_, err = client.CreateLaunchTemplateVersion(ctx, &ec2.CreateLaunchTemplateVersionInput{
+			LaunchTemplateName: name,
+			LaunchTemplateData: &types.RequestLaunchTemplateData{
+				InstanceRequirements: &types.InstanceRequirementsRequest{
+					VCpuCount:        &types.VCpuCountRangeRequest{Min: aws.Int32(1)},
+					MemoryMiB:        &types.MemoryMiBRequest{Min: aws.Int32(1)},
+					MemoryGiBPerVCpu: &types.MemoryGiBPerVCpuRequest{Min: aws.Float64(value)},
+				},
+			},
+		})
+		assertLaunchTemplateError(t, suffix, err, id)
+	}
 }
 
 // launchedFromTemplate is the part of an instance its launch template decides.
