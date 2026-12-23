@@ -46,6 +46,32 @@ func releaseSQSMessage(t *testing.T, client *sqs.Client, queueURL, receiptHandle
 	}
 }
 
+func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {
+	client := newSQSClient(t)
+	dlqURL := newSQSAttributeTestQueue(t, client, "test-delivery-gone-dlq", nil)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-gone-source", map[string]string{
+		"RedrivePolicy": `{"deadLetterTargetArn":"` + sqsQueueARN(t, client, dlqURL) + `","maxReceiveCount":1}`,
+	})
+
+	if _, err := client.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: dlqURL}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("kept")}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, handles := receiveSQSBodies(t, client, queueURL)
+
+	for _, handle := range handles {
+		releaseSQSMessage(t, client, queueURL, handle)
+	}
+
+	redelivered, _ := receiveSQSBodies(t, client, queueURL)
+
+	golden.New(t).Assert(t.Name(), redelivered)
+}
+
 func TestSQS_FIFOQueue_RedeliveryKeepsOrder(t *testing.T) {
 	client := newSQSClient(t)
 	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-order.fifo", map[string]string{"FifoQueue": "true"})

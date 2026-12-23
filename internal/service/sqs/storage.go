@@ -1094,9 +1094,8 @@ func (s *MemoryStorage) deliverMessage(qd *QueueData, msg *Message, now time.Tim
 		msg.Attributes["ApproximateFirstReceiveTimestamp"] = fmt.Sprintf("%d", now.UnixMilli())
 	}
 
-	if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount > qd.Queue.MaxReceiveCount {
-		s.moveToDeadLetterQueue(qd.Queue.ARN, qd.Queue.DeadLetterTargetArn, msg)
-
+	if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount > qd.Queue.MaxReceiveCount &&
+		s.moveToDeadLetterQueue(qd.Queue.ARN, qd.Queue.DeadLetterTargetArn, msg) {
 		return false
 	}
 
@@ -1354,7 +1353,8 @@ func (s *MemoryStorage) RemovePermission(_ context.Context, queueURL, label stri
 // expired back to their place in the message queue, so a redelivery keeps the
 // order the messages joined in. If the queue has a DLQ configured and the
 // message's ReceiveCount has reached MaxReceiveCount, the message is moved to the
-// DLQ instead. Must be called under lock.
+// DLQ instead, or stays in this queue if the DLQ is gone. Must be called under
+// lock.
 func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 	var expired []*Message
 
@@ -1379,9 +1379,8 @@ func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 	for _, msg := range expired {
 		// Check DLQ redrive policy: if the message has already been received
 		// MaxReceiveCount times, move it to the DLQ.
-		if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount >= qd.Queue.MaxReceiveCount {
-			s.moveToDeadLetterQueue(qd.Queue.ARN, qd.Queue.DeadLetterTargetArn, msg)
-
+		if qd.Queue.MaxReceiveCount > 0 && msg.ReceiveCount >= qd.Queue.MaxReceiveCount &&
+			s.moveToDeadLetterQueue(qd.Queue.ARN, qd.Queue.DeadLetterTargetArn, msg) {
 			continue
 		}
 
@@ -1392,12 +1391,9 @@ func (s *MemoryStorage) requeueExpiredMessages(qd *QueueData, now time.Time) {
 }
 
 // moveToDeadLetterQueue moves a message from the queue identified by sourceArn
-// to the dead letter queue. Must be called under lock.
-func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Message) {
-	if dlqArn == "" {
-		return
-	}
-
+// to the dead letter queue, and reports whether there was one to take it. Must
+// be called under lock.
+func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Message) bool {
 	for _, qd := range s.Queues {
 		if qd.Queue.ARN != dlqArn {
 			continue
@@ -1425,6 +1421,8 @@ func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Mes
 
 		qd.broadcastLocked()
 
-		return
+		return true
 	}
+
+	return false
 }

@@ -94,6 +94,49 @@ func TestMemoryStorage_FIFORedeliveryKeepsOrder(t *testing.T) {
 	}
 }
 
+// A RedrivePolicy outlives its dead letter queue. Messages past
+// maxReceiveCount then have nowhere to go and must stay receivable.
+func TestMemoryStorage_MissingDeadLetterQueueKeepsMessage(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		dlqURL := mustCreateQueue(t, s, "gone-dlq", nil)
+		policy := map[string]string{queueAttrRedrivePolicy: `{"deadLetterTargetArn":"` + queueARN("gone-dlq") + `","maxReceiveCount":1}`}
+		queueURL := mustCreateQueue(t, s, "gone-source", policy)
+
+		if err := s.DeleteQueue(ctx, dlqURL); err != nil {
+			t.Fatalf("DeleteQueue: %v", err)
+		}
+
+		sent, err := s.SendMessage(ctx, queueURL, "kept", 0, nil, "", "")
+		if err != nil {
+			t.Fatalf("SendMessage: %v", err)
+		}
+
+		for receive := range 3 {
+			got := mustReceiveWithVisibility(t, s, queueURL, 5)
+			if got.MessageID != sent.MessageID {
+				t.Fatalf("receive %d: got message %s, want %s", receive, got.MessageID, sent.MessageID)
+			}
+
+			time.Sleep(5 * time.Second)
+		}
+
+		// Once the dead letter queue exists again the redrive resumes.
+		dlqURL = mustCreateQueue(t, s, "gone-dlq", nil)
+
+		if got := mustReceive(t, s, queueURL, 0); len(got) != 0 {
+			t.Fatalf("source queue delivered %d messages, want 0", len(got))
+		}
+
+		if got := mustReceive(t, s, dlqURL, 0); len(got) != 1 || got[0].MessageID != sent.MessageID {
+			t.Fatalf("dead letter queue delivered %d messages, want message %s", len(got), sent.MessageID)
+		}
+	})
+}
+
 func TestMemoryStorage_DeadLetterMovesKeepOrder(t *testing.T) {
 	t.Parallel()
 
