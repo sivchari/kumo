@@ -144,13 +144,21 @@ func (n *formNode) decodeList(v reflect.Value, name string) error {
 	return nil
 }
 
+// decodeTime stores the node in v as a UTC time.
 func (n *formNode) decodeTime(v reflect.Value, name string) error {
 	t, err := time.Parse(time.RFC3339, n.value)
 	if err != nil {
 		return invalidMember(name)
 	}
 
-	v.Set(reflect.ValueOf(t.UTC()))
+	// An offset can carry a four-digit year out of the years JSON can hold, so
+	// the year is checked in UTC, as it is stored.
+	t = t.UTC()
+	if t.Year() < 0 || t.Year() > 9999 {
+		return invalidMember(name)
+	}
+
+	v.Set(reflect.ValueOf(t))
 
 	return nil
 }
