@@ -159,10 +159,15 @@ func TestAutoScaling_ScheduledActions(t *testing.T) {
 	_, unknownGroup := client.BatchDeleteScheduledAction(ctx, &autoscaling.BatchDeleteScheduledActionInput{
 		AutoScalingGroupName: aws.String(name + "-missing"), ScheduledActionNames: []string{"night"},
 	})
+	_, badRecurrence := client.PutScheduledUpdateGroupAction(ctx, &autoscaling.PutScheduledUpdateGroupActionInput{
+		AutoScalingGroupName: aws.String(name), ScheduledActionName: aws.String("garbage"),
+		Recurrence: aws.String("a b c d e"), MinSize: aws.Int32(0),
+	})
 	assert("errors", []asgErrorOutcome{
 		asgErrorOf(t, "deleteUnknown", gone),
 		asgErrorOf(t, "noSize", noSize),
 		asgErrorOf(t, "unknownGroup", unknownGroup),
+		asgErrorOf(t, "badRecurrence", badRecurrence),
 	})
 }
 

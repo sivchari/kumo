@@ -4,13 +4,11 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 )
 
 const (
 	maxScheduledActions = 125
-	cronFields          = 5
 )
 
 // PutScheduledAction creates or replaces a scheduled action. kumo stores
@@ -71,8 +69,8 @@ func (m *MemoryStorage) checkScheduledTimes(a *ScheduledAction) error {
 		return validationError("Given start time is in the past")
 	case a.EndTime != nil && a.StartTime != nil && !a.EndTime.After(*a.StartTime):
 		return validationError("EndTime must be after StartTime")
-	case a.Recurrence != "" && len(strings.Fields(a.Recurrence)) != cronFields:
-		return validationError("Recurrence must be a cron expression of %d fields", cronFields)
+	case a.Recurrence != "" && !validRecurrence(a.Recurrence):
+		return validationError("Invalid Recurrence: %s is not a cron expression of minute, hour, day of month, month and day of week", a.Recurrence)
 	}
 
 	if a.TimeZone != "" {
