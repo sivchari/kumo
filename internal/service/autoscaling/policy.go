@@ -74,6 +74,12 @@ func normalizePolicy(p *ScalingPolicy) error {
 
 	p.PolicyARN = ""
 
+	// AWS accepts a zero cooldown as a placeholder on the types without one;
+	// Terraform sends it on every update.
+	if p.PolicyType != policySimple && p.Cooldown != nil && *p.Cooldown == 0 {
+		p.Cooldown = nil
+	}
+
 	switch p.PolicyType {
 	case policySimple:
 		return checkSimplePolicy(p)
