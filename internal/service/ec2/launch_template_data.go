@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -272,7 +273,12 @@ func validLaunchDataValue(kind launchDataKind, value string) bool {
 	case launchDataInt:
 		_, err = strconv.ParseInt(value, 10, 64)
 	case launchDataFloat:
-		_, err = strconv.ParseFloat(value, 64)
+		var f float64
+
+		// ParseFloat reads "NaN" and "Inf", which are no quantity.
+		f, err = strconv.ParseFloat(value, 64)
+
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
 	case launchDataString, launchDataObject, launchDataList, launchDataStrings:
 	}
 
