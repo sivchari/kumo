@@ -105,6 +105,8 @@ func (m *MemoryStorage) NextStep(_ context.Context, group string) *Step {
 		}
 
 		if !m.replaceLocked(r) && !m.scaleLocked(r) && !m.rebalanceLocked(r) && !m.fillWarmPoolLocked(r) {
+			r.failed = 0
+
 			return nil
 		}
 	}
@@ -286,6 +288,7 @@ func (m *MemoryStorage) applyLaunchLocked(r *groupRecord, inst *instance, result
 			message = result.Err.Error()
 		}
 
+		r.failed |= inst.kind()
 		m.endActivityLocked(r, inst, activityFailed, message)
 		r.remove(inst)
 

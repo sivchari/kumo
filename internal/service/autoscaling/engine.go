@@ -26,16 +26,8 @@ func (s *Service) reconcile(ctx context.Context, group string) {
 			break
 		}
 
-		result := s.execute(ctx, step)
-
-		if orphan := s.storage.FinishStep(ctx, step, result); orphan != "" {
+		if orphan := s.storage.FinishStep(ctx, step, s.execute(ctx, step)); orphan != "" {
 			s.terminate(ctx, orphan)
-		}
-
-		// A launch that failed would fail again at once; a later request
-		// retries it.
-		if step.Kind == StepLaunch && result.Err != nil {
-			break
 		}
 	}
 

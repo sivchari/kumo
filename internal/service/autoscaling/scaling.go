@@ -76,7 +76,7 @@ func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
 	current := r.count((*instance).counted)
 
 	switch desired := r.Group.DesiredCapacity; {
-	case current < desired && !r.suspended(processLaunch):
+	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
 		m.scaleOutLocked(r, current, desired)
 
 		return true
@@ -249,7 +249,7 @@ func returnsToPool(r *groupRecord) bool {
 // rebalanceLocked launches an instance in the zone with the fewest, so that
 // scaling in then removes one from where there are too many.
 func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
-	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) {
+	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&launchForRebalance != 0 {
 		return false
 	}
 
@@ -336,7 +336,7 @@ func (m *MemoryStorage) fillWarmPoolLocked(r *groupRecord) bool {
 	pooled := r.count(func(i *instance) bool { return i.pooled() || i.Returning })
 
 	switch {
-	case pooled < target && !r.suspended(processLaunch):
+	case pooled < target && !r.suspended(processLaunch) && r.failed&launchForWarmPool == 0:
 		m.launchLocked(r, true, leastUsedZones(r, true), m.becausef("an instance was launched to fill the warm pool to %d instances", target))
 
 		return true
