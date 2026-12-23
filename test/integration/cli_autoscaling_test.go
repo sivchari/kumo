@@ -1,0 +1,72 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	"github.com/sivchari/golden"
+)
+
+// cliASGIgnore names the fields of the CLI output that change with every run.
+var cliASGIgnore = []string{
+	"ActivityId", "AutoScalingGroupARN", "CreatedTime", "EndTime", "InstanceId", "LaunchConfigurationARN",
+	"PolicyARN", "StartTime", "Cause", "Description", "ResultMetadata",
+}
+
+func TestCLI_AutoScaling_GroupLifecycle(t *testing.T) {
+	name := "asg-cli-group"
+
+	t.Cleanup(func() {
+		client := newAutoScalingClient(t)
+		_, _ = client.DeleteAutoScalingGroup(context.Background(), &autoscaling.DeleteAutoScalingGroupInput{
+			AutoScalingGroupName: aws.String(name),
+			ForceDelete:          aws.Bool(true),
+		})
+		_, _ = client.DeleteLaunchConfiguration(context.Background(), &autoscaling.DeleteLaunchConfigurationInput{
+			LaunchConfigurationName: aws.String(name),
+		})
+	})
+
+	assert := func(step string, out []byte) {
+		t.Helper()
+		golden.New(t, golden.WithIgnoreFields(cliASGIgnore...)).Assert(t.Name()+"_"+step, out)
+	}
+
+	assert("createLaunchConfiguration", runCLI(t, "autoscaling", "create-launch-configuration",
+		"--launch-configuration-name", name, "--image-id", "ami-12345678", "--instance-type", "t3.micro"))
+	assert("create", runCLI(t, "autoscaling", "create-auto-scaling-group",
+		"--auto-scaling-group-name", name, "--launch-configuration-name", name,
+		"--min-size", "1", "--max-size", "3", "--availability-zones", "us-east-1a"))
+	assert("setDesiredCapacity", runCLI(t, "autoscaling", "set-desired-capacity",
+		"--auto-scaling-group-name", name, "--desired-capacity", "2"))
+	assert("describe", runCLI(t, "autoscaling", "describe-auto-scaling-groups",
+		"--auto-scaling-group-names", name))
+	assert("putScalingPolicy", runCLI(t, "autoscaling", "put-scaling-policy",
+		"--auto-scaling-group-name", name, "--policy-name", "out",
+		"--adjustment-type", "ChangeInCapacity", "--scaling-adjustment", "1"))
+	assert("executePolicy", runCLI(t, "autoscaling", "execute-policy",
+		"--auto-scaling-group-name", name, "--policy-name", "out"))
+	assert("activities", runCLI(t, "autoscaling", "describe-scaling-activities",
+		"--auto-scaling-group-name", name))
+	assert("delete", runCLI(t, "autoscaling", "delete-auto-scaling-group",
+		"--auto-scaling-group-name", name, "--force-delete"))
+	assert("deleteLaunchConfiguration", runCLI(t, "autoscaling", "delete-launch-configuration",
+		"--launch-configuration-name", name))
+}
+
+func TestCLI_AutoScaling_UnknownGroup(t *testing.T) {
+	_, stderr, err := runCLIExpectError(t, "autoscaling", "set-desired-capacity",
+		"--auto-scaling-group-name", "asg-cli-missing", "--desired-capacity", "1")
+	if err == nil {
+		t.Fatalf("set-desired-capacity on an unknown group succeeded: %s", stderr)
+	}
+
+	if !strings.Contains(string(stderr), "ValidationError") {
+		t.Errorf("stderr = %q, want ValidationError", stderr)
+	}
+}
