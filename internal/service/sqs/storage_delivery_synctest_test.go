@@ -2,6 +2,7 @@ package sqs
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -187,6 +188,45 @@ func TestMemoryStorage_ReceiveVisibilityTimeout(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestMemoryStorage_FIFOMessageTimer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		queueURL := mustCreateQueue(t, s, "timer.fifo", map[string]string{
+			attrFifoQueue:         attrValueTrue,
+			queueAttrDelaySeconds: "30",
+		})
+
+		_, err := s.SendMessage(ctx, queueURL, "refused", 0, nil, testGroupID, "dedup", WithMessageTimer(new(5)))
+
+		var qErr *QueueError
+		if !errors.As(err, &qErr) || qErr.Code != errCodeInvalidParameterValue {
+			t.Fatalf("SendMessage with a message timer: err = %v, want %s", err, errCodeInvalidParameterValue)
+		}
+
+		// The refused send must leave its deduplication ID unused, and a timer
+		// of 0 must leave the queue's delay in force.
+		sent, err := s.SendMessage(ctx, queueURL, "accepted", 0, nil, testGroupID, "dedup", WithMessageTimer(new(0)))
+		if err != nil {
+			t.Fatalf("SendMessage with a timer of 0: %v", err)
+		}
+
+		time.Sleep(29 * time.Second)
+
+		if got := mustReceive(t, s, queueURL, 0); len(got) != 0 {
+			t.Fatalf("received %d messages inside the queue delay, want 0", len(got))
+		}
+
+		time.Sleep(time.Second)
+
+		if got := mustReceive(t, s, queueURL, 0); len(got) != 1 || got[0].MessageID != sent.MessageID {
+			t.Fatalf("received %d messages after the queue delay, want message %s", len(got), sent.MessageID)
+		}
+	})
 }
 
 // A RedrivePolicy outlives its dead letter queue. Messages past

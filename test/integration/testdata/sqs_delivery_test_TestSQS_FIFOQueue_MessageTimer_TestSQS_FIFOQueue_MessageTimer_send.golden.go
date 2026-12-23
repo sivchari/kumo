@@ -1,0 +1,4 @@
+{
+  "Code": "InvalidParameterValue",
+  "Message": "Value 5 for parameter DelaySeconds is invalid. Reason: The request include parameter that is not valid for this queue type."
+}
