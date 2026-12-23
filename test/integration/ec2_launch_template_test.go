@@ -11,6 +11,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/sivchari/golden"
 )
 
@@ -343,6 +345,89 @@ func TestEC2_LaunchTemplate_Describe(t *testing.T) {
 			Versions: []string{"$Latest"},
 			Filters:  []types.Filter{{Name: aws.String("image-id"), Values: []string{"ami-describe"}}},
 		}))
+}
+
+// putTestImageParameter stores a parameter that starts at version 1.
+func putTestImageParameter(t *testing.T, name, value string) {
+	t.Helper()
+
+	client := newSSMClient(t)
+
+	_, _ = client.DeleteParameter(t.Context(), &ssm.DeleteParameterInput{Name: aws.String(name)})
+
+	if _, err := client.PutParameter(t.Context(), &ssm.PutParameterInput{
+		Name: aws.String(name), Value: aws.String(value), Type: ssmtypes.ParameterTypeString,
+	}); err != nil {
+		t.Fatalf("failed to put parameter: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{Name: aws.String(name)})
+	})
+}
+
+// An image ID that names a Systems Manager parameter launches from the AMI the
+// parameter holds.
+func TestEC2_RunInstances_ImageAlias(t *testing.T) {
+	client := newEC2Client(t)
+	putTestImageParameter(t, "/it-lt/alias/ami", "ami-from-parameter")
+	putTestImageParameter(t, "/it-lt/alias/text", "not-an-ami")
+
+	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("it-lt-alias"),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{ImageId: aws.String("resolve:ssm:/it-lt/alias/ami")},
+	})
+
+	fromTemplate := launchedImage(t, client, &ec2.RunInstancesInput{
+		LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-alias")},
+	})
+	byVersion := launchedImage(t, client, &ec2.RunInstancesInput{
+		ImageId: aws.String("resolve:ssm:/it-lt/alias/ami:1"),
+	})
+
+	refused := map[string]ec2APIError{}
+
+	for _, image := range []string{
+		"resolve:ssm:/it-lt/alias/missing",
+		"resolve:ssm:/it-lt/alias/ami:2",
+		"resolve:ssm:/it-lt/alias/text",
+		"resolve:ssm:arn:aws:ssm:us-east-1:000000000000:parameter/it-lt/alias/ami",
+	} {
+		_, err := client.RunInstances(t.Context(), &ec2.RunInstancesInput{
+			ImageId: aws.String(image), MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+		})
+		refused[image] = asEC2APIError(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_images", struct {
+		FromTemplate string
+		ByVersion    string
+		Refused      map[string]ec2APIError
+	}{
+		FromTemplate: fromTemplate,
+		ByVersion:    byVersion,
+		Refused:      refused,
+	})
+}
+
+// launchedImage runs one instance and returns the image ID it reads back.
+func launchedImage(t *testing.T, client *ec2.Client, input *ec2.RunInstancesInput) string {
+	t.Helper()
+
+	input.MinCount, input.MaxCount = aws.Int32(1), aws.Int32(1)
+
+	out, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatalf("failed to run instances: %v", err)
+	}
+
+	instanceID := aws.ToString(out.Instances[0].InstanceId)
+
+	t.Cleanup(func() {
+		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: []string{instanceID}})
+	})
+
+	return aws.ToString(describeTestInstance(t, client, instanceID).ImageId)
 }
 
 func TestEC2_LaunchTemplate_Tags(t *testing.T) {

@@ -25,6 +25,8 @@ func init() {
 type Service struct {
 	storage Storage
 	region  string
+	// parameters is set by SetParameterResolver.
+	parameters ParameterResolver
 	// observeStateChange is set by OnInstanceStateChange.
 	observeStateChange func(ctx context.Context, instanceIDs []string)
 }

@@ -69,8 +69,18 @@ func (s *Service) RunInstances(w http.ResponseWriter, r *http.Request) {
 }
 
 // prepareLaunch completes a RunInstances request, from a launch template when
-// it names one.
+// it names one, and resolves its image alias.
 func (s *Service) prepareLaunch(ctx context.Context, req *RunInstancesRequest, form url.Values) error {
+	if err := s.completeRequest(ctx, req, form); err != nil {
+		return err
+	}
+
+	return s.ResolveImageAlias(ctx, req)
+}
+
+// completeRequest reads the parameters of a RunInstances request, overlaid on
+// those of its launch template when it names one.
+func (s *Service) completeRequest(ctx context.Context, req *RunInstancesRequest, form url.Values) error {
 	if !hasParam(form, launchTemplateParam) {
 		return completeLaunch(req, form)
 	}
