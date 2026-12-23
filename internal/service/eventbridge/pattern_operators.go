@@ -146,7 +146,7 @@ func matchAnythingButOperator(operator map[string]any, value any) bool {
 // Supported ops: =, !=, >, >=, <, <=.
 func matchNumericFilter(arg, value any) bool {
 	actual, ok := value.(float64)
-	if !ok {
+	if !ok || !inNumericRange(actual) {
 		return false
 	}
 

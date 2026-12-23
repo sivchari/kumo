@@ -5,7 +5,8 @@ import (
 )
 
 // TestMatchEventPattern_NumberRange verifies which event numbers numeric takes
-// for numbers, and that the others still match the literal written the same way.
+// for numbers, and that large numbers are not rounded into one another
+// elsewhere.
 func TestMatchEventPattern_NumberRange(t *testing.T) {
 	t.Parallel()
 
@@ -13,6 +14,8 @@ func TestMatchEventPattern_NumberRange(t *testing.T) {
 		positive = `[{"numeric": [">", 0]}]`
 		zero     = `[{"numeric": ["=", 0]}]`
 		other    = `[{"anything-but": [5]}]`
+		large    = `[{"anything-but": [5, 9007199254740994]}]`
+		beyond   = "9007199254740994"
 		huge     = "1e400"
 	)
 
@@ -24,7 +27,12 @@ func TestMatchEventPattern_NumberRange(t *testing.T) {
 	}{
 		{name: "largest exact integer", condition: positive, number: "9007199254740992", want: true},
 		{name: "integer a double rounds", condition: positive, number: "9007199254740993"},
-		{name: "exact integer out of range", condition: positive, number: "9007199254740994"},
+		{name: "exact integer out of range", condition: positive, number: beyond},
+		{name: "large literal written another way", condition: `[9007199254740994]`, number: "9.007199254740994e15", want: true},
+		{name: "large excluded number", condition: large, number: beyond},
+		{name: "other number beside a large one", condition: large, number: "7", want: true},
+		{name: "small excluded number beside a large one", condition: large, number: "5"},
+		{name: "rounded neighbour of a large one", condition: large, number: "9007199254740993", want: true},
 		{name: "decimal", condition: positive, number: "0.1", want: true},
 		{name: "too many digits", condition: positive, number: "0.10000000000000000001"},
 		{name: "too large for a double", condition: positive, number: huge},
