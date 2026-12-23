@@ -355,7 +355,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 			return nil, err
 		}
 
-		return qd.Queue, nil
+		return qd.Queue.clone(), nil
 	}
 
 	if err := s.validateDeadLetterTarget(attributes[queueAttrRedrivePolicy], queueARN(name), isFifo); err != nil {
@@ -385,7 +385,7 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 
 	s.saveLocked()
 
-	return queue, nil
+	return queue.clone(), nil
 }
 
 // newQueue returns a queue carrying the documented default of every attribute.
@@ -499,7 +499,7 @@ func (s *MemoryStorage) GetQueue(_ context.Context, queueURL string) (*Queue, er
 		return nil, err
 	}
 
-	return qd.Queue, nil
+	return qd.Queue.clone(), nil
 }
 
 // ListQueueTags gets the tags for a queue.
@@ -896,7 +896,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 
 	s.saveLocked()
 
-	return msg, nil
+	return msg.clone(), nil
 }
 
 // acknowledgeDuplicate builds the reply to a send whose deduplication ID SQS
@@ -1239,7 +1239,7 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 		}
 
 		if s.deliverMessage(qd, msg, now, timeout) {
-			result = append(result, msg)
+			result = append(result, msg.clone())
 		}
 	}
 

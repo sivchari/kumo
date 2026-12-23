@@ -2,6 +2,8 @@
 package sqs
 
 import (
+	"bytes"
+	"maps"
 	"time"
 )
 
@@ -65,6 +67,36 @@ type Message struct {
 	// (only AWSTraceHeader today); they are kept to compute the checksum and to
 	// carry them to a dead letter queue.
 	MessageSystemAttributes map[string]MessageSystemAttributeValue
+}
+
+// clone returns a copy of q that shares nothing storage changes.
+func (q *Queue) clone() *Queue {
+	c := *q
+	c.Tags = maps.Clone(q.Tags)
+
+	return &c
+}
+
+// clone returns a copy of m that shares nothing with it.
+func (m *Message) clone() *Message {
+	c := *m
+	c.Attributes = maps.Clone(m.Attributes)
+	c.MessageAttributes = cloneAttributeValues(m.MessageAttributes)
+	c.MessageSystemAttributes = cloneAttributeValues(m.MessageSystemAttributes)
+
+	return &c
+}
+
+// cloneAttributeValues copies attrs along with the binary values it holds.
+func cloneAttributeValues(attrs map[string]MessageAttributeValue) map[string]MessageAttributeValue {
+	c := maps.Clone(attrs)
+
+	for name, v := range c {
+		v.BinaryValue = bytes.Clone(v.BinaryValue)
+		c[name] = v
+	}
+
+	return c
 }
 
 // MessageAttributeValue represents a message attribute.
