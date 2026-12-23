@@ -1,7 +1,6 @@
 package eventbridge
 
 import (
-	"maps"
 	"reflect"
 	"slices"
 )
@@ -42,14 +41,28 @@ func matchEventPattern(patternJSON string, event map[string]any) bool {
 	return matchObject([]map[string]any{pattern}, event)
 }
 
-// compilePattern prepares the content filters of a pattern for matching.
-func compilePattern(pattern map[string]any) {
+// disjunction is a compiled $or.
+type disjunction struct {
+	branches []map[string]any
+	// decides reports that a branch has a nested pattern, so that the branch
+	// taken changes which array element can match.
+	decides bool
+	// probe reports that no branch has an $or under a nested pattern, so that a
+	// branch can be tried alone without expanding anything.
+	probe bool
+}
+
+// compilePattern prepares a pattern for matching in place: it parses wildcards
+// and replaces each $or with its disjunction. It reports whether the pattern has
+// a nested pattern, and whether one of those holds an $or.
+func compilePattern(pattern map[string]any) (nested, nestedOr bool) {
 	for name, condition := range pattern {
 		if name == orOperator {
-			if alternatives, ok := orAlternatives(condition); ok {
-				for _, alternative := range alternatives {
-					compilePattern(alternative)
-				}
+			if branches, ok := orAlternatives(condition); ok {
+				or := compileDisjunction(branches)
+				pattern[name] = or
+				nested = nested || or.decides
+				nestedOr = nestedOr || !or.probe
 
 				continue
 			}
@@ -57,7 +70,10 @@ func compilePattern(pattern map[string]any) {
 
 		switch condition := condition.(type) {
 		case map[string]any:
-			compilePattern(condition)
+			_, deeper := compilePattern(condition)
+			_, or := condition[orOperator].(*disjunction)
+			nested = true
+			nestedOr = nestedOr || or || deeper
 		case []any:
 			for _, element := range condition {
 				if filter, ok := element.(map[string]any); ok {
@@ -66,52 +82,82 @@ func compilePattern(pattern map[string]any) {
 			}
 		}
 	}
+
+	return nested, nestedOr
+}
+
+// compileDisjunction compiles the branches of an $or.
+func compileDisjunction(branches []map[string]any) *disjunction {
+	or := &disjunction{branches: branches, probe: true}
+
+	for _, branch := range branches {
+		nested, nestedOr := compilePattern(branch)
+		or.decides = or.decides || nested
+		or.probe = or.probe && !nestedOr
+	}
+
+	return or
 }
 
 // matchObject checks if one object satisfies all the patterns at once.
 //
 // An $or is expanded into its alternatives, as aws/event-ruler compiles it into
 // one rule for each, so that the fields an alternative names have to be found
-// in the same array element as the fields beside the $or.
+// in the same array element as the fields beside the $or. Only a nested pattern
+// chooses an element, so an $or without one is tested where it stands.
 func matchObject(patterns []map[string]any, value any) bool {
-	for i, pattern := range patterns {
-		alternatives, ok := orAlternatives(pattern[orOperator])
-		if !ok {
+	return matchBranches(patterns, 0, value)
+}
+
+// matchBranches takes a branch of every $or in patterns[next:] that has nested
+// patterns, and matches the fields of the patterns that result.
+func matchBranches(patterns []map[string]any, next int, value any) bool {
+	for i := next; i < len(patterns); i++ {
+		or, ok := patterns[i][orOperator].(*disjunction)
+		if !ok || !or.decides {
 			continue
 		}
 
-		rest := maps.Clone(pattern)
-		delete(rest, orOperator)
+		return slices.ContainsFunc(or.branches, func(branch map[string]any) bool {
+			// A branch that cannot match alone cannot match beside others.
+			if or.probe && !matchFields([]map[string]any{branch}, value) {
+				return false
+			}
 
-		return slices.ContainsFunc(alternatives, func(alternative map[string]any) bool {
-			expanded := append(slices.Clone(patterns), alternative)
-			expanded[i] = rest
-
-			return matchObject(expanded, value)
+			return matchBranches(append(patterns, branch), i+1, value)
 		})
 	}
 
 	return matchFields(patterns, value)
 }
 
-// matchFields checks the fields of patterns that have no $or. A value that is
-// not an object has no fields. The nested patterns of a field are matched
-// together, so that one array element has to satisfy all of them.
+// matchFields checks the fields of the patterns, leaving out each $or that has
+// nested patterns. A value that is not an object has no fields. The nested
+// patterns of a field are matched together, so that one array element has to
+// satisfy all of them.
 func matchFields(patterns []map[string]any, value any) bool {
 	fields, _ := value.(map[string]any)
-	nested := map[string][]map[string]any{}
+
+	var nested map[string][]map[string]any
 
 	for _, pattern := range patterns {
 		for name, condition := range pattern {
-			if object, ok := condition.(map[string]any); ok {
-				nested[name] = append(nested[name], object)
+			switch condition := condition.(type) {
+			case *disjunction:
+				if !condition.decides && !matchAnyBranch(condition.branches, value) {
+					return false
+				}
+			case map[string]any:
+				if nested == nil {
+					nested = map[string][]map[string]any{}
+				}
 
-				continue
-			}
-
-			field, exists := fields[name]
-			if !matchLeaf(condition, field, exists) {
-				return false
+				nested[name] = append(nested[name], condition)
+			default:
+				field, exists := fields[name]
+				if !matchLeaf(condition, field, exists) {
+					return false
+				}
 			}
 		}
 	}
@@ -123,6 +169,13 @@ func matchFields(patterns []map[string]any, value any) bool {
 	}
 
 	return true
+}
+
+// matchAnyBranch checks if the object matches one of the branches of an $or.
+func matchAnyBranch(branches []map[string]any, value any) bool {
+	return slices.ContainsFunc(branches, func(branch map[string]any) bool {
+		return matchFields([]map[string]any{branch}, value)
+	})
 }
 
 // orAlternatives returns the patterns an $or lists. It reports false when the
