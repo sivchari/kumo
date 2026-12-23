@@ -31,7 +31,7 @@
 
 Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (4 CPU / 8 GiB VM); memory is from `docker stats`.
 
-## Supported Services (85 services)
+## Supported Services (86 services)
 
 <!-- BEGIN SERVICES: auto-generated from each service's Meta(); run `make readme` to update. Do not edit by hand. -->
 ### Storage
@@ -52,6 +52,7 @@ Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (
 |---------|-------------|
 | Batch | Batch computing |
 | EC2 | Virtual machines |
+| EC2 Auto Scaling | Auto Scaling groups that launch and terminate EC2 instances |
 | Elastic Beanstalk | Application deployment |
 | Lambda | Serverless functions |
 

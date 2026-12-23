@@ -93,6 +93,9 @@ func (s *Service) TerminateInstances(w http.ResponseWriter, r *http.Request) {
 	}
 
 	changes, err := s.storage.TerminateInstances(r.Context(), req.InstanceIDs)
+	// A refused request can still have terminated instances of another zone.
+	s.instanceStateChanged(r.Context(), req.InstanceIDs)
+
 	if err != nil {
 		handleError(w, err)
 
@@ -208,6 +211,8 @@ func (s *Service) StopInstances(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	s.instanceStateChanged(r.Context(), req.InstanceIDs)
 
 	writeEC2XMLResponse(w, XMLStopInstancesResponse{
 		Xmlns:        ec2XMLNS,
