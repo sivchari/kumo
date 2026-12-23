@@ -19,7 +19,7 @@ var addressFilters = map[string]func(*Address) []string{
 	"instance-id":                func(a *Address) []string { return nonEmpty(a.InstanceID) },
 	"network-interface-id":       func(a *Address) []string { return nonEmpty(a.NetworkInterfaceID) },
 	"network-interface-owner-id": func(a *Address) []string { return nonEmpty(a.NetworkInterfaceOwnerID) },
-	"private-ip-address":         func(a *Address) []string { return nonEmpty(a.PrivateIPAddress) },
+	filterNamePrivateIPAddress:   func(a *Address) []string { return nonEmpty(a.PrivateIPAddress) },
 }
 
 // nonEmpty returns a one-element list holding s, or nil when s is empty so a
