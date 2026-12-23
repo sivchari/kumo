@@ -587,15 +587,21 @@ func (m *MemoryStorage) RevokeSecurityGroupRulesDetailed(_ context.Context, grou
 }
 
 // inDefaultVPCLocked reports whether the security group lives in the default
-// VPC. kumo creates no default VPC of its own, so a group created without a VPC
-// ID, which AWS places in the account's default VPC, counts as one. The caller
-// must hold the lock.
+// VPC. The caller must hold the lock.
 func (m *MemoryStorage) inDefaultVPCLocked(sg *SecurityGroup) bool {
-	if sg.VpcID == "" {
+	return m.isDefaultVPCLocked(sg.VpcID)
+}
+
+// isDefaultVPCLocked reports whether the VPC ID of a resource places it in the
+// default VPC. kumo creates no default VPC of its own, so a resource without a
+// VPC ID, which AWS places in the account's default VPC, counts as in one. The
+// caller must hold the lock.
+func (m *MemoryStorage) isDefaultVPCLocked(vpcID string) bool {
+	if vpcID == "" {
 		return true
 	}
 
-	vpc, ok := m.Vpcs[sg.VpcID]
+	vpc, ok := m.Vpcs[vpcID]
 
 	return ok && vpc.IsDefault
 }

@@ -178,8 +178,9 @@ func addressAllocationNotFound(id string) error {
 	}
 }
 
-// ReleaseAddress releases an Elastic IP address back to the pool. An address
-// that is still associated must be disassociated first.
+// ReleaseAddress releases an Elastic IP address back to the pool. Releasing one
+// associated with an instance of the default VPC disassociates it; any other
+// association fails the request until it is disassociated.
 func (m *MemoryStorage) ReleaseAddress(_ context.Context, allocationID, publicIP, networkBorderGroup string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -197,10 +198,14 @@ func (m *MemoryStorage) ReleaseAddress(_ context.Context, allocationID, publicIP
 	}
 
 	if addr.AssociationID != "" {
-		return &Error{
-			Code:    errCodeInvalidIPAddressInUse,
-			Message: fmt.Sprintf("Address %s is in use.", addr.PublicIP),
+		if !m.heldInDefaultVPCLocked(addr) {
+			return &Error{
+				Code:    errCodeInvalidIPAddressInUse,
+				Message: fmt.Sprintf("Address %s is in use.", addr.PublicIP),
+			}
 		}
+
+		m.detachAddressLocked(addr)
 	}
 
 	delete(m.Addresses, addr.AllocationID)
@@ -208,6 +213,14 @@ func (m *MemoryStorage) ReleaseAddress(_ context.Context, allocationID, publicIP
 	m.saveLocked()
 
 	return nil
+}
+
+// heldInDefaultVPCLocked reports whether the address is associated with an
+// instance of the default VPC. The caller must hold the lock.
+func (m *MemoryStorage) heldInDefaultVPCLocked(addr *Address) bool {
+	inst, ok := m.Instances[addr.InstanceID]
+
+	return ok && m.isDefaultVPCLocked(inst.VpcID)
 }
 
 // AssociateAddress associates an Elastic IP address with an instance or a

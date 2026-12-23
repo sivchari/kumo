@@ -180,8 +180,12 @@ func TestReleaseAddress_Lifecycle(t *testing.T) {
 
 	ctx := t.Context()
 	store := NewMemoryStorage()
+	// An instance of a VPC other than the default one.
+	subnet := newSubnetForTest(t, store, "10.0.1.0/24")
 
-	instances, _, err := store.RunInstances(ctx, &RunInstancesRequest{ImageID: testImageID, MinCount: 1, MaxCount: 1})
+	instances, _, err := store.RunInstances(ctx, &RunInstancesRequest{
+		ImageID: testImageID, MinCount: 1, MaxCount: 1, SubnetID: subnet.SubnetID,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
