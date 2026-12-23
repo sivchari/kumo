@@ -2,6 +2,7 @@ package ec2
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -319,6 +320,12 @@ type instanceSelection struct {
 // parseInstanceSelection reads Filter.N, MaxResults and NextToken. AWS refuses
 // MaxResults together with instance IDs.
 func parseInstanceSelection(form url.Values, ids []string) (instanceSelection, error) {
+	// A larger page size is not refused: AWS returns at most 1000 results.
+	if n, err := strconv.Atoi(form.Get("MaxResults")); err == nil && n > maxPageResults {
+		form = maps.Clone(form)
+		form.Set("MaxResults", strconv.Itoa(maxPageResults))
+	}
+
 	page, err := parsePageRequest(form, minInstancesMaxResults, maxPageResults)
 	if err != nil {
 		return instanceSelection{}, err

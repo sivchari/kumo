@@ -238,7 +238,6 @@ func TestEC2_DescribeInstances_FilterErrors(t *testing.T) {
 		"tag without key":  {Filters: []types.Filter{filter("tag:", "x")}},
 		"undocumented":     {Filters: []types.Filter{filter("security-group-id", "x")}},
 		"MaxResults low":   {MaxResults: aws.Int32(4)},
-		"MaxResults high":  {MaxResults: aws.Int32(1001)},
 		"MaxResults + IDs": {MaxResults: aws.Int32(5), InstanceIds: []string{id}},
 		"bad NextToken":    {NextToken: aws.String("!!!")},
 	}
@@ -288,8 +287,17 @@ func TestEC2_DescribeInstances_Pagination(t *testing.T) {
 		pageSizes = append(pageSizes, size)
 	}
 
+	// A page size above the 1000 results AWS returns is accepted.
+	large, err := f.client.DescribeInstances(t.Context(), &ec2.DescribeInstancesInput{
+		Filters: []types.Filter{f.scope()}, MaxResults: aws.Int32(5000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_pages", struct {
-		PageSizes []int
-		Instances int
-	}{pageSizes, len(seen)})
+		PageSizes         []int
+		Instances         int
+		LargeReservations int
+	}{pageSizes, len(seen), len(large.Reservations)})
 }

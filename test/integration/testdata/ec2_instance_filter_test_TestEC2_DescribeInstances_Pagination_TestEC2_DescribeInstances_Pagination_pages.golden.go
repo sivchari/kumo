@@ -3,5 +3,6 @@
     5,
     2
   ],
-  "Instances": 7
+  "Instances": 7,
+  "LargeReservations": 2
 }

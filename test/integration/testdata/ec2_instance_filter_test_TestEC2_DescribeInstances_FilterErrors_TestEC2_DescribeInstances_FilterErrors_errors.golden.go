@@ -3,10 +3,6 @@
     "Code": "InvalidParameterCombination",
     "Message": "The parameter InstanceId cannot be used with the parameter MaxResults"
   },
-  "MaxResults high": {
-    "Code": "InvalidParameterValue",
-    "Message": "Value (1001) for parameter maxResults is invalid. Expecting a value between 5 and 1000."
-  },
   "MaxResults low": {
     "Code": "InvalidParameterValue",
     "Message": "Value (4) for parameter maxResults is invalid. Expecting a value between 5 and 1000."
