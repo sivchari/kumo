@@ -1,0 +1,348 @@
+package autoscaling
+
+import (
+	"cmp"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+)
+
+// groupNameTag is the tag EC2 instances of a group carry.
+const groupNameTag = "aws:autoscaling:groupName"
+
+// rebalanceSpread is the difference in instances between two zones that calls
+// for rebalancing.
+const rebalanceSpread = 2
+
+// causef sets what the next activities of the group answer.
+func (m *MemoryStorage) causef(r *groupRecord, format string, args ...any) {
+	r.Cause = "At " + m.now().Format(time.RFC3339) + " " + fmt.Sprintf(format, args...) + "."
+}
+
+// replaceLocked takes one unhealthy or expired instance out of service. Scale-in
+// protection does not keep an instance from being replaced.
+func (m *MemoryStorage) replaceLocked(r *groupRecord) bool {
+	if r.suspended(processReplaceUnhealthy) || r.suspended(processTerminate) {
+		return false
+	}
+
+	for _, inst := range r.Instances {
+		if inst.busy || inst.ID == "" || inst.leaving() {
+			continue
+		}
+
+		switch {
+		case inst.HealthStatus == healthUnhealthy:
+			m.beginTerminationLocked(r, inst)
+		case m.expired(r, inst):
+			m.causef(r, "an instance was taken out of service because it reached the maximum instance lifetime")
+			m.beginTerminationLocked(r, inst)
+		default:
+			continue
+		}
+
+		return true
+	}
+
+	return false
+}
+
+func (m *MemoryStorage) expired(r *groupRecord, inst *instance) bool {
+	lifetime := r.Group.MaxInstanceLifetime
+
+	return lifetime != nil && inst.Phase == phaseInService &&
+		m.now().Sub(inst.LaunchedAt) >= time.Duration(*lifetime)*time.Second
+}
+
+// scaleLocked takes one instance into or out of service to meet the desired
+// capacity.
+func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
+	current := r.count((*instance).counted)
+
+	switch desired := r.Group.DesiredCapacity; {
+	case current < desired && !r.suspended(processLaunch):
+		m.scaleOutLocked(r, current, desired)
+
+		return true
+	case current > desired && !r.suspended(processTerminate):
+		return m.scaleInLocked(r, current, desired)
+	default:
+		return false
+	}
+}
+
+// scaleOutLocked adds one instance, preferring one of the warm pool.
+func (m *MemoryStorage) scaleOutLocked(r *groupRecord, current, desired int) {
+	m.ensureCauseLockedf(r, "an instance was started in response to a difference between desired and actual capacity, increasing the capacity from %d to %d", current, desired)
+
+	for _, inst := range r.Instances {
+		if inst.Warm && !inst.busy && inst.HealthStatus == healthHealthy && (inst.Phase == phaseStopped || inst.Phase == phaseRunning) {
+			inst.Warm = false
+			inst.setPhase(phasePending)
+			m.startActivityLocked(r, inst, describeLaunch+" from the warm pool")
+
+			return
+		}
+	}
+
+	m.launchLocked(r, false, leastUsedZones(r, false))
+}
+
+// ensureCauseLockedf gives the group a cause if no request has set one.
+func (m *MemoryStorage) ensureCauseLockedf(r *groupRecord, format string, args ...any) {
+	if r.Cause == "" {
+		m.causef(r, format, args...)
+	}
+}
+
+// launchLocked records an instance to launch in one of the zones.
+func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string) *instance {
+	m.LastKey++
+	inst := &instance{
+		Key:          m.LastKey,
+		Warm:         warm,
+		Phase:        phasePending,
+		HealthStatus: healthHealthy,
+		Protected:    r.Group.NewInstancesProtectedFromScaleIn,
+		Zones:        zones,
+	}
+
+	if len(zones) > 0 {
+		inst.AvailabilityZone = zones[0]
+	}
+
+	r.Instances = append(r.Instances, inst)
+
+	description := describeLaunch
+	if warm {
+		description = describeWarmLaunch
+	}
+
+	m.startActivityLocked(r, inst, description)
+
+	return inst
+}
+
+// zoneLoad counts the instances of each zone of the group, in the group or in
+// the warm pool.
+func zoneLoad(r *groupRecord, warm bool) map[string]int {
+	load := map[string]int{}
+	for _, zone := range r.Group.AvailabilityZones {
+		load[zone] = 0
+	}
+
+	for _, inst := range r.Instances {
+		if _, ok := load[inst.AvailabilityZone]; ok && !inst.leaving() && inst.Warm == warm {
+			load[inst.AvailabilityZone]++
+		}
+	}
+
+	return load
+}
+
+// leastUsedZones orders the zones of the group, the one with the fewest
+// instances first.
+func leastUsedZones(r *groupRecord, warm bool) []string {
+	load := zoneLoad(r, warm)
+
+	return slices.SortedFunc(maps.Keys(load), func(a, b string) int {
+		return cmp.Or(cmp.Compare(load[a], load[b]), cmp.Compare(a, b))
+	})
+}
+
+// placementsOf lists where the instance can be launched, the best first.
+func placementsOf(r *groupRecord, inst *instance) []Placement {
+	subnets := subnetsOf(&r.Group)
+	used := map[string]int{}
+
+	for _, other := range r.Instances {
+		if other != inst && !other.leaving() {
+			used[other.SubnetID]++
+		}
+	}
+
+	out := []Placement{}
+
+	for _, zone := range inst.Zones {
+		if len(subnets) == 0 {
+			out = append(out, Placement{Zone: zone})
+
+			continue
+		}
+
+		var inZone []string
+
+		for _, subnet := range subnets {
+			if r.SubnetZones[subnet] == zone {
+				inZone = append(inZone, subnet)
+			}
+		}
+
+		slices.SortStableFunc(inZone, func(a, b string) int { return cmp.Compare(used[a], used[b]) })
+
+		for _, subnet := range inZone {
+			out = append(out, Placement{Zone: zone, SubnetID: subnet})
+		}
+	}
+
+	return out
+}
+
+// launchTags returns the tags an instance launched for the group carries.
+func launchTags(r *groupRecord) map[string]string {
+	tags := map[string]string{groupNameTag: r.Group.AutoScalingGroupName}
+
+	for i := range r.Tags {
+		if r.Tags[i].PropagateAtLaunch {
+			tags[r.Tags[i].Key] = r.Tags[i].Value
+		}
+	}
+
+	return tags
+}
+
+// scaleInLocked takes one unprotected instance out of service.
+func (m *MemoryStorage) scaleInLocked(r *groupRecord, current, desired int) bool {
+	for _, inst := range r.Instances {
+		if inst.Rebalance && inst.counted() && inst.Phase != phaseInService {
+			return false
+		}
+	}
+
+	victim := selectVictim(r, m.LaunchConfigurations, m.now())
+	if victim == nil {
+		return false
+	}
+
+	m.ensureCauseLockedf(r, "an instance was taken out of service in response to a difference between desired and actual capacity, shrinking the capacity from %d to %d", current, desired)
+
+	returning := returnsToPool(r)
+
+	m.beginTerminationLocked(r, victim)
+	victim.Returning = returning
+
+	return true
+}
+
+func returnsToPool(r *groupRecord) bool {
+	pool := r.WarmPool
+
+	return pool != nil && !r.WarmPoolDeleting && pool.InstanceReusePolicy != nil &&
+		pool.InstanceReusePolicy.ReuseOnScaleIn != nil && *pool.InstanceReusePolicy.ReuseOnScaleIn
+}
+
+// rebalanceLocked launches an instance in the zone with the fewest, so that
+// scaling in then removes one from where there are too many.
+func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
+	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) {
+		return false
+	}
+
+	if r.count((*instance).counted) != r.Group.DesiredCapacity {
+		return false
+	}
+
+	for _, inst := range r.Instances {
+		if inst.counted() && inst.Phase != phaseInService {
+			return false
+		}
+	}
+
+	if !unbalanced(r) {
+		return false
+	}
+
+	load := zoneLoad(r, false)
+	zones := leastUsedZones(r, false)
+	least := slices.DeleteFunc(zones, func(zone string) bool { return load[zone] > load[zones[0]] })
+
+	if len(least) == 0 {
+		return false
+	}
+
+	m.causef(r, "an instance was launched to rebalance the instances over the availability zones")
+
+	m.launchLocked(r, false, least).Rebalance = true
+
+	return true
+}
+
+// unbalanced reports whether an unprotected instance is in a zone the group no
+// longer uses, or in a zone with too many instances.
+func unbalanced(r *groupRecord) bool {
+	load := zoneLoad(r, false)
+	if len(load) == 0 {
+		return false
+	}
+
+	counts := slices.Collect(maps.Values(load))
+	most, fewest := slices.Max(counts), slices.Min(counts)
+
+	for _, inst := range r.Instances {
+		if !inst.counted() || inst.Protected {
+			continue
+		}
+
+		n, used := load[inst.AvailabilityZone]
+		if !used || (n == most && most-fewest >= rebalanceSpread) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// warmPoolTarget returns how many instances the warm pool should hold.
+func warmPoolTarget(r *groupRecord) int {
+	prepared := r.Group.MaxSize
+	if limit := r.WarmPool.MaxGroupPreparedCapacity; limit != nil {
+		prepared = *limit
+	}
+
+	return max(r.WarmPool.MinSize, prepared-r.Group.DesiredCapacity)
+}
+
+// fillWarmPoolLocked launches or terminates one instance to bring the warm pool
+// to its size.
+func (m *MemoryStorage) fillWarmPoolLocked(r *groupRecord) bool {
+	if r.WarmPool == nil {
+		return false
+	}
+
+	if r.WarmPoolDeleting {
+		if r.count(func(i *instance) bool { return i.Warm }) == 0 {
+			r.WarmPool, r.WarmPoolDeleting = nil, false
+		}
+
+		return false
+	}
+
+	target := warmPoolTarget(r)
+	pooled := r.count(func(i *instance) bool { return i.pooled() || i.Returning })
+
+	switch {
+	case pooled < target && !r.suspended(processLaunch):
+		m.causef(r, "an instance was launched to fill the warm pool to %d instances", target)
+		m.launchLocked(r, true, leastUsedZones(r, true))
+
+		return true
+	case pooled > target && !r.suspended(processTerminate):
+		return m.shrinkWarmPoolLocked(r, target)
+	default:
+		return false
+	}
+}
+
+func (m *MemoryStorage) shrinkWarmPoolLocked(r *groupRecord, target int) bool {
+	for _, inst := range slices.Backward(r.Instances) {
+		if inst.pooled() && !inst.busy && inst.ID != "" {
+			m.causef(r, "an instance was taken out of the warm pool to shrink it to %d instances", target)
+			m.beginTerminationLocked(r, inst)
+
+			return true
+		}
+	}
+
+	return false
+}
