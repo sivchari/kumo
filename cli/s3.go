@@ -15,7 +15,10 @@ func newS3Cmd() *cobra.Command {
 		Short: "S3 commands",
 	}
 
-	cmd.AddCommand(newS3MBCmd())
+	cmd.AddCommand(
+		newS3CpCmd(),
+		newS3MBCmd(),
+	)
 
 	return cmd
 }
