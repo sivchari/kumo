@@ -1214,12 +1214,27 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 
 	s.requeueExpiredMessages(qd, now)
 
+	result := s.deliverPending(qd, now, timeout, maxMessages)
+
+	s.saveLocked()
+
+	return result, qd.notify, qd.nextVisibleAt(now), nil
+}
+
+// deliverPending delivers up to maxMessages of the queue's messages and returns
+// copies of them. Must be called under lock.
+func (s *MemoryStorage) deliverPending(qd *QueueData, now time.Time, timeout, maxMessages int) []*Message {
 	result := make([]*Message, 0, maxMessages)
 	remaining := make([]*Message, 0, len(qd.Messages))
 
 	lockedGroups := qd.lockedMessageGroups()
 
-	for _, msg := range qd.Messages {
+	// A queue that is its own dead letter queue gets messages back while the
+	// loop runs, so they are collected apart from the ones it reads.
+	pending := qd.Messages
+	qd.Messages = nil
+
+	for _, msg := range pending {
 		if len(result) >= maxMessages {
 			remaining = append(remaining, msg)
 
@@ -1245,11 +1260,9 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 		}
 	}
 
-	qd.Messages = remaining
+	qd.Messages = append(remaining, qd.Messages...)
 
-	s.saveLocked()
-
-	return result, qd.notify, qd.nextVisibleAt(now), nil
+	return result
 }
 
 // deliverMessage makes a message invisible and adds it to inflight.

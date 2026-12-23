@@ -508,6 +508,53 @@ func TestMemoryStorage_MissingDeadLetterQueueKeepsMessage(t *testing.T) {
 	})
 }
 
+// A queue may name itself as its dead letter queue, and a receive then moves
+// messages into the list it is reading.
+func TestMemoryStorage_SelfDeadLetterQueueKeepsMessages(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		queueURL := mustCreateQueue(t, s, "self-dlq", nil)
+
+		for _, body := range []string{"a", "b"} {
+			if _, err := s.SendMessage(ctx, queueURL, body, 0, nil, "", ""); err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+		}
+
+		// Both are received once; then "a" is taken again and "b" waits in the
+		// queue with that receive behind it.
+		mustReceiveBatch(t, s, queueURL, 5)
+		time.Sleep(5 * time.Second)
+		mustReceiveWithVisibility(t, s, queueURL, 30)
+
+		policy := `{"deadLetterTargetArn":"` + queueARN("self-dlq") + `","maxReceiveCount":1}`
+		if err := s.SetQueueAttributes(ctx, queueURL, map[string]string{queueAttrRedrivePolicy: policy}); err != nil {
+			t.Fatalf("SetQueueAttributes: %v", err)
+		}
+
+		if _, err := s.SendMessage(ctx, queueURL, "c", 0, nil, "", ""); err != nil {
+			t.Fatalf("SendMessage: %v", err)
+		}
+
+		// This receive moves "b" and goes on to deliver "c".
+		if got := messageBodies(mustReceiveBatch(t, s, queueURL, 30)); !slices.Equal(got, []string{"c"}) {
+			t.Fatalf("got %v, want [c]", got)
+		}
+
+		moved := mustReceiveBatch(t, s, queueURL, 30)
+		if got := messageBodies(moved); !slices.Equal(got, []string{"b"}) {
+			t.Fatalf("after the move got %v, want [b]", got)
+		}
+
+		if count := moved[0].Attributes["ApproximateReceiveCount"]; count != "1" {
+			t.Errorf("ApproximateReceiveCount = %s after the move, want 1", count)
+		}
+	})
+}
+
 func TestMemoryStorage_DeadLetterMovesKeepOrder(t *testing.T) {
 	t.Parallel()
 
