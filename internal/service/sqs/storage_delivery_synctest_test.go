@@ -190,6 +190,37 @@ func TestMemoryStorage_ReceiveVisibilityTimeout(t *testing.T) {
 	}
 }
 
+func TestMemoryStorage_MessageTimerRange(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		seconds int
+		refused bool
+	}{
+		{name: "negative", seconds: -1, refused: true},
+		{name: "minimum", seconds: 0},
+		{name: "maximum", seconds: 900},
+		{name: "over maximum", seconds: 901, refused: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := NewMemoryStorage("http://localhost:4566")
+			queueURL := mustCreateQueue(t, s, "timer-range", nil)
+
+			_, err := s.SendMessage(context.Background(), queueURL, "body", 0, nil, "", "", WithMessageTimer(&tt.seconds))
+
+			var qErr *QueueError
+			if refused := errors.As(err, &qErr) && qErr.Code == errCodeInvalidParameterValue; refused != tt.refused {
+				t.Fatalf("SendMessage with DelaySeconds %d: err = %v, want refused = %t", tt.seconds, err, tt.refused)
+			}
+		})
+	}
+}
+
 func TestMemoryStorage_FIFOMessageTimer(t *testing.T) {
 	t.Parallel()
 
