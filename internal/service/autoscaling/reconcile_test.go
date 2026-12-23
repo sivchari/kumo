@@ -28,6 +28,8 @@ type fakeCompute struct {
 	// onLaunch runs before a launch returns, without any lock held.
 	onLaunch  func()
 	launchErr error
+	// deadZone is a zone nothing can be launched in.
+	deadZone string
 }
 
 func (f *fakeCompute) LaunchInstance(_ context.Context, lc *LaunchConfiguration, at Placement, _ map[string]string) (*ComputeInstance, error) {
@@ -40,6 +42,10 @@ func (f *fakeCompute) LaunchInstance(_ context.Context, lc *LaunchConfiguration,
 
 	if f.launchErr != nil {
 		return nil, f.launchErr
+	}
+
+	if at.Zone == f.deadZone {
+		return nil, errTestLaunch
 	}
 
 	f.launched++
@@ -321,6 +327,38 @@ func TestReconcile_LaunchFailureRecordsActivity(t *testing.T) {
 
 	if len(f.view().Instances) != 2 {
 		t.Errorf("a later request did not retry: %v", f.states())
+	}
+}
+
+// Rebalancing into a zone that cannot launch must not hold up the warm pool.
+func TestReconcile_DeadZoneDoesNotStarveWarmPool(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 2)
+	f.compute.deadZone = testZoneB
+	f.reconcile()
+
+	size := 1
+	if err := f.storage.PutWarmPool(t.Context(), &PutWarmPoolRequest{
+		AutoScalingGroupName: testGroup, MinSize: &size, MaxGroupPreparedCapacity: &size,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+
+	if warm := f.view().WarmInstances; len(warm) != 1 || warm[0].LifecycleState != warmPrefix+phaseStopped {
+		t.Fatalf("warm pool = %+v, want one stopped instance", warm)
+	}
+
+	if _, err := f.storage.DeleteWarmPool(t.Context(), testGroup, false); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+
+	if view := f.view(); len(view.WarmInstances) != 0 || view.WarmPoolConfiguration != nil {
+		t.Errorf("after deleting the warm pool: instances %v, pool %+v", view.WarmInstances, view.WarmPoolConfiguration)
 	}
 }
 

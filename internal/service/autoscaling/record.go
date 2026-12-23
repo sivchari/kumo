@@ -50,7 +50,21 @@ type groupRecord struct {
 	// Cause says why the capacity of the group is changing, for the activities
 	// of that change. It is empty once the group is at its desired capacity.
 	Cause string
+
+	// failed holds the kinds of launch that failed since the group last had
+	// nothing left to do. They wait until then to be tried again, so that one
+	// that cannot succeed does not hold up the rest.
+	failed launchKind
 }
+
+// launchKind is what an instance is launched for.
+type launchKind int
+
+const (
+	launchForCapacity launchKind = 1 << iota
+	launchForRebalance
+	launchForWarmPool
+)
 
 // instance is an instance of a group or of its warm pool.
 type instance struct {
@@ -101,6 +115,18 @@ type lifecycleAction struct {
 	HeartbeatTimeout int
 	Deadline         time.Time
 	GlobalDeadline   time.Time
+}
+
+// kind returns what the instance is launched for.
+func (i *instance) kind() launchKind {
+	switch {
+	case i.Warm:
+		return launchForWarmPool
+	case i.Rebalance:
+		return launchForRebalance
+	default:
+		return launchForCapacity
+	}
 }
 
 func (i *instance) lifecycleState() string {
