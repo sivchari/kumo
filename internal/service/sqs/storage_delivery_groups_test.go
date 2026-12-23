@@ -68,6 +68,38 @@ func TestMemoryStorage_FIFOGroupsKeepOrderThroughPartialDeletesAndReleases(t *te
 	})
 }
 
+// A message is in flight only until its visibility window ends, whether or not
+// a receive has run since.
+func TestMemoryStorage_ExpiredMessageIsNotCountedInFlight(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		queueURL := mustCreateQueue(t, s, "counts", nil)
+
+		if _, err := s.SendMessage(context.Background(), queueURL, "counted", 0, nil, "", ""); err != nil {
+			t.Fatalf("SendMessage: %v", err)
+		}
+
+		mustReceiveWithVisibility(t, s, queueURL, 5)
+
+		counts := func(wantVisible, wantNotVisible string) {
+			t.Helper()
+
+			got := allQueueAttributes(t, s, queueURL)
+			visible, notVisible := got[queueAttrApproximateNumberOfMessages], got[queueAttrApproximateMessagesNotVisible]
+
+			if visible != wantVisible || notVisible != wantNotVisible {
+				t.Fatalf("visible %s and not visible %s, want %s and %s", visible, notVisible, wantVisible, wantNotVisible)
+			}
+		}
+
+		counts("0", "1")
+		time.Sleep(5 * time.Second)
+		counts("1", "0")
+	})
+}
+
 // Data persisted before messages were numbered has neither QueueOrder nor
 // orderCounter, and lists an expired message apart from those still waiting.
 func TestMemoryStorage_LoadsMessagesWithoutQueueOrder(t *testing.T) {

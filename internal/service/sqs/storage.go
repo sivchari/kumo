@@ -649,12 +649,11 @@ func (qd *QueueData) lockedMessageGroups() map[string]struct{} {
 	return locked
 }
 
-// messageCounts splits the queue's not-inflight messages into the ones a
-// ReceiveMessage can return now and the ones still waiting out their delay.
-// SQS reports them separately: ApproximateNumberOfMessages counts only messages
-// available for retrieval, and delayed ones are reported by
-// ApproximateNumberOfMessagesDelayed instead.
-func (qd *QueueData) messageCounts(now time.Time) (visible, delayed int) {
+// messageCounts splits the queue's messages the way SQS reports them: the ones
+// available for retrieval, the ones still waiting out their delay and the ones
+// in flight. A received message whose visibility window has ended is available,
+// though it stays in Inflight until the next receive.
+func (qd *QueueData) messageCounts(now time.Time) (visible, delayed, inflight int) {
 	for _, msg := range qd.Messages {
 		if msg.VisibleAt.After(now) {
 			delayed++
@@ -665,7 +664,17 @@ func (qd *QueueData) messageCounts(now time.Time) (visible, delayed int) {
 		visible++
 	}
 
-	return visible, delayed
+	for _, msg := range qd.Inflight {
+		if msg.VisibleAt.After(now) {
+			inflight++
+
+			continue
+		}
+
+		visible++
+	}
+
+	return visible, delayed, inflight
 }
 
 // nextVisibleAt returns the earliest time after now at which a message in
@@ -1369,12 +1378,12 @@ func (s *MemoryStorage) GetQueueAttributes(_ context.Context, queueURL string, a
 		return nil, err
 	}
 
-	visible, delayed := qd.messageCounts(time.Now())
+	visible, delayed, inflight := qd.messageCounts(time.Now())
 
 	allAttrs := qd.Queue.configuredAttributes()
 	allAttrs[queueAttrApproximateNumberOfMessages] = strconv.Itoa(visible)
 	allAttrs[queueAttrApproximateMessagesDelayed] = strconv.Itoa(delayed)
-	allAttrs[queueAttrApproximateMessagesNotVisible] = strconv.Itoa(len(qd.Inflight))
+	allAttrs[queueAttrApproximateMessagesNotVisible] = strconv.Itoa(inflight)
 
 	if slices.Contains(attributeNames, queueAttrAll) {
 		return allAttrs, nil
