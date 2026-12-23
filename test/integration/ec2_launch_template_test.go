@@ -265,6 +265,10 @@ func TestEC2_LaunchTemplate_Data(t *testing.T) {
 		LaunchTemplateData: &types.RequestLaunchTemplateData{KeyName: aws.String("key")},
 	})
 	assertLaunchTemplateError(t, "_resolve_alias", err, "")
+
+	// The refused request keeps no version.
+	assertLaunchTemplate(t, "_after_resolve_alias", describeTestLaunchTemplateVersions(t, client,
+		&ec2.DescribeLaunchTemplateVersionsInput{LaunchTemplateName: name, Versions: []string{"$Latest"}}))
 }
 
 func TestEC2_LaunchTemplate_Describe(t *testing.T) {

@@ -99,6 +99,9 @@ type NewLaunchTemplateVersion struct {
 	Description   string
 	Data          url.Values
 	Client        ClientRequest
+	// ResolveAlias asks for the AMI ID an image alias of the new version
+	// names.
+	ResolveAlias bool
 }
 
 // latestVersion is the highest version number the template still holds.
@@ -325,6 +328,11 @@ func (m *MemoryStorage) CreateLaunchTemplateVersion(_ context.Context, in *NewLa
 
 	if len(data) == 0 {
 		return nil, nil, missingLaunchData()
+	}
+
+	// Refused before the version exists, so that a failed request keeps none.
+	if err := checkResolveAlias(in.ResolveAlias, data); err != nil {
+		return nil, nil, err
 	}
 
 	v := t.newVersionLocked(in.Description, data)
