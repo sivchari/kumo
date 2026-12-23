@@ -18,6 +18,17 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
+// Identifiers of the services whose Query requests can be mistaken for one
+// another.
+const (
+	queryAutoScaling = "autoscaling"
+	queryDocumentDB  = "docdb"
+	queryEC2         = "ec2"
+	queryIAM         = "iam"
+	queryNeptune     = "neptune"
+	queryRDS         = "rds"
+)
+
 // QueryServiceHandler handles Query protocol requests for a specific service.
 type QueryServiceHandler func(w http.ResponseWriter, r *http.Request)
 
@@ -84,9 +95,7 @@ func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 
 	entry, err := d.resolveHandler(svcID, action)
 	if err != nil && svcID == "" {
-		// The AWS CLI sends no api/ token, but signs for the service it means,
-		// which settles an action several services share.
-		entry, err = d.resolveSigned(sigV4SigningName(r), action, err)
+		entry, err = d.resolveUnnamed(sigV4SigningName(r), action, err)
 	}
 
 	if err != nil {
@@ -133,10 +142,26 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 	return entry, nil
 }
 
-// resolveSigned returns the handler of the service the request is signed for,
-// or unresolved when that service does not have the action.
-func (d *QueryProtocolDispatcher) resolveSigned(signingName, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
-	if entry, ok := d.actionHandlers[signingName][action]; ok {
+// sharedSigningNames are the signing names several services use, which so do
+// not say which of them a request means: Amazon RDS, Neptune and DocumentDB
+// all sign as rds.
+var sharedSigningNames = map[string]bool{queryRDS: true}
+
+// unnamedOwners names the service that answers an action for a request that
+// says nothing about which service it means, being the one that had the action
+// to itself before another implemented it too.
+var unnamedOwners = map[string]string{"DeletePolicy": queryIAM, "DeleteTags": queryEC2}
+
+// resolveUnnamed returns the handler for a request without an api/ name in its
+// User-Agent, as the AWS CLI sends: the service it is signed for, or else the
+// established owner of the action. It returns unresolved when neither settles
+// it.
+func (d *QueryProtocolDispatcher) resolveUnnamed(signingName, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
+	if entry, ok := d.actionHandlers[signingName][action]; ok && !sharedSigningNames[signingName] {
+		return entry, nil
+	}
+
+	if entry, ok := d.actionHandlers[unnamedOwners[action]][action]; ok {
 		return entry, nil
 	}
 
@@ -171,8 +196,8 @@ func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandler
 // "Auto Scaling" the JavaScript SDK replaces the space with a hyphen and the
 // Java SDK with an underscore.
 var userAgentSpellings = map[string]string{
-	"auto-scaling": "autoscaling",
-	"auto_scaling": "autoscaling",
+	"auto-scaling": queryAutoScaling,
+	"auto_scaling": queryAutoScaling,
 }
 
 // parseServiceFromUserAgent extracts the service identifier from the AWS SDK v2 User-Agent header.
@@ -632,7 +657,7 @@ const ec2APIVersion = "2016-11-15"
 
 // isEC2Request reports whether a Query request targets EC2.
 func isEC2Request(svcID, version string) bool {
-	return svcID == "ec2" || version == ec2APIVersion
+	return svcID == queryEC2 || version == ec2APIVersion
 }
 
 // writeQueryError writes an AWS Query protocol error response, in EC2's

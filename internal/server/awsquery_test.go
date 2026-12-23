@@ -24,17 +24,17 @@ func TestParseServiceFromUserAgent(t *testing.T) {
 		{
 			name:      "standard AWS SDK Go v2 with rds",
 			userAgent: "aws-sdk-go-v2/1.36.3 ua/2.1 api/rds#1.5.0 os/linux lang/go#1.25.0",
-			want:      "rds",
+			want:      queryRDS,
 		},
 		{
-			name:      "neptune",
+			name:      queryNeptune,
 			userAgent: "aws-sdk-go-v2/1.36.3 ua/2.1 api/neptune#1.48.11 os/linux lang/go#1.25.0",
-			want:      "neptune",
+			want:      queryNeptune,
 		},
 		{
-			name:      "docdb",
+			name:      queryDocumentDB,
 			userAgent: "aws-sdk-go-v2/1.36.3 api/docdb#1.48.11",
-			want:      "docdb",
+			want:      queryDocumentDB,
 		},
 		{
 			name:      "no api token",
@@ -54,12 +54,12 @@ func TestParseServiceFromUserAgent(t *testing.T) {
 		{
 			name:      "JavaScript sdk auto scaling",
 			userAgent: "aws-sdk-js/3.0.0 ua/2.1 os/linux lang/js md/nodejs#22.0.0 api/auto-scaling#3.0.0",
-			want:      "autoscaling",
+			want:      queryAutoScaling,
 		},
 		{
 			name:      "Java sdk auto scaling",
 			userAgent: "aws-sdk-java/2.44.12 ua/2.1 api/Auto_Scaling#2.44.x os/Linux#6.1 lang/java#17",
-			want:      "autoscaling",
+			want:      queryAutoScaling,
 		},
 	}
 
@@ -82,7 +82,7 @@ func TestQueryDispatcher_RoutesViaUserAgent(t *testing.T) {
 
 	called := false
 
-	d.RegisterAction("DescribeInstances", "EC2", "ec2", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("DescribeInstances", "EC2", queryEC2, func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 
 		w.WriteHeader(http.StatusOK)
@@ -145,12 +145,12 @@ func TestQueryDispatcher_DisambiguatesOverlappingActions(t *testing.T) {
 	rdsHandler := false
 	neptuneHandler := false
 
-	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", "rds", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", queryRDS, func(w http.ResponseWriter, _ *http.Request) {
 		rdsHandler = true
 
 		w.WriteHeader(http.StatusOK)
 	})
-	d.RegisterAction("CreateDBCluster", "AmazonNeptuneDataService", "neptune", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("CreateDBCluster", "AmazonNeptuneDataService", queryNeptune, func(w http.ResponseWriter, _ *http.Request) {
 		neptuneHandler = true
 
 		w.WriteHeader(http.StatusOK)
@@ -186,7 +186,7 @@ func TestQueryDispatcher_MissingUserAgent_UniqueAction(t *testing.T) {
 
 	called := false
 
-	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", "rds", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", queryRDS, func(w http.ResponseWriter, _ *http.Request) {
 		called = true
 
 		w.WriteHeader(http.StatusOK)
@@ -217,10 +217,10 @@ func TestQueryDispatcher_MissingUserAgent_AmbiguousAction(t *testing.T) {
 
 	d := NewQueryProtocolDispatcher()
 
-	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", "rds", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", queryRDS, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	d.RegisterAction("CreateDBCluster", "AmazonNeptuneDataService", "neptune", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("CreateDBCluster", "AmazonNeptuneDataService", queryNeptune, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -287,12 +287,64 @@ func TestQueryDispatcher_MissingUserAgent_SigningName(t *testing.T) {
 	}
 }
 
+// Requests that say nothing, or not enough, about the service they mean.
+func TestQueryDispatcher_MissingUserAgent_SharedActions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, action, signingName string
+		owners                    []string
+		want                      string
+	}{
+		{name: "unsigned DeletePolicy stays with IAM", action: "DeletePolicy", owners: []string{queryAutoScaling, queryIAM}, want: queryIAM},
+		{name: "unsigned DeleteTags stays with EC2", action: "DeleteTags", owners: []string{queryAutoScaling, queryEC2}, want: queryEC2},
+		{name: "signed DeleteTags", action: "DeleteTags", signingName: queryAutoScaling, owners: []string{queryAutoScaling, queryEC2}, want: queryAutoScaling},
+		{name: "unsigned DescribeTags", action: "DescribeTags", owners: []string{queryAutoScaling, queryEC2}},
+		{name: "signed as rds", action: "CreateDBCluster", signingName: queryRDS, owners: []string{queryDocumentDB, queryNeptune, queryRDS}},
+		{name: "signed as rds, one owner", action: "CreateDBProxy", signingName: queryRDS, owners: []string{queryRDS}, want: queryRDS},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			d := NewQueryProtocolDispatcher()
+			called := ""
+
+			for _, id := range tt.owners {
+				d.RegisterAction(tt.action, id, id, func(http.ResponseWriter, *http.Request) {
+					called = id
+				})
+			}
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader("Action="+tt.action))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			if tt.signingName != "" {
+				req.Header.Set("Authorization",
+					"AWS4-HMAC-SHA256 Credential=test/20300101/us-east-1/"+tt.signingName+"/aws4_request")
+			}
+
+			rec := httptest.NewRecorder()
+			d.ServeHTTP(rec, req)
+
+			if called != tt.want {
+				t.Errorf("handler %q, want %q", called, tt.want)
+			}
+
+			if tt.want == "" && !strings.Contains(rec.Body.String(), "AmbiguousAction") {
+				t.Errorf("expected AmbiguousAction, got %s", rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestQueryDispatcher_UnknownService(t *testing.T) {
 	t.Parallel()
 
 	d := NewQueryProtocolDispatcher()
 
-	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", "rds", func(w http.ResponseWriter, _ *http.Request) {
+	d.RegisterAction("CreateDBCluster", "AmazonRDSv19", queryRDS, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 
@@ -382,10 +434,10 @@ func TestQueryDispatcher_ErrorsAreXMLInTheServiceShape(t *testing.T) {
 	d := NewQueryProtocolDispatcher()
 	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
 
-	d.RegisterAction("DescribeInstances", "EC2", "ec2", ok)
+	d.RegisterAction("DescribeInstances", "EC2", queryEC2, ok)
 	d.RegisterAction("GetCallerIdentity", "AWSSecurityTokenServiceV20110615", "sts", ok)
 	d.RegisterAction("CreateTopic", "AmazonSimpleNotificationService", "sns", ok)
-	d.RegisterAction("DescribeDBInstances", "AmazonRDSv19", "rds", ok)
+	d.RegisterAction("DescribeDBInstances", "AmazonRDSv19", queryRDS, ok)
 	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", "cloudwatch", ok)
 
 	for _, tt := range dispatcherErrorTests {
