@@ -63,6 +63,11 @@ type Message struct {
 	// the order they joined. It is zero on a message persisted before it existed.
 	QueueOrder uint64
 
+	// MovedAt is when the message was moved to the dead letter queue holding
+	// it, which restarts its enqueue time on a FIFO queue. It is zero on a
+	// message that was sent there.
+	MovedAt time.Time
+
 	// MessageSystemAttributes holds the system attributes the sender supplied
 	// (only AWSTraceHeader today); they are kept to compute the checksum and to
 	// carry them to a dead letter queue.
