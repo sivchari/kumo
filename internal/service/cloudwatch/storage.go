@@ -1,12 +1,15 @@
 package cloudwatch
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +35,7 @@ type Storage interface {
 	PutMetricAlarm(ctx context.Context, req *PutMetricAlarmRequest) error
 	DeleteAlarms(ctx context.Context, alarmNames []string) error
 	DescribeAlarms(ctx context.Context, req *DescribeAlarmsRequest) (*DescribeAlarmsResult, error)
+	DescribeAlarmHistory(ctx context.Context, req *DescribeAlarmHistoryRequest) (*DescribeAlarmHistoryResult, error)
 	SetAlarmState(ctx context.Context, alarmName, stateValue, stateReason string) error
 	TagResource(ctx context.Context, resourceARN string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
@@ -71,14 +75,16 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu           sync.RWMutex                `json:"-"`
-	Metrics      map[MetricKey]*StoredMetric `json:"metrics"`
-	Alarms       map[string]*Alarm           `json:"alarms"`
-	Tags         map[string][]Tag            `json:"tags"`
-	baseURL      string
-	region       string
-	dataDir      string
-	snsPublisher SNSPublisher `json:"-"`
+	mu            sync.RWMutex                  `json:"-"`
+	Metrics       map[MetricKey]*StoredMetric   `json:"metrics"`
+	Alarms        map[string]*Alarm             `json:"alarms"`
+	AlarmHistory  map[string][]AlarmHistoryItem `json:"alarmHistory"`
+	Tags          map[string][]Tag              `json:"tags"`
+	lastHistoryID int64
+	baseURL       string
+	region        string
+	dataDir       string
+	snsPublisher  SNSPublisher `json:"-"`
 }
 
 // NewMemoryStorage creates a new in-memory CloudWatch storage.
@@ -89,11 +95,12 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		Metrics: make(map[MetricKey]*StoredMetric),
-		Alarms:  make(map[string]*Alarm),
-		Tags:    make(map[string][]Tag),
-		baseURL: baseURL,
-		region:  region,
+		Metrics:      make(map[MetricKey]*StoredMetric),
+		Alarms:       make(map[string]*Alarm),
+		AlarmHistory: make(map[string][]AlarmHistoryItem),
+		Tags:         make(map[string][]Tag),
+		baseURL:      baseURL,
+		region:       region,
 	}
 	for _, o := range opts {
 		o(s)
@@ -127,9 +134,10 @@ func stringToMetricKey(s string) MetricKey {
 
 // marshalableStorage is a JSON-serializable representation of MemoryStorage.
 type marshalableStorage struct {
-	Metrics map[string]*StoredMetric `json:"metrics"`
-	Alarms  map[string]*Alarm        `json:"alarms"`
-	Tags    map[string][]Tag         `json:"tags"`
+	Metrics      map[string]*StoredMetric      `json:"metrics"`
+	Alarms       map[string]*Alarm             `json:"alarms"`
+	AlarmHistory map[string][]AlarmHistoryItem `json:"alarmHistory"`
+	Tags         map[string][]Tag              `json:"tags"`
 }
 
 // MarshalJSON serializes the storage state to JSON.
@@ -138,9 +146,10 @@ func (s *MemoryStorage) MarshalJSON() ([]byte, error) {
 	defer s.mu.RUnlock()
 
 	m := &marshalableStorage{
-		Metrics: make(map[string]*StoredMetric, len(s.Metrics)),
-		Alarms:  s.Alarms,
-		Tags:    s.Tags,
+		Metrics:      make(map[string]*StoredMetric, len(s.Metrics)),
+		Alarms:       s.Alarms,
+		AlarmHistory: s.AlarmHistory,
+		Tags:         s.Tags,
 	}
 
 	for k, v := range s.Metrics {
@@ -176,6 +185,20 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.Alarms == nil {
 		s.Alarms = make(map[string]*Alarm)
+	}
+
+	s.AlarmHistory = m.AlarmHistory
+
+	if s.AlarmHistory == nil {
+		s.AlarmHistory = make(map[string][]AlarmHistoryItem)
+	}
+
+	s.lastHistoryID = 0
+
+	for _, items := range s.AlarmHistory {
+		for _, item := range items {
+			s.lastHistoryID = max(s.lastHistoryID, item.ID)
+		}
 	}
 
 	s.Tags = m.Tags
@@ -451,14 +474,22 @@ func (s *MemoryStorage) PutMetricAlarm(_ context.Context, req *PutMetricAlarmReq
 		CreatedAt:          now,
 	}
 
+	existing, updated := s.Alarms[req.AlarmName]
+	if updated {
+		alarm.StateValue = existing.StateValue
+		alarm.StateReason = existing.StateReason
+		alarm.StateUpdatedAt = existing.StateUpdatedAt
+	}
+
 	s.Alarms[req.AlarmName] = alarm
+	s.recordConfigurationUpdate(alarm, updated)
 
 	s.saveLocked()
 
 	return nil
 }
 
-// DeleteAlarms deletes the specified alarms.
+// DeleteAlarms deletes the specified alarms. Their history is kept, as in AWS.
 func (s *MemoryStorage) DeleteAlarms(_ context.Context, alarmNames []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -498,9 +529,14 @@ func (s *MemoryStorage) SetAlarmState(ctx context.Context, alarmName, stateValue
 	}
 
 	previousState := alarm.StateValue
+	previousReason := alarm.StateReason
 	alarm.StateValue = stateValue
 	alarm.StateReason = stateReason
 	alarm.StateUpdatedAt = time.Now().UTC()
+
+	if stateValue != previousState {
+		s.recordStateUpdate(alarm, previousState, previousReason)
+	}
 
 	// Determine which actions to fire based on the new state.
 	var actionARNs []string
@@ -595,6 +631,209 @@ func (s *MemoryStorage) buildAlarmNotification(alarm *Alarm, previousState strin
 			Threshold:          alarm.Threshold,
 			ComparisonOperator: alarm.ComparisonOperator,
 		},
+	}
+}
+
+// DescribeAlarmHistory returns the history of one alarm, or of every alarm
+// when AlarmName is empty, filtered, ordered by ScanBy and paged. An unknown
+// alarm has no history rather than being an error, as in AWS.
+func (s *MemoryStorage) DescribeAlarmHistory(_ context.Context, req *DescribeAlarmHistoryRequest) (*DescribeAlarmHistoryResult, error) {
+	if err := validateAlarmHistoryRequest(req); err != nil {
+		return nil, err
+	}
+
+	maxRecords := maxAlarmHistoryRecords
+	if req.MaxRecords != nil {
+		maxRecords = int(*req.MaxRecords)
+	}
+
+	var lastID int64
+
+	if req.NextToken != "" {
+		id, err := strconv.ParseInt(req.NextToken, 10, 64)
+		if err != nil || id < 1 {
+			return nil, &Error{Code: errInvalidNextToken, Message: "The service couldn't process the NextToken"}
+		}
+
+		lastID = id
+	}
+
+	s.mu.RLock()
+	items := s.matchingHistoryItems(req)
+	s.mu.RUnlock()
+
+	ascending := req.ScanBy == scanByTimestampAscending
+
+	// Continue after the last returned item rather than at an offset, so items
+	// recorded between two pages do not shift the next one.
+	if lastID != 0 {
+		items = slices.DeleteFunc(items, func(item AlarmHistoryItem) bool {
+			if ascending {
+				return item.ID <= lastID
+			}
+
+			return item.ID >= lastID
+		})
+	}
+
+	slices.SortFunc(items, func(a, b AlarmHistoryItem) int {
+		if ascending {
+			return cmp.Compare(a.ID, b.ID)
+		}
+
+		return cmp.Compare(b.ID, a.ID)
+	})
+
+	result := &DescribeAlarmHistoryResult{AlarmHistoryItems: items}
+
+	if len(items) > maxRecords {
+		result.AlarmHistoryItems = items[:maxRecords]
+		result.NextToken = strconv.FormatInt(items[maxRecords-1].ID, 10)
+	}
+
+	return result, nil
+}
+
+func validateAlarmHistoryRequest(req *DescribeAlarmHistoryRequest) error {
+	if req.MaxRecords != nil && (*req.MaxRecords < 1 || *req.MaxRecords > maxAlarmHistoryRecords) {
+		return &Error{Code: errInvalidParameter, Message: "MaxRecords must be between 1 and 100"}
+	}
+
+	if req.ScanBy != "" && !slices.Contains(validScanBy, req.ScanBy) {
+		return invalidEnumError("ScanBy", req.ScanBy, validScanBy)
+	}
+
+	if req.HistoryItemType != "" && !slices.Contains(validHistoryItemTypes, req.HistoryItemType) {
+		return invalidEnumError("HistoryItemType", req.HistoryItemType, validHistoryItemTypes)
+	}
+
+	for _, alarmType := range req.AlarmTypes {
+		if !slices.Contains(validAlarmTypes, alarmType) {
+			return invalidEnumError("AlarmTypes", alarmType, validAlarmTypes)
+		}
+	}
+
+	return nil
+}
+
+func invalidEnumError(param, value string, valid []string) error {
+	return &Error{
+		Code:    errInvalidParameter,
+		Message: fmt.Sprintf("Invalid value %q for %s, must be one of: %s", value, param, strings.Join(valid, ", ")),
+	}
+}
+
+// matchingHistoryItems returns the history items that pass req's filters, in
+// recording order per alarm. The caller must hold at least a read lock.
+func (s *MemoryStorage) matchingHistoryItems(req *DescribeAlarmHistoryRequest) []AlarmHistoryItem {
+	alarmNames := []string{req.AlarmName}
+	if req.AlarmName == "" {
+		alarmNames = slices.Sorted(maps.Keys(s.AlarmHistory))
+	}
+
+	cutoff := time.Now().Add(-alarmHistoryRetention)
+
+	items := []AlarmHistoryItem{}
+
+	for _, name := range alarmNames {
+		for _, item := range s.AlarmHistory[name] {
+			if !item.Timestamp.Before(cutoff) && historyItemMatches(&item, req) {
+				items = append(items, item)
+			}
+		}
+	}
+
+	return items
+}
+
+func historyItemMatches(item *AlarmHistoryItem, req *DescribeAlarmHistoryRequest) bool {
+	switch {
+	case req.AlarmContributorID != "": // kumo records no contributor items
+		return false
+	case len(req.AlarmTypes) > 0 && !slices.Contains(req.AlarmTypes, item.AlarmType):
+		return false
+	case req.HistoryItemType != "" && item.HistoryItemType != req.HistoryItemType:
+		return false
+	case !req.StartDate.IsZero() && item.Timestamp.Before(req.StartDate.Time):
+		return false
+	case !req.EndDate.IsZero() && item.Timestamp.After(req.EndDate.Time):
+		return false
+	default:
+		return true
+	}
+}
+
+// recordConfigurationUpdate appends the history item for an alarm created or
+// updated by PutMetricAlarm. The caller must hold the write lock.
+func (s *MemoryStorage) recordConfigurationUpdate(alarm *Alarm, updated bool) {
+	data := alarmConfigurationHistoryData{Version: alarmHistoryDataVersion, Type: "Create"}
+	summary := fmt.Sprintf("Alarm %q created", alarm.AlarmName)
+	config := newAlarmHistoryConfig(alarm)
+
+	if updated {
+		data.Type = "Update"
+		summary = fmt.Sprintf("Alarm %q updated", alarm.AlarmName)
+		data.UpdatedAlarm = &config
+	} else {
+		data.CreatedAlarm = &config
+	}
+
+	s.appendHistory(alarm, historyItemConfigurationUpdate, summary, data)
+}
+
+// recordStateUpdate appends the history item for an alarm state change. The
+// caller must hold the write lock.
+func (s *MemoryStorage) recordStateUpdate(alarm *Alarm, previousState, previousReason string) {
+	s.appendHistory(alarm, historyItemStateUpdate,
+		fmt.Sprintf("Alarm updated from %s to %s", previousState, alarm.StateValue),
+		alarmStateHistoryData{
+			Version:  alarmHistoryDataVersion,
+			OldState: alarmHistoryState{StateValue: previousState, StateReason: previousReason},
+			NewState: alarmHistoryState{StateValue: alarm.StateValue, StateReason: alarm.StateReason},
+		})
+}
+
+func (s *MemoryStorage) appendHistory(alarm *Alarm, itemType, summary string, data any) {
+	historyData, err := json.Marshal(data)
+	if err != nil {
+		return
+	}
+
+	// Millisecond precision, as in responses, so that a returned timestamp
+	// matches its own item when used as StartDate or EndDate.
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	s.dropExpiredHistory(now)
+
+	s.lastHistoryID++
+
+	s.AlarmHistory[alarm.AlarmName] = append(s.AlarmHistory[alarm.AlarmName], AlarmHistoryItem{
+		ID:              s.lastHistoryID,
+		AlarmName:       alarm.AlarmName,
+		AlarmType:       alarmTypeMetricAlarm,
+		Timestamp:       now,
+		HistoryItemType: itemType,
+		HistorySummary:  summary,
+		HistoryData:     string(historyData),
+	})
+}
+
+// dropExpiredHistory removes items past the retention period, for every alarm
+// so that deleted ones are covered. The caller must hold the write lock.
+func (s *MemoryStorage) dropExpiredHistory(now time.Time) {
+	cutoff := now.Add(-alarmHistoryRetention)
+
+	for name, items := range s.AlarmHistory {
+		items = slices.DeleteFunc(items, func(item AlarmHistoryItem) bool {
+			return item.Timestamp.Before(cutoff)
+		})
+
+		if len(items) == 0 {
+			delete(s.AlarmHistory, name)
+
+			continue
+		}
+
+		s.AlarmHistory[name] = items
 	}
 }
 
