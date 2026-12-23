@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 )
 
 // maxSteps bounds the steps one reconcile runs.
@@ -96,7 +98,7 @@ func (s *Service) execute(ctx context.Context, step *Step) *StepResult {
 	case StepTerminate:
 		result.Err = s.compute.TerminateInstance(ctx, step.InstanceID)
 	case StepRegister:
-		s.register(ctx, step.TargetGroupARNs, []string{step.InstanceID})
+		s.register(ctx, step.Group, step.TargetGroupARNs, []string{step.InstanceID})
 	case StepDeregister:
 		s.deregister(ctx, step.TargetGroupARNs, []string{step.InstanceID})
 	case StepDetach:
@@ -136,7 +138,11 @@ func (s *Service) terminate(ctx context.Context, ids ...string) {
 	}
 }
 
-func (s *Service) register(ctx context.Context, targetGroups, ids []string) {
+// register registers instances of the group with target groups, then takes
+// back what a concurrent request made stale: a target group detached, or an
+// instance on its way out, while the registration ran. A request that comes
+// later deregisters by itself.
+func (s *Service) register(ctx context.Context, group string, targetGroups, ids []string) {
 	for _, arn := range targetGroups {
 		for _, id := range ids {
 			if err := s.loadBalancing.RegisterInstance(ctx, arn, id); err != nil {
@@ -144,6 +150,29 @@ func (s *Service) register(ctx context.Context, targetGroups, ids []string) {
 			}
 		}
 	}
+
+	view, err := s.storage.Group(ctx, group)
+	if err != nil {
+		// The group is gone.
+		s.deregister(ctx, targetGroups, ids)
+
+		return
+	}
+
+	detached := slices.DeleteFunc(slices.Clone(targetGroups), func(arn string) bool {
+		return slices.Contains(view.TargetGroupARNs, arn)
+	})
+	left := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return staying(view, id) })
+
+	s.deregister(ctx, detached, ids)
+	s.deregister(ctx, targetGroups, left)
+}
+
+// staying reports whether the instance is in the group and not on its way out.
+func staying(view *GroupView, id string) bool {
+	return slices.ContainsFunc(view.Instances, func(i GroupInstance) bool {
+		return i.InstanceID == id && i.LifecycleState != phaseDetaching && !strings.HasPrefix(i.LifecycleState, phaseTerminating)
+	})
 }
 
 func (s *Service) deregister(ctx context.Context, targetGroups, ids []string) {
