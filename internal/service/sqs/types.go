@@ -148,7 +148,7 @@ type UntagQueueRequest struct {
 type SendMessageRequest struct {
 	QueueURL               string                           `json:"QueueUrl"`
 	MessageBody            string                           `json:"MessageBody"`
-	DelaySeconds           int                              `json:"DelaySeconds,omitempty"`
+	DelaySeconds           *int                             `json:"DelaySeconds,omitempty"`
 	MessageAttributes      map[string]MessageAttributeValue `json:"MessageAttributes,omitempty"`
 	MessageDeduplicationID string                           `json:"MessageDeduplicationId,omitempty"`
 	MessageGroupID         string                           `json:"MessageGroupId,omitempty"`
@@ -175,7 +175,7 @@ type SendMessageBatchRequest struct {
 type SendMessageBatchRequestEntry struct {
 	ID                     string                           `json:"Id"`
 	MessageBody            string                           `json:"MessageBody"`
-	DelaySeconds           int                              `json:"DelaySeconds,omitempty"`
+	DelaySeconds           *int                             `json:"DelaySeconds,omitempty"`
 	MessageAttributes      map[string]MessageAttributeValue `json:"MessageAttributes,omitempty"`
 	MessageDeduplicationID string                           `json:"MessageDeduplicationId,omitempty"`
 	MessageGroupID         string                           `json:"MessageGroupId,omitempty"`
