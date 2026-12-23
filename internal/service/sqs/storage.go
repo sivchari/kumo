@@ -164,9 +164,11 @@ type QueueData struct {
 // Call it after a mutation that may make a message receivable: a send, a
 // visibility change, a FIFO delete that unlocks a message group, or a move to
 // a dead letter queue. It closes the current notify channel and installs a
-// fresh one for the next change, so all waiters that captured the old channel
-// are released at once (a send on a buffered channel would wake only one of
-// them). Time passing is not a mutation; receivers cover it with nextVisibleAt.
+// fresh one for the next change. A closed channel stays closed, so a receiver
+// that captured it but has not parked yet still sees the change, and every
+// waiter is released without being counted. A non-blocking send wakes at most
+// one of them, and in that gap is dropped or buffered for only one.
+// Time passing is not a mutation; receivers cover it with nextVisibleAt.
 // The caller must hold MemoryStorage.mu for writing.
 func (qd *QueueData) broadcastLocked() {
 	if qd.notify != nil {
