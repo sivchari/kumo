@@ -290,7 +290,10 @@ func TestMemoryStorage_LongPollWakesEveryReceiver(t *testing.T) {
 		// Both receivers are now blocked in the long-poll select.
 		synctest.Wait()
 
-		// Back to back sends: a single-slot signal would drop the second one.
+		// Both parked receivers must return promptly, each with one distinct
+		// message. A per-send signal satisfies this too; the broadcast is pinned
+		// by TestMemoryStorage_NotifyReachesEveryCapturedWaiter and
+		// TestMemoryStorage_LongPollDelayedSendReachesEveryReceiver.
 		for _, body := range []string{"first", "second"} {
 			if _, err := s.SendMessage(ctx, queueURL, body, 0, nil, "", ""); err != nil {
 				t.Fatalf("SendMessage(%q): %v", body, err)
@@ -326,6 +329,79 @@ func TestMemoryStorage_LongPollWakesEveryReceiver(t *testing.T) {
 			t.Fatalf("receivers got %d distinct messages, want 2", len(seen))
 		}
 	})
+}
+
+// startLongPoller launches one receiver (maxMessages=1) and returns the channel
+// it reports on.
+func startLongPoller(s *MemoryStorage, queueURL string, waitTimeSeconds int) <-chan longPollResult {
+	start := time.Now()
+	results := make(chan longPollResult, 1)
+
+	go func() {
+		msgs, err := s.ReceiveMessage(context.Background(), queueURL, 1, 0, new(waitTimeSeconds))
+		results <- longPollResult{msgs: msgs, err: err, elapsed: time.Since(start)}
+	}()
+
+	return results
+}
+
+// A delayed send notifies once, yet every parked receiver has to arm a timer
+// for it: the one that leaves before the delay runs out cannot take the message.
+// Both parking orders run so that no waiter order can satisfy a single wake-up.
+func TestMemoryStorage_LongPollDelayedSendReachesEveryReceiver(t *testing.T) {
+	t.Parallel()
+
+	const (
+		delaySeconds = 5
+		shortWait    = 3
+		longWait     = 20
+	)
+
+	tests := []struct {
+		name  string
+		waits []int
+	}{
+		{name: "short wait parks first", waits: []int{shortWait, longWait}},
+		{name: "long wait parks first", waits: []int{longWait, shortWait}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				ctx := context.Background()
+				queueURL := mustCreateQueue(t, s, "longpoll-delayed-send", nil)
+
+				results := make(map[int]<-chan longPollResult, len(tt.waits))
+				for _, wait := range tt.waits {
+					results[wait] = startLongPoller(s, queueURL, wait)
+
+					synctest.Wait()
+				}
+
+				sent, err := s.SendMessage(ctx, queueURL, "delayed", delaySeconds, nil, "", "")
+				if err != nil {
+					t.Fatalf("SendMessage: %v", err)
+				}
+
+				short := mustReceiveResult(t, results[shortWait])
+				if len(short.msgs) != 0 || short.elapsed != shortWait*time.Second {
+					t.Fatalf("short poll: got %d messages after %v, want 0 after %ds", len(short.msgs), short.elapsed, shortWait)
+				}
+
+				long := mustReceiveResult(t, results[longWait])
+				if len(long.msgs) != 1 || long.msgs[0].MessageID != sent.MessageID {
+					t.Fatalf("long poll: got %d messages, want the delayed message %s", len(long.msgs), sent.MessageID)
+				}
+
+				if long.elapsed != delaySeconds*time.Second {
+					t.Fatalf("long poll returned after %v, want %v", long.elapsed, delaySeconds*time.Second)
+				}
+			})
+		})
+	}
 }
 
 func TestMemoryStorage_LongPollKeepsWaitingAfterLostRace(t *testing.T) {
