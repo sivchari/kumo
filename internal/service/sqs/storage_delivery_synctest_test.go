@@ -3,6 +3,7 @@ package sqs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -258,6 +259,71 @@ func TestMemoryStorage_FIFOMessageTimer(t *testing.T) {
 			t.Fatalf("received %d messages after the queue delay, want message %s", len(got), sent.MessageID)
 		}
 	})
+}
+
+func TestMemoryStorage_LongPollEndsOnDeleteQueue(t *testing.T) {
+	t.Parallel()
+
+	for _, recreate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("recreate=%t", recreate), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				queueURL := mustCreateQueue(t, s, "longpoll-delete", nil)
+
+				results := startLongPollers(s, queueURL, 1)
+
+				synctest.Wait()
+
+				time.Sleep(3 * time.Second)
+
+				if err := s.DeleteQueue(context.Background(), queueURL); err != nil {
+					t.Fatalf("DeleteQueue: %v", err)
+				}
+
+				if recreate {
+					mustCreateQueue(t, s, "longpoll-delete", nil)
+				}
+
+				res := <-results
+				if !errors.Is(res.err, ErrQueueDoesNotExist) || res.elapsed != 3*time.Second {
+					t.Fatalf("long poll: got %d messages, err=%v after %v, want %v after 3s", len(res.msgs), res.err, res.elapsed, ErrQueueDoesNotExist)
+				}
+			})
+		})
+	}
+}
+
+// A receiver that wakes only after its queue was replaced must not take over the
+// new one.
+func TestMemoryStorage_LongPollDoesNotMoveToRecreatedQueue(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage("http://localhost:4566")
+	ctx := context.Background()
+	queueURL := mustCreateQueue(t, s, "replaced", nil)
+
+	var polled *QueueData
+
+	if _, _, _, err := s.receiveMessagesLocked(queueURL, 1, 0, pollingQueue(&polled)); err != nil {
+		t.Fatalf("receiveMessagesLocked: %v", err)
+	}
+
+	if err := s.DeleteQueue(ctx, queueURL); err != nil {
+		t.Fatalf("DeleteQueue: %v", err)
+	}
+
+	mustCreateQueue(t, s, "replaced", nil)
+
+	if _, err := s.SendMessage(ctx, queueURL, "for the new queue", 0, nil, "", ""); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+
+	msgs, _, _, err := s.receiveMessagesLocked(queueURL, 1, 0, pollingQueue(&polled))
+	if !errors.Is(err, ErrQueueDoesNotExist) {
+		t.Fatalf("receiveMessagesLocked: got %d messages, err=%v, want %v", len(msgs), err, ErrQueueDoesNotExist)
+	}
 }
 
 // A RedrivePolicy outlives its dead letter queue. Messages past
