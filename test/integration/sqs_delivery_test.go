@@ -3,6 +3,10 @@
 package integration
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -44,6 +48,52 @@ func releaseSQSMessage(t *testing.T, client *sqs.Client, queueURL, receiptHandle
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// callSQS posts an SQS request as written. The Go SDK leaves a zero
+// DelaySeconds or VisibilityTimeout out of the request, which other SDKs send.
+func callSQS(t *testing.T, action string, input map[string]any) {
+	t.Helper()
+
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, testEndpoint()+"/", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
+	req.Header.Set("X-Amz-Target", "AmazonSQS."+action)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		reply, _ := io.ReadAll(resp.Body)
+		t.Fatalf("%s: status %d: %s", action, resp.StatusCode, reply)
+	}
+}
+
+func TestSQS_DelayQueue_ZeroMessageTimer(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-zero-timer", map[string]string{"DelaySeconds": "900"})
+
+	callSQS(t, "SendMessage", map[string]any{"QueueUrl": *queueURL, "MessageBody": "single", "DelaySeconds": 0})
+	callSQS(t, "SendMessageBatch", map[string]any{"QueueUrl": *queueURL, "Entries": []map[string]any{
+		{"Id": "zero", "MessageBody": "batch", "DelaySeconds": 0},
+		{"Id": "queue-default", "MessageBody": "delayed"},
+	}})
+
+	bodies, _ := receiveSQSBodies(t, client, queueURL)
+
+	golden.New(t).Assert(t.Name(), bodies)
 }
 
 func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {

@@ -701,6 +701,44 @@ type SendOption func(*sendOptions)
 type sendOptions struct {
 	systemAttributes map[string]MessageSystemAttributeValue
 	serviceDelivery  bool
+
+	// messageTimer is the message's own DelaySeconds, nil when the sender set none.
+	messageTimer *int
+}
+
+// newSendOptions applies opts. A non-zero delaySeconds is a message timer too;
+// zero stands for none, which only WithMessageTimer can tell from a timer of 0.
+func newSendOptions(delaySeconds int, opts []SendOption) sendOptions {
+	var o sendOptions
+	if delaySeconds != 0 {
+		o.messageTimer = &delaySeconds
+	}
+
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	return o
+}
+
+// delay returns how long a new message stays hidden: its own timer when the
+// sender set one, and the queue's DelaySeconds otherwise.
+func (o *sendOptions) delay(queue *Queue) int {
+	if o.messageTimer != nil {
+		return *o.messageTimer
+	}
+
+	return queue.DelaySeconds
+}
+
+// WithMessageTimer sets the message's own DelaySeconds, which overrides the
+// queue's even when it is zero. A nil seconds leaves the queue's in force.
+func WithMessageTimer(seconds *int) SendOption {
+	return func(o *sendOptions) {
+		if seconds != nil {
+			o.messageTimer = seconds
+		}
+	}
 }
 
 // WithMessageSystemAttributes attaches message system attributes to the message.
@@ -773,10 +811,7 @@ func invalidSystemAttribute(msg string) error {
 
 // SendMessage sends a message to a queue.
 func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, delaySeconds int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID string, opts ...SendOption) (*Message, error) {
-	var o sendOptions
-	for _, opt := range opts {
-		opt(&o)
-	}
+	o := newSendOptions(delaySeconds, opts)
 
 	if err := validateMessageSystemAttributes(o.systemAttributes); err != nil {
 		return nil, err
@@ -797,11 +832,6 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 	}
 
 	now := time.Now()
-	delay := delaySeconds
-
-	if delay == 0 {
-		delay = qd.Queue.DelaySeconds
-	}
 
 	var sequenceNumber, dedupID, cacheKey string
 
@@ -820,7 +850,7 @@ func (s *MemoryStorage) SendMessage(_ context.Context, queueURL, body string, de
 		cacheKey = result.cacheKey
 	}
 
-	msg := buildMessage(body, now, delay, messageAttributes, messageGroupID, dedupID, sequenceNumber)
+	msg := buildMessage(body, now, o.delay(qd.Queue), messageAttributes, messageGroupID, dedupID, sequenceNumber)
 	applySystemAttributes(msg, o.systemAttributes)
 
 	if qd.Queue.FifoQueue {

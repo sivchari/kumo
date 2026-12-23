@@ -94,6 +94,52 @@ func TestMemoryStorage_FIFORedeliveryKeepsOrder(t *testing.T) {
 	}
 }
 
+func TestMemoryStorage_MessageTimerOverridesQueueDelay(t *testing.T) {
+	t.Parallel()
+
+	const queueDelay = 30
+
+	tests := []struct {
+		name      string
+		timer     *int
+		wantAfter time.Duration
+	}{
+		{name: "none", wantAfter: queueDelay * time.Second},
+		{name: "zero", timer: new(0)},
+		{name: "shorter", timer: new(5), wantAfter: 5 * time.Second},
+		{name: "longer", timer: new(60), wantAfter: 60 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				queueURL := mustCreateQueue(t, s, "timer", map[string]string{queueAttrDelaySeconds: "30"})
+
+				if _, err := s.SendMessage(context.Background(), queueURL, "body", 0, nil, "", "", WithMessageTimer(tt.timer)); err != nil {
+					t.Fatalf("SendMessage: %v", err)
+				}
+
+				if tt.wantAfter > 0 {
+					time.Sleep(tt.wantAfter - time.Second)
+
+					if got := mustReceive(t, s, queueURL, 0); len(got) != 0 {
+						t.Fatalf("received %d messages before the delay ran out, want 0", len(got))
+					}
+
+					time.Sleep(time.Second)
+				}
+
+				if got := mustReceive(t, s, queueURL, 0); len(got) != 1 {
+					t.Fatalf("received %d messages after %v, want 1", len(got), tt.wantAfter)
+				}
+			})
+		})
+	}
+}
+
 // A RedrivePolicy outlives its dead letter queue. Messages past
 // maxReceiveCount then have nowhere to go and must stay receivable.
 func TestMemoryStorage_MissingDeadLetterQueueKeepsMessage(t *testing.T) {

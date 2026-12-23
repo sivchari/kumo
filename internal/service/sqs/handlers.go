@@ -228,7 +228,7 @@ func (s *Service) SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	msg, err := s.storage.SendMessage(r.Context(), req.QueueURL, req.MessageBody, req.DelaySeconds, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID, WithMessageSystemAttributes(req.MessageSystemAttributes))
+	msg, err := s.storage.SendMessage(r.Context(), req.QueueURL, req.MessageBody, 0, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID, WithMessageTimer(req.DelaySeconds), WithMessageSystemAttributes(req.MessageSystemAttributes))
 	if err != nil {
 		var qErr *QueueError
 		if errors.As(err, &qErr) {
@@ -342,7 +342,7 @@ func (s *Service) processBatchEntries(ctx context.Context, queueURL string, entr
 			continue
 		}
 
-		msg, err := s.storage.SendMessage(ctx, queueURL, entry.MessageBody, entry.DelaySeconds, entry.MessageAttributes, entry.MessageGroupID, entry.MessageDeduplicationID, WithMessageSystemAttributes(entry.MessageSystemAttributes))
+		msg, err := s.storage.SendMessage(ctx, queueURL, entry.MessageBody, 0, entry.MessageAttributes, entry.MessageGroupID, entry.MessageDeduplicationID, WithMessageTimer(entry.DelaySeconds), WithMessageSystemAttributes(entry.MessageSystemAttributes))
 		if err != nil {
 			resp.Failed = append(resp.Failed, s.batchEntryError(entry.ID, err))
 
