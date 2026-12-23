@@ -50,5 +50,5 @@ func TestCLI_EC2_GetLaunchTemplateData(t *testing.T) {
 	id := runTestInstance(t, client)
 
 	out := runCLI(t, "ec2", "get-launch-template-data", "--instance-id", id)
-	golden.New(t, golden.WithIgnoreFields("AvailabilityZone", "ResultMetadata")).Assert(t.Name(), out)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
 }

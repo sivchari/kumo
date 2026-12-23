@@ -18,7 +18,7 @@ import (
 )
 
 // launchTemplateIgnore are the fields that differ from run to run.
-var launchTemplateIgnore = []string{"LaunchTemplateId", "CreateTime", "NextToken", "ResultMetadata"}
+var launchTemplateIgnore = []string{"LaunchTemplateId", "CreateTime", "ResultMetadata"}
 
 // assertLaunchTemplate compares output with a golden file, ignoring the
 // dynamic fields.
@@ -791,7 +791,7 @@ func TestEC2_GetLaunchTemplateData(t *testing.T) {
 		t.Fatalf("failed to get launch template data: %v", err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "AvailabilityZone")).Assert(t.Name(), data)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), data)
 
 	_, err = client.GetLaunchTemplateData(ctx, &ec2.GetLaunchTemplateDataInput{
 		InstanceId: aws.String("i-00000000000000000"),
