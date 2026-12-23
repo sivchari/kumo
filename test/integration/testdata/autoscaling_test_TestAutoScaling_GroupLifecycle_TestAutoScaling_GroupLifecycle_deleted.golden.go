@@ -1,0 +1,5 @@
+{
+  "AutoScalingGroups": [],
+  "NextToken": null,
+  "ResultMetadata": {}
+}

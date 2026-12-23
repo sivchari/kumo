@@ -1,0 +1,91 @@
+{
+  "AutoScalingGroupName": "asg-it-policy",
+  "AvailabilityZones": [
+    "us-east-1a",
+    "us-east-1b"
+  ],
+  "CreatedTime": "2026-12-23T06:09:54.47Z",
+  "DefaultCooldown": 300,
+  "DesiredCapacity": 3,
+  "HealthCheckType": "EC2",
+  "MaxSize": 10,
+  "MinSize": 1,
+  "AutoScalingGroupARN": "arn:aws:autoscaling:us-east-1:000000000000:autoScalingGroup:b6b1d0f4-df61-4fc2-b359-3a12ff0b44c2:autoScalingGroupName/asg-it-policy",
+  "AvailabilityZoneDistribution": {
+    "CapacityDistributionStrategy": "balanced-best-effort"
+  },
+  "AvailabilityZoneIds": null,
+  "AvailabilityZoneImpairmentPolicy": null,
+  "CapacityRebalance": false,
+  "CapacityReservationSpecification": null,
+  "Context": null,
+  "DefaultInstanceWarmup": null,
+  "DeletionProtection": "none",
+  "DesiredCapacityType": null,
+  "EnabledMetrics": [],
+  "HealthCheckGracePeriod": 0,
+  "InstanceLifecyclePolicy": null,
+  "InstanceMaintenancePolicy": null,
+  "Instances": [
+    {
+      "AvailabilityZone": "us-east-1a",
+      "HealthStatus": "Healthy",
+      "InstanceId": "i-6ce2f2b4c2deb2ea7",
+      "LifecycleState": "InService",
+      "ProtectedFromScaleIn": false,
+      "AvailabilityZoneId": null,
+      "ImageId": null,
+      "InstanceType": "t3.micro",
+      "LaunchConfigurationName": "asg-it-policy",
+      "LaunchTemplate": null,
+      "WeightedCapacity": null
+    },
+    {
+      "AvailabilityZone": "us-east-1b",
+      "HealthStatus": "Healthy",
+      "InstanceId": "i-6df974696b09ef382",
+      "LifecycleState": "InService",
+      "ProtectedFromScaleIn": false,
+      "AvailabilityZoneId": null,
+      "ImageId": null,
+      "InstanceType": "t3.micro",
+      "LaunchConfigurationName": "asg-it-policy",
+      "LaunchTemplate": null,
+      "WeightedCapacity": null
+    },
+    {
+      "AvailabilityZone": "us-east-1a",
+      "HealthStatus": "Healthy",
+      "InstanceId": "i-c60e1c2b8a9cea604",
+      "LifecycleState": "InService",
+      "ProtectedFromScaleIn": false,
+      "AvailabilityZoneId": null,
+      "ImageId": null,
+      "InstanceType": "t3.micro",
+      "LaunchConfigurationName": "asg-it-policy",
+      "LaunchTemplate": null,
+      "WeightedCapacity": null
+    }
+  ],
+  "LaunchConfigurationName": "asg-it-policy",
+  "LaunchTemplate": null,
+  "LoadBalancerNames": null,
+  "MaxInstanceLifetime": null,
+  "MixedInstancesPolicy": null,
+  "NewInstancesProtectedFromScaleIn": false,
+  "Operator": null,
+  "PlacementGroup": null,
+  "PredictedCapacity": null,
+  "ServiceLinkedRoleARN": "arn:aws:iam::000000000000:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling",
+  "Status": null,
+  "SuspendedProcesses": [],
+  "Tags": [],
+  "TargetGroupARNs": [],
+  "TerminationPolicies": [
+    "Default"
+  ],
+  "TrafficSources": [],
+  "VPCZoneIdentifier": "",
+  "WarmPoolConfiguration": null,
+  "WarmPoolSize": null
+}
