@@ -16,11 +16,15 @@ const (
 	exactDigits = 15
 )
 
-// comparableNumber returns the value of a number that numeric matching can
-// compare: one within ±2^53 that a float64 holds exactly.
-func comparableNumber(number json.Number) (float64, bool) {
+// inNumericRange reports whether numeric matching compares a value.
+func inNumericRange(value float64) bool {
+	return math.Abs(value) <= maxExactInteger
+}
+
+// exactNumber returns the value of a number that a float64 holds exactly.
+func exactNumber(number json.Number) (float64, bool) {
 	value, err := number.Float64()
-	if err != nil || math.Abs(value) > maxExactInteger {
+	if err != nil {
 		return 0, false
 	}
 
@@ -44,8 +48,8 @@ func comparableNumber(number json.Number) (float64, bool) {
 }
 
 // decodeObject decodes a JSON object for matching, and returns nil for anything
-// that is not one. A number that numeric matching can compare becomes a
-// float64. Any other stays a json.Number, which only the same literal matches.
+// that is not one. A number that a float64 holds exactly becomes one. Any other
+// stays a json.Number, which only the same literal matches.
 func decodeObject(data []byte) map[string]any {
 	if !json.Valid(data) {
 		return nil
@@ -64,7 +68,7 @@ func decodeObject(data []byte) map[string]any {
 	return object
 }
 
-// convertNumbers replaces the comparable numbers within a decoded value.
+// convertNumbers replaces the exact numbers within a decoded value.
 func convertNumbers(value any) any {
 	switch value := value.(type) {
 	case map[string]any:
@@ -76,7 +80,7 @@ func convertNumbers(value any) any {
 			value[i] = convertNumbers(element)
 		}
 	case json.Number:
-		if number, ok := comparableNumber(value); ok {
+		if number, ok := exactNumber(value); ok {
 			return number
 		}
 	}

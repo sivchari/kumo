@@ -222,14 +222,14 @@ func checkCIDR(arg any) error {
 	return nil
 }
 
-// checkNumber returns the value of a number that numeric matching can compare.
+// checkNumber returns the value of a number that a float64 holds exactly.
 func checkNumber(arg any) (float64, error) {
 	number, ok := arg.(json.Number)
 	if !ok {
 		return 0, errNumericRange
 	}
 
-	value, ok := comparableNumber(number)
+	value, ok := exactNumber(number)
 	if !ok {
 		return 0, errNumber
 	}
@@ -274,7 +274,12 @@ func checkTerm(term []any, allowed ...string) (float64, error) {
 		return 0, errNumericRange
 	}
 
-	return checkNumber(term[1])
+	value, err := checkNumber(term[1])
+	if err == nil && !inNumericRange(value) {
+		return 0, errNumber
+	}
+
+	return value, err
 }
 
 func checkAnythingBut(arg any) error {

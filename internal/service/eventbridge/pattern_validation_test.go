@@ -27,6 +27,7 @@ func TestValidateEventPattern_Accepted(t *testing.T) {
 		{name: "literals", pattern: `{"source":["a",1,true,null,""]}`},
 		{name: "every operator", pattern: `{"detail":{"a":[{"prefix":"x"},{"suffix":{"equals-ignore-case":"y"}},{"equals-ignore-case":"z"},{"wildcard":"a*b\\*"},{"cidr":"10.0.0.0/24"},{"cidr":"2001:db8::/32"},{"exists":false},{"numeric":["=",3.018e2]},{"numeric":[">",0,"<=",5]},{"numeric":["<",9007199254740992]},{"numeric":["<",0.1]}]}}`},
 		{name: "every anything-but", pattern: `{"a":[{"anything-but":"x"},{"anything-but":1},{"anything-but":["x","y"]},{"anything-but":[1,2]},{"anything-but":{"prefix":"x"}},{"anything-but":{"suffix":["x","y"]}},{"anything-but":{"wildcard":"*/lib/*"}},{"anything-but":{"equals-ignore-case":["x"]}}]}`},
+		{name: "large numbers outside numeric", pattern: `{"a":[9007199254740994,{"anything-but":-9007199254740994},{"anything-but":[1,9007199254740994]}]}`},
 		{name: "or", pattern: `{"$or":[{"source":["a"]},{"region":["b"]}]}`},
 		{name: "a thousand combinations", pattern: manyCombinations()},
 	}
@@ -74,7 +75,6 @@ func TestValidateEventPattern_Refused(t *testing.T) {
 		{name: "number a double cannot hold", pattern: `{"source":[{"numeric":["=",9007199254740993]}]}`},
 		{name: "number out of range", pattern: `{"source":[{"numeric":["=",1e400]}]}`},
 		{name: "integer beyond 2^53", pattern: `{"source":[{"numeric":["=",9007199254740994]}]}`},
-		{name: "anything-but beyond 2^53", pattern: `{"source":[{"anything-but":[-9007199254740994]}]}`},
 		{name: "anything-but mixed list", pattern: `{"source":[{"anything-but":["a",1]}]}`},
 		{name: "anything-but boolean", pattern: `{"source":[{"anything-but":true}]}`},
 		{name: "anything-but empty list", pattern: `{"source":[{"anything-but":[]}]}`},
