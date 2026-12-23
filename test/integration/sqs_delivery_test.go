@@ -161,6 +161,37 @@ func TestSQS_FIFOQueue_MessageTimer(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_receive", bodies)
 }
 
+// A changed queue delay affects the messages already in a FIFO queue, and not
+// those in a standard queue.
+func TestSQS_SetQueueAttributes_DelayOfQueuedMessages(t *testing.T) {
+	client := newSQSClient(t)
+	fifoURL := newSQSAttributeTestQueue(t, client, "test-delivery-redelay.fifo", map[string]string{"FifoQueue": "true", "DelaySeconds": "900"})
+	standardURL := newSQSAttributeTestQueue(t, client, "test-delivery-redelay", map[string]string{"DelaySeconds": "900"})
+
+	inputs := []*sqs.SendMessageInput{
+		{QueueUrl: fifoURL, MessageBody: aws.String("fifo"), MessageGroupId: aws.String("group"), MessageDeduplicationId: aws.String("fifo")},
+		{QueueUrl: standardURL, MessageBody: aws.String("standard")},
+	}
+
+	for _, input := range inputs {
+		if _, err := client.SendMessage(t.Context(), input); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := client.SetQueueAttributes(t.Context(), &sqs.SetQueueAttributesInput{
+			QueueUrl:   input.QueueUrl,
+			Attributes: map[string]string{"DelaySeconds": "0"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fifo, _ := receiveSQSBodies(t, client, fifoURL)
+	standard, _ := receiveSQSBodies(t, client, standardURL)
+
+	golden.New(t).Assert(t.Name(), map[string][]string{"fifo": fifo, "standard": standard})
+}
+
 func TestSQS_ReceiveMessage_ZeroVisibilityTimeout(t *testing.T) {
 	client := newSQSClient(t)
 	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-zero-visibility", map[string]string{"VisibilityTimeout": "900"})

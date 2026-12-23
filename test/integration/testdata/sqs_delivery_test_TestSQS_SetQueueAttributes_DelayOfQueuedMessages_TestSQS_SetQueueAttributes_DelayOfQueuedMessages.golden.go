@@ -1,0 +1,6 @@
+{
+  "fifo": [
+    "fifo"
+  ],
+  "standard": []
+}
