@@ -232,6 +232,51 @@ func TestQueryDispatcher_MissingUserAgent_AmbiguousAction(t *testing.T) {
 	}
 }
 
+// The signing name settles an ambiguous action when the User-Agent names no
+// service.
+func TestQueryDispatcher_MissingUserAgent_SigningName(t *testing.T) {
+	t.Parallel()
+
+	const first, second = "first-service", "second-service"
+
+	tests := []struct {
+		name, signingName, want string
+		status                  int
+	}{
+		{name: "first service", signingName: first, want: first, status: http.StatusOK},
+		{name: "second service", signingName: second, want: second, status: http.StatusOK},
+		{name: "a service without the action", signingName: "sqs", status: http.StatusBadRequest},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			d := NewQueryProtocolDispatcher()
+			called := ""
+
+			for _, id := range []string{first, second} {
+				d.RegisterAction("DescribeTags", id, id, func(http.ResponseWriter, *http.Request) {
+					called = id
+				})
+			}
+
+			body := strings.NewReader("Action=DescribeTags&Version=2011-01-01")
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", body)
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Authorization",
+				"AWS4-HMAC-SHA256 Credential=test/20300101/us-east-1/"+tt.signingName+"/aws4_request")
+
+			rec := httptest.NewRecorder()
+			d.ServeHTTP(rec, req)
+
+			if rec.Code != tt.status || called != tt.want {
+				t.Errorf("status %d, handler %q; want %d, %q", rec.Code, called, tt.status, tt.want)
+			}
+		})
+	}
+}
+
 func TestQueryDispatcher_UnknownService(t *testing.T) {
 	t.Parallel()
 
