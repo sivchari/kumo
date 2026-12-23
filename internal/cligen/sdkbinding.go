@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/appmesh"
 	"github.com/aws/aws-sdk-go-v2/service/appsync"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -101,6 +102,11 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(athena.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/athena",
 		CLIName:    "Athena",
+	},
+	"autoscaling": {
+		ClientType: reflect.TypeOf(autoscaling.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/autoscaling",
+		CLIName:    "AutoScaling",
 	},
 	"backup": {
 		ClientType: reflect.TypeOf(backup.Client{}),

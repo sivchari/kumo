@@ -1,0 +1,172 @@
+package autoscaling
+
+import (
+	"slices"
+	"time"
+)
+
+// Phases of the lifecycle state of an instance. An instance of a warm pool
+// reports its phase behind the warmPrefix.
+const (
+	phasePending            = "Pending"
+	phasePendingWait        = "Pending:Wait"
+	phasePendingProceed     = "Pending:Proceed"
+	phaseInService          = "InService"
+	phaseStopped            = "Stopped"
+	phaseRunning            = "Running"
+	phaseTerminating        = "Terminating"
+	phaseTerminatingWait    = "Terminating:Wait"
+	phaseTerminatingProceed = "Terminating:Proceed"
+	phaseDetaching          = "Detaching"
+
+	warmPrefix = "Warmed:"
+)
+
+// Health statuses of an instance.
+const (
+	healthHealthy   = "Healthy"
+	healthUnhealthy = "Unhealthy"
+)
+
+// groupRecord is everything kumo holds about one group.
+type groupRecord struct {
+	Group            Group
+	Tags             []Tag
+	Instances        []*instance
+	Suspended        map[string]time.Time
+	EnabledMetrics   []string
+	Notifications    []NotificationConfiguration
+	Hooks            map[string]*LifecycleHook
+	Policies         map[string]*ScalingPolicy
+	ScheduledActions map[string]*ScheduledAction
+	// SubnetZones maps each subnet of the group to its availability zone.
+	SubnetZones map[string]string
+	WarmPool    *WarmPool
+	// WarmPoolDeleting is set while the instances of a deleted warm pool are
+	// terminating.
+	WarmPoolDeleting bool
+	// CooldownUntil is when the cooldown after the last capacity change ends.
+	CooldownUntil time.Time
+	// Cause says which request the next activities of the group answer.
+	Cause string
+}
+
+// instance is an instance of a group or of its warm pool.
+type instance struct {
+	// Key identifies the record before the instance has an ID.
+	Key int
+	// ID is empty while the instance is being launched.
+	ID                      string
+	AvailabilityZone        string
+	SubnetID                string
+	InstanceType            string
+	LaunchConfigurationName string
+	Warm                    bool
+	Phase                   string
+	HealthStatus            string
+	Protected               bool
+	LaunchedAt              time.Time
+	InServiceAt             time.Time
+	// Returning is set while a scaled-in instance leaves service for the warm
+	// pool.
+	Returning bool
+	// Rebalance is set on an instance launched to rebalance the zones; no
+	// instance is scaled in before it is in service.
+	Rebalance bool
+	// Skip is set when the instance leaves without waiting for lifecycle
+	// hooks.
+	Skip bool
+	// Actions are the lifecycle actions the instance still waits for, by hook
+	// name.
+	Actions    map[string]*lifecycleAction
+	ActivityID string
+	// Zones are the zones the instance can be launched in, the best first.
+	Zones []string
+
+	// revision counts the phase changes, so that an observation of EC2 taken
+	// before one is not applied after it.
+	revision int
+	// busy is set while a step on the instance runs outside the lock.
+	busy bool
+}
+
+// lifecycleAction is a wait of an instance on a lifecycle hook.
+type lifecycleAction struct {
+	Token            string
+	DefaultResult    string
+	HeartbeatTimeout int
+	Deadline         time.Time
+	GlobalDeadline   time.Time
+}
+
+func (i *instance) lifecycleState() string {
+	if i.Warm {
+		return warmPrefix + i.Phase
+	}
+
+	return i.Phase
+}
+
+func (i *instance) setPhase(phase string) {
+	i.Phase = phase
+	i.revision++
+}
+
+// leaving reports whether the instance is on its way out of the group.
+func (i *instance) leaving() bool {
+	return slices.Contains([]string{
+		phaseTerminating, phaseTerminatingWait, phaseTerminatingProceed, phaseDetaching,
+	}, i.Phase)
+}
+
+// counted reports whether the instance counts toward the desired capacity.
+func (i *instance) counted() bool {
+	return !i.Warm && !i.leaving()
+}
+
+// pooled reports whether the instance counts toward the size of the warm pool.
+func (i *instance) pooled() bool {
+	return i.Warm && !i.leaving()
+}
+
+func (r *groupRecord) instance(id string) *instance {
+	for _, inst := range r.Instances {
+		if inst.ID == id && id != "" {
+			return inst
+		}
+	}
+
+	return nil
+}
+
+func (r *groupRecord) byKey(key int) *instance {
+	for _, inst := range r.Instances {
+		if inst.Key == key {
+			return inst
+		}
+	}
+
+	return nil
+}
+
+func (r *groupRecord) remove(inst *instance) {
+	r.Instances = slices.DeleteFunc(r.Instances, func(other *instance) bool { return other == inst })
+}
+
+func (r *groupRecord) count(match func(*instance) bool) int {
+	n := 0
+
+	for _, inst := range r.Instances {
+		if match(inst) {
+			n++
+		}
+	}
+
+	return n
+}
+
+func (r *groupRecord) suspended(process string) bool {
+	_, ok := r.Suspended[process]
+
+	return ok
+}
