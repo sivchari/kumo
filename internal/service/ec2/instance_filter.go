@@ -325,7 +325,9 @@ func parseInstanceSelection(form url.Values, ids []string) (instanceSelection, e
 // grouped by reservation, and the token of the next page. A filter name AWS
 // does not document is an error.
 func (s instanceSelection) apply(reservations []*Reservation, addresses []*Address, region string) ([]*Reservation, string, error) {
-	valid := filterNamesOf(instanceFilters, append(slices.Clone(unheldInstanceFilters), "tag-key")...)
+	// "tag-value" is missing from the DescribeInstances reference, but the user
+	// guide and the AWS CLI examples filter instances by it.
+	valid := filterNamesOf(instanceFilters, append(slices.Clone(unheldInstanceFilters), "tag-key", "tag-value")...)
 	if err := validateTaggedFilterNames(s.filters, valid...); err != nil {
 		return nil, "", err
 	}

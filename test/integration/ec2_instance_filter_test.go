@@ -182,6 +182,7 @@ func TestEC2_DescribeInstances_Filters(t *testing.T) {
 		"values are ORed":                  {filter("tag:env", "prod", "dev")},
 		"filters are ANDed":                {filter("tag:env", "prod"), filter("instance-type", "t4g.small")},
 		"tag-key":                          {filter("tag-key", "env")},
+		"tag-value":                        {filter("tag-value", "dev")},
 		"tag wildcard":                     {filter("tag:Name", "w*")},
 		"question mark is zero or one":     {filter("instance-type", "t3.micro?")},
 		"escaped wildcard is literal":      {filter("tag:Name", `w\*`)},
@@ -231,7 +232,7 @@ func TestEC2_DescribeInstances_FilterErrors(t *testing.T) {
 	cases := map[string]*ec2.DescribeInstancesInput{
 		"unknown":          {Filters: []types.Filter{filter("no-such-filter", "x")}},
 		"tag without key":  {Filters: []types.Filter{filter("tag:", "x")}},
-		"undocumented":     {Filters: []types.Filter{filter("tag-value", "x")}},
+		"undocumented":     {Filters: []types.Filter{filter("security-group-id", "x")}},
 		"MaxResults low":   {MaxResults: aws.Int32(4)},
 		"MaxResults high":  {MaxResults: aws.Int32(1001)},
 		"MaxResults + IDs": {MaxResults: aws.Int32(5), InstanceIds: []string{id}},

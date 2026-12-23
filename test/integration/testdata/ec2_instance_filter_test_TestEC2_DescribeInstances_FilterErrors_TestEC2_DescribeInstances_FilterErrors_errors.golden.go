@@ -21,7 +21,7 @@
   },
   "undocumented": {
     "Code": "InvalidParameterValue",
-    "Message": "The filter 'tag-value' is invalid"
+    "Message": "The filter 'security-group-id' is invalid"
   },
   "unknown": {
     "Code": "InvalidParameterValue",
