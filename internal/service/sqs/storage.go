@@ -45,7 +45,7 @@ type Storage interface {
 	TagQueue(ctx context.Context, queueURL string, tags map[string]string) error
 	UntagQueue(ctx context.Context, queueURL string, tagKeys []string) error
 	SendMessage(ctx context.Context, queueURL, body string, delaySeconds int, messageAttributes map[string]MessageAttributeValue, messageGroupID, messageDeduplicationID string, opts ...SendOption) (*Message, error)
-	ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int) ([]*Message, error)
+	ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int, opts ...ReceiveOption) ([]*Message, error)
 	DeleteMessage(ctx context.Context, queueURL, receiptHandle string) error
 	ChangeMessageVisibility(ctx context.Context, queueURL, receiptHandle string, visibilityTimeout int) error
 	PurgeQueue(ctx context.Context, queueURL string) error
@@ -973,18 +973,63 @@ func buildMessage(body string, now time.Time, delay int, messageAttributes map[s
 	}
 }
 
+// ReceiveOption configures optional parameters of Storage.ReceiveMessage.
+type ReceiveOption func(*receiveOptions)
+
+type receiveOptions struct {
+	// visibilityTimeout is the one the receive asks for, nil when it asks for none.
+	visibilityTimeout *int
+}
+
+// newReceiveOptions applies opts. A non-zero visibilityTimeout is a requested
+// one too; zero stands for none, which only WithVisibilityTimeout can tell from
+// a requested 0.
+func newReceiveOptions(visibilityTimeout int, opts []ReceiveOption) receiveOptions {
+	var o receiveOptions
+	if visibilityTimeout != 0 {
+		o.visibilityTimeout = &visibilityTimeout
+	}
+
+	for _, opt := range opts {
+		opt(&o)
+	}
+
+	return o
+}
+
+// timeout returns how long the received messages stay hidden: the requested
+// visibility timeout when there is one, and the queue's otherwise.
+func (o *receiveOptions) timeout(queue *Queue) int {
+	if o.visibilityTimeout != nil {
+		return *o.visibilityTimeout
+	}
+
+	return queue.VisibilityTimeout
+}
+
+// WithVisibilityTimeout hides the received messages for seconds instead of the
+// queue's VisibilityTimeout, even when it is zero. A nil seconds leaves the
+// queue's in force.
+func WithVisibilityTimeout(seconds *int) ReceiveOption {
+	return func(o *receiveOptions) {
+		if seconds != nil {
+			o.visibilityTimeout = seconds
+		}
+	}
+}
+
 // ReceiveMessage receives messages from a queue.
 // The long-poll duration is waitTimeSeconds when the caller sent one, and the
 // queue's ReceiveMessageWaitTimeSeconds when it did not; a duration above zero
 // makes the call wait for a message to arrive.
-func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int) ([]*Message, error) {
+func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int, opts ...ReceiveOption) ([]*Message, error) {
 	wait, err := s.receiveWaitTime(queueURL, waitTimeSeconds)
 	if err != nil {
 		return nil, err
 	}
 
 	// Try to receive messages immediately.
-	result, notify, visibleAt, err := s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout)
+	result, notify, visibleAt, err := s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1015,7 +1060,7 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 
 		// Both inputs are replaced: the woken notify channel is closed and
 		// would spin the loop, and visibleAt is now in the past.
-		result, notify, visibleAt, err = s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout)
+		result, notify, visibleAt, err = s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -1057,7 +1102,9 @@ func (s *MemoryStorage) receiveWaitTime(queueURL string, requested *int) (int, e
 // Returns what long polling waits on if no messages are available: the notify
 // channel and the time the next message becomes visible (zero if none will).
 // Both are read under the same lock as the delivery, so no change is missed.
-func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visibilityTimeout int) ([]*Message, <-chan struct{}, time.Time, error) {
+func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visibilityTimeout int, opts ...ReceiveOption) ([]*Message, <-chan struct{}, time.Time, error) {
+	o := newReceiveOptions(visibilityTimeout, opts)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1066,10 +1113,7 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 		return nil, nil, time.Time{}, err
 	}
 
-	if visibilityTimeout == 0 {
-		visibilityTimeout = qd.Queue.VisibilityTimeout
-	}
-
+	timeout := o.timeout(qd.Queue)
 	now := time.Now()
 
 	s.requeueExpiredMessages(qd, now)
@@ -1100,7 +1144,7 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 			}
 		}
 
-		if s.deliverMessage(qd, msg, now, visibilityTimeout) {
+		if s.deliverMessage(qd, msg, now, timeout) {
 			result = append(result, msg)
 		}
 	}

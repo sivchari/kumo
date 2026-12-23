@@ -105,7 +105,7 @@ func TestMemoryStorage_MessageTimerOverridesQueueDelay(t *testing.T) {
 		wantAfter time.Duration
 	}{
 		{name: "none", wantAfter: queueDelay * time.Second},
-		{name: "zero", timer: new(0)},
+		{name: "explicit zero", timer: new(0)},
 		{name: "shorter", timer: new(5), wantAfter: 5 * time.Second},
 		{name: "longer", timer: new(60), wantAfter: 60 * time.Second},
 	}
@@ -134,6 +134,55 @@ func TestMemoryStorage_MessageTimerOverridesQueueDelay(t *testing.T) {
 
 				if got := mustReceive(t, s, queueURL, 0); len(got) != 1 {
 					t.Fatalf("received %d messages after %v, want 1", len(got), tt.wantAfter)
+				}
+			})
+		})
+	}
+}
+
+func TestMemoryStorage_ReceiveVisibilityTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		timeout     *int
+		hiddenAfter time.Duration
+	}{
+		{name: "none", hiddenAfter: 30 * time.Second},
+		{name: "explicit zero", timeout: new(0)},
+		{name: "requested", timeout: new(5), hiddenAfter: 5 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				ctx := context.Background()
+				queueURL := mustCreateQueue(t, s, "receive-timeout", nil)
+
+				if _, err := s.SendMessage(ctx, queueURL, "body", 0, nil, "", ""); err != nil {
+					t.Fatalf("SendMessage: %v", err)
+				}
+
+				first, err := s.ReceiveMessage(ctx, queueURL, 1, 0, new(0), WithVisibilityTimeout(tt.timeout))
+				if err != nil || len(first) != 1 {
+					t.Fatalf("ReceiveMessage: got %d messages, err=%v, want 1", len(first), err)
+				}
+
+				if tt.hiddenAfter > 0 {
+					time.Sleep(tt.hiddenAfter - time.Second)
+
+					if got := mustReceive(t, s, queueURL, 0); len(got) != 0 {
+						t.Fatalf("received %d messages inside the visibility timeout, want 0", len(got))
+					}
+
+					time.Sleep(time.Second)
+				}
+
+				if got := mustReceive(t, s, queueURL, 0); len(got) != 1 {
+					t.Fatalf("received %d messages after %v, want 1", len(got), tt.hiddenAfter)
 				}
 			})
 		})
