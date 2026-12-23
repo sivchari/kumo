@@ -214,7 +214,7 @@ type ReceiveMessageRequest struct {
 	MaxNumberOfMessages     int      `json:"MaxNumberOfMessages,omitempty"`
 	MessageAttributeNames   []string `json:"MessageAttributeNames,omitempty"`
 	ReceiveRequestAttemptID string   `json:"ReceiveRequestAttemptId,omitempty"`
-	VisibilityTimeout       int      `json:"VisibilityTimeout,omitempty"`
+	VisibilityTimeout       *int     `json:"VisibilityTimeout,omitempty"`
 	WaitTimeSeconds         *int     `json:"WaitTimeSeconds,omitempty"`
 
 	// MessageSystemAttributeNames supersedes the deprecated AttributeNames.

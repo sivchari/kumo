@@ -96,6 +96,21 @@ func TestSQS_DelayQueue_ZeroMessageTimer(t *testing.T) {
 	golden.New(t).Assert(t.Name(), bodies)
 }
 
+func TestSQS_ReceiveMessage_ZeroVisibilityTimeout(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-zero-visibility", map[string]string{"VisibilityTimeout": "900"})
+
+	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("still visible")}); err != nil {
+		t.Fatal(err)
+	}
+
+	callSQS(t, "ReceiveMessage", map[string]any{"QueueUrl": *queueURL, "VisibilityTimeout": 0})
+
+	bodies, _ := receiveSQSBodies(t, client, queueURL)
+
+	golden.New(t).Assert(t.Name(), bodies)
+}
+
 func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {
 	client := newSQSClient(t)
 	dlqURL := newSQSAttributeTestQueue(t, client, "test-delivery-gone-dlq", nil)

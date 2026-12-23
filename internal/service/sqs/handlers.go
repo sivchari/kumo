@@ -402,7 +402,7 @@ func (s *Service) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
 		maxMessages = 10
 	}
 
-	messages, err := s.storage.ReceiveMessage(r.Context(), req.QueueURL, maxMessages, req.VisibilityTimeout, req.WaitTimeSeconds)
+	messages, err := s.storage.ReceiveMessage(r.Context(), req.QueueURL, maxMessages, 0, req.WaitTimeSeconds, WithVisibilityTimeout(req.VisibilityTimeout))
 	if err != nil {
 		var qErr *QueueError
 		if errors.As(err, &qErr) {
