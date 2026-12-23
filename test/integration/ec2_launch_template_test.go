@@ -411,6 +411,59 @@ func TestEC2_RunInstances_ImageAlias(t *testing.T) {
 	})
 }
 
+// A template may state the default interface type and ask for no IPv6 address;
+// other values ask for what kumo's instances cannot have.
+func TestEC2_RunInstances_LaunchTemplateInterface(t *testing.T) {
+	client := newEC2Client(t)
+
+	refused := map[string]ec2APIError{}
+
+	for name, spec := range map[string]types.LaunchTemplateInstanceNetworkInterfaceSpecificationRequest{
+		"it-lt-if-ipv6": {Ipv6AddressCount: aws.Int32(1)},
+		"it-lt-if-efa":  {InterfaceType: aws.String("efa")},
+	} {
+		createInterfaceTemplate(t, client, name, spec)
+
+		_, err := client.RunInstances(t.Context(), &ec2.RunInstancesInput{
+			LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String(name)},
+			MinCount:       aws.Int32(1),
+			MaxCount:       aws.Int32(1),
+		})
+		refused[name] = asEC2APIError(t, err)
+	}
+
+	createInterfaceTemplate(t, client, "it-lt-if-default", types.LaunchTemplateInstanceNetworkInterfaceSpecificationRequest{
+		InterfaceType:    aws.String("interface"),
+		Ipv6AddressCount: aws.Int32(0),
+	})
+
+	image := launchedImage(t, client, &ec2.RunInstancesInput{
+		LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-if-default")},
+	})
+
+	golden.New(t).Assert(t.Name()+"_interfaces", struct {
+		DefaultImage string
+		Refused      map[string]ec2APIError
+	}{image, refused})
+}
+
+func createInterfaceTemplate(
+	t *testing.T, client *ec2.Client, name string,
+	spec types.LaunchTemplateInstanceNetworkInterfaceSpecificationRequest,
+) {
+	t.Helper()
+
+	spec.DeviceIndex = aws.Int32(0)
+
+	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String(name),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{
+			ImageId:           aws.String("ami-interface"),
+			NetworkInterfaces: []types.LaunchTemplateInstanceNetworkInterfaceSpecificationRequest{spec},
+		},
+	})
+}
+
 // launchedImage runs one instance and returns the image ID it reads back.
 func launchedImage(t *testing.T, client *ec2.Client, input *ec2.RunInstancesInput) string {
 	t.Helper()
