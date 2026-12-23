@@ -75,6 +75,8 @@ func NewRootCmd() *cobra.Command {
 		newSTSCmd(),
 	)
 
+	rejectUnexpectedArgs(cmd)
+
 	return cmd
 }
 

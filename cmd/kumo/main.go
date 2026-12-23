@@ -57,6 +57,7 @@ func main() {
 	serveCmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Start the kumo server",
+		Args:  cobra.NoArgs,
 		RunE:  root.RunE,
 	}
 	addServerFlags(serveCmd)
