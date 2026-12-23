@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -151,7 +152,9 @@ func TestEC2_Address_AssociateWithInstance(t *testing.T) {
 	ctx := t.Context()
 
 	alloc := allocateTestAddress(t, client, &ec2.AllocateAddressInput{})
-	first := runTestInstance(t, client)
+	// The first instance is outside the default VPC, where releasing an
+	// associated address is refused.
+	first := runTestInstanceInSubnet(t, client, createTestSubnet(t, client, "10.81.0.0/16", "10.81.1.0/24"))
 	second := runTestInstance(t, client)
 
 	assoc, err := client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
@@ -241,6 +244,59 @@ func TestEC2_Address_AssociateWithInstance(t *testing.T) {
 
 	_, err = client.DisassociateAddress(ctx, &ec2.DisassociateAddressInput{AssociationId: moved.AssociationId})
 	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_disassociate_twice", asEC2APIError(t, err))
+}
+
+func runTestInstanceInSubnet(t *testing.T, client *ec2.Client, subnetID string) string {
+	t.Helper()
+
+	out, err := client.RunInstances(t.Context(), &ec2.RunInstancesInput{
+		ImageId:      aws.String("ami-12345678"),
+		InstanceType: types.InstanceTypeT2Micro,
+		SubnetId:     aws.String(subnetID),
+		MinCount:     aws.Int32(1),
+		MaxCount:     aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatalf("failed to run instance: %v", err)
+	}
+
+	id := *out.Instances[0].InstanceId
+
+	t.Cleanup(func() {
+		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
+	})
+
+	return id
+}
+
+// Releasing an address associated with a default VPC instance, which one
+// launched outside a subnet is, disassociates it.
+func TestEC2_Address_ReleaseDefaultVPC(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	alloc := allocateTestAddress(t, client, &ec2.AllocateAddressInput{})
+	instanceID := runTestInstance(t, client)
+
+	if _, err := client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId: alloc.AllocationId,
+		InstanceId:   aws.String(instanceID),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.ReleaseAddress(ctx, &ec2.ReleaseAddressInput{AllocationId: alloc.AllocationId}); err != nil {
+		t.Fatalf("releasing the associated address: %v", err)
+	}
+
+	_, err := client.DescribeAddresses(ctx, &ec2.DescribeAddressesInput{AllocationIds: []string{*alloc.AllocationId}})
+	released := asEC2APIError(t, err)
+	released.Message = strings.ReplaceAll(released.Message, *alloc.AllocationId, "ALLOCATION_ID")
+	golden.New(t).Assert(t.Name()+"_describe_released", released)
+
+	if got := aws.ToString(describeTestInstance(t, client, instanceID).PublicIpAddress); got != "" {
+		t.Errorf("instance kept the released public IP %s", got)
+	}
 }
 
 func TestEC2_Address_TerminateDisassociates(t *testing.T) {
