@@ -389,32 +389,40 @@ func matchFilters(filters map[string][]string, attrs map[string]string) bool {
 	return true
 }
 
-// wildcardMatch implements the EC2 filter wildcards: "*" matches any run of
-// characters (including none) and "?" matches exactly one character.
+// wildcardMatch implements the EC2 filter wildcards: "*" matches zero or more
+// characters and "?" matches zero or one. A backslash before "*", "?" or "\"
+// makes it literal.
 func wildcardMatch(pattern, s string) bool {
-	p, i := 0, 0
-	star, mark := -1, 0
+	text, pat := []rune(s), []rune(pattern)
 
-	for i < len(s) {
-		switch {
-		case p < len(pattern) && (pattern[p] == '?' || pattern[p] == s[i]):
-			p++
-			i++
-		case p < len(pattern) && pattern[p] == '*':
-			star, mark = p, i
-			p++
-		case star >= 0:
-			mark++
-			i = mark
-			p = star + 1
+	// reached[i] reports whether the pattern read so far matches text[:i].
+	reached := make([]bool, len(text)+1)
+	reached[0] = true
+
+	for p := 0; p < len(pat); p++ {
+		switch c := pat[p]; c {
+		case '*':
+			for i := 1; i <= len(text); i++ {
+				reached[i] = reached[i] || reached[i-1]
+			}
+		case '?':
+			// Descending, so that reached[i-1] is still the previous step's.
+			for i := len(text); i > 0; i-- {
+				reached[i] = reached[i] || reached[i-1]
+			}
 		default:
-			return false
+			if c == '\\' && p+1 < len(pat) && strings.ContainsRune(`*?\`, pat[p+1]) {
+				p++
+				c = pat[p]
+			}
+
+			for i := len(text); i > 0; i-- {
+				reached[i] = reached[i-1] && text[i-1] == c
+			}
+
+			reached[0] = false
 		}
 	}
 
-	for p < len(pattern) && pattern[p] == '*' {
-		p++
-	}
-
-	return p == len(pattern)
+	return reached[len(text)]
 }
