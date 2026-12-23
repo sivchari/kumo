@@ -101,10 +101,12 @@ func compileDisjunction(branches []map[string]any) *disjunction {
 
 // matchObject checks if one object satisfies all the patterns at once.
 //
-// An $or is expanded into its alternatives, as aws/event-ruler compiles it into
-// one rule for each, so that the fields an alternative names have to be found
-// in the same array element as the fields beside the $or. Only a nested pattern
-// chooses an element, so an $or without one is tested where it stands.
+// The fields an $or branch names have to be found in the same array element as
+// the fields beside the $or, so an $or is expanded into its branches, much as
+// aws/event-ruler compiles one rule for each combination. They differ on a field
+// that a branch and a sibling both name: both conditions have to hold here,
+// while event-ruler lets one replace the other. Only a nested pattern chooses an
+// element, so an $or without one is tested where it stands.
 func matchObject(patterns []map[string]any, value any) bool {
 	return matchBranches(patterns, 0, value)
 }
