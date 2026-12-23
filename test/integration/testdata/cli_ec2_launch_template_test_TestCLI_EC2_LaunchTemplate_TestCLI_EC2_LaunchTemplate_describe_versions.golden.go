@@ -1,0 +1,52 @@
+{
+  "LaunchTemplateVersions": [
+    {
+      "CreateTime": "2026-12-23T07:55:40.921Z",
+      "CreatedBy": "arn:aws:iam::000000000000:root",
+      "DefaultVersion": true,
+      "LaunchTemplateData": {
+        "BlockDeviceMappings": null,
+        "CapacityReservationSpecification": null,
+        "CpuOptions": null,
+        "CreditSpecification": null,
+        "DisableApiStop": null,
+        "DisableApiTermination": null,
+        "EbsOptimized": null,
+        "ElasticGpuSpecifications": null,
+        "ElasticInferenceAccelerators": null,
+        "EnclaveOptions": null,
+        "HibernationOptions": null,
+        "IamInstanceProfile": null,
+        "ImageId": "ami-cli",
+        "InstanceInitiatedShutdownBehavior": "",
+        "InstanceMarketOptions": null,
+        "InstanceRequirements": null,
+        "InstanceType": "t3.micro",
+        "KernelId": null,
+        "KeyName": "key",
+        "LicenseSpecifications": null,
+        "MaintenanceOptions": null,
+        "MetadataOptions": null,
+        "Monitoring": null,
+        "NetworkInterfaces": null,
+        "NetworkPerformanceOptions": null,
+        "Operator": null,
+        "Placement": null,
+        "PrivateDnsNameOptions": null,
+        "RamDiskId": null,
+        "SecondaryInterfaces": null,
+        "SecurityGroupIds": null,
+        "SecurityGroups": null,
+        "TagSpecifications": null,
+        "UserData": null
+      },
+      "LaunchTemplateId": "lt-2f6f0783ae3b67c66",
+      "LaunchTemplateName": "cli-lt",
+      "Operator": null,
+      "VersionDescription": null,
+      "VersionNumber": 2
+    }
+  ],
+  "NextToken": null,
+  "ResultMetadata": {}
+}
