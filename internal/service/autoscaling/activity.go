@@ -49,7 +49,7 @@ const (
 // startActivityLocked records a new activity of the instance. An instance has
 // one activity at a time, so one still unfinished is cancelled: the instance
 // is leaving before it got there.
-func (m *MemoryStorage) startActivityLocked(r *groupRecord, inst *instance, description string) *Activity {
+func (m *MemoryStorage) startActivityLocked(r *groupRecord, inst *instance, description, cause string) *Activity {
 	now := m.now()
 
 	m.endActivityLocked(r, inst, activityCancelled, "")
@@ -63,7 +63,7 @@ func (m *MemoryStorage) startActivityLocked(r *groupRecord, inst *instance, desc
 		AutoScalingGroupName: r.Group.AutoScalingGroupName,
 		AutoScalingGroupARN:  r.Group.AutoScalingGroupARN,
 		Description:          description,
-		Cause:                r.Cause,
+		Cause:                cause,
 		StartTime:            now,
 		StatusCode:           activityInProgress,
 		Progress:             progressStarted,

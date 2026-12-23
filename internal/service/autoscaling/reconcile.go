@@ -2,8 +2,6 @@ package autoscaling
 
 import (
 	"context"
-	"fmt"
-	"time"
 )
 
 // Scaling processes a group can have suspended.
@@ -313,7 +311,7 @@ func (m *MemoryStorage) applyStartLocked(r *groupRecord, inst *instance, result 
 	if result.Err != nil {
 		m.endActivityLocked(r, inst, activityFailed, result.Err.Error())
 		inst.HealthStatus = healthUnhealthy
-		m.beginTerminationLocked(r, inst)
+		m.beginTerminationLocked(r, inst, m.becausef("an instance was taken out of service because it could not be started"))
 
 		return
 	}
@@ -329,7 +327,8 @@ func (m *MemoryStorage) applyTerminationLocked(r *groupRecord, inst *instance, r
 		return
 	}
 
-	m.finishTerminationLocked(r, inst)
+	// The instance is on its way out, with the cause of its activity.
+	m.finishTerminationLocked(r, inst, "")
 }
 
 // Observations lists the instances of the group whose EC2 state is to be
@@ -376,8 +375,7 @@ func (m *MemoryStorage) ReportStates(_ context.Context, group string, observed [
 		}
 
 		inst.HealthStatus = healthUnhealthy
-		r.Cause = fmt.Sprintf("At %s an instance was taken out of service in response to an EC2 health check indicating it has been terminated or stopped.",
-			m.now().Format(time.RFC3339))
+		inst.UnhealthyCause = m.becausef("an instance was taken out of service in response to an EC2 health check indicating it has been terminated or stopped")
 
 		m.saveLocked()
 	}

@@ -47,7 +47,8 @@ type groupRecord struct {
 	WarmPoolDeleting bool
 	// CooldownUntil is when the cooldown after the last capacity change ends.
 	CooldownUntil time.Time
-	// Cause says which request the next activities of the group answer.
+	// Cause says why the capacity of the group is changing, for the activities
+	// of that change. It is empty once the group is at its desired capacity.
 	Cause string
 }
 
@@ -67,6 +68,9 @@ type instance struct {
 	Protected               bool
 	LaunchedAt              time.Time
 	InServiceAt             time.Time
+	// UnhealthyCause says what made the instance unhealthy, for the activity
+	// that replaces it.
+	UnhealthyCause string
 	// Returning is set while a scaled-in instance leaves service for the warm
 	// pool.
 	Returning bool

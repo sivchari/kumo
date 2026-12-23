@@ -26,7 +26,7 @@ func (m *MemoryStorage) AttachInstances(_ context.Context, name string, instance
 		}
 
 		desired := r.Group.DesiredCapacity + len(instances)
-		m.causef(r, "a user request attached %d instances, increasing the desired capacity from %d to %d",
+		cause := m.becausef("a user request attached %d instances, increasing the desired capacity from %d to %d",
 			len(instances), r.Group.DesiredCapacity, desired)
 
 		r.Group.DesiredCapacity = desired
@@ -44,7 +44,7 @@ func (m *MemoryStorage) AttachInstances(_ context.Context, name string, instance
 				LaunchedAt:       m.now(),
 			}
 			r.Instances = append(r.Instances, inst)
-			m.startActivityLocked(r, inst, describeAttach)
+			m.startActivityLocked(r, inst, describeAttach, cause)
 			m.enterLocked(r, inst, transitionLaunching)
 		}
 
@@ -111,8 +111,6 @@ func (m *MemoryStorage) DetachInstances(_ context.Context, name string, ids []st
 			return err
 		}
 
-		m.causef(r, "instances were detached in response to a user request")
-
 		if decrement {
 			r.Group.DesiredCapacity -= len(members)
 		}
@@ -120,7 +118,8 @@ func (m *MemoryStorage) DetachInstances(_ context.Context, name string, ids []st
 		for _, inst := range members {
 			inst.Actions = nil
 			inst.setPhase(phaseDetaching)
-			activities = append(activities, clone(m.startActivityLocked(r, inst, describeDetach)))
+			cause := m.becausef("instance %s was detached in response to a user request", inst.ID)
+			activities = append(activities, clone(m.startActivityLocked(r, inst, describeDetach, cause)))
 		}
 
 		return nil
@@ -171,8 +170,7 @@ func (m *MemoryStorage) TerminateInstance(_ context.Context, id string, decremen
 		r.Group.DesiredCapacity--
 	}
 
-	m.causef(r, "instance %s was taken out of service in response to a user request", id)
-	activity := m.beginTerminationLocked(r, inst)
+	activity := m.beginTerminationLocked(r, inst, m.becausef("instance %s was taken out of service in response to a user request", id))
 	m.saveLocked()
 
 	return clone(activity), nil
@@ -219,7 +217,7 @@ func (m *MemoryStorage) SetInstanceHealth(_ context.Context, id, status string, 
 	inst.HealthStatus = status
 
 	if status == healthUnhealthy {
-		m.causef(r, "an instance was taken out of service in response to a user health-check")
+		inst.UnhealthyCause = m.becausef("an instance was taken out of service in response to a user health-check")
 	}
 
 	m.saveLocked()

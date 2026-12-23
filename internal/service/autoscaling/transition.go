@@ -111,8 +111,7 @@ func (m *MemoryStorage) settleActionLocked(r *groupRecord, inst *instance, hook,
 	switch {
 	case inst.Phase == phasePendingWait && result == resultAbandon:
 		m.endActivityLocked(r, inst, activityFailed, "Instance failed to complete user's Lifecycle Action: the action was abandoned")
-		r.Cause = "At " + m.now().Format(time.RFC3339) + " an instance was taken out of service because a lifecycle action was abandoned."
-		m.beginTerminationLocked(r, inst)
+		m.beginTerminationLocked(r, inst, m.becausef("an instance was taken out of service because a lifecycle action was abandoned"))
 	case inst.Phase == phaseTerminatingWait && result == resultAbandon:
 		inst.Actions = nil
 		inst.setPhase(phaseTerminatingProceed)
@@ -140,18 +139,19 @@ func (m *MemoryStorage) expireActionsLocked(r *groupRecord) {
 
 // beginTerminationLocked starts taking the instance out of the group or its
 // warm pool.
-func (m *MemoryStorage) beginTerminationLocked(r *groupRecord, inst *instance) *Activity {
+func (m *MemoryStorage) beginTerminationLocked(r *groupRecord, inst *instance, cause string) *Activity {
 	inst.Actions = nil
 	inst.Returning = false
 	inst.setPhase(phaseTerminating)
 
-	return m.startActivityLocked(r, inst, describeTerminate)
+	return m.startActivityLocked(r, inst, describeTerminate, cause)
 }
 
-// finishTerminationLocked removes a terminated instance.
-func (m *MemoryStorage) finishTerminationLocked(r *groupRecord, inst *instance) {
+// finishTerminationLocked removes a terminated instance. The cause is that of
+// the activity it gets if it was not on its way out already.
+func (m *MemoryStorage) finishTerminationLocked(r *groupRecord, inst *instance, cause string) {
 	if !inst.leaving() {
-		m.startActivityLocked(r, inst, describeTerminate)
+		m.startActivityLocked(r, inst, describeTerminate, cause)
 	}
 
 	m.endActivityLocked(r, inst, activitySuccessful, "")

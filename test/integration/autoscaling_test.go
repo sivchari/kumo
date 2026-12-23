@@ -31,7 +31,7 @@ const (
 // runs.
 var asgIgnore = []string{
 	"InstanceId", "AutoScalingGroupARN", "LaunchConfigurationARN", "PolicyARN", "CreatedTime",
-	"ActivityId", "StartTime", "EndTime", "Cause", "Description", "Details", "VPCZoneIdentifier",
+	"ActivityId", "StartTime", "EndTime", "Description", "Details", "VPCZoneIdentifier",
 	"SuspensionReason", "NextToken", "ResultMetadata",
 }
 
@@ -48,6 +48,7 @@ func newAutoScalingClient(t *testing.T) *autoscaling.Client {
 func assertASG(t *testing.T, name string, value any) {
 	t.Helper()
 
+	stabilizeCauses(value)
 	golden.New(t, golden.WithIgnoreFields(asgIgnore...)).Assert(t.Name()+"_"+name, value)
 }
 
