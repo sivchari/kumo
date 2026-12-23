@@ -23,5 +23,15 @@
     "Name": "deleteUnknown",
     "Code": "ValidationError",
     "Message": "Scaling policy simple not found"
+  },
+  {
+    "Name": "targetValueNaN",
+    "Code": "ValidationError",
+    "Message": "Invalid value for parameter TargetValue"
+  },
+  {
+    "Name": "targetValueInfinite",
+    "Code": "ValidationError",
+    "Message": "Invalid value for parameter TargetValue"
   }
 ]

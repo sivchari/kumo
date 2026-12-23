@@ -127,6 +127,13 @@ func TestDecodeForm_InvalidValues(t *testing.T) {
 		}
 	}
 
+	for _, value := range []string{"NaN", "Inf", "-Inf"} {
+		var policy PutScalingPolicyRequest
+		if err := decodeForm(url.Values{"TargetTrackingConfiguration.TargetValue": {value}}, &policy); err == nil {
+			t.Errorf("TargetValue=%s was accepted", value)
+		}
+	}
+
 	var scheduled PutScheduledActionRequest
 	if err := decodeForm(url.Values{"StartTime": {"tomorrow"}}, &scheduled); err == nil {
 		t.Error("an invalid timestamp was accepted")

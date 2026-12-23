@@ -2,6 +2,7 @@ package autoscaling
 
 import (
 	"cmp"
+	"math"
 	"net/url"
 	"reflect"
 	"slices"
@@ -174,6 +175,11 @@ func (n *formNode) decodeScalar(v reflect.Value, name string) error {
 		var f float64
 
 		f, err = strconv.ParseFloat(n.value, 64)
+		// NaN and the infinities cannot be encoded, to store or to answer.
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return invalidMember(name)
+		}
+
 		v.SetFloat(f)
 	default:
 		return invalidMember(name)

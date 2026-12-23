@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -94,6 +95,11 @@ func TestAutoScaling_ScalingPolicies(t *testing.T) {
 		AutoScalingGroupName: aws.String(name), PolicyName: aws.String("broken"), AdjustmentType: aws.String("ChangeInCapacity"),
 	})
 
+	tracking.TargetTrackingConfiguration.TargetValue = aws.Float64(math.NaN())
+	_, notANumber := client.PutScalingPolicy(ctx, tracking)
+	tracking.TargetTrackingConfiguration.TargetValue = aws.Float64(math.Inf(1))
+	_, infinite := client.PutScalingPolicy(ctx, tracking)
+
 	must(client.DeletePolicy(ctx, &autoscaling.DeletePolicyInput{AutoScalingGroupName: aws.String(name), PolicyName: aws.String("simple")}))
 	_, gone := client.DeletePolicy(ctx, &autoscaling.DeletePolicyInput{AutoScalingGroupName: aws.String(name), PolicyName: aws.String("simple")})
 	assertASG(t, "errors", []asgErrorOutcome{
@@ -102,6 +108,8 @@ func TestAutoScaling_ScalingPolicies(t *testing.T) {
 		asgErrorOf(t, "stepWithoutMetric", noMetric),
 		asgErrorOf(t, "missingAdjustment", noAdjustment),
 		asgErrorOf(t, "deleteUnknown", gone),
+		asgErrorOf(t, "targetValueNaN", notANumber),
+		asgErrorOf(t, "targetValueInfinite", infinite),
 	})
 }
 
