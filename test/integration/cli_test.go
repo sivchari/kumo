@@ -492,7 +492,7 @@ func TestCLI_EC2_DescribeImages(t *testing.T) {
 }
 
 func TestCLI_EC2_DescribeInstanceTypes(t *testing.T) {
-	out := runCLI(t, "ec2", "describe-instance-types", "--instance-types", "t3.micro", "t4g.nano")
+	out := runCLI(t, "ec2", "describe-instance-types", "--instance-types", "t3.micro", "--instance-types", "t4g.nano")
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
 }
 
