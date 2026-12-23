@@ -83,6 +83,12 @@ func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	}
 
 	entry, err := d.resolveHandler(svcID, action)
+	if err != nil && svcID == "" {
+		// The AWS CLI sends no api/ token, but signs for the service it means,
+		// which settles an action several services share.
+		entry, err = d.resolveSigned(sigV4SigningName(r), action, err)
+	}
+
 	if err != nil {
 		writeQueryError(w, ec2, err.code, err.message)
 
@@ -125,6 +131,16 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 	}
 
 	return entry, nil
+}
+
+// resolveSigned returns the handler of the service the request is signed for,
+// or unresolved when that service does not have the action.
+func (d *QueryProtocolDispatcher) resolveSigned(signingName, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
+	if entry, ok := d.actionHandlers[signingName][action]; ok {
+		return entry, nil
+	}
+
+	return queryHandlerEntry{}, unresolved
 }
 
 func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandlerEntry, *queryResolveError) {
