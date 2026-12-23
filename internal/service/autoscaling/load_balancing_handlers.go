@@ -96,7 +96,7 @@ func (s *Service) attach(ctx context.Context, group string, arns []string) error
 		return p.ProcessName == processAddToLoadBalancer
 	})
 	if !suspended {
-		s.register(context.WithoutCancel(ctx), arns, inServiceIDs(view))
+		s.register(context.WithoutCancel(ctx), group, arns, inServiceIDs(view))
 	}
 
 	return nil
