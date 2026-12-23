@@ -60,10 +60,12 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	count := max(req.MaxCount, req.MinCount)
+	count := max(req.MaxCount, req.MinCount, 1)
 
-	if count <= 0 {
-		count = 1
+	// A repeated client token answers with the launch it made.
+	earlier, earlierID, digest, err := m.earlierLaunchLocked(req)
+	if err != nil || earlier != nil {
+		return earlier, earlierID, err
 	}
 
 	plan, err := m.planLaunchLocked(req)
@@ -84,6 +86,7 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 		}
 
 		instance := m.newInstanceLocked(req, plan, ip, now)
+		instance.ClientToken, instance.LaunchDigest = req.Launch.ClientToken, digest
 
 		if launchesWithPublicIP(plan.subnet, req.Launch.Network.AssociatePublicIP) {
 			instance.PublicIPAddress = m.newPublicIPLocked()
@@ -107,6 +110,12 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 
 	m.saveLocked()
 
+	return m.pendingViewsLocked(instances), reservationID, nil
+}
+
+// pendingViewsLocked returns the instances as a launch answers with them. The
+// caller must hold the lock.
+func (m *MemoryStorage) pendingViewsLocked(instances []*Instance) []*Instance {
 	launched := make([]*Instance, 0, len(instances))
 
 	for _, inst := range instances {
@@ -117,7 +126,7 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 		launched = append(launched, view)
 	}
 
-	return launched, reservationID, nil
+	return launched
 }
 
 // rollbackLaunchLocked removes the instances of a launch that failed part way,

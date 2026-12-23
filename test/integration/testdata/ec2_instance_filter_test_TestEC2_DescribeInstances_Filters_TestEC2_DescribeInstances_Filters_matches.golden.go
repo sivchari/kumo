@@ -27,6 +27,10 @@
   "block-device-mapping.volume-id": [
     "db"
   ],
+  "client-token": [
+    "web0",
+    "web1"
+  ],
   "dns-name": [
     "web1"
   ],
