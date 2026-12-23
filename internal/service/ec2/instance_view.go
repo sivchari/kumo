@@ -15,7 +15,13 @@ func (m *MemoryStorage) applyInstanceDefaults(inst *Instance) {
 	}
 
 	inst.Architecture = instanceArchitecture(img, info)
-	inst.PrivateDNSName = privateDNSName(m.region, inst.PrivateIPAddress)
+
+	// Terminating releases the private address, which storage keeps.
+	if inst.State.Code == InstanceStateTerminated {
+		inst.PrivateIPAddress = ""
+	} else {
+		inst.PrivateDNSName = privateDNSName(m.region, inst.PrivateIPAddress)
+	}
 
 	if inst.PublicIPAddress != "" {
 		inst.PublicDNSName = publicDNSName(m.region, inst.PublicIPAddress)
