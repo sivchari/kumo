@@ -31,8 +31,9 @@ func missingProperty(entry *PutEventsRequestEntry) string {
 const (
 	// maxEntries is the largest number of entries in a request.
 	maxEntries = 10
-	// requestSizeLimit is the size the entries have to stay below together.
-	requestSizeLimit = 1 << 20
+	// maxRequestSize is the largest size of all entries together. The user
+	// guide asks for less than 1 MB and also lets one event use the full 1 MB.
+	maxRequestSize = 1 << 20
 	// timeSize is what a specified Time counts towards the size of an entry.
 	timeSize = 14
 )
@@ -52,7 +53,7 @@ func entrySize(entry *PutEventsRequestEntry) int {
 }
 
 // checkEntries fails a whole PutEvents request that does not have 1 to 10
-// entries of less than 1 MB together, or in which no entry has every required
+// entries of at most 1 MB together, or in which no entry has every required
 // property.
 func checkEntries(entries []PutEventsRequestEntry) error {
 	size := 0
@@ -67,7 +68,7 @@ func checkEntries(entries []PutEventsRequestEntry) error {
 	switch {
 	case len(entries) == 0 || len(entries) > maxEntries:
 		message = "Entries must have at least 1 and at most 10 members"
-	case size >= requestSizeLimit:
+	case size > maxRequestSize:
 		message = "Total size of the entries in the request is over the limit."
 	case !slices.ContainsFunc(entries, complete):
 		message = "Source, DetailType and Detail are required in a PutEvents entry"
