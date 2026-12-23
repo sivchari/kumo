@@ -234,6 +234,41 @@ func asgLifecycleToken(t *testing.T, url string) (instanceID, token string) {
 	return "", ""
 }
 
+// An instance that leaves while a launching hook still holds it must not leave
+// its launch activity unfinished.
+func TestAutoScaling_TerminatedWhilePending(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := newTestASG(t, client, "asg-it-pending-leave", 0, 2, 0)
+
+	must(client.PutLifecycleHook(ctx, &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("launch"),
+		LifecycleTransition: aws.String("autoscaling:EC2_INSTANCE_LAUNCHING"), HeartbeatTimeout: aws.Int32(3600),
+	}))
+	must(client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(1)}))
+
+	ids := asgInstanceIDs(describeASG(t, client, name))
+	if len(ids) != 1 {
+		t.Fatalf("expected one pending instance, got %v", ids)
+	}
+
+	must(client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
+		InstanceId: aws.String(ids[0]), ShouldDecrementDesiredCapacity: aws.Bool(true),
+	}))
+
+	activities := must(client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
+		AutoScalingGroupName: aws.String(name),
+	})).(*autoscaling.DescribeScalingActivitiesOutput)
+	assertASG(t, "activities", activities)
+
+	for _, activity := range activities.Activities {
+		if activity.EndTime == nil {
+			t.Errorf("activity %q is unfinished: %s", aws.ToString(activity.Description), activity.StatusCode)
+		}
+	}
+}
+
 func TestAutoScaling_LifecycleHooks(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
