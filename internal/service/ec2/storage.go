@@ -282,8 +282,22 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.Snapshots = nonNilMap(m.Snapshots)
 
 	m.ensureRuleIDsLocked()
+	m.linkReservationsLocked()
 
 	return nil
+}
+
+// linkReservationsLocked makes each reservation hold the instances themselves.
+// Loading decodes them as copies, which the operations on an instance would not
+// reach. The caller must hold the lock.
+func (m *MemoryStorage) linkReservationsLocked() {
+	for _, r := range m.Reservations {
+		for i, inst := range r.Instances {
+			if current, ok := m.Instances[inst.InstanceID]; ok {
+				r.Instances[i] = current
+			}
+		}
+	}
 }
 
 // nonNilMap returns the map, or a new empty one when a state stored before the
