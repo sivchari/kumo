@@ -414,6 +414,57 @@ func TestMemoryStorage_LongPollWakesOnFIFODelayChange(t *testing.T) {
 	})
 }
 
+// A client that has gone away must not take a message into flight, also when it
+// leaves after a send has already woken its long poll.
+func TestMemoryStorage_CancelledReceiverTakesNoMessage(t *testing.T) {
+	t.Parallel()
+
+	for _, woken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("woken=%t", woken), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				s := NewMemoryStorage("http://localhost:4566")
+				queueURL := mustCreateQueue(t, s, "cancelled", nil)
+				ctx, cancel := context.WithCancel(context.Background())
+				result := make(chan error, 1)
+				receive := func() {
+					_, err := s.ReceiveMessage(ctx, queueURL, 1, 0, new(20))
+					result <- err
+				}
+
+				if woken {
+					go receive()
+
+					synctest.Wait()
+				}
+
+				// Holding the lock keeps a woken receiver from looking at the
+				// queue until its client is gone.
+				s.mu.Lock()
+				qd := s.Queues[queueURL]
+				qd.enqueueLocked(buildMessage("body", time.Now(), 0, nil, "", "", ""))
+				qd.broadcastLocked()
+				cancel()
+				s.mu.Unlock()
+
+				if !woken {
+					receive()
+				}
+
+				if err := <-result; !errors.Is(err, context.Canceled) {
+					t.Fatalf("cancelled ReceiveMessage: err = %v, want %v", err, context.Canceled)
+				}
+
+				got := mustReceive(t, s, queueURL, 0)
+				if len(got) != 1 || got[0].ReceiveCount != 1 {
+					t.Fatalf("next receive: got %d messages, want the message, received once", len(got))
+				}
+			})
+		})
+	}
+}
+
 // A RedrivePolicy outlives its dead letter queue. Messages past
 // maxReceiveCount then have nowhere to go and must stay receivable.
 func TestMemoryStorage_MissingDeadLetterQueueKeepsMessage(t *testing.T) {

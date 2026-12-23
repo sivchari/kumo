@@ -1015,6 +1015,28 @@ type receiveOptions struct {
 
 	// polled, when set, holds the queue the receive first found.
 	polled **QueueData
+
+	// callerErr, when set, reports why the caller no longer takes messages.
+	callerErr func() error
+}
+
+// forCaller keeps messages out of flight once ctx is done: nobody is left to
+// process them.
+func forCaller(ctx context.Context) ReceiveOption {
+	return func(o *receiveOptions) { o.callerErr = ctx.Err }
+}
+
+// checkCaller returns why the caller no longer takes messages, or nil.
+func (o *receiveOptions) checkCaller() error {
+	if o.callerErr == nil {
+		return nil
+	}
+
+	if err := o.callerErr(); err != nil {
+		return fmt.Errorf("receive message cancelled: %w", err)
+	}
+
+	return nil
 }
 
 // pollingQueue ties the receives of one long poll to the queue the first of them
@@ -1091,7 +1113,7 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 
 	var polled *QueueData
 
-	opts = append(slices.Clip(opts), pollingQueue(&polled))
+	opts = append(slices.Clip(opts), pollingQueue(&polled), forCaller(ctx))
 
 	// Try to receive messages immediately.
 	result, notify, visibleAt, err := s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout, opts...)
@@ -1172,6 +1194,11 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Asked under the lock, as the caller may leave while this waits for it.
+	if err := o.checkCaller(); err != nil {
+		return nil, nil, time.Time{}, err
+	}
 
 	_, qd, err := s.resolveQueueData(queueURL)
 	if err != nil {
