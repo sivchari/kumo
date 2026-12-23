@@ -64,10 +64,10 @@ func (m *MemoryStorage) DeleteWarmPool(_ context.Context, group string, force bo
 			return validationError("%s%s", noWarmPoolMessageBase, group)
 		}
 
-		m.causef(r, "a user request deleted the warm pool")
+		cause := m.becausef("a user request deleted the warm pool")
 
 		for _, inst := range slices.Clone(r.Instances) {
-			m.dropWarmLocked(r, inst, force, deleted)
+			m.dropWarmLocked(r, inst, force, deleted, cause)
 		}
 
 		r.WarmPoolDeleting = true
@@ -81,7 +81,7 @@ func (m *MemoryStorage) DeleteWarmPool(_ context.Context, group string, force bo
 	return deleted, err
 }
 
-func (m *MemoryStorage) dropWarmLocked(r *groupRecord, inst *instance, force bool, deleted *DeletedGroup) {
+func (m *MemoryStorage) dropWarmLocked(r *groupRecord, inst *instance, force bool, deleted *DeletedGroup, cause string) {
 	switch {
 	case !inst.Warm:
 	case inst.ID == "":
@@ -90,8 +90,8 @@ func (m *MemoryStorage) dropWarmLocked(r *groupRecord, inst *instance, force boo
 		r.remove(inst)
 	case force:
 		deleted.InstanceIDs = append(deleted.InstanceIDs, inst.ID)
-		m.finishTerminationLocked(r, inst)
+		m.finishTerminationLocked(r, inst, cause)
 	case !inst.leaving():
-		m.beginTerminationLocked(r, inst)
+		m.beginTerminationLocked(r, inst, cause)
 	}
 }

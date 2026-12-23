@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -15,8 +16,10 @@ import (
 // cliASGIgnore names the fields of the CLI output that change with every run.
 var cliASGIgnore = []string{
 	"ActivityId", "AutoScalingGroupARN", "CreatedTime", "EndTime", "InstanceId", "LaunchConfigurationARN",
-	"PolicyARN", "StartTime", "Cause", "Description", "ResultMetadata",
+	"PolicyARN", "StartTime", "Description", "ResultMetadata",
 }
+
+var cliASGCausePattern = regexp.MustCompile(`"Cause": ?"[^"]*"`)
 
 func TestCLI_AutoScaling_GroupLifecycle(t *testing.T) {
 	name := "asg-cli-group"
@@ -34,6 +37,8 @@ func TestCLI_AutoScaling_GroupLifecycle(t *testing.T) {
 
 	assert := func(step string, out []byte) {
 		t.Helper()
+
+		out = cliASGCausePattern.ReplaceAllFunc(out, func(cause []byte) []byte { return []byte(stableCause(string(cause))) })
 		golden.New(t, golden.WithIgnoreFields(cliASGIgnore...)).Assert(t.Name()+"_"+step, out)
 	}
 

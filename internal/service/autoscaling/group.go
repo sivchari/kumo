@@ -541,7 +541,7 @@ func (m *MemoryStorage) DeleteGroup(_ context.Context, name string, force bool) 
 	for _, inst := range slices.Clone(r.Instances) {
 		if inst.ID != "" {
 			deleted.InstanceIDs = append(deleted.InstanceIDs, inst.ID)
-			m.finishTerminationLocked(r, inst)
+			m.finishTerminationLocked(r, inst, m.becausef("a user request deleted the AutoScalingGroup"))
 		}
 	}
 

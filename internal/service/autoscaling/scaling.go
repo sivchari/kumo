@@ -15,9 +15,20 @@ const groupNameTag = "aws:autoscaling:groupName"
 // for rebalancing.
 const rebalanceSpread = 2
 
-// causef sets what the next activities of the group answer.
-func (m *MemoryStorage) causef(r *groupRecord, format string, args ...any) {
-	r.Cause = "At " + m.now().Format(time.RFC3339) + " " + fmt.Sprintf(format, args...) + "."
+// becausef words the cause of an activity, as of now.
+func (m *MemoryStorage) becausef(format string, args ...any) string {
+	return "At " + m.now().Format(time.RFC3339) + " " + fmt.Sprintf(format, args...) + "."
+}
+
+// capacityCauseLocked returns the cause of the capacity change in progress:
+// the request that asked for it, or else the difference described. Every
+// activity of one change answers the same.
+func (m *MemoryStorage) capacityCauseLocked(r *groupRecord, format string, args ...any) string {
+	if r.Cause == "" {
+		r.Cause = m.becausef(format, args...)
+	}
+
+	return r.Cause
 }
 
 // replaceLocked takes one unhealthy or expired instance out of service. Scale-in
@@ -34,10 +45,14 @@ func (m *MemoryStorage) replaceLocked(r *groupRecord) bool {
 
 		switch {
 		case inst.HealthStatus == healthUnhealthy:
-			m.beginTerminationLocked(r, inst)
+			cause := inst.UnhealthyCause
+			if cause == "" {
+				cause = m.becausef("an instance was taken out of service in response to an unhealthy health status")
+			}
+
+			m.beginTerminationLocked(r, inst, cause)
 		case m.expired(r, inst):
-			m.causef(r, "an instance was taken out of service because it reached the maximum instance lifetime")
-			m.beginTerminationLocked(r, inst)
+			m.beginTerminationLocked(r, inst, m.becausef("an instance was taken out of service because it reached the maximum instance lifetime"))
 		default:
 			continue
 		}
@@ -68,36 +83,35 @@ func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
 	case current > desired && !r.suspended(processTerminate):
 		return m.scaleInLocked(r, current, desired)
 	default:
+		// The change a request asked for is done; what comes next has its
+		// own cause.
+		if current == desired {
+			r.Cause = ""
+		}
+
 		return false
 	}
 }
 
 // scaleOutLocked adds one instance, preferring one of the warm pool.
 func (m *MemoryStorage) scaleOutLocked(r *groupRecord, current, desired int) {
-	m.ensureCauseLockedf(r, "an instance was started in response to a difference between desired and actual capacity, increasing the capacity from %d to %d", current, desired)
+	cause := m.capacityCauseLocked(r, "an instance was started in response to a difference between desired and actual capacity, increasing the capacity from %d to %d", current, desired)
 
 	for _, inst := range r.Instances {
 		if inst.Warm && !inst.busy && inst.HealthStatus == healthHealthy && (inst.Phase == phaseStopped || inst.Phase == phaseRunning) {
 			inst.Warm = false
 			inst.setPhase(phasePending)
-			m.startActivityLocked(r, inst, describeLaunch+" from the warm pool")
+			m.startActivityLocked(r, inst, describeLaunch+" from the warm pool", cause)
 
 			return
 		}
 	}
 
-	m.launchLocked(r, false, leastUsedZones(r, false))
-}
-
-// ensureCauseLockedf gives the group a cause if no request has set one.
-func (m *MemoryStorage) ensureCauseLockedf(r *groupRecord, format string, args ...any) {
-	if r.Cause == "" {
-		m.causef(r, format, args...)
-	}
+	m.launchLocked(r, false, leastUsedZones(r, false), cause)
 }
 
 // launchLocked records an instance to launch in one of the zones.
-func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string) *instance {
+func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string, cause string) *instance {
 	m.LastKey++
 	inst := &instance{
 		Key:          m.LastKey,
@@ -119,7 +133,7 @@ func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string) 
 		description = describeWarmLaunch
 	}
 
-	m.startActivityLocked(r, inst, description)
+	m.startActivityLocked(r, inst, description, cause)
 
 	return inst
 }
@@ -215,11 +229,11 @@ func (m *MemoryStorage) scaleInLocked(r *groupRecord, current, desired int) bool
 		return false
 	}
 
-	m.ensureCauseLockedf(r, "an instance was taken out of service in response to a difference between desired and actual capacity, shrinking the capacity from %d to %d", current, desired)
+	cause := m.capacityCauseLocked(r, "an instance was taken out of service in response to a difference between desired and actual capacity, shrinking the capacity from %d to %d", current, desired)
 
 	returning := returnsToPool(r)
 
-	m.beginTerminationLocked(r, victim)
+	m.beginTerminationLocked(r, victim, cause)
 	victim.Returning = returning
 
 	return true
@@ -261,9 +275,9 @@ func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 		return false
 	}
 
-	m.causef(r, "an instance was launched to rebalance the instances over the availability zones")
+	cause := m.becausef("an instance was launched to rebalance the instances over the availability zones")
 
-	m.launchLocked(r, false, least).Rebalance = true
+	m.launchLocked(r, false, least, cause).Rebalance = true
 
 	return true
 }
@@ -323,8 +337,7 @@ func (m *MemoryStorage) fillWarmPoolLocked(r *groupRecord) bool {
 
 	switch {
 	case pooled < target && !r.suspended(processLaunch):
-		m.causef(r, "an instance was launched to fill the warm pool to %d instances", target)
-		m.launchLocked(r, true, leastUsedZones(r, true))
+		m.launchLocked(r, true, leastUsedZones(r, true), m.becausef("an instance was launched to fill the warm pool to %d instances", target))
 
 		return true
 	case pooled > target && !r.suspended(processTerminate):
@@ -337,8 +350,7 @@ func (m *MemoryStorage) fillWarmPoolLocked(r *groupRecord) bool {
 func (m *MemoryStorage) shrinkWarmPoolLocked(r *groupRecord, target int) bool {
 	for _, inst := range slices.Backward(r.Instances) {
 		if inst.pooled() && !inst.busy && inst.ID != "" {
-			m.causef(r, "an instance was taken out of the warm pool to shrink it to %d instances", target)
-			m.beginTerminationLocked(r, inst)
+			m.beginTerminationLocked(r, inst, m.becausef("an instance was taken out of the warm pool to shrink it to %d instances", target))
 
 			return true
 		}
