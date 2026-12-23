@@ -1438,15 +1438,23 @@ func (s *MemoryStorage) SetQueueAttributes(_ context.Context, queueURL string, a
 }
 
 // redelayLocked applies the queue's DelaySeconds to the messages it holds that
-// have not been received yet, counting from when each was sent. The caller must
+// have not been received yet, counting from when each joined it: when it was
+// sent, or when it was moved there as to a dead letter queue. The caller must
 // hold MemoryStorage.mu for writing.
 func (qd *QueueData) redelayLocked() {
 	delay := time.Duration(qd.Queue.DelaySeconds) * time.Second
 
 	for _, msg := range qd.Messages {
-		if msg.ReceiveCount == 0 {
-			msg.VisibleAt = msg.SentTimestamp.Add(delay)
+		if msg.ReceiveCount != 0 {
+			continue
 		}
+
+		enqueued := msg.SentTimestamp
+		if !msg.MovedAt.IsZero() {
+			enqueued = msg.MovedAt
+		}
+
+		msg.VisibleAt = enqueued.Add(delay)
 	}
 
 	qd.broadcastLocked()
@@ -1603,6 +1611,7 @@ func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Mes
 			continue
 		}
 
+		now := time.Now()
 		dlqMsg := &Message{
 			MessageID:              msg.MessageID,
 			Body:                   msg.Body,
@@ -1610,7 +1619,8 @@ func (s *MemoryStorage) moveToDeadLetterQueue(sourceArn, dlqArn string, msg *Mes
 			Attributes:             maps.Clone(msg.Attributes),
 			MessageAttributes:      msg.MessageAttributes,
 			SentTimestamp:          msg.SentTimestamp,
-			VisibleAt:              time.Now(),
+			VisibleAt:              now,
+			MovedAt:                now,
 			ReceiveCount:           0,
 			MessageGroupID:         msg.MessageGroupID,
 			MessageDeduplicationID: msg.MessageDeduplicationID,

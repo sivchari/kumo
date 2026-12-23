@@ -508,6 +508,43 @@ func TestMemoryStorage_MissingDeadLetterQueueKeepsMessage(t *testing.T) {
 	})
 }
 
+// A FIFO dead letter queue restarts a message's enqueue time, which is what a
+// new delay on that queue counts from.
+func TestMemoryStorage_FIFODeadLetterDelayCountsFromTheMove(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		dlqURL := mustCreateQueue(t, s, "moved-dlq.fifo", map[string]string{attrFifoQueue: attrValueTrue})
+		queueURL := mustCreateQueue(t, s, "moved-source.fifo", map[string]string{
+			attrFifoQueue:          attrValueTrue,
+			queueAttrRedrivePolicy: `{"deadLetterTargetArn":"` + queueARN("moved-dlq.fifo") + `","maxReceiveCount":1}`,
+		})
+
+		mustSendFIFO(t, s, queueURL, "moved")
+		mustReceiveBatch(t, s, queueURL, 5)
+		time.Sleep(100 * time.Second)
+		mustReceiveBatch(t, s, queueURL, 5)
+		time.Sleep(10 * time.Second)
+
+		if err := s.SetQueueAttributes(context.Background(), dlqURL, map[string]string{queueAttrDelaySeconds: "60"}); err != nil {
+			t.Fatalf("SetQueueAttributes: %v", err)
+		}
+
+		time.Sleep(49 * time.Second)
+
+		if got := messageBodies(mustReceiveBatch(t, s, dlqURL, 30)); len(got) != 0 {
+			t.Fatalf("delivered %v 59s after the move, want nothing", got)
+		}
+
+		time.Sleep(time.Second)
+
+		if got := messageBodies(mustReceiveBatch(t, s, dlqURL, 30)); !slices.Equal(got, []string{"moved"}) {
+			t.Fatalf("got %v 60s after the move, want [moved]", got)
+		}
+	})
+}
+
 // A queue may name itself as its dead letter queue, and a receive then moves
 // messages into the list it is reading.
 func TestMemoryStorage_SelfDeadLetterQueueKeepsMessages(t *testing.T) {
