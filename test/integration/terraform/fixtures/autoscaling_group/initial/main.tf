@@ -94,5 +94,4 @@ resource "aws_autoscaling_notification" "this" {
 }
 
 # That the instances exist in EC2 with the group's tags is checked by the Go
-# integration tests: kumo's DescribeInstances ignores filters, so a tag lookup
-# here would also see the instances of other fixtures.
+# integration tests.
