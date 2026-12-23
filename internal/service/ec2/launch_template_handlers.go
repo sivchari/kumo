@@ -29,6 +29,7 @@ const (
 	paramLaunchTemplateID      = "LaunchTemplateId"
 	paramLaunchTemplateName    = "LaunchTemplateName"
 	paramLaunchTemplateVersion = "LaunchTemplateVersion"
+	paramResolveAlias          = "ResolveAlias"
 
 	// launchImageAlias starts an ImageId that names a Systems Manager
 	// parameter instead of an AMI.
@@ -178,11 +179,8 @@ func (s *Service) CreateLaunchTemplateVersion(w http.ResponseWriter, r *http.Req
 		Description:   description,
 		Data:          data,
 		Client:        client,
+		ResolveAlias:  r.Form.Get(paramResolveAlias) == valueTrue,
 	})
-	if err == nil {
-		err = checkResolveAlias(r.Form, v)
-	}
-
 	if err != nil {
 		handleError(w, err)
 
@@ -196,12 +194,12 @@ func (s *Service) CreateLaunchTemplateVersion(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// checkResolveAlias refuses ResolveAlias for a version whose image is a
-// Systems Manager parameter, which kumo does not resolve; returning the
-// parameter in place of the AMI ID would be a wrong answer.
-func checkResolveAlias(form url.Values, v *LaunchTemplateVersion) error {
-	if form.Get("ResolveAlias") == valueTrue && strings.HasPrefix(v.Data.Get("ImageId"), launchImageAlias) {
-		return unsupportedParameter("ResolveAlias")
+// checkResolveAlias refuses ResolveAlias for data whose image is a Systems
+// Manager parameter: responses do not show the resolved AMI ID, and returning
+// the parameter in its place would be a wrong answer.
+func checkResolveAlias(resolve bool, data url.Values) error {
+	if resolve && strings.HasPrefix(data.Get("ImageId"), launchImageAlias) {
+		return unsupportedParameter(paramResolveAlias)
 	}
 
 	return nil

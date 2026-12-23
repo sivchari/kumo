@@ -242,7 +242,7 @@ func (s *Service) describeLaunchTemplateVersions(r *http.Request) ([]templateVer
 	}
 
 	for _, tv := range selected {
-		if err := checkResolveAlias(r.Form, tv.version); err != nil {
+		if err := checkResolveAlias(r.Form.Get(paramResolveAlias) == valueTrue, tv.version.Data); err != nil {
 			return nil, "", err
 		}
 	}
