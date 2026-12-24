@@ -1353,3 +1353,60 @@ func TestEvaluateConditionNewlines(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluateConditionDocumentPaths(t *testing.T) {
+	t.Parallel()
+
+	item := Item{
+		"price":     {N: new("5")},
+		"priceKind": {S: new("net")},
+		"n.m":       {S: new("dotted")},
+		"parts": {L: []*AttributeValue{
+			{S: new("zero")},
+			{M: map[string]*AttributeValue{"x.y": {S: new("deep")}}},
+		}},
+	}
+	names := map[string]string{
+		"#p": "price", "#pk": "priceKind", "#pkx": "missing", "#ab": "n.m", "#l": "parts", "#xy": "x.y",
+	}
+	values := map[string]AttributeValue{
+		":five": {N: new("5")}, ":net": {S: new("net")}, ":dotted": {S: new("dotted")},
+		":zero": {S: new("zero")}, ":deep": {S: new("deep")},
+	}
+
+	tests := []struct {
+		expr string
+		want bool
+	}{
+		// Placeholders that are prefixes of each other.
+		{"#p = :five AND #pk = :net AND attribute_not_exists(#pkx)", true},
+		// A name containing a dot is a single attribute.
+		{"#ab = :dotted", true},
+		// List elements.
+		{"parts[0] = :zero", true},
+		{"parts[1].#xy = :deep", true},
+		{"attribute_exists(#l[1])", true},
+		{"attribute_exists(#l[2])", false},
+		{"attribute_exists(price[0])", false},
+		{"begins_with(parts[0], :zero)", true},
+		{"size(parts[1]) = :five", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.expr, func(t *testing.T) {
+			t.Parallel()
+
+			// The order of a map differs between runs, so try more than once.
+			for range 20 {
+				got, err := evaluateCondition(item, ConditionInput{Expression: tt.expr, ExprNames: names, ExprValues: values})
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if got != tt.want {
+					t.Fatalf("evaluateCondition(%q) = %v, want %v", tt.expr, got, tt.want)
+				}
+			}
+		})
+	}
+}
