@@ -302,6 +302,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.releaseStaleAddressesLocked()
 	m.ensureRuleIDsLocked()
 	m.linkReservationsLocked()
+	m.migrateRoutesLocked()
 
 	return nil
 }
@@ -1294,7 +1295,8 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Vpcs[req.VpcID]; !exists {
+	vpc, exists := m.Vpcs[req.VpcID]
+	if !exists {
 		return nil, &Error{
 			Code:    errCodeInvalidVpcIDNotFound,
 			Message: fmt.Sprintf("The vpc ID '%s' does not exist", req.VpcID),
@@ -1304,13 +1306,7 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 	rt := &RouteTable{
 		RouteTableID: "rtb-" + generateID(),
 		VpcID:        req.VpcID,
-		Routes: []Route{
-			{
-				DestinationCidrBlock: "local",
-				GatewayID:            "local",
-				State:                "active",
-			},
-		},
+		Routes:       []Route{localRoute(vpc.CidrBlock)},
 		Associations: []RouteTableAssociation{},
 		Tags:         []Tag{},
 	}
@@ -1348,7 +1344,8 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 		DestinationCidrBlock: req.DestinationCidrBlock,
 		GatewayID:            req.GatewayID,
 		NatGatewayID:         req.NatGatewayID,
-		State:                "active",
+		State:                routeStateActive,
+		Origin:               routeOriginCreateRoute,
 	}
 
 	rt.Routes = append(rt.Routes, route)
