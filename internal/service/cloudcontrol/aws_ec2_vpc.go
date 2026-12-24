@@ -56,7 +56,12 @@ func (h *awsEC2VPC) Create(ctx context.Context, desired []byte) (string, []byte,
 		return "", nil, err
 	}
 
-	state, err := vpcStateJSON(vpc)
+	groups, err := defaultSecurityGroupIDs(ctx, storage)
+	if err != nil {
+		return "", nil, err
+	}
+
+	state, err := vpcStateJSON(vpc, groups[vpc.VpcID])
 	if err != nil {
 		return "", nil, err
 	}
@@ -79,7 +84,12 @@ func (h *awsEC2VPC) Read(ctx context.Context, identifier string) ([]byte, error)
 		return nil, &NotFoundError{Message: "vpc " + identifier + " does not exist"}
 	}
 
-	return vpcStateJSON(vpcs[0])
+	groups, err := defaultSecurityGroupIDs(ctx, storage)
+	if err != nil {
+		return nil, err
+	}
+
+	return vpcStateJSON(vpcs[0], groups[vpcs[0].VpcID])
 }
 
 // Update is read-back-only: the mutable VPC attributes (EnableDnsHostnames,
@@ -118,10 +128,15 @@ func (h *awsEC2VPC) List(ctx context.Context) ([]ResourceDescription, error) {
 		return nil, err
 	}
 
+	groups, err := defaultSecurityGroupIDs(ctx, storage)
+	if err != nil {
+		return nil, err
+	}
+
 	out := make([]ResourceDescription, 0, len(vpcs))
 
 	for _, v := range vpcs {
-		props, err := vpcStateJSON(v)
+		props, err := vpcStateJSON(v, groups[v.VpcID])
 		if err != nil {
 			return nil, err
 		}
@@ -132,10 +147,29 @@ func (h *awsEC2VPC) List(ctx context.Context) ([]ResourceDescription, error) {
 	return out, nil
 }
 
+// defaultSecurityGroupIDs returns the ID of the default security group of each
+// VPC, keyed by VPC ID.
+func defaultSecurityGroupIDs(ctx context.Context, storage ec2.Storage) (map[string]string, error) {
+	groups, err := storage.DescribeSecurityGroups(ctx, nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe security groups: %w", err)
+	}
+
+	ids := make(map[string]string)
+
+	for _, g := range groups {
+		if g.VpcID != "" && g.GroupName == ec2.DefaultSecurityGroupName {
+			ids[g.VpcID] = g.GroupID
+		}
+	}
+
+	return ids, nil
+}
+
 // vpcStateJSON emits the full CloudFormation schema (null / empty defaults
 // for what kumo doesn't model) because terraform-provider-awscc treats
 // every Computed property as "must be known after apply".
-func vpcStateJSON(v *ec2.Vpc) ([]byte, error) {
+func vpcStateJSON(v *ec2.Vpc, defaultSecurityGroupID string) ([]byte, error) {
 	state := map[string]any{
 		"VpcId":                 v.VpcID,
 		"CidrBlock":             v.CidrBlock,
@@ -144,7 +178,7 @@ func vpcStateJSON(v *ec2.Vpc) ([]byte, error) {
 		"EnableDnsSupport":      v.EnableDNSSupport,
 		"CidrBlockAssociations": []any{},
 		"DefaultNetworkAcl":     "",
-		"DefaultSecurityGroup":  "",
+		"DefaultSecurityGroup":  defaultSecurityGroupID,
 		"Ipv6CidrBlocks":        []any{},
 		resourceTagsField:       []any{},
 	}

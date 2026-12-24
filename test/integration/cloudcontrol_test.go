@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -149,6 +150,35 @@ func TestCloudControl_DeleteVPCWithRouteTable(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_status", out.ProgressEvent.OperationStatus)
+}
+
+// cloudControlVPC returns the properties Cloud Control reports for the VPC.
+func cloudControlVPC(t *testing.T, vpcID string) map[string]any {
+	t.Helper()
+
+	out, err := newCloudControlClient(t).GetResource(t.Context(), &cloudcontrol.GetResourceInput{
+		TypeName: aws.String("AWS::EC2::VPC"), Identifier: aws.String(vpcID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var properties map[string]any
+	if err := json.Unmarshal([]byte(aws.ToString(out.ResourceDescription.Properties)), &properties); err != nil {
+		t.Fatal(err)
+	}
+
+	return properties
+}
+
+func TestCloudControl_VPCDefaultSecurityGroup(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.143.0.0/16")
+	want := aws.ToString(defaultSecurityGroup(t, client, vpcID).GroupId)
+
+	if got := cloudControlVPC(t, vpcID)["DefaultSecurityGroup"]; got != want {
+		t.Errorf("DefaultSecurityGroup = %v, want %s", got, want)
+	}
 }
 
 func findCloudControlResource(
