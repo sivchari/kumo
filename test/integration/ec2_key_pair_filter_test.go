@@ -66,7 +66,13 @@ func TestEC2_DescribeKeyPairs_Filters(t *testing.T) {
 
 		ids := make([]string, 0, len(out.KeyPairs))
 		for _, kp := range out.KeyPairs {
-			ids = append(ids, aws.ToString(kp.KeyPairId))
+			id := aws.ToString(kp.KeyPairId)
+			ids = append(ids, id)
+
+			// Golden files leave the names out, as they differ between runs.
+			if want := d.id + "-" + d.aliases[id]; d.aliases[id] != "" && aws.ToString(kp.KeyName) != want {
+				t.Errorf("KeyName = %q, want %q", aws.ToString(kp.KeyName), want)
+			}
 		}
 
 		return ids, nil
