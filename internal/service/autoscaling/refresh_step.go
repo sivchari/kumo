@@ -48,17 +48,22 @@ func countAhead(r *groupRecord) bool {
 }
 
 // releaseAheadLocked gives up the replacements launched ahead beyond the first
-// keep, and reports whether there was one. One that is not ready yet leaves if
-// the group holds its desired capacity without it. The others count like any
-// instance, so that scaling in removes what is then too many.
+// keep, those not serving first, and reports whether there was one. One that is
+// not ready yet leaves if the group holds its desired capacity without it in
+// instances no worse than it. The others count like any instance, so that
+// scaling in removes what is then too many.
 func (m *MemoryStorage) releaseAheadLocked(r *groupRecord, refresh *instanceRefresh, keep int) bool {
 	ahead := filterInstances(r.Instances, aheadOf)
 	if len(ahead) <= keep {
 		return false
 	}
 
+	slices.SortStableFunc(ahead, servingFirst)
+
+	r.IdleFirst = true
+
 	for _, inst := range ahead[keep:] {
-		held := r.count(func(i *instance) bool { return i.counted() && !i.Ahead })
+		held := r.count(func(i *instance) bool { return i.counted() && !i.Ahead && (!inst.serving() || i.serving()) })
 		inst.Ahead = false
 
 		switch {
@@ -85,10 +90,26 @@ func stillToReplace(r *groupRecord, refresh *instanceRefresh) int {
 	})
 }
 
-// ready reports whether the instance is in service, healthy and, if it is new,
-// warmed up.
+// serving reports whether the instance is in service and healthy.
+func (i *instance) serving() bool {
+	return i.Phase == phaseInService && i.HealthStatus == healthHealthy
+}
+
+// servingFirst orders the instances that serve before the others.
+func servingFirst(a, b *instance) int {
+	switch {
+	case a.serving() == b.serving():
+		return 0
+	case a.serving():
+		return -1
+	default:
+		return 1
+	}
+}
+
+// ready reports whether the instance serves and, if it is new, has warmed up.
 func (m *MemoryStorage) ready(r *groupRecord, refresh *instanceRefresh, inst *instance) bool {
-	if inst.Phase != phaseInService || inst.HealthStatus != healthHealthy {
+	if !inst.serving() {
 		return false
 	}
 
@@ -115,7 +136,8 @@ func (m *MemoryStorage) replacements(r *groupRecord, refresh *instanceRefresh) i
 }
 
 // progressLocked returns how much of the refresh is done, in percent, and how
-// many instances it has yet to replace.
+// many instances it has yet to replace. It records the percentage, which never
+// goes back: a scale-out or an attach does not undo what was replaced.
 func (m *MemoryStorage) progressLocked(r *groupRecord, refresh *instanceRefresh) (percentage, remaining int) {
 	remaining = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
 
@@ -126,8 +148,9 @@ func (m *MemoryStorage) progressLocked(r *groupRecord, refresh *instanceRefresh)
 
 	// An instance is done once its replacement is ready.
 	done := min(m.replacements(r, refresh), max(refresh.Total-remaining, 0))
+	refresh.PercentageComplete = max(refresh.PercentageComplete, done*percent/refresh.Total)
 
-	return done * percent / refresh.Total, remaining
+	return refresh.PercentageComplete, remaining
 }
 
 // replacementBounds returns how many instances a refresh may have out of
@@ -175,6 +198,12 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 		return true
 	case m.completeRefreshLocked(r, refresh):
 		return true
+	}
+
+	// Record the progress reached before the group changes under it.
+	m.progressLocked(r, refresh)
+
+	switch {
 	case r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&(launchForCapacity|launchForRefresh) != 0:
 		return false
 	default:
@@ -291,8 +320,9 @@ func (m *MemoryStorage) terminateOutdatedLocked(r *groupRecord, refresh *instanc
 	}
 
 	m.beginTerminationLocked(r, victim, m.becausef("an instance was taken out of service for an instance refresh"))
-	// A replacement launched ahead takes the place of the victim.
-	countAhead(r)
+	// A replacement launched ahead takes the place of the victim, or else one
+	// is owed.
+	victim.Owed = !countAhead(r)
 
 	return true
 }
