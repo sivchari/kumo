@@ -234,7 +234,8 @@ func (s *MemoryStorage) DescribeDirectories(_ context.Context, directoryIDs []st
 		}
 	}
 
-	end := min(start+limit, len(directories))
+	// Adding an unbounded limit to start would overflow.
+	end := start + min(limit, len(directories)-start)
 	result := directories[start:end]
 	newNextToken := ""
 
@@ -345,7 +346,8 @@ func (s *MemoryStorage) DescribeSnapshots(_ context.Context, directoryID string,
 		}
 	}
 
-	end := min(start+limit, len(snapshots))
+	// Adding an unbounded limit to start would overflow.
+	end := start + min(limit, len(snapshots)-start)
 	result := snapshots[start:end]
 	newNextToken := ""
 

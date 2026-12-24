@@ -3,6 +3,7 @@ package ds
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -55,6 +56,10 @@ func (s *Service) DescribeDirectories(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeDSError(w, ErrClientException, "Invalid request body", http.StatusBadRequest)
 
+		return
+	}
+
+	if !validLimit(w, req.Limit) {
 		return
 	}
 
@@ -170,6 +175,10 @@ func (s *Service) DescribeSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validLimit(w, req.Limit) {
+		return
+	}
+
 	snapshots, nextToken, err := s.storage.DescribeSnapshots(r.Context(), req.DirectoryID, req.SnapshotIDs, req.Limit, req.NextToken)
 	if err != nil {
 		handleError(w, err)
@@ -247,6 +256,20 @@ func handleError(w http.ResponseWriter, err error) {
 	}
 
 	writeDSError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+}
+
+// validLimit refuses a negative Limit and reports whether the limit is usable.
+// The API documents no maximum, and 0 selects the default.
+func validLimit(w http.ResponseWriter, limit int) bool {
+	if limit >= 0 {
+		return true
+	}
+
+	writeDSError(w, ErrInvalidParameter, fmt.Sprintf(
+		"1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+			"Member must have value greater than or equal to 0", limit), http.StatusBadRequest)
+
+	return false
 }
 
 // writeJSONResponse writes a JSON response with status 200 OK.

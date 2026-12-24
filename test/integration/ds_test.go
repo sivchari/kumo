@@ -20,6 +20,19 @@ func newDSClient(t *testing.T) *directoryservice.Client {
 	})
 }
 
+func TestDS_PageSize(t *testing.T) {
+	client := newDSClient(t)
+	ctx := t.Context()
+
+	_, directoriesErr := client.DescribeDirectories(ctx, &directoryservice.DescribeDirectoriesInput{Limit: aws.Int32(-1)})
+	_, snapshotsErr := client.DescribeSnapshots(ctx, &directoryservice.DescribeSnapshotsInput{Limit: aws.Int32(-1)})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"negativeDescribeDirectories": pageSizeRefusalOf(t, directoriesErr),
+		"negativeDescribeSnapshots":   pageSizeRefusalOf(t, snapshotsErr),
+	})
+}
+
 func TestDS_CreateAndDeleteDirectory(t *testing.T) {
 	client := newDSClient(t)
 	ctx := t.Context()
