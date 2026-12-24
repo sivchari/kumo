@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -117,8 +118,17 @@ func (d *httpDeliverer) drain(key string) {
 
 		d.mu.Unlock()
 
-		d.send(req)
+		d.sendRecovered(req)
 	}
+}
+
+// sendRecovered sends req. A panic loses this message only: were it to end the
+// worker, the key would stay in queues and nothing behind it would be sent.
+func (d *httpDeliverer) sendRecovered(req httpRequest) {
+	defer panics.Recover("sns: delivery to http endpoint panicked",
+		"endpoint", req.url, "messageType", req.header.Get(headerMessageType))
+
+	d.send(req)
 }
 
 // send POSTs req, retrying 5xx and 429 responses and connection failures. Any
