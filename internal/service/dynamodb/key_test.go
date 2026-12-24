@@ -197,6 +197,116 @@ func TestMemoryStorage_LoadsBinaryKeysOfEarlierVersion(t *testing.T) {
 	}
 }
 
+func TestCanonicalNumber(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ in, want string }{
+		{"1", "1"},
+		{"1.0", "1"},
+		{"+1", "1"},
+		{"007.250", "7.25"},
+		{"-0.50", "-0.5"},
+		{"-0.0", "0"},
+		{"0e999", "0"},
+		{".5", "0.5"},
+		{"5.", "5"},
+		{"1E+3", "1000"},
+		{"15e-4", "0.0015"},
+		{"1.2345678901234567890123456789012345678", "1.2345678901234567890123456789012345678"},
+		{"12345678901234567890123456789012345678e2", "1234567890123456789012345678901234567800"},
+		// Not numbers DynamoDB can store, so left as they are.
+		{"", ""},
+		{"1.0.0", "1.0.0"},
+		{"1e126", "1e126"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			t.Parallel()
+
+			if got := canonicalNumber(tt.in); got != tt.want {
+				t.Errorf("canonicalNumber(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAttributeValueUnmarshal_CanonicalNumbers(t *testing.T) {
+	t.Parallel()
+
+	var av AttributeValue
+	if err := json.Unmarshal([]byte(`{"M":{"a":{"N":"1.0"},"b":{"L":[{"NS":["2.50","03"]}]}}}`), &av); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+
+	got, err := json.Marshal(av)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+
+	if want := `{"M":{"a":{"N":"1"},"b":{"L":[{"NS":["2.5","3"]}]}}}`; string(got) != want {
+		t.Errorf("value = %s, want %s", got, want)
+	}
+}
+
+func TestMemoryStorage_NumberKeysCompareByValue(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage("http://localhost:4566")
+
+	t.Cleanup(func() { _ = s.Close() })
+	newKeyTable(t, s, "N", "")
+
+	putKeyItem(t, s, Item{testKeyHash: {N: new("1")}, testKeyMarker: {S: new("first")}})
+	putKeyItem(t, s, Item{testKeyHash: {N: new("1.0")}, testKeyMarker: {S: new("second")}})
+
+	if got := markerOf(t, s, testKeyTable, Item{testKeyHash: {N: new("10e-1")}}); got != "second" {
+		t.Errorf("item 10e-1 = %q, want second", got)
+	}
+
+	if got := len(s.Tables[testKeyTable].Items); got != 1 {
+		t.Errorf("table holds %d items, want 1", got)
+	}
+}
+
+func TestMemoryStorage_LoadsNumberKeysThatNowCollide(t *testing.T) {
+	t.Parallel()
+
+	item := func(n, marker string) Item {
+		return Item{testKeyHash: {N: &n}, testKeyMarker: {S: &marker}}
+	}
+
+	// Earlier versions kept every spelling of a number as an item of its own.
+	dir := writeSnapshotOfItems(t, "N", map[string]Item{
+		"N:1":    item("1", "one"),
+		"N:1.0":  item("1.0", "one point zero"),
+		"N:2.0":  item("2.0", "two point zero"),
+		"N:2":    item("2", "two"),
+		"N:3.00": item("3.00", "three point zero zero"),
+		"N:3.0":  item("3.0", "three point zero"),
+		"N:4.0":  item("4.0", "four"),
+	})
+
+	s := NewMemoryStorage("http://localhost:4566", WithDataDir(dir))
+
+	t.Cleanup(func() { _ = s.Close() })
+
+	// The canonical spelling wins, otherwise the first saved name.
+	for n, want := range map[string]string{"1": "one", "2": "two", "3": "three point zero", "4": "four"} {
+		if got := markerOf(t, s, testKeyTable, Item{testKeyHash: {N: &n}}); got != want {
+			t.Errorf("item %s = %q, want %q", n, got, want)
+		}
+	}
+
+	if got := len(s.Tables[testKeyTable].Items); got != 4 {
+		t.Errorf("table holds %d items, want 4", got)
+	}
+
+	if got := s.Backups["backup"].Source.ItemCount; got != 4 {
+		t.Errorf("backup ItemCount = %d, want 4", got)
+	}
+}
+
 func TestValidateImportedItem_InvalidUTF8Key(t *testing.T) {
 	t.Parallel()
 
