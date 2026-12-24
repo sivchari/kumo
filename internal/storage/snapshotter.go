@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"sync"
@@ -34,6 +35,8 @@ type snapshotEntry struct {
 	dirty   bool
 	// unreadable says that the last Load of the file failed.
 	unreadable bool
+	// flushErr is the message of the last scheduled write, empty if it succeeded.
+	flushErr string
 }
 
 //nolint:gocheckglobals // a single process-wide debouncer coalesces all services' snapshots.
@@ -200,6 +203,36 @@ func checkReadable(key snapKey) error {
 	return nil
 }
 
+// settleFlush records the outcome of a scheduled write. A failed one is retried
+// on the next tick, and logged only when it differs from the one before, so that
+// a lasting failure is reported once.
+func settleFlush(key snapKey, err error) {
+	snapMu.Lock()
+
+	e := snapEntries[key]
+	if e == nil || e.unreadable {
+		snapMu.Unlock()
+
+		return
+	}
+
+	message := ""
+	if err != nil {
+		message = err.Error()
+		e.dirty = true
+	}
+
+	report := message != "" && message != e.flushErr
+	e.flushErr = message
+
+	snapMu.Unlock()
+
+	if report {
+		slog.Warn("failed to save snapshot, retrying",
+			"service", key.name, "path", snapshotPath(key.dataDir, key.name), "error", err)
+	}
+}
+
 func flushInterval() time.Duration {
 	ms := defaultFlushIntervalMS
 
@@ -261,12 +294,5 @@ func FlushSnapshots() {
 func flushOrRetry(key snapKey, marshal Marshaler) {
 	defer panics.Recover("storage: snapshot panicked", "service", key.name, "dataDir", key.dataDir)
 
-	if err := flush(key, marshal); err != nil {
-		snapMu.Lock()
-		defer snapMu.Unlock()
-
-		if e := snapEntries[key]; e != nil && !e.unreadable {
-			e.dirty = true
-		}
-	}
+	settleFlush(key, flush(key, marshal))
 }
