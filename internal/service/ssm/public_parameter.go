@@ -47,14 +47,17 @@ func (s *MemoryStorage) publicParameter(name string) (*Parameter, bool) {
 	}, true
 }
 
-// parameterLocked returns the parameter of the name: the public one if AWS
-// publishes it, else the account's own.
+// parameterLocked returns the parameter of the name: the stored one if there is
+// one, else the public one.
+//
+// AWS refuses to store a name that starts with "aws" or "ssm", so there nothing
+// can take the place of a public parameter. kumo accepts such names, so that
+// init scripts and data directories can provide the public parameters it does
+// not have and override the ones it does.
 func (s *MemoryStorage) parameterLocked(name string) (*Parameter, bool) {
-	if p, ok := s.publicParameter(name); ok {
+	if p, ok := s.Parameters[name]; ok {
 		return p, true
 	}
 
-	p, ok := s.Parameters[name]
-
-	return p, ok
+	return s.publicParameter(name)
 }
