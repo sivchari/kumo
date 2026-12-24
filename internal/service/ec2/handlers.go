@@ -311,14 +311,21 @@ func (s *Service) CreateKeyPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeEC2XMLResponse(w, XMLCreateKeyPairResponse{
+	resp := XMLCreateKeyPairResponse{
 		Xmlns:          ec2XMLNS,
 		RequestID:      uuid.New().String(),
 		KeyName:        kp.KeyName,
 		KeyFingerprint: kp.KeyFingerprint,
 		KeyMaterial:    kp.KeyMaterial,
 		KeyPairID:      kp.KeyPairID,
-	})
+	}
+
+	if tags := applyTagsOnCreate(r, s.storage, kp.KeyPairID, resourceTypeKeyPair); len(tags) > 0 {
+		set := convertToXMLTagSet(tags)
+		resp.TagSet = &set
+	}
+
+	writeEC2XMLResponse(w, resp)
 }
 
 // DeleteKeyPair handles the DeleteKeyPair action.
@@ -437,9 +444,7 @@ func (s *Service) CreateVpc(w http.ResponseWriter, r *http.Request) {
 // just-created resource via the storage tag API and returns the tags it
 // applied. The Storage.Create* methods return a copy of the resource, so the
 // caller merges the returned tags into that copy to report them in its
-// response. resourceType matches the AWS TagSpecifications.ResourceType
-// values: "vpc", "subnet", "internet-gateway", "route-table",
-// "security-group".
+// response. resourceType is an AWS TagSpecifications.ResourceType value.
 func applyTagsOnCreate(r *http.Request, storage Storage, resourceID, resourceType string) []Tag {
 	if err := r.ParseForm(); err != nil {
 		return nil
@@ -832,6 +837,8 @@ func (s *Service) CreateNatGateway(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	natgw.Tags = mergeTags(natgw.Tags, applyTagsOnCreate(r, s.storage, natgw.NatGatewayID, resourceTypeNatGateway))
 
 	writeEC2XMLResponse(w, XMLCreateNatGatewayResponse{
 		Xmlns:      ec2XMLNS,

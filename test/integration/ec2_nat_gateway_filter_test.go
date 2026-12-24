@@ -13,13 +13,13 @@ import (
 	"github.com/sivchari/golden"
 )
 
-// createNatGateway creates a private NAT gateway of the run in the subnet. The
-// tags are set afterwards, as CreateNatGateway keeps none.
+// createNatGateway creates a private NAT gateway of the run in the subnet.
 func (d *describeRun) createNatGateway(t *testing.T, alias, env, subnetID string) string {
 	t.Helper()
 
 	out, err := d.client.CreateNatGateway(t.Context(), &ec2.CreateNatGatewayInput{
 		SubnetId: aws.String(subnetID), ConnectivityType: types.ConnectivityTypePrivate,
+		TagSpecifications: d.tags(types.ResourceTypeNatgateway, alias, env),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -30,13 +30,6 @@ func (d *describeRun) createNatGateway(t *testing.T, alias, env, subnetID string
 	t.Cleanup(func() {
 		_, _ = d.client.DeleteNatGateway(context.Background(), &ec2.DeleteNatGatewayInput{NatGatewayId: aws.String(id)})
 	})
-
-	if _, err := d.client.CreateTags(t.Context(), &ec2.CreateTagsInput{
-		Resources: []string{id},
-		Tags:      d.tags(types.ResourceTypeNatgateway, alias, env)[0].Tags,
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	return id
 }

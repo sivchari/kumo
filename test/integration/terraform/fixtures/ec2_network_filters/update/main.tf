@@ -68,6 +68,10 @@ resource "aws_internet_gateway" "other" {
 resource "aws_nat_gateway" "demo" {
   connectivity_type = "private"
   subnet_id         = aws_subnet.a.id
+
+  tags = {
+    Name = "tf-ec2_network_filters-demo"
+  }
 }
 
 resource "aws_security_group" "web" {

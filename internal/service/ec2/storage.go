@@ -1784,6 +1784,12 @@ func (m *MemoryStorage) laterTagSourcesLocked(out map[string]func() []Tag) {
 	}
 }
 
+// Resource types that both TagSpecifications and tag descriptions name.
+const (
+	resourceTypeKeyPair    = "key-pair"
+	resourceTypeNatGateway = "natgateway"
+)
+
 // resourceTypePrefixes maps EC2 resource ID prefixes to their resource-type
 // strings. Order does not matter; longer-prefix matches are not required since
 // EC2 prefixes do not collide.
@@ -1792,11 +1798,11 @@ var resourceTypePrefixes = map[string]string{
 	"subnet-": "subnet",
 	"igw-":    "internet-gateway",
 	"rtb-":    "route-table",
-	"nat-":    "natgateway",
+	"nat-":    resourceTypeNatGateway,
 	"i-":      "instance",
 	"sg-":     "security-group",
 	"sgr-":    resourceTypeSecurityGroupRule,
-	"key-":    "key-pair",
+	"key-":    resourceTypeKeyPair,
 
 	allocationIDPrefix:       "elastic-ip",
 	networkInterfaceIDPrefix: "network-interface",

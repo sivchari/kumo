@@ -633,6 +633,8 @@ type XMLCreateKeyPairResponse struct {
 	KeyFingerprint string   `xml:"keyFingerprint"`
 	KeyMaterial    string   `xml:"keyMaterial"`
 	KeyPairID      string   `xml:"keyPairId"`
+	// TagSet is omitted while the key pair has no tags.
+	TagSet *XMLTagSet `xml:"tagSet,omitempty"`
 }
 
 // XMLDeleteKeyPairResponse is the XML response for DeleteKeyPair.
