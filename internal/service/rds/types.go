@@ -4,9 +4,13 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // DBInstance represents an RDS database instance.
+//
+// DBClusterIdentifier is empty for an instance outside a cluster, which also has
+// no PromotionTier unless it was given one.
 type DBInstance struct {
 	DBInstanceIdentifier       string
 	DBInstanceClass            string
@@ -33,6 +37,11 @@ type DBInstance struct {
 	StorageEncrypted           bool
 	DeletionProtection         bool
 	Tags                       []Tag
+	DBClusterIdentifier        string
+	DbiResourceID              string
+	AutoMinorVersionUpgrade    *bool
+	PromotionTier              *int32
+	CopyTagsToSnapshot         bool
 }
 
 // DBCluster represents an RDS database cluster.
@@ -57,6 +66,8 @@ type DBCluster struct {
 	StorageEncrypted    bool
 	DeletionProtection  bool
 	Tags                []Tag
+	EngineMode          string
+	CopyTagsToSnapshot  bool
 }
 
 // DBSnapshot represents an RDS database snapshot.
@@ -148,11 +159,7 @@ type DBParameterGroupStatus struct {
 }
 
 // DBClusterMember represents a member of a DB cluster.
-type DBClusterMember struct {
-	DBInstanceIdentifier          string `json:"DBInstanceIdentifier,omitempty"`
-	IsClusterWriter               bool   `json:"IsClusterWriter,omitempty"`
-	DBClusterParameterGroupStatus string `json:"DBClusterParameterGroupStatus,omitempty"`
-}
+type DBClusterMember = rdsapi.ClusterMember
 
 // Tag represents a resource tag.
 type Tag struct {
@@ -185,6 +192,10 @@ type CreateDBInstanceInput struct {
 	StorageEncrypted           bool     `json:"StorageEncrypted,omitempty"`
 	DeletionProtection         bool     `json:"DeletionProtection,omitempty"`
 	Tags                       []Tag    `json:"Tags,omitempty"`
+	DBClusterIdentifier        string   `json:"DBClusterIdentifier,omitempty"`
+	AutoMinorVersionUpgrade    *bool    `json:"AutoMinorVersionUpgrade,omitempty"`
+	PromotionTier              *int32   `json:"PromotionTier,omitempty"`
+	CopyTagsToSnapshot         bool     `json:"CopyTagsToSnapshot,omitempty"`
 }
 
 // CreateDBInstanceOutput represents the output for CreateDBInstance.
@@ -237,6 +248,9 @@ type ModifyDBInstanceInput struct {
 	VpcSecurityGroupIDs        []string `json:"VpcSecurityGroupIDs,omitempty"`
 	DBSubnetGroupName          string   `json:"DBSubnetGroupName,omitempty"`
 	DBParameterGroupName       string   `json:"DBParameterGroupName,omitempty"`
+	AutoMinorVersionUpgrade    *bool    `json:"AutoMinorVersionUpgrade,omitempty"`
+	PromotionTier              *int32   `json:"PromotionTier,omitempty"`
+	CopyTagsToSnapshot         *bool    `json:"CopyTagsToSnapshot,omitempty"`
 }
 
 // ModifyDBInstanceOutput represents the output for ModifyDBInstance.
@@ -281,6 +295,8 @@ type CreateDBClusterInput struct {
 	StorageEncrypted    bool     `json:"StorageEncrypted,omitempty"`
 	DeletionProtection  bool     `json:"DeletionProtection,omitempty"`
 	Tags                []Tag    `json:"Tags,omitempty"`
+	EngineMode          string   `json:"EngineMode,omitempty"`
+	CopyTagsToSnapshot  bool     `json:"CopyTagsToSnapshot,omitempty"`
 }
 
 // CreateDBClusterOutput represents the output for CreateDBCluster.
@@ -293,6 +309,7 @@ type DeleteDBClusterInput struct {
 	DBClusterIdentifier       string `json:"DBClusterIdentifier"`
 	SkipFinalSnapshot         bool   `json:"SkipFinalSnapshot,omitempty"`
 	FinalDBSnapshotIdentifier string `json:"FinalDBSnapshotIdentifier,omitempty"`
+	DeleteDBInstances         bool   `json:"DeleteDBInstances,omitempty"`
 }
 
 // DeleteDBClusterOutput represents the output for DeleteDBCluster.
@@ -323,6 +340,7 @@ type ModifyDBClusterInput struct {
 	DeletionProtection     *bool    `json:"DeletionProtection,omitempty"`
 	VpcSecurityGroupIDs    []string `json:"VpcSecurityGroupIDs,omitempty"`
 	ApplyImmediately       bool     `json:"ApplyImmediately,omitempty"`
+	CopyTagsToSnapshot     *bool    `json:"CopyTagsToSnapshot,omitempty"`
 }
 
 // CreateDBSubnetGroupInput represents the input for CreateDBSubnetGroup.
@@ -489,6 +507,9 @@ const (
 	DBClusterStatusCreating  = "creating"
 	DBClusterStatusDeleting  = "deleting"
 )
+
+// engineModeProvisioned is the engine mode of a DB cluster created without one.
+const engineModeProvisioned = "provisioned"
 
 // DB subnet group constants.
 const (

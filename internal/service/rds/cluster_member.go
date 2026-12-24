@@ -1,0 +1,158 @@
+package rds
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
+)
+
+// dbiResourceIDLength is how many characters follow "db-" in a DbiResourceId.
+const dbiResourceIDLength = 26
+
+// DeleteDBClusterAndInstances deletes an Aurora DB cluster along with its DB
+// instances.
+func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifier string) (*DBCluster, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cluster, err := m.deletableClusterLocked(identifier)
+	if err != nil {
+		return nil, err
+	}
+
+	if !strings.HasPrefix(cluster.Engine, auroraEnginePrefix) {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "DeleteDBInstances is only valid for Aurora DB clusters.",
+		}
+	}
+
+	// The response reads the instances, so they go after it is made.
+	deleted := m.removeClusterLocked(cluster)
+	for _, member := range deleted.DBClusterMembers {
+		delete(m.Instances, member.DBInstanceIdentifier)
+	}
+
+	return deleted, nil
+}
+
+// deletableClusterLocked returns the DB cluster identifier names if it is not
+// protected from deletion. The caller must hold m.mu.
+func (m *MemoryStorage) deletableClusterLocked(identifier string) (*DBCluster, error) {
+	cluster, exists := m.Clusters[identifier]
+	if !exists {
+		return nil, clusterNotFoundError(identifier)
+	}
+
+	if cluster.DeletionProtection {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected Cluster, please disable deletion protection and try again.",
+		}
+	}
+
+	return cluster, nil
+}
+
+// removeClusterLocked deletes cluster and returns what it was. The caller must
+// hold m.mu.
+func (m *MemoryStorage) removeClusterLocked(cluster *DBCluster) *DBCluster {
+	cluster.Status = DBClusterStatusDeleting
+
+	delete(m.Clusters, cluster.DBClusterIdentifier)
+
+	m.saveLocked()
+
+	return m.clusterViewLocked(cluster)
+}
+
+// joinClusterLocked adds instance to cluster, giving it the promotion tier AWS
+// defaults to if it has none. The caller must hold m.mu.
+func joinClusterLocked(cluster *DBCluster, instance *DBInstance) {
+	cluster.DBClusterMembers = rdsapi.AddMember(cluster.DBClusterMembers, instance.DBInstanceIdentifier)
+	instance.PromotionTier = cmp.Or(instance.PromotionTier, new(int32(1)))
+}
+
+// leaveClusterLocked removes instance from the members of its cluster, if it has
+// one. The caller must hold m.mu.
+func (m *MemoryStorage) leaveClusterLocked(instance *DBInstance) {
+	cluster, exists := m.Clusters[instance.DBClusterIdentifier]
+	if !exists {
+		return
+	}
+
+	cluster.DBClusterMembers = rdsapi.RemoveMember(cluster.DBClusterMembers, instance.DBInstanceIdentifier, m.promotionTierLocked)
+}
+
+func (m *MemoryStorage) promotionTierLocked(identifier string) *int32 {
+	if instance, exists := m.Instances[identifier]; exists {
+		return instance.PromotionTier
+	}
+
+	return nil
+}
+
+// inheritClusterSettingsLocked sets on view what an instance takes from its
+// cluster, which AWS does not let it set for itself. The caller must hold m.mu.
+func (m *MemoryStorage) inheritClusterSettingsLocked(view *DBInstance) {
+	cluster, exists := m.Clusters[view.DBClusterIdentifier]
+	if !exists {
+		return
+	}
+
+	view.EngineVersion = cmp.Or(cluster.EngineVersion, view.EngineVersion)
+	view.MasterUsername = cmp.Or(cluster.MasterUsername, view.MasterUsername)
+	view.DBName = cmp.Or(cluster.DatabaseName, view.DBName)
+	view.DBSubnetGroupName = cmp.Or(cluster.DBSubnetGroupName, view.DBSubnetGroupName)
+	view.StorageEncrypted = cluster.StorageEncrypted
+
+	if len(cluster.VpcSecurityGroups) > 0 {
+		view.VpcSecurityGroups = slices.Clone(cluster.VpcSecurityGroups)
+	}
+
+	if view.Endpoint != nil {
+		view.Endpoint = &Endpoint{Address: view.Endpoint.Address, Port: cluster.Port}
+	}
+}
+
+// clusterViewLocked returns a copy of cluster with the promotion tiers of its
+// members, so callers never see the stored cluster. The caller must hold m.mu.
+func (m *MemoryStorage) clusterViewLocked(cluster *DBCluster) *DBCluster {
+	view := cloneCluster(cluster)
+
+	for i := range view.DBClusterMembers {
+		view.DBClusterMembers[i].PromotionTier = m.promotionTierLocked(view.DBClusterMembers[i].DBInstanceIdentifier)
+	}
+
+	return view
+}
+
+// upgradeSavedLocked fills in what data saved by earlier versions does not have.
+// The caller must hold m.mu.
+func (m *MemoryStorage) upgradeSavedLocked() {
+	for _, instance := range m.Instances {
+		instance.DbiResourceID = cmp.Or(instance.DbiResourceID, newDbiResourceID())
+		instance.AutoMinorVersionUpgrade = cmp.Or(instance.AutoMinorVersionUpgrade, new(true))
+	}
+
+	for _, cluster := range m.Clusters {
+		cluster.EngineMode = cmp.Or(cluster.EngineMode, engineModeProvisioned)
+	}
+}
+
+func newDbiResourceID() string {
+	return "db-" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))[:dbiResourceIDLength]
+}
+
+func clusterNotFoundError(identifier string) error {
+	return &Error{
+		Code:    errDBClusterNotFound,
+		Message: fmt.Sprintf("DB cluster not found: %s", identifier),
+	}
+}

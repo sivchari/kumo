@@ -2,6 +2,7 @@
 package rds
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -41,6 +42,7 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"DeleteDBCluster":           s.DeleteDBCluster,
 		"DescribeDBClusters":        s.DescribeDBClusters,
 		"ModifyDBCluster":           s.ModifyDBCluster,
+		"DescribeGlobalClusters":    s.DescribeGlobalClusters,
 		"CreateDBSnapshot":          s.CreateDBSnapshot,
 		"DeleteDBSnapshot":          s.DeleteDBSnapshot,
 		"CreateDBSubnetGroup":       s.CreateDBSubnetGroup,
@@ -88,6 +90,12 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
+
+	if err := checkPromotionTier(req.PromotionTier); err != nil {
+		handleError(w, err)
+
+		return
+	}
 
 	instance, err := s.storage.CreateDBInstance(r.Context(), &req)
 	if err != nil {
@@ -178,7 +186,8 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
-	if err := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier)
+	if err := cmp.Or(identifierErr, checkPromotionTier(req.PromotionTier)); err != nil {
 		handleError(w, err)
 
 		return
@@ -308,7 +317,17 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cluster, err := s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot)
+	var (
+		cluster *DBCluster
+		err     error
+	)
+
+	if req.DeleteDBInstances {
+		cluster, err = s.storage.DeleteDBClusterAndInstances(r.Context(), req.DBClusterIdentifier)
+	} else {
+		cluster, err = s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot)
+	}
+
 	if err != nil {
 		handleError(w, err)
 
@@ -385,6 +404,18 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DescribeGlobalClusters handles the DescribeGlobalClusters action.
+func (s *Service) DescribeGlobalClusters(w http.ResponseWriter, r *http.Request) {
+	response, err := rdsapi.DescribeGlobalClusters(r, rdsXMLNS)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, response)
+}
+
 // CreateDBSnapshot handles the CreateDBSnapshot action.
 func (s *Service) CreateDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBSnapshotInput
@@ -450,6 +481,16 @@ func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions.
+
+// checkPromotionTier returns an InvalidParameterValue error if tier is set to
+// one outside the range AWS accepts.
+func checkPromotionTier(tier *int32) error {
+	if err := (&rdsapi.InstanceSettings{PromotionTier: tier}).Check(); err != nil {
+		return fmt.Errorf("failed to check the promotion tier: %w", err)
+	}
+
+	return nil
+}
 
 // readQueryRequest decodes the body of a Query protocol request into v.
 func readQueryRequest(r *http.Request, v any) error {
@@ -517,7 +558,7 @@ func handleError(w http.ResponseWriter, err error) {
 func statusForCode(code string) int {
 	switch code {
 	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBSubnetGroupNotFound,
-		errDBParameterGroupNotFound:
+		errDBParameterGroupNotFound, rdsapi.CodeGlobalClusterNotFound:
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest
@@ -573,6 +614,11 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		DBSubnetGroup:              dbSubnetGroup,
 		DBParameterGroups:          convertToXMLDBParameterGroupStatuses(inst.DBParameterGroups),
 		TagList:                    convertToXMLTagList(inst.Tags),
+		DBClusterIdentifier:        inst.DBClusterIdentifier,
+		DbiResourceID:              inst.DbiResourceID,
+		AutoMinorVersionUpgrade:    inst.AutoMinorVersionUpgrade,
+		PromotionTier:              inst.PromotionTier,
+		CopyTagsToSnapshot:         inst.CopyTagsToSnapshot,
 	}
 }
 
@@ -594,8 +640,10 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 	members := make([]XMLDBClusterMember, 0, len(cluster.DBClusterMembers))
 	for _, m := range cluster.DBClusterMembers {
 		members = append(members, XMLDBClusterMember{
-			DBInstanceIdentifier: m.DBInstanceIdentifier,
-			IsClusterWriter:      m.IsClusterWriter,
+			DBInstanceIdentifier:          m.DBInstanceIdentifier,
+			IsClusterWriter:               m.IsClusterWriter,
+			DBClusterParameterGroupStatus: m.DBClusterParameterGroupStatus,
+			PromotionTier:                 m.PromotionTier,
 		})
 	}
 
@@ -620,6 +668,8 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		DeletionProtection:  cluster.DeletionProtection,
 		DBSubnetGroup:       cluster.DBSubnetGroupName,
 		TagList:             convertToXMLTagList(cluster.Tags),
+		EngineMode:          cluster.EngineMode,
+		CopyTagsToSnapshot:  cluster.CopyTagsToSnapshot,
 	}
 }
 
@@ -767,6 +817,11 @@ type XMLDBInstance struct {
 	DBSubnetGroup              *XMLDBSubnetGroup            `xml:"DBSubnetGroup,omitempty"`
 	DBParameterGroups          *XMLDBParameterGroupStatuses `xml:"DBParameterGroups,omitempty"`
 	TagList                    XMLTagList                   `xml:"TagList"`
+	DBClusterIdentifier        string                       `xml:"DBClusterIdentifier,omitempty"`
+	DbiResourceID              string                       `xml:"DbiResourceId"`
+	AutoMinorVersionUpgrade    *bool                        `xml:"AutoMinorVersionUpgrade,omitempty"`
+	PromotionTier              *int32                       `xml:"PromotionTier,omitempty"`
+	CopyTagsToSnapshot         bool                         `xml:"CopyTagsToSnapshot"`
 }
 
 // XMLDBInstances is a list of XML DB instances.
@@ -814,6 +869,8 @@ type XMLDBCluster struct {
 	DeletionProtection  bool                 `xml:"DeletionProtection"`
 	DBSubnetGroup       string               `xml:"DBSubnetGroup,omitempty"`
 	TagList             XMLTagList           `xml:"TagList"`
+	EngineMode          string               `xml:"EngineMode"`
+	CopyTagsToSnapshot  bool                 `xml:"CopyTagsToSnapshot"`
 }
 
 // XMLDBClusters is a list of XML DB clusters.
@@ -833,8 +890,10 @@ type XMLDBClusterMembers struct {
 
 // XMLDBClusterMember is the XML representation of a DB cluster member.
 type XMLDBClusterMember struct {
-	DBInstanceIdentifier string `xml:"DBInstanceIdentifier"`
-	IsClusterWriter      bool   `xml:"IsClusterWriter"`
+	DBInstanceIdentifier          string `xml:"DBInstanceIdentifier"`
+	IsClusterWriter               bool   `xml:"IsClusterWriter"`
+	DBClusterParameterGroupStatus string `xml:"DBClusterParameterGroupStatus,omitempty"`
+	PromotionTier                 *int32 `xml:"PromotionTier,omitempty"`
 }
 
 // XMLDBSnapshot is the XML representation of a DB snapshot.

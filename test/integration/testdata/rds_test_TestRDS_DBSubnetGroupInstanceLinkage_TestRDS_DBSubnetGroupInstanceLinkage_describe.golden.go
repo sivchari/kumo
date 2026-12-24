@@ -10,7 +10,7 @@
       "AdditionalStorageVolumes": null,
       "AllocatedStorage": 20,
       "AssociatedRoles": null,
-      "AutoMinorVersionUpgrade": null,
+      "AutoMinorVersionUpgrade": true,
       "AutomaticRestartTime": null,
       "AutomationMode": "",
       "AvailabilityZone": "us-east-1a",
@@ -20,7 +20,7 @@
       "CACertificateIdentifier": null,
       "CertificateDetails": null,
       "CharacterSetName": null,
-      "CopyTagsToSnapshot": null,
+      "CopyTagsToSnapshot": false,
       "CustomIamInstanceProfile": null,
       "CustomerOwnedIpEnabled": null,
       "DBClusterIdentifier": null,
@@ -42,7 +42,7 @@
             "SubnetAvailabilityZone": {
               "Name": "us-east-1a"
             },
-            "SubnetIdentifier": "subnet-e70487ae-c913-448",
+            "SubnetIdentifier": "subnet-00a0a34d-5df6-49d",
             "SubnetOutpost": null,
             "SubnetStatus": "Active"
           },
@@ -50,7 +50,7 @@
             "SubnetAvailabilityZone": {
               "Name": "us-east-1b"
             },
-            "SubnetIdentifier": "subnet-1a788b54-4a0b-4f8",
+            "SubnetIdentifier": "subnet-e04c4cfd-1974-4b7",
             "SubnetOutpost": null,
             "SubnetStatus": "Active"
           }
@@ -58,18 +58,18 @@
         "SupportedNetworkTypes": [
           "IPV4"
         ],
-        "VpcId": "vpc-596eea6a-d5db-46d"
+        "VpcId": "vpc-b2d1914a-28e2-402"
       },
       "DBSystemId": null,
       "DatabaseInsightsMode": "",
       "DbInstancePort": null,
-      "DbiResourceId": null,
+      "DbiResourceId": "db-8ACC252112C4447090A07884B8",
       "DedicatedLogVolume": null,
       "DeletionProtection": false,
       "DomainMemberships": null,
       "EnabledCloudwatchLogsExports": null,
       "Endpoint": {
-        "Address": "test-subnet-group-linkage-instance.cf4846cb.us-east-1.rds.amazonaws.com",
+        "Address": "test-subnet-group-linkage-instance.82b3bec6.us-east-1.rds.amazonaws.com",
         "HostedZoneId": null,
         "Port": 3306
       },
@@ -78,7 +78,7 @@
       "EngineVersion": null,
       "EnhancedMonitoringResourceArn": null,
       "IAMDatabaseAuthenticationEnabled": null,
-      "InstanceCreateTime": "2026-12-18T17:12:06.847Z",
+      "InstanceCreateTime": "2026-12-24T22:08:14.918Z",
       "Iops": null,
       "IsStorageConfigUpgradeAvailable": null,
       "KmsKeyId": null,
