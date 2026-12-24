@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -548,4 +549,59 @@ func TestSSM_ListTagsForResource(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_remove", listAfterRemove)
+}
+
+func TestSSM_PageSize(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	const path = "/page-size/"
+
+	// One more parameter than the largest page.
+	for i := range 51 {
+		name := aws.String(fmt.Sprintf("%sp%02d", path, i))
+
+		if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name:      name,
+			Value:     aws.String("v"),
+			Type:      types.ParameterTypeString,
+			Overwrite: aws.Bool(true),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{Name: name})
+		})
+	}
+
+	_, describeErr := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{MaxResults: aws.Int32(-1)})
+	_, byPathErr := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
+		Path:       aws.String(path),
+		MaxResults: aws.Int32(-1),
+	})
+
+	described, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
+		MaxResults: aws.Int32(100),
+		ParameterFilters: []types.ParameterStringFilter{
+			{Key: aws.String("Name"), Option: aws.String("BeginsWith"), Values: []string{path}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byPath, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
+		Path:       aws.String(path),
+		MaxResults: aws.Int32(100),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"negativeDescribeParameters":  pageSizeRefusalOf(t, describeErr),
+		"negativeGetParametersByPath": pageSizeRefusalOf(t, byPathErr),
+		"cappedDescribeParameters":    []any{len(described.Parameters), aws.ToString(described.NextToken)},
+		"cappedGetParametersByPath":   []any{len(byPath.Parameters), aws.ToString(byPath.NextToken)},
+	})
 }
