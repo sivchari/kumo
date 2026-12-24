@@ -45,10 +45,13 @@ resource "aws_eip" "nat" {
   }
 }
 
-# Untagged, as kumo keeps no tags given to CreateNatGateway.
 resource "aws_nat_gateway" "demo" {
   allocation_id = aws_eip.nat.id
   subnet_id     = aws_subnet.public.id
+
+  tags = {
+    Name = "tf-ec2_vpc_network-demo"
+  }
 
   depends_on = [aws_internet_gateway.demo]
 }
