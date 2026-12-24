@@ -137,7 +137,10 @@ func (m *MemoryStorage) clusterViewLocked(cluster *DBCluster) *DBCluster {
 // The caller must hold m.mu.
 func (m *MemoryStorage) upgradeSavedLocked() {
 	for _, instance := range m.Instances {
-		instance.DbiResourceID = cmp.Or(instance.DbiResourceID, newDbiResourceID())
+		// Derived from the ARN, since loading does not save: it has to read
+		// the same after another restart.
+		derived := uuid.NewSHA1(uuid.NameSpaceURL, []byte(instance.DBInstanceArn))
+		instance.DbiResourceID = cmp.Or(instance.DbiResourceID, dbiResourceID(derived))
 		instance.AutoMinorVersionUpgrade = cmp.Or(instance.AutoMinorVersionUpgrade, new(true))
 	}
 
@@ -146,8 +149,8 @@ func (m *MemoryStorage) upgradeSavedLocked() {
 	}
 }
 
-func newDbiResourceID() string {
-	return "db-" + strings.ToUpper(strings.ReplaceAll(uuid.NewString(), "-", ""))[:dbiResourceIDLength]
+func dbiResourceID(id uuid.UUID) string {
+	return "db-" + strings.ToUpper(strings.ReplaceAll(id.String(), "-", ""))[:dbiResourceIDLength]
 }
 
 func clusterNotFoundError(identifier string) error {

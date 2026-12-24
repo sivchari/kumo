@@ -45,6 +45,15 @@ func TestNewMemoryStorage_UpgradesSavedResources(t *testing.T) {
 		t.Errorf("EngineMode = %q, want %q", got, engineModeProvisioned)
 	}
 
+	reloaded, err := NewMemoryStorage(WithDataDir(dir)).DescribeDBInstances(t.Context(), "node")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := reloaded[0].DbiResourceID; got != instance.DbiResourceID {
+		t.Errorf("DbiResourceId after another load = %q, want %q", got, instance.DbiResourceID)
+	}
+
 	if _, err := storage.DeleteDBCluster(t.Context(), "aurora", true); err != nil {
 		t.Errorf("delete a saved cluster: %v", err)
 	}
