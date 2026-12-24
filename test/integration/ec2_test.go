@@ -479,6 +479,8 @@ func TestEC2_CreateRouteTableAndAssociate(t *testing.T) {
 
 	rtID := *rtResult.RouteTable.RouteTableId
 
+	t.Cleanup(func() { deleteRouteTable(client, rtID) })
+
 	// Associate Route Table with Subnet
 	assocResult, err := client.AssociateRouteTable(ctx, &ec2.AssociateRouteTableInput{
 		RouteTableId: aws.String(rtID),
@@ -543,6 +545,8 @@ func TestEC2_CreateRoute(t *testing.T) {
 	}
 
 	rtID := *rtResult.RouteTable.RouteTableId
+
+	t.Cleanup(func() { deleteRouteTable(client, rtID) })
 
 	// Create Route
 	_, err = client.CreateRoute(ctx, &ec2.CreateRouteInput{

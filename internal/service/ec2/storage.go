@@ -134,6 +134,11 @@ type Storage interface {
 	CreateRoute(ctx context.Context, req *CreateRouteRequest) error
 	AssociateRouteTable(ctx context.Context, req *AssociateRouteTableRequest) (string, error)
 	DescribeRouteTables(ctx context.Context, rtbIDs []string) ([]*RouteTable, error)
+	DeleteRouteTable(ctx context.Context, routeTableID string) error
+	DeleteRoute(ctx context.Context, routeTableID, destination string) error
+	ReplaceRoute(ctx context.Context, req *ReplaceRouteRequest) error
+	DisassociateRouteTable(ctx context.Context, associationID string) error
+	ReplaceRouteTableAssociation(ctx context.Context, associationID, routeTableID string) (string, error)
 
 	// NAT Gateway operations
 	CreateNatGateway(ctx context.Context, req *CreateNatGatewayRequest) (*NatGateway, error)
@@ -301,6 +306,9 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.releaseStaleAddressesLocked()
 	m.ensureRuleIDsLocked()
 	m.linkReservationsLocked()
+	m.migrateRoutesLocked()
+	m.migrateAssociationsLocked()
+	m.ensureMainRouteTablesLocked()
 
 	return nil
 }
@@ -950,6 +958,9 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 
 	m.Vpcs[vpc.VpcID] = vpc
 
+	main := newMainRouteTable(vpc, "rtb-"+generateID(), routeTableAssociationIDPrefix+generateID())
+	m.RouteTables[main.RouteTableID] = main
+
 	m.saveLocked()
 
 	return vpc.clone(), nil
@@ -970,25 +981,24 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 	// Check for dependencies
 	for _, subnet := range m.Subnets {
 		if subnet.VpcID == vpcID {
-			return &Error{
-				Code:    errCodeDependencyViolation,
-				Message: "The vpc has dependencies and cannot be deleted",
-			}
+			return vpcDependencyViolation()
 		}
 	}
 
 	for _, igw := range m.InternetGateways {
 		for _, attachment := range igw.Attachments {
 			if attachment.VpcID == vpcID {
-				return &Error{
-					Code:    errCodeDependencyViolation,
-					Message: "The vpc has dependencies and cannot be deleted",
-				}
+				return vpcDependencyViolation()
 			}
 		}
 	}
 
+	if err := m.checkNoRouteTablesLocked(vpcID); err != nil {
+		return err
+	}
+
 	delete(m.Vpcs, vpcID)
+	m.deleteMainRouteTableLocked(vpcID)
 
 	m.saveLocked()
 
@@ -1082,6 +1092,7 @@ func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 	}
 
 	delete(m.Subnets, subnetID)
+	m.removeSubnetAssociationsLocked(subnetID)
 
 	m.saveLocked()
 
@@ -1268,7 +1279,8 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Vpcs[req.VpcID]; !exists {
+	vpc, exists := m.Vpcs[req.VpcID]
+	if !exists {
 		return nil, &Error{
 			Code:    errCodeInvalidVpcIDNotFound,
 			Message: fmt.Sprintf("The vpc ID '%s' does not exist", req.VpcID),
@@ -1278,13 +1290,7 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 	rt := &RouteTable{
 		RouteTableID: "rtb-" + generateID(),
 		VpcID:        req.VpcID,
-		Routes: []Route{
-			{
-				DestinationCidrBlock: "local",
-				GatewayID:            "local",
-				State:                "active",
-			},
-		},
+		Routes:       []Route{localRoute(vpc.CidrBlock)},
 		Associations: []RouteTableAssociation{},
 		Tags:         []Tag{},
 	}
@@ -1309,20 +1315,24 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 		}
 	}
 
-	for _, route := range rt.Routes {
-		if route.DestinationCidrBlock == req.DestinationCidrBlock {
-			return &Error{
-				Code:    "RouteAlreadyExists",
-				Message: "The route already exists",
-			}
+	// Before the duplicate check: Terraform tells by this error that the local
+	// route cannot be created.
+	if req.target().GatewayID == localGatewayID {
+		return errLocalGatewayNotFound()
+	}
+
+	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == req.DestinationCidrBlock }) {
+		return &Error{
+			Code:    "RouteAlreadyExists",
+			Message: "The route already exists",
 		}
 	}
 
 	route := Route{
 		DestinationCidrBlock: req.DestinationCidrBlock,
-		GatewayID:            req.GatewayID,
-		NatGatewayID:         req.NatGatewayID,
-		State:                "active",
+		RouteTarget:          req.target(),
+		State:                routeStateActive,
+		Origin:               routeOriginCreateRoute,
 	}
 
 	rt.Routes = append(rt.Routes, route)
@@ -1345,14 +1355,11 @@ func (m *MemoryStorage) AssociateRouteTable(_ context.Context, req *AssociateRou
 		}
 	}
 
-	if _, exists := m.Subnets[req.SubnetID]; !exists {
-		return "", &Error{
-			Code:    errCodeInvalidSubnetIDNotFound,
-			Message: fmt.Sprintf("The subnet ID '%s' does not exist", req.SubnetID),
-		}
+	if err := m.checkAssociableLocked(rt, req.SubnetID); err != nil {
+		return "", err
 	}
 
-	associationID := "rtbassoc-" + generateID()
+	associationID := routeTableAssociationIDPrefix + generateID()
 	rt.Associations = append(rt.Associations, RouteTableAssociation{
 		RouteTableAssociationID: associationID,
 		RouteTableID:            req.RouteTableID,

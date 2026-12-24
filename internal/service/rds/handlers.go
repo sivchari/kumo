@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 const rdsXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
@@ -175,6 +177,12 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
+
+	if err := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier); err != nil {
+		handleError(w, err)
+
+		return
+	}
 
 	instance, err := s.storage.ModifyDBInstance(r.Context(), &req)
 	if err != nil {
@@ -357,6 +365,12 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := rdsapi.CheckNewIdentifier("NewDBClusterIdentifier", req.NewDBClusterIdentifier); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	cluster, err := s.storage.ModifyDBCluster(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
@@ -436,6 +450,15 @@ func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions.
+
+// readQueryRequest decodes the body of a Query protocol request into v.
+func readQueryRequest(r *http.Request, v any) error {
+	if err := rdsapi.ReadQueryRequest(r, v); err != nil {
+		return fmt.Errorf("failed to read request: %w", err)
+	}
+
+	return nil
+}
 
 func extractAction(r *http.Request) string {
 	target := r.Header.Get("X-Amz-Target")

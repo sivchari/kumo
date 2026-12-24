@@ -742,6 +742,10 @@ func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !requireOneRouteTarget(w, req.count()) {
+		return
+	}
+
 	if err := s.storage.CreateRoute(r.Context(), &req); err != nil {
 		handleError(w, err)
 
@@ -781,6 +785,8 @@ func (s *Service) AssociateRouteTable(w http.ResponseWriter, r *http.Request) {
 		Xmlns:         ec2XMLNS,
 		RequestID:     uuid.New().String(),
 		AssociationID: associationID,
+
+		AssociationState: XMLRouteTableAssociationState{State: associationStateAssociated},
 	})
 }
 
@@ -1751,13 +1757,19 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 	}
 
 	routes := make([]XMLRoute, 0, len(rt.Routes))
-	for _, r := range rt.Routes {
-		routes = append(routes, XMLRoute(r))
+	for i := range rt.Routes {
+		routes = append(routes, XMLRoute(rt.Routes[i]))
 	}
 
 	associations := make([]XMLRouteTableAssociation, 0, len(rt.Associations))
 	for _, a := range rt.Associations {
-		associations = append(associations, XMLRouteTableAssociation(a))
+		associations = append(associations, XMLRouteTableAssociation{
+			RouteTableAssociationID: a.RouteTableAssociationID,
+			RouteTableID:            a.RouteTableID,
+			SubnetID:                a.SubnetID,
+			Main:                    a.Main,
+			AssociationState:        XMLRouteTableAssociationState{State: associationStateAssociated},
+		})
 	}
 
 	return XMLRouteTable{

@@ -446,11 +446,12 @@ func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 		runCLI(t, "dynamodb", "list-exports", "--table-arn", tableArn))
 
 	exportID := exportArn[strings.LastIndex(exportArn, "/")+1:]
+	dataPrefix := "cli/AWSDynamoDB/" + exportID + "/data/"
 
 	importOut := runCLI(t, "dynamodb", "import-table",
 		"--input-format", "DYNAMODB_JSON",
 		"--input-compression-type", "GZIP",
-		"--s-3-bucket-source", "S3Bucket="+bucket+",S3KeyPrefix=cli/AWSDynamoDB/"+exportID+"/data/",
+		"--s-3-bucket-source", "S3Bucket="+bucket+",S3KeyPrefix="+dataPrefix,
 		"--table-creation-parameters", `{"TableName":"`+targetName+`","BillingMode":"PAY_PER_REQUEST",`+
 			`"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],`+
 			`"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"}]}`,
@@ -468,8 +469,19 @@ func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 		t.Fatalf("import status = %s, want COMPLETED", finished.ImportStatus)
 	}
 
-	golden.New(t, opts).Assert(t.Name()+"_describe_import",
-		runCLI(t, "dynamodb", "describe-import", "--import-arn", importArn))
+	describeImportOut := runCLI(t, "dynamodb", "describe-import", "--import-arn", importArn)
+
+	// ProcessedSizeBytes is a gzip size, which depends on the Go version that
+	// built the server, so it is checked against the objects instead.
+	golden.New(t, golden.WithIgnoreFields(append([]string{"ProcessedSizeBytes"}, ignored...)...)).
+		Assert(t.Name()+"_describe_import", describeImportOut)
+
+	var described dynamodb.DescribeImportOutput
+	if err := json.Unmarshal(describeImportOut, &described); err != nil {
+		t.Fatalf("failed to decode describe-import output: %v", err)
+	}
+
+	assertProcessedSize(t, s3c, bucket, dataPrefix, described.ImportTableDescription)
 
 	golden.New(t, opts).Assert(t.Name()+"_list_imports",
 		runCLI(t, "dynamodb", "list-imports", "--table-arn", tableARN(t, ddb, targetName)))
@@ -534,6 +546,48 @@ func TestCLI_EC2_Address(t *testing.T) {
 	if err == nil || !strings.Contains(string(stderr), "InvalidAllocationID.NotFound") {
 		t.Errorf("describe-addresses after release = %v, stderr %q; want InvalidAllocationID.NotFound", err, stderr)
 	}
+}
+
+func TestCLI_EC2_RouteTable(t *testing.T) {
+	n := newRouteNetwork(t, "10.70.0.0/16", "10.70.1.0/24")
+	first := n.createRouteTable(t, n.vpcID)
+	second := n.createRouteTable(t, n.vpcID)
+
+	association, err := n.associate(t, first, n.subnetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	replaced := runCLI(t, "ec2", "replace-route-table-association",
+		"--association-id", aws.ToString(association.AssociationId), "--route-table-id", second)
+	golden.New(t, golden.WithIgnoreFields("NewAssociationId", "ResultMetadata")).Assert(t.Name()+"_replace", replaced)
+
+	associationID, _ := decodeCLIJSON(t, replaced)["NewAssociationId"].(string)
+	runCLI(t, "ec2", "disassociate-route-table", "--association-id", associationID)
+	runCLI(t, "ec2", "delete-route-table", "--route-table-id", second)
+
+	_, stderr, err := runCLIExpectError(t, "ec2", "delete-route-table", "--route-table-id", second)
+	if err == nil || !strings.Contains(string(stderr), "InvalidRouteTableID.NotFound") {
+		t.Errorf("delete-route-table twice = %v, stderr %q; want InvalidRouteTableID.NotFound", err, stderr)
+	}
+}
+
+func TestCLI_EC2_Route(t *testing.T) {
+	n := newRouteNetwork(t, "10.79.0.0/16", "10.79.1.0/24")
+	table := n.createRouteTable(t, n.vpcID)
+	destination := "192.0.2.0/24"
+	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+
+	runCLI(t, "ec2", "create-route", "--route-table-id", table,
+		"--destination-cidr-block", destination, "--network-interface-id", "eni-0123456789abcdef0")
+
+	g.Assert(t.Name()+"_replace", runCLI(t, "ec2", "replace-route", "--route-table-id", table,
+		"--destination-cidr-block", destination, "--transit-gateway-id", "tgw-0123456789abcdef0"))
+	g.Assert(t.Name()+"_replaced", n.describeRouteTable(t, table).Routes)
+
+	g.Assert(t.Name()+"_delete", runCLI(t, "ec2", "delete-route", "--route-table-id", table,
+		"--destination-cidr-block", destination))
+	g.Assert(t.Name()+"_deleted", n.describeRouteTable(t, table).Routes)
 }
 
 func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {

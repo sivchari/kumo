@@ -272,7 +272,7 @@ func routeTableRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer
 	}
 
 	return func(i int) {
-			_ = s.CreateRoute(ctx, &CreateRouteRequest{RouteTableID: rt.RouteTableID, DestinationCidrBlock: fmt.Sprintf("10.%d.0.0/16", i+1), GatewayID: "igw-1"})
+			_ = s.CreateRoute(ctx, &CreateRouteRequest{RouteTableID: rt.RouteTableID, DestinationCidrBlock: fmt.Sprintf("10.%d.0.0/16", i+1), RouteTargetParameters: RouteTargetParameters{RouteTarget: RouteTarget{GatewayID: "igw-1"}}})
 			_, _ = s.AssociateRouteTable(ctx, &AssociateRouteTableRequest{RouteTableID: rt.RouteTableID, SubnetID: subnet.SubnetID})
 			_ = s.CreateTags(ctx, []string{rt.RouteTableID}, tagWith(i))
 		}, func(int) {

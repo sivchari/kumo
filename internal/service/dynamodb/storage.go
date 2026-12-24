@@ -881,7 +881,7 @@ func (m *MemoryStorage) matchesPartitionKey(item Item, partitionKeyName string, 
 		return false
 	}
 
-	return m.attributeValuesEqual(itemVal, *partitionKeyValue)
+	return compareAttributeValues(itemVal, *partitionKeyValue, "=")
 }
 
 // queryMatchingItems walks the table's items and returns those that match the
@@ -1504,25 +1504,6 @@ func (m *MemoryStorage) evaluateFilterExpression(item Item, filterExpr string, e
 	}
 
 	return result, nil
-}
-
-// attributeValuesEqual compares two attribute values for equality.
-//
-//nolint:gocritic // hugeParam: AttributeValue passed by value for comparison.
-func (m *MemoryStorage) attributeValuesEqual(a, b AttributeValue) bool {
-	if a.S != nil && b.S != nil {
-		return *a.S == *b.S
-	}
-
-	if a.N != nil && b.N != nil {
-		return *a.N == *b.N
-	}
-
-	if a.BOOL != nil && b.BOOL != nil {
-		return *a.BOOL == *b.BOOL
-	}
-
-	return false
 }
 
 // applyUpdateExpression applies an update expression to an item.

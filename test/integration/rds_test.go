@@ -99,6 +99,115 @@ func TestRDS_ModifyDBInstance(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name(), modifyResult)
 }
 
+func TestRDS_Rename(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	clusterID, renamedClusterID := "test-rds-rename-cluster", "test-rds-renamed-cluster"
+	instanceID, renamedInstanceID := "test-rds-rename-instance", "test-rds-renamed-instance"
+	otherClusterID, otherInstanceID := "test-rds-rename-other-cluster", "test-rds-rename-other-instance"
+
+	t.Cleanup(func() {
+		for _, id := range []string{instanceID, renamedInstanceID, otherInstanceID} {
+			_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+		}
+
+		for _, id := range []string{clusterID, renamedClusterID, otherClusterID} {
+			_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{DBClusterIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+		}
+	})
+
+	for cluster, instance := range map[string]string{clusterID: instanceID, otherClusterID: otherInstanceID} {
+		if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+			DBClusterIdentifier: aws.String(cluster),
+			Engine:              aws.String("aurora-postgresql"),
+			Tags:                []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+		}); err != nil {
+			t.Fatalf("failed to create cluster: %v", err)
+		}
+
+		if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instance),
+			DBInstanceClass:      aws.String("db.t3.micro"),
+			Engine:               aws.String("postgres"),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	modifyCluster := func(id, newID string) error {
+		_, err := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+			DBClusterIdentifier:    aws.String(id),
+			NewDBClusterIdentifier: aws.String(newID),
+			ApplyImmediately:       aws.Bool(true),
+		})
+
+		return err
+	}
+	modifyInstance := func(id, newID string) error {
+		_, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+			DBInstanceIdentifier:    aws.String(id),
+			NewDBInstanceIdentifier: aws.String(newID),
+			ApplyImmediately:        aws.Bool(true),
+		})
+
+		return err
+	}
+
+	takenClusterErr := modifyCluster(clusterID, otherClusterID)
+	takenInstanceErr := modifyInstance(instanceID, otherInstanceID)
+	invalidClusterErr := modifyCluster(clusterID, "ends-with-")
+	invalidInstanceErr := modifyInstance(instanceID, "two--hyphens")
+
+	if err := modifyCluster(clusterID, renamedClusterID); err != nil {
+		t.Fatalf("failed to rename cluster: %v", err)
+	}
+
+	if err := modifyInstance(instanceID, renamedInstanceID); err != nil {
+		t.Fatalf("failed to rename instance: %v", err)
+	}
+
+	cluster, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(renamedClusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	instance, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(renamedInstanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &rds.ListTagsForResourceInput{ResourceName: cluster.DBClusters[0].DBClusterArn})
+	if err != nil {
+		t.Fatalf("failed to list tags: %v", err)
+	}
+
+	_, oldClusterErr := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	_, oldInstanceErr := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+
+	firstLabel := func(host *string) string {
+		label, _, _ := strings.Cut(aws.ToString(host), ".")
+
+		return label
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "DbiResourceId", "ResultMetadata")).
+		Assert(t.Name(), map[string]any{
+			"cluster":          cluster.DBClusters[0],
+			"instance":         instance.DBInstances[0],
+			"tags":             tags.TagList,
+			"cluster_host":     firstLabel(cluster.DBClusters[0].Endpoint),
+			"reader_host":      firstLabel(cluster.DBClusters[0].ReaderEndpoint),
+			"instance_host":    firstLabel(instance.DBInstances[0].Endpoint.Address),
+			"taken_cluster":    rdsErrorOf(t, takenClusterErr),
+			"taken_instance":   rdsErrorOf(t, takenInstanceErr),
+			"invalid_cluster":  rdsErrorOf(t, invalidClusterErr),
+			"invalid_instance": rdsErrorOf(t, invalidInstanceErr),
+			"old_cluster":      rdsErrorOf(t, oldClusterErr),
+			"old_instance":     rdsErrorOf(t, oldInstanceErr),
+		})
+}
+
 func TestRDS_StartAndStopDBInstance(t *testing.T) {
 	client := newRDSClient(t)
 	ctx := t.Context()
@@ -243,6 +352,105 @@ func TestRDS_DeleteDBCluster(t *testing.T) {
 	if err == nil {
 		t.Error("expected error when describing deleted cluster, got nil")
 	}
+}
+
+func TestRDS_DeletionProtection(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-rds-protected-cluster"
+	instanceID := "test-rds-protected-instance"
+	auroraInstanceID := "test-rds-protected-aurora-instance"
+
+	protect := func(ctx context.Context, protected bool) error {
+		_, clusterErr := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			DeletionProtection:  aws.Bool(protected),
+			ApplyImmediately:    aws.Bool(true),
+		})
+		_, instanceErr := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			DeletionProtection:   aws.Bool(protected),
+			ApplyImmediately:     aws.Bool(true),
+		})
+
+		return errors.Join(clusterErr, instanceErr)
+	}
+	deleteCluster := func(ctx context.Context) (*rds.DeleteDBClusterOutput, error) {
+		return client.DeleteDBCluster(ctx, &rds.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	}
+	deleteInstance := func(ctx context.Context, id string) (*rds.DeleteDBInstanceOutput, error) {
+		return client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+	}
+
+	t.Cleanup(func() {
+		_ = protect(context.Background(), false)
+		_, _ = deleteInstance(context.Background(), instanceID)
+		_, _ = deleteInstance(context.Background(), auroraInstanceID)
+		_, _ = deleteCluster(context.Background())
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("aurora-postgresql"),
+		DeletionProtection:  aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	for id, engine := range map[string]string{instanceID: "postgres", auroraInstanceID: "aurora-postgresql"} {
+		if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(id),
+			DBInstanceClass:      aws.String("db.t3.micro"),
+			Engine:               aws.String(engine),
+			DeletionProtection:   aws.Bool(true),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	_, clusterErr := deleteCluster(ctx)
+	_, instanceErr := deleteInstance(ctx, instanceID)
+
+	cluster, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	instance, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	// Aurora instances are not protected, whatever they were created with.
+	if _, err := deleteInstance(ctx, auroraInstanceID); err != nil {
+		t.Fatalf("failed to delete the aurora instance: %v", err)
+	}
+
+	if err := protect(ctx, false); err != nil {
+		t.Fatalf("failed to turn protection off: %v", err)
+	}
+
+	deletedCluster, err := deleteCluster(ctx)
+	if err != nil {
+		t.Fatalf("failed to delete cluster: %v", err)
+	}
+
+	deletedInstance, err := deleteInstance(ctx, instanceID)
+	if err != nil {
+		t.Fatalf("failed to delete instance: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster_error":      rdsErrorOf(t, clusterErr),
+		"instance_error":     rdsErrorOf(t, instanceErr),
+		"cluster_protected":  cluster.DBClusters[0].DeletionProtection,
+		"cluster_status":     cluster.DBClusters[0].Status,
+		"instance_protected": instance.DBInstances[0].DeletionProtection,
+		"instance_status":    instance.DBInstances[0].DBInstanceStatus,
+		"deleted_cluster":    deletedCluster.DBCluster.Status,
+		"deleted_instance":   deletedInstance.DBInstance.DBInstanceStatus,
+	})
 }
 
 func TestRDS_CreateAndDeleteDBSnapshot(t *testing.T) {

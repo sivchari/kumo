@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // DBCluster represents a Neptune database cluster.
@@ -19,6 +20,9 @@ type DBCluster struct {
 	ClusterCreateTime   time.Time
 	DBClusterMembers    []DBClusterMember
 	Tags                []Tag
+	DeletionProtection  *bool
+	StorageEncrypted    *bool
+	rdsapi.ClusterSettings
 }
 
 // DBClusterMember represents a member of a Neptune DB cluster.
@@ -40,6 +44,7 @@ type DBInstance struct {
 	DBClusterIdentifier  string
 	InstanceCreateTime   time.Time
 	Tags                 []Tag
+	rdsapi.InstanceSettings
 }
 
 // Endpoint represents a database endpoint.
@@ -49,10 +54,7 @@ type Endpoint struct {
 }
 
 // Tag represents a resource tag.
-type Tag struct {
-	Key   string `json:"Key,omitempty"`
-	Value string `json:"Value,omitempty"`
-}
+type Tag = rdsapi.Tag
 
 // Request types.
 
@@ -61,8 +63,30 @@ type CreateDBClusterInput struct {
 	DBClusterIdentifier string `json:"DBClusterIdentifier"`
 	Engine              string `json:"Engine,omitempty"`
 	EngineVersion       string `json:"EngineVersion,omitempty"`
-	Port                int32  `json:"Port,omitempty"`
+	Port                *int32 `json:"Port,omitempty"`
 	Tags                []Tag  `json:"Tags,omitempty"`
+	DeletionProtection  *bool  `json:"DeletionProtection,omitempty"`
+	StorageEncrypted    *bool  `json:"StorageEncrypted,omitempty"`
+	rdsapi.ClusterSettings
+}
+
+// ModifyDBClusterInput represents the input for ModifyDBCluster.
+type ModifyDBClusterInput struct {
+	DBClusterIdentifier               string             `json:"DBClusterIdentifier"`
+	NewDBClusterIdentifier            string             `json:"NewDBClusterIdentifier,omitempty"`
+	EngineVersion                     string             `json:"EngineVersion,omitempty"`
+	Port                              *int32             `json:"Port,omitempty"`
+	DeletionProtection                *bool              `json:"DeletionProtection,omitempty"`
+	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
+	rdsapi.ClusterSettings
+}
+
+// ModifyDBInstanceInput represents the input for ModifyDBInstance.
+type ModifyDBInstanceInput struct {
+	DBInstanceIdentifier    string `json:"DBInstanceIdentifier"`
+	NewDBInstanceIdentifier string `json:"NewDBInstanceIdentifier,omitempty"`
+	DBInstanceClass         string `json:"DBInstanceClass,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // DeleteDBClusterInput represents the input for DeleteDBCluster.
@@ -82,7 +106,9 @@ type CreateDBInstanceInput struct {
 	DBInstanceClass      string `json:"DBInstanceClass"`
 	Engine               string `json:"Engine,omitempty"`
 	DBClusterIdentifier  string `json:"DBClusterIdentifier,omitempty"`
+	EngineVersion        string `json:"EngineVersion,omitempty"`
 	Tags                 []Tag  `json:"Tags,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // DeleteDBInstanceInput represents the input for DeleteDBInstance.
@@ -107,13 +133,17 @@ type ErrorResponse struct {
 	Message string `json:"message"`
 }
 
-// Error codes.
+// Error codes are the wire codes AWS sends, which the SDKs and Terraform match
+// on. They differ from the SDK shape names for the instance errors.
 const (
-	errDBClusterNotFound       = "DBClusterNotFoundFault"
-	errDBClusterAlreadyExists  = "DBClusterAlreadyExistsFault"
-	errDBInstanceNotFound      = "DBInstanceNotFoundFault"
-	errDBInstanceAlreadyExists = "DBInstanceAlreadyExistsFault"
-	errInvalidParameterValue   = "InvalidParameterValue"
+	errDBClusterNotFound           = "DBClusterNotFoundFault"
+	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
+	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
+	errDBInstanceNotFound          = "DBInstanceNotFound"
+	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
+	errInvalidParameterValue       = "InvalidParameterValue"
+	errInvalidParameterCombination = "InvalidParameterCombination"
+	errMissingParameter            = "MissingParameter"
 )
 
 // DB cluster states.

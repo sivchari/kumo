@@ -766,10 +766,25 @@ type RouteTable struct {
 // Route represents a route in a route table.
 type Route struct {
 	DestinationCidrBlock string
-	GatewayID            string
-	NatGatewayID         string
-	State                string
-	Origin               string
+	RouteTarget
+	State  string
+	Origin string
+}
+
+// RouteTarget is where a route sends traffic, named by the ID of one resource.
+// kumo keeps the ID it is given without looking the resource up.
+type RouteTarget struct {
+	GatewayID                   string `json:"GatewayId,omitempty"                   xml:"gatewayId,omitempty"`
+	NatGatewayID                string `json:"NatGatewayId,omitempty"                xml:"natGatewayId,omitempty"`
+	InstanceID                  string `json:"InstanceId,omitempty"                  xml:"instanceId,omitempty"`
+	NetworkInterfaceID          string `json:"NetworkInterfaceId,omitempty"          xml:"networkInterfaceId,omitempty"`
+	TransitGatewayID            string `json:"TransitGatewayId,omitempty"            xml:"transitGatewayId,omitempty"`
+	VpcPeeringConnectionID      string `json:"VpcPeeringConnectionId,omitempty"      xml:"vpcPeeringConnectionId,omitempty"`
+	EgressOnlyInternetGatewayID string `json:"EgressOnlyInternetGatewayId,omitempty" xml:"egressOnlyInternetGatewayId,omitempty"`
+	LocalGatewayID              string `json:"LocalGatewayId,omitempty"              xml:"localGatewayId,omitempty"`
+	CarrierGatewayID            string `json:"CarrierGatewayId,omitempty"            xml:"carrierGatewayId,omitempty"`
+	CoreNetworkARN              string `json:"CoreNetworkArn,omitempty"              xml:"coreNetworkArn,omitempty"`
+	OdbNetworkARN               string `json:"OdbNetworkArn,omitempty"               xml:"odbNetworkArn,omitempty"`
 }
 
 // RouteTableAssociation represents an association between a route table and a subnet.
@@ -846,8 +861,15 @@ type CreateRouteTableRequest struct {
 type CreateRouteRequest struct {
 	RouteTableID         string `json:"RouteTableId"`
 	DestinationCidrBlock string `json:"DestinationCidrBlock"`
-	GatewayID            string `json:"GatewayId,omitempty"`
-	NatGatewayID         string `json:"NatGatewayId,omitempty"`
+	RouteTargetParameters
+}
+
+// RouteTargetParameters is the target parameters of CreateRoute and
+// ReplaceRoute.
+type RouteTargetParameters struct {
+	RouteTarget
+	// VpcEndpointID is reported as the gateway of the route.
+	VpcEndpointID string `json:"VpcEndpointId,omitempty"`
 }
 
 // AssociateRouteTableRequest represents an AssociateRouteTable request.
@@ -1017,10 +1039,9 @@ type XMLRouteSet struct {
 // XMLRoute represents a route in XML format.
 type XMLRoute struct {
 	DestinationCidrBlock string `xml:"destinationCidrBlock"`
-	GatewayID            string `xml:"gatewayId,omitempty"`
-	NatGatewayID         string `xml:"natGatewayId,omitempty"`
-	State                string `xml:"state"`
-	Origin               string `xml:"origin"`
+	RouteTarget
+	State  string `xml:"state"`
+	Origin string `xml:"origin"`
 }
 
 // XMLRouteTableAssociationSet contains a list of route table associations.
@@ -1034,6 +1055,8 @@ type XMLRouteTableAssociation struct {
 	RouteTableID            string `xml:"routeTableId"`
 	SubnetID                string `xml:"subnetId,omitempty"`
 	Main                    bool   `xml:"main"`
+
+	AssociationState XMLRouteTableAssociationState `xml:"associationState"`
 }
 
 // XMLCreateRouteResponse is the XML response for CreateRoute.
@@ -1050,6 +1073,8 @@ type XMLAssociateRouteTableResponse struct {
 	Xmlns         string   `xml:"xmlns,attr"`
 	RequestID     string   `xml:"requestId"`
 	AssociationID string   `xml:"associationId"`
+
+	AssociationState XMLRouteTableAssociationState `xml:"associationState"`
 }
 
 // XMLCreateNatGatewayResponse is the XML response for CreateNatGateway.

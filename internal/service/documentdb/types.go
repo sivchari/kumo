@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // DBCluster represents a DocumentDB database cluster.
@@ -22,6 +23,7 @@ type DBCluster struct {
 	DeletionProtection  bool
 	StorageEncrypted    bool
 	Tags                []Tag
+	rdsapi.ClusterSettings
 }
 
 // DBClusterMember represents a member of a DocumentDB DB cluster.
@@ -43,6 +45,7 @@ type DBInstance struct {
 	DBClusterIdentifier  string
 	InstanceCreateTime   time.Time
 	Tags                 []Tag
+	rdsapi.InstanceSettings
 }
 
 // Endpoint represents a database endpoint.
@@ -52,10 +55,7 @@ type Endpoint struct {
 }
 
 // Tag represents a resource tag.
-type Tag struct {
-	Key   string `json:"Key,omitempty"`
-	Value string `json:"Value,omitempty"`
-}
+type Tag = rdsapi.Tag
 
 // Request types.
 
@@ -66,10 +66,11 @@ type CreateDBClusterInput struct {
 	EngineVersion       string `json:"EngineVersion,omitempty"`
 	MasterUsername      string `json:"MasterUsername,omitempty"`
 	MasterUserPassword  string `json:"MasterUserPassword,omitempty"`
-	Port                int32  `json:"Port,omitempty"`
+	Port                *int32 `json:"Port,omitempty"`
 	DeletionProtection  bool   `json:"DeletionProtection,omitempty"`
 	StorageEncrypted    bool   `json:"StorageEncrypted,omitempty"`
 	Tags                []Tag  `json:"Tags,omitempty"`
+	rdsapi.ClusterSettings
 }
 
 // DeleteDBClusterInput represents the input for DeleteDBCluster.
@@ -85,11 +86,23 @@ type DescribeDBClustersInput struct {
 
 // ModifyDBClusterInput represents the input for ModifyDBCluster.
 type ModifyDBClusterInput struct {
-	DBClusterIdentifier string `json:"DBClusterIdentifier"`
-	EngineVersion       string `json:"EngineVersion,omitempty"`
-	MasterUserPassword  string `json:"MasterUserPassword,omitempty"`
-	Port                *int32 `json:"Port,omitempty"`
-	DeletionProtection  *bool  `json:"DeletionProtection,omitempty"`
+	DBClusterIdentifier    string `json:"DBClusterIdentifier"`
+	NewDBClusterIdentifier string `json:"NewDBClusterIdentifier,omitempty"`
+	EngineVersion          string `json:"EngineVersion,omitempty"`
+	MasterUserPassword     string `json:"MasterUserPassword,omitempty"`
+	Port                   *int32 `json:"Port,omitempty"`
+	DeletionProtection     *bool  `json:"DeletionProtection,omitempty"`
+	// CloudwatchLogsExportConfiguration changes the exported log types.
+	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
+	rdsapi.ClusterSettings
+}
+
+// ModifyDBInstanceInput represents the input for ModifyDBInstance.
+type ModifyDBInstanceInput struct {
+	DBInstanceIdentifier    string `json:"DBInstanceIdentifier"`
+	NewDBInstanceIdentifier string `json:"NewDBInstanceIdentifier,omitempty"`
+	DBInstanceClass         string `json:"DBInstanceClass,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // CreateDBInstanceInput represents the input for CreateDBInstance.
@@ -99,6 +112,7 @@ type CreateDBInstanceInput struct {
 	Engine               string `json:"Engine,omitempty"`
 	DBClusterIdentifier  string `json:"DBClusterIdentifier,omitempty"`
 	Tags                 []Tag  `json:"Tags,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // DeleteDBInstanceInput represents the input for DeleteDBInstance.
@@ -128,13 +142,15 @@ type ErrorResponse struct {
 // DBInstanceNotFoundFault, and clients such as the AWS SDK and Terraform match
 // on them.
 const (
-	errDBClusterNotFound       = "DBClusterNotFoundFault"
-	errDBClusterAlreadyExists  = "DBClusterAlreadyExistsFault"
-	errDBInstanceNotFound      = "DBInstanceNotFound"
-	errDBInstanceAlreadyExists = "DBInstanceAlreadyExists"
-	errInvalidParameterValue   = "InvalidParameterValue"
-	errMissingParameter        = "MissingParameter"
-	errInternalFailure         = "InternalFailure"
+	errDBClusterNotFound           = "DBClusterNotFoundFault"
+	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
+	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
+	errDBInstanceNotFound          = "DBInstanceNotFound"
+	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
+	errInvalidParameterValue       = "InvalidParameterValue"
+	errInvalidParameterCombination = "InvalidParameterCombination"
+	errMissingParameter            = "MissingParameter"
+	errInternalFailure             = "InternalFailure"
 )
 
 // DB cluster states.

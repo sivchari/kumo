@@ -42,6 +42,12 @@ var resourceActions = []string{
 	"ModifyInstanceMetadataOptions",
 	"ImportKeyPair",
 	"DeleteNatGateway",
+	// Route table operations
+	"DeleteRouteTable",
+	"DeleteRoute",
+	"ReplaceRoute",
+	"DisassociateRouteTable",
+	"ReplaceRouteTableAssociation",
 	// Launch template operations
 	"CreateLaunchTemplate",
 	"CreateLaunchTemplateVersion",
@@ -108,6 +114,7 @@ func (s *Service) resourceHandlers() map[string]func(http.ResponseWriter, *http.
 func (s *Service) allHandlers(base map[string]func(http.ResponseWriter, *http.Request)) map[string]func(http.ResponseWriter, *http.Request) {
 	maps.Copy(base, s.resourceHandlers())
 	maps.Copy(base, s.launchTemplateHandlers())
+	maps.Copy(base, s.routeTableHandlers())
 
 	return base
 }

@@ -1320,20 +1320,54 @@ func TestConditionCheckFailureReturnsExistingItem(t *testing.T) {
 	}
 }
 
+func TestEvaluateConditionNewlines(t *testing.T) {
+	t.Parallel()
+
+	item := Item{testAttrStatus: {S: new("running")}, testAttrAge: {N: new("5")}}
+	values := map[string]AttributeValue{
+		testExprVal: {S: new("running")}, testExprMin: {N: new("1")}, testExprNew: {N: new("9")},
+	}
+
+	for _, expr := range []string{
+		"status = :val\nAND age > :min",
+		"status = :val AND\nage > :min",
+		"status = :val\r\n  AND age > :min\r\n",
+		"status\n=\n:val",
+		"age < :min\nOR status = :val",
+		"NOT\nage < :min",
+		"age\nBETWEEN :min\nAND\n:new",
+		"status IN\n(:min,\n:val\n)",
+		"size(status)\n> :min\nAND attribute_exists(age)",
+	} {
+		t.Run(expr, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := evaluateCondition(item, ConditionInput{Expression: expr, ExprValues: values})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !got {
+				t.Errorf("evaluateCondition(%q) = false, want true", expr)
+			}
+		})
+	}
+}
+
 func TestEvaluateConditionDocumentPaths(t *testing.T) {
 	t.Parallel()
 
 	item := Item{
 		"price":     {N: new("5")},
 		"priceKind": {S: new("net")},
-		"a.b":       {S: new("dotted")},
-		"list": {L: []*AttributeValue{
+		"n.m":       {S: new("dotted")},
+		"parts": {L: []*AttributeValue{
 			{S: new("zero")},
 			{M: map[string]*AttributeValue{"x.y": {S: new("deep")}}},
 		}},
 	}
 	names := map[string]string{
-		"#p": "price", "#pk": "priceKind", "#pkx": "missing", "#ab": "a.b", "#l": "list", "#xy": "x.y",
+		"#p": "price", "#pk": "priceKind", "#pkx": "missing", "#ab": "n.m", "#l": "parts", "#xy": "x.y",
 	}
 	values := map[string]AttributeValue{
 		":five": {N: new("5")}, ":net": {S: new("net")}, ":dotted": {S: new("dotted")},
@@ -1349,13 +1383,13 @@ func TestEvaluateConditionDocumentPaths(t *testing.T) {
 		// A name containing a dot is a single attribute.
 		{"#ab = :dotted", true},
 		// List elements.
-		{"list[0] = :zero", true},
-		{"list[1].#xy = :deep", true},
+		{"parts[0] = :zero", true},
+		{"parts[1].#xy = :deep", true},
 		{"attribute_exists(#l[1])", true},
 		{"attribute_exists(#l[2])", false},
 		{"attribute_exists(price[0])", false},
-		{"begins_with(list[0], :zero)", true},
-		{"size(list[1]) = :five", false},
+		{"begins_with(parts[0], :zero)", true},
+		{"size(parts[1]) = :five", false},
 	}
 
 	for _, tt := range tests {

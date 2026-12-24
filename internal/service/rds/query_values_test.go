@@ -93,6 +93,17 @@ func TestReadQueryRequest_NonStringFieldsKeepTheirType(t *testing.T) {
 	}
 }
 
+// The SDKs send an empty list as its name with an empty value.
+func TestReadQueryRequest_EmptyList(t *testing.T) {
+	t.Parallel()
+
+	got := decodeBody[CreateDBSubnetGroupInput](t, `{"DBSubnetGroupName": "", "Tags": ""}`)
+
+	if got.DBSubnetGroupName != "" || got.Tags == nil || len(got.Tags) != 0 {
+		t.Errorf("got %+v, want an empty name and an empty tag list", got)
+	}
+}
+
 func TestReadQueryRequest_TagKeys(t *testing.T) {
 	t.Parallel()
 

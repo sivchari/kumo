@@ -2,6 +2,7 @@
 package documentdb
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 const docdbXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
@@ -34,6 +35,16 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		s.DeleteDBInstance(w, r)
 	case "DescribeDBInstances":
 		s.DescribeDBInstances(w, r)
+	case "ModifyDBInstance":
+		s.ModifyDBInstance(w, r)
+	case "DescribeGlobalClusters":
+		s.DescribeGlobalClusters(w, r)
+	case "ListTagsForResource":
+		s.ListTagsForResource(w, r)
+	case "AddTagsToResource":
+		s.AddTagsToResource(w, r)
+	case "RemoveTagsFromResource":
+		s.RemoveTagsFromResource(w, r)
 	default:
 		writeError(w, errInvalidParameterValue, fmt.Sprintf("The action '%s' is not valid", action), http.StatusBadRequest)
 	}
@@ -42,7 +53,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // CreateDBCluster handles the CreateDBCluster action.
 func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -50,6 +61,12 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	if req.DBClusterIdentifier == "" {
 		missingParameter(w, "DBClusterIdentifier")
+
+		return
+	}
+
+	if err := cmp.Or(rdsapi.CheckPort(req.Port), req.Check()); err != nil {
+		handleError(w, err)
 
 		return
 	}
@@ -71,7 +88,7 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 // DeleteDBCluster handles the DeleteDBCluster action.
 func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -100,7 +117,7 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 // DescribeDBClusters handles the DescribeDBClusters action.
 func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBClustersInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -128,7 +145,7 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 // ModifyDBCluster handles the ModifyDBCluster action.
 func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -136,6 +153,13 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	if req.DBClusterIdentifier == "" {
 		missingParameter(w, "DBClusterIdentifier")
+
+		return
+	}
+
+	identifierErr := rdsapi.CheckNewIdentifier("NewDBClusterIdentifier", req.NewDBClusterIdentifier)
+	if err := cmp.Or(identifierErr, rdsapi.CheckPort(req.Port), req.Check()); err != nil {
+		handleError(w, err)
 
 		return
 	}
@@ -157,7 +181,7 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 // CreateDBInstance handles the CreateDBInstance action.
 func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -171,6 +195,12 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	if req.DBInstanceClass == "" {
 		missingParameter(w, "DBInstanceClass")
+
+		return
+	}
+
+	if err := req.Check(); err != nil {
+		handleError(w, err)
 
 		return
 	}
@@ -192,7 +222,7 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 // DeleteDBInstance handles the DeleteDBInstance action.
 func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -221,7 +251,7 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 // DescribeDBInstances handles the DescribeDBInstances action.
 func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBInstancesInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -244,6 +274,54 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 		DBInstances: XMLDBInstances{Items: xmlInstances},
 		RequestID:   uuid.New().String(),
 	})
+}
+
+// ModifyDBInstance handles the ModifyDBInstance action.
+func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
+	var req ModifyDBInstanceInput
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
+		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.DBInstanceIdentifier == "" {
+		missingParameter(w, "DBInstanceIdentifier")
+
+		return
+	}
+
+	identifierErr := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier)
+	if err := cmp.Or(identifierErr, req.Check()); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	instance, err := s.storage.ModifyDBInstance(r.Context(), &req)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, XMLModifyDBInstanceResponse{
+		Xmlns:      docdbXMLNS,
+		DBInstance: convertToXMLDBInstance(instance),
+		RequestID:  uuid.New().String(),
+	})
+}
+
+// DescribeGlobalClusters handles the DescribeGlobalClusters action.
+func (s *Service) DescribeGlobalClusters(w http.ResponseWriter, r *http.Request) {
+	response, err := rdsapi.DescribeGlobalClusters(r, docdbXMLNS)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, response)
 }
 
 // Helper functions.
@@ -291,7 +369,9 @@ func handleError(w http.ResponseWriter, err error) {
 	var docdbErr *Error
 	if errors.As(err, &docdbErr) {
 		status := http.StatusBadRequest
-		if docdbErr.Code == errDBClusterNotFound || docdbErr.Code == errDBInstanceNotFound {
+
+		switch docdbErr.Code {
+		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeGlobalClusterNotFound:
 			status = http.StatusNotFound
 		}
 
@@ -330,6 +410,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		DBClusterMembers:    XMLDBClusterMembers{Items: members},
 		DeletionProtection:  cluster.DeletionProtection,
 		StorageEncrypted:    cluster.StorageEncrypted,
+		XMLClusterSettings:  cluster.XML(),
 	}
 }
 
@@ -352,6 +433,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		Endpoint:             endpoint,
 		DBClusterIdentifier:  inst.DBClusterIdentifier,
 		InstanceCreateTime:   inst.InstanceCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		XMLInstanceSettings:  inst.XML(),
 	}
 }
 
@@ -428,6 +510,7 @@ type XMLDBCluster struct {
 	DBClusterMembers    XMLDBClusterMembers `xml:"DBClusterMembers"`
 	DeletionProtection  bool                `xml:"DeletionProtection"`
 	StorageEncrypted    bool                `xml:"StorageEncrypted"`
+	rdsapi.XMLClusterSettings
 }
 
 // XMLDBClusters is a list of XML DB clusters.
@@ -458,6 +541,15 @@ type XMLDBInstance struct {
 	Endpoint             *XMLEndpoint `xml:"Endpoint,omitempty"`
 	DBClusterIdentifier  string       `xml:"DBClusterIdentifier,omitempty"`
 	InstanceCreateTime   string       `xml:"InstanceCreateTime"`
+	rdsapi.XMLInstanceSettings
+}
+
+// XMLModifyDBInstanceResponse is the XML response for ModifyDBInstance.
+type XMLModifyDBInstanceResponse struct {
+	XMLName    xml.Name      `xml:"ModifyDBInstanceResponse"`
+	Xmlns      string        `xml:"xmlns,attr"`
+	DBInstance XMLDBInstance `xml:"ModifyDBInstanceResult>DBInstance"`
+	RequestID  string        `xml:"ResponseMetadata>RequestId"`
 }
 
 // XMLDBInstances is a list of XML DB instances.

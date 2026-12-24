@@ -1,21 +1,26 @@
 package rds
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
 const (
 	defaultRegion = "us-east-1"
+	// auroraEnginePrefix starts the names of the Aurora engines.
+	auroraEnginePrefix = "aurora"
 )
 
 // Storage defines the RDS storage interface.
@@ -274,6 +279,14 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _
 		}
 	}
 
+	// Aurora protects the cluster only; its instances can always be deleted.
+	if instance.DeletionProtection && !strings.HasPrefix(instance.Engine, auroraEnginePrefix) {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected DB Instance, please disable deletion protection and try again.",
+		}
+	}
+
 	instance.DBInstanceStatus = DBInstanceStatusDeleting
 
 	delete(m.Instances, identifier)
@@ -333,7 +346,19 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
+	id := cmp.Or(input.NewDBInstanceIdentifier, input.DBInstanceIdentifier)
+	if _, taken := m.Instances[id]; taken && id != input.DBInstanceIdentifier {
+		return nil, &Error{
+			Code:    errDBInstanceAlreadyExists,
+			Message: fmt.Sprintf("DB instance already exists: %s", id),
+		}
+	}
+
 	applyDBInstanceModifications(instance, input)
+
+	if id != input.DBInstanceIdentifier {
+		m.renameInstanceLocked(instance, id)
+	}
 
 	m.saveLocked()
 
@@ -391,6 +416,25 @@ func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceI
 
 	if len(input.VpcSecurityGroupIDs) > 0 {
 		instance.VpcSecurityGroups = buildVpcSecurityGroups(input.VpcSecurityGroupIDs)
+	}
+}
+
+// renameInstanceLocked moves instance to the identifier id, which no instance
+// has, along with its ARN and its endpoint.
+func (m *MemoryStorage) renameInstanceLocked(instance *DBInstance, id string) {
+	old := instance.DBInstanceIdentifier
+	delete(m.Instances, old)
+	m.Instances[id] = instance
+
+	instance.DBInstanceIdentifier = id
+	instance.DBInstanceArn = m.dbInstanceArn(id)
+
+	if instance.Endpoint != nil {
+		// Replaced whole, since the views handed out before share it.
+		instance.Endpoint = &Endpoint{
+			Address: rdsapi.RenameHost(instance.Endpoint.Address, old, id),
+			Port:    instance.Endpoint.Port,
+		}
 	}
 }
 
@@ -521,6 +565,13 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 		}
 	}
 
+	if cluster.DeletionProtection {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected Cluster, please disable deletion protection and try again.",
+		}
+	}
+
 	cluster.Status = DBClusterStatusDeleting
 
 	delete(m.Clusters, identifier)
@@ -568,6 +619,14 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		}
 	}
 
+	id := cmp.Or(input.NewDBClusterIdentifier, input.DBClusterIdentifier)
+	if _, taken := m.Clusters[id]; taken && id != input.DBClusterIdentifier {
+		return nil, &Error{
+			Code:    errDBClusterAlreadyExists,
+			Message: fmt.Sprintf("DB cluster already exists: %s", id),
+		}
+	}
+
 	if input.EngineVersion != "" {
 		cluster.EngineVersion = input.EngineVersion
 	}
@@ -584,9 +643,26 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		cluster.VpcSecurityGroups = buildVpcSecurityGroups(input.VpcSecurityGroupIDs)
 	}
 
+	if id != input.DBClusterIdentifier {
+		m.renameClusterLocked(cluster, id)
+	}
+
 	m.saveLocked()
 
 	return cloneCluster(cluster), nil
+}
+
+// renameClusterLocked moves cluster to the identifier id, which no cluster has,
+// along with its ARN and its endpoints.
+func (m *MemoryStorage) renameClusterLocked(cluster *DBCluster, id string) {
+	old := cluster.DBClusterIdentifier
+	delete(m.Clusters, old)
+	m.Clusters[id] = cluster
+
+	cluster.DBClusterIdentifier = id
+	cluster.DBClusterArn = m.dbClusterArn(id)
+	cluster.Endpoint = rdsapi.RenameHost(cluster.Endpoint, old, id)
+	cluster.ReaderEndpoint = rdsapi.RenameHost(cluster.ReaderEndpoint, old, id)
 }
 
 // CreateDBSnapshot creates a DB snapshot.

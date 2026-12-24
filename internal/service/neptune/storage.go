@@ -1,15 +1,17 @@
 package neptune
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -18,6 +20,8 @@ const (
 	defaultEngine      = "neptune"
 	defaultEngineVer   = "1.3.0.0"
 	defaultNeptunePort = 8182
+	// legacyARNService is the service earlier versions named in ARNs.
+	legacyARNService = "neptune"
 )
 
 // Storage defines the Neptune storage interface.
@@ -28,6 +32,9 @@ type Storage interface {
 	CreateDBInstance(ctx context.Context, input *CreateDBInstanceInput) (*DBInstance, error)
 	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBInstance, error)
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
+	ModifyDBCluster(ctx context.Context, input *ModifyDBClusterInput) (*DBCluster, error)
+	ModifyDBInstance(ctx context.Context, input *ModifyDBInstanceInput) (*DBInstance, error)
+	rdsapi.TagStore
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -107,7 +114,21 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Instances = make(map[string]*DBInstance)
 	}
 
+	m.upgradeARNsLocked()
+
 	return nil
+}
+
+// upgradeARNsLocked converts the neptune ARNs of saved resources to the rds
+// ARNs AWS uses, so that tag calls find them.
+func (m *MemoryStorage) upgradeARNsLocked() {
+	for _, cluster := range m.Clusters {
+		cluster.DBClusterArn = rdsapi.UpgradeARN(cluster.DBClusterArn, legacyARNService)
+	}
+
+	for _, instance := range m.Instances {
+		instance.DBInstanceArn = rdsapi.UpgradeARN(instance.DBInstanceArn, legacyARNService)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -154,9 +175,9 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		engineVersion = defaultEngineVer
 	}
 
-	port := input.Port
-	if port == 0 {
-		port = defaultNeptunePort
+	port := int32(defaultNeptunePort)
+	if input.Port != nil {
+		port = *input.Port
 	}
 
 	cluster := &DBCluster{
@@ -169,14 +190,17 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		ReaderEndpoint:      fmt.Sprintf("%s.cluster-ro-%s.%s.neptune.amazonaws.com", input.DBClusterIdentifier, generateID(), defaultRegion),
 		Port:                port,
 		ClusterCreateTime:   time.Now(),
-		Tags:                input.Tags,
+		Tags:                rdsapi.MergeTags(nil, input.Tags),
+		DeletionProtection:  input.DeletionProtection,
+		StorageEncrypted:    input.StorageEncrypted,
 	}
 
+	cluster.Merge(&input.ClusterSettings)
 	m.Clusters[input.DBClusterIdentifier] = cluster
 
 	m.saveLocked()
 
-	return cluster, nil
+	return cluster.clone(), nil
 }
 
 // DeleteDBCluster deletes a Neptune DB cluster.
@@ -189,6 +213,20 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 		return nil, &Error{
 			Code:    errDBClusterNotFound,
 			Message: fmt.Sprintf("DB cluster not found: %s", identifier),
+		}
+	}
+
+	if cluster.DeletionProtection != nil && *cluster.DeletionProtection {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected Cluster, please disable deletion protection and try again.",
+		}
+	}
+
+	if len(cluster.DBClusterMembers) > 0 {
+		return nil, &Error{
+			Code:    errInvalidDBClusterState,
+			Message: "Cluster cannot be deleted, it still contains DB instances in non-deleting state.",
 		}
 	}
 
@@ -215,12 +253,12 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 			}
 		}
 
-		return []DBCluster{*cluster}, nil
+		return []DBCluster{*cluster.clone()}, nil
 	}
 
 	clusters := make([]DBCluster, 0, len(m.Clusters))
 	for _, cluster := range m.Clusters {
-		clusters = append(clusters, *cluster)
+		clusters = append(clusters, *cluster.clone())
 	}
 
 	return clusters, nil
@@ -248,17 +286,18 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		DBInstanceArn:        m.dbInstanceArn(input.DBInstanceIdentifier),
 		DBInstanceClass:      input.DBInstanceClass,
 		Engine:               engine,
-		EngineVersion:        defaultEngineVer,
+		EngineVersion:        m.instanceEngineVersionLocked(input),
 		DBInstanceStatus:     DBInstanceStatusAvailable,
 		DBClusterIdentifier:  input.DBClusterIdentifier,
 		InstanceCreateTime:   time.Now(),
-		Tags:                 input.Tags,
+		Tags:                 rdsapi.MergeTags(nil, input.Tags),
 		Endpoint: &Endpoint{
 			Address: fmt.Sprintf("%s.%s.%s.neptune.amazonaws.com", input.DBInstanceIdentifier, generateID(), defaultRegion),
-			Port:    defaultNeptunePort,
+			Port:    m.instancePortLocked(input.DBClusterIdentifier),
 		},
 	}
 
+	instance.Merge(&input.InstanceSettings)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
 	// Add instance to cluster's DBClusterMembers if associated with a cluster.
@@ -268,14 +307,184 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 			cluster.DBClusterMembers = append(cluster.DBClusterMembers, DBClusterMember{
 				DBInstanceIdentifier:          input.DBInstanceIdentifier,
 				IsClusterWriter:               isWriter,
-				DBClusterParameterGroupStatus: "in-sync",
+				DBClusterParameterGroupStatus: rdsapi.StatusInSync,
 			})
 		}
 	}
 
 	m.saveLocked()
 
-	return instance, nil
+	return instance.clone(), nil
+}
+
+// instanceEngineVersionLocked returns the engine version of a new instance: the
+// one asked for, or else that of its cluster.
+func (m *MemoryStorage) instanceEngineVersionLocked(input *CreateDBInstanceInput) string {
+	if input.EngineVersion != "" {
+		return input.EngineVersion
+	}
+
+	if cluster, exists := m.Clusters[input.DBClusterIdentifier]; exists {
+		return cluster.EngineVersion
+	}
+
+	return defaultEngineVer
+}
+
+// ModifyDBCluster modifies a Neptune DB cluster, applying the changes at once.
+func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBClusterInput) (*DBCluster, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cluster, exists := m.Clusters[input.DBClusterIdentifier]
+	if !exists {
+		return nil, &Error{
+			Code:    errDBClusterNotFound,
+			Message: fmt.Sprintf("DB cluster not found: %s", input.DBClusterIdentifier),
+		}
+	}
+
+	id := cmp.Or(input.NewDBClusterIdentifier, input.DBClusterIdentifier)
+	if _, taken := m.Clusters[id]; taken && id != input.DBClusterIdentifier {
+		return nil, &Error{
+			Code:    errDBClusterAlreadyExists,
+			Message: fmt.Sprintf("DB cluster already exists: %s", id),
+		}
+	}
+
+	if input.EngineVersion != "" {
+		m.upgradeClusterLocked(cluster, input.EngineVersion)
+	}
+
+	if input.Port != nil {
+		m.setClusterPortLocked(cluster, *input.Port)
+	}
+
+	if input.DeletionProtection != nil {
+		cluster.DeletionProtection = input.DeletionProtection
+	}
+
+	cluster.Merge(&input.ClusterSettings)
+	cluster.EnableCloudwatchLogsExports = input.CloudwatchLogsExportConfiguration.Apply(cluster.EnableCloudwatchLogsExports)
+
+	if id != input.DBClusterIdentifier {
+		m.renameClusterLocked(cluster, id)
+	}
+
+	m.saveLocked()
+
+	return cluster.clone(), nil
+}
+
+// renameClusterLocked moves cluster to the identifier id, which no cluster has,
+// along with its ARN, its endpoints and what its instances say they belong to.
+func (m *MemoryStorage) renameClusterLocked(cluster *DBCluster, id string) {
+	old := cluster.DBClusterIdentifier
+	delete(m.Clusters, old)
+	m.Clusters[id] = cluster
+
+	cluster.DBClusterIdentifier = id
+	cluster.DBClusterArn = m.dbClusterArn(id)
+	cluster.Endpoint = rdsapi.RenameHost(cluster.Endpoint, old, id)
+	cluster.ReaderEndpoint = rdsapi.RenameHost(cluster.ReaderEndpoint, old, id)
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists {
+			instance.DBClusterIdentifier = id
+		}
+	}
+}
+
+// renameInstanceLocked moves instance to the identifier id, which no instance
+// has, along with its ARN, its endpoint and its membership of a cluster.
+func (m *MemoryStorage) renameInstanceLocked(instance *DBInstance, id string) {
+	old := instance.DBInstanceIdentifier
+	delete(m.Instances, old)
+	m.Instances[id] = instance
+
+	instance.DBInstanceIdentifier = id
+	instance.DBInstanceArn = m.dbInstanceArn(id)
+
+	if instance.Endpoint != nil {
+		instance.Endpoint.Address = rdsapi.RenameHost(instance.Endpoint.Address, old, id)
+	}
+
+	if cluster, exists := m.Clusters[instance.DBClusterIdentifier]; exists {
+		for i := range cluster.DBClusterMembers {
+			if cluster.DBClusterMembers[i].DBInstanceIdentifier == old {
+				cluster.DBClusterMembers[i].DBInstanceIdentifier = id
+			}
+		}
+	}
+}
+
+// instancePortLocked returns the port a new instance of the cluster identifier
+// names listens on: that of the cluster, which its instances share.
+func (m *MemoryStorage) instancePortLocked(identifier string) int32 {
+	if cluster, exists := m.Clusters[identifier]; exists {
+		return cluster.Port
+	}
+
+	return defaultNeptunePort
+}
+
+// setClusterPortLocked sets the port of cluster and of its instances.
+func (m *MemoryStorage) setClusterPortLocked(cluster *DBCluster, port int32) {
+	cluster.Port = port
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists && instance.Endpoint != nil {
+			instance.Endpoint.Port = port
+		}
+	}
+}
+
+// upgradeClusterLocked sets the engine version of cluster and, as AWS upgrades
+// them with it, of its instances.
+func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion string) {
+	cluster.EngineVersion = engineVersion
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists {
+			instance.EngineVersion = engineVersion
+		}
+	}
+}
+
+// ModifyDBInstance modifies a Neptune DB instance, applying the changes at once.
+func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInstanceInput) (*DBInstance, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	instance, exists := m.Instances[input.DBInstanceIdentifier]
+	if !exists {
+		return nil, &Error{
+			Code:    errDBInstanceNotFound,
+			Message: fmt.Sprintf("DB instance not found: %s", input.DBInstanceIdentifier),
+		}
+	}
+
+	id := cmp.Or(input.NewDBInstanceIdentifier, input.DBInstanceIdentifier)
+	if _, taken := m.Instances[id]; taken && id != input.DBInstanceIdentifier {
+		return nil, &Error{
+			Code:    errDBInstanceAlreadyExists,
+			Message: fmt.Sprintf("DB instance already exists: %s", id),
+		}
+	}
+
+	if input.DBInstanceClass != "" {
+		instance.DBInstanceClass = input.DBInstanceClass
+	}
+
+	instance.Merge(&input.InstanceSettings)
+
+	if id != input.DBInstanceIdentifier {
+		m.renameInstanceLocked(instance, id)
+	}
+
+	m.saveLocked()
+
+	return instance.clone(), nil
 }
 
 // DeleteDBInstance deletes a Neptune DB instance.
@@ -329,12 +538,12 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 			}
 		}
 
-		return []DBInstance{*instance}, nil
+		return []DBInstance{*instance.clone()}, nil
 	}
 
 	instances := make([]DBInstance, 0, len(m.Instances))
 	for _, instance := range m.Instances {
-		instances = append(instances, *instance)
+		instances = append(instances, *instance.clone())
 	}
 
 	return instances, nil
@@ -342,12 +551,35 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 
 // Helper functions.
 
+// clone returns a copy of c sharing nothing that storage writes to later, so it
+// can be read without the lock. The settings are only ever replaced whole.
+func (c *DBCluster) clone() *DBCluster {
+	cluster := *c
+	cluster.DBClusterMembers = slices.Clone(c.DBClusterMembers)
+	cluster.Tags = slices.Clone(c.Tags)
+
+	return &cluster
+}
+
+// clone returns a copy of i for the same use as that of a DB cluster.
+func (i *DBInstance) clone() *DBInstance {
+	instance := *i
+	instance.Tags = slices.Clone(i.Tags)
+
+	if i.Endpoint != nil {
+		endpoint := *i.Endpoint
+		instance.Endpoint = &endpoint
+	}
+
+	return &instance
+}
+
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:neptune:%s:%s:cluster:%s", defaultRegion, service.AccountID(), identifier)
+	return rdsapi.ARN(defaultRegion, rdsapi.ARNTypeCluster, identifier)
 }
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:neptune:%s:%s:db:%s", defaultRegion, service.AccountID(), identifier)
+	return rdsapi.ARN(defaultRegion, rdsapi.ARNTypeInstance, identifier)
 }
 
 func generateID() string {
