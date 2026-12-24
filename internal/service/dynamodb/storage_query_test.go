@@ -196,3 +196,56 @@ func TestDeleteItemReturnValues(t *testing.T) {
 		}
 	})
 }
+
+func TestQueryBinaryPartitionKey(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage("http://localhost:4566")
+	ctx := context.Background()
+
+	_, err := s.CreateTable(ctx, &CreateTableRequest{
+		TableName: "query-binary",
+		KeySchema: []KeySchemaElement{
+			{AttributeName: "PK", KeyType: keyTypeHash},
+			{AttributeName: "SK", KeyType: keyTypeRange},
+		},
+		AttributeDefinitions: []AttributeDefinition{
+			{AttributeName: "PK", AttributeType: "B"},
+			{AttributeName: "SK", AttributeType: "S"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, item := range []Item{
+		{"PK": {B: []byte{1, 2}}, "SK": {S: new("1")}},
+		{"PK": {B: []byte{1, 2}}, "SK": {S: new("2")}},
+		{"PK": {B: []byte{3}}, "SK": {S: new("1")}},
+	} {
+		if _, err := s.PutItem(ctx, "query-binary", item, false, ConditionInput{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	values := map[string]AttributeValue{testExprPK: {B: []byte{1, 2}}}
+
+	items, lastKey, _, err := s.Query(ctx, "query-binary", "", "PK = :pk", "", nil, values, 1, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(items) != 1 || lastKey == nil {
+		t.Fatalf("got %d items and last key %v, want 1 item and a last key", len(items), lastKey)
+	}
+
+	// The second page starts from the binary key.
+	items, _, _, err = s.Query(ctx, "query-binary", "", "PK = :pk", "", nil, values, 0, lastKey, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(items) != 1 || *items[0]["SK"].S != "2" {
+		t.Fatalf("got items %v, want the one with SK 2", items)
+	}
+}
