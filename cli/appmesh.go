@@ -708,7 +708,7 @@ func newAppMeshDeleteRouteCmd() *cobra.Command {
 	var meshName, virtualRouterName, routeName string
 
 	cmd := &cobra.Command{
-		Use:   "delete-route",
+		Use:   cmdUseDeleteRoute,
 		Short: "Delete a route",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := newAppmeshClient(cmd)

@@ -1034,6 +1034,8 @@ type XMLRouteTableAssociation struct {
 	RouteTableID            string `xml:"routeTableId"`
 	SubnetID                string `xml:"subnetId,omitempty"`
 	Main                    bool   `xml:"main"`
+
+	AssociationState XMLRouteTableAssociationState `xml:"associationState"`
 }
 
 // XMLCreateRouteResponse is the XML response for CreateRoute.
@@ -1050,6 +1052,8 @@ type XMLAssociateRouteTableResponse struct {
 	Xmlns         string   `xml:"xmlns,attr"`
 	RequestID     string   `xml:"requestId"`
 	AssociationID string   `xml:"associationId"`
+
+	AssociationState XMLRouteTableAssociationState `xml:"associationState"`
 }
 
 // XMLCreateNatGatewayResponse is the XML response for CreateNatGateway.
