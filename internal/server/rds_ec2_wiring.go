@@ -49,7 +49,7 @@ func (r *ec2SubnetResolver) ResolveSubnets(ctx context.Context, ids []string) ([
 	for _, id := range ids {
 		// One ID per call: EC2 fails the whole lookup on the first unknown ID
 		// without saying which others are missing.
-		subnets, err := r.storage.DescribeSubnets(ctx, []string{id}, nil)
+		subnets, err := r.storage.DescribeSubnets(ctx, []string{id})
 		if err != nil {
 			var ec2Err *ec2.Error
 			if errors.As(err, &ec2Err) {

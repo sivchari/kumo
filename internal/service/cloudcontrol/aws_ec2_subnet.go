@@ -75,7 +75,7 @@ func (h *awsEC2Subnet) Read(ctx context.Context, identifier string) ([]byte, err
 		return nil, err
 	}
 
-	subnets, err := storage.DescribeSubnets(ctx, []string{identifier}, nil)
+	subnets, err := storage.DescribeSubnets(ctx, []string{identifier})
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func (h *awsEC2Subnet) Delete(ctx context.Context, identifier string) error {
 		return err
 	}
 
-	subnets, err := storage.DescribeSubnets(ctx, []string{identifier}, nil)
+	subnets, err := storage.DescribeSubnets(ctx, []string{identifier})
 	if err != nil {
 		return err
 	}
@@ -115,7 +115,7 @@ func (h *awsEC2Subnet) List(ctx context.Context) ([]ResourceDescription, error) 
 		return nil, err
 	}
 
-	subnets, err := storage.DescribeSubnets(ctx, nil, nil)
+	subnets, err := storage.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -119,7 +119,7 @@ type Storage interface {
 	// Subnet operations
 	CreateSubnet(ctx context.Context, req *CreateSubnetRequest) (*Subnet, error)
 	DeleteSubnet(ctx context.Context, subnetID string) error
-	DescribeSubnets(ctx context.Context, subnetIDs []string, filters map[string][]string) ([]*Subnet, error)
+	DescribeSubnets(ctx context.Context, subnetIDs []string) ([]*Subnet, error)
 	ModifySubnetAttribute(ctx context.Context, subnetID string, updates SubnetAttributeUpdates) error
 
 	// Internet Gateway operations
@@ -1089,21 +1089,20 @@ func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 }
 
 // DescribeSubnets describes subnets.
-func (m *MemoryStorage) DescribeSubnets(_ context.Context, subnetIDs []string, filters map[string][]string) ([]*Subnet, error) {
+func (m *MemoryStorage) DescribeSubnets(_ context.Context, subnetIDs []string) ([]*Subnet, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var subnets []*Subnet
-
 	if len(subnetIDs) == 0 {
+		subnets := make([]*Subnet, 0, len(m.Subnets))
 		for _, subnet := range m.Subnets {
-			if m.matchSubnetFilters(subnet, filters) {
-				subnets = append(subnets, subnet.clone())
-			}
+			subnets = append(subnets, subnet.clone())
 		}
 
 		return subnets, nil
 	}
+
+	subnets := make([]*Subnet, 0, len(subnetIDs))
 
 	for _, id := range subnetIDs {
 		subnet, exists := m.Subnets[id]
@@ -1114,34 +1113,10 @@ func (m *MemoryStorage) DescribeSubnets(_ context.Context, subnetIDs []string, f
 			}
 		}
 
-		if m.matchSubnetFilters(subnet, filters) {
-			subnets = append(subnets, subnet.clone())
-		}
+		subnets = append(subnets, subnet.clone())
 	}
 
 	return subnets, nil
-}
-
-// matchSubnetFilters checks if a subnet matches the given filters.
-func (m *MemoryStorage) matchSubnetFilters(subnet *Subnet, filters map[string][]string) bool {
-	if len(filters) == 0 {
-		return true
-	}
-
-	for key, values := range filters {
-		switch key {
-		case filterNameVPCID:
-			if !containsString(values, subnet.VpcID) {
-				return false
-			}
-		case filterNameAvailabilityZone:
-			if !containsString(values, subnet.AvailabilityZone) {
-				return false
-			}
-		}
-	}
-
-	return true
 }
 
 // CreateInternetGateway creates a new internet gateway.
