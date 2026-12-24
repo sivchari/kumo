@@ -463,18 +463,8 @@ func (m *MemoryStorage) ListTopics(_ context.Context, nextToken string) ([]*Topi
 		return allTopics[i].ARN < allTopics[j].ARN
 	})
 
-	startIdx := 0
 	maxResults := 100
-
-	if nextToken != "" {
-		for i, t := range allTopics {
-			if t.ARN == nextToken {
-				startIdx = i
-
-				break
-			}
-		}
-	}
+	startIdx := indexFrom(allTopics, func(t *Topic) string { return t.ARN }, nextToken)
 
 	endIdx := min(startIdx+maxResults, len(allTopics))
 	result := allTopics[startIdx:endIdx]
@@ -1044,18 +1034,8 @@ func (m *MemoryStorage) ListSubscriptions(_ context.Context, nextToken string) (
 		return allSubs[i].ARN < allSubs[j].ARN
 	})
 
-	startIdx := 0
 	maxResults := 100
-
-	if nextToken != "" {
-		for i, s := range allSubs {
-			if s.ARN == nextToken {
-				startIdx = i
-
-				break
-			}
-		}
-	}
+	startIdx := indexFrom(allSubs, func(s *Subscription) string { return s.ARN }, nextToken)
 
 	endIdx := min(startIdx+maxResults, len(allSubs))
 	result := allSubs[startIdx:endIdx]
@@ -1090,18 +1070,8 @@ func (m *MemoryStorage) ListSubscriptionsByTopic(_ context.Context, topicARN, ne
 		return allSubs[i].ARN < allSubs[j].ARN
 	})
 
-	startIdx := 0
 	maxResults := 100
-
-	if nextToken != "" {
-		for i, s := range allSubs {
-			if s.ARN == nextToken {
-				startIdx = i
-
-				break
-			}
-		}
-	}
+	startIdx := indexFrom(allSubs, func(s *Subscription) string { return s.ARN }, nextToken)
 
 	endIdx := min(startIdx+maxResults, len(allSubs))
 	result := allSubs[startIdx:endIdx]
@@ -1112,6 +1082,12 @@ func (m *MemoryStorage) ListSubscriptionsByTopic(_ context.Context, topicARN, ne
 	}
 
 	return result, newNextToken, nil
+}
+
+// indexFrom returns where the page of nextToken starts in items sorted by key:
+// at the token, or where it would be once its item is deleted.
+func indexFrom[T any](items []T, key func(T) string, nextToken string) int {
+	return sort.Search(len(items), func(i int) bool { return key(items[i]) >= nextToken })
 }
 
 func isValidTopicName(name string) bool {

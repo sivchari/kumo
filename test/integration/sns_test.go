@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1530,4 +1531,134 @@ func TestSNS_PublishBatchFIFOContentBasedDeduplication(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name(), out)
 	golden.New(t).Assert(t.Name()+"_delivered", snsDeliveredFrom(receiveSNSTestMessages(t, queueURL, 2)))
+}
+
+// createPagingTopics creates count topics, whose names sort after those of the
+// other tests, and deletes them when the test ends.
+func createPagingTopics(t *testing.T, client *sns.Client, count int) []string {
+	t.Helper()
+
+	arns := make([]string, 0, count)
+
+	for i := range count {
+		out, err := client.CreateTopic(t.Context(), &sns.CreateTopicInput{
+			Name: aws.String(fmt.Sprintf("zzzz-paging-topic-%03d", i)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		arns = append(arns, aws.ToString(out.TopicArn))
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{TopicArn: out.TopicArn})
+		})
+	}
+
+	return arns
+}
+
+// createPagingSubscriptions subscribes count queues to the topic and returns
+// the subscription ARNs.
+func createPagingSubscriptions(t *testing.T, client *sns.Client, topicARN string, count int) []string {
+	t.Helper()
+
+	arns := make([]string, 0, count)
+
+	for i := range count {
+		out, err := client.Subscribe(t.Context(), &sns.SubscribeInput{
+			TopicArn: aws.String(topicARN),
+			Protocol: aws.String("sqs"),
+			Endpoint: aws.String(fmt.Sprintf("arn:aws:sqs:us-east-1:000000000000:zzzz-paging-%03d", i)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		arns = append(arns, aws.ToString(out.SubscriptionArn))
+
+		t.Cleanup(func() {
+			_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
+				SubscriptionArn: out.SubscriptionArn,
+			})
+		})
+	}
+
+	return arns
+}
+
+// A page holds 100 items, so each list needs more than that to issue a token.
+func TestSNS_ListPagingAfterDeletion(t *testing.T) {
+	client := newSNSClient(t)
+	topics := createPagingTopics(t, client, 102)
+	subscriptions := createPagingSubscriptions(t, client, topics[0], 103)
+
+	unsubscribe := func(arn string) error {
+		_, err := client.Unsubscribe(t.Context(), &sns.UnsubscribeInput{SubscriptionArn: aws.String(arn)})
+		subscriptions = slices.DeleteFunc(subscriptions, func(left string) bool { return left == arn })
+
+		return err
+	}
+
+	byTopic := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListSubscriptionsByTopic(t.Context(), &sns.ListSubscriptionsByTopicInput{
+			TopicArn:  aws.String(topics[0]),
+			NextToken: token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return snsSubscriptionARNs(out.Subscriptions), out.NextToken
+	}, firstOfFollowing, subscriptions, unsubscribe)
+
+	// The deletion above leaves 102, which still fill more than one page.
+	all := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListSubscriptions(t.Context(), &sns.ListSubscriptionsInput{NextToken: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return snsSubscriptionARNs(out.Subscriptions), out.NextToken
+	}, firstOfFollowing, subscriptions, unsubscribe)
+
+	topicList := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListTopics(t.Context(), &sns.ListTopicsInput{NextToken: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		arns := make([]string, 0, len(out.Topics))
+		for _, topic := range out.Topics {
+			arns = append(arns, aws.ToString(topic.TopicArn))
+		}
+
+		return arns, out.NextToken
+	}, firstOfFollowing, topics, func(arn string) error {
+		_, err := client.DeleteTopic(t.Context(), &sns.DeleteTopicInput{TopicArn: aws.String(arn)})
+
+		return err
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"topics":               topicList,
+		"subscriptions":        all,
+		"subscriptionsByTopic": byTopic,
+	})
+}
+
+// snsSubscriptionARNs returns the ARNs of the subscriptions in order.
+func snsSubscriptionARNs(subscriptions []snstypes.Subscription) []string {
+	arns := make([]string, 0, len(subscriptions))
+	for _, subscription := range subscriptions {
+		arns = append(arns, aws.ToString(subscription.SubscriptionArn))
+	}
+
+	return arns
 }
