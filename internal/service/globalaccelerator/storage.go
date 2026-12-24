@@ -234,9 +234,12 @@ func (s *MemoryStorage) ListAccelerators(_ context.Context, maxResults int32, ne
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Default maxResults per AWS API documentation.
-	if maxResults <= 0 {
-		maxResults = 100
+	// The documented maximum MaxResults, which also bounds the page allocated
+	// below.
+	const maxListAccelerators = 100
+
+	if maxResults <= 0 || maxResults > maxListAccelerators {
+		maxResults = maxListAccelerators
 	}
 
 	// Collect all ARNs and sort for consistent pagination.
