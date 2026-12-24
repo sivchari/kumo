@@ -214,16 +214,10 @@ func (s *Service) ListHostedZones(w http.ResponseWriter, r *http.Request) {
 	startIdx := 0
 
 	if marker != "" {
+		// The marker is the ID this page starts at. Its zone may have been
+		// deleted since, so the page starts where the ID sorts.
 		markerID := "/hostedzone/" + marker
-		for i, z := range zones {
-			if z.ID == markerID {
-				// The marker names the first zone of this page: it is the
-				// NextMarker of the previous one.
-				startIdx = i
-
-				break
-			}
-		}
+		startIdx = sort.Search(len(zones), func(i int) bool { return zones[i].ID >= markerID })
 	}
 
 	hostedZones, endIdx, isTruncated := pageHostedZones(zones, startIdx, maxItems)

@@ -938,3 +938,52 @@ func TestRoute53_ListHostedZonesByName(t *testing.T) {
 		t.Errorf("first zone for exact-name query = %q, want kumo-zone.example.com.", got)
 	}
 }
+
+func TestRoute53_ListHostedZonesPagingAfterDeletion(t *testing.T) {
+	client := newRoute53Client(t)
+	ids := make([]string, 0, 8)
+
+	for i := range 8 {
+		name := fmt.Sprintf("paging-%d.example.com", i)
+
+		out, err := client.CreateHostedZone(t.Context(), &route53.CreateHostedZoneInput{
+			Name:            aws.String(name),
+			CallerReference: aws.String(name),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// ListHostedZones takes the bare ID as its marker.
+		ids = append(ids, strings.TrimPrefix(aws.ToString(out.HostedZone.Id), "/hostedzone/"))
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteHostedZone(context.Background(), &route53.DeleteHostedZoneInput{Id: out.HostedZone.Id})
+		})
+	}
+
+	outcome := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListHostedZones(t.Context(), &route53.ListHostedZonesInput{
+			MaxItems: aws.Int32(1),
+			Marker:   token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		page := make([]string, 0, len(out.HostedZones))
+		for _, zone := range out.HostedZones {
+			page = append(page, strings.TrimPrefix(aws.ToString(zone.Id), "/hostedzone/"))
+		}
+
+		return page, out.NextMarker
+	}, firstOfFollowing, ids, func(id string) error {
+		_, err := client.DeleteHostedZone(t.Context(), &route53.DeleteHostedZoneInput{Id: aws.String(id)})
+
+		return err
+	})
+
+	golden.New(t).Assert(t.Name(), outcome)
+}
