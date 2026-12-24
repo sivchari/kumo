@@ -536,6 +536,30 @@ func TestCLI_EC2_Address(t *testing.T) {
 	}
 }
 
+func TestCLI_EC2_RouteTable(t *testing.T) {
+	n := newRouteNetwork(t, "10.70.0.0/16", "10.70.1.0/24")
+	first := n.createRouteTable(t, n.vpcID)
+	second := n.createRouteTable(t, n.vpcID)
+
+	association, err := n.associate(t, first, n.subnetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	replaced := runCLI(t, "ec2", "replace-route-table-association",
+		"--association-id", aws.ToString(association.AssociationId), "--route-table-id", second)
+	golden.New(t, golden.WithIgnoreFields("NewAssociationId", "ResultMetadata")).Assert(t.Name()+"_replace", replaced)
+
+	associationID, _ := decodeCLIJSON(t, replaced)["NewAssociationId"].(string)
+	runCLI(t, "ec2", "disassociate-route-table", "--association-id", associationID)
+	runCLI(t, "ec2", "delete-route-table", "--route-table-id", second)
+
+	_, stderr, err := runCLIExpectError(t, "ec2", "delete-route-table", "--route-table-id", second)
+	if err == nil || !strings.Contains(string(stderr), "InvalidRouteTableID.NotFound") {
+		t.Errorf("delete-route-table twice = %v, stderr %q; want InvalidRouteTableID.NotFound", err, stderr)
+	}
+}
+
 func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
