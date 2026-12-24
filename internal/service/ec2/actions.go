@@ -115,6 +115,7 @@ func (s *Service) allHandlers(base map[string]func(http.ResponseWriter, *http.Re
 	maps.Copy(base, s.resourceHandlers())
 	maps.Copy(base, s.launchTemplateHandlers())
 	maps.Copy(base, s.routeTableHandlers())
+	maps.Copy(base, s.networkACLHandlers())
 
 	return base
 }

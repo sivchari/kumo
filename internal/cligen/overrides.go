@@ -7,6 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
 )
 
 // FlagOverride replaces the auto-derived flag kind for a specific Input
@@ -43,6 +44,10 @@ const (
 // hides the filter.
 const fieldShowFilterExpression = "ShowFilterExpression"
 
+// fieldEgress is required by the network ACL entry operations, and false names
+// the ingress rules, so it is sent whenever the flag is given.
+const fieldEgress = "Egress"
+
 // fieldOverrides overrides flag derivation for specific fields, keyed by the
 // SDK Input struct's reflect.Type and then by Go field name.
 var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
@@ -55,6 +60,15 @@ var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
 	},
 	reflect.TypeOf(budgets.DescribeBudgetsInput{}): {
 		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
+	},
+	reflect.TypeOf(ec2.CreateNetworkAclEntryInput{}): {
+		fieldEgress: {Kind: FlagBoolWhenSet},
+	},
+	reflect.TypeOf(ec2.ReplaceNetworkAclEntryInput{}): {
+		fieldEgress: {Kind: FlagBoolWhenSet},
+	},
+	reflect.TypeOf(ec2.DeleteNetworkAclEntryInput{}): {
+		fieldEgress: {Kind: FlagBoolWhenSet},
 	},
 	reflect.TypeOf(dynamodb.PutItemInput{}): {
 		"Item":                         {Kind: FlagCustomFunc, CustomFunc: decodeDynamoDBJSON},
