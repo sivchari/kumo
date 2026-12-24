@@ -143,7 +143,7 @@ func (m *MemoryStorage) ready(r *groupRecord, refresh *instanceRefresh, inst *in
 	return inst.Generation < r.Generation || !m.now().Before(inst.InServiceAt.Add(warmup))
 }
 
-// warming reports whether a replacement has yet to be ready.
+// warming reports how many replacements have yet to be ready.
 func (m *MemoryStorage) warming(r *groupRecord, refresh *instanceRefresh) int {
 	return r.count(func(i *instance) bool {
 		return i.counted() && i.Generation == r.Generation && !m.ready(r, refresh, i)
