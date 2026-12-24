@@ -1,0 +1,6 @@
+{
+  "engine_mode": "provisioned",
+  "members": "[\"tf-aurora-cluster-demo-reader\",\"tf-aurora-cluster-demo-writer\"]",
+  "writer_is_writer": "true",
+  "reader_is_writer": "false"
+}
