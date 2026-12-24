@@ -14,9 +14,9 @@ const (
 	localGatewayID = "local"
 )
 
-// routeTableFilters are the DescribeRouteTables filters. A route table of kumo
-// is associated with subnets only and is never the main one of its VPC, and a
-// route targets a gateway or a NAT gateway.
+// routeTableFilters are the DescribeRouteTables filters. The association of a
+// main route table with its VPC has no subnet ID, a route table of kumo has no
+// gateway association, and a route has an IPv4 destination only.
 var routeTableFilters = filterTable[*RouteTable]{
 	held: map[string]func(*RouteTable) []string{
 		"association.main": associationValues(func(a RouteTableAssociation) string { return boolString(a.Main) }),
@@ -47,12 +47,12 @@ var routeTableFilters = filterTable[*RouteTable]{
 }
 
 // associationValues builds the filter getter for an attribute of a route
-// table's associations.
+// table's associations. An association without the attribute holds no value.
 func associationValues(get func(RouteTableAssociation) string) func(*RouteTable) []string {
 	return func(rt *RouteTable) []string {
 		out := make([]string, 0, len(rt.Associations))
 		for _, a := range rt.Associations {
-			out = append(out, get(a))
+			out = append(out, nonEmpty(get(a))...)
 		}
 
 		return out
