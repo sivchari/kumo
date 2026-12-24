@@ -189,6 +189,10 @@ func TestDocDB_ModifyCluster(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
+		_, _ = client.ModifyDBCluster(context.Background(), &docdb.ModifyDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			DeletionProtection:  aws.Bool(false),
+		})
 		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
 			DBClusterIdentifier: aws.String(clusterID),
 			SkipFinalSnapshot:   aws.Bool(true),
@@ -205,6 +209,79 @@ func TestDocDB_ModifyCluster(t *testing.T) {
 
 	g := golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "Port", "ResultMetadata"))
 	g.Assert(t.Name(), modifyResult)
+}
+
+func TestDocDB_DeletionProtection(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-protected-cluster"
+	instanceID := "test-docdb-protected-instance"
+
+	protect := func(ctx context.Context, protected bool) error {
+		_, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			DeletionProtection:  aws.Bool(protected),
+		})
+
+		return err
+	}
+	deleteCluster := func(ctx context.Context) (*docdb.DeleteDBClusterOutput, error) {
+		return client.DeleteDBCluster(ctx, &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_ = protect(context.Background(), false)
+		_, _ = deleteCluster(context.Background())
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("docdb"),
+		DeletionProtection:  aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	if _, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("docdb"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	}); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	_, clusterErr := deleteCluster(ctx)
+
+	cluster, err := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	// Protection is for the cluster: its instances can still be deleted.
+	if _, err := client.DeleteDBInstance(ctx, &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)}); err != nil {
+		t.Fatalf("failed to delete instance: %v", err)
+	}
+
+	if err := protect(ctx, false); err != nil {
+		t.Fatalf("failed to turn protection off: %v", err)
+	}
+
+	deleted, err := deleteCluster(ctx)
+	if err != nil {
+		t.Fatalf("failed to delete cluster: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster_error":     rdsErrorOf(t, clusterErr),
+		"cluster_protected": cluster.DBClusters[0].DeletionProtection,
+		"cluster_status":    cluster.DBClusters[0].Status,
+		"deleted_cluster":   deleted.DBCluster.Status,
+	})
 }
 
 func TestDocDB_DescribeInstances(t *testing.T) {
