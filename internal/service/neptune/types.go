@@ -136,12 +136,13 @@ type ErrorResponse struct {
 // Error codes are the wire codes AWS sends, which the SDKs and Terraform match
 // on. They differ from the SDK shape names for the instance errors.
 const (
-	errDBClusterNotFound       = "DBClusterNotFoundFault"
-	errDBClusterAlreadyExists  = "DBClusterAlreadyExistsFault"
-	errDBInstanceNotFound      = "DBInstanceNotFound"
-	errDBInstanceAlreadyExists = "DBInstanceAlreadyExists"
-	errInvalidParameterValue   = "InvalidParameterValue"
-	errMissingParameter        = "MissingParameter"
+	errDBClusterNotFound           = "DBClusterNotFoundFault"
+	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
+	errDBInstanceNotFound          = "DBInstanceNotFound"
+	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
+	errInvalidParameterValue       = "InvalidParameterValue"
+	errInvalidParameterCombination = "InvalidParameterCombination"
+	errMissingParameter            = "MissingParameter"
 )
 
 // DB cluster states.
