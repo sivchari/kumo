@@ -304,6 +304,8 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
 
 	m.releaseStaleAddressesLocked()
+	// Before the rule IDs, which the rules of an added group need.
+	m.ensureDefaultSecurityGroupsLocked()
 	m.ensureRuleIDsLocked()
 	m.linkReservationsLocked()
 	m.migrateRoutesLocked()
@@ -526,6 +528,15 @@ func (m *MemoryStorage) StopInstances(_ context.Context, instanceIDs []string) (
 
 // CreateSecurityGroup creates a new security group.
 func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecurityGroupRequest) (*SecurityGroup, error) {
+	// Group names are case-insensitive, so no spelling of the reserved name
+	// can be taken.
+	if strings.EqualFold(req.GroupName, DefaultSecurityGroupName) {
+		return nil, &Error{
+			Code:    errCodeInvalidGroupReserved,
+			Message: fmt.Sprintf("The security group '%s' is reserved", DefaultSecurityGroupName),
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -538,7 +549,7 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 	}
 
 	sg := &SecurityGroup{
-		GroupID:      "sg-" + generateID(),
+		GroupID:      securityGroupIDPrefix + generateID(),
 		GroupName:    req.GroupName,
 		Description:  req.GroupDescription,
 		VpcID:        req.VpcID,
@@ -553,29 +564,19 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 	return sg.clone(), nil
 }
 
-// DeleteSecurityGroup deletes a security group.
+// DeleteSecurityGroup deletes a security group. The default group of a VPC
+// cannot be deleted.
 func (m *MemoryStorage) DeleteSecurityGroup(_ context.Context, groupID, groupName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if groupID != "" {
-		if _, exists := m.SecurityGroups[groupID]; !exists {
-			return &Error{
-				Code:    errCodeInvalidGroupNotFound,
-				Message: fmt.Sprintf("The security group '%s' does not exist", groupID),
-			}
-		}
-
-		delete(m.SecurityGroups, groupID)
-
-		m.saveLocked()
-
-		return nil
+	sg := m.findSecurityGroup(groupID, groupName)
+	if sg == nil {
+		return securityGroupNotFound(groupID, groupName)
 	}
 
-	sg := m.findSecurityGroup("", groupName)
-	if sg == nil {
-		return securityGroupNotFound("", groupName)
+	if m.isDefaultSecurityGroupLocked(sg) {
+		return cannotDeleteDefaultSecurityGroup(sg.GroupID)
 	}
 
 	delete(m.SecurityGroups, sg.GroupID)
@@ -961,6 +962,9 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 	main := newMainRouteTable(vpc, "rtb-"+generateID(), routeTableAssociationIDPrefix+generateID())
 	m.RouteTables[main.RouteTableID] = main
 
+	m.addDefaultSecurityGroupLocked(vpc.VpcID, securityGroupIDPrefix+generateID())
+	m.ensureRuleIDsLocked()
+
 	m.saveLocked()
 
 	return vpc.clone(), nil
@@ -995,6 +999,10 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 
 	if err := m.checkNoRouteTablesLocked(vpcID); err != nil {
 		return err
+	}
+
+	if sg := m.defaultSecurityGroupLocked(vpcID); sg != nil {
+		delete(m.SecurityGroups, sg.GroupID)
 	}
 
 	delete(m.Vpcs, vpcID)

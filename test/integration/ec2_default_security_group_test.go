@@ -1,0 +1,113 @@
+//go:build integration
+
+package integration
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/sivchari/golden"
+)
+
+// defaultSecurityGroup returns the default security group of the VPC, looked up
+// as Terraform does.
+func defaultSecurityGroup(t *testing.T, client *ec2.Client, vpcID string) types.SecurityGroup {
+	t.Helper()
+
+	out, err := client.DescribeSecurityGroups(t.Context(), &ec2.DescribeSecurityGroupsInput{
+		Filters: []types.Filter{groupNameFilter("default"), vpcIDFilter(vpcID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.SecurityGroups) != 1 {
+		t.Fatalf("default security groups of %s = %d, want 1", vpcID, len(out.SecurityGroups))
+	}
+
+	return out.SecurityGroups[0]
+}
+
+func TestEC2_DefaultSecurityGroup(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.140.0.0/16")
+	group := defaultSecurityGroup(t, client, vpcID)
+	groupID := aws.ToString(group.GroupId)
+
+	golden.New(t, golden.WithIgnoreFields("GroupId", "VpcId", "SecurityGroupArn")).Assert(t.Name()+"_group", group)
+
+	if pairs := group.IpPermissions[0].UserIdGroupPairs; len(pairs) != 1 || aws.ToString(pairs[0].GroupId) != groupID {
+		t.Errorf("ingress source = %+v, want the group %s itself", pairs, groupID)
+	}
+
+	rules, err := client.DescribeSecurityGroupRules(ctx, &ec2.DescribeSecurityGroupRulesInput{
+		Filters: []types.Filter{filter("group-id", groupID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).
+		Assert(t.Name()+"_rules", rules)
+
+	_, err = client.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{GroupId: aws.String(groupID)})
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_delete", asEC2APIError(t, err))
+
+	if !strings.Contains(err.Error(), groupID) {
+		t.Errorf("delete error %q does not name the group %s", err, groupID)
+	}
+
+	_, err = client.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("default"), Description: aws.String("mine"), VpcId: aws.String(vpcID),
+	})
+	golden.New(t).Assert(t.Name()+"_create_reserved", asEC2APIError(t, err))
+}
+
+// An instance and a network interface given no security group get the default
+// one of their subnet's VPC.
+func TestEC2_DefaultSecurityGroup_Attached(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	subnetID := createTestSubnet(t, client, "10.142.0.0/16", "10.142.1.0/24")
+
+	eni, err := client.CreateNetworkInterface(ctx, &ec2.CreateNetworkInterfaceInput{SubnetId: aws.String(subnetID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteNetworkInterface(context.Background(), &ec2.DeleteNetworkInterfaceInput{
+			NetworkInterfaceId: eni.NetworkInterface.NetworkInterfaceId,
+		})
+	})
+
+	run, err := client.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-12345678"), SubnetId: aws.String(subnetID),
+		MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{
+			InstanceIds: []string{aws.ToString(run.Instances[0].InstanceId)},
+		})
+	})
+
+	g := golden.New(t, golden.WithIgnoreFields("GroupId"))
+	g.Assert(t.Name()+"_network_interface", eni.NetworkInterface.Groups)
+	g.Assert(t.Name()+"_instance", run.Instances[0].SecurityGroups)
+
+	want := aws.ToString(defaultSecurityGroup(t, client, aws.ToString(eni.NetworkInterface.VpcId)).GroupId)
+	for _, groups := range [][]types.GroupIdentifier{eni.NetworkInterface.Groups, run.Instances[0].SecurityGroups} {
+		if len(groups) != 1 || aws.ToString(groups[0].GroupId) != want {
+			t.Errorf("security groups = %+v, want %s", groups, want)
+		}
+	}
+}

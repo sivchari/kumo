@@ -116,7 +116,12 @@
       "RamdiskId": null,
       "RootDeviceName": "/dev/xvda",
       "RootDeviceType": "ebs",
-      "SecurityGroups": [],
+      "SecurityGroups": [
+        {
+          "GroupId": "sg-4750da74-d7d0-4f1",
+          "GroupName": "default"
+        }
+      ],
       "SourceDestCheck": true,
       "SpotInstanceRequestId": null,
       "SriovNetSupport": "simple",
