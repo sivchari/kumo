@@ -1001,6 +1001,10 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 		return err
 	}
 
+	if err := m.checkNoSecurityGroupsLocked(vpcID); err != nil {
+		return err
+	}
+
 	if sg := m.defaultSecurityGroupLocked(vpcID); sg != nil {
 		delete(m.SecurityGroups, sg.GroupID)
 	}
