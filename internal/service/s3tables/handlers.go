@@ -89,7 +89,7 @@ func (s *Service) ListTableBuckets(w http.ResponseWriter, r *http.Request) {
 
 	if v := r.URL.Query().Get("maxBuckets"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxBuckets = n
+			maxBuckets = min(n, maxTableBuckets)
 		}
 	}
 
