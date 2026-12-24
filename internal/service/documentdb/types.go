@@ -27,11 +27,7 @@ type DBCluster struct {
 }
 
 // DBClusterMember represents a member of a DocumentDB DB cluster.
-type DBClusterMember struct {
-	DBInstanceIdentifier          string `json:"DBInstanceIdentifier,omitempty"`
-	IsClusterWriter               bool   `json:"IsClusterWriter,omitempty"`
-	DBClusterParameterGroupStatus string `json:"DBClusterParameterGroupStatus,omitempty"`
-}
+type DBClusterMember = rdsapi.ClusterMember
 
 // DBInstance represents a DocumentDB database instance.
 type DBInstance struct {

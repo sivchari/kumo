@@ -352,11 +352,7 @@ func (m *MemoryStorage) renameInstanceLocked(instance *DBInstance, id string) {
 	}
 
 	if cluster, exists := m.Clusters[instance.DBClusterIdentifier]; exists {
-		for i := range cluster.DBClusterMembers {
-			if cluster.DBClusterMembers[i].DBInstanceIdentifier == old {
-				cluster.DBClusterMembers[i].DBInstanceIdentifier = id
-			}
-		}
+		rdsapi.RenameMember(cluster.DBClusterMembers, old, id)
 	}
 }
 
@@ -466,20 +462,23 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 	instance.Merge(&input.InstanceSettings)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
-	if input.DBClusterIdentifier != "" {
-		if cluster, exists := m.Clusters[input.DBClusterIdentifier]; exists {
-			isWriter := len(cluster.DBClusterMembers) == 0
-			cluster.DBClusterMembers = append(cluster.DBClusterMembers, DBClusterMember{
-				DBInstanceIdentifier:          input.DBInstanceIdentifier,
-				IsClusterWriter:               isWriter,
-				DBClusterParameterGroupStatus: rdsapi.StatusInSync,
-			})
-		}
+	if cluster, exists := m.Clusters[input.DBClusterIdentifier]; exists {
+		cluster.DBClusterMembers = rdsapi.AddMember(cluster.DBClusterMembers, input.DBInstanceIdentifier)
 	}
 
 	m.saveLocked()
 
 	return instance.clone(), nil
+}
+
+// promotionTierLocked returns the promotion tier given to the instance
+// identifier names, or nil.
+func (m *MemoryStorage) promotionTierLocked(identifier string) *int32 {
+	if instance, exists := m.Instances[identifier]; exists {
+		return instance.PromotionTier
+	}
+
+	return nil
 }
 
 // clusterEngineVersionLocked returns the engine version a new instance of the
@@ -507,18 +506,8 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _
 
 	instance.DBInstanceStatus = DBInstanceStatusDeleting
 
-	if instance.DBClusterIdentifier != "" {
-		if cluster, clusterExists := m.Clusters[instance.DBClusterIdentifier]; clusterExists {
-			members := make([]DBClusterMember, 0, len(cluster.DBClusterMembers))
-
-			for _, member := range cluster.DBClusterMembers {
-				if member.DBInstanceIdentifier != identifier {
-					members = append(members, member)
-				}
-			}
-
-			cluster.DBClusterMembers = members
-		}
+	if cluster, exists := m.Clusters[instance.DBClusterIdentifier]; exists {
+		cluster.DBClusterMembers = rdsapi.RemoveMember(cluster.DBClusterMembers, identifier, m.promotionTierLocked)
 	}
 
 	delete(m.Instances, identifier)
