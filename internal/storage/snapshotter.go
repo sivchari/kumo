@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/sivchari/kumo/internal/panics"
 )
 
 // Marshaler returns a fresh JSON snapshot of a service's state. Implementations
@@ -185,15 +187,26 @@ func FlushSnapshots() {
 	// writeSnapshot does not create dataDir, so a flush racing with dataDir
 	// removal fails here instead of resurrecting the directory.
 	for _, j := range jobs {
-		if err := flush(j.key, j.marshal); err != nil {
-			// Marshal or write failed: re-mark dirty so the next tick retries.
-			snapMu.Lock()
+		flushOrRetry(j.key, j.marshal)
+	}
+}
 
-			if e := snapEntries[j.key]; e != nil {
-				e.dirty = true
-			}
+// flushOrRetry writes one scheduled snapshot, or marks it dirty again so that
+// the next tick retries it.
+//
+// A panic is logged and leaves the snapshot on disk as it was: a state is
+// marshalled whole before any of it is written, and the file is replaced by
+// renaming. The entry is not marked dirty again, since the same state would
+// panic again; the next change to the service schedules another attempt.
+func flushOrRetry(key snapKey, marshal Marshaler) {
+	defer panics.Recover("storage: snapshot panicked", "service", key.name, "dataDir", key.dataDir)
 
-			snapMu.Unlock()
+	if err := flush(key, marshal); err != nil {
+		snapMu.Lock()
+		defer snapMu.Unlock()
+
+		if e := snapEntries[key]; e != nil {
+			e.dirty = true
 		}
 	}
 }
