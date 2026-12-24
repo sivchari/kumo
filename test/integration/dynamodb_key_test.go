@@ -99,6 +99,31 @@ func apiErrorOf(t *testing.T, err error) map[string]string {
 	return map[string]string{"Code": apiErr.ErrorCode(), "Message": apiErr.ErrorMessage()}
 }
 
+func TestDynamoDB_RepeatedNumberInSet(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-key-number-set"
+
+	createKeyTable(t, client, tableName, types.ScalarAttributeTypeS, "")
+
+	repeated := &types.AttributeValueMemberNS{Value: []string{"1", "1.0"}}
+	table := aws.String(tableName)
+
+	_, put := client.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: table,
+		Item:      map[string]types.AttributeValue{"pk": stringValue("a"), "set": repeated},
+	})
+	_, update := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName:                 table,
+		Key:                       map[string]types.AttributeValue{"pk": stringValue("a")},
+		UpdateExpression:          aws.String("ADD #s :s"),
+		ExpressionAttributeNames:  map[string]string{"#s": "set"},
+		ExpressionAttributeValues: map[string]types.AttributeValue{":s": repeated},
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]any{"put": apiErrorOf(t, put), "update": apiErrorOf(t, update)})
+}
+
 func TestDynamoDB_EmptyKeyValues(t *testing.T) {
 	client := newDynamoDBClient(t)
 	ctx := t.Context()

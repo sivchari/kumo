@@ -1,9 +1,11 @@
 package dynamodb
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
@@ -707,6 +709,11 @@ func writeConditionalCheckFailedError(w http.ResponseWriter, message string, ite
 // decodeDynamoDBRequest decodes the JSON request body into req, writing the
 // standard DynamoDB decode-failure error and returning false on failure.
 func decodeDynamoDBRequest(w http.ResponseWriter, r *http.Request, req any) bool {
+	// Kept for the checks that need the request as it was sent.
+	var body bytes.Buffer
+
+	r.Body = io.NopCloser(io.TeeReader(r.Body, &body))
+
 	if err := service.ReadJSONRequest(r, req); err != nil {
 		var tErr *TableError
 		if errors.As(err, &tErr) {
@@ -716,6 +723,12 @@ func decodeDynamoDBRequest(w http.ResponseWriter, r *http.Request, req any) bool
 		}
 
 		writeDynamoDBError(w, "SerializationException", "Failed to parse request body", http.StatusBadRequest)
+
+		return false
+	}
+
+	if repeatsNumberInSet(body.Bytes()) {
+		writeDynamoDBError(w, errCodeValidation, msgRepeatedNumber, http.StatusBadRequest)
 
 		return false
 	}

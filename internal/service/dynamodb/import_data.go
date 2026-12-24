@@ -102,6 +102,10 @@ func parseDynamoDBJSONItem(line []byte) (Item, error) {
 		return nil, errors.New("the record has no Item")
 	}
 
+	if repeatsNumberInSet(line) {
+		return nil, fmt.Errorf("item refused: %w", &TableError{Code: errCodeValidation, Message: msgRepeatedNumber})
+	}
+
 	return item, nil
 }
 
