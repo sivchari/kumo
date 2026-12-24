@@ -17,6 +17,9 @@ import (
 const (
 	defaultRegion   = "us-east-1"
 	defaultMaxItems = 100
+
+	// maxTableBuckets is the documented maximum maxBuckets of ListTableBuckets.
+	maxTableBuckets = 1000
 )
 
 // Storage defines the S3 Tables storage interface.
