@@ -1,0 +1,6 @@
+{
+  "members": "[\"tf-aurora-cluster-demo-reader\",\"tf-aurora-cluster-demo-writer\"]",
+  "writer_instance_class": "db.r5.xlarge",
+  "writer_is_writer": "true",
+  "reader_promotion_tier": "2"
+}
