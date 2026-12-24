@@ -27,9 +27,9 @@ func evaluateCondition(item Item, cond ConditionInput) (bool, error) {
 		return true, nil
 	}
 
-	expr := resolveNames(cond.Expression, cond.ExprNames)
+	src := operandSource{item: item, names: cond.ExprNames, values: cond.ExprValues}
 
-	result, _, err := parseOrExpr(expr, item, cond.ExprValues)
+	result, _, err := parseOrExpr(cond.Expression, src)
 	if err != nil {
 		return false, fmt.Errorf("failed to evaluate condition: %w", err)
 	}
@@ -37,18 +37,17 @@ func evaluateCondition(item Item, cond ConditionInput) (bool, error) {
 	return result, nil
 }
 
-// resolveNames replaces expression attribute name placeholders with actual names.
-func resolveNames(expr string, names map[string]string) string {
-	for placeholder, name := range names {
-		expr = strings.ReplaceAll(expr, placeholder, name)
-	}
-
-	return expr
+// operandSource holds what the operands of an expression refer to: the paths of
+// an item, and the expression attribute names and values.
+type operandSource struct {
+	item   Item
+	names  map[string]string
+	values map[string]AttributeValue
 }
 
 // parseOrExpr parses an OR expression: expr OR expr OR ...
-func parseOrExpr(expr string, item Item, values map[string]AttributeValue) (bool, string, error) {
-	result, rest, err := parseAndExpr(expr, item, values)
+func parseOrExpr(expr string, src operandSource) (bool, string, error) {
+	result, rest, err := parseAndExpr(expr, src)
 	if err != nil {
 		return false, "", err
 	}
@@ -61,7 +60,7 @@ func parseOrExpr(expr string, item Item, values map[string]AttributeValue) (bool
 
 		rest = strings.TrimSpace(rest[2:])
 
-		right, newRest, err := parseAndExpr(rest, item, values)
+		right, newRest, err := parseAndExpr(rest, src)
 		if err != nil {
 			return false, "", err
 		}
@@ -72,8 +71,8 @@ func parseOrExpr(expr string, item Item, values map[string]AttributeValue) (bool
 }
 
 // parseAndExpr parses an AND expression: expr AND expr AND ...
-func parseAndExpr(expr string, item Item, values map[string]AttributeValue) (bool, string, error) {
-	result, rest, err := parseNotExpr(expr, item, values)
+func parseAndExpr(expr string, src operandSource) (bool, string, error) {
+	result, rest, err := parseNotExpr(expr, src)
 	if err != nil {
 		return false, "", err
 	}
@@ -86,7 +85,7 @@ func parseAndExpr(expr string, item Item, values map[string]AttributeValue) (boo
 
 		rest = strings.TrimSpace(rest[3:])
 
-		right, newRest, err := parseNotExpr(rest, item, values)
+		right, newRest, err := parseNotExpr(rest, src)
 		if err != nil {
 			return false, "", err
 		}
@@ -97,12 +96,12 @@ func parseAndExpr(expr string, item Item, values map[string]AttributeValue) (boo
 }
 
 // parseNotExpr parses a NOT expression or delegates to primary.
-func parseNotExpr(expr string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parseNotExpr(expr string, src operandSource) (bool, string, error) {
 	trimmed := strings.TrimSpace(expr)
 	if startsWithKeyword(trimmed, "NOT") {
 		rest := strings.TrimSpace(trimmed[3:])
 
-		result, newRest, err := parsePrimary(rest, item, values)
+		result, newRest, err := parsePrimary(rest, src)
 		if err != nil {
 			return false, "", err
 		}
@@ -110,17 +109,17 @@ func parseNotExpr(expr string, item Item, values map[string]AttributeValue) (boo
 		return !result, newRest, nil
 	}
 
-	return parsePrimary(trimmed, item, values)
+	return parsePrimary(trimmed, src)
 }
 
 // parsePrimary parses a primary expression: parenthesized, function call, or comparison.
-func parsePrimary(expr string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parsePrimary(expr string, src operandSource) (bool, string, error) {
 	trimmed := strings.TrimSpace(expr)
 
 	if strings.HasPrefix(trimmed, "(") {
 		inner := trimmed[1:]
 
-		result, rest, err := parseOrExpr(inner, item, values)
+		result, rest, err := parseOrExpr(inner, src)
 		if err != nil {
 			return false, "", err
 		}
@@ -138,20 +137,20 @@ func parsePrimary(expr string, item Item, values map[string]AttributeValue) (boo
 	// separately below because its syntax is "size(path) op value".)
 	for _, fn := range []string{"attribute_exists", "attribute_not_exists", "attribute_type", "begins_with", "contains"} {
 		if strings.HasPrefix(trimmed, fn+"(") {
-			return parseFunctionCall(fn, trimmed[len(fn):], item, values)
+			return parseFunctionCall(fn, trimmed[len(fn):], src)
 		}
 
 		// Handle optional space between function name and parenthesis: fn (args).
 		if strings.HasPrefix(trimmed, fn+" (") {
-			return parseFunctionCall(fn, strings.TrimSpace(trimmed[len(fn):]), item, values)
+			return parseFunctionCall(fn, strings.TrimSpace(trimmed[len(fn):]), src)
 		}
 	}
 
 	if strings.HasPrefix(trimmed, "size(") {
-		return parseSizeComparison(trimmed, item, values)
+		return parseSizeComparison(trimmed, src)
 	}
 
-	return parseComparison(trimmed, item, values)
+	return parseComparison(trimmed, src)
 }
 
 // matchesAttributeType reports whether the attribute value is of the given
@@ -188,7 +187,7 @@ func matchesAttributeType(av AttributeValue, typ string) bool {
 // parseFunctionCall parses a function's argument list and dispatches to the
 // matching evaluator. The remaining input after the argument list is the same
 // for every function, so it is returned here rather than by each evaluator.
-func parseFunctionCall(fn, argsStr string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parseFunctionCall(fn, argsStr string, src operandSource) (bool, string, error) {
 	args, rest, err := parseArgList(argsStr)
 	if err != nil {
 		return false, "", fmt.Errorf("failed to parse %s arguments: %w", fn, err)
@@ -198,15 +197,15 @@ func parseFunctionCall(fn, argsStr string, item Item, values map[string]Attribut
 
 	switch fn {
 	case "attribute_exists":
-		result, err = evalAttributeExists(args, item)
+		result, err = evalAttributeExists(args, src)
 	case "attribute_not_exists":
-		result, err = evalAttributeNotExists(args, item)
+		result, err = evalAttributeNotExists(args, src)
 	case "attribute_type":
-		result, err = evalAttributeType(args, item, values)
+		result, err = evalAttributeType(args, src)
 	case "begins_with":
-		result, err = evalBeginsWith(args, item, values)
+		result, err = evalBeginsWith(args, src)
 	case "contains":
-		result, err = evalContainsFunc(args, item, values)
+		result, err = evalContainsFunc(args, src)
 	default:
 		return false, "", fmt.Errorf("unknown function: %s", fn)
 	}
@@ -218,22 +217,22 @@ func parseFunctionCall(fn, argsStr string, item Item, values map[string]Attribut
 	return result, rest, nil
 }
 
-func evalAttributeExists(args []string, item Item) (bool, error) {
+func evalAttributeExists(args []string, src operandSource) (bool, error) {
 	if len(args) != 1 {
 		return false, fmt.Errorf("attribute_exists requires 1 argument")
 	}
 
-	_, exists := resolveItemPath(item, strings.TrimSpace(args[0]))
+	_, exists := resolveItemPath(src, strings.TrimSpace(args[0]))
 
 	return exists, nil
 }
 
-func evalAttributeNotExists(args []string, item Item) (bool, error) {
+func evalAttributeNotExists(args []string, src operandSource) (bool, error) {
 	if len(args) != 1 {
 		return false, fmt.Errorf("attribute_not_exists requires 1 argument")
 	}
 
-	_, exists := resolveItemPath(item, strings.TrimSpace(args[0]))
+	_, exists := resolveItemPath(src, strings.TrimSpace(args[0]))
 
 	return !exists, nil
 }
@@ -241,17 +240,17 @@ func evalAttributeNotExists(args []string, item Item) (bool, error) {
 // evalAttributeType evaluates attribute_type(path, :type). Per DynamoDB the type
 // argument must be an expression attribute value holding one of the type
 // descriptors (S, N, B, SS, NS, BS, M, L, NULL, BOOL).
-func evalAttributeType(args []string, item Item, values map[string]AttributeValue) (bool, error) {
+func evalAttributeType(args []string, src operandSource) (bool, error) {
 	if len(args) != 2 {
 		return false, fmt.Errorf("attribute_type requires 2 arguments")
 	}
 
-	typeVal := resolveOperand(strings.TrimSpace(args[1]), item, values)
+	typeVal := resolveOperand(strings.TrimSpace(args[1]), src)
 	if typeVal.S == nil {
 		return false, fmt.Errorf("attribute_type requires a string type operand")
 	}
 
-	av, exists := resolveItemPath(item, strings.TrimSpace(args[0]))
+	av, exists := resolveItemPath(src, strings.TrimSpace(args[0]))
 	if !exists {
 		return false, nil
 	}
@@ -259,14 +258,14 @@ func evalAttributeType(args []string, item Item, values map[string]AttributeValu
 	return matchesAttributeType(av, *typeVal.S), nil
 }
 
-func evalBeginsWith(args []string, item Item, values map[string]AttributeValue) (bool, error) {
+func evalBeginsWith(args []string, src operandSource) (bool, error) {
 	if len(args) != 2 {
 		return false, fmt.Errorf("begins_with requires 2 arguments")
 	}
 
-	val := resolveOperand(strings.TrimSpace(args[1]), item, values)
+	val := resolveOperand(strings.TrimSpace(args[1]), src)
 
-	av, exists := resolveItemPath(item, strings.TrimSpace(args[0]))
+	av, exists := resolveItemPath(src, strings.TrimSpace(args[0]))
 	if !exists || av.S == nil || val.S == nil {
 		return false, nil
 	}
@@ -274,14 +273,14 @@ func evalBeginsWith(args []string, item Item, values map[string]AttributeValue) 
 	return strings.HasPrefix(*av.S, *val.S), nil
 }
 
-func evalContainsFunc(args []string, item Item, values map[string]AttributeValue) (bool, error) {
+func evalContainsFunc(args []string, src operandSource) (bool, error) {
 	if len(args) != 2 {
 		return false, fmt.Errorf("contains requires 2 arguments")
 	}
 
-	val := resolveOperand(strings.TrimSpace(args[1]), item, values)
+	val := resolveOperand(strings.TrimSpace(args[1]), src)
 
-	av, exists := resolveItemPath(item, strings.TrimSpace(args[0]))
+	av, exists := resolveItemPath(src, strings.TrimSpace(args[0]))
 	if !exists {
 		return false, nil
 	}
@@ -335,7 +334,7 @@ func evalContains(av AttributeValue, operand AttributeValue) bool {
 }
 
 // parseSizeComparison parses size(path) op value.
-func parseSizeComparison(expr string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parseSizeComparison(expr string, src operandSource) (bool, string, error) {
 	inner := expr[5:] // skip "size("
 
 	parenDepth := 1
@@ -370,7 +369,7 @@ func parseSizeComparison(expr string, item Item, values map[string]AttributeValu
 
 	rightToken, finalRest := nextToken(strings.TrimSpace(afterOp))
 
-	rightVal := resolveOperand(rightToken, item, values)
+	rightVal := resolveOperand(rightToken, src)
 	if rightVal.N == nil {
 		return false, "", fmt.Errorf("size() comparison requires numeric operand")
 	}
@@ -382,7 +381,7 @@ func parseSizeComparison(expr string, item Item, values map[string]AttributeValu
 
 	// A missing attribute is not an error: like any other comparison against an
 	// absent attribute, the item simply does not match (DynamoDB does not fail).
-	av, exists := resolveItemPath(item, path)
+	av, exists := resolveItemPath(src, path)
 	if !exists {
 		return false, finalRest, nil
 	}
@@ -419,7 +418,7 @@ func attributeSize(av AttributeValue) int {
 }
 
 // parseComparison parses a comparison expression: operand op operand.
-func parseComparison(expr string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parseComparison(expr string, src operandSource) (bool, string, error) {
 	leftToken, rest := nextToken(strings.TrimSpace(expr))
 	if leftToken == "" {
 		return false, "", fmt.Errorf("expected operand")
@@ -428,11 +427,11 @@ func parseComparison(expr string, item Item, values map[string]AttributeValue) (
 	rest = strings.TrimSpace(rest)
 
 	if startsWithKeyword(rest, "BETWEEN") {
-		return parseBetween(leftToken, strings.TrimSpace(rest[7:]), item, values)
+		return parseBetween(leftToken, strings.TrimSpace(rest[7:]), src)
 	}
 
 	if startsWithKeyword(rest, "IN") {
-		return parseIn(leftToken, strings.TrimSpace(rest[2:]), item, values)
+		return parseIn(leftToken, strings.TrimSpace(rest[2:]), src)
 	}
 
 	op, afterOp, err := parseComparisonOp(rest)
@@ -445,8 +444,8 @@ func parseComparison(expr string, item Item, values map[string]AttributeValue) (
 		return false, "", fmt.Errorf("expected right operand")
 	}
 
-	left := resolveOperand(leftToken, item, values)
-	right := resolveOperand(rightToken, item, values)
+	left := resolveOperand(leftToken, src)
+	right := resolveOperand(rightToken, src)
 
 	result := compareAttributeValues(left, right, op)
 
@@ -458,7 +457,7 @@ const maxInOperands = 100
 
 // parseIn handles "operand IN (operand, operand, ...)". The result is true if
 // the left operand equals any operand in the list.
-func parseIn(leftToken, rest string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parseIn(leftToken, rest string, src operandSource) (bool, string, error) {
 	args, finalRest, err := parseArgList(rest)
 	if err != nil {
 		return false, "", fmt.Errorf("failed to parse IN operand list: %w", err)
@@ -472,12 +471,12 @@ func parseIn(leftToken, rest string, item Item, values map[string]AttributeValue
 		return false, "", fmt.Errorf("IN accepts at most %d operands, got %d", maxInOperands, len(args))
 	}
 
-	val := resolveOperand(leftToken, item, values)
+	val := resolveOperand(leftToken, src)
 
 	result := false
 
 	for _, arg := range args {
-		operand := resolveOperand(strings.TrimSpace(arg), item, values)
+		operand := resolveOperand(strings.TrimSpace(arg), src)
 		if compareAttributeValues(val, operand, "=") {
 			result = true
 
@@ -489,7 +488,7 @@ func parseIn(leftToken, rest string, item Item, values map[string]AttributeValue
 }
 
 // parseBetween handles "operand BETWEEN lo AND hi".
-func parseBetween(leftToken, rest string, item Item, values map[string]AttributeValue) (bool, string, error) {
+func parseBetween(leftToken, rest string, src operandSource) (bool, string, error) {
 	loToken, rest := nextToken(strings.TrimSpace(rest))
 	if loToken == "" {
 		return false, "", fmt.Errorf("expected low operand in BETWEEN")
@@ -507,9 +506,9 @@ func parseBetween(leftToken, rest string, item Item, values map[string]Attribute
 		return false, "", fmt.Errorf("expected high operand in BETWEEN")
 	}
 
-	val := resolveOperand(leftToken, item, values)
-	lo := resolveOperand(loToken, item, values)
-	hi := resolveOperand(hiToken, item, values)
+	val := resolveOperand(leftToken, src)
+	lo := resolveOperand(loToken, src)
+	hi := resolveOperand(hiToken, src)
 
 	result := compareAttributeValues(val, lo, ">=") && compareAttributeValues(val, hi, "<=")
 
@@ -586,50 +585,29 @@ func isOperatorStart(s string) bool {
 
 // resolveOperand resolves an operand token to an AttributeValue.
 // It can be a value placeholder (:val), or an attribute path.
-func resolveOperand(token string, item Item, values map[string]AttributeValue) AttributeValue {
+func resolveOperand(token string, src operandSource) AttributeValue {
 	if strings.HasPrefix(token, ":") {
-		if val, ok := values[token]; ok {
+		if val, ok := src.values[token]; ok {
 			return val
 		}
 
 		return AttributeValue{}
 	}
 
-	av, _ := resolveItemPath(item, token)
+	av, _ := resolveItemPath(src, token)
 
 	return av
 }
 
-// resolveItemPath resolves a dotted path on an item, returning the value and whether it exists.
-func resolveItemPath(item Item, path string) (AttributeValue, bool) {
-	parts := strings.Split(path, ".")
-
-	if len(parts) == 1 {
-		val, ok := item[path]
-
-		return val, ok
-	}
-
-	// Nested path traversal.
-	val, ok := item[parts[0]]
-	if !ok {
+// resolveItemPath resolves a document path such as "#m.a[1].b" on the item,
+// returning the value and whether it exists.
+func resolveItemPath(src operandSource, path string) (AttributeValue, bool) {
+	segments, err := parseDocumentPath(path, src.names, "")
+	if err != nil {
 		return AttributeValue{}, false
 	}
 
-	for _, part := range parts[1:] {
-		if val.M == nil {
-			return AttributeValue{}, false
-		}
-
-		ptr, ok := val.M[part]
-		if !ok || ptr == nil {
-			return AttributeValue{}, false
-		}
-
-		val = *ptr
-	}
-
-	return val, true
+	return getPath(src.item, segments)
 }
 
 // compareAttributeValues compares two attribute values using the given
