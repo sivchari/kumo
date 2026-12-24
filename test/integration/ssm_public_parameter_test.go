@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -72,9 +73,7 @@ func TestSSM_PublicImageParameters(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_unknown", unknown)
 
-	_, putErr := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name: name, Value: aws.String("ami-mine"), Type: ssmtypes.ParameterTypeString, Overwrite: aws.Bool(true),
-	})
+	// Nothing is stored under the name, so there is nothing to delete.
 	_, deleteErr := client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: name})
 
 	deleted, err := client.DeleteParameters(ctx, &ssm.DeleteParametersInput{Names: []string{*name}})
@@ -91,17 +90,85 @@ func TestSSM_PublicImageParameters(t *testing.T) {
 		t.Fatalf("failed to describe parameters: %v", err)
 	}
 
-	golden.New(t).Assert(t.Name()+"_readonly", struct {
-		Put     ec2APIError
+	golden.New(t).Assert(t.Name()+"_builtin", struct {
 		Delete  ec2APIError
 		Invalid []string
 		Listed  int
 	}{
-		Put:     asEC2APIError(t, putErr),
 		Delete:  asEC2APIError(t, deleteErr),
 		Invalid: deleted.InvalidParameters,
 		Listed:  len(listed.Parameters),
 	})
+}
+
+// A parameter stored under a public name takes the built-in one's place until
+// it is deleted.
+func TestSSM_PublicImageParameters_Stored(t *testing.T) {
+	client := newSSMClient(t)
+	ec2Client := newEC2Client(t)
+	ctx := t.Context()
+	name := aws.String(ubuntuPublicParameter + "jammy/stable/current/arm64/hvm/ebs-gp2/ami-id")
+	remove := &ssm.DeleteParameterInput{Name: name}
+	put := &ssm.PutParameterInput{Name: name, Value: aws.String("ami-stored"), Type: ssmtypes.ParameterTypeString}
+
+	_, _ = client.DeleteParameter(ctx, remove)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteParameter(context.Background(), remove)
+	})
+
+	// answers reports what each way of reading the name gives.
+	answers := func() publicParameterAnswers {
+		one, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: name})
+		if err != nil {
+			t.Fatalf("failed to get the parameter: %v", err)
+		}
+
+		many, err := client.GetParameters(ctx, &ssm.GetParametersInput{Names: []string{*name}})
+		if err != nil || len(many.Parameters) != 1 {
+			t.Fatalf("failed to get the parameters: %v", err)
+		}
+
+		return publicParameterAnswers{
+			GetParameter:  aws.ToString(one.Parameter.Value),
+			GetParameters: aws.ToString(many.Parameters[0].Value),
+			Version:       one.Parameter.Version,
+			Launched: launchedImage(t, ec2Client, &ec2.RunInstancesInput{
+				ImageId: aws.String("resolve:ssm:" + *name),
+			}),
+		}
+	}
+
+	created, err := client.PutParameter(ctx, put)
+	if err != nil {
+		t.Fatalf("failed to put the parameter: %v", err)
+	}
+
+	stored := answers()
+	_, putErr := client.PutParameter(ctx, put)
+
+	if _, err := client.DeleteParameter(ctx, remove); err != nil {
+		t.Fatalf("failed to delete the parameter: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_order", struct {
+		CreatedVersion int64
+		Stored         publicParameterAnswers
+		PutAgain       ec2APIError
+		AfterDelete    publicParameterAnswers
+	}{
+		CreatedVersion: created.Version,
+		Stored:         stored,
+		PutAgain:       asEC2APIError(t, putErr),
+		AfterDelete:    answers(),
+	})
+}
+
+type publicParameterAnswers struct {
+	GetParameter  string
+	GetParameters string
+	Version       int64
+	Launched      string
 }
 
 // A public parameter that names a catalog image launches it. Any other public

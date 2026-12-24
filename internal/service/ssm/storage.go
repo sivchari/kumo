@@ -149,15 +149,6 @@ func (s *MemoryStorage) Close() error {
 
 // PutParameter creates or updates a parameter.
 func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest) (*Parameter, error) {
-	// AWS reserves names starting with "aws" or "ssm"; kumo refuses only the
-	// ones it answers itself, so that other such names stay usable locally.
-	if _, ok := s.publicParameter(req.Name); ok {
-		return nil, &ParameterError{
-			Type:    ErrInvalidParameterValue,
-			Message: `A parameter name can't be prefixed with "aws" or "ssm" (case-insensitive).`,
-		}
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
