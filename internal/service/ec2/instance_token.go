@@ -7,8 +7,6 @@ import (
 	"fmt"
 )
 
-const errCodeLaunchParameterMismatch = "IdempotentParameterMismatch"
-
 // launchDigest identifies the parameters of a launch, to tell a retry with the
 // same client token from a different request.
 func launchDigest(req *RunInstancesRequest) (string, error) {
@@ -47,7 +45,7 @@ func (m *MemoryStorage) earlierLaunchLocked(req *RunInstancesRequest) ([]*Instan
 
 			if inst.LaunchDigest != digest {
 				return nil, "", "", &Error{
-					Code:    errCodeLaunchParameterMismatch,
+					Code:    errCodeIdempotentParameterMismatch,
 					Message: "A request with the same client token was made with different parameters.",
 				}
 			}

@@ -5,9 +5,12 @@ package integration
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -408,6 +411,51 @@ func TestEC2_RunInstances_ImageAlias(t *testing.T) {
 		FromTemplate: fromTemplate,
 		ByVersion:    byVersion,
 		Refused:      refused,
+	})
+}
+
+// A repeated client token answers with the launch from the template, and the
+// same token with other parameters is refused.
+func TestEC2_RunInstances_LaunchTemplateClientToken(t *testing.T) {
+	client := newEC2Client(t)
+
+	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("it-lt-token"),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{ImageId: aws.String("ami-token")},
+	})
+
+	input := &ec2.RunInstancesInput{
+		LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-token")},
+		MinCount:       aws.Int32(1),
+		MaxCount:       aws.Int32(1),
+		ClientToken:    aws.String(fmt.Sprintf("it-lt-token-%d", time.Now().UnixNano())),
+	}
+
+	first, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatalf("failed to run instances from the template: %v", err)
+	}
+
+	ids := instanceIDs(first.Instances)
+
+	t.Cleanup(func() {
+		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: ids})
+	})
+
+	retry, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatalf("failed to repeat the launch: %v", err)
+	}
+
+	input.InstanceType = types.InstanceTypeM5Large
+	_, err = client.RunInstances(t.Context(), input)
+
+	golden.New(t).Assert(t.Name()+"_retry", struct {
+		SameInstances   bool
+		OtherParameters ec2APIError
+	}{
+		SameInstances:   slices.Equal(ids, instanceIDs(retry.Instances)),
+		OtherParameters: asEC2APIError(t, err),
 	})
 }
 
