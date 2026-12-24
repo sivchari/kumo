@@ -4,10 +4,12 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/neptune"
+	"github.com/aws/aws-sdk-go-v2/service/neptune/types"
 	"github.com/sivchari/golden"
 )
 
@@ -119,6 +121,71 @@ func TestNeptune_CreateAndDeleteDBInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Assert(t.Name()+"_describe", descResult)
+}
+
+func TestNeptune_ErrorCodes(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-error-codes-cluster"
+	instanceID := "test-neptune-error-codes-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	createCluster := func() error {
+		_, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			Engine:              aws.String("neptune"),
+		})
+
+		return err
+	}
+	createInstance := func() error {
+		_, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("neptune"),
+			DBClusterIdentifier:  aws.String(clusterID),
+		})
+
+		return err
+	}
+
+	_, missingInstanceErr := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+
+	// The SDK deserializes into the typed fault by wire code, which is what
+	// callers such as Terraform match on.
+	var notFound *types.DBInstanceNotFoundFault
+	if !errors.As(missingInstanceErr, &notFound) {
+		t.Errorf("expected *types.DBInstanceNotFoundFault, got %T: %v", missingInstanceErr, missingInstanceErr)
+	}
+
+	if err := createCluster(); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	if err := createInstance(); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	duplicateInstanceErr := createInstance()
+
+	var exists *types.DBInstanceAlreadyExistsFault
+	if !errors.As(duplicateInstanceErr, &exists) {
+		t.Errorf("expected *types.DBInstanceAlreadyExistsFault, got %T: %v", duplicateInstanceErr, duplicateInstanceErr)
+	}
+
+	_, missingClusterErr := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String("test-neptune-error-codes-missing")})
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"instance_missing":   rdsErrorOf(t, missingInstanceErr),
+		"instance_duplicate": rdsErrorOf(t, duplicateInstanceErr),
+		"cluster_missing":    rdsErrorOf(t, missingClusterErr),
+		"cluster_duplicate":  rdsErrorOf(t, createCluster()),
+	})
 }
 
 func TestNeptune_ClusterNotFound(t *testing.T) {
