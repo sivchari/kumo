@@ -307,6 +307,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.ensureRuleIDsLocked()
 	m.linkReservationsLocked()
 	m.migrateRoutesLocked()
+	m.ensureMainRouteTablesLocked()
 
 	return nil
 }
@@ -956,6 +957,9 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 
 	m.Vpcs[vpc.VpcID] = vpc
 
+	main := newMainRouteTable(vpc, "rtb-"+generateID(), routeTableAssociationIDPrefix+generateID())
+	m.RouteTables[main.RouteTableID] = main
+
 	m.saveLocked()
 
 	return vpc.clone(), nil
@@ -988,13 +992,12 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 		}
 	}
 
-	for _, rt := range m.RouteTables {
-		if rt.VpcID == vpcID {
-			return vpcDependencyViolation()
-		}
+	if err := m.checkNoRouteTablesLocked(vpcID); err != nil {
+		return err
 	}
 
 	delete(m.Vpcs, vpcID)
+	m.deleteMainRouteTableLocked(vpcID)
 
 	m.saveLocked()
 
