@@ -32,6 +32,8 @@ type snapKey struct {
 type snapshotEntry struct {
 	marshal Marshaler
 	dirty   bool
+	// unreadable says that the last Load of the file failed.
+	unreadable bool
 }
 
 //nolint:gocheckglobals // a single process-wide debouncer coalesces all services' snapshots.
@@ -41,16 +43,24 @@ var (
 	snapStarted bool
 
 	// writeMu is held from marshalling a snapshot until it is on disk, so that
-	// an older state never replaces a newer one.
+	// an older state never replaces a newer one. Load holds it too, so that no
+	// write follows a failed Load.
 	writeMu sync.Mutex
 )
 
 // SaveNow marshals v and writes it to dataDir/{name}.json before returning, for
 // a change that has to be on disk before something outside the service happens.
-// The caller must not hold a lock that v.MarshalJSON takes.
+// The caller must not hold a lock that v.MarshalJSON takes. It returns
+// ErrUnreadable, without marshalling v, for an unreadable snapshot.
 func SaveNow(dataDir, name string, v json.Marshaler) error {
 	writeMu.Lock()
 	defer writeMu.Unlock()
+
+	// MarshalJSON may change other files: S3 removes the object bodies that
+	// its state no longer refers to.
+	if err := checkReadable(snapKey{dataDir: dataDir, name: name}); err != nil {
+		return err
+	}
 
 	data, err := v.MarshalJSON()
 	if err != nil {
@@ -65,9 +75,13 @@ func flush(key snapKey, marshal Marshaler) error {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 
+	if err := checkReadable(key); err != nil {
+		return err
+	}
+
 	data, err := marshal()
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to marshal snapshot %s: %w", key.name, err)
 	}
 
 	return writeSnapshot(key.dataDir, key.name, data)
@@ -86,6 +100,7 @@ func flush(key snapKey, marshal Marshaler) error {
 // Durability trade-off: up to one flush interval of mutations may be lost on a
 // hard crash. Graceful shutdown still persists synchronously via Save in each
 // service's Close (which also clears the pending entry, see markClean).
+// Nothing is scheduled for an unreadable snapshot.
 func ScheduleSave(dataDir, name string, marshal Marshaler) {
 	if dataDir == "" {
 		return
@@ -96,12 +111,19 @@ func ScheduleSave(dataDir, name string, marshal Marshaler) {
 	key := snapKey{dataDir: dataDir, name: name}
 
 	e := snapEntries[key]
-	isNew := e == nil
-
-	if isNew {
+	if e == nil {
 		e = &snapshotEntry{}
 		snapEntries[key] = e
 	}
+
+	if e.unreadable {
+		snapMu.Unlock()
+
+		return
+	}
+
+	// Load makes entries too, so the first registration is the first callback.
+	isNew := e.marshal == nil
 
 	e.marshal = marshal
 	e.dirty = true
@@ -138,6 +160,44 @@ func markClean(dataDir, name string) {
 	if e := snapEntries[snapKey{dataDir: dataDir, name: name}]; e != nil {
 		e.dirty = false
 	}
+}
+
+// markLoaded records the outcome of a Load, dropping what was pending for a file
+// that failed, and reports whether the file has just become unreadable.
+func markLoaded(key snapKey, loadErr error) bool {
+	snapMu.Lock()
+	defer snapMu.Unlock()
+
+	e := snapEntries[key]
+	if e == nil {
+		if loadErr == nil {
+			return false
+		}
+
+		e = &snapshotEntry{}
+		snapEntries[key] = e
+	}
+
+	turned := loadErr != nil && !e.unreadable
+	e.unreadable = loadErr != nil
+
+	if e.unreadable {
+		e.dirty = false
+	}
+
+	return turned
+}
+
+// checkReadable returns ErrUnreadable if the file of key must not be written.
+func checkReadable(key snapKey) error {
+	snapMu.Lock()
+	defer snapMu.Unlock()
+
+	if e := snapEntries[key]; e != nil && e.unreadable {
+		return fmt.Errorf("%w: %s", ErrUnreadable, snapshotPath(key.dataDir, key.name))
+	}
+
+	return nil
 }
 
 func flushInterval() time.Duration {
@@ -205,7 +265,7 @@ func flushOrRetry(key snapKey, marshal Marshaler) {
 		snapMu.Lock()
 		defer snapMu.Unlock()
 
-		if e := snapEntries[key]; e != nil {
+		if e := snapEntries[key]; e != nil && !e.unreadable {
 			e.dirty = true
 		}
 	}
