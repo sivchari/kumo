@@ -22,15 +22,15 @@ func subnetFilters(region string) filterTable[*Subnet] {
 		held: map[string]func(*Subnet) []string{
 			// The camel case names are the spellings of older API references,
 			// which AWS and the Terraform provider still use.
-			filterNameAvailabilityZone: zone,
-			"availabilityZone":         zone,
-			"availability-zone-id":     zoneID,
-			"availabilityZoneId":       zoneID,
-			"cidr-block":               cidr,
-			"cidrBlock":                cidr,
-			filterNameCIDR:             cidr,
-			"default-for-az":           never,
-			"defaultForAz":             never,
+			filterNameAvailabilityZone:   zone,
+			"availabilityZone":           zone,
+			filterNameAvailabilityZoneID: zoneID,
+			"availabilityZoneId":         zoneID,
+			"cidr-block":                 cidr,
+			"cidrBlock":                  cidr,
+			filterNameCIDR:               cidr,
+			"default-for-az":             never,
+			"defaultForAz":               never,
 			"available-ip-address-count": func(s *Subnet) []string {
 				return []string{strconv.Itoa(s.AvailableIPAddressCount)}
 			},
