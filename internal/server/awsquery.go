@@ -108,11 +108,11 @@ func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 
 	entry, err := d.resolveHandler(svcID, action)
 	if err != nil && svcID == "" {
-		entry, err = d.resolveUnnamed(sigV4SigningName(r), action, err)
+		entry, err = d.resolveUnnamed(r, action, err)
 	}
 
-	if err != nil && svcID == "" {
-		entry, err = d.resolveShared(r, action, err)
+	if holder, ok := d.resolveNamedResource(r, svcID, action); ok {
+		entry, err = holder, nil
 	}
 
 	if err != nil {
@@ -162,7 +162,13 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 // unnamedOwners names the service that answers an action for a request that
 // says nothing about which service it means, being the one that had the action
 // to itself before another implemented it too.
-var unnamedOwners = map[string]string{"DeletePolicy": queryIAM, "DeleteTags": queryEC2}
+var unnamedOwners = map[string]string{
+	"AddTagsToResource":      queryRDS,
+	"DeletePolicy":           queryIAM,
+	"DeleteTags":             queryEC2,
+	"ModifyDBInstance":       queryRDS,
+	"RemoveTagsFromResource": queryRDS,
+}
 
 // signingIdentifiers maps each signing name that is not simply the identifier of
 // one service to the identifiers of the services signing with it. Classic Load
@@ -174,12 +180,17 @@ var signingIdentifiers = map[string][]string{
 }
 
 // resolveUnnamed returns the handler for a request without an api/ name in its
-// User-Agent, as the AWS CLI sends: the service it is signed for, or else the
-// established owner of the action. It returns unresolved when neither settles
-// it.
-func (d *QueryProtocolDispatcher) resolveUnnamed(signingName, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
-	if entry, ok := d.resolveBySigningName(signingName, action); ok {
+// User-Agent, as the AWS CLI sends: the service it is signed for, else the one
+// of those sharing the signing name that it concerns, or else the established
+// owner of the action. It returns unresolved when none of these settles it.
+func (d *QueryProtocolDispatcher) resolveUnnamed(r *http.Request, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
+	if entry, ok := d.resolveBySigningName(sigV4SigningName(r), action); ok {
 		return entry, nil
+	}
+
+	entry, err := d.resolveShared(r, action, unresolved)
+	if err != unresolved {
+		return entry, err
 	}
 
 	if entry, ok := d.actionHandlers[unnamedOwners[action]][action]; ok {

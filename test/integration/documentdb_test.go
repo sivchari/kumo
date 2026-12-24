@@ -421,6 +421,124 @@ func TestDocDB_ErrorCodes(t *testing.T) {
 	golden.New(t).Assert(t.Name(), errs)
 }
 
+func TestDocDB_ResourceTags(t *testing.T) {
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-tags-cluster"
+	instanceID := "test-docdb-tags-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	cluster, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("docdb"),
+		Tags:                []types.Tag{{Key: aws.String("tier"), Value: aws.String("1")}},
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	instance, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("docdb"),
+		DBClusterIdentifier:  aws.String(clusterID),
+		Tags:                 []types.Tag{{Key: aws.String("tier"), Value: aws.String("2")}},
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+
+	list := func(name, arn string) {
+		t.Helper()
+
+		out, err := client.ListTagsForResource(ctx, &docdb.ListTagsForResourceInput{ResourceName: aws.String(arn)})
+		if err != nil {
+			t.Fatalf("failed to list tags: %v", err)
+		}
+
+		g.Assert(t.Name()+"_"+name, out)
+	}
+
+	resources := map[string]string{
+		"cluster":  aws.ToString(cluster.DBCluster.DBClusterArn),
+		"instance": aws.ToString(instance.DBInstance.DBInstanceArn),
+	}
+
+	for _, kind := range []string{"cluster", "instance"} {
+		arn := resources[kind]
+		list(kind+"_created", arn)
+
+		added, err := client.AddTagsToResource(ctx, &docdb.AddTagsToResourceInput{
+			ResourceName: aws.String(arn),
+			Tags: []types.Tag{
+				{Key: aws.String("tier"), Value: aws.String("3")},
+				{Key: aws.String("owner"), Value: aws.String("true")},
+			},
+		})
+		if err != nil {
+			t.Fatalf("failed to add tags: %v", err)
+		}
+
+		g.Assert(t.Name()+"_"+kind+"_add", added)
+		list(kind+"_added", arn)
+
+		removed, err := client.RemoveTagsFromResource(ctx, &docdb.RemoveTagsFromResourceInput{
+			ResourceName: aws.String(arn),
+			TagKeys:      []string{"tier", "absent"},
+		})
+		if err != nil {
+			t.Fatalf("failed to remove tags: %v", err)
+		}
+
+		g.Assert(t.Name()+"_"+kind+"_remove", removed)
+		list(kind+"_removed", arn)
+	}
+}
+
+func TestDocDB_ResourceTagErrors(t *testing.T) {
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	const missingARN = "arn:aws:rds:us-east-1:000000000000:cluster:test-docdb-tags-missing"
+
+	tags := []types.Tag{{Key: aws.String("owner"), Value: aws.String("kumo")}}
+
+	add := func(arn string, tags []types.Tag) error {
+		_, err := client.AddTagsToResource(ctx, &docdb.AddTagsToResourceInput{ResourceName: aws.String(arn), Tags: tags})
+
+		return err
+	}
+	list := func(arn string) error {
+		_, err := client.ListTagsForResource(ctx, &docdb.ListTagsForResourceInput{ResourceName: aws.String(arn)})
+
+		return err
+	}
+	remove := func(arn string, keys []string) error {
+		_, err := client.RemoveTagsFromResource(ctx, &docdb.RemoveTagsFromResourceInput{ResourceName: aws.String(arn), TagKeys: keys})
+
+		return err
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]*docDBError{
+		"list_missing_cluster":  docDBErrorOf(t, list(missingARN)),
+		"list_missing_instance": docDBErrorOf(t, list("arn:aws:rds:us-east-1:000000000000:db:test-docdb-tags-missing")),
+		"list_not_rds_arn":      docDBErrorOf(t, list("arn:aws:docdb:us-east-1:000000000000:cluster:test-docdb-tags-missing")),
+		"list_other_type":       docDBErrorOf(t, list("arn:aws:rds:us-east-1:000000000000:og:test-docdb-tags-missing")),
+		"add_missing_cluster":   docDBErrorOf(t, add(missingARN, tags)),
+		"add_no_tags":           docDBErrorOf(t, add(missingARN, []types.Tag{})),
+		"add_empty_key":         docDBErrorOf(t, add(missingARN, []types.Tag{{Key: aws.String(""), Value: aws.String("kumo")}})),
+		"remove_missing":        docDBErrorOf(t, remove(missingARN, []string{"owner"})),
+		"remove_no_keys":        docDBErrorOf(t, remove(missingARN, []string{})),
+	})
+}
+
 func TestDocDB_MissingParameter(t *testing.T) {
 	t.Parallel()
 

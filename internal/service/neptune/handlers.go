@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 const neptuneXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
@@ -32,6 +32,12 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		s.DeleteDBInstance(w, r)
 	case "DescribeDBInstances":
 		s.DescribeDBInstances(w, r)
+	case "ListTagsForResource":
+		s.ListTagsForResource(w, r)
+	case "AddTagsToResource":
+		s.AddTagsToResource(w, r)
+	case "RemoveTagsFromResource":
+		s.RemoveTagsFromResource(w, r)
 	default:
 		writeError(w, errInvalidParameterValue, fmt.Sprintf("The action '%s' is not valid", action), http.StatusBadRequest)
 	}
@@ -40,7 +46,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // CreateDBCluster handles the CreateDBCluster action.
 func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -69,7 +75,7 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 // DeleteDBCluster handles the DeleteDBCluster action.
 func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBClusterInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -98,7 +104,7 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 // DescribeDBClusters handles the DescribeDBClusters action.
 func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBClustersInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -126,7 +132,7 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 // CreateDBInstance handles the CreateDBInstance action.
 func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -161,7 +167,7 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 // DeleteDBInstance handles the DeleteDBInstance action.
 func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBInstanceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
@@ -190,7 +196,7 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 // DescribeDBInstances handles the DescribeDBInstances action.
 func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBInstancesInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
 		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return

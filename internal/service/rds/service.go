@@ -105,8 +105,14 @@ func (s *Service) ServiceIdentifier() string {
 func (s *Service) QueryProtocol() {}
 
 // HoldsQueryResource reports whether params name a DB instance or cluster of
-// RDS.
+// RDS, or the ARN of any resource of RDS that can be tagged.
 func (s *Service) HoldsQueryResource(ctx context.Context, params url.Values) bool {
+	if arn := params.Get("ResourceName"); arn != "" {
+		_, err := s.storage.ListTagsForResource(ctx, arn)
+
+		return err == nil
+	}
+
 	if id := params.Get("DBInstanceIdentifier"); id != "" {
 		if _, err := s.storage.DescribeDBInstances(ctx, id); err == nil {
 			return true

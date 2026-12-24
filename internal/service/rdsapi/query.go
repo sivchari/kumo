@@ -33,7 +33,8 @@ const (
 // does not fold into lists, so they are regrouped here. The dispatcher also
 // turns canonical integers and booleans into JSON numbers and booleans, so a
 // tag value "100" or a description "true" is turned back into a string when v
-// declares a string field.
+// declares a string field. An empty list, which the SDKs send as its name with
+// an empty value, becomes one too.
 func ReadQueryRequest(r *http.Request, v any) error {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -53,7 +54,7 @@ func ReadQueryRequest(r *http.Request, v any) error {
 	}
 
 	fields = foldMemberLists(fields)
-	stringifyScalars(reflect.TypeOf(v), fields)
+	conformToType(reflect.TypeOf(v), fields)
 
 	normalized, err := json.Marshal(fields)
 	if err != nil {
@@ -122,15 +123,20 @@ func foldMemberLists(fields map[string]any) map[string]any {
 	return result
 }
 
-// stringifyScalars converts JSON numbers and booleans in data back to strings
-// wherever the Go type t declares a string. The conversion is lossless because
-// the dispatcher only produces numbers and booleans from their canonical text.
-// Containers in data are updated in place; the converted value is returned.
-func stringifyScalars(t reflect.Type, data any) any {
+// conformToType converts values in data to what the Go type t declares: JSON
+// numbers and booleans back to strings, which is lossless because the
+// dispatcher only produces them from their canonical text, and empty strings to
+// empty lists. Containers in data are updated in place; the converted value is
+// returned.
+func conformToType(t reflect.Type, data any) any {
 	kind := t.Kind()
 
 	if kind == reflect.Pointer {
-		return stringifyScalars(t.Elem(), data)
+		return conformToType(t.Elem(), data)
+	}
+
+	if kind == reflect.Slice && data == "" {
+		return []any{}
 	}
 
 	if kind == reflect.String {
@@ -146,7 +152,7 @@ func stringifyScalars(t reflect.Type, data any) any {
 
 	if items, ok := data.([]any); ok && kind == reflect.Slice {
 		for i := range items {
-			items[i] = stringifyScalars(t.Elem(), items[i])
+			items[i] = conformToType(t.Elem(), items[i])
 		}
 
 		return data
@@ -155,7 +161,7 @@ func stringifyScalars(t reflect.Type, data any) any {
 	if obj, ok := data.(map[string]any); ok && kind == reflect.Struct {
 		for key, value := range obj {
 			if field, found := fieldByJSONName(t, key); found {
-				obj[key] = stringifyScalars(field.Type, value)
+				obj[key] = conformToType(field.Type, value)
 			}
 		}
 	}

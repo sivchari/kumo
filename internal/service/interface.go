@@ -155,8 +155,8 @@ type QueryProtocolService interface {
 
 // QueryResourceOwner is an optional interface for Query protocol services that
 // sign with the same name and share actions, as RDS, Neptune and DocumentDB do.
-// It lets the dispatcher route a request that names none of them to the one it
-// concerns.
+// It lets the dispatcher route a request that names none of them, or a call on
+// the tags of a resource held by another of them, to the one it concerns.
 type QueryResourceOwner interface {
 	// HoldsQueryResource reports whether the parameters of a request name a
 	// resource the service holds.

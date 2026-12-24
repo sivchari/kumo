@@ -30,6 +30,7 @@ type Storage interface {
 	CreateDBInstance(ctx context.Context, input *CreateDBInstanceInput) (*DBInstance, error)
 	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBInstance, error)
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
+	rdsapi.TagStore
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -185,7 +186,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		ReaderEndpoint:      fmt.Sprintf("%s.cluster-ro-%s.%s.neptune.amazonaws.com", input.DBClusterIdentifier, generateID(), defaultRegion),
 		Port:                port,
 		ClusterCreateTime:   time.Now(),
-		Tags:                input.Tags,
+		Tags:                rdsapi.MergeTags(nil, input.Tags),
 	}
 
 	m.Clusters[input.DBClusterIdentifier] = cluster
@@ -268,7 +269,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		DBInstanceStatus:     DBInstanceStatusAvailable,
 		DBClusterIdentifier:  input.DBClusterIdentifier,
 		InstanceCreateTime:   time.Now(),
-		Tags:                 input.Tags,
+		Tags:                 rdsapi.MergeTags(nil, input.Tags),
 		Endpoint: &Endpoint{
 			Address: fmt.Sprintf("%s.%s.%s.neptune.amazonaws.com", input.DBInstanceIdentifier, generateID(), defaultRegion),
 			Port:    defaultNeptunePort,

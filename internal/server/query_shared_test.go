@@ -48,6 +48,7 @@ const (
 // DocumentDB alike.
 type sharedCall struct {
 	userAgent string
+	unsigned  bool
 	params    map[string]string
 }
 
@@ -58,6 +59,7 @@ type sharedReply struct {
 	message   string
 	arns      []string
 	instances []string
+	tags      []string
 }
 
 func newRDSFamilyServer(t *testing.T) *Server {
@@ -91,7 +93,10 @@ func (c sharedCall) send(t *testing.T, srv *Server) sharedReply {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", c.userAgent)
-	req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/20300101/us-east-1/rds/aws4_request")
+
+	if !c.unsigned {
+		req.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/20300101/us-east-1/rds/aws4_request")
+	}
 
 	rec := httptest.NewRecorder()
 	srv.unifiedDispatcher(rec, req)
@@ -125,6 +130,7 @@ func decodeSharedReply(t *testing.T, rec *httptest.ResponseRecorder) sharedReply
 			"DBInstanceArn": func(v string) {
 				reply.instances = append(reply.instances, v)
 			},
+			"Value": func(v string) { reply.tags = append(reply.tags, v) },
 		}
 
 		set, ok := fields[start.Name.Local]
@@ -324,6 +330,89 @@ func TestQueryDispatcher_SharedSigningName_Instances(t *testing.T) {
 		reply := call.send(t, srv)
 		if reply.status != http.StatusOK || !slices.Equal(reply.instances, step.want) {
 			t.Fatalf("%s: status %d %s %s, ARNs %v, want %v", step.name, reply.status, reply.code, reply.message, reply.instances, step.want)
+		}
+	}
+}
+
+// tagCall is a call on the tags of the resource arn names.
+func tagCall(action, arn string, more ...string) sharedCall {
+	return clusterCall(action, "", append([]string{resourceNameParam, arn}, more...)...)
+}
+
+// A call on tags reaches the service holding the resource it names, whether the
+// request names a service or not.
+func TestQueryDispatcher_SharedSigningName_Tags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct{ name, userAgent string }{
+		{name: "unnamed"},
+		{name: queryRDS, userAgent: "api/rds#1.0.0"},
+		{name: queryNeptune, userAgent: "api/neptune#1.0.0"},
+		{name: queryDocumentDB, userAgent: "api/docdb#1.0.0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newRDSFamilyServer(t)
+			createClusters(t, srv)
+
+			for _, arn := range []string{auroraARN, neptuneARN, docdbARN} {
+				steps := []struct {
+					call sharedCall
+					want []string
+				}{
+					{call: tagCall("AddTagsToResource", arn, "Tags.Tag.1.Key", "env", "Tags.Tag.1.Value", arn)},
+					{call: tagCall("ListTagsForResource", arn), want: []string{arn}},
+					{call: tagCall("RemoveTagsFromResource", arn, "TagKeys.member.1", "env")},
+					{call: tagCall("ListTagsForResource", arn)},
+				}
+
+				for _, step := range steps {
+					reply := step.call.as(tt.userAgent).send(t, srv)
+					if reply.status != http.StatusOK || !slices.Equal(reply.tags, step.want) {
+						t.Fatalf("%s %s: status %d %s %s, tags %v, want %v",
+							step.call.params[sharedAction], arn, reply.status, reply.code, reply.message, reply.tags, step.want)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Two resources with one ARN can only come from requests naming two services.
+// A call on its tags that names none goes to RDS.
+func TestQueryDispatcher_SharedSigningName_TagNamesakes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rdsAPI     = "api/rds#1.0.0"
+		neptuneAPI = "api/neptune#1.0.0"
+		twinARN    = "arn:aws:rds:us-east-1:000000000000:cluster:twin"
+	)
+
+	for _, unsigned := range []bool{false, true} {
+		srv := newRDSFamilyServer(t)
+
+		for _, api := range []string{rdsAPI, neptuneAPI} {
+			if reply := clusterCall(createCluster, "twin", sharedEngine, engineNeptune).as(api).send(t, srv); reply.status != http.StatusOK {
+				t.Fatalf("create with %s: status %d %s", api, reply.status, reply.message)
+			}
+		}
+
+		add := tagCall("AddTagsToResource", twinARN, "Tags.Tag.1.Key", "env", "Tags.Tag.1.Value", "rds")
+		add.unsigned = unsigned
+
+		if reply := add.send(t, srv); reply.status != http.StatusOK {
+			t.Fatalf("add, unsigned %t: status %d %s %s", unsigned, reply.status, reply.code, reply.message)
+		}
+
+		for api, want := range map[string][]string{rdsAPI: {"rds"}, neptuneAPI: nil} {
+			reply := tagCall("ListTagsForResource", twinARN).as(api).send(t, srv)
+			if !slices.Equal(reply.tags, want) {
+				t.Errorf("list with %s, unsigned %t: tags %v, want %v", api, unsigned, reply.tags, want)
+			}
 		}
 	}
 }
