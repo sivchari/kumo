@@ -221,6 +221,7 @@ type DescribeDBInstancesOutput struct {
 // ModifyDBInstanceInput represents the input for ModifyDBInstance.
 type ModifyDBInstanceInput struct {
 	DBInstanceIdentifier       string   `json:"DBInstanceIdentifier"`
+	NewDBInstanceIdentifier    string   `json:"NewDBInstanceIdentifier,omitempty"`
 	DBInstanceClass            string   `json:"DBInstanceClass,omitempty"`
 	AllocatedStorage           int32    `json:"AllocatedStorage,omitempty"`
 	MasterUserPassword         string   `json:"MasterUserPassword,omitempty"`
@@ -314,13 +315,14 @@ type DescribeDBClustersOutput struct {
 
 // ModifyDBClusterInput represents the input for ModifyDBCluster.
 type ModifyDBClusterInput struct {
-	DBClusterIdentifier string   `json:"DBClusterIdentifier"`
-	EngineVersion       string   `json:"EngineVersion,omitempty"`
-	MasterUserPassword  string   `json:"MasterUserPassword,omitempty"`
-	Port                *int32   `json:"Port,omitempty"`
-	DeletionProtection  *bool    `json:"DeletionProtection,omitempty"`
-	VpcSecurityGroupIDs []string `json:"VpcSecurityGroupIDs,omitempty"`
-	ApplyImmediately    bool     `json:"ApplyImmediately,omitempty"`
+	DBClusterIdentifier    string   `json:"DBClusterIdentifier"`
+	NewDBClusterIdentifier string   `json:"NewDBClusterIdentifier,omitempty"`
+	EngineVersion          string   `json:"EngineVersion,omitempty"`
+	MasterUserPassword     string   `json:"MasterUserPassword,omitempty"`
+	Port                   *int32   `json:"Port,omitempty"`
+	DeletionProtection     *bool    `json:"DeletionProtection,omitempty"`
+	VpcSecurityGroupIDs    []string `json:"VpcSecurityGroupIDs,omitempty"`
+	ApplyImmediately       bool     `json:"ApplyImmediately,omitempty"`
 }
 
 // CreateDBSubnetGroupInput represents the input for CreateDBSubnetGroup.
