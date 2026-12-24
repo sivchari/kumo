@@ -59,7 +59,10 @@ func evalSetValue(item Item, sv *setValue, exprValues map[string]AttributeValue)
 		result.Sub(leftNum, rightNum)
 	}
 
-	resultStr := formatNumber(result)
+	resultStr, err := storedNumber(result)
+	if err != nil {
+		return AttributeValue{}, err
+	}
 
 	return AttributeValue{N: &resultStr}, nil
 }
@@ -128,7 +131,10 @@ func applyAddActions(item Item, actions []*updateAction, exprValues map[string]A
 
 		existing, exists := getPath(item, action.path)
 
-		merged := addAttributeValue(&existing, exists, &val)
+		merged, err := addAttributeValue(&existing, exists, &val)
+		if err != nil {
+			return err
+		}
 
 		if err := setPath(item, action.path, &merged); err != nil {
 			return err
