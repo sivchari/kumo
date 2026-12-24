@@ -345,7 +345,8 @@ func TestRefresh_LaunchFailure(t *testing.T) {
 	}
 
 	f.finish(2)
-	f.assertProgress(refreshCancelled, 0, 1)
+	// The instance that came back launched from version 1, so both are left.
+	f.assertProgress(refreshCancelled, 0, 2)
 
 	if got := f.versionsInService(); got["1"] != 2 {
 		t.Errorf("versions = %v, want the group back at two of version 1", got)
@@ -505,6 +506,334 @@ func TestRefresh_WarmPool(t *testing.T) {
 
 	if versions[phaseInService+" 2"] != 2 || versions[warmPrefix+phaseStopped+" 1"] != 0 {
 		t.Errorf("instances = %v, want both in service and the warm pool on version 2", versions)
+	}
+}
+
+// protect sets the scale-in protection of the instances.
+func (f *refreshFixture) protect(ids []string, protected bool) {
+	f.t.Helper()
+
+	if err := f.storage.SetInstanceProtection(f.t.Context(), testGroup, ids, protected); err != nil {
+		f.t.Fatal(err)
+	}
+
+	f.reconcile()
+}
+
+func (f *refreshFixture) instanceIDs() []string {
+	instances := f.view().Instances
+
+	ids := make([]string, len(instances))
+	for i := range instances {
+		ids[i] = instances[i].InstanceID
+	}
+
+	return ids
+}
+
+// resize sets the max size and desired capacity of the group, whose min size
+// stays 0.
+func (f *refreshFixture) resize(highest, desired int) {
+	f.t.Helper()
+
+	err := f.storage.UpdateGroup(f.t.Context(), testGroup, &GroupChange{
+		Settings: &GroupSettings{MaxSize: &highest, DesiredCapacity: &desired},
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+
+	f.reconcile()
+}
+
+func (f *refreshFixture) complete(id string) {
+	f.t.Helper()
+
+	err := f.storage.CompleteLifecycleAction(f.t.Context(), &LifecycleActionRequest{
+		AutoScalingGroupName: testGroup, LifecycleHookName: testHook, InstanceID: id, LifecycleActionResult: resultContinue,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+
+	f.reconcile()
+}
+
+// Cancelling while a replacement launched ahead is not ready gives that one up,
+// not an instance in service.
+func TestRefresh_CancelKeepsCapacity(t *testing.T) {
+	t.Parallel()
+
+	for name, wait := range map[string]bool{"waiting": true, "at once": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 3)
+			f.putHook(transitionLaunching, resultContinue)
+			f.start(preferences(100, 110))
+
+			if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, wait); err != nil {
+				t.Fatal(err)
+			}
+
+			f.reconcile()
+
+			if got := f.latest().Status; got != refreshCancelled {
+				t.Errorf("status = %s, want %s", got, refreshCancelled)
+			}
+
+			if got := f.versionsInService(); got["1"] != 3 || len(f.view().Instances) != 3 {
+				t.Errorf("instances = %v, want the three of version 1", f.states())
+			}
+		})
+	}
+}
+
+// A replacement launched ahead leaves once nothing is left for it to replace.
+func TestRefresh_SurplusReplacement(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		low, high int
+		spoil     func(f *refreshFixture)
+		want      int
+	}{
+		"the rest protected": {
+			low: 100, high: 110, want: 2,
+			spoil: func(f *refreshFixture) { f.protect(f.instanceIDs()[:2], true) },
+		},
+		"scaled in to nothing": {
+			low: 90, high: 100, want: 0,
+			spoil: func(f *refreshFixture) { f.resize(0, 0) },
+		},
+		"replaced instance terminated with a decrement": {
+			low: 100, high: 110, want: 0,
+			spoil: func(f *refreshFixture) {
+				f.resize(2, 2)
+
+				for _, id := range f.instanceIDs()[:2] {
+					if _, err := f.storage.TerminateInstance(f.t.Context(), id, true); err != nil {
+						f.t.Fatal(err)
+					}
+
+					f.reconcile()
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 2)
+			f.start(preferences(tc.low, tc.high))
+
+			if got := len(f.view().Instances); got != 3 {
+				t.Fatalf("instances = %v, want a replacement launched ahead", f.states())
+			}
+
+			tc.spoil(f)
+
+			if got := len(f.view().Instances); got != tc.want {
+				t.Errorf("instances = %v, want %d", f.states(), tc.want)
+			}
+
+			f.resize(2, 0)
+
+			if tc.want == 0 && f.latest().Status != refreshSuccessful {
+				t.Errorf("status = %s with nothing to replace, want %s", f.latest().Status, refreshSuccessful)
+			}
+		})
+	}
+}
+
+// A replacement launched ahead takes the place of an instance that leaves
+// before the refresh takes it out.
+func TestRefresh_ReplacedBeforeDue(t *testing.T) {
+	t.Parallel()
+
+	for name, lose := range map[string]func(f *refreshFixture, id string) error{
+		"terminated": func(f *refreshFixture, id string) error {
+			_, err := f.storage.TerminateInstance(f.t.Context(), id, false)
+
+			return err
+		},
+		"unhealthy": func(f *refreshFixture, id string) error {
+			return f.storage.SetInstanceHealth(f.t.Context(), id, healthUnhealthy, false)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 1)
+			f.putHook(transitionLaunching, resultContinue)
+			f.start(preferences(100, 110))
+
+			if err := lose(f, f.instanceIn(phaseInService, "1")); err != nil {
+				t.Fatal(err)
+			}
+
+			f.reconcile()
+
+			if got := f.states(); len(got) != 1 {
+				t.Fatalf("instances = %v, want only the replacement", got)
+			}
+
+			f.complete(f.instanceIn(phasePendingWait, "2"))
+			f.pass(testWarmup * time.Second)
+			f.assertProgress(refreshSuccessful, percent, 0)
+		})
+	}
+}
+
+// Terminating first needs no room above the max size; the margin limits the
+// replacements alone.
+func TestRefresh_BatchBesideTerminatingHooks(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.putHook(transitionTerminating, resultContinue)
+	f.start(preferences(0, 0))
+
+	states := map[string]int{}
+	for _, instance := range f.view().Instances {
+		states[instance.LifecycleState]++
+	}
+
+	if states[phaseTerminatingWait] != 4 || states[phaseInService] != 1 {
+		t.Errorf("instances = %v, want all four leaving and one replacement", states)
+	}
+}
+
+// What launches after a cancel, from the configuration of the group, is not
+// counted as replaced.
+func TestRefresh_CancelledLaunchesReplaceNothing(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	f.putHook(transitionTerminating, resultContinue)
+
+	p := preferences(0, 0)
+	noWarmup := 0
+	p.InstanceWarmup = &noWarmup
+	f.start(p)
+
+	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.pass(minHeartbeatTimeout * time.Second)
+	f.assertProgress(refreshCancelled, 50, 1)
+
+	if got := f.versionsInService(); got["1"] != 1 || got["2"] != 1 {
+		t.Errorf("versions = %v, want one of each", got)
+	}
+}
+
+// A launch of the warm pool does not keep a cancelled refresh waiting.
+func TestRefresh_CancelBesideWarmPoolLaunch(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	one := 1
+
+	f.putHook(transitionLaunching, resultContinue)
+
+	if err := f.storage.PutWarmPool(t.Context(), &PutWarmPoolRequest{AutoScalingGroupName: testGroup, MaxGroupPreparedCapacity: &one, MinSize: &one}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+
+	if err := f.storage.SetProcesses(t.Context(), testGroup, []string{processInstanceRefresh}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.start(preferences(50, 0))
+
+	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+
+	if got := f.latest().Status; got != refreshCancelled {
+		t.Errorf("status = %s with %v, want %s", got, f.states(), refreshCancelled)
+	}
+}
+
+func TestRefresh_NothingToReplace(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	f.protect(f.instanceIDs(), true)
+
+	if err := f.storage.SetProcesses(t.Context(), testGroup, []string{processInstanceRefresh}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.start(preferences(50, 0))
+	f.assertProgress(refreshPending, 0, 0)
+
+	if err := f.storage.SetProcesses(t.Context(), testGroup, []string{processInstanceRefresh}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+	f.assertProgress(refreshSuccessful, percent, 0)
+}
+
+// An instance a scale-out launched is not a replacement.
+func TestRefresh_ScaleOutIsNoProgress(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	timeout := maxHeartbeatTimeout
+
+	err := f.storage.PutLifecycleHook(t.Context(), testGroup, &LifecycleHookSpecification{
+		LifecycleHookName: testHook, LifecycleTransition: transitionLaunching, HeartbeatTimeout: &timeout,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.start(preferences(50, 0))
+	replacement := f.instanceIn(phasePendingWait, "2")
+
+	f.resize(3, 3)
+
+	for _, instance := range f.view().Instances {
+		if instance.LifecycleState == phasePendingWait && instance.InstanceID != replacement {
+			f.complete(instance.InstanceID)
+		}
+	}
+
+	f.pass(testWarmup * time.Second)
+	f.assertProgress(refreshInProgress, 0, 1)
+
+	f.complete(replacement)
+	f.pass(testWarmup * time.Second)
+	f.assertProgress(refreshInProgress, 50, 0)
+}
+
+func TestRefresh_ForgottenAfterSixWeeks(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 1)
+	f.start(preferences(0, 0))
+	f.finish(2)
+	started := f.latest().StartTime
+
+	for age, want := range []int{1, 0} {
+		f.clock = started.Add(refreshHistory + time.Duration(age)*time.Second)
+
+		refreshes, err := f.storage.InstanceRefreshes(t.Context(), testGroup)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(refreshes) != want {
+			t.Errorf("%d refreshes listed %d s after six weeks, want %d", len(refreshes), age, want)
+		}
 	}
 }
 

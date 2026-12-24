@@ -179,6 +179,12 @@ func (m *MemoryStorage) launchSpecLocked(r *groupRecord, inst *instance) *Launch
 	group := r.launching()
 	inst.Generation = r.Generation
 
+	// A cancelled refresh no longer launches its desired configuration, so what
+	// launches meanwhile replaces nothing.
+	if refresh := r.activeRefresh(); refresh != nil && refresh.Status == refreshCancelling && refresh.Target != nil {
+		inst.Generation--
+	}
+
 	if template := templateOf(group); template != nil {
 		launch := &TemplateLaunch{LaunchTemplate: *template}
 
