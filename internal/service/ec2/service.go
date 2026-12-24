@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -68,7 +69,7 @@ func (s *Service) TargetPrefix() string {
 
 // Actions returns the list of action names this service handles.
 func (s *Service) Actions() []string {
-	return append([]string{
+	return slices.Concat([]string{
 		// Instance operations
 		"RunInstances",
 		"TerminateInstances",
@@ -123,7 +124,7 @@ func (s *Service) Actions() []string {
 		"DescribeAvailabilityZones",
 		// AMI catalog
 		"DescribeImages",
-	}, resourceActions...)
+	}, resourceActions, networkACLActions)
 }
 
 // ServiceIdentifier returns the SDK service identifier for User-Agent disambiguation.

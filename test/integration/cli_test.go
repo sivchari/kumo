@@ -590,6 +590,55 @@ func TestCLI_EC2_Route(t *testing.T) {
 	g.Assert(t.Name()+"_deleted", n.describeRouteTable(t, table).Routes)
 }
 
+func TestCLI_EC2_NetworkAcl(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.158.0.0/16")
+	subnetID := mustCreateSubnetIn(t, client, vpcID, "10.158.1.0/24")
+
+	created := runCLI(t, "ec2", "create-network-acl", "--vpc-id", vpcID, "--client-token", "kumo-cli-acl")
+	networkAclGolden(t).Assert(t.Name()+"_create", decodeCLIJSON(t, created)["NetworkAcl"])
+
+	acl, _ := decodeCLIJSON(t, created)["NetworkAcl"].(map[string]any)
+	aclID, _ := acl["NetworkAclId"].(string)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteNetworkAcl(context.Background(), &ec2.DeleteNetworkAclInput{NetworkAclId: aws.String(aclID)})
+	})
+
+	entry := []string{
+		"--network-acl-id", aclID, "--rule-number", "100", "--egress=false",
+		"--protocol", "tcp", "--cidr-block", "10.1.0.0/16",
+	}
+	runCLI(t, append([]string{"ec2", "create-network-acl-entry", "--rule-action", "allow",
+		"--port-range", "From=80,To=80"}, entry...)...)
+	runCLI(t, append([]string{"ec2", "replace-network-acl-entry", "--rule-action", "deny",
+		"--port-range", "From=443,To=443"}, entry...)...)
+
+	describe := func() []byte {
+		return runCLI(t, "ec2", "describe-network-acls", "--network-acl-ids", aclID)
+	}
+	entries := golden.New(t, golden.WithIgnoreFields("NetworkAclId", "VpcId", "ResultMetadata"))
+	entries.Assert(t.Name()+"_describe", describe())
+
+	runCLI(t, "ec2", "delete-network-acl-entry", "--network-acl-id", aclID, "--rule-number", "100", "--egress=false")
+	entries.Assert(t.Name()+"_entry_deleted", describe())
+
+	association := aws.ToString(subnetAclAssociation(t, client, subnetID).NetworkAclAssociationId)
+	replaced := runCLI(t, "ec2", "replace-network-acl-association",
+		"--association-id", association, "--network-acl-id", aclID)
+	golden.New(t, golden.WithIgnoreFields("NewAssociationId", "ResultMetadata")).Assert(t.Name()+"_replace", replaced)
+
+	associationID, _ := decodeCLIJSON(t, replaced)["NewAssociationId"].(string)
+	runCLI(t, "ec2", "replace-network-acl-association", "--association-id", associationID,
+		"--network-acl-id", aws.ToString(defaultNetworkAcl(t, client, vpcID).NetworkAclId))
+	runCLI(t, "ec2", "delete-network-acl", "--network-acl-id", aclID)
+
+	_, stderr, err := runCLIExpectError(t, "ec2", "delete-network-acl", "--network-acl-id", aclID)
+	if err == nil || !strings.Contains(string(stderr), "InvalidNetworkAclID.NotFound") {
+		t.Errorf("delete-network-acl twice = %v, stderr %q; want InvalidNetworkAclID.NotFound", err, stderr)
+	}
+}
+
 func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()

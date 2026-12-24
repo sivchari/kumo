@@ -140,6 +140,15 @@ type Storage interface {
 	DisassociateRouteTable(ctx context.Context, associationID string) error
 	ReplaceRouteTableAssociation(ctx context.Context, associationID, routeTableID string) (string, error)
 
+	// Network ACL operations
+	CreateNetworkACL(ctx context.Context, vpcID string, tags []Tag) (*NetworkACL, error)
+	DeleteNetworkACL(ctx context.Context, networkACLID string) error
+	DescribeNetworkACLs(ctx context.Context, networkACLIDs []string) ([]*NetworkACL, error)
+	CreateNetworkACLEntry(ctx context.Context, networkACLID string, entry *NetworkACLEntry) error
+	ReplaceNetworkACLEntry(ctx context.Context, networkACLID string, entry *NetworkACLEntry) error
+	DeleteNetworkACLEntry(ctx context.Context, networkACLID string, ruleNumber int, egress bool) error
+	ReplaceNetworkACLAssociation(ctx context.Context, associationID, networkACLID string) (string, error)
+
 	// NAT Gateway operations
 	CreateNatGateway(ctx context.Context, req *CreateNatGatewayRequest) (*NatGateway, error)
 	DescribeNatGateways(ctx context.Context, natgwIDs []string) ([]*NatGateway, error)
@@ -210,6 +219,8 @@ type MemoryStorage struct {
 	InternetGateways map[string]*InternetGateway `json:"internetGateways"`
 	RouteTables      map[string]*RouteTable      `json:"routeTables"`
 	NatGateways      map[string]*NatGateway      `json:"natGateways"`
+	// NetworkACLs are the network ACLs, by ID.
+	NetworkACLs map[string]*NetworkACL `json:"networkAcls"`
 	// Addresses are the Elastic IP addresses, by allocation ID.
 	Addresses map[string]*Address `json:"addresses"`
 	// NetworkInterfaces are the elastic network interfaces, by ID.
@@ -238,6 +249,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		InternetGateways: make(map[string]*InternetGateway),
 		RouteTables:      make(map[string]*RouteTable),
 		NatGateways:      make(map[string]*NatGateway),
+		NetworkACLs:      make(map[string]*NetworkACL),
 
 		Addresses:         make(map[string]*Address),
 		NetworkInterfaces: make(map[string]*NetworkInterface),
@@ -296,6 +308,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.InternetGateways = nonNilMap(m.InternetGateways)
 	m.RouteTables = nonNilMap(m.RouteTables)
 	m.NatGateways = nonNilMap(m.NatGateways)
+	m.NetworkACLs = nonNilMap(m.NetworkACLs)
 	m.Addresses = nonNilMap(m.Addresses)
 	m.NetworkInterfaces = nonNilMap(m.NetworkInterfaces)
 	m.Volumes = nonNilMap(m.Volumes)
@@ -311,6 +324,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.migrateRoutesLocked()
 	m.migrateAssociationsLocked()
 	m.ensureMainRouteTablesLocked()
+	m.ensureDefaultNetworkACLsLocked()
 
 	return nil
 }
@@ -962,6 +976,9 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 	main := newMainRouteTable(vpc, "rtb-"+generateID(), routeTableAssociationIDPrefix+generateID())
 	m.RouteTables[main.RouteTableID] = main
 
+	acl := newNetworkACL(vpc.VpcID, newResourceID(networkACLIDPrefix), true)
+	m.NetworkACLs[acl.NetworkACLID] = acl
+
 	m.addDefaultSecurityGroupLocked(vpc.VpcID, securityGroupIDPrefix+generateID())
 	m.ensureRuleIDsLocked()
 
@@ -1005,8 +1022,16 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 		return err
 	}
 
+	if err := m.checkNoNetworkACLsLocked(vpcID); err != nil {
+		return err
+	}
+
 	if sg := m.defaultSecurityGroupLocked(vpcID); sg != nil {
 		delete(m.SecurityGroups, sg.GroupID)
+	}
+
+	if acl := m.defaultNetworkACLLocked(vpcID); acl != nil {
+		delete(m.NetworkACLs, acl.NetworkACLID)
 	}
 
 	delete(m.Vpcs, vpcID)
@@ -1076,6 +1101,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	}
 
 	m.Subnets[subnet.SubnetID] = subnet
+	m.associateDefaultNetworkACLLocked(subnet, newResourceID(networkACLAssociationIDPrefix))
 
 	m.saveLocked()
 
@@ -1105,6 +1131,7 @@ func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 
 	delete(m.Subnets, subnetID)
 	m.removeSubnetAssociationsLocked(subnetID)
+	m.removeSubnetNetworkACLLocked(subnetID)
 
 	m.saveLocked()
 
@@ -1679,9 +1706,13 @@ func (m *MemoryStorage) lookupTagsLocked(id string) ([]Tag, func([]Tag), error) 
 	return m.lookupLaterTagsLocked(id)
 }
 
-// lookupLaterTagsLocked is lookupTagsLocked for volumes, snapshots and launch
-// templates. The caller must hold the appropriate lock.
+// lookupLaterTagsLocked is lookupTagsLocked for volumes, snapshots, launch
+// templates and network ACLs. The caller must hold the appropriate lock.
 func (m *MemoryStorage) lookupLaterTagsLocked(id string) ([]Tag, func([]Tag), error) {
+	if acl, ok := m.NetworkACLs[id]; ok {
+		return acl.Tags, func(t []Tag) { acl.Tags = t }, nil
+	}
+
 	if vol, ok := m.Volumes[id]; ok {
 		return vol.Tags, func(t []Tag) { vol.Tags = t }, nil
 	}
@@ -1762,9 +1793,13 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 	return out
 }
 
-// laterTagSourcesLocked adds volumes, snapshots and launch templates to the
-// tag sources. The caller must hold the lock.
+// laterTagSourcesLocked adds volumes, snapshots, launch templates and network
+// ACLs to the tag sources. The caller must hold the lock.
 func (m *MemoryStorage) laterTagSourcesLocked(out map[string]func() []Tag) {
+	for id, v := range m.NetworkACLs {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
 	for id, v := range m.Volumes {
 		out[id] = func() []Tag { return v.Tags }
 	}
@@ -1803,6 +1838,7 @@ var resourceTypePrefixes = map[string]string{
 	volumeIDPrefix:           "volume",
 	snapshotIDPrefix:         "snapshot",
 	launchTemplateIDPrefix:   resourceTypeLaunchTemplate,
+	networkACLIDPrefix:       resourceTypeNetworkACL,
 }
 
 // resourceTypeForID maps an EC2 resource ID prefix to its resource-type string.

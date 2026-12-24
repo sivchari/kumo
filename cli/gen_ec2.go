@@ -35,6 +35,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateLaunchTemplateCmd(),
 		newEC2CreateLaunchTemplateVersionCmd(),
 		newEC2CreateNatGatewayCmd(),
+		newEC2CreateNetworkAclCmd(),
+		newEC2CreateNetworkAclEntryCmd(),
 		newEC2CreateNetworkInterfaceCmd(),
 		newEC2CreateRouteCmd(),
 		newEC2CreateRouteTableCmd(),
@@ -49,6 +51,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DeleteLaunchTemplateCmd(),
 		newEC2DeleteLaunchTemplateVersionsCmd(),
 		newEC2DeleteNatGatewayCmd(),
+		newEC2DeleteNetworkAclCmd(),
+		newEC2DeleteNetworkAclEntryCmd(),
 		newEC2DeleteNetworkInterfaceCmd(),
 		newEC2DeleteRouteCmd(),
 		newEC2DeleteRouteTableCmd(),
@@ -71,6 +75,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeLaunchTemplateVersionsCmd(),
 		newEC2DescribeLaunchTemplatesCmd(),
 		newEC2DescribeNatGatewaysCmd(),
+		newEC2DescribeNetworkAclsCmd(),
 		newEC2DescribeNetworkInterfacesCmd(),
 		newEC2DescribeRegionsCmd(),
 		newEC2DescribeRouteTablesCmd(),
@@ -97,6 +102,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2MonitorInstancesCmd(),
 		newEC2RebootInstancesCmd(),
 		newEC2ReleaseAddressCmd(),
+		newEC2ReplaceNetworkAclAssociationCmd(),
+		newEC2ReplaceNetworkAclEntryCmd(),
 		newEC2ReplaceRouteCmd(),
 		newEC2ReplaceRouteTableAssociationCmd(),
 		newEC2RevokeSecurityGroupEgressCmd(),
@@ -1137,6 +1144,180 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2CreateNetworkAclCmd() *cobra.Command {
+	var vpcId string
+	var clientToken string
+	var dryRun bool
+	var tagSpecifications string
+
+	cmd := &cobra.Command{
+		Use:   "create-network-acl",
+		Short: "CreateNetworkAcl",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateNetworkAclInput{}
+
+			if vpcId != "" {
+				input.VpcId = aws.String(vpcId)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("create-network-acl: parse --tag-specifications: %w", err)
+				}
+			}
+
+			out, err := client.CreateNetworkAcl(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-network-acl failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
+	var egress bool
+	var networkAclId string
+	var protocol string
+	var ruleAction string
+	var ruleNumber int32
+	var cidrBlock string
+	var dryRun bool
+	var icmpTypeCode string
+	var ipv6CidrBlock string
+	var portRange string
+
+	cmd := &cobra.Command{
+		Use:   "create-network-acl-entry",
+		Short: "CreateNetworkAclEntry",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateNetworkAclEntryInput{}
+
+			if cmd.Flags().Changed("egress") {
+				input.Egress = aws.Bool(egress)
+			}
+
+			if networkAclId != "" {
+				input.NetworkAclId = aws.String(networkAclId)
+			}
+
+			if protocol != "" {
+				input.Protocol = aws.String(protocol)
+			}
+
+			if ruleAction != "" {
+				input.RuleAction = types.RuleAction(ruleAction)
+			}
+
+			if ruleNumber != 0 {
+				input.RuleNumber = aws.Int32(ruleNumber)
+			}
+
+			if cidrBlock != "" {
+				input.CidrBlock = aws.String(cidrBlock)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if icmpTypeCode != "" {
+				var val types.IcmpTypeCode
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), icmpTypeCode); err != nil {
+					return fmt.Errorf("create-network-acl-entry: parse --icmp-type-code: %w", err)
+				}
+				input.IcmpTypeCode = &val
+			}
+
+			if ipv6CidrBlock != "" {
+				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
+			}
+
+			if portRange != "" {
+				var val types.PortRange
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), portRange); err != nil {
+					return fmt.Errorf("create-network-acl-entry: parse --port-range: %w", err)
+				}
+				input.PortRange = &val
+			}
+
+			_, err = client.CreateNetworkAclEntry(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-network-acl-entry failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&egress, "egress", false, "Egress")
+
+	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
+
+	cmd.Flags().StringVar(&protocol, "protocol", "", "Protocol")
+
+	cmd.Flags().StringVar(&ruleAction, "rule-action", "", "Rule action")
+
+	cmd.Flags().Int32Var(&ruleNumber, "rule-number", 0, "Rule number")
+
+	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&icmpTypeCode, "icmp-type-code", "", "Icmp type code (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv-6-cidr-block", "", "Ipv 6 cidr block")
+
+	cmd.Flags().StringVar(&portRange, "port-range", "", "Port range (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2437,6 +2618,110 @@ func newEC2DeleteNatGatewayCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&natGatewayId, "nat-gateway-id", "", "Nat gateway id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DeleteNetworkAclCmd() *cobra.Command {
+	var networkAclId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-network-acl",
+		Short: "DeleteNetworkAcl",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteNetworkAclInput{}
+
+			if networkAclId != "" {
+				input.NetworkAclId = aws.String(networkAclId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.DeleteNetworkAcl(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-network-acl failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
+	var egress bool
+	var networkAclId string
+	var ruleNumber int32
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-network-acl-entry",
+		Short: "DeleteNetworkAclEntry",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteNetworkAclEntryInput{}
+
+			if cmd.Flags().Changed("egress") {
+				input.Egress = aws.Bool(egress)
+			}
+
+			if networkAclId != "" {
+				input.NetworkAclId = aws.String(networkAclId)
+			}
+
+			if ruleNumber != 0 {
+				input.RuleNumber = aws.Int32(ruleNumber)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.DeleteNetworkAclEntry(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-network-acl-entry failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&egress, "egress", false, "Egress")
+
+	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
+
+	cmd.Flags().Int32Var(&ruleNumber, "rule-number", 0, "Rule number")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
@@ -3894,6 +4179,78 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringArrayVar(&natGatewayIds, "nat-gateway-ids", nil, "Nat gateway ids")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeNetworkAclsCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var maxResults int32
+	var networkAclIds []string
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-network-acls",
+		Short: "DescribeNetworkAcls",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeNetworkAclsInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-network-acls: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if len(networkAclIds) > 0 {
+				input.NetworkAclIds = networkAclIds
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeNetworkAcls(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-network-acls failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringArrayVar(&networkAclIds, "network-acl-ids", nil, "Network acl ids")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
@@ -5811,6 +6168,171 @@ func newEC2ReleaseAddressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkBorderGroup, "network-border-group", "", "Network border group")
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ReplaceNetworkAclAssociationCmd() *cobra.Command {
+	var associationId string
+	var networkAclId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "replace-network-acl-association",
+		Short: "ReplaceNetworkAclAssociation",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ReplaceNetworkAclAssociationInput{}
+
+			if associationId != "" {
+				input.AssociationId = aws.String(associationId)
+			}
+
+			if networkAclId != "" {
+				input.NetworkAclId = aws.String(networkAclId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.ReplaceNetworkAclAssociation(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("replace-network-acl-association failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
+
+	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
+	var egress bool
+	var networkAclId string
+	var protocol string
+	var ruleAction string
+	var ruleNumber int32
+	var cidrBlock string
+	var dryRun bool
+	var icmpTypeCode string
+	var ipv6CidrBlock string
+	var portRange string
+
+	cmd := &cobra.Command{
+		Use:   "replace-network-acl-entry",
+		Short: "ReplaceNetworkAclEntry",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ReplaceNetworkAclEntryInput{}
+
+			if cmd.Flags().Changed("egress") {
+				input.Egress = aws.Bool(egress)
+			}
+
+			if networkAclId != "" {
+				input.NetworkAclId = aws.String(networkAclId)
+			}
+
+			if protocol != "" {
+				input.Protocol = aws.String(protocol)
+			}
+
+			if ruleAction != "" {
+				input.RuleAction = types.RuleAction(ruleAction)
+			}
+
+			if ruleNumber != 0 {
+				input.RuleNumber = aws.Int32(ruleNumber)
+			}
+
+			if cidrBlock != "" {
+				input.CidrBlock = aws.String(cidrBlock)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if icmpTypeCode != "" {
+				var val types.IcmpTypeCode
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), icmpTypeCode); err != nil {
+					return fmt.Errorf("replace-network-acl-entry: parse --icmp-type-code: %w", err)
+				}
+				input.IcmpTypeCode = &val
+			}
+
+			if ipv6CidrBlock != "" {
+				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
+			}
+
+			if portRange != "" {
+				var val types.PortRange
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), portRange); err != nil {
+					return fmt.Errorf("replace-network-acl-entry: parse --port-range: %w", err)
+				}
+				input.PortRange = &val
+			}
+
+			_, err = client.ReplaceNetworkAclEntry(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("replace-network-acl-entry failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&egress, "egress", false, "Egress")
+
+	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
+
+	cmd.Flags().StringVar(&protocol, "protocol", "", "Protocol")
+
+	cmd.Flags().StringVar(&ruleAction, "rule-action", "", "Rule action")
+
+	cmd.Flags().Int32Var(&ruleNumber, "rule-number", 0, "Rule number")
+
+	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&icmpTypeCode, "icmp-type-code", "", "Icmp type code (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv-6-cidr-block", "", "Ipv 6 cidr block")
+
+	cmd.Flags().StringVar(&portRange, "port-range", "", "Port range (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
