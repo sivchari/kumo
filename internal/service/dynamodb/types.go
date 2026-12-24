@@ -127,7 +127,7 @@ func (av *AttributeValue) UnmarshalJSON(data []byte) error {
 	av.N = raw.N
 	av.B = raw.B
 	av.SS = raw.SS
-	av.NS = raw.NS
+	av.NS = uniqueNumbers(raw.NS)
 	av.BS = raw.BS
 	av.M = raw.M
 	av.L = raw.L
