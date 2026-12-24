@@ -446,11 +446,12 @@ func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 		runCLI(t, "dynamodb", "list-exports", "--table-arn", tableArn))
 
 	exportID := exportArn[strings.LastIndex(exportArn, "/")+1:]
+	dataPrefix := "cli/AWSDynamoDB/" + exportID + "/data/"
 
 	importOut := runCLI(t, "dynamodb", "import-table",
 		"--input-format", "DYNAMODB_JSON",
 		"--input-compression-type", "GZIP",
-		"--s-3-bucket-source", "S3Bucket="+bucket+",S3KeyPrefix=cli/AWSDynamoDB/"+exportID+"/data/",
+		"--s-3-bucket-source", "S3Bucket="+bucket+",S3KeyPrefix="+dataPrefix,
 		"--table-creation-parameters", `{"TableName":"`+targetName+`","BillingMode":"PAY_PER_REQUEST",`+
 			`"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],`+
 			`"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"}]}`,
@@ -468,8 +469,19 @@ func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 		t.Fatalf("import status = %s, want COMPLETED", finished.ImportStatus)
 	}
 
-	golden.New(t, opts).Assert(t.Name()+"_describe_import",
-		runCLI(t, "dynamodb", "describe-import", "--import-arn", importArn))
+	describeImportOut := runCLI(t, "dynamodb", "describe-import", "--import-arn", importArn)
+
+	// ProcessedSizeBytes is a gzip size, which depends on the Go version that
+	// built the server, so it is checked against the objects instead.
+	golden.New(t, golden.WithIgnoreFields(append([]string{"ProcessedSizeBytes"}, ignored...)...)).
+		Assert(t.Name()+"_describe_import", describeImportOut)
+
+	var described dynamodb.DescribeImportOutput
+	if err := json.Unmarshal(describeImportOut, &described); err != nil {
+		t.Fatalf("failed to decode describe-import output: %v", err)
+	}
+
+	assertProcessedSize(t, s3c, bucket, dataPrefix, described.ImportTableDescription)
 
 	golden.New(t, opts).Assert(t.Name()+"_list_imports",
 		runCLI(t, "dynamodb", "list-imports", "--table-arn", tableARN(t, ddb, targetName)))
