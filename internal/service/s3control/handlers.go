@@ -4,6 +4,7 @@ package s3control
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -12,6 +13,10 @@ import (
 
 const (
 	headerAccountID = "X-Amz-Account-Id"
+
+	// maxAccessPointResults is the documented maximum maxResults of
+	// ListAccessPoints, also its default.
+	maxAccessPointResults = 1000
 )
 
 // GetPublicAccessBlock handles the GetPublicAccessBlock API.
@@ -210,12 +215,20 @@ func (s *Service) ListAccessPoints(w http.ResponseWriter, r *http.Request) {
 
 	bucket := r.URL.Query().Get("bucket")
 	nextToken := r.URL.Query().Get("nextToken")
-	maxResults := 1000
+	maxResults := maxAccessPointResults
 
 	if maxResultsStr := r.URL.Query().Get("maxResults"); maxResultsStr != "" {
 		if val, err := strconv.Atoi(maxResultsStr); err == nil {
-			maxResults = val
+			maxResults = min(val, maxAccessPointResults)
 		}
+	}
+
+	if maxResults < 0 {
+		writeError(w, ErrInvalidRequest, fmt.Sprintf(
+			"1 validation error detected: Value '%d' at 'maxResults' failed to satisfy constraint: "+
+				"Member must have value greater than or equal to 0", maxResults), http.StatusBadRequest)
+
+		return
 	}
 
 	accessPoints, newNextToken, err := s.storage.ListAccessPoints(r.Context(), accountID, bucket, maxResults, nextToken)
