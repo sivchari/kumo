@@ -167,17 +167,37 @@ func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// maxListItems is the documented maximum MaxItems of ListFunctions and
+// ListEventSourceMappings.
+const maxListItems = 10000
+
+// parseListMaxItems returns the MaxItems query value capped at maxListItems, or
+// fallback when it is absent or not a number; 0 selects the default. A negative
+// value is refused and reported as false.
+func parseListMaxItems(w http.ResponseWriter, r *http.Request, fallback int) (int, bool) {
+	maxItems, err := strconv.Atoi(r.URL.Query().Get("MaxItems"))
+	if err != nil {
+		return fallback, true
+	}
+
+	if maxItems < 0 {
+		writeFunctionError(w, ErrInvalidParameterValue, fmt.Sprintf(
+			"1 validation error detected: Value '%d' at 'maxItems' failed to satisfy constraint: "+
+				"Member must have value greater than or equal to 1", maxItems), http.StatusBadRequest)
+
+		return 0, false
+	}
+
+	return min(maxItems, maxListItems), true
+}
+
 // ListFunctions handles the ListFunctions API.
 func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
 	marker := r.URL.Query().Get("Marker")
-	maxItemsStr := r.URL.Query().Get("MaxItems")
 
-	maxItems := 50
-
-	if maxItemsStr != "" {
-		if parsed, err := strconv.Atoi(maxItemsStr); err == nil {
-			maxItems = parsed
-		}
+	maxItems, ok := parseListMaxItems(w, r, 50)
+	if !ok {
+		return
 	}
 
 	functions, nextMarker, err := s.storage.ListFunctions(r.Context(), marker, maxItems)
@@ -715,12 +735,9 @@ func (s *Service) ListEventSourceMappings(w http.ResponseWriter, r *http.Request
 	eventSourceArn := r.URL.Query().Get("EventSourceArn")
 	marker := r.URL.Query().Get("Marker")
 
-	maxItems := 100
-
-	if maxItemsStr := r.URL.Query().Get("MaxItems"); maxItemsStr != "" {
-		if parsed, err := strconv.Atoi(maxItemsStr); err == nil {
-			maxItems = parsed
-		}
+	maxItems, ok := parseListMaxItems(w, r, 100)
+	if !ok {
+		return
 	}
 
 	mappings, nextMarker, err := s.storage.ListEventSourceMappings(r.Context(), functionName, eventSourceArn, marker, maxItems)
