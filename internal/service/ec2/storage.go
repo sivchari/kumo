@@ -1315,6 +1315,12 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 		}
 	}
 
+	// Before the duplicate check: Terraform tells by this error that the local
+	// route cannot be created.
+	if req.target().GatewayID == localGatewayID {
+		return errLocalGatewayNotFound()
+	}
+
 	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == req.DestinationCidrBlock }) {
 		return &Error{
 			Code:    "RouteAlreadyExists",
