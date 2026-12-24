@@ -355,7 +355,7 @@ func newAutoScalingCancelInstanceRefreshCmd() *cobra.Command {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if waitForTransitioningInstances {
+			if cmd.Flags().Changed("wait-for-transitioning-instances") {
 				input.WaitForTransitioningInstances = aws.Bool(waitForTransitioningInstances)
 			}
 

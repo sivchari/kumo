@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 )
@@ -45,6 +46,10 @@ const fieldShowFilterExpression = "ShowFilterExpression"
 // fieldOverrides overrides flag derivation for specific fields, keyed by the
 // SDK Input struct's reflect.Type and then by Go field name.
 var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
+	reflect.TypeOf(autoscaling.CancelInstanceRefreshInput{}): {
+		// The server waits unless told otherwise.
+		"WaitForTransitioningInstances": {Kind: FlagBoolWhenSet},
+	},
 	reflect.TypeOf(budgets.DescribeBudgetInput{}): {
 		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
 	},

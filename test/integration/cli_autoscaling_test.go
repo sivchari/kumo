@@ -132,6 +132,16 @@ func TestCLI_AutoScaling_InstanceRefresh(t *testing.T) {
 	if err == nil || !strings.Contains(string(stderr), "ActiveInstanceRefreshNotFound") {
 		t.Errorf("cancel without a refresh: err = %v, stderr = %q, want ActiveInstanceRefreshNotFound", err, stderr)
 	}
+
+	// A hook holds the replacement, so only a cancel that does not wait for it
+	// ends the refresh at once.
+	runCLI(t, "autoscaling", "put-lifecycle-hook", "--auto-scaling-group-name", name,
+		"--lifecycle-hook-name", "hold", "--lifecycle-transition", "autoscaling:EC2_INSTANCE_LAUNCHING")
+	runCLI(t, "autoscaling", "start-instance-refresh", "--auto-scaling-group-name", name,
+		"--preferences", `{"MinHealthyPercentage":0,"InstanceWarmup":0}`)
+	assert("cancel", runCLI(t, "autoscaling", "cancel-instance-refresh", "--auto-scaling-group-name", name,
+		"--wait-for-transitioning-instances=false"))
+	assert("cancelled", runCLI(t, "autoscaling", "describe-instance-refreshes", "--auto-scaling-group-name", name))
 }
 
 func TestCLI_AutoScaling_UnknownGroup(t *testing.T) {
