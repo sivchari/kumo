@@ -1086,6 +1086,7 @@ type XMLDescribeInternetGatewaysResponse struct {
 	Xmlns              string                `xml:"xmlns,attr"`
 	RequestID          string                `xml:"requestId"`
 	InternetGatewaySet XMLInternetGatewaySet `xml:"internetGatewaySet"`
+	NextToken          string                `xml:"nextToken,omitempty"`
 }
 
 // XMLInternetGatewaySet contains a list of internet gateways.

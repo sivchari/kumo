@@ -650,14 +650,24 @@ func (s *Service) AttachInternetGateway(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// DescribeInternetGateways handles the DescribeInternetGateways action.
+// DescribeInternetGateways handles the DescribeInternetGateways action. It
+// honours InternetGatewayId.N, Filter.N, MaxResults and NextToken; DryRun is
+// not supported.
 func (s *Service) DescribeInternetGateways(w http.ResponseWriter, r *http.Request) {
 	var req DescribeInternetGatewaysRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	igws, err := s.storage.DescribeInternetGateways(r.Context(), req.InternetGatewayIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	igws, next, err := describePage(internetGatewayFilters, igws,
+		func(g *InternetGateway) string { return g.InternetGatewayID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -673,6 +683,7 @@ func (s *Service) DescribeInternetGateways(w http.ResponseWriter, r *http.Reques
 		Xmlns:              ec2XMLNS,
 		RequestID:          uuid.New().String(),
 		InternetGatewaySet: XMLInternetGatewaySet{Items: xmlIgws},
+		NextToken:          next,
 	})
 }
 
