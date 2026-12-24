@@ -32,6 +32,19 @@ func newS3ControlClient(t *testing.T) *s3control.Client {
 	})
 }
 
+func TestS3Control_PageSize(t *testing.T) {
+	client := newS3ControlClient(t)
+
+	_, err := client.ListAccessPoints(t.Context(), &s3control.ListAccessPointsInput{
+		AccountId:  aws.String("123456789012"),
+		MaxResults: -1,
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"negativeListAccessPoints": pageSizeRefusalOf(t, err),
+	})
+}
+
 func TestS3Control_PublicAccessBlock(t *testing.T) {
 	client := newS3ControlClient(t)
 	ctx := t.Context()
