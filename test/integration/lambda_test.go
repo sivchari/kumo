@@ -6,11 +6,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,6 +120,226 @@ func TestLambda_GetFunction(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "Location")).Assert(t.Name()+"_get", getOutput)
+}
+
+// createPagingFunctions creates one function per name and deletes them when
+// the test ends.
+func createPagingFunctions(t *testing.T, client *lambda.Client, names ...string) {
+	t.Helper()
+
+	for _, name := range names {
+		_, err := client.CreateFunction(t.Context(), &lambda.CreateFunctionInput{
+			FunctionName: aws.String(name),
+			Runtime:      types.RuntimePython312,
+			Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
+			Handler:      aws.String("index.handler"),
+			Code:         &types.FunctionCode{ZipFile: []byte("fake-zip-content")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
+				FunctionName: aws.String(name),
+			})
+		})
+	}
+}
+
+// createPagingMappings maps count queues to the function and deletes the
+// mappings when the test ends.
+func createPagingMappings(t *testing.T, client *lambda.Client, functionName string, count int) []string {
+	t.Helper()
+
+	uuids := make([]string, 0, count)
+
+	for i := range count {
+		out, err := client.CreateEventSourceMapping(t.Context(), &lambda.CreateEventSourceMappingInput{
+			FunctionName:   aws.String(functionName),
+			EventSourceArn: aws.String(fmt.Sprintf("arn:aws:sqs:us-east-1:000000000000:%s-%03d", functionName, i)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		uuids = append(uuids, aws.ToString(out.UUID))
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{
+				UUID: out.UUID,
+			})
+		})
+	}
+
+	return uuids
+}
+
+// pagedFunctionNames reads every page of ListFunctions and returns the names
+// with the prefix in the order the pages gave them.
+func pagedFunctionNames(t *testing.T, client *lambda.Client, prefix string, maxItems int32) []string {
+	t.Helper()
+
+	var names []string
+
+	input := &lambda.ListFunctionsInput{MaxItems: aws.Int32(maxItems)}
+
+	for range 500 {
+		out, err := client.ListFunctions(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, fn := range out.Functions {
+			if name := aws.ToString(fn.FunctionName); strings.HasPrefix(name, prefix) {
+				names = append(names, name)
+			}
+		}
+
+		if out.NextMarker == nil {
+			return names
+		}
+
+		input.Marker = out.NextMarker
+	}
+
+	t.Fatal("ListFunctions did not finish paging")
+
+	return nil
+}
+
+// pagedMappingUUIDs reads every page of the function's event source mappings.
+func pagedMappingUUIDs(t *testing.T, client *lambda.Client, functionName string, maxItems int32) []string {
+	t.Helper()
+
+	var uuids []string
+
+	input := &lambda.ListEventSourceMappingsInput{
+		FunctionName: aws.String(functionName),
+		MaxItems:     aws.Int32(maxItems),
+	}
+
+	for range 500 {
+		out, err := client.ListEventSourceMappings(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, mapping := range out.EventSourceMappings {
+			uuids = append(uuids, aws.ToString(mapping.UUID))
+		}
+
+		if out.NextMarker == nil {
+			return uuids
+		}
+
+		input.Marker = out.NextMarker
+	}
+
+	t.Fatal("ListEventSourceMappings did not finish paging")
+
+	return nil
+}
+
+func TestLambda_ListFunctionsPaging(t *testing.T) {
+	client := newLambdaClient(t)
+	createPagingFunctions(t, client,
+		"test-paging-fn-d", "test-paging-fn-a", "test-paging-fn-e", "test-paging-fn-c", "test-paging-fn-b")
+
+	all := pagedFunctionNames(t, client, "test-paging-fn-", 2)
+
+	// The marker of a page that ended with b still resumes after b once b is gone.
+	_, err := client.DeleteFunction(t.Context(), &lambda.DeleteFunctionInput{
+		FunctionName: aws.String("test-paging-fn-b"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	next, err := client.ListFunctions(t.Context(), &lambda.ListFunctionsInput{
+		Marker:   aws.String("test-paging-fn-b"),
+		MaxItems: aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	afterDeleted := make([]string, 0, len(next.Functions))
+	for _, fn := range next.Functions {
+		afterDeleted = append(afterDeleted, aws.ToString(fn.FunctionName))
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"allPages":           all,
+		"afterDeletedMarker": afterDeleted,
+		"pagedAfterDeletion": pagedFunctionNames(t, client, "test-paging-fn-", 2),
+	})
+}
+
+func TestLambda_ListEventSourceMappingsPaging(t *testing.T) {
+	client := newLambdaClient(t)
+	createPagingFunctions(t, client, "test-paging-mapping-fn")
+
+	created := createPagingMappings(t, client, "test-paging-mapping-fn", 7)
+	slices.Sort(created)
+
+	all := pagedMappingUUIDs(t, client, "test-paging-mapping-fn", 2)
+
+	_, err := client.DeleteEventSourceMapping(t.Context(), &lambda.DeleteEventSourceMappingInput{
+		UUID: aws.String(created[1]),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	next, err := client.ListEventSourceMappings(t.Context(), &lambda.ListEventSourceMappingsInput{
+		FunctionName: aws.String("test-paging-mapping-fn"),
+		Marker:       aws.String(created[1]),
+		MaxItems:     aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"allPagesInUUIDOrder": slices.Equal(all, created),
+		"resumesAfterDeletedMarker": len(next.EventSourceMappings) == 1 &&
+			aws.ToString(next.EventSourceMappings[0].UUID) == created[2],
+	})
+}
+
+// A response holds at most 50 functions and 100 event source mappings, whatever
+// MaxItems asks for.
+func TestLambda_ListPageCaps(t *testing.T) {
+	client := newLambdaClient(t)
+
+	names := make([]string, 0, 51)
+	for i := range 51 {
+		names = append(names, fmt.Sprintf("test-page-cap-fn-%02d", i))
+	}
+
+	createPagingFunctions(t, client, names...)
+	createPagingMappings(t, client, names[0], 101)
+
+	functions, err := client.ListFunctions(t.Context(), &lambda.ListFunctionsInput{MaxItems: aws.Int32(10000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mappings, err := client.ListEventSourceMappings(t.Context(), &lambda.ListEventSourceMappingsInput{
+		FunctionName: aws.String(names[0]),
+		MaxItems:     aws.Int32(10000),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"functionsInFirstPage": len(functions.Functions),
+		"functionsHaveMore":    functions.NextMarker != nil,
+		"mappingsInFirstPage":  len(mappings.EventSourceMappings),
+		"mappingsInAllPages":   len(pagedMappingUUIDs(t, client, names[0], 10000)),
+	})
 }
 
 func TestLambda_PageSize(t *testing.T) {

@@ -351,46 +351,20 @@ func (s *MemoryStorage) DeleteFunction(_ context.Context, name string) error {
 	return nil
 }
 
-// ListFunctions lists all Lambda functions.
+// ListFunctions lists one page of the functions in name order.
 func (s *MemoryStorage) ListFunctions(_ context.Context, marker string, maxItems int) ([]*Function, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxItems == 0 {
-		maxItems = 50
-	}
 
 	functions := make([]*Function, 0, len(s.Functions))
 	for _, fn := range s.Functions {
 		functions = append(functions, fn)
 	}
 
-	// Simple pagination (not production-ready).
-	start := 0
+	page, nextMarker := pageAfter(functions, func(fn *Function) string { return fn.FunctionName },
+		marker, maxItems, maxFunctionsPerPage)
 
-	if marker != "" {
-		for i, fn := range functions {
-			if fn.FunctionName == marker {
-				start = i + 1
-
-				break
-			}
-		}
-	}
-
-	end := start + maxItems
-	if end > len(functions) {
-		end = len(functions)
-	}
-
-	result := functions[start:end]
-	nextMarker := ""
-
-	if end < len(functions) {
-		nextMarker = functions[end-1].FunctionName
-	}
-
-	return result, nextMarker, nil
+	return page, nextMarker, nil
 }
 
 // UpdateFunctionCode updates the code of a Lambda function.
@@ -827,14 +801,11 @@ func (s *MemoryStorage) DeleteEventSourceMapping(_ context.Context, uuid string)
 	return nil
 }
 
-// ListEventSourceMappings lists event source mappings with optional filters.
+// ListEventSourceMappings lists one page of the matching event source mappings
+// in UUID order.
 func (s *MemoryStorage) ListEventSourceMappings(_ context.Context, functionName, eventSourceArn, marker string, maxItems int) ([]*EventSourceMapping, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxItems == 0 {
-		maxItems = 100
-	}
 
 	// Collect matching mappings
 	var mappings []*EventSourceMapping
@@ -851,32 +822,10 @@ func (s *MemoryStorage) ListEventSourceMappings(_ context.Context, functionName,
 		mappings = append(mappings, m)
 	}
 
-	// Simple pagination
-	start := 0
+	page, nextMarker := pageAfter(mappings, func(m *EventSourceMapping) string { return m.UUID },
+		marker, maxItems, maxMappingsPerPage)
 
-	if marker != "" {
-		for i, m := range mappings {
-			if m.UUID == marker {
-				start = i + 1
-
-				break
-			}
-		}
-	}
-
-	end := start + maxItems
-	if end > len(mappings) {
-		end = len(mappings)
-	}
-
-	result := mappings[start:end]
-	nextMarker := ""
-
-	if end < len(mappings) {
-		nextMarker = mappings[end-1].UUID
-	}
-
-	return result, nextMarker, nil
+	return page, nextMarker, nil
 }
 
 // UpdateEventSourceMapping updates an event source mapping.
