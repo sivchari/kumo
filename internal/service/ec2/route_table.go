@@ -2,6 +2,8 @@ package ec2
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 )
@@ -269,6 +271,79 @@ func localRoute(cidrBlock string) Route {
 		GatewayID:            localGatewayID,
 		State:                routeStateActive,
 		Origin:               routeOriginCreateRouteTable,
+	}
+}
+
+// isMain reports whether the route table is the main one of its VPC.
+func (rt *RouteTable) isMain() bool {
+	return slices.ContainsFunc(rt.Associations, func(a RouteTableAssociation) bool { return a.Main })
+}
+
+// newMainRouteTable returns the main route table of a VPC, which the subnets
+// without an association of their own use.
+func newMainRouteTable(vpc *Vpc, routeTableID, associationID string) *RouteTable {
+	return &RouteTable{
+		RouteTableID: routeTableID,
+		VpcID:        vpc.VpcID,
+		Routes:       []Route{localRoute(vpc.CidrBlock)},
+		Associations: []RouteTableAssociation{{
+			RouteTableAssociationID: associationID,
+			RouteTableID:            routeTableID,
+			Main:                    true,
+		}},
+		Tags: []Tag{},
+	}
+}
+
+// ensureMainRouteTablesLocked gives every VPC without a main route table one,
+// for state persisted before VPCs had them. The IDs are derived from the VPC
+// ID, so they are the same on every load whether or not the state was saved in
+// between. The caller must hold the lock.
+func (m *MemoryStorage) ensureMainRouteTablesLocked() {
+	hasMain := make(map[string]bool, len(m.Vpcs))
+
+	for _, rt := range m.RouteTables {
+		if rt.isMain() {
+			hasMain[rt.VpcID] = true
+		}
+	}
+
+	for id, vpc := range m.Vpcs {
+		if hasMain[id] {
+			continue
+		}
+
+		rt := newMainRouteTable(vpc, derivedID("rtb-", id), derivedID(routeTableAssociationIDPrefix, id))
+		m.RouteTables[rt.RouteTableID] = rt
+	}
+}
+
+// derivedID returns the resource ID of the prefix that the seed determines.
+func derivedID(prefix, seed string) string {
+	sum := sha256.Sum256([]byte(prefix + seed))
+
+	return prefix + hex.EncodeToString(sum[:])[:resourceHexLength]
+}
+
+// checkNoRouteTablesLocked reports a dependency violation when the VPC has a
+// route table other than its main one. The caller must hold the lock.
+func (m *MemoryStorage) checkNoRouteTablesLocked(vpcID string) error {
+	for _, rt := range m.RouteTables {
+		if rt.VpcID == vpcID && !rt.isMain() {
+			return vpcDependencyViolation()
+		}
+	}
+
+	return nil
+}
+
+// deleteMainRouteTableLocked deletes the main route table with its VPC. The
+// caller must hold the lock.
+func (m *MemoryStorage) deleteMainRouteTableLocked(vpcID string) {
+	for id, rt := range m.RouteTables {
+		if rt.VpcID == vpcID && rt.isMain() {
+			delete(m.RouteTables, id)
+		}
 	}
 }
 
