@@ -257,3 +257,43 @@ func TestLoad_LogsAFailureOnce(t *testing.T) {
 		t.Errorf("logged %q, want one line naming %s", lines, path)
 	}
 }
+
+func TestFlushSnapshots_LogsALastingFailureOnce(t *testing.T) {
+	logged := captureLogs(t)
+	dataDir := filepath.Join(t.TempDir(), "data")
+	schedule := func() {
+		ScheduleSave(dataDir, "lasting", func() ([]byte, error) { return []byte(`{}`), nil })
+	}
+
+	removeDataDir := func() {
+		if err := os.RemoveAll(dataDir); err != nil {
+			t.Fatalf("remove: %v", err)
+		}
+	}
+
+	schedule()
+	removeDataDir()
+
+	for range 3 {
+		FlushSnapshots()
+	}
+
+	if lines := logged(dataDir); len(lines) != 1 {
+		t.Fatalf("logged %q, want one line", lines)
+	}
+
+	// Once a write has succeeded, the next failure is news again.
+	if err := os.Mkdir(dataDir, 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	FlushSnapshots()
+	removeDataDir()
+	schedule()
+	FlushSnapshots()
+	FlushSnapshots()
+
+	if lines := logged(dataDir); len(lines) != 2 {
+		t.Errorf("logged %q, want a second line", lines)
+	}
+}
