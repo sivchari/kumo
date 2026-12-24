@@ -10,6 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol"
 	"github.com/aws/aws-sdk-go-v2/service/cloudcontrol/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -112,6 +114,41 @@ func TestCloudControl_S3BucketLifecycle(t *testing.T) {
 	if !errors.As(err, &notFound) {
 		t.Fatalf("GetResource after delete error = %T: %v, want ResourceNotFoundException", err, err)
 	}
+}
+
+// The main route table goes with the VPC, a custom one keeps it from being
+// deleted.
+func TestCloudControl_DeleteVPCWithRouteTable(t *testing.T) {
+	n := &routeNetwork{client: newEC2Client(t)}
+	vpcID := n.createVpc(t, "10.80.0.0/16")
+	table := n.createRouteTable(t, vpcID)
+
+	client := newCloudControlClient(t)
+	input := &cloudcontrol.DeleteResourceInput{
+		TypeName:    aws.String("AWS::EC2::VPC"),
+		Identifier:  aws.String(vpcID),
+		ClientToken: aws.String("cloudcontrol-vpc-delete"),
+	}
+
+	_, err := client.DeleteResource(t.Context(), input)
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("DeleteResource with a route table = %v, want an API error", err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_refused", ec2APIError{Code: apiErr.ErrorCode(), Message: apiErr.ErrorMessage()})
+
+	if _, err := n.client.DeleteRouteTable(t.Context(), &ec2.DeleteRouteTableInput{RouteTableId: aws.String(table)}); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := client.DeleteResource(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_status", out.ProgressEvent.OperationStatus)
 }
 
 func findCloudControlResource(
