@@ -278,7 +278,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		Tags:                 rdsapi.MergeTags(nil, input.Tags),
 		Endpoint: &Endpoint{
 			Address: fmt.Sprintf("%s.%s.%s.neptune.amazonaws.com", input.DBInstanceIdentifier, generateID(), defaultRegion),
-			Port:    defaultNeptunePort,
+			Port:    m.instancePortLocked(input.DBClusterIdentifier),
 		},
 	}
 
@@ -334,7 +334,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	}
 
 	if input.Port != nil {
-		cluster.Port = *input.Port
+		m.setClusterPortLocked(cluster, *input.Port)
 	}
 
 	if input.DeletionProtection != nil {
@@ -347,6 +347,27 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	m.saveLocked()
 
 	return cluster.clone(), nil
+}
+
+// instancePortLocked returns the port a new instance of the cluster identifier
+// names listens on: that of the cluster, which its instances share.
+func (m *MemoryStorage) instancePortLocked(identifier string) int32 {
+	if cluster, exists := m.Clusters[identifier]; exists {
+		return cluster.Port
+	}
+
+	return defaultNeptunePort
+}
+
+// setClusterPortLocked sets the port of cluster and of its instances.
+func (m *MemoryStorage) setClusterPortLocked(cluster *DBCluster, port int32) {
+	cluster.Port = port
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists && instance.Endpoint != nil {
+			instance.Endpoint.Port = port
+		}
+	}
 }
 
 // upgradeClusterLocked sets the engine version of cluster and, as AWS upgrades
