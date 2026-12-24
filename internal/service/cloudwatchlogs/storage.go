@@ -696,19 +696,10 @@ func paginateLogGroups(groups []LogGroupResponse, nextToken string, limit int) (
 	return result, newNextToken
 }
 
-// findLogGroupStartIndex finds the starting index for pagination.
+// findLogGroupStartIndex returns where the page of nextToken starts in groups
+// sorted by name: at the token, or where it would be once that group is deleted.
 func findLogGroupStartIndex(groups []LogGroupResponse, nextToken string) int {
-	if nextToken == "" {
-		return 0
-	}
-
-	for i := range groups {
-		if groups[i].LogGroupName == nextToken {
-			return i
-		}
-	}
-
-	return 0
+	return sort.Search(len(groups), func(i int) bool { return groups[i].LogGroupName >= nextToken })
 }
 
 // DescribeLogStreams describes log streams in a log group.
@@ -731,8 +722,9 @@ func (m *MemoryStorage) DescribeLogStreams(_ context.Context, req *DescribeLogSt
 
 	limit := getLimit(req.Limit)
 	streams := m.filterLogStreams(groupData, req.LogStreamNamePrefix)
-	sortLogStreams(streams, req.OrderBy, req.Descending)
-	result, nextToken := paginateLogStreams(streams, req.NextToken, limit)
+	order := newLogStreamOrder(req.OrderBy, req.Descending)
+	order.sort(streams)
+	result, nextToken := paginateLogStreams(streams, order, req.NextToken, limit)
 
 	return &DescribeLogStreamsResponse{
 		LogStreams: result,
@@ -769,84 +761,21 @@ func buildLogStreamResponse(stream *LogStream) LogStreamResponse {
 	}
 }
 
-// sortLogStreams sorts log streams by the specified order.
-func sortLogStreams(streams []LogStreamResponse, orderBy string, descending *bool) {
-	if orderBy == "" {
-		orderBy = "LogStreamName"
-	}
-
-	desc := descending != nil && *descending
-
-	switch orderBy {
-	case "LastEventTime":
-		sortByLastEventTime(streams, desc)
-	default:
-		sortByLogStreamName(streams, desc)
-	}
-}
-
-// sortByLastEventTime sorts streams by last event timestamp.
-func sortByLastEventTime(streams []LogStreamResponse, descending bool) {
-	sort.Slice(streams, func(i, j int) bool {
-		iTime := getLastEventTime(streams[i].LastEventTimestamp)
-		jTime := getLastEventTime(streams[j].LastEventTimestamp)
-
-		if descending {
-			return iTime > jTime
-		}
-
-		return iTime < jTime
-	})
-}
-
-// sortByLogStreamName sorts streams by name.
-func sortByLogStreamName(streams []LogStreamResponse, descending bool) {
-	sort.Slice(streams, func(i, j int) bool {
-		if descending {
-			return streams[i].LogStreamName > streams[j].LogStreamName
-		}
-
-		return streams[i].LogStreamName < streams[j].LogStreamName
-	})
-}
-
-// getLastEventTime returns the last event timestamp or 0.
-func getLastEventTime(timestamp *int64) int64 {
-	if timestamp != nil {
-		return *timestamp
-	}
-
-	return 0
-}
-
-// paginateLogStreams applies pagination to log streams.
-func paginateLogStreams(streams []LogStreamResponse, nextToken string, limit int) ([]LogStreamResponse, string) {
-	startIdx := findLogStreamStartIndex(streams, nextToken)
+// paginateLogStreams applies pagination to streams sorted by order.
+func paginateLogStreams(
+	streams []LogStreamResponse, order logStreamOrder, nextToken string, limit int,
+) ([]LogStreamResponse, string) {
+	startIdx := order.startIndex(streams, nextToken)
 	endIdx := min(startIdx+limit, len(streams))
 	result := streams[startIdx:endIdx]
 
 	var newNextToken string
 
 	if endIdx < len(streams) {
-		newNextToken = streams[endIdx].LogStreamName
+		newNextToken = order.token(&streams[endIdx])
 	}
 
 	return result, newNextToken
-}
-
-// findLogStreamStartIndex finds the starting index for pagination.
-func findLogStreamStartIndex(streams []LogStreamResponse, nextToken string) int {
-	if nextToken == "" {
-		return 0
-	}
-
-	for i := range streams {
-		if streams[i].LogStreamName == nextToken {
-			return i
-		}
-	}
-
-	return 0
 }
 
 // buildLogGroupARN builds an ARN for a log group.

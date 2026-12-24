@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -427,4 +428,152 @@ func TestCloudWatchLogs_RetentionPolicy(t *testing.T) {
 	if got := descCleared.LogGroups[0].RetentionInDays; got != nil {
 		t.Errorf("after Delete, RetentionInDays = %d, want nil", *got)
 	}
+}
+
+// createPagingLogGroup creates the log group and deletes it when the test ends.
+func createPagingLogGroup(t *testing.T, client *cloudwatchlogs.Client, name string) {
+	t.Helper()
+
+	_, err := client.CreateLogGroup(t.Context(), &cloudwatchlogs.CreateLogGroupInput{LogGroupName: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteLogGroup(context.Background(), &cloudwatchlogs.DeleteLogGroupInput{
+			LogGroupName: aws.String(name),
+		})
+	})
+}
+
+// createPagingLogStreams creates the streams and puts one event, one
+// millisecond apart, into each of those named in withEvents.
+func createPagingLogStreams(t *testing.T, client *cloudwatchlogs.Client, group string, names, withEvents []string) {
+	t.Helper()
+
+	for _, name := range names {
+		_, err := client.CreateLogStream(t.Context(), &cloudwatchlogs.CreateLogStreamInput{
+			LogGroupName:  aws.String(group),
+			LogStreamName: aws.String(name),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	start := time.Now().UnixMilli()
+
+	for i, name := range withEvents {
+		_, err := client.PutLogEvents(t.Context(), &cloudwatchlogs.PutLogEventsInput{
+			LogGroupName:  aws.String(group),
+			LogStreamName: aws.String(name),
+			LogEvents: []types.InputLogEvent{
+				{Message: aws.String("event"), Timestamp: aws.Int64(start + int64(i))},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// logStreamPages lists the group's streams two or fewer at a time.
+func logStreamPages(
+	client *cloudwatchlogs.Client, group string, orderBy types.OrderBy, descending bool, limit int32,
+) listPageFunc {
+	return func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.DescribeLogStreams(t.Context(), &cloudwatchlogs.DescribeLogStreamsInput{
+			LogGroupName: aws.String(group),
+			OrderBy:      orderBy,
+			Descending:   aws.Bool(descending),
+			Limit:        aws.Int32(limit),
+			NextToken:    token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0, len(out.LogStreams))
+		for _, stream := range out.LogStreams {
+			names = append(names, aws.ToString(stream.LogStreamName))
+		}
+
+		return names, out.NextToken
+	}
+}
+
+// Streams without events share the same last event time, and are then ordered
+// by name.
+func TestCloudWatchLogs_DescribeLogStreamsPagingOrder(t *testing.T) {
+	client := newCloudWatchLogsClient(t)
+	group := "test-paging-stream-order"
+	createPagingLogGroup(t, client, group)
+	createPagingLogStreams(t, client, group, []string{"f", "b", "d", "a", "e", "c"}, []string{"c", "e"})
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"ascending":  readPages(t, logStreamPages(client, group, types.OrderByLastEventTime, false, 1), nil),
+		"descending": readPages(t, logStreamPages(client, group, types.OrderByLastEventTime, true, 1), nil),
+	})
+}
+
+func TestCloudWatchLogs_ListPagingAfterDeletion(t *testing.T) {
+	client := newCloudWatchLogsClient(t)
+	names := []string{"a", "b", "c", "d", "e"}
+
+	groups := make([]string, 0, len(names))
+	for _, name := range names {
+		group := "test-paging-group-after-deletion-" + name
+		createPagingLogGroup(t, client, group)
+
+		groups = append(groups, group)
+	}
+
+	groupOutcome := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.DescribeLogGroups(t.Context(), &cloudwatchlogs.DescribeLogGroupsInput{
+			LogGroupNamePrefix: aws.String("test-paging-group-after-deletion-"),
+			Limit:              aws.Int32(1),
+			NextToken:          token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		page := make([]string, 0, len(out.LogGroups))
+		for _, group := range out.LogGroups {
+			page = append(page, aws.ToString(group.LogGroupName))
+		}
+
+		return page, out.NextToken
+	}, firstOfFollowing, groups, func(name string) error {
+		_, err := client.DeleteLogGroup(t.Context(), &cloudwatchlogs.DeleteLogGroupInput{LogGroupName: aws.String(name)})
+
+		return err
+	})
+
+	outcomes := map[string]any{"logGroups": groupOutcome}
+
+	for _, orderBy := range []types.OrderBy{types.OrderByLogStreamName, types.OrderByLastEventTime} {
+		for _, descending := range []bool{false, true} {
+			key := fmt.Sprintf("%s descending=%t", orderBy, descending)
+			group := fmt.Sprintf("test-paging-streams-%s-%t", orderBy, descending)
+			createPagingLogGroup(t, client, group)
+			createPagingLogStreams(t, client, group, names, []string{"b", "d"})
+
+			outcomes[key] = readOnAfterDeletion(t, logStreamPages(client, group, orderBy, descending, 1),
+				firstOfFollowing, names, func(name string) error {
+					_, err := client.DeleteLogStream(t.Context(), &cloudwatchlogs.DeleteLogStreamInput{
+						LogGroupName:  aws.String(group),
+						LogStreamName: aws.String(name),
+					})
+
+					return err
+				})
+		}
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
 }
