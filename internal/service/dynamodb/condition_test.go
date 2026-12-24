@@ -1319,3 +1319,37 @@ func TestConditionCheckFailureReturnsExistingItem(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateConditionNewlines(t *testing.T) {
+	t.Parallel()
+
+	item := Item{testAttrStatus: {S: new("running")}, testAttrAge: {N: new("5")}}
+	values := map[string]AttributeValue{
+		testExprVal: {S: new("running")}, testExprMin: {N: new("1")}, testExprNew: {N: new("9")},
+	}
+
+	for _, expr := range []string{
+		"status = :val\nAND age > :min",
+		"status = :val AND\nage > :min",
+		"status = :val\r\n  AND age > :min\r\n",
+		"status\n=\n:val",
+		"age < :min\nOR status = :val",
+		"NOT\nage < :min",
+		"age\nBETWEEN :min\nAND\n:new",
+		"status IN\n(:min,\n:val\n)",
+		"size(status)\n> :min\nAND attribute_exists(age)",
+	} {
+		t.Run(expr, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := evaluateCondition(item, ConditionInput{Expression: expr, ExprValues: values})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !got {
+				t.Errorf("evaluateCondition(%q) = false, want true", expr)
+			}
+		})
+	}
+}
