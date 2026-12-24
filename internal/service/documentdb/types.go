@@ -142,13 +142,14 @@ type ErrorResponse struct {
 // DBInstanceNotFoundFault, and clients such as the AWS SDK and Terraform match
 // on them.
 const (
-	errDBClusterNotFound       = "DBClusterNotFoundFault"
-	errDBClusterAlreadyExists  = "DBClusterAlreadyExistsFault"
-	errDBInstanceNotFound      = "DBInstanceNotFound"
-	errDBInstanceAlreadyExists = "DBInstanceAlreadyExists"
-	errInvalidParameterValue   = "InvalidParameterValue"
-	errMissingParameter        = "MissingParameter"
-	errInternalFailure         = "InternalFailure"
+	errDBClusterNotFound           = "DBClusterNotFoundFault"
+	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
+	errDBInstanceNotFound          = "DBInstanceNotFound"
+	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
+	errInvalidParameterValue       = "InvalidParameterValue"
+	errInvalidParameterCombination = "InvalidParameterCombination"
+	errMissingParameter            = "MissingParameter"
+	errInternalFailure             = "InternalFailure"
 )
 
 // DB cluster states.
