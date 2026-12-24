@@ -61,11 +61,58 @@ type MetadataOptions struct {
 	HTTPEndpoint            string `xml:"HttpEndpoint,omitempty"`
 }
 
+// LaunchTemplateSpecification names an EC2 launch template and a version of
+// it: a number, "$Latest" or "$Default", which is what an empty one means.
+type LaunchTemplateSpecification struct {
+	LaunchTemplateID   string `xml:"LaunchTemplateId,omitempty"`
+	LaunchTemplateName string `xml:"LaunchTemplateName,omitempty"`
+	Version            string `xml:"Version,omitempty"`
+}
+
+// MixedInstancesPolicy launches several instance types from one launch
+// template, On-Demand and Spot.
+type MixedInstancesPolicy struct {
+	LaunchTemplate        *MixedLaunchTemplate   `xml:"LaunchTemplate,omitempty"`
+	InstancesDistribution *InstancesDistribution `xml:"InstancesDistribution,omitempty"`
+}
+
+// MixedLaunchTemplate is the launch template of a mixed instances policy and
+// the instance types that replace its own.
+type MixedLaunchTemplate struct {
+	LaunchTemplateSpecification *LaunchTemplateSpecification `xml:"LaunchTemplateSpecification,omitempty"`
+	Overrides                   []LaunchTemplateOverride     `xml:"Overrides>member,omitempty"`
+}
+
+// LaunchTemplateOverride is an instance type of a mixed instances policy.
+// kumo refuses the members other than InstanceType.
+type LaunchTemplateOverride struct {
+	InstanceType                string    `xml:"InstanceType,omitempty"`
+	WeightedCapacity            string    `xml:"WeightedCapacity,omitempty"`
+	ImageID                     string    `xml:"ImageId,omitempty"`
+	InstanceRequirements        *presence `xml:"InstanceRequirements,omitempty"`
+	LaunchTemplateSpecification *presence `xml:"LaunchTemplateSpecification,omitempty"`
+}
+
+// InstancesDistribution splits the capacity of a group between On-Demand and
+// Spot Instances. The allocation strategies for Spot and the maximum price are
+// reported only: kumo has no Spot market.
+type InstancesDistribution struct {
+	OnDemandAllocationStrategy          string    `xml:"OnDemandAllocationStrategy,omitempty"`
+	OnDemandBaseCapacity                *int      `xml:"OnDemandBaseCapacity,omitempty"`
+	OnDemandPercentageAboveBaseCapacity *int      `xml:"OnDemandPercentageAboveBaseCapacity,omitempty"`
+	SpotAllocationStrategy              string    `xml:"SpotAllocationStrategy,omitempty"`
+	SpotInstancePools                   *int      `xml:"SpotInstancePools,omitempty"`
+	SpotMaxPrice                        *string   `xml:"SpotMaxPrice,omitempty"`
+	DistributionSegments                *presence `xml:"DistributionSegments,omitempty"`
+}
+
 // Group is the configuration of an Auto Scaling group.
 type Group struct {
 	AutoScalingGroupName             string                            `xml:"AutoScalingGroupName"`
 	AutoScalingGroupARN              string                            `xml:"AutoScalingGroupARN"`
 	LaunchConfigurationName          string                            `xml:"LaunchConfigurationName,omitempty"`
+	LaunchTemplate                   *LaunchTemplateSpecification      `xml:"LaunchTemplate,omitempty"`
+	MixedInstancesPolicy             *MixedInstancesPolicy             `xml:"MixedInstancesPolicy,omitempty"`
 	MinSize                          int                               `xml:"MinSize"`
 	MaxSize                          int                               `xml:"MaxSize"`
 	DesiredCapacity                  int                               `xml:"DesiredCapacity"`

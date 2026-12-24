@@ -41,7 +41,9 @@ type GroupInstance struct {
 	LifecycleState          string `xml:"LifecycleState"`
 	HealthStatus            string `xml:"HealthStatus"`
 	LaunchConfigurationName string `xml:"LaunchConfigurationName,omitempty"`
-	ProtectedFromScaleIn    bool   `xml:"ProtectedFromScaleIn"`
+	// LaunchTemplate is the template version the instance was launched from.
+	LaunchTemplate       *LaunchTemplateSpecification `xml:"LaunchTemplate,omitempty"`
+	ProtectedFromScaleIn bool                         `xml:"ProtectedFromScaleIn"`
 }
 
 // SuspendedProcess is a suspended scaling process.
@@ -182,6 +184,7 @@ func instanceView(inst *instance) GroupInstance {
 		LifecycleState:          inst.lifecycleState(),
 		HealthStatus:            inst.HealthStatus,
 		LaunchConfigurationName: inst.LaunchConfigurationName,
+		LaunchTemplate:          clone(inst.LaunchTemplate),
 		ProtectedFromScaleIn:    inst.Protected,
 	}
 }

@@ -26,6 +26,14 @@ func (unwired) LaunchInstance(context.Context, *LaunchConfiguration, Placement, 
 	return nil, errUnwired
 }
 
+func (unwired) Template(context.Context, *LaunchTemplateSpecification) (*Template, error) {
+	return nil, errUnwired
+}
+
+func (unwired) LaunchFromTemplate(context.Context, *TemplateLaunch, Placement, map[string]string) (*ComputeInstance, error) {
+	return nil, errUnwired
+}
+
 func (unwired) TerminateInstance(context.Context, string) error { return errUnwired }
 
 func (unwired) StartInstance(context.Context, string) error { return errUnwired }

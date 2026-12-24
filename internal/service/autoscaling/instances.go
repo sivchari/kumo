@@ -39,6 +39,7 @@ func (m *MemoryStorage) AttachInstances(_ context.Context, name string, instance
 				AvailabilityZone: attached.AvailabilityZone,
 				SubnetID:         attached.SubnetID,
 				InstanceType:     attached.InstanceType,
+				Spot:             attached.Spot,
 				HealthStatus:     healthHealthy,
 				Protected:        r.Group.NewInstancesProtectedFromScaleIn,
 				LaunchedAt:       m.now(),

@@ -120,6 +120,7 @@ func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string, 
 		HealthStatus: healthHealthy,
 		Protected:    r.Group.NewInstancesProtectedFromScaleIn,
 		Zones:        zones,
+		Spot:         !warm && nextIsSpot(r),
 	}
 
 	if len(zones) > 0 {
@@ -246,8 +247,9 @@ func returnsToPool(r *groupRecord) bool {
 		pool.InstanceReusePolicy.ReuseOnScaleIn != nil && *pool.InstanceReusePolicy.ReuseOnScaleIn
 }
 
-// rebalanceLocked launches an instance in the zone with the fewest, so that
-// scaling in then removes one from where there are too many.
+// rebalanceLocked launches an instance of the purchase option the group has too
+// few of, or else in the zone with the fewest, so that scaling in then removes
+// one of those it has too many of.
 func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&launchForRebalance != 0 {
 		return false
@@ -263,7 +265,16 @@ func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 		}
 	}
 
-	if !unbalanced(r) {
+	if replace, spot := misdistributed(r); replace {
+		cause := m.becausef("an instance was launched to match the instances distribution of the mixed instances policy")
+		inst := m.launchLocked(r, false, leastUsedZones(r, false), cause)
+		inst.Rebalance, inst.Spot = true, spot
+
+		return true
+	}
+
+	crowded := crowdedInstance(r)
+	if crowded == nil {
 		return false
 	}
 
@@ -277,17 +288,20 @@ func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 
 	cause := m.becausef("an instance was launched to rebalance the instances over the availability zones")
 
-	m.launchLocked(r, false, least, cause).Rebalance = true
+	// The new instance takes the purchase option of the one it replaces.
+	inst := m.launchLocked(r, false, least, cause)
+	inst.Rebalance, inst.Spot = true, crowded.Spot
 
 	return true
 }
 
-// unbalanced reports whether an unprotected instance is in a zone the group no
-// longer uses, or in a zone with too many instances.
-func unbalanced(r *groupRecord) bool {
+// crowdedInstance returns an unprotected instance that is in a zone the group
+// no longer uses, or in a zone with too many instances, or nil if the zones are
+// balanced.
+func crowdedInstance(r *groupRecord) *instance {
 	load := zoneLoad(r, false)
 	if len(load) == 0 {
-		return false
+		return nil
 	}
 
 	counts := slices.Collect(maps.Values(load))
@@ -300,11 +314,11 @@ func unbalanced(r *groupRecord) bool {
 
 		n, used := load[inst.AvailabilityZone]
 		if !used || (n == most && most-fewest >= rebalanceSpread) {
-			return true
+			return inst
 		}
 	}
 
-	return false
+	return nil
 }
 
 // warmPoolTarget returns how many instances the warm pool should hold.

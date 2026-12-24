@@ -31,6 +31,10 @@ func (m *MemoryStorage) PutWarmPool(_ context.Context, req *PutWarmPoolRequest) 
 	}
 
 	return m.withGroup(req.AutoScalingGroupName, func(r *groupRecord) error {
+		if usesSpot(&r.Group) {
+			return warmPoolSpotError()
+		}
+
 		pool := &WarmPool{PoolState: poolStopped}
 		if r.WarmPool != nil {
 			pool = clone(r.WarmPool)
@@ -51,6 +55,10 @@ func (m *MemoryStorage) PutWarmPool(_ context.Context, req *PutWarmPoolRequest) 
 
 		return nil
 	})
+}
+
+func warmPoolSpotError() *Error {
+	return validationError("Warm pools don't support Spot Instances within mixed instance groups. The mixed instances policy must be configured for On-Demand Instances only.")
 }
 
 // DeleteWarmPool deletes the warm pool of a group. Without force its instances

@@ -98,14 +98,32 @@ func (m *MemoryStorage) CreateGroup(_ context.Context, in *NewGroup) error {
 		r.Group.LaunchConfigurationName = lc.LaunchConfigurationName
 	}
 
-	if _, ok := m.LaunchConfigurations[r.Group.LaunchConfigurationName]; !ok {
-		return launchConfigurationNotFound(r.Group.LaunchConfigurationName)
+	if err := m.checkLaunchSourceLocked(&r.Group); err != nil {
+		return err
 	}
 
 	r.Cause = fmt.Sprintf("At %s a user request created an AutoScalingGroup changing the desired capacity from 0 to %d.",
 		m.now().Format(time.RFC3339), r.Group.DesiredCapacity)
 	m.GroupRecords[req.AutoScalingGroupName] = r
 	m.saveLocked()
+
+	return nil
+}
+
+// checkLaunchSourceLocked checks that g has something to launch from. Launch
+// templates are checked before the storage is asked, as EC2 holds them.
+func (m *MemoryStorage) checkLaunchSourceLocked(g *Group) error {
+	if templateOf(g) != nil {
+		return nil
+	}
+
+	if g.LaunchConfigurationName == "" {
+		return validationError("Valid requests must contain either %s parameter.", sourceMembers)
+	}
+
+	if _, ok := m.LaunchConfigurations[g.LaunchConfigurationName]; !ok {
+		return launchConfigurationNotFound(g.LaunchConfigurationName)
+	}
 
 	return nil
 }
@@ -219,6 +237,10 @@ func applySettings(g *Group, s *GroupSettings, network *Network) error {
 
 	applyOptions(g, s)
 
+	if err := applyLaunchSource(g, s); err != nil {
+		return err
+	}
+
 	if err := applyNetwork(g, s, network); err != nil {
 		return err
 	}
@@ -227,8 +249,8 @@ func applySettings(g *Group, s *GroupSettings, network *Network) error {
 }
 
 func checkSettings(s *GroupSettings) error {
-	if s.LaunchTemplate != nil || s.MixedInstancesPolicy != nil {
-		return validationError("Launch templates and mixed instances policies are not supported: kumo's EC2 has no launch templates. Use LaunchConfigurationName.")
+	if err := checkSources(s, ""); err != nil {
+		return err
 	}
 
 	if s.InstanceLifecyclePolicy != nil {
@@ -240,7 +262,7 @@ func checkSettings(s *GroupSettings) error {
 	}
 
 	if s.DesiredCapacityType != "" && s.DesiredCapacityType != capacityTypeUnits {
-		return validationError("DesiredCapacityType %s requires a mixed instances policy", s.DesiredCapacityType)
+		return validationError("DesiredCapacityType %s requires InstanceRequirements, which kumo does not support", s.DesiredCapacityType)
 	}
 
 	if s.MaxInstanceLifetime != nil && *s.MaxInstanceLifetime != 0 && *s.MaxInstanceLifetime < minInstanceLifetime {
@@ -330,7 +352,6 @@ func assignSet[T comparable](dst *T, src T) {
 }
 
 func applyOptions(g *Group, s *GroupSettings) {
-	assignSet(&g.LaunchConfigurationName, s.LaunchConfigurationName)
 	assignSet(&g.HealthCheckType, s.HealthCheckType)
 	assignSet(&g.ServiceLinkedRoleARN, s.ServiceLinkedRoleARN)
 	assignSet(&g.DesiredCapacityType, s.DesiredCapacityType)
@@ -463,8 +484,12 @@ func (m *MemoryStorage) UpdateGroup(_ context.Context, name string, change *Grou
 			return err
 		}
 
-		if _, ok := m.LaunchConfigurations[updated.LaunchConfigurationName]; !ok {
-			return launchConfigurationNotFound(updated.LaunchConfigurationName)
+		if err := m.checkLaunchSourceLocked(updated); err != nil {
+			return err
+		}
+
+		if r.WarmPool != nil && !r.WarmPoolDeleting && usesSpot(updated) {
+			return warmPoolSpotError()
 		}
 
 		if updated.DesiredCapacity != r.Group.DesiredCapacity {

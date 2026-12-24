@@ -27,7 +27,7 @@
   {
     "Name": "launchTemplate",
     "Code": "ValidationError",
-    "Message": "Launch templates and mixed instances policies are not supported: kumo's EC2 has no launch templates. Use LaunchConfigurationName."
+    "Message": "You must use a valid fully-formed launch template. The specified launch template, with template name lt, does not exist."
   },
   {
     "Name": "unknownGroup",

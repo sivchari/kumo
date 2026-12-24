@@ -3,6 +3,7 @@ package autoscaling
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -30,8 +31,9 @@ func terminationPolicyTypes() []string {
 	}
 }
 
-// selectVictim picks the instance to scale in: zone balance comes first, then
-// the termination policies of the group. It returns nil if every instance is
+// selectVictim picks the instance to scale in: the purchase option a mixed
+// instances policy has too many of comes first, then zone balance, then the
+// termination policies of the group. It returns nil if every instance is
 // protected or in use.
 func selectVictim(r *groupRecord, configs map[string]*LaunchConfiguration, now time.Time) *instance {
 	candidates := []*instance{}
@@ -42,7 +44,7 @@ func selectVictim(r *groupRecord, configs map[string]*LaunchConfiguration, now t
 		}
 	}
 
-	candidates = zoneCandidates(r, candidates)
+	candidates = zoneCandidates(r, excessCandidates(r, candidates))
 
 	for _, policy := range r.Group.TerminationPolicies {
 		candidates = applyTerminationPolicy(policy, r, candidates, configs, now)
@@ -104,14 +106,24 @@ func best(instances []*instance, rank func(*instance) int64) []*instance {
 }
 
 // applyTerminationPolicy narrows the candidates to the ones the policy prefers.
-// AllocationStrategy and OldestLaunchTemplate do not narrow them: kumo has
-// neither mixed instances policies nor launch templates.
 func applyTerminationPolicy(policy string, r *groupRecord, candidates []*instance, configs map[string]*LaunchConfiguration, now time.Time) []*instance {
 	switch policy {
 	case terminationDefault:
-		candidates = oldestConfiguration(r, candidates, configs)
+		if templateOf(&r.Group) == nil {
+			candidates = oldestConfiguration(r, candidates, configs)
+		} else {
+			candidates = oldestTemplate(r, lowestPriority(r, candidates), configs)
+		}
 
 		return closestToNextHour(candidates, now)
+	case terminationAllocationStrategy:
+		return lowestPriority(r, candidates)
+	case terminationOldestLaunchTemplate:
+		if templateOf(&r.Group) == nil {
+			return candidates
+		}
+
+		return oldestTemplate(r, candidates, configs)
 	case terminationOldestLaunchConfiguration:
 		return oldestConfiguration(r, candidates, configs)
 	case terminationClosestToNextInstanceHour:
@@ -142,6 +154,44 @@ func oldestConfiguration(r *groupRecord, candidates []*instance, configs map[str
 		}
 
 		return 0
+	})
+}
+
+// lowestPriority prefers the instances whose type comes last in the overrides
+// of a mixed instances policy, or is not among them.
+func lowestPriority(r *groupRecord, candidates []*instance) []*instance {
+	types := overridesOf(&r.Group)
+
+	return best(candidates, func(i *instance) int64 {
+		if n := slices.Index(types, i.InstanceType); n >= 0 {
+			return int64(n)
+		}
+
+		return int64(len(types))
+	})
+}
+
+// oldestTemplate prefers, for a group of a launch template, instances launched
+// without one, then those of another template, then those of the lowest version
+// of its template.
+func oldestTemplate(r *groupRecord, candidates []*instance, configs map[string]*LaunchConfiguration) []*instance {
+	without := filterInstances(candidates, func(i *instance) bool { return i.LaunchTemplate == nil })
+	if len(without) > 0 {
+		return oldestConfiguration(r, without, configs)
+	}
+
+	id := templateOf(&r.Group).LaunchTemplateID
+
+	other := filterInstances(candidates, func(i *instance) bool { return i.LaunchTemplate.LaunchTemplateID != id })
+	if len(other) > 0 {
+		return other
+	}
+
+	return best(candidates, func(i *instance) int64 {
+		// The version of a launched instance is always a number.
+		version, _ := strconv.ParseInt(i.LaunchTemplate.Version, 10, 64)
+
+		return -version
 	})
 }
 

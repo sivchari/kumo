@@ -11,6 +11,11 @@ type Compute interface {
 	SubnetZones(ctx context.Context, ids []string) (map[string]string, error)
 	// LaunchInstance launches one instance of the launch configuration.
 	LaunchInstance(ctx context.Context, lc *LaunchConfiguration, at Placement, tags map[string]string) (*ComputeInstance, error)
+	// Template resolves the launch template version spec names now. A template
+	// or version that does not exist fails with an *Error.
+	Template(ctx context.Context, spec *LaunchTemplateSpecification) (*Template, error)
+	// LaunchFromTemplate launches one instance of a launch template.
+	LaunchFromTemplate(ctx context.Context, launch *TemplateLaunch, at Placement, tags map[string]string) (*ComputeInstance, error)
 	// TerminateInstance terminates the instance even if it is protected from
 	// termination. Terminating an unknown instance succeeds.
 	TerminateInstance(ctx context.Context, id string) error
@@ -45,11 +50,43 @@ type ComputeInstance struct {
 	SubnetID         string
 	AvailabilityZone string
 	InstanceType     string
+	// Spot is set for a Spot Instance.
+	Spot bool
+	// LaunchTemplate is the template version the instance was just launched
+	// from, or nil.
+	LaunchTemplate *LaunchTemplateSpecification
+}
+
+// Template is what a group checks of a launch template version.
+type Template struct {
+	ID           string
+	Name         string
+	ImageID      string
+	InstanceType string
+	// Spot is set when the template requests Spot Instances.
+	Spot         bool
+	HostID       bool
+	HostAffinity bool
+}
+
+// TemplateLaunch asks for an instance of a launch template.
+type TemplateLaunch struct {
+	LaunchTemplate LaunchTemplateSpecification
+	// InstanceType replaces that of the template unless it is empty.
+	InstanceType string
+	// Spot is set by a mixed instances policy, which decides the purchase
+	// option and does not allow the template to; nil leaves it to the template.
+	Spot *bool
 }
 
 // LaunchSpec asks for one instance of a group.
 type LaunchSpec struct {
+	// LaunchConfiguration is launched when Template is nil.
 	LaunchConfiguration *LaunchConfiguration
+	Template            *TemplateLaunch
+	// InstanceTypes are tried in order in each placement, in place of the type
+	// of Template.
+	InstanceTypes []string
 	// Placements are tried in order until a launch succeeds.
 	Placements []Placement
 	Tags       map[string]string
