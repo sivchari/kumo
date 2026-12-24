@@ -159,22 +159,42 @@ func (m *MemoryStorage) pendingStepLocked(r *groupRecord, inst *instance) *Step 
 		return newStep(StepStart, r, inst)
 	}
 
-	lc, ok := m.LaunchConfigurations[r.Group.LaunchConfigurationName]
-	if !ok {
+	spec := m.launchSpecLocked(r, inst)
+	if spec == nil {
 		r.remove(inst)
 
 		return nil
 	}
 
-	inst.LaunchConfigurationName = lc.LaunchConfigurationName
+	spec.Placements, spec.Tags = placementsOf(r, inst), launchTags(r)
 	step := newStep(StepLaunch, r, inst)
-	step.Launch = &LaunchSpec{
-		LaunchConfiguration: clone(lc),
-		Placements:          placementsOf(r, inst),
-		Tags:                launchTags(r),
-	}
+	step.Launch = spec
 
 	return step
+}
+
+// launchSpecLocked says what to launch the instance from, as the group is
+// configured now. It returns nil if the launch configuration is gone.
+func (m *MemoryStorage) launchSpecLocked(r *groupRecord, inst *instance) *LaunchSpec {
+	if template := templateOf(&r.Group); template != nil {
+		launch := &TemplateLaunch{LaunchTemplate: *template}
+
+		if r.Group.MixedInstancesPolicy != nil {
+			spot := inst.Spot
+			launch.Spot = &spot
+		}
+
+		return &LaunchSpec{Template: launch, InstanceTypes: overridesOf(&r.Group)}
+	}
+
+	lc, ok := m.LaunchConfigurations[r.Group.LaunchConfigurationName]
+	if !ok {
+		return nil
+	}
+
+	inst.LaunchConfigurationName = lc.LaunchConfigurationName
+
+	return &LaunchSpec{LaunchConfiguration: clone(lc)}
 }
 
 // proceedPendingLocked registers a launched instance with the target groups,
@@ -298,6 +318,7 @@ func (m *MemoryStorage) applyLaunchLocked(r *groupRecord, inst *instance, result
 	inst.SubnetID = launched.SubnetID
 	inst.AvailabilityZone = launched.AvailabilityZone
 	inst.InstanceType = launched.InstanceType
+	inst.LaunchTemplate, inst.Spot = launched.LaunchTemplate, launched.Spot
 	inst.LaunchedAt = m.now()
 
 	if activity := m.activityLocked(inst.ActivityID); activity != nil {

@@ -37,8 +37,8 @@ type Page struct {
 // is.
 type GroupSettings struct {
 	LaunchConfigurationName          string
-	LaunchTemplate                   *presence
-	MixedInstancesPolicy             *presence
+	LaunchTemplate                   *LaunchTemplateSpecification
+	MixedInstancesPolicy             *MixedInstancesPolicy
 	InstanceLifecyclePolicy          *presence
 	MinSize                          *int
 	MaxSize                          *int

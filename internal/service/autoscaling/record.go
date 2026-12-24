@@ -76,12 +76,15 @@ type instance struct {
 	SubnetID                string
 	InstanceType            string
 	LaunchConfigurationName string
-	Warm                    bool
-	Phase                   string
-	HealthStatus            string
-	Protected               bool
-	LaunchedAt              time.Time
-	InServiceAt             time.Time
+	// LaunchTemplate is the template version the instance was launched from.
+	LaunchTemplate *LaunchTemplateSpecification
+	Spot           bool
+	Warm           bool
+	Phase          string
+	HealthStatus   string
+	Protected      bool
+	LaunchedAt     time.Time
+	InServiceAt    time.Time
 	// UnhealthyCause says what made the instance unhealthy, for the activity
 	// that replaces it.
 	UnhealthyCause string

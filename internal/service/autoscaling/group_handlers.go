@@ -46,10 +46,16 @@ func (s *Service) createAutoScalingGroup(ctx context.Context, req *CreateAutoSca
 
 	in := &NewGroup{Request: req, Network: network}
 
+	if err := checkSources(&req.GroupSettings, req.InstanceID); err != nil {
+		return nil, err
+	}
+
 	if req.InstanceID != "" {
 		if in.LaunchConfiguration, err = s.derivedConfiguration(ctx, req); err != nil {
 			return nil, err
 		}
+	} else if err := s.resolveTemplate(ctx, nil, &req.GroupSettings); err != nil {
+		return nil, err
 	}
 
 	if err := s.storage.CreateGroup(ctx, in); err != nil {
@@ -87,10 +93,6 @@ func (s *Service) checkCreate(ctx context.Context, req *CreateAutoScalingGroupRe
 // derivedConfiguration builds the launch configuration Auto Scaling creates,
 // named after the group, when a group is made from an instance.
 func (s *Service) derivedConfiguration(ctx context.Context, req *CreateAutoScalingGroupRequest) (*LaunchConfiguration, error) {
-	if req.LaunchConfigurationName != "" {
-		return nil, validationError("Specify either InstanceId or LaunchConfigurationName")
-	}
-
 	lc, instance, err := s.compute.LaunchConfigurationOf(ctx, req.InstanceID)
 	if err != nil {
 		return nil, invalidInstanceID(req.InstanceID)
@@ -150,6 +152,14 @@ func (s *Service) updateAutoScalingGroup(ctx context.Context, req *UpdateAutoSca
 
 	network, err := s.network(ctx, &req.GroupSettings, group.VPCZoneIdentifier)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := checkSources(&req.GroupSettings, ""); err != nil {
+		return nil, err
+	}
+
+	if err := s.resolveTemplate(ctx, &group.Group, &req.GroupSettings); err != nil {
 		return nil, err
 	}
 

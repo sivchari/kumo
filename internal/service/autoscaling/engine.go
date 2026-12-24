@@ -120,13 +120,47 @@ func (s *Service) launch(ctx context.Context, spec *LaunchSpec) (*ComputeInstanc
 	for _, placement := range spec.Placements {
 		var instance *ComputeInstance
 
-		instance, err = s.compute.LaunchInstance(ctx, spec.LaunchConfiguration, placement, spec.Tags)
+		instance, err = s.launchAt(ctx, spec, placement)
 		if err == nil {
 			return instance, nil
 		}
 	}
 
 	// The activity reports the message of EC2 as it is.
+	return nil, fmt.Errorf("%w", err)
+}
+
+// launchAt launches in one placement, trying the instance types of the spec in
+// order.
+func (s *Service) launchAt(ctx context.Context, spec *LaunchSpec, at Placement) (*ComputeInstance, error) {
+	if spec.Template == nil {
+		instance, err := s.compute.LaunchInstance(ctx, spec.LaunchConfiguration, at, spec.Tags)
+		if err != nil {
+			return nil, fmt.Errorf("%w", err)
+		}
+
+		return instance, nil
+	}
+
+	types := spec.InstanceTypes
+	if len(types) == 0 {
+		types = []string{""}
+	}
+
+	var err error
+
+	for _, instanceType := range types {
+		launch := *spec.Template
+		launch.InstanceType = instanceType
+
+		var instance *ComputeInstance
+
+		instance, err = s.compute.LaunchFromTemplate(ctx, &launch, at, spec.Tags)
+		if err == nil {
+			return instance, nil
+		}
+	}
+
 	return nil, fmt.Errorf("%w", err)
 }
 

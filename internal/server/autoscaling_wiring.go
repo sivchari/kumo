@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +25,12 @@ const (
 	instanceStateTerminated        = "terminated"
 )
 
+// Values of EC2 a group reads from a launch template and its instances.
+const (
+	marketSpot   = "spot"
+	affinityHost = "host"
+)
+
 var errAutoScalingDependency = errors.New("server: the service is not available")
 
 // wireAutoScaling connects Auto Scaling to EC2, Elastic Load Balancing, SNS and
@@ -39,7 +47,7 @@ func wireAutoScaling(registry *service.Registry) {
 	}
 
 	if ec2Svc, ok := lookupService[*ec2.Service](registry, "ec2"); ok {
-		scaling.SetDependencies(&autoScalingCompute{storage: ec2Svc.Storage()}, nil, nil)
+		scaling.SetDependencies(&autoScalingCompute{storage: ec2Svc.Storage(), images: ec2Svc}, nil, nil)
 		ec2Svc.OnInstanceStateChange(scaling.InstancesChanged)
 	}
 
@@ -80,6 +88,13 @@ func lookupService[T service.Service](registry *service.Registry, name string) (
 // autoScalingCompute adapts the EC2 storage to autoscaling.Compute.
 type autoScalingCompute struct {
 	storage ec2.Storage
+	// images resolves the "resolve:ssm:" image IDs of launch templates.
+	images imageAliasResolver
+}
+
+// imageAliasResolver replaces an image alias with the AMI ID it stands for.
+type imageAliasResolver interface {
+	ResolveImageAlias(ctx context.Context, req *ec2.RunInstancesRequest) error
 }
 
 // ZoneNames returns the availability zones of the region.
@@ -104,7 +119,12 @@ func (c *autoScalingCompute) SubnetZones(ctx context.Context, ids []string) (map
 
 // LaunchInstance runs one instance of the launch configuration.
 func (c *autoScalingCompute) LaunchInstance(ctx context.Context, lc *autoscaling.LaunchConfiguration, at autoscaling.Placement, tags map[string]string) (*autoscaling.ComputeInstance, error) {
-	instances, _, err := c.storage.RunInstances(ctx, runInstancesRequest(lc, at, tags))
+	return c.run(ctx, runInstancesRequest(lc, at, tags))
+}
+
+// run launches the one instance req asks for.
+func (c *autoScalingCompute) run(ctx context.Context, req *ec2.RunInstancesRequest) (*autoscaling.ComputeInstance, error) {
+	instances, _, err := c.storage.RunInstances(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to run an instance: %w", err)
 	}
@@ -114,6 +134,117 @@ func (c *autoScalingCompute) LaunchInstance(ctx context.Context, lc *autoscaling
 	}
 
 	return computeInstance(instances[0]), nil
+}
+
+// resolve finds the launch template version spec names now.
+func (c *autoScalingCompute) resolve(ctx context.Context, spec *autoscaling.LaunchTemplateSpecification) (*ec2.ResolvedLaunchTemplate, error) {
+	ref := ec2.LaunchTemplateRef{ID: spec.LaunchTemplateID, Version: spec.Version}
+	// A stored specification carries both, and the ID is the one that holds.
+	if ref.ID == "" {
+		ref.Name = spec.LaunchTemplateName
+	}
+
+	resolved, err := c.storage.ResolveLaunchTemplate(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve the launch template: %w", err)
+	}
+
+	return resolved, nil
+}
+
+// Template returns what a group checks of a launch template version.
+func (c *autoScalingCompute) Template(ctx context.Context, spec *autoscaling.LaunchTemplateSpecification) (*autoscaling.Template, error) {
+	resolved, err := c.resolve(ctx, spec)
+	if err != nil {
+		var apiErr *ec2.Error
+		if errors.As(err, &apiErr) {
+			return nil, autoscaling.InvalidTemplate(apiErr.Message)
+		}
+
+		return nil, err
+	}
+
+	data := resolved.Data
+
+	return &autoscaling.Template{
+		ID:           resolved.ID,
+		Name:         resolved.Name,
+		ImageID:      data.Get("ImageId"),
+		InstanceType: data.Get("InstanceType"),
+		Spot:         data.Get("InstanceMarketOptions.MarketType") == marketSpot,
+		HostID:       data.Get("Placement.HostId") != "",
+		HostAffinity: data.Get("Placement.Affinity") == affinityHost,
+	}, nil
+}
+
+// LaunchFromTemplate runs one instance of a launch template. The placement of
+// the group and its tags take precedence over those of the template.
+func (c *autoScalingCompute) LaunchFromTemplate(ctx context.Context, launch *autoscaling.TemplateLaunch, at autoscaling.Placement, tags map[string]string) (*autoscaling.ComputeInstance, error) {
+	resolved, err := c.resolve(ctx, &launch.LaunchTemplate)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := templateRunRequest(resolved, launch, at, tags)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := c.images.ResolveImageAlias(ctx, req); err != nil {
+		return nil, fmt.Errorf("failed to resolve the image: %w", err)
+	}
+
+	instance, err := c.run(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+
+	instance.LaunchTemplate = &autoscaling.LaunchTemplateSpecification{
+		LaunchTemplateID:   resolved.ID,
+		LaunchTemplateName: resolved.Name,
+		Version:            strconv.FormatInt(resolved.Version, 10),
+	}
+
+	return instance, nil
+}
+
+func templateRunRequest(resolved *ec2.ResolvedLaunchTemplate, launch *autoscaling.TemplateLaunch, at autoscaling.Placement, tags map[string]string) (*ec2.RunInstancesRequest, error) {
+	overrides := url.Values{"MinCount": {"1"}, "MaxCount": {"1"}}
+	if launch.InstanceType != "" {
+		overrides.Set("InstanceType", launch.InstanceType)
+	}
+
+	req, err := resolved.RunInstancesRequest(overrides)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the launch template: %w", err)
+	}
+
+	if launch.Spot != nil {
+		if req.Launch.Spot {
+			return nil, autoscaling.IncompatibleSpot()
+		}
+
+		req.Launch.Spot = *launch.Spot
+	}
+
+	// The subnet and zone of a template give way to those of the group, which
+	// is why they are not passed as overrides: a template may name its subnet
+	// in a network interface.
+	req.SubnetID, req.PlacementAZ = at.SubnetID, at.Zone
+
+	if at.SubnetID != "" && len(req.SecurityGroups) > 0 {
+		return nil, &ec2.Error{Code: "InvalidParameterCombination", Message: "The parameter groupName cannot be used with the parameter subnet"}
+	}
+
+	merged := make(map[string]string, len(req.Launch.Tags)+len(tags))
+	for _, tag := range req.Launch.Tags {
+		merged[tag.Key] = tag.Value
+	}
+
+	maps.Copy(merged, tags)
+	req.Launch.Tags = ec2Tags(merged)
+
+	return req, nil
 }
 
 func runInstancesRequest(lc *autoscaling.LaunchConfiguration, at autoscaling.Placement, tags map[string]string) *ec2.RunInstancesRequest {
@@ -221,6 +352,7 @@ func computeInstance(instance *ec2.Instance) *autoscaling.ComputeInstance {
 		SubnetID:         instance.SubnetID,
 		AvailabilityZone: instance.AvailabilityZone,
 		InstanceType:     instance.InstanceType,
+		Spot:             instance.Lifecycle == marketSpot,
 	}
 }
 
