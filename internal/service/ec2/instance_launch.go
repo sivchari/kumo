@@ -419,9 +419,30 @@ func parseLaunchOptions(form url.Values, s *LaunchSettings) error {
 	return s.Metadata.validate()
 }
 
+// checkInterfaceFields refuses the fields of a network interface that ask for
+// what kumo's instances cannot have: an existing interface, IPv6 addresses and
+// a type other than the default.
+func checkInterfaceFields(name string, g map[string]string) error {
+	// The value of each field that asks for nothing beyond the default.
+	defaults := []struct{ field, value string }{
+		{"NetworkInterfaceId", ""},
+		{"Ipv6AddressCount", "0"},
+		{"Ipv6Addresses.1.Ipv6Address", ""},
+		{"InterfaceType", "interface"},
+	}
+
+	for _, d := range defaults {
+		if v, ok := g[d.field]; ok && (d.value == "" || v != d.value) {
+			return unsupportedParameter(name + "." + d.field)
+		}
+	}
+
+	return nil
+}
+
 // parseLaunchNetwork reads the primary network interface of the
-// NetworkInterface.N parameters. An interface that is not the primary one, an
-// existing interface and IPv6 addresses are refused rather than ignored.
+// NetworkInterface.N parameters. An interface that is not the primary one is
+// refused rather than ignored, as is what checkInterfaceFields refuses.
 func parseLaunchNetwork(form url.Values) (LaunchNetwork, error) {
 	var n LaunchNetwork
 
@@ -432,10 +453,8 @@ func parseLaunchNetwork(form url.Values) (LaunchNetwork, error) {
 			return n, unsupportedParameter(name + ".DeviceIndex")
 		}
 
-		for _, field := range []string{"NetworkInterfaceId", "Ipv6AddressCount", "Ipv6Addresses.1.Ipv6Address", "InterfaceType"} {
-			if _, ok := g[field]; ok {
-				return n, unsupportedParameter(name + "." + field)
-			}
+		if err := checkInterfaceFields(name, g); err != nil {
+			return n, err
 		}
 
 		n.SubnetID = g["SubnetId"]

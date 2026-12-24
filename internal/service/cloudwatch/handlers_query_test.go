@@ -278,6 +278,30 @@ func TestQueryProtocol_ErrorsAreXML(t *testing.T) {
 	}
 }
 
+// botocore fails to parse a reply without the result element of these two
+// operations, empty as it is.
+func TestQueryProtocol_TaggingRepliesHaveResultElement(t *testing.T) {
+	t.Parallel()
+
+	const arn = "arn:aws:cloudwatch:us-east-1:000000000000:alarm:tagged"
+
+	svc := New(NewMemoryStorage(""))
+
+	for action, form := range map[string]url.Values{
+		actionTagResource:   {"Tags.member.1.Key": {"env"}, "Tags.member.1.Value": {"test"}},
+		actionUntagResource: {"TagKeys.member.1": {"env"}},
+	} {
+		form.Set("Action", action)
+		form.Set("ResourceARN", arn)
+
+		rec := postQueryForm(t, svc, form)
+
+		if want := "<" + action + "Result></" + action + "Result>"; rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: code=%d body=%s, want %s", action, rec.Code, rec.Body.String(), want)
+		}
+	}
+}
+
 func TestJSONProtocol_ErrorsCarryQueryErrorHeader(t *testing.T) {
 	svc := New(NewMemoryStorage(""))
 

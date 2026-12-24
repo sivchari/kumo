@@ -13,6 +13,11 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
+const (
+	querySNS           = "sns"
+	actionDescribeTags = "DescribeTags"
+)
+
 func TestParseServiceFromUserAgent(t *testing.T) {
 	t.Parallel()
 
@@ -49,7 +54,7 @@ func TestParseServiceFromUserAgent(t *testing.T) {
 		{
 			name:      "Java sdk sns upper case",
 			userAgent: "aws-sdk-java/2.44.12 md/io#sync md/http#Apache ua/2.1 api/SNS#2.44.x os/Linux#6.1 lang/java#17 md/OpenJDK_64-Bit_Server_VM#17 md/vendor#OpenJDK md/en_US",
-			want:      "sns",
+			want:      querySNS,
 		},
 		{
 			name:      "JavaScript sdk auto scaling",
@@ -148,7 +153,7 @@ func TestQueryDispatcher_MarksRequestAsQueryProtocol(t *testing.T) {
 
 	marked := false
 
-	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", "cloudwatch", func(w http.ResponseWriter, r *http.Request) {
+	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", queryCloudWatch, func(w http.ResponseWriter, r *http.Request) {
 		marked = service.IsQueryProtocol(r)
 
 		w.WriteHeader(http.StatusOK)
@@ -300,7 +305,7 @@ func TestQueryDispatcher_MissingUserAgent_SigningName(t *testing.T) {
 			called := ""
 
 			for _, id := range []string{first, second} {
-				d.RegisterAction("DescribeTags", id, id, func(http.ResponseWriter, *http.Request) {
+				d.RegisterAction(actionDescribeTags, id, id, func(http.ResponseWriter, *http.Request) {
 					called = id
 				})
 			}
@@ -333,10 +338,15 @@ func TestQueryDispatcher_MissingUserAgent_SharedActions(t *testing.T) {
 		{name: "unsigned DeletePolicy stays with IAM", action: "DeletePolicy", owners: []string{queryAutoScaling, queryIAM}, want: queryIAM},
 		{name: "unsigned DeleteTags stays with EC2", action: "DeleteTags", owners: []string{queryAutoScaling, queryEC2}, want: queryEC2},
 		{name: "signed DeleteTags", action: "DeleteTags", signingName: queryAutoScaling, owners: []string{queryAutoScaling, queryEC2}, want: queryAutoScaling},
-		{name: "unsigned DescribeTags", action: "DescribeTags", owners: []string{queryAutoScaling, queryEC2}},
+		{name: "unsigned DescribeTags", action: actionDescribeTags, owners: []string{queryAutoScaling, queryEC2}},
 		{name: "signed as rds", action: "CreateDBCluster", signingName: queryRDS, owners: []string{queryDocumentDB, queryNeptune, queryRDS}},
 		{name: "signed as rds, one owner", action: "CreateDBProxy", signingName: queryRDS, owners: []string{queryRDS}, want: queryRDS},
-		{name: "ELBv2 signs as elasticloadbalancing", action: "DescribeTags", signingName: "elasticloadbalancing", owners: []string{queryAutoScaling, queryEC2, queryELBv2}, want: queryELBv2},
+		{name: "signed as rds, only RDS among its signers", action: "ListTagsForResource", signingName: queryRDS, owners: []string{queryCloudWatch, queryRDS, querySNS}, want: queryRDS},
+		{name: "signed as rds, only Neptune among its signers", action: "DescribeEvents", signingName: queryRDS, owners: []string{queryElasticBeanstalk, queryNeptune}, want: queryNeptune},
+		{name: "signed as rds, two signers and another", action: "ModifyDBCluster", signingName: queryRDS, owners: []string{queryDocumentDB, queryEC2, queryRDS}},
+		{name: "signed as rds, no signer", action: actionDescribeTags, signingName: queryRDS, owners: []string{queryAutoScaling, queryEC2}},
+		{name: "ELBv2 signs as elasticloadbalancing", action: actionDescribeTags, signingName: "elasticloadbalancing", owners: []string{queryAutoScaling, queryEC2, queryELBv2}, want: queryELBv2},
+		{name: "CloudWatch signs as monitoring", action: "TagResource", signingName: "monitoring", owners: []string{queryCloudWatch, querySNS}, want: queryCloudWatch},
 	}
 
 	for _, tt := range tests {
@@ -471,9 +481,9 @@ func TestQueryDispatcher_ErrorsAreXMLInTheServiceShape(t *testing.T) {
 
 	d.RegisterAction("DescribeInstances", "EC2", queryEC2, ok)
 	d.RegisterAction("GetCallerIdentity", "AWSSecurityTokenServiceV20110615", "sts", ok)
-	d.RegisterAction("CreateTopic", "AmazonSimpleNotificationService", "sns", ok)
+	d.RegisterAction("CreateTopic", "AmazonSimpleNotificationService", querySNS, ok)
 	d.RegisterAction("DescribeDBInstances", "AmazonRDSv19", queryRDS, ok)
-	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", "cloudwatch", ok)
+	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", queryCloudWatch, ok)
 
 	for _, tt := range dispatcherErrorTests {
 		t.Run(tt.name, func(t *testing.T) {

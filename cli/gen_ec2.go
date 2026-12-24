@@ -32,6 +32,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2AuthorizeSecurityGroupIngressCmd(),
 		newEC2CreateInternetGatewayCmd(),
 		newEC2CreateKeyPairCmd(),
+		newEC2CreateLaunchTemplateCmd(),
+		newEC2CreateLaunchTemplateVersionCmd(),
 		newEC2CreateNatGatewayCmd(),
 		newEC2CreateNetworkInterfaceCmd(),
 		newEC2CreateRouteCmd(),
@@ -44,6 +46,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateVpcCmd(),
 		newEC2DeleteInternetGatewayCmd(),
 		newEC2DeleteKeyPairCmd(),
+		newEC2DeleteLaunchTemplateCmd(),
+		newEC2DeleteLaunchTemplateVersionsCmd(),
 		newEC2DeleteNatGatewayCmd(),
 		newEC2DeleteNetworkInterfaceCmd(),
 		newEC2DeleteSecurityGroupCmd(),
@@ -62,6 +66,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeInstancesCmd(),
 		newEC2DescribeInternetGatewaysCmd(),
 		newEC2DescribeKeyPairsCmd(),
+		newEC2DescribeLaunchTemplateVersionsCmd(),
+		newEC2DescribeLaunchTemplatesCmd(),
 		newEC2DescribeNatGatewaysCmd(),
 		newEC2DescribeNetworkInterfacesCmd(),
 		newEC2DescribeRegionsCmd(),
@@ -77,10 +83,12 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DetachInternetGatewayCmd(),
 		newEC2DetachVolumeCmd(),
 		newEC2DisassociateAddressCmd(),
+		newEC2GetLaunchTemplateDataCmd(),
 		newEC2ImportKeyPairCmd(),
 		newEC2ModifyInstanceAttributeCmd(),
 		newEC2ModifyInstanceCreditSpecificationCmd(),
 		newEC2ModifyInstanceMetadataOptionsCmd(),
+		newEC2ModifyLaunchTemplateCmd(),
 		newEC2ModifySubnetAttributeCmd(),
 		newEC2ModifyVpcAttributeCmd(),
 		newEC2MonitorInstancesCmd(),
@@ -809,6 +817,191 @@ func newEC2CreateKeyPairCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyType, "key-type", "", "Key type")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2CreateLaunchTemplateCmd() *cobra.Command {
+	var launchTemplateData string
+	var launchTemplateName string
+	var clientToken string
+	var dryRun bool
+	var operator string
+	var tagSpecifications string
+	var versionDescription string
+
+	cmd := &cobra.Command{
+		Use:   "create-launch-template",
+		Short: "CreateLaunchTemplate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateLaunchTemplateInput{}
+
+			if launchTemplateData != "" {
+				if err := json.Unmarshal([]byte(launchTemplateData), &input.LaunchTemplateData); err != nil {
+					return fmt.Errorf("create-launch-template: parse --launch-template-data: %w", err)
+				}
+			}
+
+			if launchTemplateName != "" {
+				input.LaunchTemplateName = aws.String(launchTemplateName)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if operator != "" {
+				var val types.OperatorRequest
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), operator); err != nil {
+					return fmt.Errorf("create-launch-template: parse --operator: %w", err)
+				}
+				input.Operator = &val
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("create-launch-template: parse --tag-specifications: %w", err)
+				}
+			}
+
+			if versionDescription != "" {
+				input.VersionDescription = aws.String(versionDescription)
+			}
+
+			out, err := client.CreateLaunchTemplate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-launch-template failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&launchTemplateData, "launch-template-data", "", "Launch template data (JSON)")
+
+	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&operator, "operator", "", "Operator (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
+
+	cmd.Flags().StringVar(&versionDescription, "version-description", "", "Version description")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2CreateLaunchTemplateVersionCmd() *cobra.Command {
+	var launchTemplateData string
+	var clientToken string
+	var dryRun bool
+	var launchTemplateId string
+	var launchTemplateName string
+	var resolveAlias bool
+	var sourceVersion string
+	var versionDescription string
+
+	cmd := &cobra.Command{
+		Use:   "create-launch-template-version",
+		Short: "CreateLaunchTemplateVersion",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateLaunchTemplateVersionInput{}
+
+			if launchTemplateData != "" {
+				if err := json.Unmarshal([]byte(launchTemplateData), &input.LaunchTemplateData); err != nil {
+					return fmt.Errorf("create-launch-template-version: parse --launch-template-data: %w", err)
+				}
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if launchTemplateId != "" {
+				input.LaunchTemplateId = aws.String(launchTemplateId)
+			}
+
+			if launchTemplateName != "" {
+				input.LaunchTemplateName = aws.String(launchTemplateName)
+			}
+
+			if resolveAlias {
+				input.ResolveAlias = aws.Bool(resolveAlias)
+			}
+
+			if sourceVersion != "" {
+				input.SourceVersion = aws.String(sourceVersion)
+			}
+
+			if versionDescription != "" {
+				input.VersionDescription = aws.String(versionDescription)
+			}
+
+			out, err := client.CreateLaunchTemplateVersion(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-launch-template-version failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&launchTemplateData, "launch-template-data", "", "Launch template data (JSON)")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
+
+	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
+
+	cmd.Flags().BoolVar(&resolveAlias, "resolve-alias", false, "Resolve alias")
+
+	cmd.Flags().StringVar(&sourceVersion, "source-version", "", "Source version")
+
+	cmd.Flags().StringVar(&versionDescription, "version-description", "", "Version description")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2079,6 +2272,125 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DeleteLaunchTemplateCmd() *cobra.Command {
+	var dryRun bool
+	var launchTemplateId string
+	var launchTemplateName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-launch-template",
+		Short: "DeleteLaunchTemplate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteLaunchTemplateInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if launchTemplateId != "" {
+				input.LaunchTemplateId = aws.String(launchTemplateId)
+			}
+
+			if launchTemplateName != "" {
+				input.LaunchTemplateName = aws.String(launchTemplateName)
+			}
+
+			out, err := client.DeleteLaunchTemplate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-launch-template failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
+
+	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DeleteLaunchTemplateVersionsCmd() *cobra.Command {
+	var versions []string
+	var dryRun bool
+	var launchTemplateId string
+	var launchTemplateName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-launch-template-versions",
+		Short: "DeleteLaunchTemplateVersions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteLaunchTemplateVersionsInput{}
+
+			if len(versions) > 0 {
+				input.Versions = versions
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if launchTemplateId != "" {
+				input.LaunchTemplateId = aws.String(launchTemplateId)
+			}
+
+			if launchTemplateName != "" {
+				input.LaunchTemplateName = aws.String(launchTemplateName)
+			}
+
+			out, err := client.DeleteLaunchTemplateVersions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-launch-template-versions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&versions, "versions", nil, "Versions")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
+
+	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DeleteNatGatewayCmd() *cobra.Command {
 	var natGatewayId string
 	var dryRun bool
@@ -3202,6 +3514,206 @@ func newEC2DescribeKeyPairsCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var includeManagedResources bool
+	var launchTemplateId string
+	var launchTemplateName string
+	var maxResults int32
+	var maxVersion string
+	var minVersion string
+	var nextToken string
+	var resolveAlias bool
+	var versions []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-launch-template-versions",
+		Short: "DescribeLaunchTemplateVersions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeLaunchTemplateVersionsInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-launch-template-versions: parse --filters: %w", err)
+				}
+			}
+
+			if includeManagedResources {
+				input.IncludeManagedResources = aws.Bool(includeManagedResources)
+			}
+
+			if launchTemplateId != "" {
+				input.LaunchTemplateId = aws.String(launchTemplateId)
+			}
+
+			if launchTemplateName != "" {
+				input.LaunchTemplateName = aws.String(launchTemplateName)
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if maxVersion != "" {
+				input.MaxVersion = aws.String(maxVersion)
+			}
+
+			if minVersion != "" {
+				input.MinVersion = aws.String(minVersion)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if resolveAlias {
+				input.ResolveAlias = aws.Bool(resolveAlias)
+			}
+
+			if len(versions) > 0 {
+				input.Versions = versions
+			}
+
+			out, err := client.DescribeLaunchTemplateVersions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-launch-template-versions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+
+	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
+
+	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&maxVersion, "max-version", "", "Max version")
+
+	cmd.Flags().StringVar(&minVersion, "min-version", "", "Min version")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().BoolVar(&resolveAlias, "resolve-alias", false, "Resolve alias")
+
+	cmd.Flags().StringArrayVar(&versions, "versions", nil, "Versions")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var includeManagedResources bool
+	var launchTemplateIds []string
+	var launchTemplateNames []string
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-launch-templates",
+		Short: "DescribeLaunchTemplates",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeLaunchTemplatesInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-launch-templates: parse --filters: %w", err)
+				}
+			}
+
+			if includeManagedResources {
+				input.IncludeManagedResources = aws.Bool(includeManagedResources)
+			}
+
+			if len(launchTemplateIds) > 0 {
+				input.LaunchTemplateIds = launchTemplateIds
+			}
+
+			if len(launchTemplateNames) > 0 {
+				input.LaunchTemplateNames = launchTemplateNames
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeLaunchTemplates(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-launch-templates failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+
+	cmd.Flags().StringArrayVar(&launchTemplateIds, "launch-template-ids", nil, "Launch template ids")
+
+	cmd.Flags().StringArrayVar(&launchTemplateNames, "launch-template-names", nil, "Launch template names")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 	var dryRun bool
 	var filter string
@@ -4245,6 +4757,55 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
+	var instanceId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "get-launch-template-data",
+		Short: "GetLaunchTemplateData",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.GetLaunchTemplateDataInput{}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.GetLaunchTemplateData(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-launch-template-data failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2ImportKeyPairCmd() *cobra.Command {
 	var keyName string
 	var publicKeyMaterial string
@@ -4659,6 +5220,76 @@ func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&httpTokens, "http-tokens", "", "Http tokens")
 
 	cmd.Flags().StringVar(&instanceMetadataTags, "instance-metadata-tags", "", "Instance metadata tags")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ModifyLaunchTemplateCmd() *cobra.Command {
+	var clientToken string
+	var defaultVersion string
+	var dryRun bool
+	var launchTemplateId string
+	var launchTemplateName string
+
+	cmd := &cobra.Command{
+		Use:   "modify-launch-template",
+		Short: "ModifyLaunchTemplate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ModifyLaunchTemplateInput{}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if defaultVersion != "" {
+				input.DefaultVersion = aws.String(defaultVersion)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if launchTemplateId != "" {
+				input.LaunchTemplateId = aws.String(launchTemplateId)
+			}
+
+			if launchTemplateName != "" {
+				input.LaunchTemplateName = aws.String(launchTemplateName)
+			}
+
+			out, err := client.ModifyLaunchTemplate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("modify-launch-template failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().StringVar(&defaultVersion, "default-version", "", "Default version")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
+
+	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

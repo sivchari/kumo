@@ -42,6 +42,29 @@ var resourceActions = []string{
 	"ModifyInstanceMetadataOptions",
 	"ImportKeyPair",
 	"DeleteNatGateway",
+	// Launch template operations
+	"CreateLaunchTemplate",
+	"CreateLaunchTemplateVersion",
+	"DescribeLaunchTemplates",
+	"DescribeLaunchTemplateVersions",
+	"ModifyLaunchTemplate",
+	"DeleteLaunchTemplate",
+	"DeleteLaunchTemplateVersions",
+	"GetLaunchTemplateData",
+}
+
+// launchTemplateHandlers returns the handlers of the launch template actions.
+func (s *Service) launchTemplateHandlers() map[string]func(http.ResponseWriter, *http.Request) {
+	return map[string]func(http.ResponseWriter, *http.Request){
+		"CreateLaunchTemplate":           s.CreateLaunchTemplate,
+		"CreateLaunchTemplateVersion":    s.CreateLaunchTemplateVersion,
+		"DescribeLaunchTemplates":        s.DescribeLaunchTemplates,
+		"DescribeLaunchTemplateVersions": s.DescribeLaunchTemplateVersions,
+		"ModifyLaunchTemplate":           s.ModifyLaunchTemplate,
+		"DeleteLaunchTemplate":           s.DeleteLaunchTemplate,
+		"DeleteLaunchTemplateVersions":   s.DeleteLaunchTemplateVersions,
+		"GetLaunchTemplateData":          s.GetLaunchTemplateData,
+	}
 }
 
 // resourceHandlers returns the handlers of resourceActions.
@@ -84,6 +107,7 @@ func (s *Service) resourceHandlers() map[string]func(http.ResponseWriter, *http.
 // original operations.
 func (s *Service) allHandlers(base map[string]func(http.ResponseWriter, *http.Request)) map[string]func(http.ResponseWriter, *http.Request) {
 	maps.Copy(base, s.resourceHandlers())
+	maps.Copy(base, s.launchTemplateHandlers())
 
 	return base
 }

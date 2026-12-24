@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -23,6 +22,7 @@ import (
 // another.
 const (
 	queryAutoScaling      = "autoscaling"
+	queryCloudWatch       = "cloudwatch"
 	queryDocumentDB       = "docdb"
 	queryEC2              = "ec2"
 	queryElasticBeanstalk = "elasticbeanstalk"
@@ -145,28 +145,26 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 	return entry, nil
 }
 
-// sharedSigningNames are the signing names several services use, which so do
-// not say which of them a request means: Amazon RDS, Neptune and DocumentDB
-// all sign as rds.
-var sharedSigningNames = map[string]bool{queryRDS: true}
-
 // unnamedOwners names the service that answers an action for a request that
 // says nothing about which service it means, being the one that had the action
 // to itself before another implemented it too.
 var unnamedOwners = map[string]string{"DeletePolicy": queryIAM, "DeleteTags": queryEC2}
 
-// signingIdentifiers maps the signing names that differ from the identifier the
-// service registers. Classic Load Balancing signs the same way as v2, but kumo
-// implements only v2.
-var signingIdentifiers = map[string]string{"elasticloadbalancing": queryELBv2}
+// signingIdentifiers maps each signing name that is not simply the identifier of
+// one service to the identifiers of the services signing with it. Classic Load
+// Balancing signs the same way as v2, but kumo implements only v2.
+var signingIdentifiers = map[string][]string{
+	"elasticloadbalancing": {queryELBv2},
+	"monitoring":           {queryCloudWatch},
+	queryRDS:               {queryDocumentDB, queryNeptune, queryRDS},
+}
 
 // resolveUnnamed returns the handler for a request without an api/ name in its
 // User-Agent, as the AWS CLI sends: the service it is signed for, or else the
 // established owner of the action. It returns unresolved when neither settles
 // it.
 func (d *QueryProtocolDispatcher) resolveUnnamed(signingName, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
-	identifier := cmp.Or(signingIdentifiers[signingName], signingName)
-	if entry, ok := d.actionHandlers[identifier][action]; ok && !sharedSigningNames[signingName] {
+	if entry, ok := d.resolveBySigningName(signingName, action); ok {
 		return entry, nil
 	}
 
@@ -175,6 +173,29 @@ func (d *QueryProtocolDispatcher) resolveUnnamed(signingName, action string, unr
 	}
 
 	return queryHandlerEntry{}, unresolved
+}
+
+// resolveBySigningName returns the handler of action when exactly one of the
+// services signing with signingName has it. When several do, the name does not
+// say which is meant, and answering from the wrong one is worse than refusing.
+func (d *QueryProtocolDispatcher) resolveBySigningName(signingName, action string) (queryHandlerEntry, bool) {
+	identifiers, listed := signingIdentifiers[signingName]
+	if !listed {
+		identifiers = []string{signingName}
+	}
+
+	var entry queryHandlerEntry
+
+	owners := 0
+
+	for _, identifier := range identifiers {
+		if e, ok := d.actionHandlers[identifier][action]; ok {
+			entry = e
+			owners++
+		}
+	}
+
+	return entry, owners == 1
 }
 
 func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandlerEntry, *queryResolveError) {

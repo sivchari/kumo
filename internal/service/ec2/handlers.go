@@ -2,6 +2,7 @@
 package ec2
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,26 +37,11 @@ func (s *Service) RunInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireEC2Parameter(w, req.ImageID == "", "ImageId") {
+	if !decodeEC2Form(w, r) {
 		return
 	}
 
-	if err := r.ParseForm(); err != nil {
-		writeError(w, errInvalidParameter, "Failed to parse form data", http.StatusBadRequest)
-
-		return
-	}
-
-	launch, err := parseLaunchSettings(r.Form)
-	if err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	req.Launch = *launch
-
-	if err := mergeLaunchNetwork(&req); err != nil {
+	if err := s.prepareLaunch(r.Context(), &req, r.Form); err != nil {
 		handleError(w, err)
 
 		return
@@ -79,6 +66,34 @@ func (s *Service) RunInstances(w http.ResponseWriter, r *http.Request) {
 		OwnerID:       service.AccountID(),
 		InstancesSet:  XMLInstancesSet{Items: xmlInstances},
 	})
+}
+
+// prepareLaunch completes a RunInstances request, from a launch template when
+// it names one, and resolves its image alias.
+func (s *Service) prepareLaunch(ctx context.Context, req *RunInstancesRequest, form url.Values) error {
+	if err := s.completeRequest(ctx, req, form); err != nil {
+		return err
+	}
+
+	return s.ResolveImageAlias(ctx, req)
+}
+
+// completeRequest reads the parameters of a RunInstances request, overlaid on
+// those of its launch template when it names one.
+func (s *Service) completeRequest(ctx context.Context, req *RunInstancesRequest, form url.Values) error {
+	if !hasParam(form, launchTemplateParam) {
+		return completeLaunch(req, form)
+	}
+
+	ref := launchTemplateRefFromForm(form, launchTemplateParam+".")
+	ref.Version = form.Get(launchTemplateParam + ".Version")
+
+	t, err := s.storage.ResolveLaunchTemplate(ctx, ref)
+	if err != nil {
+		return fmt.Errorf("resolve launch template failed: %w", err)
+	}
+
+	return t.apply(req, form)
 }
 
 // TerminateInstances handles the TerminateInstances action.
