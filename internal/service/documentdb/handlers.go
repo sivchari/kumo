@@ -157,7 +157,8 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := cmp.Or(rdsapi.CheckPort(req.Port), req.Check()); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("NewDBClusterIdentifier", req.NewDBClusterIdentifier)
+	if err := cmp.Or(identifierErr, rdsapi.CheckPort(req.Port), req.Check()); err != nil {
 		handleError(w, err)
 
 		return
@@ -290,7 +291,8 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := req.Check(); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier)
+	if err := cmp.Or(identifierErr, req.Check()); err != nil {
 		handleError(w, err)
 
 		return

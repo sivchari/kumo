@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -516,6 +517,116 @@ func TestNeptune_InstanceNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("expected error")
 	}
+}
+
+func TestNeptune_Rename(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID, renamedClusterID := "test-neptune-rename-cluster", "test-neptune-renamed-cluster"
+	instanceID, renamedInstanceID := "test-neptune-rename-instance", "test-neptune-renamed-instance"
+	otherClusterID, otherInstanceID := "test-neptune-rename-other-cluster", "test-neptune-rename-other-instance"
+
+	t.Cleanup(func() {
+		for _, id := range []string{instanceID, renamedInstanceID, otherInstanceID} {
+			_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id)})
+		}
+
+		for _, id := range []string{clusterID, renamedClusterID, otherClusterID} {
+			_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+		}
+	})
+
+	for cluster, instance := range map[string]string{clusterID: instanceID, otherClusterID: otherInstanceID} {
+		if _, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+			DBClusterIdentifier: aws.String(cluster),
+			Engine:              aws.String("neptune"),
+			Tags:                []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+		}); err != nil {
+			t.Fatalf("failed to create cluster: %v", err)
+		}
+
+		if _, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instance),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("neptune"),
+			DBClusterIdentifier:  aws.String(cluster),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	modifyCluster := func(id, newID string) error {
+		_, err := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+			DBClusterIdentifier:    aws.String(id),
+			NewDBClusterIdentifier: aws.String(newID),
+			ApplyImmediately:       aws.Bool(true),
+		})
+
+		return err
+	}
+	modifyInstance := func(id, newID string) error {
+		_, err := client.ModifyDBInstance(ctx, &neptune.ModifyDBInstanceInput{
+			DBInstanceIdentifier:    aws.String(id),
+			NewDBInstanceIdentifier: aws.String(newID),
+			ApplyImmediately:        aws.Bool(true),
+		})
+
+		return err
+	}
+
+	takenClusterErr := modifyCluster(clusterID, otherClusterID)
+	takenInstanceErr := modifyInstance(instanceID, otherInstanceID)
+	invalidClusterErr := modifyCluster(clusterID, "ends-with-")
+	invalidInstanceErr := modifyInstance(instanceID, "two--hyphens")
+
+	if err := modifyCluster(clusterID, renamedClusterID); err != nil {
+		t.Fatalf("failed to rename cluster: %v", err)
+	}
+
+	if err := modifyInstance(instanceID, renamedInstanceID); err != nil {
+		t.Fatalf("failed to rename instance: %v", err)
+	}
+
+	cluster, err := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String(renamedClusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	instance, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(renamedInstanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &neptune.ListTagsForResourceInput{ResourceName: cluster.DBClusters[0].DBClusterArn})
+	if err != nil {
+		t.Fatalf("failed to list tags: %v", err)
+	}
+
+	_, oldClusterErr := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	_, oldInstanceErr := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+
+	firstLabel := func(host *string) string {
+		label, _, _ := strings.Cut(aws.ToString(host), ".")
+
+		return label
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "ResultMetadata")).
+		Assert(t.Name(), map[string]any{
+			"cluster":          cluster.DBClusters[0],
+			"instance":         instance.DBInstances[0],
+			"tags":             tags.TagList,
+			"cluster_host":     firstLabel(cluster.DBClusters[0].Endpoint),
+			"reader_host":      firstLabel(cluster.DBClusters[0].ReaderEndpoint),
+			"instance_host":    firstLabel(instance.DBInstances[0].Endpoint.Address),
+			"taken_cluster":    rdsErrorOf(t, takenClusterErr),
+			"taken_instance":   rdsErrorOf(t, takenInstanceErr),
+			"invalid_cluster":  rdsErrorOf(t, invalidClusterErr),
+			"invalid_instance": rdsErrorOf(t, invalidInstanceErr),
+			"old_cluster":      rdsErrorOf(t, oldClusterErr),
+			"old_instance":     rdsErrorOf(t, oldInstanceErr),
+		})
 }
 
 func TestNeptune_ClusterPort(t *testing.T) {

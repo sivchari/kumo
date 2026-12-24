@@ -86,11 +86,12 @@ type DescribeDBClustersInput struct {
 
 // ModifyDBClusterInput represents the input for ModifyDBCluster.
 type ModifyDBClusterInput struct {
-	DBClusterIdentifier string `json:"DBClusterIdentifier"`
-	EngineVersion       string `json:"EngineVersion,omitempty"`
-	MasterUserPassword  string `json:"MasterUserPassword,omitempty"`
-	Port                *int32 `json:"Port,omitempty"`
-	DeletionProtection  *bool  `json:"DeletionProtection,omitempty"`
+	DBClusterIdentifier    string `json:"DBClusterIdentifier"`
+	NewDBClusterIdentifier string `json:"NewDBClusterIdentifier,omitempty"`
+	EngineVersion          string `json:"EngineVersion,omitempty"`
+	MasterUserPassword     string `json:"MasterUserPassword,omitempty"`
+	Port                   *int32 `json:"Port,omitempty"`
+	DeletionProtection     *bool  `json:"DeletionProtection,omitempty"`
 	// CloudwatchLogsExportConfiguration changes the exported log types.
 	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
 	rdsapi.ClusterSettings
@@ -98,8 +99,9 @@ type ModifyDBClusterInput struct {
 
 // ModifyDBInstanceInput represents the input for ModifyDBInstance.
 type ModifyDBInstanceInput struct {
-	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
-	DBInstanceClass      string `json:"DBInstanceClass,omitempty"`
+	DBInstanceIdentifier    string `json:"DBInstanceIdentifier"`
+	NewDBInstanceIdentifier string `json:"NewDBInstanceIdentifier,omitempty"`
+	DBInstanceClass         string `json:"DBInstanceClass,omitempty"`
 	rdsapi.InstanceSettings
 }
 
