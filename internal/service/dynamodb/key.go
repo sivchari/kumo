@@ -41,13 +41,14 @@ func (m *MemoryStorage) serializeKey(table *Table, item Item) string {
 
 // serializeKeyValue returns the storage key part of a key attribute value.
 //
-// Binary is written in hex, which keeps the byte order of the values.
+// Numbers are written canonically, since DynamoDB compares them by value, and
+// binary in hex, which keeps the byte order of the values.
 func serializeKeyValue(av *AttributeValue) string {
 	switch {
 	case av.S != nil:
 		return "S:" + keyPartEscaper.Replace(*av.S)
 	case av.N != nil:
-		return "N:" + *av.N
+		return "N:" + canonicalNumber(*av.N)
 	case av.B != nil:
 		return "B:" + hex.EncodeToString(av.B)
 	default:

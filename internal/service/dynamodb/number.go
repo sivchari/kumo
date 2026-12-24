@@ -195,6 +195,20 @@ func parseNumber(s string) (r *big.Rat, ok bool) {
 	return new(big.Rat).SetString(s)
 }
 
+// canonicalNumber returns the spelling DynamoDB gives the number s, plain
+// decimal notation without a plus sign or leading and trailing zeros, so that
+// equal numbers are equal strings.
+//
+// A string that is not a number DynamoDB can store is returned unchanged.
+func canonicalNumber(s string) string {
+	r, ok := parseNumber(s)
+	if !ok {
+		return s
+	}
+
+	return formatNumber(r)
+}
+
 // formatNumber writes an exact decimal r, such as a sum of two parsed numbers,
 // in plain decimal notation without trailing zeros.
 func formatNumber(r *big.Rat) string {

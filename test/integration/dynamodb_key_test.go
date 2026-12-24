@@ -44,6 +44,46 @@ func stringValue(s string) types.AttributeValue {
 	return &types.AttributeValueMemberS{Value: s}
 }
 
+func numberValue(n string) types.AttributeValue {
+	return &types.AttributeValueMemberN{Value: n}
+}
+
+func TestDynamoDB_NumberKeysCompareByValue(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-key-number"
+
+	createKeyTable(t, client, tableName, types.ScalarAttributeTypeN, "")
+
+	// The second put writes the same item, spelled another way.
+	for _, item := range []map[string]types.AttributeValue{
+		{"pk": numberValue("1"), "v": stringValue("first")},
+		{"pk": numberValue("1.0"), "v": stringValue("second"), "price": numberValue("007.50")},
+		{"pk": numberValue("-0.50"), "set": &types.AttributeValueMemberNS{Value: []string{"1E+2", "2.000"}}},
+	} {
+		if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tableName), Item: item}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	get, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: aws.String(tableName),
+		Key:       map[string]types.AttributeValue{"pk": numberValue("10e-1")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", get)
+
+	scan, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_scan", scan)
+}
+
 func TestDynamoDB_KeySeparatorInStringKeys(t *testing.T) {
 	client := newDynamoDBClient(t)
 	ctx := t.Context()
