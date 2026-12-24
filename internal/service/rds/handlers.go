@@ -178,6 +178,12 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
+	if err := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	instance, err := s.storage.ModifyDBInstance(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
@@ -355,6 +361,12 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	if req.DBClusterIdentifier == "" {
 		missingParameter(w, "DBClusterIdentifier")
+
+		return
+	}
+
+	if err := rdsapi.CheckNewIdentifier("NewDBClusterIdentifier", req.NewDBClusterIdentifier); err != nil {
+		handleError(w, err)
 
 		return
 	}

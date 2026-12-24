@@ -99,6 +99,115 @@ func TestRDS_ModifyDBInstance(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name(), modifyResult)
 }
 
+func TestRDS_Rename(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	clusterID, renamedClusterID := "test-rds-rename-cluster", "test-rds-renamed-cluster"
+	instanceID, renamedInstanceID := "test-rds-rename-instance", "test-rds-renamed-instance"
+	otherClusterID, otherInstanceID := "test-rds-rename-other-cluster", "test-rds-rename-other-instance"
+
+	t.Cleanup(func() {
+		for _, id := range []string{instanceID, renamedInstanceID, otherInstanceID} {
+			_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+		}
+
+		for _, id := range []string{clusterID, renamedClusterID, otherClusterID} {
+			_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{DBClusterIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+		}
+	})
+
+	for cluster, instance := range map[string]string{clusterID: instanceID, otherClusterID: otherInstanceID} {
+		if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+			DBClusterIdentifier: aws.String(cluster),
+			Engine:              aws.String("aurora-postgresql"),
+			Tags:                []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+		}); err != nil {
+			t.Fatalf("failed to create cluster: %v", err)
+		}
+
+		if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instance),
+			DBInstanceClass:      aws.String("db.t3.micro"),
+			Engine:               aws.String("postgres"),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	modifyCluster := func(id, newID string) error {
+		_, err := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+			DBClusterIdentifier:    aws.String(id),
+			NewDBClusterIdentifier: aws.String(newID),
+			ApplyImmediately:       aws.Bool(true),
+		})
+
+		return err
+	}
+	modifyInstance := func(id, newID string) error {
+		_, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+			DBInstanceIdentifier:    aws.String(id),
+			NewDBInstanceIdentifier: aws.String(newID),
+			ApplyImmediately:        aws.Bool(true),
+		})
+
+		return err
+	}
+
+	takenClusterErr := modifyCluster(clusterID, otherClusterID)
+	takenInstanceErr := modifyInstance(instanceID, otherInstanceID)
+	invalidClusterErr := modifyCluster(clusterID, "ends-with-")
+	invalidInstanceErr := modifyInstance(instanceID, "two--hyphens")
+
+	if err := modifyCluster(clusterID, renamedClusterID); err != nil {
+		t.Fatalf("failed to rename cluster: %v", err)
+	}
+
+	if err := modifyInstance(instanceID, renamedInstanceID); err != nil {
+		t.Fatalf("failed to rename instance: %v", err)
+	}
+
+	cluster, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(renamedClusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	instance, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(renamedInstanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &rds.ListTagsForResourceInput{ResourceName: cluster.DBClusters[0].DBClusterArn})
+	if err != nil {
+		t.Fatalf("failed to list tags: %v", err)
+	}
+
+	_, oldClusterErr := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	_, oldInstanceErr := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+
+	firstLabel := func(host *string) string {
+		label, _, _ := strings.Cut(aws.ToString(host), ".")
+
+		return label
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "DbiResourceId", "ResultMetadata")).
+		Assert(t.Name(), map[string]any{
+			"cluster":          cluster.DBClusters[0],
+			"instance":         instance.DBInstances[0],
+			"tags":             tags.TagList,
+			"cluster_host":     firstLabel(cluster.DBClusters[0].Endpoint),
+			"reader_host":      firstLabel(cluster.DBClusters[0].ReaderEndpoint),
+			"instance_host":    firstLabel(instance.DBInstances[0].Endpoint.Address),
+			"taken_cluster":    rdsErrorOf(t, takenClusterErr),
+			"taken_instance":   rdsErrorOf(t, takenInstanceErr),
+			"invalid_cluster":  rdsErrorOf(t, invalidClusterErr),
+			"invalid_instance": rdsErrorOf(t, invalidInstanceErr),
+			"old_cluster":      rdsErrorOf(t, oldClusterErr),
+			"old_instance":     rdsErrorOf(t, oldInstanceErr),
+		})
+}
+
 func TestRDS_StartAndStopDBInstance(t *testing.T) {
 	client := newRDSClient(t)
 	ctx := t.Context()
