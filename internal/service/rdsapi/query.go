@@ -1,4 +1,6 @@
-package rds
+// Package rdsapi holds what RDS, Neptune and DocumentDB share, since AWS serves
+// the three as one API with one namespace of resources.
+package rdsapi
 
 import (
 	"bytes"
@@ -23,16 +25,16 @@ const (
 	listIndexPart = 2
 )
 
-// readQueryRequest decodes the JSON body the Query protocol dispatcher builds
+// ReadQueryRequest decodes the JSON body the Query protocol dispatcher builds
 // from form fields into v, which must be a pointer to a struct.
 //
-// RDS names list members after the element ("Tags.Tag.1.Key",
+// The APIs name list members after the element ("Tags.Tag.1.Key",
 // "SubnetIds.SubnetIdentifier.1") instead of "member", which the dispatcher
 // does not fold into lists, so they are regrouped here. The dispatcher also
 // turns canonical integers and booleans into JSON numbers and booleans, so a
 // tag value "100" or a description "true" is turned back into a string when v
 // declares a string field.
-func readQueryRequest(r *http.Request, v any) error {
+func ReadQueryRequest(r *http.Request, v any) error {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		return fmt.Errorf("failed to read request body: %w", err)

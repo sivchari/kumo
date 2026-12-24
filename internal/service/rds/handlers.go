@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 const rdsXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
@@ -436,6 +438,15 @@ func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions.
+
+// readQueryRequest decodes the body of a Query protocol request into v.
+func readQueryRequest(r *http.Request, v any) error {
+	if err := rdsapi.ReadQueryRequest(r, v); err != nil {
+		return fmt.Errorf("failed to read request: %w", err)
+	}
+
+	return nil
+}
 
 func extractAction(r *http.Request) string {
 	target := r.Header.Get("X-Amz-Target")
