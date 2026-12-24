@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -328,4 +329,59 @@ func TestKinesis_DescribeStreamSummary(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields(
 		"ResultMetadata", "StreamARN", "StreamCreationTimestamp",
 	)).Assert(t.Name(), output)
+}
+
+// createPagingStreams creates the streams and deletes them when the test ends.
+func createPagingStreams(t *testing.T, client *kinesis.Client, names ...string) {
+	t.Helper()
+
+	for _, name := range names {
+		_, err := client.CreateStream(t.Context(), &kinesis.CreateStreamInput{
+			StreamName: aws.String(name),
+			ShardCount: aws.Int32(2),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteStream(context.Background(), &kinesis.DeleteStreamInput{StreamName: aws.String(name)})
+		})
+	}
+}
+
+func TestKinesis_ListPagingAfterDeletion(t *testing.T) {
+	client := newKinesisClient(t)
+	ctx := t.Context()
+	names := []string{"test-paging-stream-a", "test-paging-stream-b", "test-paging-stream-c", "test-paging-stream-d"}
+	createPagingStreams(t, client, names...)
+
+	streams := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListStreams(t.Context(), &kinesis.ListStreamsInput{Limit: aws.Int32(1), NextToken: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.StreamNames, out.NextToken
+	}, lastOfPage, names, func(name string) error {
+		_, err := client.DeleteStream(ctx, &kinesis.DeleteStreamInput{StreamName: aws.String(name)})
+
+		return err
+	})
+
+	// A shard ID that no shard reaches is a position after every shard.
+	described, err := client.DescribeStream(ctx, &kinesis.DescribeStreamInput{
+		StreamName:            aws.String("test-paging-stream-d"),
+		ExclusiveStartShardId: aws.String("shardId-999999999999"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"listStreams":      streams,
+		"shardsAfterEvery": len(described.StreamDescription.Shards),
+	})
 }

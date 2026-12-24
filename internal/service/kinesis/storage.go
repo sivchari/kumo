@@ -337,17 +337,8 @@ func (s *MemoryStorage) DescribeStream(_ context.Context, streamName string, lim
 		return shards[i].ShardID < shards[j].ShardID
 	})
 
-	startIndex := 0
-
-	if exclusiveStartShardID != "" {
-		for i, shard := range shards {
-			if shard.ShardID == exclusiveStartShardID {
-				startIndex = i + 1
-
-				break
-			}
-		}
-	}
+	// The first shard after the start ID, which need not name a shard.
+	startIndex := sort.Search(len(shards), func(i int) bool { return shards[i].ShardID > exclusiveStartShardID })
 
 	if limit <= 0 {
 		limit = 100
@@ -381,17 +372,8 @@ func (s *MemoryStorage) ListStreams(_ context.Context, exclusiveStartStreamName 
 
 	sort.Strings(names)
 
-	startIndex := 0
-
-	if exclusiveStartStreamName != "" {
-		for i, name := range names {
-			if name == exclusiveStartStreamName {
-				startIndex = i + 1
-
-				break
-			}
-		}
-	}
+	// The first name after the start name, whose stream may be deleted by now.
+	startIndex := sort.Search(len(names), func(i int) bool { return names[i] > exclusiveStartStreamName })
 
 	endIndex := startIndex + int(limit)
 	hasMoreStreams := false
