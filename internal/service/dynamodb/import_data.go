@@ -241,7 +241,8 @@ func validateImportedItem(table *Table, item Item) error {
 		}
 	}
 
-	return nil
+	// The key and index key values may not be empty either.
+	return validateItemKey(table, item)
 }
 
 // countAttributeValueTypes counts how many type descriptors an attribute
