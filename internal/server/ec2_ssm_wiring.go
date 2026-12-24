@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/ec2"
@@ -33,6 +34,21 @@ func wireEC2toSSM(registry *service.Registry) {
 	}
 
 	ec2Typed.SetParameterResolver(&ssmParameterResolver{storage: ssmTyped.Storage()})
+
+	// The public parameters that name EC2's images are served by Systems
+	// Manager, so both services give a name the same ID.
+	if storage, ok := ssmTyped.Storage().(*ssm.MemoryStorage); ok {
+		storage.SetPublicParameters(ec2PublicParameters{})
+	}
+}
+
+// ec2PublicParameters adapts EC2's image catalog to the
+// ssm.PublicParameterSource interface.
+type ec2PublicParameters struct{}
+
+// PublicParameter returns the AMI ID the public parameter holds.
+func (ec2PublicParameters) PublicParameter(name string) (string, time.Time, bool) {
+	return ec2.PublicImageParameter(name)
 }
 
 // ssmParameterResolver adapts the SSM storage layer to the
