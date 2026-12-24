@@ -68,6 +68,44 @@ func TestMemoryStorage_UnmarshalJSON_UserGroupNamedDefault(t *testing.T) {
 	}
 }
 
+// Of several groups named "default" in a VPC, which only an edited state holds,
+// the one with the smallest ID is the default and the others are ordinary.
+func TestMemoryStorage_UnmarshalJSON_SeveralGroupsNamedDefault(t *testing.T) {
+	t.Parallel()
+
+	store := loadState(t, `{
+		"vpcs": {"vpc-3": {"VpcID": "vpc-3", "CidrBlock": "10.3.0.0/16"}},
+		"securityGroups": {
+			"sg-b": {"GroupID": "sg-b", "GroupName": "default", "VpcID": "vpc-3"},
+			"sg-a": {"GroupID": "sg-a", "GroupName": "default", "VpcID": "vpc-3"}
+		}
+	}`)
+
+	if got := len(defaultGroups(store, "vpc-3")); got != 2 {
+		t.Fatalf("groups named default = %d, want the two stored ones only", got)
+	}
+
+	if err := store.DeleteSecurityGroup(t.Context(), "sg-a", ""); err == nil {
+		t.Error("sg-a can be deleted, want it to be the VPC's default group")
+	}
+
+	if err := store.DeleteVpc(t.Context(), "vpc-3"); err == nil {
+		t.Fatal("the VPC was deleted with another group left in it")
+	}
+
+	if err := store.DeleteSecurityGroup(t.Context(), "sg-b", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.DeleteVpc(t.Context(), "vpc-3"); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(store.SecurityGroups) != 0 {
+		t.Errorf("groups left = %v, want none", store.SecurityGroups)
+	}
+}
+
 // A group named "default" whose VPC is gone, which earlier versions could
 // leave behind, is an ordinary group.
 func TestMemoryStorage_DeleteSecurityGroup_OrphanedDefault(t *testing.T) {

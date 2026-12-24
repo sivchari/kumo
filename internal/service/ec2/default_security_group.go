@@ -60,31 +60,45 @@ func (m *MemoryStorage) ensureDefaultSecurityGroupsLocked() {
 }
 
 // defaultSecurityGroupLocked returns the default security group of the VPC, or
-// nil when it has none. The caller must hold the lock.
+// nil when it has none. kumo never stores a second group of the name in a VPC;
+// should an edited state hold several, the one with the smallest ID is the
+// default and the others are ordinary groups. The caller must hold the lock.
 func (m *MemoryStorage) defaultSecurityGroupLocked(vpcID string) *SecurityGroup {
+	var found *SecurityGroup
+
 	for _, sg := range m.SecurityGroups {
-		if sg.VpcID == vpcID && sg.GroupName == DefaultSecurityGroupName {
-			return sg
+		if sg.VpcID != vpcID || sg.GroupName != DefaultSecurityGroupName {
+			continue
+		}
+
+		if found == nil || sg.GroupID < found.GroupID {
+			found = sg
 		}
 	}
 
-	return nil
+	return found
 }
 
 // isDefaultSecurityGroupLocked reports whether the group is the default one of
 // a VPC. A group of that name whose VPC does not exist is an ordinary group.
 // The caller must hold the lock.
 func (m *MemoryStorage) isDefaultSecurityGroupLocked(sg *SecurityGroup) bool {
-	_, ok := m.Vpcs[sg.VpcID]
+	if _, ok := m.Vpcs[sg.VpcID]; !ok {
+		return false
+	}
 
-	return ok && sg.GroupName == DefaultSecurityGroupName
+	found := m.defaultSecurityGroupLocked(sg.VpcID)
+
+	return found != nil && found.GroupID == sg.GroupID
 }
 
 // checkNoSecurityGroupsLocked reports a dependency violation when the VPC has a
 // security group other than its default one. The caller must hold the lock.
 func (m *MemoryStorage) checkNoSecurityGroupsLocked(vpcID string) error {
+	found := m.defaultSecurityGroupLocked(vpcID)
+
 	for _, sg := range m.SecurityGroups {
-		if sg.VpcID == vpcID && sg.GroupName != DefaultSecurityGroupName {
+		if sg.VpcID == vpcID && (found == nil || sg.GroupID != found.GroupID) {
 			return vpcDependencyViolation()
 		}
 	}
