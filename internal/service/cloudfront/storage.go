@@ -263,7 +263,8 @@ func (s *MemoryStorage) GetDistribution(_ context.Context, id string) (*Distribu
 	return dist, nil
 }
 
-// ListDistributions lists all distributions.
+// ListDistributions lists one page of the distributions in ID order. The marker
+// is a position in that order, so its distribution may have been deleted.
 func (s *MemoryStorage) ListDistributions(_ context.Context, marker string, maxItems int) ([]*Distribution, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -277,31 +278,9 @@ func (s *MemoryStorage) ListDistributions(_ context.Context, marker string, maxI
 		dists = append(dists, d)
 	}
 
-	sortDistributionsByID(dists)
+	page, nextMarker := pageByID(dists, func(d *Distribution) string { return d.ID }, marker, maxItems)
 
-	startIdx := 0
-
-	if marker != "" {
-		for i, d := range dists {
-			if d.ID == marker {
-				startIdx = i + 1
-
-				break
-			}
-		}
-	}
-
-	// Adding an unbounded maxItems to startIdx would overflow.
-	endIdx := startIdx + min(maxItems, len(dists)-startIdx)
-
-	result := dists[startIdx:endIdx]
-
-	var nextMarker string
-	if endIdx < len(dists) {
-		nextMarker = dists[endIdx-1].ID
-	}
-
-	return result, nextMarker, nil
+	return page, nextMarker, nil
 }
 
 // UpdateDistribution updates a distribution.
@@ -605,16 +584,6 @@ func defaultString(s, def string) string {
 	}
 
 	return s
-}
-
-func sortDistributionsByID(dists []*Distribution) {
-	for i := range len(dists) {
-		for j := i + 1; j < len(dists); j++ {
-			if dists[i].ID > dists[j].ID {
-				dists[i], dists[j] = dists[j], dists[i]
-			}
-		}
-	}
 }
 
 func sortInvalidationsByID(invs []*Invalidation) {

@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -624,4 +625,80 @@ func TestCloudFront_KeyGroupCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// deletePagingDistribution deletes the distribution if it still exists.
+func deletePagingDistribution(ctx context.Context, client *cloudfront.Client, id string) error {
+	out, err := client.GetDistribution(ctx, &cloudfront.GetDistributionInput{Id: aws.String(id)})
+	if err != nil {
+		return err
+	}
+
+	_, err = client.DeleteDistribution(ctx, &cloudfront.DeleteDistributionInput{
+		Id:      aws.String(id),
+		IfMatch: out.ETag,
+	})
+
+	return err
+}
+
+func TestCloudFront_ListDistributionsPagingAfterDeletion(t *testing.T) {
+	client := newCloudFrontClient(t)
+	ids := make([]string, 0, 5)
+
+	for i := range 5 {
+		out, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{
+			DistributionConfig: &types.DistributionConfig{
+				CallerReference: aws.String(fmt.Sprintf("test-paging-distribution-%d", i)),
+				Comment:         aws.String("paging"),
+				Enabled:         aws.Bool(false),
+				Origins: &types.Origins{
+					Quantity: aws.Int32(1),
+					Items: []types.Origin{{
+						Id:             aws.String("origin"),
+						DomainName:     aws.String("mybucket.s3.amazonaws.com"),
+						S3OriginConfig: &types.S3OriginConfig{OriginAccessIdentity: aws.String("")},
+					}},
+				},
+				DefaultCacheBehavior: &types.DefaultCacheBehavior{
+					TargetOriginId:       aws.String("origin"),
+					ViewerProtocolPolicy: types.ViewerProtocolPolicyAllowAll,
+					CachePolicyId:        aws.String("658327ea-f89d-4fab-a63d-7e88639e58f6"),
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		id := aws.ToString(out.Distribution.Id)
+		ids = append(ids, id)
+
+		t.Cleanup(func() {
+			_ = deletePagingDistribution(context.Background(), client, id)
+		})
+	}
+
+	outcome := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListDistributions(t.Context(), &cloudfront.ListDistributionsInput{
+			MaxItems: aws.Int32(1),
+			Marker:   token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		page := make([]string, 0, len(out.DistributionList.Items))
+		for _, distribution := range out.DistributionList.Items {
+			page = append(page, aws.ToString(distribution.Id))
+		}
+
+		return page, out.DistributionList.NextMarker
+	}, lastOfPage, ids, func(id string) error {
+		return deletePagingDistribution(t.Context(), client, id)
+	})
+
+	golden.New(t).Assert(t.Name(), outcome)
 }
