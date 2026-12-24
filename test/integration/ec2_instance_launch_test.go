@@ -439,3 +439,27 @@ func TestEC2_RunInstances_Defaults(t *testing.T) {
 		t.Errorf("instance of an unknown type = %+v, want a root volume and no CPU options", inst)
 	}
 }
+
+func TestEC2_RunInstances_Spot(t *testing.T) {
+	client := newEC2Client(t)
+
+	out := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		ImageId:      aws.String("ami-12345678"),
+		InstanceType: types.InstanceTypeT3Micro,
+		InstanceMarketOptions: &types.InstanceMarketOptionsRequest{
+			MarketType: types.MarketTypeSpot,
+		},
+	})
+
+	described, err := client.DescribeInstances(t.Context(), &ec2.DescribeInstancesInput{
+		Filters: []types.Filter{
+			{Name: aws.String("instance-id"), Values: []string{aws.ToString(out.Instances[0].InstanceId)}},
+			{Name: aws.String("instance-lifecycle"), Values: []string{"spot"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to describe instances: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields(launchIgnore...)).Assert(t.Name(), described)
+}

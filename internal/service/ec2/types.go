@@ -54,6 +54,8 @@ type Instance struct {
 	// RootDeviceName is the device the root volume attaches as, which the image
 	// decides.
 	RootDeviceName string
+	// Lifecycle is "spot" for a Spot Instance and empty for an On-Demand one.
+	Lifecycle string
 
 	// ClientToken is the token of the launch, and LaunchDigest identifies its
 	// parameters.
@@ -300,6 +302,7 @@ type XMLInstance struct {
 	InstanceID       string           `xml:"instanceId"`
 	ImageID          string           `xml:"imageId"`
 	InstanceType     string           `xml:"instanceType"`
+	Lifecycle        string           `xml:"instanceLifecycle,omitempty"`
 	InstanceState    XMLInstanceState `xml:"instanceState"`
 	PrivateIPAddress string           `xml:"privateIpAddress,omitempty"`
 	IPAddress        string           `xml:"ipAddress,omitempty"`

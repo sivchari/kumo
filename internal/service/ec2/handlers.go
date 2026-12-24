@@ -1392,6 +1392,7 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 		InstanceID:         inst.InstanceID,
 		ImageID:            inst.ImageID,
 		InstanceType:       inst.InstanceType,
+		Lifecycle:          inst.Lifecycle,
 		InstanceState:      XMLInstanceState{Code: inst.State.Code, Name: inst.State.Name},
 		PrivateIPAddress:   inst.PrivateIPAddress,
 		IPAddress:          inst.PublicIPAddress,

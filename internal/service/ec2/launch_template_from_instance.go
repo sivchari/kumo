@@ -41,6 +41,10 @@ func instanceLaunchData(inst *Instance) url.Values {
 	setParam(data, "Placement.AvailabilityZone", inst.AvailabilityZone)
 	setParam(data, "Placement.Tenancy", inst.Tenancy)
 
+	if inst.Lifecycle == instanceLifecycleSpot {
+		data.Set(paramMarketType, instanceLifecycleSpot)
+	}
+
 	data.Set("DisableApiStop", strconv.FormatBool(inst.DisableAPIStop))
 	data.Set("DisableApiTermination", strconv.FormatBool(inst.DisableAPITermination))
 	data.Set("EbsOptimized", strconv.FormatBool(inst.EbsOptimized))

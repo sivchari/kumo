@@ -66,6 +66,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 
 		return []string{instanceProfileID(r.inst.IamInstanceProfileARN)}
 	},
+	"instance-lifecycle": func(r *instanceRecord) []string { return nonEmpty(r.inst.Lifecycle) },
 	// Only the AWS SDK for Java documents the filter by name.
 	"iam-instance-profile.name": instanceProfileNameValues,
 	filterNameImageID:           func(r *instanceRecord) []string { return []string{r.inst.ImageID} },
@@ -151,7 +152,6 @@ var unheldInstanceFilters = []string{
 	filterNameGroupID,
 	filterNameGroupName,
 	"host-id",
-	"instance-lifecycle",
 	"ipv6-address",
 	"kernel-id",
 	"metadata-options.http-protocol-ipv4",
