@@ -290,7 +290,7 @@ data "aws_key_pair" "by_tag" {
   lifecycle {
     postcondition {
       condition     = self.key_pair_id == aws_key_pair.demo.key_pair_id
-      error_message = "expected the demo key pair, got ${self.key_name}"
+      error_message = "expected the demo key pair, got ${self.id}"
     }
   }
 }
