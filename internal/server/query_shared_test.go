@@ -40,8 +40,8 @@ const (
 	clusterNotFound   = "DBClusterNotFoundFault"
 
 	auroraARN  = "arn:aws:rds:us-east-1:000000000000:cluster:aurora"
-	neptuneARN = "arn:aws:neptune:us-east-1:000000000000:cluster:graph"
-	docdbARN   = "arn:aws:docdb:us-east-1:000000000000:cluster:docs"
+	neptuneARN = "arn:aws:rds:us-east-1:000000000000:cluster:graph"
+	docdbARN   = "arn:aws:rds:us-east-1:000000000000:cluster:docs"
 )
 
 // sharedCall is a request as the AWS CLI and boto3 sign it for RDS, Neptune and
@@ -301,7 +301,7 @@ func TestQueryDispatcher_SharedSigningName_Instances(t *testing.T) {
 	srv := newRDSFamilyServer(t)
 	createClusters(t, srv)
 
-	const instanceARN = "arn:aws:neptune:us-east-1:000000000000:db:node"
+	const instanceARN = "arn:aws:rds:us-east-1:000000000000:db:node"
 
 	steps := []struct {
 		name   string

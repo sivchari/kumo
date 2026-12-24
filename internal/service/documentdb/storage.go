@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -19,6 +19,8 @@ const (
 	defaultEngine    = "docdb"
 	defaultEngineVer = "5.0.0"
 	defaultDocDBPort = 27017
+	// legacyARNService is the service earlier versions named in ARNs.
+	legacyARNService = "docdb"
 )
 
 // Storage defines the DocumentDB storage interface.
@@ -116,7 +118,21 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Instances = make(map[string]*DBInstance)
 	}
 
+	m.upgradeARNsLocked()
+
 	return nil
+}
+
+// upgradeARNsLocked converts the docdb ARNs of saved resources to the rds ARNs
+// AWS uses, so that tag calls find them.
+func (m *MemoryStorage) upgradeARNsLocked() {
+	for _, cluster := range m.Clusters {
+		cluster.DBClusterArn = rdsapi.UpgradeARN(cluster.DBClusterArn, legacyARNService)
+	}
+
+	for _, instance := range m.Instances {
+		instance.DBInstanceArn = rdsapi.UpgradeARN(instance.DBInstanceArn, legacyARNService)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -383,11 +399,11 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 // Helper functions.
 
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:docdb:%s:%s:cluster:%s", m.region, service.AccountID(), identifier)
+	return rdsapi.ARN(m.region, rdsapi.ARNTypeCluster, identifier)
 }
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:docdb:%s:%s:db:%s", m.region, service.AccountID(), identifier)
+	return rdsapi.ARN(m.region, rdsapi.ARNTypeInstance, identifier)
 }
 
 func generateID() string {

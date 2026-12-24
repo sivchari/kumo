@@ -9,7 +9,7 @@
       "CharacterSetName": null,
       "CopyTagsToSnapshot": null,
       "DBClusterIdentifier": "test-neptune-cluster-for-instance",
-      "DBInstanceArn": "arn:aws:neptune:us-east-1:000000000000:db:test-neptune-instance",
+      "DBInstanceArn": "arn:aws:rds:us-east-1:000000000000:db:test-neptune-instance",
       "DBInstanceClass": "db.r5.large",
       "DBInstanceIdentifier": "test-neptune-instance",
       "DBInstanceStatus": "available",

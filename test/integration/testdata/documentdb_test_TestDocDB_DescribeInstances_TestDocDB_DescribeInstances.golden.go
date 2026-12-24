@@ -8,7 +8,7 @@
       "CertificateDetails": null,
       "CopyTagsToSnapshot": null,
       "DBClusterIdentifier": "test-docdb-cluster-for-desc-inst",
-      "DBInstanceArn": "arn:aws:docdb:us-east-1:000000000000:db:test-docdb-desc-instance",
+      "DBInstanceArn": "arn:aws:rds:us-east-1:000000000000:db:test-docdb-desc-instance",
       "DBInstanceClass": "db.r5.large",
       "DBInstanceIdentifier": "test-docdb-desc-instance",
       "DBInstanceStatus": "available",
