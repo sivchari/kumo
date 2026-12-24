@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -198,7 +199,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 
 	m.saveLocked()
 
-	return cluster, nil
+	return cluster.clone(), nil
 }
 
 // DeleteDBCluster deletes a Neptune DB cluster.
@@ -237,12 +238,12 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 			}
 		}
 
-		return []DBCluster{*cluster}, nil
+		return []DBCluster{*cluster.clone()}, nil
 	}
 
 	clusters := make([]DBCluster, 0, len(m.Clusters))
 	for _, cluster := range m.Clusters {
-		clusters = append(clusters, *cluster)
+		clusters = append(clusters, *cluster.clone())
 	}
 
 	return clusters, nil
@@ -298,7 +299,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 
 	m.saveLocked()
 
-	return instance, nil
+	return instance.clone(), nil
 }
 
 // instanceEngineVersionLocked returns the engine version of a new instance: the
@@ -345,9 +346,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 
 	m.saveLocked()
 
-	modified := *cluster
-
-	return &modified, nil
+	return cluster.clone(), nil
 }
 
 // upgradeClusterLocked sets the engine version of cluster and, as AWS upgrades
@@ -383,9 +382,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 
 	m.saveLocked()
 
-	modified := *instance
-
-	return &modified, nil
+	return instance.clone(), nil
 }
 
 // DeleteDBInstance deletes a Neptune DB instance.
@@ -439,18 +436,41 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 			}
 		}
 
-		return []DBInstance{*instance}, nil
+		return []DBInstance{*instance.clone()}, nil
 	}
 
 	instances := make([]DBInstance, 0, len(m.Instances))
 	for _, instance := range m.Instances {
-		instances = append(instances, *instance)
+		instances = append(instances, *instance.clone())
 	}
 
 	return instances, nil
 }
 
 // Helper functions.
+
+// clone returns a copy of c sharing nothing that storage writes to later, so it
+// can be read without the lock. The settings are only ever replaced whole.
+func (c *DBCluster) clone() *DBCluster {
+	cluster := *c
+	cluster.DBClusterMembers = slices.Clone(c.DBClusterMembers)
+	cluster.Tags = slices.Clone(c.Tags)
+
+	return &cluster
+}
+
+// clone returns a copy of i for the same use as that of a DB cluster.
+func (i *DBInstance) clone() *DBInstance {
+	instance := *i
+	instance.Tags = slices.Clone(i.Tags)
+
+	if i.Endpoint != nil {
+		endpoint := *i.Endpoint
+		instance.Endpoint = &endpoint
+	}
+
+	return &instance
+}
 
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
 	return rdsapi.ARN(defaultRegion, rdsapi.ARNTypeCluster, identifier)

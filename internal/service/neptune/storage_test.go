@@ -1,10 +1,79 @@
 package neptune
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
+
+// The handlers read what storage returns without its lock, while other requests
+// write to the stored resources; -race reports any of it that is shared.
+func TestMemoryStorage_ReturnsCopiesWhileModifying(t *testing.T) {
+	t.Parallel()
+
+	const clusterID, instanceID = "shared", "shared-node"
+
+	ctx := t.Context()
+	storage := NewMemoryStorage()
+	tags := func(value string) []Tag { return []Tag{{Key: "env", Value: value}} }
+
+	cluster, err := storage.CreateDBCluster(ctx, &CreateDBClusterInput{
+		DBClusterIdentifier: clusterID,
+		Tags:                tags("dev"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	instance, err := storage.CreateDBInstance(ctx, &CreateDBInstanceInput{
+		DBInstanceIdentifier: instanceID,
+		DBClusterIdentifier:  clusterID,
+		Tags:                 tags("dev"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := storage.DescribeDBClusters(ctx, clusterID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		port := int32(9000)
+		_, clusterErr := storage.ModifyDBCluster(ctx, &ModifyDBClusterInput{
+			DBClusterIdentifier: clusterID,
+			EngineVersion:       "1.4.0.0",
+			Port:                &port,
+		})
+		_, instanceErr := storage.ModifyDBInstance(ctx, &ModifyDBInstanceInput{
+			DBInstanceIdentifier: instanceID,
+			DBInstanceClass:      "db.r5.xlarge",
+		})
+		clusterTagErr := storage.AddTagsToResource(ctx, rdsapi.ARN(defaultRegion, rdsapi.ARNTypeCluster, clusterID), tags("prod"))
+		instanceTagErr := storage.AddTagsToResource(ctx, rdsapi.ARN(defaultRegion, rdsapi.ARNTypeInstance, instanceID), tags("prod"))
+
+		if err := errors.Join(clusterErr, instanceErr, clusterTagErr, instanceTagErr); err != nil {
+			t.Error(err)
+		}
+	})
+
+	for _, c := range []DBCluster{*cluster, described[0]} {
+		_ = convertToXMLDBCluster(&c)
+		_ = c.Tags[0].Value
+	}
+
+	_ = convertToXMLDBInstance(instance)
+	_ = instance.Tags[0].Value
+
+	wg.Wait()
+}
 
 func TestNewMemoryStorage_UpgradesSavedARNs(t *testing.T) {
 	t.Parallel()
