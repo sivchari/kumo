@@ -1,4 +1,4 @@
 [
   {"name": "initial", "dir": "initial"},
-  {"name": "update_default_security_group", "dir": "update"}
+  {"name": "update_default_resources_and_network_acls", "dir": "update"}
 ]
