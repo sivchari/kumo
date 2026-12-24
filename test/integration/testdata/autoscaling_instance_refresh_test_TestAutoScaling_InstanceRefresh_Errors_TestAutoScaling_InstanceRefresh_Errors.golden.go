@@ -10,14 +10,19 @@
     "Message": "Strategy ReplaceRootVolume is not supported by kumo, use Rolling"
   },
   {
-    "Name": "autoRollback",
+    "Name": "rollbackWithoutDesiredConfiguration",
     "Code": "ValidationError",
-    "Message": "AutoRollback is not supported by kumo, set it to false"
+    "Message": "The AutoRollback parameter cannot be set to true when the DesiredConfiguration parameter is empty"
   },
   {
-    "Name": "skipMatching",
+    "Name": "rollbackOfLatestVersion",
     "Code": "ValidationError",
-    "Message": "SkipMatching is not supported by kumo, set it to false"
+    "Message": "AutoRollback is not supported when the Auto Scaling group uses the $Latest or $Default version of its launch template"
+  },
+  {
+    "Name": "skipMatchingLaunchConfiguration",
+    "Code": "ValidationError",
+    "Message": "SkipMatching requires a launch template"
   },
   {
     "Name": "checkpoints",
