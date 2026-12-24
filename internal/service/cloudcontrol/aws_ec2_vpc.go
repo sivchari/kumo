@@ -158,7 +158,12 @@ func defaultSecurityGroupIDs(ctx context.Context, storage ec2.Storage) (map[stri
 	ids := make(map[string]string)
 
 	for _, g := range groups {
-		if g.VpcID != "" && g.GroupName == ec2.DefaultSecurityGroupName {
+		if g.VpcID == "" || g.GroupName != ec2.DefaultSecurityGroupName {
+			continue
+		}
+
+		// EC2 takes the smallest ID should a VPC hold several.
+		if id, ok := ids[g.VpcID]; !ok || g.GroupID < id {
 			ids[g.VpcID] = g.GroupID
 		}
 	}
