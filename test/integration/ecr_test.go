@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"context"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -282,4 +284,65 @@ func TestECR_LifecyclePolicy(t *testing.T) {
 	}
 
 	_ = types.LifecyclePolicyNotFoundException{}
+}
+
+func TestECR_ListImagesPagingAfterDeletion(t *testing.T) {
+	client := newECRClient(t)
+	repository := aws.String("test-paging-images")
+
+	_, err := client.CreateRepository(t.Context(), &ecr.CreateRepositoryInput{RepositoryName: repository})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteRepository(context.Background(), &ecr.DeleteRepositoryInput{
+			RepositoryName: repository,
+			Force:          true,
+		})
+	})
+
+	digests := make([]string, 0, 5)
+
+	for i := range 5 {
+		out, err := client.PutImage(t.Context(), &ecr.PutImageInput{
+			RepositoryName: repository,
+			ImageManifest:  aws.String(fmt.Sprintf(`{"schemaVersion":2,"n":%d}`, i)),
+			ImageTag:       aws.String(fmt.Sprintf("v%d", i)),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		digests = append(digests, aws.ToString(out.Image.ImageId.ImageDigest))
+	}
+
+	outcome := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.ListImages(t.Context(), &ecr.ListImagesInput{
+			RepositoryName: repository,
+			MaxResults:     aws.Int32(1),
+			NextToken:      token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		page := make([]string, 0, len(out.ImageIds))
+		for _, image := range out.ImageIds {
+			page = append(page, aws.ToString(image.ImageDigest))
+		}
+
+		return page, out.NextToken
+	}, lastOfPage, digests, func(digest string) error {
+		_, err := client.BatchDeleteImage(t.Context(), &ecr.BatchDeleteImageInput{
+			RepositoryName: repository,
+			ImageIds:       []types.ImageIdentifier{{ImageDigest: aws.String(digest)}},
+		})
+
+		return err
+	})
+
+	golden.New(t).Assert(t.Name(), outcome)
 }
