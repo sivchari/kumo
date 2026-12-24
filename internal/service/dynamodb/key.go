@@ -232,35 +232,71 @@ func (m *MemoryStorage) rekeyLoadedItems() {
 // rekeyItems returns the items under keys computed from their own attributes.
 //
 // Items that turn out to share a primary key, which DynamoDB cannot hold, are
-// reduced to one: the item already saved under that key, otherwise the first in
-// the order of the saved names. The others are logged so they can be written
-// again.
+// reduced to one: the first in the order of the saved names whose key numbers
+// were saved as DynamoDB returns them, otherwise the first of all. The others
+// are logged so they can be written again.
 func (m *MemoryStorage) rekeyItems(table *Table, loaded itemMap) itemMap {
 	items := make(itemMap, len(loaded))
+	// Whether the item kept under a key had its numbers spelled that way.
+	canonical := make(map[string]bool)
 
 	for _, name := range slices.Sorted(maps.Keys(loaded)) {
 		item := loaded[name]
 
-		key := name
+		key, spelled := name, false
 		if hasPrimaryKey(table, item) {
-			key = m.serializeKey(table, item)
+			key, spelled = m.serializeKey(table, item), spelledCanonically(table, name, item)
 		}
 
 		kept, taken := items[key]
 		if !taken {
-			items[key] = item
+			items[key], canonical[key] = item, spelled
 
 			continue
 		}
 
-		if name == key {
-			items[key], item = item, kept
+		if spelled && !canonical[key] {
+			items[key], canonical[key], item = item, true, kept
 		}
 
 		logDroppedItem(table.Name, item)
 	}
 
 	return items
+}
+
+// spelledCanonically reports whether name, the name an item was saved under,
+// spells every number of its primary key as DynamoDB returns it.
+//
+// The item's own numbers are already canonical, having been decoded. Only the
+// numbers are compared, because earlier versions wrote the other parts of a name
+// differently.
+func spelledCanonically(table *Table, name string, item Item) bool {
+	name, _, _ = strings.Cut(name, repeatedNameMark)
+
+	for i, ks := range table.KeySchema {
+		av := item[ks.AttributeName]
+		if av.N == nil {
+			continue
+		}
+
+		// A number holds no separator, so the separator or an end of the
+		// name bounds its whole spelling.
+		part := "N:" + *av.N
+
+		var found bool
+		if i == 0 {
+			found = name == part || strings.HasPrefix(name, part+keyPartSeparator)
+		} else {
+			found = strings.HasSuffix(name, keyPartSeparator+part)
+		}
+
+		if !found {
+			return false
+		}
+	}
+
+	return true
 }
 
 // hasPrimaryKey reports whether the item holds a string, number or binary value
