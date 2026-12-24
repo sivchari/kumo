@@ -84,7 +84,7 @@ type MixedLaunchTemplate struct {
 }
 
 // LaunchTemplateOverride is an instance type of a mixed instances policy.
-// kumo refuses the members other than InstanceType.
+// kumo refuses the members other than InstanceType and a WeightedCapacity of 1.
 type LaunchTemplateOverride struct {
 	InstanceType                string    `xml:"InstanceType,omitempty"`
 	WeightedCapacity            string    `xml:"WeightedCapacity,omitempty"`

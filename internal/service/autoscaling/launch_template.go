@@ -21,6 +21,7 @@ const (
 	defaultSpotInstancePools = 2
 	maxSpotInstancePools     = 20
 	allOnDemand              = 100
+	unitWeight               = "1"
 )
 
 const sourceMembers = "LaunchTemplate, LaunchConfigurationName, InstanceId or MixedInstancesPolicy"
@@ -192,14 +193,17 @@ func checkOverrides(overrides []LaunchTemplateOverride) error {
 		return validationError("A mixed instances policy holds at most %d overrides", maxOverrides)
 	}
 
+	weighted := isWeighted(overrides)
+
 	for i := range overrides {
 		o := &overrides[i]
 
 		switch {
 		case o.InstanceRequirements != nil:
 			return validationError("InstanceRequirements is not supported by kumo, use InstanceType")
-		case o.WeightedCapacity != "":
-			return validationError("WeightedCapacity is not supported by kumo")
+		// A weight of one for every type is the same as counting instances.
+		case weighted && o.WeightedCapacity != unitWeight:
+			return validationError("Only a WeightedCapacity of %s in every override is supported by kumo", unitWeight)
 		case o.LaunchTemplateSpecification != nil:
 			return validationError("A LaunchTemplateSpecification in an override is not supported by kumo")
 		case o.ImageID != "":
@@ -207,6 +211,25 @@ func checkOverrides(overrides []LaunchTemplateOverride) error {
 		case o.InstanceType == "":
 			return required("InstanceType")
 		}
+	}
+
+	return nil
+}
+
+// isWeighted reports whether the overrides use instance weighting.
+func isWeighted(overrides []LaunchTemplateOverride) bool {
+	return slices.ContainsFunc(overrides, func(o LaunchTemplateOverride) bool { return o.WeightedCapacity != "" })
+}
+
+// checkWarmPoolPolicy fails a group whose mixed instances policy does not allow
+// a warm pool.
+func checkWarmPoolPolicy(g *Group) error {
+	if usesSpot(g) {
+		return validationError("Warm pools don't support Spot Instances within mixed instance groups. The mixed instances policy must be configured for On-Demand Instances only.")
+	}
+
+	if p := g.MixedInstancesPolicy; p != nil && p.LaunchTemplate != nil && isWeighted(p.LaunchTemplate.Overrides) {
+		return validationError("Warm pools aren't supported with weighted mixed instance groups.")
 	}
 
 	return nil

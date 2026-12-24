@@ -12,7 +12,7 @@
   {
     "Name": "weightedCapacity",
     "Code": "ValidationError",
-    "Message": "WeightedCapacity is not supported by kumo"
+    "Message": "Only a WeightedCapacity of 1 in every override is supported by kumo"
   },
   {
     "Name": "instanceRequirements",
@@ -43,5 +43,10 @@
     "Name": "warmPool",
     "Code": "ValidationError",
     "Message": "Warm pools don't support Spot Instances within mixed instance groups. The mixed instances policy must be configured for On-Demand Instances only."
+  },
+  {
+    "Name": "weightedWarmPool",
+    "Code": "ValidationError",
+    "Message": "Warm pools aren't supported with weighted mixed instance groups."
   }
 ]

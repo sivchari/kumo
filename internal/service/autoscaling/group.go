@@ -488,8 +488,10 @@ func (m *MemoryStorage) UpdateGroup(_ context.Context, name string, change *Grou
 			return err
 		}
 
-		if r.WarmPool != nil && !r.WarmPoolDeleting && usesSpot(updated) {
-			return warmPoolSpotError()
+		if r.WarmPool != nil && !r.WarmPoolDeleting {
+			if err := checkWarmPoolPolicy(updated); err != nil {
+				return err
+			}
 		}
 
 		if updated.DesiredCapacity != r.Group.DesiredCapacity {
