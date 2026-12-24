@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -217,15 +216,28 @@ func (im *itemMap) UnmarshalJSON(data []byte) error {
 }
 
 // rekeyLoadedItems moves every loaded item to the storage key of this version,
-// so that a snapshot saved by an earlier version stays readable.
+// so that a snapshot saved by an earlier version stays readable, and records
+// the items that this drops.
 func (m *MemoryStorage) rekeyLoadedItems() {
 	for _, td := range m.Tables {
-		td.Items = m.rekeyItems(td.Table, td.Items)
+		var dropped []Item
+
+		td.Items, dropped = m.rekeyItems(td.Table, td.Items)
+
+		for _, item := range dropped {
+			m.dropped = append(m.dropped, droppedItem{table: td.Table.Name, item: item})
+		}
 	}
 
 	for _, backup := range m.Backups {
-		backup.Items = m.rekeyItems(backup.Source, backup.Items)
+		var dropped []Item
+
+		backup.Items, dropped = m.rekeyItems(backup.Source, backup.Items)
 		backup.Source.ItemCount = int64(len(backup.Items))
+
+		for _, item := range dropped {
+			m.dropped = append(m.dropped, droppedItem{table: backup.Source.Name, backup: backup, item: item})
+		}
 	}
 }
 
@@ -234,9 +246,12 @@ func (m *MemoryStorage) rekeyLoadedItems() {
 // Items that turn out to share a primary key, which DynamoDB cannot hold, are
 // reduced to one: the first in the order of the saved names whose key numbers
 // were saved as DynamoDB returns them, otherwise the first of all. The others
-// are logged so they can be written again.
-func (m *MemoryStorage) rekeyItems(table *Table, loaded itemMap) itemMap {
+// are returned as dropped.
+func (m *MemoryStorage) rekeyItems(table *Table, loaded itemMap) (itemMap, []Item) {
 	items := make(itemMap, len(loaded))
+
+	var dropped []Item
+
 	// Whether the item kept under a key had its numbers spelled that way.
 	canonical := make(map[string]bool)
 
@@ -259,10 +274,10 @@ func (m *MemoryStorage) rekeyItems(table *Table, loaded itemMap) itemMap {
 			items[key], canonical[key], item = item, true, kept
 		}
 
-		logDroppedItem(table.Name, item)
+		dropped = append(dropped, item)
 	}
 
-	return items
+	return items, dropped
 }
 
 // spelledCanonically reports whether name, the name an item was saved under,
@@ -310,16 +325,4 @@ func hasPrimaryKey(table *Table, item Item) bool {
 	}
 
 	return true
-}
-
-// logDroppedItem reports a saved item that could not be loaded, in the
-// DynamoDB JSON that PutItem accepts.
-func logDroppedItem(tableName string, item Item) {
-	data, err := json.Marshal(item)
-	if err != nil {
-		data = []byte(err.Error())
-	}
-
-	slog.Warn("dynamodb: dropped a saved item because another one has the same primary key",
-		"table", tableName, "item", string(data))
 }

@@ -25,6 +25,9 @@ import (
 )
 
 const (
+	// snapshotName names the file of the data directory that holds the state.
+	snapshotName = "dynamodb"
+
 	defaultRegion   = "us-east-1"
 	updateActionAdd = "ADD"
 	updateActionDel = "DELETE"
@@ -127,6 +130,9 @@ type MemoryStorage struct {
 	objectStore ObjectStore
 	// jobs tracks the exports and imports still running in the background.
 	jobs sync.WaitGroup
+	// dropped holds the saved items the last load did not keep, until they are
+	// reported.
+	dropped []droppedItem
 }
 
 type tableData struct {
@@ -157,7 +163,9 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	}
 
 	if s.dataDir != "" {
-		_ = storage.Load(s.dataDir, "dynamodb", s)
+		_ = storage.Load(s.dataDir, snapshotName, s)
+		// Before anything can save over the snapshot.
+		s.reportDroppedItems()
 	}
 
 	go s.ttlReaper()
@@ -280,7 +288,7 @@ func (m *MemoryStorage) saveLocked() {
 		return
 	}
 
-	storage.ScheduleSave(m.dataDir, "dynamodb", m.MarshalJSON)
+	storage.ScheduleSave(m.dataDir, snapshotName, m.MarshalJSON)
 }
 
 // Close stops the TTL reaper and saves the storage state to disk if persistence is enabled.
@@ -293,7 +301,7 @@ func (m *MemoryStorage) Close() error {
 		return nil
 	}
 
-	if err := storage.Save(m.dataDir, "dynamodb", m); err != nil {
+	if err := storage.Save(m.dataDir, snapshotName, m); err != nil {
 		return fmt.Errorf("failed to save: %w", err)
 	}
 
