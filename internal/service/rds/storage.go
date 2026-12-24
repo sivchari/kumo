@@ -277,7 +277,7 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		VpcSecurityGroups:          buildVpcSecurityGroups(input.VpcSecurityGroupIDs),
 		Endpoint:                   &Endpoint{Address: endpointAddr, Port: endpointPort},
 		DBClusterIdentifier:        input.DBClusterIdentifier,
-		DbiResourceID:              newDbiResourceID(),
+		DbiResourceID:              dbiResourceID(uuid.New()),
 		AutoMinorVersionUpgrade:    cmp.Or(input.AutoMinorVersionUpgrade, new(true)),
 		PromotionTier:              input.PromotionTier,
 		CopyTagsToSnapshot:         input.CopyTagsToSnapshot,
