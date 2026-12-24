@@ -15,7 +15,10 @@ import (
 )
 
 // Default values.
-const defaultRegion = "us-east-1"
+const (
+	defaultRegion = "us-east-1"
+	dataTypeText  = "text"
+)
 
 // Storage defines the SSM Parameter Store storage interface.
 type Storage interface {
@@ -55,6 +58,8 @@ type MemoryStorage struct {
 	region     string
 	accountID  string
 	dataDir    string
+	// public is set by SetPublicParameters.
+	public PublicParameterSource
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -144,6 +149,15 @@ func (s *MemoryStorage) Close() error {
 
 // PutParameter creates or updates a parameter.
 func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest) (*Parameter, error) {
+	// AWS reserves names starting with "aws" or "ssm"; kumo refuses only the
+	// ones it answers itself, so that other such names stay usable locally.
+	if _, ok := s.publicParameter(req.Name); ok {
+		return nil, &ParameterError{
+			Type:    ErrInvalidParameterValue,
+			Message: `A parameter name can't be prefixed with "aws" or "ssm" (case-insensitive).`,
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -172,7 +186,7 @@ func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest
 
 	dataType := req.DataType
 	if dataType == "" {
-		dataType = "text"
+		dataType = dataTypeText
 	}
 
 	version := int64(1)
@@ -204,7 +218,7 @@ func (s *MemoryStorage) GetParameter(_ context.Context, name string) (*Parameter
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	param, exists := s.Parameters[name]
+	param, exists := s.parameterLocked(name)
 	if !exists {
 		return nil, &ParameterError{
 			Type:    ErrParameterNotFound,
@@ -225,7 +239,7 @@ func (s *MemoryStorage) GetParameters(_ context.Context, names []string) ([]*Par
 	var invalidParams []string
 
 	for _, name := range names {
-		param, exists := s.Parameters[name]
+		param, exists := s.parameterLocked(name)
 		if exists {
 			params = append(params, param)
 		} else {
