@@ -56,12 +56,12 @@ func (h *awsEC2VPC) Create(ctx context.Context, desired []byte) (string, []byte,
 		return "", nil, err
 	}
 
-	groups, err := defaultSecurityGroupIDs(ctx, storage)
+	defaults, err := describeVPCDefaults(ctx, storage)
 	if err != nil {
 		return "", nil, err
 	}
 
-	state, err := vpcStateJSON(vpc, groups[vpc.VpcID])
+	state, err := vpcStateJSON(vpc, defaults)
 	if err != nil {
 		return "", nil, err
 	}
@@ -84,12 +84,12 @@ func (h *awsEC2VPC) Read(ctx context.Context, identifier string) ([]byte, error)
 		return nil, &NotFoundError{Message: "vpc " + identifier + " does not exist"}
 	}
 
-	groups, err := defaultSecurityGroupIDs(ctx, storage)
+	defaults, err := describeVPCDefaults(ctx, storage)
 	if err != nil {
 		return nil, err
 	}
 
-	return vpcStateJSON(vpcs[0], groups[vpcs[0].VpcID])
+	return vpcStateJSON(vpcs[0], defaults)
 }
 
 // Update is read-back-only: the mutable VPC attributes (EnableDnsHostnames,
@@ -128,7 +128,7 @@ func (h *awsEC2VPC) List(ctx context.Context) ([]ResourceDescription, error) {
 		return nil, err
 	}
 
-	groups, err := defaultSecurityGroupIDs(ctx, storage)
+	defaults, err := describeVPCDefaults(ctx, storage)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (h *awsEC2VPC) List(ctx context.Context) ([]ResourceDescription, error) {
 	out := make([]ResourceDescription, 0, len(vpcs))
 
 	for _, v := range vpcs {
-		props, err := vpcStateJSON(v, groups[v.VpcID])
+		props, err := vpcStateJSON(v, defaults)
 		if err != nil {
 			return nil, err
 		}
@@ -147,15 +147,21 @@ func (h *awsEC2VPC) List(ctx context.Context) ([]ResourceDescription, error) {
 	return out, nil
 }
 
-// defaultSecurityGroupIDs returns the ID of the default security group of each
-// VPC, keyed by VPC ID.
-func defaultSecurityGroupIDs(ctx context.Context, storage ec2.Storage) (map[string]string, error) {
+// vpcDefaults are the IDs of the resources every VPC is created with, each
+// keyed by VPC ID.
+type vpcDefaults struct {
+	securityGroups map[string]string
+	networkACLs    map[string]string
+}
+
+// describeVPCDefaults returns the default resources of every VPC.
+func describeVPCDefaults(ctx context.Context, storage ec2.Storage) (vpcDefaults, error) {
+	defaults := vpcDefaults{securityGroups: map[string]string{}, networkACLs: map[string]string{}}
+
 	groups, err := storage.DescribeSecurityGroups(ctx, nil, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to describe security groups: %w", err)
+		return defaults, fmt.Errorf("failed to describe security groups: %w", err)
 	}
-
-	ids := make(map[string]string)
 
 	for _, g := range groups {
 		if g.VpcID == "" || g.GroupName != ec2.DefaultSecurityGroupName {
@@ -163,18 +169,29 @@ func defaultSecurityGroupIDs(ctx context.Context, storage ec2.Storage) (map[stri
 		}
 
 		// EC2 takes the smallest ID should a VPC hold several.
-		if id, ok := ids[g.VpcID]; !ok || g.GroupID < id {
-			ids[g.VpcID] = g.GroupID
+		if id, ok := defaults.securityGroups[g.VpcID]; !ok || g.GroupID < id {
+			defaults.securityGroups[g.VpcID] = g.GroupID
 		}
 	}
 
-	return ids, nil
+	acls, err := storage.DescribeNetworkACLs(ctx, nil)
+	if err != nil {
+		return defaults, fmt.Errorf("failed to describe network ACLs: %w", err)
+	}
+
+	for _, a := range acls {
+		if a.IsDefault {
+			defaults.networkACLs[a.VpcID] = a.NetworkACLID
+		}
+	}
+
+	return defaults, nil
 }
 
 // vpcStateJSON emits the full CloudFormation schema (null / empty defaults
 // for what kumo doesn't model) because terraform-provider-awscc treats
 // every Computed property as "must be known after apply".
-func vpcStateJSON(v *ec2.Vpc, defaultSecurityGroupID string) ([]byte, error) {
+func vpcStateJSON(v *ec2.Vpc, defaults vpcDefaults) ([]byte, error) {
 	state := map[string]any{
 		"VpcId":                 v.VpcID,
 		"CidrBlock":             v.CidrBlock,
@@ -182,8 +199,8 @@ func vpcStateJSON(v *ec2.Vpc, defaultSecurityGroupID string) ([]byte, error) {
 		"EnableDnsHostnames":    v.EnableDNSHostnames,
 		"EnableDnsSupport":      v.EnableDNSSupport,
 		"CidrBlockAssociations": []any{},
-		"DefaultNetworkAcl":     "",
-		"DefaultSecurityGroup":  defaultSecurityGroupID,
+		"DefaultNetworkAcl":     defaults.networkACLs[v.VpcID],
+		"DefaultSecurityGroup":  defaults.securityGroups[v.VpcID],
 		"Ipv6CidrBlocks":        []any{},
 		resourceTagsField:       []any{},
 	}

@@ -61,7 +61,12 @@ func (h *awsEC2Subnet) Create(ctx context.Context, desired []byte) (string, []by
 		return "", nil, err
 	}
 
-	state, err := subnetStateJSON(subnet)
+	associations, err := networkACLAssociationIDs(ctx, storage)
+	if err != nil {
+		return "", nil, err
+	}
+
+	state, err := subnetStateJSON(subnet, associations[subnet.SubnetID])
 	if err != nil {
 		return "", nil, err
 	}
@@ -84,7 +89,12 @@ func (h *awsEC2Subnet) Read(ctx context.Context, identifier string) ([]byte, err
 		return nil, &NotFoundError{Message: "subnet " + identifier + " does not exist"}
 	}
 
-	return subnetStateJSON(subnets[0])
+	associations, err := networkACLAssociationIDs(ctx, storage)
+	if err != nil {
+		return nil, err
+	}
+
+	return subnetStateJSON(subnets[0], associations[subnets[0].SubnetID])
 }
 
 func (h *awsEC2Subnet) Update(ctx context.Context, identifier string, _ []byte) ([]byte, error) {
@@ -120,10 +130,15 @@ func (h *awsEC2Subnet) List(ctx context.Context) ([]ResourceDescription, error) 
 		return nil, err
 	}
 
+	associations, err := networkACLAssociationIDs(ctx, storage)
+	if err != nil {
+		return nil, err
+	}
+
 	out := make([]ResourceDescription, 0, len(subnets))
 
 	for _, s := range subnets {
-		props, err := subnetStateJSON(s)
+		props, err := subnetStateJSON(s, associations[s.SubnetID])
 		if err != nil {
 			return nil, err
 		}
@@ -134,10 +149,29 @@ func (h *awsEC2Subnet) List(ctx context.Context) ([]ResourceDescription, error) 
 	return out, nil
 }
 
+// networkACLAssociationIDs returns the network ACL association ID of each
+// subnet, keyed by subnet ID.
+func networkACLAssociationIDs(ctx context.Context, storage ec2.Storage) (map[string]string, error) {
+	acls, err := storage.DescribeNetworkACLs(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe network ACLs: %w", err)
+	}
+
+	ids := make(map[string]string)
+
+	for _, acl := range acls {
+		for _, a := range acl.Associations {
+			ids[a.SubnetID] = a.NetworkACLAssociationID
+		}
+	}
+
+	return ids, nil
+}
+
 // subnetStateJSON emits the full CloudFormation schema (null / empty
 // defaults for what kumo doesn't model) because terraform-provider-awscc
 // requires every Computed property to be resolved after apply.
-func subnetStateJSON(s *ec2.Subnet) ([]byte, error) {
+func subnetStateJSON(s *ec2.Subnet, networkACLAssociationID string) ([]byte, error) {
 	state := map[string]any{
 		"SubnetId":                      s.SubnetID,
 		"VpcId":                         s.VpcID,
@@ -155,7 +189,7 @@ func subnetStateJSON(s *ec2.Subnet) ([]byte, error) {
 		"Ipv6Native":                    false,
 		"Ipv6NetmaskLength":             nil,
 		"MapPublicIpOnLaunch":           s.MapPublicIPOnLaunch,
-		"NetworkAclAssociationId":       "",
+		"NetworkAclAssociationId":       networkACLAssociationID,
 		"OutpostArn":                    nil,
 		"PrivateDnsNameOptionsOnLaunch": nil,
 		resourceTagsField:               []any{},

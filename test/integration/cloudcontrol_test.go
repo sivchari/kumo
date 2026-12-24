@@ -181,6 +181,34 @@ func TestCloudControl_VPCDefaultSecurityGroup(t *testing.T) {
 	}
 }
 
+func TestCloudControl_NetworkAcls(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.159.0.0/16")
+	subnetID := mustCreateSubnetIn(t, client, vpcID, "10.159.1.0/24")
+	wantACL := aws.ToString(defaultNetworkAcl(t, client, vpcID).NetworkAclId)
+	wantAssociation := aws.ToString(subnetAclAssociation(t, client, subnetID).NetworkAclAssociationId)
+
+	if got := cloudControlVPC(t, vpcID)["DefaultNetworkAcl"]; got != wantACL {
+		t.Errorf("DefaultNetworkAcl = %v, want %s", got, wantACL)
+	}
+
+	out, err := newCloudControlClient(t).GetResource(t.Context(), &cloudcontrol.GetResourceInput{
+		TypeName: aws.String("AWS::EC2::Subnet"), Identifier: aws.String(subnetID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var subnet map[string]any
+	if err := json.Unmarshal([]byte(aws.ToString(out.ResourceDescription.Properties)), &subnet); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := subnet["NetworkAclAssociationId"]; got != wantAssociation {
+		t.Errorf("NetworkAclAssociationId = %v, want %s", got, wantAssociation)
+	}
+}
+
 func findCloudControlResource(
 	t *testing.T,
 	resources []types.ResourceDescription,
