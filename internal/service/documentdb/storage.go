@@ -232,6 +232,13 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 		}
 	}
 
+	if len(cluster.DBClusterMembers) > 0 {
+		return nil, &Error{
+			Code:    errInvalidDBClusterState,
+			Message: "Cluster cannot be deleted, it still contains DB instances in non-deleting state.",
+		}
+	}
+
 	cluster.Status = DBClusterStatusDeleting
 
 	delete(m.Clusters, identifier)

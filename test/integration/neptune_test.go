@@ -301,6 +301,71 @@ func TestNeptune_DeletionProtection(t *testing.T) {
 	})
 }
 
+func TestNeptune_DeleteClusterWithInstances(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-members-cluster"
+	instanceIDs := []string{"test-neptune-members-writer", "test-neptune-members-reader"}
+
+	deleteInstance := func(ctx context.Context, id string) error {
+		_, err := client.DeleteDBInstance(ctx, &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id)})
+
+		return err
+	}
+	deleteCluster := func(ctx context.Context) (*neptune.DeleteDBClusterOutput, error) {
+		return client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	}
+
+	t.Cleanup(func() {
+		for _, id := range instanceIDs {
+			_ = deleteInstance(context.Background(), id)
+		}
+
+		_, _ = deleteCluster(context.Background())
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("neptune"),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	for _, id := range instanceIDs {
+		if _, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(id),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("neptune"),
+			DBClusterIdentifier:  aws.String(clusterID),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	refusals := make(map[string]*rdsError, len(instanceIDs))
+
+	// The cluster is refused until its last instance is gone.
+	for _, id := range instanceIDs {
+		_, err := deleteCluster(ctx)
+		refusals["before_deleting_"+id] = rdsErrorOf(t, err)
+
+		if err := deleteInstance(ctx, id); err != nil {
+			t.Fatalf("failed to delete instance: %v", err)
+		}
+	}
+
+	deleted, err := deleteCluster(ctx)
+	if err != nil {
+		t.Fatalf("failed to delete cluster: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"refusals":        refusals,
+		"deleted_cluster": deleted.DBCluster.Status,
+	})
+}
+
 func TestNeptune_ModifyDBInstance(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()

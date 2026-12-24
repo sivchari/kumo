@@ -144,6 +144,7 @@ type ErrorResponse struct {
 const (
 	errDBClusterNotFound           = "DBClusterNotFoundFault"
 	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
+	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
 	errDBInstanceNotFound          = "DBInstanceNotFound"
 	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
 	errInvalidParameterValue       = "InvalidParameterValue"
