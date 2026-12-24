@@ -20,9 +20,9 @@ type ReplaceRouteRequest struct {
 	LocalTarget bool
 }
 
-// XMLRouteTableReturnResponse is the XML response of the route table actions
-// that report only their success.
-type XMLRouteTableReturnResponse struct {
+// XMLActionReturnResponse is the XML response of the actions that report only
+// their success. XMLName names it after the action.
+type XMLActionReturnResponse struct {
 	XMLName   xml.Name
 	Xmlns     string `xml:"xmlns,attr"`
 	RequestID string `xml:"requestId"`
@@ -70,9 +70,9 @@ func requireOneRouteTarget(w http.ResponseWriter, targets int) bool {
 	return false
 }
 
-// writeRouteTableReturn writes the success response of the action.
-func writeRouteTableReturn(w http.ResponseWriter, action string) {
-	writeEC2XMLResponse(w, XMLRouteTableReturnResponse{
+// writeActionReturn writes the success response of the action.
+func writeActionReturn(w http.ResponseWriter, action string) {
+	writeEC2XMLResponse(w, XMLActionReturnResponse{
 		XMLName:   xml.Name{Local: action + "Response"},
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
@@ -98,7 +98,7 @@ func (s *Service) DeleteRouteTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeRouteTableReturn(w, "DeleteRouteTable")
+	writeActionReturn(w, "DeleteRouteTable")
 }
 
 // DeleteRoute handles the DeleteRoute action. Only IPv4 destinations are
@@ -120,7 +120,7 @@ func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeRouteTableReturn(w, "DeleteRoute")
+	writeActionReturn(w, "DeleteRoute")
 }
 
 // ReplaceRoute handles the ReplaceRoute action. It takes an IPv4 destination
@@ -158,7 +158,7 @@ func (s *Service) ReplaceRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeRouteTableReturn(w, "ReplaceRoute")
+	writeActionReturn(w, "ReplaceRoute")
 }
 
 // DisassociateRouteTable handles the DisassociateRouteTable action.
@@ -178,7 +178,7 @@ func (s *Service) DisassociateRouteTable(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeRouteTableReturn(w, "DisassociateRouteTable")
+	writeActionReturn(w, "DisassociateRouteTable")
 }
 
 // ReplaceRouteTableAssociation handles the ReplaceRouteTableAssociation action.
