@@ -367,5 +367,27 @@ type DescribeScalingActivitiesRequest struct {
 	Page
 }
 
+// StartInstanceRefreshRequest is the request for StartInstanceRefresh.
+type StartInstanceRefreshRequest struct {
+	AutoScalingGroupName string
+	Strategy             string
+	DesiredConfiguration *DesiredConfiguration
+	Preferences          *RefreshPreferences
+}
+
+// CancelInstanceRefreshRequest is the request for CancelInstanceRefresh.
+type CancelInstanceRefreshRequest struct {
+	AutoScalingGroupName          string
+	WaitForTransitioningInstances *bool
+}
+
+// DescribeInstanceRefreshesRequest is the request for
+// DescribeInstanceRefreshes.
+type DescribeInstanceRefreshesRequest struct {
+	AutoScalingGroupName string
+	InstanceRefreshIDs   []string
+	Page
+}
+
 // EmptyRequest is the request of the operations without members.
 type EmptyRequest struct{}

@@ -52,6 +52,7 @@ func (s *Service) operations() map[string]operation {
 		s.settingOperations(),
 		s.loadBalancingOperations(),
 		s.typeOperations(),
+		s.refreshOperations(),
 	} {
 		maps.Copy(ops, group)
 	}

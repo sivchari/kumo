@@ -130,7 +130,7 @@ func newFixture(t *testing.T, desired int, opts ...Option) *fixture {
 	f.service.SetDependencies(f.compute, nil, nil)
 
 	err := f.storage.CreateLaunchConfiguration(t.Context(), &LaunchConfiguration{
-		LaunchConfigurationName: testGroup, ImageID: "ami-1", InstanceType: "t3.micro",
+		LaunchConfigurationName: testGroup, ImageID: testImageID, InstanceType: testType,
 	})
 	if err != nil {
 		t.Fatal(err)

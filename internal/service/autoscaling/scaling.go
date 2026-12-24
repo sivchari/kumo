@@ -77,7 +77,7 @@ func (m *MemoryStorage) expired(r *groupRecord, inst *instance) bool {
 // scaleLocked takes one instance into or out of service to meet the desired
 // capacity.
 func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
-	current := r.count((*instance).counted)
+	current := r.count(func(i *instance) bool { return i.counted() && !i.Ahead })
 
 	switch desired := r.Group.DesiredCapacity; {
 	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
@@ -102,7 +102,7 @@ func (m *MemoryStorage) scaleOutLocked(r *groupRecord, current, desired int) {
 	cause := m.capacityCauseLocked(r, "an instance was started in response to a difference between desired and actual capacity, increasing the capacity from %d to %d", current, desired)
 
 	for _, inst := range r.Instances {
-		if inst.Warm && !inst.busy && inst.HealthStatus == healthHealthy && (inst.Phase == phaseStopped || inst.Phase == phaseRunning) {
+		if inst.Warm && !inst.busy && inst.HealthStatus == healthHealthy && (inst.Phase == phaseStopped || inst.Phase == phaseRunning) && !r.stale(inst) {
 			inst.Warm = false
 			inst.setPhase(phasePending)
 			m.startActivityLocked(r, inst, describeLaunch+" from the warm pool", cause)
@@ -125,6 +125,7 @@ func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string, 
 		Protected:    r.Group.NewInstancesProtectedFromScaleIn,
 		Zones:        zones,
 		Spot:         !warm && nextIsSpot(r),
+		Generation:   r.Generation,
 	}
 
 	if len(zones) > 0 {
@@ -266,6 +267,11 @@ func roomToReplace(r *groupRecord) bool {
 // one of those it has too many of.
 func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&launchForRebalance != 0 {
+		return false
+	}
+
+	// A refresh replaces instances itself; what is then uneven follows it.
+	if r.activeRefresh() != nil {
 		return false
 	}
 
