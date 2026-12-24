@@ -32,6 +32,7 @@ type Storage interface {
 	CreateDBInstance(ctx context.Context, input *CreateDBInstanceInput) (*DBInstance, error)
 	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBInstance, error)
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
+	ModifyDBInstance(ctx context.Context, input *ModifyDBInstanceInput) (*DBInstance, error)
 	rdsapi.TagStore
 }
 
@@ -199,6 +200,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		DeletionProtection:  input.DeletionProtection,
 		StorageEncrypted:    input.StorageEncrypted,
 		Tags:                rdsapi.MergeTags(nil, input.Tags),
+		ClusterSettings:     input.ClusterSettings,
 	}
 
 	m.Clusters[input.DBClusterIdentifier] = cluster
@@ -269,7 +271,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	}
 
 	if input.EngineVersion != "" {
-		cluster.EngineVersion = input.EngineVersion
+		m.upgradeClusterLocked(cluster, input.EngineVersion)
 	}
 
 	if input.Port != nil {
@@ -280,9 +282,53 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		cluster.DeletionProtection = *input.DeletionProtection
 	}
 
+	cluster.Merge(&input.ClusterSettings)
+	cluster.EnableCloudwatchLogsExports = input.CloudwatchLogsExportConfiguration.Apply(cluster.EnableCloudwatchLogsExports)
+
 	m.saveLocked()
 
-	return cluster, nil
+	modified := *cluster
+
+	return &modified, nil
+}
+
+// upgradeClusterLocked sets the engine version of cluster and, as AWS upgrades
+// them with it, of its instances.
+func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion string) {
+	cluster.EngineVersion = engineVersion
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists {
+			instance.EngineVersion = engineVersion
+		}
+	}
+}
+
+// ModifyDBInstance modifies a DocumentDB DB instance, applying the changes at
+// once.
+func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInstanceInput) (*DBInstance, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	instance, exists := m.Instances[input.DBInstanceIdentifier]
+	if !exists {
+		return nil, &Error{
+			Code:    errDBInstanceNotFound,
+			Message: fmt.Sprintf("DB instance not found: %s", input.DBInstanceIdentifier),
+		}
+	}
+
+	if input.DBInstanceClass != "" {
+		instance.DBInstanceClass = input.DBInstanceClass
+	}
+
+	instance.Merge(&input.InstanceSettings)
+
+	m.saveLocked()
+
+	modified := *instance
+
+	return &modified, nil
 }
 
 // CreateDBInstance creates a new DocumentDB DB instance.
@@ -307,7 +353,8 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		DBInstanceArn:        m.dbInstanceArn(input.DBInstanceIdentifier),
 		DBInstanceClass:      input.DBInstanceClass,
 		Engine:               engine,
-		EngineVersion:        defaultEngineVer,
+		EngineVersion:        m.clusterEngineVersionLocked(input.DBClusterIdentifier),
+		InstanceSettings:     input.InstanceSettings,
 		DBInstanceStatus:     DBInstanceStatusAvailable,
 		DBClusterIdentifier:  input.DBClusterIdentifier,
 		InstanceCreateTime:   time.Now(),
@@ -334,6 +381,16 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 	m.saveLocked()
 
 	return instance, nil
+}
+
+// clusterEngineVersionLocked returns the engine version a new instance of the
+// cluster identifier names runs.
+func (m *MemoryStorage) clusterEngineVersionLocked(identifier string) string {
+	if cluster, exists := m.Clusters[identifier]; exists {
+		return cluster.EngineVersion
+	}
+
+	return defaultEngineVer
 }
 
 // DeleteDBInstance deletes a DocumentDB DB instance.

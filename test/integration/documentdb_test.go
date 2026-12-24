@@ -421,6 +421,131 @@ func TestDocDB_ErrorCodes(t *testing.T) {
 	golden.New(t).Assert(t.Name(), errs)
 }
 
+func TestDocDB_ModifyClusterSettings(t *testing.T) {
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-settings-cluster"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	g := golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "ResultMetadata"))
+
+	created, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier:         aws.String(clusterID),
+		Engine:                      aws.String("docdb"),
+		MasterUsername:              aws.String("admin"),
+		MasterUserPassword:          aws.String("password123"),
+		AvailabilityZones:           []string{"us-east-1a"},
+		BackupRetentionPeriod:       aws.Int32(1),
+		DBClusterParameterGroupName: aws.String("default.docdb5.0"),
+		DBSubnetGroupName:           aws.String("default"),
+		EnableCloudwatchLogsExports: []string{"audit"},
+		KmsKeyId:                    aws.String("arn:aws:kms:us-east-1:000000000000:key/docdb"),
+		PreferredBackupWindow:       aws.String("04:00-05:00"),
+		PreferredMaintenanceWindow:  aws.String("mon:06:00-mon:07:00"),
+		StorageType:                 aws.String("iopt1"),
+		VpcSecurityGroupIds:         []string{"sg-12345678"},
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	g.Assert(t.Name()+"_create", created)
+
+	modified, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+		DBClusterIdentifier:        aws.String(clusterID),
+		ApplyImmediately:           aws.Bool(true),
+		BackupRetentionPeriod:      aws.Int32(7),
+		PreferredMaintenanceWindow: aws.String("tue:06:00-tue:07:00"),
+		VpcSecurityGroupIds:        []string{},
+		CloudwatchLogsExportConfiguration: &types.CloudwatchLogsExportConfiguration{
+			EnableLogTypes:  []string{"profiler"},
+			DisableLogTypes: []string{"audit"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to modify cluster: %v", err)
+	}
+
+	g.Assert(t.Name()+"_modify", modified)
+
+	described, err := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	g.Assert(t.Name()+"_describe", described)
+}
+
+func TestDocDB_ModifyDBInstance(t *testing.T) {
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-modify-instance-cluster"
+	instanceID := "test-docdb-modify-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("docdb"),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	g := golden.New(t, golden.WithIgnoreFields("Address", "InstanceCreateTime", "ResultMetadata"))
+
+	created, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		DBInstanceClass:            aws.String("db.r5.large"),
+		Engine:                     aws.String("docdb"),
+		DBClusterIdentifier:        aws.String(clusterID),
+		AutoMinorVersionUpgrade:    aws.Bool(true),
+		AvailabilityZone:           aws.String("us-east-1a"),
+		CopyTagsToSnapshot:         aws.Bool(false),
+		PreferredMaintenanceWindow: aws.String("mon:06:00-mon:07:00"),
+		PromotionTier:              aws.Int32(0),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	g.Assert(t.Name()+"_create", created)
+
+	modified, err := client.ModifyDBInstance(ctx, &docdb.ModifyDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		ApplyImmediately:           aws.Bool(true),
+		AutoMinorVersionUpgrade:    aws.Bool(false),
+		CACertificateIdentifier:    aws.String("rds-ca-rsa2048-g1"),
+		CopyTagsToSnapshot:         aws.Bool(true),
+		DBInstanceClass:            aws.String("db.r5.xlarge"),
+		PreferredMaintenanceWindow: aws.String("tue:06:00-tue:07:00"),
+		PromotionTier:              aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("failed to modify instance: %v", err)
+	}
+
+	g.Assert(t.Name()+"_modify", modified)
+
+	described, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	g.Assert(t.Name()+"_describe", described)
+
+	_, missingErr := client.ModifyDBInstance(ctx, &docdb.ModifyDBInstanceInput{DBInstanceIdentifier: aws.String("test-docdb-modify-missing")})
+
+	golden.New(t).Assert(t.Name()+"_missing", docDBErrorOf(t, missingErr))
+}
+
 func TestDocDB_ResourceTags(t *testing.T) {
 	client := newDocDBClient(t)
 	ctx := t.Context()

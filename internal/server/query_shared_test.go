@@ -21,6 +21,8 @@ const (
 	sharedEngine   = "Engine"
 	sharedCluster  = "DBClusterIdentifier"
 	sharedInstance = "DBInstanceIdentifier"
+	sharedClass    = "DBInstanceClass"
+	modifyInstance = "ModifyDBInstance"
 
 	createCluster    = "CreateDBCluster"
 	deleteCluster    = "DeleteDBCluster"
@@ -60,6 +62,7 @@ type sharedReply struct {
 	arns      []string
 	instances []string
 	tags      []string
+	classes   []string
 }
 
 func newRDSFamilyServer(t *testing.T) *Server {
@@ -130,7 +133,8 @@ func decodeSharedReply(t *testing.T, rec *httptest.ResponseRecorder) sharedReply
 			"DBInstanceArn": func(v string) {
 				reply.instances = append(reply.instances, v)
 			},
-			"Value": func(v string) { reply.tags = append(reply.tags, v) },
+			"Value":     func(v string) { reply.tags = append(reply.tags, v) },
+			sharedClass: func(v string) { reply.classes = append(reply.classes, v) },
 		}
 
 		set, ok := fields[start.Name.Local]
@@ -270,9 +274,7 @@ func TestQueryDispatcher_SharedSigningName_ExistingCluster(t *testing.T) {
 	}{
 		{name: "modify docdb", action: modifyCluster, id: idDocDB, want: docdbARN},
 		{name: "modify aurora", action: modifyCluster, id: idAurora, want: auroraARN},
-		// Neptune has no ModifyDBCluster, and RDS would report its cluster as
-		// missing.
-		{name: "modify neptune", action: modifyCluster, id: idNeptune, code: codeUnknownAction},
+		{name: "modify neptune", action: modifyCluster, id: idNeptune, want: neptuneARN},
 		{name: "modify unknown", action: modifyCluster, id: "nope", code: clusterNotFound},
 		{name: "delete neptune", action: deleteCluster, id: idNeptune, want: neptuneARN},
 		{name: "delete docdb", action: deleteCluster, id: idDocDB, want: docdbARN},
@@ -314,9 +316,10 @@ func TestQueryDispatcher_SharedSigningName_Instances(t *testing.T) {
 		params []string
 		want   []string
 	}{
-		{name: "create", params: []string{sharedAction, "CreateDBInstance", sharedInstance, idInstance, sharedCluster, idNeptune, sharedEngine, engineNeptune, "DBInstanceClass", "db.r5.large"}, want: []string{instanceARN}},
+		{name: "create", params: []string{sharedAction, "CreateDBInstance", sharedInstance, idInstance, sharedCluster, idNeptune, sharedEngine, engineNeptune, sharedClass, "db.r5.large"}, want: []string{instanceARN}},
 		{name: "describe", params: []string{sharedAction, describeInstances, sharedInstance, idInstance}, want: []string{instanceARN}},
 		{name: "list", params: []string{sharedAction, describeInstances}, want: []string{instanceARN}},
+		{name: "modify", params: []string{sharedAction, modifyInstance, sharedInstance, idInstance, sharedClass, "db.r5.xlarge"}, want: []string{instanceARN}},
 		{name: "delete", params: []string{sharedAction, "DeleteDBInstance", sharedInstance, idInstance}, want: []string{instanceARN}},
 		{name: "list after delete", params: []string{sharedAction, describeInstances}},
 	}
@@ -412,6 +415,47 @@ func TestQueryDispatcher_SharedSigningName_TagNamesakes(t *testing.T) {
 			reply := tagCall("ListTagsForResource", twinARN).as(api).send(t, srv)
 			if !slices.Equal(reply.tags, want) {
 				t.Errorf("list with %s, unsigned %t: tags %v, want %v", api, unsigned, reply.tags, want)
+			}
+		}
+	}
+}
+
+// ModifyDBInstance was RDS's alone before Neptune and DocumentDB had it, so a
+// request naming no service still goes there when both it and another hold the
+// instance.
+func TestQueryDispatcher_SharedSigningName_InstanceNamesakes(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rdsAPI     = "api/rds#1.0.0"
+		neptuneAPI = "api/neptune#1.0.0"
+		small      = "db.r5.large"
+		large      = "db.r5.xlarge"
+	)
+
+	for _, unsigned := range []bool{false, true} {
+		srv := newRDSFamilyServer(t)
+
+		for _, api := range []string{rdsAPI, neptuneAPI} {
+			create := sharedCall{userAgent: api, params: map[string]string{
+				sharedAction: "CreateDBInstance", sharedInstance: idInstance, sharedClass: small, sharedEngine: engineNeptune,
+			}}
+			if reply := create.send(t, srv); reply.status != http.StatusOK {
+				t.Fatalf("create with %s: status %d %s", api, reply.status, reply.message)
+			}
+		}
+
+		modify := sharedCall{unsigned: unsigned, params: map[string]string{
+			sharedAction: modifyInstance, sharedInstance: idInstance, sharedClass: large,
+		}}
+		if reply := modify.send(t, srv); reply.status != http.StatusOK {
+			t.Fatalf("modify, unsigned %t: status %d %s %s", unsigned, reply.status, reply.code, reply.message)
+		}
+
+		for api, want := range map[string]string{rdsAPI: large, neptuneAPI: small} {
+			describe := sharedCall{userAgent: api, params: map[string]string{sharedAction: describeInstances, sharedInstance: idInstance}}
+			if reply := describe.send(t, srv); !slices.Equal(reply.classes, []string{want}) {
+				t.Errorf("describe with %s, unsigned %t: classes %v, want %s", api, unsigned, reply.classes, want)
 			}
 		}
 	}

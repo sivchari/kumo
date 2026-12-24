@@ -25,6 +25,10 @@ const (
 	listIndexPart = 2
 )
 
+// logExportsParam is the parameter that holds lists under field names, as
+// "<Param>.<Field>.member.N", where others name their one list's element.
+const logExportsParam = "CloudwatchLogsExportConfiguration"
+
 // ReadQueryRequest decodes the JSON body the Query protocol dispatcher builds
 // from form fields into v, which must be a pointer to a struct.
 //
@@ -74,6 +78,7 @@ func ReadQueryRequest(r *http.Request, v any) error {
 func foldMemberLists(fields map[string]any) map[string]any {
 	result := make(map[string]any, len(fields))
 	groups := make(map[string]map[int]map[string]any)
+	logExports := make(map[string]any)
 
 	for key, value := range fields {
 		parts := strings.Split(key, ".")
@@ -81,6 +86,13 @@ func foldMemberLists(fields map[string]any) map[string]any {
 		switch len(parts) {
 		case listScalarParts:
 			if _, ok := value.([]any); ok {
+				if parts[0] == logExportsParam {
+					logExports[parts[1]] = value
+					result[parts[0]] = logExports
+
+					continue
+				}
+
 				result[parts[0]] = value
 
 				continue
@@ -172,9 +184,7 @@ func conformToType(t reflect.Type, data any) any {
 // fieldByJSONName finds the field of struct type t that encoding/json would
 // fill from key, matching names case-insensitively as it does.
 func fieldByJSONName(t reflect.Type, key string) (reflect.StructField, bool) {
-	for i := range t.NumField() {
-		field := t.Field(i)
-
+	for _, field := range reflect.VisibleFields(t) {
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "" {
 			name = field.Name
