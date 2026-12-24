@@ -50,6 +50,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DeleteLaunchTemplateVersionsCmd(),
 		newEC2DeleteNatGatewayCmd(),
 		newEC2DeleteNetworkInterfaceCmd(),
+		newEC2DeleteRouteCmd(),
+		newEC2DeleteRouteTableCmd(),
 		newEC2DeleteSecurityGroupCmd(),
 		newEC2DeleteSnapshotCmd(),
 		newEC2DeleteSubnetCmd(),
@@ -83,6 +85,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DetachInternetGatewayCmd(),
 		newEC2DetachVolumeCmd(),
 		newEC2DisassociateAddressCmd(),
+		newEC2DisassociateRouteTableCmd(),
 		newEC2GetLaunchTemplateDataCmd(),
 		newEC2ImportKeyPairCmd(),
 		newEC2ModifyInstanceAttributeCmd(),
@@ -94,6 +97,8 @@ func newEC2Cmd() *cobra.Command {
 		newEC2MonitorInstancesCmd(),
 		newEC2RebootInstancesCmd(),
 		newEC2ReleaseAddressCmd(),
+		newEC2ReplaceRouteCmd(),
+		newEC2ReplaceRouteTableAssociationCmd(),
 		newEC2RevokeSecurityGroupEgressCmd(),
 		newEC2RevokeSecurityGroupIngressCmd(),
 		newEC2RunInstancesCmd(),
@@ -2485,6 +2490,117 @@ func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DeleteRouteCmd() *cobra.Command {
+	var routeTableId string
+	var destinationCidrBlock string
+	var destinationIpv6CidrBlock string
+	var destinationPrefixListId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-route",
+		Short: "DeleteRoute",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteRouteInput{}
+
+			if routeTableId != "" {
+				input.RouteTableId = aws.String(routeTableId)
+			}
+
+			if destinationCidrBlock != "" {
+				input.DestinationCidrBlock = aws.String(destinationCidrBlock)
+			}
+
+			if destinationIpv6CidrBlock != "" {
+				input.DestinationIpv6CidrBlock = aws.String(destinationIpv6CidrBlock)
+			}
+
+			if destinationPrefixListId != "" {
+				input.DestinationPrefixListId = aws.String(destinationPrefixListId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.DeleteRoute(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-route failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
+
+	cmd.Flags().StringVar(&destinationCidrBlock, "destination-cidr-block", "", "Destination cidr block")
+
+	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv-6-cidr-block", "", "Destination ipv 6 cidr block")
+
+	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DeleteRouteTableCmd() *cobra.Command {
+	var routeTableId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-route-table",
+		Short: "DeleteRouteTable",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteRouteTableInput{}
+
+			if routeTableId != "" {
+				input.RouteTableId = aws.String(routeTableId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.DeleteRouteTable(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-route-table failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 	var dryRun bool
 	var groupId string
@@ -4757,6 +4873,51 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DisassociateRouteTableCmd() *cobra.Command {
+	var associationId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "disassociate-route-table",
+		Short: "DisassociateRouteTable",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DisassociateRouteTableInput{}
+
+			if associationId != "" {
+				input.AssociationId = aws.String(associationId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			_, err = client.DisassociateRouteTable(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("disassociate-route-table failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
 	var instanceId string
 	var dryRun bool
@@ -5650,6 +5811,219 @@ func newEC2ReleaseAddressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkBorderGroup, "network-border-group", "", "Network border group")
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ReplaceRouteCmd() *cobra.Command {
+	var routeTableId string
+	var carrierGatewayId string
+	var coreNetworkArn string
+	var destinationCidrBlock string
+	var destinationIpv6CidrBlock string
+	var destinationPrefixListId string
+	var dryRun bool
+	var egressOnlyInternetGatewayId string
+	var gatewayId string
+	var instanceId string
+	var localGatewayId string
+	var localTarget bool
+	var natGatewayId string
+	var networkInterfaceId string
+	var odbNetworkArn string
+	var transitGatewayId string
+	var vpcEndpointId string
+	var vpcPeeringConnectionId string
+
+	cmd := &cobra.Command{
+		Use:   "replace-route",
+		Short: "ReplaceRoute",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ReplaceRouteInput{}
+
+			if routeTableId != "" {
+				input.RouteTableId = aws.String(routeTableId)
+			}
+
+			if carrierGatewayId != "" {
+				input.CarrierGatewayId = aws.String(carrierGatewayId)
+			}
+
+			if coreNetworkArn != "" {
+				input.CoreNetworkArn = aws.String(coreNetworkArn)
+			}
+
+			if destinationCidrBlock != "" {
+				input.DestinationCidrBlock = aws.String(destinationCidrBlock)
+			}
+
+			if destinationIpv6CidrBlock != "" {
+				input.DestinationIpv6CidrBlock = aws.String(destinationIpv6CidrBlock)
+			}
+
+			if destinationPrefixListId != "" {
+				input.DestinationPrefixListId = aws.String(destinationPrefixListId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if egressOnlyInternetGatewayId != "" {
+				input.EgressOnlyInternetGatewayId = aws.String(egressOnlyInternetGatewayId)
+			}
+
+			if gatewayId != "" {
+				input.GatewayId = aws.String(gatewayId)
+			}
+
+			if instanceId != "" {
+				input.InstanceId = aws.String(instanceId)
+			}
+
+			if localGatewayId != "" {
+				input.LocalGatewayId = aws.String(localGatewayId)
+			}
+
+			if localTarget {
+				input.LocalTarget = aws.Bool(localTarget)
+			}
+
+			if natGatewayId != "" {
+				input.NatGatewayId = aws.String(natGatewayId)
+			}
+
+			if networkInterfaceId != "" {
+				input.NetworkInterfaceId = aws.String(networkInterfaceId)
+			}
+
+			if odbNetworkArn != "" {
+				input.OdbNetworkArn = aws.String(odbNetworkArn)
+			}
+
+			if transitGatewayId != "" {
+				input.TransitGatewayId = aws.String(transitGatewayId)
+			}
+
+			if vpcEndpointId != "" {
+				input.VpcEndpointId = aws.String(vpcEndpointId)
+			}
+
+			if vpcPeeringConnectionId != "" {
+				input.VpcPeeringConnectionId = aws.String(vpcPeeringConnectionId)
+			}
+
+			_, err = client.ReplaceRoute(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("replace-route failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
+
+	cmd.Flags().StringVar(&carrierGatewayId, "carrier-gateway-id", "", "Carrier gateway id")
+
+	cmd.Flags().StringVar(&coreNetworkArn, "core-network-arn", "", "Core network arn")
+
+	cmd.Flags().StringVar(&destinationCidrBlock, "destination-cidr-block", "", "Destination cidr block")
+
+	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv-6-cidr-block", "", "Destination ipv 6 cidr block")
+
+	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&egressOnlyInternetGatewayId, "egress-only-internet-gateway-id", "", "Egress only internet gateway id")
+
+	cmd.Flags().StringVar(&gatewayId, "gateway-id", "", "Gateway id")
+
+	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
+
+	cmd.Flags().StringVar(&localGatewayId, "local-gateway-id", "", "Local gateway id")
+
+	cmd.Flags().BoolVar(&localTarget, "local-target", false, "Local target")
+
+	cmd.Flags().StringVar(&natGatewayId, "nat-gateway-id", "", "Nat gateway id")
+
+	cmd.Flags().StringVar(&networkInterfaceId, "network-interface-id", "", "Network interface id")
+
+	cmd.Flags().StringVar(&odbNetworkArn, "odb-network-arn", "", "Odb network arn")
+
+	cmd.Flags().StringVar(&transitGatewayId, "transit-gateway-id", "", "Transit gateway id")
+
+	cmd.Flags().StringVar(&vpcEndpointId, "vpc-endpoint-id", "", "Vpc endpoint id")
+
+	cmd.Flags().StringVar(&vpcPeeringConnectionId, "vpc-peering-connection-id", "", "Vpc peering connection id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ReplaceRouteTableAssociationCmd() *cobra.Command {
+	var associationId string
+	var routeTableId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "replace-route-table-association",
+		Short: "ReplaceRouteTableAssociation",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ReplaceRouteTableAssociationInput{}
+
+			if associationId != "" {
+				input.AssociationId = aws.String(associationId)
+			}
+
+			if routeTableId != "" {
+				input.RouteTableId = aws.String(routeTableId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.ReplaceRouteTableAssociation(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("replace-route-table-association failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
+
+	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

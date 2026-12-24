@@ -1,15 +1,232 @@
 package ec2
 
 import (
+	"context"
 	"fmt"
 	"slices"
 )
 
-// routeStateActive is the state of a route whose target can be reached.
-const routeStateActive = "active"
+const (
+	// routeStateActive is the state of a route whose target can be reached.
+	routeStateActive = "active"
 
-// routeTableAssociationIDPrefix starts the ID of a route table association.
-const routeTableAssociationIDPrefix = "rtbassoc-"
+	// routeTableAssociationIDPrefix starts the ID of a route table
+	// association.
+	routeTableAssociationIDPrefix = "rtbassoc-"
+
+	errCodeInvalidRouteNotFound = "InvalidRoute.NotFound"
+)
+
+// DeleteRouteTable deletes a route table that nothing is associated with.
+func (m *MemoryStorage) DeleteRouteTable(_ context.Context, routeTableID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rt, err := m.routeTableLocked(routeTableID)
+	if err != nil {
+		return err
+	}
+
+	if len(rt.Associations) > 0 {
+		return &Error{
+			Code:    errCodeDependencyViolation,
+			Message: fmt.Sprintf("The routeTable '%s' has dependencies and cannot be deleted.", routeTableID),
+		}
+	}
+
+	delete(m.RouteTables, routeTableID)
+	m.saveLocked()
+
+	return nil
+}
+
+// DeleteRoute deletes the route to the destination. The local route cannot be
+// deleted.
+func (m *MemoryStorage) DeleteRoute(_ context.Context, routeTableID, destination string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rt, i, err := m.routeLocked(routeTableID, destination)
+	if err != nil {
+		return err
+	}
+
+	if rt.Routes[i].Origin == routeOriginCreateRouteTable {
+		return &Error{
+			Code:    errInvalidParameter,
+			Message: fmt.Sprintf("cannot remove local route %s in route table %s", destination, routeTableID),
+		}
+	}
+
+	rt.Routes = slices.Delete(rt.Routes, i, i+1)
+
+	m.saveLocked()
+
+	return nil
+}
+
+// ReplaceRoute gives the route to a destination another target. Only the local
+// route can be reset to the local target.
+func (m *MemoryStorage) ReplaceRoute(_ context.Context, req *ReplaceRouteRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rt, i, err := m.routeLocked(req.RouteTableID, req.DestinationCidrBlock)
+	if err != nil {
+		return err
+	}
+
+	route := &rt.Routes[i]
+	gatewayID := req.GatewayID
+
+	if req.LocalTarget {
+		if route.Origin != routeOriginCreateRouteTable {
+			return &Error{
+				Code:    errInvalidParameter,
+				Message: fmt.Sprintf("The route %s is not the local route of its route table", req.DestinationCidrBlock),
+			}
+		}
+
+		gatewayID = localGatewayID
+	}
+
+	route.GatewayID, route.NatGatewayID = gatewayID, req.NatGatewayID
+
+	m.saveLocked()
+
+	return nil
+}
+
+// DisassociateRouteTable removes a subnet's association with its route table.
+// The main route table association cannot be removed.
+func (m *MemoryStorage) DisassociateRouteTable(_ context.Context, associationID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rt, i, err := m.associationLocked(associationID)
+	if err != nil {
+		return err
+	}
+
+	if rt.Associations[i].Main {
+		return &Error{
+			Code:    errInvalidParameter,
+			Message: "cannot disassociate the main route table association " + associationID,
+		}
+	}
+
+	rt.Associations = slices.Delete(rt.Associations, i, i+1)
+
+	m.saveLocked()
+
+	return nil
+}
+
+// ReplaceRouteTableAssociation moves an association to another route table of
+// the same VPC and returns its new ID. Moving the main association makes that
+// table the main one.
+func (m *MemoryStorage) ReplaceRouteTableAssociation(_ context.Context, associationID, routeTableID string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	current, i, err := m.associationLocked(associationID)
+	if err != nil {
+		return "", err
+	}
+
+	rt, err := m.routeTableLocked(routeTableID)
+	if err != nil {
+		return "", err
+	}
+
+	if rt.VpcID != current.VpcID {
+		return "", &Error{
+			Code: errInvalidParameter,
+			Message: fmt.Sprintf("Route table %s and association %s belong to different networks",
+				routeTableID, associationID),
+		}
+	}
+
+	association := current.Associations[i]
+	association.RouteTableAssociationID = routeTableAssociationIDPrefix + generateID()
+	association.RouteTableID = routeTableID
+
+	current.Associations = slices.Delete(current.Associations, i, i+1)
+	rt.Associations = append(rt.Associations, association)
+
+	m.saveLocked()
+
+	return association.RouteTableAssociationID, nil
+}
+
+// routeTableLocked returns the route table. The caller must hold the lock.
+func (m *MemoryStorage) routeTableLocked(routeTableID string) (*RouteTable, error) {
+	rt, ok := m.RouteTables[routeTableID]
+	if !ok {
+		return nil, &Error{
+			Code:    errCodeInvalidRouteTableIDNotFound,
+			Message: fmt.Sprintf("The routeTable ID '%s' does not exist", routeTableID),
+		}
+	}
+
+	return rt, nil
+}
+
+// routeLocked returns the route table and the index of its route to the
+// destination. The caller must hold the lock.
+func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTable, int, error) {
+	rt, err := m.routeTableLocked(routeTableID)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	i := slices.IndexFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == destination })
+	if i < 0 {
+		return nil, 0, &Error{
+			Code:    errCodeInvalidRouteNotFound,
+			Message: fmt.Sprintf("No route with destination-cidr-block %s in route table %s", destination, routeTableID),
+		}
+	}
+
+	return rt, i, nil
+}
+
+// associationLocked returns the route table holding the association and its
+// index there. The caller must hold the lock.
+func (m *MemoryStorage) associationLocked(associationID string) (*RouteTable, int, error) {
+	for _, rt := range m.RouteTables {
+		i := slices.IndexFunc(rt.Associations, func(a RouteTableAssociation) bool {
+			return a.RouteTableAssociationID == associationID
+		})
+		if i >= 0 {
+			return rt, i, nil
+		}
+	}
+
+	return nil, 0, &Error{
+		Code:    errCodeInvalidAssociationIDNotFound,
+		Message: fmt.Sprintf("The association ID '%s' does not exist", associationID),
+	}
+}
+
+// removeSubnetAssociationsLocked drops the associations of a deleted subnet, as
+// AWS does. The caller must hold the lock.
+func (m *MemoryStorage) removeSubnetAssociationsLocked(subnetID string) {
+	for _, rt := range m.RouteTables {
+		rt.Associations = slices.DeleteFunc(rt.Associations, func(a RouteTableAssociation) bool {
+			return a.SubnetID == subnetID
+		})
+	}
+}
+
+// vpcDependencyViolation is the error of deleting a VPC that still has
+// resources.
+func vpcDependencyViolation() error {
+	return &Error{
+		Code:    errCodeDependencyViolation,
+		Message: "The vpc has dependencies and cannot be deleted",
+	}
+}
 
 // checkAssociableLocked reports why the subnet cannot be associated with the
 // route table: it does not exist, it is in another VPC, or it is associated

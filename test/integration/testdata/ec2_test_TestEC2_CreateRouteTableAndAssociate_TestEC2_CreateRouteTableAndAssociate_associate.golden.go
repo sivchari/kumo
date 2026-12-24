@@ -1,5 +1,8 @@
 {
-  "AssociationId": "rtbassoc-73a09645-dfb4-484",
-  "AssociationState": null,
+  "AssociationId": "rtbassoc-973c8737-eb9c-44b",
+  "AssociationState": {
+    "State": "associated",
+    "StatusMessage": null
+  },
   "ResultMetadata": {}
 }

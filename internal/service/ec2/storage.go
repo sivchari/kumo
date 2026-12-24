@@ -134,6 +134,11 @@ type Storage interface {
 	CreateRoute(ctx context.Context, req *CreateRouteRequest) error
 	AssociateRouteTable(ctx context.Context, req *AssociateRouteTableRequest) (string, error)
 	DescribeRouteTables(ctx context.Context, rtbIDs []string) ([]*RouteTable, error)
+	DeleteRouteTable(ctx context.Context, routeTableID string) error
+	DeleteRoute(ctx context.Context, routeTableID, destination string) error
+	ReplaceRoute(ctx context.Context, req *ReplaceRouteRequest) error
+	DisassociateRouteTable(ctx context.Context, associationID string) error
+	ReplaceRouteTableAssociation(ctx context.Context, associationID, routeTableID string) (string, error)
 
 	// NAT Gateway operations
 	CreateNatGateway(ctx context.Context, req *CreateNatGatewayRequest) (*NatGateway, error)
@@ -971,21 +976,21 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 	// Check for dependencies
 	for _, subnet := range m.Subnets {
 		if subnet.VpcID == vpcID {
-			return &Error{
-				Code:    errCodeDependencyViolation,
-				Message: "The vpc has dependencies and cannot be deleted",
-			}
+			return vpcDependencyViolation()
 		}
 	}
 
 	for _, igw := range m.InternetGateways {
 		for _, attachment := range igw.Attachments {
 			if attachment.VpcID == vpcID {
-				return &Error{
-					Code:    errCodeDependencyViolation,
-					Message: "The vpc has dependencies and cannot be deleted",
-				}
+				return vpcDependencyViolation()
 			}
+		}
+	}
+
+	for _, rt := range m.RouteTables {
+		if rt.VpcID == vpcID {
+			return vpcDependencyViolation()
 		}
 	}
 
@@ -1083,6 +1088,7 @@ func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 	}
 
 	delete(m.Subnets, subnetID)
+	m.removeSubnetAssociationsLocked(subnetID)
 
 	m.saveLocked()
 

@@ -16,6 +16,11 @@ import (
 // command (cli/appmesh.go).
 const cmdUseCreateRoute = "create-route"
 
+// cmdUseDeleteRoute is the cobra Use string for the "delete-route"
+// subcommand, shared verbatim with App Mesh's own unrelated delete-route
+// command (cli/appmesh.go).
+const cmdUseDeleteRoute = "delete-route"
+
 func newAPIGatewayV2Cmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apigatewayv2",
@@ -244,7 +249,7 @@ func newAPIGatewayV2DeleteRouteCmd() *cobra.Command {
 	var apiID, routeID string
 
 	cmd := &cobra.Command{
-		Use:   "delete-route",
+		Use:   cmdUseDeleteRoute,
 		Short: "Delete a route",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			client, err := apigatewayV2Client(cmd)
