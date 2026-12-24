@@ -1342,14 +1342,11 @@ func (m *MemoryStorage) AssociateRouteTable(_ context.Context, req *AssociateRou
 		}
 	}
 
-	if _, exists := m.Subnets[req.SubnetID]; !exists {
-		return "", &Error{
-			Code:    errCodeInvalidSubnetIDNotFound,
-			Message: fmt.Sprintf("The subnet ID '%s' does not exist", req.SubnetID),
-		}
+	if err := m.checkAssociableLocked(rt, req.SubnetID); err != nil {
+		return "", err
 	}
 
-	associationID := "rtbassoc-" + generateID()
+	associationID := routeTableAssociationIDPrefix + generateID()
 	rt.Associations = append(rt.Associations, RouteTableAssociation{
 		RouteTableAssociationID: associationID,
 		RouteTableID:            req.RouteTableID,
