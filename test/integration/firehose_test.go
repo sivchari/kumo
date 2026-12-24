@@ -12,6 +12,18 @@ import (
 	"github.com/sivchari/golden"
 )
 
+func TestFirehose_PageSize(t *testing.T) {
+	t.Parallel()
+
+	client := createFirehoseClient(t)
+
+	_, err := client.ListDeliveryStreams(t.Context(), &firehose.ListDeliveryStreamsInput{Limit: aws.Int32(-1)})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"negativeListDeliveryStreams": pageSizeRefusalOf(t, err),
+	})
+}
+
 func TestFirehose_CreateDeliveryStream(t *testing.T) {
 	t.Parallel()
 
