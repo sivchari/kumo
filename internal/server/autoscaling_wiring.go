@@ -169,6 +169,7 @@ func (c *autoScalingCompute) Template(ctx context.Context, spec *autoscaling.Lau
 	return &autoscaling.Template{
 		ID:           resolved.ID,
 		Name:         resolved.Name,
+		Version:      strconv.FormatInt(resolved.Version, 10),
 		ImageID:      data.Get("ImageId"),
 		InstanceType: data.Get("InstanceType"),
 		Spot:         data.Get("InstanceMarketOptions.MarketType") == marketSpot,

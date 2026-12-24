@@ -7,18 +7,28 @@ import (
 	"time"
 )
 
-// waitingProtected is the status reason while only protected instances are left
-// to replace.
-const waitingProtected = "Waiting for instances protected from scale in to lose their protection."
+const (
+	// refreshTimeout is how long replacements may make no progress before the
+	// refresh fails.
+	refreshTimeout = time.Hour
+	// waitingProtected is the status reason while only protected instances are
+	// left to replace.
+	waitingProtected = "Waiting for instances protected from scale in to lose their protection."
+)
 
-// outdated reports whether the refresh still has to replace the instance.
+// outdated reports whether the refresh still has to replace the instance. A
+// rollback replaces what the refresh launched.
 func (f *instanceRefresh) outdated(inst *instance) bool {
 	// An instance yet to be launched takes the configuration of that moment.
 	if (inst.ID == "" && !inst.busy) || (inst.Protected && f.Preferences.ScaleInProtectedInstances == choiceIgnore) {
 		return false
 	}
 
-	return inst.Generation < f.Generation
+	if f.RollbackDetails != nil {
+		return inst.Generation == f.Generation
+	}
+
+	return inst.Generation < f.Generation && !inst.Kept
 }
 
 // stale reports whether the instance is one a refresh under way is replacing.
@@ -107,6 +117,21 @@ func servingFirst(a, b *instance) int {
 	}
 }
 
+// stallLocked records why the refresh under way, if any, makes no progress.
+func (m *MemoryStorage) stallLocked(r *groupRecord, reason string) {
+	refresh := r.activeRefresh()
+	if refresh == nil {
+		return
+	}
+
+	refresh.StatusReason = reason
+
+	if refresh.StalledSince == nil {
+		now := m.now()
+		refresh.StalledSince = &now
+	}
+}
+
 // ready reports whether the instance serves and, if it is new, has warmed up.
 func (m *MemoryStorage) ready(r *groupRecord, refresh *instanceRefresh, inst *instance) bool {
 	if !inst.serving() {
@@ -118,7 +143,7 @@ func (m *MemoryStorage) ready(r *groupRecord, refresh *instanceRefresh, inst *in
 	return inst.Generation < r.Generation || !m.now().Before(inst.InServiceAt.Add(warmup))
 }
 
-// warming reports how many replacements have yet to be ready.
+// warming reports whether a replacement has yet to be ready.
 func (m *MemoryStorage) warming(r *groupRecord, refresh *instanceRefresh) int {
 	return r.count(func(i *instance) bool {
 		return i.counted() && i.Generation == r.Generation && !m.ready(r, refresh, i)
@@ -135,22 +160,38 @@ func (m *MemoryStorage) replacements(r *groupRecord, refresh *instanceRefresh) i
 	return max(ready-max(r.Group.DesiredCapacity-refresh.Desired, 0), 0)
 }
 
+// stalledOutLocked reports whether the refresh has gone refreshTimeout without
+// progress. Progress is more replacements ready than ever before: one that only
+// entered service can still turn unhealthy.
+func (m *MemoryStorage) stalledOutLocked(r *groupRecord, refresh *instanceRefresh) bool {
+	if ready := m.replacements(r, refresh); ready > refresh.MostReady {
+		refresh.MostReady = ready
+		refresh.StatusReason, refresh.StalledSince = "", nil
+	}
+
+	return refresh.StalledSince != nil && m.now().Sub(*refresh.StalledSince) >= refreshTimeout
+}
+
 // progressLocked returns how much of the refresh is done, in percent, and how
-// many instances it has yet to replace. It records the percentage, which never
-// goes back: a scale-out or an attach does not undo what was replaced.
+// many instances it has yet to replace. It records the percentage of a rollout,
+// which never goes back: a scale-out or an attach does not undo what was
+// replaced. A rollback counts back down to zero.
 func (m *MemoryStorage) progressLocked(r *groupRecord, refresh *instanceRefresh) (percentage, remaining int) {
 	remaining = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
 
+	switch {
 	// With nothing to replace there is no progress until the refresh succeeds.
-	if refresh.Total == 0 {
+	case refresh.Total == 0:
 		return 0, remaining
+	case refresh.RollbackDetails != nil:
+		return min(remaining, refresh.Total) * percent / refresh.Total, remaining
+	default:
+		// An instance is done once its replacement is ready.
+		done := min(m.replacements(r, refresh), max(refresh.Total-remaining, 0))
+		refresh.PercentageComplete = max(refresh.PercentageComplete, done*percent/refresh.Total)
+
+		return refresh.PercentageComplete, remaining
 	}
-
-	// An instance is done once its replacement is ready.
-	done := min(m.replacements(r, refresh), max(refresh.Total-remaining, 0))
-	refresh.PercentageComplete = max(refresh.PercentageComplete, done*percent/refresh.Total)
-
-	return refresh.PercentageComplete, remaining
 }
 
 // replacementBounds returns how many instances a refresh may have out of
@@ -204,6 +245,10 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 	m.progressLocked(r, refresh)
 
 	switch {
+	case m.stalledOutLocked(r, refresh):
+		m.failRefreshLocked(r, refresh)
+
+		return true
 	case r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&(launchForCapacity|launchForRefresh) != 0:
 		return false
 	default:
@@ -247,6 +292,12 @@ func (m *MemoryStorage) completeRefreshLocked(r *groupRecord, refresh *instanceR
 		return retired
 	}
 
+	if refresh.Status == refreshRollbackInProgress {
+		m.finishRefreshLocked(r, refresh, refreshRollbackSuccessful)
+
+		return true
+	}
+
 	if refresh.Target != nil {
 		useTarget(&r.Group, refresh.Target)
 	}
@@ -260,14 +311,43 @@ func (m *MemoryStorage) completeRefreshLocked(r *groupRecord, refresh *instanceR
 func (m *MemoryStorage) finishRefreshLocked(r *groupRecord, refresh *instanceRefresh, status string) {
 	refresh.PercentageComplete, refresh.InstancesToUpdate = m.progressLocked(r, refresh)
 
-	if status == refreshSuccessful {
+	switch status {
+	case refreshSuccessful:
 		refresh.PercentageComplete, refresh.InstancesToUpdate, refresh.StatusReason = percent, 0, ""
+	case refreshRollbackSuccessful:
+		refresh.PercentageComplete, refresh.InstancesToUpdate, refresh.StatusReason = 0, 0, ""
 	}
 
 	now := m.now()
-	refresh.Status, refresh.EndTime = status, &now
+	refresh.Status, refresh.EndTime, refresh.StalledSince = status, &now, nil
 
 	m.releaseAheadLocked(r, refresh, 0)
+}
+
+// failRefreshLocked gives up on a refresh that stalled, rolling it back if it
+// was asked to.
+func (m *MemoryStorage) failRefreshLocked(r *groupRecord, refresh *instanceRefresh) {
+	switch {
+	case refresh.Status == refreshRollbackInProgress:
+		m.finishRefreshLocked(r, refresh, refreshRollbackFailed)
+	case !*refresh.Preferences.AutoRollback:
+		m.finishRefreshLocked(r, refresh, refreshFailed)
+	default:
+		percentage, remaining := m.progressLocked(r, refresh)
+		refresh.RollbackDetails = &RollbackDetails{
+			RollbackReason:               refresh.StatusReason,
+			RollbackStartTime:            m.now(),
+			PercentageCompleteOnRollback: percentage,
+			InstancesToUpdateOnRollback:  remaining,
+		}
+		refresh.Status, refresh.StatusReason, refresh.StalledSince = refreshRollbackInProgress, "", nil
+		refresh.MostReady = 0
+
+		m.releaseAheadLocked(r, refresh, 0)
+
+		// Instances launched from here on are not those the rollback replaces.
+		r.Generation++
+	}
 }
 
 // replaceable lists the instances the refresh can replace now, the oldest
@@ -293,9 +373,13 @@ func replaceable(r *groupRecord, refresh *instanceRefresh) (ready []*instance, p
 func (m *MemoryStorage) terminateOutdatedLocked(r *groupRecord, refresh *instanceRefresh) bool {
 	candidates, protected := replaceable(r, refresh)
 
-	refresh.StatusReason = ""
-	if len(candidates) == 0 && protected > 0 {
-		refresh.StatusReason = waitingProtected
+	switch {
+	case len(candidates) == 0 && protected > 0:
+		m.stallLocked(r, waitingProtected)
+
+		return false
+	case refresh.StatusReason == waitingProtected:
+		refresh.StatusReason, refresh.StalledSince = "", nil
 	}
 
 	if len(candidates) == 0 {

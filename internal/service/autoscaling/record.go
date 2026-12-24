@@ -106,6 +106,8 @@ type instance struct {
 	Rebalance bool
 	// Generation is that of the configuration the instance was launched from.
 	Generation int
+	// Kept is set on an instance skip matching leaves in place.
+	Kept bool
 	// Ahead is set on a replacement launched before the instance it replaces
 	// leaves; until then it does not count toward the desired capacity.
 	Ahead bool

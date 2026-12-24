@@ -82,13 +82,23 @@ func preferences(low, high int) *RefreshPreferences {
 // start refreshes the group to version 2.
 func (f *refreshFixture) start(p *RefreshPreferences) {
 	f.t.Helper()
+	f.startTo("2", p)
+}
 
-	_, err := f.storage.StartInstanceRefresh(f.t.Context(), &StartInstanceRefreshRequest{
+// startTo refreshes the group to the version.
+func (f *refreshFixture) startTo(version string, p *RefreshPreferences) {
+	f.t.Helper()
+
+	in := &NewRefresh{Request: &StartInstanceRefreshRequest{
 		AutoScalingGroupName: testGroup,
 		Preferences:          p,
-		DesiredConfiguration: &DesiredConfiguration{LaunchTemplate: specOf("2")},
-	})
-	if err != nil {
+		DesiredConfiguration: &DesiredConfiguration{LaunchTemplate: specOf(version)},
+	}}
+	if p.SkipMatching != nil && *p.SkipMatching {
+		in.Template = &Template{ID: testTemplateID, Version: version, InstanceType: testType}
+	}
+
+	if _, err := f.storage.StartInstanceRefresh(f.t.Context(), in); err != nil {
 		f.t.Fatal(err)
 	}
 
@@ -328,29 +338,127 @@ func TestRefresh_AbandonedLaunch(t *testing.T) {
 	f.assertProgress(refreshSuccessful, percent, 0)
 }
 
-// A refresh whose launches keep failing stays InProgress until it is cancelled.
-func TestRefresh_LaunchFailure(t *testing.T) {
+func TestRefresh_SkipMatching(t *testing.T) {
 	t.Parallel()
 
 	f := newRefreshFixture(t, 2)
+
+	skip := true
+	p := preferences(50, 0)
+	p.SkipMatching = &skip
+	f.startTo("1", p)
+
+	f.assertProgress(refreshSuccessful, percent, 0)
+	f.assertStates("i-1 "+phaseInService, "i-2 "+phaseInService)
+}
+
+// A version nothing launches from fails the refresh after an hour, and rolls
+// back if asked to.
+func TestRefresh_LaunchFailure(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		rollback bool
+		status   string
+	}{
+		"failed":      {status: refreshFailed},
+		"rolled back": {rollback: true, status: refreshRollbackSuccessful},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 2)
+			f.versions.failing = "2"
+
+			p := preferences(50, 0)
+			p.AutoRollback = &tc.rollback
+			f.start(p)
+
+			f.pass(refreshTimeout - time.Second)
+			f.assertProgress(refreshInProgress, 0, 1)
+
+			f.pass(time.Second)
+			f.finish(3)
+
+			got := f.latest()
+			if got.Status != tc.status || (got.RollbackDetails != nil) != tc.rollback {
+				t.Errorf("refresh = %s with rollback %+v, want %s", got.Status, got.RollbackDetails, tc.status)
+			}
+
+			// Without a rollback the launch that failed is still wanted.
+			f.versions.failing = ""
+			f.reconcile()
+
+			if got := f.versionsInService()["1"]; got != 2 {
+				t.Errorf("%d instances of version 1, want 2", got)
+			}
+		})
+	}
+}
+
+// Replacements that never get ready fail the refresh after an hour.
+func TestRefresh_Stalls(t *testing.T) {
+	t.Parallel()
+
+	for name, spoil := range map[string]func(f *refreshFixture){
+		"unhealthy": func(f *refreshFixture) {
+			id := f.instanceIn(phaseInService, "2")
+			if err := f.storage.SetInstanceHealth(f.t.Context(), id, healthUnhealthy, false); err != nil {
+				f.t.Fatal(err)
+			}
+
+			f.pass((testWarmup - 1) * time.Second)
+		},
+		"abandoned": func(f *refreshFixture) { f.pass(minHeartbeatTimeout * time.Second) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 2)
+			if name == "abandoned" {
+				f.putHook(transitionLaunching, resultAbandon)
+			}
+
+			f.start(preferences(50, 0))
+
+			started := f.clock
+			for f.latest().EndTime == nil && f.clock.Sub(started) < 2*refreshTimeout {
+				spoil(f)
+			}
+
+			if got := f.latest(); got.Status != refreshFailed {
+				t.Errorf("status = %s %q after %s, want %s", got.Status, got.StatusReason, f.clock.Sub(started), refreshFailed)
+			}
+		})
+	}
+}
+
+// A rollback replaces what the refresh had deployed.
+func TestRefresh_RollbackReplacesDeployed(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	p := preferences(75, 0)
+	rollback := true
+	p.AutoRollback = &rollback
+	f.start(p)
+
 	f.versions.failing = "2"
-	f.start(preferences(50, 0))
+	f.pass(testWarmup * time.Second)
 
-	for range 3 {
-		f.pass(24 * time.Hour)
-		f.assertProgress(refreshInProgress, 0, 1)
+	if got := f.versionsInService(); got["2"] != 1 {
+		t.Fatalf("versions = %v, want one instance of version 2 deployed", got)
 	}
 
-	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
-		t.Fatal(err)
+	f.pass(refreshTimeout)
+	f.finish(5)
+
+	if got := f.latest().Status; got != refreshRollbackSuccessful {
+		t.Errorf("status = %s, want %s", got, refreshRollbackSuccessful)
 	}
 
-	f.finish(2)
-	// The instance that came back launched from version 1, so both are left.
-	f.assertProgress(refreshCancelled, 0, 2)
-
-	if got := f.versionsInService(); got["1"] != 2 {
-		t.Errorf("versions = %v, want the group back at two of version 1", got)
+	if got := f.versionsInService(); got["1"] != 4 {
+		t.Errorf("versions = %v, want all back to version 1", got)
 	}
 }
 
@@ -364,7 +472,7 @@ func TestRefresh_Protection(t *testing.T) {
 	}{
 		"ignore":  {choice: choiceIgnore, status: refreshSuccessful, old: 1},
 		"replace": {choice: choiceRefresh, status: refreshSuccessful},
-		"wait":    {choice: choiceWait, status: refreshInProgress, reason: waitingProtected, old: 1},
+		"wait":    {choice: choiceWait, status: refreshFailed, reason: waitingProtected, old: 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -380,7 +488,7 @@ func TestRefresh_Protection(t *testing.T) {
 			p.ScaleInProtectedInstances = tc.choice
 			f.start(p)
 			f.pass(testWarmup * time.Second)
-			f.pass(24 * time.Hour)
+			f.pass(refreshTimeout)
 
 			if got := f.latest(); got.Status != tc.status || got.StatusReason != tc.reason {
 				t.Errorf("status = %s %q, want %s %q", got.Status, got.StatusReason, tc.status, tc.reason)
@@ -388,18 +496,6 @@ func TestRefresh_Protection(t *testing.T) {
 
 			if got := f.versionsInService()["1"]; got != tc.old {
 				t.Errorf("%d instances of version 1 stay, want %d", got, tc.old)
-			}
-
-			if err := f.storage.SetInstanceProtection(t.Context(), testGroup, protected, false); err != nil {
-				// An instance the refresh replaced is gone from the group.
-				return
-			}
-
-			f.reconcile()
-			f.finish(3)
-
-			if got := f.latest(); got.Status != refreshSuccessful || got.StatusReason != "" {
-				t.Errorf("status = %s %q after lifting the protection, want %s", got.Status, got.StatusReason, refreshSuccessful)
 			}
 		})
 	}
@@ -859,9 +955,9 @@ func TestRefresh_MergedPercentages(t *testing.T) {
 
 	none := 0
 
-	_, err = f.storage.StartInstanceRefresh(t.Context(), &StartInstanceRefreshRequest{
+	_, err = f.storage.StartInstanceRefresh(t.Context(), &NewRefresh{Request: &StartInstanceRefreshRequest{
 		AutoScalingGroupName: testGroup, Preferences: &RefreshPreferences{MinHealthyPercentage: &none},
-	})
+	}})
 
 	var apiErr *Error
 	if !errors.As(err, &apiErr) || apiErr.Code != codeValidation {

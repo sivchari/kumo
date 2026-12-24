@@ -35,13 +35,13 @@ func (s *Service) startInstanceRefresh(ctx context.Context, req *StartInstanceRe
 		return nil, fmt.Errorf("failed to read the group: %w", err)
 	}
 
-	if d := req.DesiredConfiguration; d != nil {
-		if err := s.checkDesiredConfiguration(ctx, &group.Group, d); err != nil {
-			return nil, err
-		}
+	in := &NewRefresh{Request: req}
+
+	if err := s.resolveRefresh(ctx, &group.Group, in); err != nil {
+		return nil, err
 	}
 
-	id, err := s.storage.StartInstanceRefresh(ctx, req)
+	id, err := s.storage.StartInstanceRefresh(ctx, in)
 	if err != nil {
 		return nil, fmt.Errorf("failed to start the instance refresh: %w", err)
 	}
@@ -51,19 +51,43 @@ func (s *Service) startInstanceRefresh(ctx context.Context, req *StartInstanceRe
 	return &instanceRefreshResult{InstanceRefreshID: id}, nil
 }
 
-// checkDesiredConfiguration checks the launch template of a desired
-// configuration and completes its specification.
-func (s *Service) checkDesiredConfiguration(ctx context.Context, group *Group, d *DesiredConfiguration) error {
-	if d.LaunchTemplate == nil && d.MixedInstancesPolicy == nil {
-		return validationError("A DesiredConfiguration requires a LaunchTemplate or a MixedInstancesPolicy")
+// resolveRefresh checks the launch template of the desired configuration, and
+// reads the version to match instances against if skip matching asks for it.
+func (s *Service) resolveRefresh(ctx context.Context, group *Group, in *NewRefresh) error {
+	req := in.Request
+	spec := templateOf(group)
+
+	if d := req.DesiredConfiguration; d != nil {
+		if d.LaunchTemplate == nil && d.MixedInstancesPolicy == nil {
+			return validationError("A DesiredConfiguration requires a LaunchTemplate or a MixedInstancesPolicy")
+		}
+
+		settings := &GroupSettings{LaunchTemplate: d.LaunchTemplate, MixedInstancesPolicy: d.MixedInstancesPolicy}
+		if err := checkSources(settings, ""); err != nil {
+			return err
+		}
+
+		if err := s.resolveTemplate(ctx, group, settings); err != nil {
+			return err
+		}
+
+		if t := templateOf(&Group{LaunchTemplate: d.LaunchTemplate, MixedInstancesPolicy: d.MixedInstancesPolicy}); t != nil {
+			spec = t
+		}
 	}
 
-	settings := &GroupSettings{LaunchTemplate: d.LaunchTemplate, MixedInstancesPolicy: d.MixedInstancesPolicy}
-	if err := checkSources(settings, ""); err != nil {
-		return err
+	if p := req.Preferences; spec == nil || p == nil || p.SkipMatching == nil || !*p.SkipMatching {
+		return nil
 	}
 
-	return s.resolveTemplate(ctx, group, settings)
+	template, err := s.compute.Template(ctx, spec)
+	if err != nil {
+		return fmt.Errorf("failed to read the launch template: %w", err)
+	}
+
+	in.Template = template
+
+	return nil
 }
 
 func (s *Service) cancelInstanceRefresh(ctx context.Context, req *CancelInstanceRefreshRequest) (any, error) {

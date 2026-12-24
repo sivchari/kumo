@@ -181,7 +181,7 @@ func (m *MemoryStorage) launchSpecLocked(r *groupRecord, inst *instance) *Launch
 
 	// A cancelled refresh no longer launches its desired configuration, so what
 	// launches meanwhile replaces nothing.
-	if refresh := r.activeRefresh(); refresh != nil && refresh.Status == refreshCancelling && refresh.Target != nil {
+	if refresh := r.activeRefresh(); refresh != nil && refresh.Status == refreshCancelling && refresh.Target != nil && refresh.RollbackDetails == nil {
 		inst.Generation--
 	}
 
@@ -316,6 +316,7 @@ func (m *MemoryStorage) applyLaunchLocked(r *groupRecord, inst *instance, result
 		}
 
 		r.failed |= inst.kind()
+		m.stallLocked(r, message)
 		m.endActivityLocked(r, inst, activityFailed, message)
 		r.remove(inst)
 

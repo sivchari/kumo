@@ -59,8 +59,10 @@ type ComputeInstance struct {
 
 // Template is what a group checks of a launch template version.
 type Template struct {
-	ID           string
-	Name         string
+	ID   string
+	Name string
+	// Version is the number of the version.
+	Version      string
 	ImageID      string
 	InstanceType string
 	// Spot is set when the template requests Spot Instances.
