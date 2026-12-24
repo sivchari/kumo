@@ -135,6 +135,43 @@ func TestDynamoDB_ListTables(t *testing.T) {
 	}
 }
 
+// ExclusiveStartTableName is a position in the name order, so it need not name a
+// table.
+func TestDynamoDB_ListTablesStartName(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+
+	for _, name := range []string{"test-start-name-a", "test-start-name-b", "test-start-name-c"} {
+		createSimpleStringKeyTable(t, client, name)
+	}
+
+	afterEvery, err := client.ListTables(ctx, &dynamodb.ListTablesInput{
+		ExclusiveStartTableName: aws.String("zzzzzzzzzzzzzzzz"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String("test-start-name-b")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	afterDeleted, err := client.ListTables(ctx, &dynamodb.ListTablesInput{
+		ExclusiveStartTableName: aws.String("test-start-name-b"),
+		Limit:                   aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"afterEveryTable":         append([]string{}, afterEvery.TableNames...),
+		"lastNameAfterEveryTable": aws.ToString(afterEvery.LastEvaluatedTableName),
+		"afterDeletedStartName":   afterDeleted.TableNames,
+	})
+}
+
 func TestDynamoDB_DescribeTable(t *testing.T) {
 	client := newDynamoDBClient(t)
 	ctx := t.Context()

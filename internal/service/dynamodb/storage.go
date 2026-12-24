@@ -449,16 +449,11 @@ func (m *MemoryStorage) ListTables(_ context.Context, exclusiveStartTableName st
 
 	sort.Strings(names)
 
-	startIdx := 0
-
-	if exclusiveStartTableName != "" {
-		for i, name := range names {
-			if name > exclusiveStartTableName {
-				startIdx = i
-
-				break
-			}
-		}
+	// The start name is a position in the order: it need not name a table, and
+	// nothing may follow it.
+	startIdx, found := slices.BinarySearch(names, exclusiveStartTableName)
+	if found {
+		startIdx++
 	}
 
 	endIdx := startIdx + limit
