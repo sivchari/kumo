@@ -265,8 +265,8 @@ func TestQueryDispatcher_SharedSigningName_DescribeClusters(t *testing.T) {
 	}
 }
 
-// Neptune and DocumentDB both have DescribeGlobalClusters, so their empty lists
-// are combined for a request naming neither, and an unknown identifier is
+// RDS, Neptune and DocumentDB all have DescribeGlobalClusters, so their empty
+// lists are combined for a request naming none, and an unknown identifier is
 // reported.
 func TestQueryDispatcher_SharedSigningName_DescribeGlobalClusters(t *testing.T) {
 	t.Parallel()

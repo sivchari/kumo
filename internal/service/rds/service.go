@@ -78,6 +78,7 @@ func (s *Service) Actions() []string {
 		"DeleteDBCluster",
 		"DescribeDBClusters",
 		"ModifyDBCluster",
+		"DescribeGlobalClusters",
 		"CreateDBSnapshot",
 		"DeleteDBSnapshot",
 		"CreateDBSubnetGroup",
