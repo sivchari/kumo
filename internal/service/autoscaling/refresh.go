@@ -8,11 +8,15 @@ import (
 
 // Statuses of an instance refresh.
 const (
-	refreshPending    = "Pending"
-	refreshInProgress = "InProgress"
-	refreshSuccessful = "Successful"
-	refreshCancelling = "Cancelling"
-	refreshCancelled  = "Cancelled"
+	refreshPending            = "Pending"
+	refreshInProgress         = "InProgress"
+	refreshSuccessful         = "Successful"
+	refreshFailed             = "Failed"
+	refreshCancelling         = "Cancelling"
+	refreshCancelled          = "Cancelled"
+	refreshRollbackInProgress = "RollbackInProgress"
+	refreshRollbackSuccessful = "RollbackSuccessful"
+	refreshRollbackFailed     = "RollbackFailed"
 )
 
 // What an instance refresh does with instances protected from scale in, and
@@ -26,6 +30,8 @@ const (
 
 const (
 	strategyRolling       = "Rolling"
+	versionLatest         = "$Latest"
+	versionDefault        = "$Default"
 	defaultMinHealthy     = 90
 	refreshHistory        = 6 * 7 * 24 * time.Hour
 	defaultRefreshesPage  = 50
@@ -35,7 +41,7 @@ const (
 )
 
 // RefreshPreferences are the preferences of an instance refresh. kumo refuses
-// checkpoints, a bake time, alarms, skip matching and auto rollback.
+// checkpoints, a bake time and alarms.
 type RefreshPreferences struct {
 	MinHealthyPercentage      *int   `xml:"MinHealthyPercentage,omitempty"`
 	MaxHealthyPercentage      *int   `xml:"MaxHealthyPercentage,omitempty"`
@@ -58,6 +64,14 @@ type DesiredConfiguration struct {
 	MixedInstancesPolicy *MixedInstancesPolicy        `xml:"MixedInstancesPolicy,omitempty"`
 }
 
+// RollbackDetails say why an instance refresh rolled back, and how far it was.
+type RollbackDetails struct {
+	RollbackReason               string    `xml:"RollbackReason"`
+	RollbackStartTime            time.Time `xml:"RollbackStartTime"`
+	PercentageCompleteOnRollback int       `xml:"PercentageCompleteOnRollback"`
+	InstancesToUpdateOnRollback  int       `xml:"InstancesToUpdateOnRollback"`
+}
+
 // InstanceRefresh is what DescribeInstanceRefreshes reports of a refresh.
 type InstanceRefresh struct {
 	InstanceRefreshID    string                `xml:"InstanceRefreshId"`
@@ -70,7 +84,16 @@ type InstanceRefresh struct {
 	InstancesToUpdate    int                   `xml:"InstancesToUpdate"`
 	Preferences          *RefreshPreferences   `xml:"Preferences,omitempty"`
 	DesiredConfiguration *DesiredConfiguration `xml:"DesiredConfiguration,omitempty"`
+	RollbackDetails      *RollbackDetails      `xml:"RollbackDetails,omitempty"`
 	Strategy             string                `xml:"Strategy"`
+}
+
+// NewRefresh asks to start an instance refresh.
+type NewRefresh struct {
+	Request *StartInstanceRefreshRequest
+	// Template is the launch template version instances are matched against,
+	// set when the request asks for skip matching.
+	Template *Template
 }
 
 // instanceRefresh is what kumo holds about an instance refresh.
@@ -87,6 +110,10 @@ type instanceRefresh struct {
 	Total int
 	// Desired is the desired capacity of the group at the start.
 	Desired int
+	// StalledSince is set while the replacements make no progress.
+	StalledSince *time.Time
+	// MostReady is the most replacements that have been ready at once.
+	MostReady int
 }
 
 // forgotten reports whether the refresh ended and is too old to be listed.
@@ -131,11 +158,13 @@ func useTarget(g *Group, target *DesiredConfiguration) {
 // checkRefreshPreferences fails preferences that are out of range or ask for
 // what kumo does not do.
 func checkRefreshPreferences(p *RefreshPreferences) error {
-	if err := checkUnsupportedPreferences(p); err != nil {
-		return err
-	}
-
 	switch {
+	case len(p.CheckpointPercentages) > 0 || p.CheckpointDelay != nil:
+		return validationError("Checkpoints are not supported by kumo")
+	case p.BakeTime != nil && *p.BakeTime != 0:
+		return validationError("BakeTime is not supported by kumo")
+	case p.AlarmSpecification != nil:
+		return validationError("AlarmSpecification is not supported by kumo")
 	case p.InstanceWarmup != nil && *p.InstanceWarmup < 0:
 		return validationError("InstanceWarmup must not be negative")
 	case p.ScaleInProtectedInstances != "" && !slices.Contains([]string{choiceRefresh, choiceIgnore, choiceWait}, p.ScaleInProtectedInstances):
@@ -145,25 +174,6 @@ func checkRefreshPreferences(p *RefreshPreferences) error {
 		return validationError("Invalid StandbyInstances: %s", p.StandbyInstances)
 	default:
 		return checkHealthyPercentages(p.MinHealthyPercentage, p.MaxHealthyPercentage)
-	}
-}
-
-// checkUnsupportedPreferences fails the preferences kumo would otherwise have
-// to ignore.
-func checkUnsupportedPreferences(p *RefreshPreferences) error {
-	switch {
-	case len(p.CheckpointPercentages) > 0 || p.CheckpointDelay != nil:
-		return validationError("Checkpoints are not supported by kumo")
-	case p.BakeTime != nil && *p.BakeTime != 0:
-		return validationError("BakeTime is not supported by kumo")
-	case p.AlarmSpecification != nil:
-		return validationError("AlarmSpecification is not supported by kumo")
-	case p.SkipMatching != nil && *p.SkipMatching:
-		return validationError("SkipMatching is not supported by kumo, set it to false")
-	case p.AutoRollback != nil && *p.AutoRollback:
-		return validationError("AutoRollback is not supported by kumo, set it to false")
-	default:
-		return nil
 	}
 }
 
@@ -183,8 +193,8 @@ func checkHealthyPercentages(low, high *int) error {
 }
 
 // withDefaults fills the preferences the request left out from the group.
-// MaxHealthyPercentage stays out without a maintenance policy, as leaving it out
-// changes the order of the replacements.
+// MaxHealthyPercentage stays out, as leaving it out changes the order of the
+// replacements.
 func withDefaults(request *RefreshPreferences, g *Group) *RefreshPreferences {
 	p := RefreshPreferences{}
 	if request != nil {
@@ -227,7 +237,9 @@ func assignNil[T any](dst **T, value T) {
 
 // StartInstanceRefresh starts replacing the instances of a group and returns
 // the ID of the refresh.
-func (m *MemoryStorage) StartInstanceRefresh(_ context.Context, req *StartInstanceRefreshRequest) (string, error) {
+func (m *MemoryStorage) StartInstanceRefresh(_ context.Context, in *NewRefresh) (string, error) {
+	req := in.Request
+
 	var id string
 
 	err := m.withGroup(req.AutoScalingGroupName, func(r *groupRecord) error {
@@ -242,6 +254,11 @@ func (m *MemoryStorage) StartInstanceRefresh(_ context.Context, req *StartInstan
 
 		r.Generation++
 		refresh.Generation = r.Generation
+
+		for _, inst := range r.Instances {
+			inst.Kept = *refresh.Preferences.SkipMatching && matches(inst, r, refresh, in.Template)
+		}
+
 		refresh.Total = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
 		refresh.Desired = r.Group.DesiredCapacity
 
@@ -284,29 +301,74 @@ func (m *MemoryStorage) newRefreshLocked(r *groupRecord, req *StartInstanceRefre
 		Strategy:             strategyRolling,
 	}}
 
-	d := req.DesiredConfiguration
-	if d == nil {
-		return refresh, nil
-	}
-
 	target := r.Group
-	if err := applyLaunchSource(&target, &GroupSettings{LaunchTemplate: d.LaunchTemplate, MixedInstancesPolicy: d.MixedInstancesPolicy}); err != nil {
-		return nil, err
-	}
-
-	if r.WarmPool != nil && !r.WarmPoolDeleting {
-		if err := checkWarmPoolPolicy(&target); err != nil {
+	if d := req.DesiredConfiguration; d != nil {
+		if err := applyLaunchSource(&target, &GroupSettings{LaunchTemplate: d.LaunchTemplate, MixedInstancesPolicy: d.MixedInstancesPolicy}); err != nil {
 			return nil, err
 		}
+
+		if r.WarmPool != nil && !r.WarmPoolDeleting {
+			if err := checkWarmPoolPolicy(&target); err != nil {
+				return nil, err
+			}
+		}
+
+		refresh.Target = &DesiredConfiguration{LaunchTemplate: target.LaunchTemplate, MixedInstancesPolicy: target.MixedInstancesPolicy}
 	}
 
-	refresh.Target = &DesiredConfiguration{LaunchTemplate: target.LaunchTemplate, MixedInstancesPolicy: target.MixedInstancesPolicy}
+	if *refresh.Preferences.SkipMatching && templateOf(&target) == nil {
+		return nil, validationError("SkipMatching requires a launch template")
+	}
+
+	if err := checkRollbackAllowed(&r.Group, refresh); err != nil {
+		return nil, err
+	}
 
 	return refresh, nil
 }
 
-// CancelInstanceRefresh stops the refresh under way and returns its ID. With
-// wait it is Cancelled once the launches and terminations in flight are done.
+// checkRollbackAllowed fails a refresh that asks for a rollback kumo could not
+// do: without a desired configuration, or to a template version that moves.
+func checkRollbackAllowed(g *Group, refresh *instanceRefresh) error {
+	if !*refresh.Preferences.AutoRollback {
+		return nil
+	}
+
+	if refresh.Target == nil {
+		return validationError("The AutoRollback parameter cannot be set to true when the DesiredConfiguration parameter is empty")
+	}
+
+	if t := templateOf(g); t != nil && slices.Contains([]string{"", versionLatest, versionDefault}, t.Version) {
+		return validationError("AutoRollback is not supported when the Auto Scaling group uses the $Latest or $Default version of its launch template")
+	}
+
+	return nil
+}
+
+// matches reports whether the instance already is what the refresh would
+// launch in its place.
+func matches(inst *instance, r *groupRecord, refresh *instanceRefresh, template *Template) bool {
+	if template == nil || inst.LaunchTemplate == nil {
+		return false
+	}
+
+	target := r.Group
+	if refresh.Target != nil {
+		useTarget(&target, refresh.Target)
+	}
+
+	types := overridesOf(&target)
+	if len(types) == 0 {
+		types = []string{template.InstanceType}
+	}
+
+	return inst.LaunchTemplate.LaunchTemplateID == template.ID && inst.LaunchTemplate.Version == template.Version &&
+		slices.Contains(types, inst.InstanceType)
+}
+
+// CancelInstanceRefresh stops the refresh or rollback under way and returns its
+// ID. With wait it is Cancelled once the launches and terminations in flight
+// are done.
 func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, wait bool) (string, error) {
 	var id string
 
