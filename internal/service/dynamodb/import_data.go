@@ -223,8 +223,15 @@ func validateImportedItem(table *Table, item Item) error {
 	attrTypes := keyAttributeTypes(table)
 
 	for _, ks := range table.KeySchema {
-		if _, ok := item[ks.AttributeName]; !ok {
+		av, ok := item[ks.AttributeName]
+		if !ok {
 			return fmt.Errorf("one or more parameter values were invalid: Missing the key %s in the item", ks.AttributeName)
+		}
+
+		// A CSV or Ion object can hold such a string. Saving it as JSON would
+		// replace the invalid bytes and so change the item's primary key.
+		if av.S != nil && !utf8.ValidString(*av.S) {
+			return fmt.Errorf("one or more parameter values were invalid: the key %s is not valid UTF-8", ks.AttributeName)
 		}
 	}
 
