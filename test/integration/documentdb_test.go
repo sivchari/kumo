@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -678,6 +679,111 @@ func TestDocDB_ResourceTagErrors(t *testing.T) {
 		"remove_missing":        docDBErrorOf(t, remove(missingARN, []string{"owner"})),
 		"remove_no_keys":        docDBErrorOf(t, remove(missingARN, []string{})),
 	})
+}
+
+func TestDocDB_Rename(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID, renamedClusterID := "test-docdb-rename-cluster", "test-docdb-renamed-cluster"
+	instanceID, renamedInstanceID := "test-docdb-rename-instance", "test-docdb-renamed-instance"
+	otherClusterID, otherInstanceID := "test-docdb-rename-other-cluster", "test-docdb-rename-other-instance"
+
+	t.Cleanup(func() {
+		for _, id := range []string{instanceID, renamedInstanceID, otherInstanceID} {
+			_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id)})
+		}
+
+		for _, id := range []string{clusterID, renamedClusterID, otherClusterID} {
+			_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+		}
+	})
+
+	for cluster, instance := range map[string]string{clusterID: instanceID, otherClusterID: otherInstanceID} {
+		if _, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+			DBClusterIdentifier: aws.String(cluster),
+			Engine:              aws.String("docdb"),
+		}); err != nil {
+			t.Fatalf("failed to create cluster: %v", err)
+		}
+
+		if _, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instance),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("docdb"),
+			DBClusterIdentifier:  aws.String(cluster),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	modifyCluster := func(id, newID string) error {
+		_, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+			DBClusterIdentifier:    aws.String(id),
+			NewDBClusterIdentifier: aws.String(newID),
+			ApplyImmediately:       aws.Bool(true),
+		})
+
+		return err
+	}
+	modifyInstance := func(id, newID string) error {
+		_, err := client.ModifyDBInstance(ctx, &docdb.ModifyDBInstanceInput{
+			DBInstanceIdentifier:    aws.String(id),
+			NewDBInstanceIdentifier: aws.String(newID),
+			ApplyImmediately:        aws.Bool(true),
+		})
+
+		return err
+	}
+
+	takenClusterErr := modifyCluster(clusterID, otherClusterID)
+	takenInstanceErr := modifyInstance(instanceID, otherInstanceID)
+	invalidClusterErr := modifyCluster(clusterID, "ends-with-")
+	invalidInstanceErr := modifyInstance(instanceID, "two--hyphens")
+
+	if err := modifyCluster(clusterID, renamedClusterID); err != nil {
+		t.Fatalf("failed to rename cluster: %v", err)
+	}
+
+	if err := modifyInstance(instanceID, renamedInstanceID); err != nil {
+		t.Fatalf("failed to rename instance: %v", err)
+	}
+
+	cluster, err := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{DBClusterIdentifier: aws.String(renamedClusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	instance, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(renamedInstanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	_, oldClusterErr := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	_, oldInstanceErr := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+
+	firstLabel := func(host *string) string {
+		label, _, _ := strings.Cut(aws.ToString(host), ".")
+
+		return label
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "ResultMetadata")).
+		Assert(t.Name(), map[string]any{
+			"cluster":          cluster.DBClusters[0],
+			"instance":         instance.DBInstances[0],
+			"cluster_host":     firstLabel(cluster.DBClusters[0].Endpoint),
+			"reader_host":      firstLabel(cluster.DBClusters[0].ReaderEndpoint),
+			"instance_host":    firstLabel(instance.DBInstances[0].Endpoint.Address),
+			"taken_cluster":    docDBErrorOf(t, takenClusterErr),
+			"taken_instance":   docDBErrorOf(t, takenInstanceErr),
+			"invalid_cluster":  docDBErrorOf(t, invalidClusterErr),
+			"invalid_instance": docDBErrorOf(t, invalidInstanceErr),
+			"old_cluster":      docDBErrorOf(t, oldClusterErr),
+			"old_instance":     docDBErrorOf(t, oldInstanceErr),
+		})
 }
 
 func TestDocDB_ClusterPort(t *testing.T) {

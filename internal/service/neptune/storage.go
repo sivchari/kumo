@@ -1,6 +1,7 @@
 package neptune
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -329,6 +330,14 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		}
 	}
 
+	id := cmp.Or(input.NewDBClusterIdentifier, input.DBClusterIdentifier)
+	if _, taken := m.Clusters[id]; taken && id != input.DBClusterIdentifier {
+		return nil, &Error{
+			Code:    errDBClusterAlreadyExists,
+			Message: fmt.Sprintf("DB cluster already exists: %s", id),
+		}
+	}
+
 	if input.EngineVersion != "" {
 		m.upgradeClusterLocked(cluster, input.EngineVersion)
 	}
@@ -344,9 +353,55 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	cluster.Merge(&input.ClusterSettings)
 	cluster.EnableCloudwatchLogsExports = input.CloudwatchLogsExportConfiguration.Apply(cluster.EnableCloudwatchLogsExports)
 
+	if id != input.DBClusterIdentifier {
+		m.renameClusterLocked(cluster, id)
+	}
+
 	m.saveLocked()
 
 	return cluster.clone(), nil
+}
+
+// renameClusterLocked moves cluster to the identifier id, which no cluster has,
+// along with its ARN, its endpoints and what its instances say they belong to.
+func (m *MemoryStorage) renameClusterLocked(cluster *DBCluster, id string) {
+	old := cluster.DBClusterIdentifier
+	delete(m.Clusters, old)
+	m.Clusters[id] = cluster
+
+	cluster.DBClusterIdentifier = id
+	cluster.DBClusterArn = m.dbClusterArn(id)
+	cluster.Endpoint = rdsapi.RenameHost(cluster.Endpoint, old, id)
+	cluster.ReaderEndpoint = rdsapi.RenameHost(cluster.ReaderEndpoint, old, id)
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists {
+			instance.DBClusterIdentifier = id
+		}
+	}
+}
+
+// renameInstanceLocked moves instance to the identifier id, which no instance
+// has, along with its ARN, its endpoint and its membership of a cluster.
+func (m *MemoryStorage) renameInstanceLocked(instance *DBInstance, id string) {
+	old := instance.DBInstanceIdentifier
+	delete(m.Instances, old)
+	m.Instances[id] = instance
+
+	instance.DBInstanceIdentifier = id
+	instance.DBInstanceArn = m.dbInstanceArn(id)
+
+	if instance.Endpoint != nil {
+		instance.Endpoint.Address = rdsapi.RenameHost(instance.Endpoint.Address, old, id)
+	}
+
+	if cluster, exists := m.Clusters[instance.DBClusterIdentifier]; exists {
+		for i := range cluster.DBClusterMembers {
+			if cluster.DBClusterMembers[i].DBInstanceIdentifier == old {
+				cluster.DBClusterMembers[i].DBInstanceIdentifier = id
+			}
+		}
+	}
 }
 
 // instancePortLocked returns the port a new instance of the cluster identifier
@@ -395,11 +450,23 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
+	id := cmp.Or(input.NewDBInstanceIdentifier, input.DBInstanceIdentifier)
+	if _, taken := m.Instances[id]; taken && id != input.DBInstanceIdentifier {
+		return nil, &Error{
+			Code:    errDBInstanceAlreadyExists,
+			Message: fmt.Sprintf("DB instance already exists: %s", id),
+		}
+	}
+
 	if input.DBInstanceClass != "" {
 		instance.DBInstanceClass = input.DBInstanceClass
 	}
 
 	instance.Merge(&input.InstanceSettings)
+
+	if id != input.DBInstanceIdentifier {
+		m.renameInstanceLocked(instance, id)
+	}
 
 	m.saveLocked()
 
