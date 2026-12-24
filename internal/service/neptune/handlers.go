@@ -2,6 +2,7 @@
 package neptune
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -60,6 +61,12 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	if req.DBClusterIdentifier == "" {
 		missingParameter(w, "DBClusterIdentifier")
+
+		return
+	}
+
+	if err := cmp.Or(rdsapi.CheckPort(req.Port), req.Check()); err != nil {
+		handleError(w, err)
 
 		return
 	}
@@ -156,6 +163,12 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := req.Check(); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	instance, err := s.storage.CreateDBInstance(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
@@ -242,6 +255,12 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := cmp.Or(rdsapi.CheckPort(req.Port), req.Check()); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	cluster, err := s.storage.ModifyDBCluster(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
@@ -267,6 +286,12 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	if req.DBInstanceIdentifier == "" {
 		missingParameter(w, "DBInstanceIdentifier")
+
+		return
+	}
+
+	if err := req.Check(); err != nil {
+		handleError(w, err)
 
 		return
 	}

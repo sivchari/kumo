@@ -680,6 +680,72 @@ func TestDocDB_ResourceTagErrors(t *testing.T) {
 	})
 }
 
+func TestDocDB_SettingRangeErrors(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-range-cluster"
+	instanceID := "test-docdb-range-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	createCluster := &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("docdb"),
+		Port:                aws.Int32(80),
+	}
+	_, createPortErr := client.CreateDBCluster(ctx, createCluster)
+
+	createCluster.Port, createCluster.BackupRetentionPeriod = nil, aws.Int32(0)
+	_, createRetentionErr := client.CreateDBCluster(ctx, createCluster)
+
+	createCluster.BackupRetentionPeriod = nil
+	if _, err := client.CreateDBCluster(ctx, createCluster); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	createInstance := &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("docdb"),
+		DBClusterIdentifier:  aws.String(clusterID),
+		PromotionTier:        aws.Int32(16),
+	}
+	_, createTierErr := client.CreateDBInstance(ctx, createInstance)
+
+	createInstance.PromotionTier = nil
+	if _, err := client.CreateDBInstance(ctx, createInstance); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	_, modifyPortErr := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Port:                aws.Int32(65536),
+	})
+	_, modifyRetentionErr := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+		DBClusterIdentifier:   aws.String(clusterID),
+		BackupRetentionPeriod: aws.Int32(36),
+	})
+	_, modifyTierErr := client.ModifyDBInstance(ctx, &docdb.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		PromotionTier:        aws.Int32(-1),
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]*docDBError{
+		"create_port":      docDBErrorOf(t, createPortErr),
+		"create_retention": docDBErrorOf(t, createRetentionErr),
+		"create_tier":      docDBErrorOf(t, createTierErr),
+		"modify_port":      docDBErrorOf(t, modifyPortErr),
+		"modify_retention": docDBErrorOf(t, modifyRetentionErr),
+		"modify_tier":      docDBErrorOf(t, modifyTierErr),
+	})
+}
+
 func TestDocDB_MissingParameter(t *testing.T) {
 	t.Parallel()
 
