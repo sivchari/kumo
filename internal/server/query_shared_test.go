@@ -37,6 +37,7 @@ const (
 	idNeptune  = "graph"
 	idDocDB    = "docs"
 	idInstance = "node"
+	idUnknown  = "nope"
 
 	describeInstances = "DescribeDBInstances"
 	clusterNotFound   = "DBClusterNotFoundFault"
@@ -264,6 +265,22 @@ func TestQueryDispatcher_SharedSigningName_DescribeClusters(t *testing.T) {
 	}
 }
 
+// Neptune and DocumentDB both have DescribeGlobalClusters, so their empty lists
+// are combined for a request naming neither, and an unknown identifier is
+// reported.
+func TestQueryDispatcher_SharedSigningName_DescribeGlobalClusters(t *testing.T) {
+	t.Parallel()
+
+	srv := newRDSFamilyServer(t)
+
+	for identifier, want := range map[string]string{"": "", idUnknown: "GlobalClusterNotFoundFault"} {
+		call := sharedCall{params: map[string]string{sharedAction: "DescribeGlobalClusters", "GlobalClusterIdentifier": identifier}}
+		if reply := call.send(t, srv); reply.code != want {
+			t.Errorf("identifier %q: status %d code %q %s, want code %q", identifier, reply.status, reply.code, reply.message, want)
+		}
+	}
+}
+
 // Modify and delete reach the service holding the resource, whatever the
 // request says besides.
 func TestQueryDispatcher_SharedSigningName_ExistingCluster(t *testing.T) {
@@ -275,10 +292,10 @@ func TestQueryDispatcher_SharedSigningName_ExistingCluster(t *testing.T) {
 		{name: "modify docdb", action: modifyCluster, id: idDocDB, want: docdbARN},
 		{name: "modify aurora", action: modifyCluster, id: idAurora, want: auroraARN},
 		{name: "modify neptune", action: modifyCluster, id: idNeptune, want: neptuneARN},
-		{name: "modify unknown", action: modifyCluster, id: "nope", code: clusterNotFound},
+		{name: "modify unknown", action: modifyCluster, id: idUnknown, code: clusterNotFound},
 		{name: "delete neptune", action: deleteCluster, id: idNeptune, want: neptuneARN},
 		{name: "delete docdb", action: deleteCluster, id: idDocDB, want: docdbARN},
-		{name: "delete unknown", action: deleteCluster, id: "nope", code: clusterNotFound},
+		{name: "delete unknown", action: deleteCluster, id: idUnknown, code: clusterNotFound},
 	}
 
 	for _, tt := range tests {

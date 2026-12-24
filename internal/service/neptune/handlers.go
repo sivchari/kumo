@@ -36,6 +36,8 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		s.ModifyDBCluster(w, r)
 	case "ModifyDBInstance":
 		s.ModifyDBInstance(w, r)
+	case "DescribeGlobalClusters":
+		s.DescribeGlobalClusters(w, r)
 	case "ListTagsForResource":
 		s.ListTagsForResource(w, r)
 	case "AddTagsToResource":
@@ -283,6 +285,18 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// DescribeGlobalClusters handles the DescribeGlobalClusters action.
+func (s *Service) DescribeGlobalClusters(w http.ResponseWriter, r *http.Request) {
+	response, err := rdsapi.DescribeGlobalClusters(r, neptuneXMLNS)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, response)
+}
+
 // Helper functions.
 
 func extractAction(r *http.Request) string {
@@ -324,7 +338,9 @@ func handleError(w http.ResponseWriter, err error) {
 	var neptuneErr *Error
 	if errors.As(err, &neptuneErr) {
 		status := http.StatusBadRequest
-		if neptuneErr.Code == errDBClusterNotFound || neptuneErr.Code == errDBInstanceNotFound {
+
+		switch neptuneErr.Code {
+		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeGlobalClusterNotFound:
 			status = http.StatusNotFound
 		}
 

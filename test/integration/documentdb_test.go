@@ -421,6 +421,22 @@ func TestDocDB_ErrorCodes(t *testing.T) {
 	golden.New(t).Assert(t.Name(), errs)
 }
 
+func TestDocDB_DescribeGlobalClusters(t *testing.T) {
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	out, err := client.DescribeGlobalClusters(ctx, &docdb.DescribeGlobalClustersInput{})
+	if err != nil {
+		t.Fatalf("failed to describe global clusters: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+
+	_, missingErr := client.DescribeGlobalClusters(ctx, &docdb.DescribeGlobalClustersInput{GlobalClusterIdentifier: aws.String("test-docdb-global-missing")})
+
+	golden.New(t).Assert(t.Name()+"_missing", docDBErrorOf(t, missingErr))
+}
+
 func TestDocDB_ModifyClusterSettings(t *testing.T) {
 	client := newDocDBClient(t)
 	ctx := t.Context()
