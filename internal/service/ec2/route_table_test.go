@@ -71,13 +71,15 @@ func TestMemoryStorage_UnmarshalJSON_Routes(t *testing.T) {
 		"vpcs": {"vpc-1": {"VpcID": "vpc-1", "CidrBlock": "10.1.0.0/16"}},
 		"routeTables": {"rtb-1": {"RouteTableID": "rtb-1", "VpcID": "vpc-1", "Routes": [
 			{"DestinationCidrBlock": "local", "GatewayID": "local", "State": "active"},
-			{"DestinationCidrBlock": "0.0.0.0/0", "GatewayID": "igw-1", "State": "active"}
+			{"DestinationCidrBlock": "0.0.0.0/0", "GatewayID": "igw-1", "State": "active"},
+			{"DestinationCidrBlock": "192.0.2.0/24", "NatGatewayID": "nat-1", "State": "active"}
 		]}}
 	}`)
 
 	want := []Route{
 		localRoute("10.1.0.0/16"),
-		{DestinationCidrBlock: "0.0.0.0/0", GatewayID: "igw-1", State: routeStateActive, Origin: routeOriginCreateRoute},
+		{DestinationCidrBlock: "0.0.0.0/0", RouteTarget: RouteTarget{GatewayID: "igw-1"}, State: routeStateActive, Origin: routeOriginCreateRoute},
+		{DestinationCidrBlock: "192.0.2.0/24", RouteTarget: RouteTarget{NatGatewayID: "nat-1"}, State: routeStateActive, Origin: routeOriginCreateRoute},
 	}
 
 	if got := store.RouteTables["rtb-1"].Routes; !slices.Equal(got, want) {

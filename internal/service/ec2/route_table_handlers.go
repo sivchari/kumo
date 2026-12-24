@@ -15,8 +15,7 @@ const associationStateAssociated = "associated"
 type ReplaceRouteRequest struct {
 	RouteTableID         string
 	DestinationCidrBlock string
-	GatewayID            string
-	NatGatewayID         string
+	Target               RouteTarget
 	// LocalTarget resets the local route to its default target.
 	LocalTarget bool
 }
@@ -112,17 +111,17 @@ func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // ReplaceRoute handles the ReplaceRoute action. It takes an IPv4 destination
-// and one of GatewayId, NatGatewayId and LocalTarget.
+// and either one target or LocalTarget.
 func (s *Service) ReplaceRoute(w http.ResponseWriter, r *http.Request) {
-	if !decodeEC2Form(w, r) {
+	var params RouteTargetParameters
+	if !decodeEC2Request(w, r, &params) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	req := ReplaceRouteRequest{
 		RouteTableID:         r.Form.Get("RouteTableId"),
 		DestinationCidrBlock: r.Form.Get("DestinationCidrBlock"),
-		GatewayID:            r.Form.Get("GatewayId"),
-		NatGatewayID:         r.Form.Get("NatGatewayId"),
+		Target:               params.target(),
 		LocalTarget:          r.Form.Get("LocalTarget") == valueTrue,
 	}
 
@@ -131,17 +130,14 @@ func (s *Service) ReplaceRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets := 0
-
-	for _, given := range []bool{req.GatewayID != "", req.NatGatewayID != "", req.LocalTarget} {
-		if given {
-			targets++
-		}
+	targets := params.count()
+	if req.LocalTarget {
+		targets++
 	}
 
 	if targets != 1 {
 		writeError(w, errCodeInvalidParameterCombination,
-			"The request must contain exactly one of GatewayId, NatGatewayId and LocalTarget", http.StatusBadRequest)
+			"The request must contain exactly one route target", http.StatusBadRequest)
 
 		return
 	}
