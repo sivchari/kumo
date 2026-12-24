@@ -307,6 +307,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.ensureRuleIDsLocked()
 	m.linkReservationsLocked()
 	m.migrateRoutesLocked()
+	m.migrateAssociationsLocked()
 	m.ensureMainRouteTablesLocked()
 
 	return nil
