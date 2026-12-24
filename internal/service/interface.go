@@ -2,7 +2,9 @@
 package service
 
 import (
+	"context"
 	"net/http"
+	"net/url"
 )
 
 // Service is the common interface for all AWS service implementations.
@@ -149,6 +151,21 @@ type QueryProtocolService interface {
 
 	// QueryProtocol is a marker method to distinguish from JSONProtocolService.
 	QueryProtocol()
+}
+
+// QueryResourceOwner is an optional interface for Query protocol services that
+// sign with the same name and share actions, as RDS, Neptune and DocumentDB do.
+// It lets the dispatcher route a request that names none of them to the one it
+// concerns.
+type QueryResourceOwner interface {
+	// HoldsQueryResource reports whether the parameters of a request name a
+	// resource the service holds.
+	HoldsQueryResource(ctx context.Context, params url.Values) bool
+
+	// OwnsEngine reports whether a request to create a resource of the database
+	// engine is for this service rather than for the one the signing name is
+	// called after, which takes every engine no other service owns.
+	OwnsEngine(engine string) bool
 }
 
 // CBORProtocolService is an optional interface for services using Smithy RPC v2 CBOR protocol.
