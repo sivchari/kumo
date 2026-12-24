@@ -380,22 +380,96 @@ func (m *MemoryStorage) deleteMainRouteTableLocked(vpcID string) {
 
 // migrateRoutesLocked completes the routes of state persisted before routes
 // recorded their origin and the local route named the CIDR block of its VPC.
-// The caller must hold the lock.
+// The local route is told by its destination, not by its target: a route
+// elsewhere could be given the target "local" then. The caller must hold the
+// lock.
 func (m *MemoryStorage) migrateRoutesLocked() {
 	for _, rt := range m.RouteTables {
+		local := localGatewayID
+
+		if vpc, ok := m.Vpcs[rt.VpcID]; ok {
+			local = vpc.CidrBlock
+			rt.Routes = migrateLocalRoute(rt.Routes, local)
+		}
+
 		for i := range rt.Routes {
 			route := &rt.Routes[i]
-
-			if route.Origin == "" {
-				route.Origin = routeOriginCreateRoute
-				if route.GatewayID == localGatewayID {
-					route.Origin = routeOriginCreateRouteTable
-				}
+			if route.Origin != "" {
+				continue
 			}
 
-			if vpc, ok := m.Vpcs[rt.VpcID]; ok && route.DestinationCidrBlock == localGatewayID {
-				route.DestinationCidrBlock = vpc.CidrBlock
+			route.Origin = routeOriginCreateRoute
+			if route.DestinationCidrBlock == local {
+				route.Origin = routeOriginCreateRouteTable
 			}
 		}
+	}
+}
+
+// migrateLocalRoute renames the local route persisted with the destination
+// "local" to the CIDR block of its VPC. A route to that block could be created
+// beside it then; that one takes the place of the local route, as if it had
+// replaced the local route's target.
+func migrateLocalRoute(routes []Route, cidrBlock string) []Route {
+	legacy := slices.IndexFunc(routes, func(r Route) bool { return r.DestinationCidrBlock == localGatewayID })
+	if legacy < 0 {
+		return routes
+	}
+
+	created := slices.IndexFunc(routes, func(r Route) bool { return r.DestinationCidrBlock == cidrBlock })
+	if created < 0 {
+		routes[legacy].DestinationCidrBlock = cidrBlock
+
+		return routes
+	}
+
+	routes[created].Origin = routeOriginCreateRouteTable
+
+	return slices.Delete(routes, legacy, legacy+1)
+}
+
+// keptAssociation is the association a subnet keeps.
+type keptAssociation struct {
+	id string
+	// otherVPC marks a route table outside the VPC of the subnet.
+	otherVPC bool
+}
+
+// before reports whether a is to be kept rather than b.
+func (a keptAssociation) before(b keptAssociation) bool {
+	if a.otherVPC != b.otherVPC {
+		return b.otherVPC
+	}
+
+	return a.id < b.id
+}
+
+// migrateAssociationsLocked drops the associations that state persisted by
+// earlier versions can hold: those of deleted subnets, and all but one of a
+// subnet associated more than once. The one kept is with a route table of the
+// subnet's VPC, and of those the first by ID, as the state records no order of
+// creation. The caller must hold the lock.
+func (m *MemoryStorage) migrateAssociationsLocked() {
+	kept := map[string]keptAssociation{}
+
+	for _, rt := range m.RouteTables {
+		for _, a := range rt.Associations {
+			subnet, ok := m.Subnets[a.SubnetID]
+			if !ok {
+				continue
+			}
+
+			candidate := keptAssociation{id: a.RouteTableAssociationID, otherVPC: subnet.VpcID != rt.VpcID}
+			if current, found := kept[a.SubnetID]; !found || candidate.before(current) {
+				kept[a.SubnetID] = candidate
+			}
+		}
+	}
+
+	for _, rt := range m.RouteTables {
+		rt.Associations = slices.DeleteFunc(rt.Associations, func(a RouteTableAssociation) bool {
+			// The main association has no subnet.
+			return a.SubnetID != "" && a.RouteTableAssociationID != kept[a.SubnetID].id
+		})
 	}
 }

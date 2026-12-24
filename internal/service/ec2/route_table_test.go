@@ -64,6 +64,75 @@ func TestMemoryStorage_UnmarshalJSON_MainRouteTable(t *testing.T) {
 	}
 }
 
+func TestMemoryStorage_UnmarshalJSON_LocalRouteReplaced(t *testing.T) {
+	t.Parallel()
+
+	// A route to the VPC's CIDR block could be created beside the local route,
+	// and a route elsewhere could be given the target "local".
+	store := loadState(t, `{
+		"vpcs": {"vpc-1": {"VpcID": "vpc-1", "CidrBlock": "10.1.0.0/16"}},
+		"routeTables": {"rtb-1": {"RouteTableID": "rtb-1", "VpcID": "vpc-1", "Routes": [
+			{"DestinationCidrBlock": "local", "GatewayID": "local", "State": "active"},
+			{"DestinationCidrBlock": "10.1.0.0/16", "NatGatewayID": "nat-2", "State": "active"},
+			{"DestinationCidrBlock": "192.0.2.0/24", "GatewayID": "local", "State": "active"}
+		]}}
+	}`)
+
+	want := []Route{
+		{DestinationCidrBlock: "10.1.0.0/16", RouteTarget: RouteTarget{NatGatewayID: "nat-2"}, State: routeStateActive, Origin: routeOriginCreateRouteTable},
+		{DestinationCidrBlock: "192.0.2.0/24", RouteTarget: RouteTarget{GatewayID: localGatewayID}, State: routeStateActive, Origin: routeOriginCreateRoute},
+	}
+
+	if got := store.RouteTables["rtb-1"].Routes; !slices.Equal(got, want) {
+		t.Fatalf("routes = %+v, want %+v", got, want)
+	}
+}
+
+func TestMemoryStorage_UnmarshalJSON_Associations(t *testing.T) {
+	t.Parallel()
+
+	// subnet-1 is associated three times, once with a table of another VPC,
+	// and subnet-gone was deleted.
+	const state = `{
+		"vpcs": {
+			"vpc-1": {"VpcID": "vpc-1", "CidrBlock": "10.1.0.0/16"},
+			"vpc-2": {"VpcID": "vpc-2", "CidrBlock": "10.2.0.0/16"}
+		},
+		"subnets": {
+			"subnet-1": {"SubnetID": "subnet-1", "VpcID": "vpc-1"},
+			"subnet-2": {"SubnetID": "subnet-2", "VpcID": "vpc-1"}
+		},
+		"routeTables": {
+			"rtb-1": {"RouteTableID": "rtb-1", "VpcID": "vpc-1", "Associations": [
+				{"RouteTableAssociationID": "rtbassoc-c", "SubnetID": "subnet-1"},
+				{"RouteTableAssociationID": "rtbassoc-gone", "SubnetID": "subnet-gone"}
+			]},
+			"rtb-2": {"RouteTableID": "rtb-2", "VpcID": "vpc-1", "Associations": [
+				{"RouteTableAssociationID": "rtbassoc-b", "SubnetID": "subnet-1"},
+				{"RouteTableAssociationID": "rtbassoc-d", "SubnetID": "subnet-2"}
+			]},
+			"rtb-3": {"RouteTableID": "rtb-3", "VpcID": "vpc-2", "Associations": [
+				{"RouteTableAssociationID": "rtbassoc-a", "SubnetID": "subnet-1"}
+			]}
+		}
+	}`
+
+	want := map[string][]string{"rtb-1": nil, "rtb-2": {"rtbassoc-b", "rtbassoc-d"}, "rtb-3": nil}
+	store := loadState(t, state)
+
+	for id, ids := range want {
+		var got []string
+
+		for _, a := range store.RouteTables[id].Associations {
+			got = append(got, a.RouteTableAssociationID)
+		}
+
+		if !slices.Equal(got, ids) {
+			t.Errorf("associations of %s = %v, want %v", id, got, ids)
+		}
+	}
+}
+
 func TestMemoryStorage_UnmarshalJSON_Routes(t *testing.T) {
 	t.Parallel()
 
