@@ -120,6 +120,19 @@ func TestLambda_GetFunction(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "Location")).Assert(t.Name()+"_get", getOutput)
 }
 
+func TestLambda_PageSize(t *testing.T) {
+	client := newLambdaClient(t)
+	ctx := t.Context()
+
+	_, functionsErr := client.ListFunctions(ctx, &lambda.ListFunctionsInput{MaxItems: aws.Int32(-1)})
+	_, mappingsErr := client.ListEventSourceMappings(ctx, &lambda.ListEventSourceMappingsInput{MaxItems: aws.Int32(-1)})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"negativeListFunctions":           pageSizeRefusalOf(t, functionsErr),
+		"negativeListEventSourceMappings": pageSizeRefusalOf(t, mappingsErr),
+	})
+}
+
 func TestLambda_ListFunctions(t *testing.T) {
 	client := newLambdaClient(t)
 	ctx := t.Context()
