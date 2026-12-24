@@ -3,6 +3,7 @@ package firehose
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -141,6 +142,15 @@ func (s *Service) ListDeliveryStreams(w http.ResponseWriter, r *http.Request) {
 	var req ListDeliveryStreamsInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+
+		return
+	}
+
+	// 0 selects the default, and the storage caps a value above the maximum.
+	if req.Limit < 0 {
+		writeError(w, "ValidationException", fmt.Sprintf(
+			"1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+				"Member must have value greater than or equal to 1", req.Limit), http.StatusBadRequest)
 
 		return
 	}
