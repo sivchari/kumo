@@ -77,6 +77,10 @@ type Storage interface {
 
 	DescribeScalingActivities(ctx context.Context, req *DescribeScalingActivitiesRequest) ([]*Activity, error)
 
+	StartInstanceRefresh(ctx context.Context, req *StartInstanceRefreshRequest) (string, error)
+	CancelInstanceRefresh(ctx context.Context, group string, wait bool) (string, error)
+	InstanceRefreshes(ctx context.Context, group string) ([]*InstanceRefresh, error)
+
 	NextStep(ctx context.Context, group string) *Step
 	FinishStep(ctx context.Context, step *Step, result *StepResult) (orphan string)
 	Observations(ctx context.Context, group string) []Observation
