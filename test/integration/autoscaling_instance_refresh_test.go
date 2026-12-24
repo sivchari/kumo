@@ -1,0 +1,252 @@
+//go:build integration
+
+package integration
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
+	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/sivchari/golden"
+)
+
+// assertASGRefresh is assertASGTemplate for responses that name an instance
+// refresh, whose ID differs between runs.
+func assertASGRefresh(t *testing.T, name string, value any) {
+	t.Helper()
+
+	ignore := append(slices.Clone(asgIgnore), "LaunchTemplateId", "InstanceRefreshId")
+	golden.New(t, golden.WithIgnoreFields(ignore...)).Assert(t.Name()+"_"+name, value)
+}
+
+// createRefreshGroup creates a group of two instances of version 1 of a launch
+// template, and a version 2 of another instance type to refresh it to.
+func createRefreshGroup(t *testing.T, client *autoscaling.Client, name string, maxSize int32) {
+	t.Helper()
+
+	createASGTemplate(t, name, asgTemplateData())
+
+	_, err := newEC2Client(t).CreateLaunchTemplateVersion(t.Context(), &ec2.CreateLaunchTemplateVersionInput{
+		LaunchTemplateName: aws.String(name),
+		LaunchTemplateData: &ec2types.RequestLaunchTemplateData{
+			ImageId:      aws.String(asgImageID),
+			InstanceType: ec2types.InstanceTypeT3Small,
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to create a launch template version: %v", err)
+	}
+
+	input := templateGroup(name)
+	input.LaunchTemplate = namedTemplate(name, "1")
+	input.MaxSize = aws.Int32(maxSize)
+	input.DesiredCapacity = aws.Int32(2)
+
+	createASG(t, client, input)
+}
+
+// refreshTo asks to replace the instances of a group with those of a launch
+// template version, keeping half of them healthy and without a warmup.
+func refreshTo(name, version string) *autoscaling.StartInstanceRefreshInput {
+	input := &autoscaling.StartInstanceRefreshInput{
+		AutoScalingGroupName: aws.String(name),
+		Preferences: &types.RefreshPreferences{
+			MinHealthyPercentage: aws.Int32(50),
+			InstanceWarmup:       aws.Int32(0),
+		},
+	}
+
+	if version != "" {
+		input.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, version)}
+	}
+
+	return input
+}
+
+func TestAutoScaling_InstanceRefresh_Success(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-success"
+	must := asgCheck(t)
+
+	createRefreshGroup(t, client, name, 4)
+
+	// Without hooks or a warmup the refresh is over when the call returns.
+	first, err := client.StartInstanceRefresh(ctx, refreshTo(name, "2"))
+	assertASGRefresh(t, "start", must(first, err))
+
+	described, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name),
+	})
+	assertASGRefresh(t, "describe", must(described, err))
+
+	group := describeASG(t, client, name)
+	golden.New(t).Assert(t.Name()+"_instances", instanceOfEachVersion(group))
+	golden.New(t).Assert(t.Name()+"_groupVersion", aws.ToString(group.LaunchTemplate.Version))
+
+	second, err := client.StartInstanceRefresh(ctx, refreshTo(name, ""))
+	must(second, err)
+
+	page, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name), MaxRecords: aws.Int32(1),
+	})
+	assertASGRefresh(t, "newestPage", must(page, err))
+
+	rest, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name), MaxRecords: aws.Int32(1), NextToken: page.NextToken,
+	})
+	assertASGRefresh(t, "oldestPage", must(rest, err))
+
+	byID, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name), InstanceRefreshIds: []string{aws.ToString(first.InstanceRefreshId)},
+	})
+	must(byID, err)
+
+	ids := []string{
+		aws.ToString(page.InstanceRefreshes[0].InstanceRefreshId),
+		aws.ToString(rest.InstanceRefreshes[0].InstanceRefreshId),
+	}
+	if want := []string{aws.ToString(second.InstanceRefreshId), aws.ToString(first.InstanceRefreshId)}; !slices.Equal(ids, want) {
+		t.Errorf("refreshes = %v, want the newest first %v", ids, want)
+	}
+
+	if len(byID.InstanceRefreshes) != 1 || aws.ToString(byID.InstanceRefreshes[0].InstanceRefreshId) != ids[1] {
+		t.Errorf("refreshes by ID = %d, want only %s", len(byID.InstanceRefreshes), ids[1])
+	}
+}
+
+func TestAutoScaling_InstanceRefresh_Cancel(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-cancel"
+	must := asgCheck(t)
+	hook := aws.String("hold")
+
+	createRefreshGroup(t, client, name, 2)
+
+	_, err := client.PutLifecycleHook(ctx, &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name),
+		LifecycleHookName:    hook,
+		LifecycleTransition:  aws.String("autoscaling:EC2_INSTANCE_TERMINATING"),
+		DefaultResult:        aws.String("CONTINUE"),
+	})
+	if err != nil {
+		t.Fatalf("failed to put the lifecycle hook: %v", err)
+	}
+
+	describe := func(step string) {
+		t.Helper()
+
+		out, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+			AutoScalingGroupName: aws.String(name),
+		})
+		assertASGRefresh(t, step, must(out, err))
+	}
+
+	_, err = client.StartInstanceRefresh(ctx, refreshTo(name, "2"))
+	if err != nil {
+		t.Fatalf("failed to start the refresh: %v", err)
+	}
+
+	describe("inProgress")
+
+	_, secondErr := client.StartInstanceRefresh(ctx, refreshTo(name, "2"))
+	_, updateErr := client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), LaunchTemplate: namedTemplate(name, "2"),
+	})
+
+	golden.New(t).Assert(t.Name()+"_refused", []asgErrorOutcome{
+		asgErrorOf(t, "alreadyInProgress", secondErr),
+		asgErrorOf(t, "updateLaunchTemplate", updateErr),
+	})
+
+	cancelled, err := client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{
+		AutoScalingGroupName: aws.String(name),
+	})
+	assertASGRefresh(t, "cancel", must(cancelled, err))
+
+	describe("cancelling")
+
+	for _, instance := range describeASG(t, client, name).Instances {
+		if instance.LifecycleState != types.LifecycleStateTerminatingWait {
+			continue
+		}
+
+		_, err := client.CompleteLifecycleAction(ctx, &autoscaling.CompleteLifecycleActionInput{
+			AutoScalingGroupName:  aws.String(name),
+			LifecycleHookName:     hook,
+			InstanceId:            instance.InstanceId,
+			LifecycleActionResult: aws.String("CONTINUE"),
+		})
+		if err != nil {
+			t.Fatalf("failed to complete the lifecycle action: %v", err)
+		}
+	}
+
+	describe("cancelled")
+
+	// A cancelled refresh leaves the group on its version.
+	group := describeASG(t, client, name)
+	golden.New(t).Assert(t.Name()+"_groupVersion", aws.ToString(group.LaunchTemplate.Version))
+}
+
+func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-errors"
+	missing := aws.String(name + "-missing")
+
+	createRefreshGroup(t, client, name, 2)
+
+	start := func(mutate func(*autoscaling.StartInstanceRefreshInput)) error {
+		input := refreshTo(name, "")
+		mutate(input)
+
+		_, err := client.StartInstanceRefresh(ctx, input)
+
+		return err
+	}
+	prefer := func(mutate func(*types.RefreshPreferences)) error {
+		return start(func(in *autoscaling.StartInstanceRefreshInput) { mutate(in.Preferences) })
+	}
+
+	_, cancelErr := client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{AutoScalingGroupName: aws.String(name)})
+	_, cancelMissingErr := client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{AutoScalingGroupName: missing})
+	_, describeMissingErr := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{AutoScalingGroupName: missing})
+	_, tokenErr := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name), NextToken: aws.String("not a token"),
+	})
+
+	golden.New(t).Assert(t.Name(), []asgErrorOutcome{
+		asgErrorOf(t, "startUnknownGroup", start(func(in *autoscaling.StartInstanceRefreshInput) { in.AutoScalingGroupName = missing })),
+		asgErrorOf(t, "replaceRootVolume", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.Strategy = types.RefreshStrategyReplaceRootVolume
+		})),
+		asgErrorOf(t, "autoRollback", prefer(func(p *types.RefreshPreferences) { p.AutoRollback = aws.Bool(true) })),
+		asgErrorOf(t, "skipMatching", prefer(func(p *types.RefreshPreferences) { p.SkipMatching = aws.Bool(true) })),
+		asgErrorOf(t, "checkpoints", prefer(func(p *types.RefreshPreferences) { p.CheckpointPercentages = []int32{50, 100} })),
+		asgErrorOf(t, "bakeTime", prefer(func(p *types.RefreshPreferences) { p.BakeTime = aws.Int32(60) })),
+		asgErrorOf(t, "alarms", prefer(func(p *types.RefreshPreferences) {
+			p.AlarmSpecification = &types.AlarmSpecification{Alarms: []string{"errors"}}
+		})),
+		asgErrorOf(t, "negativeWarmup", prefer(func(p *types.RefreshPreferences) { p.InstanceWarmup = aws.Int32(-1) })),
+		asgErrorOf(t, "minHealthyOutOfRange", prefer(func(p *types.RefreshPreferences) { p.MinHealthyPercentage = aws.Int32(101) })),
+		asgErrorOf(t, "maxHealthyOutOfRange", prefer(func(p *types.RefreshPreferences) { p.MaxHealthyPercentage = aws.Int32(99) })),
+		asgErrorOf(t, "maxHealthyWithoutMin", prefer(func(p *types.RefreshPreferences) {
+			p.MinHealthyPercentage, p.MaxHealthyPercentage = nil, aws.Int32(110)
+		})),
+		asgErrorOf(t, "protectedInstances", prefer(func(p *types.RefreshPreferences) { p.ScaleInProtectedInstances = "Delete" })),
+		asgErrorOf(t, "standbyInstances", prefer(func(p *types.RefreshPreferences) { p.StandbyInstances = "Delete" })),
+		asgErrorOf(t, "unknownTemplate", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name+"-missing", "")}
+		})),
+		asgErrorOf(t, "cancelNothing", cancelErr),
+		asgErrorOf(t, "cancelUnknownGroup", cancelMissingErr),
+		asgErrorOf(t, "describeUnknownGroup", describeMissingErr),
+		asgErrorOf(t, "invalidNextToken", tokenErr),
+	})
+}
