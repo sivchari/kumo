@@ -92,6 +92,37 @@ func TestEC2_DeleteVpc_SecurityGroups(t *testing.T) {
 	}
 }
 
+// A name is stored without its trailing spaces, so they get neither a second
+// group of a name nor the reserved one.
+func TestEC2_CreateSecurityGroup_TrailingSpaces(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.145.0.0/16")
+	groupID := mustCreateSecurityGroupIn(t, client, "kumo-test-sg-trimmed  ", vpcID)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: aws.String(groupID)})
+	})
+
+	out, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{groupID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(out.SecurityGroups[0].GroupName); got != "kumo-test-sg-trimmed" {
+		t.Errorf("group name = %q, want it without trailing spaces", got)
+	}
+
+	_, err = createSecurityGroupIn(t, client, "kumo-test-sg-trimmed ", vpcID)
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_duplicate", asEC2APIError(t, err))
+
+	_, err = createSecurityGroupIn(t, client, "default ", vpcID)
+	golden.New(t).Assert(t.Name()+"_reserved", asEC2APIError(t, err))
+
+	_, err = createSecurityGroupIn(t, client, "  ", vpcID)
+	golden.New(t).Assert(t.Name()+"_blank", asEC2APIError(t, err))
+}
+
 // An instance and a network interface given no security group get the default
 // one of their subnet's VPC.
 func TestEC2_DefaultSecurityGroup_Attached(t *testing.T) {
