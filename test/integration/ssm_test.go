@@ -605,3 +605,88 @@ func TestSSM_PageSize(t *testing.T) {
 		"cappedGetParametersByPath":   []any{len(byPath.Parameters), aws.ToString(byPath.NextToken)},
 	})
 }
+
+// createPagingParameters creates count parameters under the path and deletes
+// them when the test ends.
+func createPagingParameters(t *testing.T, client *ssm.Client, path string, count int) []string {
+	t.Helper()
+
+	names := make([]string, 0, count)
+
+	for i := range count {
+		name := fmt.Sprintf("%s/p-%d", path, i)
+
+		_, err := client.PutParameter(t.Context(), &ssm.PutParameterInput{
+			Name:  aws.String(name),
+			Value: aws.String("v"),
+			Type:  types.ParameterTypeString,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names = append(names, name)
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{Name: aws.String(name)})
+		})
+	}
+
+	return names
+}
+
+func TestSSM_ListPagingAfterDeletion(t *testing.T) {
+	client := newSSMClient(t)
+
+	remove := func(name string) error {
+		_, err := client.DeleteParameter(t.Context(), &ssm.DeleteParameterInput{Name: aws.String(name)})
+
+		return err
+	}
+
+	byPathNames := createPagingParameters(t, client, "/zz-paging-by-path", 5)
+	byPath := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.GetParametersByPath(t.Context(), &ssm.GetParametersByPathInput{
+			Path:       aws.String("/zz-paging-by-path"),
+			MaxResults: aws.Int32(1),
+			NextToken:  token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0, len(out.Parameters))
+		for _, parameter := range out.Parameters {
+			names = append(names, aws.ToString(parameter.Name))
+		}
+
+		return names, out.NextToken
+	}, firstOfFollowing, byPathNames, remove)
+
+	describedNames := createPagingParameters(t, client, "/zz-paging-described", 5)
+	described := readOnAfterDeletion(t, func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.DescribeParameters(t.Context(), &ssm.DescribeParametersInput{
+			MaxResults: aws.Int32(1),
+			NextToken:  token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0, len(out.Parameters))
+		for _, parameter := range out.Parameters {
+			names = append(names, aws.ToString(parameter.Name))
+		}
+
+		return names, out.NextToken
+	}, firstOfFollowing, describedNames, remove)
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"getParametersByPath": byPath,
+		"describeParameters":  described,
+	})
+}

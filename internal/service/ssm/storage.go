@@ -270,17 +270,7 @@ func (s *MemoryStorage) GetParametersByPath(_ context.Context, path string, recu
 		return matches[i].Name < matches[j].Name
 	})
 
-	start := 0
-
-	if nextToken != "" {
-		for i, p := range matches {
-			if p.Name == nextToken {
-				start = i
-
-				break
-			}
-		}
-	}
+	start := indexFrom(matches, nextToken)
 
 	end := start + maxResults
 	if end > len(matches) {
@@ -295,6 +285,12 @@ func (s *MemoryStorage) GetParametersByPath(_ context.Context, path string, recu
 	}
 
 	return result, newNextToken, nil
+}
+
+// indexFrom returns where the page of nextToken starts in parameters sorted by
+// name: at the token, or where it would be once that parameter is deleted.
+func indexFrom(params []*Parameter, nextToken string) int {
+	return sort.Search(len(params), func(i int) bool { return params[i].Name >= nextToken })
 }
 
 // matchesPath checks if a parameter name matches the given path.
@@ -383,17 +379,7 @@ func (s *MemoryStorage) DescribeParameters(_ context.Context, filters []Paramete
 		return params[i].Name < params[j].Name
 	})
 
-	start := 0
-
-	if nextToken != "" {
-		for i, p := range params {
-			if p.Name == nextToken {
-				start = i
-
-				break
-			}
-		}
-	}
+	start := indexFrom(params, nextToken)
 
 	end := start + maxResults
 	if end > len(params) {
