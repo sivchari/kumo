@@ -148,7 +148,7 @@ func TestQueryDispatcher_MarksRequestAsQueryProtocol(t *testing.T) {
 
 	marked := false
 
-	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", "cloudwatch", func(w http.ResponseWriter, r *http.Request) {
+	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", queryCloudWatch, func(w http.ResponseWriter, r *http.Request) {
 		marked = service.IsQueryProtocol(r)
 
 		w.WriteHeader(http.StatusOK)
@@ -337,6 +337,7 @@ func TestQueryDispatcher_MissingUserAgent_SharedActions(t *testing.T) {
 		{name: "signed as rds", action: "CreateDBCluster", signingName: queryRDS, owners: []string{queryDocumentDB, queryNeptune, queryRDS}},
 		{name: "signed as rds, one owner", action: "CreateDBProxy", signingName: queryRDS, owners: []string{queryRDS}, want: queryRDS},
 		{name: "ELBv2 signs as elasticloadbalancing", action: "DescribeTags", signingName: "elasticloadbalancing", owners: []string{queryAutoScaling, queryEC2, queryELBv2}, want: queryELBv2},
+		{name: "CloudWatch signs as monitoring", action: "TagResource", signingName: "monitoring", owners: []string{queryCloudWatch, "sns"}, want: queryCloudWatch},
 	}
 
 	for _, tt := range tests {
@@ -473,7 +474,7 @@ func TestQueryDispatcher_ErrorsAreXMLInTheServiceShape(t *testing.T) {
 	d.RegisterAction("GetCallerIdentity", "AWSSecurityTokenServiceV20110615", "sts", ok)
 	d.RegisterAction("CreateTopic", "AmazonSimpleNotificationService", "sns", ok)
 	d.RegisterAction("DescribeDBInstances", "AmazonRDSv19", queryRDS, ok)
-	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", "cloudwatch", ok)
+	d.RegisterAction("DescribeAlarms", "GraniteServiceVersion20100801", queryCloudWatch, ok)
 
 	for _, tt := range dispatcherErrorTests {
 		t.Run(tt.name, func(t *testing.T) {
