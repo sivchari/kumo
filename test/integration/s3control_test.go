@@ -32,6 +32,92 @@ func newS3ControlClient(t *testing.T) *s3control.Client {
 	})
 }
 
+// pagedAccessPointNames reads the bucket's access points from the token on and
+// returns their names in the order the pages gave them.
+func pagedAccessPointNames(t *testing.T, client *s3control.Client, bucket string, token *string) []string {
+	t.Helper()
+
+	var names []string
+
+	for range 50 {
+		out, err := client.ListAccessPoints(t.Context(), &s3control.ListAccessPointsInput{
+			AccountId:  aws.String("123456789012"),
+			Bucket:     aws.String(bucket),
+			MaxResults: 2,
+			NextToken:  token,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, ap := range out.AccessPointList {
+			names = append(names, aws.ToString(ap.Name))
+		}
+
+		if out.NextToken == nil {
+			return names
+		}
+
+		token = out.NextToken
+	}
+
+	t.Fatal("ListAccessPoints did not finish paging")
+
+	return nil
+}
+
+func TestS3Control_ListAccessPointsPaging(t *testing.T) {
+	client := newS3ControlClient(t)
+	ctx := t.Context()
+	accountID := aws.String("123456789012")
+	bucket := "test-paging-ap-bucket"
+
+	for _, suffix := range []string{"d", "a", "e", "c", "b"} {
+		name := aws.String("test-paging-ap-" + suffix)
+
+		_, err := client.CreateAccessPoint(ctx, &s3control.CreateAccessPointInput{
+			AccountId: accountID,
+			Name:      name,
+			Bucket:    aws.String(bucket),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteAccessPoint(context.Background(), &s3control.DeleteAccessPointInput{
+				AccountId: accountID,
+				Name:      name,
+			})
+		})
+	}
+
+	all := pagedAccessPointNames(t, client, bucket, nil)
+
+	first, err := client.ListAccessPoints(ctx, &s3control.ListAccessPointsInput{
+		AccountId:  accountID,
+		Bucket:     aws.String(bucket),
+		MaxResults: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The token points at c, which is gone before the next page is read.
+	_, err = client.DeleteAccessPoint(ctx, &s3control.DeleteAccessPointInput{
+		AccountId: accountID,
+		Name:      aws.String("test-paging-ap-c"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"allPages":            all,
+		"afterDeletedAtToken": pagedAccessPointNames(t, client, bucket, first.NextToken),
+	})
+}
+
 func TestS3Control_PageSize(t *testing.T) {
 	client := newS3ControlClient(t)
 

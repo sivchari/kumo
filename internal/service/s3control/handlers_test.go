@@ -25,7 +25,8 @@ func TestListAccessPoints_HugeMaxResultsWithNextToken(t *testing.T) {
 		}
 	}
 
-	// The listing order is random, so either name may start past the first item.
+	// The second token starts past the first item, where the page end would
+	// overflow.
 	for _, token := range []string{"huge-a", "huge-b"} {
 		target := "/?maxResults=" + strconv.Itoa(math.MaxInt) + "&nextToken=" + token
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
