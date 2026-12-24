@@ -5,6 +5,12 @@ import (
 	"slices"
 )
 
+// StatusInSync is the status of a parameter group that is applied.
+const StatusInSync = "in-sync"
+
+// statusActive is the status of a VPC security group in use.
+const statusActive = "active"
+
 // ClusterSettings are the settings of a DB cluster that kumo only reports back,
 // named after the request parameters. A field is nil until a request sets it,
 // and is then left out of the responses.
@@ -55,7 +61,7 @@ func (s *ClusterSettings) XML() XMLClusterSettings {
 	if s.VpcSecurityGroupIDs != nil {
 		groups := &XMLVpcSecurityGroups{}
 		for _, id := range s.VpcSecurityGroupIDs {
-			groups.Items = append(groups.Items, XMLVpcSecurityGroup{VpcSecurityGroupID: id, Status: "active"})
+			groups.Items = append(groups.Items, XMLVpcSecurityGroup{VpcSecurityGroupID: id, Status: statusActive})
 		}
 
 		settings.VpcSecurityGroups = groups
@@ -164,7 +170,7 @@ func (s *InstanceSettings) XML() XMLInstanceSettings {
 
 	if s.DBParameterGroupName != nil {
 		settings.DBParameterGroups = &XMLDBParameterGroups{Items: []XMLDBParameterGroup{
-			{Name: *s.DBParameterGroupName, ParameterApplyStatus: "in-sync"},
+			{Name: *s.DBParameterGroupName, ParameterApplyStatus: StatusInSync},
 		}}
 	}
 
