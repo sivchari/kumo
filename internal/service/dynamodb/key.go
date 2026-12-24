@@ -16,6 +16,19 @@ import (
 // keyPartSeparator joins the hash and range parts of a storage key.
 const keyPartSeparator = "|"
 
+// Messages of the ValidationException for an empty string or binary value in a
+// key attribute.
+const (
+	msgEmptyKey = "One or more parameter values are not valid. " +
+		"The AttributeValue for a key attribute cannot contain an empty %s value. Key: %s"
+	msgEmptyIndexKey = "One or more parameter values are not valid. " +
+		"A value specified for a secondary index key is not supported. " +
+		"The AttributeValue for a key attribute cannot contain an empty %s value. IndexName: %s, IndexKey: %s"
+	msgEmptyUpdatedIndexKey = "One or more parameter values are not valid. " +
+		"The update expression attempted to update a secondary index key to a value that is not supported. " +
+		"The AttributeValue for a key attribute cannot contain an empty %s value."
+)
+
 // keyPartEscaper keeps a separator inside a string value from ending its part.
 var keyPartEscaper = strings.NewReplacer(`\`, `\\`, keyPartSeparator, `\`+keyPartSeparator)
 
@@ -54,6 +67,103 @@ func serializeKeyValue(av *AttributeValue) string {
 	default:
 		return "NULL:" + uuid.New().String()
 	}
+}
+
+// emptyValueKind returns "string" or "binary" when av is an empty value of
+// that type, which no key attribute may hold, and "" otherwise.
+func emptyValueKind(av *AttributeValue) string {
+	switch {
+	case av.S != nil && *av.S == "":
+		return "string"
+	case av.B != nil && len(av.B) == 0:
+		return "binary"
+	default:
+		return ""
+	}
+}
+
+// secondaryIndex is the name and key schema of a global or local index.
+type secondaryIndex struct {
+	name      string
+	keySchema []KeySchemaElement
+}
+
+// secondaryIndexes returns the table's global indexes followed by its local ones.
+func secondaryIndexes(table *Table) []secondaryIndex {
+	indexes := make([]secondaryIndex, 0, len(table.GlobalSecondaryIndexes)+len(table.LocalSecondaryIndexes))
+
+	for i := range table.GlobalSecondaryIndexes {
+		gsi := &table.GlobalSecondaryIndexes[i]
+		indexes = append(indexes, secondaryIndex{gsi.IndexName, gsi.KeySchema})
+	}
+
+	for i := range table.LocalSecondaryIndexes {
+		lsi := &table.LocalSecondaryIndexes[i]
+		indexes = append(indexes, secondaryIndex{lsi.IndexName, lsi.KeySchema})
+	}
+
+	return indexes
+}
+
+// validateIndexKeyValues rejects an item with an empty value in a secondary
+// index key. An item may leave an index key attribute out.
+func validateIndexKeyValues(table *Table, item Item) error {
+	for _, index := range secondaryIndexes(table) {
+		for _, ks := range index.keySchema {
+			av, ok := item[ks.AttributeName]
+			if !ok {
+				continue
+			}
+
+			if kind := emptyValueKind(&av); kind != "" {
+				return newValidationException(fmt.Sprintf(msgEmptyIndexKey, kind, index.name, ks.AttributeName))
+			}
+		}
+	}
+
+	return nil
+}
+
+// validateUpdatedIndexKeys rejects an update expression that gave a secondary
+// index key attribute an empty value in updated.
+//
+// Only the attributes the expression names are checked, so an item saved with
+// an empty index key by an earlier version can still be updated.
+func validateUpdatedIndexKeys(table *Table, updated Item, updateExpr string, exprNames map[string]string) error {
+	indexKeys := make(map[string]bool)
+
+	for _, index := range secondaryIndexes(table) {
+		for _, ks := range index.keySchema {
+			indexKeys[ks.AttributeName] = true
+		}
+	}
+
+	clauses, err := parseUpdateClauses(updateExpr)
+	if err != nil {
+		return err
+	}
+
+	for _, clause := range clauses {
+		actions, err := parseUpdateActions(clause, exprNames)
+		if err != nil {
+			return err
+		}
+
+		for _, action := range actions {
+			name := action.path[0].name
+
+			av, ok := updated[name]
+			if !ok || !indexKeys[name] {
+				continue
+			}
+
+			if kind := emptyValueKind(&av); kind != "" {
+				return newValidationException(fmt.Sprintf(msgEmptyUpdatedIndexKey, kind))
+			}
+		}
+	}
+
+	return nil
 }
 
 // UnmarshalJSON reads saved items, keeping those whose names are repeated.

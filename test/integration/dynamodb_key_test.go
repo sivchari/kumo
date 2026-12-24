@@ -4,11 +4,14 @@ package integration
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -77,6 +80,99 @@ func TestDynamoDB_NumberKeysCompareByValue(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", get)
 
 	scan, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_scan", scan)
+}
+
+// apiErrorOf returns the code and message of an AWS API error.
+func apiErrorOf(t *testing.T, err error) map[string]string {
+	t.Helper()
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) {
+		return map[string]string{"Code": "", "Message": fmt.Sprint(err)}
+	}
+
+	return map[string]string{"Code": apiErr.ErrorCode(), "Message": apiErr.ErrorMessage()}
+}
+
+func TestDynamoDB_EmptyKeyValues(t *testing.T) {
+	client := newDynamoDBClient(t)
+	ctx := t.Context()
+	tableName := "test-key-empty"
+
+	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:   aws.String(tableName),
+		BillingMode: types.BillingModePayPerRequest,
+		KeySchema:   []types.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash}},
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
+			{AttributeName: aws.String("g"), AttributeType: types.ScalarAttributeTypeB},
+		},
+		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{{
+			IndexName:  aws.String("by-g"),
+			KeySchema:  []types.KeySchemaElement{{AttributeName: aws.String("g"), KeyType: types.KeyTypeHash}},
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{TableName: aws.String(tableName)})
+	})
+
+	emptyKey := map[string]types.AttributeValue{"pk": stringValue("")}
+	key := map[string]types.AttributeValue{"pk": stringValue("a")}
+	emptyIndexKey := map[string]types.AttributeValue{
+		"pk": stringValue("a"),
+		"g":  &types.AttributeValueMemberB{Value: []byte{}},
+	}
+	setIndexKey := map[string]types.AttributeValue{":g": &types.AttributeValueMemberB{Value: []byte{}}}
+	table := aws.String(tableName)
+
+	_, putKey := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: table, Item: emptyKey})
+	_, putIndexKey := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: table, Item: emptyIndexKey})
+	_, getKey := client.GetItem(ctx, &dynamodb.GetItemInput{TableName: table, Key: emptyKey})
+	_, updateKey := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{TableName: table, Key: emptyKey})
+	_, updateIndexKey := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: table, Key: key,
+		UpdateExpression: aws.String("SET g = :g"), ExpressionAttributeValues: setIndexKey,
+	})
+	_, batchWrite := client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
+		RequestItems: map[string][]types.WriteRequest{tableName: {
+			{PutRequest: &types.PutRequest{Item: key}},
+			{PutRequest: &types.PutRequest{Item: emptyKey}},
+		}},
+	})
+	_, transactPut := client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{{Put: &types.Put{TableName: table, Item: emptyKey}}},
+	})
+	_, transactUpdate := client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{{Update: &types.Update{
+			TableName: table, Key: key,
+			UpdateExpression: aws.String("SET g = :g"), ExpressionAttributeValues: setIndexKey,
+		}}},
+	})
+
+	for name, err := range map[string]error{
+		"put_key":          putKey,
+		"put_index_key":    putIndexKey,
+		"get_key":          getKey,
+		"update_key":       updateKey,
+		"update_index_key": updateIndexKey,
+		"batch_write":      batchWrite,
+		"transact_put":     transactPut,
+		"transact_update":  transactUpdate,
+	} {
+		golden.New(t).Assert(t.Name()+"_"+name, apiErrorOf(t, err))
+	}
+
+	scan, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: table})
 	if err != nil {
 		t.Fatal(err)
 	}

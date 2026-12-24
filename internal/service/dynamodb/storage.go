@@ -1217,8 +1217,14 @@ func scanSegmentMatches(key string, segment, totalSegments *int) bool {
 	return int(h.Sum64()%uint64(*totalSegments)) == *segment
 }
 
+// validateItemKey validates the table key and index key attributes of an item
+// about to be written.
 func validateItemKey(table *Table, item Item) error {
-	return validateKeyAttributes(table, item, false)
+	if err := validateKeyAttributes(table, item, false); err != nil {
+		return err
+	}
+
+	return validateIndexKeyValues(table, item)
 }
 
 func validateKey(table *Table, key Item) error {
@@ -1244,6 +1250,10 @@ func validateKeyAttributes(table *Table, item Item, keyOnly bool) error {
 
 		if !matchesKeyAttributeType(av, attrTypes[ks.AttributeName]) {
 			return newKeySchemaValidationException()
+		}
+
+		if kind := emptyValueKind(&av); kind != "" {
+			return newValidationException(fmt.Sprintf(msgEmptyKey, kind, ks.AttributeName))
 		}
 	}
 
@@ -1543,7 +1553,16 @@ func (m *MemoryStorage) applyValidatedUpdateExpression(table *Table, item Item, 
 		return nil, err
 	}
 
-	return m.applyUpdateExpression(item, updateExpr, exprNames, exprValues)
+	updated, err := m.applyUpdateExpression(item, updateExpr, exprNames, exprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := validateUpdatedIndexKeys(table, updated, updateExpr, exprNames); err != nil {
+		return nil, err
+	}
+
+	return updated, nil
 }
 
 // validateUpdateExpressionDoesNotTouchKeys rejects an update expression that is
@@ -1869,7 +1888,7 @@ func (m *MemoryStorage) checkUpdateExpressionEvaluates(td *tableData, upd *Trans
 		item = upd.Key
 	}
 
-	_, err := m.applyUpdateExpression(item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
+	_, err := m.applyValidatedUpdateExpression(td.Table, item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
 
 	return err
 }
@@ -2003,6 +2022,8 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Every request is validated before any is applied, because one invalid
+	// request rejects the whole call.
 	for tableName, requests := range requestItems {
 		td, exists := m.Tables[tableName]
 		if !exists {
@@ -2013,26 +2034,15 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 		}
 
 		for _, req := range requests {
-			if countBatchWriteActions(req) != 1 {
-				return nil, newValidationException("WriteRequest must contain exactly one action")
+			if err := validateWriteRequest(td.Table, req); err != nil {
+				return nil, err
 			}
+		}
+	}
 
-			switch {
-			case req.PutRequest != nil:
-				if err := validateItemKey(td.Table, req.PutRequest.Item); err != nil {
-					return nil, err
-				}
-
-				key := m.serializeKey(td.Table, req.PutRequest.Item)
-				td.Items[key] = m.copyItem(req.PutRequest.Item)
-			case req.DeleteRequest != nil:
-				if err := validateKey(td.Table, req.DeleteRequest.Key); err != nil {
-					return nil, err
-				}
-
-				key := m.serializeKey(td.Table, req.DeleteRequest.Key)
-				delete(td.Items, key)
-			}
+	for tableName, requests := range requestItems {
+		for _, req := range requests {
+			m.applyWriteRequest(m.Tables[tableName], req)
 		}
 	}
 
@@ -2040,6 +2050,31 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 
 	// kumo processes all items; never returns UnprocessedItems.
 	return nil, nil //nolint:nilnil // Intentional: nil UnprocessedItems means all items were processed.
+}
+
+// validateWriteRequest checks that a write request has exactly one action with
+// a valid key for the table.
+func validateWriteRequest(table *Table, req WriteRequest) error {
+	if countBatchWriteActions(req) != 1 {
+		return newValidationException("WriteRequest must contain exactly one action")
+	}
+
+	if req.PutRequest != nil {
+		return validateItemKey(table, req.PutRequest.Item)
+	}
+
+	return validateKey(table, req.DeleteRequest.Key)
+}
+
+// applyWriteRequest applies a validated write request. Must be called under lock.
+func (m *MemoryStorage) applyWriteRequest(td *tableData, req WriteRequest) {
+	if req.PutRequest != nil {
+		td.Items[m.serializeKey(td.Table, req.PutRequest.Item)] = m.copyItem(req.PutRequest.Item)
+
+		return
+	}
+
+	delete(td.Items, m.serializeKey(td.Table, req.DeleteRequest.Key))
 }
 
 func countBatchWriteActions(req WriteRequest) int {
