@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -15,6 +16,10 @@ import (
 
 // keyPartSeparator joins the hash and range parts of a storage key.
 const keyPartSeparator = "|"
+
+// repeatedNameMark precedes the number that tells apart saved items of one
+// name. It is not valid UTF-8, so no name read from JSON holds it.
+const repeatedNameMark = "\xff"
 
 // Messages of the ValidationException for an empty string or binary value in a
 // key attribute.
@@ -179,6 +184,8 @@ func (im *itemMap) UnmarshalJSON(data []byte) error {
 	}
 
 	items := make(itemMap)
+	// Counted per name, because a snapshot can repeat one name many times.
+	repeats := make(map[string]int)
 
 	for dec.More() {
 		token, err := dec.Token()
@@ -196,8 +203,9 @@ func (im *itemMap) UnmarshalJSON(data []byte) error {
 			return fmt.Errorf("failed to read item %q: %w", name, err)
 		}
 
-		for _, taken := items[name]; taken; _, taken = items[name] {
-			name += "\x00"
+		if _, taken := items[name]; taken {
+			repeats[name]++
+			name += repeatedNameMark + strconv.Itoa(repeats[name])
 		}
 
 		items[name] = item

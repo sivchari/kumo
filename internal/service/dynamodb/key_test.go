@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -304,6 +305,41 @@ func TestMemoryStorage_LoadsNumberKeysThatNowCollide(t *testing.T) {
 
 	if got := s.Backups["backup"].Source.ItemCount; got != 4 {
 		t.Errorf("backup ItemCount = %d, want 4", got)
+	}
+}
+
+// A snapshot of an earlier version can hold one name for very many binary keys.
+func TestItemMapUnmarshal_ManyRepeatedNames(t *testing.T) {
+	t.Parallel()
+
+	const count = 20000
+
+	name := "B:\ufffd"
+	data := []byte{'{'}
+
+	for i := range count {
+		if i > 0 {
+			data = append(data, ',')
+		}
+
+		data = fmt.Appendf(data, `%q:{%q:{"N":"%d"}}`, name, testKeyHash, i)
+	}
+
+	var items itemMap
+	if err := json.Unmarshal(append(data, '}'), &items); err != nil {
+		t.Fatalf("Unmarshal() error = %v", err)
+	}
+
+	if len(items) != count {
+		t.Fatalf("read %d items, want %d", len(items), count)
+	}
+
+	// A name that grows with every repeat makes reading them take cubic time.
+	longest := len(name) + len(repeatedNameMark) + len("20000")
+	for stored := range items {
+		if len(stored) > longest {
+			t.Fatalf("an item is held under %d bytes, want at most %d", len(stored), longest)
+		}
 	}
 }
 
