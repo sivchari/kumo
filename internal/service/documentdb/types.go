@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // DBCluster represents a DocumentDB database cluster.
@@ -52,10 +53,7 @@ type Endpoint struct {
 }
 
 // Tag represents a resource tag.
-type Tag struct {
-	Key   string `json:"Key,omitempty"`
-	Value string `json:"Value,omitempty"`
-}
+type Tag = rdsapi.Tag
 
 // Request types.
 

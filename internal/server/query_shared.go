@@ -14,6 +14,10 @@ import (
 // engineFilterName names the filter of a describe call on database engines.
 const engineFilterName = "engine"
 
+// resourceNameParam names the parameter holding the ARN of the resource in a
+// call on tags.
+const resourceNameParam = "ResourceName"
+
 // resolveShared returns the handler for a request that names no service, for an
 // action that several services signing with the same name have. unresolved is
 // returned when they do not tell which of them holds what.
@@ -22,38 +26,24 @@ const engineFilterName = "engine"
 // namespace of identifiers, so the request goes, in this order: to the service
 // holding the resource it names, to the one owning the engine it creates, to all
 // of them when it describes a list, and otherwise to the one the signing name is
-// called after. The command the AWS CLI v2 puts in the User-Agent does not
-// count, since each of "aws rds", "aws neptune" and "aws docdb" reaches the
-// resources of all three on AWS.
+// called after. An ARN held by several, among them that last one, goes to it.
+// The command the AWS CLI v2 puts in the User-Agent does not count, since each
+// of "aws rds", "aws neptune" and "aws docdb" reaches the resources of all three
+// on AWS.
 func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
 	signingName := sigV4SigningName(r)
 	signers := signingIdentifiers[signingName]
 
-	// The entries of the services having the action, that of the service the
-	// signing name is called after coming first.
-	var sharing []queryHandlerEntry
-
-	for _, identifier := range signers {
-		entry, ok := d.actionHandlers[identifier][action]
-
-		switch {
-		case !ok:
-		case d.owners[identifier] == nil:
-			return queryHandlerEntry{}, unresolved
-		case identifier == signingName:
-			sharing = slices.Insert(sharing, 0, entry)
-		default:
-			sharing = append(sharing, entry)
-		}
-	}
-
-	if len(sharing) < 2 {
+	sharing, ok := d.sharingHandlers(signingName, action)
+	if !ok || len(sharing) < 2 {
 		return queryHandlerEntry{}, unresolved
 	}
 
 	holders := d.holders(r, signers)
 
 	switch {
+	case len(holders) > 1 && r.Form.Get(resourceNameParam) != "" && slices.Contains(holders, signingName):
+		return d.resolveByService(signingName, action)
 	case len(holders) > 1:
 		return queryHandlerEntry{}, unresolved
 	case len(holders) == 1:
@@ -73,6 +63,49 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 	}
 
 	return d.resolveByService(signingName, action)
+}
+
+// sharingHandlers returns the handlers of action among the services signing
+// with signingName, that of the one the name is called after coming first. It
+// reports false if one of those having the action cannot tell what it holds.
+func (d *QueryProtocolDispatcher) sharingHandlers(signingName, action string) ([]queryHandlerEntry, bool) {
+	var sharing []queryHandlerEntry
+
+	for _, identifier := range signingIdentifiers[signingName] {
+		entry, ok := d.actionHandlers[identifier][action]
+
+		switch {
+		case !ok:
+		case d.owners[identifier] == nil:
+			return nil, false
+		case identifier == signingName:
+			sharing = slices.Insert(sharing, 0, entry)
+		default:
+			sharing = append(sharing, entry)
+		}
+	}
+
+	return sharing, true
+}
+
+// resolveNamedResource returns the handler of another service signing with rds
+// than the one r names, when that one, and not the named one, holds the resource
+// r gives the ARN of. AWS serves them as one API, so a client of one reaches the
+// tags of the resources of all.
+func (d *QueryProtocolDispatcher) resolveNamedResource(r *http.Request, svcID, action string) (queryHandlerEntry, bool) {
+	signers := signingIdentifiers[queryRDS]
+	if r.Form.Get(resourceNameParam) == "" || !slices.Contains(signers, svcID) {
+		return queryHandlerEntry{}, false
+	}
+
+	holders := d.holders(r, signers)
+	if len(holders) != 1 || holders[0] == svcID {
+		return queryHandlerEntry{}, false
+	}
+
+	entry, err := d.resolveByService(holders[0], action)
+
+	return entry, err == nil
 }
 
 // holders returns the identifiers of the services holding a resource r names.
