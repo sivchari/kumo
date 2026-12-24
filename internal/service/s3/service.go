@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -187,6 +188,8 @@ func buildEventNotification(bucket, key, eventName string, size int64, etag, con
 // every SQS queue configured in the bucket's notification configuration
 // whose event filter matches the given eventName.
 func (s *Service) emitSQSNotifications(ctx context.Context, bucket, key, eventName string, size int64, etag string) {
+	defer panics.Recover("s3: event notification to SQS panicked", "bucket", bucket, "key", key, "event", eventName)
+
 	if s.sqsPublisher == nil {
 		return
 	}
@@ -222,6 +225,8 @@ func (s *Service) emitSQSNotifications(ctx context.Context, bucket, key, eventNa
 // given eventName, asynchronously delivering the S3 event notification
 // payload.
 func (s *Service) emitLambdaNotifications(ctx context.Context, bucket, key, eventName string, size int64, etag string) {
+	defer panics.Recover("s3: event notification to Lambda panicked", "bucket", bucket, "key", key, "event", eventName)
+
 	if s.lambdaInvoker == nil {
 		return
 	}
@@ -256,6 +261,8 @@ func (s *Service) emitLambdaNotifications(ctx context.Context, bucket, key, even
 // SNS topic configured in the bucket's notification configuration whose
 // event filter matches the given eventName.
 func (s *Service) emitSNSNotifications(ctx context.Context, bucket, key, eventName string, size int64, etag string) {
+	defer panics.Recover("s3: event notification to SNS panicked", "bucket", bucket, "key", key, "event", eventName)
+
 	if s.snsPublisher == nil {
 		return
 	}
@@ -349,6 +356,8 @@ const bucketARNPrefix = "arn:aws:s3:::"
 
 // emitObjectCreatedEvent sends an S3 Object Created event to EventBridge.
 func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string, size int64, etag string) {
+	defer panics.Recover("s3: event notification to EventBridge panicked", "bucket", bucket, "key", key)
+
 	if !s.storage.IsEventBridgeEnabled(ctx, bucket) {
 		return
 	}
