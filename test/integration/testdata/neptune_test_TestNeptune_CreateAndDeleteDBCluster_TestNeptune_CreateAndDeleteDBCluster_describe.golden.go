@@ -11,7 +11,7 @@
       "ClusterCreateTime": "2026-04-09T13:38:48.123Z",
       "CopyTagsToSnapshot": null,
       "CrossAccountClone": null,
-      "DBClusterArn": "arn:aws:neptune:us-east-1:000000000000:cluster:test-neptune-cluster",
+      "DBClusterArn": "arn:aws:rds:us-east-1:000000000000:cluster:test-neptune-cluster",
       "DBClusterIdentifier": "test-neptune-cluster",
       "DBClusterMembers": [],
       "DBClusterOptionGroupMemberships": null,

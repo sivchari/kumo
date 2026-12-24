@@ -5,7 +5,7 @@
     "BackupRetentionPeriod": null,
     "CloneGroupId": null,
     "ClusterCreateTime": "2026-04-09T14:14:58.563Z",
-    "DBClusterArn": "arn:aws:docdb:us-east-1:000000000000:cluster:test-docdb-modify-cluster",
+    "DBClusterArn": "arn:aws:rds:us-east-1:000000000000:cluster:test-docdb-modify-cluster",
     "DBClusterIdentifier": "test-docdb-modify-cluster",
     "DBClusterMembers": [],
     "DBClusterParameterGroup": null,

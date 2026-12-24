@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -18,6 +18,8 @@ const (
 	defaultEngine      = "neptune"
 	defaultEngineVer   = "1.3.0.0"
 	defaultNeptunePort = 8182
+	// legacyARNService is the service earlier versions named in ARNs.
+	legacyARNService = "neptune"
 )
 
 // Storage defines the Neptune storage interface.
@@ -107,7 +109,21 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Instances = make(map[string]*DBInstance)
 	}
 
+	m.upgradeARNsLocked()
+
 	return nil
+}
+
+// upgradeARNsLocked converts the neptune ARNs of saved resources to the rds
+// ARNs AWS uses, so that tag calls find them.
+func (m *MemoryStorage) upgradeARNsLocked() {
+	for _, cluster := range m.Clusters {
+		cluster.DBClusterArn = rdsapi.UpgradeARN(cluster.DBClusterArn, legacyARNService)
+	}
+
+	for _, instance := range m.Instances {
+		instance.DBInstanceArn = rdsapi.UpgradeARN(instance.DBInstanceArn, legacyARNService)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -343,11 +359,11 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 // Helper functions.
 
 func (m *MemoryStorage) dbClusterArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:neptune:%s:%s:cluster:%s", defaultRegion, service.AccountID(), identifier)
+	return rdsapi.ARN(defaultRegion, rdsapi.ARNTypeCluster, identifier)
 }
 
 func (m *MemoryStorage) dbInstanceArn(identifier string) string {
-	return fmt.Sprintf("arn:aws:neptune:%s:%s:db:%s", defaultRegion, service.AccountID(), identifier)
+	return rdsapi.ARN(defaultRegion, rdsapi.ARNTypeInstance, identifier)
 }
 
 func generateID() string {
