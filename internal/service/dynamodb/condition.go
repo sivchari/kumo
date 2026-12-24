@@ -556,7 +556,7 @@ func nextToken(s string) (string, string) {
 	i := 0
 	for i < len(s) {
 		ch := s[i]
-		if ch == ' ' || ch == '\t' || ch == ')' {
+		if isExpressionSpace(ch) || ch == ')' {
 			break
 		}
 
@@ -818,5 +818,5 @@ func startsWithKeyword(s, keyword string) bool {
 
 	next := s[len(keyword)]
 
-	return next == ' ' || next == '\t' || next == '('
+	return isExpressionSpace(next) || next == '('
 }
