@@ -130,8 +130,8 @@ type MemoryStorage struct {
 }
 
 type tableData struct {
-	Table *Table          `json:"table"`
-	Items map[string]Item `json:"items"`
+	Table *Table  `json:"table"`
+	Items itemMap `json:"items"`
 }
 
 // NewMemoryStorage creates a new in-memory DynamoDB storage.
@@ -268,6 +268,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Imports = make(map[string]*Import)
 	}
 
+	m.rekeyLoadedItems()
 	m.failInterruptedJobs()
 
 	return nil
@@ -1214,38 +1215,6 @@ func scanSegmentMatches(key string, segment, totalSegments *int) bool {
 
 	//nolint:gosec // totalSegments is validated to be positive before this helper is called.
 	return int(h.Sum64()%uint64(*totalSegments)) == *segment
-}
-
-// serializeKey creates a string key from the primary key attributes.
-func (m *MemoryStorage) serializeKey(table *Table, item Item) string {
-	var parts []string
-
-	for _, ks := range table.KeySchema {
-		if val, ok := item[ks.AttributeName]; ok {
-			parts = append(parts, m.serializeAttributeValue(val))
-		}
-	}
-
-	return strings.Join(parts, "|")
-}
-
-// serializeAttributeValue serializes an attribute value to a string.
-//
-//nolint:gocritic // hugeParam: AttributeValue must be passed by value to avoid mutation.
-func (m *MemoryStorage) serializeAttributeValue(av AttributeValue) string {
-	if av.S != nil {
-		return "S:" + *av.S
-	}
-
-	if av.N != nil {
-		return "N:" + *av.N
-	}
-
-	if av.B != nil {
-		return "B:" + string(av.B)
-	}
-
-	return "NULL:" + uuid.New().String()
 }
 
 func validateItemKey(table *Table, item Item) error {
