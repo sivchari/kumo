@@ -444,14 +444,14 @@ func tagFilterValues(tags []Tag, name string) []string {
 	}
 
 	switch name {
-	case "tag-key":
+	case filterNameTagKey:
 		keys := make([]string, 0, len(tags))
 		for _, t := range tags {
 			keys = append(keys, t.Key)
 		}
 
 		return keys
-	case "tag-value":
+	case filterNameTagValue:
 		values := make([]string, 0, len(tags))
 		for _, t := range tags {
 			values = append(values, t.Value)
