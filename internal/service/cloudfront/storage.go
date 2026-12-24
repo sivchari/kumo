@@ -291,7 +291,8 @@ func (s *MemoryStorage) ListDistributions(_ context.Context, marker string, maxI
 		}
 	}
 
-	endIdx := min(startIdx+maxItems, len(dists))
+	// Adding an unbounded maxItems to startIdx would overflow.
+	endIdx := startIdx + min(maxItems, len(dists)-startIdx)
 
 	result := dists[startIdx:endIdx]
 
