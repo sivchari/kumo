@@ -1173,8 +1173,8 @@ func (m *MemoryStorage) scanCandidateItems(td *tableData, segment, totalSegments
 	var candidates []Item
 
 	for _, item := range td.Items {
-		key := m.serializeKey(td.Table, item)
-		if !scanSegmentMatches(key, segment, totalSegments) {
+		// Only a segmented scan needs the key, to tell the segment of the item.
+		if segment != nil && !scanSegmentMatches(m.serializeKey(td.Table, item), segment, totalSegments) {
 			continue
 		}
 
