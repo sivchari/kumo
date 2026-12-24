@@ -284,6 +284,73 @@ func TestDocDB_DeletionProtection(t *testing.T) {
 	})
 }
 
+func TestDocDB_DeleteClusterWithInstances(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-members-cluster"
+	instanceIDs := []string{"test-docdb-members-writer", "test-docdb-members-reader"}
+
+	deleteInstance := func(ctx context.Context, id string) error {
+		_, err := client.DeleteDBInstance(ctx, &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id)})
+
+		return err
+	}
+	deleteCluster := func(ctx context.Context) (*docdb.DeleteDBClusterOutput, error) {
+		return client.DeleteDBCluster(ctx, &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	}
+
+	t.Cleanup(func() {
+		for _, id := range instanceIDs {
+			_ = deleteInstance(context.Background(), id)
+		}
+
+		_, _ = deleteCluster(context.Background())
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("docdb"),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	for _, id := range instanceIDs {
+		if _, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(id),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("docdb"),
+			DBClusterIdentifier:  aws.String(clusterID),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	refusals := make(map[string]*rdsError, len(instanceIDs))
+
+	// The cluster is refused until its last instance is gone.
+	for _, id := range instanceIDs {
+		_, err := deleteCluster(ctx)
+		refusals["before_deleting_"+id] = rdsErrorOf(t, err)
+
+		if err := deleteInstance(ctx, id); err != nil {
+			t.Fatalf("failed to delete instance: %v", err)
+		}
+	}
+
+	deleted, err := deleteCluster(ctx)
+	if err != nil {
+		t.Fatalf("failed to delete cluster: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"refusals":        refusals,
+		"deleted_cluster": deleted.DBCluster.Status,
+	})
+}
+
 func TestDocDB_DescribeInstances(t *testing.T) {
 	t.Parallel()
 
