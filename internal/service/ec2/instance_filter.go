@@ -123,7 +123,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 	filterNameRootDeviceName:                 func(r *instanceRecord) []string { return []string{r.inst.RootDeviceName} },
 	filterNameRootDeviceType:                 fixedValue[*instanceRecord](rootDeviceEBS),
 	"source-dest-check":                      instanceSourceDestValues,
-	"subnet-id":                              instanceSubnetValues,
+	filterNameSubnetID:                       instanceSubnetValues,
 	"tenancy":                                func(r *instanceRecord) []string { return []string{r.inst.Tenancy} },
 	"usage-operation": func(r *instanceRecord) []string {
 		if img := lookupImage(r.inst.ImageID); img != nil && img.PlatformDetails == platformLinux {
