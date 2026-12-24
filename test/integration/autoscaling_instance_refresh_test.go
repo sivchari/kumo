@@ -119,6 +119,41 @@ func TestAutoScaling_InstanceRefresh_Success(t *testing.T) {
 	}
 }
 
+func TestAutoScaling_InstanceRefresh_SkipMatching(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-skip"
+	must := asgCheck(t)
+
+	createRefreshGroup(t, client, name, 4)
+
+	input := refreshTo(name, "2")
+	input.Preferences.SkipMatching = aws.Bool(true)
+	input.Preferences.AutoRollback = aws.Bool(true)
+
+	_, err := client.StartInstanceRefresh(ctx, input)
+	if err != nil {
+		t.Fatalf("failed to start the refresh: %v", err)
+	}
+
+	replaced := asgInstanceIDs(describeASG(t, client, name))
+
+	// Every instance already matches, so none is replaced again.
+	_, err = client.StartInstanceRefresh(ctx, input)
+	if err != nil {
+		t.Fatalf("failed to start the second refresh: %v", err)
+	}
+
+	if kept := asgInstanceIDs(describeASG(t, client, name)); !slices.Equal(kept, replaced) {
+		t.Errorf("instances = %v, want the matching %v kept", kept, replaced)
+	}
+
+	described, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name),
+	})
+	assertASGRefresh(t, "describe", must(described, err))
+}
+
 func TestAutoScaling_InstanceRefresh_Cancel(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
@@ -201,6 +236,11 @@ func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 	missing := aws.String(name + "-missing")
 
 	createRefreshGroup(t, client, name, 2)
+	newTestASG(t, client, name+"-lc", 0, 2, 1)
+
+	latest := templateGroup(name + "-latest")
+	latest.LaunchTemplate = namedTemplate(name, "$Latest")
+	createASG(t, client, latest)
 
 	start := func(mutate func(*autoscaling.StartInstanceRefreshInput)) error {
 		input := refreshTo(name, "")
@@ -226,8 +266,16 @@ func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 		asgErrorOf(t, "replaceRootVolume", start(func(in *autoscaling.StartInstanceRefreshInput) {
 			in.Strategy = types.RefreshStrategyReplaceRootVolume
 		})),
-		asgErrorOf(t, "autoRollback", prefer(func(p *types.RefreshPreferences) { p.AutoRollback = aws.Bool(true) })),
-		asgErrorOf(t, "skipMatching", prefer(func(p *types.RefreshPreferences) { p.SkipMatching = aws.Bool(true) })),
+		asgErrorOf(t, "rollbackWithoutDesiredConfiguration", prefer(func(p *types.RefreshPreferences) { p.AutoRollback = aws.Bool(true) })),
+		asgErrorOf(t, "rollbackOfLatestVersion", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.AutoScalingGroupName = latest.AutoScalingGroupName
+			in.Preferences.AutoRollback = aws.Bool(true)
+			in.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, "2")}
+		})),
+		asgErrorOf(t, "skipMatchingLaunchConfiguration", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.AutoScalingGroupName = aws.String(name + "-lc")
+			in.Preferences.SkipMatching = aws.Bool(true)
+		})),
 		asgErrorOf(t, "checkpoints", prefer(func(p *types.RefreshPreferences) { p.CheckpointPercentages = []int32{50, 100} })),
 		asgErrorOf(t, "bakeTime", prefer(func(p *types.RefreshPreferences) { p.BakeTime = aws.Int32(60) })),
 		asgErrorOf(t, "alarms", prefer(func(p *types.RefreshPreferences) {
