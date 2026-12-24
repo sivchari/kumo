@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -214,6 +215,66 @@ func TestEC2_AssociateRouteTable_Errors(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_codes", got)
+}
+
+// selected describes the route tables once for every case and returns the
+// aliases each case selects.
+func (n *routeNetwork) selected(t *testing.T, aliases map[string]string, cases map[string]map[string]string) map[string][]string {
+	t.Helper()
+
+	got := make(map[string][]string, len(cases))
+
+	for name, filters := range cases {
+		input := &ec2.DescribeRouteTablesInput{}
+		for key, value := range filters {
+			input.Filters = append(input.Filters, filter(key, value))
+		}
+
+		out, err := n.client.DescribeRouteTables(t.Context(), input)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		got[name] = []string{}
+		for _, rt := range out.RouteTables {
+			got[name] = append(got[name], aliases[aws.ToString(rt.RouteTableId)])
+		}
+
+		slices.Sort(got[name])
+	}
+
+	return got
+}
+
+func TestEC2_DescribeRouteTables_LookupFilters(t *testing.T) {
+	n := newRouteNetwork(t, "10.71.0.0/16", "10.71.1.0/24")
+	associated := n.createRouteTable(t, n.vpcID)
+	tagged := n.createRouteTable(t, n.vpcID)
+
+	if _, err := n.client.CreateTags(t.Context(), &ec2.CreateTagsInput{
+		Resources: []string{tagged},
+		Tags:      []types.Tag{{Key: aws.String("Name"), Value: aws.String("kumo-test-lookup-" + tagged)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	association, err := n.associate(t, associated, n.subnetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	aliases := map[string]string{associated: "associated", tagged: "tagged"}
+	cases := map[string]map[string]string{
+		"association ID": {"association.route-table-association-id": aws.ToString(association.AssociationId)},
+		"subnet":         {"association.subnet-id": n.subnetID},
+		"not main":       {"vpc-id": n.vpcID, "association.main": "false"},
+		"route table ID": {"vpc-id": n.vpcID, "route-table-id": tagged},
+		"tag":            {"tag:Name": "kumo-test-lookup-" + tagged},
+		"tag key":        {"vpc-id": n.vpcID, "tag-key": "Name"},
+		"no match":       {"vpc-id": n.vpcID, "association.subnet-id": "subnet-00000000000000000"},
+	}
+
+	golden.New(t).Assert(t.Name()+"_matches", n.selected(t, aliases, cases))
 }
 
 func TestEC2_DeleteRouteTable(t *testing.T) {
