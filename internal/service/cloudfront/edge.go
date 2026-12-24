@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/cloudfront/cache"
 	"github.com/sivchari/kumo/internal/vhost"
@@ -413,6 +414,7 @@ func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request,
 			entry.revalidating = false
 			entry.revalidateMu.Unlock()
 		}()
+		defer panics.Recover("cloudfront: background revalidation panicked", "distributionId", distID, "origin", target.url)
 
 		cond := cache.ConditionalHeaders(entry.Header)
 		if len(cond) == 0 {

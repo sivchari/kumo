@@ -14,6 +14,8 @@ import (
 	"hash"
 	"io"
 	"time"
+
+	"github.com/sivchari/kumo/internal/panics"
 )
 
 // Wrapping algorithms of the GetParametersForImport API reference.
@@ -625,6 +627,8 @@ func (s *MemoryStorage) armExpiryLocked(keyID, materialID string, validTo *time.
 	at := *validTo
 
 	s.expiry[expiryKey{keyID, materialID}] = time.AfterFunc(max(time.Until(at), 0), func() {
+		defer panics.Recover("kms: expiring key material panicked", "keyId", keyID, "keyMaterialId", materialID)
+
 		s.expireMaterial(keyID, materialID, at)
 	})
 }
