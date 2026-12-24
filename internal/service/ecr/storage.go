@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -268,30 +269,15 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 		images = append(images, img)
 	}
 
-	sort.Slice(images, func(i, j int) bool {
-		return images[i].PushedAt.After(images[j].PushedAt)
-	})
-
-	// Find the starting index based on nextToken (which is the image digest)
-	startIdx := 0
-
-	if nextToken != "" {
-		for i, img := range images {
-			if img.ImageDigest == nextToken {
-				startIdx = i + 1
-
-				break
-			}
-		}
-	}
+	slices.SortFunc(images, compareImages)
 
 	var imageIDs []*ImageIdentifier
 
 	var newNextToken string
 
-	for i := startIdx; i < len(images); i++ {
+	for i := imagesStartIndex(images, nextToken); i < len(images); i++ {
 		if int32(len(imageIDs)) >= maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-			newNextToken = images[i-1].ImageDigest
+			newNextToken = imagesToken(images[i-1])
 
 			break
 		}
