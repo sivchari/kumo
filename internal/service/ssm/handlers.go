@@ -3,12 +3,19 @@ package ssm
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service"
+)
+
+// The documented maximum MaxResults of each listing, also its default page size.
+const (
+	maxDescribeParametersResults = 50
+	maxParametersByPathResults   = 10
 )
 
 // PutParameter handles the PutParameter API.
@@ -125,7 +132,12 @@ func (s *Service) GetParametersByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params, nextToken, err := s.storage.GetParametersByPath(r.Context(), req.Path, req.Recursive, req.MaxResults, req.NextToken)
+	maxResults, ok := pageSize(w, req.MaxResults, maxParametersByPathResults)
+	if !ok {
+		return
+	}
+
+	params, nextToken, err := s.storage.GetParametersByPath(r.Context(), req.Path, req.Recursive, maxResults, req.NextToken)
 	if err != nil {
 		writeSSMError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 
@@ -208,7 +220,12 @@ func (s *Service) DescribeParameters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params, nextToken, err := s.storage.DescribeParameters(r.Context(), req.ParameterFilters, req.MaxResults, req.NextToken)
+	maxResults, ok := pageSize(w, req.MaxResults, maxDescribeParametersResults)
+	if !ok {
+		return
+	}
+
+	params, nextToken, err := s.storage.DescribeParameters(r.Context(), req.ParameterFilters, maxResults, req.NextToken)
 	if err != nil {
 		writeSSMError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 
@@ -225,6 +242,20 @@ func (s *Service) DescribeParameters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSONResponse(w, resp)
+}
+
+// pageSize returns the MaxResults of a listing capped at maxSize, where 0
+// selects the default. A negative value is refused and reported as false.
+func pageSize(w http.ResponseWriter, requested, maxSize int) (int, bool) {
+	if requested < 0 {
+		writeSSMError(w, ErrInvalidParameterValue, fmt.Sprintf(
+			"1 validation error detected: Value '%d' at 'maxResults' failed to satisfy constraint: "+
+				"Member must have value greater than or equal to 1", requested), http.StatusBadRequest)
+
+		return 0, false
+	}
+
+	return min(requested, maxSize), true
 }
 
 // parameterToValue converts a Parameter to ParameterValue.

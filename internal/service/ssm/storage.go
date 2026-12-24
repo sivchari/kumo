@@ -247,7 +247,7 @@ func (s *MemoryStorage) GetParametersByPath(_ context.Context, path string, recu
 	defer s.mu.RUnlock()
 
 	if maxResults == 0 {
-		maxResults = 10
+		maxResults = maxParametersByPathResults
 	}
 
 	if !strings.HasPrefix(path, "/") {
@@ -368,7 +368,7 @@ func (s *MemoryStorage) DescribeParameters(_ context.Context, filters []Paramete
 	defer s.mu.RUnlock()
 
 	if maxResults == 0 {
-		maxResults = 50
+		maxResults = maxDescribeParametersResults
 	}
 
 	params := make([]*Parameter, 0, len(s.Parameters))
