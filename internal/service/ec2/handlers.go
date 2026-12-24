@@ -917,15 +917,28 @@ func (s *Service) DeleteTags(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeTags handles the DescribeTags action.
+// DescribeTags handles the DescribeTags action. It honours Filter.N, MaxResults
+// and NextToken; DryRun is not supported.
 func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
 	}
 
-	filters := parseFiltersFromForm(r.Form)
+	page, err := parseCappedPageRequest(r.Form, minDescribeMaxResults, maxPageResults)
+	if err != nil {
+		handleError(w, err)
 
-	descriptions, err := s.storage.DescribeTags(r.Context(), filters)
+		return
+	}
+
+	descriptions, err := s.storage.DescribeTags(r.Context(), parseFiltersFromForm(r.Form))
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	descriptions, next, err := paginate(descriptions, tagDescriptionKey, page)
 	if err != nil {
 		handleError(w, err)
 
@@ -941,6 +954,7 @@ func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		TagSet:    XMLTagDescriptionSet{Items: items},
+		NextToken: next,
 	})
 }
 

@@ -11,7 +11,6 @@ import (
 	"encoding/pem"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1594,23 +1593,12 @@ func (m *MemoryStorage) DescribeTags(_ context.Context, filters map[string][]str
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	resourceIDs := filters["resource-id"]
-	keys := filters["key"]
-
 	descriptions := make([]TagDescription, 0)
 
 	for id, getTags := range m.tagSourcesLocked() {
-		if len(resourceIDs) > 0 && !containsString(resourceIDs, id) {
-			continue
-		}
-
 		resourceType := resourceTypeForID(id)
 
 		for _, t := range getTags() {
-			if len(keys) > 0 && !containsString(keys, t.Key) {
-				continue
-			}
-
 			descriptions = append(descriptions, TagDescription{
 				ResourceID:   id,
 				ResourceType: resourceType,
@@ -1620,15 +1608,11 @@ func (m *MemoryStorage) DescribeTags(_ context.Context, filters map[string][]str
 		}
 	}
 
-	sort.Slice(descriptions, func(i, j int) bool {
-		if descriptions[i].ResourceID != descriptions[j].ResourceID {
-			return descriptions[i].ResourceID < descriptions[j].ResourceID
-		}
-
-		return descriptions[i].Key < descriptions[j].Key
+	slices.SortFunc(descriptions, func(a, b TagDescription) int {
+		return strings.Compare(tagDescriptionKey(a), tagDescriptionKey(b))
 	})
 
-	return descriptions, nil
+	return tagDescriptionFilters.apply(descriptions, filters)
 }
 
 // lookupTagsLocked returns the current tags and a setter for the resource ID.

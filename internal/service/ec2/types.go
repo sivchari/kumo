@@ -1147,9 +1147,8 @@ type DeleteTagsRequest struct {
 
 // DescribeTagsRequest represents a DescribeTags request.
 type DescribeTagsRequest struct {
-	// Filters supports the standard EC2 tag filters: resource-id, resource-type,
-	// key, value, tag:<key>. Only resource-id and key are honored today; the rest
-	// are accepted but ignored.
+	// Filters are the EC2 tag filters: resource-id, resource-type, key, value,
+	// tag:<key>, tag-key and tag-value.
 	Filters map[string][]string
 }
 
@@ -1175,6 +1174,7 @@ type XMLDescribeTagsResponse struct {
 	Xmlns     string               `xml:"xmlns,attr"`
 	RequestID string               `xml:"requestId"`
 	TagSet    XMLTagDescriptionSet `xml:"tagSet"`
+	NextToken string               `xml:"nextToken,omitempty"`
 }
 
 // XMLTagDescriptionSet contains a list of tag descriptions.
