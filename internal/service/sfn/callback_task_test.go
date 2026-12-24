@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -327,6 +328,33 @@ func TestCallbackTaskHeartbeatExpiryFailsExecutionWithStatesTimeout(t *testing.T
 	if exec.Error != errorStatesTimeout {
 		t.Fatalf("execution error: got %q, want %q (cause: %s)", exec.Error, errorStatesTimeout, exec.Cause)
 	}
+}
+
+// A worker may send heartbeats whether or not the state sets HeartbeatSeconds.
+func TestSendTaskHeartbeat_WithoutHeartbeatSeconds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store, activityArn := newActivityTestStore(t)
+		started := startBubbleExecution(t, store, activityTaskDefinition(activityArn, ""))
+		token := pollActivityToken(t, store, activityArn)
+
+		if err := store.SendTaskHeartbeat(context.Background(), token); err != nil {
+			t.Fatalf("SendTaskHeartbeat: %v", err)
+		}
+
+		// The waiting state takes the heartbeat before the task is resolved.
+		synctest.Wait()
+
+		if err := store.SendTaskSuccess(context.Background(), token, `{}`); err != nil {
+			t.Fatalf("SendTaskSuccess: %v", err)
+		}
+
+		exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
+		if exec.Status != ExecutionStatusSucceeded {
+			t.Fatalf("status: got %q (%s: %s), want SUCCEEDED", exec.Status, exec.Error, exec.Cause)
+		}
+	})
 }
 
 func TestCallbackTaskHeartbeatsKeepWaitAlivePastTheInterval(t *testing.T) {
