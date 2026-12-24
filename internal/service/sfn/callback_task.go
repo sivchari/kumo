@@ -113,7 +113,10 @@ func (e *executionEngine) awaitTaskToken(ctx context.Context, name, token string
 		case result := <-pending.done:
 			return result.output, result.err
 		case <-pending.heartbeat:
-			heartbeatTimer.Reset(heartbeat)
+			// Without HeartbeatSeconds there is no deadline to extend.
+			if heartbeatTimer != nil {
+				heartbeatTimer.Reset(heartbeat)
+			}
 		case <-ctx.Done():
 			return e.timeoutOrLateResult(name, token, pending)
 		case <-heartbeatC:
