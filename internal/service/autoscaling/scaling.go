@@ -79,8 +79,16 @@ func (m *MemoryStorage) expired(r *groupRecord, inst *instance) bool {
 func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
 	current := r.count(func(i *instance) bool { return i.counted() && !i.Ahead })
 
+	// A refresh takes instances out first, so its replacements wait while
+	// those still leaving fill the margin above the max size.
+	room := r.activeRefresh() == nil || roomToReplace(r)
+
 	switch desired := r.Group.DesiredCapacity; {
-	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
+	// A replacement launched ahead takes the place of an instance that left
+	// before the refresh took it out.
+	case current < desired && countAhead(r):
+		return true
+	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0 && room:
 		m.scaleOutLocked(r, current, desired)
 
 		return true

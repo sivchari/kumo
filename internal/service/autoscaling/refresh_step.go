@@ -28,12 +28,61 @@ func (r *groupRecord) stale(inst *instance) bool {
 	return refresh != nil && refresh.Status != refreshCancelling && refresh.outdated(inst)
 }
 
-// releaseAhead counts the replacements launched ahead like any instance, so
-// that scaling in removes what is then too many.
-func releaseAhead(r *groupRecord) {
-	for _, inst := range r.Instances {
-		inst.Ahead = false
+// aheadOf reports whether the instance is a replacement launched ahead that is
+// still in the group.
+func aheadOf(inst *instance) bool {
+	return inst.Ahead && inst.counted()
+}
+
+// countAhead counts one replacement launched ahead toward the desired
+// capacity, and reports whether there was one.
+func countAhead(r *groupRecord) bool {
+	i := slices.IndexFunc(r.Instances, aheadOf)
+	if i < 0 {
+		return false
 	}
+
+	r.Instances[i].Ahead = false
+
+	return true
+}
+
+// releaseAheadLocked gives up the replacements launched ahead beyond the first
+// keep, and reports whether there was one. One that is not ready yet leaves if
+// the group holds its desired capacity without it. The others count like any
+// instance, so that scaling in removes what is then too many.
+func (m *MemoryStorage) releaseAheadLocked(r *groupRecord, refresh *instanceRefresh, keep int) bool {
+	ahead := filterInstances(r.Instances, aheadOf)
+	if len(ahead) <= keep {
+		return false
+	}
+
+	for _, inst := range ahead[keep:] {
+		held := r.count(func(i *instance) bool { return i.counted() && !i.Ahead })
+		inst.Ahead = false
+
+		switch {
+		case m.ready(r, refresh, inst) || held < r.Group.DesiredCapacity || r.suspended(processTerminate):
+		case inst.ID == "":
+			// The launch in progress reports back to nothing and is terminated.
+			m.endActivityLocked(r, inst, activityCancelled, "")
+			r.remove(inst)
+		default:
+			m.beginTerminationLocked(r, inst, m.becausef("a replacement that is not needed anymore was taken out of service"))
+		}
+	}
+
+	return true
+}
+
+// stillToReplace counts the instances a replacement launched ahead can still
+// take the place of.
+func stillToReplace(r *groupRecord, refresh *instanceRefresh) int {
+	wait := refresh.Preferences.ScaleInProtectedInstances == choiceWait
+
+	return r.count(func(i *instance) bool {
+		return i.counted() && !i.Ahead && refresh.outdated(i) && (!wait || !i.Protected)
+	})
 }
 
 // ready reports whether the instance is in service, healthy and, if it is new,
@@ -55,18 +104,28 @@ func (m *MemoryStorage) warming(r *groupRecord, refresh *instanceRefresh) int {
 	})
 }
 
+// replacements counts the replacements that are ready. Instances above the
+// capacity the refresh started with replace nothing.
+func (m *MemoryStorage) replacements(r *groupRecord, refresh *instanceRefresh) int {
+	ready := r.count(func(i *instance) bool {
+		return i.counted() && i.Generation == r.Generation && m.ready(r, refresh, i)
+	})
+
+	return max(ready-max(r.Group.DesiredCapacity-refresh.Desired, 0), 0)
+}
+
 // progressLocked returns how much of the refresh is done, in percent, and how
 // many instances it has yet to replace.
 func (m *MemoryStorage) progressLocked(r *groupRecord, refresh *instanceRefresh) (percentage, remaining int) {
 	remaining = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
 
+	// With nothing to replace there is no progress until the refresh succeeds.
 	if refresh.Total == 0 {
-		return percent, remaining
+		return 0, remaining
 	}
 
 	// An instance is done once its replacement is ready.
-	replaced := r.count(func(i *instance) bool { return i.counted() && i.Generation == r.Generation && m.ready(r, refresh, i) })
-	done := min(replaced, max(refresh.Total-remaining, 0))
+	done := min(m.replacements(r, refresh), max(refresh.Total-remaining, 0))
 
 	return done * percent / refresh.Total, remaining
 }
@@ -105,6 +164,9 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 	// Cancelling does not replace anything, so it ends even when suspended.
 	case refresh.Status == refreshCancelling:
 		return m.finishCancelLocked(r, refresh)
+	// Nor does giving up a replacement with nothing left to replace.
+	case m.releaseAheadLocked(r, refresh, stillToReplace(r, refresh)):
+		return true
 	case r.suspended(processInstanceRefresh):
 		return false
 	case refresh.Status == refreshPending:
@@ -120,10 +182,11 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 	}
 }
 
-// finishCancelLocked ends a cancelled refresh once nothing is in flight.
+// finishCancelLocked ends a cancelled refresh once nothing is in flight in the
+// group, whatever its warm pool is doing.
 func (m *MemoryStorage) finishCancelLocked(r *groupRecord, refresh *instanceRefresh) bool {
 	if slices.ContainsFunc(r.Instances, func(i *instance) bool {
-		return i.busy || i.leaving() || strings.HasPrefix(i.Phase, phasePending)
+		return !i.Warm && (i.busy || i.leaving() || strings.HasPrefix(i.Phase, phasePending))
 	}) {
 		return false
 	}
@@ -175,7 +238,7 @@ func (m *MemoryStorage) finishRefreshLocked(r *groupRecord, refresh *instanceRef
 	now := m.now()
 	refresh.Status, refresh.EndTime = status, &now
 
-	releaseAhead(r)
+	m.releaseAheadLocked(r, refresh, 0)
 }
 
 // replaceable lists the instances the refresh can replace now, the oldest
@@ -197,7 +260,7 @@ func replaceable(r *groupRecord, refresh *instanceRefresh) (ready []*instance, p
 }
 
 // terminateOutdatedLocked takes one outdated instance out of service, if enough
-// healthy ones stay and the max size leaves room for those still leaving.
+// healthy ones stay.
 func (m *MemoryStorage) terminateOutdatedLocked(r *groupRecord, refresh *instanceRefresh) bool {
 	candidates, protected := replaceable(r, refresh)
 
@@ -206,10 +269,7 @@ func (m *MemoryStorage) terminateOutdatedLocked(r *groupRecord, refresh *instanc
 		refresh.StatusReason = waitingProtected
 	}
 
-	// A replacement launched ahead takes the place of the victim; without one
-	// another launches while the victim still leaves, which takes room.
-	ahead := slices.IndexFunc(r.Instances, func(i *instance) bool { return i.Ahead && i.counted() })
-	if len(candidates) == 0 || (ahead < 0 && !roomToReplace(r)) {
+	if len(candidates) == 0 {
 		return false
 	}
 
@@ -231,10 +291,8 @@ func (m *MemoryStorage) terminateOutdatedLocked(r *groupRecord, refresh *instanc
 	}
 
 	m.beginTerminationLocked(r, victim, m.becausef("an instance was taken out of service for an instance refresh"))
-
-	if ahead >= 0 {
-		r.Instances[ahead].Ahead = false
-	}
+	// A replacement launched ahead takes the place of the victim.
+	countAhead(r)
 
 	return true
 }
@@ -242,7 +300,7 @@ func (m *MemoryStorage) terminateOutdatedLocked(r *groupRecord, refresh *instanc
 // launchAheadLocked launches a replacement before the instance it replaces
 // leaves, in the zone of that instance.
 func (m *MemoryStorage) launchAheadLocked(r *groupRecord, refresh *instanceRefresh) bool {
-	ahead := r.count(func(i *instance) bool { return i.Ahead && i.counted() })
+	ahead := r.count(aheadOf)
 	candidates, _ := replaceable(r, refresh)
 
 	_, add := replacementBounds(refresh, r.Group.DesiredCapacity)

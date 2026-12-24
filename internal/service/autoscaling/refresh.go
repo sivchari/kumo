@@ -85,6 +85,13 @@ type instanceRefresh struct {
 	Generation int
 	// Total is how many instances were to be replaced at the start.
 	Total int
+	// Desired is the desired capacity of the group at the start.
+	Desired int
+}
+
+// forgotten reports whether the refresh ended and is too old to be listed.
+func (f *instanceRefresh) forgotten(now time.Time) bool {
+	return !f.active() && now.Sub(f.StartTime) > refreshHistory
 }
 
 // active reports whether the refresh has not ended.
@@ -236,8 +243,9 @@ func (m *MemoryStorage) StartInstanceRefresh(_ context.Context, req *StartInstan
 		r.Generation++
 		refresh.Generation = r.Generation
 		refresh.Total = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
+		refresh.Desired = r.Group.DesiredCapacity
 
-		r.Refreshes = slices.DeleteFunc(r.Refreshes, func(old *instanceRefresh) bool { return m.now().Sub(old.StartTime) > refreshHistory })
+		r.Refreshes = slices.DeleteFunc(r.Refreshes, func(old *instanceRefresh) bool { return old.forgotten(m.now()) })
 		r.Refreshes = append(r.Refreshes, refresh)
 		id = refresh.InstanceRefreshID
 
@@ -304,7 +312,7 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 		id = refresh.InstanceRefreshID
 		refresh.Status = refreshCancelling
 
-		releaseAhead(r)
+		m.releaseAheadLocked(r, refresh, 0)
 
 		if !wait {
 			m.finishRefreshLocked(r, refresh, refreshCancelled)
@@ -329,6 +337,10 @@ func (m *MemoryStorage) InstanceRefreshes(_ context.Context, group string) ([]*I
 	out := make([]*InstanceRefresh, 0, len(r.Refreshes))
 
 	for _, refresh := range slices.Backward(r.Refreshes) {
+		if refresh.forgotten(m.now()) {
+			continue
+		}
+
 		view := clone(refresh.InstanceRefresh)
 		if refresh.active() {
 			view.PercentageComplete, view.InstancesToUpdate = m.progressLocked(r, refresh)

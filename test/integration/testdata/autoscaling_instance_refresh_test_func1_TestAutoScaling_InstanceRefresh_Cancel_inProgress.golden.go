@@ -12,7 +12,7 @@
       },
       "EndTime": null,
       "InstanceRefreshId": "451d16e8-fc07-4294-ad4c-764bb2a4e1d9",
-      "InstancesToUpdate": 1,
+      "InstancesToUpdate": 0,
       "PercentageComplete": 50,
       "Preferences": {
         "AlarmSpecification": null,
