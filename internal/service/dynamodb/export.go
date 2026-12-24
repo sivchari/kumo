@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/panics"
 )
 
 const (
@@ -130,17 +132,30 @@ func (m *MemoryStorage) ExportTableToPointInTime(ctx context.Context, req *Expor
 
 	m.jobs.Add(1)
 
-	go func() {
-		defer m.jobs.Done()
-
-		outcome := job.run(context.WithoutCancel(ctx))
-
-		m.finishExport(export.ARN, &outcome)
-	}()
+	go m.runExportJob(context.WithoutCancel(ctx), export.ARN, job)
 
 	desc := export.description()
 
 	return &desc, nil
+}
+
+// runExportJob runs job and records its outcome on the export arn names. A job
+// that panics fails the export.
+func (m *MemoryStorage) runExportJob(ctx context.Context, arn string, job *exportJob) {
+	defer m.jobs.Done()
+	defer panics.Recover("dynamodb: recording an export panicked", "exportArn", arn)
+
+	var outcome exportOutcome
+
+	if err := panics.Run(func() { outcome = job.run(ctx) }, "dynamodb: export panicked", "exportArn", arn); err != nil {
+		outcome = exportOutcome{
+			endTime:        time.Now().Truncate(time.Millisecond),
+			failureCode:    failureCodeInternalServerError,
+			failureMessage: err.Error(),
+		}
+	}
+
+	m.finishExport(arn, &outcome)
 }
 
 // newExport makes the IN_PROGRESS record of an export of table.

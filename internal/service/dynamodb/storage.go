@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 	"github.com/sivchari/kumo/internal/streams"
@@ -183,9 +184,17 @@ func (m *MemoryStorage) ttlReaper() {
 		case <-m.stopTTL:
 			return
 		case <-ticker.C:
-			m.deleteExpiredItems()
+			m.reapExpiredItems()
 		}
 	}
+}
+
+// reapExpiredItems runs one round of the TTL reaper. A round that panics is
+// logged, and the reaper goes on with the next one.
+func (m *MemoryStorage) reapExpiredItems() {
+	defer panics.Recover("dynamodb: TTL reaper panicked")
+
+	m.deleteExpiredItems()
 }
 
 // deleteExpiredItems removes items whose TTL attribute is before the current time.
