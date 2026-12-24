@@ -244,18 +244,22 @@ type xmlTagMember struct {
 	Value string `xml:"Value"`
 }
 
-// xmlTagResourceResponse is the empty envelope returned for TagResource.
+// xmlTagResourceResponse is the empty envelope returned for TagResource. SDKs
+// require the result element though it has no members.
 type xmlTagResourceResponse struct {
-	XMLName          xml.Name            `xml:"TagResourceResponse"`
-	Xmlns            string              `xml:"xmlns,attr"`
-	ResponseMetadata xmlResponseMetadata `xml:"ResponseMetadata"`
+	XMLName           xml.Name            `xml:"TagResourceResponse"`
+	Xmlns             string              `xml:"xmlns,attr"`
+	TagResourceResult struct{}            `xml:"TagResourceResult"`
+	ResponseMetadata  xmlResponseMetadata `xml:"ResponseMetadata"`
 }
 
-// xmlUntagResourceResponse is the empty envelope returned for UntagResource.
+// xmlUntagResourceResponse is the empty envelope returned for UntagResource,
+// with the result element SDKs require.
 type xmlUntagResourceResponse struct {
-	XMLName          xml.Name            `xml:"UntagResourceResponse"`
-	Xmlns            string              `xml:"xmlns,attr"`
-	ResponseMetadata xmlResponseMetadata `xml:"ResponseMetadata"`
+	XMLName             xml.Name            `xml:"UntagResourceResponse"`
+	Xmlns               string              `xml:"xmlns,attr"`
+	UntagResourceResult struct{}            `xml:"UntagResourceResult"`
+	ResponseMetadata    xmlResponseMetadata `xml:"ResponseMetadata"`
 }
 
 // metricAlarmsToXML converts the internal MetricAlarm slice to the XML
