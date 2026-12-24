@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -142,12 +143,22 @@ func (s *Service) launchRotationLocked(run *RotationRun) {
 	go func() {
 		defer s.wg.Done()
 		defer s.finishJob(run.SecretARN, job)
+		defer panics.Recover("secretsmanager: recording a failed rotation panicked", "secret", run.SecretARN)
 
 		// A cancelled run was interrupted rather than failed: it stays due.
-		if !s.runRotation(ctx, run, invoker) && run.Scheduled && ctx.Err() == nil {
+		if !s.rotate(ctx, run, invoker) && run.Scheduled && ctx.Err() == nil {
 			s.storage.FailScheduledRotation(context.WithoutCancel(ctx), run.SecretARN)
 		}
 	}()
+}
+
+// rotate runs the rotation and reports whether it succeeded. One that panics
+// has failed: a scheduled one is put off like any other failure, instead of
+// staying due and being started again at once.
+func (s *Service) rotate(ctx context.Context, run *RotationRun, invoker LambdaInvoker) (succeeded bool) {
+	defer panics.Recover("secretsmanager: rotation panicked", "secret", run.SecretARN, "function", run.LambdaARN)
+
+	return s.runRotation(ctx, run, invoker)
 }
 
 // finishJob releases a rotation's resources and forgets it unless a newer
