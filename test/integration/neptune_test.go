@@ -124,6 +124,22 @@ func TestNeptune_CreateAndDeleteDBInstance(t *testing.T) {
 	g.Assert(t.Name()+"_describe", descResult)
 }
 
+func TestNeptune_DescribeGlobalClusters(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	out, err := client.DescribeGlobalClusters(ctx, &neptune.DescribeGlobalClustersInput{})
+	if err != nil {
+		t.Fatalf("failed to describe global clusters: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+
+	_, missingErr := client.DescribeGlobalClusters(ctx, &neptune.DescribeGlobalClustersInput{GlobalClusterIdentifier: aws.String("test-neptune-global-missing")})
+
+	golden.New(t).Assert(t.Name()+"_missing", rdsErrorOf(t, missingErr))
+}
+
 func TestNeptune_ModifyDBCluster(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()

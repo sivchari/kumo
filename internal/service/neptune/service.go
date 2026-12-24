@@ -66,6 +66,7 @@ func (s *Service) Actions() []string {
 		"DescribeDBInstances",
 		"ModifyDBCluster",
 		"ModifyDBInstance",
+		"DescribeGlobalClusters",
 		"ListTagsForResource",
 		"AddTagsToResource",
 		"RemoveTagsFromResource",
