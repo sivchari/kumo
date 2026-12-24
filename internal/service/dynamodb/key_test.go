@@ -159,7 +159,7 @@ func writeSnapshotOfItems(t *testing.T, hashType string, items map[string]Item) 
 
 	data, err := json.Marshal(&MemoryStorage{
 		Tables:  map[string]*tableData{testKeyTable: {Table: table, Items: items}},
-		Backups: map[string]*Backup{"backup": {ARN: "backup", Source: table, Items: items}},
+		Backups: map[string]*Backup{"backup": {ARN: "backup", Name: "nightly", Source: table, Items: items}},
 	})
 	if err != nil {
 		t.Fatalf("Marshal() error = %v", err)
@@ -346,7 +346,7 @@ func TestRekeyItems_PrefersCanonicalNumberSpelling(t *testing.T) {
 				return Item{testKeyHash: tt.hash, testKeyRange: tt.sort, testKeyMarker: str(marker)}
 			}
 
-			got := s.rekeyItems(table, itemMap{tt.spelling: item("other"), tt.canonical: item("canonical")})
+			got, _ := s.rekeyItems(table, itemMap{tt.spelling: item("other"), tt.canonical: item("canonical")})
 			if len(got) != 1 {
 				t.Fatalf("kept %d items, want 1", len(got))
 			}
