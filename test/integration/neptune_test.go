@@ -518,6 +518,54 @@ func TestNeptune_InstanceNotFound(t *testing.T) {
 	}
 }
 
+func TestNeptune_ClusterPort(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-port-cluster"
+	instanceID := "test-neptune-port-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("neptune"),
+		Port:                aws.Int32(9000),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	created, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	if _, err := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Port:                aws.Int32(9001),
+	}); err != nil {
+		t.Fatalf("failed to modify cluster: %v", err)
+	}
+
+	described, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]*int32{
+		"created":  created.DBInstance.Endpoint.Port,
+		"modified": described.DBInstances[0].Endpoint.Port,
+	})
+}
+
 func TestNeptune_EmptyNames(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()

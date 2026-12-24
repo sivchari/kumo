@@ -25,7 +25,7 @@
       "Endpoint": {
         "Address": "test-neptune-modify-cluster-instance.c01c6ac7.us-east-1.neptune.amazonaws.com",
         "HostedZoneId": null,
-        "Port": 8182
+        "Port": 8183
       },
       "Engine": "neptune",
       "EngineVersion": "1.3.2.0",

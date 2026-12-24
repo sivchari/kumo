@@ -680,6 +680,56 @@ func TestDocDB_ResourceTagErrors(t *testing.T) {
 	})
 }
 
+func TestDocDB_ClusterPort(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-port-cluster"
+	instanceID := "test-docdb-port-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("docdb"),
+		Port:                aws.Int32(9000),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	created, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("docdb"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	if _, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Port:                aws.Int32(9001),
+	}); err != nil {
+		t.Fatalf("failed to modify cluster: %v", err)
+	}
+
+	described, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]*int32{
+		"created":  created.DBInstance.Endpoint.Port,
+		"modified": described.DBInstances[0].Endpoint.Port,
+	})
+}
+
 func TestDocDB_EmptyNames(t *testing.T) {
 	t.Parallel()
 
