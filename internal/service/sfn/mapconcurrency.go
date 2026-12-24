@@ -46,15 +46,21 @@ func runMapUnits(ctx context.Context, e *executionEngine, processor *stateMachin
 		r.sem = make(chan struct{}, maxConcurrency)
 	}
 
-	var wg sync.WaitGroup
+	var (
+		wg     sync.WaitGroup
+		panics panicRelay
+	)
 
 	for i := range units {
 		wg.Go(func() {
+			defer panics.capture(r.cancel)
+
 			r.runOne(ctx, i)
 		})
 	}
 
 	wg.Wait()
+	panics.repanic()
 
 	if !r.tolerant && r.firstErr != nil {
 		return nil, r.firstErr

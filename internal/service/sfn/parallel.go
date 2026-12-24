@@ -57,10 +57,13 @@ func runBranches(ctx context.Context, e *executionEngine, branches []stateMachin
 		wg       sync.WaitGroup
 		once     sync.Once
 		firstErr error
+		panics   panicRelay
 	)
 
 	for i := range branches {
 		wg.Go(func() {
+			defer panics.capture(cancel)
+
 			out, err := e.execute(ctx, &branches[i], input)
 			if err != nil {
 				once.Do(func() {
@@ -77,6 +80,7 @@ func runBranches(ctx context.Context, e *executionEngine, branches []stateMachin
 	}
 
 	wg.Wait()
+	panics.repanic()
 
 	if firstErr != nil {
 		return nil, firstErr

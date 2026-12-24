@@ -89,7 +89,12 @@ func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string,
 
 	mapRunArn := e.startMapRunIfDistributed(ctx, name, processor, maxConcurrency, tolerance)
 
+	returned := false
+	defer e.failAbandonedMapRun(&returned, mapRunArn, units, totalItems)
+
 	results, err := runMapUnits(itemCtx, e, processor, units, maxConcurrency, tolerance.enabled(), cancel)
+	returned = true
+
 	if err != nil {
 		e.finishMapRunIfDistributed(mapRunArn, mapRunStatusFailed, units, nil, totalItems)
 

@@ -425,6 +425,8 @@ const executionTimeoutCap = 5 * time.Minute
 // by min(definition TimeoutSeconds, executionTimeoutCap). depth is the
 // states:startExecution nesting depth (0 for a top-level execution).
 func (s *MemoryStorage) runExecution(ed *ExecutionData, definition, input string, lastEventID int64, depth int) {
+	defer s.recoverExecution(ed, lastEventID)
+
 	def, err := parseDefinition(definition)
 	if err != nil {
 		s.failExecution(ed, lastEventID, errorStatesRuntime, fmt.Sprintf("Failed to parse definition: %v", err))
