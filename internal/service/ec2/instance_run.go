@@ -216,16 +216,30 @@ func (m *MemoryStorage) resolveLaunchTargetLocked(req *RunInstancesRequest, plan
 	return nil
 }
 
+// GroupNameWithSubnet is the error of a launch into a subnet that gives
+// security groups by name: AWS takes only their IDs there.
+func GroupNameWithSubnet() *Error {
+	return &Error{
+		Code:    errCodeInvalidParameterCombination,
+		Message: "The parameter groupName cannot be used with the parameter subnet",
+	}
+}
+
 // launchGroupsLocked resolves the security groups of the new instances. In a
-// subnet they must belong to its VPC, and a request that names none gets the
-// VPC default group. Outside a subnet the groups are named or identified, as
-// before kumo tracked the VPC of an instance. The caller must hold the lock.
+// subnet they are given by ID and must belong to its VPC, and a request that
+// gives none gets the VPC default group. Outside a subnet the groups are named
+// or identified, as before kumo tracked the VPC of an instance. The caller must
+// hold the lock.
 func (m *MemoryStorage) launchGroupsLocked(req *RunInstancesRequest, subnet *Subnet) ([]GroupIdentifier, error) {
-	if subnet != nil {
-		return m.networkInterfaceGroupsLocked(subnet, req.SecurityGroupIDs)
+	if subnet == nil {
+		return m.resolveSecurityGroups(req.SecurityGroupIDs, req.SecurityGroups), nil
 	}
 
-	return m.resolveSecurityGroups(req.SecurityGroupIDs, req.SecurityGroups), nil
+	if len(req.SecurityGroups) > 0 {
+		return nil, GroupNameWithSubnet()
+	}
+
+	return m.networkInterfaceGroupsLocked(subnet, req.SecurityGroupIDs)
 }
 
 // launchAddressLocked picks the private IPv4 address of a new instance: in the
