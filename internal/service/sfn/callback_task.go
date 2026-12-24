@@ -46,17 +46,16 @@ func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, 
 	}
 
 	token, pending := e.tokens.register()
+	// Closes the token on every way out, a panic included; it is a no-op for a
+	// token that was resolved.
+	defer e.tokens.release(token)
 
 	params, err := resolveParametersWithContext(state.Parameters, input, taskTokenContext(token))
 	if err != nil {
-		e.tokens.release(token)
-
 		return "", fmt.Errorf("resolve parameters: %w", err)
 	}
 
 	if err := e.fireCallbackIntegration(ctx, baseResource, params); err != nil {
-		e.tokens.release(token)
-
 		return "", err
 	}
 

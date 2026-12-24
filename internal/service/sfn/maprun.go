@@ -82,6 +82,15 @@ func (e *executionEngine) finishMapRunIfDistributed(mapRunArn, status string, un
 	e.mapRuns.finishMapRun(mapRunArn, status, &itemCounts, &executionCounts)
 }
 
+// failAbandonedMapRun finishes the Map Run as FAILED when the units did not
+// return. It is deferred around running them, since a panic unwinds past the
+// other calls that finish a Map Run.
+func (e *executionEngine) failAbandonedMapRun(returned *bool, mapRunArn string, units []mapUnit, totalItems int) {
+	if !*returned {
+		e.finishMapRunIfDistributed(mapRunArn, mapRunStatusFailed, units, nil, totalItems)
+	}
+}
+
 // mapRunCountsFromResults derives itemCounts (weighted by itemCount, since
 // ItemBatcher can group items per unit) and executionCounts (one per unit).
 // Pending/Running/Aborted/TimedOut/ResultsWritten/FailuresNotRedrivable/
