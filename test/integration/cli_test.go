@@ -560,6 +560,24 @@ func TestCLI_EC2_RouteTable(t *testing.T) {
 	}
 }
 
+func TestCLI_EC2_Route(t *testing.T) {
+	n := newRouteNetwork(t, "10.79.0.0/16", "10.79.1.0/24")
+	table := n.createRouteTable(t, n.vpcID)
+	destination := "192.0.2.0/24"
+	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+
+	runCLI(t, "ec2", "create-route", "--route-table-id", table,
+		"--destination-cidr-block", destination, "--network-interface-id", "eni-0123456789abcdef0")
+
+	g.Assert(t.Name()+"_replace", runCLI(t, "ec2", "replace-route", "--route-table-id", table,
+		"--destination-cidr-block", destination, "--transit-gateway-id", "tgw-0123456789abcdef0"))
+	g.Assert(t.Name()+"_replaced", n.describeRouteTable(t, table).Routes)
+
+	g.Assert(t.Name()+"_delete", runCLI(t, "ec2", "delete-route", "--route-table-id", table,
+		"--destination-cidr-block", destination))
+	g.Assert(t.Name()+"_deleted", n.describeRouteTable(t, table).Routes)
+}
+
 func TestCLI_EC2_DescribeSecurityGroupRules(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
