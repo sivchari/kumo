@@ -46,6 +46,31 @@ func TestEC2_MainRouteTable(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_disassociate", asEC2APIError(t, err).Code)
 }
 
+// The main route table is associated with its VPC without a subnet, and holds
+// the local route to the VPC's CIDR block.
+func TestEC2_DescribeRouteTables_MainRouteTableFilters(t *testing.T) {
+	n := newRouteNetwork(t, "10.75.0.0/16", "10.75.1.0/24")
+	custom := n.createRouteTable(t, n.vpcID)
+	main := n.mainRouteTable(t, n.vpcID)
+	mainID := aws.ToString(main.RouteTableId)
+
+	aliases := map[string]string{mainID: "main", custom: "custom"}
+	cases := map[string]map[string]string{
+		"main":                   {"vpc-id": n.vpcID, "association.main": "true"},
+		"association ID":         {"association.route-table-association-id": aws.ToString(main.Associations[0].RouteTableAssociationId)},
+		"association table":      {"association.route-table-id": mainID},
+		"any subnet":             {"vpc-id": n.vpcID, "association.subnet-id": "*"},
+		"VPC CIDR block":         {"vpc-id": n.vpcID, "route.destination-cidr-block": "10.75.0.0/16"},
+		"main and VPC CIDR":      {"vpc-id": n.vpcID, "association.main": "true", "route.destination-cidr-block": "10.75.0.0/16"},
+		"other CIDR block":       {"vpc-id": n.vpcID, "route.destination-cidr-block": "10.99.0.0/16"},
+		"local gateway":          {"vpc-id": n.vpcID, "route.gateway-id": "local"},
+		"created with a table":   {"vpc-id": n.vpcID, "route.origin": "CreateRouteTable"},
+		"created by CreateRoute": {"vpc-id": n.vpcID, "route.origin": "CreateRoute"},
+	}
+
+	golden.New(t).Assert(t.Name()+"_matches", n.selected(t, aliases, cases))
+}
+
 func TestEC2_ReplaceMainRouteTable(t *testing.T) {
 	n := newRouteNetwork(t, "10.73.0.0/16", "10.73.1.0/24")
 	ctx := t.Context()
