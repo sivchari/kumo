@@ -965,6 +965,45 @@ func TestRefresh_MergedPercentages(t *testing.T) {
 	}
 }
 
+// What launches after a cancelled rollback is not one of the instances the
+// rollback had yet to replace.
+func TestRefresh_CancelledRollback(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	p := preferences(75, 0)
+	rollback := true
+	p.AutoRollback = &rollback
+	f.start(p)
+
+	f.versions.failing = "2"
+	f.pass(testWarmup * time.Second)
+	f.pass(refreshTimeout)
+
+	if got := f.latest().Status; got != refreshRollbackInProgress {
+		t.Fatalf("status = %s, want %s", got, refreshRollbackInProgress)
+	}
+
+	f.putHook(transitionTerminating, resultContinue)
+	old := f.instanceIn(phaseInService, "1")
+
+	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.storage.TerminateInstance(t.Context(), old, false); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+	f.pass(minHeartbeatTimeout * time.Second)
+
+	got := f.latest()
+	if got.Status != refreshCancelled || got.InstancesToUpdate != 1 {
+		t.Errorf("refresh = %s with %d to update, want %s with the deployed one", got.Status, got.InstancesToUpdate, refreshCancelled)
+	}
+}
+
 // What launches after a cancel, from the configuration of the group, is not
 // counted as replaced.
 func TestRefresh_CancelledLaunchesReplaceNothing(t *testing.T) {
