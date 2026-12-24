@@ -832,14 +832,23 @@ func (s *Service) CreateNatGateway(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeNatGateways handles the DescribeNatGateways action.
+// DescribeNatGateways handles the DescribeNatGateways action. It honours
+// NatGatewayId.N, Filter.N, MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeNatGateways(w http.ResponseWriter, r *http.Request) {
 	var req DescribeNatGatewaysRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	natgws, err := s.storage.DescribeNatGateways(r.Context(), req.NatGatewayIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	natgws, next, err := describePage(natGatewayFilters, natgws,
+		func(g *NatGateway) string { return g.NatGatewayID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -855,6 +864,7 @@ func (s *Service) DescribeNatGateways(w http.ResponseWriter, r *http.Request) {
 		Xmlns:         ec2XMLNS,
 		RequestID:     uuid.New().String(),
 		NatGatewaySet: XMLNatGatewaySet{Items: xmlNatgws},
+		NextToken:     next,
 	})
 }
 
