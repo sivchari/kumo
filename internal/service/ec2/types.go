@@ -540,6 +540,7 @@ type XMLDescribeSecurityGroupsResponse struct {
 	Xmlns             string               `xml:"xmlns,attr"`
 	RequestID         string               `xml:"requestId"`
 	SecurityGroupInfo XMLSecurityGroupInfo `xml:"securityGroupInfo"`
+	NextToken         string               `xml:"nextToken,omitempty"`
 }
 
 // XMLSecurityGroupInfo wraps the per-SG <item> list.

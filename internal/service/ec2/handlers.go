@@ -1747,9 +1747,9 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 	}
 }
 
-// DescribeSecurityGroups handles the DescribeSecurityGroups action.
-// Honoured: GroupId.N, GroupName.N and the group-id, group-name and vpc-id
-// filters. Without any, every SG in storage is returned. GroupName.N names a
+// DescribeSecurityGroups handles the DescribeSecurityGroups action. It honours
+// GroupId.N, GroupName.N, Filter.N, MaxResults and NextToken; DryRun is not
+// supported. Without any, every SG in storage is returned. GroupName.N names a
 // group of the default VPC only; the group-name filter matches in every VPC.
 func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
@@ -1766,7 +1766,20 @@ func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	sgs = filterSecurityGroups(sgs, parseFiltersFromForm(r.Form))
+	referenced, err := s.referencedGroupNames(r.Context(), parseFiltersFromForm(r.Form))
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	sgs, next, err := describePage(securityGroupFilters(referenced), sgs,
+		func(sg *SecurityGroup) string { return sg.GroupID }, r.Form, maxPageResults)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
 
 	items := make([]XMLSecurityGroup, 0, len(sgs))
 	for _, sg := range sgs {
@@ -1777,6 +1790,7 @@ func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request)
 		Xmlns:             ec2XMLNS,
 		RequestID:         uuid.New().String(),
 		SecurityGroupInfo: XMLSecurityGroupInfo{Items: items},
+		NextToken:         next,
 	})
 }
 

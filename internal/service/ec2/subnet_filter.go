@@ -28,7 +28,7 @@ func subnetFilters(region string) filterTable[*Subnet] {
 			"availabilityZoneId":       zoneID,
 			"cidr-block":               cidr,
 			"cidrBlock":                cidr,
-			"cidr":                     cidr,
+			filterNameCIDR:             cidr,
 			"default-for-az":           never,
 			"defaultForAz":             never,
 			"available-ip-address-count": func(s *Subnet) []string {

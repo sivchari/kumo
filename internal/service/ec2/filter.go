@@ -17,6 +17,7 @@ const (
 
 	filterNameVPCID       = "vpc-id"
 	filterNameSubnetID    = "subnet-id"
+	filterNameCIDR        = "cidr"
 	filterNameGroupName   = "group-name"
 	filterNameDescription = "description"
 	filterNameOwnerID     = "owner-id"

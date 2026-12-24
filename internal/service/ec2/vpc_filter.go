@@ -7,7 +7,7 @@ const cidrBlockAssociated = "associated"
 // block, no IPv6 block and no DHCP options.
 var vpcFilters = filterTable[*Vpc]{
 	held: map[string]func(*Vpc) []string{
-		"cidr": vpcCIDRValues,
+		filterNameCIDR: vpcCIDRValues,
 		// The reference documents these two for DescribeSubnets only; a VPC
 		// takes them as well so that no lookup by them is refused.
 		"cidr-block":                        vpcCIDRValues,
