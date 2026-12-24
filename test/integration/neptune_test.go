@@ -151,6 +151,10 @@ func TestNeptune_ModifyDBCluster(t *testing.T) {
 
 	t.Cleanup(func() {
 		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.ModifyDBCluster(context.Background(), &neptune.ModifyDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			DeletionProtection:  aws.Bool(false),
+		})
 		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
 	})
 
@@ -224,6 +228,77 @@ func TestNeptune_ModifyDBCluster(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("Address", "InstanceCreateTime", "ResultMetadata")).Assert(t.Name()+"_instance", instances)
+}
+
+func TestNeptune_DeletionProtection(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-protected-cluster"
+	instanceID := "test-neptune-protected-instance"
+
+	protect := func(ctx context.Context, protected bool) error {
+		_, err := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			DeletionProtection:  aws.Bool(protected),
+		})
+
+		return err
+	}
+	deleteCluster := func(ctx context.Context) (*neptune.DeleteDBClusterOutput, error) {
+		return client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_ = protect(context.Background(), false)
+		_, _ = deleteCluster(context.Background())
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("neptune"),
+		DeletionProtection:  aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	if _, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	}); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	_, clusterErr := deleteCluster(ctx)
+
+	cluster, err := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	// Protection is for the cluster: its instances can still be deleted.
+	if _, err := client.DeleteDBInstance(ctx, &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)}); err != nil {
+		t.Fatalf("failed to delete instance: %v", err)
+	}
+
+	if err := protect(ctx, false); err != nil {
+		t.Fatalf("failed to turn protection off: %v", err)
+	}
+
+	deleted, err := deleteCluster(ctx)
+	if err != nil {
+		t.Fatalf("failed to delete cluster: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster_error":     rdsErrorOf(t, clusterErr),
+		"cluster_protected": cluster.DBClusters[0].DeletionProtection,
+		"cluster_status":    cluster.DBClusters[0].Status,
+		"deleted_cluster":   deleted.DBCluster.Status,
+	})
 }
 
 func TestNeptune_ModifyDBInstance(t *testing.T) {

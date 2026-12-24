@@ -216,6 +216,13 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 		}
 	}
 
+	if cluster.DeletionProtection != nil && *cluster.DeletionProtection {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected Cluster, please disable deletion protection and try again.",
+		}
+	}
+
 	cluster.Status = DBClusterStatusDeleting
 
 	delete(m.Clusters, identifier)
