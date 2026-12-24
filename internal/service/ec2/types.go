@@ -1100,6 +1100,7 @@ type XMLDescribeRouteTablesResponse struct {
 	Xmlns         string           `xml:"xmlns,attr"`
 	RequestID     string           `xml:"requestId"`
 	RouteTableSet XMLRouteTableSet `xml:"routeTableSet"`
+	NextToken     string           `xml:"nextToken,omitempty"`
 }
 
 // XMLRouteTableSet contains a list of route tables.

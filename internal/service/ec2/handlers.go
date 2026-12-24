@@ -756,14 +756,23 @@ func (s *Service) AssociateRouteTable(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeRouteTables handles the DescribeRouteTables action.
+// DescribeRouteTables handles the DescribeRouteTables action. It honours
+// RouteTableId.N, Filter.N, MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 	var req DescribeRouteTablesRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	rts, err := s.storage.DescribeRouteTables(r.Context(), req.RouteTableIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	rts, next, err := describePage(routeTableFilters, rts,
+		func(rt *RouteTable) string { return rt.RouteTableID }, r.Form, maxRouteTablesMaxResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -779,6 +788,7 @@ func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 		Xmlns:         ec2XMLNS,
 		RequestID:     uuid.New().String(),
 		RouteTableSet: XMLRouteTableSet{Items: xmlRts},
+		NextToken:     next,
 	})
 }
 
