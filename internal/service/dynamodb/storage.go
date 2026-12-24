@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log/slog"
 	"math/big"
 	"os"
 	"slices"
@@ -164,7 +165,10 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	}
 
 	if s.dataDir != "" {
-		_ = storage.Load(s.dataDir, snapshotName, s)
+		if err := storage.Load(s.dataDir, snapshotName, s); err != nil {
+			s.abandonSnapshot(err)
+		}
+
 		// Before anything can save over the snapshot.
 		s.reportDroppedItems()
 	}
@@ -172,6 +176,24 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	go s.ttlReaper()
 
 	return s
+}
+
+// abandonSnapshot starts empty after a snapshot failed to load, and turns
+// saving off so that the file is left as it is for repair.
+//
+// What was read before the failure is discarded, so that no partial state is
+// served as if it were the saved one.
+func (m *MemoryStorage) abandonSnapshot(err error) {
+	slog.Error("dynamodb: starting empty and saving nothing, because the saved state does not load;"+
+		" repair or remove the file and restart",
+		"dir", m.dataDir, "error", err)
+
+	m.Tables = make(map[string]*tableData)
+	m.Tags = make(map[string][]Tag)
+	m.Backups = make(map[string]*Backup)
+	m.Exports = make(map[string]*Export)
+	m.Imports = make(map[string]*Import)
+	m.dataDir = ""
 }
 
 // ttlReaper periodically scans tables with TTL enabled and deletes expired items.
