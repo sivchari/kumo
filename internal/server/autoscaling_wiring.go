@@ -259,6 +259,7 @@ func runInstancesRequest(lc *autoscaling.LaunchConfiguration, at autoscaling.Pla
 		Launch: ec2.LaunchSettings{
 			UserData:              lc.UserData,
 			EbsOptimized:          lc.EBSOptimized,
+			Spot:                  lc.SpotPrice != "",
 			Monitoring:            lc.InstanceMonitoring == nil || lc.InstanceMonitoring.Enabled == nil || *lc.InstanceMonitoring.Enabled,
 			Tenancy:               lc.PlacementTenancy,
 			IamInstanceProfileARN: instanceProfileARNOf(lc.IAMInstanceProfile),
