@@ -339,6 +339,78 @@ func TestEC2_CreateRoute_Targets(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_two_targets", asEC2APIError(t, err).Code)
 }
 
+func TestEC2_CreateRoute_Refused(t *testing.T) {
+	n := newRouteNetwork(t, "10.77.0.0/16", "10.77.1.0/24")
+	table := n.createRouteTable(t, n.vpcID)
+	gateway := aws.String(n.internetGateway(t))
+	everywhere, vpcCIDR, other := aws.String("0.0.0.0/0"), aws.String("10.77.0.0/16"), aws.String("192.0.2.0/24")
+	local := aws.String("local")
+
+	if _, err := n.client.CreateRoute(t.Context(), &ec2.CreateRouteInput{
+		RouteTableId: aws.String(table), DestinationCidrBlock: everywhere, GatewayId: gateway,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := map[string]ec2.CreateRouteInput{
+		"no target":     {DestinationCidrBlock: other},
+		"two targets":   {DestinationCidrBlock: other, GatewayId: gateway, InstanceId: aws.String("i-0123456789abcdef0")},
+		"local gateway": {DestinationCidrBlock: other, GatewayId: local},
+		// Terraform expects this error, not RouteAlreadyExists, to tell that
+		// the local route cannot be created.
+		"local gateway to the VPC": {DestinationCidrBlock: vpcCIDR, GatewayId: local},
+		"destination taken":        {DestinationCidrBlock: everywhere, GatewayId: gateway},
+		"destination is the VPC":   {DestinationCidrBlock: vpcCIDR, GatewayId: gateway},
+	}
+
+	got := make(map[string]ec2APIError, len(cases))
+
+	for name, input := range cases {
+		input.RouteTableId = aws.String(table)
+		_, err := n.client.CreateRoute(t.Context(), &input)
+		got[name] = asEC2APIError(t, err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_errors", got)
+}
+
+// The local route can be given another target and be restored, while no other
+// route can have the local target.
+func TestEC2_ReplaceRoute_LocalGateway(t *testing.T) {
+	n := newRouteNetwork(t, "10.78.0.0/16", "10.78.1.0/24")
+	table := n.createRouteTable(t, n.vpcID)
+	ctx := t.Context()
+
+	if _, err := n.client.CreateRoute(ctx, &ec2.CreateRouteInput{
+		RouteTableId: aws.String(table), DestinationCidrBlock: aws.String("0.0.0.0/0"),
+		GatewayId: aws.String(n.internetGateway(t)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := n.client.ReplaceRoute(ctx, &ec2.ReplaceRouteInput{
+		RouteTableId: aws.String(table), DestinationCidrBlock: aws.String("0.0.0.0/0"), GatewayId: aws.String("local"),
+	})
+	golden.New(t).Assert(t.Name()+"_error", asEC2APIError(t, err))
+
+	local := &ec2.ReplaceRouteInput{
+		RouteTableId: aws.String(table), DestinationCidrBlock: aws.String("10.78.0.0/16"),
+		NetworkInterfaceId: aws.String("eni-0123456789abcdef0"),
+	}
+	if _, err := n.client.ReplaceRoute(ctx, local); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_replaced", n.describeRouteTable(t, table).Routes[0])
+
+	local.NetworkInterfaceId, local.GatewayId = nil, aws.String("local")
+	if _, err := n.client.ReplaceRoute(ctx, local); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_restored", n.describeRouteTable(t, table).Routes[0])
+}
+
 func TestEC2_DeleteRouteTable(t *testing.T) {
 	n := newRouteNetwork(t, "10.63.0.0/16", "10.63.1.0/24")
 	ctx := t.Context()

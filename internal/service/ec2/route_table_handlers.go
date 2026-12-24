@@ -57,6 +57,19 @@ func (s *Service) routeTableHandlers() map[string]func(http.ResponseWriter, *htt
 	}
 }
 
+// requireOneRouteTarget writes the error of a request that does not name
+// exactly one route target, and returns false for it.
+func requireOneRouteTarget(w http.ResponseWriter, targets int) bool {
+	if targets == 1 {
+		return true
+	}
+
+	writeError(w, errCodeInvalidParameterCombination,
+		"The request must contain exactly one route target", http.StatusBadRequest)
+
+	return false
+}
+
 // writeRouteTableReturn writes the success response of the action.
 func writeRouteTableReturn(w http.ResponseWriter, action string) {
 	writeEC2XMLResponse(w, XMLRouteTableReturnResponse{
@@ -135,10 +148,7 @@ func (s *Service) ReplaceRoute(w http.ResponseWriter, r *http.Request) {
 		targets++
 	}
 
-	if targets != 1 {
-		writeError(w, errCodeInvalidParameterCombination,
-			"The request must contain exactly one route target", http.StatusBadRequest)
-
+	if !requireOneRouteTarget(w, targets) {
 		return
 	}
 

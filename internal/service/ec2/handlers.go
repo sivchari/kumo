@@ -742,6 +742,10 @@ func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !requireOneRouteTarget(w, req.count()) {
+		return
+	}
+
 	if err := s.storage.CreateRoute(r.Context(), &req); err != nil {
 		handleError(w, err)
 

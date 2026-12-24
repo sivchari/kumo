@@ -16,7 +16,8 @@ const (
 	// association.
 	routeTableAssociationIDPrefix = "rtbassoc-"
 
-	errCodeInvalidRouteNotFound = "InvalidRoute.NotFound"
+	errCodeInvalidRouteNotFound     = "InvalidRoute.NotFound"
+	errCodeInvalidGatewayIDNotFound = "InvalidGatewayID.NotFound"
 )
 
 // DeleteRouteTable deletes a route table that nothing is associated with.
@@ -80,6 +81,12 @@ func (m *MemoryStorage) ReplaceRoute(_ context.Context, req *ReplaceRouteRequest
 
 	route := &rt.Routes[i]
 	target := req.Target
+
+	// Naming "local" as the gateway restores the local route, and no other
+	// route can have it.
+	if target.GatewayID == localGatewayID && route.Origin != routeOriginCreateRouteTable {
+		return errLocalGatewayNotFound()
+	}
 
 	if req.LocalTarget {
 		if route.Origin != routeOriginCreateRouteTable {
@@ -471,5 +478,15 @@ func (m *MemoryStorage) migrateAssociationsLocked() {
 			// The main association has no subnet.
 			return a.SubnetID != "" && a.RouteTableAssociationID != kept[a.SubnetID].id
 		})
+	}
+}
+
+// errLocalGatewayNotFound is the error of giving a route the local target
+// where only the local route can have it. The Terraform provider matches the
+// message.
+func errLocalGatewayNotFound() error {
+	return &Error{
+		Code:    errCodeInvalidGatewayIDNotFound,
+		Message: "The gateway ID 'local' does not exist",
 	}
 }
