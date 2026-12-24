@@ -196,3 +196,43 @@ func TestDeleteItemReturnValues(t *testing.T) {
 		}
 	})
 }
+
+func TestQueryNamePlaceholderPrefix(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage("http://localhost:4566")
+	ctx := context.Background()
+
+	_, err := s.CreateTable(ctx, &CreateTableRequest{
+		TableName: "query-names",
+		KeySchema: []KeySchemaElement{
+			{AttributeName: "PK", KeyType: keyTypeHash},
+			{AttributeName: "SK", KeyType: keyTypeRange},
+		},
+		AttributeDefinitions: []AttributeDefinition{
+			{AttributeName: "PK", AttributeType: "S"},
+			{AttributeName: "SK", AttributeType: "S"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.PutItem(ctx, "query-names", Item{"PK": {S: new("a")}, "SK": {S: new("1")}}, false, ConditionInput{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 20 {
+		items, _, _, err := s.Query(ctx, "query-names", "", "#n1 = :pk AND #n10 = :sk", "",
+			map[string]string{"#n1": "PK", "#n10": "SK"},
+			map[string]AttributeValue{testExprPK: {S: new("a")}, ":sk": {S: new("1")}},
+			0, nil, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(items) != 1 {
+			t.Fatalf("got %d items, want 1", len(items))
+		}
+	}
+}
