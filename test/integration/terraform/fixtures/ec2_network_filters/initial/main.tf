@@ -68,10 +68,13 @@ resource "aws_internet_gateway" "other" {
   }
 }
 
-# Untagged, as kumo keeps no tags given to CreateNatGateway.
 resource "aws_nat_gateway" "demo" {
   connectivity_type = "private"
   subnet_id         = aws_subnet.a.id
+
+  tags = {
+    Name = "tf-ec2_network_filters-demo"
+  }
 }
 
 resource "aws_security_group" "web" {
@@ -178,6 +181,21 @@ data "aws_internet_gateway" "attached" {
 data "aws_nat_gateway" "demo" {
   vpc_id = aws_vpc.demo.id
   state  = "available"
+
+  depends_on = [aws_nat_gateway.demo]
+
+  lifecycle {
+    postcondition {
+      condition     = self.id == aws_nat_gateway.demo.id
+      error_message = "expected the demo NAT gateway, got ${self.id}"
+    }
+  }
+}
+
+data "aws_nat_gateway" "by_tags" {
+  tags = {
+    Name = "tf-ec2_network_filters-demo"
+  }
 
   depends_on = [aws_nat_gateway.demo]
 

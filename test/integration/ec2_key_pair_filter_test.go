@@ -13,14 +13,16 @@ import (
 )
 
 // createKeyPair creates a key pair of the run, named after it so that runs do
-// not collide, and returns its name, ID and fingerprint. The tags are set
-// afterwards, as CreateKeyPair keeps none.
+// not collide, and returns its name, ID and fingerprint.
 func (d *describeRun) createKeyPair(t *testing.T, alias, env string) (name, id, fingerprint string) {
 	t.Helper()
 
 	name = d.id + "-" + alias
 
-	out, err := d.client.CreateKeyPair(t.Context(), &ec2.CreateKeyPairInput{KeyName: aws.String(name)})
+	out, err := d.client.CreateKeyPair(t.Context(), &ec2.CreateKeyPairInput{
+		KeyName:           aws.String(name),
+		TagSpecifications: d.tags(types.ResourceTypeKeyPair, alias, env),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,13 +32,6 @@ func (d *describeRun) createKeyPair(t *testing.T, alias, env string) (name, id, 
 	t.Cleanup(func() {
 		_, _ = d.client.DeleteKeyPair(context.Background(), &ec2.DeleteKeyPairInput{KeyPairId: aws.String(id)})
 	})
-
-	if _, err := d.client.CreateTags(t.Context(), &ec2.CreateTagsInput{
-		Resources: []string{id},
-		Tags:      d.tags(types.ResourceTypeKeyPair, alias, env)[0].Tags,
-	}); err != nil {
-		t.Fatal(err)
-	}
 
 	return name, id, aws.ToString(out.KeyFingerprint)
 }
