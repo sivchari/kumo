@@ -195,6 +195,10 @@ func (s *Server) RegisterService(svc service.Service) {
 	if querySvc, ok := svc.(service.QueryProtocolService); ok {
 		s.queryDispatcher.Register(querySvc.TargetPrefix(), querySvc.DispatchAction)
 
+		if owner, ok := svc.(service.QueryResourceOwner); ok {
+			s.queryDispatcher.RegisterResourceOwner(querySvc.ServiceIdentifier(), owner)
+		}
+
 		for _, action := range querySvc.Actions() {
 			s.queryDispatcher.RegisterAction(action, querySvc.TargetPrefix(), querySvc.ServiceIdentifier(), querySvc.DispatchAction)
 		}

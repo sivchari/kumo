@@ -7,19 +7,20 @@ import (
 	"github.com/google/uuid"
 )
 
-// addressFilters are the DescribeAddresses filters kumo evaluates, each
-// mapped to the values an address holds for it. Tag filters are handled
-// separately.
-var addressFilters = map[string]func(*Address) []string{
-	"allocation-id":              func(a *Address) []string { return []string{a.AllocationID} },
-	"public-ip":                  func(a *Address) []string { return []string{a.PublicIP} },
-	"domain":                     func(a *Address) []string { return []string{a.Domain} },
-	"network-border-group":       func(a *Address) []string { return []string{a.NetworkBorderGroup} },
-	"association-id":             func(a *Address) []string { return nonEmpty(a.AssociationID) },
-	"instance-id":                func(a *Address) []string { return nonEmpty(a.InstanceID) },
-	"network-interface-id":       func(a *Address) []string { return nonEmpty(a.NetworkInterfaceID) },
-	"network-interface-owner-id": func(a *Address) []string { return nonEmpty(a.NetworkInterfaceOwnerID) },
-	filterNamePrivateIPAddress:   func(a *Address) []string { return nonEmpty(a.PrivateIPAddress) },
+// addressFilters are the DescribeAddresses filters.
+var addressFilters = filterTable[*Address]{
+	held: map[string]func(*Address) []string{
+		"allocation-id":              func(a *Address) []string { return []string{a.AllocationID} },
+		"public-ip":                  func(a *Address) []string { return []string{a.PublicIP} },
+		"domain":                     func(a *Address) []string { return []string{a.Domain} },
+		"network-border-group":       func(a *Address) []string { return []string{a.NetworkBorderGroup} },
+		"association-id":             func(a *Address) []string { return nonEmpty(a.AssociationID) },
+		"instance-id":                func(a *Address) []string { return nonEmpty(a.InstanceID) },
+		"network-interface-id":       func(a *Address) []string { return nonEmpty(a.NetworkInterfaceID) },
+		"network-interface-owner-id": func(a *Address) []string { return nonEmpty(a.NetworkInterfaceOwnerID) },
+		filterNamePrivateIPAddress:   func(a *Address) []string { return nonEmpty(a.PrivateIPAddress) },
+	},
+	tags: func(a *Address) []Tag { return a.Tags },
 }
 
 // nonEmpty returns a one-element list holding s, or nil when s is empty so a
@@ -30,34 +31,6 @@ func nonEmpty(s string) []string {
 	}
 
 	return []string{s}
-}
-
-// filterAddresses returns the addresses that satisfy every filter, keeping
-// their order. An unknown filter name is an error, as in AWS.
-func filterAddresses(addrs []*Address, filters map[string][]string) ([]*Address, error) {
-	if err := validateTaggedFilterNames(filters, filterNamesOf(addressFilters, "tag-key")...); err != nil {
-		return nil, err
-	}
-
-	if len(filters) == 0 {
-		return addrs, nil
-	}
-
-	out := make([]*Address, 0, len(addrs))
-
-	for _, a := range addrs {
-		if matchFilterValues(filters, func(name string) []string {
-			if get, ok := addressFilters[name]; ok {
-				return get(a)
-			}
-
-			return tagFilterValues(a.Tags, name)
-		}) {
-			out = append(out, a)
-		}
-	}
-
-	return out, nil
 }
 
 // AllocateAddress handles the AllocateAddress action. Honoured parameters:
@@ -163,10 +136,7 @@ func (s *Service) DisassociateAddress(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeAddresses handles the DescribeAddresses action. Honoured:
-// AllocationId.N, PublicIp.N and the allocation-id, association-id, domain,
-// instance-id, network-border-group, network-interface-id,
-// network-interface-owner-id, private-ip-address, public-ip, tag:<key> and
-// tag-key filters. DryRun is not supported.
+// AllocationId.N, PublicIp.N and Filter.N. DryRun is not supported.
 func (s *Service) DescribeAddresses(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -180,7 +150,7 @@ func (s *Service) DescribeAddresses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	addrs, err = filterAddresses(addrs, parseFiltersFromForm(r.Form))
+	addrs, err = addressFilters.apply(addrs, parseFiltersFromForm(r.Form))
 	if err != nil {
 		handleError(w, err)
 

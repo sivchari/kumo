@@ -643,29 +643,37 @@ func (m *MemoryStorage) instanceViewLocked(inst *Instance) *Instance {
 	return out
 }
 
-// volumeFilters are the DescribeVolumes filters kumo evaluates, each mapped to
-// the values a volume holds for it.
-var volumeFilters = map[string]func(*Volume) []string{
-	"volume-id":                func(v *Volume) []string { return []string{v.VolumeID} },
-	filterNameStatus:           func(v *Volume) []string { return []string{v.State} },
-	filterNameAvailabilityZone: func(v *Volume) []string { return []string{v.AvailabilityZone} },
-	"volume-type":              func(v *Volume) []string { return []string{v.VolumeType} },
-	"snapshot-id":              func(v *Volume) []string { return nonEmpty(v.SnapshotID) },
-	"size":                     func(v *Volume) []string { return []string{fmt.Sprint(v.Size)} },
-	"encrypted":                func(v *Volume) []string { return []string{boolString(v.Encrypted)} },
-	"multi-attach-enabled": func(v *Volume) []string {
-		return []string{boolString(v.MultiAttachEnabled)}
+// volumeFilters are the DescribeVolumes filters.
+var volumeFilters = filterTable[*Volume]{
+	held: map[string]func(*Volume) []string{
+		"volume-id":                func(v *Volume) []string { return []string{v.VolumeID} },
+		filterNameStatus:           func(v *Volume) []string { return []string{v.State} },
+		filterNameAvailabilityZone: func(v *Volume) []string { return []string{v.AvailabilityZone} },
+		filterNameAvailabilityZoneID: func(v *Volume) []string {
+			return zoneIDValues(v.AvailabilityZone)
+		},
+		"volume-type": func(v *Volume) []string { return []string{v.VolumeType} },
+		"snapshot-id": func(v *Volume) []string { return nonEmpty(v.SnapshotID) },
+		"size":        func(v *Volume) []string { return []string{fmt.Sprint(v.Size)} },
+		"encrypted":   func(v *Volume) []string { return []string{boolString(v.Encrypted)} },
+		"multi-attach-enabled": func(v *Volume) []string {
+			return []string{boolString(v.MultiAttachEnabled)}
+		},
+		"create-time": func(v *Volume) []string { return []string{formatEC2Time(v.CreateTime)} },
+		// kumo does not restore volumes from fast snapshot restore.
+		"fast-restored": fixedValue[*Volume](valueFalse),
+		// Users create every volume of kumo themselves.
+		filterNameOperatorManaged: fixedValue[*Volume](valueFalse),
+		"attachment.instance-id":  attachmentValues(func(a VolumeAttachment) string { return a.InstanceID }),
+		"attachment.device":       attachmentValues(func(a VolumeAttachment) string { return a.Device }),
+		"attachment.status":       attachmentValues(func(a VolumeAttachment) string { return a.State }),
+		"attachment.delete-on-termination": attachmentValues(func(a VolumeAttachment) string {
+			return boolString(a.DeleteOnTermination)
+		}),
+		"attachment.attach-time": attachmentValues(func(a VolumeAttachment) string { return formatEC2Time(a.AttachTime) }),
 	},
-	"create-time": func(v *Volume) []string { return []string{formatEC2Time(v.CreateTime)} },
-	// kumo does not restore volumes from fast snapshot restore.
-	"fast-restored":          func(*Volume) []string { return []string{valueFalse} },
-	"attachment.instance-id": attachmentValues(func(a VolumeAttachment) string { return a.InstanceID }),
-	"attachment.device":      attachmentValues(func(a VolumeAttachment) string { return a.Device }),
-	"attachment.status":      attachmentValues(func(a VolumeAttachment) string { return a.State }),
-	"attachment.delete-on-termination": attachmentValues(func(a VolumeAttachment) string {
-		return boolString(a.DeleteOnTermination)
-	}),
-	"attachment.attach-time": attachmentValues(func(a VolumeAttachment) string { return formatEC2Time(a.AttachTime) }),
+	unheld: []string{filterNameOperatorPrincipal},
+	tags:   func(v *Volume) []Tag { return v.Tags },
 }
 
 // attachmentValues builds the filter getter for an attribute of a volume's
@@ -687,32 +695,4 @@ func boolString(b bool) string {
 	}
 
 	return valueFalse
-}
-
-// filterVolumes returns the volumes that satisfy every filter, keeping their
-// order. An unknown filter name is an error, as in AWS.
-func filterVolumes(vols []*Volume, filters map[string][]string) ([]*Volume, error) {
-	if err := validateTaggedFilterNames(filters, filterNamesOf(volumeFilters, "tag-key")...); err != nil {
-		return nil, err
-	}
-
-	if len(filters) == 0 {
-		return vols, nil
-	}
-
-	out := make([]*Volume, 0, len(vols))
-
-	for _, v := range vols {
-		if matchFilterValues(filters, func(name string) []string {
-			if get, ok := volumeFilters[name]; ok {
-				return get(v)
-			}
-
-			return tagFilterValues(v.Tags, name)
-		}) {
-			out = append(out, v)
-		}
-	}
-
-	return out, nil
 }

@@ -1,12 +1,10 @@
 package ec2
 
-import (
-	"slices"
-	"strconv"
-	"strings"
-)
+// maxRouteTablesMaxResults is the largest page of DescribeRouteTables, which is
+// smaller than that of the other describes.
+const maxRouteTablesMaxResults = 100
 
-// How a route was made, as AWS spells the origin of a route.
+// How a route was made, as the route.origin filter spells it.
 const (
 	routeOriginCreateRouteTable = "CreateRouteTable"
 	routeOriginCreateRoute      = "CreateRoute"
@@ -16,55 +14,74 @@ const (
 	localGatewayID = "local"
 )
 
-// routeTableFilters are the DescribeRouteTables filters kumo evaluates besides
-// the tag filters, each mapped to the values a route table holds for it.
-var routeTableFilters = map[string]func(*RouteTable) []string{
-	"route-table-id": func(rt *RouteTable) []string { return []string{rt.RouteTableID} },
-	filterNameVPCID:  func(rt *RouteTable) []string { return []string{rt.VpcID} },
-	"association.main": associationValues(func(a RouteTableAssociation) string {
-		return strconv.FormatBool(a.Main)
-	}),
-	"association.subnet-id": associationValues(func(a RouteTableAssociation) string { return a.SubnetID }),
-	"association.route-table-association-id": associationValues(func(a RouteTableAssociation) string {
-		return a.RouteTableAssociationID
-	}),
+// routeTableFilters are the DescribeRouteTables filters. A route table of kumo
+// is associated with subnets only and is never the main one of its VPC, and a
+// route targets a gateway or a NAT gateway.
+var routeTableFilters = filterTable[*RouteTable]{
+	held: map[string]func(*RouteTable) []string{
+		"association.main": associationValues(func(a RouteTableAssociation) string { return boolString(a.Main) }),
+		"association.route-table-association-id": associationValues(func(a RouteTableAssociation) string {
+			return a.RouteTableAssociationID
+		}),
+		"association.route-table-id":   associationValues(func(a RouteTableAssociation) string { return a.RouteTableID }),
+		"association.subnet-id":        associationValues(func(a RouteTableAssociation) string { return a.SubnetID }),
+		filterNameOwnerID:              accountValues[*RouteTable],
+		"route-table-id":               func(rt *RouteTable) []string { return []string{rt.RouteTableID} },
+		"route.destination-cidr-block": routeValues(func(r *Route) string { return r.DestinationCidrBlock }),
+		"route.gateway-id":             routeValues(func(r *Route) string { return r.GatewayID }),
+		"route.nat-gateway-id":         routeValues(func(r *Route) string { return r.NatGatewayID }),
+		"route.origin":                 routeValues(routeOrigin),
+		"route.state":                  routeValues(func(r *Route) string { return r.State }),
+		filterNameVPCID:                func(rt *RouteTable) []string { return []string{rt.VpcID} },
+	},
+	unheld: []string{
+		"association.gateway-id",
+		"route.destination-ipv6-cidr-block",
+		"route.destination-prefix-list-id",
+		"route.egress-only-internet-gateway-id",
+		"route.instance-id",
+		"route.transit-gateway-id",
+		"route.vpc-peering-connection-id",
+	},
+	tags: func(rt *RouteTable) []Tag { return rt.Tags },
 }
 
 // associationValues builds the filter getter for an attribute of a route
-// table's associations. An association without the attribute holds no value.
+// table's associations.
 func associationValues(get func(RouteTableAssociation) string) func(*RouteTable) []string {
 	return func(rt *RouteTable) []string {
-		var out []string
-
+		out := make([]string, 0, len(rt.Associations))
 		for _, a := range rt.Associations {
-			if value := get(a); value != "" {
-				out = append(out, value)
-			}
+			out = append(out, get(a))
 		}
 
 		return out
 	}
 }
 
-// filterRouteTables returns the route tables that satisfy every filter kumo
-// evaluates, keeping their order. A filter by another name is ignored, so it
-// narrows nothing.
-func filterRouteTables(rts []*RouteTable, filters map[string][]string) []*RouteTable {
-	active := make(map[string][]string, len(filters))
+// routeValues builds the filter getter for an attribute of a route table's
+// routes. A route without the attribute holds no value.
+func routeValues(get func(*Route) string) func(*RouteTable) []string {
+	return func(rt *RouteTable) []string {
+		out := make([]string, 0, len(rt.Routes))
 
-	for name, values := range filters {
-		if _, ok := routeTableFilters[name]; ok || strings.HasPrefix(name, "tag") {
-			active[name] = values
+		for i := range rt.Routes {
+			out = append(out, nonEmpty(get(&rt.Routes[i]))...)
 		}
+
+		return out
 	}
+}
 
-	return slices.DeleteFunc(rts, func(rt *RouteTable) bool {
-		return !matchFilterValues(active, func(name string) []string {
-			if get, ok := routeTableFilters[name]; ok {
-				return get(rt)
-			}
-
-			return tagFilterValues(rt.Tags, name)
-		})
-	})
+// routeOrigin is how the route was made. kumo records no origin, but it makes
+// only the local route itself.
+func routeOrigin(r *Route) string {
+	switch {
+	case r.Origin != "":
+		return r.Origin
+	case r.GatewayID == localGatewayID:
+		return routeOriginCreateRouteTable
+	default:
+		return routeOriginCreateRoute
+	}
 }

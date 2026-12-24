@@ -1,15 +1,20 @@
 package neptune
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// Compile-time check that Service implements io.Closer.
-var _ io.Closer = (*Service)(nil)
+// Compile-time interface checks.
+var (
+	_ io.Closer                  = (*Service)(nil)
+	_ service.QueryResourceOwner = (*Service)(nil)
+)
 
 func init() {
 	var opts []Option
@@ -69,6 +74,29 @@ func (s *Service) ServiceIdentifier() string {
 
 // QueryProtocol is a marker method that indicates Neptune uses AWS Query protocol.
 func (s *Service) QueryProtocol() {}
+
+// HoldsQueryResource reports whether params name a DB instance or cluster of
+// Neptune.
+func (s *Service) HoldsQueryResource(ctx context.Context, params url.Values) bool {
+	if id := params.Get("DBInstanceIdentifier"); id != "" {
+		if _, err := s.storage.DescribeDBInstances(ctx, id); err == nil {
+			return true
+		}
+	}
+
+	if id := params.Get("DBClusterIdentifier"); id != "" {
+		_, err := s.storage.DescribeDBClusters(ctx, id)
+
+		return err == nil
+	}
+
+	return false
+}
+
+// OwnsEngine reports whether engine is Neptune's.
+func (s *Service) OwnsEngine(engine string) bool {
+	return engine == defaultEngine
+}
 
 // Close saves the storage state if persistence is enabled.
 func (s *Service) Close() error {

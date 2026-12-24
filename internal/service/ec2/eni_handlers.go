@@ -116,11 +116,8 @@ func (s *Service) DeleteNetworkInterface(w http.ResponseWriter, r *http.Request)
 }
 
 // DescribeNetworkInterfaces handles the DescribeNetworkInterfaces action.
-// Honoured: NetworkInterfaceId.N, MaxResults, NextToken and the
-// network-interface-id, subnet-id, vpc-id, availability-zone, description,
-// owner-id, status, mac-address, interface-type, private-ip-address,
-// addresses.private-ip-address, group-id, group-name, association.*,
-// tag:<key> and tag-key filters. DryRun is not supported.
+// Honoured: NetworkInterfaceId.N, Filter.N, MaxResults and NextToken. DryRun
+// is not supported.
 func (s *Service) DescribeNetworkInterfaces(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -149,7 +146,7 @@ func (s *Service) DescribeNetworkInterfaces(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	enis, err = filterNetworkInterfaces(enis, parseFiltersFromForm(r.Form))
+	enis, err = networkInterfaceFilters(s.region).apply(enis, parseFiltersFromForm(r.Form))
 	if err != nil {
 		handleError(w, err)
 
@@ -190,7 +187,7 @@ func (s *Service) convertToXMLNetworkInterface(eni *NetworkInterface) XMLNetwork
 	if eni.Association != nil {
 		assoc = &XMLNetworkInterfaceAssociation{
 			PublicIP:      eni.Association.PublicIP,
-			IPOwnerID:     "amazon",
+			IPOwnerID:     ipOwnerAmazon,
 			AllocationID:  eni.Association.AllocationID,
 			AssociationID: eni.Association.AssociationID,
 		}

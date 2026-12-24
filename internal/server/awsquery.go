@@ -50,6 +50,9 @@ type QueryProtocolDispatcher struct {
 	handlers map[string]QueryServiceHandler
 	// actionHandlers maps serviceIdentifier -> action -> handler entry.
 	actionHandlers map[string]map[string]queryHandlerEntry
+	// owners maps serviceIdentifier to what tells the resources of the service
+	// from those of others signing with the same name.
+	owners map[string]service.QueryResourceOwner
 }
 
 // NewQueryProtocolDispatcher creates a new Query protocol dispatcher.
@@ -57,7 +60,14 @@ func NewQueryProtocolDispatcher() *QueryProtocolDispatcher {
 	return &QueryProtocolDispatcher{
 		handlers:       make(map[string]QueryServiceHandler),
 		actionHandlers: make(map[string]map[string]queryHandlerEntry),
+		owners:         make(map[string]service.QueryResourceOwner),
 	}
+}
+
+// RegisterResourceOwner registers what tells which requests concern the service
+// of serviceIdentifier.
+func (d *QueryProtocolDispatcher) RegisterResourceOwner(serviceIdentifier string, owner service.QueryResourceOwner) {
+	d.owners[serviceIdentifier] = owner
 }
 
 // Register registers a service handler.
@@ -99,6 +109,10 @@ func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	entry, err := d.resolveHandler(svcID, action)
 	if err != nil && svcID == "" {
 		entry, err = d.resolveUnnamed(sigV4SigningName(r), action, err)
+	}
+
+	if err != nil && svcID == "" {
+		entry, err = d.resolveShared(r, action, err)
 	}
 
 	if err != nil {

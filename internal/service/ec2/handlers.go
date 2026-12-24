@@ -311,14 +311,21 @@ func (s *Service) CreateKeyPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeEC2XMLResponse(w, XMLCreateKeyPairResponse{
+	resp := XMLCreateKeyPairResponse{
 		Xmlns:          ec2XMLNS,
 		RequestID:      uuid.New().String(),
 		KeyName:        kp.KeyName,
 		KeyFingerprint: kp.KeyFingerprint,
 		KeyMaterial:    kp.KeyMaterial,
 		KeyPairID:      kp.KeyPairID,
-	})
+	}
+
+	if tags := applyTagsOnCreate(r, s.storage, kp.KeyPairID, resourceTypeKeyPair); len(tags) > 0 {
+		set := convertToXMLTagSet(tags)
+		resp.TagSet = &set
+	}
+
+	writeEC2XMLResponse(w, resp)
 }
 
 // DeleteKeyPair handles the DeleteKeyPair action.
@@ -346,14 +353,22 @@ func (s *Service) DeleteKeyPair(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeKeyPairs handles the DescribeKeyPairs action.
+// DescribeKeyPairs handles the DescribeKeyPairs action. It honours KeyName.N,
+// KeyPairId.N, IncludePublicKey and Filter.N; DryRun is not supported.
 func (s *Service) DescribeKeyPairs(w http.ResponseWriter, r *http.Request) {
 	var req DescribeKeyPairsRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	keyPairs, err := s.storage.DescribeKeyPairs(r.Context(), req.KeyNames, req.KeyPairIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	keyPairs, err = keyPairFilters.apply(keyPairs, parseFiltersFromForm(r.Form))
 	if err != nil {
 		handleError(w, err)
 
@@ -429,9 +444,7 @@ func (s *Service) CreateVpc(w http.ResponseWriter, r *http.Request) {
 // just-created resource via the storage tag API and returns the tags it
 // applied. The Storage.Create* methods return a copy of the resource, so the
 // caller merges the returned tags into that copy to report them in its
-// response. resourceType matches the AWS TagSpecifications.ResourceType
-// values: "vpc", "subnet", "internet-gateway", "route-table",
-// "security-group".
+// response. resourceType is an AWS TagSpecifications.ResourceType value.
 func applyTagsOnCreate(r *http.Request, storage Storage, resourceID, resourceType string) []Tag {
 	if err := r.ParseForm(); err != nil {
 		return nil
@@ -473,14 +486,22 @@ func (s *Service) DeleteVpc(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeVpcs handles the DescribeVpcs action.
+// DescribeVpcs handles the DescribeVpcs action. It honours VpcId.N, Filter.N,
+// MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeVpcs(w http.ResponseWriter, r *http.Request) {
 	var req DescribeVpcsRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	vpcs, err := s.storage.DescribeVpcs(r.Context(), req.VpcIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	vpcs, next, err := describePage(vpcFilters, vpcs, func(v *Vpc) string { return v.VpcID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -496,6 +517,7 @@ func (s *Service) DescribeVpcs(w http.ResponseWriter, r *http.Request) {
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		VpcSet:    XMLVpcSet{Items: xmlVpcs},
+		NextToken: next,
 	})
 }
 
@@ -554,14 +576,23 @@ func (s *Service) DeleteSubnet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeSubnets handles the DescribeSubnets action.
+// DescribeSubnets handles the DescribeSubnets action. It honours SubnetId.N,
+// Filter.N, MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeSubnets(w http.ResponseWriter, r *http.Request) {
 	var req DescribeSubnetsRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
-	subnets, err := s.storage.DescribeSubnets(r.Context(), req.SubnetIDs, nil)
+	subnets, err := s.storage.DescribeSubnets(r.Context(), req.SubnetIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	subnets, next, err := describePage(subnetFilters(s.region), subnets,
+		func(sn *Subnet) string { return sn.SubnetID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -577,6 +608,7 @@ func (s *Service) DescribeSubnets(w http.ResponseWriter, r *http.Request) {
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		SubnetSet: XMLSubnetSet{Items: xmlSubnets},
+		NextToken: next,
 	})
 }
 
@@ -631,14 +663,24 @@ func (s *Service) AttachInternetGateway(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// DescribeInternetGateways handles the DescribeInternetGateways action.
+// DescribeInternetGateways handles the DescribeInternetGateways action. It
+// honours InternetGatewayId.N, Filter.N, MaxResults and NextToken; DryRun is
+// not supported.
 func (s *Service) DescribeInternetGateways(w http.ResponseWriter, r *http.Request) {
 	var req DescribeInternetGatewaysRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	igws, err := s.storage.DescribeInternetGateways(r.Context(), req.InternetGatewayIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	igws, next, err := describePage(internetGatewayFilters, igws,
+		func(g *InternetGateway) string { return g.InternetGatewayID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -654,6 +696,7 @@ func (s *Service) DescribeInternetGateways(w http.ResponseWriter, r *http.Reques
 		Xmlns:              ec2XMLNS,
 		RequestID:          uuid.New().String(),
 		InternetGatewaySet: XMLInternetGatewaySet{Items: xmlIgws},
+		NextToken:          next,
 	})
 }
 
@@ -743,7 +786,8 @@ func (s *Service) AssociateRouteTable(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeRouteTables handles the DescribeRouteTables action.
+// DescribeRouteTables handles the DescribeRouteTables action. It honours
+// RouteTableId.N, Filter.N, MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 	var req DescribeRouteTablesRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -757,7 +801,13 @@ func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rts = filterRouteTables(rts, parseFiltersFromForm(r.Form))
+	rts, next, err := describePage(routeTableFilters, rts,
+		func(rt *RouteTable) string { return rt.RouteTableID }, r.Form, maxRouteTablesMaxResults)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
 
 	xmlRts := make([]XMLRouteTable, 0, len(rts))
 	for _, rt := range rts {
@@ -768,6 +818,7 @@ func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 		Xmlns:         ec2XMLNS,
 		RequestID:     uuid.New().String(),
 		RouteTableSet: XMLRouteTableSet{Items: xmlRts},
+		NextToken:     next,
 	})
 }
 
@@ -789,6 +840,8 @@ func (s *Service) CreateNatGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	natgw.Tags = mergeTags(natgw.Tags, applyTagsOnCreate(r, s.storage, natgw.NatGatewayID, resourceTypeNatGateway))
+
 	writeEC2XMLResponse(w, XMLCreateNatGatewayResponse{
 		Xmlns:      ec2XMLNS,
 		RequestID:  uuid.New().String(),
@@ -796,14 +849,23 @@ func (s *Service) CreateNatGateway(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeNatGateways handles the DescribeNatGateways action.
+// DescribeNatGateways handles the DescribeNatGateways action. It honours
+// NatGatewayId.N, Filter.N, MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeNatGateways(w http.ResponseWriter, r *http.Request) {
 	var req DescribeNatGatewaysRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	natgws, err := s.storage.DescribeNatGateways(r.Context(), req.NatGatewayIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	natgws, next, err := describePage(natGatewayFilters, natgws,
+		func(g *NatGateway) string { return g.NatGatewayID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -819,6 +881,7 @@ func (s *Service) DescribeNatGateways(w http.ResponseWriter, r *http.Request) {
 		Xmlns:         ec2XMLNS,
 		RequestID:     uuid.New().String(),
 		NatGatewaySet: XMLNatGatewaySet{Items: xmlNatgws},
+		NextToken:     next,
 	})
 }
 
@@ -878,15 +941,28 @@ func (s *Service) DeleteTags(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeTags handles the DescribeTags action.
+// DescribeTags handles the DescribeTags action. It honours Filter.N, MaxResults
+// and NextToken; DryRun is not supported.
 func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
 	}
 
-	filters := parseFiltersFromForm(r.Form)
+	page, err := parseCappedPageRequest(r.Form, minDescribeMaxResults, maxPageResults)
+	if err != nil {
+		handleError(w, err)
 
-	descriptions, err := s.storage.DescribeTags(r.Context(), filters)
+		return
+	}
+
+	descriptions, err := s.storage.DescribeTags(r.Context(), parseFiltersFromForm(r.Form))
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	descriptions, next, err := paginate(descriptions, tagDescriptionKey, page)
 	if err != nil {
 		handleError(w, err)
 
@@ -902,6 +978,7 @@ func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		TagSet:    XMLTagDescriptionSet{Items: items},
+		NextToken: next,
 	})
 }
 
@@ -1699,9 +1776,9 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 	}
 }
 
-// DescribeSecurityGroups handles the DescribeSecurityGroups action.
-// Honoured: GroupId.N, GroupName.N and the group-id, group-name and vpc-id
-// filters. Without any, every SG in storage is returned. GroupName.N names a
+// DescribeSecurityGroups handles the DescribeSecurityGroups action. It honours
+// GroupId.N, GroupName.N, Filter.N, MaxResults and NextToken; DryRun is not
+// supported. Without any, every SG in storage is returned. GroupName.N names a
 // group of the default VPC only; the group-name filter matches in every VPC.
 func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
@@ -1718,7 +1795,20 @@ func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	sgs = filterSecurityGroups(sgs, parseFiltersFromForm(r.Form))
+	referenced, err := s.referencedGroupNames(r.Context(), parseFiltersFromForm(r.Form))
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	sgs, next, err := describePage(securityGroupFilters(referenced), sgs,
+		func(sg *SecurityGroup) string { return sg.GroupID }, r.Form, maxPageResults)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
 
 	items := make([]XMLSecurityGroup, 0, len(sgs))
 	for _, sg := range sgs {
@@ -1729,6 +1819,7 @@ func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request)
 		Xmlns:             ec2XMLNS,
 		RequestID:         uuid.New().String(),
 		SecurityGroupInfo: XMLSecurityGroupInfo{Items: items},
+		NextToken:         next,
 	})
 }
 
