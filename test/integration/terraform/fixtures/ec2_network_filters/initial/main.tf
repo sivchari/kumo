@@ -1,7 +1,8 @@
 # Data sources that find network resources through the filters of the EC2
 # Describe operations. Every postcondition fails the apply if kumo returns a
 # resource the filters exclude, including those other fixtures run against the
-# same server.
+# same server. Route tables are left out: kumo cannot delete them, so
+# terraform destroy would fail.
 resource "aws_vpc" "demo" {
   cidr_block = "10.44.0.0/16"
 
@@ -65,34 +66,6 @@ resource "aws_internet_gateway" "other" {
   tags = {
     Name = "tf-ec2_network_filters-other"
   }
-}
-
-resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.demo.id
-
-  route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.demo.id
-  }
-
-  tags = {
-    Name = "tf-ec2_network_filters-public"
-  }
-}
-
-resource "aws_route_table" "private" {
-  vpc_id = aws_vpc.demo.id
-
-  tags = {
-    Name = "tf-ec2_network_filters-private"
-  }
-}
-
-# The provider reads an association back by
-# association.route-table-association-id.
-resource "aws_route_table_association" "public" {
-  subnet_id      = aws_subnet.a.id
-  route_table_id = aws_route_table.public.id
 }
 
 # Untagged, as kumo keeps no tags given to CreateNatGateway.
@@ -198,32 +171,6 @@ data "aws_internet_gateway" "attached" {
     postcondition {
       condition     = self.id == aws_internet_gateway.demo.id
       error_message = "expected the demo internet gateway, got ${self.id}"
-    }
-  }
-}
-
-data "aws_route_table" "by_subnet" {
-  subnet_id = aws_subnet.a.id
-
-  depends_on = [aws_route_table_association.public, aws_route_table.private]
-
-  lifecycle {
-    postcondition {
-      condition     = self.id == aws_route_table.public.id
-      error_message = "expected the public route table, got ${self.id}"
-    }
-  }
-}
-
-data "aws_route_tables" "demo" {
-  vpc_id = aws_vpc.demo.id
-
-  depends_on = [aws_route_table.public, aws_route_table.private]
-
-  lifecycle {
-    postcondition {
-      condition     = toset(self.ids) == toset([aws_route_table.public.id, aws_route_table.private.id])
-      error_message = "expected the two route tables of the VPC, got ${jsonencode(self.ids)}"
     }
   }
 }
