@@ -1114,6 +1114,7 @@ type XMLDescribeNatGatewaysResponse struct {
 	Xmlns         string           `xml:"xmlns,attr"`
 	RequestID     string           `xml:"requestId"`
 	NatGatewaySet XMLNatGatewaySet `xml:"natGatewaySet"`
+	NextToken     string           `xml:"nextToken,omitempty"`
 }
 
 // XMLNatGatewaySet contains a list of NAT gateways.
