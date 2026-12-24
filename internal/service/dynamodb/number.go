@@ -179,6 +179,20 @@ func validateNumber(s string) error {
 	}
 }
 
+// storedNumber returns the spelling of r, the outcome of arithmetic on stored
+// numbers, or a ValidationException if DynamoDB cannot store it.
+//
+// Storing such a number anyway would also make the saved state unreadable,
+// because decoding refuses it.
+func storedNumber(r *big.Rat) (string, error) {
+	n := formatNumber(r)
+	if err := validateNumber(n); err != nil {
+		return "", err
+	}
+
+	return n, nil
+}
+
 // parseNumber parses s as an exact number. ok is false if s is not a number
 // or is outside DynamoDB's range, which also keeps big.Rat from allocating
 // for a huge exponent such as 1e1000000000.
