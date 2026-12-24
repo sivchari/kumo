@@ -45,6 +45,11 @@ const (
 	// maxUserDataBytes is the size AWS limits the decoded user data to.
 	maxUserDataBytes = 16384
 
+	// paramMarketType asks for a purchasing option, and instanceLifecycleSpot
+	// is how an instance bought on the Spot market reports it.
+	paramMarketType       = "InstanceMarketOptions.MarketType"
+	instanceLifecycleSpot = usageClassSpot
+
 	// What AWS reports for the options kumo does not let a request change.
 	autoRecoveryDefault     = "default"
 	hostnameTypeIPName      = "ip-name"
@@ -187,6 +192,9 @@ type LaunchSettings struct {
 	Metadata              InstanceMetadata
 	BlockDevices          []BlockDeviceSpec
 	Network               LaunchNetwork
+	// Spot asks for Spot Instances. It is omitted when unset so that the digest
+	// of an On-Demand launch does not change.
+	Spot bool `json:"spot,omitempty"`
 	// Tags are the tags of the instances, VolumeTags those of their volumes.
 	Tags       []Tag
 	VolumeTags []Tag
@@ -321,6 +329,7 @@ func parseLaunchSettings(form url.Values) (*LaunchSettings, error) {
 	s := &LaunchSettings{
 		ClientToken:      form.Get("ClientToken"),
 		UserData:         form.Get("UserData"),
+		Spot:             form.Get(paramMarketType) == instanceLifecycleSpot,
 		ShutdownBehavior: form.Get("InstanceInitiatedShutdownBehavior"),
 		CPUCredits:       form.Get("CreditSpecification.CpuCredits"),
 		Tenancy:          form.Get("Placement.Tenancy"),

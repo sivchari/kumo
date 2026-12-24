@@ -303,6 +303,10 @@ func (m *MemoryStorage) newInstanceLocked(req *RunInstancesRequest, plan *launch
 		inst.VpcID = plan.subnet.VpcID
 	}
 
+	if l.Spot {
+		inst.Lifecycle = instanceLifecycleSpot
+	}
+
 	return inst
 }
 
