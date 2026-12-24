@@ -23,6 +23,7 @@ import (
 // another.
 const (
 	queryAutoScaling      = "autoscaling"
+	queryCloudWatch       = "cloudwatch"
 	queryDocumentDB       = "docdb"
 	queryEC2              = "ec2"
 	queryElasticBeanstalk = "elasticbeanstalk"
@@ -158,7 +159,10 @@ var unnamedOwners = map[string]string{"DeletePolicy": queryIAM, "DeleteTags": qu
 // signingIdentifiers maps the signing names that differ from the identifier the
 // service registers. Classic Load Balancing signs the same way as v2, but kumo
 // implements only v2.
-var signingIdentifiers = map[string]string{"elasticloadbalancing": queryELBv2}
+var signingIdentifiers = map[string]string{
+	"elasticloadbalancing": queryELBv2,
+	"monitoring":           queryCloudWatch,
+}
 
 // resolveUnnamed returns the handler for a request without an api/ name in its
 // User-Agent, as the AWS CLI sends: the service it is signed for, or else the
