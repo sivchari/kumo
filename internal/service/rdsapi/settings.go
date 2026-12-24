@@ -125,7 +125,7 @@ func (e *LogExports) Apply(current []string) []string {
 
 	exports := slices.DeleteFunc(slices.Clone(current), func(t string) bool { return slices.Contains(e.DisableLogTypes, t) })
 
-	for _, t := range e.EnableLogTypes {
+	for _, t := range withoutEmpty(e.EnableLogTypes) {
 		if !slices.Contains(exports, t) {
 			exports = append(exports, t)
 		}
@@ -211,14 +211,37 @@ type XMLDBSubnetGroup struct {
 	Name string `xml:"DBSubnetGroupName"`
 }
 
-// mergeSet copies the fields of update that are not nil over those of current.
+// mergeSet copies the values update sets over those of current. An empty string
+// names nothing, so it sets nothing, on its own or in a list of nothing else.
 // Every field of T must be a pointer or a slice.
 func mergeSet[T any](current, update *T) {
 	to, from := reflect.ValueOf(current).Elem(), reflect.ValueOf(update).Elem()
 
 	for i := range from.NumField() {
-		if field := from.Field(i); !field.IsNil() {
-			to.Field(i).Set(field)
+		field := from.Field(i)
+		if field.IsNil() {
+			continue
 		}
+
+		switch value := field.Interface().(type) {
+		case *string:
+			if *value == "" {
+				continue
+			}
+		case []string:
+			named := withoutEmpty(value)
+			if len(named) == 0 && len(value) > 0 {
+				continue
+			}
+
+			field = reflect.ValueOf(named)
+		}
+
+		to.Field(i).Set(field)
 	}
+}
+
+// withoutEmpty returns a copy of values without the empty strings.
+func withoutEmpty(values []string) []string {
+	return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
 }

@@ -201,9 +201,9 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		DeletionProtection:  input.DeletionProtection,
 		StorageEncrypted:    input.StorageEncrypted,
 		Tags:                rdsapi.MergeTags(nil, input.Tags),
-		ClusterSettings:     input.ClusterSettings,
 	}
 
+	cluster.Merge(&input.ClusterSettings)
 	m.Clusters[input.DBClusterIdentifier] = cluster
 
 	m.saveLocked()
@@ -351,7 +351,6 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		DBInstanceClass:      input.DBInstanceClass,
 		Engine:               engine,
 		EngineVersion:        m.clusterEngineVersionLocked(input.DBClusterIdentifier),
-		InstanceSettings:     input.InstanceSettings,
 		DBInstanceStatus:     DBInstanceStatusAvailable,
 		DBClusterIdentifier:  input.DBClusterIdentifier,
 		InstanceCreateTime:   time.Now(),
@@ -362,6 +361,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		},
 	}
 
+	instance.Merge(&input.InstanceSettings)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
 	if input.DBClusterIdentifier != "" {

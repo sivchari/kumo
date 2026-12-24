@@ -680,6 +680,47 @@ func TestDocDB_ResourceTagErrors(t *testing.T) {
 	})
 }
 
+func TestDocDB_EmptyNames(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-docdb-empty-names-cluster"
+	instanceID := "test-docdb-empty-names-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	cluster, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier:         aws.String(clusterID),
+		Engine:                      aws.String("docdb"),
+		DBClusterParameterGroupName: aws.String(""),
+		DBSubnetGroupName:           aws.String(""),
+		VpcSecurityGroupIds:         []string{""},
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	instance, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		DBInstanceClass:            aws.String("db.r5.large"),
+		Engine:                     aws.String("docdb"),
+		DBClusterIdentifier:        aws.String(clusterID),
+		AvailabilityZone:           aws.String(""),
+		PreferredMaintenanceWindow: aws.String(""),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "ResultMetadata")).
+		Assert(t.Name(), map[string]any{"cluster": cluster.DBCluster, "instance": instance.DBInstance})
+}
+
 func TestDocDB_SettingRangeErrors(t *testing.T) {
 	t.Parallel()
 

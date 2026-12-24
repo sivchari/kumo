@@ -518,6 +518,45 @@ func TestNeptune_InstanceNotFound(t *testing.T) {
 	}
 }
 
+func TestNeptune_EmptyNames(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-empty-names-cluster"
+	instanceID := "test-neptune-empty-names-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	cluster, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier:         aws.String(clusterID),
+		Engine:                      aws.String("neptune"),
+		DBClusterParameterGroupName: aws.String(""),
+		DBSubnetGroupName:           aws.String(""),
+		VpcSecurityGroupIds:         []string{""},
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	instance, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String(clusterID),
+		DBParameterGroupName: aws.String(""),
+		DBSubnetGroupName:    aws.String(""),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "ResultMetadata")).
+		Assert(t.Name(), map[string]any{"cluster": cluster.DBCluster, "instance": instance.DBInstance})
+}
+
 func TestNeptune_MissingParameter(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()
