@@ -243,6 +243,10 @@ func (s *Service) CreateSecurityGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// AWS stores a name without its trailing spaces, so the checks of the
+	// name apply to it that way too.
+	req.GroupName = strings.TrimRight(req.GroupName, " ")
+
 	if !requireEC2Parameter(w, req.GroupName == "", "GroupName") {
 		return
 	}
