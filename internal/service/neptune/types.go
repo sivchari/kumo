@@ -20,6 +20,9 @@ type DBCluster struct {
 	ClusterCreateTime   time.Time
 	DBClusterMembers    []DBClusterMember
 	Tags                []Tag
+	DeletionProtection  *bool
+	StorageEncrypted    *bool
+	rdsapi.ClusterSettings
 }
 
 // DBClusterMember represents a member of a Neptune DB cluster.
@@ -41,6 +44,7 @@ type DBInstance struct {
 	DBClusterIdentifier  string
 	InstanceCreateTime   time.Time
 	Tags                 []Tag
+	rdsapi.InstanceSettings
 }
 
 // Endpoint represents a database endpoint.
@@ -61,6 +65,26 @@ type CreateDBClusterInput struct {
 	EngineVersion       string `json:"EngineVersion,omitempty"`
 	Port                int32  `json:"Port,omitempty"`
 	Tags                []Tag  `json:"Tags,omitempty"`
+	DeletionProtection  *bool  `json:"DeletionProtection,omitempty"`
+	StorageEncrypted    *bool  `json:"StorageEncrypted,omitempty"`
+	rdsapi.ClusterSettings
+}
+
+// ModifyDBClusterInput represents the input for ModifyDBCluster.
+type ModifyDBClusterInput struct {
+	DBClusterIdentifier               string             `json:"DBClusterIdentifier"`
+	EngineVersion                     string             `json:"EngineVersion,omitempty"`
+	Port                              *int32             `json:"Port,omitempty"`
+	DeletionProtection                *bool              `json:"DeletionProtection,omitempty"`
+	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
+	rdsapi.ClusterSettings
+}
+
+// ModifyDBInstanceInput represents the input for ModifyDBInstance.
+type ModifyDBInstanceInput struct {
+	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
+	DBInstanceClass      string `json:"DBInstanceClass,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // DeleteDBClusterInput represents the input for DeleteDBCluster.
@@ -80,7 +104,9 @@ type CreateDBInstanceInput struct {
 	DBInstanceClass      string `json:"DBInstanceClass"`
 	Engine               string `json:"Engine,omitempty"`
 	DBClusterIdentifier  string `json:"DBClusterIdentifier,omitempty"`
+	EngineVersion        string `json:"EngineVersion,omitempty"`
 	Tags                 []Tag  `json:"Tags,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // DeleteDBInstanceInput represents the input for DeleteDBInstance.

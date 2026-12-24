@@ -23,6 +23,7 @@ type DBCluster struct {
 	DeletionProtection  bool
 	StorageEncrypted    bool
 	Tags                []Tag
+	rdsapi.ClusterSettings
 }
 
 // DBClusterMember represents a member of a DocumentDB DB cluster.
@@ -44,6 +45,7 @@ type DBInstance struct {
 	DBClusterIdentifier  string
 	InstanceCreateTime   time.Time
 	Tags                 []Tag
+	rdsapi.InstanceSettings
 }
 
 // Endpoint represents a database endpoint.
@@ -68,6 +70,7 @@ type CreateDBClusterInput struct {
 	DeletionProtection  bool   `json:"DeletionProtection,omitempty"`
 	StorageEncrypted    bool   `json:"StorageEncrypted,omitempty"`
 	Tags                []Tag  `json:"Tags,omitempty"`
+	rdsapi.ClusterSettings
 }
 
 // DeleteDBClusterInput represents the input for DeleteDBCluster.
@@ -88,6 +91,16 @@ type ModifyDBClusterInput struct {
 	MasterUserPassword  string `json:"MasterUserPassword,omitempty"`
 	Port                *int32 `json:"Port,omitempty"`
 	DeletionProtection  *bool  `json:"DeletionProtection,omitempty"`
+	// CloudwatchLogsExportConfiguration changes the exported log types.
+	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
+	rdsapi.ClusterSettings
+}
+
+// ModifyDBInstanceInput represents the input for ModifyDBInstance.
+type ModifyDBInstanceInput struct {
+	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
+	DBInstanceClass      string `json:"DBInstanceClass,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // CreateDBInstanceInput represents the input for CreateDBInstance.
@@ -97,6 +110,7 @@ type CreateDBInstanceInput struct {
 	Engine               string `json:"Engine,omitempty"`
 	DBClusterIdentifier  string `json:"DBClusterIdentifier,omitempty"`
 	Tags                 []Tag  `json:"Tags,omitempty"`
+	rdsapi.InstanceSettings
 }
 
 // DeleteDBInstanceInput represents the input for DeleteDBInstance.

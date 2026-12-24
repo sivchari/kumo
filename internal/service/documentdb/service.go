@@ -65,6 +65,7 @@ func (s *Service) Actions() []string {
 		"CreateDBInstance",
 		"DeleteDBInstance",
 		"DescribeDBInstances",
+		"ModifyDBInstance",
 		"ListTagsForResource",
 		"AddTagsToResource",
 		"RemoveTagsFromResource",

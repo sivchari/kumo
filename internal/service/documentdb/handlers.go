@@ -34,6 +34,8 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		s.DeleteDBInstance(w, r)
 	case "DescribeDBInstances":
 		s.DescribeDBInstances(w, r)
+	case "ModifyDBInstance":
+		s.ModifyDBInstance(w, r)
 	case "ListTagsForResource":
 		s.ListTagsForResource(w, r)
 	case "AddTagsToResource":
@@ -252,6 +254,35 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ModifyDBInstance handles the ModifyDBInstance action.
+func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
+	var req ModifyDBInstanceInput
+	if err := rdsapi.ReadQueryRequest(r, &req); err != nil {
+		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.DBInstanceIdentifier == "" {
+		missingParameter(w, "DBInstanceIdentifier")
+
+		return
+	}
+
+	instance, err := s.storage.ModifyDBInstance(r.Context(), &req)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, XMLModifyDBInstanceResponse{
+		Xmlns:      docdbXMLNS,
+		DBInstance: convertToXMLDBInstance(instance),
+		RequestID:  uuid.New().String(),
+	})
+}
+
 // Helper functions.
 
 func extractAction(r *http.Request) string {
@@ -336,6 +367,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		DBClusterMembers:    XMLDBClusterMembers{Items: members},
 		DeletionProtection:  cluster.DeletionProtection,
 		StorageEncrypted:    cluster.StorageEncrypted,
+		XMLClusterSettings:  cluster.XML(),
 	}
 }
 
@@ -358,6 +390,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		Endpoint:             endpoint,
 		DBClusterIdentifier:  inst.DBClusterIdentifier,
 		InstanceCreateTime:   inst.InstanceCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		XMLInstanceSettings:  inst.XML(),
 	}
 }
 
@@ -434,6 +467,7 @@ type XMLDBCluster struct {
 	DBClusterMembers    XMLDBClusterMembers `xml:"DBClusterMembers"`
 	DeletionProtection  bool                `xml:"DeletionProtection"`
 	StorageEncrypted    bool                `xml:"StorageEncrypted"`
+	rdsapi.XMLClusterSettings
 }
 
 // XMLDBClusters is a list of XML DB clusters.
@@ -464,6 +498,15 @@ type XMLDBInstance struct {
 	Endpoint             *XMLEndpoint `xml:"Endpoint,omitempty"`
 	DBClusterIdentifier  string       `xml:"DBClusterIdentifier,omitempty"`
 	InstanceCreateTime   string       `xml:"InstanceCreateTime"`
+	rdsapi.XMLInstanceSettings
+}
+
+// XMLModifyDBInstanceResponse is the XML response for ModifyDBInstance.
+type XMLModifyDBInstanceResponse struct {
+	XMLName    xml.Name      `xml:"ModifyDBInstanceResponse"`
+	Xmlns      string        `xml:"xmlns,attr"`
+	DBInstance XMLDBInstance `xml:"ModifyDBInstanceResult>DBInstance"`
+	RequestID  string        `xml:"ResponseMetadata>RequestId"`
 }
 
 // XMLDBInstances is a list of XML DB instances.

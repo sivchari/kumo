@@ -124,6 +124,166 @@ func TestNeptune_CreateAndDeleteDBInstance(t *testing.T) {
 	g.Assert(t.Name()+"_describe", descResult)
 }
 
+func TestNeptune_ModifyDBCluster(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-modify-cluster"
+	instanceID := "test-neptune-modify-cluster-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	g := golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "ResultMetadata"))
+
+	created, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier:             aws.String(clusterID),
+		Engine:                          aws.String("neptune"),
+		AvailabilityZones:               []string{"us-east-1a", "us-east-1b"},
+		BackupRetentionPeriod:           aws.Int32(1),
+		CopyTagsToSnapshot:              aws.Bool(false),
+		DBClusterParameterGroupName:     aws.String("default.neptune1.3"),
+		DBSubnetGroupName:               aws.String("default"),
+		DeletionProtection:              aws.Bool(false),
+		EnableCloudwatchLogsExports:     []string{"audit"},
+		EnableIAMDatabaseAuthentication: aws.Bool(false),
+		KmsKeyId:                        aws.String("arn:aws:kms:us-east-1:000000000000:key/neptune"),
+		PreferredBackupWindow:           aws.String("04:00-05:00"),
+		PreferredMaintenanceWindow:      aws.String("mon:06:00-mon:07:00"),
+		StorageEncrypted:                aws.Bool(true),
+		VpcSecurityGroupIds:             []string{"sg-12345678"},
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	g.Assert(t.Name()+"_create", created)
+
+	if _, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	}); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	modified, err := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+		DBClusterIdentifier:             aws.String(clusterID),
+		ApplyImmediately:                aws.Bool(true),
+		BackupRetentionPeriod:           aws.Int32(7),
+		CopyTagsToSnapshot:              aws.Bool(true),
+		DeletionProtection:              aws.Bool(true),
+		EnableIAMDatabaseAuthentication: aws.Bool(true),
+		EngineVersion:                   aws.String("1.3.2.0"),
+		Port:                            aws.Int32(8183),
+		PreferredMaintenanceWindow:      aws.String("tue:06:00-tue:07:00"),
+		VpcSecurityGroupIds:             []string{},
+		CloudwatchLogsExportConfiguration: &types.CloudwatchLogsExportConfiguration{
+			EnableLogTypes:  []string{"slowquery"},
+			DisableLogTypes: []string{"audit"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to modify cluster: %v", err)
+	}
+
+	g.Assert(t.Name()+"_modify", modified)
+
+	described, err := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	g.Assert(t.Name()+"_describe", described)
+
+	// The instances of a cluster are upgraded with it.
+	instances, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Address", "InstanceCreateTime", "ResultMetadata")).Assert(t.Name()+"_instance", instances)
+}
+
+func TestNeptune_ModifyDBInstance(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-modify-instance-cluster"
+	instanceID := "test-neptune-modify-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("neptune"),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	g := golden.New(t, golden.WithIgnoreFields("Address", "InstanceCreateTime", "ResultMetadata"))
+
+	created, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		DBInstanceClass:            aws.String("db.r5.large"),
+		Engine:                     aws.String("neptune"),
+		DBClusterIdentifier:        aws.String(clusterID),
+		AutoMinorVersionUpgrade:    aws.Bool(true),
+		AvailabilityZone:           aws.String("us-east-1a"),
+		DBParameterGroupName:       aws.String("default.neptune1.3"),
+		DBSubnetGroupName:          aws.String("default"),
+		PreferredMaintenanceWindow: aws.String("mon:06:00-mon:07:00"),
+		PromotionTier:              aws.Int32(0),
+		PubliclyAccessible:         aws.Bool(false),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	g.Assert(t.Name()+"_create", created)
+
+	modified, err := client.ModifyDBInstance(ctx, &neptune.ModifyDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		ApplyImmediately:           aws.Bool(true),
+		AutoMinorVersionUpgrade:    aws.Bool(false),
+		DBInstanceClass:            aws.String("db.r5.xlarge"),
+		PreferredBackupWindow:      aws.String("04:00-05:00"),
+		PreferredMaintenanceWindow: aws.String("tue:06:00-tue:07:00"),
+		PromotionTier:              aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("failed to modify instance: %v", err)
+	}
+
+	g.Assert(t.Name()+"_modify", modified)
+
+	described, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	g.Assert(t.Name()+"_describe", described)
+}
+
+func TestNeptune_ModifyErrors(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	_, clusterErr := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{DBClusterIdentifier: aws.String("test-neptune-modify-missing")})
+	_, instanceErr := client.ModifyDBInstance(ctx, &neptune.ModifyDBInstanceInput{DBInstanceIdentifier: aws.String("test-neptune-modify-missing")})
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"cluster_missing":  rdsErrorOf(t, clusterErr),
+		"instance_missing": rdsErrorOf(t, instanceErr),
+	})
+}
+
 func TestNeptune_ResourceTags(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()
