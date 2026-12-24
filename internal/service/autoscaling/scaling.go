@@ -15,6 +15,10 @@ const groupNameTag = "aws:autoscaling:groupName"
 // for rebalancing.
 const rebalanceSpread = 2
 
+// rebalanceMarginDivisor gives the 10 percent of the max size a rebalance may
+// exceed it by.
+const rebalanceMarginDivisor = 10
+
 // becausef words the cause of an activity, as of now.
 func (m *MemoryStorage) becausef(format string, args ...any) string {
 	return "At " + m.now().Format(time.RFC3339) + " " + fmt.Sprintf(format, args...) + "."
@@ -247,6 +251,16 @@ func returnsToPool(r *groupRecord) bool {
 		pool.InstanceReusePolicy.ReuseOnScaleIn != nil && *pool.InstanceReusePolicy.ReuseOnScaleIn
 }
 
+// roomToReplace reports whether a replacement may be launched before the
+// instance it replaces leaves. A rebalance may exceed the max size by 10
+// percent or one instance, whichever is greater, and instances still leaving
+// count toward it.
+func roomToReplace(r *groupRecord) bool {
+	present := r.count(func(i *instance) bool { return !i.Warm })
+
+	return present < r.Group.MaxSize+max(r.Group.MaxSize/rebalanceMarginDivisor, 1)
+}
+
 // rebalanceLocked launches an instance of the purchase option the group has too
 // few of, or else in the zone with the fewest, so that scaling in then removes
 // one of those it has too many of.
@@ -255,7 +269,7 @@ func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 		return false
 	}
 
-	if r.count((*instance).counted) != r.Group.DesiredCapacity {
+	if r.count((*instance).counted) != r.Group.DesiredCapacity || !roomToReplace(r) {
 		return false
 	}
 
