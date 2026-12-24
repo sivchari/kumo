@@ -92,3 +92,20 @@ func fixedValue[T any](value string) func(T) []string {
 func accountValues[T any](T) []string {
 	return []string{service.AccountID()}
 }
+
+// zoneIDValues returns the ID of the availability zone named zone, or nothing
+// for a name that is not a zone of its region.
+func zoneIDValues(zone string) []string {
+	if zone == "" {
+		return nil
+	}
+
+	// A zone name is its region followed by one letter.
+	for _, z := range zonesInRegion(zone[:len(zone)-1]) {
+		if z.Name == zone {
+			return []string{z.ID}
+		}
+	}
+
+	return nil
+}

@@ -346,7 +346,7 @@ func (m *MemoryStorage) DescribeNetworkInterfaces(_ context.Context, ids []strin
 // evaluates, each mapped to the values an interface holds for it.
 var networkInterfaceFilters = map[string]func(*NetworkInterface) []string{
 	"network-interface-id":     func(n *NetworkInterface) []string { return []string{n.NetworkInterfaceID} },
-	"subnet-id":                func(n *NetworkInterface) []string { return []string{n.SubnetID} },
+	filterNameSubnetID:         func(n *NetworkInterface) []string { return []string{n.SubnetID} },
 	filterNameVPCID:            func(n *NetworkInterface) []string { return []string{n.VpcID} },
 	filterNameAvailabilityZone: func(n *NetworkInterface) []string { return []string{n.AvailabilityZone} },
 	filterNameDescription:      func(n *NetworkInterface) []string { return []string{n.Description} },

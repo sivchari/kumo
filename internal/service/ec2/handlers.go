@@ -548,14 +548,23 @@ func (s *Service) DeleteSubnet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeSubnets handles the DescribeSubnets action.
+// DescribeSubnets handles the DescribeSubnets action. It honours SubnetId.N,
+// Filter.N, MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeSubnets(w http.ResponseWriter, r *http.Request) {
 	var req DescribeSubnetsRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	subnets, err := s.storage.DescribeSubnets(r.Context(), req.SubnetIDs, nil)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	subnets, next, err := describePage(subnetFilters(s.region), subnets,
+		func(sn *Subnet) string { return sn.SubnetID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -571,6 +580,7 @@ func (s *Service) DescribeSubnets(w http.ResponseWriter, r *http.Request) {
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		SubnetSet: XMLSubnetSet{Items: xmlSubnets},
+		NextToken: next,
 	})
 }
 

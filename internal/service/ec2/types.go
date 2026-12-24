@@ -944,6 +944,7 @@ type XMLDescribeSubnetsResponse struct {
 	Xmlns     string       `xml:"xmlns,attr"`
 	RequestID string       `xml:"requestId"`
 	SubnetSet XMLSubnetSet `xml:"subnetSet"`
+	NextToken string       `xml:"nextToken,omitempty"`
 }
 
 // XMLSubnetSet contains a list of subnets.
