@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/sivchari/kumo/internal/storage"
@@ -264,7 +266,8 @@ func (s *MemoryStorage) DeleteAccessPoint(_ context.Context, accountID, name str
 	return nil
 }
 
-// ListAccessPoints lists access points for an account.
+// ListAccessPoints lists one page of an account's access points in name order.
+// nextToken is the name the page starts at, which need not exist anymore.
 func (s *MemoryStorage) ListAccessPoints(_ context.Context, accountID, bucket string, maxResults int, nextToken string) ([]*AccessPoint, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -288,20 +291,14 @@ func (s *MemoryStorage) ListAccessPoints(_ context.Context, accountID, bucket st
 		accessPoints = append(accessPoints, ap)
 	}
 
-	// Simple pagination (no sorting for simplicity)
-	start := 0
+	slices.SortFunc(accessPoints, func(a, b *AccessPoint) int { return strings.Compare(a.Name, b.Name) })
 
-	if nextToken != "" {
-		for i, ap := range accessPoints {
-			if ap.Name == nextToken {
-				start = i
+	start, _ := slices.BinarySearchFunc(accessPoints, nextToken, func(ap *AccessPoint, name string) int {
+		return strings.Compare(ap.Name, name)
+	})
 
-				break
-			}
-		}
-	}
-
-	end := min(start+maxResults, len(accessPoints))
+	// Adding an unbounded maxResults to start would overflow.
+	end := start + min(maxResults, len(accessPoints)-start)
 
 	result := accessPoints[start:end]
 	newNextToken := ""
