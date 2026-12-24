@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -275,6 +276,67 @@ func TestEC2_DescribeRouteTables_LookupFilters(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_matches", n.selected(t, aliases, cases))
+}
+
+func TestEC2_CreateRoute_Targets(t *testing.T) {
+	n := newRouteNetwork(t, "10.76.0.0/16", "10.76.1.0/24")
+	ctx := t.Context()
+	table := n.createRouteTable(t, n.vpcID)
+
+	inputs := []ec2.CreateRouteInput{
+		{InstanceId: aws.String("i-0123456789abcdef0")},
+		{NetworkInterfaceId: aws.String("eni-0123456789abcdef0")},
+		{TransitGatewayId: aws.String("tgw-0123456789abcdef0")},
+		{VpcPeeringConnectionId: aws.String("pcx-0123456789abcdef0")},
+		{EgressOnlyInternetGatewayId: aws.String("eigw-0123456789abcdef0")},
+		{VpcEndpointId: aws.String("vpce-0123456789abcdef0")},
+		{LocalGatewayId: aws.String("lgw-0123456789abcdef0")},
+		{CarrierGatewayId: aws.String("cagw-0123456789abcdef0")},
+		{CoreNetworkArn: aws.String("arn:aws:networkmanager::000000000000:core-network/core-network-0123456789abcdef0")},
+		{OdbNetworkArn: aws.String("arn:aws:odb:us-east-1:000000000000:odb-network/odbnet_0123456789")},
+	}
+
+	for i := range inputs {
+		inputs[i].RouteTableId = aws.String(table)
+		inputs[i].DestinationCidrBlock = aws.String(fmt.Sprintf("172.16.%d.0/24", i))
+
+		if _, err := n.client.CreateRoute(ctx, &inputs[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	golden.New(t).Assert(t.Name()+"_routes", n.describeRouteTable(t, table).Routes)
+
+	aliases := map[string]string{table: "table"}
+	cases := map[string]map[string]string{}
+
+	for filterName, value := range map[string]string{
+		"route.instance-id":                     "i-0123456789abcdef0",
+		"route.transit-gateway-id":              "tgw-0123456789abcdef0",
+		"route.vpc-peering-connection-id":       "pcx-0123456789abcdef0",
+		"route.egress-only-internet-gateway-id": "eigw-0123456789abcdef0",
+		"route.gateway-id":                      "vpce-0123456789abcdef0",
+	} {
+		cases[filterName] = map[string]string{"vpc-id": n.vpcID, filterName: value}
+	}
+
+	golden.New(t).Assert(t.Name()+"_matches", n.selected(t, aliases, cases))
+
+	// A replaced route keeps nothing of its old target.
+	replace := &ec2.ReplaceRouteInput{
+		RouteTableId:         aws.String(table),
+		DestinationCidrBlock: aws.String("172.16.0.0/24"),
+		NetworkInterfaceId:   aws.String("eni-0fedcba9876543210"),
+	}
+	if _, err := n.client.ReplaceRoute(ctx, replace); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_replaced", n.describeRouteTable(t, table).Routes[1])
+
+	replace.VpcEndpointId = aws.String("vpce-0fedcba9876543210")
+	_, err := n.client.ReplaceRoute(ctx, replace)
+	golden.New(t).Assert(t.Name()+"_two_targets", asEC2APIError(t, err).Code)
 }
 
 func TestEC2_DeleteRouteTable(t *testing.T) {

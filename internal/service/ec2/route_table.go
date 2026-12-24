@@ -79,7 +79,7 @@ func (m *MemoryStorage) ReplaceRoute(_ context.Context, req *ReplaceRouteRequest
 	}
 
 	route := &rt.Routes[i]
-	gatewayID := req.GatewayID
+	target := req.Target
 
 	if req.LocalTarget {
 		if route.Origin != routeOriginCreateRouteTable {
@@ -89,10 +89,10 @@ func (m *MemoryStorage) ReplaceRoute(_ context.Context, req *ReplaceRouteRequest
 			}
 		}
 
-		gatewayID = localGatewayID
+		target = RouteTarget{GatewayID: localGatewayID}
 	}
 
-	route.GatewayID, route.NatGatewayID = gatewayID, req.NatGatewayID
+	route.RouteTarget = target
 
 	m.saveLocked()
 
@@ -268,10 +268,41 @@ func (m *MemoryStorage) checkAssociableLocked(rt *RouteTable, subnetID string) e
 func localRoute(cidrBlock string) Route {
 	return Route{
 		DestinationCidrBlock: cidrBlock,
-		GatewayID:            localGatewayID,
+		RouteTarget:          RouteTarget{GatewayID: localGatewayID},
 		State:                routeStateActive,
 		Origin:               routeOriginCreateRouteTable,
 	}
+}
+
+// target returns the route target the parameters name. A VPC endpoint is the
+// gateway of its route.
+func (p *RouteTargetParameters) target() RouteTarget {
+	target := p.RouteTarget
+	if target.GatewayID == "" {
+		target.GatewayID = p.VpcEndpointID
+	}
+
+	return target
+}
+
+// count returns how many targets the parameters name.
+func (p *RouteTargetParameters) count() int {
+	t := p.RouteTarget
+	ids := []string{
+		t.GatewayID, t.NatGatewayID, t.InstanceID, t.NetworkInterfaceID, t.TransitGatewayID,
+		t.VpcPeeringConnectionID, t.EgressOnlyInternetGatewayID, t.LocalGatewayID, t.CarrierGatewayID,
+		t.CoreNetworkARN, t.OdbNetworkARN, p.VpcEndpointID,
+	}
+
+	n := 0
+
+	for _, id := range ids {
+		if id != "" {
+			n++
+		}
+	}
+
+	return n
 }
 
 // isMain reports whether the route table is the main one of its VPC.

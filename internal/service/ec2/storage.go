@@ -1314,19 +1314,16 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 		}
 	}
 
-	for _, route := range rt.Routes {
-		if route.DestinationCidrBlock == req.DestinationCidrBlock {
-			return &Error{
-				Code:    "RouteAlreadyExists",
-				Message: "The route already exists",
-			}
+	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == req.DestinationCidrBlock }) {
+		return &Error{
+			Code:    "RouteAlreadyExists",
+			Message: "The route already exists",
 		}
 	}
 
 	route := Route{
 		DestinationCidrBlock: req.DestinationCidrBlock,
-		GatewayID:            req.GatewayID,
-		NatGatewayID:         req.NatGatewayID,
+		RouteTarget:          req.target(),
 		State:                routeStateActive,
 		Origin:               routeOriginCreateRoute,
 	}
