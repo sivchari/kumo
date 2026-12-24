@@ -1,0 +1,4 @@
+{
+  "cluster_arn": "arn:aws:rds:us-east-1:000000000000:cluster:tf-docdb-cluster-demo",
+  "instance_arn": "arn:aws:rds:us-east-1:000000000000:db:tf-docdb-cluster-demo-instance"
+}

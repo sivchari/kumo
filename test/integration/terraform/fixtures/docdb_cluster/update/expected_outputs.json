@@ -1,0 +1,4 @@
+{
+  "cluster_tags": "{\"env\":\"prod\",\"team\":\"data\"}",
+  "instance_class": "db.r5.xlarge"
+}
