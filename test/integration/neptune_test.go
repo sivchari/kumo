@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/neptune"
 	"github.com/aws/aws-sdk-go-v2/service/neptune/types"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
+	"github.com/aws/smithy-go/middleware"
 	"github.com/sivchari/golden"
 )
 
@@ -515,6 +516,42 @@ func TestNeptune_InstanceNotFound(t *testing.T) {
 	if err == nil {
 		t.Error("expected error")
 	}
+}
+
+func TestNeptune_MissingParameter(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	// The SDK rejects missing required parameters before sending, so drop its
+	// validation to exercise the server.
+	skipValidation := func(o *neptune.Options) {
+		o.APIOptions = append(o.APIOptions, func(stack *middleware.Stack) error {
+			_, err := stack.Initialize.Remove("OperationInputValidation")
+
+			return err
+		})
+	}
+
+	_, createClusterErr := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{Engine: aws.String("neptune")}, skipValidation)
+	_, deleteClusterErr := client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{}, skipValidation)
+	_, modifyClusterErr := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{}, skipValidation)
+	_, createInstanceErr := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{Engine: aws.String("neptune")}, skipValidation)
+	_, deleteInstanceErr := client.DeleteDBInstance(ctx, &neptune.DeleteDBInstanceInput{}, skipValidation)
+	_, modifyInstanceErr := client.ModifyDBInstance(ctx, &neptune.ModifyDBInstanceInput{}, skipValidation)
+	_, classErr := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("test-neptune-missing-class-instance"),
+		Engine:               aws.String("neptune"),
+	}, skipValidation)
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"create_cluster":  rdsErrorOf(t, createClusterErr),
+		"delete_cluster":  rdsErrorOf(t, deleteClusterErr),
+		"modify_cluster":  rdsErrorOf(t, modifyClusterErr),
+		"create_instance": rdsErrorOf(t, createInstanceErr),
+		"delete_instance": rdsErrorOf(t, deleteInstanceErr),
+		"modify_instance": rdsErrorOf(t, modifyInstanceErr),
+		"instance_class":  rdsErrorOf(t, classErr),
+	})
 }
 
 func TestNeptune_SettingRangeErrors(t *testing.T) {
