@@ -342,90 +342,6 @@ func (m *MemoryStorage) DescribeNetworkInterfaces(_ context.Context, ids []strin
 	return out, nil
 }
 
-// networkInterfaceFilters are the DescribeNetworkInterfaces filters kumo
-// evaluates, each mapped to the values an interface holds for it.
-var networkInterfaceFilters = map[string]func(*NetworkInterface) []string{
-	"network-interface-id":     func(n *NetworkInterface) []string { return []string{n.NetworkInterfaceID} },
-	"subnet-id":                func(n *NetworkInterface) []string { return []string{n.SubnetID} },
-	filterNameVPCID:            func(n *NetworkInterface) []string { return []string{n.VpcID} },
-	filterNameAvailabilityZone: func(n *NetworkInterface) []string { return []string{n.AvailabilityZone} },
-	filterNameDescription:      func(n *NetworkInterface) []string { return []string{n.Description} },
-	filterNameOwnerID:          func(n *NetworkInterface) []string { return []string{n.OwnerID} },
-	filterNameStatus:           func(n *NetworkInterface) []string { return []string{n.Status} },
-	"mac-address":              func(n *NetworkInterface) []string { return []string{n.MacAddress} },
-	"interface-type":           func(n *NetworkInterface) []string { return []string{n.InterfaceType} },
-	filterNamePrivateIPAddress: func(n *NetworkInterface) []string { return []string{n.PrivateIPAddress} },
-	"addresses.private-ip-address": func(n *NetworkInterface) []string {
-		return []string{n.PrivateIPAddress}
-	},
-	"group-id": func(n *NetworkInterface) []string {
-		ids := make([]string, 0, len(n.Groups))
-		for _, g := range n.Groups {
-			ids = append(ids, g.GroupID)
-		}
-
-		return ids
-	},
-	filterNameGroupName: func(n *NetworkInterface) []string {
-		names := make([]string, 0, len(n.Groups))
-		for _, g := range n.Groups {
-			names = append(names, g.GroupName)
-		}
-
-		return names
-	},
-	"association.allocation-id": func(n *NetworkInterface) []string {
-		if n.Association == nil {
-			return nil
-		}
-
-		return []string{n.Association.AllocationID}
-	},
-	"association.association-id": func(n *NetworkInterface) []string {
-		if n.Association == nil {
-			return nil
-		}
-
-		return []string{n.Association.AssociationID}
-	},
-	"association.public-ip": func(n *NetworkInterface) []string {
-		if n.Association == nil {
-			return nil
-		}
-
-		return []string{n.Association.PublicIP}
-	},
-}
-
-// filterNetworkInterfaces returns the interfaces that satisfy every filter,
-// keeping their order. Filter names must be valid; "tag:<key>" and "tag-key"
-// match the interface tags.
-func filterNetworkInterfaces(enis []*NetworkInterface, filters map[string][]string) ([]*NetworkInterface, error) {
-	if err := validateTaggedFilterNames(filters, filterNamesOf(networkInterfaceFilters, "tag-key")...); err != nil {
-		return nil, err
-	}
-
-	if len(filters) == 0 {
-		return enis, nil
-	}
-
-	out := make([]*NetworkInterface, 0, len(enis))
-
-	for _, eni := range enis {
-		if matchFilterValues(filters, func(name string) []string {
-			if get, ok := networkInterfaceFilters[name]; ok {
-				return get(eni)
-			}
-
-			return tagFilterValues(eni.Tags, name)
-		}) {
-			out = append(out, eni)
-		}
-	}
-
-	return out, nil
-}
-
 // filterNamesOf returns the keys of a filter table plus the extra names.
 func filterNamesOf[T any](table map[string]func(T) []string, extra ...string) []string {
 	names := make([]string, 0, len(table)+len(extra))
@@ -444,14 +360,14 @@ func tagFilterValues(tags []Tag, name string) []string {
 	}
 
 	switch name {
-	case "tag-key":
+	case filterNameTagKey:
 		keys := make([]string, 0, len(tags))
 		for _, t := range tags {
 			keys = append(keys, t.Key)
 		}
 
 		return keys
-	case "tag-value":
+	case filterNameTagValue:
 		values := make([]string, 0, len(tags))
 		for _, t := range tags {
 			values = append(values, t.Value)

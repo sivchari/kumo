@@ -788,9 +788,12 @@ func securityGroupRuleNotFound(id string) error {
 	}
 }
 
+// filterNameRuleID is the security-group-rule-id filter.
+const filterNameRuleID = "security-group-rule-id"
+
 // securityGroupRuleFilterNames are the filters DescribeSecurityGroupRules
-// accepts besides "tag:<key>" (EC2 API reference).
-var securityGroupRuleFilterNames = []string{filterNameGroupID, "security-group-rule-id"}
+// accepts besides "tag:<key>".
+var securityGroupRuleFilterNames = []string{filterNameGroupID, filterNameRuleID, filterNameTagKey, filterNameTagValue}
 
 // selectSecurityGroupRules applies SecurityGroupRuleId.N, Filter.N and the
 // page request to all, which must be ordered by rule ID.
@@ -829,16 +832,12 @@ func selectSecurityGroupRules(all []*SecurityGroupRule, ids []string, filters ma
 
 // filterValues returns the values the rule holds for a filter name.
 func (r *SecurityGroupRule) filterValues(name string) []string {
-	if key, ok := strings.CutPrefix(name, tagFilterPrefix); ok {
-		return tagValues(r.Tags, key)
-	}
-
 	switch name {
-	case "group-id":
+	case filterNameGroupID:
 		return []string{r.GroupID}
-	case "security-group-rule-id":
+	case filterNameRuleID:
 		return []string{r.RuleID}
 	}
 
-	return nil
+	return tagFilterValues(r.Tags, name)
 }

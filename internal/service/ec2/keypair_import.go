@@ -317,7 +317,7 @@ func (s *Service) ImportKeyPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kp, err := s.storage.ImportKeyPair(r.Context(), keyName, material, parseTagSpecificationsForResourceType(r.Form, "key-pair"))
+	kp, err := s.storage.ImportKeyPair(r.Context(), keyName, material, parseTagSpecificationsForResourceType(r.Form, resourceTypeKeyPair))
 	if err != nil {
 		handleError(w, err)
 

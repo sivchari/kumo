@@ -543,6 +543,7 @@ type XMLDescribeSecurityGroupsResponse struct {
 	Xmlns             string               `xml:"xmlns,attr"`
 	RequestID         string               `xml:"requestId"`
 	SecurityGroupInfo XMLSecurityGroupInfo `xml:"securityGroupInfo"`
+	NextToken         string               `xml:"nextToken,omitempty"`
 }
 
 // XMLSecurityGroupInfo wraps the per-SG <item> list.
@@ -635,6 +636,8 @@ type XMLCreateKeyPairResponse struct {
 	KeyFingerprint string   `xml:"keyFingerprint"`
 	KeyMaterial    string   `xml:"keyMaterial"`
 	KeyPairID      string   `xml:"keyPairId"`
+	// TagSet is omitted while the key pair has no tags.
+	TagSet *XMLTagSet `xml:"tagSet,omitempty"`
 }
 
 // XMLDeleteKeyPairResponse is the XML response for DeleteKeyPair.
@@ -905,6 +908,7 @@ type XMLDescribeVpcsResponse struct {
 	Xmlns     string    `xml:"xmlns,attr"`
 	RequestID string    `xml:"requestId"`
 	VpcSet    XMLVpcSet `xml:"vpcSet"`
+	NextToken string    `xml:"nextToken,omitempty"`
 }
 
 // XMLVpcSet contains a list of VPCs.
@@ -946,6 +950,7 @@ type XMLDescribeSubnetsResponse struct {
 	Xmlns     string       `xml:"xmlns,attr"`
 	RequestID string       `xml:"requestId"`
 	SubnetSet XMLSubnetSet `xml:"subnetSet"`
+	NextToken string       `xml:"nextToken,omitempty"`
 }
 
 // XMLSubnetSet contains a list of subnets.
@@ -1087,6 +1092,7 @@ type XMLDescribeInternetGatewaysResponse struct {
 	Xmlns              string                `xml:"xmlns,attr"`
 	RequestID          string                `xml:"requestId"`
 	InternetGatewaySet XMLInternetGatewaySet `xml:"internetGatewaySet"`
+	NextToken          string                `xml:"nextToken,omitempty"`
 }
 
 // XMLInternetGatewaySet contains a list of internet gateways.
@@ -1100,6 +1106,7 @@ type XMLDescribeRouteTablesResponse struct {
 	Xmlns         string           `xml:"xmlns,attr"`
 	RequestID     string           `xml:"requestId"`
 	RouteTableSet XMLRouteTableSet `xml:"routeTableSet"`
+	NextToken     string           `xml:"nextToken,omitempty"`
 }
 
 // XMLRouteTableSet contains a list of route tables.
@@ -1113,6 +1120,7 @@ type XMLDescribeNatGatewaysResponse struct {
 	Xmlns         string           `xml:"xmlns,attr"`
 	RequestID     string           `xml:"requestId"`
 	NatGatewaySet XMLNatGatewaySet `xml:"natGatewaySet"`
+	NextToken     string           `xml:"nextToken,omitempty"`
 }
 
 // XMLNatGatewaySet contains a list of NAT gateways.
@@ -1144,9 +1152,8 @@ type DeleteTagsRequest struct {
 
 // DescribeTagsRequest represents a DescribeTags request.
 type DescribeTagsRequest struct {
-	// Filters supports the standard EC2 tag filters: resource-id, resource-type,
-	// key, value, tag:<key>. Only resource-id and key are honored today; the rest
-	// are accepted but ignored.
+	// Filters are the EC2 tag filters: resource-id, resource-type, key, value,
+	// tag:<key>, tag-key and tag-value.
 	Filters map[string][]string
 }
 
@@ -1172,6 +1179,7 @@ type XMLDescribeTagsResponse struct {
 	Xmlns     string               `xml:"xmlns,attr"`
 	RequestID string               `xml:"requestId"`
 	TagSet    XMLTagDescriptionSet `xml:"tagSet"`
+	NextToken string               `xml:"nextToken,omitempty"`
 }
 
 // XMLTagDescriptionSet contains a list of tag descriptions.
