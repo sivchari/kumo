@@ -746,7 +746,7 @@ func (s *Service) AssociateRouteTable(w http.ResponseWriter, r *http.Request) {
 // DescribeRouteTables handles the DescribeRouteTables action.
 func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 	var req DescribeRouteTablesRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
@@ -756,6 +756,8 @@ func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	rts = filterRouteTables(rts, parseFiltersFromForm(r.Form))
 
 	xmlRts := make([]XMLRouteTable, 0, len(rts))
 	for _, rt := range rts {
