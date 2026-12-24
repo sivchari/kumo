@@ -28,9 +28,9 @@ type instanceRecord struct {
 // hold a value for, each mapped to those values. The network-interface.*
 // entries describe the primary interface, which mirrors the instance.
 var instanceFilters = map[string]func(*instanceRecord) []string{
-	filterNameArchitecture:     func(r *instanceRecord) []string { return []string{r.inst.Architecture} },
-	filterNameAvailabilityZone: instanceZoneValues,
-	"availability-zone-id":     func(r *instanceRecord) []string { return nonEmpty(r.zoneID) },
+	filterNameArchitecture:       func(r *instanceRecord) []string { return []string{r.inst.Architecture} },
+	filterNameAvailabilityZone:   instanceZoneValues,
+	filterNameAvailabilityZoneID: func(r *instanceRecord) []string { return nonEmpty(r.zoneID) },
 
 	"block-device-mapping.attach-time": blockDeviceValues(func(b InstanceBlockDeviceMapping) string {
 		return formatEC2Time(b.AttachTime)
@@ -189,8 +189,8 @@ var unheldInstanceFilters = []string{
 	"network-interface.tag-key",
 	"network-interface.tag-value",
 	"network-performance-options.bandwidth-weighting",
-	"operator.managed",
-	"operator.principal",
+	filterNameOperatorManaged,
+	filterNameOperatorPrincipal,
 	"outpost-arn",
 	"placement-group-name",
 	"placement-partition-number",

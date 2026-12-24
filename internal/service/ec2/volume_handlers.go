@@ -113,10 +113,7 @@ func (s *Service) DeleteVolume(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeVolumes handles the DescribeVolumes action. Honoured: VolumeId.N,
-// MaxResults, NextToken and the volume-id, status, availability-zone,
-// volume-type, snapshot-id, size, encrypted, multi-attach-enabled,
-// create-time, fast-restored, attachment.*, tag:<key> and tag-key filters.
-// DryRun is not supported.
+// Filter.N, MaxResults and NextToken. DryRun is not supported.
 func (s *Service) DescribeVolumes(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -145,7 +142,7 @@ func (s *Service) DescribeVolumes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vols, err = filterVolumes(vols, parseFiltersFromForm(r.Form))
+	vols, err = volumeFilters.apply(vols, parseFiltersFromForm(r.Form))
 	if err != nil {
 		handleError(w, err)
 
