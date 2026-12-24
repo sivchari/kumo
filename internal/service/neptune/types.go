@@ -63,7 +63,7 @@ type CreateDBClusterInput struct {
 	DBClusterIdentifier string `json:"DBClusterIdentifier"`
 	Engine              string `json:"Engine,omitempty"`
 	EngineVersion       string `json:"EngineVersion,omitempty"`
-	Port                int32  `json:"Port,omitempty"`
+	Port                *int32 `json:"Port,omitempty"`
 	Tags                []Tag  `json:"Tags,omitempty"`
 	DeletionProtection  *bool  `json:"DeletionProtection,omitempty"`
 	StorageEncrypted    *bool  `json:"StorageEncrypted,omitempty"`

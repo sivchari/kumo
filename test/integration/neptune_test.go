@@ -516,3 +516,67 @@ func TestNeptune_InstanceNotFound(t *testing.T) {
 		t.Error("expected error")
 	}
 }
+
+func TestNeptune_SettingRangeErrors(t *testing.T) {
+	client := newNeptuneClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-neptune-range-cluster"
+	instanceID := "test-neptune-range-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	createCluster := &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("neptune"),
+		Port:                aws.Int32(80),
+	}
+	_, createPortErr := client.CreateDBCluster(ctx, createCluster)
+
+	createCluster.Port, createCluster.BackupRetentionPeriod = nil, aws.Int32(0)
+	_, createRetentionErr := client.CreateDBCluster(ctx, createCluster)
+
+	createCluster.BackupRetentionPeriod = nil
+	if _, err := client.CreateDBCluster(ctx, createCluster); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	createInstance := &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String(clusterID),
+		PromotionTier:        aws.Int32(16),
+	}
+	_, createTierErr := client.CreateDBInstance(ctx, createInstance)
+
+	createInstance.PromotionTier = nil
+	if _, err := client.CreateDBInstance(ctx, createInstance); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	_, modifyPortErr := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Port:                aws.Int32(65536),
+	})
+	_, modifyRetentionErr := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+		DBClusterIdentifier:   aws.String(clusterID),
+		BackupRetentionPeriod: aws.Int32(36),
+	})
+	_, modifyTierErr := client.ModifyDBInstance(ctx, &neptune.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		PromotionTier:        aws.Int32(-1),
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"create_port":      rdsErrorOf(t, createPortErr),
+		"create_retention": rdsErrorOf(t, createRetentionErr),
+		"create_tier":      rdsErrorOf(t, createTierErr),
+		"modify_port":      rdsErrorOf(t, modifyPortErr),
+		"modify_retention": rdsErrorOf(t, modifyRetentionErr),
+		"modify_tier":      rdsErrorOf(t, modifyTierErr),
+	})
+}

@@ -174,9 +174,9 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		engineVersion = defaultEngineVer
 	}
 
-	port := input.Port
-	if port == 0 {
-		port = defaultNeptunePort
+	port := int32(defaultNeptunePort)
+	if input.Port != nil {
+		port = *input.Port
 	}
 
 	cluster := &DBCluster{
