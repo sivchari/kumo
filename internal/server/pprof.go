@@ -10,6 +10,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/sivchari/kumo/internal/panics"
 )
 
 // startPprofServer launches a separate HTTP server exposing /debug/pprof/*
@@ -48,6 +50,8 @@ func startPprofServer(logger *slog.Logger) {
 	}
 
 	go func() {
+		defer panics.Recover("server: pprof server panicked", "addr", addr)
+
 		ln, lerr := (&net.ListenConfig{}).Listen(context.Background(), "tcp", addr)
 		if lerr != nil {
 			logger.Error("pprof listen failed", "addr", addr, "err", lerr)

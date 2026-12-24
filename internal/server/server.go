@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/initdir"
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -305,13 +306,21 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 	for _, svc := range s.registry.All() {
 		if c, ok := svc.(io.Closer); ok {
-			if err := c.Close(); err != nil {
-				s.logger.Error("failed to save snapshot", "service", svc.Name(), "error", err)
-			}
+			s.closeService(svc.Name(), c)
 		}
 	}
 
 	return nil
+}
+
+// closeService closes a service and logs why it could not. A panic is logged
+// too, so that the services after this one still save their state.
+func (s *Server) closeService(name string, c io.Closer) {
+	defer panics.Recover("server: closing a service panicked", "service", name)
+
+	if err := c.Close(); err != nil {
+		s.logger.Error("failed to save snapshot", "service", name, "error", err)
+	}
 }
 
 // Run starts the server and handles graceful shutdown.
@@ -358,6 +367,8 @@ func (s *Server) runInitScripts() {
 	s.logger.Info("running init scripts", "dir", s.config.InitDir)
 
 	go func() {
+		defer panics.Recover("server: init scripts panicked", "dir", s.config.InitDir)
+
 		ctx := context.Background()
 		if err := initdir.Run(ctx, s.config.InitDir, s.logger); err != nil {
 			s.logger.Error("failed to run init scripts", "error", err)
