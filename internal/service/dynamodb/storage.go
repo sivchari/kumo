@@ -1618,54 +1618,58 @@ func attributeTypeDescriptor(av *AttributeValue) string {
 	return ""
 }
 
-// addAttributeValue merges a new value into an existing attribute for the ADD operation.
-func addAttributeValue(existing *AttributeValue, exists bool, val *AttributeValue) AttributeValue {
+// addAttributeValue merges a new value into an existing attribute for the ADD
+// operation. A sum that DynamoDB cannot store is a ValidationException.
+func addAttributeValue(existing *AttributeValue, exists bool, val *AttributeValue) (AttributeValue, error) {
 	switch {
 	case val.N != nil:
 		if !exists || existing.N == nil {
-			return *val
+			return *val, nil
 		}
 
-		result := addNumbers(*existing.N, *val.N)
+		result, err := addNumbers(*existing.N, *val.N)
+		if err != nil {
+			return AttributeValue{}, err
+		}
 
-		return AttributeValue{N: &result}
+		return AttributeValue{N: &result}, nil
 
 	case len(val.SS) > 0:
 		if !exists || len(existing.SS) == 0 {
-			return *val
+			return *val, nil
 		}
 
-		return AttributeValue{SS: mergeStringSet(existing.SS, val.SS)}
+		return AttributeValue{SS: mergeStringSet(existing.SS, val.SS)}, nil
 
 	case len(val.NS) > 0:
 		if !exists || len(existing.NS) == 0 {
-			return *val
+			return *val, nil
 		}
 
-		return AttributeValue{NS: mergeStringSet(existing.NS, val.NS)}
+		return AttributeValue{NS: mergeStringSet(existing.NS, val.NS)}, nil
 
 	case len(val.BS) > 0:
 		if !exists || len(existing.BS) == 0 {
-			return *val
+			return *val, nil
 		}
 
-		return AttributeValue{BS: append(existing.BS, val.BS...)}
+		return AttributeValue{BS: append(existing.BS, val.BS...)}, nil
 
 	default:
-		return *val
+		return *val, nil
 	}
 }
 
 // addNumbers adds two DynamoDB number strings.
-func addNumbers(a, b string) string {
+func addNumbers(a, b string) (string, error) {
 	x, okA := parseNumber(a)
 	y, okB := parseNumber(b)
 
 	if !okA || !okB {
-		return a
+		return a, nil
 	}
 
-	return formatNumber(new(big.Rat).Add(x, y))
+	return storedNumber(new(big.Rat).Add(x, y))
 }
 
 // mergeStringSet merges two string slices, removing duplicates.
