@@ -123,6 +123,19 @@ func TestEC2_CreateSecurityGroup_TrailingSpaces(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_blank", asEC2APIError(t, err))
 }
 
+// A launch into a subnet takes security groups by ID only.
+func TestEC2_RunInstances_GroupNameWithSubnet(t *testing.T) {
+	client := newEC2Client(t)
+	subnetID := createTestSubnet(t, client, "10.146.0.0/16", "10.146.1.0/24")
+
+	_, err := client.RunInstances(t.Context(), &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-12345678"), SubnetId: aws.String(subnetID),
+		SecurityGroups: []string{"default"},
+		MinCount:       aws.Int32(1), MaxCount: aws.Int32(1),
+	})
+	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+}
+
 // An instance and a network interface given no security group get the default
 // one of their subnet's VPC.
 func TestEC2_DefaultSecurityGroup_Attached(t *testing.T) {

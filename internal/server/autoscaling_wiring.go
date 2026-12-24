@@ -233,7 +233,7 @@ func templateRunRequest(resolved *ec2.ResolvedLaunchTemplate, launch *autoscalin
 	req.SubnetID, req.PlacementAZ = at.SubnetID, at.Zone
 
 	if at.SubnetID != "" && len(req.SecurityGroups) > 0 {
-		return nil, &ec2.Error{Code: "InvalidParameterCombination", Message: "The parameter groupName cannot be used with the parameter subnet"}
+		return nil, ec2.GroupNameWithSubnet()
 	}
 
 	merged := make(map[string]string, len(req.Launch.Tags)+len(tags))
