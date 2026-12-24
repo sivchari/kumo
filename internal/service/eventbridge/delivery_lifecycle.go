@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/sivchari/kumo/internal/panics"
 )
 
 // closeTimeout bounds how long Close waits for deliveries to stop.
@@ -52,7 +54,12 @@ func (s *MemoryStorage) startDelivery(eventBusName string, rule *Rule, target *T
 		check:   s.deliveryCheck(eventBusName, rule.Name, target, dest),
 	}
 
-	s.deliveries.Go(func() { s.deliver(d) })
+	s.deliveries.Go(func() {
+		// Recovered inside, since Go does not report a panicked goroutine done.
+		defer panics.Recover("eventbridge: delivery panicked", "target", d.target.Arn, "ruleArn", d.ruleARN)
+
+		s.deliver(d)
+	})
 }
 
 // stopDeliveries cancels the deliveries in progress and waits for them.
