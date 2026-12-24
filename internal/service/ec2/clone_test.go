@@ -227,7 +227,7 @@ func subnetRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, re
 			_ = s.CreateTags(ctx, []string{subnet.SubnetID}, tagWith(i))
 			_ = s.ModifySubnetAttribute(ctx, subnet.SubnetID, SubnetAttributeUpdates{MapPublicIPOnLaunch: new(i%2 == 0)})
 		}, func(int) {
-			subnets, _ := s.DescribeSubnets(ctx, nil, nil)
+			subnets, _ := s.DescribeSubnets(ctx, nil)
 			for _, sn := range subnets {
 				touch(sn)
 			}

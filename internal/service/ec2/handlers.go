@@ -584,7 +584,7 @@ func (s *Service) DescribeSubnets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subnets, err := s.storage.DescribeSubnets(r.Context(), req.SubnetIDs, nil)
+	subnets, err := s.storage.DescribeSubnets(r.Context(), req.SubnetIDs)
 	if err != nil {
 		handleError(w, err)
 

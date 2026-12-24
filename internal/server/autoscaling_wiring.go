@@ -89,7 +89,7 @@ func (c *autoScalingCompute) ZoneNames(context.Context) []string {
 
 // SubnetZones returns the availability zone of each subnet.
 func (c *autoScalingCompute) SubnetZones(ctx context.Context, ids []string) (map[string]string, error) {
-	subnets, err := c.storage.DescribeSubnets(ctx, ids, nil)
+	subnets, err := c.storage.DescribeSubnets(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("failed to describe subnets: %w", err)
 	}
