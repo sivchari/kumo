@@ -331,14 +331,22 @@ func (s *Service) DeleteKeyPair(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeKeyPairs handles the DescribeKeyPairs action.
+// DescribeKeyPairs handles the DescribeKeyPairs action. It honours KeyName.N,
+// KeyPairId.N, IncludePublicKey and Filter.N; DryRun is not supported.
 func (s *Service) DescribeKeyPairs(w http.ResponseWriter, r *http.Request) {
 	var req DescribeKeyPairsRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	keyPairs, err := s.storage.DescribeKeyPairs(r.Context(), req.KeyNames, req.KeyPairIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	keyPairs, err = keyPairFilters.apply(keyPairs, parseFiltersFromForm(r.Form))
 	if err != nil {
 		handleError(w, err)
 
