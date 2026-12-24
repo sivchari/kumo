@@ -17,7 +17,12 @@
       "ConnectionTrackingConfiguration": null,
       "DenyAllIgwTraffic": null,
       "Description": null,
-      "Groups": [],
+      "Groups": [
+        {
+          "GroupId": "sg-f6d4dcb9-ccb9-43e",
+          "GroupName": "default"
+        }
+      ],
       "InterfaceType": "interface",
       "Ipv4Prefixes": null,
       "Ipv6Address": null,
