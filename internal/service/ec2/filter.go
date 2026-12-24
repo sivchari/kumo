@@ -24,6 +24,18 @@ const (
 
 	filterNameAvailabilityZone = "availability-zone"
 	filterNameHypervisor       = "hypervisor"
+
+	filterNameArchitecture       = "architecture"
+	filterNameBootMode           = "boot-mode"
+	filterNameEnaSupport         = "ena-support"
+	filterNameImageID            = "image-id"
+	filterNamePrivateIPAddress   = "private-ip-address"
+	filterNameRootDeviceName     = "root-device-name"
+	filterNameRootDeviceType     = "root-device-type"
+	filterNameVirtualizationType = "virtualization-type"
+
+	filterNameDeviceName          = "block-device-mapping.device-name"
+	filterNameDeleteOnTermination = "block-device-mapping.delete-on-termination"
 )
 
 // tagFilterPrefix starts the filter names that match a tag: "tag:<key>" holds

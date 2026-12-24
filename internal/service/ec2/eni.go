@@ -354,7 +354,7 @@ var networkInterfaceFilters = map[string]func(*NetworkInterface) []string{
 	filterNameStatus:           func(n *NetworkInterface) []string { return []string{n.Status} },
 	"mac-address":              func(n *NetworkInterface) []string { return []string{n.MacAddress} },
 	"interface-type":           func(n *NetworkInterface) []string { return []string{n.InterfaceType} },
-	"private-ip-address":       func(n *NetworkInterface) []string { return []string{n.PrivateIPAddress} },
+	filterNamePrivateIPAddress: func(n *NetworkInterface) []string { return []string{n.PrivateIPAddress} },
 	"addresses.private-ip-address": func(n *NetworkInterface) []string {
 		return []string{n.PrivateIPAddress}
 	},

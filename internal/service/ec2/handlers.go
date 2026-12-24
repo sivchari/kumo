@@ -124,14 +124,37 @@ func (s *Service) TerminateInstances(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeInstances handles the DescribeInstances action.
+// DescribeInstances handles the DescribeInstances action. It honours
+// InstanceId.N, Filter.N, MaxResults and NextToken; DryRun and
+// IncludeManagedResources are not supported.
 func (s *Service) DescribeInstances(w http.ResponseWriter, r *http.Request) {
 	var req DescribeInstancesRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
+		return
+	}
+
+	selection, err := parseInstanceSelection(r.Form, req.InstanceIDs)
+	if err != nil {
+		handleError(w, err)
+
 		return
 	}
 
 	reservations, err := s.storage.DescribeInstances(r.Context(), req.InstanceIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	addresses, err := s.storage.DescribeAddresses(r.Context(), nil, nil)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	reservations, next, err := selection.apply(reservations, addresses, s.region)
 	if err != nil {
 		handleError(w, err)
 
@@ -157,6 +180,7 @@ func (s *Service) DescribeInstances(w http.ResponseWriter, r *http.Request) {
 		Xmlns:          ec2XMLNS,
 		RequestID:      uuid.New().String(),
 		ReservationSet: XMLReservationSet{Items: xmlReservations},
+		NextToken:      next,
 	})
 }
 

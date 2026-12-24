@@ -170,6 +170,7 @@ type LaunchNetwork struct {
 // LaunchSettings are the RunInstances parameters beyond the ones the JSON
 // conversion of the Query form carries. The handler reads them from the form.
 type LaunchSettings struct {
+	ClientToken           string
 	UserData              string
 	DisableAPITermination bool
 	DisableAPIStop        bool
@@ -315,7 +316,10 @@ func validShutdownBehavior(v string) bool {
 
 // parseLaunchSettings reads the launch parameters of a RunInstances form.
 func parseLaunchSettings(form url.Values) (*LaunchSettings, error) {
+	// ClientToken is read from the form because the JSON conversion of a
+	// request turns a token of digits into a number.
 	s := &LaunchSettings{
+		ClientToken:      form.Get("ClientToken"),
 		UserData:         form.Get("UserData"),
 		ShutdownBehavior: form.Get("InstanceInitiatedShutdownBehavior"),
 		CPUCredits:       form.Get("CreditSpecification.CpuCredits"),

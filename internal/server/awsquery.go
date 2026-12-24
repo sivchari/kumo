@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -21,12 +22,14 @@ import (
 // Identifiers of the services whose Query requests can be mistaken for one
 // another.
 const (
-	queryAutoScaling = "autoscaling"
-	queryDocumentDB  = "docdb"
-	queryEC2         = "ec2"
-	queryIAM         = "iam"
-	queryNeptune     = "neptune"
-	queryRDS         = "rds"
+	queryAutoScaling      = "autoscaling"
+	queryDocumentDB       = "docdb"
+	queryEC2              = "ec2"
+	queryElasticBeanstalk = "elasticbeanstalk"
+	queryELBv2            = "elasticloadbalancingv2"
+	queryIAM              = "iam"
+	queryNeptune          = "neptune"
+	queryRDS              = "rds"
 )
 
 // QueryServiceHandler handles Query protocol requests for a specific service.
@@ -152,12 +155,18 @@ var sharedSigningNames = map[string]bool{queryRDS: true}
 // to itself before another implemented it too.
 var unnamedOwners = map[string]string{"DeletePolicy": queryIAM, "DeleteTags": queryEC2}
 
+// signingIdentifiers maps the signing names that differ from the identifier the
+// service registers. Classic Load Balancing signs the same way as v2, but kumo
+// implements only v2.
+var signingIdentifiers = map[string]string{"elasticloadbalancing": queryELBv2}
+
 // resolveUnnamed returns the handler for a request without an api/ name in its
 // User-Agent, as the AWS CLI sends: the service it is signed for, or else the
 // established owner of the action. It returns unresolved when neither settles
 // it.
 func (d *QueryProtocolDispatcher) resolveUnnamed(signingName, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
-	if entry, ok := d.actionHandlers[signingName][action]; ok && !sharedSigningNames[signingName] {
+	identifier := cmp.Or(signingIdentifiers[signingName], signingName)
+	if entry, ok := d.actionHandlers[identifier][action]; ok && !sharedSigningNames[signingName] {
 		return entry, nil
 	}
 
@@ -192,15 +201,28 @@ func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandler
 }
 
 // userAgentSpellings maps the api/ names of the SDKs that derive them from a
-// service ID of several words to the identifier the service registers. For
-// "Auto Scaling" the JavaScript SDK replaces the space with a hyphen and the
-// Java SDK with an underscore.
+// service ID of several words to the identifier the service registers. The
+// JavaScript and Kotlin SDKs replace each space with a hyphen, the Java and
+// Ruby SDKs with an underscore. The Go and Rust SDKs drop the spaces, which
+// gives the identifier itself.
 var userAgentSpellings = map[string]string{
-	"auto-scaling": queryAutoScaling,
-	"auto_scaling": queryAutoScaling,
+	"auto-scaling":              queryAutoScaling,
+	"auto_scaling":              queryAutoScaling,
+	"elastic-beanstalk":         queryElasticBeanstalk,
+	"elastic_beanstalk":         queryElasticBeanstalk,
+	"elastic-load-balancing-v2": queryELBv2,
+	"elastic_load_balancing_v2": queryELBv2,
 }
 
-// parseServiceFromUserAgent extracts the service identifier from the AWS SDK v2 User-Agent header.
+// spacedServiceIDs rewrites the api/ names of the .NET and C++ SDKs, which keep
+// the spaces of a service ID, so that each stays one User-Agent token.
+var spacedServiceIDs = strings.NewReplacer(
+	"api/Auto Scaling", "api/Auto_Scaling",
+	"api/Elastic Beanstalk", "api/Elastic_Beanstalk",
+	"api/Elastic Load Balancing v2", "api/Elastic_Load_Balancing_v2",
+)
+
+// parseServiceFromUserAgent extracts the service identifier from the AWS SDK User-Agent header.
 // The User-Agent contains a token like "api/rds#1.5.0"; this function returns "rds".
 // Returns empty string if no api/ token is found.
 //
@@ -208,7 +230,7 @@ var userAgentSpellings = map[string]string{
 // instead of "#" as the version separator (e.g. "api/monitoring/1.0"), so
 // both are accepted.
 func parseServiceFromUserAgent(userAgent string) string {
-	for _, token := range strings.Split(userAgent, " ") {
+	for _, token := range strings.Split(spacedServiceIDs.Replace(userAgent), " ") {
 		after, found := strings.CutPrefix(token, "api/")
 		if !found {
 			continue

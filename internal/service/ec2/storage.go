@@ -397,6 +397,7 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 			view := r.clone()
 			for i, inst := range view.Instances {
 				view.Instances[i] = m.instanceViewLocked(inst)
+				view.Instances[i].LaunchIndex = i
 			}
 
 			reservations = append(reservations, view)
@@ -415,7 +416,7 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 		instance := m.Instances[id]
 
 		for resID, res := range m.Reservations {
-			for _, inst := range res.Instances {
+			for i, inst := range res.Instances {
 				if inst.InstanceID == id {
 					if _, ok := reservationMap[resID]; !ok {
 						reservationMap[resID] = &Reservation{
@@ -425,7 +426,9 @@ func (m *MemoryStorage) DescribeInstances(_ context.Context, instanceIDs []strin
 						}
 					}
 
-					reservationMap[resID].Instances = append(reservationMap[resID].Instances, m.instanceViewLocked(instance))
+					view := m.instanceViewLocked(instance)
+					view.LaunchIndex = i
+					reservationMap[resID].Instances = append(reservationMap[resID].Instances, view)
 				}
 			}
 		}

@@ -75,6 +75,40 @@ func TestParseServiceFromUserAgent(t *testing.T) {
 	}
 }
 
+// The User-Agents of the SDKs for the services whose ID has several words.
+func TestParseServiceFromUserAgent_SeveralWordServiceID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, api, want string
+	}{
+		{name: ".NET auto scaling", api: "api/Auto Scaling#4.1.100.1", want: queryAutoScaling},
+		{name: "C++ auto scaling", api: "api/Auto Scaling", want: queryAutoScaling},
+		{name: "Go elbv2", api: "api/elasticloadbalancingv2#1.54.7", want: queryELBv2},
+		{name: "JavaScript elbv2", api: "api/elastic-load-balancing-v2#3.0.0", want: queryELBv2},
+		{name: "Java elbv2", api: "api/Elastic_Load_Balancing_v2#2.44.x", want: queryELBv2},
+		{name: ".NET elbv2", api: "api/Elastic Load Balancing v2#4.1.100.1", want: queryELBv2},
+		{name: "C++ elbv2", api: "api/Elastic Load Balancing v2", want: queryELBv2},
+		{name: "Go beanstalk", api: "api/elasticbeanstalk#1.34.0", want: queryElasticBeanstalk},
+		{name: "JavaScript beanstalk", api: "api/elastic-beanstalk#3.0.0", want: queryElasticBeanstalk},
+		{name: "Java beanstalk", api: "api/Elastic_Beanstalk#2.44.x", want: queryElasticBeanstalk},
+		{name: ".NET beanstalk", api: "api/Elastic Beanstalk#4.1.100.1", want: queryElasticBeanstalk},
+		// kumo has no Classic Load Balancing, whose name begins like that of v2.
+		{name: ".NET classic load balancing", api: "api/Elastic Load Balancing#4.1.100.1", want: "elastic"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			userAgent := "aws-sdk/1.0.0 ua/2.1 " + tt.api + " os/linux"
+			if got := parseServiceFromUserAgent(userAgent); got != tt.want {
+				t.Errorf("parseServiceFromUserAgent(%q) = %q, want %q", userAgent, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestQueryDispatcher_RoutesViaUserAgent(t *testing.T) {
 	t.Parallel()
 
@@ -302,6 +336,7 @@ func TestQueryDispatcher_MissingUserAgent_SharedActions(t *testing.T) {
 		{name: "unsigned DescribeTags", action: "DescribeTags", owners: []string{queryAutoScaling, queryEC2}},
 		{name: "signed as rds", action: "CreateDBCluster", signingName: queryRDS, owners: []string{queryDocumentDB, queryNeptune, queryRDS}},
 		{name: "signed as rds, one owner", action: "CreateDBProxy", signingName: queryRDS, owners: []string{queryRDS}, want: queryRDS},
+		{name: "ELBv2 signs as elasticloadbalancing", action: "DescribeTags", signingName: "elasticloadbalancing", owners: []string{queryAutoScaling, queryEC2, queryELBv2}, want: queryELBv2},
 	}
 
 	for _, tt := range tests {
