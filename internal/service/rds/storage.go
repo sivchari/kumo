@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,8 @@ import (
 
 const (
 	defaultRegion = "us-east-1"
+	// auroraEnginePrefix starts the names of the Aurora engines.
+	auroraEnginePrefix = "aurora"
 )
 
 // Storage defines the RDS storage interface.
@@ -273,6 +276,14 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _
 		return nil, &Error{
 			Code:    errDBInstanceNotFound,
 			Message: fmt.Sprintf("DB instance not found: %s", identifier),
+		}
+	}
+
+	// Aurora protects the cluster only; its instances can always be deleted.
+	if instance.DeletionProtection && !strings.HasPrefix(instance.Engine, auroraEnginePrefix) {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected DB Instance, please disable deletion protection and try again.",
 		}
 	}
 
@@ -551,6 +562,13 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 		return nil, &Error{
 			Code:    errDBClusterNotFound,
 			Message: fmt.Sprintf("DB cluster not found: %s", identifier),
+		}
+	}
+
+	if cluster.DeletionProtection {
+		return nil, &Error{
+			Code:    errInvalidParameterCombination,
+			Message: "Cannot delete protected Cluster, please disable deletion protection and try again.",
 		}
 	}
 

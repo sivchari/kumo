@@ -354,6 +354,105 @@ func TestRDS_DeleteDBCluster(t *testing.T) {
 	}
 }
 
+func TestRDS_DeletionProtection(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-rds-protected-cluster"
+	instanceID := "test-rds-protected-instance"
+	auroraInstanceID := "test-rds-protected-aurora-instance"
+
+	protect := func(ctx context.Context, protected bool) error {
+		_, clusterErr := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+			DBClusterIdentifier: aws.String(clusterID),
+			DeletionProtection:  aws.Bool(protected),
+			ApplyImmediately:    aws.Bool(true),
+		})
+		_, instanceErr := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			DeletionProtection:   aws.Bool(protected),
+			ApplyImmediately:     aws.Bool(true),
+		})
+
+		return errors.Join(clusterErr, instanceErr)
+	}
+	deleteCluster := func(ctx context.Context) (*rds.DeleteDBClusterOutput, error) {
+		return client.DeleteDBCluster(ctx, &rds.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	}
+	deleteInstance := func(ctx context.Context, id string) (*rds.DeleteDBInstanceOutput, error) {
+		return client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(id), SkipFinalSnapshot: aws.Bool(true)})
+	}
+
+	t.Cleanup(func() {
+		_ = protect(context.Background(), false)
+		_, _ = deleteInstance(context.Background(), instanceID)
+		_, _ = deleteInstance(context.Background(), auroraInstanceID)
+		_, _ = deleteCluster(context.Background())
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("aurora-postgresql"),
+		DeletionProtection:  aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	for id, engine := range map[string]string{instanceID: "postgres", auroraInstanceID: "aurora-postgresql"} {
+		if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(id),
+			DBInstanceClass:      aws.String("db.t3.micro"),
+			Engine:               aws.String(engine),
+			DeletionProtection:   aws.Bool(true),
+		}); err != nil {
+			t.Fatalf("failed to create instance: %v", err)
+		}
+	}
+
+	_, clusterErr := deleteCluster(ctx)
+	_, instanceErr := deleteInstance(ctx, instanceID)
+
+	cluster, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatalf("failed to describe cluster: %v", err)
+	}
+
+	instance, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	// Aurora instances are not protected, whatever they were created with.
+	if _, err := deleteInstance(ctx, auroraInstanceID); err != nil {
+		t.Fatalf("failed to delete the aurora instance: %v", err)
+	}
+
+	if err := protect(ctx, false); err != nil {
+		t.Fatalf("failed to turn protection off: %v", err)
+	}
+
+	deletedCluster, err := deleteCluster(ctx)
+	if err != nil {
+		t.Fatalf("failed to delete cluster: %v", err)
+	}
+
+	deletedInstance, err := deleteInstance(ctx, instanceID)
+	if err != nil {
+		t.Fatalf("failed to delete instance: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster_error":      rdsErrorOf(t, clusterErr),
+		"instance_error":     rdsErrorOf(t, instanceErr),
+		"cluster_protected":  cluster.DBClusters[0].DeletionProtection,
+		"cluster_status":     cluster.DBClusters[0].Status,
+		"instance_protected": instance.DBInstances[0].DeletionProtection,
+		"instance_status":    instance.DBInstances[0].DBInstanceStatus,
+		"deleted_cluster":    deletedCluster.DBCluster.Status,
+		"deleted_instance":   deletedInstance.DBInstance.DBInstanceStatus,
+	})
+}
+
 func TestRDS_CreateAndDeleteDBSnapshot(t *testing.T) {
 	client := newRDSClient(t)
 	ctx := t.Context()
