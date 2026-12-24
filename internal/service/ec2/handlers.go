@@ -1753,8 +1753,8 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 	}
 
 	routes := make([]XMLRoute, 0, len(rt.Routes))
-	for _, r := range rt.Routes {
-		routes = append(routes, XMLRoute(r))
+	for i := range rt.Routes {
+		routes = append(routes, XMLRoute(rt.Routes[i]))
 	}
 
 	associations := make([]XMLRouteTableAssociation, 0, len(rt.Associations))

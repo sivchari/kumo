@@ -1,0 +1,20 @@
+{
+  "CarrierGatewayId": null,
+  "CoreNetworkArn": null,
+  "DestinationCidrBlock": "172.16.0.0/24",
+  "DestinationIpv6CidrBlock": null,
+  "DestinationPrefixListId": null,
+  "EgressOnlyInternetGatewayId": null,
+  "GatewayId": null,
+  "InstanceId": null,
+  "InstanceOwnerId": null,
+  "IpAddress": null,
+  "LocalGatewayId": null,
+  "NatGatewayId": null,
+  "NetworkInterfaceId": "eni-0fedcba9876543210",
+  "OdbNetworkArn": null,
+  "Origin": "CreateRoute",
+  "State": "active",
+  "TransitGatewayId": null,
+  "VpcPeeringConnectionId": null
+}

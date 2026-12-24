@@ -23,25 +23,25 @@ var routeTableFilters = filterTable[*RouteTable]{
 		"association.route-table-association-id": associationValues(func(a RouteTableAssociation) string {
 			return a.RouteTableAssociationID
 		}),
-		"association.route-table-id":   associationValues(func(a RouteTableAssociation) string { return a.RouteTableID }),
-		"association.subnet-id":        associationValues(func(a RouteTableAssociation) string { return a.SubnetID }),
-		filterNameOwnerID:              accountValues[*RouteTable],
-		"route-table-id":               func(rt *RouteTable) []string { return []string{rt.RouteTableID} },
-		"route.destination-cidr-block": routeValues(func(r *Route) string { return r.DestinationCidrBlock }),
-		"route.gateway-id":             routeValues(func(r *Route) string { return r.GatewayID }),
-		"route.nat-gateway-id":         routeValues(func(r *Route) string { return r.NatGatewayID }),
-		"route.origin":                 routeValues(routeOrigin),
-		"route.state":                  routeValues(func(r *Route) string { return r.State }),
-		filterNameVPCID:                func(rt *RouteTable) []string { return []string{rt.VpcID} },
+		"association.route-table-id":            associationValues(func(a RouteTableAssociation) string { return a.RouteTableID }),
+		"association.subnet-id":                 associationValues(func(a RouteTableAssociation) string { return a.SubnetID }),
+		filterNameOwnerID:                       accountValues[*RouteTable],
+		"route-table-id":                        func(rt *RouteTable) []string { return []string{rt.RouteTableID} },
+		"route.destination-cidr-block":          routeValues(func(r *Route) string { return r.DestinationCidrBlock }),
+		"route.egress-only-internet-gateway-id": routeValues(func(r *Route) string { return r.EgressOnlyInternetGatewayID }),
+		"route.gateway-id":                      routeValues(func(r *Route) string { return r.GatewayID }),
+		"route.instance-id":                     routeValues(func(r *Route) string { return r.InstanceID }),
+		"route.nat-gateway-id":                  routeValues(func(r *Route) string { return r.NatGatewayID }),
+		"route.origin":                          routeValues(func(r *Route) string { return r.Origin }),
+		"route.state":                           routeValues(func(r *Route) string { return r.State }),
+		"route.transit-gateway-id":              routeValues(func(r *Route) string { return r.TransitGatewayID }),
+		"route.vpc-peering-connection-id":       routeValues(func(r *Route) string { return r.VpcPeeringConnectionID }),
+		filterNameVPCID:                         func(rt *RouteTable) []string { return []string{rt.VpcID} },
 	},
 	unheld: []string{
 		"association.gateway-id",
 		"route.destination-ipv6-cidr-block",
 		"route.destination-prefix-list-id",
-		"route.egress-only-internet-gateway-id",
-		"route.instance-id",
-		"route.transit-gateway-id",
-		"route.vpc-peering-connection-id",
 	},
 	tags: func(rt *RouteTable) []Tag { return rt.Tags },
 }
@@ -70,18 +70,5 @@ func routeValues(get func(*Route) string) func(*RouteTable) []string {
 		}
 
 		return out
-	}
-}
-
-// routeOrigin is how the route was made. kumo records no origin, but it makes
-// only the local route itself.
-func routeOrigin(r *Route) string {
-	switch {
-	case r.Origin != "":
-		return r.Origin
-	case r.GatewayID == localGatewayID:
-		return routeOriginCreateRouteTable
-	default:
-		return routeOriginCreateRoute
 	}
 }
