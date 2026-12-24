@@ -68,6 +68,30 @@ func TestEC2_DefaultSecurityGroup(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_create_reserved", asEC2APIError(t, err))
 }
 
+// The default security group goes with the VPC, a custom one keeps it from
+// being deleted.
+func TestEC2_DeleteVpc_SecurityGroups(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.141.0.0/16")
+	custom := mustCreateSecurityGroupIn(t, client, "kumo-test-sg-blocks-vpc", vpcID)
+
+	_, err := client.DeleteVpc(ctx, &ec2.DeleteVpcInput{VpcId: aws.String(vpcID)})
+	golden.New(t).Assert(t.Name()+"_refused", asEC2APIError(t, err))
+
+	if _, err := client.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{GroupId: aws.String(custom)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteVpc(ctx, &ec2.DeleteVpcInput{VpcId: aws.String(vpcID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := describeGroupIDsByFilter(t, client, vpcIDFilter(vpcID)); len(got) != 0 {
+		t.Errorf("security groups of the deleted VPC = %v, want none", got)
+	}
+}
+
 // An instance and a network interface given no security group get the default
 // one of their subnet's VPC.
 func TestEC2_DefaultSecurityGroup_Attached(t *testing.T) {

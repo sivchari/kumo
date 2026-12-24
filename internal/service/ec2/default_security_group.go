@@ -80,6 +80,18 @@ func (m *MemoryStorage) isDefaultSecurityGroupLocked(sg *SecurityGroup) bool {
 	return ok && sg.GroupName == DefaultSecurityGroupName
 }
 
+// checkNoSecurityGroupsLocked reports a dependency violation when the VPC has a
+// security group other than its default one. The caller must hold the lock.
+func (m *MemoryStorage) checkNoSecurityGroupsLocked(vpcID string) error {
+	for _, sg := range m.SecurityGroups {
+		if sg.VpcID == vpcID && sg.GroupName != DefaultSecurityGroupName {
+			return vpcDependencyViolation()
+		}
+	}
+
+	return nil
+}
+
 // cannotDeleteDefaultSecurityGroup is the error of deleting the default
 // security group of a VPC.
 func cannotDeleteDefaultSecurityGroup(groupID string) error {
