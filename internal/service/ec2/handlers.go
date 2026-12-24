@@ -458,14 +458,22 @@ func (s *Service) DeleteVpc(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DescribeVpcs handles the DescribeVpcs action.
+// DescribeVpcs handles the DescribeVpcs action. It honours VpcId.N, Filter.N,
+// MaxResults and NextToken; DryRun is not supported.
 func (s *Service) DescribeVpcs(w http.ResponseWriter, r *http.Request) {
 	var req DescribeVpcsRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
 	vpcs, err := s.storage.DescribeVpcs(r.Context(), req.VpcIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	vpcs, next, err := describePage(vpcFilters, vpcs, func(v *Vpc) string { return v.VpcID }, r.Form, maxPageResults)
 	if err != nil {
 		handleError(w, err)
 
@@ -481,6 +489,7 @@ func (s *Service) DescribeVpcs(w http.ResponseWriter, r *http.Request) {
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		VpcSet:    XMLVpcSet{Items: xmlVpcs},
+		NextToken: next,
 	})
 }
 

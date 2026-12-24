@@ -2,7 +2,6 @@ package ec2
 
 import (
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -44,7 +43,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 	"block-device-mapping.volume-id": blockDeviceValues(func(b InstanceBlockDeviceMapping) string { return b.VolumeID }),
 
 	filterNameBootMode: instanceImageValues(func(img *imageInfo) string { return img.BootMode }),
-	"capacity-reservation-specification.capacity-reservation-preference": constantValue(capacityReservationOpen),
+	"capacity-reservation-specification.capacity-reservation-preference": fixedValue[*instanceRecord](capacityReservationOpen),
 	"client-token":  func(r *instanceRecord) []string { return nonEmpty(r.inst.ClientToken) },
 	"dns-name":      instancePublicDNSValues,
 	"ebs-optimized": func(r *instanceRecord) []string { return []string{boolString(r.inst.EbsOptimized)} },
@@ -57,7 +56,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 	"hibernation-options.configured": func(r *instanceRecord) []string {
 		return []string{boolString(r.inst.HibernationConfigured)}
 	},
-	filterNameHypervisor:       constantValue(hypervisorXen),
+	filterNameHypervisor:       fixedValue[*instanceRecord](hypervisorXen),
 	"iam-instance-profile.arn": func(r *instanceRecord) []string { return nonEmpty(r.inst.IamInstanceProfileARN) },
 	"iam-instance-profile.id": func(r *instanceRecord) []string {
 		if r.inst.IamInstanceProfileARN == "" {
@@ -82,7 +81,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 	"launch-index":        func(r *instanceRecord) []string { return []string{strconv.Itoa(r.inst.LaunchIndex)} },
 	"launch-time":         func(r *instanceRecord) []string { return []string{formatEC2Time(r.inst.LaunchTime)} },
 
-	"maintenance-options.auto-recovery":   constantValue(autoRecoveryDefault),
+	"maintenance-options.auto-recovery":   fixedValue[*instanceRecord](autoRecoveryDefault),
 	"metadata-options.http-endpoint":      func(r *instanceRecord) []string { return []string{r.inst.Metadata.HTTPEndpoint} },
 	"metadata-options.http-protocol-ipv6": func(r *instanceRecord) []string { return []string{r.inst.Metadata.HTTPProtocolIPv6} },
 	"metadata-options.http-put-response-hop-limit": func(r *instanceRecord) []string {
@@ -92,7 +91,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 	"metadata-options.instance-metadata-tags": func(r *instanceRecord) []string {
 		return []string{r.inst.Metadata.InstanceMetadataTags}
 	},
-	"metadata-options.state": constantValue(metadataStateApplied),
+	"metadata-options.state": fixedValue[*instanceRecord](metadataStateApplied),
 	"monitoring-state":       func(r *instanceRecord) []string { return []string{monitoringState(r.inst)} },
 
 	"network-interface.addresses.association.allocation-id":   instanceAllocationValues,
@@ -118,11 +117,11 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 	filterNameOwnerID:                        func(r *instanceRecord) []string { return []string{r.ownerID} },
 	"platform-details":                       instanceImageValues(func(img *imageInfo) string { return img.PlatformDetails }),
 	"private-dns-name":                       instancePrivateDNSValues,
-	"private-dns-name-options.hostname-type": constantValue(hostnameTypeIPName),
+	"private-dns-name-options.hostname-type": fixedValue[*instanceRecord](hostnameTypeIPName),
 	filterNamePrivateIPAddress:               instancePrivateIPValues,
 	"reservation-id":                         func(r *instanceRecord) []string { return []string{r.reservationID} },
 	filterNameRootDeviceName:                 func(r *instanceRecord) []string { return []string{r.inst.RootDeviceName} },
-	filterNameRootDeviceType:                 constantValue(rootDeviceEBS),
+	filterNameRootDeviceType:                 fixedValue[*instanceRecord](rootDeviceEBS),
 	"source-dest-check":                      instanceSourceDestValues,
 	"subnet-id":                              instanceSubnetValues,
 	"tenancy":                                func(r *instanceRecord) []string { return []string{r.inst.Tenancy} },
@@ -133,7 +132,7 @@ var instanceFilters = map[string]func(*instanceRecord) []string{
 
 		return nil
 	},
-	filterNameVirtualizationType: constantValue(virtualizationHVM),
+	filterNameVirtualizationType: fixedValue[*instanceRecord](virtualizationHVM),
 	filterNameVPCID:              instanceVPCValues,
 }
 
@@ -208,12 +207,6 @@ var unheldInstanceFilters = []string{
 	"state-reason-message",
 	"tpm-support",
 	"usage-operation-update-time",
-}
-
-// constantValue is the getter of a filter on an attribute every instance of
-// kumo reports alike.
-func constantValue(value string) func(*instanceRecord) []string {
-	return func(*instanceRecord) []string { return []string{value} }
 }
 
 // blockDeviceValues builds the filter getter for an attribute of an instance's
@@ -321,12 +314,7 @@ type instanceSelection struct {
 // MaxResults together with instance IDs.
 func parseInstanceSelection(form url.Values, ids []string) (instanceSelection, error) {
 	// A larger page size is not refused: AWS returns at most 1000 results.
-	if n, err := strconv.Atoi(form.Get("MaxResults")); err == nil && n > maxPageResults {
-		form = maps.Clone(form)
-		form.Set("MaxResults", strconv.Itoa(maxPageResults))
-	}
-
-	page, err := parsePageRequest(form, minInstancesMaxResults, maxPageResults)
+	page, err := parseCappedPageRequest(form, minInstancesMaxResults, maxPageResults)
 	if err != nil {
 		return instanceSelection{}, err
 	}

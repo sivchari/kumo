@@ -902,6 +902,7 @@ type XMLDescribeVpcsResponse struct {
 	Xmlns     string    `xml:"xmlns,attr"`
 	RequestID string    `xml:"requestId"`
 	VpcSet    XMLVpcSet `xml:"vpcSet"`
+	NextToken string    `xml:"nextToken,omitempty"`
 }
 
 // XMLVpcSet contains a list of VPCs.
