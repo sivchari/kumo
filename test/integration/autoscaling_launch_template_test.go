@@ -452,6 +452,64 @@ func TestAutoScaling_MixedInstancesPolicy(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_scaledIn", purchaseOptions(t, client, name))
 }
 
+// mixedSwitch is what a group reports around its switch from a launch
+// configuration to a mixed instances policy.
+type mixedSwitch struct {
+	Before        []string
+	After         []string
+	AfterSources  []string
+	StoredWeights []string
+}
+
+// The instances of a launch configuration with a Spot price count as Spot ones
+// for the distribution of the policy that replaces it.
+func TestAutoScaling_MixedInstancesPolicy_FromSpotConfiguration(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-mixed-switch"
+	must := asgCheck(t)
+
+	createASGTemplate(t, name, asgTemplateData())
+	must(client.CreateLaunchConfiguration(ctx, &autoscaling.CreateLaunchConfigurationInput{
+		LaunchConfigurationName: aws.String(name), ImageId: aws.String(asgImageID),
+		InstanceType: aws.String(asgInstanceType), SpotPrice: aws.String("0.05"),
+	}))
+	t.Cleanup(func() {
+		_, _ = client.DeleteLaunchConfiguration(context.Background(), &autoscaling.DeleteLaunchConfigurationInput{
+			LaunchConfigurationName: aws.String(name),
+		})
+	})
+
+	create := templateGroup(name)
+	create.LaunchTemplate, create.LaunchConfigurationName = nil, aws.String(name)
+	create.DesiredCapacity = aws.Int32(2)
+	createASG(t, client, create)
+
+	record := mixedSwitch{Before: purchaseOptions(t, client, name)}
+
+	// A weight of one for every type counts instances.
+	policy := mixedPolicy(name)
+	for i := range policy.LaunchTemplate.Overrides {
+		policy.LaunchTemplate.Overrides[i].WeightedCapacity = aws.String("1")
+	}
+
+	policy.InstancesDistribution.OnDemandPercentageAboveBaseCapacity = aws.Int32(0)
+
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), MixedInstancesPolicy: policy,
+	}))
+
+	group := describeASG(t, client, name)
+	record.After = purchaseOptions(t, client, name)
+	record.AfterSources = instanceOfEachVersion(group)
+
+	for _, override := range group.MixedInstancesPolicy.LaunchTemplate.Overrides {
+		record.StoredWeights = append(record.StoredWeights, aws.ToString(override.WeightedCapacity))
+	}
+
+	golden.New(t).Assert(t.Name(), record)
+}
+
 func TestAutoScaling_MixedInstancesPolicy_Errors(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
@@ -478,6 +536,16 @@ func TestAutoScaling_MixedInstancesPolicy_Errors(t *testing.T) {
 	createASG(t, client, create)
 
 	_, warmPool := client.PutWarmPool(ctx, &autoscaling.PutWarmPoolInput{AutoScalingGroupName: aws.String(name)})
+
+	weighted := templateGroup(name + "-weighted")
+	weighted.LaunchTemplate, weighted.MixedInstancesPolicy = nil, mixedPolicy(name)
+	weighted.MixedInstancesPolicy.InstancesDistribution = nil
+	weighted.MixedInstancesPolicy.LaunchTemplate.Overrides = []types.LaunchTemplateOverrides{
+		{InstanceType: aws.String("t3.small"), WeightedCapacity: aws.String("1")},
+	}
+	createASG(t, client, weighted)
+
+	_, weightedWarmPool := client.PutWarmPool(ctx, &autoscaling.PutWarmPoolInput{AutoScalingGroupName: weighted.AutoScalingGroupName})
 
 	golden.New(t).Assert(t.Name(), []asgErrorOutcome{
 		asgErrorOf(t, "spotTemplate", createWith(func(p *types.MixedInstancesPolicy) {
@@ -507,5 +575,6 @@ func TestAutoScaling_MixedInstancesPolicy_Errors(t *testing.T) {
 			p.InstancesDistribution.SpotInstancePools = aws.Int32(3)
 		})),
 		asgErrorOf(t, "warmPool", warmPool),
+		asgErrorOf(t, "weightedWarmPool", weightedWarmPool),
 	})
 }
