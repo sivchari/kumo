@@ -308,6 +308,58 @@ func TestMemoryStorage_LoadsNumberKeysThatNowCollide(t *testing.T) {
 	}
 }
 
+// The names of earlier versions are not this version's keys when the key also
+// has a binary part or a string with a separator, so only the spelling of the
+// number tells which item was saved canonically.
+func TestRekeyItems_PrefersCanonicalNumberSpelling(t *testing.T) {
+	t.Parallel()
+
+	num := func(n string) AttributeValue { return AttributeValue{N: &n} }
+	str := func(s string) AttributeValue { return AttributeValue{S: &s} }
+	bin := AttributeValue{B: []byte{0xfe}}
+
+	tests := []struct {
+		name                string
+		hash, sort          AttributeValue
+		canonical, spelling string
+	}{
+		{"number then binary", num("1"), bin, "N:1|B:\xfe", "N:+1|B:\xfe"},
+		{"binary then number", bin, num("1"), "B:\xfe|N:1", "B:\xfe|N:01"},
+		{"string with a separator then number", str("a|b"), num("1"), "S:a|b|N:1", "S:a|b|N:01"},
+		{"number then string with a backslash", num("1"), str(`a\`), `N:1|S:a\`, `N:+1|S:a\`},
+		{"string looking like the number part", str("a|N:1"), num("2"), "S:a|N:1|N:2", "S:a|N:1|N:02"},
+		{"two numbers", num("1"), num("2"), "N:1|N:2", "N:1|N:02"},
+		{"repeated name", num("1"), bin, "N:1|B:\xfe" + repeatedNameMark + "1", "N:+1|B:\xfe"},
+	}
+
+	table := &Table{KeySchema: []KeySchemaElement{
+		{AttributeName: testKeyHash, KeyType: keyTypeHash},
+		{AttributeName: testKeyRange, KeyType: keyTypeRange},
+	}}
+	s := &MemoryStorage{}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			item := func(marker string) Item {
+				return Item{testKeyHash: tt.hash, testKeyRange: tt.sort, testKeyMarker: str(marker)}
+			}
+
+			got := s.rekeyItems(table, itemMap{tt.spelling: item("other"), tt.canonical: item("canonical")})
+			if len(got) != 1 {
+				t.Fatalf("kept %d items, want 1", len(got))
+			}
+
+			for _, kept := range got {
+				if *kept[testKeyMarker].S != "canonical" {
+					t.Errorf("kept the item saved as %q, want the one saved as %q", tt.spelling, tt.canonical)
+				}
+			}
+		})
+	}
+}
+
 // A snapshot of an earlier version can hold one name for very many binary keys.
 func TestItemMapUnmarshal_ManyRepeatedNames(t *testing.T) {
 	t.Parallel()
