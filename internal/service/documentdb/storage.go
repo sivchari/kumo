@@ -370,7 +370,7 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 			cluster.DBClusterMembers = append(cluster.DBClusterMembers, DBClusterMember{
 				DBInstanceIdentifier:          input.DBInstanceIdentifier,
 				IsClusterWriter:               isWriter,
-				DBClusterParameterGroupStatus: "in-sync",
+				DBClusterParameterGroupStatus: rdsapi.StatusInSync,
 			})
 		}
 	}
