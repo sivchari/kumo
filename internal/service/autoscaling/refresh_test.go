@@ -3,6 +3,7 @@ package autoscaling
 import (
 	"context"
 	"errors"
+	"maps"
 	"strconv"
 	"testing"
 	"time"
@@ -704,6 +705,170 @@ func TestRefresh_BatchBesideTerminatingHooks(t *testing.T) {
 	}
 }
 
+// Terminating hooks hold back the replacements a refresh owes, and nothing
+// else.
+func TestRefresh_RoomHoldsOnlyOwedReplacements(t *testing.T) {
+	t.Parallel()
+
+	// The refresh takes every instance out, and replaces as many as fit in the
+	// margin above the max size.
+	for name, tc := range map[string]struct {
+		max, desired  int
+		then          func(f *refreshFixture)
+		before, after int
+	}{
+		"an unhealthy replacement": {
+			max: 2, desired: 2, before: 1, after: 1,
+			then: func(f *refreshFixture) {
+				id := f.instanceIn(phaseInService, "2")
+				if err := f.storage.SetInstanceHealth(f.t.Context(), id, healthUnhealthy, false); err != nil {
+					f.t.Fatal(err)
+				}
+
+				f.reconcile()
+			},
+		},
+		"a scale-out": {
+			max: 10, desired: 8, before: 3, after: 5,
+			then: func(f *refreshFixture) { f.resize(10, 10) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, tc.desired)
+			f.resize(tc.max, tc.desired)
+			f.putHook(transitionTerminating, resultContinue)
+			f.start(preferences(0, 0))
+
+			staying := func() int {
+				n := 0
+
+				for _, instance := range f.view().Instances {
+					if instance.LifecycleState != phaseTerminatingWait {
+						n++
+					}
+				}
+
+				return n
+			}
+
+			if got := staying(); got != tc.before {
+				t.Fatalf("instances = %v, want %d staying", f.states(), tc.before)
+			}
+
+			tc.then(f)
+
+			if got := staying(); got != tc.after {
+				t.Errorf("instances = %v, want %d staying", f.states(), tc.after)
+			}
+		})
+	}
+}
+
+// A replacement that serves is kept over one that does not.
+func TestRefresh_ReleaseKeepsTheServingOne(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		cancel  bool
+		desired int
+		want    map[string]int
+	}{
+		"scaled in": {desired: 1, want: map[string]int{"1": 1, "2": 1}},
+		"cancelled": {cancel: true, desired: 4, want: map[string]int{"1": 3, "2": 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 4)
+			f.resize(6, 4)
+			f.putHook(transitionLaunching, resultContinue)
+			f.start(preferences(75, 125))
+
+			ahead := f.storage.GroupRecords[testGroup].Instances
+			f.complete(ahead[len(ahead)-1].ID)
+
+			if tc.cancel {
+				if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+					t.Fatal(err)
+				}
+
+				f.reconcile()
+			}
+
+			f.resize(6, tc.desired)
+
+			if got := f.versionsInService(); !maps.Equal(got, tc.want) {
+				t.Errorf("versions in service = %v, want %v: %v", got, tc.want, f.states())
+			}
+		})
+	}
+}
+
+// With Terminate suspended during a cancel, the replacement that is not ready
+// still leaves first once it is resumed.
+func TestRefresh_CancelWithTerminateSuspended(t *testing.T) {
+	t.Parallel()
+
+	for name, wait := range map[string]bool{"wait": true, "no wait": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 3)
+			f.putHook(transitionLaunching, resultContinue)
+			f.start(preferences(100, 110))
+
+			if err := f.storage.SetProcesses(t.Context(), testGroup, []string{processTerminate}, true); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, wait); err != nil {
+				t.Fatal(err)
+			}
+
+			f.reconcile()
+
+			if err := f.storage.SetProcesses(t.Context(), testGroup, []string{processTerminate}, false); err != nil {
+				t.Fatal(err)
+			}
+
+			f.reconcile()
+
+			if got := f.versionsInService()["1"]; got != 3 {
+				t.Errorf("instances = %v, want the three in service to stay", f.states())
+			}
+		})
+	}
+}
+
+// The percentages of the request have to agree with those of the maintenance
+// policy they are merged with.
+func TestRefresh_MergedPercentages(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	low, high := 100, 200
+
+	err := f.storage.UpdateGroup(t.Context(), testGroup, &GroupChange{Settings: &GroupSettings{
+		InstanceMaintenancePolicy: &InstanceMaintenancePolicy{MinHealthyPercentage: &low, MaxHealthyPercentage: &high},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	none := 0
+
+	_, err = f.storage.StartInstanceRefresh(t.Context(), &StartInstanceRefreshRequest{
+		AutoScalingGroupName: testGroup, Preferences: &RefreshPreferences{MinHealthyPercentage: &none},
+	})
+
+	var apiErr *Error
+	if !errors.As(err, &apiErr) || apiErr.Code != codeValidation {
+		t.Errorf("StartInstanceRefresh = %v, want a validation error", err)
+	}
+}
+
 // What launches after a cancel, from the configuration of the group, is not
 // counted as replaced.
 func TestRefresh_CancelledLaunchesReplaceNothing(t *testing.T) {
@@ -813,6 +978,32 @@ func TestRefresh_ScaleOutIsNoProgress(t *testing.T) {
 	f.complete(replacement)
 	f.pass(testWarmup * time.Second)
 	f.assertProgress(refreshInProgress, 50, 0)
+
+	// Neither a scale-out nor an attach takes back what was reached.
+	f.resize(5, 4)
+	f.assertProgress(refreshInProgress, 50, 0)
+
+	attached := &ComputeInstance{ID: "i-attached", State: ec2Running, AvailabilityZone: testZoneA}
+	if err := f.storage.AttachInstances(t.Context(), testGroup, []*ComputeInstance{attached}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.assertProgress(refreshInProgress, 50, 1)
+}
+
+// Progress reached is kept even if nothing asked for it before the group grew.
+func TestRefresh_ProgressSurvivesScaleOut(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.start(preferences(75, 0))
+	f.pass(testWarmup * time.Second)
+	f.pass(testWarmup * time.Second)
+	f.resize(6, 6)
+
+	if got := f.latest().PercentageComplete; got != 50 {
+		t.Errorf("PercentageComplete = %d, want the 50 reached: %v", got, f.states())
+	}
 }
 
 func TestRefresh_ForgottenAfterSixWeeks(t *testing.T) {

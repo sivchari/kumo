@@ -44,6 +44,14 @@ func selectVictim(r *groupRecord, configs map[string]*LaunchConfiguration, now t
 		}
 	}
 
+	// Around a refresh, one that does not serve goes first: taking it out costs
+	// no capacity.
+	if r.activeRefresh() != nil || r.IdleFirst {
+		if idle := filterInstances(candidates, func(i *instance) bool { return !i.serving() }); len(idle) > 0 {
+			candidates = idle
+		}
+	}
+
 	// Removing one a refresh is replacing anyway saves replacing it.
 	if stale := filterInstances(candidates, r.stale); len(stale) > 0 {
 		candidates = stale

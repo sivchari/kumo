@@ -267,12 +267,19 @@ func (m *MemoryStorage) newRefreshLocked(r *groupRecord, req *StartInstanceRefre
 		}
 	}
 
+	// The percentages of the request and of the maintenance policy of the group
+	// have to agree.
+	preferences := withDefaults(req.Preferences, &r.Group)
+	if err := checkHealthyPercentages(preferences.MinHealthyPercentage, preferences.MaxHealthyPercentage); err != nil {
+		return nil, err
+	}
+
 	refresh := &instanceRefresh{InstanceRefresh: InstanceRefresh{
 		InstanceRefreshID:    newID(),
 		AutoScalingGroupName: r.Group.AutoScalingGroupName,
 		Status:               refreshPending,
 		StartTime:            m.now(),
-		Preferences:          withDefaults(req.Preferences, &r.Group),
+		Preferences:          preferences,
 		DesiredConfiguration: req.DesiredConfiguration,
 		Strategy:             strategyRolling,
 	}}

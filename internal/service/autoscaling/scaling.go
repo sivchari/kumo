@@ -79,30 +79,42 @@ func (m *MemoryStorage) expired(r *groupRecord, inst *instance) bool {
 func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
 	current := r.count(func(i *instance) bool { return i.counted() && !i.Ahead })
 
-	// A refresh takes instances out first, so its replacements wait while
-	// those still leaving fill the margin above the max size.
-	room := r.activeRefresh() == nil || roomToReplace(r)
-
 	switch desired := r.Group.DesiredCapacity; {
 	// A replacement launched ahead takes the place of an instance that left
 	// before the refresh took it out.
 	case current < desired && countAhead(r):
 		return true
-	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0 && room:
-		m.scaleOutLocked(r, current, desired)
-
-		return true
+	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
+		return m.fillCapacityLocked(r, current, desired)
 	case current > desired && !r.suspended(processTerminate):
 		return m.scaleInLocked(r, current, desired)
 	default:
 		// The change a request asked for is done; what comes next has its
 		// own cause.
 		if current == desired {
-			r.Cause = ""
+			r.Cause, r.IdleFirst = "", false
 		}
 
 		return false
 	}
+}
+
+// fillCapacityLocked adds one instance the group is short of, if it may now. A
+// refresh takes instances out first, so the replacements it owes wait while
+// those still leaving fill the margin above the max size. Nothing else does.
+func (m *MemoryStorage) fillCapacityLocked(r *groupRecord, current, desired int) bool {
+	owed := filterInstances(r.Instances, func(i *instance) bool { return i.Owed && i.leaving() })
+	if r.activeRefresh() != nil && desired-current <= len(owed) {
+		if !roomToReplace(r) {
+			return false
+		}
+
+		owed[0].Owed = false
+	}
+
+	m.scaleOutLocked(r, current, desired)
+
+	return true
 }
 
 // scaleOutLocked adds one instance, preferring one of the warm pool.
