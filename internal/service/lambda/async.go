@@ -3,10 +3,13 @@ package lambda
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/sivchari/kumo/internal/panics"
 )
 
 const (
@@ -206,8 +209,11 @@ const (
 )
 
 // deliver hands the event to its deliverer, retrying failures until the event
-// is delivered, exhausts its function-error retries, or expires.
+// is delivered, exhausts its function-error retries, or expires. A panic drops
+// the event only, so that the ones queued behind it are still delivered.
 func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *asyncEvent) {
+	defer panics.Recover("lambda: async invoke panicked, event dropped", "function", functionName)
+
 	backoff := d.initialBackoff
 	functionErrorRetries := 0
 
@@ -273,22 +279,34 @@ func (e *endpointDeliverer) deliver(ctx context.Context, functionName string, pa
 		return asyncSystemError
 	}
 
-	resp, err := e.client.Do(req)
-	e.gate.release()
-
+	status, err := e.post(req)
 	if err != nil {
 		slog.Warn("async invoke attempt failed, will retry", "function", functionName, "error", err)
 
 		return asyncSystemError
 	}
 
-	_ = resp.Body.Close()
-
-	if resp.StatusCode >= http.StatusBadRequest {
-		slog.Warn("async invoke returned error status", "function", functionName, "status", resp.StatusCode)
+	if status >= http.StatusBadRequest {
+		slog.Warn("async invoke returned error status", "function", functionName, "status", status)
 
 		return asyncFunctionError
 	}
 
 	return asyncDelivered
+}
+
+// post sends req and returns the status of the reply. It releases the gate the
+// caller acquired, also when the call panics: a gate that stays held stalls
+// every later invocation of the function.
+func (e *endpointDeliverer) post(req *http.Request) (int, error) {
+	defer e.gate.release()
+
+	resp, err := e.client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("failed to call the invoke endpoint: %w", err)
+	}
+
+	_ = resp.Body.Close()
+
+	return resp.StatusCode, nil
 }
