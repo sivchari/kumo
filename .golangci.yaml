@@ -347,11 +347,6 @@ linters:
       - path: internal/service/cloudfront/edge_test\.go
         linters: [gosec]
         text: "G705"
-      - path: internal/service/cloudfront/handlers_functions\.go
-        linters: [gosec]
-        # G705 is expected: GetFunction returns the stored function code
-        # as the response body, which is what the API is for.
-        text: "G705"
       - path: internal/service/ebs/handlers\.go
         linters: [gosec]
         text: "G705"
