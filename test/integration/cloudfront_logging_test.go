@@ -4,9 +4,7 @@ package integration
 
 import (
 	"context"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
@@ -60,7 +58,7 @@ func assertDistributionConfigGolden(t *testing.T, client *cloudfront.Client, id 
 func TestCloudFront_DistributionLoggingRoundTrip(t *testing.T) {
 	client := newCloudFrontClient(t)
 	ctx := t.Context()
-	ref := "test-cf-logging-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	ref := uniqueName("test-cf-logging")
 	config := loggingDistributionConfig(ref, loggingConfig(true, false, loggingBucket, "initial/"))
 
 	created, err := client.CreateDistribution(ctx, &cloudfront.CreateDistributionInput{DistributionConfig: config})
@@ -114,7 +112,7 @@ func TestCloudFront_DistributionLoggingRoundTrip(t *testing.T) {
 
 func TestCloudFront_CreateDistributionWithTagsKeepsLogging(t *testing.T) {
 	client := newCloudFrontClient(t)
-	ref := "test-cf-logging-tags-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	ref := uniqueName("test-cf-logging-tags")
 
 	created, err := client.CreateDistributionWithTags(t.Context(), &cloudfront.CreateDistributionWithTagsInput{
 		DistributionConfigWithTags: &cloudfronttypes.DistributionConfigWithTags{

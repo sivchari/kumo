@@ -9,10 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
@@ -30,7 +28,7 @@ func createCustomOriginDistribution(t *testing.T, name, domain, originPath strin
 	t.Helper()
 
 	client := newCloudFrontClient(t)
-	ref := name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	ref := uniqueName(name)
 
 	out, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{
 		DistributionConfig: &cloudfronttypes.DistributionConfig{

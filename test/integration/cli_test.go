@@ -16,10 +16,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
@@ -384,9 +382,8 @@ func TestCLI_DynamoDB_BackupAndRestore(t *testing.T) {
 func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 	// Exports and imports outlive their table, so names unique to the run keep
 	// the ones of earlier runs out of the listings.
-	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
-	sourceName := "test-cli-dynamodb-export-source-" + suffix
-	targetName := "test-cli-dynamodb-export-target-" + suffix
+	sourceName := uniqueName("test-cli-dynamodb-export-source")
+	targetName := uniqueName("test-cli-dynamodb-export-target")
 	bucket := "test-cli-dynamodb-export-bucket"
 
 	ddb := newDynamoDBClient(t)
