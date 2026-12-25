@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // Compile-time interface checks.
@@ -66,6 +67,8 @@ func (s *Service) Actions() []string {
 		"DeleteDBInstance",
 		"DescribeDBInstances",
 		"ModifyDBInstance",
+		"DeleteDBClusterSnapshot",
+		"DescribeDBClusterSnapshots",
 		"DescribeGlobalClusters",
 		"ListTagsForResource",
 		"AddTagsToResource",
@@ -81,11 +84,17 @@ func (s *Service) ServiceIdentifier() string {
 // QueryProtocol is a marker method that indicates DocumentDB uses AWS Query protocol.
 func (s *Service) QueryProtocol() {}
 
-// HoldsQueryResource reports whether params name a DB instance or cluster of
-// DocumentDB.
+// HoldsQueryResource reports whether params name a DB instance, cluster or
+// cluster snapshot of DocumentDB.
 func (s *Service) HoldsQueryResource(ctx context.Context, params url.Values) bool {
 	if arn := params.Get("ResourceName"); arn != "" {
 		_, err := s.storage.ListTagsForResource(ctx, arn)
+
+		return err == nil
+	}
+
+	if id := params.Get(rdsapi.ParamClusterSnapshot); id != "" {
+		_, err := s.storage.DescribeDBClusterSnapshots(ctx, id)
 
 		return err == nil
 	}

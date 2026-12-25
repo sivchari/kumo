@@ -88,12 +88,17 @@ func (m *MemoryStorage) RemoveTagsFromResource(_ context.Context, arn string, ke
 // The caller must hold m.mu.
 func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
 	tags, err := rdsapi.ResourceTags(arn, func(resourceType, id string) (string, *[]Tag) {
-		if resourceType == rdsapi.ARNTypeCluster {
+		switch resourceType {
+		case rdsapi.ARNTypeCluster:
 			if cluster, ok := m.Clusters[id]; ok {
 				return cluster.DBClusterArn, &cluster.Tags
 			}
-		} else if instance, ok := m.Instances[id]; ok {
-			return instance.DBInstanceArn, &instance.Tags
+		case rdsapi.ARNTypeClusterSnapshot:
+			return m.ClusterSnapshots.Tags(id)
+		default:
+			if instance, ok := m.Instances[id]; ok {
+				return instance.DBInstanceArn, &instance.Tags
+			}
 		}
 
 		return "", nil

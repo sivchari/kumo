@@ -28,13 +28,14 @@ const (
 // Storage defines the DocumentDB storage interface.
 type Storage interface {
 	CreateDBCluster(ctx context.Context, input *CreateDBClusterInput) (*DBCluster, error)
-	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBCluster, error)
+	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBCluster, error)
 	DescribeDBClusters(ctx context.Context, identifier string) ([]DBCluster, error)
 	ModifyDBCluster(ctx context.Context, input *ModifyDBClusterInput) (*DBCluster, error)
 	CreateDBInstance(ctx context.Context, input *CreateDBInstanceInput) (*DBInstance, error)
-	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBInstance, error)
+	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBInstance, error)
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
 	ModifyDBInstance(ctx context.Context, input *ModifyDBInstanceInput) (*DBInstance, error)
+	rdsapi.ClusterSnapshotStore
 	rdsapi.TagStore
 }
 
@@ -56,11 +57,12 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu        sync.RWMutex           `json:"-"`
-	Clusters  map[string]*DBCluster  `json:"clusters"`
-	Instances map[string]*DBInstance `json:"instances"`
-	region    string
-	dataDir   string
+	mu               sync.RWMutex            `json:"-"`
+	Clusters         map[string]*DBCluster   `json:"clusters"`
+	Instances        map[string]*DBInstance  `json:"instances"`
+	ClusterSnapshots rdsapi.ClusterSnapshots `json:"clusterSnapshots"`
+	region           string
+	dataDir          string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
@@ -71,9 +73,10 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		Clusters:  make(map[string]*DBCluster),
-		Instances: make(map[string]*DBInstance),
-		region:    region,
+		Clusters:         make(map[string]*DBCluster),
+		Instances:        make(map[string]*DBInstance),
+		ClusterSnapshots: make(rdsapi.ClusterSnapshots),
+		region:           region,
 	}
 	for _, o := range opts {
 		o(s)
@@ -120,6 +123,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.Instances == nil {
 		m.Instances = make(map[string]*DBInstance)
+	}
+
+	if m.ClusterSnapshots == nil {
+		m.ClusterSnapshots = make(rdsapi.ClusterSnapshots)
 	}
 
 	m.upgradeARNsLocked()
@@ -222,7 +229,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 }
 
 // DeleteDBCluster deletes a DocumentDB DB cluster.
-func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ bool) (*DBCluster, error) {
+func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -232,6 +239,11 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 			Code:    errDBClusterNotFound,
 			Message: fmt.Sprintf("DB cluster not found: %s", identifier),
 		}
+	}
+
+	final := rdsapi.NewDeleteFinalSnapshot(skipFinalSnapshot, opts...)
+	if err := final.Check(); err != nil {
+		return nil, fmt.Errorf("failed to check the final snapshot: %w", err)
 	}
 
 	if cluster.DeletionProtection {
@@ -246,6 +258,10 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 			Code:    errInvalidDBClusterState,
 			Message: "Cluster cannot be deleted, it still contains DB instances in non-deleting state.",
 		}
+	}
+
+	if err := m.takeFinalSnapshotLocked(cluster, final); err != nil {
+		return nil, err
 	}
 
 	cluster.Status = DBClusterStatusDeleting
@@ -501,7 +517,7 @@ func (m *MemoryStorage) clusterEngineVersionLocked(identifier string) string {
 }
 
 // DeleteDBInstance deletes a DocumentDB DB instance.
-func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _ bool) (*DBInstance, error) {
+func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _ bool, opts ...rdsapi.DeleteOption) (*DBInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -511,6 +527,12 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _
 			Code:    errDBInstanceNotFound,
 			Message: fmt.Sprintf("DB instance not found: %s", identifier),
 		}
+	}
+
+	// A DocumentDB instance is a member of a DB cluster, which holds the data.
+	// Its own SDK sends no snapshot parameter, but that of RDS can.
+	if err := rdsapi.NewFinalSnapshot(opts...).CheckClusterInstance(); err != nil {
+		return nil, fmt.Errorf("failed to check the final snapshot: %w", err)
 	}
 
 	instance.DBInstanceStatus = DBInstanceStatusDeleting

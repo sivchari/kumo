@@ -64,6 +64,8 @@ type sharedReply struct {
 	instances []string
 	tags      []string
 	classes   []string
+	snapshots []string
+	marker    string
 }
 
 func newRDSFamilyServer(t *testing.T) *Server {
@@ -136,6 +138,10 @@ func decodeSharedReply(t *testing.T, rec *httptest.ResponseRecorder) sharedReply
 			},
 			"Value":     func(v string) { reply.tags = append(reply.tags, v) },
 			sharedClass: func(v string) { reply.classes = append(reply.classes, v) },
+			"DBClusterSnapshotIdentifier": func(v string) {
+				reply.snapshots = append(reply.snapshots, v)
+			},
+			"Marker": func(v string) { reply.marker = v },
 		}
 
 		set, ok := fields[start.Name.Local]
@@ -305,7 +311,13 @@ func TestQueryDispatcher_SharedSigningName_ExistingCluster(t *testing.T) {
 			srv := newRDSFamilyServer(t)
 			createClusters(t, srv)
 
-			reply := clusterCall(tt.action, tt.id).send(t, srv)
+			call := clusterCall(tt.action, tt.id)
+			if tt.action == deleteCluster {
+				// AWS refuses a delete that says nothing about the final snapshot.
+				call = clusterCall(tt.action, tt.id, "SkipFinalSnapshot", "true")
+			}
+
+			reply := call.send(t, srv)
 
 			var want []string
 			if tt.want != "" {
