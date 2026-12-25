@@ -1357,8 +1357,10 @@ func TestEC2_SecurityGroupRules(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
 
-	web := newTestSecurityGroup(t, client, "kumo-test-sgr-web")
+	// db comes first so that the cleanup deletes web, whose rules name db,
+	// before it.
 	db := newTestSecurityGroup(t, client, "kumo-test-sgr-db")
+	web := newTestSecurityGroup(t, client, "kumo-test-sgr-web")
 
 	// The "-1 0.0.0.0/0" egress rule authorized below is the default rule.
 	revokeDefaultEgress(t, client, web)
