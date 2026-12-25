@@ -47,6 +47,10 @@ func TestMemoryStorage_FindsRootResourceOfOlderSnapshots(t *testing.T) {
 				`"child":{"id":"child","parentId":"root","pathPart":"c","path":"/c"},"root":{"id":"root","path":"/"}}}}}`,
 			want: "root",
 		},
+		"with a resource that is null": {
+			snapshot: `{"restApis":{"a":{"api":{"id":"a","name":"a"},"resources":{"gone":null,"top":{"id":"top","path":"/"}}}}}`,
+			want:     "top",
+		},
 		"without resources": {
 			snapshot: `{"restApis":{"a":{"api":{"id":"a","name":"a"}}}}`,
 		},
