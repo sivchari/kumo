@@ -15,8 +15,9 @@ import (
 // dbiResourceIDLength is how many characters follow "db-" in a DbiResourceId.
 const dbiResourceIDLength = 26
 
-// DeleteDBClusterAndInstances deletes an Aurora DB cluster along with its DB
-// instances. It takes the final snapshot WithFinalSnapshot names, unless
+// DeleteDBClusterAndInstances deletes a DB cluster along with its DB instances,
+// which only Aurora allows; an empty cluster of any engine is deleted as by
+// DeleteDBCluster. It takes the final snapshot WithFinalSnapshot names, unless
 // WithSkipFinalSnapshot says to skip it.
 func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifier string, opts ...DeleteOption) (*DBCluster, error) {
 	m.mu.Lock()
@@ -29,7 +30,7 @@ func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifie
 		return nil, err
 	}
 
-	if !strings.HasPrefix(cluster.Engine, auroraEnginePrefix) {
+	if len(cluster.DBClusterMembers) > 0 && !strings.HasPrefix(cluster.Engine, auroraEnginePrefix) {
 		return nil, &Error{
 			Code:    errInvalidParameterCombination,
 			Message: "DeleteDBInstances is only valid for Aurora DB clusters.",

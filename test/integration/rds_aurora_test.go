@@ -216,13 +216,24 @@ func TestRDS_DeleteDBClusterWithInstances(t *testing.T) {
 	const (
 		clusterID, instanceID = "test-aurora-cascade", "test-aurora-cascade-instance"
 		multiAZID             = "test-aurora-cascade-mysql"
+		multiAZInstanceID     = "test-aurora-cascade-mysql-instance"
 	)
 
-	deleteRDSOnCleanup(t, client, []string{instanceID}, []string{clusterID, multiAZID})
+	deleteRDSOnCleanup(t, client, []string{instanceID, multiAZInstanceID}, []string{clusterID, multiAZID})
 	createAuroraCluster(t, client, clusterID, "aurora-postgresql")
 	createAuroraCluster(t, client, multiAZID, "mysql")
 
 	if _, err := createAuroraInstance(t, client, instanceID, clusterID, nil); err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	// Only a cluster with instances says whether they can be deleted with it.
+	if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(multiAZInstanceID),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("mysql"),
+		DBClusterIdentifier:  aws.String(multiAZID),
+	}); err != nil {
 		t.Fatalf("failed to create instance: %v", err)
 	}
 

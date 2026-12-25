@@ -86,6 +86,11 @@ func TestRDS_FinalDBSnapshot(t *testing.T) {
 	deleteRDSSnapshotOnCleanup(t, client, snapshotID)
 	createRDSInstanceForDelete(t, client, instanceID, "")
 
+	source, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{
 		DBInstanceIdentifier:      aws.String(instanceID),
 		FinalDBSnapshotIdentifier: aws.String(snapshotID),
@@ -98,6 +103,12 @@ func TestRDS_FinalDBSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields(rdsSnapshotIgnore...)).Assert(t.Name()+"_by_identifier", byIdentifier)
+
+	// The golden file ignores the resource ID, which is that of the instance.
+	want := aws.ToString(source.DBInstances[0].DbiResourceId)
+	if got := aws.ToString(byIdentifier.DBSnapshots[0].DbiResourceId); want == "" || got != want {
+		t.Errorf("snapshot DbiResourceId = %q, want %q", got, want)
+	}
 
 	// The instance is gone, its snapshot is not.
 	filtered, err := client.DescribeDBSnapshots(ctx, &rds.DescribeDBSnapshotsInput{
@@ -151,11 +162,44 @@ func TestRDS_FinalDBClusterSnapshot(t *testing.T) {
 	}
 	golden.New(t, golden.WithIgnoreFields(rdsSnapshotIgnore...)).Assert(t.Name()+"_describe", described)
 
+	// No snapshot has a resource ID of its cluster.
+	byResourceID, err := client.DescribeDBClusterSnapshots(ctx, &rds.DescribeDBClusterSnapshotsInput{DbClusterResourceId: aws.String("cluster-UNKNOWN")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(byResourceID.DBClusterSnapshots) != 0 {
+		t.Errorf("snapshots of an unknown resource ID = %d, want 0", len(byResourceID.DBClusterSnapshots))
+	}
+
 	deleted, err := client.DeleteDBClusterSnapshot(ctx, &rds.DeleteDBClusterSnapshotInput{DBClusterSnapshotIdentifier: aws.String(snapshotID)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields(rdsSnapshotIgnore...)).Assert(t.Name()+"_delete", deleted)
+}
+
+// DeleteDBInstances makes no difference to a cluster without instances, of
+// whatever engine.
+func TestRDS_DeleteEmptyClusterWithInstances(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	clusterID := "test-delete-empty-mysql-cluster"
+
+	if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		Engine:              aws.String("mysql"),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	if _, err := client.DeleteDBCluster(ctx, &rds.DeleteDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID),
+		SkipFinalSnapshot:   aws.Bool(true),
+	}, withRDSFormParam("DeleteDBInstances", "true")); err != nil {
+		t.Fatalf("failed to delete the empty cluster: %v", err)
+	}
 }
 
 // The members of an Aurora cluster need neither parameter, and the cluster takes

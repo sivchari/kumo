@@ -44,6 +44,12 @@ func newFinalSnapshot(opts []DeleteOption) *finalSnapshot {
 	return f
 }
 
+// newDeleteFinalSnapshot is newFinalSnapshot for a delete that also takes skip
+// as an argument, which opts override.
+func newDeleteFinalSnapshot(skip bool, opts []DeleteOption) *finalSnapshot {
+	return newFinalSnapshot(append([]DeleteOption{WithSkipFinalSnapshot(skip)}, opts...))
+}
+
 // check returns the error AWS answers a delete with that neither skips the final
 // snapshot nor names it, does both, or gives it a name no snapshot can have.
 func (f *finalSnapshot) check() error {
