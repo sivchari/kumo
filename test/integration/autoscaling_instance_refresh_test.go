@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	ssmtypes "github.com/aws/aws-sdk-go-v2/service/ssm/types"
 	"github.com/sivchari/golden"
 )
 
@@ -47,6 +50,36 @@ func createRefreshGroup(t *testing.T, client *autoscaling.Client, name string, m
 	input.DesiredCapacity = aws.Int32(2)
 
 	createASG(t, client, input)
+}
+
+// createParameterImageGroup creates an empty group whose launch template takes
+// its image from a Systems Manager parameter.
+func createParameterImageGroup(t *testing.T, client *autoscaling.Client, name string) string {
+	t.Helper()
+
+	ssmClient := newSSMClient(t)
+	parameter := "/" + name + "/ami"
+
+	_, err := ssmClient.PutParameter(t.Context(), &ssm.PutParameterInput{
+		Name: aws.String(parameter), Value: aws.String(asgImageID), Type: ssmtypes.ParameterTypeString,
+	})
+	if err != nil {
+		t.Fatalf("failed to put the parameter: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = ssmClient.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{Name: aws.String(parameter)})
+	})
+
+	data := asgTemplateData()
+	data.ImageId = aws.String("resolve:ssm:" + parameter)
+	createASGTemplate(t, name, data)
+
+	create := templateGroup(name)
+	create.LaunchTemplate = namedTemplate(name, "1")
+	create.DesiredCapacity = aws.Int32(0)
+
+	return createASG(t, client, create)
 }
 
 // refreshTo asks to replace the instances of a group with those of a launch
@@ -242,6 +275,8 @@ func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 	latest.LaunchTemplate = namedTemplate(name, "$Latest")
 	createASG(t, client, latest)
 
+	parameterImage := createParameterImageGroup(t, client, name+"-ssm")
+
 	start := func(mutate func(*autoscaling.StartInstanceRefreshInput)) error {
 		input := refreshTo(name, "")
 		mutate(input)
@@ -269,6 +304,11 @@ func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 		asgErrorOf(t, "rollbackWithoutDesiredConfiguration", prefer(func(p *types.RefreshPreferences) { p.AutoRollback = aws.Bool(true) })),
 		asgErrorOf(t, "rollbackOfLatestVersion", start(func(in *autoscaling.StartInstanceRefreshInput) {
 			in.AutoScalingGroupName = latest.AutoScalingGroupName
+			in.Preferences.AutoRollback = aws.Bool(true)
+			in.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, "2")}
+		})),
+		asgErrorOf(t, "rollbackToParameterImage", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.AutoScalingGroupName = aws.String(parameterImage)
 			in.Preferences.AutoRollback = aws.Bool(true)
 			in.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, "2")}
 		})),
