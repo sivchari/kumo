@@ -20,6 +20,11 @@
     "Message": "AutoRollback is not supported when the Auto Scaling group uses the $Latest or $Default version of its launch template"
   },
   {
+    "Name": "rollbackToParameterImage",
+    "Code": "ValidationError",
+    "Message": "AutoRollback is not supported when the launch template of the Auto Scaling group uses a Systems Manager parameter for ImageId"
+  },
+  {
     "Name": "skipMatchingLaunchConfiguration",
     "Code": "ValidationError",
     "Message": "SkipMatching requires a launch template"
