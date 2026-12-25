@@ -2,6 +2,8 @@ package organizations
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"time"
 )
 
@@ -18,6 +20,24 @@ func (t AWSTimestamp) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(float64(t.Unix()) + float64(t.Nanosecond())/1e9) //nolint:wrapcheck // MarshalJSON interface requirement
+}
+
+// UnmarshalJSON reads what MarshalJSON writes: seconds since the epoch, or null
+// for the zero time.
+func (t *AWSTimestamp) UnmarshalJSON(data []byte) error {
+	var seconds *float64
+	if err := json.Unmarshal(data, &seconds); err != nil {
+		return fmt.Errorf("failed to unmarshal timestamp: %w", err)
+	}
+
+	t.Time = time.Time{}
+
+	if seconds != nil {
+		whole, fraction := math.Modf(*seconds)
+		t.Time = time.Unix(int64(whole), int64(math.Round(fraction*float64(time.Second))))
+	}
+
+	return nil
 }
 
 // ToAWSTimestamp converts time.Time to AWSTimestamp.
