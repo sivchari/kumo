@@ -903,7 +903,8 @@ func (m *MemoryStorage) FinishExecution(e *Execution, changes []Change, effectEr
 		return
 	}
 
-	// The background writer retries what fails here.
+	// finish has scheduled a snapshot too, so the background writer retries a
+	// failed write. An unreadable snapshot is never written: see storage.Load.
 	if err := storage.SaveNow(m.dataDir, serviceName, m); err != nil {
 		slog.Warn("budgets: failed to save the outcome of an execution", "actionID", e.action.ActionID, "error", err)
 	}
