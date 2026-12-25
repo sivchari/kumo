@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -18,12 +19,14 @@ import (
 // maxFunctionCodeBytes is CloudFront's quota for the size of a function,
 // 10 KB, which cannot be raised; larger code is rejected with
 // FunctionSizeLimitExceeded. The API model alone would allow a FunctionBlob
-// of 40960 bytes. maxFunctionEventObjectBytes is the API model's limit on
-// TestFunction's EventObject (FunctionEventObject), rejected with
-// InvalidArgument. maxRequestBodyBytes caps the raw HTTP body before XML
-// decode, defending against multi-GB streams.
+// of 40960 bytes. maxFunctionCommentLength is in characters, and a longer
+// comment is an InvalidArgument, like an EventObject of TestFunction over
+// maxFunctionEventObjectBytes (FunctionEventObject in the API model).
+// maxRequestBodyBytes caps the raw HTTP body before XML decode, defending
+// against multi-GB streams.
 const (
 	maxFunctionCodeBytes        = 10 * 1024
+	maxFunctionCommentLength    = 128
 	maxFunctionEventObjectBytes = 40960
 	maxRequestBodyBytes         = 1 * 1024 * 1024
 )
@@ -401,6 +404,10 @@ func functionSourceFromXML(cfg *xmlFunctionConfigInput, encodedCode string) (*Fu
 		return nil, invalidArgument("FunctionConfig.Comment is required.")
 	case cfg.Runtime == nil:
 		return nil, invalidArgument("FunctionConfig.Runtime is required.")
+	case utf8.RuneCountInString(*cfg.Comment) > maxFunctionCommentLength:
+		return nil, invalidArgument(fmt.Sprintf("FunctionConfig.Comment is longer than %d characters.", maxFunctionCommentLength))
+	case len(cfg.KeyValueStoreARNs) > 0:
+		return nil, invalidArgument("FunctionConfig.KeyValueStoreAssociations is not supported by kumo.")
 	}
 
 	code, err := decodeFunctionCode(encodedCode)

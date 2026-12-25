@@ -8,10 +8,14 @@ import (
 	"testing"
 )
 
-func TestFunctionSourceFromXML_RequiredFields(t *testing.T) {
+func TestFunctionSourceFromXML_Config(t *testing.T) {
 	t.Parallel()
 
 	code := base64.StdEncoding.EncodeToString([]byte("function handler(e) { return e.request; }"))
+
+	config := func(comment, rest string) string {
+		return "<FunctionConfig><Comment>" + comment + "</Comment><Runtime>cloudfront-js-2.0</Runtime>" + rest + "</FunctionConfig>"
+	}
 
 	cases := map[string]struct {
 		config  string
@@ -22,7 +26,17 @@ func TestFunctionSourceFromXML_RequiredFields(t *testing.T) {
 		"no Runtime":          {config: "<FunctionConfig><Comment>c</Comment></FunctionConfig>", wantErr: "FunctionConfig.Runtime is required."},
 		"empty Runtime":       {config: "<FunctionConfig><Comment>c</Comment><Runtime></Runtime></FunctionConfig>", wantErr: "Runtime must be"},
 		"empty Comment":       {config: "<FunctionConfig><Comment></Comment><Runtime>cloudfront-js-1.0</Runtime></FunctionConfig>"},
-		"Comment and Runtime": {config: "<FunctionConfig><Comment>c</Comment><Runtime>cloudfront-js-2.0</Runtime></FunctionConfig>"},
+		"Comment and Runtime": {config: config("c", "")},
+		// The limit is in characters, not bytes.
+		"longest Comment":     {config: config(strings.Repeat("é", 128), "")},
+		"too long a Comment":  {config: config(strings.Repeat("é", 129), ""), wantErr: "FunctionConfig.Comment"},
+		"no key value stores": {config: config("c", "<KeyValueStoreAssociations><Quantity>0</Quantity></KeyValueStoreAssociations>")},
+		"a key value store": {
+			config: config("c", "<KeyValueStoreAssociations><Quantity>1</Quantity><Items><KeyValueStoreAssociation>"+
+				"<KeyValueStoreARN>arn:aws:cloudfront::000000000000:key-value-store/a</KeyValueStoreARN>"+
+				"</KeyValueStoreAssociation></Items></KeyValueStoreAssociations>"),
+			wantErr: "KeyValueStoreAssociations",
+		},
 	}
 
 	for name, tc := range cases {

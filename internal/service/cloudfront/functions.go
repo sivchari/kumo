@@ -140,10 +140,12 @@ type xmlUpdateFunctionRequest struct {
 
 // xmlFunctionConfigInput is FunctionConfig as a request carries it. The
 // pointers tell a missing element, which the API model does not allow,
-// from an empty one, which it does for Comment.
+// from an empty one, which it does for Comment. KeyValueStoreARNs is read
+// only to reject it: kumo has no key value stores.
 type xmlFunctionConfigInput struct {
-	Comment *string `xml:"Comment"`
-	Runtime *string `xml:"Runtime"`
+	Comment           *string  `xml:"Comment"`
+	Runtime           *string  `xml:"Runtime"`
+	KeyValueStoreARNs []string `xml:"KeyValueStoreAssociations>Items>KeyValueStoreAssociation>KeyValueStoreARN"`
 }
 
 type xmlFunctionConfig struct {
