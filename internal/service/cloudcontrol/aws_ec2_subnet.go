@@ -80,13 +80,9 @@ func (h *awsEC2Subnet) Read(ctx context.Context, identifier string) ([]byte, err
 		return nil, err
 	}
 
-	subnets, err := storage.DescribeSubnets(ctx, []string{identifier})
+	subnet, err := describeSubnet(ctx, storage, identifier)
 	if err != nil {
 		return nil, err
-	}
-
-	if len(subnets) == 0 {
-		return nil, &NotFoundError{Message: "subnet " + identifier + " does not exist"}
 	}
 
 	associations, err := networkACLAssociationIDs(ctx, storage)
@@ -94,7 +90,12 @@ func (h *awsEC2Subnet) Read(ctx context.Context, identifier string) ([]byte, err
 		return nil, err
 	}
 
-	return subnetStateJSON(subnets[0], associations[subnets[0].SubnetID])
+	return subnetStateJSON(subnet, associations[subnet.SubnetID])
+}
+
+// describeSubnet returns the subnet the identifier names.
+func describeSubnet(ctx context.Context, storage ec2.Storage, identifier string) (*ec2.Subnet, error) {
+	return describeOne(ctx, storage.DescribeSubnets, identifier, "subnet", "InvalidSubnetID.NotFound")
 }
 
 func (h *awsEC2Subnet) Update(ctx context.Context, identifier string, _ []byte) ([]byte, error) {
@@ -107,13 +108,8 @@ func (h *awsEC2Subnet) Delete(ctx context.Context, identifier string) error {
 		return err
 	}
 
-	subnets, err := storage.DescribeSubnets(ctx, []string{identifier})
-	if err != nil {
+	if _, err := describeSubnet(ctx, storage, identifier); err != nil {
 		return err
-	}
-
-	if len(subnets) == 0 {
-		return &NotFoundError{Message: "subnet " + identifier + " does not exist"}
 	}
 
 	return storage.DeleteSubnet(ctx, identifier)

@@ -75,13 +75,9 @@ func (h *awsEC2VPC) Read(ctx context.Context, identifier string) ([]byte, error)
 		return nil, err
 	}
 
-	vpcs, err := storage.DescribeVpcs(ctx, []string{identifier})
+	vpc, err := describeVPC(ctx, storage, identifier)
 	if err != nil {
 		return nil, err
-	}
-
-	if len(vpcs) == 0 {
-		return nil, &NotFoundError{Message: "vpc " + identifier + " does not exist"}
 	}
 
 	defaults, err := describeVPCDefaults(ctx, storage)
@@ -89,7 +85,12 @@ func (h *awsEC2VPC) Read(ctx context.Context, identifier string) ([]byte, error)
 		return nil, err
 	}
 
-	return vpcStateJSON(vpcs[0], defaults)
+	return vpcStateJSON(vpc, defaults)
+}
+
+// describeVPC returns the VPC the identifier names.
+func describeVPC(ctx context.Context, storage ec2.Storage, identifier string) (*ec2.Vpc, error) {
+	return describeOne(ctx, storage.DescribeVpcs, identifier, "vpc", "InvalidVpcID.NotFound")
 }
 
 // Update is read-back-only: the mutable VPC attributes (EnableDnsHostnames,
@@ -105,13 +106,8 @@ func (h *awsEC2VPC) Delete(ctx context.Context, identifier string) error {
 		return err
 	}
 
-	vpcs, err := storage.DescribeVpcs(ctx, []string{identifier})
-	if err != nil {
+	if _, err := describeVPC(ctx, storage, identifier); err != nil {
 		return err
-	}
-
-	if len(vpcs) == 0 {
-		return &NotFoundError{Message: "vpc " + identifier + " does not exist"}
 	}
 
 	return storage.DeleteVpc(ctx, identifier)
