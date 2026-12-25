@@ -16,12 +16,15 @@ import (
 const dbiResourceIDLength = 26
 
 // DeleteDBClusterAndInstances deletes an Aurora DB cluster along with its DB
-// instances.
-func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifier string) (*DBCluster, error) {
+// instances. It takes the final snapshot WithFinalSnapshot names, unless
+// WithSkipFinalSnapshot says to skip it.
+func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifier string, opts ...DeleteOption) (*DBCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, err := m.deletableClusterLocked(identifier)
+	final := newFinalSnapshot(opts)
+
+	cluster, err := m.deletableClusterLocked(identifier, final)
 	if err != nil {
 		return nil, err
 	}
@@ -33,6 +36,10 @@ func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifie
 		}
 	}
 
+	if err := m.takeFinalClusterSnapshotLocked(cluster, final); err != nil {
+		return nil, err
+	}
+
 	// The response reads the instances, so they go after it is made.
 	deleted := m.removeClusterLocked(cluster)
 	for _, member := range deleted.DBClusterMembers {
@@ -42,12 +49,17 @@ func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifie
 	return deleted, nil
 }
 
-// deletableClusterLocked returns the DB cluster identifier names if it is not
-// protected from deletion. The caller must hold m.mu.
-func (m *MemoryStorage) deletableClusterLocked(identifier string) (*DBCluster, error) {
+// deletableClusterLocked returns the DB cluster identifier names if final is a
+// valid request about its final snapshot and it is not protected from deletion.
+// The caller must hold m.mu.
+func (m *MemoryStorage) deletableClusterLocked(identifier string, final *finalSnapshot) (*DBCluster, error) {
 	cluster, exists := m.Clusters[identifier]
 	if !exists {
 		return nil, clusterNotFoundError(identifier)
+	}
+
+	if err := final.check(); err != nil {
+		return nil, err
 	}
 
 	if cluster.DeletionProtection {

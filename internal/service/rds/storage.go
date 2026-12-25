@@ -26,18 +26,21 @@ const (
 // Storage defines the RDS storage interface.
 type Storage interface {
 	CreateDBInstance(ctx context.Context, input *CreateDBInstanceInput) (*DBInstance, error)
-	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBInstance, error)
+	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBInstance, error)
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
 	ModifyDBInstance(ctx context.Context, input *ModifyDBInstanceInput) (*DBInstance, error)
 	StartDBInstance(ctx context.Context, identifier string) (*DBInstance, error)
 	StopDBInstance(ctx context.Context, identifier string) (*DBInstance, error)
 	CreateDBCluster(ctx context.Context, input *CreateDBClusterInput) (*DBCluster, error)
-	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool) (*DBCluster, error)
-	DeleteDBClusterAndInstances(ctx context.Context, identifier string) (*DBCluster, error)
+	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBCluster, error)
+	DeleteDBClusterAndInstances(ctx context.Context, identifier string, opts ...DeleteOption) (*DBCluster, error)
 	DescribeDBClusters(ctx context.Context, identifier string) ([]DBCluster, error)
 	ModifyDBCluster(ctx context.Context, input *ModifyDBClusterInput) (*DBCluster, error)
 	CreateDBSnapshot(ctx context.Context, input *CreateDBSnapshotInput) (*DBSnapshot, error)
 	DeleteDBSnapshot(ctx context.Context, identifier string) (*DBSnapshot, error)
+	DescribeDBSnapshots(ctx context.Context, identifier string) ([]DBSnapshot, error)
+	DeleteDBClusterSnapshot(ctx context.Context, identifier string) (*DBClusterSnapshot, error)
+	DescribeDBClusterSnapshots(ctx context.Context, identifier string) ([]DBClusterSnapshot, error)
 	CreateDBSubnetGroup(ctx context.Context, group *DBSubnetGroup) (*DBSubnetGroup, error)
 	DescribeDBSubnetGroups(ctx context.Context, name string) ([]DBSubnetGroup, error)
 	ModifyDBSubnetGroup(ctx context.Context, name, description, vpcID string, subnets []Subnet) (*DBSubnetGroup, error)
@@ -71,23 +74,25 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu              sync.RWMutex                 `json:"-"`
-	Instances       map[string]*DBInstance       `json:"instances"`
-	Clusters        map[string]*DBCluster        `json:"clusters"`
-	Snapshots       map[string]*DBSnapshot       `json:"snapshots"`
-	SubnetGroups    map[string]*DBSubnetGroup    `json:"subnetGroups"`
-	ParameterGroups map[string]*DBParameterGroup `json:"parameterGroups"`
-	dataDir         string
+	mu               sync.RWMutex                  `json:"-"`
+	Instances        map[string]*DBInstance        `json:"instances"`
+	Clusters         map[string]*DBCluster         `json:"clusters"`
+	Snapshots        map[string]*DBSnapshot        `json:"snapshots"`
+	ClusterSnapshots map[string]*DBClusterSnapshot `json:"clusterSnapshots"`
+	SubnetGroups     map[string]*DBSubnetGroup     `json:"subnetGroups"`
+	ParameterGroups  map[string]*DBParameterGroup  `json:"parameterGroups"`
+	dataDir          string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	s := &MemoryStorage{
-		Instances:       make(map[string]*DBInstance),
-		Clusters:        make(map[string]*DBCluster),
-		Snapshots:       make(map[string]*DBSnapshot),
-		SubnetGroups:    make(map[string]*DBSubnetGroup),
-		ParameterGroups: make(map[string]*DBParameterGroup),
+		Instances:        make(map[string]*DBInstance),
+		Clusters:         make(map[string]*DBCluster),
+		Snapshots:        make(map[string]*DBSnapshot),
+		ClusterSnapshots: make(map[string]*DBClusterSnapshot),
+		SubnetGroups:     make(map[string]*DBSubnetGroup),
+		ParameterGroups:  make(map[string]*DBParameterGroup),
 	}
 	for _, o := range opts {
 		o(s)
@@ -138,6 +143,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.Snapshots == nil {
 		m.Snapshots = make(map[string]*DBSnapshot)
+	}
+
+	if m.ClusterSnapshots == nil {
+		m.ClusterSnapshots = make(map[string]*DBClusterSnapshot)
 	}
 
 	if m.SubnetGroups == nil {
@@ -286,8 +295,9 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 	return instance
 }
 
-// DeleteDBInstance deletes a DB instance.
-func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _ bool) (*DBInstance, error) {
+// DeleteDBInstance deletes a DB instance. Outside a DB cluster it either skips
+// the final snapshot or takes the one WithFinalSnapshot names.
+func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -299,12 +309,23 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _
 		}
 	}
 
+	final := newFinalSnapshot(opts)
+	final.skip = skipFinalSnapshot
+
+	if err := final.checkForInstance(instance); err != nil {
+		return nil, err
+	}
+
 	// Aurora protects the cluster only; its instances can always be deleted.
 	if instance.DeletionProtection && !strings.HasPrefix(instance.Engine, auroraEnginePrefix) {
 		return nil, &Error{
 			Code:    errInvalidParameterCombination,
 			Message: "Cannot delete protected DB Instance, please disable deletion protection and try again.",
 		}
+	}
+
+	if err := m.takeFinalSnapshotLocked(instance, final); err != nil {
+		return nil, err
 	}
 
 	instance.DBInstanceStatus = DBInstanceStatusDeleting
@@ -586,12 +607,16 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 	return cloneCluster(cluster), nil
 }
 
-// DeleteDBCluster deletes a DB cluster.
-func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ bool) (*DBCluster, error) {
+// DeleteDBCluster deletes a DB cluster, which either skips the final snapshot
+// or takes the one WithFinalSnapshot names.
+func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, err := m.deletableClusterLocked(identifier)
+	final := newFinalSnapshot(opts)
+	final.skip = skipFinalSnapshot
+
+	cluster, err := m.deletableClusterLocked(identifier, final)
 	if err != nil {
 		return nil, err
 	}
@@ -601,6 +626,10 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, _ 
 			Code:    errInvalidDBClusterState,
 			Message: "Cluster cannot be deleted, it still contains DB instances in non-deleting state.",
 		}
+	}
+
+	if err := m.takeFinalClusterSnapshotLocked(cluster, final); err != nil {
+		return nil, err
 	}
 
 	return m.removeClusterLocked(cluster), nil
@@ -703,10 +732,7 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 	defer m.mu.Unlock()
 
 	if _, exists := m.Snapshots[input.DBSnapshotIdentifier]; exists {
-		return nil, &Error{
-			Code:    errDBSnapshotAlreadyExists,
-			Message: fmt.Sprintf("DB snapshot already exists: %s", input.DBSnapshotIdentifier),
-		}
+		return nil, snapshotAlreadyExistsError(input.DBSnapshotIdentifier)
 	}
 
 	instance, exists := m.Instances[input.DBInstanceIdentifier]
@@ -717,26 +743,7 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 		}
 	}
 
-	instance = m.instanceViewLocked(instance)
-	now := time.Now()
-	snapshot := &DBSnapshot{
-		DBSnapshotIdentifier: input.DBSnapshotIdentifier,
-		DBSnapshotArn:        m.dbSnapshotArn(input.DBSnapshotIdentifier),
-		DBInstanceIdentifier: input.DBInstanceIdentifier,
-		Engine:               instance.Engine,
-		EngineVersion:        instance.EngineVersion,
-		Status:               DBSnapshotStatusAvailable,
-		SnapshotType:         "manual",
-		SnapshotCreateTime:   now,
-		AllocatedStorage:     instance.AllocatedStorage,
-		Port:                 instance.Endpoint.Port,
-		AvailabilityZone:     instance.AvailabilityZone,
-		MasterUsername:       instance.MasterUsername,
-		StorageType:          instance.StorageType,
-		Encrypted:            instance.StorageEncrypted,
-		Tags:                 input.Tags,
-	}
-
+	snapshot := m.newDBSnapshot(input.DBSnapshotIdentifier, m.instanceViewLocked(instance), input.Tags)
 	m.Snapshots[input.DBSnapshotIdentifier] = snapshot
 
 	m.saveLocked()

@@ -87,6 +87,27 @@ type DBSnapshot struct {
 	StorageType          string
 	Encrypted            bool
 	Tags                 []Tag
+	DbiResourceID        string
+}
+
+// DBClusterSnapshot represents a snapshot of an RDS database cluster.
+type DBClusterSnapshot struct {
+	DBClusterSnapshotIdentifier string
+	DBClusterSnapshotArn        string
+	DBClusterIdentifier         string
+	Engine                      string
+	EngineVersion               string
+	EngineMode                  string
+	Status                      string
+	SnapshotType                string
+	SnapshotCreateTime          time.Time
+	ClusterCreateTime           time.Time
+	AllocatedStorage            int32
+	Port                        int32
+	AvailabilityZones           []string
+	MasterUsername              string
+	StorageEncrypted            bool
+	Tags                        []Tag
 }
 
 // Endpoint represents a database endpoint.
@@ -450,6 +471,31 @@ type DeleteDBSnapshotOutput struct {
 	DBSnapshot *DBSnapshot `json:"DBSnapshot,omitempty"`
 }
 
+// DescribeDBSnapshotsInput represents the input for DescribeDBSnapshots.
+type DescribeDBSnapshotsInput struct {
+	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier,omitempty"`
+	DBInstanceIdentifier string `json:"DBInstanceIdentifier,omitempty"`
+	DbiResourceID        string `json:"DbiResourceId,omitempty"`
+	SnapshotType         string `json:"SnapshotType,omitempty"`
+	MaxRecords           *int32 `json:"MaxRecords,omitempty"`
+	Marker               string `json:"Marker,omitempty"`
+}
+
+// DescribeDBClusterSnapshotsInput represents the input for
+// DescribeDBClusterSnapshots.
+type DescribeDBClusterSnapshotsInput struct {
+	DBClusterSnapshotIdentifier string `json:"DBClusterSnapshotIdentifier,omitempty"`
+	DBClusterIdentifier         string `json:"DBClusterIdentifier,omitempty"`
+	SnapshotType                string `json:"SnapshotType,omitempty"`
+	MaxRecords                  *int32 `json:"MaxRecords,omitempty"`
+	Marker                      string `json:"Marker,omitempty"`
+}
+
+// DeleteDBClusterSnapshotInput represents the input for DeleteDBClusterSnapshot.
+type DeleteDBClusterSnapshotInput struct {
+	DBClusterSnapshotIdentifier string `json:"DBClusterSnapshotIdentifier"`
+}
+
 // Error types.
 
 // Error represents an RDS error.
@@ -472,6 +518,8 @@ const (
 	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
 	errDBSnapshotNotFound          = "DBSnapshotNotFound"
 	errDBSnapshotAlreadyExists     = "DBSnapshotAlreadyExists"
+	errDBClusterSnapshotNotFound   = "DBClusterSnapshotNotFoundFault"
+	errDBClusterSnapshotExists     = "DBClusterSnapshotAlreadyExistsFault"
 	errInvalidDBInstanceState      = "InvalidDBInstanceState"
 	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
 	errInvalidParameterValue       = "InvalidParameterValue"
@@ -555,11 +603,12 @@ const (
 
 // ARN resource types.
 const (
-	arnTypeInstance    = "db"
-	arnTypeCluster     = "cluster"
-	arnTypeSnapshot    = "snapshot"
-	arnTypeSubnetGroup = "subgrp"
-	arnTypeParamGroup  = "pg"
+	arnTypeInstance        = "db"
+	arnTypeCluster         = "cluster"
+	arnTypeSnapshot        = "snapshot"
+	arnTypeClusterSnapshot = "cluster-snapshot"
+	arnTypeSubnetGroup     = "subgrp"
+	arnTypeParamGroup      = "pg"
 )
 
 // DB snapshot states.
@@ -567,3 +616,7 @@ const (
 	DBSnapshotStatusAvailable = "available"
 	DBSnapshotStatusCreating  = "creating"
 )
+
+// snapshotTypeManual is the type of the snapshots a caller asks for, which
+// includes the final snapshot of a delete.
+const snapshotTypeManual = "manual"

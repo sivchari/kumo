@@ -193,6 +193,8 @@ func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
 		return m.clusterTagsLocked(arn, id)
 	case arnTypeSnapshot:
 		return m.snapshotTagsLocked(arn, id)
+	case arnTypeClusterSnapshot:
+		return m.clusterSnapshotTagsLocked(arn, id)
 	case arnTypeSubnetGroup:
 		return m.subnetGroupTagsLocked(arn, id)
 	case arnTypeParamGroup:
@@ -227,6 +229,14 @@ func (m *MemoryStorage) snapshotTagsLocked(arn, id string) (*[]Tag, error) {
 	}
 
 	return nil, &Error{Code: errDBSnapshotNotFound, Message: fmt.Sprintf("DB snapshot not found: %s", id)}
+}
+
+func (m *MemoryStorage) clusterSnapshotTagsLocked(arn, id string) (*[]Tag, error) {
+	if snapshot, ok := m.ClusterSnapshots[id]; ok && snapshot.DBClusterSnapshotArn == arn {
+		return &snapshot.Tags, nil
+	}
+
+	return nil, clusterSnapshotNotFoundError(id)
 }
 
 func (m *MemoryStorage) subnetGroupTagsLocked(arn, id string) (*[]Tag, error) {
