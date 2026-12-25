@@ -273,9 +273,22 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if qd.Queue != nil && qd.Queue.FifoQueue && qd.DeduplicationCache == nil {
 			qd.DeduplicationCache = make(map[string]DeduplicationEntry)
 		}
+
+		initMessageAttributes(qd.Messages)
+		initMessageAttributes(slices.Collect(maps.Values(qd.Inflight)))
 	}
 
 	return nil
+}
+
+// initMessageAttributes makes the system attributes of loaded messages that
+// have none, which delivering a message writes to.
+func initMessageAttributes(messages []*Message) {
+	for _, message := range messages {
+		if message != nil && message.Attributes == nil {
+			message.Attributes = make(map[string]string)
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.

@@ -342,10 +342,19 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	// MultipartUploads is tagged json:"-", so it is never present in the
 	// snapshot and comes back nil for every restored bucket. Re-initialize it
 	// here; otherwise the first CreateMultipartUpload against a restored bucket
-	// panics with "assignment to entry in nil map".
+	// panics with "assignment to entry in nil map". The other two may be null
+	// or absent in a snapshot.
 	for _, b := range s.Buckets {
 		if b.MultipartUploads == nil {
 			b.MultipartUploads = make(map[string]*MultipartUpload)
+		}
+
+		if b.Objects == nil {
+			b.Objects = make(map[string]*Object)
+		}
+
+		if b.Versions == nil {
+			b.Versions = make(map[string][]*Object)
 		}
 	}
 

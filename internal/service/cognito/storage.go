@@ -173,6 +173,12 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.MfaConfigs = make(map[string]*MfaConfig)
 	}
 
+	for poolID := range s.UserPools {
+		if s.Users[poolID] == nil {
+			s.Users[poolID] = make(map[string]*User)
+		}
+	}
+
 	return nil
 }
 
