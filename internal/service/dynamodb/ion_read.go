@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -672,6 +673,11 @@ func ionSet(av *AttributeValue, annotation string) (AttributeValue, error) {
 		default:
 			return AttributeValue{}, fmt.Errorf("%s holds an element of the wrong type", annotation)
 		}
+	}
+
+	// The numbers are canonical, so equal values are equal strings.
+	if len(uniqueNumbers(slices.Clone(set.NS))) != len(set.NS) {
+		return AttributeValue{}, newValidationException(msgRepeatedNumber)
 	}
 
 	return set, nil
