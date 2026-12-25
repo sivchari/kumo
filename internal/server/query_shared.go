@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // engineFilterName names the filter of a describe call on database engines.
@@ -17,6 +20,9 @@ const engineFilterName = "engine"
 // resourceNameParam names the parameter holding the ARN of the resource in a
 // call on tags.
 const resourceNameParam = "ResourceName"
+
+// actionDescribeClusterSnapshots is the describe call whose list is paged.
+const actionDescribeClusterSnapshots = "DescribeDBClusterSnapshots"
 
 // resolveShared returns the handler for a request that names no service, for an
 // action that several services signing with the same name have. unresolved is
@@ -128,6 +134,7 @@ type queryList struct {
 	Xmlns   string `xml:"xmlns,attr"`
 	Result  struct {
 		XMLName xml.Name
+		Marker  string `xml:"Marker,omitempty"`
 		List    struct {
 			XMLName xml.Name
 			Items   []queryListItem `xml:",any"`
@@ -139,7 +146,9 @@ type queryList struct {
 type queryListItem struct {
 	XMLName xml.Name
 	Engine  string `xml:"Engine,omitempty"`
-	Inner   []byte `xml:",innerxml"`
+	// SnapshotID is what a list of DB cluster snapshots is ordered and paged by.
+	SnapshotID string `xml:"DBClusterSnapshotIdentifier,omitempty"`
+	Inner      []byte `xml:",innerxml"`
 }
 
 // mergeQueryLists returns a handler that answers a list call with the items of
@@ -159,6 +168,8 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 		var merged queryList
 
 		var items []queryListItem
+
+		var more bool
 
 		for i, entry := range entries {
 			response := &bufferedResponse{header: make(http.Header), status: http.StatusOK}
@@ -184,19 +195,57 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 				merged = list
 			}
 
+			more = more || list.Result.Marker != ""
+
 			for _, item := range list.Result.List.Items {
 				if len(engines) == 0 || slices.Contains(engines, item.Engine) {
-					// Inner already has the Engine element, and the namespace
-					// is the root's.
-					item.Engine, item.XMLName.Space = "", ""
 					items = append(items, item)
 				}
 			}
 		}
 
+		merged.Result.Marker = ""
+		if action == actionDescribeClusterSnapshots {
+			items, merged.Result.Marker = pageSnapshots(items, params, more)
+		}
+
 		merged.Result.List.Items = items
 		writeQueryList(w, &merged)
 	}
+}
+
+// pageSnapshots returns the page of the DB cluster snapshots of several
+// services that params ask for, and the marker of the next one. more reports
+// that a service has snapshots beyond the ones it gave.
+//
+// Each service pages by identifier from the same marker, so the first ones of
+// all of them together are the page. A page ends before an identifier that
+// continues past it, so that the next one, which starts after its marker, does
+// not skip a snapshot another service has under the same name.
+func pageSnapshots(items []queryListItem, params url.Values, more bool) ([]queryListItem, string) {
+	slices.SortStableFunc(items, func(a, b queryListItem) int {
+		return strings.Compare(a.SnapshotID, b.SnapshotID)
+	})
+
+	// The services have already refused a value out of range.
+	size, err := strconv.Atoi(params.Get("MaxRecords"))
+	if err != nil {
+		size = rdsapi.DefaultMaxRecords
+	}
+
+	if len(items) > size {
+		for size > 0 && items[size-1].SnapshotID == items[size].SnapshotID {
+			size--
+		}
+
+		items, more = items[:size], true
+	}
+
+	if !more || len(items) == 0 {
+		return items, ""
+	}
+
+	return items, rdsapi.PageMarker(items[len(items)-1].SnapshotID)
 }
 
 // filteredEngines returns the values of the "engine" filter of a describe call,
@@ -224,6 +273,12 @@ func filteredEngines(params url.Values) []string {
 func writeQueryList(w http.ResponseWriter, list *queryList) {
 	list.Xmlns = list.XMLName.Space
 	list.XMLName.Space, list.Result.XMLName.Space, list.Result.List.XMLName.Space = "", "", ""
+
+	for i := range list.Result.List.Items {
+		// Inner already has these elements, and the namespace is the root's.
+		item := &list.Result.List.Items[i]
+		item.Engine, item.SnapshotID, item.XMLName.Space = "", "", ""
+	}
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	w.Header().Set("x-amzn-RequestId", list.RequestID)

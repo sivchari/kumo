@@ -163,11 +163,13 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 // says nothing about which service it means, being the one that had the action
 // to itself before another implemented it too.
 var unnamedOwners = map[string]string{
-	"AddTagsToResource":      queryRDS,
-	"DeletePolicy":           queryIAM,
-	"DeleteTags":             queryEC2,
-	"ModifyDBInstance":       queryRDS,
-	"RemoveTagsFromResource": queryRDS,
+	"AddTagsToResource":          queryRDS,
+	"DeleteDBClusterSnapshot":    queryRDS,
+	"DeletePolicy":               queryIAM,
+	"DeleteTags":                 queryEC2,
+	"DescribeDBClusterSnapshots": queryRDS,
+	"ModifyDBInstance":           queryRDS,
+	"RemoveTagsFromResource":     queryRDS,
 }
 
 // signingIdentifiers maps each signing name that is not simply the identifier of

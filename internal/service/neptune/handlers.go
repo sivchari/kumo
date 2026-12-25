@@ -20,33 +20,33 @@ const neptuneXMLNS = "http://rds.amazonaws.com/doc/2014-10-31/"
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	action := extractAction(r)
 
-	switch action {
-	case "CreateDBCluster":
-		s.CreateDBCluster(w, r)
-	case "DeleteDBCluster":
-		s.DeleteDBCluster(w, r)
-	case "DescribeDBClusters":
-		s.DescribeDBClusters(w, r)
-	case "CreateDBInstance":
-		s.CreateDBInstance(w, r)
-	case "DeleteDBInstance":
-		s.DeleteDBInstance(w, r)
-	case "DescribeDBInstances":
-		s.DescribeDBInstances(w, r)
-	case "ModifyDBCluster":
-		s.ModifyDBCluster(w, r)
-	case "ModifyDBInstance":
-		s.ModifyDBInstance(w, r)
-	case "DescribeGlobalClusters":
-		s.DescribeGlobalClusters(w, r)
-	case "ListTagsForResource":
-		s.ListTagsForResource(w, r)
-	case "AddTagsToResource":
-		s.AddTagsToResource(w, r)
-	case "RemoveTagsFromResource":
-		s.RemoveTagsFromResource(w, r)
-	default:
+	handler, ok := s.actionHandlers()[action]
+	if !ok {
 		writeError(w, errInvalidParameterValue, fmt.Sprintf("The action '%s' is not valid", action), http.StatusBadRequest)
+
+		return
+	}
+
+	handler(w, r)
+}
+
+// actionHandlers returns the handler of each action of the service.
+func (s *Service) actionHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"CreateDBCluster":            s.CreateDBCluster,
+		"DeleteDBCluster":            s.DeleteDBCluster,
+		"DescribeDBClusters":         s.DescribeDBClusters,
+		"CreateDBInstance":           s.CreateDBInstance,
+		"DeleteDBInstance":           s.DeleteDBInstance,
+		"DescribeDBInstances":        s.DescribeDBInstances,
+		"ModifyDBCluster":            s.ModifyDBCluster,
+		"ModifyDBInstance":           s.ModifyDBInstance,
+		"DeleteDBClusterSnapshot":    s.DeleteDBClusterSnapshot,
+		"DescribeDBClusterSnapshots": s.DescribeDBClusterSnapshots,
+		"DescribeGlobalClusters":     s.DescribeGlobalClusters,
+		"ListTagsForResource":        s.ListTagsForResource,
+		"AddTagsToResource":          s.AddTagsToResource,
+		"RemoveTagsFromResource":     s.RemoveTagsFromResource,
 	}
 }
 
@@ -100,7 +100,8 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cluster, err := s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot)
+	cluster, err := s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot,
+		rdsapi.WithFinalSnapshot(req.FinalDBSnapshotIdentifier))
 	if err != nil {
 		handleError(w, err)
 
@@ -213,7 +214,8 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	instance, err := s.storage.DeleteDBInstance(r.Context(), req.DBInstanceIdentifier, req.SkipFinalSnapshot)
+	instance, err := s.storage.DeleteDBInstance(r.Context(), req.DBInstanceIdentifier, req.SkipFinalSnapshot,
+		rdsapi.WithFinalSnapshot(req.FinalDBSnapshotIdentifier))
 	if err != nil {
 		handleError(w, err)
 
@@ -402,7 +404,7 @@ func handleError(w http.ResponseWriter, err error) {
 		status := http.StatusBadRequest
 
 		switch neptuneErr.Code {
-		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeGlobalClusterNotFound:
+		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeClusterSnapshotNotFound, rdsapi.CodeGlobalClusterNotFound:
 			status = http.StatusNotFound
 		}
 
