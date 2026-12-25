@@ -67,6 +67,66 @@ func TestS3_ListMultipartUploadsPaging(t *testing.T) {
 	assertAPIErrorCode(t, err, "InvalidArgument")
 }
 
+// TestS3_MultipartNextMarkers checks the next markers of pages that nothing
+// follows: they name the last entry, and nothing on a page without entries.
+func TestS3_MultipartNextMarkers(t *testing.T) {
+	client := newS3Client(t)
+	bucket := createPagingBucket(t, client, "test-next-markers")
+	names := map[string]string{"": ""}
+	readings := map[string]string{}
+
+	uploads := func(name string, keyMarker *string) {
+		out, err := client.ListMultipartUploads(t.Context(), &s3.ListMultipartUploadsInput{
+			Bucket: aws.String(bucket), KeyMarker: keyMarker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		readings[name] = fmt.Sprintf("truncated=%t nextKey=%s nextUpload=%s", aws.ToBool(out.IsTruncated),
+			aws.ToString(out.NextKeyMarker), names[aws.ToString(out.NextUploadIdMarker)])
+	}
+
+	uploads("noUploads", nil)
+
+	id := startPagingUpload(t, client, bucket, "a")
+	names[id] = "first"
+	last := startPagingUpload(t, client, bucket, "b")
+	names[last] = "last"
+
+	uploads("allUploads", nil)
+	uploads("pastLastUpload", aws.String("b"))
+
+	parts := func(name string, marker *string) {
+		out, err := client.ListParts(t.Context(), &s3.ListPartsInput{
+			Bucket: aws.String(bucket), Key: aws.String("a"), UploadId: aws.String(id), PartNumberMarker: marker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		readings[name] = fmt.Sprintf("truncated=%t marker=%s next=%s", aws.ToBool(out.IsTruncated),
+			aws.ToString(out.PartNumberMarker), aws.ToString(out.NextPartNumberMarker))
+	}
+
+	parts("noParts", nil)
+
+	for _, number := range []int32{1, 3} {
+		_, err := client.UploadPart(t.Context(), &s3.UploadPartInput{
+			Bucket: aws.String(bucket), Key: aws.String("a"), UploadId: aws.String(id),
+			PartNumber: aws.Int32(number), Body: strings.NewReader("part"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	parts("allParts", nil)
+	parts("pastLastPart", aws.String("10"))
+
+	golden.New(t).Assert(t.Name(), readings)
+}
+
 func TestS3_ListObjectVersionsPaging(t *testing.T) {
 	client := newS3Client(t)
 	bucket := createPagingBucket(t, client, "test-paging-versions")
