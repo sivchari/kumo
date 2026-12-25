@@ -1112,7 +1112,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	return subnet.clone(), nil
 }
 
-// DeleteSubnet deletes a subnet that no instance or network interface is in.
+// DeleteSubnet deletes a subnet that nothing is in.
 func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
