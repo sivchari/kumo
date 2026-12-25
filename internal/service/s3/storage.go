@@ -1728,8 +1728,12 @@ func (s *MemoryStorage) ListParts(_ context.Context, bucket, key, uploadID strin
 }
 
 // generateUploadID generates a unique upload ID.
+//
+// It starts with the time, so that the uploads of one key are listed in the
+// order they were started in, and a marker keeps its place once its upload is
+// gone.
 func generateUploadID() string {
-	return randomHex(16)
+	return fmt.Sprintf("%016x", time.Now().UnixNano()) + randomHex(8)
 }
 
 // randomHex returns n cryptographically random bytes encoded as 2n hex characters.
