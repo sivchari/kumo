@@ -32,6 +32,13 @@ func TestGetParameter_StoredBeforeRestartWinsOverPublic(t *testing.T) {
 	}
 
 	second := NewMemoryStorage(WithDataDir(dir))
+
+	t.Cleanup(func() {
+		if err := second.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
 	second.SetPublicParameters(fixedPublicParameters{name: "ami-public"})
 
 	assertValue := func(want string) {

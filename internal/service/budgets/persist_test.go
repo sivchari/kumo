@@ -37,6 +37,14 @@ func executeAndRestart(t *testing.T, target ActionTarget, executionTypes ...stri
 
 	dataDir := t.TempDir()
 	storage := NewMemoryStorage(WithDataDir(dataDir))
+	// Closed only at the end, as the reload below must see what was on disk
+	// without it.
+	t.Cleanup(func() {
+		if err := storage.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
 	storage.Budgets["b"] = &BudgetRecord{
 		Budget:  &Budget{BudgetName: "b", BudgetType: budgetTypeCost},
 		Actions: []*ActionRecord{{Action: &Action{ActionID: persistedActionID, BudgetName: "b", Status: statusStandby}}},

@@ -129,6 +129,14 @@ func newFixture(t *testing.T, desired int, opts ...Option) *fixture {
 	f.service = New(f.storage)
 	f.service.SetDependencies(f.compute, nil, nil)
 
+	// With a data dir, no scheduled save may outlive it. f.storage is read
+	// when the test ends, as tests replace it to simulate a restart.
+	t.Cleanup(func() {
+		if err := f.storage.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
 	err := f.storage.CreateLaunchConfiguration(t.Context(), &LaunchConfiguration{
 		LaunchConfigurationName: testGroup, ImageID: testImageID, InstanceType: testType,
 	})
@@ -581,6 +589,12 @@ func TestMemoryStorage_PersistenceDropsUnfinishedLaunches(t *testing.T) {
 	}
 
 	restored := NewMemoryStorage(WithDataDir(dir))
+
+	t.Cleanup(func() {
+		if err := restored.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
 
 	view, err := restored.Group(t.Context(), testGroup)
 	if err != nil {
