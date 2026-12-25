@@ -150,9 +150,27 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if data.Authorizers == nil {
 			data.Authorizers = make(map[string]*Authorizer)
 		}
+
+		data.restoreRootResourceID()
 	}
 
 	return nil
+}
+
+// restoreRootResourceID sets the root resource ID of the API, which snapshots
+// do not hold, to that of the only resource without a parent.
+func (d *RestAPIData) restoreRootResourceID() {
+	if d.API == nil {
+		return
+	}
+
+	for id, resource := range d.Resources {
+		if resource.ParentID == "" {
+			d.API.RootResourceID = id
+
+			return
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
