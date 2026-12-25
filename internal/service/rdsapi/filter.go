@@ -7,15 +7,18 @@ import (
 	"strings"
 )
 
-// Names of the filters of the calls that describe DB instances and clusters.
+// Names of the filters of the describe calls.
 const (
 	filterCloneGroupID        = "clone-group-id"
 	filterDBClusterID         = "db-cluster-id"
 	filterDBClusterResourceID = "db-cluster-resource-id"
+	filterDBClusterSnapshotID = "db-cluster-snapshot-id"
 	filterDBInstanceID        = "db-instance-id"
+	filterDBSnapshotID        = "db-snapshot-id"
 	filterDbiResourceID       = "dbi-resource-id"
 	filterDomain              = "domain"
 	filterEngine              = "engine"
+	filterSnapshotType        = "snapshot-type"
 )
 
 // FilterTarget is what the filters of a describe call compare their values with.
@@ -27,6 +30,10 @@ type FilterTarget struct {
 	Engine    string
 	// ResourceID is the DbiResourceId of an instance.
 	ResourceID string
+	// SnapshotID and SnapshotType are those of a snapshot, whose other fields
+	// name what it was taken of.
+	SnapshotID   string
+	SnapshotType string
 }
 
 // Filters are the "Filters.Filter.N" of a describe call.
@@ -49,6 +56,16 @@ func InstanceFilters(form url.Values) (Filters, error) {
 // ClusterFilters is InstanceFilters for DescribeDBClusters.
 func ClusterFilters(form url.Values) (Filters, error) {
 	return readFilters(form, filterCloneGroupID, filterDBClusterID, filterDBClusterResourceID, filterDomain, filterEngine)
+}
+
+// SnapshotFilters is InstanceFilters for DescribeDBSnapshots.
+func SnapshotFilters(form url.Values) (Filters, error) {
+	return readFilters(form, filterDBInstanceID, filterDBSnapshotID, filterDbiResourceID, filterEngine, filterSnapshotType)
+}
+
+// ClusterSnapshotFilters is InstanceFilters for DescribeDBClusterSnapshots.
+func ClusterSnapshotFilters(form url.Values) (Filters, error) {
+	return readFilters(form, filterDBClusterID, filterDBClusterSnapshotID, filterEngine, filterSnapshotType)
 }
 
 func readFilters(form url.Values, supported ...string) (Filters, error) {
@@ -94,6 +111,10 @@ func (t *FilterTarget) has(name, value string) bool {
 		return t.ResourceID != "" && value == t.ResourceID
 	case filterEngine:
 		return value == t.Engine
+	case filterDBSnapshotID, filterDBClusterSnapshotID:
+		return value == t.SnapshotID
+	case filterSnapshotType:
+		return value == t.SnapshotType
 	default:
 		// kumo has no domains, clone groups or cluster resource IDs.
 		return false
