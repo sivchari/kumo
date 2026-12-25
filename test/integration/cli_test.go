@@ -605,13 +605,15 @@ func TestCLI_EC2_NetworkAcl(t *testing.T) {
 		_, _ = client.DeleteNetworkAcl(context.Background(), &ec2.DeleteNetworkAclInput{NetworkAclId: aws.String(aclID)})
 	})
 
+	// Inbound rules are named by --ingress, as with the AWS CLI, or by
+	// --egress=false.
 	entry := []string{
-		"--network-acl-id", aclID, "--rule-number", "100", "--egress=false",
+		"--network-acl-id", aclID, "--rule-number", "100",
 		"--protocol", "tcp", "--cidr-block", "10.1.0.0/16",
 	}
-	runCLI(t, append([]string{"ec2", "create-network-acl-entry", "--rule-action", "allow",
+	runCLI(t, append([]string{"ec2", "create-network-acl-entry", "--ingress", "--rule-action", "allow",
 		"--port-range", "From=80,To=80"}, entry...)...)
-	runCLI(t, append([]string{"ec2", "replace-network-acl-entry", "--rule-action", "deny",
+	runCLI(t, append([]string{"ec2", "replace-network-acl-entry", "--egress=false", "--rule-action", "deny",
 		"--port-range", "From=443,To=443"}, entry...)...)
 
 	describe := func() []byte {
@@ -620,7 +622,13 @@ func TestCLI_EC2_NetworkAcl(t *testing.T) {
 	entries := golden.New(t, golden.WithIgnoreFields("NetworkAclId", "VpcId", "ResultMetadata"))
 	entries.Assert(t.Name()+"_describe", describe())
 
-	runCLI(t, "ec2", "delete-network-acl-entry", "--network-acl-id", aclID, "--rule-number", "100", "--egress=false")
+	_, stderr, err := runCLIExpectError(t, "ec2", "delete-network-acl-entry",
+		"--network-acl-id", aclID, "--rule-number", "100", "--ingress", "--egress")
+	if err == nil || !strings.Contains(string(stderr), "[egress ingress]") {
+		t.Errorf("--ingress with --egress = %v, stderr %q; want them refused", err, stderr)
+	}
+
+	runCLI(t, "ec2", "delete-network-acl-entry", "--network-acl-id", aclID, "--rule-number", "100", "--ingress")
 	entries.Assert(t.Name()+"_entry_deleted", describe())
 
 	association := aws.ToString(subnetAclAssociation(t, client, subnetID).NetworkAclAssociationId)
@@ -633,7 +641,7 @@ func TestCLI_EC2_NetworkAcl(t *testing.T) {
 		"--network-acl-id", aws.ToString(defaultNetworkAcl(t, client, vpcID).NetworkAclId))
 	runCLI(t, "ec2", "delete-network-acl", "--network-acl-id", aclID)
 
-	_, stderr, err := runCLIExpectError(t, "ec2", "delete-network-acl", "--network-acl-id", aclID)
+	_, stderr, err = runCLIExpectError(t, "ec2", "delete-network-acl", "--network-acl-id", aclID)
 	if err == nil || !strings.Contains(string(stderr), "InvalidNetworkAclID.NotFound") {
 		t.Errorf("delete-network-acl twice = %v, stderr %q; want InvalidNetworkAclID.NotFound", err, stderr)
 	}
