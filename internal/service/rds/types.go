@@ -91,24 +91,7 @@ type DBSnapshot struct {
 }
 
 // DBClusterSnapshot represents a snapshot of an RDS database cluster.
-type DBClusterSnapshot struct {
-	DBClusterSnapshotIdentifier string
-	DBClusterSnapshotArn        string
-	DBClusterIdentifier         string
-	Engine                      string
-	EngineVersion               string
-	EngineMode                  string
-	Status                      string
-	SnapshotType                string
-	SnapshotCreateTime          time.Time
-	ClusterCreateTime           time.Time
-	AllocatedStorage            int32
-	Port                        int32
-	AvailabilityZones           []string
-	MasterUsername              string
-	StorageEncrypted            bool
-	Tags                        []Tag
-}
+type DBClusterSnapshot = rdsapi.ClusterSnapshot
 
 // Endpoint represents a database endpoint.
 type Endpoint struct {
@@ -183,10 +166,7 @@ type DBParameterGroupStatus struct {
 type DBClusterMember = rdsapi.ClusterMember
 
 // Tag represents a resource tag.
-type Tag struct {
-	Key   string `json:"Key,omitempty"`
-	Value string `json:"Value,omitempty"`
-}
+type Tag = rdsapi.Tag
 
 // Request types.
 
@@ -481,22 +461,6 @@ type DescribeDBSnapshotsInput struct {
 	Marker               string `json:"Marker,omitempty"`
 }
 
-// DescribeDBClusterSnapshotsInput represents the input for
-// DescribeDBClusterSnapshots.
-type DescribeDBClusterSnapshotsInput struct {
-	DBClusterSnapshotIdentifier string `json:"DBClusterSnapshotIdentifier,omitempty"`
-	DBClusterIdentifier         string `json:"DBClusterIdentifier,omitempty"`
-	DbClusterResourceID         string `json:"DbClusterResourceId,omitempty"`
-	SnapshotType                string `json:"SnapshotType,omitempty"`
-	MaxRecords                  *int32 `json:"MaxRecords,omitempty"`
-	Marker                      string `json:"Marker,omitempty"`
-}
-
-// DeleteDBClusterSnapshotInput represents the input for DeleteDBClusterSnapshot.
-type DeleteDBClusterSnapshotInput struct {
-	DBClusterSnapshotIdentifier string `json:"DBClusterSnapshotIdentifier"`
-}
-
 // Error types.
 
 // Error represents an RDS error.
@@ -519,8 +483,6 @@ const (
 	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
 	errDBSnapshotNotFound          = "DBSnapshotNotFound"
 	errDBSnapshotAlreadyExists     = "DBSnapshotAlreadyExists"
-	errDBClusterSnapshotNotFound   = "DBClusterSnapshotNotFoundFault"
-	errDBClusterSnapshotExists     = "DBClusterSnapshotAlreadyExistsFault"
 	errInvalidDBInstanceState      = "InvalidDBInstanceState"
 	errInvalidDBClusterState       = "InvalidDBClusterStateFault"
 	errInvalidParameterValue       = "InvalidParameterValue"
@@ -568,8 +530,8 @@ const (
 	maxSubnetGroupNameLength = 255
 	// minMaxRecords and defaultMaxRecords bound the MaxRecords of Describe calls;
 	// the default is also the maximum.
-	minMaxRecords     = 20
-	defaultMaxRecords = 100
+	minMaxRecords     = rdsapi.MinMaxRecords
+	defaultMaxRecords = rdsapi.DefaultMaxRecords
 	// minSubnetGroupAZs is the number of distinct AZs a subnet group must cover.
 	minSubnetGroupAZs = 2
 
@@ -607,7 +569,7 @@ const (
 	arnTypeInstance        = "db"
 	arnTypeCluster         = "cluster"
 	arnTypeSnapshot        = "snapshot"
-	arnTypeClusterSnapshot = "cluster-snapshot"
+	arnTypeClusterSnapshot = rdsapi.ARNTypeClusterSnapshot
 	arnTypeSubnetGroup     = "subgrp"
 	arnTypeParamGroup      = "pg"
 )

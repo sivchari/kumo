@@ -131,7 +131,7 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 	}
 
 	instance, err := s.storage.DeleteDBInstance(r.Context(), req.DBInstanceIdentifier, req.SkipFinalSnapshot,
-		WithFinalSnapshot(req.FinalDBSnapshotIdentifier))
+		rdsapi.WithFinalSnapshot(req.FinalDBSnapshotIdentifier))
 	if err != nil {
 		handleError(w, err)
 
@@ -337,11 +337,11 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 		err     error
 	)
 
-	final := WithFinalSnapshot(req.FinalDBSnapshotIdentifier)
+	final := rdsapi.WithFinalSnapshot(req.FinalDBSnapshotIdentifier)
 
 	if req.DeleteDBInstances {
 		cluster, err = s.storage.DeleteDBClusterAndInstances(r.Context(), req.DBClusterIdentifier,
-			final, WithSkipFinalSnapshot(req.SkipFinalSnapshot))
+			final, rdsapi.WithSkipFinalSnapshot(req.SkipFinalSnapshot))
 	} else {
 		cluster, err = s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot, final)
 	}
@@ -604,7 +604,7 @@ func handleError(w http.ResponseWriter, err error) {
 // the NotFound faults and 400 for every other client error.
 func statusForCode(code string) int {
 	switch code {
-	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBClusterSnapshotNotFound,
+	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, rdsapi.CodeClusterSnapshotNotFound,
 		errDBSubnetGroupNotFound, errDBParameterGroupNotFound, rdsapi.CodeGlobalClusterNotFound:
 		return http.StatusNotFound
 	default:

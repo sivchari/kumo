@@ -1,6 +1,10 @@
 package rds
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
+)
 
 // An option overrides the skipFinalSnapshot argument of a delete.
 func TestMemoryStorage_Delete_SkipFinalSnapshotOption(t *testing.T) {
@@ -19,11 +23,11 @@ func TestMemoryStorage_Delete_SkipFinalSnapshotOption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := storage.DeleteDBInstance(ctx, instanceID, false, WithSkipFinalSnapshot(true)); err != nil {
+	if _, err := storage.DeleteDBInstance(ctx, instanceID, false, rdsapi.WithSkipFinalSnapshot(true)); err != nil {
 		t.Errorf("DeleteDBInstance: %v", err)
 	}
 
-	if _, err := storage.DeleteDBCluster(ctx, clusterID, false, WithSkipFinalSnapshot(true)); err != nil {
+	if _, err := storage.DeleteDBCluster(ctx, clusterID, false, rdsapi.WithSkipFinalSnapshot(true)); err != nil {
 		t.Errorf("DeleteDBCluster: %v", err)
 	}
 }
