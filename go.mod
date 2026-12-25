@@ -43,10 +43,12 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssm v1.73.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.45.4
 	github.com/cedar-policy/cedar-go v1.8.0
+	github.com/fastschema/qjs v0.0.6
 	github.com/fxamacker/cbor/v2 v2.9.0
 	github.com/google/uuid v1.6.0
 	github.com/klauspost/compress v1.20.5
 	github.com/spf13/cobra v1.10.2
+	github.com/tetratelabs/wazero v1.9.0
 	golang.org/x/crypto v0.52.0
 )
 

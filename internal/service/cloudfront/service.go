@@ -62,6 +62,9 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("POST", "/2020-05-31/tagging", s.tagging)
 	r.Handle("GET", "/2020-05-31/tagging", s.ListTagsForResource)
 
+	// CloudFront Functions — JavaScript run by cache behaviors at the edge.
+	s.registerFunctionRoutes(r)
+
 	// PublicKey + KeyGroup — building blocks for signed URL / signed cookie verification.
 	r.Handle("POST", "/2020-05-31/public-key", s.CreatePublicKey)
 	r.Handle("GET", "/2020-05-31/public-key", s.ListPublicKeys)

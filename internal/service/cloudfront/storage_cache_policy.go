@@ -287,7 +287,7 @@ func validateCachePolicyNames(names *CachePolicyNames) error {
 	case names.Quantity == nil:
 		return invalidArgument("Quantity is required.")
 	case *names.Quantity != names.Items.count():
-		return &Error{Code: errInconsistentQuantities, Message: "The value of Quantity and the size of Items don't match."}
+		return &Error{Code: errInconsistentQuantities, Message: msgInconsistentQuantities}
 	}
 
 	return nil

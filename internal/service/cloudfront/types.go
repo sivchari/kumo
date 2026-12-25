@@ -120,6 +120,14 @@ type DefaultCacheBehavior struct {
 	TrustedKeyGroups        *TrustedKeyGroups
 	FieldLevelEncryptionID  string
 	RealtimeLogConfigArn    string
+	FunctionAssociations    []FunctionAssociation
+}
+
+// FunctionAssociation is a CloudFront Function a cache behavior runs for an
+// event type (viewer-request or viewer-response).
+type FunctionAssociation struct {
+	FunctionARN string
+	EventType   string
 }
 
 // AllowedMethods represents allowed HTTP methods.
@@ -394,9 +402,23 @@ type LambdaFunctionAssociationsXML struct {
 }
 
 // FunctionAssociationsXML represents CloudFront Function associations in XML
-// format. kumo does not implement them, so only the empty form is emitted.
+// format. Items is a pointer so that a behavior without associations has no
+// Items element: encoding/xml writes an empty <Items/> for an empty
+// "Items>FunctionAssociation" slice even with omitempty.
 type FunctionAssociationsXML struct {
-	Quantity int `xml:"Quantity"`
+	Quantity *int                         `xml:"Quantity"`
+	Items    *FunctionAssociationItemsXML `xml:"Items,omitempty"`
+}
+
+// FunctionAssociationItemsXML is the Items list of FunctionAssociationsXML.
+type FunctionAssociationItemsXML struct {
+	FunctionAssociations []FunctionAssociationXML `xml:"FunctionAssociation"`
+}
+
+// FunctionAssociationXML is one CloudFront Function association.
+type FunctionAssociationXML struct {
+	FunctionARN string `xml:"FunctionARN"`
+	EventType   string `xml:"EventType"`
 }
 
 // AllowedMethodsXML represents allowed methods in XML format.

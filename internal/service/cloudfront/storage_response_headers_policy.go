@@ -414,7 +414,7 @@ func checkQuantity(quantity *int, items int) error {
 	case quantity == nil:
 		return invalidArgument("Quantity is required.")
 	case *quantity != items:
-		return &Error{Code: errInconsistentQuantities, Message: "The value of Quantity and the size of Items don't match."}
+		return &Error{Code: errInconsistentQuantities, Message: msgInconsistentQuantities}
 	}
 
 	return nil

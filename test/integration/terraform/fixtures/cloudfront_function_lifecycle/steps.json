@@ -1,0 +1,16 @@
+[
+  {
+    "name": "initial",
+    "dir": "initial"
+  },
+  {
+    "name": "update_code",
+    "dir": "update_code"
+  },
+  {
+    "name": "replace_in_use",
+    "dir": "update_code",
+    "replace": ["aws_cloudfront_function.request"],
+    "expect_error": "FunctionInUse"
+  }
+]

@@ -487,7 +487,16 @@ func buildDefaultCacheBehaviorXML(dcb *DefaultCacheBehavior) *DefaultCacheBehavi
 	buildTrustedKeyGroupsXML(dcb.TrustedKeyGroups, result)
 
 	result.LambdaFunctionAssociations = &LambdaFunctionAssociationsXML{}
-	result.FunctionAssociations = &FunctionAssociationsXML{}
+	result.FunctionAssociations = &FunctionAssociationsXML{Quantity: new(len(dcb.FunctionAssociations))}
+
+	if len(dcb.FunctionAssociations) > 0 {
+		items := &FunctionAssociationItemsXML{}
+		for _, a := range dcb.FunctionAssociations {
+			items.FunctionAssociations = append(items.FunctionAssociations, FunctionAssociationXML(a))
+		}
+
+		result.FunctionAssociations.Items = items
+	}
 
 	return result
 }

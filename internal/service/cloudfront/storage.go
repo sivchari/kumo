@@ -39,6 +39,21 @@ type Storage interface {
 	UntagResource(ctx context.Context, arn string, keys []string) error
 	ListTagsForResource(ctx context.Context, arn string) (map[string]string, error)
 
+	// CloudFront Functions: lightweight JS executed at the edge. Per
+	// AWS, every function exists in DEVELOPMENT and (optionally) LIVE
+	// stages; PublishFunction promotes DEVELOPMENT → LIVE. Update /
+	// Delete / Publish require the caller's If-Match header to match
+	// the DEVELOPMENT ETag (passed in via ifMatch).
+	CreateFunction(ctx context.Context, name string, src *FunctionSource, tags map[string]string) (*Function, error)
+	DescribeFunction(ctx context.Context, name, stage string) (*Function, error)
+	// ListFunctions returns one page of the functions that have the stage,
+	// or of every stage of every function without one, as summaries
+	// without code or tags.
+	ListFunctions(ctx context.Context, stage, marker string, maxItems int) ([]ListedFunction, string, error)
+	UpdateFunction(ctx context.Context, name string, src *FunctionSource, ifMatch string) (*Function, error)
+	PublishFunction(ctx context.Context, name, ifMatch string) (*Function, error)
+	DeleteFunction(ctx context.Context, name, ifMatch string) error
+
 	// Signed URL building blocks.
 	CreatePublicKey(ctx context.Context, cfg *PublicKeyConfig) (*PublicKey, error)
 	GetPublicKey(ctx context.Context, id string) (*PublicKey, error)
@@ -96,6 +111,7 @@ type MemoryStorage struct {
 	OriginAccessControls    map[string]*OriginAccessControl     `json:"originAccessControls,omitempty"`
 	CachePolicies           map[string]*CachePolicy             `json:"cachePolicies,omitempty"`
 	ResponseHeadersPolicies map[string]*ResponseHeadersPolicy   `json:"responseHeadersPolicies,omitempty"`
+	Functions               map[string]*Function                `json:"functions,omitempty"` // function name -> Function
 	signing                 signingStore
 	dataDir                 string
 }
@@ -108,6 +124,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		OriginAccessControls:    make(map[string]*OriginAccessControl),
 		CachePolicies:           make(map[string]*CachePolicy),
 		ResponseHeadersPolicies: make(map[string]*ResponseHeadersPolicy),
+		Functions:               make(map[string]*Function),
 		signing: signingStore{
 			PublicKeys: make(map[string]*PublicKey),
 			KeyGroups:  make(map[string]*KeyGroup),
@@ -164,6 +181,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	s.ensureOACInit()
 	s.ensureCachePolicyInit()
 	s.ensureResponseHeadersPolicyInit()
+	s.ensureFunctionsInit()
 
 	return nil
 }
@@ -207,6 +225,10 @@ func (s *MemoryStorage) CreateDistribution(_ context.Context, config *CreateDist
 		}
 	}
 
+	if err := validateFunctionAssociationQuantities(config); err != nil {
+		return nil, err
+	}
+
 	distConfig := newDistributionConfig(config)
 	if err := validateTargetOrigins(distConfig); err != nil {
 		return nil, err
@@ -221,6 +243,10 @@ func (s *MemoryStorage) CreateDistribution(_ context.Context, config *CreateDist
 	}
 
 	if err := s.validatePolicyReferencesLocked(distConfig); err != nil {
+		return nil, err
+	}
+
+	if err := s.validateFunctionAssociationsLocked(distConfig); err != nil {
 		return nil, err
 	}
 
@@ -324,6 +350,10 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 		}
 	}
 
+	if err := validateFunctionAssociationQuantities(config); err != nil {
+		return nil, err
+	}
+
 	distConfig := newDistributionConfig(config)
 	if err := validateTargetOrigins(distConfig); err != nil {
 		return nil, err
@@ -338,6 +368,10 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 	}
 
 	if err := s.validatePolicyReferencesLocked(distConfig); err != nil {
+		return nil, err
+	}
+
+	if err := s.validateFunctionAssociationsLocked(distConfig); err != nil {
 		return nil, err
 	}
 
@@ -700,6 +734,12 @@ func convertDefaultCacheBehaviorFromXML(behavior *DefaultCacheBehaviorXML) *Defa
 	convertForwardedValuesFromXML(behavior.ForwardedValues, result)
 	convertTrustedSignersFromXML(behavior.TrustedSigners, result)
 	convertTrustedKeyGroupsFromXML(behavior.TrustedKeyGroups, result)
+
+	if fa := behavior.FunctionAssociations; fa != nil && fa.Items != nil {
+		for _, a := range fa.Items.FunctionAssociations {
+			result.FunctionAssociations = append(result.FunctionAssociations, FunctionAssociation(a))
+		}
+	}
 
 	return result
 }
