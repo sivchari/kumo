@@ -241,6 +241,12 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		migrateLegacyPolicy(policy)
 	}
 
+	for userName := range s.Users {
+		if s.AccessKeys[userName] == nil {
+			s.AccessKeys[userName] = make(map[string]*AccessKey)
+		}
+	}
+
 	return nil
 }
 

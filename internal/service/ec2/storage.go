@@ -316,6 +316,12 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.LaunchTemplates = nonNilMap(m.LaunchTemplates)
 	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
 
+	for _, template := range m.LaunchTemplates {
+		if template != nil && template.Versions == nil {
+			template.Versions = make(map[int64]*LaunchTemplateVersion)
+		}
+	}
+
 	m.releaseStaleAddressesLocked()
 	// Before the rule IDs, which the rules of an added group need.
 	m.ensureDefaultSecurityGroupsLocked()

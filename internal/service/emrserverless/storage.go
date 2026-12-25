@@ -110,6 +110,12 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.JobRuns = make(map[string]map[string]*JobRun)
 	}
 
+	for applicationID := range m.Applications {
+		if m.JobRuns[applicationID] == nil {
+			m.JobRuns[applicationID] = make(map[string]*JobRun)
+		}
+	}
+
 	return nil
 }
 

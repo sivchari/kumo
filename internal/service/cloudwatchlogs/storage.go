@@ -140,6 +140,12 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.LogGroups = make(map[string]*LogGroupData)
 	}
 
+	for _, group := range m.LogGroups {
+		if group != nil && group.Streams == nil {
+			group.Streams = make(map[string]*LogStreamData)
+		}
+	}
+
 	return nil
 }
 
