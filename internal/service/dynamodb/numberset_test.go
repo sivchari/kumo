@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 )
@@ -47,6 +48,26 @@ func TestAttributeValueUnmarshal_DropsRepeatedNumbers(t *testing.T) {
 
 	if want := []string{"3", "1"}; !slices.Equal(av.NS, want) {
 		t.Errorf("NS = %v, want %v", av.NS, want)
+	}
+}
+
+func TestParseIonItem_RepeatedNumberInSet(t *testing.T) {
+	t.Parallel()
+
+	for _, line := range []string{
+		`$ion_1_0 {Item:{pk:"a",n:$dynamodb_NS::[1,1.0]}}`,
+		`$ion_1_0 {Item:{pk:"a",m:{l:[$dynamodb_NS::[10.,1d1]]}}}`,
+	} {
+		_, err := parseIonItem([]byte(line))
+
+		var tableErr *TableError
+		if !errors.As(err, &tableErr) || tableErr.Message != msgRepeatedNumber {
+			t.Errorf("parseIonItem(%s) error = %v, want %q", line, err, msgRepeatedNumber)
+		}
+	}
+
+	if _, err := parseIonItem([]byte(`$ion_1_0 {Item:{pk:"a",n:$dynamodb_NS::[1,2]}}`)); err != nil {
+		t.Errorf("parseIonItem() of different numbers error = %v", err)
 	}
 }
 
