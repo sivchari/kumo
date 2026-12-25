@@ -1757,6 +1757,11 @@ func (m *MemoryStorage) TransactWriteItems(_ context.Context, items []TransactWr
 		}
 	}
 
+	// Refused ahead of the conditions, as an invalid request is.
+	if err := m.validateTransactTargets(items); err != nil {
+		return nil, err
+	}
+
 	if hasFailure {
 		fillCancellationReasons(reasons)
 
@@ -2055,8 +2060,14 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 			}
 		}
 
+		keys := make(requestedKeys, len(requests))
+
 		for _, req := range requests {
 			if err := validateWriteRequest(td.Table, req); err != nil {
+				return nil, err
+			}
+
+			if err := keys.add(m.serializeKey(td.Table, req.target())); err != nil {
 				return nil, err
 			}
 		}
@@ -2131,6 +2142,7 @@ func (m *MemoryStorage) BatchGetItem(_ context.Context, requestItems map[string]
 		// DynamoDB includes every requested table in Responses, as an empty
 		// list when none of the keys matched.
 		items := make([]Item, 0, len(ka.Keys))
+		keys := make(requestedKeys, len(ka.Keys))
 
 		for _, key := range ka.Keys {
 			if err := validateKey(td.Table, key); err != nil {
@@ -2138,6 +2150,10 @@ func (m *MemoryStorage) BatchGetItem(_ context.Context, requestItems map[string]
 			}
 
 			keyStr := m.serializeKey(td.Table, key)
+			if err := keys.add(keyStr); err != nil {
+				return nil, err
+			}
+
 			if item, ok := td.Items[keyStr]; ok {
 				items = append(items, m.copyItem(item))
 			}
