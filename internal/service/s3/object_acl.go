@@ -277,6 +277,8 @@ func (s *MemoryStorage) PutObjectACL(_ context.Context, bucket, key string, acl 
 
 	b.ObjectACLs[key] = acl
 
+	s.saveLocked()
+
 	return nil
 }
 
