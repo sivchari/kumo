@@ -4,6 +4,7 @@ package integration
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -174,6 +175,117 @@ func TestCloudWatchLogs_LogEventsDefaultPage(t *testing.T) {
 		"getLogEventsFirstPage": len(got.Events),
 		"filterLogEventsPages":  filteredPages,
 	})
+}
+
+// TestCloudWatchLogs_LogEventsAcrossStreams reads two streams whose events
+// match in timestamp and order of arrival.
+func TestCloudWatchLogs_LogEventsAcrossStreams(t *testing.T) {
+	client := newCloudWatchLogsClient(t)
+	group := "test-log-events-across-streams"
+	createPagingLogGroup(t, client, group)
+	createPagingLogStreams(t, client, group, []string{"a", "b"}, nil)
+
+	start := time.Now().UnixMilli()
+	putPagingEvents(t, client, group, "a", start, []int64{0, 1, 2}, "a")
+	putPagingEvents(t, client, group, "b", start, []int64{0, 1, 2}, "b")
+
+	ids := filteredEventIDs(t, client, group)
+	if unique := len(slices.Compact(slices.Sorted(slices.Values(ids)))); unique != 6 {
+		t.Errorf("unique eventIds = %d of %v", unique, ids)
+	}
+
+	if again := filteredEventIDs(t, client, group); !slices.Equal(again, ids) {
+		t.Errorf("eventIds changed between calls: %v, then %v", ids, again)
+	}
+
+	input := cloudwatchlogs.GetLogEventsInput{
+		LogGroupName: aws.String(group), LogStreamName: aws.String("a"),
+		StartFromHead: aws.Bool(true), Limit: aws.Int32(1),
+	}
+
+	ofStreamA, err := client.GetLogEvents(t.Context(), &input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	filtered, err := client.FilterLogEvents(t.Context(), &cloudwatchlogs.FilterLogEventsInput{
+		LogGroupName: aws.String(group), Limit: aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tokens := range map[string]struct{ stream, token *string }{
+		"forward token of another stream":  {aws.String("b"), ofStreamA.NextForwardToken},
+		"backward token of another stream": {aws.String("b"), ofStreamA.NextBackwardToken},
+		"token of FilterLogEvents":         {aws.String("a"), filtered.NextToken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			invalid := input
+			invalid.LogStreamName, invalid.NextToken = tokens.stream, tokens.token
+
+			_, err := client.GetLogEvents(t.Context(), &invalid)
+			assertAPIErrorCode(t, err, "InvalidParameterException")
+		})
+	}
+
+	for name, token := range map[string]*string{
+		"forward token of GetLogEvents":  ofStreamA.NextForwardToken,
+		"backward token of GetLogEvents": ofStreamA.NextBackwardToken,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := client.FilterLogEvents(t.Context(), &cloudwatchlogs.FilterLogEventsInput{
+				LogGroupName: aws.String(group), NextToken: token,
+			})
+			assertAPIErrorCode(t, err, "InvalidParameterException")
+		})
+	}
+
+	assertLogEventsEndTime(t, client, group, start+1)
+}
+
+// assertLogEventsEndTime compares how the two reads treat an event at endTime.
+func assertLogEventsEndTime(t *testing.T, client *cloudwatchlogs.Client, group string, endTime int64) {
+	t.Helper()
+
+	got, err := client.GetLogEvents(t.Context(), &cloudwatchlogs.GetLogEventsInput{
+		LogGroupName: aws.String(group), LogStreamName: aws.String("a"),
+		StartFromHead: aws.Bool(true), EndTime: aws.Int64(endTime),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	filtered := readFiltered(t, client, &cloudwatchlogs.FilterLogEventsInput{
+		LogGroupName: aws.String(group), EndTime: aws.Int64(endTime),
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]string{
+		"getLogEvents":    outputMessages(got.Events),
+		"filterLogEvents": strings.Join(filtered.Pages, ","),
+	})
+}
+
+func filteredEventIDs(t *testing.T, client *cloudwatchlogs.Client, group string) []string {
+	t.Helper()
+
+	var ids []string
+
+	paginator := cloudwatchlogs.NewFilterLogEventsPaginator(client, &cloudwatchlogs.FilterLogEventsInput{
+		LogGroupName: aws.String(group), Limit: aws.Int32(4),
+	})
+	for paginator.HasMorePages() && len(ids) < maxReadPages {
+		page, err := paginator.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, event := range page.Events {
+			ids = append(ids, aws.ToString(event.EventId))
+		}
+	}
+
+	return ids
 }
 
 // putPagingEvents puts one event at each offset from start, named by prefix

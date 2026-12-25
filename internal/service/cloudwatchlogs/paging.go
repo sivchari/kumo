@@ -2,6 +2,8 @@ package cloudwatchlogs
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strconv"
@@ -41,34 +43,51 @@ type keyedEvent struct {
 	event *LogEvent
 }
 
+// namesHash returns a short digest of names, to tell apart what was made for
+// different ones.
+func namesHash(names ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(names, "\x00")))
+
+	return hex.EncodeToString(sum[:8])
+}
+
+// eventID identifies an event of a log group by its timestamp, its order of
+// arrival in its stream, and the group and stream it is in.
+func eventID(group string, key eventKey) string {
+	return fmt.Sprintf("%d-%d-%s", key.timestamp, key.index, namesHash(group, key.stream))
+}
+
 // eventCursor is what a token of GetLogEvents and FilterLogEvents names: the
 // events after a key, or the ones before it.
 //
 // It names a place rather than an event, so it stays valid while events are
-// added around it.
+// added around it. listing is the namesHash of the operation and of what it
+// reads, so that a token is refused anywhere else.
 type eventCursor struct {
 	direction string
+	listing   string
 	key       eventKey
 }
 
 // String returns the token of the cursor. The stream comes last, as its name is
 // the only part that can hold anything.
 func (c eventCursor) String() string {
-	return fmt.Sprintf("%s/%d:%d:%s", c.direction, c.key.timestamp, c.key.index, c.key.stream)
+	return fmt.Sprintf("%s/%s/%d:%d:%s", c.direction, c.listing, c.key.timestamp, c.key.index, c.key.stream)
 }
 
-// parseEventCursor reads a token that eventCursor.String returned. An empty
-// token is the zero cursor, which has no direction.
-func parseEventCursor(token string) (eventCursor, error) {
+// parseEventCursor reads a token that eventCursor.String returned for listing.
+// An empty token is the zero cursor, which has no direction.
+func parseEventCursor(token, listing string) (eventCursor, error) {
 	if token == "" {
 		return eventCursor{}, nil
 	}
 
 	invalid := &LogsError{Code: errInvalidParameter, Message: invalidNextTokenMessage}
-	direction, place, _ := strings.Cut(token, "/")
+	direction, rest, _ := strings.Cut(token, "/")
+	issuedFor, place, _ := strings.Cut(rest, "/")
 	parts := strings.SplitN(place, ":", 3)
 
-	if (direction != cursorForward && direction != cursorBackward) || len(parts) != 3 {
+	if (direction != cursorForward && direction != cursorBackward) || issuedFor != listing || len(parts) != 3 {
 		return eventCursor{}, invalid
 	}
 
@@ -79,7 +98,9 @@ func parseEventCursor(token string) (eventCursor, error) {
 		return eventCursor{}, invalid
 	}
 
-	return eventCursor{direction: direction, key: eventKey{timestamp: timestamp, stream: parts[2], index: index}}, nil
+	key := eventKey{timestamp: timestamp, stream: parts[2], index: index}
+
+	return eventCursor{direction: direction, listing: listing, key: key}, nil
 }
 
 // eventPageSize returns the page size of a request for events. Without a limit
@@ -142,9 +163,9 @@ func logEventsPage(events []keyedEvent, cursor eventCursor, fromHead bool, limit
 // logEventsTokens returns the forward and backward tokens of a page that cursor
 // led to. A page without events returns the token that was passed in, which is
 // how a caller sees it has reached that end of the stream.
-func logEventsTokens(page []keyedEvent, cursor eventCursor) (forwardToken, backwardToken string) {
-	forward := eventCursor{direction: cursorForward, key: beforeAllEvents}
-	backward := eventCursor{direction: cursorBackward, key: beforeAllEvents}
+func logEventsTokens(page []keyedEvent, cursor eventCursor, listing string) (forwardToken, backwardToken string) {
+	forward := eventCursor{direction: cursorForward, listing: listing, key: beforeAllEvents}
+	backward := eventCursor{direction: cursorBackward, listing: listing, key: beforeAllEvents}
 
 	switch {
 	case len(page) > 0:
