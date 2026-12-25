@@ -287,8 +287,9 @@ func parseNetworkACLEntry(form url.Values) (*NetworkACLEntry, error) {
 	return entry, nil
 }
 
-// parseNetworkACLProtocol returns the protocol number of the entry. The AWS
-// CLI sends names such as "udp" as they are typed.
+// parseNetworkACLProtocol returns the protocol number of the entry. Names such
+// as "udp" are accepted too: kumo's CLI sends them as they are typed, where the
+// AWS CLI sends the number.
 func parseNetworkACLProtocol(form url.Values) (string, error) {
 	raw := strings.ToLower(form.Get("Protocol"))
 	if raw == "" {
