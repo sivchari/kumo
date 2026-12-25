@@ -149,6 +149,13 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	filters, err := rdsapi.InstanceFilters(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	instances, err := s.storage.DescribeDBInstances(r.Context(), req.DBInstanceIdentifier)
 	if err != nil {
 		handleError(w, err)
@@ -157,8 +164,11 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 	}
 
 	xmlInstances := make([]XMLDBInstance, 0, len(instances))
+
 	for i := range instances {
-		xmlInstances = append(xmlInstances, convertToXMLDBInstance(&instances[i]))
+		if filters.Match(instanceFilterTarget(&instances[i])) {
+			xmlInstances = append(xmlInstances, convertToXMLDBInstance(&instances[i]))
+		}
 	}
 
 	writeXMLResponse(w, XMLDescribeDBInstancesResponse{
@@ -350,6 +360,13 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	filters, err := rdsapi.ClusterFilters(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	clusters, err := s.storage.DescribeDBClusters(r.Context(), req.DBClusterIdentifier)
 	if err != nil {
 		handleError(w, err)
@@ -358,8 +375,11 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	xmlClusters := make([]XMLDBCluster, 0, len(clusters))
+
 	for i := range clusters {
-		xmlClusters = append(xmlClusters, convertToXMLDBCluster(&clusters[i]))
+		if filters.Match(clusterFilterTarget(&clusters[i])) {
+			xmlClusters = append(xmlClusters, convertToXMLDBCluster(&clusters[i]))
+		}
 	}
 
 	writeXMLResponse(w, XMLDescribeDBClustersResponse{
@@ -490,6 +510,25 @@ func checkPromotionTier(tier *int32) error {
 	}
 
 	return nil
+}
+
+func instanceFilterTarget(instance *DBInstance) *rdsapi.FilterTarget {
+	return &rdsapi.FilterTarget{
+		ARN:        instance.DBInstanceArn,
+		ID:         instance.DBInstanceIdentifier,
+		ClusterID:  instance.DBClusterIdentifier,
+		Engine:     instance.Engine,
+		ResourceID: instance.DbiResourceID,
+	}
+}
+
+func clusterFilterTarget(cluster *DBCluster) *rdsapi.FilterTarget {
+	return &rdsapi.FilterTarget{
+		ARN:       cluster.DBClusterArn,
+		ID:        cluster.DBClusterIdentifier,
+		ClusterID: cluster.DBClusterIdentifier,
+		Engine:    cluster.Engine,
+	}
 }
 
 // readQueryRequest decodes the body of a Query protocol request into v.

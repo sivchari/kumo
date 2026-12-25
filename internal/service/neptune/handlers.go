@@ -123,6 +123,13 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	filters, err := rdsapi.ClusterFilters(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	clusters, err := s.storage.DescribeDBClusters(r.Context(), req.DBClusterIdentifier)
 	if err != nil {
 		handleError(w, err)
@@ -131,8 +138,16 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 	}
 
 	xmlClusters := make([]XMLDBCluster, 0, len(clusters))
+
 	for i := range clusters {
-		xmlClusters = append(xmlClusters, convertToXMLDBCluster(&clusters[i]))
+		cluster := &clusters[i]
+		target := &rdsapi.FilterTarget{
+			ARN: cluster.DBClusterArn, ClusterID: cluster.DBClusterIdentifier, Engine: cluster.Engine,
+		}
+
+		if filters.Match(target) {
+			xmlClusters = append(xmlClusters, convertToXMLDBCluster(cluster))
+		}
 	}
 
 	writeXMLResponse(w, XMLDescribeDBClustersResponse{
@@ -221,6 +236,13 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	filters, err := rdsapi.InstanceFilters(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	instances, err := s.storage.DescribeDBInstances(r.Context(), req.DBInstanceIdentifier)
 	if err != nil {
 		handleError(w, err)
@@ -229,8 +251,17 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 	}
 
 	xmlInstances := make([]XMLDBInstance, 0, len(instances))
+
 	for i := range instances {
-		xmlInstances = append(xmlInstances, convertToXMLDBInstance(&instances[i]))
+		instance := &instances[i]
+		target := &rdsapi.FilterTarget{
+			ARN: instance.DBInstanceArn, ID: instance.DBInstanceIdentifier,
+			ClusterID: instance.DBClusterIdentifier, Engine: instance.Engine,
+		}
+
+		if filters.Match(target) {
+			xmlInstances = append(xmlInstances, convertToXMLDBInstance(instance))
+		}
 	}
 
 	writeXMLResponse(w, XMLDescribeDBInstancesResponse{

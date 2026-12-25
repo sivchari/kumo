@@ -354,6 +354,42 @@ func TestQueryDispatcher_SharedSigningName_Instances(t *testing.T) {
 	}
 }
 
+// A request with filters names no resource, so it reaches all three services,
+// each of which keeps only what passes.
+func TestQueryDispatcher_SharedSigningName_Filters(t *testing.T) {
+	t.Parallel()
+
+	srv := newRDSFamilyServer(t)
+	createClusters(t, srv)
+
+	for id, engine := range map[string]string{idAurora: engineMySQL, idNeptune: engineNeptune, idDocDB: engineDocDB} {
+		create := clusterCall("CreateDBInstance", id, sharedInstance, id+"-node", sharedClass, "db.r5.large", sharedEngine, engine)
+		if reply := create.send(t, srv); reply.status != http.StatusOK {
+			t.Fatalf("create instance of %s: status %d %s %s", id, reply.status, reply.code, reply.message)
+		}
+	}
+
+	filtered := func(name, value string) sharedReply {
+		return clusterCall(describeInstances, "",
+			"Filters.Filter.1.Name", name, "Filters.Filter.1.Values.Value.1", value).send(t, srv)
+	}
+
+	for _, id := range []string{idAurora, idNeptune, idDocDB} {
+		want := []string{"arn:aws:rds:us-east-1:000000000000:db:" + id + "-node"}
+		if reply := filtered("db-cluster-id", id); !slices.Equal(reply.instances, want) {
+			t.Errorf("db-cluster-id %s: status %d %s, ARNs %v, want %v", id, reply.status, reply.message, reply.instances, want)
+		}
+	}
+
+	if reply := filtered("dbi-resource-id", "db-MISSING"); reply.status != http.StatusOK || len(reply.instances) != 0 {
+		t.Errorf("unknown dbi-resource-id: status %d %s, ARNs %v, want none", reply.status, reply.message, reply.instances)
+	}
+
+	if reply := filtered("no-such-filter", "x"); reply.code != "InvalidParameterValue" {
+		t.Errorf("unknown filter: status %d code %q, want InvalidParameterValue", reply.status, reply.code)
+	}
+}
+
 // tagCall is a call on the tags of the resource arn names.
 func tagCall(action, arn string, more ...string) sharedCall {
 	return clusterCall(action, "", append([]string{resourceNameParam, arn}, more...)...)
