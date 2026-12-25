@@ -171,6 +171,40 @@ func TestEC2_DeleteSecurityGroup_ReferencedByRule(t *testing.T) {
 	mustDeleteGroup(t, client, groupID)
 }
 
+func TestEC2_DeleteSubnet_UsedByNatGateway(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.86.0.0/16")
+	subnetID := mustCreateSubnetIn(t, client, vpcID, "10.86.1.0/24")
+
+	nat, err := client.CreateNatGateway(ctx, &ec2.CreateNatGatewayInput{
+		SubnetId:         aws.String(subnetID),
+		ConnectivityType: types.ConnectivityTypePrivate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	natID := nat.NatGateway.NatGatewayId
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteNatGateway(context.Background(), &ec2.DeleteNatGatewayInput{NatGatewayId: natID})
+	})
+
+	deleteSubnet := &ec2.DeleteSubnetInput{SubnetId: aws.String(subnetID)}
+
+	_, err = client.DeleteSubnet(ctx, deleteSubnet)
+	golden.New(t).Assert(t.Name()+"_refused", asEC2APIErrorMasked(t, err, subnetID))
+
+	if _, err := client.DeleteNatGateway(ctx, &ec2.DeleteNatGatewayInput{NatGatewayId: natID}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteSubnet(ctx, deleteSubnet); err != nil {
+		t.Fatalf("failed to delete the subnet of a deleted NAT gateway: %v", err)
+	}
+}
+
 // A subnet, and with it its VPC, outlives its instances until they are
 // terminated.
 func TestEC2_DeleteSubnet_UsedByInstance(t *testing.T) {

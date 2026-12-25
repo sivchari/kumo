@@ -614,6 +614,11 @@ func TestEC2_CreateNatGateway(t *testing.T) {
 
 	natgwID := *natgwResult.NatGateway.NatGatewayId
 
+	// The subnet cannot be deleted while the gateway is in it.
+	t.Cleanup(func() {
+		_, _ = client.DeleteNatGateway(context.Background(), &ec2.DeleteNatGatewayInput{NatGatewayId: aws.String(natgwID)})
+	})
+
 	// Describe NAT Gateways
 	descResult, err := client.DescribeNatGateways(ctx, &ec2.DescribeNatGatewaysInput{
 		NatGatewayIds: []string{natgwID},

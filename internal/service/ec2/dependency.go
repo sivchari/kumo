@@ -65,10 +65,10 @@ func (m *MemoryStorage) groupReferencedLocked(sg *SecurityGroup) bool {
 }
 
 // checkSubnetUnusedLocked reports a dependency violation while an instance that
-// is not terminated or a network interface is in the subnet. The caller must
-// hold the lock.
+// is not terminated, a network interface or a NAT gateway that is not deleted
+// is in the subnet. The caller must hold the lock.
 func (m *MemoryStorage) checkSubnetUnusedLocked(subnetID string) error {
-	if len(m.usedSubnetIPsLocked(subnetID)) == 0 {
+	if len(m.usedSubnetIPsLocked(subnetID)) == 0 && !m.natGatewayInSubnetLocked(subnetID) {
 		return nil
 	}
 
@@ -76,4 +76,17 @@ func (m *MemoryStorage) checkSubnetUnusedLocked(subnetID string) error {
 		Code:    errCodeDependencyViolation,
 		Message: fmt.Sprintf("The subnet '%s' has dependencies and cannot be deleted.", subnetID),
 	}
+}
+
+// natGatewayInSubnetLocked reports whether a NAT gateway that is not deleted is
+// in the subnet. kumo gives a NAT gateway no network interface, so it is not
+// among the address holders. The caller must hold the lock.
+func (m *MemoryStorage) natGatewayInSubnetLocked(subnetID string) bool {
+	for _, natgw := range m.NatGateways {
+		if natgw.SubnetID == subnetID && natgw.State != natGatewayStateDeleted {
+			return true
+		}
+	}
+
+	return false
 }

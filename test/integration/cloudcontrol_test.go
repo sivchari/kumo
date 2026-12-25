@@ -152,6 +152,30 @@ func TestCloudControl_DeleteVPCWithRouteTable(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_status", out.ProgressEvent.OperationStatus)
 }
 
+// A subnet with a network interface is refused with the code Cloud Control has
+// for a downstream error that no other handler error code describes.
+func TestCloudControl_DeleteSubnetInUse(t *testing.T) {
+	ec2Client := newEC2Client(t)
+	subnetID := createTestSubnet(t, ec2Client, "10.87.0.0/16", "10.87.1.0/24")
+
+	eni, err := ec2Client.CreateNetworkInterface(t.Context(), &ec2.CreateNetworkInterfaceInput{SubnetId: aws.String(subnetID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = ec2Client.DeleteNetworkInterface(context.Background(), &ec2.DeleteNetworkInterfaceInput{
+			NetworkInterfaceId: eni.NetworkInterface.NetworkInterfaceId,
+		})
+	})
+
+	_, err = newCloudControlClient(t).DeleteResource(t.Context(), &cloudcontrol.DeleteResourceInput{
+		TypeName:   aws.String("AWS::EC2::Subnet"),
+		Identifier: aws.String(subnetID),
+	})
+	golden.New(t).Assert(t.Name(), asEC2APIErrorMasked(t, err, subnetID))
+}
+
 // cloudControlVPC returns the properties Cloud Control reports for the VPC.
 func cloudControlVPC(t *testing.T, vpcID string) map[string]any {
 	t.Helper()
