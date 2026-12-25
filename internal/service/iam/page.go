@@ -10,6 +10,19 @@ import (
 // markerSeparator joins a paging scope to the key of the last item returned.
 const markerSeparator = "\x00"
 
+// The paging scopes of the lists that take no file of their own. A scope ending
+// in a colon is followed by the name of the listed user or role.
+const (
+	usersScope                = "users"
+	rolesScope                = "roles"
+	policiesScope             = "policies"
+	instanceProfilesScope     = "instance-profiles"
+	roleInstanceProfilesScope = "role-instance-profiles:"
+	accessKeysScope           = "access-keys:"
+	rolePoliciesScope         = "role-policies:"
+	attachedRolePoliciesScope = "role-attached-policies:"
+)
+
 // errInvalidMarker is returned for a Marker this service did not issue for the
 // call it arrived on.
 func errInvalidMarker() *Error {
