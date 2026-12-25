@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -424,43 +425,43 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 		}
 	}
 
-	limit := defaultLimit
-	if req.Limit != nil && *req.Limit > 0 {
-		limit = min(int(*req.Limit), maxLimit)
+	limit, err := eventPageSize(req.Limit)
+	if err != nil {
+		return nil, err
 	}
 
-	filteredEvents := filterEventsByTime(streamData.Events, req.StartTime, req.EndTime)
+	listing := namesHash("GetLogEvents", req.LogGroupName, req.LogStreamName)
 
-	startFromHead := req.StartFromHead != nil && *req.StartFromHead
-	if startFromHead {
-		sort.Slice(filteredEvents, func(i, j int) bool {
-			return filteredEvents[i].Timestamp < filteredEvents[j].Timestamp
-		})
-	} else {
-		sort.Slice(filteredEvents, func(i, j int) bool {
-			return filteredEvents[i].Timestamp > filteredEvents[j].Timestamp
-		})
+	cursor, err := parseEventCursor(req.NextToken, listing)
+	if err != nil {
+		return nil, err
 	}
 
-	if len(filteredEvents) > limit {
-		filteredEvents = filteredEvents[:limit]
-	}
+	// Unlike FilterLogEvents, GetLogEvents leaves out an event at endTime.
+	events := streamEvents(req.LogStreamName, streamData.Events, func(event *LogEvent) bool {
+		return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) &&
+			(req.EndTime == nil || event.Timestamp != *req.EndTime)
+	})
+	sortEvents(events)
 
-	outputEvents := make([]OutputLogEvent, 0, len(filteredEvents))
+	page := logEventsPage(events, cursor, req.StartFromHead != nil && *req.StartFromHead, limit)
+	outputEvents := make([]OutputLogEvent, 0, len(page))
 	now := time.Now().UnixMilli()
 
-	for _, event := range filteredEvents {
+	for _, event := range page {
 		outputEvents = append(outputEvents, OutputLogEvent{
-			Timestamp:     event.Timestamp,
-			Message:       event.Message,
+			Timestamp:     event.event.Timestamp,
+			Message:       event.event.Message,
 			IngestionTime: now,
 		})
 	}
 
+	forward, backward := logEventsTokens(page, cursor, listing)
+
 	return &GetLogEventsResponse{
 		Events:            outputEvents,
-		NextForwardToken:  uuid.New().String(),
-		NextBackwardToken: uuid.New().String(),
+		NextForwardToken:  forward,
+		NextBackwardToken: backward,
 	}, nil
 }
 
@@ -482,30 +483,47 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		}
 	}
 
-	limit := getLimit(req.Limit)
-	allEvents, searchedStreams := m.filterEventsFromStreams(groupData, req)
+	limit, err := eventPageSize(req.Limit)
+	if err != nil {
+		return nil, err
+	}
 
-	sort.Slice(allEvents, func(i, j int) bool {
-		return allEvents[i].Timestamp < allEvents[j].Timestamp
-	})
+	listing := namesHash("FilterLogEvents", groupName)
 
-	if len(allEvents) > limit {
-		allEvents = allEvents[:limit]
+	cursor, err := parseEventCursor(req.NextToken, listing)
+	if err != nil {
+		return nil, err
+	}
+
+	events, searchedStreams := m.filterEventsFromStreams(groupData, req)
+	sortEvents(events)
+
+	if cursor.direction != "" {
+		events = eventsAfter(events, cursor.key)
+	}
+
+	var nextToken string
+
+	if len(events) > limit {
+		events = events[:limit]
+		nextToken = eventCursor{direction: cursorForward, listing: listing, key: events[limit-1].key}.String()
 	}
 
 	return &FilterLogEventsResponse{
-		Events:             allEvents,
+		Events:             filteredLogEvents(groupName, events),
 		SearchedLogStreams: searchedStreams,
+		NextToken:          nextToken,
 	}, nil
 }
 
-// filterEventsFromStreams filters events from log streams based on request criteria.
-func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest) ([]FilteredLogEvent, []SearchedLogStream) {
-	var allEvents []FilteredLogEvent
+// filterEventsFromStreams returns the events that match the request, and the
+// streams that were searched in name order.
+func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest) ([]keyedEvent, []SearchedLogStream) {
+	var allEvents []keyedEvent
 
 	var searchedStreams []SearchedLogStream
 
-	for streamName, streamData := range groupData.Streams {
+	for _, streamName := range slices.Sorted(maps.Keys(groupData.Streams)) {
 		if !m.shouldIncludeStream(streamName, req.LogStreamNames, req.LogStreamNamePrefix) {
 			continue
 		}
@@ -515,11 +533,48 @@ func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *Fi
 			SearchedCompletely: true,
 		})
 
-		events := m.filterStreamEvents(streamName, streamData.Events, req)
+		events := streamEvents(streamName, groupData.Streams[streamName].Events, func(event *LogEvent) bool {
+			return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) &&
+				(req.FilterPattern == "" || strings.Contains(event.Message, req.FilterPattern))
+		})
 		allEvents = append(allEvents, events...)
 	}
 
 	return allEvents, searchedStreams
+}
+
+// filteredLogEvents returns the events as FilterLogEvents reports them.
+func filteredLogEvents(group string, events []keyedEvent) []FilteredLogEvent {
+	result := make([]FilteredLogEvent, 0, len(events))
+	now := time.Now().UnixMilli()
+
+	for _, event := range events {
+		result = append(result, FilteredLogEvent{
+			LogStreamName: event.key.stream,
+			Timestamp:     event.event.Timestamp,
+			Message:       event.event.Message,
+			IngestionTime: now,
+			EventID:       eventID(group, event.key),
+		})
+	}
+
+	return result
+}
+
+// streamEvents returns the events of a stream that keep accepts, with their keys.
+func streamEvents(streamName string, events []*LogEvent, keep func(*LogEvent) bool) []keyedEvent {
+	var result []keyedEvent
+
+	for i, event := range events {
+		if keep(event) {
+			result = append(result, keyedEvent{
+				key:   eventKey{timestamp: event.Timestamp, stream: streamName, index: i},
+				event: event,
+			})
+		}
+	}
+
+	return result
 }
 
 // shouldIncludeStream checks if a stream should be included in the filter results.
@@ -533,31 +588,6 @@ func (m *MemoryStorage) shouldIncludeStream(streamName string, streamNames []str
 	}
 
 	return true
-}
-
-// filterStreamEvents filters events from a single stream.
-func (m *MemoryStorage) filterStreamEvents(streamName string, events []*LogEvent, req *FilterLogEventsRequest) []FilteredLogEvent {
-	var result []FilteredLogEvent
-
-	for i, event := range events {
-		if !matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) {
-			continue
-		}
-
-		if req.FilterPattern != "" && !strings.Contains(event.Message, req.FilterPattern) {
-			continue
-		}
-
-		result = append(result, FilteredLogEvent{
-			LogStreamName: streamName,
-			Timestamp:     event.Timestamp,
-			Message:       event.Message,
-			IngestionTime: time.Now().UnixMilli(),
-			EventID:       fmt.Sprintf("%d-%d", event.Timestamp, i),
-		})
-	}
-
-	return result
 }
 
 // matchesTimeRange checks if a timestamp is within the given time range.
@@ -788,25 +818,6 @@ func (m *MemoryStorage) buildLogGroupARN(name string) string {
 func (m *MemoryStorage) buildLogStreamARN(groupName, streamName string) string {
 	return fmt.Sprintf("arn:aws:logs:%s:%s:log-group:%s:log-stream:%s",
 		m.region, service.AccountID(), groupName, streamName)
-}
-
-// filterEventsByTime filters events by time range.
-func filterEventsByTime(events []*LogEvent, startTime, endTime *int64) []*LogEvent {
-	var result []*LogEvent
-
-	for _, event := range events {
-		if startTime != nil && event.Timestamp < *startTime {
-			continue
-		}
-
-		if endTime != nil && event.Timestamp > *endTime {
-			continue
-		}
-
-		result = append(result, event)
-	}
-
-	return result
 }
 
 // sumEventBytes sums the bytes of all events.
