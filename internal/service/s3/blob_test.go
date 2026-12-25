@@ -17,6 +17,19 @@ import (
 // snapshotFile is the metadata snapshot MemoryStorage writes to its data dir.
 const snapshotFile = "s3.json"
 
+// closeAtCleanup closes s when the test ends, so that no scheduled save is left
+// to write into the data dir while t.TempDir is removing it. Call it after
+// t.TempDir, as cleanups run last first.
+func closeAtCleanup(t *testing.T, s *MemoryStorage) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+}
+
 // saveAndReload closes the storage (a synchronous, authoritative save) and
 // returns a fresh storage loaded from the same directory.
 func saveAndReload(t *testing.T, s *MemoryStorage, dir string) *MemoryStorage {
@@ -90,6 +103,8 @@ func TestMemoryStorage_PersistentPutKeepsBodyOnDisk(t *testing.T) {
 	body := bytes.Repeat([]byte("streamed-body"), 1024)
 
 	s := NewMemoryStorage(WithDataDir(dir))
+	closeAtCleanup(t, s)
+
 	if err := s.CreateBucket(ctx, "b"); err != nil {
 		t.Fatalf("create bucket: %v", err)
 	}
@@ -167,6 +182,8 @@ func TestMemoryStorage_PersistentMultipartKeepsPartsAndObjectOnDisk(t *testing.T
 	dir := t.TempDir()
 
 	s := NewMemoryStorage(WithDataDir(dir))
+	closeAtCleanup(t, s)
+
 	if err := s.CreateBucket(ctx, "b"); err != nil {
 		t.Fatalf("create bucket: %v", err)
 	}
