@@ -99,6 +99,8 @@ func (m *MemoryStorage) readCurrentLocked(result *BatchGetSecretValueResult, id 
 	secret.LastAccessedDate = &now
 	version.LastAccessedDate = &now
 
+	m.saveLocked()
+
 	result.Secrets = append(result.Secrets, BatchSecret{Secret: secret.clone(), Version: version.clone()})
 }
 
