@@ -5,6 +5,36 @@ import (
 	"testing"
 )
 
+// Groups whose names differ only in case, which earlier versions accepted, keep
+// loading and can each be deleted; no further spelling of the name is accepted.
+func TestSecurityGroupName_StoredCaseVariants(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	store := loadState(t, `{
+		"vpcs": {"vpc-1": {"VpcID": "vpc-1", "CidrBlock": "10.1.0.0/16"}},
+		"securityGroups": {
+			"sg-lower": {"GroupID": "sg-lower", "GroupName": "cache", "VpcID": "vpc-1"},
+			"sg-upper": {"GroupID": "sg-upper", "GroupName": "Cache", "VpcID": "vpc-1"}
+		}
+	}`)
+
+	_, err := store.CreateSecurityGroup(ctx, &CreateSecurityGroupRequest{
+		GroupName: "CACHE", GroupDescription: "third spelling", VpcID: "vpc-1",
+	})
+
+	var ec2Err *Error
+	if !errors.As(err, &ec2Err) || ec2Err.Code != errCodeInvalidGroupDuplicate {
+		t.Fatalf("third spelling = %v, want %s", err, errCodeInvalidGroupDuplicate)
+	}
+
+	for _, id := range []string{"sg-lower", "sg-upper"} {
+		if err := store.DeleteSecurityGroup(ctx, id, ""); err != nil {
+			t.Fatalf("delete %s: %v", id, err)
+		}
+	}
+}
+
 // TestSecurityGroupName_DefaultVPCScope checks that a group created without a
 // VPC ID and a group that names the default VPC by ID share one name scope,
 // which a group of another VPC does not.

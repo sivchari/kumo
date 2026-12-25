@@ -116,6 +116,24 @@ func vpcIDFilter(id string) types.Filter {
 	return types.Filter{Name: aws.String("vpc-id"), Values: []string{id}}
 }
 
+// The names of one VPC are compared without case; another VPC may use the same
+// one in any spelling.
+func TestEC2_SecurityGroupName_Case(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.147.0.0/16")
+	otherID := newTestVpc(t, client, "10.148.0.0/16")
+	mustCreateSecurityGroupIn(t, client, "kumo-test-sg-case", vpcID)
+
+	_, err := createSecurityGroupIn(t, client, "Kumo-Test-SG-Case", vpcID)
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_duplicate", asEC2APIError(t, err))
+
+	if !strings.Contains(err.Error(), "'Kumo-Test-SG-Case'") {
+		t.Errorf("duplicate error %q does not name the requested group", err)
+	}
+
+	mustCreateSecurityGroupIn(t, client, "Kumo-Test-SG-Case", otherID)
+}
+
 // TestEC2_SecurityGroupName_PerVPC checks that a group name is unique within a
 // VPC rather than across all of them. A group created without a VpcId lives in
 // the default VPC and has a scope of its own.
