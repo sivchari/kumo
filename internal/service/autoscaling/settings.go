@@ -91,6 +91,10 @@ func (m *MemoryStorage) SetProcesses(_ context.Context, group string, processes 
 	}
 
 	return m.withGroup(group, func(r *groupRecord) error {
+		// No request may have come while the refresh was paused, so this is the
+		// last chance to restart its clock before the pause ends.
+		pauseClock(r, r.activeRefresh())
+
 		for _, process := range selected {
 			switch {
 			case !suspend:
