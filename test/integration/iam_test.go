@@ -1090,9 +1090,8 @@ func createIAMPagingResources(t *testing.T, client *iam.Client) {
 	}
 }
 
-// createIAMPagingPrincipals creates a user, a role and a policy, attaches the
-// policy to the role the lists are read from, and deletes all of them when the
-// test ends.
+// createIAMPagingPrincipals creates a user, a role and a policy, and deletes
+// all of them when the test ends.
 func createIAMPagingPrincipals(t *testing.T, client *iam.Client, suffix string) {
 	t.Helper()
 
@@ -1131,14 +1130,13 @@ func createIAMPagingPrincipals(t *testing.T, client *iam.Client, suffix string) 
 	arn := policy.Policy.Arn
 
 	t.Cleanup(func() {
-		cleanup := context.Background()
-		_, _ = client.DetachRolePolicy(cleanup, &iam.DetachRolePolicyInput{RoleName: aws.String(iamPagingRole), PolicyArn: arn})
-		_, _ = client.DeletePolicy(cleanup, &iam.DeletePolicyInput{PolicyArn: arn})
+		_, _ = client.DeletePolicy(context.Background(), &iam.DeletePolicyInput{PolicyArn: arn})
 	})
 }
 
 // attachIAMPagingPolicies attaches the policies to the role the lists are read
-// from, which has to exist first.
+// from, which has to exist first. Call it after the resources are created, so
+// that it detaches them before the role and the policies are deleted.
 func attachIAMPagingPolicies(t *testing.T, client *iam.Client) {
 	t.Helper()
 
@@ -1153,6 +1151,12 @@ func attachIAMPagingPolicies(t *testing.T, client *iam.Client) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+
+		t.Cleanup(func() {
+			_, _ = client.DetachRolePolicy(context.Background(), &iam.DetachRolePolicyInput{
+				RoleName: aws.String(iamPagingRole), PolicyArn: policy.Arn,
+			})
+		})
 	}
 }
 
@@ -1278,5 +1282,20 @@ func TestIAM_ListPagingBoundaries(t *testing.T) {
 	assertAPIErrorCode(t, err, "ValidationError")
 
 	_, err = client.ListRoles(t.Context(), &iam.ListRolesInput{Marker: aws.String("not-a-marker")})
+	assertAPIErrorCode(t, err, "ValidationError")
+
+	// A bad MaxItems is reported before the parent is looked up.
+	missing, tooMany := aws.String("paging-missing"), aws.Int32(1001)
+
+	_, err = client.ListRolePolicies(t.Context(), &iam.ListRolePoliciesInput{RoleName: missing, MaxItems: tooMany})
+	assertAPIErrorCode(t, err, "ValidationError")
+
+	_, err = client.ListAttachedRolePolicies(t.Context(), &iam.ListAttachedRolePoliciesInput{RoleName: missing, MaxItems: tooMany})
+	assertAPIErrorCode(t, err, "ValidationError")
+
+	_, err = client.ListInstanceProfilesForRole(t.Context(), &iam.ListInstanceProfilesForRoleInput{RoleName: missing, MaxItems: tooMany})
+	assertAPIErrorCode(t, err, "ValidationError")
+
+	_, err = client.ListAccessKeys(t.Context(), &iam.ListAccessKeysInput{UserName: missing, MaxItems: tooMany})
 	assertAPIErrorCode(t, err, "ValidationError")
 }

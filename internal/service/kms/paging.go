@@ -1,7 +1,7 @@
 package kms
 
 import (
-	"encoding/hex"
+	"encoding/base64"
 	"sort"
 	"strings"
 )
@@ -48,14 +48,23 @@ func pageByMarker[T any](items []T, key func(T) string, prefix string, limit int
 	return items[start:end], encodeListMarker(prefix, key(items[end-1])), nil
 }
 
+// listScope returns the marker prefix of a list of one key, so that a marker of
+// another key is refused. keyID is empty for the list over every key.
+func listScope(prefix, keyID string) string {
+	return prefix + keyID + "/"
+}
+
 // encodeListMarker returns the opaque marker that resumes a listing after key.
+//
+// It is base64 so that the longest tag key, 128 characters of four bytes,
+// still makes a marker no longer than a Marker may be.
 func encodeListMarker(prefix, key string) string {
-	return hex.EncodeToString([]byte(prefix + key))
+	return base64.RawURLEncoding.EncodeToString([]byte(prefix + key))
 }
 
 // decodeListMarker returns the key a marker resumes after.
 func decodeListMarker(prefix, marker string) (string, bool) {
-	decoded, err := hex.DecodeString(marker)
+	decoded, err := base64.RawURLEncoding.DecodeString(marker)
 	if err != nil {
 		return "", false
 	}

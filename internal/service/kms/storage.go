@@ -1119,7 +1119,13 @@ func (s *MemoryStorage) ListAliases(_ context.Context, keyID string, limit int32
 		aliases = append(aliases, alias)
 	}
 
-	return pageByMarker(aliases, func(a *Alias) string { return a.AliasName }, aliasMarkerPrefix, pageLimit(limit, defaultAliasesPageSize), marker)
+	// The key may be named by its ARN, so markers are scoped to its ID.
+	scopeKeyID := keyID
+	if key, err := s.getKeyLocked(keyID); err == nil {
+		scopeKeyID = key.KeyID
+	}
+
+	return pageByMarker(aliases, func(a *Alias) string { return a.AliasName }, listScope(aliasMarkerPrefix, scopeKeyID), pageLimit(limit, defaultAliasesPageSize), marker)
 }
 
 // GetAlias retrieves an alias by name.
