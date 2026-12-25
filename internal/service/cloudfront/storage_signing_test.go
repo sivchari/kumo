@@ -60,6 +60,7 @@ func TestMemoryStorage_SavesEverySigningChange(t *testing.T) {
 
 	dataDir := t.TempDir()
 	s := NewMemoryStorage(WithDataDir(dataDir))
+	closeAtEnd(t, s)
 
 	saved := func() *MemoryStorage {
 		storage.FlushSnapshots()
@@ -118,6 +119,7 @@ func TestMemoryStorage_LoadsSnapshotWithoutSigningState(t *testing.T) {
 			}
 
 			s := NewMemoryStorage(WithDataDir(dataDir))
+			closeAtEnd(t, s)
 
 			key, err := s.CreatePublicKey(t.Context(), &PublicKeyConfig{CallerReference: "c", Name: "k"})
 			if err != nil {
@@ -129,6 +131,18 @@ func TestMemoryStorage_LoadsSnapshotWithoutSigningState(t *testing.T) {
 			}
 		})
 	}
+}
+
+// closeAtEnd closes s when the test ends, so that no scheduled save outlives
+// its directory.
+func closeAtEnd(t *testing.T, s *MemoryStorage) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
 }
 
 func assertSameJSON(t *testing.T, got, want any) {
