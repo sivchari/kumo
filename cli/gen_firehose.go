@@ -122,7 +122,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 			if extendedS3DestinationConfiguration != "" {
 				if err := json.Unmarshal([]byte(extendedS3DestinationConfiguration), &input.ExtendedS3DestinationConfiguration); err != nil {
-					return fmt.Errorf("create-delivery-stream: parse --extended-s-3-destination-configuration: %w", err)
+					return fmt.Errorf("create-delivery-stream: parse --extended-s3-destination-configuration: %w", err)
 				}
 			}
 
@@ -148,7 +148,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 			if mSKSourceConfiguration != "" {
 				if err := json.Unmarshal([]byte(mSKSourceConfiguration), &input.MSKSourceConfiguration); err != nil {
-					return fmt.Errorf("create-delivery-stream: parse --m-s-k-source-configuration: %w", err)
+					return fmt.Errorf("create-delivery-stream: parse --msk-source-configuration: %w", err)
 				}
 			}
 
@@ -160,7 +160,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 			if s3DestinationConfiguration != "" {
 				if err := json.Unmarshal([]byte(s3DestinationConfiguration), &input.S3DestinationConfiguration); err != nil {
-					return fmt.Errorf("create-delivery-stream: parse --s-3-destination-configuration: %w", err)
+					return fmt.Errorf("create-delivery-stream: parse --s3-destination-configuration: %w", err)
 				}
 			}
 
@@ -213,7 +213,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&elasticsearchDestinationConfiguration, "elasticsearch-destination-configuration", "", "Elasticsearch destination configuration (JSON)")
 
-	cmd.Flags().StringVar(&extendedS3DestinationConfiguration, "extended-s-3-destination-configuration", "", "Extended s 3 destination configuration (JSON)")
+	cmd.Flags().StringVar(&extendedS3DestinationConfiguration, "extended-s3-destination-configuration", "", "Extended s3 destination configuration (JSON)")
 
 	cmd.Flags().StringVar(&httpEndpointDestinationConfiguration, "http-endpoint-destination-configuration", "", "Http endpoint destination configuration (JSON)")
 
@@ -221,11 +221,11 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&kinesisStreamSourceConfiguration, "kinesis-stream-source-configuration", "", "Kinesis stream source configuration (key=value,key2=value2)")
 
-	cmd.Flags().StringVar(&mSKSourceConfiguration, "m-s-k-source-configuration", "", "M s k source configuration (JSON)")
+	cmd.Flags().StringVar(&mSKSourceConfiguration, "msk-source-configuration", "", "Msk source configuration (JSON)")
 
 	cmd.Flags().StringVar(&redshiftDestinationConfiguration, "redshift-destination-configuration", "", "Redshift destination configuration (JSON)")
 
-	cmd.Flags().StringVar(&s3DestinationConfiguration, "s-3-destination-configuration", "", "S 3 destination configuration (JSON)")
+	cmd.Flags().StringVar(&s3DestinationConfiguration, "s3-destination-configuration", "", "S3 destination configuration (JSON)")
 
 	cmd.Flags().StringVar(&snowflakeDestinationConfiguration, "snowflake-destination-configuration", "", "Snowflake destination configuration (JSON)")
 
@@ -234,6 +234,12 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"extended-s-3-destination-configuration": "extended-s3-destination-configuration",
+		"m-s-k-source-configuration":             "msk-source-configuration",
+		"s-3-destination-configuration":          "s3-destination-configuration",
+	})
 
 	return cmd
 }
@@ -713,7 +719,7 @@ func newFirehoseUpdateDestinationCmd() *cobra.Command {
 
 			if extendedS3DestinationUpdate != "" {
 				if err := json.Unmarshal([]byte(extendedS3DestinationUpdate), &input.ExtendedS3DestinationUpdate); err != nil {
-					return fmt.Errorf("update-destination: parse --extended-s-3-destination-update: %w", err)
+					return fmt.Errorf("update-destination: parse --extended-s3-destination-update: %w", err)
 				}
 			}
 
@@ -737,7 +743,7 @@ func newFirehoseUpdateDestinationCmd() *cobra.Command {
 
 			if s3DestinationUpdate != "" {
 				if err := json.Unmarshal([]byte(s3DestinationUpdate), &input.S3DestinationUpdate); err != nil {
-					return fmt.Errorf("update-destination: parse --s-3-destination-update: %w", err)
+					return fmt.Errorf("update-destination: parse --s3-destination-update: %w", err)
 				}
 			}
 
@@ -774,7 +780,7 @@ func newFirehoseUpdateDestinationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&elasticsearchDestinationUpdate, "elasticsearch-destination-update", "", "Elasticsearch destination update (JSON)")
 
-	cmd.Flags().StringVar(&extendedS3DestinationUpdate, "extended-s-3-destination-update", "", "Extended s 3 destination update (JSON)")
+	cmd.Flags().StringVar(&extendedS3DestinationUpdate, "extended-s3-destination-update", "", "Extended s3 destination update (JSON)")
 
 	cmd.Flags().StringVar(&httpEndpointDestinationUpdate, "http-endpoint-destination-update", "", "Http endpoint destination update (JSON)")
 
@@ -782,13 +788,18 @@ func newFirehoseUpdateDestinationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&redshiftDestinationUpdate, "redshift-destination-update", "", "Redshift destination update (JSON)")
 
-	cmd.Flags().StringVar(&s3DestinationUpdate, "s-3-destination-update", "", "S 3 destination update (JSON)")
+	cmd.Flags().StringVar(&s3DestinationUpdate, "s3-destination-update", "", "S3 destination update (JSON)")
 
 	cmd.Flags().StringVar(&snowflakeDestinationUpdate, "snowflake-destination-update", "", "Snowflake destination update (JSON)")
 
 	cmd.Flags().StringVar(&splunkDestinationUpdate, "splunk-destination-update", "", "Splunk destination update (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"extended-s-3-destination-update": "extended-s3-destination-update",
+		"s-3-destination-update":          "s3-destination-update",
+	})
 
 	return cmd
 }

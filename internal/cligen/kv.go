@@ -65,9 +65,9 @@ func SetFieldsFromKV(target reflect.Value, kv string) error {
 }
 
 // findFieldByFlagKey resolves key against target's exported fields, matching
-// either the kebab-case flag name (e.g. "queue-url") or the raw Go/SDK
-// member name (e.g. "QueueUrl", the AWS CLI's standard shorthand casing),
-// case-insensitively.
+// either the kebab-case flag name (e.g. "queue-url"), its earlier spelling
+// (see legacyKebabCase) or the raw Go/SDK member name (e.g. "QueueUrl", the
+// AWS CLI's standard shorthand casing), case-insensitively.
 func findFieldByFlagKey(target reflect.Value, key string) (reflect.Value, error) {
 	t := target.Type()
 
@@ -77,7 +77,8 @@ func findFieldByFlagKey(target reflect.Value, key string) (reflect.Value, error)
 			continue
 		}
 
-		if strings.EqualFold(toKebabCase(f.Name), key) || strings.EqualFold(f.Name, key) {
+		if strings.EqualFold(toKebabCase(f.Name), key) || strings.EqualFold(legacyKebabCase(f.Name), key) ||
+			strings.EqualFold(f.Name, key) {
 			return target.Field(i), nil
 		}
 	}

@@ -422,8 +422,8 @@ func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 
 	exportOut := runCLI(t, "dynamodb", "export-table-to-point-in-time",
 		"--table-arn", tableArn,
-		"--s-3-bucket", bucket,
-		"--s-3-prefix", "cli",
+		"--s3-bucket", bucket,
+		"--s3-prefix", "cli",
 	)
 	golden.New(t, opts).Assert(t.Name()+"_export", exportOut)
 
@@ -451,6 +451,7 @@ func TestCLI_DynamoDB_ExportAndImport(t *testing.T) {
 	importOut := runCLI(t, "dynamodb", "import-table",
 		"--input-format", "DYNAMODB_JSON",
 		"--input-compression-type", "GZIP",
+		// The earlier spelling of --s3-bucket-source, which scripts still use.
 		"--s-3-bucket-source", "S3Bucket="+bucket+",S3KeyPrefix="+dataPrefix,
 		"--table-creation-parameters", `{"TableName":"`+targetName+`","BillingMode":"PAY_PER_REQUEST",`+
 			`"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],`+
