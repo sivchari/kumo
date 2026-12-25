@@ -114,6 +114,9 @@ type instance struct {
 	// Owed is set on an instance a refresh took out and has yet to launch a
 	// replacement for.
 	Owed bool
+	// InFlight is set on an instance that was launching or leaving when a
+	// refresh was cancelled, until it is in service or in the warm pool.
+	InFlight bool
 	// Skip is set when the instance leaves without waiting for lifecycle
 	// hooks.
 	Skip bool

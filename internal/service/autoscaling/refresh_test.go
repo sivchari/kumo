@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -651,6 +652,168 @@ func TestRefresh_FailureBesideWaitingReplacement(t *testing.T) {
 
 	if got := f.latest(); got.Status != refreshFailed {
 		t.Errorf("status = %s after the oldest replacement was abandoned, want %s", got.Status, refreshFailed)
+	}
+}
+
+// A hook that abandons every launch of the group does not keep a cancelled
+// refresh from ending.
+func TestRefresh_CancelWhileLaunchesKeepFailing(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	f.putHook(transitionLaunching, resultAbandon)
+	f.start(preferences(50, 0))
+
+	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+	f.assertProgress(refreshCancelling, 0, 1)
+
+	// The launch under way at the cancel is abandoned, and the group tries
+	// again on its own.
+	f.pass(minHeartbeatTimeout * time.Second)
+
+	if got := f.latest(); got.Status != refreshCancelled {
+		t.Errorf("status = %s, want %s: %v", got.Status, refreshCancelled, f.states())
+	}
+}
+
+// Cancelling again does not make the refresh wait for what the group launched
+// since the first time.
+func TestRefresh_CancelTwice(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.holdLaunches()
+	f.start(preferences(50, 0))
+
+	cancel := func() {
+		t.Helper()
+
+		if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	inFlight := f.pendingIDs()
+	if len(inFlight) != 2 {
+		t.Fatalf("%d replacements are pending, want 2: %v", len(inFlight), f.states())
+	}
+
+	cancel()
+	f.abandon(inFlight[0])
+	cancel()
+	f.abandon(inFlight[1])
+
+	if got := f.latest(); got.Status != refreshCancelled {
+		t.Errorf("status = %s, want %s: %v", got.Status, refreshCancelled, f.states())
+	}
+}
+
+// A cancelled refresh does not wait for what leaves the warm pool after the
+// cancel, as a hook can abandon one after another.
+func TestRefresh_CancelWhileWarmPoolLaunchesKeepFailing(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	f.resize(6, 2)
+
+	poolSize := 4
+	if err := f.storage.PutWarmPool(t.Context(), &PutWarmPoolRequest{AutoScalingGroupName: testGroup, MinSize: &poolSize}); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+	f.putHook(transitionLaunching, resultAbandon)
+	f.start(preferences(50, 0))
+
+	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+
+	// The launch under way at the cancel is abandoned, and the group starts
+	// an instance of the warm pool in its place.
+	f.pass(minHeartbeatTimeout * time.Second)
+
+	if got := f.latest(); got.Status != refreshCancelled {
+		t.Errorf("status = %s, want %s: %v", got.Status, refreshCancelled, f.states())
+	}
+}
+
+// A cancelled refresh does not wait for the termination of an instance that was
+// not launching or leaving at the cancel, or has finished launching since.
+func TestRefresh_CancelDoesNotWaitForLaterTerminations(t *testing.T) {
+	t.Parallel()
+
+	for name, pick := range map[string]func(f *refreshFixture, launched string) string{
+		"in service at the cancel": func(f *refreshFixture, _ string) string { return f.instanceIn(phaseInService, "1") },
+		"launching at the cancel":  func(_ *refreshFixture, launched string) string { return launched },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 4)
+			f.holdLaunches()
+			f.start(preferences(50, 0))
+
+			inFlight := f.pendingIDs()
+			if len(inFlight) != 2 {
+				t.Fatalf("%d replacements are pending, want 2: %v", len(inFlight), f.states())
+			}
+
+			if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+				t.Fatal(err)
+			}
+
+			f.complete(inFlight[0])
+
+			timeout := maxHeartbeatTimeout
+
+			err := f.storage.PutLifecycleHook(t.Context(), testGroup, &LifecycleHookSpecification{
+				LifecycleHookName: "drain", LifecycleTransition: transitionTerminating, HeartbeatTimeout: &timeout,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			victim := pick(f, inFlight[0])
+			if _, err := f.storage.TerminateInstance(t.Context(), victim, false); err != nil {
+				t.Fatal(err)
+			}
+
+			f.reconcile()
+			f.complete(inFlight[1])
+
+			if got := f.latest(); got.Status != refreshCancelled || !slices.Contains(f.states(), victim+" "+phaseTerminatingWait) {
+				t.Errorf("status = %s, want %s while %s is terminating: %v", got.Status, refreshCancelled, victim, f.states())
+			}
+		})
+	}
+}
+
+// A scale in gives up the replacements launched ahead that the healthy maximum
+// no longer allows.
+func TestRefresh_ScaleInReleasesAhead(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.resize(8, 4)
+	f.holdLaunches()
+	f.start(preferences(100, 150))
+
+	if got := len(f.pendingIDs()); got != 2 {
+		t.Fatalf("%d replacements were launched ahead, want 2: %v", got, f.states())
+	}
+
+	f.resize(8, 2)
+
+	// 150 percent of 2 is 3.
+	if got := len(f.instanceIDs()); got != 3 || len(f.pendingIDs()) != 1 {
+		t.Errorf("%d instances with %d pending, want 3 with 1: %v", got, len(f.pendingIDs()), f.states())
 	}
 }
 

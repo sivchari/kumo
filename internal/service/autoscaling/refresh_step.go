@@ -3,7 +3,6 @@ package autoscaling
 import (
 	"cmp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -101,6 +100,15 @@ func stillToReplace(r *groupRecord, refresh *instanceRefresh) int {
 	return r.count(func(i *instance) bool {
 		return i.counted() && !i.Ahead && refresh.outdated(i) && (!wait || !i.Protected)
 	})
+}
+
+// aheadToKeep is how many replacements launched ahead the refresh holds on to:
+// one for each instance they can still take the place of, within the healthy
+// maximum of the desired capacity, which may have shrunk since they launched.
+func aheadToKeep(r *groupRecord, refresh *instanceRefresh) int {
+	_, add := replacementBounds(refresh, r.Group.DesiredCapacity)
+
+	return min(stillToReplace(r, refresh), add)
 }
 
 // serving reports whether the instance is in service and healthy.
@@ -323,7 +331,7 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 	case refresh.Status == refreshCancelling:
 		return m.finishCancelLocked(r, refresh)
 	// Nor does giving up a replacement with nothing left to replace.
-	case m.releaseAheadLocked(r, refresh, stillToReplace(r, refresh)):
+	case m.releaseAheadLocked(r, refresh, aheadToKeep(r, refresh)):
 		return true
 	case r.suspended(processInstanceRefresh):
 		return false
@@ -353,12 +361,12 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 	}
 }
 
-// finishCancelLocked ends a cancelled refresh once nothing is in flight in the
-// group, whatever its warm pool is doing.
+// finishCancelLocked ends a cancelled refresh once what was in flight in the
+// group at the cancel is done, whatever its warm pool is doing. What starts
+// afterwards is not waited for, as launches that keep failing would otherwise
+// never let the refresh end.
 func (m *MemoryStorage) finishCancelLocked(r *groupRecord, refresh *instanceRefresh) bool {
-	if slices.ContainsFunc(r.Instances, func(i *instance) bool {
-		return !i.Warm && (i.busy || i.leaving() || strings.HasPrefix(i.Phase, phasePending))
-	}) {
+	if slices.ContainsFunc(r.Instances, func(i *instance) bool { return i.InFlight }) {
 		return false
 	}
 

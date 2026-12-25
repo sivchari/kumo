@@ -400,9 +400,14 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 		}
 
 		id = refresh.InstanceRefreshID
-		refresh.Status = refreshCancelling
 
-		m.releaseAheadLocked(r, refresh, 0)
+		// What is in flight is what was at the first cancel.
+		if refresh.Status != refreshCancelling {
+			refresh.Status = refreshCancelling
+
+			m.releaseAheadLocked(r, refresh, 0)
+			markInFlight(r)
+		}
 
 		if !wait {
 			m.finishRefreshLocked(r, refresh, refreshCancelled)
@@ -412,6 +417,14 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 	})
 
 	return id, err
+}
+
+// markInFlight marks the instances of the group that are launching or leaving,
+// which a cancelled refresh waits for.
+func markInFlight(r *groupRecord) {
+	for _, inst := range r.Instances {
+		inst.InFlight = !inst.Warm && (inst.busy || inst.leaving() || strings.HasPrefix(inst.Phase, phasePending))
+	}
 }
 
 // InstanceRefreshes returns the refreshes of a group, the newest first.
