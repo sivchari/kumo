@@ -13,6 +13,13 @@ func TestNewMemoryStorage_LeavesUnreadableSnapshot(t *testing.T) {
 	tests := map[string]string{
 		"a number that is refused": `{"tables":{"t":{"table":{"Name":"t"},"items":{"S:a":{"n":{"N":"1E+200"}}}}}}`,
 		"truncated":                `{"tables":{"t":`,
+		"items as an array":        `{"tables":{"t":{"table":{"Name":"t"},"items":[]}}}`,
+		"items as a string":        `{"tables":{"t":{"table":{"Name":"t"},"items":"gone"}}}`,
+		"a table without a schema": `{"tables":{"t":{"items":{"S:a":{}}}}}`,
+		"a null table":             `{"tables":{"t":null}}`,
+		"a backup without source":  `{"backups":{"b":{"ARN":"b","Items":{}}}}`,
+		"a null backup":            `{"backups":{"b":null}}`,
+		"items as a number":        `{"backups":{"b":{"ARN":"b","Source":{},"Items":1}}}`,
 	}
 
 	for name, snapshot := range tests {

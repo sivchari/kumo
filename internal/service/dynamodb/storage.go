@@ -298,7 +298,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Imports = make(map[string]*Import)
 	}
 
-	m.rekeyLoadedItems()
+	if err := m.rekeyLoadedItems(); err != nil {
+		return err
+	}
+
 	m.failInterruptedJobs()
 
 	return nil

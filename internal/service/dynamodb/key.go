@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -177,9 +178,15 @@ func validateUpdatedIndexKeys(table *Table, updated Item, updateExpr string, exp
 func (im *itemMap) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 
-	// The opening brace.
-	if _, err := dec.Token(); err != nil {
+	// The opening brace, or a null in place of the object.
+	opening, err := dec.Token()
+	if err != nil {
 		return fmt.Errorf("failed to read items: %w", err)
+	}
+
+	// Anything else would read as no items and be saved over them.
+	if opening != nil && opening != json.Delim('{') {
+		return errors.New("items are not a JSON object")
 	}
 
 	items := make(itemMap)
@@ -217,9 +224,14 @@ func (im *itemMap) UnmarshalJSON(data []byte) error {
 
 // rekeyLoadedItems moves every loaded item to the storage key of this version,
 // so that a snapshot saved by an earlier version stays readable, and records
-// the items that this drops.
-func (m *MemoryStorage) rekeyLoadedItems() {
-	for _, td := range m.Tables {
+// the items that this drops. It fails for a table or backup that lacks the
+// definition its items are keyed by.
+func (m *MemoryStorage) rekeyLoadedItems() error {
+	for name, td := range m.Tables {
+		if td == nil || td.Table == nil {
+			return fmt.Errorf("table %q has no definition", name)
+		}
+
 		var dropped []Item
 
 		td.Items, dropped = m.rekeyItems(td.Table, td.Items)
@@ -229,7 +241,11 @@ func (m *MemoryStorage) rekeyLoadedItems() {
 		}
 	}
 
-	for _, backup := range m.Backups {
+	for arn, backup := range m.Backups {
+		if backup == nil || backup.Source == nil {
+			return fmt.Errorf("backup %q has no source table", arn)
+		}
+
 		var dropped []Item
 
 		backup.Items, dropped = m.rekeyItems(backup.Source, backup.Items)
@@ -239,6 +255,8 @@ func (m *MemoryStorage) rekeyLoadedItems() {
 			m.dropped = append(m.dropped, droppedItem{table: backup.Source.Name, backup: backup, item: item})
 		}
 	}
+
+	return nil
 }
 
 // rekeyItems returns the items under keys computed from their own attributes.
