@@ -157,6 +157,8 @@ func (s *MemoryStorage) PutBucketLifecycle(_ context.Context, bucket string, cfg
 
 	b.Lifecycle = cfg
 
+	s.saveLocked()
+
 	return nil
 }
 
@@ -190,6 +192,8 @@ func (s *MemoryStorage) DeleteBucketLifecycle(_ context.Context, bucket string) 
 	}
 
 	b.Lifecycle = nil
+
+	s.saveLocked()
 
 	return nil
 }

@@ -136,6 +136,8 @@ func (s *MemoryStorage) PutBucketWebsite(_ context.Context, bucket string, cfg *
 
 	b.Website = cfg
 
+	s.saveLocked()
+
 	return nil
 }
 
@@ -169,6 +171,8 @@ func (s *MemoryStorage) DeleteBucketWebsite(_ context.Context, bucket string) er
 	}
 
 	b.Website = nil
+
+	s.saveLocked()
 
 	return nil
 }
