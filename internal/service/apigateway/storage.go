@@ -147,6 +147,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	for _, api := range s.RestAPIs {
 		if api != nil {
 			api.initMaps()
+			api.restoreRootResourceID()
 		}
 	}
 
@@ -176,6 +177,22 @@ func (d *RestAPIData) initMaps() {
 	for _, resource := range d.Resources {
 		if resource != nil && resource.ResourceMethods == nil {
 			resource.ResourceMethods = make(map[string]Method)
+		}
+	}
+}
+
+// restoreRootResourceID sets the root resource ID of the API, which snapshots
+// do not hold, to that of the only resource without a parent.
+func (d *RestAPIData) restoreRootResourceID() {
+	if d.API == nil {
+		return
+	}
+
+	for id, resource := range d.Resources {
+		if resource.ParentID == "" {
+			d.API.RootResourceID = id
+
+			return
 		}
 	}
 }
