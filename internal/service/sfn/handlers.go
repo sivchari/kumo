@@ -135,7 +135,7 @@ func (s *Service) DescribeStateMachine(w http.ResponseWriter, r *http.Request) {
 // ListStateMachines handles the ListStateMachines API.
 func (s *Service) ListStateMachines(w http.ResponseWriter, r *http.Request) {
 	var req ListStateMachinesRequest
-	if !decodeSFNRequest(w, r, &req) {
+	if !decodeSFNRequest(w, r, &req) || !checkMaxResults(w, req.MaxResults) {
 		return
 	}
 
@@ -257,7 +257,7 @@ func (s *Service) DescribeExecution(w http.ResponseWriter, r *http.Request) {
 // ListExecutions handles the ListExecutions API.
 func (s *Service) ListExecutions(w http.ResponseWriter, r *http.Request) {
 	var req ListExecutionsRequest
-	if !decodeSFNRequest(w, r, &req) {
+	if !decodeSFNRequest(w, r, &req) || !checkMaxResults(w, req.MaxResults) {
 		return
 	}
 
@@ -302,7 +302,7 @@ func (s *Service) ListExecutions(w http.ResponseWriter, r *http.Request) {
 // GetExecutionHistory handles the GetExecutionHistory API.
 func (s *Service) GetExecutionHistory(w http.ResponseWriter, r *http.Request) {
 	var req GetExecutionHistoryRequest
-	if !decodeSFNRequest(w, r, &req) {
+	if !decodeSFNRequest(w, r, &req) || !checkMaxResults(w, req.MaxResults) {
 		return
 	}
 
@@ -389,7 +389,7 @@ func mapRunToDescribeResponse(mr *MapRun) *DescribeMapRunResponse {
 // ListMapRuns handles the ListMapRuns API.
 func (s *Service) ListMapRuns(w http.ResponseWriter, r *http.Request) {
 	var req ListMapRunsRequest
-	if !decodeSFNRequest(w, r, &req) {
+	if !decodeSFNRequest(w, r, &req) || !checkMaxResults(w, req.MaxResults) {
 		return
 	}
 
@@ -564,7 +564,7 @@ func (s *Service) DescribeActivity(w http.ResponseWriter, r *http.Request) {
 // ListActivities handles the ListActivities API.
 func (s *Service) ListActivities(w http.ResponseWriter, r *http.Request) {
 	var req ListActivitiesRequest
-	if !decodeSFNRequest(w, r, &req) {
+	if !decodeSFNRequest(w, r, &req) || !checkMaxResults(w, req.MaxResults) {
 		return
 	}
 

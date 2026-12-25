@@ -6,7 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -313,30 +314,22 @@ func (s *MemoryStorage) DescribeStateMachine(_ context.Context, arn string) (*St
 	return sm, nil
 }
 
-// ListStateMachines lists all state machines.
-func (s *MemoryStorage) ListStateMachines(_ context.Context, maxResults int32, _ string) ([]*StateMachine, string, error) {
+// ListStateMachines lists state machines, oldest first.
+func (s *MemoryStorage) ListStateMachines(_ context.Context, maxResults int32, nextToken string) ([]*StateMachine, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults <= 0 {
-		maxResults = 100
-	}
 
 	stateMachines := make([]*StateMachine, 0, len(s.StateMachines))
 	for _, sm := range s.StateMachines {
 		stateMachines = append(stateMachines, sm)
 	}
 
-	// Sort by creation date.
-	sort.Slice(stateMachines, func(i, j int) bool {
-		return stateMachines[i].CreationDate.Before(stateMachines[j].CreationDate)
-	})
-
-	if int32(len(stateMachines)) > maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-		stateMachines = stateMachines[:maxResults]
-	}
-
-	return stateMachines, "", nil
+	return listing[*StateMachine]{
+		scope: []string{"ListStateMachines"},
+		position: func(sm *StateMachine) position {
+			return position{number: sm.CreationDate.UnixNano(), id: sm.StateMachineArn}
+		},
+	}.page(stateMachines, maxResults, nextToken)
 }
 
 // StartExecution starts a new execution.
@@ -681,14 +674,11 @@ func (s *MemoryStorage) DescribeExecution(_ context.Context, executionArn string
 	return copyExecution(ed.Execution), nil
 }
 
-// ListExecutions lists executions for a state machine.
-func (s *MemoryStorage) ListExecutions(_ context.Context, stateMachineArn, statusFilter string, maxResults int32, _ string) ([]*Execution, string, error) {
+// ListExecutions lists executions for a state machine, most recently started
+// first.
+func (s *MemoryStorage) ListExecutions(_ context.Context, stateMachineArn, statusFilter string, maxResults int32, nextToken string) ([]*Execution, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults <= 0 {
-		maxResults = 100
-	}
 
 	var executions []*Execution
 
@@ -704,16 +694,13 @@ func (s *MemoryStorage) ListExecutions(_ context.Context, stateMachineArn, statu
 		executions = append(executions, copyExecution(ed.Execution))
 	}
 
-	// Sort by start date (most recent first).
-	sort.Slice(executions, func(i, j int) bool {
-		return executions[i].StartDate.After(executions[j].StartDate)
-	})
-
-	if int32(len(executions)) > maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-		executions = executions[:maxResults]
-	}
-
-	return executions, "", nil
+	return listing[*Execution]{
+		scope:      []string{"ListExecutions", stateMachineArn, statusFilter},
+		descending: true,
+		position: func(e *Execution) position {
+			return position{number: e.StartDate.UnixNano(), id: e.ExecutionArn}
+		},
+	}.page(executions, maxResults, nextToken)
 }
 
 // DescribeMapRun describes a Map Run (see maprun.go).
@@ -729,17 +716,13 @@ func (s *MemoryStorage) DescribeMapRun(_ context.Context, mapRunArn string) (*Ma
 	return copyMapRun(mr), nil
 }
 
-// ListMapRuns lists the Map Runs started by a given execution.
-func (s *MemoryStorage) ListMapRuns(_ context.Context, executionArn string, maxResults int32, _ string) ([]*MapRun, string, error) {
+// ListMapRuns lists the Map Runs started by a given execution, oldest first.
+func (s *MemoryStorage) ListMapRuns(_ context.Context, executionArn string, maxResults int32, nextToken string) ([]*MapRun, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if _, exists := s.Executions[executionArn]; !exists {
 		return nil, "", &ServiceError{Code: errExecutionDoesNotExist, Message: msgExecutionDoesNotExist}
-	}
-
-	if maxResults <= 0 {
-		maxResults = 100
 	}
 
 	var mapRuns []*MapRun
@@ -752,19 +735,16 @@ func (s *MemoryStorage) ListMapRuns(_ context.Context, executionArn string, maxR
 		mapRuns = append(mapRuns, copyMapRun(mr))
 	}
 
-	sort.Slice(mapRuns, func(i, j int) bool {
-		return mapRuns[i].StartDate.Before(mapRuns[j].StartDate)
-	})
-
-	if len(mapRuns) > int(maxResults) {
-		mapRuns = mapRuns[:int(maxResults)]
-	}
-
-	return mapRuns, "", nil
+	return listing[*MapRun]{
+		scope: []string{"ListMapRuns", executionArn},
+		position: func(mr *MapRun) position {
+			return position{number: mr.StartDate.UnixNano(), id: mr.MapRunArn}
+		},
+	}.page(mapRuns, maxResults, nextToken)
 }
 
-// GetExecutionHistory gets the history of an execution.
-func (s *MemoryStorage) GetExecutionHistory(_ context.Context, executionArn string, maxResults int32, _ string, reverseOrder bool) ([]*HistoryEvent, string, error) {
+// GetExecutionHistory gets the history of an execution in event ID order.
+func (s *MemoryStorage) GetExecutionHistory(_ context.Context, executionArn string, maxResults int32, nextToken string, reverseOrder bool) ([]*HistoryEvent, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -773,25 +753,13 @@ func (s *MemoryStorage) GetExecutionHistory(_ context.Context, executionArn stri
 		return nil, "", &ServiceError{Code: errExecutionDoesNotExist, Message: msgExecutionDoesNotExist}
 	}
 
-	if maxResults <= 0 {
-		maxResults = 100
-	}
-
-	// Copy events.
-	events := make([]*HistoryEvent, len(ed.History))
-	copy(events, ed.History)
-
-	if reverseOrder {
-		for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
-			events[i], events[j] = events[j], events[i]
-		}
-	}
-
-	if int32(len(events)) > maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-		events = events[:maxResults]
-	}
-
-	return events, "", nil
+	return listing[*HistoryEvent]{
+		scope:      []string{"GetExecutionHistory", executionArn, strconv.FormatBool(reverseOrder)},
+		descending: reverseOrder,
+		position: func(e *HistoryEvent) position {
+			return position{number: e.ID}
+		},
+	}.page(slices.Clone(ed.History), maxResults, nextToken)
 }
 
 // TagResource adds tags to a resource.
