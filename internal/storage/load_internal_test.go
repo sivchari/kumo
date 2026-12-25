@@ -98,19 +98,23 @@ func TestLoad_FailureLeavesTheFile(t *testing.T) {
 			writeFile(t, path, content)
 		}
 	}
+	link := func(target string) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			t.Helper()
+
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatalf("symlink: %v", err)
+			}
+		}
+	}
 
 	tests := map[string]func(t *testing.T, path string){
 		"truncated":  file(`{"values":{"a":`),
 		"wrong type": file(`{"values":{"a":"one"}}`),
 		"empty":      file(""),
 		// A link to itself cannot be read, even by root, but can be renamed over.
-		"unreadable": func(t *testing.T, path string) {
-			t.Helper()
-
-			if err := os.Symlink(filepath.Base(path), path); err != nil {
-				t.Fatalf("symlink: %v", err)
-			}
-		},
+		"unreadable":             link("kept.json"),
+		"link to a missing file": link("gone.json"),
 	}
 
 	for name, damage := range tests {
@@ -136,10 +140,6 @@ func TestLoad_FailureLeavesTheFile(t *testing.T) {
 				t.Errorf("SaveNow error = %v, want ErrUnreadable", err)
 			}
 
-			if err := SaveBytes(dataDir, "kept", []byte(`{}`)); !errors.Is(err, ErrUnreadable) {
-				t.Errorf("SaveBytes error = %v, want ErrUnreadable", err)
-			}
-
 			if err := Save(dataDir, "kept", v); err != nil {
 				t.Errorf("Save error = %v, want none", err)
 			}
@@ -151,6 +151,46 @@ func TestLoad_FailureLeavesTheFile(t *testing.T) {
 				t.Errorf("snapshot = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// unmarshalFunc adapts a function to json.Unmarshaler.
+type unmarshalFunc func([]byte) error
+
+func (f unmarshalFunc) UnmarshalJSON(data []byte) error { return f(data) }
+
+// A save made while the file is being loaded waits for the outcome, or it could
+// write over a file that is about to be found unreadable.
+func TestLoad_SaveWaitsForTheOutcome(t *testing.T) {
+	dataDir := t.TempDir()
+	path := filepath.Join(dataDir, "during.json")
+	writeFile(t, path, `{`)
+
+	saved := make(chan error, 1)
+
+	err := Load(dataDir, "during", unmarshalFunc(func([]byte) error {
+		// Nothing else writes now, so a lock that can be taken is not held.
+		if writeMu.TryLock() {
+			writeMu.Unlock()
+			t.Error("loading without the write lock")
+		}
+
+		go func() {
+			saved <- SaveNow(dataDir, "during", marshalFunc(func() ([]byte, error) { return []byte(`{}`), nil }))
+		}()
+
+		return errors.New("refused")
+	}))
+	if err == nil {
+		t.Fatal("Load succeeded")
+	}
+
+	if err := <-saved; !errors.Is(err, ErrUnreadable) {
+		t.Errorf("SaveNow error = %v, want ErrUnreadable", err)
+	}
+
+	if got := describe(t, path); got != `{` {
+		t.Errorf("snapshot = %q, want it left as it was", got)
 	}
 }
 
