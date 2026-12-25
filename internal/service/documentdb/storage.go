@@ -123,8 +123,17 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	m.upgradeARNsLocked()
+	m.upgradeWritersLocked()
 
 	return nil
+}
+
+// upgradeWritersLocked gives a writer to the saved clusters that have members
+// but none, as earlier versions left one whose writer was deleted.
+func (m *MemoryStorage) upgradeWritersLocked() {
+	for _, cluster := range m.Clusters {
+		rdsapi.EnsureWriter(cluster.DBClusterMembers, m.promotionTierLocked)
+	}
 }
 
 // upgradeARNsLocked converts the docdb ARNs of saved resources to the rds ARNs

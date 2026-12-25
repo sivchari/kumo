@@ -5,6 +5,15 @@ import (
 	"testing"
 )
 
+func TestAddMember_ClusterWithoutWriter(t *testing.T) {
+	t.Parallel()
+
+	members := AddMember([]ClusterMember{{DBInstanceIdentifier: "reader"}}, "joining")
+	if members[0].IsClusterWriter || !members[1].IsClusterWriter {
+		t.Errorf("members = %+v, want only the joining one to be the writer", members)
+	}
+}
+
 func TestRemoveMember_Writer(t *testing.T) {
 	t.Parallel()
 

@@ -1,5 +1,7 @@
 package rdsapi
 
+import "slices"
+
 // defaultPromotionTier is the promotion tier of a DB instance given none.
 const defaultPromotionTier = 1
 
@@ -13,37 +15,41 @@ type ClusterMember struct {
 	PromotionTier *int32
 }
 
-// AddMember returns members with the instance id added, as the writer if it is
-// the only one.
+// AddMember returns members with the instance id added, as the writer if none of
+// them is.
 func AddMember(members []ClusterMember, id string) []ClusterMember {
 	return append(members, ClusterMember{
 		DBInstanceIdentifier:          id,
-		IsClusterWriter:               len(members) == 0,
+		IsClusterWriter:               !slices.ContainsFunc(members, isWriter),
 		DBClusterParameterGroupStatus: StatusInSync,
 	})
 }
 
-// RemoveMember returns a copy of members without the instance id.
-//
-// If id was the writer, the remaining member with the lowest promotion tier,
-// the earliest to join among equals, takes over. tier returns the promotion
-// tier of an instance, or nil if it was given none.
+// RemoveMember returns a copy of members without the instance id, promoting
+// another to writer as EnsureWriter does.
 func RemoveMember(members []ClusterMember, id string, tier func(id string) *int32) []ClusterMember {
 	remaining := make([]ClusterMember, 0, len(members))
-	removedWriter := false
 
 	for _, member := range members {
-		if member.DBInstanceIdentifier == id {
-			removedWriter = member.IsClusterWriter
-
-			continue
+		if member.DBInstanceIdentifier != id {
+			remaining = append(remaining, member)
 		}
-
-		remaining = append(remaining, member)
 	}
 
-	if !removedWriter || len(remaining) == 0 {
-		return remaining
+	EnsureWriter(remaining, tier)
+
+	return remaining
+}
+
+// EnsureWriter makes one of members the writer, in place, if none is.
+//
+// The member with the lowest promotion tier, the earliest to join among equals,
+// takes over. tier returns the promotion tier of an instance, or nil if it was
+// given none. Data saved by earlier versions can hold a cluster with members but
+// no writer.
+func EnsureWriter(members []ClusterMember, tier func(id string) *int32) {
+	if len(members) == 0 || slices.ContainsFunc(members, isWriter) {
+		return
 	}
 
 	tierOf := func(member ClusterMember) int32 {
@@ -55,16 +61,16 @@ func RemoveMember(members []ClusterMember, id string, tier func(id string) *int3
 	}
 
 	next := 0
-	for i := range remaining {
-		if tierOf(remaining[i]) < tierOf(remaining[next]) {
+	for i := range members {
+		if tierOf(members[i]) < tierOf(members[next]) {
 			next = i
 		}
 	}
 
-	remaining[next].IsClusterWriter = true
-
-	return remaining
+	members[next].IsClusterWriter = true
 }
+
+func isWriter(member ClusterMember) bool { return member.IsClusterWriter }
 
 // RenameMember renames the member oldID of members to newID in place.
 func RenameMember(members []ClusterMember, oldID, newID string) {

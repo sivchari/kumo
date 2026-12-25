@@ -2,8 +2,10 @@ package documentdb
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -71,6 +73,73 @@ func TestMemoryStorage_ReturnsCopiesWhileModifying(t *testing.T) {
 	_ = instance.Tags[0].Value
 
 	wg.Wait()
+}
+
+func TestMemoryStorage_DeletingTheWriterPromotesAnotherMember(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	storage := NewMemoryStorage()
+
+	if _, err := storage.CreateDBCluster(ctx, &CreateDBClusterInput{DBClusterIdentifier: "docs"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The last to join has the lowest tier, so joining order alone does not
+	// pick it.
+	for id, tier := range []int32{0, 2, 1} {
+		input := &CreateDBInstanceInput{DBInstanceIdentifier: fmt.Sprintf("node-%d", id), DBClusterIdentifier: "docs"}
+		input.PromotionTier = &tier
+
+		if _, err := storage.CreateDBInstance(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := storage.DeleteDBInstance(ctx, "node-0", true); err != nil {
+		t.Fatal(err)
+	}
+
+	clusters, err := storage.DescribeDBClusters(ctx, "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var writers []string
+
+	for _, member := range clusters[0].DBClusterMembers {
+		if member.IsClusterWriter {
+			writers = append(writers, member.DBInstanceIdentifier)
+		}
+	}
+
+	if !slices.Equal(writers, []string{"node-2"}) {
+		t.Errorf("writers = %v, want node-2", writers)
+	}
+}
+
+// Earlier versions left a cluster whose writer was deleted without one.
+func TestNewMemoryStorage_GivesAWriterToSavedClusters(t *testing.T) {
+	t.Parallel()
+
+	const snapshot = `{
+		"clusters": {"docs": {"DBClusterIdentifier": "docs", "DBClusterMembers": [{"DBInstanceIdentifier": "node"}]}},
+		"instances": {"node": {"DBInstanceIdentifier": "node", "DBClusterIdentifier": "docs"}}
+	}`
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "docdb.json"), []byte(snapshot), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	clusters, err := NewMemoryStorage(WithDataDir(dir)).DescribeDBClusters(t.Context(), "docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !clusters[0].DBClusterMembers[0].IsClusterWriter {
+		t.Errorf("members = %+v, want node to be the writer", clusters[0].DBClusterMembers)
+	}
 }
 
 func TestNewMemoryStorage_UpgradesSavedARNs(t *testing.T) {
