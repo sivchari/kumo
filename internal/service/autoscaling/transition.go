@@ -110,7 +110,7 @@ func (m *MemoryStorage) settleActionLocked(r *groupRecord, inst *instance, hook,
 
 	switch {
 	case inst.Phase == phasePendingWait && result == resultAbandon:
-		m.stallLocked(r, "An instance was abandoned by a lifecycle action.")
+		m.stallLocked(r, "An instance was abandoned by a lifecycle action.", inst)
 		m.endActivityLocked(r, inst, activityFailed, "Instance failed to complete user's Lifecycle Action: the action was abandoned")
 		m.beginTerminationLocked(r, inst, m.becausef("an instance was taken out of service because a lifecycle action was abandoned"))
 	case inst.Phase == phaseTerminatingWait && result == resultAbandon:
