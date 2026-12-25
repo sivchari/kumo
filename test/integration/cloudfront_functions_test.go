@@ -355,6 +355,13 @@ func TestCloudFrontFunctions_TestFunction(t *testing.T) {
 		IfMatch:     aws.String("Estale"),
 		EventObject: eventObject,
 	})
+	assertCloudFrontAPIError(t, err, "PreconditionFailed", http.StatusPreconditionFailed)
+
+	_, err = client.TestFunction(ctx, &cloudfront.TestFunctionInput{
+		Name:        aws.String(name),
+		IfMatch:     aws.String(""),
+		EventObject: eventObject,
+	})
 	assertCloudFrontAPIError(t, err, "InvalidIfMatchVersion", http.StatusBadRequest)
 
 	// FunctionEventObject is at most 40960 bytes.

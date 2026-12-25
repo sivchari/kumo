@@ -245,9 +245,10 @@ func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
 
 // TestFunction handles POST /2020-05-31/function/{Name}/test. Runs the
 // code of the requested stage against a base64-encoded JSON event and
-// returns the captured output. If-Match must carry that stage's ETag;
-// TestFunction reports a missing or different one as
-// InvalidIfMatchVersion, since PreconditionFailed is not among its errors.
+// returns the captured output. If-Match must carry that stage's ETag: as in
+// the other operations, a missing one is InvalidIfMatchVersion and a stale
+// one PreconditionFailed. The API reference documents the latter for
+// TestFunction, although the API model does not list it.
 func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("Name")
 
@@ -269,17 +270,9 @@ func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fn, err := s.storage.DescribeFunction(r.Context(), name, stage)
+	fn, err := s.functionToTest(r, name, stage)
 	if err != nil {
 		handleFunctionError(w, err)
-
-		return
-	}
-
-	version := fn.Stages[stage]
-
-	if ifMatch := r.Header.Get("If-Match"); ifMatch == "" || ifMatch != version.ETag {
-		writeCloudFrontError(w, errInvalidIfMatchVersion, "The If-Match version is missing or not valid for the resource.", http.StatusBadRequest)
 
 		return
 	}
@@ -291,7 +284,7 @@ func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := runFunction(r.Context(), version.Code, eventJSON)
+	result := runFunction(r.Context(), fn.Stages[stage].Code, eventJSON)
 	if result.Error == "" {
 		result.Output, err = functionOutput(eventJSON, result.Output)
 		if err != nil {
@@ -307,6 +300,26 @@ func (s *Service) TestFunction(w http.ResponseWriter, r *http.Request) {
 		FunctionErrorMessage:  result.Error,
 		FunctionOutput:        result.Output,
 	})
+}
+
+// functionToTest reads the function at the stage under test and checks
+// If-Match against that stage's ETag.
+func (s *Service) functionToTest(r *http.Request, name, stage string) (*Function, error) {
+	ifMatch := r.Header.Get("If-Match")
+	if err := requireIfMatch(ifMatch); err != nil {
+		return nil, err
+	}
+
+	fn, err := s.storage.DescribeFunction(r.Context(), name, stage)
+	if err != nil {
+		return nil, fmt.Errorf("describe function: %w", err)
+	}
+
+	if err := checkIfMatch(fn.Stages[stage].ETag, ifMatch); err != nil {
+		return nil, err
+	}
+
+	return fn, nil
 }
 
 // describeFunction reads the function named in the path at the stage the
