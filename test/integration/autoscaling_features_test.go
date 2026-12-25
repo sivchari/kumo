@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,6 +273,68 @@ func TestAutoScaling_TerminatedWhilePending(t *testing.T) {
 			t.Errorf("activity %q is unfinished: %s", aws.ToString(activity.Description), activity.StatusCode)
 		}
 	}
+}
+
+// asgZoneStates returns the zone and lifecycle state of the instances of the
+// group.
+func asgZoneStates(group types.AutoScalingGroup) []string {
+	states := make([]string, len(group.Instances))
+	for i, instance := range group.Instances {
+		states[i] = aws.ToString(instance.AvailabilityZone) + " " + string(instance.LifecycleState)
+	}
+
+	slices.Sort(states)
+
+	return states
+}
+
+// A rebalance that is still launching holds back the scale in of the one
+// instance it replaces, not of the rest of the surplus.
+func TestAutoScaling_ScaleInWhileRebalancing(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := newTestASG(t, client, "asg-it-rebalance-scale-in", 0, 8, 8)
+
+	must(client.PutLifecycleHook(ctx, &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("launch"),
+		LifecycleTransition: aws.String("autoscaling:EC2_INSTANCE_LAUNCHING"), HeartbeatTimeout: aws.Int32(3600),
+	}))
+
+	// Two instances fewer in one zone have the group rebalance.
+	terminated := 0
+
+	for _, instance := range describeASG(t, client, name).Instances {
+		if aws.ToString(instance.AvailabilityZone) != asgZoneA || terminated == 2 {
+			continue
+		}
+
+		must(client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
+			InstanceId: instance.InstanceId, ShouldDecrementDesiredCapacity: aws.Bool(true),
+		}))
+
+		terminated++
+	}
+
+	golden.New(t).Assert(t.Name()+"_rebalancing", asgZoneStates(describeASG(t, client, name)))
+
+	must(client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(2)}))
+
+	group := describeASG(t, client, name)
+	golden.New(t).Assert(t.Name()+"_scaledIn", asgZoneStates(group))
+
+	for _, instance := range group.Instances {
+		if instance.LifecycleState != types.LifecycleStatePendingWait {
+			continue
+		}
+
+		must(client.CompleteLifecycleAction(ctx, &autoscaling.CompleteLifecycleActionInput{
+			AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("launch"),
+			InstanceId: instance.InstanceId, LifecycleActionResult: aws.String("CONTINUE"),
+		}))
+	}
+
+	golden.New(t).Assert(t.Name()+"_rebalanced", asgZoneStates(describeASG(t, client, name)))
 }
 
 func TestAutoScaling_LifecycleHooks(t *testing.T) {
