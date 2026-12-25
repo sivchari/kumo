@@ -16,5 +16,5 @@ Kumo is a local development and testing emulator. It does not authenticate reque
 
 - Do not expose Kumo to untrusted networks or the public internet.
 - Use dummy credentials only; never point Kumo at, or configure it with, real AWS credentials or production data.
-- Bind to a loopback address (for example `127.0.0.1`) when other machines do not need access, and use firewall rules when they do.
-- Treat debug logs as sensitive: `LOG_LEVEL=debug` can log full request bodies, which may include secrets or test data you would not want shared.
+- Bind to a loopback address when other machines do not need access, for example by setting `KUMO_HOST=127.0.0.1`, and use firewall rules when they do.
+- Treat debug logs as sensitive: `KUMO_LOG_LEVEL=debug` can log full request bodies, which may include secrets or test data you would not want shared.
