@@ -125,13 +125,19 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 }
 
 // MarshalJSON serializes the storage state to JSON.
+//
+// The signing store is embedded beside the other fields, here and in
+// UnmarshalJSON, because encoding/json skips the unexported field that holds it.
 func (s *MemoryStorage) MarshalJSON() ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	type Alias MemoryStorage
 
-	data, err := json.Marshal(&struct{ *Alias }{Alias: (*Alias)(s)})
+	data, err := json.Marshal(&struct {
+		*Alias
+		*signingStore
+	}{Alias: (*Alias)(s), signingStore: &s.signing})
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal: %w", err)
 	}
@@ -146,7 +152,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	type Alias MemoryStorage
 
-	aux := &struct{ *Alias }{Alias: (*Alias)(s)}
+	aux := &struct {
+		*Alias
+		*signingStore
+	}{Alias: (*Alias)(s), signingStore: &s.signing}
 
 	if err := json.Unmarshal(data, aux); err != nil {
 		return fmt.Errorf("failed to unmarshal: %w", err)
