@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -26,14 +28,24 @@ type receivedPost struct {
 
 // newRecordingEndpoint starts an endpoint that records its requests and
 // answers each with status(n), n counting requests from 1.
+//
+// The URL has a path of its own: a test can end with deliveries still pending,
+// and a later server may get its port. Those requests are not recorded.
 func newRecordingEndpoint(t *testing.T, status func(n int) int) (string, <-chan receivedPost) {
 	t.Helper()
 
 	posts := make(chan receivedPost, 64)
+	path := "/" + uuid.NewString()
 
 	var count atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != path {
+			w.WriteHeader(http.StatusNotFound)
+
+			return
+		}
+
 		body, _ := io.ReadAll(r.Body)
 		posts <- receivedPost{header: r.Header.Clone(), body: string(body)}
 
@@ -41,7 +53,7 @@ func newRecordingEndpoint(t *testing.T, status func(n int) int) (string, <-chan 
 	}))
 	t.Cleanup(srv.Close)
 
-	return srv.URL, posts
+	return srv.URL + path, posts
 }
 
 func statusOK(int) int { return http.StatusOK }
