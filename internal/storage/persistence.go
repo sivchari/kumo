@@ -17,9 +17,10 @@ var ErrUnreadable = errors.New("storage: snapshot did not load and is left as it
 // Load reads a JSON snapshot from dataDir/{name}.json and unmarshals it into v.
 // Returns nil if the file does not exist.
 //
-// Any other failure, including an empty file, which no save produces, is logged
-// and leaves the file unreadable: nothing in this package writes over it until
-// a later Load of it succeeds. v may have been partly filled.
+// Any other failure is logged and leaves the file unreadable: nothing in this
+// package writes over it until a later Load of it succeeds. That includes an
+// empty file, which no save produces, and a link to a missing file, which a save
+// would replace. v may have been partly filled.
 func Load(dataDir, name string, v json.Unmarshaler) error {
 	// A write that has already found the file readable ends before it is judged.
 	writeMu.Lock()
@@ -30,7 +31,8 @@ func Load(dataDir, name string, v json.Unmarshaler) error {
 
 	if markLoaded(snapKey{dataDir: dataDir, name: name}, err) {
 		slog.Error("failed to load snapshot: the file is left as it is, and changes to this service"+
-			" are not saved; repair or remove the file and restart",
+			" are not saved; restore it from a backup and restart. Removing it instead starts the"+
+			" service empty, and for S3 deletes the stored objects",
 			"service", name, "path", path, "error", err)
 	}
 
@@ -40,7 +42,10 @@ func Load(dataDir, name string, v json.Unmarshaler) error {
 func load(path string, v json.Unmarshaler) error {
 	data, err := os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		// Only a path with nothing at it is a first start.
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			return nil
+		}
 	}
 
 	if err != nil {
@@ -74,22 +79,6 @@ func Save(dataDir, name string, v json.Marshaler) error {
 	markClean(dataDir, name)
 
 	return nil
-}
-
-// SaveBytes writes pre-marshaled JSON data atomically to dataDir/{name}.json,
-// creating dataDir if needed. This is useful when the caller already holds a lock
-// and cannot use MarshalJSON (which may also acquire a lock, causing a deadlock).
-// It returns ErrUnreadable for an unreadable snapshot.
-func SaveBytes(dataDir, name string, data []byte) error {
-	if err := checkReadable(snapKey{dataDir: dataDir, name: name}); err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(dataDir, 0o750); err != nil {
-		return fmt.Errorf("failed to create data directory %s: %w", dataDir, err)
-	}
-
-	return writeSnapshot(dataDir, name, data)
 }
 
 func snapshotPath(dataDir, name string) string {
