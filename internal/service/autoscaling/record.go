@@ -101,8 +101,8 @@ type instance struct {
 	// Returning is set while a scaled-in instance leaves service for the warm
 	// pool.
 	Returning bool
-	// Rebalance is set on an instance launched to rebalance the zones; no
-	// instance is scaled in before it is in service.
+	// Rebalance is set on an instance launched to rebalance the group, until it
+	// leaves; until it is in service, the instance it replaces is not scaled in.
 	Rebalance bool
 	// Generation is that of the configuration the instance was launched from.
 	Generation int

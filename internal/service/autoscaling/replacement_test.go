@@ -187,3 +187,126 @@ func TestReconcile_ReplacementWaitsForSuspendedProcesses(t *testing.T) {
 		})
 	}
 }
+
+// unbalance terminates two instances of zone A, which leaves the other zone with
+// two more.
+func (f *fixture) unbalance() {
+	f.t.Helper()
+
+	terminated := 0
+
+	for _, instance := range f.view().Instances {
+		if instance.AvailabilityZone != testZoneA || terminated == 2 {
+			continue
+		}
+
+		if _, err := f.storage.TerminateInstance(f.t.Context(), instance.InstanceID, true); err != nil {
+			f.t.Fatal(err)
+		}
+
+		f.reconcile()
+
+		terminated++
+	}
+}
+
+// launching returns the IDs of the instances that wait on a launching hook.
+func (f *fixture) launching() []string {
+	ids := []string{}
+
+	for _, instance := range f.view().Instances {
+		if instance.LifecycleState == phasePendingWait {
+			ids = append(ids, instance.InstanceID)
+		}
+	}
+
+	return ids
+}
+
+func (f *fixture) setDesired(desired int) {
+	f.t.Helper()
+
+	if err := f.storage.SetDesiredCapacity(f.t.Context(), testGroup, desired, false); err != nil {
+		f.t.Fatal(err)
+	}
+
+	f.reconcile()
+}
+
+func (f *fixture) assertSize(total, launching int) {
+	f.t.Helper()
+
+	if got := f.states(); len(got) != total || len(f.launching()) != launching {
+		f.t.Errorf("instances = %v, want %d with %d launching", got, total, launching)
+	}
+}
+
+// A rebalance that is still launching holds back the scale in of the one
+// instance it replaces, not of the rest of the surplus.
+func TestReconcile_ScaleInWhileRebalancing(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 8)
+	f.reconcile()
+	f.putHook(transitionLaunching, resultContinue)
+	f.unbalance()
+	f.assertSize(7, 1)
+
+	f.setDesired(2)
+	f.assertSize(3, 1)
+
+	f.complete(f.launching())
+	f.reconcile()
+	f.assertSize(2, 0)
+}
+
+func TestReconcile_ScaleInWithSeveralPendingRebalances(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 2)
+	f.reconcile()
+	f.putHook(transitionLaunching, resultContinue)
+	f.setDesired(4)
+
+	// Rebalancing launches one instance at a time, so the pending ones are
+	// marked by hand.
+	for _, inst := range f.storage.GroupRecords[testGroup].Instances {
+		inst.Rebalance = inst.Phase == phasePendingWait
+	}
+
+	f.setDesired(1)
+	f.assertSize(3, 2)
+
+	f.complete(f.launching())
+	f.reconcile()
+	f.assertSize(1, 0)
+}
+
+// An instance that rebalanced the group once, and is started from the warm pool
+// again, is not one a rebalance waits for.
+func TestReconcile_ScaleInAfterRebalanceFromWarmPool(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 8)
+	f.reconcile()
+	f.unbalance()
+
+	reuse, prepared := true, 6
+
+	err := f.storage.PutWarmPool(t.Context(), &PutWarmPoolRequest{
+		AutoScalingGroupName:     testGroup,
+		MaxGroupPreparedCapacity: &prepared,
+		InstanceReusePolicy:      &InstanceReusePolicy{ReuseOnScaleIn: &reuse},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.setDesired(0)
+	f.putHook(transitionLaunching, resultContinue)
+	f.setDesired(6)
+	f.assertSize(6, 6)
+
+	f.setDesired(5)
+	f.assertSize(5, 5)
+}
