@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
+	"github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/aws/smithy-go/middleware"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/sivchari/golden"
@@ -265,6 +267,104 @@ func TestRDS_DeleteDBClusterWithInstances(t *testing.T) {
 		"protected":  rdsErrorOf(t, protectedErr),
 		"not_aurora": rdsErrorOf(t, notAuroraErr),
 		"instance":   rdsErrorOf(t, describeInstance()),
+	})
+}
+
+// The describe calls answer with what passes their filters, which other tests
+// sharing the server do not, since every filter here names this test's own.
+func TestRDS_DescribeFilters(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	const (
+		clusterID, memberID = "test-filter-cluster", "test-filter-member"
+		firstID, secondID   = "test-filter-first", "test-filter-second"
+	)
+
+	deleteRDSOnCleanup(t, client, []string{memberID, firstID, secondID}, []string{clusterID})
+	createAuroraCluster(t, client, clusterID, "aurora-postgresql")
+
+	if _, err := createAuroraInstance(t, client, memberID, clusterID, nil); err != nil {
+		t.Fatalf("failed to create the member: %v", err)
+	}
+
+	standalone := map[string]*rds.CreateDBInstanceOutput{}
+
+	for _, id := range []string{firstID, secondID} {
+		out, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(id),
+			DBInstanceClass:      aws.String("db.t3.micro"),
+			Engine:               aws.String("mysql"),
+		})
+		if err != nil {
+			t.Fatalf("failed to create instance %s: %v", id, err)
+		}
+
+		standalone[id] = out
+	}
+
+	filter := func(name string, values ...string) types.Filter {
+		return types.Filter{Name: aws.String(name), Values: values}
+	}
+	instances := func(id *string, filters ...types.Filter) []string {
+		out, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: id, Filters: filters})
+		if err != nil {
+			t.Fatalf("failed to describe instances: %v", err)
+		}
+
+		ids := []string{}
+		for _, instance := range out.DBInstances {
+			ids = append(ids, aws.ToString(instance.DBInstanceIdentifier))
+		}
+
+		slices.Sort(ids)
+
+		return ids
+	}
+	clusters := func(filters ...types.Filter) []string {
+		out, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{Filters: filters})
+		if err != nil {
+			t.Fatalf("failed to describe clusters: %v", err)
+		}
+
+		ids := []string{}
+		for _, cluster := range out.DBClusters {
+			ids = append(ids, aws.ToString(cluster.DBClusterIdentifier))
+		}
+
+		return ids
+	}
+
+	first := standalone[firstID].DBInstance
+	second := standalone[secondID].DBInstance
+	clusterARN := strings.Replace(aws.ToString(first.DBInstanceArn), ":db:"+firstID, ":cluster:"+clusterID, 1)
+
+	got := map[string][]string{
+		"cluster_id":        instances(nil, filter("db-cluster-id", clusterID)),
+		"cluster_arn":       instances(nil, filter("db-cluster-id", clusterARN)),
+		"instance_id_arn":   instances(nil, filter("db-instance-id", firstID, aws.ToString(second.DBInstanceArn))),
+		"resource_id":       instances(nil, filter("dbi-resource-id", aws.ToString(first.DbiResourceId))),
+		"engine":            instances(nil, filter("db-instance-id", firstID, memberID), filter("engine", "mysql")),
+		"domain":            instances(nil, filter("domain", "d-1234567890")),
+		"identifier_and_id": instances(aws.String(firstID), filter("dbi-resource-id", aws.ToString(second.DbiResourceId))),
+		"clusters":          clusters(filter("db-cluster-id", clusterID)),
+		"clusters_engine":   clusters(filter("db-cluster-id", clusterID), filter("engine", "mysql")),
+	}
+
+	if _, err := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(firstID), SkipFinalSnapshot: aws.Bool(true)}); err != nil {
+		t.Fatalf("failed to delete %s: %v", firstID, err)
+	}
+
+	got["deleted_resource_id"] = instances(nil, filter("dbi-resource-id", aws.ToString(first.DbiResourceId)))
+
+	golden.New(t).Assert(t.Name()+"_matches", got)
+
+	_, instanceErr := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{Filters: []types.Filter{filter("no-such-filter", "x")}})
+	_, clusterErr := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{Filters: []types.Filter{filter("dbi-resource-id", "x")}})
+
+	golden.New(t).Assert(t.Name()+"_errors", map[string]*rdsError{
+		"instances": rdsErrorOf(t, instanceErr),
+		"clusters":  rdsErrorOf(t, clusterErr),
 	})
 }
 
