@@ -162,13 +162,14 @@ func (m *MemoryStorage) finishTerminationLocked(r *groupRecord, inst *instance, 
 // enterServiceLocked puts a launched instance in service.
 func (m *MemoryStorage) enterServiceLocked(r *groupRecord, inst *instance) {
 	inst.InServiceAt = m.now()
+	inst.InFlight = false
 	inst.setPhase(phaseInService)
 	m.endActivityLocked(r, inst, activitySuccessful, "")
 }
 
 // enterWarmLocked settles an instance of the warm pool.
 func (m *MemoryStorage) enterWarmLocked(r *groupRecord, inst *instance, phase string) {
-	inst.Returning = false
+	inst.Returning, inst.InFlight = false, false
 	inst.Warm = true
 	inst.setPhase(phase)
 	m.endActivityLocked(r, inst, activitySuccessful, "")

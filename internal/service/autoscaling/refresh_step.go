@@ -3,7 +3,6 @@ package autoscaling
 import (
 	"cmp"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -363,13 +362,11 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 }
 
 // finishCancelLocked ends a cancelled refresh once what was in flight in the
-// group at the cancel is done, whatever its warm pool is doing. What the group
-// launches afterwards is not waited for, as launches that keep failing would
-// otherwise never let the refresh end.
+// group at the cancel is done, whatever its warm pool is doing. What starts
+// afterwards is not waited for, as launches that keep failing would otherwise
+// never let the refresh end.
 func (m *MemoryStorage) finishCancelLocked(r *groupRecord, refresh *instanceRefresh) bool {
-	if slices.ContainsFunc(r.Instances, func(i *instance) bool {
-		return i.Key <= refresh.CancelKey && !i.Warm && (i.busy || i.leaving() || strings.HasPrefix(i.Phase, phasePending))
-	}) {
+	if slices.ContainsFunc(r.Instances, func(i *instance) bool { return i.InFlight }) {
 		return false
 	}
 
