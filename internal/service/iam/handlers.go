@@ -568,6 +568,10 @@ func (s *Service) ListAccessKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !checkPageRequest(w, r) {
+		return
+	}
+
 	keys, err := s.storage.ListAccessKeys(r.Context(), userName, 0)
 	if err != nil {
 		handleIAMError(w, err)
@@ -592,6 +596,10 @@ func (s *Service) ListInstanceProfilesForRole(w http.ResponseWriter, r *http.Req
 	if roleName == "" {
 		writeIAMError(w, errInvalidParameter, "RoleName is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !checkPageRequest(w, r) {
 		return
 	}
 
@@ -845,6 +853,10 @@ func (s *Service) ListRolePolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !checkPageRequest(w, r) {
+		return
+	}
+
 	names, err := s.storage.ListRolePolicies(r.Context(), roleName)
 	if err != nil {
 		handleIAMError(w, err)
@@ -869,6 +881,10 @@ func (s *Service) ListAttachedRolePolicies(w http.ResponseWriter, r *http.Reques
 	if roleName == "" {
 		writeIAMError(w, errInvalidParameter, "RoleName is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !checkPageRequest(w, r) {
 		return
 	}
 

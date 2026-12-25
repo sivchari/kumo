@@ -2139,3 +2139,62 @@ func TestKMS_ListResourceTagsPaging(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), pageAroundEnd(t, list, 3))
 }
+
+func TestKMS_ListMarkersOfAKey(t *testing.T) {
+	// A tag key may hold 128 characters, here of four bytes each.
+	longKeys := []string{strings.Repeat("\U00020000", 128), strings.Repeat("\U00020001", 128)}
+
+	client := newKMSClient(t)
+	ctx := t.Context()
+	tags := []types.Tag{
+		{TagKey: aws.String(longKeys[0]), TagValue: aws.String("1")},
+		{TagKey: aws.String(longKeys[1]), TagValue: aws.String("2")},
+	}
+	keyID := createPagingKey(t, client, tags...)
+	otherKeyID := createPagingKey(t, client, tags...)
+
+	for _, name := range []string{"alias/marker-a", "alias/marker-b"} {
+		if _, err := client.CreateAlias(ctx, &kms.CreateAliasInput{
+			AliasName: aws.String(name), TargetKeyId: aws.String(keyID),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{AliasName: aws.String(name)})
+		})
+	}
+
+	input := &kms.ListResourceTagsInput{KeyId: aws.String(keyID), Limit: aws.Int32(1)}
+
+	first, err := client.ListResourceTags(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input.Marker = first.NextMarker
+
+	second, err := client.ListResourceTags(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(second.Tags) != 1 || aws.ToString(second.Tags[0].TagKey) != longKeys[1] {
+		t.Errorf("second page of tags = %v, want the second long key", second.Tags)
+	}
+
+	input.KeyId = aws.String(otherKeyID)
+
+	_, err = client.ListResourceTags(ctx, input)
+	assertAPIErrorCode(t, err, "InvalidMarkerException")
+
+	aliases, err := client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(keyID), Limit: aws.Int32(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, other := range []*string{aws.String(otherKeyID), nil} {
+		_, err = client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: other, Marker: aliases.NextMarker})
+		assertAPIErrorCode(t, err, "InvalidMarkerException")
+	}
+}

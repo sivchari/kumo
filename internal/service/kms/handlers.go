@@ -697,9 +697,16 @@ func (s *Service) ListResourceTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	key, err := s.storage.GetKey(r.Context(), req.KeyID)
+	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
 	limit := min(pageLimit(deref(req.Limit), tagsPageSize), tagsPageSize)
 
-	page, nextMarker, err := pageByMarker(tags, func(t Tag) string { return t.TagKey }, tagMarkerPrefix, limit, deref(req.Marker))
+	page, nextMarker, err := pageByMarker(tags, func(t Tag) string { return t.TagKey }, listScope(tagMarkerPrefix, key.KeyID), limit, deref(req.Marker))
 	if err != nil {
 		handleKMSError(w, err)
 
