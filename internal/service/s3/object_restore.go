@@ -127,5 +127,7 @@ func (s *MemoryStorage) PutObjectRestore(_ context.Context, bucket, key string, 
 	_, alreadyExisted := b.ObjectRestores[key]
 	b.ObjectRestores[key] = state
 
+	s.saveLocked()
+
 	return alreadyExisted, nil
 }

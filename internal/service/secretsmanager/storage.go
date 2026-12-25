@@ -310,6 +310,8 @@ func (m *MemoryStorage) GetSecretValue(_ context.Context, secretID, versionID, v
 	secret.LastAccessedDate = &now
 	version.LastAccessedDate = &now
 
+	m.saveLocked()
+
 	return secret.clone(), version.clone(), nil
 }
 
