@@ -5,6 +5,8 @@ package integration
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -1018,4 +1020,263 @@ func TestIAM_UpdateRoleNotFound(t *testing.T) {
 	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "NoSuchEntity" {
 		t.Fatalf("expected NoSuchEntity, got: %T: %v", err, err)
 	}
+}
+
+const (
+	iamPagingPath   = "/paging/"
+	iamPagingRole   = "paging-role-a"
+	iamPagingUser   = "paging-user-a"
+	iamPagingPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}]}`
+)
+
+// createIAMPagingResources creates three of everything the lists of
+// TestIAM_ListPagingBoundaries return, and two access keys, and deletes them
+// when the test ends.
+func createIAMPagingResources(t *testing.T, client *iam.Client) {
+	t.Helper()
+
+	ctx := t.Context()
+	check := func(err error) {
+		t.Helper()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, suffix := range []string{"c", "a", "b"} {
+		createIAMPagingPrincipals(t, client, suffix)
+	}
+
+	for _, suffix := range []string{"c", "a", "b"} {
+		name := "paging-profile-" + suffix
+
+		_, err := client.PutRolePolicy(ctx, &iam.PutRolePolicyInput{
+			RoleName: aws.String(iamPagingRole), PolicyName: aws.String("inline-" + suffix),
+			PolicyDocument: aws.String(iamPagingPolicy),
+		})
+		check(err)
+
+		_, err = client.CreateInstanceProfile(ctx, &iam.CreateInstanceProfileInput{
+			InstanceProfileName: aws.String(name), Path: aws.String(iamPagingPath),
+		})
+		check(err)
+
+		_, err = client.AddRoleToInstanceProfile(ctx, &iam.AddRoleToInstanceProfileInput{
+			InstanceProfileName: aws.String(name), RoleName: aws.String(iamPagingRole),
+		})
+		check(err)
+
+		t.Cleanup(func() {
+			cleanup := context.Background()
+			_, _ = client.RemoveRoleFromInstanceProfile(cleanup, &iam.RemoveRoleFromInstanceProfileInput{
+				InstanceProfileName: aws.String(name), RoleName: aws.String(iamPagingRole),
+			})
+			_, _ = client.DeleteInstanceProfile(cleanup, &iam.DeleteInstanceProfileInput{InstanceProfileName: aws.String(name)})
+			_, _ = client.DeleteRolePolicy(cleanup, &iam.DeleteRolePolicyInput{
+				RoleName: aws.String(iamPagingRole), PolicyName: aws.String("inline-" + suffix),
+			})
+		})
+	}
+
+	for range 2 {
+		out, err := client.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{UserName: aws.String(iamPagingUser)})
+		check(err)
+		t.Cleanup(func() {
+			_, _ = client.DeleteAccessKey(context.Background(), &iam.DeleteAccessKeyInput{
+				UserName: aws.String(iamPagingUser), AccessKeyId: out.AccessKey.AccessKeyId,
+			})
+		})
+	}
+}
+
+// createIAMPagingPrincipals creates a user, a role and a policy, attaches the
+// policy to the role the lists are read from, and deletes all of them when the
+// test ends.
+func createIAMPagingPrincipals(t *testing.T, client *iam.Client, suffix string) {
+	t.Helper()
+
+	ctx := t.Context()
+	user, role := "paging-user-"+suffix, "paging-role-"+suffix
+
+	if _, err := client.CreateUser(ctx, &iam.CreateUserInput{
+		UserName: aws.String(user), Path: aws.String(iamPagingPath),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteUser(context.Background(), &iam.DeleteUserInput{UserName: aws.String(user)})
+	})
+
+	if _, err := client.CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName: aws.String(role), Path: aws.String(iamPagingPath),
+		AssumeRolePolicyDocument: aws.String(`{"Version":"2012-10-17","Statement":[]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteRole(context.Background(), &iam.DeleteRoleInput{RoleName: aws.String(role)})
+	})
+
+	policy, err := client.CreatePolicy(ctx, &iam.CreatePolicyInput{
+		PolicyName: aws.String("paging-policy-" + suffix), Path: aws.String(iamPagingPath),
+		PolicyDocument: aws.String(iamPagingPolicy),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	arn := policy.Policy.Arn
+
+	t.Cleanup(func() {
+		cleanup := context.Background()
+		_, _ = client.DetachRolePolicy(cleanup, &iam.DetachRolePolicyInput{RoleName: aws.String(iamPagingRole), PolicyArn: arn})
+		_, _ = client.DeletePolicy(cleanup, &iam.DeletePolicyInput{PolicyArn: arn})
+	})
+}
+
+// attachIAMPagingPolicies attaches the policies to the role the lists are read
+// from, which has to exist first.
+func attachIAMPagingPolicies(t *testing.T, client *iam.Client) {
+	t.Helper()
+
+	out, err := client.ListPolicies(t.Context(), &iam.ListPoliciesInput{PathPrefix: aws.String(iamPagingPath)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, policy := range out.Policies {
+		if _, err := client.AttachRolePolicy(t.Context(), &iam.AttachRolePolicyInput{
+			RoleName: aws.String(iamPagingRole), PolicyArn: policy.Arn,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// iamNames returns the name of each item.
+func iamNames[T any](items []T, name func(T) *string) []string {
+	names := make([]string, 0, len(items))
+	for _, item := range items {
+		names = append(names, aws.ToString(name(item)))
+	}
+
+	return names
+}
+
+// iamPagingLists reads one page of each list of the paging resources.
+func iamPagingLists(client *iam.Client) map[string]sizedListFunc {
+	path, role, user := aws.String(iamPagingPath), aws.String(iamPagingRole), aws.String(iamPagingUser)
+	check := func(t *testing.T, err error) {
+		t.Helper()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return map[string]sizedListFunc{
+		"ListUsers": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListUsers(t.Context(), &iam.ListUsersInput{PathPrefix: path, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.Users, func(u types.User) *string { return u.UserName }), out.Marker, out.IsTruncated
+		},
+		"ListRoles": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListRoles(t.Context(), &iam.ListRolesInput{PathPrefix: path, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.Roles, func(r types.Role) *string { return r.RoleName }), out.Marker, out.IsTruncated
+		},
+		"ListPolicies": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListPolicies(t.Context(), &iam.ListPoliciesInput{PathPrefix: path, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.Policies, func(p types.Policy) *string { return p.PolicyName }), out.Marker, out.IsTruncated
+		},
+		"ListInstanceProfiles": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListInstanceProfiles(t.Context(), &iam.ListInstanceProfilesInput{PathPrefix: path, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.InstanceProfiles, func(p types.InstanceProfile) *string { return p.InstanceProfileName }), out.Marker, out.IsTruncated
+		},
+		"ListInstanceProfilesForRole": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListInstanceProfilesForRole(t.Context(), &iam.ListInstanceProfilesForRoleInput{RoleName: role, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.InstanceProfiles, func(p types.InstanceProfile) *string { return p.InstanceProfileName }), out.Marker, out.IsTruncated
+		},
+		"ListRolePolicies": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListRolePolicies(t.Context(), &iam.ListRolePoliciesInput{RoleName: role, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return out.PolicyNames, out.Marker, out.IsTruncated
+		},
+		"ListAttachedRolePolicies": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListAttachedRolePolicies(t.Context(), &iam.ListAttachedRolePoliciesInput{RoleName: role, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.AttachedPolicies, func(p types.AttachedPolicy) *string { return p.PolicyName }), out.Marker, out.IsTruncated
+		},
+		"ListAccessKeys": func(t *testing.T, limit int32, marker *string) ([]string, *string, bool) {
+			t.Helper()
+
+			out, err := client.ListAccessKeys(t.Context(), &iam.ListAccessKeysInput{UserName: user, MaxItems: aws.Int32(limit), Marker: marker})
+			check(t, err)
+
+			return iamNames(out.AccessKeyMetadata, func(k types.AccessKeyMetadata) *string { return k.AccessKeyId }), out.Marker, out.IsTruncated
+		},
+	}
+}
+
+func TestIAM_ListPagingBoundaries(t *testing.T) {
+	client := newIAMClient(t)
+	createIAMPagingResources(t, client)
+	attachIAMPagingPolicies(t, client)
+
+	outcomes := map[string]map[string]pageOutcome{}
+
+	for operation, list := range iamPagingLists(client) {
+		total := int32(3)
+		if operation == "ListAccessKeys" {
+			total = 2
+		}
+
+		outcomes[operation] = pageAroundEnd(t, list, total)
+
+		_, _, more := list(t, total+1, nil)
+		if more {
+			t.Errorf("%s: a page larger than the list reports more items", operation)
+		}
+	}
+
+	// Access key IDs differ on every run.
+	for name, page := range outcomes["ListAccessKeys"] {
+		page.Items = strconv.Itoa(len(strings.Split(page.Items, ",")))
+		outcomes["ListAccessKeys"][name] = page
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	_, err := client.ListUsers(t.Context(), &iam.ListUsersInput{MaxItems: aws.Int32(1001)})
+	assertAPIErrorCode(t, err, "ValidationError")
+
+	_, err = client.ListRoles(t.Context(), &iam.ListRolesInput{Marker: aws.String("not-a-marker")})
+	assertAPIErrorCode(t, err, "ValidationError")
 }
