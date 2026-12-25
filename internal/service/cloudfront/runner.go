@@ -199,7 +199,13 @@ func runInRuntime(execCtx context.Context, rt *qjs.Runtime, code []byte, eventJS
 		return failedRun(execCtx, logs, err)
 	}
 
-	encoded, err := evaluateFunction(ctx, code, event)
+	// Taken before the script runs, which could replace it.
+	stringify, err := ctx.Eval("kumo-stringify.js", qjs.Code("JSON.stringify"))
+	if err != nil {
+		return failedRun(execCtx, logs, fmt.Errorf("prepare function result encoder: %w", err))
+	}
+
+	encoded, err := evaluateFunction(ctx, code, event, stringify)
 	if err != nil {
 		return failedRun(execCtx, logs, err)
 	}
@@ -378,8 +384,9 @@ func removeQJSOnlyGlobals(ctx *qjs.Context) error {
 }
 
 // evaluateFunction runs the source, calls handler(event), waits for the
-// handler's promise if it returned one, and serialises the result.
-func evaluateFunction(ctx *qjs.Context, code []byte, event *qjs.Value) (string, error) {
+// handler's promise if it returned one, and serialises the result with
+// stringify.
+func evaluateFunction(ctx *qjs.Context, code []byte, event, stringify *qjs.Value) (string, error) {
 	value, err := ctx.Eval("cloudfront-function.js", qjs.Code(string(code)))
 	if err != nil {
 		return "", fmt.Errorf("evaluate function source: %w", err)
@@ -411,7 +418,7 @@ func evaluateFunction(ctx *qjs.Context, code []byte, event *qjs.Value) (string, 
 
 	defer out.Free()
 
-	return encodeReturn(out)
+	return encodeReturn(ctx, stringify, out)
 }
 
 // failedRun reports err, or what stopped the script when that was a
@@ -590,16 +597,21 @@ func parseEvent(ctx *qjs.Context, eventJSON string) (*qjs.Value, error) {
 	return ctx.ParseJSON(eventJSON), nil
 }
 
-// encodeReturn serialises the handler's return value back into JSON.
-func encodeReturn(v *qjs.Value) (string, error) {
+// encodeReturn serialises the handler's return value back into JSON with
+// stringify, the script's JSON.stringify. qjs's own JSONStringify reads the
+// string after freeing it, so once a script has used the heap the result
+// can come back corrupted or empty
+// (https://github.com/fastschema/qjs/issues/44).
+func encodeReturn(ctx *qjs.Context, stringify, v *qjs.Value) (string, error) {
 	if v == nil || v.IsUndefined() || v.IsNull() {
 		return "", nil
 	}
 
-	out, err := v.JSONStringify()
+	encoded, err := ctx.Invoke(stringify, ctx.NewUndefined(), v)
 	if err != nil {
 		return "", fmt.Errorf("failed to encode handler return: %w", err)
 	}
+	defer encoded.Free()
 
-	return out, nil
+	return encoded.String(), nil
 }

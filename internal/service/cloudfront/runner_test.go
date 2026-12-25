@@ -65,6 +65,38 @@ func TestRunFunction_SyntaxErrorIsReported(t *testing.T) {
 	}
 }
 
+func TestRunFunction_OutputIsIntactAfterManyAllocations(t *testing.T) {
+	// The handler leaves holes in QuickJS's heap. A string that goes into
+	// one of them is overwritten as soon as it is freed. The lengths cover
+	// several of the allocator's size classes.
+	for _, size := range []int{0, 100, 220, 300, 600, 2000, 8000} {
+		t.Run(fmt.Sprintf("%d bytes", size), func(t *testing.T) {
+			code := fmt.Sprintf(`
+				function handler(event) {
+					const headers = [];
+					for (let i = 0; i < 200; i++) { headers.push({ key: "header-" + i, value: "v" + i }); }
+					const kept = headers.filter(function (h, i) { return i %% 7 === 0; });
+					return { kept: kept.length, pad: "x".repeat(%d), last: "\u00e9" };
+				}
+			`, size)
+
+			got := runFunction(t.Context(), []byte(code), `{}`)
+			if want := `{"kept":29,"pad":"` + strings.Repeat("x", size) + `","last":"é"}`; got.Output != want || got.Error != "" {
+				t.Errorf("Output = %q, Error = %q; want %q", got.Output, got.Error, want)
+			}
+		})
+	}
+}
+
+func TestRunFunction_OutputIgnoresAReplacedStringify(t *testing.T) {
+	code := []byte(`JSON.stringify = function () { return "replaced"; }; function handler(event) { return { replaced: false }; }`)
+
+	got := runFunction(t.Context(), code, `{}`)
+	if got.Error != "" || got.Output != `{"replaced":false}` {
+		t.Errorf("Output = %q, Error = %q", got.Output, got.Error)
+	}
+}
+
 func TestRunFunction_NoHostFileSystem(t *testing.T) {
 	const escape = "kumo-function-escape.txt"
 
