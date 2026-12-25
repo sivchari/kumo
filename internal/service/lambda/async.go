@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/panics"
 )
 
@@ -55,6 +56,7 @@ type asyncEvent struct {
 // Delivery is retried with exponential backoff, so a 202 from Invoke means
 // "accepted for delivery" rather than "attempted once" (issue #803).
 type asyncDispatcher struct {
+	// client calls InvokeEndpoints, for synchronous invocations too.
 	client *http.Client
 	done   chan struct{}
 	wg     sync.WaitGroup
@@ -70,7 +72,7 @@ type asyncDispatcher struct {
 
 func newAsyncDispatcher() *asyncDispatcher {
 	return &asyncDispatcher{
-		client:         http.DefaultClient,
+		client:         &http.Client{Transport: httpclient.NewTransport()},
 		done:           make(chan struct{}),
 		initialBackoff: asyncInitialBackoff,
 		maxBackoff:     asyncMaxBackoff,
