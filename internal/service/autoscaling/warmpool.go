@@ -31,7 +31,7 @@ func (m *MemoryStorage) PutWarmPool(_ context.Context, req *PutWarmPoolRequest) 
 	}
 
 	return m.withGroup(req.AutoScalingGroupName, func(r *groupRecord) error {
-		if err := checkWarmPoolPolicy(&r.Group); err != nil {
+		if err := checkWarmPoolPolicy(r.launching()); err != nil {
 			return err
 		}
 

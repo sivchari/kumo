@@ -19,12 +19,16 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 	"github.com/sivchari/kumo/internal/streams"
 )
 
 const (
+	// snapshotName names the file of the data directory that holds the state.
+	snapshotName = "dynamodb"
+
 	defaultRegion   = "us-east-1"
 	updateActionAdd = "ADD"
 	updateActionDel = "DELETE"
@@ -127,11 +131,14 @@ type MemoryStorage struct {
 	objectStore ObjectStore
 	// jobs tracks the exports and imports still running in the background.
 	jobs sync.WaitGroup
+	// dropped holds the saved items the last load did not keep, until they are
+	// reported.
+	dropped []droppedItem
 }
 
 type tableData struct {
-	Table *Table          `json:"table"`
-	Items map[string]Item `json:"items"`
+	Table *Table  `json:"table"`
+	Items itemMap `json:"items"`
 }
 
 // NewMemoryStorage creates a new in-memory DynamoDB storage.
@@ -157,7 +164,9 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	}
 
 	if s.dataDir != "" {
-		_ = storage.Load(s.dataDir, "dynamodb", s)
+		_ = storage.Load(s.dataDir, snapshotName, s)
+		// Before anything can save over the snapshot.
+		s.reportDroppedItems()
 	}
 
 	go s.ttlReaper()
@@ -175,9 +184,17 @@ func (m *MemoryStorage) ttlReaper() {
 		case <-m.stopTTL:
 			return
 		case <-ticker.C:
-			m.deleteExpiredItems()
+			m.reapExpiredItems()
 		}
 	}
+}
+
+// reapExpiredItems runs one round of the TTL reaper. A round that panics is
+// logged, and the reaper goes on with the next one.
+func (m *MemoryStorage) reapExpiredItems() {
+	defer panics.Recover("dynamodb: TTL reaper panicked")
+
+	m.deleteExpiredItems()
 }
 
 // deleteExpiredItems removes items whose TTL attribute is before the current time.
@@ -268,6 +285,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Imports = make(map[string]*Import)
 	}
 
+	m.rekeyLoadedItems()
 	m.failInterruptedJobs()
 
 	return nil
@@ -279,7 +297,7 @@ func (m *MemoryStorage) saveLocked() {
 		return
 	}
 
-	storage.ScheduleSave(m.dataDir, "dynamodb", m.MarshalJSON)
+	storage.ScheduleSave(m.dataDir, snapshotName, m.MarshalJSON)
 }
 
 // Close stops the TTL reaper and saves the storage state to disk if persistence is enabled.
@@ -292,7 +310,7 @@ func (m *MemoryStorage) Close() error {
 		return nil
 	}
 
-	if err := storage.Save(m.dataDir, "dynamodb", m); err != nil {
+	if err := storage.Save(m.dataDir, snapshotName, m); err != nil {
 		return fmt.Errorf("failed to save: %w", err)
 	}
 
@@ -1164,8 +1182,8 @@ func (m *MemoryStorage) scanCandidateItems(td *tableData, segment, totalSegments
 	var candidates []Item
 
 	for _, item := range td.Items {
-		key := m.serializeKey(td.Table, item)
-		if !scanSegmentMatches(key, segment, totalSegments) {
+		// Only a segmented scan needs the key, to tell the segment of the item.
+		if segment != nil && !scanSegmentMatches(m.serializeKey(td.Table, item), segment, totalSegments) {
 			continue
 		}
 
@@ -1216,40 +1234,14 @@ func scanSegmentMatches(key string, segment, totalSegments *int) bool {
 	return int(h.Sum64()%uint64(*totalSegments)) == *segment
 }
 
-// serializeKey creates a string key from the primary key attributes.
-func (m *MemoryStorage) serializeKey(table *Table, item Item) string {
-	var parts []string
-
-	for _, ks := range table.KeySchema {
-		if val, ok := item[ks.AttributeName]; ok {
-			parts = append(parts, m.serializeAttributeValue(val))
-		}
-	}
-
-	return strings.Join(parts, "|")
-}
-
-// serializeAttributeValue serializes an attribute value to a string.
-//
-//nolint:gocritic // hugeParam: AttributeValue must be passed by value to avoid mutation.
-func (m *MemoryStorage) serializeAttributeValue(av AttributeValue) string {
-	if av.S != nil {
-		return "S:" + *av.S
-	}
-
-	if av.N != nil {
-		return "N:" + *av.N
-	}
-
-	if av.B != nil {
-		return "B:" + string(av.B)
-	}
-
-	return "NULL:" + uuid.New().String()
-}
-
+// validateItemKey validates the table key and index key attributes of an item
+// about to be written.
 func validateItemKey(table *Table, item Item) error {
-	return validateKeyAttributes(table, item, false)
+	if err := validateKeyAttributes(table, item, false); err != nil {
+		return err
+	}
+
+	return validateIndexKeyValues(table, item)
 }
 
 func validateKey(table *Table, key Item) error {
@@ -1275,6 +1267,10 @@ func validateKeyAttributes(table *Table, item Item, keyOnly bool) error {
 
 		if !matchesKeyAttributeType(av, attrTypes[ks.AttributeName]) {
 			return newKeySchemaValidationException()
+		}
+
+		if kind := emptyValueKind(&av); kind != "" {
+			return newValidationException(fmt.Sprintf(msgEmptyKey, kind, ks.AttributeName))
 		}
 	}
 
@@ -1555,7 +1551,16 @@ func (m *MemoryStorage) applyValidatedUpdateExpression(table *Table, item Item, 
 		return nil, err
 	}
 
-	return m.applyUpdateExpression(item, updateExpr, exprNames, exprValues)
+	updated, err := m.applyUpdateExpression(item, updateExpr, exprNames, exprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := validateUpdatedIndexKeys(table, updated, updateExpr, exprNames); err != nil {
+		return nil, err
+	}
+
+	return updated, nil
 }
 
 // validateUpdateExpressionDoesNotTouchKeys rejects an update expression that is
@@ -1881,7 +1886,7 @@ func (m *MemoryStorage) checkUpdateExpressionEvaluates(td *tableData, upd *Trans
 		item = upd.Key
 	}
 
-	_, err := m.applyUpdateExpression(item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
+	_, err := m.applyValidatedUpdateExpression(td.Table, item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
 
 	return err
 }
@@ -2015,6 +2020,8 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Every request is validated before any is applied, because one invalid
+	// request rejects the whole call.
 	for tableName, requests := range requestItems {
 		td, exists := m.Tables[tableName]
 		if !exists {
@@ -2025,26 +2032,15 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 		}
 
 		for _, req := range requests {
-			if countBatchWriteActions(req) != 1 {
-				return nil, newValidationException("WriteRequest must contain exactly one action")
+			if err := validateWriteRequest(td.Table, req); err != nil {
+				return nil, err
 			}
+		}
+	}
 
-			switch {
-			case req.PutRequest != nil:
-				if err := validateItemKey(td.Table, req.PutRequest.Item); err != nil {
-					return nil, err
-				}
-
-				key := m.serializeKey(td.Table, req.PutRequest.Item)
-				td.Items[key] = m.copyItem(req.PutRequest.Item)
-			case req.DeleteRequest != nil:
-				if err := validateKey(td.Table, req.DeleteRequest.Key); err != nil {
-					return nil, err
-				}
-
-				key := m.serializeKey(td.Table, req.DeleteRequest.Key)
-				delete(td.Items, key)
-			}
+	for tableName, requests := range requestItems {
+		for _, req := range requests {
+			m.applyWriteRequest(m.Tables[tableName], req)
 		}
 	}
 
@@ -2052,6 +2048,31 @@ func (m *MemoryStorage) BatchWriteItem(_ context.Context, requestItems map[strin
 
 	// kumo processes all items; never returns UnprocessedItems.
 	return nil, nil //nolint:nilnil // Intentional: nil UnprocessedItems means all items were processed.
+}
+
+// validateWriteRequest checks that a write request has exactly one action with
+// a valid key for the table.
+func validateWriteRequest(table *Table, req WriteRequest) error {
+	if countBatchWriteActions(req) != 1 {
+		return newValidationException("WriteRequest must contain exactly one action")
+	}
+
+	if req.PutRequest != nil {
+		return validateItemKey(table, req.PutRequest.Item)
+	}
+
+	return validateKey(table, req.DeleteRequest.Key)
+}
+
+// applyWriteRequest applies a validated write request. Must be called under lock.
+func (m *MemoryStorage) applyWriteRequest(td *tableData, req WriteRequest) {
+	if req.PutRequest != nil {
+		td.Items[m.serializeKey(td.Table, req.PutRequest.Item)] = m.copyItem(req.PutRequest.Item)
+
+		return
+	}
+
+	delete(td.Items, m.serializeKey(td.Table, req.DeleteRequest.Key))
 }
 
 func countBatchWriteActions(req WriteRequest) int {

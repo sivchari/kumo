@@ -102,7 +102,7 @@ func (m *MemoryStorage) NextStep(_ context.Context, group string) *Step {
 			continue
 		}
 
-		if !m.replaceLocked(r) && !m.scaleLocked(r) && !m.rebalanceLocked(r) && !m.fillWarmPoolLocked(r) {
+		if !m.replaceLocked(r) && !m.scaleLocked(r) && !m.refreshLocked(r) && !m.rebalanceLocked(r) && !m.fillWarmPoolLocked(r) {
 			r.failed = 0
 
 			return nil
@@ -176,18 +176,27 @@ func (m *MemoryStorage) pendingStepLocked(r *groupRecord, inst *instance) *Step 
 // launchSpecLocked says what to launch the instance from, as the group is
 // configured now. It returns nil if the launch configuration is gone.
 func (m *MemoryStorage) launchSpecLocked(r *groupRecord, inst *instance) *LaunchSpec {
-	if template := templateOf(&r.Group); template != nil {
+	group := r.launching()
+	inst.Generation = r.Generation
+
+	// A cancelled refresh no longer launches its desired configuration, so what
+	// launches meanwhile replaces nothing.
+	if refresh := r.activeRefresh(); refresh != nil && refresh.Status == refreshCancelling && refresh.Target != nil {
+		inst.Generation--
+	}
+
+	if template := templateOf(group); template != nil {
 		launch := &TemplateLaunch{LaunchTemplate: *template}
 
-		if r.Group.MixedInstancesPolicy != nil {
+		if group.MixedInstancesPolicy != nil {
 			spot := inst.Spot
 			launch.Spot = &spot
 		}
 
-		return &LaunchSpec{Template: launch, InstanceTypes: overridesOf(&r.Group)}
+		return &LaunchSpec{Template: launch, InstanceTypes: overridesOf(group)}
 	}
 
-	lc, ok := m.LaunchConfigurations[r.Group.LaunchConfigurationName]
+	lc, ok := m.LaunchConfigurations[group.LaunchConfigurationName]
 	if !ok {
 		return nil
 	}

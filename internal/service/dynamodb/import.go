@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -100,17 +101,32 @@ func (m *MemoryStorage) ImportTable(ctx context.Context, req *ImportTableRequest
 
 	m.jobs.Add(1)
 
-	go func() {
-		defer m.jobs.Done()
-
-		outcome := m.runImport(context.WithoutCancel(ctx), job)
-
-		m.finishImport(imp.ARN, &outcome)
-	}()
+	go m.runImportJob(context.WithoutCancel(ctx), imp.ARN, job)
 
 	desc := imp.description()
 
 	return &desc, nil
+}
+
+// runImportJob runs job and records its outcome on the import arn names. A job
+// that panics fails the import and, as for one a restart cuts short, leaves the
+// table ACTIVE.
+func (m *MemoryStorage) runImportJob(ctx context.Context, arn string, job *importJob) {
+	defer m.jobs.Done()
+	defer panics.Recover("dynamodb: recording an import panicked", "importArn", arn)
+
+	var outcome importOutcome
+
+	if err := panics.Run(func() { outcome = m.runImport(ctx, job) }, "dynamodb: import panicked", "importArn", arn); err != nil {
+		outcome = importOutcome{
+			items:          make(map[string]Item),
+			endTime:        time.Now().Truncate(time.Millisecond),
+			failureCode:    failureCodeInternalServerError,
+			failureMessage: err.Error(),
+		}
+	}
+
+	m.finishImport(arn, &outcome)
 }
 
 // newImport makes the IN_PROGRESS record of an import into table.

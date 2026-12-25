@@ -50,6 +50,15 @@ type groupRecord struct {
 	// Cause says why the capacity of the group is changing, for the activities
 	// of that change. It is empty once the group is at its desired capacity.
 	Cause string
+	// IdleFirst makes scaling in take instances that are not serving first,
+	// from when a refresh gives up replacements until the group is at its
+	// desired capacity.
+	IdleFirst bool
+	// Refreshes are the instance refreshes of the group, oldest first.
+	Refreshes []*instanceRefresh
+	// Generation counts the configurations instance refreshes moved the group
+	// through.
+	Generation int
 
 	// failed holds the kinds of launch that failed since the group last had
 	// nothing left to do. They wait until then to be tried again, so that one
@@ -64,6 +73,7 @@ const (
 	launchForCapacity launchKind = 1 << iota
 	launchForRebalance
 	launchForWarmPool
+	launchForRefresh
 )
 
 // instance is an instance of a group or of its warm pool.
@@ -94,6 +104,14 @@ type instance struct {
 	// Rebalance is set on an instance launched to rebalance the zones; no
 	// instance is scaled in before it is in service.
 	Rebalance bool
+	// Generation is that of the configuration the instance was launched from.
+	Generation int
+	// Ahead is set on a replacement launched before the instance it replaces
+	// leaves; until then it does not count toward the desired capacity.
+	Ahead bool
+	// Owed is set on an instance a refresh took out and has yet to launch a
+	// replacement for.
+	Owed bool
 	// Skip is set when the instance leaves without waiting for lifecycle
 	// hooks.
 	Skip bool
@@ -127,6 +145,8 @@ func (i *instance) kind() launchKind {
 		return launchForWarmPool
 	case i.Rebalance:
 		return launchForRebalance
+	case i.Ahead:
+		return launchForRefresh
 	default:
 		return launchForCapacity
 	}

@@ -39,9 +39,22 @@ func selectVictim(r *groupRecord, configs map[string]*LaunchConfiguration, now t
 	candidates := []*instance{}
 
 	for _, inst := range r.Instances {
-		if inst.counted() && !inst.Protected && !inst.busy && inst.ID != "" {
+		if inst.counted() && !inst.Ahead && !inst.Protected && !inst.busy && inst.ID != "" {
 			candidates = append(candidates, inst)
 		}
+	}
+
+	// Around a refresh, one that does not serve goes first: taking it out costs
+	// no capacity.
+	if r.activeRefresh() != nil || r.IdleFirst {
+		if idle := filterInstances(candidates, func(i *instance) bool { return !i.serving() }); len(idle) > 0 {
+			candidates = idle
+		}
+	}
+
+	// Removing one a refresh is replacing anyway saves replacing it.
+	if stale := filterInstances(candidates, r.stale); len(stale) > 0 {
+		candidates = stale
 	}
 
 	candidates = zoneCandidates(r, excessCandidates(r, candidates))
@@ -109,7 +122,7 @@ func best(instances []*instance, rank func(*instance) int64) []*instance {
 func applyTerminationPolicy(policy string, r *groupRecord, candidates []*instance, configs map[string]*LaunchConfiguration, now time.Time) []*instance {
 	switch policy {
 	case terminationDefault:
-		if templateOf(&r.Group) == nil {
+		if templateOf(r.launching()) == nil {
 			candidates = oldestConfiguration(r, candidates, configs)
 		} else {
 			candidates = oldestTemplate(r, lowestPriority(r, candidates), configs)
@@ -119,7 +132,7 @@ func applyTerminationPolicy(policy string, r *groupRecord, candidates []*instanc
 	case terminationAllocationStrategy:
 		return lowestPriority(r, candidates)
 	case terminationOldestLaunchTemplate:
-		if templateOf(&r.Group) == nil {
+		if templateOf(r.launching()) == nil {
 			return candidates
 		}
 
@@ -142,7 +155,7 @@ func applyTerminationPolicy(policy string, r *groupRecord, candidates []*instanc
 // as the oldest.
 func oldestConfiguration(r *groupRecord, candidates []*instance, configs map[string]*LaunchConfiguration) []*instance {
 	outdated := filterInstances(candidates, func(i *instance) bool {
-		return i.LaunchConfigurationName != r.Group.LaunchConfigurationName
+		return i.LaunchConfigurationName != r.launching().LaunchConfigurationName
 	})
 	if len(outdated) == 0 {
 		return candidates
@@ -160,7 +173,7 @@ func oldestConfiguration(r *groupRecord, candidates []*instance, configs map[str
 // lowestPriority prefers the instances whose type comes last in the overrides
 // of a mixed instances policy, or is not among them.
 func lowestPriority(r *groupRecord, candidates []*instance) []*instance {
-	types := overridesOf(&r.Group)
+	types := overridesOf(r.launching())
 
 	return best(candidates, func(i *instance) int64 {
 		if n := slices.Index(types, i.InstanceType); n >= 0 {
@@ -180,7 +193,7 @@ func oldestTemplate(r *groupRecord, candidates []*instance, configs map[string]*
 		return oldestConfiguration(r, without, configs)
 	}
 
-	id := templateOf(&r.Group).LaunchTemplateID
+	id := templateOf(r.launching()).LaunchTemplateID
 
 	other := filterInstances(candidates, func(i *instance) bool { return i.LaunchTemplate.LaunchTemplateID != id })
 	if len(other) > 0 {

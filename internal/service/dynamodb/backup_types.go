@@ -49,7 +49,7 @@ type Backup struct {
 	// Source is the table as it stood when the backup was requested.
 	Source *Table
 	// Items are the items the source table held when the backup was requested.
-	Items map[string]Item
+	Items itemMap
 }
 
 // TableRestore records the backup a table was restored from.

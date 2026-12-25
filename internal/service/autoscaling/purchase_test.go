@@ -5,7 +5,11 @@ import (
 	"testing"
 )
 
-const testTemplateID = "lt-1"
+const (
+	testTemplateID = "lt-1"
+	testImageID    = "ami-1"
+	testType       = "t3.micro"
+)
 
 // templateCompute is a fakeCompute that also launches from a launch template.
 type templateCompute struct {
@@ -13,7 +17,7 @@ type templateCompute struct {
 }
 
 func (templateCompute) Template(context.Context, *LaunchTemplateSpecification) (*Template, error) {
-	return &Template{ID: testTemplateID, Name: testGroup, ImageID: "ami-1", InstanceType: "t3.micro"}, nil
+	return &Template{ID: testTemplateID, Name: testGroup, ImageID: testImageID, InstanceType: testType}, nil
 }
 
 func (c templateCompute) LaunchFromTemplate(ctx context.Context, launch *TemplateLaunch, at Placement, tags map[string]string) (*ComputeInstance, error) {

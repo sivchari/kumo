@@ -3,6 +3,7 @@ package ec2
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -201,9 +202,9 @@ func newUnmatchedRevokeGroup(t *testing.T, setup string, egress bool) (*MemorySt
 	return store, sg.GroupID
 }
 
-// authorizedRuleCount returns the number of rules in the store other than the
-// default egress rules.
-func authorizedRuleCount(t *testing.T, store *MemoryStorage) int {
+// authorizedRuleCount returns the number of rules of the group other than the
+// default egress rule. The default group of its VPC holds rules of its own.
+func authorizedRuleCount(t *testing.T, store *MemoryStorage, groupID string) int {
 	t.Helper()
 
 	all, err := store.DescribeSecurityGroupRules(t.Context())
@@ -211,7 +212,7 @@ func authorizedRuleCount(t *testing.T, store *MemoryStorage) int {
 		t.Fatal(err)
 	}
 
-	return len(withoutDefaultEgress(all))
+	return len(withoutDefaultEgress(slices.DeleteFunc(all, func(r *SecurityGroupRule) bool { return r.GroupID != groupID })))
 }
 
 // TestRevokeSecurityGroupRules_UnmatchedPermission checks the two outcomes AWS
@@ -246,7 +247,7 @@ func TestRevokeSecurityGroupRules_UnmatchedPermission(t *testing.T) {
 
 			res, err := store.RevokeSecurityGroupRulesDetailed(t.Context(), groupID, "", tt.egress, []IPPermission{held, missing}, nil)
 
-			left := authorizedRuleCount(t, store)
+			left := authorizedRuleCount(t, store, groupID)
 
 			if tt.wantErr {
 				var ec2Err *Error

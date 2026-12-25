@@ -121,11 +121,13 @@ func (av *AttributeValue) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
+	canonicalizeNumbers(raw.N, raw.NS)
+
 	av.S = raw.S
 	av.N = raw.N
 	av.B = raw.B
 	av.SS = raw.SS
-	av.NS = raw.NS
+	av.NS = uniqueNumbers(raw.NS)
 	av.BS = raw.BS
 	av.M = raw.M
 	av.L = raw.L
@@ -151,6 +153,18 @@ func validateNumbers(n *string, ns []string) error {
 	}
 
 	return nil
+}
+
+// canonicalizeNumbers rewrites a number attribute's values in place to the
+// spelling DynamoDB returns them in.
+func canonicalizeNumbers(n *string, ns []string) {
+	if n != nil {
+		*n = canonicalNumber(*n)
+	}
+
+	for i := range ns {
+		ns[i] = canonicalNumber(ns[i])
+	}
 }
 
 // KeySchemaElement represents a key schema element.

@@ -102,6 +102,10 @@ func parseDynamoDBJSONItem(line []byte) (Item, error) {
 		return nil, errors.New("the record has no Item")
 	}
 
+	if repeatsNumberInSet(line) {
+		return nil, fmt.Errorf("item refused: %w", &TableError{Code: errCodeValidation, Message: msgRepeatedNumber})
+	}
+
 	return item, nil
 }
 
@@ -223,8 +227,15 @@ func validateImportedItem(table *Table, item Item) error {
 	attrTypes := keyAttributeTypes(table)
 
 	for _, ks := range table.KeySchema {
-		if _, ok := item[ks.AttributeName]; !ok {
+		av, ok := item[ks.AttributeName]
+		if !ok {
 			return fmt.Errorf("one or more parameter values were invalid: Missing the key %s in the item", ks.AttributeName)
+		}
+
+		// A CSV or Ion object can hold such a string. Saving it as JSON would
+		// replace the invalid bytes and so change the item's primary key.
+		if av.S != nil && !utf8.ValidString(*av.S) {
+			return fmt.Errorf("one or more parameter values were invalid: the key %s is not valid UTF-8", ks.AttributeName)
 		}
 	}
 
@@ -234,7 +245,8 @@ func validateImportedItem(table *Table, item Item) error {
 		}
 	}
 
-	return nil
+	// The key and index key values may not be empty either.
+	return validateItemKey(table, item)
 }
 
 // countAttributeValueTypes counts how many type descriptors an attribute

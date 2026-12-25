@@ -95,32 +95,39 @@ func (t *throttle) acquire(ctx context.Context, target string, rate int32, check
 		return nil, waitError(ctx)
 	}
 
+	// The slots are given back unless the caller takes them over, also when
+	// check panics.
+	release := func() { <-own.slots }
+	handedOver := false
+
+	defer func() {
+		if !handedOver {
+			release()
+		}
+	}()
+
 	// An unwanted delivery must not use up a turn of the rate limit.
 	if err := ask(check); err != nil {
-		<-own.slots
-
 		return nil, err
 	}
 
 	// The turn is awaited before taking a shared slot, so that a slow rate
 	// limit holds back no other target.
 	if !t.awaitTurn(ctx, own, rate) || !take(ctx, t.total) {
-		<-own.slots
-
 		return nil, waitError(ctx)
 	}
 
-	release := func() {
+	release = func() {
 		<-t.total
 		<-own.slots
 	}
 
 	// The configuration may have changed during the wait.
 	if err := ask(check); err != nil {
-		release()
-
 		return nil, err
 	}
+
+	handedOver = true
 
 	return release, nil
 }

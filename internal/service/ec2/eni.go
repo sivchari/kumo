@@ -237,10 +237,8 @@ func (m *MemoryStorage) CreateNetworkInterface(_ context.Context, req *CreateNet
 // none gets the VPC default group. The caller must hold the lock.
 func (m *MemoryStorage) networkInterfaceGroupsLocked(subnet *Subnet, groupIDs []string) ([]GroupIdentifier, error) {
 	if len(groupIDs) == 0 {
-		for _, sg := range m.SecurityGroups {
-			if sg.GroupName == "default" && m.vpcScopeLocked(sg.VpcID) == subnet.VpcID {
-				return []GroupIdentifier{{GroupID: sg.GroupID, GroupName: sg.GroupName}}, nil
-			}
+		if sg := m.defaultSecurityGroupLocked(subnet.VpcID); sg != nil {
+			return []GroupIdentifier{{GroupID: sg.GroupID, GroupName: sg.GroupName}}, nil
 		}
 
 		return nil, nil

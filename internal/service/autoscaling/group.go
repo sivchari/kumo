@@ -479,6 +479,10 @@ func checkDesired(g *Group, desired int) error {
 // UpdateGroup changes the settings of a group.
 func (m *MemoryStorage) UpdateGroup(_ context.Context, name string, change *GroupChange) error {
 	return m.withGroup(name, func(r *groupRecord) error {
+		if err := checkNotRefreshing(r, change.Settings); err != nil {
+			return err
+		}
+
 		updated := clone(&r.Group)
 		if err := applySettings(updated, change.Settings, &change.Network); err != nil {
 			return err
@@ -507,6 +511,18 @@ func (m *MemoryStorage) UpdateGroup(_ context.Context, name string, change *Grou
 
 		return nil
 	})
+}
+
+// checkNotRefreshing fails a change of what a group launches from while a
+// refresh with a desired configuration is under way.
+func checkNotRefreshing(r *groupRecord, s *GroupSettings) error {
+	refresh := r.activeRefresh()
+	if refresh == nil || refresh.Target == nil || (s.LaunchConfigurationName == "" && s.LaunchTemplate == nil && s.MixedInstancesPolicy == nil) {
+		return nil
+	}
+
+	return validationError("An active instance refresh with a desired configuration exists. All configuration options derived from " +
+		"the desired configuration are not available for update while the instance refresh is active.")
 }
 
 // SetDesiredCapacity changes the desired capacity of a group.

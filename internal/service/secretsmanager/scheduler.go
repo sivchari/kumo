@@ -1,6 +1,14 @@
 package secretsmanager
 
-import "time"
+import (
+	"time"
+
+	"github.com/sivchari/kumo/internal/panics"
+)
+
+// schedulerPanicDelay is how long the rotation scheduler waits after a round
+// that panicked.
+const schedulerPanicDelay = 10 * time.Second
 
 // timerUntil returns a channel that receives once the wall clock reaches at.
 func timerUntil(at time.Time) <-chan time.Time {
@@ -27,25 +35,51 @@ func (s *Service) Start() {
 // kumo was not running start at once, a single time each.
 func (s *Service) runScheduler() {
 	for {
-		var due <-chan time.Time
+		stopped := false
 
-		s.mu.Lock()
-		busy := s.busyLocked()
-		s.mu.Unlock()
+		err := panics.Run(func() { stopped = s.scheduleRound() }, "secretsmanager: rotation scheduler panicked")
 
-		if at, ok := s.storage.NextRotationTime(busy); ok {
-			due = s.waitUntil(at)
+		if stopped {
+			return
 		}
 
+		if err == nil {
+			continue
+		}
+
+		// The next round would likely panic the same way, so it must not
+		// follow at once.
 		select {
 		case <-s.ctx.Done():
 			return
-		case <-s.storage.Changes():
-		case <-s.finished:
-		case <-due:
-			s.startDueRotations()
+		case <-time.After(schedulerPanicDelay):
 		}
 	}
+}
+
+// scheduleRound waits for the next reason to re-plan and starts the rotations
+// that fell due. It reports whether the scheduler has been stopped.
+func (s *Service) scheduleRound() bool {
+	var due <-chan time.Time
+
+	s.mu.Lock()
+	busy := s.busyLocked()
+	s.mu.Unlock()
+
+	if at, ok := s.storage.NextRotationTime(busy); ok {
+		due = s.waitUntil(at)
+	}
+
+	select {
+	case <-s.ctx.Done():
+		return true
+	case <-s.storage.Changes():
+	case <-s.finished:
+	case <-due:
+		s.startDueRotations()
+	}
+
+	return false
 }
 
 // busyLocked returns the ARNs of the secrets whose rotation is running, while

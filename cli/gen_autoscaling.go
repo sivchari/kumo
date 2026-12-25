@@ -28,6 +28,7 @@ func newAutoScalingCmd() *cobra.Command {
 		newAutoScalingAttachTrafficSourcesCmd(),
 		newAutoScalingBatchDeleteScheduledActionCmd(),
 		newAutoScalingBatchPutScheduledUpdateGroupActionCmd(),
+		newAutoScalingCancelInstanceRefreshCmd(),
 		newAutoScalingCompleteLifecycleActionCmd(),
 		newAutoScalingCreateAutoScalingGroupCmd(),
 		newAutoScalingCreateLaunchConfigurationCmd(),
@@ -45,6 +46,7 @@ func newAutoScalingCmd() *cobra.Command {
 		newAutoScalingDescribeAutoScalingGroupsCmd(),
 		newAutoScalingDescribeAutoScalingInstancesCmd(),
 		newAutoScalingDescribeAutoScalingNotificationTypesCmd(),
+		newAutoScalingDescribeInstanceRefreshesCmd(),
 		newAutoScalingDescribeLaunchConfigurationsCmd(),
 		newAutoScalingDescribeLifecycleHookTypesCmd(),
 		newAutoScalingDescribeLifecycleHooksCmd(),
@@ -75,6 +77,7 @@ func newAutoScalingCmd() *cobra.Command {
 		newAutoScalingSetDesiredCapacityCmd(),
 		newAutoScalingSetInstanceHealthCmd(),
 		newAutoScalingSetInstanceProtectionCmd(),
+		newAutoScalingStartInstanceRefreshCmd(),
 		newAutoScalingSuspendProcessesCmd(),
 		newAutoScalingTerminateInstanceInAutoScalingGroupCmd(),
 		newAutoScalingUpdateAutoScalingGroupCmd(),
@@ -323,6 +326,55 @@ func newAutoScalingBatchPutScheduledUpdateGroupActionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringVar(&scheduledUpdateGroupActions, "scheduled-update-group-actions", "", "Scheduled update group actions (JSON)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newAutoScalingCancelInstanceRefreshCmd() *cobra.Command {
+	var autoScalingGroupName string
+	var waitForTransitioningInstances bool
+
+	cmd := &cobra.Command{
+		Use:   "cancel-instance-refresh",
+		Short: "CancelInstanceRefresh",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &autoscaling.CancelInstanceRefreshInput{}
+
+			if autoScalingGroupName != "" {
+				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
+			}
+
+			if cmd.Flags().Changed("wait-for-transitioning-instances") {
+				input.WaitForTransitioningInstances = aws.Bool(waitForTransitioningInstances)
+			}
+
+			out, err := client.CancelInstanceRefresh(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("cancel-instance-refresh failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
+
+	cmd.Flags().BoolVar(&waitForTransitioningInstances, "wait-for-transitioning-instances", false, "Wait for transitioning instances")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -1523,6 +1575,69 @@ func newAutoScalingDescribeAutoScalingNotificationTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newAutoScalingDescribeInstanceRefreshesCmd() *cobra.Command {
+	var autoScalingGroupName string
+	var instanceRefreshIds []string
+	var maxRecords int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-instance-refreshes",
+		Short: "DescribeInstanceRefreshes",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &autoscaling.DescribeInstanceRefreshesInput{}
+
+			if autoScalingGroupName != "" {
+				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
+			}
+
+			if len(instanceRefreshIds) > 0 {
+				input.InstanceRefreshIds = instanceRefreshIds
+			}
+
+			if maxRecords != 0 {
+				input.MaxRecords = aws.Int32(maxRecords)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeInstanceRefreshes(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-instance-refreshes failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
+
+	cmd.Flags().StringArrayVar(&instanceRefreshIds, "instance-refresh-ids", nil, "Instance refresh ids")
+
+	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -3364,6 +3479,73 @@ func newAutoScalingSetInstanceProtectionCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&protectedFromScaleIn, "protected-from-scale-in", false, "Protected from scale in")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newAutoScalingStartInstanceRefreshCmd() *cobra.Command {
+	var autoScalingGroupName string
+	var desiredConfiguration string
+	var preferences string
+	var strategy string
+
+	cmd := &cobra.Command{
+		Use:   "start-instance-refresh",
+		Short: "StartInstanceRefresh",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &autoscaling.StartInstanceRefreshInput{}
+
+			if autoScalingGroupName != "" {
+				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
+			}
+
+			if desiredConfiguration != "" {
+				if err := json.Unmarshal([]byte(desiredConfiguration), &input.DesiredConfiguration); err != nil {
+					return fmt.Errorf("start-instance-refresh: parse --desired-configuration: %w", err)
+				}
+			}
+
+			if preferences != "" {
+				if err := json.Unmarshal([]byte(preferences), &input.Preferences); err != nil {
+					return fmt.Errorf("start-instance-refresh: parse --preferences: %w", err)
+				}
+			}
+
+			if strategy != "" {
+				input.Strategy = types.RefreshStrategy(strategy)
+			}
+
+			out, err := client.StartInstanceRefresh(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("start-instance-refresh failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
+
+	cmd.Flags().StringVar(&desiredConfiguration, "desired-configuration", "", "Desired configuration (JSON)")
+
+	cmd.Flags().StringVar(&preferences, "preferences", "", "Preferences (JSON)")
+
+	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

@@ -77,24 +77,44 @@ func (m *MemoryStorage) expired(r *groupRecord, inst *instance) bool {
 // scaleLocked takes one instance into or out of service to meet the desired
 // capacity.
 func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
-	current := r.count((*instance).counted)
+	current := r.count(func(i *instance) bool { return i.counted() && !i.Ahead })
 
 	switch desired := r.Group.DesiredCapacity; {
-	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
-		m.scaleOutLocked(r, current, desired)
-
+	// A replacement launched ahead takes the place of an instance that left
+	// before the refresh took it out.
+	case current < desired && countAhead(r):
 		return true
+	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
+		return m.fillCapacityLocked(r, current, desired)
 	case current > desired && !r.suspended(processTerminate):
 		return m.scaleInLocked(r, current, desired)
 	default:
 		// The change a request asked for is done; what comes next has its
 		// own cause.
 		if current == desired {
-			r.Cause = ""
+			r.Cause, r.IdleFirst = "", false
 		}
 
 		return false
 	}
+}
+
+// fillCapacityLocked adds one instance the group is short of, if it may now. A
+// refresh takes instances out first, so the replacements it owes wait while
+// those still leaving fill the margin above the max size. Nothing else does.
+func (m *MemoryStorage) fillCapacityLocked(r *groupRecord, current, desired int) bool {
+	owed := filterInstances(r.Instances, func(i *instance) bool { return i.Owed && i.leaving() })
+	if r.activeRefresh() != nil && desired-current <= len(owed) {
+		if !roomToReplace(r) {
+			return false
+		}
+
+		owed[0].Owed = false
+	}
+
+	m.scaleOutLocked(r, current, desired)
+
+	return true
 }
 
 // scaleOutLocked adds one instance, preferring one of the warm pool.
@@ -102,7 +122,7 @@ func (m *MemoryStorage) scaleOutLocked(r *groupRecord, current, desired int) {
 	cause := m.capacityCauseLocked(r, "an instance was started in response to a difference between desired and actual capacity, increasing the capacity from %d to %d", current, desired)
 
 	for _, inst := range r.Instances {
-		if inst.Warm && !inst.busy && inst.HealthStatus == healthHealthy && (inst.Phase == phaseStopped || inst.Phase == phaseRunning) {
+		if inst.Warm && !inst.busy && inst.HealthStatus == healthHealthy && (inst.Phase == phaseStopped || inst.Phase == phaseRunning) && !r.stale(inst) {
 			inst.Warm = false
 			inst.setPhase(phasePending)
 			m.startActivityLocked(r, inst, describeLaunch+" from the warm pool", cause)
@@ -125,6 +145,7 @@ func (m *MemoryStorage) launchLocked(r *groupRecord, warm bool, zones []string, 
 		Protected:    r.Group.NewInstancesProtectedFromScaleIn,
 		Zones:        zones,
 		Spot:         !warm && nextIsSpot(r),
+		Generation:   r.Generation,
 	}
 
 	if len(zones) > 0 {
@@ -266,6 +287,11 @@ func roomToReplace(r *groupRecord) bool {
 // one of those it has too many of.
 func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
 	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&launchForRebalance != 0 {
+		return false
+	}
+
+	// A refresh replaces instances itself; what is then uneven follows it.
+	if r.activeRefresh() != nil {
 		return false
 	}
 

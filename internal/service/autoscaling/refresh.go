@@ -1,0 +1,360 @@
+package autoscaling
+
+import (
+	"context"
+	"slices"
+	"time"
+)
+
+// Statuses of an instance refresh.
+const (
+	refreshPending    = "Pending"
+	refreshInProgress = "InProgress"
+	refreshSuccessful = "Successful"
+	refreshCancelling = "Cancelling"
+	refreshCancelled  = "Cancelled"
+)
+
+// What an instance refresh does with instances protected from scale in, and
+// with instances in Standby.
+const (
+	choiceRefresh   = "Refresh"
+	choiceIgnore    = "Ignore"
+	choiceWait      = "Wait"
+	choiceTerminate = "Terminate"
+)
+
+const (
+	strategyRolling       = "Rolling"
+	defaultMinHealthy     = 90
+	refreshHistory        = 6 * 7 * 24 * time.Hour
+	defaultRefreshesPage  = 50
+	maxRefreshesPage      = 100
+	codeRefreshInProgress = "InstanceRefreshInProgress"
+	codeNoActiveRefresh   = "ActiveInstanceRefreshNotFound"
+)
+
+// RefreshPreferences are the preferences of an instance refresh. kumo refuses
+// checkpoints, a bake time, alarms, skip matching and auto rollback.
+type RefreshPreferences struct {
+	MinHealthyPercentage      *int   `xml:"MinHealthyPercentage,omitempty"`
+	MaxHealthyPercentage      *int   `xml:"MaxHealthyPercentage,omitempty"`
+	InstanceWarmup            *int   `xml:"InstanceWarmup,omitempty"`
+	SkipMatching              *bool  `xml:"SkipMatching,omitempty"`
+	AutoRollback              *bool  `xml:"AutoRollback,omitempty"`
+	ScaleInProtectedInstances string `xml:"ScaleInProtectedInstances,omitempty"`
+	StandbyInstances          string `xml:"StandbyInstances,omitempty"`
+	// Checkpoints are only read, to refuse them: a list tagged for XML would
+	// put an empty element in every response.
+	CheckpointPercentages []int     `xml:"-"`
+	CheckpointDelay       *int      `xml:"CheckpointDelay,omitempty"`
+	BakeTime              *int      `xml:"BakeTime,omitempty"`
+	AlarmSpecification    *presence `xml:"AlarmSpecification,omitempty"`
+}
+
+// DesiredConfiguration is what an instance refresh moves a group to.
+type DesiredConfiguration struct {
+	LaunchTemplate       *LaunchTemplateSpecification `xml:"LaunchTemplate,omitempty"`
+	MixedInstancesPolicy *MixedInstancesPolicy        `xml:"MixedInstancesPolicy,omitempty"`
+}
+
+// InstanceRefresh is what DescribeInstanceRefreshes reports of a refresh.
+type InstanceRefresh struct {
+	InstanceRefreshID    string                `xml:"InstanceRefreshId"`
+	AutoScalingGroupName string                `xml:"AutoScalingGroupName"`
+	Status               string                `xml:"Status"`
+	StatusReason         string                `xml:"StatusReason,omitempty"`
+	StartTime            time.Time             `xml:"StartTime"`
+	EndTime              *time.Time            `xml:"EndTime,omitempty"`
+	PercentageComplete   int                   `xml:"PercentageComplete"`
+	InstancesToUpdate    int                   `xml:"InstancesToUpdate"`
+	Preferences          *RefreshPreferences   `xml:"Preferences,omitempty"`
+	DesiredConfiguration *DesiredConfiguration `xml:"DesiredConfiguration,omitempty"`
+	Strategy             string                `xml:"Strategy"`
+}
+
+// instanceRefresh is what kumo holds about an instance refresh.
+type instanceRefresh struct {
+	// InstanceRefresh is what is reported; its progress is set once it ends.
+	InstanceRefresh
+
+	// Target is the launch source the refresh moves the group to, or nil
+	// without a desired configuration.
+	Target *DesiredConfiguration
+	// Generation is that of the configuration the refresh launches.
+	Generation int
+	// Total is how many instances were to be replaced at the start.
+	Total int
+	// Desired is the desired capacity of the group at the start.
+	Desired int
+}
+
+// forgotten reports whether the refresh ended and is too old to be listed.
+func (f *instanceRefresh) forgotten(now time.Time) bool {
+	return !f.active() && now.Sub(f.StartTime) > refreshHistory
+}
+
+// active reports whether the refresh has not ended.
+func (f *instanceRefresh) active() bool {
+	return f.EndTime == nil
+}
+
+// activeRefresh returns the refresh of the group that has not ended, or nil.
+func (r *groupRecord) activeRefresh() *instanceRefresh {
+	if n := len(r.Refreshes); n > 0 && r.Refreshes[n-1].active() {
+		return r.Refreshes[n-1]
+	}
+
+	return nil
+}
+
+// launching returns the configuration instances launch from now: that of the
+// group, or the desired one of a refresh under way.
+func (r *groupRecord) launching() *Group {
+	refresh := r.activeRefresh()
+	if refresh == nil || refresh.Target == nil || (refresh.Status != refreshPending && refresh.Status != refreshInProgress) {
+		return &r.Group
+	}
+
+	group := r.Group
+	useTarget(&group, refresh.Target)
+
+	return &group
+}
+
+// useTarget makes g launch from the target of a refresh.
+func useTarget(g *Group, target *DesiredConfiguration) {
+	g.LaunchConfigurationName = ""
+	g.LaunchTemplate, g.MixedInstancesPolicy = target.LaunchTemplate, target.MixedInstancesPolicy
+}
+
+// checkRefreshPreferences fails preferences that are out of range or ask for
+// what kumo does not do.
+func checkRefreshPreferences(p *RefreshPreferences) error {
+	if err := checkUnsupportedPreferences(p); err != nil {
+		return err
+	}
+
+	switch {
+	case p.InstanceWarmup != nil && *p.InstanceWarmup < 0:
+		return validationError("InstanceWarmup must not be negative")
+	case p.ScaleInProtectedInstances != "" && !slices.Contains([]string{choiceRefresh, choiceIgnore, choiceWait}, p.ScaleInProtectedInstances):
+		return validationError("Invalid ScaleInProtectedInstances: %s", p.ScaleInProtectedInstances)
+	// kumo has no Standby state, so the choice has nothing to act on.
+	case p.StandbyInstances != "" && !slices.Contains([]string{choiceTerminate, choiceIgnore, choiceWait}, p.StandbyInstances):
+		return validationError("Invalid StandbyInstances: %s", p.StandbyInstances)
+	default:
+		return checkHealthyPercentages(p.MinHealthyPercentage, p.MaxHealthyPercentage)
+	}
+}
+
+// checkUnsupportedPreferences fails the preferences kumo would otherwise have
+// to ignore.
+func checkUnsupportedPreferences(p *RefreshPreferences) error {
+	switch {
+	case len(p.CheckpointPercentages) > 0 || p.CheckpointDelay != nil:
+		return validationError("Checkpoints are not supported by kumo")
+	case p.BakeTime != nil && *p.BakeTime != 0:
+		return validationError("BakeTime is not supported by kumo")
+	case p.AlarmSpecification != nil:
+		return validationError("AlarmSpecification is not supported by kumo")
+	case p.SkipMatching != nil && *p.SkipMatching:
+		return validationError("SkipMatching is not supported by kumo, set it to false")
+	case p.AutoRollback != nil && *p.AutoRollback:
+		return validationError("AutoRollback is not supported by kumo, set it to false")
+	default:
+		return nil
+	}
+}
+
+func checkHealthyPercentages(low, high *int) error {
+	switch {
+	case low != nil && (*low < 0 || *low > maxMinHealthy):
+		return validationError("MinHealthyPercentage must be 0 to %d", maxMinHealthy)
+	case high == nil:
+		return nil
+	case low == nil:
+		return validationError("MaxHealthyPercentage requires MinHealthyPercentage")
+	case *high < minMaxHealthy || *high > maxMaxHealthy || *high-*low > maxHealthySpread:
+		return validationError("MaxHealthyPercentage must be %d to %d, at most %d above MinHealthyPercentage", minMaxHealthy, maxMaxHealthy, maxHealthySpread)
+	default:
+		return nil
+	}
+}
+
+// withDefaults fills the preferences the request left out from the group.
+// MaxHealthyPercentage stays out without a maintenance policy, as leaving it out
+// changes the order of the replacements.
+func withDefaults(request *RefreshPreferences, g *Group) *RefreshPreferences {
+	p := RefreshPreferences{}
+	if request != nil {
+		p = *request
+	}
+
+	if policy := g.InstanceMaintenancePolicy; policy != nil {
+		assignNil(&p.MinHealthyPercentage, *policy.MinHealthyPercentage)
+		assignNil(&p.MaxHealthyPercentage, *policy.MaxHealthyPercentage)
+	}
+
+	assignNil(&p.MinHealthyPercentage, defaultMinHealthy)
+	assignNil(&p.SkipMatching, false)
+	assignNil(&p.AutoRollback, false)
+
+	warmup := g.HealthCheckGracePeriod
+	if g.DefaultInstanceWarmup != nil {
+		warmup = *g.DefaultInstanceWarmup
+	}
+
+	assignNil(&p.InstanceWarmup, warmup)
+
+	if p.ScaleInProtectedInstances == "" {
+		p.ScaleInProtectedInstances = choiceWait
+	}
+
+	if p.StandbyInstances == "" {
+		p.StandbyInstances = choiceWait
+	}
+
+	return &p
+}
+
+// assignNil stores value in dst when the request left it out.
+func assignNil[T any](dst **T, value T) {
+	if *dst == nil {
+		*dst = &value
+	}
+}
+
+// StartInstanceRefresh starts replacing the instances of a group and returns
+// the ID of the refresh.
+func (m *MemoryStorage) StartInstanceRefresh(_ context.Context, req *StartInstanceRefreshRequest) (string, error) {
+	var id string
+
+	err := m.withGroup(req.AutoScalingGroupName, func(r *groupRecord) error {
+		if r.activeRefresh() != nil {
+			return newError(codeRefreshInProgress, "An Instance Refresh is already in progress and blocks the execution of this Instance Refresh.")
+		}
+
+		refresh, err := m.newRefreshLocked(r, req)
+		if err != nil {
+			return err
+		}
+
+		r.Generation++
+		refresh.Generation = r.Generation
+		refresh.Total = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
+		refresh.Desired = r.Group.DesiredCapacity
+
+		r.Refreshes = slices.DeleteFunc(r.Refreshes, func(old *instanceRefresh) bool { return old.forgotten(m.now()) })
+		r.Refreshes = append(r.Refreshes, refresh)
+		id = refresh.InstanceRefreshID
+
+		return nil
+	})
+
+	return id, err
+}
+
+// newRefreshLocked checks a request against the group and records it.
+func (m *MemoryStorage) newRefreshLocked(r *groupRecord, req *StartInstanceRefreshRequest) (*instanceRefresh, error) {
+	if req.Strategy != "" && req.Strategy != strategyRolling {
+		return nil, validationError("Strategy %s is not supported by kumo, use %s", req.Strategy, strategyRolling)
+	}
+
+	if p := req.Preferences; p != nil {
+		if err := checkRefreshPreferences(p); err != nil {
+			return nil, err
+		}
+	}
+
+	// The percentages of the request and of the maintenance policy of the group
+	// have to agree.
+	preferences := withDefaults(req.Preferences, &r.Group)
+	if err := checkHealthyPercentages(preferences.MinHealthyPercentage, preferences.MaxHealthyPercentage); err != nil {
+		return nil, err
+	}
+
+	refresh := &instanceRefresh{InstanceRefresh: InstanceRefresh{
+		InstanceRefreshID:    newID(),
+		AutoScalingGroupName: r.Group.AutoScalingGroupName,
+		Status:               refreshPending,
+		StartTime:            m.now(),
+		Preferences:          preferences,
+		DesiredConfiguration: req.DesiredConfiguration,
+		Strategy:             strategyRolling,
+	}}
+
+	d := req.DesiredConfiguration
+	if d == nil {
+		return refresh, nil
+	}
+
+	target := r.Group
+	if err := applyLaunchSource(&target, &GroupSettings{LaunchTemplate: d.LaunchTemplate, MixedInstancesPolicy: d.MixedInstancesPolicy}); err != nil {
+		return nil, err
+	}
+
+	if r.WarmPool != nil && !r.WarmPoolDeleting {
+		if err := checkWarmPoolPolicy(&target); err != nil {
+			return nil, err
+		}
+	}
+
+	refresh.Target = &DesiredConfiguration{LaunchTemplate: target.LaunchTemplate, MixedInstancesPolicy: target.MixedInstancesPolicy}
+
+	return refresh, nil
+}
+
+// CancelInstanceRefresh stops the refresh under way and returns its ID. With
+// wait it is Cancelled once the launches and terminations in flight are done.
+func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, wait bool) (string, error) {
+	var id string
+
+	err := m.withGroup(group, func(r *groupRecord) error {
+		refresh := r.activeRefresh()
+		if refresh == nil {
+			return newError(codeNoActiveRefresh, "No in progress or pending Instance Refresh found for Auto Scaling group %s", group)
+		}
+
+		id = refresh.InstanceRefreshID
+		refresh.Status = refreshCancelling
+
+		m.releaseAheadLocked(r, refresh, 0)
+
+		if !wait {
+			m.finishRefreshLocked(r, refresh, refreshCancelled)
+		}
+
+		return nil
+	})
+
+	return id, err
+}
+
+// InstanceRefreshes returns the refreshes of a group, the newest first.
+func (m *MemoryStorage) InstanceRefreshes(_ context.Context, group string) ([]*InstanceRefresh, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	r, ok := m.GroupRecords[group]
+	if !ok {
+		return nil, groupNotFound(group)
+	}
+
+	out := make([]*InstanceRefresh, 0, len(r.Refreshes))
+
+	for _, refresh := range slices.Backward(r.Refreshes) {
+		if refresh.forgotten(m.now()) {
+			continue
+		}
+
+		view := clone(refresh.InstanceRefresh)
+		if refresh.active() {
+			view.PercentageComplete, view.InstancesToUpdate = m.progressLocked(r, refresh)
+		}
+
+		out = append(out, &view)
+	}
+
+	return out, nil
+}
