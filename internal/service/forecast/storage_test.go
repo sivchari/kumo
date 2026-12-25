@@ -1,0 +1,85 @@
+package forecast
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func TestMemoryStorage_ReopensItsSnapshot(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	first := NewMemoryStorage(WithDataDir(dataDir))
+
+	arn, err := first.CreateDataset(t.Context(), &CreateDatasetInput{
+		DatasetName: "kept",
+		DatasetType: "TARGET_TIME_SERIES",
+		Domain:      "RETAIL",
+	})
+	if err != nil {
+		t.Fatalf("CreateDataset: %v", err)
+	}
+
+	created, err := first.DescribeDataset(t.Context(), arn)
+	if err != nil {
+		t.Fatalf("DescribeDataset: %v", err)
+	}
+
+	if err := first.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	loaded, err := NewMemoryStorage(WithDataDir(dataDir)).DescribeDataset(t.Context(), arn)
+	if err != nil {
+		t.Fatalf("DescribeDataset after reopening: %v", err)
+	}
+
+	want, got := mustMarshal(t, created), mustMarshal(t, loaded)
+	if got != want {
+		t.Errorf("dataset = %s, want %s", got, want)
+	}
+}
+
+func TestAWSTimestamp_UnmarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		data string
+		want time.Time
+	}{
+		"whole seconds": {data: `1767323045`, want: time.Unix(1767323045, 0)},
+		"a fraction":    {data: `1767323045.5`, want: time.Unix(1767323045, 500000000)},
+		"the zero time": {data: `null`, want: time.Time{}},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got AWSTimestamp
+			if err := json.Unmarshal([]byte(tt.data), &got); err != nil {
+				t.Fatalf("Unmarshal: %v", err)
+			}
+
+			if !got.Equal(tt.want) {
+				t.Errorf("time = %v, want %v", got.Time, tt.want)
+			}
+
+			if again := mustMarshal(t, got); again != tt.data {
+				t.Errorf("marshalled again = %s, want %s", again, tt.data)
+			}
+		})
+	}
+}
+
+func mustMarshal(t *testing.T, v any) string {
+	t.Helper()
+
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+
+	return string(data)
+}
