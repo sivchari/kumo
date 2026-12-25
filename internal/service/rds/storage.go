@@ -309,8 +309,7 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, s
 		}
 	}
 
-	final := newFinalSnapshot(opts)
-	final.skip = skipFinalSnapshot
+	final := newDeleteFinalSnapshot(skipFinalSnapshot, opts)
 
 	if err := final.checkForInstance(instance); err != nil {
 		return nil, err
@@ -613,8 +612,7 @@ func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, sk
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	final := newFinalSnapshot(opts)
-	final.skip = skipFinalSnapshot
+	final := newDeleteFinalSnapshot(skipFinalSnapshot, opts)
 
 	cluster, err := m.deletableClusterLocked(identifier, final)
 	if err != nil {

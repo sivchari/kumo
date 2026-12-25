@@ -187,7 +187,9 @@ func (s *Service) DescribeDBClusterSnapshots(w http.ResponseWriter, r *http.Requ
 	}
 
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot DBClusterSnapshot) bool {
-		return !matchesParam(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
+		// kumo gives DB clusters no resource ID, so none matches one.
+		return !matchesParam(req.DbClusterResourceID, "") ||
+			!matchesParam(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(clusterSnapshotFilterTarget(&snapshot))
 	})

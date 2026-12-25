@@ -486,6 +486,7 @@ type DescribeDBSnapshotsInput struct {
 type DescribeDBClusterSnapshotsInput struct {
 	DBClusterSnapshotIdentifier string `json:"DBClusterSnapshotIdentifier,omitempty"`
 	DBClusterIdentifier         string `json:"DBClusterIdentifier,omitempty"`
+	DbClusterResourceID         string `json:"DbClusterResourceId,omitempty"`
 	SnapshotType                string `json:"SnapshotType,omitempty"`
 	MaxRecords                  *int32 `json:"MaxRecords,omitempty"`
 	Marker                      string `json:"Marker,omitempty"`
