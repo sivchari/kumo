@@ -206,6 +206,21 @@ func TestEC2_NetworkAcl_Default(t *testing.T) {
 	}
 }
 
+// DeleteVpc takes the default network ACL with it.
+func TestEC2_DeleteVpc_DefaultNetworkAcl(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.160.0.0/16")
+	aclID := aws.ToString(defaultNetworkAcl(t, client, vpcID).NetworkAclId)
+
+	if _, err := client.DeleteVpc(ctx, &ec2.DeleteVpcInput{VpcId: aws.String(vpcID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := client.DescribeNetworkAcls(ctx, &ec2.DescribeNetworkAclsInput{NetworkAclIds: []string{aclID}})
+	codeOnlyGolden(t).Assert(t.Name(), asEC2APIError(t, err))
+}
+
 func TestEC2_NetworkAcl_CreateDelete(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
@@ -268,7 +283,7 @@ func TestEC2_NetworkAclEntry(t *testing.T) {
 	ctx := t.Context()
 	aclID := createNetworkAcl(t, client, newTestVpc(t, client, "10.152.0.0/16"))
 
-	// The CLI sends a protocol by name, and AWS stores ranges without host bits.
+	// kumo's CLI sends a protocol by name, and AWS stores ranges without host bits.
 	udp := aclEntry(aclID, 110, false, "udp", "10.0.0.18/24")
 	udp.PortRange = &types.PortRange{From: aws.Int32(53), To: aws.Int32(54)}
 
