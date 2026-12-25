@@ -373,6 +373,34 @@ func TestCloudFrontFunctions_TestFunction(t *testing.T) {
 	assertCloudFrontAPIError(t, err, "InvalidArgument", http.StatusBadRequest)
 }
 
+func TestCloudFrontFunctions_CodeSizeLimit(t *testing.T) {
+	t.Parallel()
+
+	const maxCodeBytes = 10 * 1024
+
+	client := newCloudFrontClient(t)
+	ctx := t.Context()
+	name := "kumo-size-fn"
+
+	largest := minimalFunctionSource + "//" + strings.Repeat("x", maxCodeBytes-len(minimalFunctionSource)-len("//"))
+	created := createFunction(t, client, name, largest)
+
+	_, err := client.CreateFunction(ctx, &cloudfront.CreateFunctionInput{
+		Name:           aws.String(name + "-too-large"),
+		FunctionCode:   functionCode(largest + "x"),
+		FunctionConfig: functionConfig(),
+	})
+	assertCloudFrontAPIError(t, err, "FunctionSizeLimitExceeded", http.StatusRequestEntityTooLarge)
+
+	_, err = client.UpdateFunction(ctx, &cloudfront.UpdateFunctionInput{
+		Name:           aws.String(name),
+		IfMatch:        created.ETag,
+		FunctionCode:   functionCode(largest + "x"),
+		FunctionConfig: functionConfig(),
+	})
+	assertCloudFrontAPIError(t, err, "FunctionSizeLimitExceeded", http.StatusRequestEntityTooLarge)
+}
+
 // publishFunction creates and publishes a function and returns its ARN.
 func publishFunction(t *testing.T, client *cloudfront.Client, name string) *string {
 	t.Helper()

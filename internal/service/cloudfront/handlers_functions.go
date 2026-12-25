@@ -15,14 +15,15 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// maxFunctionCodeBytes is the largest FunctionCode the CloudFront API
-// accepts (FunctionBlob is at most 40960 bytes); larger code is rejected
-// with FunctionSizeLimitExceeded. maxFunctionEventObjectBytes is the same
-// limit on TestFunction's EventObject (FunctionEventObject), rejected with
+// maxFunctionCodeBytes is CloudFront's quota for the size of a function,
+// 10 KB, which cannot be raised; larger code is rejected with
+// FunctionSizeLimitExceeded. The API model alone would allow a FunctionBlob
+// of 40960 bytes. maxFunctionEventObjectBytes is the API model's limit on
+// TestFunction's EventObject (FunctionEventObject), rejected with
 // InvalidArgument. maxRequestBodyBytes caps the raw HTTP body before XML
 // decode, defending against multi-GB streams.
 const (
-	maxFunctionCodeBytes        = 40960
+	maxFunctionCodeBytes        = 10 * 1024
 	maxFunctionEventObjectBytes = 40960
 	maxRequestBodyBytes         = 1 * 1024 * 1024
 )
