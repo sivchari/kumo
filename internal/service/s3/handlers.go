@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -454,13 +455,19 @@ func (s *Service) handleObjectPost(w http.ResponseWriter, r *http.Request) {
 
 // ListBuckets handles GET / - list all buckets.
 func (s *Service) ListBuckets(w http.ResponseWriter, r *http.Request) {
-	buckets, err := s.storage.ListBuckets(r.Context())
+	req, ok := readBucketPageRequest(w, r)
+	if !ok {
+		return
+	}
+
+	all, err := s.storage.ListBuckets(r.Context())
 	if err != nil {
 		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
 
 		return
 	}
 
+	buckets, continuationToken := req.page(all)
 	bucketInfos := make([]BucketInfo, len(buckets))
 
 	for i, b := range buckets {
@@ -479,6 +486,8 @@ func (s *Service) ListBuckets(w http.ResponseWriter, r *http.Request) {
 		Owner: Owner{
 			ID: ownerID,
 		},
+		ContinuationToken: continuationToken,
+		Prefix:            req.prefix,
 	}
 
 	writeXMLResponse(w, result)
@@ -650,17 +659,13 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 	delimiter := q.Get("delimiter")
 	startAfter := q.Get("start-after")
 	continuationToken := q.Get("continuation-token")
-	maxKeys := 1000
 
-	if maxKeysStr := q.Get("max-keys"); maxKeysStr != "" {
-		if mk, err := strconv.Atoi(maxKeysStr); err == nil && mk > 0 {
-			maxKeys = mk
-		}
+	maxKeys, ok := countParam(w, r, "max-keys", maxKeysPerPage)
+	if !ok {
+		return
 	}
 
-	const fetchAll = 1 << 30 // sentinel: fetch everything, paginate in the handler
-
-	objects, commonPrefixes, err := s.storage.ListObjects(r.Context(), bucket, prefix, delimiter, fetchAll)
+	objects, commonPrefixes, err := s.storage.ListObjects(r.Context(), bucket, prefix, delimiter, fetchAllEntries)
 	if err != nil {
 		var bucketErr *BucketError
 		if errors.As(err, &bucketErr) {
@@ -682,7 +687,7 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 		startKey = continuationToken
 	}
 
-	objects, commonPrefixes, truncated, lastEntry := paginateListing(objects, commonPrefixes, startKey, maxKeys)
+	objects, commonPrefixes, truncated, lastEntry := paginateListing(objects, commonPrefixes, startKey, min(maxKeys, maxKeysPerPage))
 
 	contents := make([]ObjectInfo, len(objects))
 	for i := range objects {
@@ -736,16 +741,21 @@ func (s *Service) ListObjectsV1(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	params := parseListObjectsV1Params(q)
 
-	const fetchAll = 1 << 30 // sentinel: "give us everything, we paginate in the handler"
+	maxKeys, ok := countParam(w, r, "max-keys", maxKeysPerPage)
+	if !ok {
+		return
+	}
 
-	objects, commonPrefixes, err := s.storage.ListObjects(r.Context(), bucket, params.prefix, params.delimiter, fetchAll)
+	params.maxKeys = maxKeys
+
+	objects, commonPrefixes, err := s.storage.ListObjects(r.Context(), bucket, params.prefix, params.delimiter, fetchAllEntries)
 	if err != nil {
 		writeListObjectsV1Error(w, r, err)
 
 		return
 	}
 
-	objects, commonPrefixes, truncated, lastEntry := paginateListing(objects, commonPrefixes, params.marker, params.maxKeys)
+	objects, commonPrefixes, truncated, lastEntry := paginateListing(objects, commonPrefixes, params.marker, min(maxKeys, maxKeysPerPage))
 
 	writeXMLResponse(w, buildListBucketResultV1(bucket, params, objects, commonPrefixes, truncated, lastEntry))
 }
@@ -759,19 +769,10 @@ type listObjectsV1Params struct {
 }
 
 func parseListObjectsV1Params(q map[string][]string) listObjectsV1Params {
-	maxKeys := 1000
-
-	if mks := firstQueryValue(q, "max-keys"); mks != "" {
-		if mk, err := strconv.Atoi(mks); err == nil && mk > 0 {
-			maxKeys = mk
-		}
-	}
-
 	return listObjectsV1Params{
 		prefix:    firstQueryValue(q, "prefix"),
 		delimiter: firstQueryValue(q, "delimiter"),
 		marker:    firstQueryValue(q, "marker"),
-		maxKeys:   maxKeys,
 	}
 }
 
@@ -862,7 +863,8 @@ func paginateListing(objects []Object, prefixes []string, marker string, maxKeys
 		pi++
 	}
 
-	truncated := oi < len(objects) || pi < len(prefixes)
+	// A page of no entries has nothing to continue from.
+	truncated := maxKeys > 0 && (oi < len(objects) || pi < len(prefixes))
 
 	return pageObjects, pagePrefixes, truncated, last
 }
@@ -1683,45 +1685,77 @@ func (s *Service) ListObjectVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefix := r.URL.Query().Get("prefix")
-	delimiter := r.URL.Query().Get("delimiter")
-	maxKeys := parseMaxKeys(r.URL.Query().Get("max-keys"))
+	query := r.URL.Query()
+	prefix, delimiter := query.Get("prefix"), query.Get("delimiter")
+	keyMarker, versionIDMarker := query.Get("key-marker"), query.Get("version-id-marker")
 
-	objects, commonPrefixes, err := s.storage.ListObjectVersions(r.Context(), bucket, prefix, delimiter, maxKeys)
+	maxKeys, ok := countParam(w, r, "max-keys", maxKeysPerPage)
+	if !ok {
+		return
+	}
+
+	if keyMarker == "" && versionIDMarker != "" {
+		writeS3Error(w, r, errCodeInvalidArgument, msgVersionMarkerWithoutKey, http.StatusBadRequest)
+
+		return
+	}
+
+	objects, commonPrefixes, err := s.storage.ListObjectVersions(r.Context(), bucket, prefix, delimiter, fetchAllEntries)
 	if err != nil {
 		handleListVersionsError(w, r, err)
 
 		return
 	}
 
-	versions, deleteMarkers := separateVersionsAndDeleteMarkers(objects)
-	prefixes := toCommonPrefixes(commonPrefixes)
-
-	result := ListVersionsResult{
-		Xmlns:          s3Namespace,
-		Name:           bucket,
-		Prefix:         prefix,
-		MaxKeys:        maxKeys,
-		IsTruncated:    false,
-		Versions:       versions,
-		DeleteMarkers:  deleteMarkers,
-		CommonPrefixes: prefixes,
-	}
+	result := versionPage(objects, commonPrefixes, keyMarker, versionIDMarker, min(maxKeys, maxKeysPerPage))
+	result.Xmlns = s3Namespace
+	result.Name = bucket
+	result.Prefix = prefix
+	result.MaxKeys = maxKeys
 
 	writeXMLResponse(w, result)
 }
 
-// parseMaxKeys parses max-keys query parameter with default of 1000.
-func parseMaxKeys(maxKeysStr string) int {
-	if maxKeysStr == "" {
-		return 1000
+// versionPage returns the page of up to size entries that follows the markers,
+// of every version and common prefix there is to list.
+func versionPage(all []Object, prefixes []string, keyMarker, versionIDMarker string, size int) ListVersionsResult {
+	rest, continued := versionsAfter(all, keyMarker, versionIDMarker)
+	prefixes = slices.DeleteFunc(prefixes, func(p string) bool { return p <= keyMarker })
+
+	page, pagePrefixes, truncated, last := paginateListing(rest, prefixes, "", size)
+	versions, deleteMarkers := separateVersionsAndDeleteMarkers(page)
+
+	// The first entry of a key on a page is its latest only if none came before.
+	if continued {
+		for i := range versions {
+			versions[i].IsLatest = versions[i].IsLatest && versions[i].Key != keyMarker
+		}
+
+		for i := range deleteMarkers {
+			deleteMarkers[i].IsLatest = deleteMarkers[i].IsLatest && deleteMarkers[i].Key != keyMarker
+		}
 	}
 
-	if mk, err := strconv.Atoi(maxKeysStr); err == nil && mk > 0 {
-		return mk
+	result := ListVersionsResult{
+		KeyMarker:       keyMarker,
+		VersionIDMarker: versionIDMarker,
+		IsTruncated:     truncated,
+		Versions:        versions,
+		DeleteMarkers:   deleteMarkers,
+		CommonPrefixes:  toCommonPrefixes(pagePrefixes),
 	}
 
-	return 1000
+	if !truncated {
+		return result
+	}
+
+	result.NextKeyMarker = last
+
+	if n := len(page); n > 0 && page[n-1].Key == last {
+		result.NextVersionIDMarker = page[n-1].VersionID
+	}
+
+	return result
 }
 
 // handleListVersionsError handles errors from ListObjectVersions.
@@ -2505,16 +2539,17 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefix := r.URL.Query().Get("prefix")
-	maxUploads := 1000
+	query := r.URL.Query()
+	keyMarker, uploadIDMarker := query.Get("key-marker"), query.Get("upload-id-marker")
 
-	if maxUploadsStr := r.URL.Query().Get("max-uploads"); maxUploadsStr != "" {
-		if mu, err := strconv.Atoi(maxUploadsStr); err == nil && mu > 0 {
-			maxUploads = mu
-		}
+	maxUploads, ok := countParam(w, r, "max-uploads", maxUploadsPerPage)
+	if !ok {
+		return
 	}
 
-	uploads, err := s.storage.ListMultipartUploads(r.Context(), bucket, prefix, maxUploads)
+	maxUploads = min(maxUploads, maxUploadsPerPage)
+
+	all, err := s.storage.ListMultipartUploads(r.Context(), bucket, query.Get("prefix"), fetchAllEntries)
 	if err != nil {
 		var bucketErr *BucketError
 		if errors.As(err, &bucketErr) {
@@ -2528,6 +2563,8 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	uploads, truncated := firstPage(uploadsAfter(all, keyMarker, uploadIDMarker), maxUploads)
+
 	uploadInfos := make([]UploadInfo, len(uploads))
 	for i, u := range uploads {
 		uploadInfos[i] = UploadInfo{
@@ -2538,11 +2575,18 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result := ListMultipartUploadsResult{
-		Xmlns:       s3Namespace,
-		Bucket:      bucket,
-		MaxUploads:  maxUploads,
-		IsTruncated: false,
-		Uploads:     uploadInfos,
+		Xmlns:          s3Namespace,
+		Bucket:         bucket,
+		KeyMarker:      keyMarker,
+		UploadIDMarker: uploadIDMarker,
+		MaxUploads:     maxUploads,
+		IsTruncated:    truncated,
+		Uploads:        uploadInfos,
+	}
+
+	if truncated {
+		last := uploads[len(uploads)-1]
+		result.NextKeyMarker, result.NextUploadIDMarker = last.Key, last.UploadID
 	}
 
 	writeXMLResponse(w, result)
@@ -2572,39 +2616,34 @@ func (s *Service) ListParts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	maxParts := 1000
-
-	if maxPartsStr := r.URL.Query().Get("max-parts"); maxPartsStr != "" {
-		if mp, err := strconv.Atoi(maxPartsStr); err == nil && mp > 0 {
-			maxParts = mp
-		}
+	maxParts, marker, ok := readPartsPageParams(w, r)
+	if !ok {
+		return
 	}
 
-	parts, err := s.storage.ListParts(r.Context(), bucket, key, uploadID, maxParts)
+	all, err := s.storage.ListParts(r.Context(), bucket, key, uploadID, fetchAllEntries)
 	if err != nil {
 		handleMultipartError(w, r, err)
 
 		return
 	}
 
-	partInfos := make([]PartInfo, len(parts))
-	for i, p := range parts {
-		partInfos[i] = PartInfo{
-			PartNumber:   p.PartNumber,
-			LastModified: p.LastModified.Format(timeFormatISO),
-			ETag:         p.ETag,
-			Size:         p.Size,
-		}
-	}
+	after := sort.Search(len(all), func(i int) bool { return all[i].PartNumber > marker })
+	parts, truncated := firstPage(all[after:], maxParts)
 
 	result := ListPartsResult{
-		Xmlns:       s3Namespace,
-		Bucket:      bucket,
-		Key:         key,
-		UploadID:    uploadID,
-		MaxParts:    maxParts,
-		IsTruncated: false,
-		Parts:       partInfos,
+		Xmlns:            s3Namespace,
+		Bucket:           bucket,
+		Key:              key,
+		UploadID:         uploadID,
+		PartNumberMarker: marker,
+		MaxParts:         maxParts,
+		IsTruncated:      truncated,
+		Parts:            toPartInfos(parts),
+	}
+
+	if truncated {
+		result.NextPartNumberMarker = parts[len(parts)-1].PartNumber
 	}
 
 	writeXMLResponse(w, result)
