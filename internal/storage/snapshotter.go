@@ -49,10 +49,11 @@ var (
 	writeMu sync.Mutex
 )
 
-// SaveNow marshals v and writes it to dataDir/{name}.json before returning, for
-// a change that has to be on disk before something outside the service happens.
-// The caller must not hold a lock that v.MarshalJSON takes. It returns
-// ErrUnreadable, without marshalling v, for an unreadable snapshot.
+// SaveNow marshals v and writes it to dataDir/{name}.json before returning,
+// creating dataDir if needed, for a change that has to be on disk before
+// something outside the service happens. The caller must not hold a lock that
+// v.MarshalJSON takes. It returns ErrUnreadable, without marshalling v, for an
+// unreadable snapshot.
 func SaveNow(dataDir, name string, v json.Marshaler) error {
 	writeMu.Lock()
 	defer writeMu.Unlock()
@@ -68,7 +69,11 @@ func SaveNow(dataDir, name string, v json.Marshaler) error {
 		return fmt.Errorf("failed to marshal snapshot %s: %w", name, err)
 	}
 
-	return SaveBytes(dataDir, name, data)
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return fmt.Errorf("failed to create data directory %s: %w", dataDir, err)
+	}
+
+	return writeSnapshot(dataDir, name, data)
 }
 
 // flush writes one scheduled snapshot.
