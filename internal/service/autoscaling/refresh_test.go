@@ -654,6 +654,53 @@ func TestRefresh_FailureBesideWaitingReplacement(t *testing.T) {
 	}
 }
 
+// A hook that abandons every launch of the group does not keep a cancelled
+// refresh from ending.
+func TestRefresh_CancelWhileLaunchesKeepFailing(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	f.putHook(transitionLaunching, resultAbandon)
+	f.start(preferences(50, 0))
+
+	if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+		t.Fatal(err)
+	}
+
+	f.reconcile()
+	f.assertProgress(refreshCancelling, 0, 1)
+
+	// The launch under way at the cancel is abandoned, and the group tries
+	// again on its own.
+	f.pass(minHeartbeatTimeout * time.Second)
+
+	if got := f.latest(); got.Status != refreshCancelled {
+		t.Errorf("status = %s, want %s: %v", got.Status, refreshCancelled, f.states())
+	}
+}
+
+// A scale in gives up the replacements launched ahead that the healthy maximum
+// no longer allows.
+func TestRefresh_ScaleInReleasesAhead(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.resize(8, 4)
+	f.holdLaunches()
+	f.start(preferences(100, 150))
+
+	if got := len(f.pendingIDs()); got != 2 {
+		t.Fatalf("%d replacements were launched ahead, want 2: %v", got, f.states())
+	}
+
+	f.resize(8, 2)
+
+	// 150 percent of 2 is 3.
+	if got := len(f.instanceIDs()); got != 3 || len(f.pendingIDs()) != 1 {
+		t.Errorf("%d instances with %d pending, want 3 with 1: %v", got, len(f.pendingIDs()), f.states())
+	}
+}
+
 // The hour does not run while a process is suspended, even if nothing asks
 // about the group until it is resumed.
 func TestRefresh_SuspensionWithoutRequests(t *testing.T) {
