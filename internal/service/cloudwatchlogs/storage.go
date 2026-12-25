@@ -436,13 +436,17 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 		return nil, err
 	}
 
-	cursor, err := parseEventCursor(req.NextToken)
+	listing := namesHash("GetLogEvents", req.LogGroupName, req.LogStreamName)
+
+	cursor, err := parseEventCursor(req.NextToken, listing)
 	if err != nil {
 		return nil, err
 	}
 
+	// Unlike FilterLogEvents, GetLogEvents leaves out an event at endTime.
 	events := streamEvents(req.LogStreamName, streamData.Events, func(event *LogEvent) bool {
-		return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime)
+		return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) &&
+			(req.EndTime == nil || event.Timestamp != *req.EndTime)
 	})
 	sortEvents(events)
 
@@ -458,7 +462,7 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 		})
 	}
 
-	forward, backward := logEventsTokens(page, cursor)
+	forward, backward := logEventsTokens(page, cursor, listing)
 
 	return &GetLogEventsResponse{
 		Events:            outputEvents,
@@ -490,7 +494,9 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		return nil, err
 	}
 
-	cursor, err := parseEventCursor(req.NextToken)
+	listing := namesHash("FilterLogEvents", groupName)
+
+	cursor, err := parseEventCursor(req.NextToken, listing)
 	if err != nil {
 		return nil, err
 	}
@@ -506,11 +512,11 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 
 	if len(events) > limit {
 		events = events[:limit]
-		nextToken = eventCursor{direction: cursorForward, key: events[limit-1].key}.String()
+		nextToken = eventCursor{direction: cursorForward, listing: listing, key: events[limit-1].key}.String()
 	}
 
 	return &FilterLogEventsResponse{
-		Events:             filteredLogEvents(events),
+		Events:             filteredLogEvents(groupName, events),
 		SearchedLogStreams: searchedStreams,
 		NextToken:          nextToken,
 	}, nil
@@ -544,7 +550,7 @@ func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *Fi
 }
 
 // filteredLogEvents returns the events as FilterLogEvents reports them.
-func filteredLogEvents(events []keyedEvent) []FilteredLogEvent {
+func filteredLogEvents(group string, events []keyedEvent) []FilteredLogEvent {
 	result := make([]FilteredLogEvent, 0, len(events))
 	now := time.Now().UnixMilli()
 
@@ -554,7 +560,7 @@ func filteredLogEvents(events []keyedEvent) []FilteredLogEvent {
 			Timestamp:     event.event.Timestamp,
 			Message:       event.event.Message,
 			IngestionTime: now,
-			EventID:       fmt.Sprintf("%d-%d", event.event.Timestamp, event.key.index),
+			EventID:       eventID(group, event.key),
 		})
 	}
 
