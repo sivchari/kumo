@@ -165,7 +165,7 @@ func (d *RestAPIData) restoreRootResourceID() {
 	}
 
 	for id, resource := range d.Resources {
-		if resource.ParentID == "" {
+		if resource != nil && resource.ParentID == "" {
 			d.API.RootResourceID = id
 
 			return
