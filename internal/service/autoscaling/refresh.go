@@ -124,6 +124,9 @@ type instanceRefresh struct {
 	// TimedOut is set once a replacement fails refreshTimeout or more after
 	// StalledSince, with none launched before it still on its way.
 	TimedOut bool
+	// CancelKey is the key of the newest instance when the refresh was
+	// cancelled.
+	CancelKey int
 }
 
 // restartClock forgets how long the refresh has made no progress.
@@ -400,7 +403,7 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 		}
 
 		id = refresh.InstanceRefreshID
-		refresh.Status = refreshCancelling
+		refresh.Status, refresh.CancelKey = refreshCancelling, m.LastKey
 
 		m.releaseAheadLocked(r, refresh, 0)
 
