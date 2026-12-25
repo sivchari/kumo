@@ -244,12 +244,15 @@ func launchTags(r *groupRecord) map[string]string {
 	return tags
 }
 
-// scaleInLocked takes one unprotected instance out of service.
+// scaleInLocked takes one unprotected instance out of service. A rebalance
+// launches before it terminates, so as many surplus instances stay as are still
+// launching for one.
 func (m *MemoryStorage) scaleInLocked(r *groupRecord, current, desired int) bool {
-	for _, inst := range r.Instances {
-		if inst.Rebalance && inst.counted() && inst.Phase != phaseInService {
-			return false
-		}
+	rebalancing := r.count(func(i *instance) bool {
+		return i.Rebalance && i.counted() && i.Phase != phaseInService
+	})
+	if current-desired <= rebalancing {
+		return false
 	}
 
 	victim := selectVictim(r, m.LaunchConfigurations, m.now())
