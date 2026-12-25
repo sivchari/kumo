@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
@@ -223,7 +222,7 @@ func createZoneWithARecords(t *testing.T, client *route53.Client, zoneName strin
 
 	zone, err := client.CreateHostedZone(t.Context(), &route53.CreateHostedZoneInput{
 		Name:            aws.String(zoneName),
-		CallerReference: aws.String(fmt.Sprintf("test-%s-%d", zoneName, time.Now().UnixNano())),
+		CallerReference: aws.String(uniqueName("test-" + zoneName)),
 	})
 	if err != nil {
 		t.Fatal(err)

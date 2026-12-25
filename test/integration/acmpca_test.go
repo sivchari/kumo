@@ -21,7 +21,6 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -222,7 +221,7 @@ func TestACMPCA_CertificateAuthorityLifecycle(t *testing.T) {
 	input := pcaCAInput(types.CertificateAuthorityTypeRoot,
 		types.KeyAlgorithmEcPrime256v1, types.SigningAlgorithmSha256withecdsa, "kumo lifecycle root")
 	// The token is remembered for five minutes, so each run needs its own.
-	input.IdempotencyToken = aws.String("acmpca-" + strconv.FormatInt(time.Now().UnixNano(), 36))
+	input.IdempotencyToken = aws.String(uniqueName("acmpca"))
 	input.Tags = []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}}
 
 	arn := createPCA(t, client, input)

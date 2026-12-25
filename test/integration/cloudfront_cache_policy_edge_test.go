@@ -5,10 +5,8 @@ package integration
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
@@ -32,7 +30,7 @@ const (
 func createEdgeTestBucket(t *testing.T, prefix string, keys ...string) string {
 	t.Helper()
 
-	bucket := prefix + strconv.FormatInt(time.Now().UnixNano(), 36)
+	bucket := prefix + uniqueSuffix()
 	s3Client := newS3Client(t)
 
 	if _, err := s3Client.CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
@@ -144,7 +142,7 @@ func createS3OriginDistribution(t *testing.T, name, bucket, cachePolicyID string
 
 	client := newCloudFrontClient(t)
 	config := &cloudfronttypes.DistributionConfig{
-		CallerReference: aws.String(name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		CallerReference: aws.String(uniqueName(name)),
 		Comment:         aws.String(name),
 		Enabled:         aws.Bool(true),
 		Origins: &cloudfronttypes.Origins{

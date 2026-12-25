@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -34,7 +33,7 @@ func newDescribeRun(t *testing.T) *describeRun {
 
 	return &describeRun{
 		client:  newEC2Client(t),
-		id:      fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
+		id:      uniqueName(t.Name()),
 		aliases: map[string]string{},
 	}
 }
