@@ -65,11 +65,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		QueryResults:    make(map[string]*ResultSet),
 	}
 
-	s.WorkGroups[defaultWorkGroupName] = &WorkGroup{
-		Name:         defaultWorkGroupName,
-		State:        WorkGroupStateEnabled,
-		CreationTime: time.Now(),
-	}
+	s.ensureDefaultWorkGroup()
 
 	for _, o := range opts {
 		o(s)
@@ -80,6 +76,20 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	return s
+}
+
+// ensureDefaultWorkGroup creates the workgroup that every account has, unless
+// it exists.
+func (s *MemoryStorage) ensureDefaultWorkGroup() {
+	if _, ok := s.WorkGroups[defaultWorkGroupName]; ok {
+		return
+	}
+
+	s.WorkGroups[defaultWorkGroupName] = &WorkGroup{
+		Name:         defaultWorkGroupName,
+		State:        WorkGroupStateEnabled,
+		CreationTime: time.Now(),
+	}
 }
 
 // MarshalJSON serializes the storage state to JSON.
@@ -121,6 +131,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	if s.QueryResults == nil {
 		s.QueryResults = make(map[string]*ResultSet)
 	}
+
+	s.ensureDefaultWorkGroup()
 
 	return nil
 }
