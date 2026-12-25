@@ -192,7 +192,7 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&address, "address", "", "Address")
 
-	cmd.Flags().StringVar(&customerOwnedIpv4Pool, "customer-owned-ipv-4-pool", "", "Customer owned ipv 4 pool")
+	cmd.Flags().StringVar(&customerOwnedIpv4Pool, "customer-owned-ipv4-pool", "", "Customer owned ipv4 pool")
 
 	cmd.Flags().StringVar(&domain, "domain", "", "Domain")
 
@@ -202,11 +202,16 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&networkBorderGroup, "network-border-group", "", "Network border group")
 
-	cmd.Flags().StringVar(&publicIpv4Pool, "public-ipv-4-pool", "", "Public ipv 4 pool")
+	cmd.Flags().StringVar(&publicIpv4Pool, "public-ipv4-pool", "", "Public ipv4 pool")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"customer-owned-ipv-4-pool": "customer-owned-ipv4-pool",
+		"public-ipv-4-pool":         "public-ipv4-pool",
+	})
 
 	return cmd
 }
@@ -356,11 +361,15 @@ func newEC2AssociateRouteTableCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&gatewayId, "gateway-id", "", "Gateway id")
 
-	cmd.Flags().StringVar(&publicIpv4Pool, "public-ipv-4-pool", "", "Public ipv 4 pool")
+	cmd.Flags().StringVar(&publicIpv4Pool, "public-ipv4-pool", "", "Public ipv4 pool")
 
 	cmd.Flags().StringVar(&subnetId, "subnet-id", "", "Subnet id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"public-ipv-4-pool": "public-ipv4-pool",
+	})
 
 	return cmd
 }
@@ -1322,11 +1331,15 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&icmpTypeCode, "icmp-type-code", "", "Icmp type code (key=value,key2=value2)")
 
-	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv-6-cidr-block", "", "Ipv 6 cidr block")
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
 
 	cmd.Flags().StringVar(&portRange, "port-range", "", "Port range (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"ipv-6-cidr-block": "ipv6-cidr-block",
+	})
 
 	return cmd
 }
@@ -1410,7 +1423,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 			for _, raw := range ipv4Prefixes {
 				var val types.Ipv4PrefixSpecificationRequest
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
-					return fmt.Errorf("create-network-interface: parse --ipv-4-prefixes: %w", err)
+					return fmt.Errorf("create-network-interface: parse --ipv4-prefixes: %w", err)
 				}
 				input.Ipv4Prefixes = append(input.Ipv4Prefixes, val)
 			}
@@ -1422,7 +1435,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 			for _, raw := range ipv6Addresses {
 				var val types.InstanceIpv6Address
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
-					return fmt.Errorf("create-network-interface: parse --ipv-6-addresses: %w", err)
+					return fmt.Errorf("create-network-interface: parse --ipv6-addresses: %w", err)
 				}
 				input.Ipv6Addresses = append(input.Ipv6Addresses, val)
 			}
@@ -1434,7 +1447,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 			for _, raw := range ipv6Prefixes {
 				var val types.Ipv6PrefixSpecificationRequest
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
-					return fmt.Errorf("create-network-interface: parse --ipv-6-prefixes: %w", err)
+					return fmt.Errorf("create-network-interface: parse --ipv6-prefixes: %w", err)
 				}
 				input.Ipv6Prefixes = append(input.Ipv6Prefixes, val)
 			}
@@ -1492,23 +1505,23 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv-6", false, "Enable primary ipv 6")
+	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv6", false, "Enable primary ipv6")
 
 	cmd.Flags().StringArrayVar(&groups, "groups", nil, "Groups")
 
 	cmd.Flags().StringVar(&interfaceType, "interface-type", "", "Interface type")
 
-	cmd.Flags().Int32Var(&ipv4PrefixCount, "ipv-4-prefix-count", 0, "Ipv 4 prefix count")
+	cmd.Flags().Int32Var(&ipv4PrefixCount, "ipv4-prefix-count", 0, "Ipv4 prefix count")
 
-	cmd.Flags().StringArrayVar(&ipv4Prefixes, "ipv-4-prefixes", nil, "Ipv 4 prefixes (key=value,key2=value2, repeatable)")
+	cmd.Flags().StringArrayVar(&ipv4Prefixes, "ipv4-prefixes", nil, "Ipv4 prefixes (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().Int32Var(&ipv6AddressCount, "ipv-6-address-count", 0, "Ipv 6 address count")
+	cmd.Flags().Int32Var(&ipv6AddressCount, "ipv6-address-count", 0, "Ipv6 address count")
 
-	cmd.Flags().StringArrayVar(&ipv6Addresses, "ipv-6-addresses", nil, "Ipv 6 addresses (key=value,key2=value2, repeatable)")
+	cmd.Flags().StringArrayVar(&ipv6Addresses, "ipv6-addresses", nil, "Ipv6 addresses (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().Int32Var(&ipv6PrefixCount, "ipv-6-prefix-count", 0, "Ipv 6 prefix count")
+	cmd.Flags().Int32Var(&ipv6PrefixCount, "ipv6-prefix-count", 0, "Ipv6 prefix count")
 
-	cmd.Flags().StringArrayVar(&ipv6Prefixes, "ipv-6-prefixes", nil, "Ipv 6 prefixes (key=value,key2=value2, repeatable)")
+	cmd.Flags().StringArrayVar(&ipv6Prefixes, "ipv6-prefixes", nil, "Ipv6 prefixes (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&operator, "operator", "", "Operator (key=value,key2=value2)")
 
@@ -1521,6 +1534,16 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"enable-primary-ipv-6": "enable-primary-ipv6",
+		"ipv-4-prefix-count":   "ipv4-prefix-count",
+		"ipv-4-prefixes":       "ipv4-prefixes",
+		"ipv-6-address-count":  "ipv6-address-count",
+		"ipv-6-addresses":      "ipv6-addresses",
+		"ipv-6-prefix-count":   "ipv6-prefix-count",
+		"ipv-6-prefixes":       "ipv6-prefixes",
+	})
 
 	return cmd
 }
@@ -1648,7 +1671,7 @@ func newEC2CreateRouteCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&destinationCidrBlock, "destination-cidr-block", "", "Destination cidr block")
 
-	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv-6-cidr-block", "", "Destination ipv 6 cidr block")
+	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv6-cidr-block", "", "Destination ipv6 cidr block")
 
 	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
 
@@ -1675,6 +1698,10 @@ func newEC2CreateRouteCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcPeeringConnectionId, "vpc-peering-connection-id", "", "Vpc peering connection id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
+	})
 
 	return cmd
 }
@@ -2002,23 +2029,32 @@ func newEC2CreateSubnetCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().StringVar(&ipv4IpamPoolId, "ipv-4-ipam-pool-id", "", "Ipv 4 ipam pool id")
+	cmd.Flags().StringVar(&ipv4IpamPoolId, "ipv4-ipam-pool-id", "", "Ipv4 ipam pool id")
 
-	cmd.Flags().Int32Var(&ipv4NetmaskLength, "ipv-4-netmask-length", 0, "Ipv 4 netmask length")
+	cmd.Flags().Int32Var(&ipv4NetmaskLength, "ipv4-netmask-length", 0, "Ipv4 netmask length")
 
-	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv-6-cidr-block", "", "Ipv 6 cidr block")
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
 
-	cmd.Flags().StringVar(&ipv6IpamPoolId, "ipv-6-ipam-pool-id", "", "Ipv 6 ipam pool id")
+	cmd.Flags().StringVar(&ipv6IpamPoolId, "ipv6-ipam-pool-id", "", "Ipv6 ipam pool id")
 
-	cmd.Flags().BoolVar(&ipv6Native, "ipv-6-native", false, "Ipv 6 native")
+	cmd.Flags().BoolVar(&ipv6Native, "ipv6-native", false, "Ipv6 native")
 
-	cmd.Flags().Int32Var(&ipv6NetmaskLength, "ipv-6-netmask-length", 0, "Ipv 6 netmask length")
+	cmd.Flags().Int32Var(&ipv6NetmaskLength, "ipv6-netmask-length", 0, "Ipv6 netmask length")
 
 	cmd.Flags().StringVar(&outpostArn, "outpost-arn", "", "Outpost arn")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"ipv-4-ipam-pool-id":   "ipv4-ipam-pool-id",
+		"ipv-4-netmask-length": "ipv4-netmask-length",
+		"ipv-6-cidr-block":     "ipv6-cidr-block",
+		"ipv-6-ipam-pool-id":   "ipv6-ipam-pool-id",
+		"ipv-6-native":         "ipv6-native",
+		"ipv-6-netmask-length": "ipv6-netmask-length",
+	})
 
 	return cmd
 }
@@ -2333,7 +2369,7 @@ func newEC2CreateVpcCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&amazonProvidedIpv6CidrBlock, "amazon-provided-ipv-6-cidr-block", false, "Amazon provided ipv 6 cidr block")
+	cmd.Flags().BoolVar(&amazonProvidedIpv6CidrBlock, "amazon-provided-ipv6-cidr-block", false, "Amazon provided ipv6 cidr block")
 
 	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
 
@@ -2341,25 +2377,36 @@ func newEC2CreateVpcCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&instanceTenancy, "instance-tenancy", "", "Instance tenancy")
 
-	cmd.Flags().StringVar(&ipv4IpamPoolId, "ipv-4-ipam-pool-id", "", "Ipv 4 ipam pool id")
+	cmd.Flags().StringVar(&ipv4IpamPoolId, "ipv4-ipam-pool-id", "", "Ipv4 ipam pool id")
 
-	cmd.Flags().Int32Var(&ipv4NetmaskLength, "ipv-4-netmask-length", 0, "Ipv 4 netmask length")
+	cmd.Flags().Int32Var(&ipv4NetmaskLength, "ipv4-netmask-length", 0, "Ipv4 netmask length")
 
-	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv-6-cidr-block", "", "Ipv 6 cidr block")
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
 
-	cmd.Flags().StringVar(&ipv6CidrBlockNetworkBorderGroup, "ipv-6-cidr-block-network-border-group", "", "Ipv 6 cidr block network border group")
+	cmd.Flags().StringVar(&ipv6CidrBlockNetworkBorderGroup, "ipv6-cidr-block-network-border-group", "", "Ipv6 cidr block network border group")
 
-	cmd.Flags().StringVar(&ipv6IpamPoolId, "ipv-6-ipam-pool-id", "", "Ipv 6 ipam pool id")
+	cmd.Flags().StringVar(&ipv6IpamPoolId, "ipv6-ipam-pool-id", "", "Ipv6 ipam pool id")
 
-	cmd.Flags().Int32Var(&ipv6NetmaskLength, "ipv-6-netmask-length", 0, "Ipv 6 netmask length")
+	cmd.Flags().Int32Var(&ipv6NetmaskLength, "ipv6-netmask-length", 0, "Ipv6 netmask length")
 
-	cmd.Flags().StringVar(&ipv6Pool, "ipv-6-pool", "", "Ipv 6 pool")
+	cmd.Flags().StringVar(&ipv6Pool, "ipv6-pool", "", "Ipv6 pool")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().StringVar(&vpcEncryptionControl, "vpc-encryption-control", "", "Vpc encryption control (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"amazon-provided-ipv-6-cidr-block":      "amazon-provided-ipv6-cidr-block",
+		"ipv-4-ipam-pool-id":                    "ipv4-ipam-pool-id",
+		"ipv-4-netmask-length":                  "ipv4-netmask-length",
+		"ipv-6-cidr-block":                      "ipv6-cidr-block",
+		"ipv-6-cidr-block-network-border-group": "ipv6-cidr-block-network-border-group",
+		"ipv-6-ipam-pool-id":                    "ipv6-ipam-pool-id",
+		"ipv-6-netmask-length":                  "ipv6-netmask-length",
+		"ipv-6-pool":                            "ipv6-pool",
+	})
 
 	return cmd
 }
@@ -2844,13 +2891,17 @@ func newEC2DeleteRouteCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&destinationCidrBlock, "destination-cidr-block", "", "Destination cidr block")
 
-	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv-6-cidr-block", "", "Destination ipv 6 cidr block")
+	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv6-cidr-block", "", "Destination ipv6 cidr block")
 
 	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
+	})
 
 	return cmd
 }
@@ -5745,7 +5796,7 @@ func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&httpEndpoint, "http-endpoint", "", "Http endpoint")
 
-	cmd.Flags().StringVar(&httpProtocolIpv6, "http-protocol-ipv-6", "", "Http protocol ipv 6")
+	cmd.Flags().StringVar(&httpProtocolIpv6, "http-protocol-ipv6", "", "Http protocol ipv6")
 
 	cmd.Flags().Int32Var(&httpPutResponseHopLimit, "http-put-response-hop-limit", 0, "Http put response hop limit")
 
@@ -5754,6 +5805,10 @@ func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceMetadataTags, "instance-metadata-tags", "", "Instance metadata tags")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"http-protocol-ipv-6": "http-protocol-ipv6",
+	})
 
 	return cmd
 }
@@ -5863,7 +5918,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 			if assignIpv6AddressOnCreation != "" {
 				var val types.AttributeBooleanValue
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), assignIpv6AddressOnCreation); err != nil {
-					return fmt.Errorf("modify-subnet-attribute: parse --assign-ipv-6-address-on-creation: %w", err)
+					return fmt.Errorf("modify-subnet-attribute: parse --assign-ipv6-address-on-creation: %w", err)
 				}
 				input.AssignIpv6AddressOnCreation = &val
 			}
@@ -5883,7 +5938,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 			if enableDns64 != "" {
 				var val types.AttributeBooleanValue
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), enableDns64); err != nil {
-					return fmt.Errorf("modify-subnet-attribute: parse --enable-dns-64: %w", err)
+					return fmt.Errorf("modify-subnet-attribute: parse --enable-dns64: %w", err)
 				}
 				input.EnableDns64 = &val
 			}
@@ -5895,7 +5950,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 			if enableResourceNameDnsAAAARecordOnLaunch != "" {
 				var val types.AttributeBooleanValue
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), enableResourceNameDnsAAAARecordOnLaunch); err != nil {
-					return fmt.Errorf("modify-subnet-attribute: parse --enable-resource-name-dns-a-a-a-a-record-on-launch: %w", err)
+					return fmt.Errorf("modify-subnet-attribute: parse --enable-resource-name-dns-aaaa-record-on-launch: %w", err)
 				}
 				input.EnableResourceNameDnsAAAARecordOnLaunch = &val
 			}
@@ -5939,17 +5994,17 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&subnetId, "subnet-id", "", "Subnet id")
 
-	cmd.Flags().StringVar(&assignIpv6AddressOnCreation, "assign-ipv-6-address-on-creation", "", "Assign ipv 6 address on creation (key=value,key2=value2)")
+	cmd.Flags().StringVar(&assignIpv6AddressOnCreation, "assign-ipv6-address-on-creation", "", "Assign ipv6 address on creation (key=value,key2=value2)")
 
-	cmd.Flags().StringVar(&customerOwnedIpv4Pool, "customer-owned-ipv-4-pool", "", "Customer owned ipv 4 pool")
+	cmd.Flags().StringVar(&customerOwnedIpv4Pool, "customer-owned-ipv4-pool", "", "Customer owned ipv4 pool")
 
 	cmd.Flags().StringVar(&disableLniAtDeviceIndex, "disable-lni-at-device-index", "", "Disable lni at device index (key=value,key2=value2)")
 
-	cmd.Flags().StringVar(&enableDns64, "enable-dns-64", "", "Enable dns 64 (key=value,key2=value2)")
+	cmd.Flags().StringVar(&enableDns64, "enable-dns64", "", "Enable dns64 (key=value,key2=value2)")
 
 	cmd.Flags().Int32Var(&enableLniAtDeviceIndex, "enable-lni-at-device-index", 0, "Enable lni at device index")
 
-	cmd.Flags().StringVar(&enableResourceNameDnsAAAARecordOnLaunch, "enable-resource-name-dns-a-a-a-a-record-on-launch", "", "Enable resource name dns a a a a record on launch (key=value,key2=value2)")
+	cmd.Flags().StringVar(&enableResourceNameDnsAAAARecordOnLaunch, "enable-resource-name-dns-aaaa-record-on-launch", "", "Enable resource name dns aaaa record on launch (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&enableResourceNameDnsARecordOnLaunch, "enable-resource-name-dns-a-record-on-launch", "", "Enable resource name dns a record on launch (key=value,key2=value2)")
 
@@ -5960,6 +6015,13 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&privateDnsHostnameTypeOnLaunch, "private-dns-hostname-type-on-launch", "", "Private dns hostname type on launch")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"assign-ipv-6-address-on-creation":                  "assign-ipv6-address-on-creation",
+		"customer-owned-ipv-4-pool":                         "customer-owned-ipv4-pool",
+		"enable-dns-64":                                     "enable-dns64",
+		"enable-resource-name-dns-a-a-a-a-record-on-launch": "enable-resource-name-dns-aaaa-record-on-launch",
+	})
 
 	return cmd
 }
@@ -6351,11 +6413,15 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&icmpTypeCode, "icmp-type-code", "", "Icmp type code (key=value,key2=value2)")
 
-	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv-6-cidr-block", "", "Ipv 6 cidr block")
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
 
 	cmd.Flags().StringVar(&portRange, "port-range", "", "Port range (key=value,key2=value2)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"ipv-6-cidr-block": "ipv6-cidr-block",
+	})
 
 	return cmd
 }
@@ -6484,7 +6550,7 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&destinationCidrBlock, "destination-cidr-block", "", "Destination cidr block")
 
-	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv-6-cidr-block", "", "Destination ipv 6 cidr block")
+	cmd.Flags().StringVar(&destinationIpv6CidrBlock, "destination-ipv6-cidr-block", "", "Destination ipv6 cidr block")
 
 	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
 
@@ -6513,6 +6579,10 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcPeeringConnectionId, "vpc-peering-connection-id", "", "Vpc peering connection id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
+	})
 
 	return cmd
 }
@@ -6984,7 +7054,7 @@ func newEC2RunInstancesCmd() *cobra.Command {
 			for _, raw := range ipv6Addresses {
 				var val types.InstanceIpv6Address
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
-					return fmt.Errorf("run-instances: parse --ipv-6-addresses: %w", err)
+					return fmt.Errorf("run-instances: parse --ipv6-addresses: %w", err)
 				}
 				input.Ipv6Addresses = append(input.Ipv6Addresses, val)
 			}
@@ -7152,7 +7222,7 @@ func newEC2RunInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&elasticInferenceAccelerators, "elastic-inference-accelerators", nil, "Elastic inference accelerators (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv-6", false, "Enable primary ipv 6")
+	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv6", false, "Enable primary ipv6")
 
 	cmd.Flags().StringVar(&enclaveOptions, "enclave-options", "", "Enclave options (key=value,key2=value2)")
 
@@ -7168,9 +7238,9 @@ func newEC2RunInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&instanceType, "instance-type", "", "Instance type")
 
-	cmd.Flags().Int32Var(&ipv6AddressCount, "ipv-6-address-count", 0, "Ipv 6 address count")
+	cmd.Flags().Int32Var(&ipv6AddressCount, "ipv6-address-count", 0, "Ipv6 address count")
 
-	cmd.Flags().StringArrayVar(&ipv6Addresses, "ipv-6-addresses", nil, "Ipv 6 addresses (key=value,key2=value2, repeatable)")
+	cmd.Flags().StringArrayVar(&ipv6Addresses, "ipv6-addresses", nil, "Ipv6 addresses (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&kernelId, "kernel-id", "", "Kernel id")
 
@@ -7213,6 +7283,12 @@ func newEC2RunInstancesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&userData, "user-data", "", "User data")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"enable-primary-ipv-6": "enable-primary-ipv6",
+		"ipv-6-address-count":  "ipv6-address-count",
+		"ipv-6-addresses":      "ipv6-addresses",
+	})
 
 	return cmd
 }
