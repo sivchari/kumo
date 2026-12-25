@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -85,6 +86,7 @@ var (
 	errExecutionCanceled     = errors.New("execution canceled")
 	errMissingFunctionHandle = errors.New("function did not define a global `handler(event)`")
 	errFunctionWaited        = errors.New("function tried to sleep or wait for a timer, which CloudFront Functions do not support")
+	errFunctionEngine        = errors.New("the run failed inside the JavaScript engine; kumo's log has the reason")
 	errFunctionCrashed       = errors.New("function crashed the JavaScript engine, most likely with a stack overflow: kumo has room for about 200 nested calls")
 )
 
@@ -124,7 +126,7 @@ func compileQuickJS() error {
 
 	waitlessWASI = wasi
 
-	_, cleanup, err := startQuickJS(context.Background())
+	_, cleanup, err := startQuickJS(context.Background(), &console{})
 	if err != nil {
 		return err
 	}
@@ -147,8 +149,10 @@ func runFunction(ctx context.Context, code []byte, eventJSON string) runFunction
 }
 
 func runFunctionWithin(parent context.Context, timeout time.Duration, code []byte, eventJSON string) runFunctionResult {
+	logs := &console{}
+
 	if err := compileQuickJS(); err != nil {
-		return runFunctionResult{Error: err.Error()}
+		return failedRun(parent, logs, &engineError{err})
 	}
 
 	select {
@@ -166,13 +170,13 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 	execCtx, cancel := context.WithTimeout(waitCtx, timeout)
 	defer cancel()
 
-	rt, cleanup, err := newFunctionRuntime(execCtx, func() { stopForWait(errFunctionWaited) })
+	rt, cleanup, err := newFunctionRuntime(execCtx, logs, func() { stopForWait(errFunctionWaited) })
 	if err != nil {
-		return failedRun(execCtx, &console{}, err)
+		return failedRun(execCtx, logs, &engineError{err})
 	}
 	defer cleanup()
 
-	result := runInRuntime(execCtx, rt, code, eventJSON)
+	result := runInRuntime(execCtx, rt, logs, code, eventJSON)
 	if stackOverflowed(rt) {
 		// Whatever the script did after that, it did in a damaged engine.
 		return runFunctionResult{LogLines: result.LogLines, Error: errFunctionCrashed.Error()}
@@ -181,10 +185,8 @@ func runFunctionWithin(parent context.Context, timeout time.Duration, code []byt
 	return result
 }
 
-func runInRuntime(execCtx context.Context, rt *qjs.Runtime, code []byte, eventJSON string) (result runFunctionResult) {
-	logs := &console{}
-
-	defer recoverRunFunction(execCtx, &result, &logs)
+func runInRuntime(execCtx context.Context, rt *qjs.Runtime, logs *console, code []byte, eventJSON string) (result runFunctionResult) {
+	defer recoverRunFunction(execCtx, &result, logs)
 
 	ctx := rt.Context()
 
@@ -192,7 +194,7 @@ func runInRuntime(execCtx context.Context, rt *qjs.Runtime, code []byte, eventJS
 		return failedRun(execCtx, logs, err)
 	}
 
-	logs = installConsole(ctx)
+	installConsole(rt, logs)
 
 	event, err := parseEvent(ctx, eventJSON)
 	if err != nil {
@@ -218,10 +220,10 @@ func runInRuntime(execCtx context.Context, rt *qjs.Runtime, code []byte, eventJS
 }
 
 // newFunctionRuntime starts a QuickJS runtime for one run, bound to
-// execCtx, that calls onWait and stops the run when it would block in
-// WASI poll_oneoff (see newWaitlessWASI).
-func newFunctionRuntime(execCtx context.Context, onWait func()) (*qjs.Runtime, func(), error) {
-	return startQuickJS(context.WithValue(execCtx, onWaitKey{}, onWait))
+// execCtx, that logs to logs, and that calls onWait and stops the run when
+// it would block in WASI poll_oneoff (see newWaitlessWASI).
+func newFunctionRuntime(execCtx context.Context, logs *console, onWait func()) (*qjs.Runtime, func(), error) {
+	return startQuickJS(context.WithValue(execCtx, onWaitKey{}, onWait), logs)
 }
 
 // onWaitKey is the context key of a run's onWait function.
@@ -266,8 +268,8 @@ func newWaitlessWASI(ctx context.Context) (api.Module, error) {
 
 func stopWaitingRun(ctx context.Context, _ []uint64) {
 	// onWait ends the run's context, which matters when the wait comes
-	// from a Go callback such as console.log: qjs turns a panic there into
-	// an exception the script could catch. Elsewhere wazero turns the
+	// from the toString of a logged value: consoleString recovers a panic
+	// there and the script would go on. Elsewhere wazero turns the
 	// panic into the call's error, and qjs that into a panic that
 	// recoverRunFunction reports.
 	if onWait, ok := ctx.Value(onWaitKey{}).(func()); ok {
@@ -285,9 +287,9 @@ func stopWaitingRun(ctx context.Context, _ []uint64) {
 var noFileSystem = filepath.Join(os.TempDir(), "kumo-no-file-system-"+uuid.NewString(), "root")
 
 // startQuickJS starts a QuickJS runtime bound to ctx, without a file
-// system and with its stdout and stderr discarded. The returned cleanup
-// closes the runtime.
-func startQuickJS(ctx context.Context) (*qjs.Runtime, func(), error) {
+// system, with its stdout and stderr discarded, and with console calls
+// going to logs. The returned cleanup closes the runtime.
+func startQuickJS(ctx context.Context, logs *console) (*qjs.Runtime, func(), error) {
 	rt, err := qjs.New(qjs.Option{
 		// qjs instantiates the module with this context, which is how
 		// the capped allocator and the WASI module reach wazero.
@@ -295,6 +297,7 @@ func startQuickJS(ctx context.Context) (*qjs.Runtime, func(), error) {
 			experimental.WithMemoryAllocator(ctx, cappedMemoryAllocator), resolveFunctionImport),
 		CloseOnContextDone: true,
 		CWD:                noFileSystem,
+		ProxyFunction:      logs.call,
 		Stdout:             io.Discard,
 		Stderr:             io.Discard,
 	})
@@ -421,19 +424,41 @@ func evaluateFunction(ctx *qjs.Context, code []byte, event, stringify *qjs.Value
 	return encodeReturn(ctx, stringify, out)
 }
 
-// failedRun reports err, or what stopped the script when that was a
-// wait, a crash of the engine (both without the stack traces wazero and
-// qjs wrap them in) or the end of the run's context.
+// failedRun reports err, or what stopped the script when that was a wait
+// or the end of the run's context. An engineError goes to kumo's log and is
+// reported as a fixed message.
 func failedRun(execCtx context.Context, logs *console, err error) runFunctionResult {
+	var engineErr *engineError
+
 	if errors.Is(err, errFunctionWaited) {
 		err = errFunctionWaited
 	} else if ctxErr := runContextError(execCtx); ctxErr != nil {
 		err = ctxErr
-	} else if isWasmTrap(err) {
-		err = errFunctionCrashed
+	} else if errors.As(err, &engineErr) {
+		slog.Error("a CloudFront function run failed inside the JavaScript engine", "error", engineErr.err)
+
+		err = engineErr.public()
 	}
 
 	return runFunctionResult{LogLines: logs.lines(), Error: err.Error()}
+}
+
+// engineError is a failure of qjs or wazero rather than an exception of the
+// script. Its message is for kumo's log only: qjs puts a goroutine dump
+// with the paths of kumo's build into it.
+type engineError struct{ err error }
+
+func (e *engineError) Error() string { return e.err.Error() }
+
+func (e *engineError) Unwrap() error { return e.err }
+
+// public is what the caller of TestFunction gets to see.
+func (e *engineError) public() error {
+	if isWasmTrap(e.err) {
+		return errFunctionCrashed
+	}
+
+	return errFunctionEngine
 }
 
 // The lowest KiB of the stack in qjs v0.0.6's QuickJS build, whose 64 KiB
@@ -477,16 +502,16 @@ func runContextError(execCtx context.Context) error {
 }
 
 // recoverRunFunction turns a panic from qjs, which is how it reports a
-// module that wazero closed when the run's context ended, into the
-// run's error.
-func recoverRunFunction(execCtx context.Context, result *runFunctionResult, logs **console) {
+// WebAssembly call that failed, for example because wazero closed the
+// module when the run's context ended, into the run's error.
+func recoverRunFunction(execCtx context.Context, result *runFunctionResult, logs *console) {
 	if recovered := recover(); recovered != nil {
 		err, ok := recovered.(error)
 		if !ok {
 			err = fmt.Errorf("%v", recovered)
 		}
 
-		*result = failedRun(execCtx, *logs, err)
+		*result = failedRun(execCtx, logs, &engineError{err})
 	}
 }
 
@@ -495,6 +520,7 @@ func recoverRunFunction(execCtx context.Context, result *runFunctionResult, logs
 // kumo's heap by spamming console output before the execution timeout
 // fires. Once either cap is hit, further calls become no-ops.
 type console struct {
+	rt        *qjs.Runtime
 	buf       []string
 	totalSize int
 }
@@ -559,27 +585,51 @@ func (c *console) full() bool {
 	return len(c.buf) >= maxConsoleLogLines || c.totalSize >= maxConsoleLogBytes
 }
 
-// installConsole exposes a console.log/info/warn/error global. The four
-// share the same accumulator — real CloudFront Functions only have
-// console.log, but accepting the others avoids spurious failures from
-// scripts that lifted from a Node.js codebase.
-func installConsole(ctx *qjs.Context) *console {
-	c := &console{}
+// installConsole exposes a console.log/info/warn/error global that writes
+// to c. Real CloudFront Functions only have console.log, but accepting the
+// others avoids spurious failures from scripts that lifted from a Node.js
+// codebase.
+func installConsole(rt *qjs.Runtime, c *console) {
+	c.rt = rt
 
-	emit := func(this *qjs.This) (*qjs.Value, error) {
-		c.emit(this.Args())
-
-		return this.Context().NewUndefined(), nil
-	}
-
+	ctx := rt.Context()
 	cons := ctx.NewObject()
+
 	for _, name := range []string{"log", "info", "warn", "error"} {
-		cons.SetPropertyStr(name, ctx.Function(emit))
+		// The zeros are IDs for qjs's own host function; see call.
+		cons.SetPropertyStr(name, ctx.Call("QJS_CreateFunctionProxy", ctx.Raw(), 0, 0, 0))
 	}
 
 	ctx.Global().SetPropertyStr("console", cons)
+}
 
-	return c
+// qjsProxyArgs is how many arguments QJS_CreateFunctionProxy's JavaScript
+// function passes to the host function before those of the script. qjs
+// checks that they are there.
+const qjsProxyArgs = 4
+
+// call is the host function behind console.log and its aliases. It replaces
+// qjs's own, which finds the Go function to call by the IDs in its first
+// arguments and gives the script a goroutine dump when that panics. A
+// script can cause this, because the arguments go through
+// Function.prototype.call, which it can replace. The console is the only Go
+// function here, so call needs no IDs, and a script that changes the
+// arguments only changes what it logs.
+func (c *console) call(_ context.Context, module api.Module, _ uint32, _ uint64, argc, argv uint32) uint64 {
+	args := make([]*qjs.Value, 0, max(argc, qjsProxyArgs)-qjsProxyArgs)
+
+	for i := uint32(qjsProxyArgs); i < argc; i++ {
+		raw, ok := module.Memory().ReadUint64Le(argv + i*8)
+		if !ok {
+			break
+		}
+
+		args = append(args, c.rt.Context().NewValue(qjs.NewHandle(c.rt, raw)))
+	}
+
+	c.emit(args)
+
+	return c.rt.Context().NewUndefined().Raw()
 }
 
 // parseEvent decodes the JSON event into a JS value. The script sees it

@@ -97,6 +97,67 @@ func TestRunFunction_OutputIgnoresAReplacedStringify(t *testing.T) {
 	}
 }
 
+func TestRunFunction_EngineFailuresAreLoggedNotReturned(t *testing.T) {
+	compileBeforeTiming(t)
+
+	// std.exit closes the WebAssembly module under qjs, which panics with
+	// a goroutine dump.
+	tests := map[string]string{
+		"in the handler":       `async function handler(event) { const std = await import("qjs:std"); std.exit(0); }`,
+		"in a logged toString": `async function handler(event) { const std = await import("qjs:std"); console.log({ toString: function () { std.exit(0); } }); return {}; }`,
+	}
+
+	for name, code := range tests {
+		t.Run(name, func(t *testing.T) {
+			logs := captureDefaultLog(t)
+
+			got := runFunction(t.Context(), []byte(code), `{}`)
+			if got.Error != errFunctionEngine.Error() || got.Output != "" {
+				t.Errorf("Output = %q, Error = %q; want only %q", got.Output, got.Error, errFunctionEngine)
+			}
+
+			if !strings.Contains(logs.String(), "exit_code(0)") {
+				t.Errorf("kumo's log lacks the reason: %q", logs)
+			}
+		})
+	}
+}
+
+func TestRunFunction_ConsoleGivesTheScriptNoHostDetails(t *testing.T) {
+	// The function behind console.log calls Go through
+	// Function.prototype.call, which lets a script change the arguments Go
+	// gets. Each handler returns the exception this causes, if any.
+	tests := map[string]string{
+		"unknown IDs":       `function (self) { return Reflect.apply(this, self, [99, 98, 0, undefined, "x"]); }`,
+		"unknown function":  `function (self, fn, ctx) { return Reflect.apply(this, self, [99, ctx, 0, undefined, "x"]); }`,
+		"async":             `function (self, fn, ctx) { return Reflect.apply(this, self, [fn, ctx, 1, undefined, "x"]); }`,
+		"too few arguments": `function (self) { return Reflect.apply(this, self, []); }`,
+	}
+
+	for name, call := range tests {
+		t.Run(name, func(t *testing.T) {
+			code := []byte(`
+				Function.prototype.call = ` + call + `;
+				function handler(event) {
+					try { console.log("x"); } catch (e) { return { message: String(e), stack: String(e.stack) }; }
+					return {};
+				}
+			`)
+
+			got := runFunction(t.Context(), code, `{}`)
+			if got.Error != "" {
+				t.Errorf("Error = %q, want none", got.Error)
+			}
+
+			for _, detail := range []string{"goroutine", ".go:", "wasm"} {
+				if strings.Contains(got.Output+got.Error, detail) {
+					t.Errorf("the function sees %q: Output = %q, Error = %q", detail, got.Output, got.Error)
+				}
+			}
+		})
+	}
+}
+
 func TestRunFunction_NoHostFileSystem(t *testing.T) {
 	const escape = "kumo-function-escape.txt"
 
