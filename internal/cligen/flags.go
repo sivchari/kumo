@@ -30,6 +30,7 @@ func DeriveFields(serviceName, action string, inputType reflect.Type) FieldsResu
 				FlagName:   overriddenFlagName(serviceName, action, f.Name, toKebabCase(f.Name)),
 				Kind:       override.Kind,
 				CustomFunc: override.CustomFunc,
+				Negation:   override.Negation,
 				Pointer:    f.Type.Kind() == reflect.Pointer,
 			})
 

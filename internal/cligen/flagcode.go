@@ -134,12 +134,32 @@ func boolFlag(f *FieldFlag, v, desc string) flagView {
 
 	assign := fmt.Sprintf("if %s {\n\tinput.%s = %s\n}", condition, f.FieldName, pointerWrap(f, "aws.Bool", v))
 
-	return flagView{
+	return withNegation(f, &flagView{
 		VarName:  v,
 		VarDecl:  fmt.Sprintf("var %s bool", v),
 		Register: fmt.Sprintf("cmd.Flags().BoolVar(&%s, %q, false, %q)", v, f.FlagName, desc),
 		Assign:   assign,
+	})
+}
+
+// withNegation adds to the flag of a bool field its second one, which sends the
+// negation of the value given to it and cannot be combined with the first. A
+// field without one keeps its flag as it is.
+func withNegation(f *FieldFlag, flag *flagView) flagView {
+	if f.Negation == "" {
+		return *flag
 	}
+
+	negation := flagVarName(f.Negation)
+	name := toKebabCase(f.Negation)
+
+	flag.VarDecl += fmt.Sprintf("\nvar %s bool", negation)
+	flag.Assign += fmt.Sprintf("\n\nif cmd.Flags().Changed(%q) {\n\tinput.%s = %s\n}",
+		name, f.FieldName, pointerWrap(f, "aws.Bool", "!"+negation))
+	flag.Register += fmt.Sprintf("\ncmd.Flags().BoolVar(&%s, %q, false, %q)\ncmd.MarkFlagsMutuallyExclusive(%q, %q)",
+		negation, name, toWords(f.Negation), f.FlagName, name)
+
+	return *flag
 }
 
 func stringEnumFlag(f *FieldFlag, v, desc string) flagView {

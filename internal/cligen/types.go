@@ -115,6 +115,9 @@ type FieldFlag struct {
 	// CustomFunc is the cli package function name to call for FlagCustomFunc
 	// fields (see FlagOverride.CustomFunc). Empty for every other Kind.
 	CustomFunc string
+	// Negation is the second flag of a FlagBoolWhenSet field, which sends
+	// false (see FlagOverride.Negation). Empty for a field with one flag.
+	Negation string
 	// Pointer reports whether the struct field's Go type is a pointer
 	// (e.g. *string vs string).
 	Pointer bool

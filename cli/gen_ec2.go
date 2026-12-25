@@ -1217,6 +1217,7 @@ func newEC2CreateNetworkAclCmd() *cobra.Command {
 
 func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 	var egress bool
+	var ingress bool
 	var networkAclId string
 	var protocol string
 	var ruleAction string
@@ -1244,6 +1245,10 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 
 			if cmd.Flags().Changed("egress") {
 				input.Egress = aws.Bool(egress)
+			}
+
+			if cmd.Flags().Changed("ingress") {
+				input.Egress = aws.Bool(!ingress)
 			}
 
 			if networkAclId != "" {
@@ -1300,6 +1305,8 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&egress, "egress", false, "Egress")
+	cmd.Flags().BoolVar(&ingress, "ingress", false, "Ingress")
+	cmd.MarkFlagsMutuallyExclusive("egress", "ingress")
 
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 
@@ -2673,6 +2680,7 @@ func newEC2DeleteNetworkAclCmd() *cobra.Command {
 
 func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 	var egress bool
+	var ingress bool
 	var networkAclId string
 	var ruleNumber int32
 	var dryRun bool
@@ -2694,6 +2702,10 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 
 			if cmd.Flags().Changed("egress") {
 				input.Egress = aws.Bool(egress)
+			}
+
+			if cmd.Flags().Changed("ingress") {
+				input.Egress = aws.Bool(!ingress)
 			}
 
 			if networkAclId != "" {
@@ -2718,6 +2730,8 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&egress, "egress", false, "Egress")
+	cmd.Flags().BoolVar(&ingress, "ingress", false, "Ingress")
+	cmd.MarkFlagsMutuallyExclusive("egress", "ingress")
 
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 
@@ -6232,6 +6246,7 @@ func newEC2ReplaceNetworkAclAssociationCmd() *cobra.Command {
 
 func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 	var egress bool
+	var ingress bool
 	var networkAclId string
 	var protocol string
 	var ruleAction string
@@ -6259,6 +6274,10 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 
 			if cmd.Flags().Changed("egress") {
 				input.Egress = aws.Bool(egress)
+			}
+
+			if cmd.Flags().Changed("ingress") {
+				input.Egress = aws.Bool(!ingress)
 			}
 
 			if networkAclId != "" {
@@ -6315,6 +6334,8 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&egress, "egress", false, "Egress")
+	cmd.Flags().BoolVar(&ingress, "ingress", false, "Ingress")
+	cmd.MarkFlagsMutuallyExclusive("egress", "ingress")
 
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 

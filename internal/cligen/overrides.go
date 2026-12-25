@@ -19,6 +19,10 @@ type FlagOverride struct {
 	// FlagCustomFunc override: func(raw string) (FieldType, error). Empty
 	// for every other Kind.
 	CustomFunc string
+	// Negation names, like a struct field, a second flag of a FlagBoolWhenSet
+	// field that sends false, as in the AWS CLI's "--egress | --ingress". The
+	// two flags exclude each other. Empty for a field with one flag.
+	Negation string
 }
 
 // decodeDynamoDBJSON is the hand-written cli.decodeDynamoDBJSON function
@@ -44,8 +48,11 @@ const (
 const fieldShowFilterExpression = "ShowFilterExpression"
 
 // fieldEgress is required by the network ACL entry operations, and false names
-// the ingress rules, so it is sent whenever the flag is given.
+// the ingress rules, so it is sent whenever a flag gives it.
 const fieldEgress = "Egress"
+
+// egressFlags are the two flags of fieldEgress.
+var egressFlags = FlagOverride{Kind: FlagBoolWhenSet, Negation: "Ingress"}
 
 // fieldOverrides overrides flag derivation for specific fields, keyed by the
 // SDK Input struct's reflect.Type and then by Go field name.
@@ -57,13 +64,13 @@ var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
 		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
 	},
 	reflect.TypeOf(ec2.CreateNetworkAclEntryInput{}): {
-		fieldEgress: {Kind: FlagBoolWhenSet},
+		fieldEgress: egressFlags,
 	},
 	reflect.TypeOf(ec2.ReplaceNetworkAclEntryInput{}): {
-		fieldEgress: {Kind: FlagBoolWhenSet},
+		fieldEgress: egressFlags,
 	},
 	reflect.TypeOf(ec2.DeleteNetworkAclEntryInput{}): {
-		fieldEgress: {Kind: FlagBoolWhenSet},
+		fieldEgress: egressFlags,
 	},
 	reflect.TypeOf(dynamodb.PutItemInput{}): {
 		"Item":                         {Kind: FlagCustomFunc, CustomFunc: decodeDynamoDBJSON},
