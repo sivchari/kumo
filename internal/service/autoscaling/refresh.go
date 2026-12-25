@@ -124,9 +124,6 @@ type instanceRefresh struct {
 	// TimedOut is set once a replacement fails refreshTimeout or more after
 	// StalledSince, with none launched before it still on its way.
 	TimedOut bool
-	// CancelKey is the key of the newest instance when the refresh was
-	// cancelled.
-	CancelKey int
 }
 
 // restartClock forgets how long the refresh has made no progress.
@@ -406,10 +403,11 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 
 		// What is in flight is what was at the first cancel.
 		if refresh.Status != refreshCancelling {
-			refresh.Status, refresh.CancelKey = refreshCancelling, m.LastKey
-		}
+			refresh.Status = refreshCancelling
 
-		m.releaseAheadLocked(r, refresh, 0)
+			m.releaseAheadLocked(r, refresh, 0)
+			markInFlight(r)
+		}
 
 		if !wait {
 			m.finishRefreshLocked(r, refresh, refreshCancelled)
@@ -419,6 +417,14 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 	})
 
 	return id, err
+}
+
+// markInFlight marks the instances of the group that are launching or leaving,
+// which a cancelled refresh waits for.
+func markInFlight(r *groupRecord) {
+	for _, inst := range r.Instances {
+		inst.InFlight = !inst.Warm && (inst.busy || inst.leaving() || strings.HasPrefix(inst.Phase, phasePending))
+	}
 }
 
 // InstanceRefreshes returns the refreshes of a group, the newest first.
