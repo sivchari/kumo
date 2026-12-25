@@ -142,7 +142,8 @@ func (m *MemoryStorage) expireActionsLocked(r *groupRecord) {
 // warm pool.
 func (m *MemoryStorage) beginTerminationLocked(r *groupRecord, inst *instance, cause string) *Activity {
 	inst.Actions = nil
-	inst.Returning = false
+	// Started again from the warm pool, it is not launching for a rebalance.
+	inst.Returning, inst.Rebalance = false, false
 	inst.setPhase(phaseTerminating)
 
 	return m.startActivityLocked(r, inst, describeTerminate, cause)
