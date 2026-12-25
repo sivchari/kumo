@@ -138,7 +138,7 @@ type DeleteQueueRequest struct {
 // ListQueuesRequest is the request for ListQueues.
 type ListQueuesRequest struct {
 	QueueNamePrefix string `json:"QueueNamePrefix,omitempty"`
-	MaxResults      int    `json:"MaxResults,omitempty"`
+	MaxResults      *int   `json:"MaxResults,omitempty"`
 	NextToken       string `json:"NextToken,omitempty"`
 }
 
