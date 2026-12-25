@@ -679,6 +679,38 @@ func TestRefresh_CancelWhileLaunchesKeepFailing(t *testing.T) {
 	}
 }
 
+// Cancelling again does not make the refresh wait for what the group launched
+// since the first time.
+func TestRefresh_CancelTwice(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.holdLaunches()
+	f.start(preferences(50, 0))
+
+	cancel := func() {
+		t.Helper()
+
+		if _, err := f.storage.CancelInstanceRefresh(t.Context(), testGroup, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	inFlight := f.pendingIDs()
+	if len(inFlight) != 2 {
+		t.Fatalf("%d replacements are pending, want 2: %v", len(inFlight), f.states())
+	}
+
+	cancel()
+	f.abandon(inFlight[0])
+	cancel()
+	f.abandon(inFlight[1])
+
+	if got := f.latest(); got.Status != refreshCancelled {
+		t.Errorf("status = %s, want %s: %v", got.Status, refreshCancelled, f.states())
+	}
+}
+
 // A scale in gives up the replacements launched ahead that the healthy maximum
 // no longer allows.
 func TestRefresh_ScaleInReleasesAhead(t *testing.T) {

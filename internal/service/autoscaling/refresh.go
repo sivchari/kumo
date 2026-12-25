@@ -403,7 +403,11 @@ func (m *MemoryStorage) CancelInstanceRefresh(_ context.Context, group string, w
 		}
 
 		id = refresh.InstanceRefreshID
-		refresh.Status, refresh.CancelKey = refreshCancelling, m.LastKey
+
+		// What is in flight is what was at the first cancel.
+		if refresh.Status != refreshCancelling {
+			refresh.Status, refresh.CancelKey = refreshCancelling, m.LastKey
+		}
 
 		m.releaseAheadLocked(r, refresh, 0)
 
