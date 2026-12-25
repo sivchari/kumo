@@ -142,7 +142,9 @@ func (m *MemoryStorage) stallLocked(r *groupRecord, reason string, failed *insta
 		now := m.now()
 		refresh.StalledSince = &now
 	case m.now().Sub(*refresh.StalledSince) >= refreshTimeout:
-		refresh.TimedOut = !slices.ContainsFunc(r.Instances, func(i *instance) bool {
+		// A later failure of the same pass, such as that of the retry, does
+		// not undo the verdict.
+		refresh.TimedOut = refresh.TimedOut || !slices.ContainsFunc(r.Instances, func(i *instance) bool {
 			return i.Key < failed.Key && i.counted() && i.Generation == r.Generation &&
 				i.HealthStatus == healthHealthy && !m.ready(r, refresh, i)
 		})
@@ -268,13 +270,14 @@ func (m *MemoryStorage) progressLocked(r *groupRecord, refresh *instanceRefresh)
 	remaining = r.count(func(i *instance) bool { return i.counted() && refresh.outdated(i) })
 
 	switch {
+	case refresh.RollbackDetails != nil:
+		// A refresh that began with nothing to replace stays at 0 percent.
+		refresh.PercentageComplete = min(refresh.PercentageComplete, remaining*percent/max(refresh.Total, 1))
+
+		return refresh.PercentageComplete, refresh.RollbackDetails.InstancesToUpdateOnRollback
 	// With nothing to replace there is no progress until the refresh succeeds.
 	case refresh.Total == 0:
 		return 0, remaining
-	case refresh.RollbackDetails != nil:
-		refresh.PercentageComplete = min(refresh.PercentageComplete, remaining*percent/refresh.Total)
-
-		return refresh.PercentageComplete, refresh.RollbackDetails.InstancesToUpdateOnRollback
 	default:
 		// An instance is done once its replacement is ready.
 		done := min(m.replacements(r, refresh), max(refresh.Total-remaining, 0))

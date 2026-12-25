@@ -654,6 +654,174 @@ func TestRefresh_FailureBesideWaitingReplacement(t *testing.T) {
 	}
 }
 
+// The hour does not run while a process is suspended, even if nothing asks
+// about the group until it is resumed.
+func TestRefresh_SuspensionWithoutRequests(t *testing.T) {
+	t.Parallel()
+
+	for _, process := range []string{processInstanceRefresh, processLaunch, processTerminate} {
+		t.Run(process+"/protected", func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 2)
+			f.protect(f.instanceIDs()[:1], true)
+
+			p := preferences(50, 0)
+			p.ScaleInProtectedInstances = choiceWait
+			f.start(p)
+			f.pass(testWarmup * time.Second)
+			f.suspendUnseen(process, 2*refreshTimeout)
+			f.assertProgress(refreshInProgress, 50, 1)
+		})
+
+		t.Run(process+"/failure", func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 2)
+			f.holdLaunches()
+			f.versions.failing = "2"
+			f.start(preferences(50, 0))
+			f.versions.failing = ""
+			f.suspendUnseen(process, 2*refreshTimeout)
+			f.abandon(f.pendingIDs()[0])
+
+			if got := f.latest(); got.Status != refreshInProgress {
+				t.Errorf("status = %s %q at the first failure after resuming, want %s", got.Status, got.StatusReason, refreshInProgress)
+			}
+		})
+	}
+}
+
+// A retry that fails to launch right after the oldest replacement failed does
+// not undo that the hour is up.
+func TestRefresh_VerdictStands(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 4)
+	f.holdLaunches()
+	f.start(preferences(50, 0))
+	f.abandon(f.pendingIDs()[0])
+	f.pass(refreshTimeout)
+
+	f.versions.failing = "2"
+	f.abandon(f.pendingIDs()[0])
+
+	if got := f.latest(); got.Status != refreshFailed {
+		t.Errorf("status = %s %q, want %s", got.Status, got.StatusReason, refreshFailed)
+	}
+}
+
+// A replacement that got ready since a failure restarts the hour.
+func TestRefresh_ProgressRestartsTheHour(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 3)
+	f.holdLaunches()
+	f.start(preferences(100, 110))
+	f.abandon(f.pendingIDs()[0])
+	f.complete(f.pendingIDs()[0])
+	f.pass(testWarmup * time.Second)
+	f.pass(refreshTimeout)
+	f.abandon(f.pendingIDs()[0])
+
+	if got := f.latest(); got.Status != refreshInProgress {
+		t.Errorf("status = %s %q, want %s", got.Status, got.StatusReason, refreshInProgress)
+	}
+}
+
+// Instances still protected after another lost its protection get a new hour.
+func TestRefresh_ProtectionLiftedForOne(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 3)
+	ids := f.instanceIDs()
+	f.protect(ids[:2], true)
+
+	// Without a warmup, nothing is on its way once an instance is replaced.
+	p := preferences(50, 0)
+	warmup := 0
+	p.InstanceWarmup, p.ScaleInProtectedInstances = &warmup, choiceWait
+	f.start(p)
+	f.pass(refreshTimeout / 2)
+	f.protect(ids[:1], false)
+	f.reconcile()
+	f.pass(refreshTimeout/2 + time.Minute)
+
+	if got := f.latest(); got.Status != refreshInProgress {
+		t.Errorf("status = %s %q, want %s", got.Status, got.StatusReason, refreshInProgress)
+	}
+}
+
+// What fails in the warm pool, or is not a replacement of the refresh, is not
+// its failure.
+func TestRefresh_FailuresNotCounted(t *testing.T) {
+	t.Parallel()
+
+	for name, fail := range map[string]func(f *refreshFixture){
+		"a launch into the warm pool": func(f *refreshFixture) {
+			warmup := 2 * 3600
+			p := preferences(50, 0)
+			p.InstanceWarmup = &warmup
+			f.startWithFailingPool(p)
+		},
+		"an instance of the old configuration": func(f *refreshFixture) {
+			f.holdLaunches()
+			f.start(preferences(50, 0))
+
+			err := f.storage.SetInstanceHealth(f.t.Context(), f.instanceIn(phaseInService, "1"), healthUnhealthy, false)
+			if err != nil {
+				f.t.Fatal(err)
+			}
+
+			f.reconcile()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newRefreshFixture(t, 2)
+			fail(f)
+
+			if got := f.latest(); got.Status != refreshInProgress || got.StatusReason != "" {
+				t.Errorf("refresh = %s %q, want %s without a reason", got.Status, got.StatusReason, refreshInProgress)
+			}
+		})
+	}
+}
+
+// A refresh that began with nothing to replace reports in its rollback what it
+// had not updated then, not what the rollback has left.
+func TestRefresh_RollbackOfNothing(t *testing.T) {
+	t.Parallel()
+
+	f := newRefreshFixture(t, 2)
+	f.resize(2, 0)
+	f.holdLaunches()
+
+	rollback := true
+	p := preferences(50, 0)
+	p.AutoRollback, p.ScaleInProtectedInstances = &rollback, choiceWait
+
+	_, err := f.storage.StartInstanceRefresh(t.Context(), &NewRefresh{Request: &StartInstanceRefreshRequest{
+		AutoScalingGroupName: testGroup,
+		Preferences:          p,
+		DesiredConfiguration: &DesiredConfiguration{LaunchTemplate: specOf("2")},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The group scales out before anything finds the refresh done.
+	f.resize(2, 2)
+	ids := f.pendingIDs()
+	f.abandon(ids[0])
+	f.protect(f.pendingIDs()[1:], true)
+	f.pass(refreshTimeout)
+	f.abandon(ids[1])
+
+	f.assertProgress(refreshRollbackInProgress, 0, 0)
+}
+
 // The hour does not run while a process of the refresh is suspended.
 func TestRefresh_SuspensionStopsTheClock(t *testing.T) {
 	t.Parallel()
@@ -1084,6 +1252,23 @@ func (f *refreshFixture) suspend(process string, suspended bool) {
 	}
 
 	f.reconcile()
+}
+
+// suspendUnseen suspends the process for d through the API, with nothing asking
+// about the group until it is resumed.
+func (f *refreshFixture) suspendUnseen(process string, d time.Duration) {
+	f.t.Helper()
+
+	req := &ScalingProcessesRequest{AutoScalingGroupName: testGroup, ScalingProcesses: []string{process}}
+	if _, err := f.service.suspendProcesses(f.t.Context(), req); err != nil {
+		f.t.Fatal(err)
+	}
+
+	f.clock = f.clock.Add(d)
+
+	if _, err := f.service.resumeProcesses(f.t.Context(), req); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // resize sets the max size and desired capacity of the group, whose min size
