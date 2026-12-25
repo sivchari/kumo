@@ -154,6 +154,20 @@ func TestLoad_FailureLeavesTheFile(t *testing.T) {
 	}
 }
 
+func TestLoad_FailureEmptiesWhatWasDecoded(t *testing.T) {
+	dataDir := t.TempDir()
+	writeFile(t, filepath.Join(dataDir, "partly.json"), `{"values":{"a":1,"b":"two","c":3}}`)
+
+	got := &state{}
+	if err := Load(dataDir, "partly", got); err == nil {
+		t.Fatal("Load succeeded")
+	}
+
+	if len(got.Values) != 0 {
+		t.Errorf("values = %v, want none", got.Values)
+	}
+}
+
 // unmarshalFunc adapts a function to json.Unmarshaler.
 type unmarshalFunc func([]byte) error
 

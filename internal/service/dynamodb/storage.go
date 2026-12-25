@@ -178,21 +178,14 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	return s
 }
 
-// abandonSnapshot starts empty after a snapshot failed to load, and turns
-// saving off so that the file is left as it is for repair.
-//
-// What was read before the failure is discarded, so that no partial state is
-// served as if it were the saved one.
+// abandonSnapshot turns saving off after a snapshot failed to load, so that the
+// file is left as it is for repair. storage.Load has already discarded what was
+// read before the failure.
 func (m *MemoryStorage) abandonSnapshot(err error) {
 	slog.Error("dynamodb: starting empty and saving nothing, because the saved state does not load;"+
 		" repair or remove the file and restart",
 		"dir", m.dataDir, "error", err)
 
-	m.Tables = make(map[string]*tableData)
-	m.Tags = make(map[string][]Tag)
-	m.Backups = make(map[string]*Backup)
-	m.Exports = make(map[string]*Export)
-	m.Imports = make(map[string]*Import)
 	m.dataDir = ""
 }
 
