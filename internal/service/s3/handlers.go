@@ -2584,7 +2584,8 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 		Uploads:        uploadInfos,
 	}
 
-	if truncated {
+	// S3 names the last upload of every page, not only of a truncated one.
+	if len(uploads) > 0 {
 		last := uploads[len(uploads)-1]
 		result.NextKeyMarker, result.NextUploadIDMarker = last.Key, last.UploadID
 	}
@@ -2642,7 +2643,8 @@ func (s *Service) ListParts(w http.ResponseWriter, r *http.Request) {
 		Parts:            toPartInfos(parts),
 	}
 
-	if truncated {
+	// S3 names the last part of every page, and 0 for a page without parts.
+	if len(parts) > 0 {
 		result.NextPartNumberMarker = parts[len(parts)-1].PartNumber
 	}
 
