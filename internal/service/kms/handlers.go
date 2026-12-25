@@ -138,11 +138,11 @@ func (s *Service) DescribeKey(w http.ResponseWriter, r *http.Request) {
 // ListKeys handles the ListKeys API.
 func (s *Service) ListKeys(w http.ResponseWriter, r *http.Request) {
 	var req ListKeysRequest
-	if !decodeKMSRequest(w, r, &req) {
+	if !decodeKMSRequest(w, r, &req) || !validatePaging(w, req.Limit, req.Marker, maxKeysLimit) {
 		return
 	}
 
-	keys, nextMarker, err := s.storage.ListKeys(r.Context(), req.Limit, req.Marker)
+	keys, nextMarker, err := s.storage.ListKeys(r.Context(), deref(req.Limit), deref(req.Marker))
 	if err != nil {
 		handleKMSError(w, err)
 
@@ -449,11 +449,11 @@ func (s *Service) DeleteAlias(w http.ResponseWriter, r *http.Request) {
 // ListAliases handles the ListAliases API.
 func (s *Service) ListAliases(w http.ResponseWriter, r *http.Request) {
 	var req ListAliasesRequest
-	if !decodeKMSRequest(w, r, &req) {
+	if !decodeKMSRequest(w, r, &req) || !validatePaging(w, req.Limit, req.Marker, maxAliasesLimit) {
 		return
 	}
 
-	aliases, nextMarker, err := s.storage.ListAliases(r.Context(), req.KeyID, req.Limit, req.Marker)
+	aliases, nextMarker, err := s.storage.ListAliases(r.Context(), req.KeyID, deref(req.Limit), deref(req.Marker))
 	if err != nil {
 		handleKMSError(w, err)
 
@@ -686,7 +686,7 @@ func (s *Service) ListResourceTags(w http.ResponseWriter, r *http.Request) {
 	var req ListResourceTagsRequest
 	err := json.NewDecoder(r.Body).Decode(&req)
 
-	if !requireKMSKeyID(w, err, req.KeyID) {
+	if !requireKMSKeyID(w, err, req.KeyID) || !validatePaging(w, req.Limit, req.Marker, maxTagsLimit) {
 		return
 	}
 
@@ -697,9 +697,26 @@ func (s *Service) ListResourceTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	key, err := s.storage.GetKey(r.Context(), req.KeyID)
+	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	limit := min(pageLimit(deref(req.Limit), tagsPageSize), tagsPageSize)
+
+	page, nextMarker, err := pageByMarker(tags, func(t Tag) string { return t.TagKey }, listScope(tagMarkerPrefix, key.KeyID), limit, deref(req.Marker))
+	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
 	writeKMSResponse(w, &ListResourceTagsResponse{
-		Tags:      tags,
-		Truncated: false,
+		Tags:       page,
+		NextMarker: nextMarker,
+		Truncated:  nextMarker != "",
 	})
 }
 

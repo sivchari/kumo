@@ -323,8 +323,8 @@ type DescribeKeyResponse struct {
 
 // ListKeysRequest is the request for ListKeys.
 type ListKeysRequest struct {
-	Limit  int32  `json:"Limit,omitempty"`
-	Marker string `json:"Marker,omitempty"`
+	Limit  *int32  `json:"Limit,omitempty"`
+	Marker *string `json:"Marker,omitempty"`
 }
 
 // ListKeysResponse is the response for ListKeys.
@@ -450,9 +450,9 @@ type DeleteAliasResponse struct{}
 
 // ListAliasesRequest is the request for ListAliases.
 type ListAliasesRequest struct {
-	KeyID  string `json:"KeyId,omitempty"`
-	Limit  int32  `json:"Limit,omitempty"`
-	Marker string `json:"Marker,omitempty"`
+	KeyID  string  `json:"KeyId,omitempty"`
+	Limit  *int32  `json:"Limit,omitempty"`
+	Marker *string `json:"Marker,omitempty"`
 }
 
 // ListAliasesResponse is the response for ListAliases.
@@ -519,9 +519,9 @@ type ListKeyPoliciesResponse struct {
 
 // ListResourceTagsRequest is the request for ListResourceTags.
 type ListResourceTagsRequest struct {
-	KeyID  string `json:"KeyId"`
-	Limit  int32  `json:"Limit,omitempty"`
-	Marker string `json:"Marker,omitempty"`
+	KeyID  string  `json:"KeyId"`
+	Limit  *int32  `json:"Limit,omitempty"`
+	Marker *string `json:"Marker,omitempty"`
 }
 
 // ListResourceTagsResponse is the response for ListResourceTags.

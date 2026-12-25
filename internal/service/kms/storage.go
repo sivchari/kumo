@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -486,27 +488,25 @@ func (s *MemoryStorage) getKeyLocked(keyID string) (*Key, error) {
 	return key, nil
 }
 
-// ListKeys lists all keys.
-func (s *MemoryStorage) ListKeys(_ context.Context, limit int32, _ string) ([]*Key, string, error) {
+// ListKeys returns one page of the keys in key ID order, and the marker of the
+// next page when more remain.
+func (s *MemoryStorage) ListKeys(_ context.Context, limit int32, marker string) ([]*Key, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if limit <= 0 {
-		limit = 100
+	keyIDs := slices.Sorted(maps.Keys(s.Keys))
+
+	page, nextMarker, err := pageByMarker(keyIDs, func(id string) string { return id }, keyMarkerPrefix, pageLimit(limit, defaultKeysPageSize), marker)
+	if err != nil {
+		return nil, "", err
 	}
 
-	keys := make([]*Key, 0, len(s.Keys))
-	maxKeys := int(limit)
-
-	for _, key := range s.Keys {
-		keys = append(keys, key.snapshot())
-
-		if len(keys) >= maxKeys {
-			break
-		}
+	keys := make([]*Key, 0, len(page))
+	for _, keyID := range page {
+		keys = append(keys, s.Keys[keyID].snapshot())
 	}
 
-	return keys, "", nil
+	return keys, nextMarker, nil
 }
 
 // EnableKey enables a key.
@@ -1092,19 +1092,17 @@ func requireSameKeyKind(current, target *Key) error {
 	}
 }
 
-// ListAliases lists aliases.
-func (s *MemoryStorage) ListAliases(_ context.Context, keyID string, limit int32, _ string) ([]*Alias, string, error) {
+// ListAliases returns one page of the aliases, of one key when keyID is set, in
+// name order, and the marker of the next page when more remain.
+func (s *MemoryStorage) ListAliases(_ context.Context, keyID string, limit int32, marker string) ([]*Alias, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if limit <= 0 {
-		limit = 100
-	}
-
 	aliases := make([]*Alias, 0)
-	maxAliases := int(limit)
 
-	for _, alias := range s.Aliases {
+	for _, name := range slices.Sorted(maps.Keys(s.Aliases)) {
+		alias := s.Aliases[name]
+
 		if keyID != "" && alias.TargetKeyID != keyID {
 			// If keyID is specified, filter by it.
 			// Also need to resolve keyID if it's an alias or ARN.
@@ -1119,13 +1117,15 @@ func (s *MemoryStorage) ListAliases(_ context.Context, keyID string, limit int32
 		}
 
 		aliases = append(aliases, alias)
-
-		if len(aliases) >= maxAliases {
-			break
-		}
 	}
 
-	return aliases, "", nil
+	// The key may be named by its ARN, so markers are scoped to its ID.
+	scopeKeyID := keyID
+	if key, err := s.getKeyLocked(keyID); err == nil {
+		scopeKeyID = key.KeyID
+	}
+
+	return pageByMarker(aliases, func(a *Alias) string { return a.AliasName }, listScope(aliasMarkerPrefix, scopeKeyID), pageLimit(limit, defaultAliasesPageSize), marker)
 }
 
 // GetAlias retrieves an alias by name.
@@ -1187,8 +1187,8 @@ func (s *MemoryStorage) ListResourceTags(_ context.Context, keyID string) ([]Tag
 	}
 
 	tags := make([]Tag, 0, len(key.Tags))
-	for k, v := range key.Tags {
-		tags = append(tags, Tag{TagKey: k, TagValue: v})
+	for _, k := range slices.Sorted(maps.Keys(key.Tags)) {
+		tags = append(tags, Tag{TagKey: k, TagValue: key.Tags[k]})
 	}
 
 	return tags, nil

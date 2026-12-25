@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -373,14 +375,11 @@ func (s *MemoryStorage) GetUser(_ context.Context, userName string) (*User, erro
 	return user, nil
 }
 
-// ListUsers lists IAM users.
-func (s *MemoryStorage) ListUsers(_ context.Context, pathPrefix string, maxItems int) ([]User, error) {
+// ListUsers returns every IAM user under pathPrefix in name order. The caller
+// pages the result, so the item limit is not applied here.
+func (s *MemoryStorage) ListUsers(_ context.Context, pathPrefix string, _ int) ([]User, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxItems <= 0 {
-		maxItems = defaultMaxItems
-	}
 
 	if pathPrefix == "" {
 		pathPrefix = defaultPath
@@ -388,12 +387,9 @@ func (s *MemoryStorage) ListUsers(_ context.Context, pathPrefix string, maxItems
 
 	users := make([]User, 0)
 
-	for _, user := range s.Users {
-		if strings.HasPrefix(user.Path, pathPrefix) {
+	for _, name := range slices.Sorted(maps.Keys(s.Users)) {
+		if user := s.Users[name]; strings.HasPrefix(user.Path, pathPrefix) {
 			users = append(users, *user)
-			if len(users) >= maxItems {
-				break
-			}
 		}
 	}
 
@@ -560,14 +556,11 @@ func (s *MemoryStorage) UpdateAssumeRolePolicy(_ context.Context, roleName, poli
 	return nil
 }
 
-// ListRoles lists IAM roles.
-func (s *MemoryStorage) ListRoles(_ context.Context, pathPrefix string, maxItems int) ([]Role, error) {
+// ListRoles returns every IAM role under pathPrefix in name order. The caller
+// pages the result, so the item limit is not applied here.
+func (s *MemoryStorage) ListRoles(_ context.Context, pathPrefix string, _ int) ([]Role, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxItems <= 0 {
-		maxItems = defaultMaxItems
-	}
 
 	if pathPrefix == "" {
 		pathPrefix = defaultPath
@@ -575,12 +568,9 @@ func (s *MemoryStorage) ListRoles(_ context.Context, pathPrefix string, maxItems
 
 	roles := make([]Role, 0)
 
-	for _, role := range s.Roles {
-		if strings.HasPrefix(role.Path, pathPrefix) {
+	for _, name := range slices.Sorted(maps.Keys(s.Roles)) {
+		if role := s.Roles[name]; strings.HasPrefix(role.Path, pathPrefix) {
 			roles = append(roles, *role)
-			if len(roles) >= maxItems {
-				break
-			}
 		}
 	}
 
@@ -684,14 +674,11 @@ func (s *MemoryStorage) GetPolicy(_ context.Context, policyArn string) (*Policy,
 	return copyPolicy(policy), nil
 }
 
-// ListPolicies lists IAM policies.
-func (s *MemoryStorage) ListPolicies(_ context.Context, pathPrefix string, maxItems int, onlyAttached bool) ([]Policy, error) {
+// ListPolicies returns every IAM policy under pathPrefix in ARN order. The
+// caller pages the result, so the item limit is not applied here.
+func (s *MemoryStorage) ListPolicies(_ context.Context, pathPrefix string, _ int, onlyAttached bool) ([]Policy, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxItems <= 0 {
-		maxItems = defaultMaxItems
-	}
 
 	if pathPrefix == "" {
 		pathPrefix = defaultPath
@@ -709,11 +696,9 @@ func (s *MemoryStorage) ListPolicies(_ context.Context, pathPrefix string, maxIt
 		}
 
 		policies = append(policies, *policy)
-
-		if len(policies) >= maxItems {
-			break
-		}
 	}
+
+	slices.SortFunc(policies, func(a, b Policy) int { return strings.Compare(a.Arn, b.Arn) })
 
 	return policies, nil
 }
@@ -955,8 +940,9 @@ func (s *MemoryStorage) DeleteAccessKey(_ context.Context, userName, accessKeyID
 	return nil
 }
 
-// ListAccessKeys lists access keys for a user.
-func (s *MemoryStorage) ListAccessKeys(_ context.Context, userName string, maxItems int) ([]AccessKeyMetadata, error) {
+// ListAccessKeys returns every access key of a user in access key ID order. The
+// caller pages the result, so the item limit is not applied here.
+func (s *MemoryStorage) ListAccessKeys(_ context.Context, userName string, _ int) ([]AccessKeyMetadata, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -965,10 +951,6 @@ func (s *MemoryStorage) ListAccessKeys(_ context.Context, userName string, maxIt
 			Code:    errNoSuchEntity,
 			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
 		}
-	}
-
-	if maxItems <= 0 {
-		maxItems = defaultMaxItems
 	}
 
 	keys := make([]AccessKeyMetadata, 0)
@@ -980,11 +962,9 @@ func (s *MemoryStorage) ListAccessKeys(_ context.Context, userName string, maxIt
 			UserName:    key.UserName,
 			CreateDate:  key.CreateDate,
 		})
-
-		if len(keys) >= maxItems {
-			break
-		}
 	}
+
+	slices.SortFunc(keys, func(a, b AccessKeyMetadata) int { return strings.Compare(a.AccessKeyID, b.AccessKeyID) })
 
 	return keys, nil
 }
@@ -1112,7 +1092,8 @@ func (s *MemoryStorage) ListRolePolicies(_ context.Context, roleName string) ([]
 	return names, nil
 }
 
-// ListAttachedRolePolicies returns managed policies attached to a role.
+// ListAttachedRolePolicies returns managed policies attached to a role in ARN
+// order.
 func (s *MemoryStorage) ListAttachedRolePolicies(_ context.Context, roleName string) ([]AttachedPolicy, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1127,6 +1108,7 @@ func (s *MemoryStorage) ListAttachedRolePolicies(_ context.Context, roleName str
 
 	out := make([]AttachedPolicy, len(role.AttachedPolicies))
 	copy(out, role.AttachedPolicies)
+	slices.SortFunc(out, func(a, b AttachedPolicy) int { return strings.Compare(a.PolicyArn, b.PolicyArn) })
 
 	return out, nil
 }
@@ -1306,14 +1288,16 @@ func (s *MemoryStorage) GetInstanceProfile(_ context.Context, name string) (*Ins
 	return profile, nil
 }
 
-// ListInstanceProfiles returns all instance profiles, optionally filtered by path prefix.
+// ListInstanceProfiles returns all instance profiles in name order, optionally
+// filtered by path prefix.
 func (s *MemoryStorage) ListInstanceProfiles(_ context.Context, pathPrefix string, _ int) ([]InstanceProfile, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	out := make([]InstanceProfile, 0, len(s.InstanceProfiles))
 
-	for _, p := range s.InstanceProfiles {
+	for _, name := range slices.Sorted(maps.Keys(s.InstanceProfiles)) {
+		p := s.InstanceProfiles[name]
 		if pathPrefix != "" && !strings.HasPrefix(p.Path, pathPrefix) {
 			continue
 		}
@@ -1337,7 +1321,9 @@ func (s *MemoryStorage) ListInstanceProfilesForRoleReal(_ context.Context, roleN
 
 	out := make([]InstanceProfile, 0)
 
-	for _, p := range s.InstanceProfiles {
+	for _, name := range slices.Sorted(maps.Keys(s.InstanceProfiles)) {
+		p := s.InstanceProfiles[name]
+
 		for i := range p.Roles {
 			if p.Roles[i].RoleName == roleName {
 				out = append(out, *p)

@@ -93,18 +93,20 @@ func (s *Service) GetUser(w http.ResponseWriter, r *http.Request) {
 
 // ListUsers handles the ListUsers action.
 func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
-	pathPrefix := getFormValue(r, "PathPrefix")
-	maxItems := parseMaxItems(r)
-
-	users, err := s.storage.ListUsers(r.Context(), pathPrefix, maxItems)
+	users, err := s.storage.ListUsers(r.Context(), getFormValue(r, "PathPrefix"), 0)
 	if err != nil {
 		handleIAMError(w, err)
 
 		return
 	}
 
+	users, info, ok := pageList(w, r, users, func(u User) string { return u.UserName }, usersScope)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListUsersResponse{
-		ListUsersResult:  ListUsersResult{Users: users, IsTruncated: false},
+		ListUsersResult:  ListUsersResult{Users: users, IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -280,18 +282,20 @@ func (s *Service) GetRole(w http.ResponseWriter, r *http.Request) {
 
 // ListRoles handles the ListRoles action.
 func (s *Service) ListRoles(w http.ResponseWriter, r *http.Request) {
-	pathPrefix := getFormValue(r, "PathPrefix")
-	maxItems := parseMaxItems(r)
-
-	roles, err := s.storage.ListRoles(r.Context(), pathPrefix, maxItems)
+	roles, err := s.storage.ListRoles(r.Context(), getFormValue(r, "PathPrefix"), 0)
 	if err != nil {
 		handleIAMError(w, err)
 
 		return
 	}
 
+	roles, info, ok := pageList(w, r, roles, func(role Role) string { return role.RoleName }, rolesScope)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListRolesResponse{
-		ListRolesResult:  ListRolesResult{Roles: encodeRoles(roles), IsTruncated: false},
+		ListRolesResult:  ListRolesResult{Roles: encodeRoles(roles), IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -378,18 +382,22 @@ func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
 // ListPolicies handles the ListPolicies action.
 func (s *Service) ListPolicies(w http.ResponseWriter, r *http.Request) {
 	pathPrefix := getFormValue(r, "PathPrefix")
-	maxItems := parseMaxItems(r)
 	onlyAttached := getFormValue(r, "OnlyAttached") == "true"
 
-	policies, err := s.storage.ListPolicies(r.Context(), pathPrefix, maxItems, onlyAttached)
+	policies, err := s.storage.ListPolicies(r.Context(), pathPrefix, 0, onlyAttached)
 	if err != nil {
 		handleIAMError(w, err)
 
 		return
 	}
 
+	policies, info, ok := pageList(w, r, policies, func(p Policy) string { return p.Arn }, policiesScope)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListPoliciesResponse{
-		ListPoliciesResult: ListPoliciesResult{Policies: policies, IsTruncated: false},
+		ListPoliciesResult: ListPoliciesResult{Policies: policies, IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata:   ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -560,17 +568,24 @@ func (s *Service) ListAccessKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	maxItems := parseMaxItems(r)
+	if !checkPageRequest(w, r) {
+		return
+	}
 
-	keys, err := s.storage.ListAccessKeys(r.Context(), userName, maxItems)
+	keys, err := s.storage.ListAccessKeys(r.Context(), userName, 0)
 	if err != nil {
 		handleIAMError(w, err)
 
 		return
 	}
 
+	keys, info, ok := pageList(w, r, keys, func(k AccessKeyMetadata) string { return k.AccessKeyID }, accessKeysScope+userName)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListAccessKeysResponse{
-		ListAccessKeysResult: ListAccessKeysResult{AccessKeyMetadata: keys, IsTruncated: false},
+		ListAccessKeysResult: ListAccessKeysResult{AccessKeyMetadata: keys, IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata:     ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -584,6 +599,10 @@ func (s *Service) ListInstanceProfilesForRole(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if !checkPageRequest(w, r) {
+		return
+	}
+
 	profiles, err := s.storage.ListInstanceProfilesForRoleReal(r.Context(), roleName)
 	if err != nil {
 		handleIAMError(w, err)
@@ -591,9 +610,18 @@ func (s *Service) ListInstanceProfilesForRole(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	profiles, info, ok := pageInstanceProfiles(w, r, profiles, roleInstanceProfilesScope+roleName)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListInstanceProfilesForRoleResponseV2{
-		ListInstanceProfilesForRoleResult: ListInstanceProfilesForRoleResultV2{InstanceProfiles: encodeInstanceProfiles(profiles)},
-		ResponseMetadata:                  ResponseMetadata{RequestID: uuid.New().String()},
+		ListInstanceProfilesForRoleResult: ListInstanceProfilesForRoleResultV2{
+			InstanceProfiles: encodeInstanceProfiles(profiles),
+			IsTruncated:      info.IsTruncated,
+			Marker:           info.Marker,
+		},
+		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
 
@@ -663,17 +691,31 @@ func (s *Service) GetInstanceProfile(w http.ResponseWriter, r *http.Request) {
 
 // ListInstanceProfiles handles the ListInstanceProfiles action.
 func (s *Service) ListInstanceProfiles(w http.ResponseWriter, r *http.Request) {
-	profiles, err := s.storage.ListInstanceProfiles(r.Context(), getFormValue(r, "PathPrefix"), parseMaxItems(r))
+	profiles, err := s.storage.ListInstanceProfiles(r.Context(), getFormValue(r, "PathPrefix"), 0)
 	if err != nil {
 		handleIAMError(w, err)
 
 		return
 	}
 
+	profiles, info, ok := pageInstanceProfiles(w, r, profiles, instanceProfilesScope)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListInstanceProfilesResponse{
-		ListInstanceProfilesResult: ListInstanceProfilesResult{InstanceProfiles: encodeInstanceProfiles(profiles)},
-		ResponseMetadata:           ResponseMetadata{RequestID: uuid.New().String()},
+		ListInstanceProfilesResult: ListInstanceProfilesResult{
+			InstanceProfiles: encodeInstanceProfiles(profiles),
+			IsTruncated:      info.IsTruncated,
+			Marker:           info.Marker,
+		},
+		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
+}
+
+// pageInstanceProfiles pages profiles by name, as pageList does.
+func pageInstanceProfiles(w http.ResponseWriter, r *http.Request, profiles []InstanceProfile, scope string) ([]InstanceProfile, PageInfo, bool) {
+	return pageList(w, r, profiles, func(p InstanceProfile) string { return p.InstanceProfileName }, scope)
 }
 
 // AddRoleToInstanceProfile handles the AddRoleToInstanceProfile action.
@@ -811,6 +853,10 @@ func (s *Service) ListRolePolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !checkPageRequest(w, r) {
+		return
+	}
+
 	names, err := s.storage.ListRolePolicies(r.Context(), roleName)
 	if err != nil {
 		handleIAMError(w, err)
@@ -818,8 +864,13 @@ func (s *Service) ListRolePolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	names, info, ok := pageList(w, r, names, func(name string) string { return name }, rolePoliciesScope+roleName)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListRolePoliciesResponse{
-		ListRolePoliciesResult: ListRolePoliciesResult{PolicyNames: names, IsTruncated: false},
+		ListRolePoliciesResult: ListRolePoliciesResult{PolicyNames: names, IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata:       ResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -833,6 +884,10 @@ func (s *Service) ListAttachedRolePolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if !checkPageRequest(w, r) {
+		return
+	}
+
 	attached, err := s.storage.ListAttachedRolePolicies(r.Context(), roleName)
 	if err != nil {
 		handleIAMError(w, err)
@@ -840,10 +895,16 @@ func (s *Service) ListAttachedRolePolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	attached, info, ok := pageList(w, r, attached, func(p AttachedPolicy) string { return p.PolicyArn }, attachedRolePoliciesScope+roleName)
+	if !ok {
+		return
+	}
+
 	writeIAMXMLResponse(w, ListAttachedRolePoliciesResponse{
 		ListAttachedRolePoliciesResult: ListAttachedRolePoliciesResult{
 			AttachedPolicies: attached,
-			IsTruncated:      false,
+			IsTruncated:      info.IsTruncated,
+			Marker:           info.Marker,
 		},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
 	})
@@ -1055,21 +1116,6 @@ func getJSONValue(r *http.Request, key string) string {
 	}
 
 	return ""
-}
-
-// parseMaxItems parses the MaxItems parameter.
-func parseMaxItems(r *http.Request) int {
-	maxItemsStr := getFormValue(r, "MaxItems")
-	if maxItemsStr == "" {
-		return 0
-	}
-
-	maxItems, err := strconv.Atoi(maxItemsStr)
-	if err != nil {
-		return 0
-	}
-
-	return maxItems
 }
 
 // parseIntValue parses an integer parameter.
