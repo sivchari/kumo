@@ -262,6 +262,117 @@ func TestAutoScaling_InstanceRefresh_Cancel(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_groupVersion", aws.ToString(group.LaunchTemplate.Version))
 }
 
+// holdASGLaunches keeps what the group launches pending until the lifecycle
+// action of the hook named hold is completed.
+func holdASGLaunches(t *testing.T, client *autoscaling.Client, name string) {
+	t.Helper()
+
+	_, err := client.PutLifecycleHook(t.Context(), &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name),
+		LifecycleHookName:    aws.String("hold"),
+		LifecycleTransition:  aws.String("autoscaling:EC2_INSTANCE_LAUNCHING"),
+		HeartbeatTimeout:     aws.Int32(7200),
+	})
+	if err != nil {
+		t.Fatalf("failed to put the lifecycle hook: %v", err)
+	}
+}
+
+func asgLifecycleStates(group types.AutoScalingGroup) []string {
+	states := make([]string, len(group.Instances))
+	for i, instance := range group.Instances {
+		states[i] = string(instance.LifecycleState)
+	}
+
+	slices.Sort(states)
+
+	return states
+}
+
+// The group launches again for every launch a hook abandons, which does not
+// keep a cancelled refresh from ending.
+func TestAutoScaling_InstanceRefresh_CancelAbandonedLaunches(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-cancel-abandon"
+	must := asgCheck(t)
+
+	createRefreshGroup(t, client, name, 2)
+	holdASGLaunches(t, client, name)
+
+	_, err := client.StartInstanceRefresh(ctx, refreshTo(name, "2"))
+	if err != nil {
+		t.Fatalf("failed to start the refresh: %v", err)
+	}
+
+	_, err = client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{
+		AutoScalingGroupName: aws.String(name),
+	})
+	if err != nil {
+		t.Fatalf("failed to cancel the refresh: %v", err)
+	}
+
+	for _, instance := range describeASG(t, client, name).Instances {
+		if instance.LifecycleState != types.LifecycleStatePendingWait {
+			continue
+		}
+
+		_, err := client.CompleteLifecycleAction(ctx, &autoscaling.CompleteLifecycleActionInput{
+			AutoScalingGroupName:  aws.String(name),
+			LifecycleHookName:     aws.String("hold"),
+			InstanceId:            instance.InstanceId,
+			LifecycleActionResult: aws.String("ABANDON"),
+		})
+		if err != nil {
+			t.Fatalf("failed to abandon the launch: %v", err)
+		}
+	}
+
+	described, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
+		AutoScalingGroupName: aws.String(name),
+	})
+	assertASGRefresh(t, "describe", must(described, err))
+	golden.New(t).Assert(t.Name()+"_instances", asgLifecycleStates(describeASG(t, client, name)))
+}
+
+// A scale in gives up the replacements launched ahead that the healthy maximum
+// no longer allows.
+func TestAutoScaling_InstanceRefresh_ScaleInWhileLaunchingAhead(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-scale-in"
+
+	createRefreshGroup(t, client, name, 8)
+
+	_, err := client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{
+		AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(4),
+	})
+	if err != nil {
+		t.Fatalf("failed to scale out: %v", err)
+	}
+
+	holdASGLaunches(t, client, name)
+
+	input := refreshTo(name, "2")
+	input.Preferences.MinHealthyPercentage, input.Preferences.MaxHealthyPercentage = aws.Int32(100), aws.Int32(150)
+
+	_, err = client.StartInstanceRefresh(ctx, input)
+	if err != nil {
+		t.Fatalf("failed to start the refresh: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_launchedAhead", asgLifecycleStates(describeASG(t, client, name)))
+
+	_, err = client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{
+		AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("failed to scale in: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_scaledIn", asgLifecycleStates(describeASG(t, client, name)))
+}
+
 func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
