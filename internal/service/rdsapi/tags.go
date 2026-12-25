@@ -13,12 +13,13 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// Error codes are the wire codes AWS sends for the calls on tags.
+// Error codes are the wire codes AWS sends for the calls this package answers.
 const (
-	codeDBInstanceNotFound    = "DBInstanceNotFound"
-	codeDBClusterNotFound     = "DBClusterNotFoundFault"
-	codeInvalidParameterValue = "InvalidParameterValue"
-	codeMissingParameter      = "MissingParameter"
+	codeDBInstanceNotFound          = "DBInstanceNotFound"
+	codeDBClusterNotFound           = "DBClusterNotFoundFault"
+	codeInvalidParameterValue       = "InvalidParameterValue"
+	codeInvalidParameterCombination = "InvalidParameterCombination"
+	codeMissingParameter            = "MissingParameter"
 )
 
 // arnParts is the number of colon-separated parts in the ARN of a resource:
@@ -44,9 +45,9 @@ type TagStore interface {
 // TagCall answers a call on tags from store with the response to write as XML.
 type TagCall func(r *http.Request, store TagStore, xmlns string) (any, error)
 
-// ResourceTags returns the tag list of the DB instance or cluster arn names.
-// find returns the ARN and the tag list of the resource of a type and
-// identifier, or a nil list if there is none.
+// ResourceTags returns the tag list of the DB instance, cluster or cluster
+// snapshot arn names. find returns the ARN and the tag list of the resource of a
+// type and identifier, or a nil list if there is none.
 func ResourceTags(arn string, find func(resourceType, id string) (string, *[]Tag)) (*[]Tag, error) {
 	parts := strings.SplitN(arn, ":", arnParts)
 	if len(parts) != arnParts || !strings.HasPrefix(arn, arnPrefix) {
@@ -61,6 +62,8 @@ func ResourceTags(arn string, find func(resourceType, id string) (string, *[]Tag
 	case ARNTypeInstance:
 	case ARNTypeCluster:
 		code, kind = codeDBClusterNotFound, "cluster"
+	case ARNTypeClusterSnapshot:
+		code, kind = CodeClusterSnapshotNotFound, "cluster snapshot"
 	default:
 		return nil, codedError(codeInvalidParameterValue, fmt.Sprintf("Unsupported resource type '%s' in resource name: %s", resourceType, arn))
 	}

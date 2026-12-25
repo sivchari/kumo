@@ -2,7 +2,6 @@ package rds
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -12,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // ErrSubnetResolverNotConfigured is returned when a subnet group is created or
@@ -515,18 +516,12 @@ func (m *MemoryStorage) subnetGroupUserLocked(name string) string {
 // resolveMaxRecords returns the page size for a Describe request, applying the
 // default and rejecting values outside the AWS limits.
 func resolveMaxRecords(maxRecords *int32) (int, error) {
-	if maxRecords == nil {
-		return defaultMaxRecords, nil
+	size, err := rdsapi.ResolveMaxRecords(maxRecords)
+	if err != nil {
+		return 0, fmt.Errorf("failed to resolve the page size: %w", err)
 	}
 
-	if *maxRecords < minMaxRecords || *maxRecords > defaultMaxRecords {
-		return 0, &Error{
-			Code:    errInvalidParameterValue,
-			Message: fmt.Sprintf("Invalid value %d for MaxRecords. Must be between %d and %d.", *maxRecords, minMaxRecords, defaultMaxRecords),
-		}
-	}
-
-	return int(*maxRecords), nil
+	return size, nil
 }
 
 // pageSubnetGroups returns the page of groups, which must be ordered by name,
@@ -535,40 +530,14 @@ func pageSubnetGroups(groups []DBSubnetGroup, maxRecords int, marker string) ([]
 	return pageByName(groups, func(g DBSubnetGroup) string { return g.DBSubnetGroupName }, maxRecords, marker)
 }
 
-// pageByName returns the page of items, which must be ordered by name, that
-// follows marker and the marker for the next page, or "" on the last page. The
-// marker encodes the name of the last item returned, so a page stays stable when
-// items are created or deleted between requests.
+// pageByName is rdsapi.PageByName.
 func pageByName[T any](items []T, nameOf func(T) string, maxRecords int, marker string) ([]T, string, error) {
-	if marker != "" {
-		decoded, err := base64.RawURLEncoding.DecodeString(marker)
-		if err != nil {
-			return nil, "", &Error{
-				Code:    errInvalidParameterValue,
-				Message: "Invalid Marker.",
-			}
-		}
-
-		last := string(decoded)
-
-		start, _ := slices.BinarySearchFunc(items, last, func(item T, name string) int {
-			return strings.Compare(nameOf(item), name)
-		})
-		// A marker naming an existing item resumes after it.
-		if start < len(items) && nameOf(items[start]) == last {
-			start++
-		}
-
-		items = items[start:]
+	page, next, err := rdsapi.PageByName(items, nameOf, maxRecords, marker)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to page: %w", err)
 	}
 
-	if len(items) <= maxRecords {
-		return items, "", nil
-	}
-
-	items = items[:maxRecords]
-
-	return items, base64.RawURLEncoding.EncodeToString([]byte(nameOf(items[maxRecords-1]))), nil
+	return page, next, nil
 }
 
 func (m *MemoryStorage) dbSubnetGroupArn(name string) string {

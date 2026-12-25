@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // arnParts is the number of colon-separated parts in an RDS resource ARN:
@@ -232,11 +234,11 @@ func (m *MemoryStorage) snapshotTagsLocked(arn, id string) (*[]Tag, error) {
 }
 
 func (m *MemoryStorage) clusterSnapshotTagsLocked(arn, id string) (*[]Tag, error) {
-	if snapshot, ok := m.ClusterSnapshots[id]; ok && snapshot.DBClusterSnapshotArn == arn {
-		return &snapshot.Tags, nil
+	if found, tags := m.ClusterSnapshots.Tags(id); tags != nil && found == arn {
+		return tags, nil
 	}
 
-	return nil, clusterSnapshotNotFoundError(id)
+	return nil, &Error{Code: rdsapi.CodeClusterSnapshotNotFound, Message: fmt.Sprintf("DB cluster snapshot not found: %s", id)}
 }
 
 func (m *MemoryStorage) subnetGroupTagsLocked(arn, id string) (*[]Tag, error) {
