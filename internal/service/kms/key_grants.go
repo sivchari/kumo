@@ -237,14 +237,20 @@ func validateStringMember(w http.ResponseWriter, field string, value *string, ma
 // validateGrantPaging writes a ValidationException and returns false when Limit
 // or Marker is out of range.
 func validateGrantPaging(w http.ResponseWriter, limit *int32, marker *string) bool {
+	return validatePaging(w, limit, marker, maxGrantPageSize)
+}
+
+// validatePaging writes a ValidationException and returns false when Limit,
+// which may be at most maxLimit, or Marker is out of range.
+func validatePaging(w http.ResponseWriter, limit *int32, marker *string, maxLimit int32) bool {
 	if limit != nil && *limit < minGrantPageSize {
 		writeConstraintError(w, "limit", fmt.Sprint(*limit), fmt.Sprintf("Member must have value greater than or equal to %d", minGrantPageSize))
 
 		return false
 	}
 
-	if limit != nil && *limit > maxGrantPageSize {
-		writeConstraintError(w, "limit", fmt.Sprint(*limit), fmt.Sprintf("Member must have value less than or equal to %d", maxGrantPageSize))
+	if limit != nil && *limit > maxLimit {
+		writeConstraintError(w, "limit", fmt.Sprint(*limit), fmt.Sprintf("Member must have value less than or equal to %d", maxLimit))
 
 		return false
 	}
