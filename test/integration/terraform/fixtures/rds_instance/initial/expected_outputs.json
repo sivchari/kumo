@@ -1,0 +1,5 @@
+{
+  "primary": "tf-rds-instance-primary db.t3.micro",
+  "secondary": "tf-rds-instance-secondary 20",
+  "resource_ids_differ": "true"
+}

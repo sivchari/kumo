@@ -1,0 +1,4 @@
+{
+  "primary": "tf-rds-instance-primary db.t3.small",
+  "secondary": "tf-rds-instance-secondary 30"
+}
