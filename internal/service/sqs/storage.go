@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -473,6 +474,9 @@ func (s *MemoryStorage) ListQueues(_ context.Context, prefix string) ([]string, 
 			urls = append(urls, url)
 		}
 	}
+
+	// Name order, which a ListQueues NextToken relies on.
+	slices.SortFunc(urls, func(a, b string) int { return strings.Compare(path.Base(a), path.Base(b)) })
 
 	return urls, nil
 }

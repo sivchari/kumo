@@ -174,12 +174,20 @@ func (s *Service) ListQueues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	urls, nextToken, pageErr := pageQueueURLs(urls, &req)
+	if pageErr != nil {
+		writeSQSError(w, pageErr.Code, pageErr.Message, http.StatusBadRequest)
+
+		return
+	}
+
 	for i, u := range urls {
 		urls[i] = requestQueueURL(r, u)
 	}
 
 	writeJSONResponse(w, ListQueuesResponse{
 		QueueUrls: urls,
+		NextToken: nextToken,
 	})
 }
 
