@@ -3,6 +3,7 @@ package autoscaling
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -29,9 +30,12 @@ const (
 )
 
 const (
-	strategyRolling       = "Rolling"
-	versionLatest         = "$Latest"
-	versionDefault        = "$Default"
+	strategyRolling = "Rolling"
+	versionLatest   = "$Latest"
+	versionDefault  = "$Default"
+	// parameterImagePrefix is what the ImageId of a launch template begins
+	// with if a Systems Manager parameter holds the image.
+	parameterImagePrefix  = "resolve:ssm:"
 	defaultMinHealthy     = 90
 	refreshHistory        = 6 * 7 * 24 * time.Hour
 	defaultRefreshesPage  = 50
@@ -94,6 +98,9 @@ type NewRefresh struct {
 	// Template is the launch template version instances are matched against,
 	// set when the request asks for skip matching.
 	Template *Template
+	// Current is the launch template version of the group, set when the
+	// request asks for auto rollback.
+	Current *Template
 }
 
 // instanceRefresh is what kumo holds about an instance refresh.
@@ -110,10 +117,18 @@ type instanceRefresh struct {
 	Total int
 	// Desired is the desired capacity of the group at the start.
 	Desired int
-	// StalledSince is set while the replacements make no progress.
+	// StalledSince is when a replacement first failed, until one gets ready.
 	StalledSince *time.Time
-	// MostReady is the most replacements that have been ready at once.
-	MostReady int
+	// ProtectedSince is when only instances protected from scale in were left.
+	ProtectedSince *time.Time
+	// TimedOut is set once a replacement fails refreshTimeout or more after
+	// StalledSince, with none launched before it still on its way.
+	TimedOut bool
+}
+
+// restartClock forgets how long the refresh has made no progress.
+func (f *instanceRefresh) restartClock() {
+	f.StalledSince, f.ProtectedSince, f.TimedOut = nil, nil, false
 }
 
 // forgotten reports whether the refresh ended and is too old to be listed.
@@ -252,6 +267,10 @@ func (m *MemoryStorage) StartInstanceRefresh(_ context.Context, in *NewRefresh) 
 			return err
 		}
 
+		if err := checkRollbackAllowed(&r.Group, refresh, in.Current); err != nil {
+			return err
+		}
+
 		r.Generation++
 		refresh.Generation = r.Generation
 
@@ -320,16 +339,14 @@ func (m *MemoryStorage) newRefreshLocked(r *groupRecord, req *StartInstanceRefre
 		return nil, validationError("SkipMatching requires a launch template")
 	}
 
-	if err := checkRollbackAllowed(&r.Group, refresh); err != nil {
-		return nil, err
-	}
-
 	return refresh, nil
 }
 
-// checkRollbackAllowed fails a refresh that asks for a rollback kumo could not
-// do: without a desired configuration, or to a template version that moves.
-func checkRollbackAllowed(g *Group, refresh *instanceRefresh) error {
+// checkRollbackAllowed fails a refresh that asks for a rollback AWS does not
+// do: without a desired configuration, or back to a template version that moves
+// or takes its image from a parameter. The current template is that of the
+// group.
+func checkRollbackAllowed(g *Group, refresh *instanceRefresh, current *Template) error {
 	if !*refresh.Preferences.AutoRollback {
 		return nil
 	}
@@ -340,6 +357,10 @@ func checkRollbackAllowed(g *Group, refresh *instanceRefresh) error {
 
 	if t := templateOf(g); t != nil && slices.Contains([]string{"", versionLatest, versionDefault}, t.Version) {
 		return validationError("AutoRollback is not supported when the Auto Scaling group uses the $Latest or $Default version of its launch template")
+	}
+
+	if current != nil && strings.HasPrefix(current.ImageID, parameterImagePrefix) {
+		return validationError("AutoRollback is not supported when the launch template of the Auto Scaling group uses a Systems Manager parameter for ImageId")
 	}
 
 	return nil

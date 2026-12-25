@@ -49,9 +49,7 @@ func (m *MemoryStorage) replaceLocked(r *groupRecord) bool {
 
 		switch {
 		case inst.HealthStatus == healthUnhealthy:
-			if inst.Generation == r.Generation {
-				m.stallLocked(r, "A replacement instance was unhealthy.")
-			}
+			m.stallLocked(r, "A replacement instance was unhealthy.", inst)
 
 			cause := inst.UnhealthyCause
 			if cause == "" {

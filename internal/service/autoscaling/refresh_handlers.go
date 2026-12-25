@@ -52,10 +52,15 @@ func (s *Service) startInstanceRefresh(ctx context.Context, req *StartInstanceRe
 }
 
 // resolveRefresh checks the launch template of the desired configuration, and
-// reads the version to match instances against if skip matching asks for it.
+// reads the versions the preferences ask about: the one to match instances
+// against for skip matching, the one of the group for auto rollback.
 func (s *Service) resolveRefresh(ctx context.Context, group *Group, in *NewRefresh) error {
 	req := in.Request
 	spec := templateOf(group)
+
+	if err := s.readCurrentTemplate(ctx, spec, in); err != nil {
+		return err
+	}
 
 	if d := req.DesiredConfiguration; d != nil {
 		if d.LaunchTemplate == nil && d.MixedInstancesPolicy == nil {
@@ -86,6 +91,23 @@ func (s *Service) resolveRefresh(ctx context.Context, group *Group, in *NewRefre
 	}
 
 	in.Template = template
+
+	return nil
+}
+
+// readCurrentTemplate reads the launch template version of the group, which a
+// rollback would return to.
+func (s *Service) readCurrentTemplate(ctx context.Context, spec *LaunchTemplateSpecification, in *NewRefresh) error {
+	if p := in.Request.Preferences; spec == nil || p == nil || p.AutoRollback == nil || !*p.AutoRollback {
+		return nil
+	}
+
+	template, err := s.compute.Template(ctx, spec)
+	if err != nil {
+		return fmt.Errorf("failed to read the launch template of the group: %w", err)
+	}
+
+	in.Current = template
 
 	return nil
 }

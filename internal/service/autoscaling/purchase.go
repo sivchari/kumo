@@ -23,19 +23,16 @@ func purchase(r *groupRecord) (total, onDemand int) {
 }
 
 // nextIsSpot reports whether the next instance of a group is a Spot one. During
-// a refresh the replacements make up the distribution on their own.
+// a refresh the instances it does not replace make up the distribution on their
+// own.
 func nextIsSpot(r *groupRecord) bool {
 	policy := r.launching().MixedInstancesPolicy
 	if policy == nil {
 		return false
 	}
 
-	total, onDemand := purchase(r)
-
-	if r.activeRefresh() != nil {
-		total = r.count(func(i *instance) bool { return i.counted() && i.Generation == r.Generation })
-		onDemand = r.count(func(i *instance) bool { return i.counted() && i.Generation == r.Generation && !i.Spot })
-	}
+	total := r.count(func(i *instance) bool { return i.counted() && !r.stale(i) })
+	onDemand := r.count(func(i *instance) bool { return i.counted() && !r.stale(i) && !i.Spot })
 
 	return onDemand >= onDemandTarget(policy.InstancesDistribution, total+1)
 }

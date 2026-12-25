@@ -316,7 +316,7 @@ func (m *MemoryStorage) applyLaunchLocked(r *groupRecord, inst *instance, result
 		}
 
 		r.failed |= inst.kind()
-		m.stallLocked(r, message)
+		m.stallLocked(r, message, inst)
 		m.endActivityLocked(r, inst, activityFailed, message)
 		r.remove(inst)
 
