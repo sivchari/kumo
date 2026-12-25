@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -80,25 +81,11 @@ type httpDeliverer struct {
 
 func newHTTPDeliverer() *httpDeliverer {
 	return &httpDeliverer{
-		client:     &http.Client{Timeout: httpDeliveryTimeout, Transport: newHTTPTransport()},
+		client:     &http.Client{Timeout: httpDeliveryTimeout, Transport: httpclient.NewTransport()},
 		retries:    httpDeliveryRetries,
 		retryDelay: httpRetryBaseDelay,
 		queues:     make(map[string][]httpRequest),
 	}
-}
-
-// newHTTPTransport returns a transport with a connection pool of its own.
-//
-// Anyone in the process may close the idle connections of
-// http.DefaultTransport, as every httptest.Server.Close does. That can fail a
-// POST the endpoint has already answered, and the retry then delivers the
-// message a second time.
-func newHTTPTransport() *http.Transport {
-	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		return base.Clone()
-	}
-
-	return &http.Transport{Proxy: http.ProxyFromEnvironment}
 }
 
 // enqueue schedules req behind the messages already queued for key.
