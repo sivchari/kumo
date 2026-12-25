@@ -556,8 +556,10 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 
 	scope := m.vpcScopeLocked(req.VpcID)
 
+	// AWS compares the names within a VPC without case. Lookups by name stay
+	// exact: a stored state may hold names that differ only in case.
 	for _, sg := range m.SecurityGroups {
-		if sg.GroupName == req.GroupName && m.vpcScopeLocked(sg.VpcID) == scope {
+		if strings.EqualFold(sg.GroupName, req.GroupName) && m.vpcScopeLocked(sg.VpcID) == scope {
 			return nil, securityGroupDuplicate(req.GroupName, req.VpcID)
 		}
 	}
