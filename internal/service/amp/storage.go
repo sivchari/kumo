@@ -105,6 +105,15 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// saveLocked persists the current state to disk while the caller holds the lock.
+func (s *MemoryStorage) saveLocked() {
+	if s.dataDir == "" {
+		return
+	}
+
+	storage.ScheduleSave(s.dataDir, "amp", s.MarshalJSON)
+}
+
 // Close persists state to disk.
 func (s *MemoryStorage) Close() error {
 	if s.dataDir == "" {
@@ -138,6 +147,8 @@ func (s *MemoryStorage) CreateWorkspace(_ context.Context, alias string, tags ma
 	}
 
 	s.Workspaces[id] = ws
+
+	s.saveLocked()
 
 	return ws, nil
 }
@@ -183,6 +194,8 @@ func (s *MemoryStorage) DeleteWorkspace(_ context.Context, id string) error {
 	}
 
 	delete(s.Workspaces, id)
+
+	s.saveLocked()
 
 	return nil
 }

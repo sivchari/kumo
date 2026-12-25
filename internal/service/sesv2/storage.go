@@ -403,6 +403,8 @@ func (s *MemoryStorage) CreateEmailTemplate(_ context.Context, req *CreateEmailT
 
 	s.EmailTemplates[req.TemplateName] = tmpl
 
+	s.saveLocked()
+
 	return tmpl, nil
 }
 
@@ -444,6 +446,8 @@ func (s *MemoryStorage) UpdateEmailTemplate(_ context.Context, name string, req 
 
 	tmpl.TemplateContent = cloneTemplateContent(req.TemplateContent)
 
+	s.saveLocked()
+
 	return tmpl, nil
 }
 
@@ -460,6 +464,8 @@ func (s *MemoryStorage) DeleteEmailTemplate(_ context.Context, name string) erro
 	}
 
 	delete(s.EmailTemplates, name)
+
+	s.saveLocked()
 
 	return nil
 }
@@ -597,6 +603,8 @@ func (s *MemoryStorage) SendBulkEmail(_ context.Context, req *SendBulkEmailReque
 
 		results = append(results, result)
 	}
+
+	s.saveLocked()
 
 	return &SendBulkEmailResponse{BulkEmailEntryResults: results}, nil
 }
