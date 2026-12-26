@@ -12,7 +12,8 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// The documented maximum MaxResults of each listing, also its default page size.
+// The documented maximum MaxResults of each listing. It is also the page size
+// without MaxResults, which the API reference does not state.
 const (
 	maxDescribeParametersResults = 50
 	maxParametersByPathResults   = 10
@@ -139,7 +140,7 @@ func (s *Service) GetParametersByPath(w http.ResponseWriter, r *http.Request) {
 
 	params, nextToken, err := s.storage.GetParametersByPath(r.Context(), req.Path, req.Recursive, maxResults, req.NextToken)
 	if err != nil {
-		writeSSMError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleSSMError(w, err)
 
 		return
 	}
@@ -227,7 +228,7 @@ func (s *Service) DescribeParameters(w http.ResponseWriter, r *http.Request) {
 
 	params, nextToken, err := s.storage.DescribeParameters(r.Context(), req.ParameterFilters, maxResults, req.NextToken)
 	if err != nil {
-		writeSSMError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleSSMError(w, err)
 
 		return
 	}
@@ -244,18 +245,29 @@ func (s *Service) DescribeParameters(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, resp)
 }
 
-// pageSize returns the MaxResults of a listing capped at maxSize, where 0
-// selects the default. A negative value is refused and reported as false.
-func pageSize(w http.ResponseWriter, requested, maxSize int) (int, bool) {
-	if requested < 0 {
-		writeSSMError(w, ErrInvalidParameterValue, fmt.Sprintf(
-			"1 validation error detected: Value '%d' at 'maxResults' failed to satisfy constraint: "+
-				"Member must have value greater than or equal to 1", requested), http.StatusBadRequest)
-
-		return 0, false
+// pageSize returns the MaxResults of a listing, where 0 selects the default. A
+// value outside 1 to maxSize is refused and reported as false.
+func pageSize(w http.ResponseWriter, requested *int, maxSize int) (int, bool) {
+	if requested == nil {
+		return 0, true
 	}
 
-	return min(requested, maxSize), true
+	var bound string
+
+	switch {
+	case *requested < 1:
+		bound = "greater than or equal to 1"
+	case *requested > maxSize:
+		bound = fmt.Sprintf("less than or equal to %d", maxSize)
+	default:
+		return *requested, true
+	}
+
+	writeSSMError(w, ErrInvalidParameterValue, fmt.Sprintf(
+		"1 validation error detected: Value '%d' at 'maxResults' failed to satisfy constraint: "+
+			"Member must have value %s", *requested, bound), http.StatusBadRequest)
+
+	return 0, false
 }
 
 // parameterToValue converts a Parameter to ParameterValue.

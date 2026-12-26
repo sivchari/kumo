@@ -574,35 +574,38 @@ func TestSSM_PageSize(t *testing.T) {
 		})
 	}
 
-	_, describeErr := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{MaxResults: aws.Int32(-1)})
-	_, byPathErr := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
-		Path:       aws.String(path),
-		MaxResults: aws.Int32(-1),
-	})
+	underPath := []types.ParameterStringFilter{
+		{Key: aws.String("Name"), Option: aws.String("BeginsWith"), Values: []string{path}},
+	}
+	refusals := map[string]any{}
 
-	described, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
-		MaxResults: aws.Int32(100),
-		ParameterFilters: []types.ParameterStringFilter{
-			{Key: aws.String("Name"), Option: aws.String("BeginsWith"), Values: []string{path}},
-		},
-	})
+	for label, maxResults := range map[string]int32{"negative": -1, "zero": 0, "over": 51} {
+		_, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{MaxResults: aws.Int32(maxResults)})
+		refusals[label+"DescribeParameters"] = pageSizeRefusalOf(t, err)
+	}
+
+	for label, maxResults := range map[string]int32{"negative": -1, "zero": 0, "over": 11} {
+		_, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
+			Path:       aws.String(path),
+			MaxResults: aws.Int32(maxResults),
+		})
+		refusals[label+"GetParametersByPath"] = pageSizeRefusalOf(t, err)
+	}
+
+	described, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{ParameterFilters: underPath})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	byPath, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
-		Path:       aws.String(path),
-		MaxResults: aws.Int32(100),
-	})
+	byPath, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{Path: aws.String(path)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	golden.New(t).Assert(t.Name(), map[string]any{
-		"negativeDescribeParameters":  pageSizeRefusalOf(t, describeErr),
-		"negativeGetParametersByPath": pageSizeRefusalOf(t, byPathErr),
-		"cappedDescribeParameters":    []any{len(described.Parameters), aws.ToString(described.NextToken)},
-		"cappedGetParametersByPath":   []any{len(byPath.Parameters), aws.ToString(byPath.NextToken)},
+		"refusals":                   refusals,
+		"defaultDescribeParameters":  []any{len(described.Parameters), described.NextToken != nil},
+		"defaultGetParametersByPath": []any{len(byPath.Parameters), byPath.NextToken != nil},
 	})
 }
 
