@@ -434,7 +434,7 @@ type DescribeUserPoolResponse struct {
 
 // ListUserPoolsRequest is the request for ListUserPools.
 type ListUserPoolsRequest struct {
-	MaxResults int32  `json:"MaxResults,omitempty"`
+	MaxResults *int32 `json:"MaxResults,omitempty"`
 	NextToken  string `json:"NextToken,omitempty"`
 }
 
@@ -508,7 +508,7 @@ type DescribeUserPoolClientResponse struct {
 // ListUserPoolClientsRequest is the request for ListUserPoolClients.
 type ListUserPoolClientsRequest struct {
 	UserPoolID string `json:"UserPoolId"`
-	MaxResults int32  `json:"MaxResults,omitempty"`
+	MaxResults *int32 `json:"MaxResults,omitempty"`
 	NextToken  string `json:"NextToken,omitempty"`
 }
 
@@ -613,7 +613,7 @@ type AdminSetUserPasswordResponse struct{}
 type ListUsersRequest struct {
 	UserPoolID      string   `json:"UserPoolId"`
 	AttributesToGet []string `json:"AttributesToGet,omitempty"`
-	Limit           int32    `json:"Limit,omitempty"`
+	Limit           *int32   `json:"Limit,omitempty"`
 	PaginationToken string   `json:"PaginationToken,omitempty"`
 	Filter          string   `json:"Filter,omitempty"`
 }
