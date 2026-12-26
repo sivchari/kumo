@@ -41,6 +41,7 @@ func NewRootCmd() *cobra.Command {
 		newBackupCmd(),
 		newCloudFrontCmd(),
 		newLambdaCmd(),
+		newRAMCmd(),
 		newRoute53Cmd(),
 		newS3Cmd(),
 		newS3APICmd(),
