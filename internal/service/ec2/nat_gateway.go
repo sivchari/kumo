@@ -80,8 +80,7 @@ type XMLDeleteNatGatewayResponse struct {
 	NatGatewayID string   `xml:"natGatewayId"`
 }
 
-// DeleteNatGateway handles the DeleteNatGateway action. DryRun is not
-// supported.
+// DeleteNatGateway handles the DeleteNatGateway action.
 func (s *Service) DeleteNatGateway(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

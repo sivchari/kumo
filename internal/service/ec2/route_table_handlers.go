@@ -80,8 +80,7 @@ func writeActionReturn(w http.ResponseWriter, action string) {
 	})
 }
 
-// DeleteRouteTable handles the DeleteRouteTable action. DryRun is not
-// supported.
+// DeleteRouteTable handles the DeleteRouteTable action.
 func (s *Service) DeleteRouteTable(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

@@ -309,8 +309,7 @@ func (m *MemoryStorage) groupIdentifiersLocked(ids []string) ([]GroupIdentifier,
 	return groups, nil
 }
 
-// RebootInstances handles the RebootInstances action. DryRun is not
-// supported.
+// RebootInstances handles the RebootInstances action.
 func (s *Service) RebootInstances(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -337,7 +336,7 @@ func (s *Service) RebootInstances(w http.ResponseWriter, r *http.Request) {
 // DeleteOnTermination of an attached volume), or the legacy Attribute and Value
 // pair. The instance type, EBS optimization and user data change only while the
 // instance is stopped. Kernel, Ramdisk, SriovNetSupport and EnaSupport are
-// refused, and so is DryRun.
+// refused.
 func (s *Service) ModifyInstanceAttribute(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
