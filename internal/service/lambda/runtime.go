@@ -36,12 +36,19 @@ var errRuntimeNoPoller = errors.New("no runtime handler available to poll the in
 // (limited retries).
 var errRuntimeResponseTimeout = errors.New("runtime handler did not respond before the function timeout")
 
+// errRuntimeStopped ends the waits on handlers when kumo shuts down.
+var errRuntimeStopped = errors.New("lambda: kumo is shutting down")
+
 // runtimeBroker bridges kumo invocations to handlers that speak the AWS
 // Lambda Runtime API (lambda.Start). A handler polls next for its function;
 // kumo hands it queued invocations and collects the responses.
 type runtimeBroker struct {
 	mu    sync.Mutex
 	funcs map[string]*funcRuntime
+
+	// stopped is closed by stop.
+	stopped  chan struct{}
+	stopOnce sync.Once
 }
 
 type funcRuntime struct {
@@ -66,7 +73,15 @@ type runtimeResult struct {
 }
 
 func newRuntimeBroker() *runtimeBroker {
-	return &runtimeBroker{funcs: make(map[string]*funcRuntime)}
+	return &runtimeBroker{
+		funcs:   make(map[string]*funcRuntime),
+		stopped: make(chan struct{}),
+	}
+}
+
+// stop ends every wait for a handler, current and future.
+func (b *runtimeBroker) stop() {
+	b.stopOnce.Do(func() { close(b.stopped) })
 }
 
 // registered reports whether a handler has ever polled for this function,
@@ -131,6 +146,8 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 
 	select {
 	case fr.invocations <- inv:
+	case <-b.stopped:
+		return runtimeResult{}, errRuntimeStopped
 	case <-ctx.Done():
 		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
 	case <-time.After(pickupTimeout):
@@ -140,6 +157,8 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 	select {
 	case res := <-resCh:
 		return res, nil
+	case <-b.stopped:
+		return runtimeResult{}, errRuntimeStopped
 	case <-ctx.Done():
 		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
 	case <-time.After(timeout):
@@ -202,13 +221,16 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 	return asyncDelivered
 }
 
-// next blocks until an invocation is queued for the function or ctx is done.
+// next blocks until an invocation is queued for the function, ctx is done or
+// the broker is stopped.
 func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation, error) {
 	fr := b.get(fn)
 
 	select {
 	case inv := <-fr.invocations:
 		return inv, nil
+	case <-b.stopped:
+		return nil, errRuntimeStopped
 	case <-ctx.Done():
 		return nil, fmt.Errorf("next canceled: %w", ctx.Err())
 	}
@@ -243,8 +265,16 @@ func (s *Service) RuntimeNext(w http.ResponseWriter, r *http.Request) {
 	}
 
 	inv, err := s.broker.next(r.Context(), fn)
+	if errors.Is(err, errRuntimeStopped) {
+		// Returning without a reply would send a 200, which the handler takes
+		// for an invocation.
+		writeFunctionError(w, ErrServiceException, err.Error(), http.StatusServiceUnavailable)
+
+		return
+	}
+
 	if err != nil {
-		// Client (handler) disconnected or shutting down.
+		// Client (handler) disconnected.
 		return
 	}
 
