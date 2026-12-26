@@ -20,6 +20,8 @@ func (m *MemoryStorage) DescribeDBSnapshots(_ context.Context, identifier string
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
+		identifier = storedIdentifier(m.Snapshots, identifier)
+
 		snapshot, exists := m.Snapshots[identifier]
 		if !exists {
 			return nil, &Error{
@@ -48,6 +50,8 @@ func (m *MemoryStorage) DeleteDBClusterSnapshot(_ context.Context, identifier st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	identifier = storedIdentifier(m.ClusterSnapshots, identifier)
+
 	snapshot, exists := m.ClusterSnapshots[identifier]
 	if !exists {
 		return nil, clusterSnapshotNotFoundError(identifier)
@@ -66,6 +70,8 @@ func (m *MemoryStorage) DescribeDBClusterSnapshots(_ context.Context, identifier
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
+		identifier = storedIdentifier(m.ClusterSnapshots, identifier)
+
 		snapshot, exists := m.ClusterSnapshots[identifier]
 		if !exists {
 			return nil, clusterSnapshotNotFoundError(identifier)
@@ -128,7 +134,7 @@ func (s *Service) DescribeDBSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot DBSnapshot) bool {
-		return !matchesParam(req.DBInstanceIdentifier, snapshot.DBInstanceIdentifier) ||
+		return !matchesIdentifier(req.DBInstanceIdentifier, snapshot.DBInstanceIdentifier) ||
 			!matchesParam(req.DbiResourceID, snapshot.DbiResourceID) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(snapshotFilterTarget(&snapshot))
@@ -189,7 +195,7 @@ func (s *Service) DescribeDBClusterSnapshots(w http.ResponseWriter, r *http.Requ
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot DBClusterSnapshot) bool {
 		// kumo gives DB clusters no resource ID, so none matches one.
 		return !matchesParam(req.DbClusterResourceID, "") ||
-			!matchesParam(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
+			!matchesIdentifier(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(clusterSnapshotFilterTarget(&snapshot))
 	})

@@ -93,8 +93,9 @@ func (m *MemoryStorage) takeFinalSnapshotLocked(instance *DBInstance, final *fin
 		return nil
 	}
 
-	if _, exists := m.Snapshots[final.identifier]; exists {
-		return snapshotAlreadyExistsError(final.identifier)
+	id := storedIdentifier(m.Snapshots, final.identifier)
+	if _, exists := m.Snapshots[id]; exists {
+		return snapshotAlreadyExistsError(id)
 	}
 
 	view := m.instanceViewLocked(instance)
@@ -104,7 +105,7 @@ func (m *MemoryStorage) takeFinalSnapshotLocked(instance *DBInstance, final *fin
 		tags = view.Tags
 	}
 
-	m.Snapshots[final.identifier] = m.newDBSnapshot(final.identifier, view, tags)
+	m.Snapshots[id] = m.newDBSnapshot(id, view, tags)
 
 	return nil
 }
@@ -115,10 +116,11 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 		return nil
 	}
 
-	if _, exists := m.ClusterSnapshots[final.identifier]; exists {
+	id := storedIdentifier(m.ClusterSnapshots, final.identifier)
+	if _, exists := m.ClusterSnapshots[id]; exists {
 		return &Error{
 			Code:    errDBClusterSnapshotExists,
-			Message: fmt.Sprintf("DB cluster snapshot already exists: %s", final.identifier),
+			Message: fmt.Sprintf("DB cluster snapshot already exists: %s", id),
 		}
 	}
 
@@ -127,9 +129,9 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 		tags = slices.Clone(cluster.Tags)
 	}
 
-	m.ClusterSnapshots[final.identifier] = &DBClusterSnapshot{
-		DBClusterSnapshotIdentifier: final.identifier,
-		DBClusterSnapshotArn:        m.arn(arnTypeClusterSnapshot, final.identifier),
+	m.ClusterSnapshots[id] = &DBClusterSnapshot{
+		DBClusterSnapshotIdentifier: id,
+		DBClusterSnapshotArn:        m.arn(arnTypeClusterSnapshot, id),
 		DBClusterIdentifier:         cluster.DBClusterIdentifier,
 		Engine:                      cluster.Engine,
 		EngineVersion:               cluster.EngineVersion,
