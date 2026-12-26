@@ -99,6 +99,7 @@ func wireServices(registry *service.Registry) {
 	wireS3toEventBridge(registry)
 	wireBudgetsActions(registry)
 	wireAutoScaling(registry)
+	wireRAMToOrganizations(registry)
 }
 
 // New creates a new server with the given configuration.
