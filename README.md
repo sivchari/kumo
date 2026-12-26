@@ -31,7 +31,7 @@
 
 Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (4 CPU / 8 GiB VM); memory is from `docker stats`.
 
-## Supported Services (86 services)
+## Supported Services (87 services)
 
 <!-- BEGIN SERVICES: auto-generated from each service's Meta(); run `make readme` to update. Do not edit by hand. -->
 ### Storage
@@ -92,6 +92,7 @@ Measured with the image built from `docker/Dockerfile` on an arm64 Docker host (
 | IAM | Identity and access management |
 | KMS | Key management |
 | Macie | Data security and privacy |
+| RAM | Resource sharing across accounts |
 | STS | Security token service |
 | Secrets Manager | Secret storage |
 | Security Lake | Security data lake |
