@@ -61,7 +61,9 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"AddTagsToResource":         s.AddTagsToResource,
 		"RemoveTagsFromResource":    s.RemoveTagsFromResource,
 
-		"DescribeDBClusterSnapshots": s.DescribeDBClusterSnapshots,
+		"DescribeDBClusterSnapshots":   s.DescribeDBClusterSnapshots,
+		"DescribeDBSnapshotAttributes": s.DescribeDBSnapshotAttributes,
+		"ModifyDBSnapshotAttribute":    s.ModifyDBSnapshotAttribute,
 	}
 }
 
@@ -454,7 +456,7 @@ func (s *Service) CreateDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBSnapshotIdentifier == "" {
-		missingParameter(w, "DBSnapshotIdentifier")
+		missingParameter(w, paramDBSnapshotIdentifier)
 
 		return
 	}
@@ -489,7 +491,7 @@ func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.DBSnapshotIdentifier == "" {
-		missingParameter(w, "DBSnapshotIdentifier")
+		missingParameter(w, paramDBSnapshotIdentifier)
 
 		return
 	}

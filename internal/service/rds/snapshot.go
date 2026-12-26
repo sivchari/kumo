@@ -20,6 +20,8 @@ func (m *MemoryStorage) DescribeDBSnapshots(_ context.Context, identifier string
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
+		identifier = storedIdentifier(m.Snapshots, identifier)
+
 		snapshot, exists := m.Snapshots[identifier]
 		if !exists {
 			return nil, &Error{
@@ -48,7 +50,7 @@ func (m *MemoryStorage) DeleteDBClusterSnapshot(_ context.Context, identifier st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	snapshot, err := m.ClusterSnapshots.Delete(identifier)
+	snapshot, err := m.ClusterSnapshots.Delete(storedIdentifier(m.ClusterSnapshots, identifier))
 	if err != nil {
 		return nil, fmt.Errorf("failed to delete the DB cluster snapshot: %w", err)
 	}
@@ -63,7 +65,7 @@ func (m *MemoryStorage) DescribeDBClusterSnapshots(_ context.Context, identifier
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snapshots, err := m.ClusterSnapshots.Describe(identifier)
+	snapshots, err := m.ClusterSnapshots.Describe(storedIdentifier(m.ClusterSnapshots, identifier))
 	if err != nil {
 		return nil, fmt.Errorf("failed to describe DB cluster snapshots: %w", err)
 	}
@@ -98,7 +100,7 @@ func (s *Service) DescribeDBSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot DBSnapshot) bool {
-		return !matchesParam(req.DBInstanceIdentifier, snapshot.DBInstanceIdentifier) ||
+		return !matchesIdentifier(req.DBInstanceIdentifier, snapshot.DBInstanceIdentifier) ||
 			!matchesParam(req.DbiResourceID, snapshot.DbiResourceID) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(snapshotFilterTarget(&snapshot))

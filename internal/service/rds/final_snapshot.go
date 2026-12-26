@@ -30,8 +30,9 @@ func (m *MemoryStorage) takeFinalSnapshotLocked(instance *DBInstance, final *rds
 		return nil
 	}
 
-	if _, exists := m.Snapshots[final.Identifier]; exists {
-		return snapshotAlreadyExistsError(final.Identifier)
+	id := storedIdentifier(m.Snapshots, final.Identifier)
+	if _, exists := m.Snapshots[id]; exists {
+		return snapshotAlreadyExistsError(id)
 	}
 
 	view := m.instanceViewLocked(instance)
@@ -41,7 +42,7 @@ func (m *MemoryStorage) takeFinalSnapshotLocked(instance *DBInstance, final *rds
 		tags = view.Tags
 	}
 
-	m.Snapshots[final.Identifier] = m.newDBSnapshot(final.Identifier, view, tags)
+	m.Snapshots[id] = m.newDBSnapshot(id, view, tags)
 
 	return nil
 }
@@ -58,7 +59,7 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 	}
 
 	if err := m.ClusterSnapshots.Add(defaultRegion, &DBClusterSnapshot{
-		DBClusterSnapshotIdentifier: final.Identifier,
+		DBClusterSnapshotIdentifier: storedIdentifier(m.ClusterSnapshots, final.Identifier),
 		DBClusterIdentifier:         cluster.DBClusterIdentifier,
 		Engine:                      cluster.Engine,
 		EngineVersion:               cluster.EngineVersion,

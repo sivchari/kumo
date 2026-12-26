@@ -175,7 +175,7 @@ func DescribeClusterSnapshots(r *http.Request, store ClusterSnapshotStore, xmlns
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot ClusterSnapshot) bool {
 		// kumo gives DB clusters no resource ID, so none matches one.
 		return !matchesParam(req.DbClusterResourceID, "") ||
-			!matchesParam(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
+			!matchesIdentifier(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(&FilterTarget{
 				ARN:          snapshot.DBClusterSnapshotArn,
@@ -230,6 +230,12 @@ func DeleteClusterSnapshot(r *http.Request, store ClusterSnapshotStore, xmlns st
 // selects every value if it is empty.
 func matchesParam(want, value string) bool {
 	return want == "" || want == value
+}
+
+// matchesIdentifier is matchesParam for a parameter holding an identifier, which
+// AWS matches without regard to case.
+func matchesIdentifier(want, identifier string) bool {
+	return want == "" || equalsAny(want, identifier)
 }
 
 type describeClusterSnapshotsResponse struct {
