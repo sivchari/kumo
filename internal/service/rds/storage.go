@@ -26,14 +26,14 @@ const (
 // Storage defines the RDS storage interface.
 type Storage interface {
 	CreateDBInstance(ctx context.Context, input *CreateDBInstanceInput) (*DBInstance, error)
-	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBInstance, error)
+	DeleteDBInstance(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBInstance, error)
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
 	ModifyDBInstance(ctx context.Context, input *ModifyDBInstanceInput) (*DBInstance, error)
 	StartDBInstance(ctx context.Context, identifier string) (*DBInstance, error)
 	StopDBInstance(ctx context.Context, identifier string) (*DBInstance, error)
 	CreateDBCluster(ctx context.Context, input *CreateDBClusterInput) (*DBCluster, error)
-	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBCluster, error)
-	DeleteDBClusterAndInstances(ctx context.Context, identifier string, opts ...DeleteOption) (*DBCluster, error)
+	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBCluster, error)
+	DeleteDBClusterAndInstances(ctx context.Context, identifier string, opts ...rdsapi.DeleteOption) (*DBCluster, error)
 	DescribeDBClusters(ctx context.Context, identifier string) ([]DBCluster, error)
 	ModifyDBCluster(ctx context.Context, input *ModifyDBClusterInput) (*DBCluster, error)
 	CreateDBSnapshot(ctx context.Context, input *CreateDBSnapshotInput) (*DBSnapshot, error)
@@ -74,13 +74,13 @@ var (
 
 // MemoryStorage implements Storage with in-memory data.
 type MemoryStorage struct {
-	mu               sync.RWMutex                  `json:"-"`
-	Instances        map[string]*DBInstance        `json:"instances"`
-	Clusters         map[string]*DBCluster         `json:"clusters"`
-	Snapshots        map[string]*DBSnapshot        `json:"snapshots"`
-	ClusterSnapshots map[string]*DBClusterSnapshot `json:"clusterSnapshots"`
-	SubnetGroups     map[string]*DBSubnetGroup     `json:"subnetGroups"`
-	ParameterGroups  map[string]*DBParameterGroup  `json:"parameterGroups"`
+	mu               sync.RWMutex                 `json:"-"`
+	Instances        map[string]*DBInstance       `json:"instances"`
+	Clusters         map[string]*DBCluster        `json:"clusters"`
+	Snapshots        map[string]*DBSnapshot       `json:"snapshots"`
+	ClusterSnapshots rdsapi.ClusterSnapshots      `json:"clusterSnapshots"`
+	SubnetGroups     map[string]*DBSubnetGroup    `json:"subnetGroups"`
+	ParameterGroups  map[string]*DBParameterGroup `json:"parameterGroups"`
 	dataDir          string
 }
 
@@ -90,7 +90,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		Instances:        make(map[string]*DBInstance),
 		Clusters:         make(map[string]*DBCluster),
 		Snapshots:        make(map[string]*DBSnapshot),
-		ClusterSnapshots: make(map[string]*DBClusterSnapshot),
+		ClusterSnapshots: make(rdsapi.ClusterSnapshots),
 		SubnetGroups:     make(map[string]*DBSubnetGroup),
 		ParameterGroups:  make(map[string]*DBParameterGroup),
 	}
@@ -146,7 +146,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	if m.ClusterSnapshots == nil {
-		m.ClusterSnapshots = make(map[string]*DBClusterSnapshot)
+		m.ClusterSnapshots = make(rdsapi.ClusterSnapshots)
 	}
 
 	if m.SubnetGroups == nil {
@@ -296,8 +296,8 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 }
 
 // DeleteDBInstance deletes a DB instance. Outside a DB cluster it either skips
-// the final snapshot or takes the one WithFinalSnapshot names.
-func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBInstance, error) {
+// the final snapshot or takes the one rdsapi.WithFinalSnapshot names.
+func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -309,9 +309,9 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, s
 		}
 	}
 
-	final := newDeleteFinalSnapshot(skipFinalSnapshot, opts)
+	final := rdsapi.NewDeleteFinalSnapshot(skipFinalSnapshot, opts...)
 
-	if err := final.checkForInstance(instance); err != nil {
+	if err := checkFinalSnapshot(instance, final); err != nil {
 		return nil, err
 	}
 
@@ -607,12 +607,12 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 }
 
 // DeleteDBCluster deletes a DB cluster, which either skips the final snapshot
-// or takes the one WithFinalSnapshot names.
-func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...DeleteOption) (*DBCluster, error) {
+// or takes the one rdsapi.WithFinalSnapshot names.
+func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	final := newDeleteFinalSnapshot(skipFinalSnapshot, opts)
+	final := rdsapi.NewDeleteFinalSnapshot(skipFinalSnapshot, opts...)
 
 	cluster, err := m.deletableClusterLocked(identifier, final)
 	if err != nil {

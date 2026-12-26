@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // engineFilterName names the filter of a describe call on database engines.
@@ -18,6 +21,9 @@ const engineFilterName = "engine"
 // call on tags.
 const resourceNameParam = "ResourceName"
 
+// actionDescribeClusterSnapshots is the describe call whose list is paged.
+const actionDescribeClusterSnapshots = "DescribeDBClusterSnapshots"
+
 // resolveShared returns the handler for a request that names no service, for an
 // action that several services signing with the same name have. unresolved is
 // returned when they do not tell which of them holds what.
@@ -26,10 +32,11 @@ const resourceNameParam = "ResourceName"
 // namespace of identifiers, so the request goes, in this order: to the service
 // holding the resource it names, to the one owning the engine it creates, to all
 // of them when it describes a list, and otherwise to the one the signing name is
-// called after. An ARN held by several, among them that last one, goes to it.
-// The command the AWS CLI v2 puts in the User-Agent does not count, since each
-// of "aws rds", "aws neptune" and "aws docdb" reaches the resources of all three
-// on AWS.
+// called after. An ARN held by several, among them that last one, goes to it,
+// and a DB cluster snapshot held by several is ambiguous. A list of DB cluster
+// snapshots naming none goes to all of them whatever else it names. The command
+// the AWS CLI v2 puts in the User-Agent does not count, since each of "aws rds",
+// "aws neptune" and "aws docdb" reaches the resources of all three on AWS.
 func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
 	signingName := sigV4SigningName(r)
 	signers := signingIdentifiers[signingName]
@@ -39,9 +46,21 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 		return queryHandlerEntry{}, unresolved
 	}
 
+	snapshot := r.Form.Get(rdsapi.ParamClusterSnapshot)
+
+	// Snapshots outlive their cluster, so the service holding a live cluster of
+	// the name such a list asks about does not say who has them.
+	if action == actionDescribeClusterSnapshots && snapshot == "" {
+		return queryHandlerEntry{handler: mergeQueryLists(action, sharing, r.Form)}, nil
+	}
+
 	holders := d.holders(r, signers)
 
 	switch {
+	case len(holders) > 1 && snapshot != "":
+		// An error of its own, so that the action does not fall back to the
+		// service that had it first: a delete must not guess.
+		return queryHandlerEntry{}, ambiguousActionError(action)
 	case len(holders) > 1 && r.Form.Get(resourceNameParam) != "" && slices.Contains(holders, signingName):
 		return d.resolveByService(signingName, action)
 	case len(holders) > 1:
@@ -50,10 +69,8 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 		return d.resolveByService(holders[0], action)
 	}
 
-	for _, identifier := range signers {
-		if owner := d.owners[identifier]; owner != nil && owner.OwnsEngine(r.FormValue("Engine")) {
-			return d.resolveByService(identifier, action)
-		}
+	if identifier := d.engineOwner(r, signers); identifier != "" {
+		return d.resolveByService(identifier, action)
 	}
 
 	// A request for something none of them holds comes here too, and gets the
@@ -63,6 +80,18 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 	}
 
 	return d.resolveByService(signingName, action)
+}
+
+// engineOwner returns the identifier of the service owning the engine r names,
+// or "" if none does.
+func (d *QueryProtocolDispatcher) engineOwner(r *http.Request, signers []string) string {
+	for _, identifier := range signers {
+		if owner := d.owners[identifier]; owner != nil && owner.OwnsEngine(r.FormValue("Engine")) {
+			return identifier
+		}
+	}
+
+	return ""
 }
 
 // sharingHandlers returns the handlers of action among the services signing
@@ -128,6 +157,7 @@ type queryList struct {
 	Xmlns   string `xml:"xmlns,attr"`
 	Result  struct {
 		XMLName xml.Name
+		Marker  string `xml:"Marker,omitempty"`
 		List    struct {
 			XMLName xml.Name
 			Items   []queryListItem `xml:",any"`
@@ -139,7 +169,9 @@ type queryList struct {
 type queryListItem struct {
 	XMLName xml.Name
 	Engine  string `xml:"Engine,omitempty"`
-	Inner   []byte `xml:",innerxml"`
+	// SnapshotID is what a list of DB cluster snapshots is ordered and paged by.
+	SnapshotID string `xml:"DBClusterSnapshotIdentifier,omitempty"`
+	Inner      []byte `xml:",innerxml"`
 }
 
 // mergeQueryLists returns a handler that answers a list call with the items of
@@ -159,6 +191,8 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 		var merged queryList
 
 		var items []queryListItem
+
+		var more bool
 
 		for i, entry := range entries {
 			response := &bufferedResponse{header: make(http.Header), status: http.StatusOK}
@@ -184,19 +218,57 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 				merged = list
 			}
 
+			more = more || list.Result.Marker != ""
+
 			for _, item := range list.Result.List.Items {
 				if len(engines) == 0 || slices.Contains(engines, item.Engine) {
-					// Inner already has the Engine element, and the namespace
-					// is the root's.
-					item.Engine, item.XMLName.Space = "", ""
 					items = append(items, item)
 				}
 			}
 		}
 
+		merged.Result.Marker = ""
+		if action == actionDescribeClusterSnapshots {
+			items, merged.Result.Marker = pageSnapshots(items, params, more)
+		}
+
 		merged.Result.List.Items = items
 		writeQueryList(w, &merged)
 	}
+}
+
+// pageSnapshots returns the page of the DB cluster snapshots of several
+// services that params ask for, and the marker of the next one. more reports
+// that a service has snapshots beyond the ones it gave.
+//
+// Each service pages by identifier from the same marker, so the first ones of
+// all of them together are the page. A page ends before an identifier that
+// continues past it, so that the next one, which starts after its marker, does
+// not skip a snapshot another service has under the same name.
+func pageSnapshots(items []queryListItem, params url.Values, more bool) ([]queryListItem, string) {
+	slices.SortStableFunc(items, func(a, b queryListItem) int {
+		return strings.Compare(a.SnapshotID, b.SnapshotID)
+	})
+
+	// The services have already refused a value out of range.
+	size, err := strconv.Atoi(params.Get("MaxRecords"))
+	if err != nil {
+		size = rdsapi.DefaultMaxRecords
+	}
+
+	if len(items) > size {
+		for size > 0 && items[size-1].SnapshotID == items[size].SnapshotID {
+			size--
+		}
+
+		items, more = items[:size], true
+	}
+
+	if !more || len(items) == 0 {
+		return items, ""
+	}
+
+	return items, rdsapi.PageMarker(items[len(items)-1].SnapshotID)
 }
 
 // filteredEngines returns the values of the "engine" filter of a describe call,
@@ -224,6 +296,12 @@ func filteredEngines(params url.Values) []string {
 func writeQueryList(w http.ResponseWriter, list *queryList) {
 	list.Xmlns = list.XMLName.Space
 	list.XMLName.Space, list.Result.XMLName.Space, list.Result.List.XMLName.Space = "", "", ""
+
+	for i := range list.Result.List.Items {
+		// Inner already has these elements, and the namespace is the root's.
+		item := &list.Result.List.Items[i]
+		item.Engine, item.SnapshotID, item.XMLName.Space = "", "", ""
+	}
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	w.Header().Set("x-amzn-RequestId", list.RequestID)

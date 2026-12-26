@@ -87,8 +87,9 @@ type ModifyDBInstanceInput struct {
 
 // DeleteDBClusterInput represents the input for DeleteDBCluster.
 type DeleteDBClusterInput struct {
-	DBClusterIdentifier string `json:"DBClusterIdentifier"`
-	SkipFinalSnapshot   bool   `json:"SkipFinalSnapshot,omitempty"`
+	DBClusterIdentifier       string `json:"DBClusterIdentifier"`
+	SkipFinalSnapshot         bool   `json:"SkipFinalSnapshot,omitempty"`
+	FinalDBSnapshotIdentifier string `json:"FinalDBSnapshotIdentifier,omitempty"`
 }
 
 // DescribeDBClustersInput represents the input for DescribeDBClusters.
@@ -109,8 +110,9 @@ type CreateDBInstanceInput struct {
 
 // DeleteDBInstanceInput represents the input for DeleteDBInstance.
 type DeleteDBInstanceInput struct {
-	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
-	SkipFinalSnapshot    bool   `json:"SkipFinalSnapshot,omitempty"`
+	DBInstanceIdentifier      string `json:"DBInstanceIdentifier"`
+	SkipFinalSnapshot         bool   `json:"SkipFinalSnapshot,omitempty"`
+	FinalDBSnapshotIdentifier string `json:"FinalDBSnapshotIdentifier,omitempty"`
 }
 
 // DescribeDBInstancesInput represents the input for DescribeDBInstances.

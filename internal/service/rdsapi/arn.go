@@ -7,10 +7,11 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// Resource types in the ARNs of DB instances and clusters.
+// Resource types in the ARNs of DB instances, clusters and cluster snapshots.
 const (
-	ARNTypeInstance = "db"
-	ARNTypeCluster  = "cluster"
+	ARNTypeInstance        = "db"
+	ARNTypeCluster         = "cluster"
+	ARNTypeClusterSnapshot = "cluster-snapshot"
 )
 
 // arnPrefix starts the ARN of a resource of any of the three services: Neptune

@@ -163,11 +163,13 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 // says nothing about which service it means, being the one that had the action
 // to itself before another implemented it too.
 var unnamedOwners = map[string]string{
-	"AddTagsToResource":      queryRDS,
-	"DeletePolicy":           queryIAM,
-	"DeleteTags":             queryEC2,
-	"ModifyDBInstance":       queryRDS,
-	"RemoveTagsFromResource": queryRDS,
+	"AddTagsToResource":          queryRDS,
+	"DeleteDBClusterSnapshot":    queryRDS,
+	"DeletePolicy":               queryIAM,
+	"DeleteTags":                 queryEC2,
+	"DescribeDBClusterSnapshots": queryRDS,
+	"ModifyDBInstance":           queryRDS,
+	"RemoveTagsFromResource":     queryRDS,
 }
 
 // signingIdentifiers maps each signing name that is not simply the identifier of
@@ -223,6 +225,12 @@ func (d *QueryProtocolDispatcher) resolveBySigningName(signingName, action strin
 	return entry, owners == 1
 }
 
+// ambiguousActionError is the error for an action that several services could
+// answer.
+func ambiguousActionError(action string) *queryResolveError {
+	return &queryResolveError{"AmbiguousAction", "Action " + action + " matches multiple services; send a User-Agent with api/ identifier"}
+}
+
 func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandlerEntry, *queryResolveError) {
 	var entry queryHandlerEntry
 
@@ -231,7 +239,7 @@ func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandler
 	for _, actions := range d.actionHandlers {
 		if e, ok := actions[action]; ok {
 			if found {
-				return queryHandlerEntry{}, &queryResolveError{"AmbiguousAction", "Action " + action + " matches multiple services; send a User-Agent with api/ identifier"}
+				return queryHandlerEntry{}, ambiguousActionError(action)
 			}
 
 			entry = e
