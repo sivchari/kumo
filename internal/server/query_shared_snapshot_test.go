@@ -12,6 +12,7 @@ import (
 
 const (
 	describeSnapshots = "DescribeDBClusterSnapshots"
+	deleteSnapshot    = "DeleteDBClusterSnapshot"
 	finalSnapshot     = "FinalDBSnapshotIdentifier"
 	skipSnapshot      = "SkipFinalSnapshot"
 )
@@ -76,8 +77,8 @@ func TestQueryDispatcher_SharedSigningName_ClusterSnapshotCalls(t *testing.T) {
 	}{
 		{name: "describe by identifier", call: clusterCall(describeSnapshots, "", rdsapi.ParamClusterSnapshot, idNeptune), want: []string{idNeptune}},
 		{name: "describe by cluster", call: clusterCall(describeSnapshots, idDocDB), want: []string{idDocDB}},
-		{name: "delete", call: clusterCall("DeleteDBClusterSnapshot", "", rdsapi.ParamClusterSnapshot, idDocDB), want: []string{idDocDB}},
-		{name: "delete unknown", call: clusterCall("DeleteDBClusterSnapshot", "", rdsapi.ParamClusterSnapshot, idUnknown), code: rdsapi.CodeClusterSnapshotNotFound},
+		{name: "delete", call: clusterCall(deleteSnapshot, "", rdsapi.ParamClusterSnapshot, idDocDB), want: []string{idDocDB}},
+		{name: "delete unknown", call: clusterCall(deleteSnapshot, "", rdsapi.ParamClusterSnapshot, idUnknown), code: rdsapi.CodeClusterSnapshotNotFound},
 	}
 
 	for _, tt := range tests {
@@ -91,6 +92,69 @@ func TestQueryDispatcher_SharedSigningName_ClusterSnapshotCalls(t *testing.T) {
 			reply := tt.call.send(t, srv)
 			if reply.code != tt.code || !slices.Equal(reply.snapshots, tt.want) {
 				t.Errorf("status %d code %q snapshots %v, want code %q snapshots %v", reply.status, reply.code, reply.snapshots, tt.code, tt.want)
+			}
+		})
+	}
+}
+
+// A listing by DB cluster also lists the snapshots of a deleted cluster, though
+// another service has a live one of that name.
+func TestQueryDispatcher_SharedSigningName_SnapshotsOfDeletedCluster(t *testing.T) {
+	t.Parallel()
+
+	const id = "shared"
+
+	srv := newRDSFamilyServer(t)
+	takeFinalSnapshot(t, srv, id, engineMySQL)
+
+	if reply := clusterCall(createCluster, id, sharedEngine, engineNeptune).send(t, srv); reply.status != http.StatusOK {
+		t.Fatalf("create the Neptune cluster: status %d %s: %s", reply.status, reply.code, reply.message)
+	}
+
+	reply := clusterCall(describeSnapshots, id).send(t, srv)
+	if !slices.Equal(reply.snapshots, []string{id}) {
+		t.Errorf("status %d code %q snapshots %v, want %v", reply.status, reply.code, reply.snapshots, []string{id})
+	}
+}
+
+// A call naming a DB cluster snapshot that several services have reaches none of
+// them, unless it says which service it means.
+func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
+	t.Parallel()
+
+	const id = "twin"
+
+	tests := []struct {
+		name    string
+		engines []string
+	}{
+		{name: "all three", engines: []string{engineMySQL, engineNeptune, engineDocDB}},
+		{name: "neptune and docdb", engines: []string{engineNeptune, engineDocDB}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := newRDSFamilyServer(t)
+			for _, engine := range tt.engines {
+				takeFinalSnapshot(t, srv, id, engine)
+			}
+
+			for _, action := range []string{describeSnapshots, deleteSnapshot} {
+				reply := clusterCall(action, "", rdsapi.ParamClusterSnapshot, id).send(t, srv)
+				if reply.code != "AmbiguousAction" || len(reply.snapshots) != 0 {
+					t.Errorf("%s: status %d code %q snapshots %v, want AmbiguousAction", action, reply.status, reply.code, reply.snapshots)
+				}
+			}
+
+			if reply := clusterCall(describeSnapshots, "").send(t, srv); len(reply.snapshots) != len(tt.engines) {
+				t.Errorf("snapshots left = %v, want %d", reply.snapshots, len(tt.engines))
+			}
+
+			named := clusterCall(deleteSnapshot, "", rdsapi.ParamClusterSnapshot, id).as("api/neptune#1.0.0")
+			if reply := named.send(t, srv); reply.status != http.StatusOK {
+				t.Errorf("delete naming Neptune: status %d %s: %s", reply.status, reply.code, reply.message)
 			}
 		})
 	}
