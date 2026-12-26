@@ -1,5 +1,100 @@
 # Changelog
 
+## [v0.35.1](https://github.com/sivchari/kumo/compare/v0.35.0...v0.35.1) - 2026-12-26
+- fix(rds): return AWS wire error codes and finish DB subnet group integration by @sivchari in https://github.com/sivchari/kumo/pull/1095
+- feat(rds): add DB parameter groups by @sivchari in https://github.com/sivchari/kumo/pull/1098
+- feat(iam): add groups, group policies and policy versions by @sivchari in https://github.com/sivchari/kumo/pull/1101
+- feat(kms): add key rotation toggles, data key helpers and re-encrypt by @sivchari in https://github.com/sivchari/kumo/pull/1099
+- feat(sns): add ConfirmSubscription and PublishBatch by @sivchari in https://github.com/sivchari/kumo/pull/1100
+- feat(ec2): add DescribeImages and DescribeSecurityGroupRules by @sivchari in https://github.com/sivchari/kumo/pull/1102
+- fix(documentdb): return AWS wire error codes by @sivchari in https://github.com/sivchari/kumo/pull/1103
+- fix(rds): return MissingParameter for missing required parameters by @sivchari in https://github.com/sivchari/kumo/pull/1104
+- fix(iam): URL-encode policy documents in responses by @sivchari in https://github.com/sivchari/kumo/pull/1105
+- fix(kms): return AWS ciphertext errors from Decrypt by @sivchari in https://github.com/sivchari/kumo/pull/1106
+- fix(sns): publish follow-ups for numeric strings, FIFO sequence numbers, validation and a data race by @sivchari in https://github.com/sivchari/kumo/pull/1107
+- fix(ec2): fix security group revoke, default egress, data race and missing parameter errors by @sivchari in https://github.com/sivchari/kumo/pull/1108
+- feat(s3control): tag S3 buckets through ListTagsForResource, TagResource and UntagResource by @sivchari in https://github.com/sivchari/kumo/pull/1116
+- fix(kms): return MultiRegionConfiguration for multi-Region keys by @sivchari in https://github.com/sivchari/kumo/pull/1117
+- fix(ec2): scope security group names to their VPC by @sivchari in https://github.com/sivchari/kumo/pull/1118
+- test(terraform): resolve the provider account ID through STS by @sivchari in https://github.com/sivchari/kumo/pull/1114
+- fix: use a single default account ID across services by @sivchari in https://github.com/sivchari/kumo/pull/1119
+- fix: resolve self-call base URL from the actual listen address by @sivchari in https://github.com/sivchari/kumo/pull/1120
+- fix(kms): reject UpdateAlias across different key types or usages by @sivchari in https://github.com/sivchari/kumo/pull/1121
+- fix(kms): enforce EncryptionContext on Decrypt and ReEncrypt by @sivchari in https://github.com/sivchari/kumo/pull/1122
+- feat(sns): deliver subscription confirmations to http/https endpoints by @sivchari in https://github.com/sivchari/kumo/pull/1123
+- fix(sns): serve the UnsubscribeURL and report real subscription counts by @sivchari in https://github.com/sivchari/kumo/pull/1124
+- feat(dynamodb): add backup, restore, endpoint discovery and replica auto scaling operations by @sivchari in https://github.com/sivchari/kumo/pull/1125
+- feat(kms): add CreateGrant, ListGrants, ListRetirableGrants, RetireGrant and RevokeGrant by @sivchari in https://github.com/sivchari/kumo/pull/1126
+- feat(iam): add user policies, tags, login profiles and UpdateUser by @sivchari in https://github.com/sivchari/kumo/pull/1127
+- fix(sqs): match AWS queue attribute defaults, reporting and validation by @sivchari in https://github.com/sivchari/kumo/pull/1129
+- fix(sqs): match AWS CreateQueue, FIFO deduplication, redrive document and message size behavior by @sivchari in https://github.com/sivchari/kumo/pull/1130
+- feat(ec2): add Elastic IP, EBS volume and snapshot, network interface and key pair import operations by @sivchari in https://github.com/sivchari/kumo/pull/1128
+- ci: upload the kumo server log when integration tests fail by @sivchari in https://github.com/sivchari/kumo/pull/1131
+- fix(iam): enforce inline policy size quota on roles and groups by @sivchari in https://github.com/sivchari/kumo/pull/1132
+- fix(sqs): keep FIFO deduplication IDs after delete and enforce RedriveAllowPolicy by @sivchari in https://github.com/sivchari/kumo/pull/1133
+- feat(ec2): support aws_instance with DescribeInstanceTypes and DescribeInstanceAttribute by @sivchari in https://github.com/sivchari/kumo/pull/1134
+- feat(kms): support imported key material by @sivchari in https://github.com/sivchari/kumo/pull/1135
+- feat(dynamodb): export tables to S3 and import tables from S3 by @sivchari in https://github.com/sivchari/kumo/pull/1136
+- ci: raise the terraform e2e go test timeout to 30m by @sivchari in https://github.com/sivchari/kumo/pull/1137
+- feat(eventbridge): deliver rule targets to Step Functions and SNS by @sivchari in https://github.com/sivchari/kumo/pull/1138
+- feat(secretsmanager): add rotation, tagging and version operations by @sivchari in https://github.com/sivchari/kumo/pull/1139
+- feat(kms): rotate key material on demand, including imported material by @sivchari in https://github.com/sivchari/kumo/pull/1141
+- feat(sns): add mobile push and SMS opt-out operations by @sivchari in https://github.com/sivchari/kumo/pull/1140
+- fix(sns): require PlatformPrincipal for MPNS platform applications by @sivchari in https://github.com/sivchari/kumo/pull/1143
+- test(integration): log SDK retries in integration test clients by @sivchari in https://github.com/sivchari/kumo/pull/1144
+- fix(dynamodb): apply documented table deletion and import/export limits by @sivchari in https://github.com/sivchari/kumo/pull/1146
+- fix(secretsmanager): follow up on idempotency, policies, scheduled rotation and versions by @sivchari in https://github.com/sivchari/kumo/pull/1147
+- fix(eventbridge): complete the event envelope and fix default-bus rule ARNs by @sivchari in https://github.com/sivchari/kumo/pull/1148
+- fix(ec2): respect the instance state in start, stop and terminate by @sivchari in https://github.com/sivchari/kumo/pull/1151
+- fix(eventbridge): honor SqsParameters, DeadLetterConfig and RetryPolicy on targets by @sivchari in https://github.com/sivchari/kumo/pull/1152
+- feat(acmpca): add AWS Private CA by @sivchari in https://github.com/sivchari/kumo/pull/1149
+- fix(eventbridge): match rules on the whole event envelope by @sivchari in https://github.com/sivchari/kumo/pull/1155
+- fix(eventbridge): do not send events to schedule-only rules by @sivchari in https://github.com/sivchari/kumo/pull/1156
+- feat(budgets): add the AWS Budgets service by @sivchari in https://github.com/sivchari/kumo/pull/1158
+- fix(ec2): match AWS on stop, terminate, launch and instance errors by @sivchari in https://github.com/sivchari/kumo/pull/1154
+- fix(ec2): fix stale Describe results after a restart and related AWS differences by @sivchari in https://github.com/sivchari/kumo/pull/1161
+- test(sqs): cover delayed send reaching every parked long poller by @sivchari in https://github.com/sivchari/kumo/pull/1160
+- fix(eventbridge): follow up on pattern matching and request limits by @sivchari in https://github.com/sivchari/kumo/pull/1159
+- fix(sqs): match SQS delivery ordering, delays and long poll behaviour by @sivchari in https://github.com/sivchari/kumo/pull/1162
+- feat(autoscaling): add Amazon EC2 Auto Scaling by @sivchari in https://github.com/sivchari/kumo/pull/1163
+- fix: refuse out-of-range times and route multi-word SDK service names by @sivchari in https://github.com/sivchari/kumo/pull/1166
+- fix(ec2): apply filters and pagination in DescribeInstances by @sivchari in https://github.com/sivchari/kumo/pull/1164
+- fix(server): route CloudWatch and rds-signed Query requests without an api/ name by @sivchari in https://github.com/sivchari/kumo/pull/1171
+- feat(ec2): add launch templates by @sivchari in https://github.com/sivchari/kumo/pull/1165
+- fix(server): route rds-signed requests from the AWS CLI and boto3 by @sivchari in https://github.com/sivchari/kumo/pull/1173
+- fix(ec2): apply the filters of the Describe operations by @sivchari in https://github.com/sivchari/kumo/pull/1172
+- fix(sfn): keep a panicking execution from ending the server by @sivchari in https://github.com/sivchari/kumo/pull/1177
+- feat(autoscaling): let groups use launch templates by @sivchari in https://github.com/sivchari/kumo/pull/1174
+- fix: refuse negative page sizes instead of panicking by @sivchari in https://github.com/sivchari/kumo/pull/1176
+- test(dynamodb): stop depending on the gzip size in the CLI import golden by @sivchari in https://github.com/sivchari/kumo/pull/1178
+- feat(neptune,documentdb): modify and tag clusters and instances under rds ARNs by @sivchari in https://github.com/sivchari/kumo/pull/1179
+- feat(ec2): let Terraform destroy and update route tables by @sivchari in https://github.com/sivchari/kumo/pull/1186
+- fix(dynamodb): query by a binary partition key by @dchaudhari7177 in https://github.com/sivchari/kumo/pull/1185
+- fix(dynamodb): accept newlines in condition expressions by @dchaudhari7177 in https://github.com/sivchari/kumo/pull/1184
+- fix(rds,documentdb,neptune): refuse to delete protected or non-empty DB clusters by @sivchari in https://github.com/sivchari/kumo/pull/1187
+- feat(ec2): give every VPC a default security group by @sivchari in https://github.com/sivchari/kumo/pull/1189
+- fix(dynamodb): store and compare item keys as DynamoDB does by @sivchari in https://github.com/sivchari/kumo/pull/1188
+- feat(autoscaling): replace instances with an instance refresh by @sivchari in https://github.com/sivchari/kumo/pull/1180
+- fix: recover panics of background goroutines by @sivchari in https://github.com/sivchari/kumo/pull/1181
+- fix: keep paged lists stable across pages by @sivchari in https://github.com/sivchari/kumo/pull/1182
+- fix(appmesh,forecast,organizations): load the timestamps saved in snapshots by @sivchari in https://github.com/sivchari/kumo/pull/1195
+- fix(dynamodb): refuse out-of-range arithmetic and keep an unloadable snapshot by @sivchari in https://github.com/sivchari/kumo/pull/1196
+- feat(ec2): add network ACLs by @sivchari in https://github.com/sivchari/kumo/pull/1193
+- fix(storage): keep a snapshot that did not load instead of overwriting it by @sivchari in https://github.com/sivchari/kumo/pull/1199
+- fix(sns): stop repeating HTTP deliveries when idle connections are closed by @sivchari in https://github.com/sivchari/kumo/pull/1202
+- fix(dynamodb): refuse requests that address one item twice by @sivchari in https://github.com/sivchari/kumo/pull/1198
+- feat(rds): add Aurora cluster membership by @sivchari in https://github.com/sivchari/kumo/pull/1191
+- feat(autoscaling): fail, roll back and skip matching in an instance refresh by @sivchari in https://github.com/sivchari/kumo/pull/1197
+- fix(ec2): compare security group names in a VPC without case by @sivchari in https://github.com/sivchari/kumo/pull/1194
+- test: close persisting storages before their temp dirs are removed by @sivchari in https://github.com/sivchari/kumo/pull/1200
+- fix: keep outbound HTTP clients off the shared connection pool by @sivchari in https://github.com/sivchari/kumo/pull/1203
+- fix(rds): require a final snapshot or SkipFinalSnapshot on delete by @sivchari in https://github.com/sivchari/kumo/pull/1205
+- fix(cli): name flags and commands as the AWS CLI does by @sivchari in https://github.com/sivchari/kumo/pull/1201
+- fix(storage): start empty when a snapshot does not load by @sivchari in https://github.com/sivchari/kumo/pull/1208
+- fix(ec2): refuse to delete security groups and subnets in use by @sivchari in https://github.com/sivchari/kumo/pull/1206
+- test: give integration test names a random suffix by @sivchari in https://github.com/sivchari/kumo/pull/1218
+- docs: add security policy and safe-use guidance by @MuhammadArsalanSiddique in https://github.com/sivchari/kumo/pull/1157
+
 ## [v0.35.0](https://github.com/sivchari/kumo/compare/v0.34.0...v0.35.0) - 2026-12-18
 - fix(s3): stop DELETE ?tagging / ?cors and PUT ?acl falling through by @sivchari in https://github.com/sivchari/kumo/pull/1090
 - feat(ec2): add DescribeRegions and DescribeAvailabilityZones by @sivchari in https://github.com/sivchari/kumo/pull/1091
