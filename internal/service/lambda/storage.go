@@ -213,7 +213,40 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 
 	s.saveLocked()
 
-	return fn, nil
+	return fn.clone(), nil
+}
+
+// clone returns a copy that later writes to f do not reach. Storage methods
+// return copies because their callers read them without the lock. Values that
+// are only ever replaced as a whole, such as Environment, stay shared.
+func (f *Function) clone() *Function {
+	out := *f
+	out.Tags = maps.Clone(f.Tags)
+	out.Policy = f.Policy.clone()
+
+	if f.Code != nil {
+		code := *f.Code
+		out.Code = &code
+	}
+
+	return &out
+}
+
+func (p *ResourcePolicy) clone() *ResourcePolicy {
+	if p == nil {
+		return nil
+	}
+
+	out := *p
+	out.Statements = slices.Clone(p.Statements)
+
+	return &out
+}
+
+func (m *EventSourceMapping) clone() *EventSourceMapping {
+	out := *m
+
+	return &out
 }
 
 // buildFunction creates a Function from a CreateFunctionRequest with defaults applied.
@@ -331,7 +364,7 @@ func (s *MemoryStorage) GetFunction(_ context.Context, name string) (*Function, 
 		}
 	}
 
-	return fn, nil
+	return fn.clone(), nil
 }
 
 // DeleteFunction deletes a Lambda function.
@@ -367,6 +400,10 @@ func (s *MemoryStorage) ListFunctions(_ context.Context, marker string, maxItems
 
 	page, nextMarker := pageAfter(functions, func(fn *Function) string { return fn.FunctionName },
 		marker, maxItems, maxFunctionsPerPage)
+
+	for i, fn := range page {
+		page[i] = fn.clone()
+	}
 
 	return page, nextMarker, nil
 }
@@ -416,7 +453,7 @@ func (s *MemoryStorage) UpdateFunctionCode(_ context.Context, name string, req *
 
 	s.saveLocked()
 
-	return fn, nil
+	return fn.clone(), nil
 }
 
 // UpdateFunctionConfiguration updates the configuration of a Lambda function.
@@ -468,7 +505,7 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 
 	s.saveLocked()
 
-	return fn, nil
+	return fn.clone(), nil
 }
 
 // GetFunctionByARN retrieves a Lambda function by its ARN.
@@ -478,7 +515,7 @@ func (s *MemoryStorage) GetFunctionByARN(_ context.Context, arn string) (*Functi
 
 	for _, fn := range s.Functions {
 		if fn.FunctionArn == arn {
-			return fn, nil
+			return fn.clone(), nil
 		}
 	}
 
@@ -573,7 +610,7 @@ func (s *MemoryStorage) GetPolicy(_ context.Context, functionName string) (*Reso
 		}
 	}
 
-	return fn.Policy, nil
+	return fn.Policy.clone(), nil
 }
 
 // ListTags returns the tags for a function identified by its ARN.
@@ -584,8 +621,7 @@ func (s *MemoryStorage) ListTags(_ context.Context, arn string) (map[string]stri
 	for _, fn := range s.Functions {
 		if fn.FunctionArn == arn {
 			// Clone under the read lock: callers serialize the result
-			// after the lock is released, which must not race with
-			// TagResource/UntagResource mutating the stored map.
+			// after the lock is released.
 			tags := maps.Clone(fn.Tags)
 			if tags == nil {
 				tags = make(map[string]string)
@@ -668,7 +704,7 @@ func (s *MemoryStorage) ListVersionsByFunction(_ context.Context, functionName s
 		}
 	}
 
-	return fn, nil
+	return fn.clone(), nil
 }
 
 // ListAliases validates the function exists for alias listing.
@@ -768,7 +804,7 @@ func (s *MemoryStorage) CreateEventSourceMapping(_ context.Context, req *CreateE
 
 	s.saveLocked()
 
-	return mapping, nil
+	return mapping.clone(), nil
 }
 
 // GetEventSourceMapping retrieves an event source mapping by UUID.
@@ -784,7 +820,7 @@ func (s *MemoryStorage) GetEventSourceMapping(_ context.Context, uuid string) (*
 		}
 	}
 
-	return mapping, nil
+	return mapping.clone(), nil
 }
 
 // DeleteEventSourceMapping deletes an event source mapping.
@@ -837,6 +873,10 @@ func (s *MemoryStorage) ListEventSourceMappings(_ context.Context, functionName,
 
 	page, nextMarker := pageAfter(mappings, func(m *EventSourceMapping) string { return m.UUID },
 		marker, maxItems, maxMappingsPerPage)
+
+	for i, m := range page {
+		page[i] = m.clone()
+	}
 
 	return page, nextMarker, nil
 }
@@ -892,7 +932,7 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 
 	s.saveLocked()
 
-	return mapping, nil
+	return mapping.clone(), nil
 }
 
 // generateUUID generates a UUID for event source mapping.

@@ -95,22 +95,13 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Snapshot the tags through storage so serializing the response cannot
-	// race with concurrent TagResource/UntagResource mutations.
-	tags, err := s.storage.ListTags(r.Context(), fn.FunctionArn)
-	if err != nil {
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
 	resp := &GetFunctionResponse{
 		Configuration: functionToConfiguration(fn),
 		Code: &FunctionCodeLocation{
 			RepositoryType: "S3",
 			Location:       s.BaseURL() + "/lambda-code/" + fn.FunctionName,
 		},
-		Tags: tags,
+		Tags: fn.Tags,
 	}
 
 	writeJSONResponse(w, http.StatusOK, resp)
