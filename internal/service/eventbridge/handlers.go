@@ -312,6 +312,14 @@ func (s *Service) ListTargetsByRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Rule == "" {
+		writeError(w, errInvalidParameter,
+			"1 validation error detected: Value null at 'rule' failed to satisfy constraint: Member must not be null",
+			http.StatusBadRequest)
+
+		return
+	}
+
 	limit, ok := pageLimit(w, req.Limit)
 	if !ok {
 		return
