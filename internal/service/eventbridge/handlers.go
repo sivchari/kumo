@@ -123,7 +123,12 @@ func (s *Service) ListEventBuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	eventBuses, nextToken, err := s.storage.ListEventBuses(r.Context(), req.NamePrefix, req.Limit, req.NextToken)
+	limit, ok := pageLimit(w, req.Limit)
+	if !ok {
+		return
+	}
+
+	eventBuses, nextToken, err := s.storage.ListEventBuses(r.Context(), req.NamePrefix, limit, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 
@@ -221,7 +226,12 @@ func (s *Service) ListRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, nextToken, err := s.storage.ListRules(r.Context(), req.EventBusName, req.NamePrefix, req.Limit, req.NextToken)
+	limit, ok := pageLimit(w, req.Limit)
+	if !ok {
+		return
+	}
+
+	rules, nextToken, err := s.storage.ListRules(r.Context(), req.EventBusName, req.NamePrefix, limit, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 
@@ -302,7 +312,12 @@ func (s *Service) ListTargetsByRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, nextToken, err := s.storage.ListTargetsByRule(r.Context(), req.EventBusName, req.Rule, req.Limit, req.NextToken)
+	limit, ok := pageLimit(w, req.Limit)
+	if !ok {
+		return
+	}
+
+	targets, nextToken, err := s.storage.ListTargetsByRule(r.Context(), req.EventBusName, req.Rule, limit, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 

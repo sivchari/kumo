@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -353,14 +354,10 @@ func (s *MemoryStorage) DescribeEventBus(_ context.Context, name string) (*Event
 	return eventBus, nil
 }
 
-// ListEventBuses lists event buses.
-func (s *MemoryStorage) ListEventBuses(_ context.Context, namePrefix string, limit int32, _ string) ([]*EventBus, string, error) {
+// ListEventBuses lists event buses in name order.
+func (s *MemoryStorage) ListEventBuses(_ context.Context, namePrefix string, limit int32, nextToken string) ([]*EventBus, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if limit <= 0 {
-		limit = 10
-	}
 
 	var eventBuses []*EventBus
 
@@ -368,13 +365,10 @@ func (s *MemoryStorage) ListEventBuses(_ context.Context, namePrefix string, lim
 		if namePrefix == "" || strings.HasPrefix(eb.Name, namePrefix) {
 			eventBuses = append(eventBuses, eb)
 		}
-
-		if int32(len(eventBuses)) >= limit { //nolint:gosec // slice length bounded by limit parameter
-			break
-		}
 	}
 
-	return eventBuses, "", nil
+	return pageByName(eventBuses, func(eb *EventBus) string { return eb.Name }, limit, nextToken,
+		"ListEventBuses", namePrefix)
 }
 
 // ruleARN returns the ARN of a rule, which names its event bus only when that
@@ -519,8 +513,8 @@ func (s *MemoryStorage) DescribeRule(_ context.Context, eventBusName, ruleName s
 	return rule, nil
 }
 
-// ListRules lists rules for an event bus.
-func (s *MemoryStorage) ListRules(_ context.Context, eventBusName, namePrefix string, limit int32, _ string) ([]*Rule, string, error) {
+// ListRules lists rules for an event bus in name order.
+func (s *MemoryStorage) ListRules(_ context.Context, eventBusName, namePrefix string, limit int32, nextToken string) ([]*Rule, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -528,28 +522,16 @@ func (s *MemoryStorage) ListRules(_ context.Context, eventBusName, namePrefix st
 		eventBusName = defaultEventBusName
 	}
 
-	if limit <= 0 {
-		limit = 10
-	}
-
-	rules, exists := s.Rules[eventBusName]
-	if !exists {
-		return nil, "", nil
-	}
-
 	var result []*Rule
 
-	for _, rule := range rules {
+	for _, rule := range s.Rules[eventBusName] {
 		if namePrefix == "" || strings.HasPrefix(rule.Name, namePrefix) {
 			result = append(result, rule)
 		}
-
-		if int32(len(result)) >= limit { //nolint:gosec // slice length bounded by limit parameter
-			break
-		}
 	}
 
-	return result, "", nil
+	return pageByName(result, func(rule *Rule) string { return rule.Name }, limit, nextToken,
+		"ListRules", eventBusName, namePrefix)
 }
 
 // convertTargetInput converts a TargetInput to a Target.
@@ -672,8 +654,8 @@ func (s *MemoryStorage) RemoveTargets(_ context.Context, eventBusName, ruleName 
 	return failedEntries, nil
 }
 
-// ListTargetsByRule lists targets for a rule.
-func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleName string, limit int32, _ string) ([]*Target, string, error) {
+// ListTargetsByRule lists targets for a rule in ID order.
+func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleName string, limit int32, nextToken string) ([]*Target, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -681,23 +663,11 @@ func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleN
 		eventBusName = defaultEventBusName
 	}
 
-	if limit <= 0 {
-		limit = 100
-	}
+	// Sorting a copy leaves the order the targets are delivered to as it was.
+	targets := slices.Clone(s.Targets[eventBusName+":"+ruleName][ruleName])
 
-	targetKey := eventBusName + ":" + ruleName
-
-	if s.Targets[targetKey] == nil {
-		return nil, "", nil
-	}
-
-	targets := s.Targets[targetKey][ruleName]
-
-	if int32(len(targets)) > limit { //nolint:gosec // slice length bounded by limit parameter
-		targets = targets[:limit]
-	}
-
-	return targets, "", nil
+	return pageByName(targets, func(target *Target) string { return target.ID }, limit, nextToken,
+		"ListTargetsByRule", eventBusName, ruleName)
 }
 
 // PutEvents puts events to the event bus, matches against rules, and records deliveries.
