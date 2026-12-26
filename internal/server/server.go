@@ -115,6 +115,7 @@ func New(config Config) *Server {
 	wireEventBridgeToSFN(registry)
 	wireBudgetsActions(registry)
 	wireAutoScaling(registry)
+	wireRAMToOrganizations(registry)
 
 	hasJSONServices := len(jsonDispatcher.handlers) > 0
 	hasQueryServices := len(queryDispatcher.handlers) > 0
