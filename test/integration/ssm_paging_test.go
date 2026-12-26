@@ -79,7 +79,7 @@ func TestSSM_NextToken(t *testing.T) {
 	byPathName := func(p types.Parameter) *string { return p.Name }
 	describedName := func(p types.ParameterMetadata) *string { return p.Name }
 
-	golden.New(t).Assert(t.Name(), map[string]any{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
 		"byPathPages": []any{
 			parameterNames(firstByPath.Parameters, byPathName, firstByPath.NextToken),
 			parameterNames(secondByPath.Parameters, byPathName, secondByPath.NextToken),
