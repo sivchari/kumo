@@ -48,8 +48,8 @@ func (s *Service) networkACLHandlers() map[string]func(http.ResponseWriter, *htt
 	}
 }
 
-// CreateNetworkACL handles the CreateNetworkAcl action. ClientToken is echoed
-// but does not make the call idempotent; DryRun is not supported.
+// CreateNetworkACL handles the CreateNetworkAcl action. ClientToken makes the
+// call idempotent; DryRun is not supported.
 func (s *Service) CreateNetworkACL(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -61,7 +61,8 @@ func (s *Service) CreateNetworkACL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	acl, err := s.storage.CreateNetworkACL(r.Context(), vpcID,
-		parseTagSpecificationsForResourceType(r.Form, resourceTypeNetworkACL))
+		parseTagSpecificationsForResourceType(r.Form, resourceTypeNetworkACL),
+		WithNetworkACLClientToken(r.Form.Get("ClientToken")))
 	if err != nil {
 		handleError(w, err)
 
