@@ -850,15 +850,12 @@ func (m *MemoryStorage) Query(_ context.Context, tableName, indexName, keyCondEx
 	partitionKeyName := keyAttrName(keySchema, keyTypeHash)
 	partitionKeyValue := m.extractPartitionKeyValue(keyCondExpr, partitionKeyName, exprNames, exprValues)
 
-	resolvedKeyCondExpr := keyCondExpr
-	for placeholder, name := range exprNames {
-		resolvedKeyCondExpr = strings.ReplaceAll(resolvedKeyCondExpr, placeholder, name)
-	}
+	keyCond := ConditionInput{Expression: keyCondExpr, ExprNames: exprNames, ExprValues: exprValues}
 
 	// Validate expressions up front so unparseable ones are rejected even when no
 	// item is evaluated (empty table or no key match).
-	if resolvedKeyCondExpr != "" {
-		if _, err := evaluateCondition(Item{}, ConditionInput{Expression: resolvedKeyCondExpr, ExprValues: exprValues}); err != nil {
+	if keyCondExpr != "" {
+		if _, err := evaluateCondition(Item{}, keyCond); err != nil {
 			return nil, nil, 0, invalidKeyConditionExpression(err)
 		}
 	}
@@ -867,7 +864,7 @@ func (m *MemoryStorage) Query(_ context.Context, tableName, indexName, keyCondEx
 		return nil, nil, 0, err
 	}
 
-	candidates, err := m.queryMatchingItems(td.Items, partitionKeyName, partitionKeyValue, resolvedKeyCondExpr, exprValues)
+	candidates, err := m.queryMatchingItems(td.Items, partitionKeyName, partitionKeyValue, keyCond)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -923,7 +920,7 @@ func (m *MemoryStorage) matchesPartitionKey(item Item, partitionKeyName string, 
 // Limit are applied afterward, once the candidates are sorted by sort key and
 // positioned past ExclusiveStartKey, so that Limit bounds evaluated items
 // rather than post-filter matches (see evaluatePage).
-func (m *MemoryStorage) queryMatchingItems(items map[string]Item, partitionKeyName string, partitionKeyValue *AttributeValue, resolvedKeyCondExpr string, exprValues map[string]AttributeValue) ([]Item, error) {
+func (m *MemoryStorage) queryMatchingItems(items map[string]Item, partitionKeyName string, partitionKeyValue *AttributeValue, keyCond ConditionInput) ([]Item, error) {
 	var candidates []Item
 
 	for _, item := range items {
@@ -932,8 +929,8 @@ func (m *MemoryStorage) queryMatchingItems(items map[string]Item, partitionKeyNa
 		}
 
 		// Full key condition covers RANGE conditions like >=, BETWEEN, begins_with.
-		if resolvedKeyCondExpr != "" {
-			ok, err := evaluateCondition(item, ConditionInput{Expression: resolvedKeyCondExpr, ExprValues: exprValues})
+		if keyCond.Expression != "" {
+			ok, err := evaluateCondition(item, keyCond)
 			if err != nil {
 				return nil, invalidKeyConditionExpression(err)
 			}
@@ -1440,12 +1437,7 @@ func (m *MemoryStorage) extractPartitionKeyValue(keyCondExpr, partitionKeyName s
 	}
 
 	// Simple parsing: look for "attrName = :value" pattern.
-	expr := keyCondExpr
-	for placeholder, name := range exprNames {
-		expr = strings.ReplaceAll(expr, placeholder, name)
-	}
-
-	parts := strings.Split(expr, " AND ")
+	parts := strings.Split(keyCondExpr, " AND ")
 
 	for _, part := range parts {
 		eqParts := strings.SplitN(strings.TrimSpace(part), "=", 2)
@@ -1453,7 +1445,12 @@ func (m *MemoryStorage) extractPartitionKeyValue(keyCondExpr, partitionKeyName s
 			continue
 		}
 
-		if strings.TrimSpace(eqParts[0]) != partitionKeyName {
+		name := strings.TrimSpace(eqParts[0])
+		if resolved, ok := exprNames[name]; ok {
+			name = resolved
+		}
+
+		if name != partitionKeyName {
 			continue
 		}
 
