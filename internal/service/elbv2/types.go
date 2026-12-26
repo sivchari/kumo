@@ -299,6 +299,7 @@ type XMLDescribeLoadBalancersResponse struct {
 // XMLDescribeLoadBalancersResult contains the result of DescribeLoadBalancers.
 type XMLDescribeLoadBalancersResult struct {
 	LoadBalancers XMLLoadBalancers `xml:"LoadBalancers"`
+	NextMarker    string           `xml:"NextMarker,omitempty"`
 }
 
 // XMLLoadBalancers contains a list of load balancers.
@@ -379,6 +380,7 @@ type XMLDescribeTargetGroupsResponse struct {
 // XMLDescribeTargetGroupsResult contains the result of DescribeTargetGroups.
 type XMLDescribeTargetGroupsResult struct {
 	TargetGroups XMLTargetGroups `xml:"TargetGroups"`
+	NextMarker   string          `xml:"NextMarker,omitempty"`
 }
 
 // XMLTargetGroups contains a list of target groups.
@@ -542,7 +544,8 @@ type XMLDescribeRulesResponse struct {
 
 // XMLDescribeRulesResult contains the listed rules.
 type XMLDescribeRulesResult struct {
-	Rules XMLRules `xml:"Rules"`
+	Rules      XMLRules `xml:"Rules"`
+	NextMarker string   `xml:"NextMarker,omitempty"`
 }
 
 // XMLModifyRuleResponse is the XML response for ModifyRule.
@@ -792,7 +795,8 @@ type XMLDescribeListenersResponse struct {
 
 // XMLDescribeListenersResult contains the listed listeners.
 type XMLDescribeListenersResult struct {
-	Listeners XMLListeners `xml:"Listeners"`
+	Listeners  XMLListeners `xml:"Listeners"`
+	NextMarker string       `xml:"NextMarker,omitempty"`
 }
 
 // XMLModifyListenerResponse is the XML response for ModifyListener.
