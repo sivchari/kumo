@@ -1,0 +1,42 @@
+[
+  {
+    "CarrierGatewayId": null,
+    "CoreNetworkArn": null,
+    "DestinationCidrBlock": "10.182.0.0/16",
+    "DestinationIpv6CidrBlock": null,
+    "DestinationPrefixListId": null,
+    "EgressOnlyInternetGatewayId": null,
+    "GatewayId": "local",
+    "InstanceId": null,
+    "InstanceOwnerId": null,
+    "IpAddress": null,
+    "LocalGatewayId": null,
+    "NatGatewayId": null,
+    "NetworkInterfaceId": null,
+    "OdbNetworkArn": null,
+    "Origin": "CreateRouteTable",
+    "State": "active",
+    "TransitGatewayId": null,
+    "VpcPeeringConnectionId": null
+  },
+  {
+    "CarrierGatewayId": null,
+    "CoreNetworkArn": null,
+    "DestinationCidrBlock": null,
+    "DestinationIpv6CidrBlock": null,
+    "DestinationPrefixListId": "pl-3792429f8bb969309",
+    "EgressOnlyInternetGatewayId": null,
+    "GatewayId": "vpce-f0763377defbdd45b",
+    "InstanceId": null,
+    "InstanceOwnerId": null,
+    "IpAddress": null,
+    "LocalGatewayId": null,
+    "NatGatewayId": null,
+    "NetworkInterfaceId": null,
+    "OdbNetworkArn": null,
+    "Origin": "CreateRoute",
+    "State": "active",
+    "TransitGatewayId": null,
+    "VpcPeeringConnectionId": null
+  }
+]

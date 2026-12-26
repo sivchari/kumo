@@ -38,6 +38,7 @@ func (m *MemoryStorage) DeleteRouteTable(_ context.Context, routeTableID string)
 	}
 
 	delete(m.RouteTables, routeTableID)
+	m.forgetRouteTableLocked(routeTableID)
 	m.saveLocked()
 
 	return nil

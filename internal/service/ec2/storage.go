@@ -166,6 +166,13 @@ type Storage interface {
 	DisassociateAddress(ctx context.Context, associationID, publicIP string) error
 	DescribeAddresses(ctx context.Context, allocationIDs, publicIPs []string) ([]*Address, error)
 
+	// VPC endpoint operations
+	CreateVpcEndpoint(ctx context.Context, req *CreateVpcEndpointRequest) (*VpcEndpoint, error)
+	ModifyVpcEndpoint(ctx context.Context, req *ModifyVpcEndpointRequest) error
+	DeleteVpcEndpoints(ctx context.Context, ids []string) []string
+	DescribeVpcEndpoints(ctx context.Context, ids []string) ([]*VpcEndpoint, error)
+	DescribePrefixLists(ctx context.Context, ids []string) ([]*PrefixList, error)
+
 	// Network interface operations
 	CreateNetworkInterface(ctx context.Context, req *CreateNetworkInterfaceRequest) (*NetworkInterface, error)
 	DeleteNetworkInterface(ctx context.Context, id string) error
@@ -233,8 +240,10 @@ type MemoryStorage struct {
 	LaunchTemplates map[string]*LaunchTemplate `json:"launchTemplates"`
 	// LaunchTemplateClaims are the client tokens of launch template requests.
 	LaunchTemplateClaims map[string]launchTemplateClaim `json:"launchTemplateClaims"`
-	dataDir              string
-	region               string
+	// VpcEndpoints are the VPC endpoints, by ID.
+	VpcEndpoints map[string]*VpcEndpoint `json:"vpcEndpoints"`
+	dataDir      string
+	region       string
 }
 
 // NewMemoryStorage creates a new in-memory EC2 storage.
@@ -259,6 +268,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 
 		LaunchTemplates:      make(map[string]*LaunchTemplate),
 		LaunchTemplateClaims: make(map[string]launchTemplateClaim),
+		VpcEndpoints:         make(map[string]*VpcEndpoint),
 	}
 	for _, o := range opts {
 		o(s)
@@ -315,6 +325,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.Snapshots = nonNilMap(m.Snapshots)
 	m.LaunchTemplates = nonNilMap(m.LaunchTemplates)
 	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
+	m.VpcEndpoints = nonNilMap(m.VpcEndpoints)
 
 	for _, template := range m.LaunchTemplates {
 		if template != nil && template.Versions == nil {
@@ -1038,6 +1049,10 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 		return err
 	}
 
+	if err := m.checkNoVpcEndpointsLocked(vpcID); err != nil {
+		return err
+	}
+
 	if sg := m.defaultSecurityGroupLocked(vpcID); sg != nil {
 		delete(m.SecurityGroups, sg.GroupID)
 	}
@@ -1369,7 +1384,7 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 
 	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == req.DestinationCidrBlock }) {
 		return &Error{
-			Code:    "RouteAlreadyExists",
+			Code:    errCodeRouteAlreadyExists,
 			Message: "The route already exists",
 		}
 	}
@@ -1714,7 +1729,8 @@ func (m *MemoryStorage) lookupTagsLocked(id string) ([]Tag, func([]Tag), error) 
 }
 
 // lookupLaterTagsLocked is lookupTagsLocked for volumes, snapshots, launch
-// templates and network ACLs. The caller must hold the appropriate lock.
+// templates, network ACLs and VPC endpoints. The caller must hold the
+// appropriate lock.
 func (m *MemoryStorage) lookupLaterTagsLocked(id string) ([]Tag, func([]Tag), error) {
 	if acl, ok := m.NetworkACLs[id]; ok {
 		return acl.Tags, func(t []Tag) { acl.Tags = t }, nil
@@ -1730,6 +1746,10 @@ func (m *MemoryStorage) lookupLaterTagsLocked(id string) ([]Tag, func([]Tag), er
 
 	if lt, ok := m.LaunchTemplates[id]; ok {
 		return lt.Tags, func(t []Tag) { lt.Tags = t }, nil
+	}
+
+	if endpoint, ok := m.VpcEndpoints[id]; ok {
+		return endpoint.Tags, func(t []Tag) { endpoint.Tags = t }, nil
 	}
 
 	return nil, nil, &Error{
@@ -1800,9 +1820,13 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 	return out
 }
 
-// laterTagSourcesLocked adds volumes, snapshots, launch templates and network
-// ACLs to the tag sources. The caller must hold the lock.
+// laterTagSourcesLocked adds volumes, snapshots, launch templates, network
+// ACLs and VPC endpoints to the tag sources. The caller must hold the lock.
 func (m *MemoryStorage) laterTagSourcesLocked(out map[string]func() []Tag) {
+	for id, v := range m.VpcEndpoints {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
 	for id, v := range m.NetworkACLs {
 		out[id] = func() []Tag { return v.Tags }
 	}
@@ -1846,6 +1870,7 @@ var resourceTypePrefixes = map[string]string{
 	snapshotIDPrefix:         "snapshot",
 	launchTemplateIDPrefix:   resourceTypeLaunchTemplate,
 	networkACLIDPrefix:       resourceTypeNetworkACL,
+	vpcEndpointIDPrefix:      resourceTypeVpcEndpoint,
 }
 
 // resourceTypeForID maps an EC2 resource ID prefix to its resource-type string.
