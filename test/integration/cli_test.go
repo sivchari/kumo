@@ -588,6 +588,33 @@ func TestCLI_EC2_Route(t *testing.T) {
 	g.Assert(t.Name()+"_deleted", n.describeRouteTable(t, table).Routes)
 }
 
+func TestCLI_EC2_VpcEndpoint(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.185.0.0/16")
+
+	created := runCLI(t, "ec2", "create-vpc-endpoint", "--vpc-id", vpcID, "--service-name", gatewayEndpointService)
+
+	endpoint, _ := decodeCLIJSON(t, created)["VpcEndpoint"].(map[string]any)
+
+	id, _ := endpoint["VpcEndpointId"].(string)
+	if id == "" {
+		t.Fatalf("create-vpc-endpoint returned no VpcEndpointId: %s", created)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteVpcEndpoints(context.Background(), &ec2.DeleteVpcEndpointsInput{VpcEndpointIds: []string{id}})
+	})
+
+	g := golden.New(t, golden.WithIgnoreFields("VpcEndpointId", "VpcId", "CreationTimestamp", "ResultMetadata"))
+	g.Assert(t.Name()+"_create", created)
+	g.Assert(t.Name()+"_delete", runCLI(t, "ec2", "delete-vpc-endpoints", "--vpc-endpoint-ids", id))
+
+	_, stderr, err := runCLIExpectError(t, "ec2", "describe-vpc-endpoints", "--vpc-endpoint-ids", id)
+	if err == nil || !strings.Contains(string(stderr), "InvalidVpcEndpointId.NotFound") {
+		t.Errorf("describe-vpc-endpoints after delete = %v, stderr %q; want InvalidVpcEndpointId.NotFound", err, stderr)
+	}
+}
+
 func TestCLI_EC2_NetworkAcl(t *testing.T) {
 	client := newEC2Client(t)
 	vpcID := newTestVpc(t, client, "10.158.0.0/16")

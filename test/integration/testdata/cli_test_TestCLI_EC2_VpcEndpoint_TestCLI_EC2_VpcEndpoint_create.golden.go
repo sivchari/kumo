@@ -1,0 +1,32 @@
+{
+  "ClientToken": null,
+  "ResultMetadata": {},
+  "VpcEndpoint": {
+    "CreationTimestamp": "2026-12-26T13:58:05.894Z",
+    "DnsEntries": [],
+    "DnsOptions": null,
+    "FailureReason": null,
+    "Groups": [],
+    "IpAddressType": "",
+    "Ipv4Prefixes": null,
+    "Ipv6Prefixes": null,
+    "LastError": null,
+    "NetworkInterfaceIds": [],
+    "OwnerId": "000000000000",
+    "PayerResponsibilities": null,
+    "PolicyDocument": "{\"Version\":\"2008-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"*\",\"Resource\":\"*\"}]}",
+    "PrivateDnsEnabled": false,
+    "RequesterManaged": false,
+    "ResourceConfigurationArn": null,
+    "RouteTableIds": [],
+    "ServiceName": "com.amazonaws.us-east-1.s3",
+    "ServiceNetworkArn": null,
+    "ServiceRegion": "us-east-1",
+    "State": "available",
+    "SubnetIds": [],
+    "Tags": [],
+    "VpcEndpointId": "vpce-4716116ca3c2612e9",
+    "VpcEndpointType": "Gateway",
+    "VpcId": "vpc-9a646e4f-fb63-44d"
+  }
+}

@@ -16,7 +16,7 @@ const (
 
 // routeTableFilters are the DescribeRouteTables filters. The association of a
 // main route table with its VPC has no subnet ID, a route table of kumo has no
-// gateway association, and a route has an IPv4 destination only.
+// gateway association, and a route has an IPv4 or prefix list destination.
 var routeTableFilters = filterTable[*RouteTable]{
 	held: map[string]func(*RouteTable) []string{
 		"association.main": associationValues(func(a RouteTableAssociation) string { return boolString(a.Main) }),
@@ -28,6 +28,7 @@ var routeTableFilters = filterTable[*RouteTable]{
 		filterNameOwnerID:                       accountValues[*RouteTable],
 		"route-table-id":                        func(rt *RouteTable) []string { return []string{rt.RouteTableID} },
 		"route.destination-cidr-block":          routeValues(func(r *Route) string { return r.DestinationCidrBlock }),
+		"route.destination-prefix-list-id":      routeValues(func(r *Route) string { return r.DestinationPrefixListID }),
 		"route.egress-only-internet-gateway-id": routeValues(func(r *Route) string { return r.EgressOnlyInternetGatewayID }),
 		"route.gateway-id":                      routeValues(func(r *Route) string { return r.GatewayID }),
 		"route.instance-id":                     routeValues(func(r *Route) string { return r.InstanceID }),
@@ -41,7 +42,6 @@ var routeTableFilters = filterTable[*RouteTable]{
 	unheld: []string{
 		"association.gateway-id",
 		"route.destination-ipv6-cidr-block",
-		"route.destination-prefix-list-id",
 	},
 	tags: func(rt *RouteTable) []Tag { return rt.Tags },
 }

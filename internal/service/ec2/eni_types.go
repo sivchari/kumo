@@ -17,6 +17,9 @@ type NetworkInterface struct {
 	SourceDestCheck    bool
 	Groups             []GroupIdentifier
 	Tags               []Tag
+	// VpcEndpointID names the VPC endpoint that owns the interface, and only
+	// that endpoint deletes it.
+	VpcEndpointID string
 
 	// Association is the Elastic IP address bound to the interface. It is
 	// derived from the stored addresses when the interface is read and is not

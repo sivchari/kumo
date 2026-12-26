@@ -769,6 +769,9 @@ type Route struct {
 	RouteTarget
 	State  string
 	Origin string
+	// DestinationPrefixListID is the destination of the route of a gateway
+	// endpoint, which has no CIDR block.
+	DestinationPrefixListID string
 }
 
 // RouteTarget is where a route sends traffic, named by the ID of one resource.
@@ -1038,10 +1041,11 @@ type XMLRouteSet struct {
 
 // XMLRoute represents a route in XML format.
 type XMLRoute struct {
-	DestinationCidrBlock string `xml:"destinationCidrBlock"`
+	DestinationCidrBlock string `xml:"destinationCidrBlock,omitempty"`
 	RouteTarget
-	State  string `xml:"state"`
-	Origin string `xml:"origin"`
+	State                   string `xml:"state"`
+	Origin                  string `xml:"origin"`
+	DestinationPrefixListID string `xml:"destinationPrefixListId,omitempty"`
 }
 
 // XMLRouteTableAssociationSet contains a list of route table associations.

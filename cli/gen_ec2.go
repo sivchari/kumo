@@ -46,6 +46,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateTagsCmd(),
 		newEC2CreateVolumeCmd(),
 		newEC2CreateVpcCmd(),
+		newEC2CreateVpcEndpointCmd(),
 		newEC2DeleteInternetGatewayCmd(),
 		newEC2DeleteKeyPairCmd(),
 		newEC2DeleteLaunchTemplateCmd(),
@@ -62,6 +63,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DeleteTagsCmd(),
 		newEC2DeleteVolumeCmd(),
 		newEC2DeleteVpcCmd(),
+		newEC2DeleteVpcEndpointsCmd(),
 		newEC2DescribeAddressesCmd(),
 		newEC2DescribeAddressesAttributeCmd(),
 		newEC2DescribeAvailabilityZonesCmd(),
@@ -77,6 +79,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeNatGatewaysCmd(),
 		newEC2DescribeNetworkAclsCmd(),
 		newEC2DescribeNetworkInterfacesCmd(),
+		newEC2DescribePrefixListsCmd(),
 		newEC2DescribeRegionsCmd(),
 		newEC2DescribeRouteTablesCmd(),
 		newEC2DescribeSecurityGroupRulesCmd(),
@@ -86,6 +89,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeTagsCmd(),
 		newEC2DescribeVolumesCmd(),
 		newEC2DescribeVpcAttributeCmd(),
+		newEC2DescribeVpcEndpointsCmd(),
 		newEC2DescribeVpcsCmd(),
 		newEC2DetachInternetGatewayCmd(),
 		newEC2DetachVolumeCmd(),
@@ -99,6 +103,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2ModifyLaunchTemplateCmd(),
 		newEC2ModifySubnetAttributeCmd(),
 		newEC2ModifyVpcAttributeCmd(),
+		newEC2ModifyVpcEndpointCmd(),
 		newEC2MonitorInstancesCmd(),
 		newEC2RebootInstancesCmd(),
 		newEC2ReleaseAddressCmd(),
@@ -2411,6 +2416,168 @@ func newEC2CreateVpcCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2CreateVpcEndpointCmd() *cobra.Command {
+	var vpcId string
+	var clientToken string
+	var dnsOptions string
+	var dryRun bool
+	var ipAddressType string
+	var policyDocument string
+	var privateDnsEnabled bool
+	var resourceConfigurationArn string
+	var routeTableIds []string
+	var securityGroupIds []string
+	var serviceName string
+	var serviceNetworkArn string
+	var serviceRegion string
+	var subnetConfigurations []string
+	var subnetIds []string
+	var tagSpecifications string
+	var vpcEndpointType string
+
+	cmd := &cobra.Command{
+		Use:   "create-vpc-endpoint",
+		Short: "CreateVpcEndpoint",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateVpcEndpointInput{}
+
+			if vpcId != "" {
+				input.VpcId = aws.String(vpcId)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if dnsOptions != "" {
+				if err := json.Unmarshal([]byte(dnsOptions), &input.DnsOptions); err != nil {
+					return fmt.Errorf("create-vpc-endpoint: parse --dns-options: %w", err)
+				}
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if ipAddressType != "" {
+				input.IpAddressType = types.IpAddressType(ipAddressType)
+			}
+
+			if policyDocument != "" {
+				input.PolicyDocument = aws.String(policyDocument)
+			}
+
+			if privateDnsEnabled {
+				input.PrivateDnsEnabled = aws.Bool(privateDnsEnabled)
+			}
+
+			if resourceConfigurationArn != "" {
+				input.ResourceConfigurationArn = aws.String(resourceConfigurationArn)
+			}
+
+			if len(routeTableIds) > 0 {
+				input.RouteTableIds = routeTableIds
+			}
+
+			if len(securityGroupIds) > 0 {
+				input.SecurityGroupIds = securityGroupIds
+			}
+
+			if serviceName != "" {
+				input.ServiceName = aws.String(serviceName)
+			}
+
+			if serviceNetworkArn != "" {
+				input.ServiceNetworkArn = aws.String(serviceNetworkArn)
+			}
+
+			if serviceRegion != "" {
+				input.ServiceRegion = aws.String(serviceRegion)
+			}
+
+			for _, raw := range subnetConfigurations {
+				var val types.SubnetConfiguration
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("create-vpc-endpoint: parse --subnet-configurations: %w", err)
+				}
+				input.SubnetConfigurations = append(input.SubnetConfigurations, val)
+			}
+
+			if len(subnetIds) > 0 {
+				input.SubnetIds = subnetIds
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("create-vpc-endpoint: parse --tag-specifications: %w", err)
+				}
+			}
+
+			if vpcEndpointType != "" {
+				input.VpcEndpointType = types.VpcEndpointType(vpcEndpointType)
+			}
+
+			out, err := client.CreateVpcEndpoint(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-vpc-endpoint failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().StringVar(&dnsOptions, "dns-options", "", "Dns options (JSON)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&ipAddressType, "ip-address-type", "", "Ip address type")
+
+	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
+
+	cmd.Flags().BoolVar(&privateDnsEnabled, "private-dns-enabled", false, "Private dns enabled")
+
+	cmd.Flags().StringVar(&resourceConfigurationArn, "resource-configuration-arn", "", "Resource configuration arn")
+
+	cmd.Flags().StringArrayVar(&routeTableIds, "route-table-ids", nil, "Route table ids")
+
+	cmd.Flags().StringArrayVar(&securityGroupIds, "security-group-ids", nil, "Security group ids")
+
+	cmd.Flags().StringVar(&serviceName, "service-name", "", "Service name")
+
+	cmd.Flags().StringVar(&serviceNetworkArn, "service-network-arn", "", "Service network arn")
+
+	cmd.Flags().StringVar(&serviceRegion, "service-region", "", "Service region")
+
+	cmd.Flags().StringArrayVar(&subnetConfigurations, "subnet-configurations", nil, "Subnet configurations (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().StringArrayVar(&subnetIds, "subnet-ids", nil, "Subnet ids")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
+
+	cmd.Flags().StringVar(&vpcEndpointType, "vpc-endpoint-type", "", "Vpc endpoint type")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DeleteInternetGatewayCmd() *cobra.Command {
 	var internetGatewayId string
 	var dryRun bool
@@ -3235,6 +3402,55 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DeleteVpcEndpointsCmd() *cobra.Command {
+	var vpcEndpointIds []string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-vpc-endpoints",
+		Short: "DeleteVpcEndpoints",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteVpcEndpointsInput{}
+
+			if len(vpcEndpointIds) > 0 {
+				input.VpcEndpointIds = vpcEndpointIds
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.DeleteVpcEndpoints(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-vpc-endpoints failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&vpcEndpointIds, "vpc-endpoint-ids", nil, "Vpc endpoint ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
@@ -4403,6 +4619,78 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DescribePrefixListsCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var maxResults int32
+	var nextToken string
+	var prefixListIds []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-prefix-lists",
+		Short: "DescribePrefixLists",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribePrefixListsInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-prefix-lists: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if len(prefixListIds) > 0 {
+				input.PrefixListIds = prefixListIds
+			}
+
+			out, err := client.DescribePrefixLists(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-prefix-lists failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&prefixListIds, "prefix-list-ids", nil, "Prefix list ids")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DescribeRegionsCmd() *cobra.Command {
 	var allRegions bool
 	var dryRun bool
@@ -5043,6 +5331,78 @@ func newEC2DescribeVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var maxResults int32
+	var nextToken string
+	var vpcEndpointIds []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-vpc-endpoints",
+		Short: "DescribeVpcEndpoints",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeVpcEndpointsInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-vpc-endpoints: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if len(vpcEndpointIds) > 0 {
+				input.VpcEndpointIds = vpcEndpointIds
+			}
+
+			out, err := client.DescribeVpcEndpoints(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-vpc-endpoints failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&vpcEndpointIds, "vpc-endpoint-ids", nil, "Vpc endpoint ids")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -6091,6 +6451,145 @@ func newEC2ModifyVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&enableDnsSupport, "enable-dns-support", "", "Enable dns support (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&enableNetworkAddressUsageMetrics, "enable-network-address-usage-metrics", "", "Enable network address usage metrics (key=value,key2=value2)")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2ModifyVpcEndpointCmd() *cobra.Command {
+	var vpcEndpointId string
+	var addRouteTableIds []string
+	var addSecurityGroupIds []string
+	var addSubnetIds []string
+	var dnsOptions string
+	var dryRun bool
+	var ipAddressType string
+	var policyDocument string
+	var privateDnsEnabled bool
+	var removeRouteTableIds []string
+	var removeSecurityGroupIds []string
+	var removeSubnetIds []string
+	var resetPolicy bool
+	var subnetConfigurations []string
+
+	cmd := &cobra.Command{
+		Use:   "modify-vpc-endpoint",
+		Short: "ModifyVpcEndpoint",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.ModifyVpcEndpointInput{}
+
+			if vpcEndpointId != "" {
+				input.VpcEndpointId = aws.String(vpcEndpointId)
+			}
+
+			if len(addRouteTableIds) > 0 {
+				input.AddRouteTableIds = addRouteTableIds
+			}
+
+			if len(addSecurityGroupIds) > 0 {
+				input.AddSecurityGroupIds = addSecurityGroupIds
+			}
+
+			if len(addSubnetIds) > 0 {
+				input.AddSubnetIds = addSubnetIds
+			}
+
+			if dnsOptions != "" {
+				if err := json.Unmarshal([]byte(dnsOptions), &input.DnsOptions); err != nil {
+					return fmt.Errorf("modify-vpc-endpoint: parse --dns-options: %w", err)
+				}
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if ipAddressType != "" {
+				input.IpAddressType = types.IpAddressType(ipAddressType)
+			}
+
+			if policyDocument != "" {
+				input.PolicyDocument = aws.String(policyDocument)
+			}
+
+			if privateDnsEnabled {
+				input.PrivateDnsEnabled = aws.Bool(privateDnsEnabled)
+			}
+
+			if len(removeRouteTableIds) > 0 {
+				input.RemoveRouteTableIds = removeRouteTableIds
+			}
+
+			if len(removeSecurityGroupIds) > 0 {
+				input.RemoveSecurityGroupIds = removeSecurityGroupIds
+			}
+
+			if len(removeSubnetIds) > 0 {
+				input.RemoveSubnetIds = removeSubnetIds
+			}
+
+			if resetPolicy {
+				input.ResetPolicy = aws.Bool(resetPolicy)
+			}
+
+			for _, raw := range subnetConfigurations {
+				var val types.SubnetConfiguration
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("modify-vpc-endpoint: parse --subnet-configurations: %w", err)
+				}
+				input.SubnetConfigurations = append(input.SubnetConfigurations, val)
+			}
+
+			out, err := client.ModifyVpcEndpoint(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("modify-vpc-endpoint failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&vpcEndpointId, "vpc-endpoint-id", "", "Vpc endpoint id")
+
+	cmd.Flags().StringArrayVar(&addRouteTableIds, "add-route-table-ids", nil, "Add route table ids")
+
+	cmd.Flags().StringArrayVar(&addSecurityGroupIds, "add-security-group-ids", nil, "Add security group ids")
+
+	cmd.Flags().StringArrayVar(&addSubnetIds, "add-subnet-ids", nil, "Add subnet ids")
+
+	cmd.Flags().StringVar(&dnsOptions, "dns-options", "", "Dns options (JSON)")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&ipAddressType, "ip-address-type", "", "Ip address type")
+
+	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
+
+	cmd.Flags().BoolVar(&privateDnsEnabled, "private-dns-enabled", false, "Private dns enabled")
+
+	cmd.Flags().StringArrayVar(&removeRouteTableIds, "remove-route-table-ids", nil, "Remove route table ids")
+
+	cmd.Flags().StringArrayVar(&removeSecurityGroupIds, "remove-security-group-ids", nil, "Remove security group ids")
+
+	cmd.Flags().StringArrayVar(&removeSubnetIds, "remove-subnet-ids", nil, "Remove subnet ids")
+
+	cmd.Flags().BoolVar(&resetPolicy, "reset-policy", false, "Reset policy")
+
+	cmd.Flags().StringArrayVar(&subnetConfigurations, "subnet-configurations", nil, "Subnet configurations (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
