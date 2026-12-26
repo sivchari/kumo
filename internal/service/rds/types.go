@@ -88,6 +88,9 @@ type DBSnapshot struct {
 	Encrypted            bool
 	Tags                 []Tag
 	DbiResourceID        string
+	// RestoreAccounts are the values of the "restore" attribute: the accounts
+	// that may copy or restore the snapshot, or "all".
+	RestoreAccounts []string
 }
 
 // DBClusterSnapshot represents a snapshot of an RDS database cluster.
@@ -466,6 +469,21 @@ type DeleteDBSnapshotInput struct {
 	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier"`
 }
 
+// DescribeDBSnapshotAttributesInput represents the input for
+// DescribeDBSnapshotAttributes.
+type DescribeDBSnapshotAttributesInput struct {
+	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier"`
+}
+
+// ModifyDBSnapshotAttributeInput represents the input for
+// ModifyDBSnapshotAttribute.
+type ModifyDBSnapshotAttributeInput struct {
+	DBSnapshotIdentifier string   `json:"DBSnapshotIdentifier"`
+	AttributeName        string   `json:"AttributeName"`
+	ValuesToAdd          []string `json:"ValuesToAdd,omitempty"`
+	ValuesToRemove       []string `json:"ValuesToRemove,omitempty"`
+}
+
 // DeleteDBSnapshotOutput represents the output for DeleteDBSnapshot.
 type DeleteDBSnapshotOutput struct {
 	DBSnapshot *DBSnapshot `json:"DBSnapshot,omitempty"`
@@ -519,6 +537,7 @@ const (
 	errDBClusterAlreadyExists      = "DBClusterAlreadyExistsFault"
 	errDBSnapshotNotFound          = "DBSnapshotNotFound"
 	errDBSnapshotAlreadyExists     = "DBSnapshotAlreadyExists"
+	errSharedSnapshotQuotaExceeded = "SharedSnapshotQuotaExceeded"
 	errDBClusterSnapshotNotFound   = "DBClusterSnapshotNotFoundFault"
 	errDBClusterSnapshotExists     = "DBClusterSnapshotAlreadyExistsFault"
 	errInvalidDBInstanceState      = "InvalidDBInstanceState"
