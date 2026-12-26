@@ -1,0 +1,5 @@
+{
+  "NextToken": null,
+  "ResourceShares": [],
+  "ResultMetadata": {}
+}
