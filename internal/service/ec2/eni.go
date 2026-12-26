@@ -296,8 +296,25 @@ func (m *MemoryStorage) DeleteNetworkInterface(_ context.Context, id string) err
 		return networkInterfaceNotFound(id)
 	}
 
+	if eni.VpcEndpointID != "" {
+		return &Error{
+			Code:    errCodeInvalidNetworkInterfaceInUse,
+			Message: fmt.Sprintf("Network interface '%s' is in use by %s.", id, eni.VpcEndpointID),
+		}
+	}
+
+	m.removeNetworkInterfaceLocked(eni)
+	m.saveLocked()
+
+	return nil
+}
+
+// removeNetworkInterfaceLocked deletes the interface, giving its address back
+// to the subnet and disassociating its Elastic IP address. The caller must hold
+// the lock.
+func (m *MemoryStorage) removeNetworkInterfaceLocked(eni *NetworkInterface) {
 	for _, a := range m.Addresses {
-		if a.NetworkInterfaceID == id {
+		if a.NetworkInterfaceID == eni.NetworkInterfaceID {
 			m.detachAddressLocked(a)
 		}
 	}
@@ -306,11 +323,7 @@ func (m *MemoryStorage) DeleteNetworkInterface(_ context.Context, id string) err
 		subnet.AvailableIPAddressCount++
 	}
 
-	delete(m.NetworkInterfaces, id)
-
-	m.saveLocked()
-
-	return nil
+	delete(m.NetworkInterfaces, eni.NetworkInterfaceID)
 }
 
 // DescribeNetworkInterfaces describes network interfaces in ID order. An ID

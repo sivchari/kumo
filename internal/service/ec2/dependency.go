@@ -37,6 +37,13 @@ func (m *MemoryStorage) groupAssignedLocked(groupID string) bool {
 		}
 	}
 
+	// An endpoint in no subnet has no interface to hold its groups.
+	for _, endpoint := range m.VpcEndpoints {
+		if slices.ContainsFunc(endpoint.Groups, isGroup) {
+			return true
+		}
+	}
+
 	return false
 }
 
