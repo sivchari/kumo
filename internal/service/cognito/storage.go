@@ -338,26 +338,19 @@ func (s *MemoryStorage) GetUserPool(_ context.Context, userPoolID string) (*User
 	return pool, nil
 }
 
-// ListUserPools lists all user pools.
-func (s *MemoryStorage) ListUserPools(_ context.Context, maxResults int32, _ string) ([]*UserPool, string, error) {
+// ListUserPools lists all user pools, ordered by name.
+func (s *MemoryStorage) ListUserPools(_ context.Context, maxResults int32, nextToken string) ([]*UserPool, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults <= 0 {
-		maxResults = 60
-	}
 
 	pools := make([]*UserPool, 0, len(s.UserPools))
 
 	for _, pool := range s.UserPools {
 		pools = append(pools, pool)
-
-		if len(pools) >= int(maxResults) {
-			break
-		}
 	}
 
-	return pools, "", nil
+	return pageByKey(pools, func(pool *UserPool) string { return pool.Name + "\x00" + pool.ID },
+		maxResults, nextToken, "ListUserPools")
 }
 
 // DeleteUserPool deletes a user pool.
@@ -449,28 +442,21 @@ func (s *MemoryStorage) GetUserPoolClient(_ context.Context, userPoolID, clientI
 	return client, nil
 }
 
-// ListUserPoolClients lists user pool clients.
-func (s *MemoryStorage) ListUserPoolClients(_ context.Context, userPoolID string, maxResults int32, _ string) ([]*UserPoolClient, string, error) {
+// ListUserPoolClients lists the clients of a user pool, ordered by name.
+func (s *MemoryStorage) ListUserPoolClients(_ context.Context, userPoolID string, maxResults int32, nextToken string) ([]*UserPoolClient, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults <= 0 {
-		maxResults = 60
-	}
 
 	clients := make([]*UserPoolClient, 0)
 
 	for _, client := range s.UserPoolClients {
 		if client.UserPoolID == userPoolID {
 			clients = append(clients, client)
-
-			if len(clients) >= int(maxResults) {
-				break
-			}
 		}
 	}
 
-	return clients, "", nil
+	return pageByKey(clients, func(client *UserPoolClient) string { return client.ClientName + "\x00" + client.ClientID },
+		maxResults, nextToken, "ListUserPoolClients", userPoolID)
 }
 
 // DeleteUserPoolClient deletes a user pool client.
@@ -606,14 +592,10 @@ func (s *MemoryStorage) AdminSetUserPassword(_ context.Context, req *AdminSetUse
 	return nil
 }
 
-// ListUsers lists users in a user pool.
-func (s *MemoryStorage) ListUsers(_ context.Context, userPoolID string, limit int32, _ string) ([]*User, string, error) {
+// ListUsers lists users in a user pool, ordered by username.
+func (s *MemoryStorage) ListUsers(_ context.Context, userPoolID string, limit int32, paginationToken string) ([]*User, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if limit <= 0 {
-		limit = 60
-	}
 
 	users, ok := s.Users[userPoolID]
 	if !ok {
@@ -624,13 +606,10 @@ func (s *MemoryStorage) ListUsers(_ context.Context, userPoolID string, limit in
 
 	for _, user := range users {
 		result = append(result, user)
-
-		if len(result) >= int(limit) {
-			break
-		}
 	}
 
-	return result, "", nil
+	return pageByKey(result, func(user *User) string { return user.Username },
+		limit, paginationToken, "ListUsers", userPoolID)
 }
 
 // SignUp registers a new user.

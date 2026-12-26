@@ -145,7 +145,18 @@ func (s *Service) ListUserPools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pools, nextToken, err := s.storage.ListUserPools(r.Context(), req.MaxResults, req.NextToken)
+	if req.MaxResults == nil {
+		writeError(w, errInvalidParameter, "MaxResults is required", http.StatusBadRequest)
+
+		return
+	}
+
+	maxResults, ok := pageSize(w, "MaxResults", req.MaxResults, 1)
+	if !ok {
+		return
+	}
+
+	pools, nextToken, err := s.storage.ListUserPools(r.Context(), maxResults, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 
@@ -231,7 +242,12 @@ func (s *Service) ListUserPoolClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clients, nextToken, err := s.storage.ListUserPoolClients(r.Context(), req.UserPoolID, req.MaxResults, req.NextToken)
+	maxResults, ok := pageSize(w, "MaxResults", req.MaxResults, 1)
+	if !ok {
+		return
+	}
+
+	clients, nextToken, err := s.storage.ListUserPoolClients(r.Context(), req.UserPoolID, maxResults, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 
@@ -358,7 +374,13 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	users, paginationToken, err := s.storage.ListUsers(r.Context(), req.UserPoolID, req.Limit, req.PaginationToken)
+	// Unlike the other lists, ListUsers documents 0 as a valid Limit.
+	limit, ok := pageSize(w, "Limit", req.Limit, 0)
+	if !ok {
+		return
+	}
+
+	users, paginationToken, err := s.storage.ListUsers(r.Context(), req.UserPoolID, limit, req.PaginationToken)
 	if err != nil {
 		handleError(w, err)
 
