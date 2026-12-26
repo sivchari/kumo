@@ -125,8 +125,8 @@ func (s *Service) TerminateInstances(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeInstances handles the DescribeInstances action. It honours
-// InstanceId.N, Filter.N, MaxResults and NextToken; DryRun and
-// IncludeManagedResources are not supported.
+// InstanceId.N, Filter.N, MaxResults and NextToken; IncludeManagedResources is
+// not supported.
 func (s *Service) DescribeInstances(w http.ResponseWriter, r *http.Request) {
 	var req DescribeInstancesRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -358,7 +358,7 @@ func (s *Service) DeleteKeyPair(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeKeyPairs handles the DescribeKeyPairs action. It honours KeyName.N,
-// KeyPairId.N, IncludePublicKey and Filter.N; DryRun is not supported.
+// KeyPairId.N, IncludePublicKey and Filter.N.
 func (s *Service) DescribeKeyPairs(w http.ResponseWriter, r *http.Request) {
 	var req DescribeKeyPairsRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -491,7 +491,7 @@ func (s *Service) DeleteVpc(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeVpcs handles the DescribeVpcs action. It honours VpcId.N, Filter.N,
-// MaxResults and NextToken; DryRun is not supported.
+// MaxResults and NextToken.
 func (s *Service) DescribeVpcs(w http.ResponseWriter, r *http.Request) {
 	var req DescribeVpcsRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -581,7 +581,7 @@ func (s *Service) DeleteSubnet(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeSubnets handles the DescribeSubnets action. It honours SubnetId.N,
-// Filter.N, MaxResults and NextToken; DryRun is not supported.
+// Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeSubnets(w http.ResponseWriter, r *http.Request) {
 	var req DescribeSubnetsRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -668,8 +668,7 @@ func (s *Service) AttachInternetGateway(w http.ResponseWriter, r *http.Request) 
 }
 
 // DescribeInternetGateways handles the DescribeInternetGateways action. It
-// honours InternetGatewayId.N, Filter.N, MaxResults and NextToken; DryRun is
-// not supported.
+// honours InternetGatewayId.N, Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeInternetGateways(w http.ResponseWriter, r *http.Request) {
 	var req DescribeInternetGatewaysRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -795,7 +794,7 @@ func (s *Service) AssociateRouteTable(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeRouteTables handles the DescribeRouteTables action. It honours
-// RouteTableId.N, Filter.N, MaxResults and NextToken; DryRun is not supported.
+// RouteTableId.N, Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
 	var req DescribeRouteTablesRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -858,7 +857,7 @@ func (s *Service) CreateNatGateway(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeNatGateways handles the DescribeNatGateways action. It honours
-// NatGatewayId.N, Filter.N, MaxResults and NextToken; DryRun is not supported.
+// NatGatewayId.N, Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeNatGateways(w http.ResponseWriter, r *http.Request) {
 	var req DescribeNatGatewaysRequest
 	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
@@ -950,7 +949,7 @@ func (s *Service) DeleteTags(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeTags handles the DescribeTags action. It honours Filter.N, MaxResults
-// and NextToken; DryRun is not supported.
+// and NextToken.
 func (s *Service) DescribeTags(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -1394,7 +1393,8 @@ func ensureTag(tags *[]Tag, n int) {
 	}
 }
 
-// DispatchAction routes the request to the appropriate handler based on Action parameter.
+// DispatchAction routes the request to the appropriate handler based on Action
+// parameter. A request with DryRun set reaches no handler.
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	action := extractAction(r)
 	handler := s.getActionHandler(action)
@@ -1402,6 +1402,10 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	if handler == nil {
 		writeError(w, errInvalidAction, fmt.Sprintf("The action '%s' is not valid", action), http.StatusBadRequest)
 
+		return
+	}
+
+	if refuseDryRun(w, r) {
 		return
 	}
 
@@ -1786,9 +1790,9 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 }
 
 // DescribeSecurityGroups handles the DescribeSecurityGroups action. It honours
-// GroupId.N, GroupName.N, Filter.N, MaxResults and NextToken; DryRun is not
-// supported. Without any, every SG in storage is returned. GroupName.N names a
-// group of the default VPC only; the group-name filter matches in every VPC.
+// GroupId.N, GroupName.N, Filter.N, MaxResults and NextToken. Without any,
+// every SG in storage is returned. GroupName.N names a group of the default VPC
+// only; the group-name filter matches in every VPC.
 func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

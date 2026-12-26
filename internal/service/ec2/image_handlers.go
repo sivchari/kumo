@@ -10,7 +10,7 @@ import (
 // catalog (see imageCatalog). Honoured parameters: ImageId.N, Owner.N,
 // ExecutableBy.N, Filter.N, MaxResults and NextToken. IncludeDeprecated and
 // IncludeDisabled are accepted and have no effect because the catalog has no
-// deprecated or disabled images; DryRun is not supported.
+// deprecated or disabled images.
 func (s *Service) DescribeImages(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
