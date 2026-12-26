@@ -32,10 +32,11 @@ const actionDescribeClusterSnapshots = "DescribeDBClusterSnapshots"
 // namespace of identifiers, so the request goes, in this order: to the service
 // holding the resource it names, to the one owning the engine it creates, to all
 // of them when it describes a list, and otherwise to the one the signing name is
-// called after. An ARN held by several, among them that last one, goes to it.
-// The command the AWS CLI v2 puts in the User-Agent does not count, since each
-// of "aws rds", "aws neptune" and "aws docdb" reaches the resources of all three
-// on AWS.
+// called after. An ARN held by several, among them that last one, goes to it,
+// and a DB cluster snapshot held by several is ambiguous. A list of DB cluster
+// snapshots naming none goes to all of them whatever else it names. The command
+// the AWS CLI v2 puts in the User-Agent does not count, since each of "aws rds",
+// "aws neptune" and "aws docdb" reaches the resources of all three on AWS.
 func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
 	signingName := sigV4SigningName(r)
 	signers := signingIdentifiers[signingName]
@@ -45,9 +46,21 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 		return queryHandlerEntry{}, unresolved
 	}
 
+	snapshot := r.Form.Get(rdsapi.ParamClusterSnapshot)
+
+	// Snapshots outlive their cluster, so the service holding a live cluster of
+	// the name such a list asks about does not say who has them.
+	if action == actionDescribeClusterSnapshots && snapshot == "" {
+		return queryHandlerEntry{handler: mergeQueryLists(action, sharing, r.Form)}, nil
+	}
+
 	holders := d.holders(r, signers)
 
 	switch {
+	case len(holders) > 1 && snapshot != "":
+		// An error of its own, so that the action does not fall back to the
+		// service that had it first: a delete must not guess.
+		return queryHandlerEntry{}, ambiguousActionError(action)
 	case len(holders) > 1 && r.Form.Get(resourceNameParam) != "" && slices.Contains(holders, signingName):
 		return d.resolveByService(signingName, action)
 	case len(holders) > 1:
@@ -56,10 +69,8 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 		return d.resolveByService(holders[0], action)
 	}
 
-	for _, identifier := range signers {
-		if owner := d.owners[identifier]; owner != nil && owner.OwnsEngine(r.FormValue("Engine")) {
-			return d.resolveByService(identifier, action)
-		}
+	if identifier := d.engineOwner(r, signers); identifier != "" {
+		return d.resolveByService(identifier, action)
 	}
 
 	// A request for something none of them holds comes here too, and gets the
@@ -69,6 +80,18 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 	}
 
 	return d.resolveByService(signingName, action)
+}
+
+// engineOwner returns the identifier of the service owning the engine r names,
+// or "" if none does.
+func (d *QueryProtocolDispatcher) engineOwner(r *http.Request, signers []string) string {
+	for _, identifier := range signers {
+		if owner := d.owners[identifier]; owner != nil && owner.OwnsEngine(r.FormValue("Engine")) {
+			return identifier
+		}
+	}
+
+	return ""
 }
 
 // sharingHandlers returns the handlers of action among the services signing

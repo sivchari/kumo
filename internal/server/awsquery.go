@@ -225,6 +225,12 @@ func (d *QueryProtocolDispatcher) resolveBySigningName(signingName, action strin
 	return entry, owners == 1
 }
 
+// ambiguousActionError is the error for an action that several services could
+// answer.
+func ambiguousActionError(action string) *queryResolveError {
+	return &queryResolveError{"AmbiguousAction", "Action " + action + " matches multiple services; send a User-Agent with api/ identifier"}
+}
+
 func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandlerEntry, *queryResolveError) {
 	var entry queryHandlerEntry
 
@@ -233,7 +239,7 @@ func (d *QueryProtocolDispatcher) resolveByFallback(action string) (queryHandler
 	for _, actions := range d.actionHandlers {
 		if e, ok := actions[action]; ok {
 			if found {
-				return queryHandlerEntry{}, &queryResolveError{"AmbiguousAction", "Action " + action + " matches multiple services; send a User-Agent with api/ identifier"}
+				return queryHandlerEntry{}, ambiguousActionError(action)
 			}
 
 			entry = e
