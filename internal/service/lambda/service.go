@@ -8,8 +8,10 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// Compile-time check that Service implements io.Closer.
-var _ io.Closer = (*Service)(nil)
+var (
+	_ io.Closer       = (*Service)(nil)
+	_ service.Starter = (*Service)(nil)
+)
 
 func init() {
 	var opts []Option
@@ -118,9 +120,20 @@ func (s *Service) registerAPIRoutes(r service.Router) {
 	s.registerFunctionURLRoutes(r)
 }
 
-// Close stops the async dispatcher and saves the storage state if
-// persistence is enabled.
+// Start does nothing: the Runtime API only answers requests.
+func (s *Service) Start() {}
+
+// Stop ends the waits on Runtime API handlers, which cannot reach kumo once it
+// stops listening. The long poll of an idle handler would otherwise keep the
+// server from shutting down, and so from closing its services.
+func (s *Service) Stop() {
+	s.broker.stop()
+}
+
+// Close stops the Runtime API waits and the async dispatcher, and saves the
+// storage state if persistence is enabled.
 func (s *Service) Close() error {
+	s.Stop()
 	s.async.close()
 
 	if c, ok := s.storage.(io.Closer); ok {
