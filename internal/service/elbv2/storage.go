@@ -757,11 +757,9 @@ func (m *MemoryStorage) DescribeRules(_ context.Context, listenerArn string, rul
 	}
 
 	for _, listener := range m.Listeners {
-		for _, rule := range listener.Rules {
-			for _, want := range ruleArns {
-				if rule.RuleArn == want {
-					out = append(out, rule)
-				}
+		for _, rule := range append([]Rule{defaultRuleFor(listener)}, listener.Rules...) {
+			if slices.Contains(ruleArns, rule.RuleArn) {
+				out = append(out, rule)
 			}
 		}
 	}

@@ -126,7 +126,13 @@ func (s *Service) DescribeLoadBalancers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	lbs, err := s.storage.DescribeLoadBalancers(r.Context(), req.LoadBalancerArns, req.Names)
+	if err := r.ParseForm(); err != nil {
+		writeELBError(w, errInvalidParameter, "Failed to parse form data", http.StatusBadRequest)
+
+		return
+	}
+
+	lbs, next, err := s.loadBalancerPage(r.Context(), r.Form, &req)
 	if err != nil {
 		handleELBError(w, err)
 
@@ -142,6 +148,7 @@ func (s *Service) DescribeLoadBalancers(w http.ResponseWriter, r *http.Request) 
 		Xmlns: elbXMLNS,
 		Result: XMLDescribeLoadBalancersResult{
 			LoadBalancers: XMLLoadBalancers{Members: xmlLbs},
+			NextMarker:    next,
 		},
 		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
 	})
@@ -301,7 +308,13 @@ func (s *Service) DescribeTargetGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tgs, err := s.storage.DescribeTargetGroups(r.Context(), req.TargetGroupArns, req.Names, req.LoadBalancerArn)
+	if err := r.ParseForm(); err != nil {
+		writeELBError(w, errInvalidParameter, "Failed to parse form data", http.StatusBadRequest)
+
+		return
+	}
+
+	tgs, next, err := s.targetGroupPage(r.Context(), r.Form, &req)
 	if err != nil {
 		handleELBError(w, err)
 
@@ -317,6 +330,7 @@ func (s *Service) DescribeTargetGroups(w http.ResponseWriter, r *http.Request) {
 		Xmlns: elbXMLNS,
 		Result: XMLDescribeTargetGroupsResult{
 			TargetGroups: XMLTargetGroups{Members: xmlTgs},
+			NextMarker:   next,
 		},
 		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
 	})
@@ -585,10 +599,7 @@ func (s *Service) DescribeRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	listenerArn := r.Form.Get("ListenerArn")
-	ruleArns := parseMemberListFromForm(r.Form, "RuleArns")
-
-	rules, err := s.storage.DescribeRules(r.Context(), listenerArn, ruleArns)
+	rules, next, err := s.rulePage(r.Context(), r.Form)
 	if err != nil {
 		handleELBError(w, err)
 
@@ -597,7 +608,7 @@ func (s *Service) DescribeRules(w http.ResponseWriter, r *http.Request) {
 
 	writeELBXMLResponse(w, XMLDescribeRulesResponse{
 		Xmlns:            elbXMLNS,
-		Result:           XMLDescribeRulesResult{Rules: XMLRules{Members: convertRulesToXML(rules)}},
+		Result:           XMLDescribeRulesResult{Rules: XMLRules{Members: convertRulesToXML(rules)}, NextMarker: next},
 		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
@@ -1786,10 +1797,7 @@ func (s *Service) DescribeListeners(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	listenerArns := parseELBMemberListFromForm(r.Form, "ListenerArns")
-	lbArn := r.Form.Get("LoadBalancerArn")
-
-	listeners, err := s.storage.DescribeListeners(r.Context(), listenerArns, lbArn)
+	listeners, next, err := s.listenerPage(r.Context(), r.Form)
 	if err != nil {
 		handleELBError(w, err)
 
@@ -1803,7 +1811,7 @@ func (s *Service) DescribeListeners(w http.ResponseWriter, r *http.Request) {
 
 	writeELBXMLResponse(w, XMLDescribeListenersResponse{
 		Xmlns:            elbXMLNS,
-		Result:           XMLDescribeListenersResult{Listeners: XMLListeners{Members: xmlListeners}},
+		Result:           XMLDescribeListenersResult{Listeners: XMLListeners{Members: xmlListeners}, NextMarker: next},
 		ResponseMetadata: XMLResponseMetadata{RequestID: uuid.New().String()},
 	})
 }
