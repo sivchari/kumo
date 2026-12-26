@@ -141,7 +141,7 @@ type Storage interface {
 	ReplaceRouteTableAssociation(ctx context.Context, associationID, routeTableID string) (string, error)
 
 	// Network ACL operations
-	CreateNetworkACL(ctx context.Context, vpcID string, tags []Tag) (*NetworkACL, error)
+	CreateNetworkACL(ctx context.Context, vpcID string, tags []Tag, opts ...NetworkACLOption) (*NetworkACL, error)
 	DeleteNetworkACL(ctx context.Context, networkACLID string) error
 	DescribeNetworkACLs(ctx context.Context, networkACLIDs []string) ([]*NetworkACL, error)
 	CreateNetworkACLEntry(ctx context.Context, networkACLID string, entry *NetworkACLEntry) error
