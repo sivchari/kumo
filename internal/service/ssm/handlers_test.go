@@ -11,17 +11,10 @@ import (
 
 // The SDK cannot send a MaxResults beyond int32, so the integration tests
 // cannot reach the values whose page end overflows int.
-func TestListings_HugeMaxResultsWithNextToken(t *testing.T) {
+func TestListings_MaxResultsBeyondInt32(t *testing.T) {
 	t.Parallel()
 
-	storage := NewMemoryStorage()
-	s := New(storage)
-
-	for _, name := range []string{"/huge/a", "/huge/b"} {
-		if _, err := storage.PutParameter(t.Context(), &PutParameterRequest{Name: name, Value: "v"}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	s := New(NewMemoryStorage())
 
 	tests := map[string]struct {
 		handler http.HandlerFunc
@@ -35,12 +28,12 @@ func TestListings_HugeMaxResultsWithNextToken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			body := fmt.Sprintf(`{%s"MaxResults":%d,"NextToken":"/huge/b"}`, tt.members, math.MaxInt)
+			body := fmt.Sprintf(`{%s"MaxResults":%d}`, tt.members, math.MaxInt)
 			rec := httptest.NewRecorder()
 			tt.handler(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body)))
 
-			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"/huge/b"`) {
-				t.Errorf("got status %d and body %s, want the parameter the token names", rec.Code, rec.Body)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrInvalidParameterValue) {
+				t.Errorf("got status %d and body %s, want %s", rec.Code, rec.Body, ErrInvalidParameterValue)
 			}
 		})
 	}

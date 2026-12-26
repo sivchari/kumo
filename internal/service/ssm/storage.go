@@ -270,27 +270,12 @@ func (s *MemoryStorage) GetParametersByPath(_ context.Context, path string, recu
 		return matches[i].Name < matches[j].Name
 	})
 
-	start := indexFrom(matches, nextToken)
-
-	end := start + maxResults
-	if end > len(matches) {
-		end = len(matches)
+	listing, err := listingID("GetParametersByPath", path, recursive)
+	if err != nil {
+		return nil, "", err
 	}
 
-	result := matches[start:end]
-	newNextToken := ""
-
-	if end < len(matches) {
-		newNextToken = matches[end].Name
-	}
-
-	return result, newNextToken, nil
-}
-
-// indexFrom returns where the page of nextToken starts in parameters sorted by
-// name: at the token, or where it would be once that parameter is deleted.
-func indexFrom(params []*Parameter, nextToken string) int {
-	return sort.Search(len(params), func(i int) bool { return params[i].Name >= nextToken })
+	return pageOfParameters(matches, listing, nextToken, maxResults)
 }
 
 // matchesPath checks if a parameter name matches the given path.
@@ -379,21 +364,13 @@ func (s *MemoryStorage) DescribeParameters(_ context.Context, filters []Paramete
 		return params[i].Name < params[j].Name
 	})
 
-	start := indexFrom(params, nextToken)
-
-	end := start + maxResults
-	if end > len(params) {
-		end = len(params)
+	// An empty list of filters is the same listing as none.
+	listing, err := listingID("DescribeParameters", append([]ParameterFilter(nil), filters...))
+	if err != nil {
+		return nil, "", err
 	}
 
-	result := params[start:end]
-	newNextToken := ""
-
-	if end < len(params) {
-		newNextToken = params[end].Name
-	}
-
-	return result, newNextToken, nil
+	return pageOfParameters(params, listing, nextToken, maxResults)
 }
 
 // matchParameterFilters checks if a parameter matches all filters.
