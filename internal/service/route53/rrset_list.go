@@ -207,19 +207,6 @@ func isOctalDigits(s string) bool {
 	return true
 }
 
-// parseRecordSetsMaxItems reads the maxitems query value. A positive integer
-// is echoed back as MaxItems and caps the page at maxListRecordSets. Anything
-// else falls back to maxListRecordSets instead of being rejected, a kumo
-// choice the reference does not describe.
-func parseRecordSetsMaxItems(raw string) (pageSize int, echoed string) {
-	n, err := strconv.Atoi(raw)
-	if err != nil || n <= 0 {
-		return maxListRecordSets, strconv.Itoa(maxListRecordSets)
-	}
-
-	return min(n, maxListRecordSets), strconv.Itoa(n)
-}
-
 // positionedRecordSet is a record set together with its sort position, which
 // is computed once per listing rather than in every comparison.
 type positionedRecordSet struct {
