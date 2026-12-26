@@ -99,7 +99,7 @@ type GetParametersByPathRequest struct {
 	Path           string `json:"Path"`
 	Recursive      bool   `json:"Recursive,omitempty"`
 	WithDecryption bool   `json:"WithDecryption,omitempty"`
-	MaxResults     int    `json:"MaxResults,omitempty"`
+	MaxResults     *int   `json:"MaxResults,omitempty"`
 	NextToken      string `json:"NextToken,omitempty"`
 }
 
@@ -135,7 +135,7 @@ type ParameterFilter struct {
 // DescribeParametersRequest is the request for DescribeParameters.
 type DescribeParametersRequest struct {
 	ParameterFilters []ParameterFilter `json:"ParameterFilters,omitempty"`
-	MaxResults       int               `json:"MaxResults,omitempty"`
+	MaxResults       *int              `json:"MaxResults,omitempty"`
 	NextToken        string            `json:"NextToken,omitempty"`
 }
 
@@ -162,6 +162,7 @@ const (
 	ErrParameterAlreadyExists = "ParameterAlreadyExists"
 	ErrInvalidParameterValue  = "ValidationException"
 	ErrServiceException       = "InternalServerError"
+	ErrInvalidNextToken       = "InvalidNextToken"
 )
 
 // Tag represents an SSM resource tag.
