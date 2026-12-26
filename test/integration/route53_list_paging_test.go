@@ -17,7 +17,7 @@ func TestRoute53_ListPagingRefusals(t *testing.T) {
 
 	zone, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
 		Name:            aws.String("paging-refusals.example.com"),
-		CallerReference: aws.String("paging-refusals"),
+		CallerReference: aws.String(uniqueName("paging-refusals")),
 	})
 	if err != nil {
 		t.Fatal(err)
