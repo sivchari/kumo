@@ -180,7 +180,7 @@ type DescribeEventBusResponse struct {
 // ListEventBusesRequest is the request for ListEventBuses.
 type ListEventBusesRequest struct {
 	NamePrefix string `json:"NamePrefix,omitempty"`
-	Limit      int32  `json:"Limit,omitempty"`
+	Limit      *int32 `json:"Limit,omitempty"`
 	NextToken  string `json:"NextToken,omitempty"`
 }
 
@@ -247,7 +247,7 @@ type DescribeRuleResponse struct {
 type ListRulesRequest struct {
 	EventBusName string `json:"EventBusName,omitempty"`
 	NamePrefix   string `json:"NamePrefix,omitempty"`
-	Limit        int32  `json:"Limit,omitempty"`
+	Limit        *int32 `json:"Limit,omitempty"`
 	NextToken    string `json:"NextToken,omitempty"`
 }
 
@@ -345,7 +345,7 @@ type PutEventsResponse struct {
 type ListTargetsByRuleRequest struct {
 	Rule         string `json:"Rule"`
 	EventBusName string `json:"EventBusName,omitempty"`
-	Limit        int32  `json:"Limit,omitempty"`
+	Limit        *int32 `json:"Limit,omitempty"`
 	NextToken    string `json:"NextToken,omitempty"`
 }
 
