@@ -223,12 +223,12 @@ func (s *MemoryStorage) DeleteRepository(_ context.Context, repositoryName strin
 }
 
 // DescribeRepositories describes repositories.
-func (s *MemoryStorage) DescribeRepositories(_ context.Context, names []string, maxResults int32, _ string) ([]*Repository, string, error) {
+func (s *MemoryStorage) DescribeRepositories(_ context.Context, names []string, maxResults int32, nextToken string) ([]*Repository, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	if maxResults <= 0 {
-		maxResults = 100
+		maxResults = defaultPageSize
 	}
 
 	var repos []*Repository
@@ -249,11 +249,27 @@ func (s *MemoryStorage) DescribeRepositories(_ context.Context, names []string, 
 		return repos[i].RepositoryName < repos[j].RepositoryName
 	})
 
-	if int32(len(repos)) > maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-		repos = repos[:maxResults]
+	// Named repositories are all returned: they cannot be paged.
+	if len(names) > 0 {
+		return repos, "", nil
 	}
 
-	return repos, "", nil
+	if nextToken != "" {
+		last, err := decodeToken(nextToken, "DescribeRepositories")
+		if err != nil {
+			return nil, "", err
+		}
+
+		repos = repos[sort.Search(len(repos), func(i int) bool { return repos[i].RepositoryName > last }):]
+	}
+
+	if len(repos) <= int(maxResults) {
+		return repos, "", nil
+	}
+
+	repos = repos[:maxResults]
+
+	return repos, encodeToken(repos[len(repos)-1].RepositoryName, "DescribeRepositories"), nil
 }
 
 // ListImages lists images in a repository.
@@ -267,7 +283,7 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 	}
 
 	if maxResults <= 0 {
-		maxResults = 100
+		maxResults = defaultPageSize
 	}
 
 	images := make([]*Image, 0, len(rd.Images))
@@ -277,13 +293,24 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 
 	slices.SortFunc(images, compareImages)
 
+	start := 0
+
+	if nextToken != "" {
+		last, err := decodeToken(nextToken, "ListImages", repositoryName)
+		if err != nil {
+			return nil, "", err
+		}
+
+		start = imagesStartIndex(images, last)
+	}
+
 	var imageIDs []*ImageIdentifier
 
 	var newNextToken string
 
-	for i := imagesStartIndex(images, nextToken); i < len(images); i++ {
-		if int32(len(imageIDs)) >= maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-			newNextToken = imagesToken(images[i-1])
+	for i := start; i < len(images); i++ {
+		if len(imageIDs) >= int(maxResults) {
+			newNextToken = encodeToken(imagesToken(images[i-1]), "ListImages", repositoryName)
 
 			break
 		}
