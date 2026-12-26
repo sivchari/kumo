@@ -68,19 +68,6 @@ func (s *Service) recordInSyncChange(comment string) (ChangeInfo, error) {
 	return ci, nil
 }
 
-// parseMaxItems reads a maxitems query value, clamped to (0,100], default 100.
-func parseMaxItems(maxItemsStr string) int {
-	maxItems := 100
-
-	if maxItemsStr != "" {
-		if parsed, err := strconv.Atoi(maxItemsStr); err == nil && parsed > 0 && parsed <= 100 {
-			maxItems = parsed
-		}
-	}
-
-	return maxItems
-}
-
 // pageHostedZones returns the page [startIdx, startIdx+maxItems) of zones as
 // values, the index just past the page (len(zones) when not truncated), and
 // whether more zones remain.
@@ -198,7 +185,18 @@ func (s *Service) GetHostedZone(w http.ResponseWriter, r *http.Request) {
 // ListHostedZones handles the ListHostedZones API.
 func (s *Service) ListHostedZones(w http.ResponseWriter, r *http.Request) {
 	marker := r.URL.Query().Get("marker")
-	maxItems := parseMaxItems(r.URL.Query().Get("maxitems"))
+	if marker != "" && !hostedZoneIDPattern.MatchString(marker) {
+		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "The marker is not a hosted zone ID")
+
+		return
+	}
+
+	requested, ok := requestedMaxItems(w, r.URL.Query().Get("maxitems"), maxHostedZones)
+	if !ok {
+		return
+	}
+
+	maxItems := min(requested, maxHostedZones)
 
 	zones, err := s.storage.ListHostedZones()
 	if err != nil {
@@ -277,7 +275,19 @@ func byNameStartIndex(zones []*HostedZone, dnsname, hostedZoneID string) int {
 func (s *Service) ListHostedZonesByName(w http.ResponseWriter, r *http.Request) {
 	dnsname := normalizeDNSName(r.URL.Query().Get("dnsname"))
 	hostedZoneID := r.URL.Query().Get("hostedzoneid")
-	maxItems := parseMaxItems(r.URL.Query().Get("maxitems"))
+	// The ID only picks among the zones that have the dnsname.
+	if hostedZoneID != "" && dnsname == "" {
+		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "Specifying hostedzoneid without specifying dnsname is not allowed")
+
+		return
+	}
+
+	requested, ok := requestedMaxItems(w, r.URL.Query().Get("maxitems"), maxHostedZones)
+	if !ok {
+		return
+	}
+
+	maxItems := min(requested, maxHostedZones)
 
 	zones, err := s.storage.ListHostedZones()
 	if err != nil {
@@ -512,11 +522,14 @@ func (s *Service) ListResourceRecordSets(w http.ResponseWriter, r *http.Request)
 	}
 
 	start := newListStart(startName, startType, query.Get("identifier"))
-	pageSize, maxItems := parseRecordSetsMaxItems(query.Get("maxitems"))
 
-	zoneID := "/hostedzone/" + id
+	// MaxItems echoes what was asked for, while a page stops at the limit.
+	maxItems, ok := requestedMaxItems(w, query.Get("maxitems"), maxListRecordSets)
+	if !ok {
+		return
+	}
 
-	records, err := s.storage.GetRecordSets(zoneID)
+	records, err := s.storage.GetRecordSets("/hostedzone/" + id)
 	if err != nil {
 		if errors.Is(err, ErrHostedZoneNotFound) {
 			writeErrorResponse(w, http.StatusNotFound, "NoSuchHostedZone", "Hosted zone not found")
@@ -535,13 +548,13 @@ func (s *Service) ListResourceRecordSets(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	page, next, isTruncated := pageRecordSets(records, &start, pageSize)
+	page, next, isTruncated := pageRecordSets(records, &start, min(maxItems, maxListRecordSets))
 
 	resp := ListResourceRecordSetsResponse{
 		XMLNS:              xmlns,
 		ResourceRecordSets: page,
 		IsTruncated:        isTruncated,
-		MaxItems:           maxItems,
+		MaxItems:           strconv.Itoa(maxItems),
 	}
 
 	if isTruncated {

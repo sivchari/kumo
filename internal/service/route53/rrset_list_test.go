@@ -340,9 +340,6 @@ func TestListResourceRecordSets_MaxItemsCappedAt300(t *testing.T) {
 	}{
 		{maxItems: "", wantEchoed: "300"},
 		{maxItems: "1000", wantEchoed: "1000"},
-		{maxItems: "abc", wantEchoed: "300"},
-		{maxItems: "0", wantEchoed: "300"},
-		{maxItems: "-1", wantEchoed: "300"},
 	}
 
 	for _, tt := range tests {
@@ -356,6 +353,16 @@ func TestListResourceRecordSets_MaxItemsCappedAt300(t *testing.T) {
 		if resp.MaxItems != tt.wantEchoed {
 			t.Errorf("maxitems=%q: MaxItems got %q, want %q", tt.maxItems, resp.MaxItems, tt.wantEchoed)
 		}
+	}
+}
+
+func TestListResourceRecordSets_NonPositiveMaxItemsIsInvalidInput(t *testing.T) {
+	t.Parallel()
+
+	svc := newRRSetListService(t, nil)
+
+	for _, maxItems := range []string{"abc", "0", "-1", "99999999999999999999"} {
+		assertInvalidInput(t, listRRSets(t, svc, url.Values{qMaxItems: {maxItems}}))
 	}
 }
 
