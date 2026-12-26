@@ -14,6 +14,19 @@ type NetworkACL struct {
 	Entries      []NetworkACLEntry
 	Associations []NetworkACLAssociation
 	Tags         []Tag
+	// ClientToken is the token of the creation, and RequestDigest identifies
+	// its parameters.
+	ClientToken   string
+	RequestDigest string
+}
+
+// NetworkACLOption sets an optional attribute of a network ACL to create.
+type NetworkACLOption func(*NetworkACL)
+
+// WithNetworkACLClientToken makes a repeat of the creation return the network
+// ACL of the first one.
+func WithNetworkACLClientToken(token string) NetworkACLOption {
+	return func(a *NetworkACL) { a.ClientToken = token }
 }
 
 // clone returns a copy of the network ACL. The port ranges and ICMP types of

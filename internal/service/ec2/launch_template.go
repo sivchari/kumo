@@ -173,10 +173,7 @@ func (m *MemoryStorage) claimedLocked(action string, client ClientRequest) (laun
 	}
 
 	if claim.Digest != client.Digest {
-		return launchTemplateClaim{}, false, &Error{
-			Code:    errCodeIdempotentParameterMismatch,
-			Message: "A request with the same client token was made with different parameters.",
-		}
+		return launchTemplateClaim{}, false, idempotentParameterMismatch()
 	}
 
 	return claim, true, nil
