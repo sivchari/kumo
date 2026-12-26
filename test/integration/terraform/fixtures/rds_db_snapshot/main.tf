@@ -1,3 +1,4 @@
+# RDS identifiers take no underscores, so the names spell the directory with hyphens.
 resource "aws_db_instance" "source" {
   identifier          = "tf-rds-db-snapshot-source"
   engine              = "mysql"
