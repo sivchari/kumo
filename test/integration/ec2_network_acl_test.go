@@ -278,6 +278,41 @@ func TestEC2_NetworkAcl_CreateDelete(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_unknown_vpc", asEC2APIError(t, err))
 }
 
+func TestEC2_NetworkAcl_ClientToken(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.186.0.0/16")
+
+	input := &ec2.CreateNetworkAclInput{VpcId: aws.String(vpcID), ClientToken: aws.String(uniqueName("acl"))}
+
+	create := func() string {
+		t.Helper()
+
+		out, err := client.CreateNetworkAcl(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return aws.ToString(out.NetworkAcl.NetworkAclId)
+	}
+
+	first := create()
+	t.Cleanup(func() {
+		_, _ = client.DeleteNetworkAcl(context.Background(), &ec2.DeleteNetworkAclInput{NetworkAclId: aws.String(first)})
+	})
+
+	if retried := create(); retried != first {
+		t.Errorf("retry with the same client token made %s, want %s", retried, first)
+	}
+
+	input.TagSpecifications = []types.TagSpecification{{
+		ResourceType: types.ResourceTypeNetworkAcl,
+		Tags:         []types.Tag{{Key: aws.String("Name"), Value: aws.String("other")}},
+	}}
+	_, err := client.CreateNetworkAcl(ctx, input)
+	golden.New(t).Assert(t.Name()+"_mismatch", asEC2APIError(t, err))
+}
+
 func TestEC2_NetworkAclEntry(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()

@@ -32,10 +32,40 @@ const (
 )
 
 // CreateNetworkACL creates a network ACL in the VPC. It holds only the rules
-// that deny all traffic, and no subnet.
-func (m *MemoryStorage) CreateNetworkACL(_ context.Context, vpcID string, tags []Tag) (*NetworkACL, error) {
+// that deny all traffic, and no subnet. A repeat of a creation with the same
+// client token returns the network ACL of the first one, and a token used with
+// other parameters is an error.
+func (m *MemoryStorage) CreateNetworkACL(_ context.Context, vpcID string, tags []Tag, opts ...NetworkACLOption) (*NetworkACL, error) {
+	digest, err := requestDigest(struct {
+		VpcID string
+		Tags  []Tag
+	}{vpcID, tags})
+	if err != nil {
+		return nil, err
+	}
+
+	acl := newNetworkACL(vpcID, newResourceID(networkACLIDPrefix), false)
+	for _, opt := range opts {
+		opt(acl)
+	}
+
+	acl.Tags = mergeTags(acl.Tags, tags)
+	acl.RequestDigest = digest
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	for _, earlier := range m.NetworkACLs {
+		if acl.ClientToken == "" || earlier.ClientToken != acl.ClientToken {
+			continue
+		}
+
+		if earlier.RequestDigest != digest {
+			return nil, idempotentParameterMismatch()
+		}
+
+		return earlier.clone(), nil
+	}
 
 	if _, exists := m.Vpcs[vpcID]; !exists {
 		return nil, &Error{
@@ -44,8 +74,6 @@ func (m *MemoryStorage) CreateNetworkACL(_ context.Context, vpcID string, tags [
 		}
 	}
 
-	acl := newNetworkACL(vpcID, newResourceID(networkACLIDPrefix), false)
-	acl.Tags = mergeTags(acl.Tags, tags)
 	m.NetworkACLs[acl.NetworkACLID] = acl
 
 	m.saveLocked()
