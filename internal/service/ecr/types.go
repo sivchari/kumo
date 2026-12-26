@@ -148,7 +148,7 @@ type DescribeRepositoriesRequest struct {
 	RepositoryNames []string `json:"repositoryNames,omitempty"`
 	RegistryID      string   `json:"registryId,omitempty"`
 	NextToken       string   `json:"nextToken,omitempty"`
-	MaxResults      int32    `json:"maxResults,omitempty"`
+	MaxResults      *int32   `json:"maxResults,omitempty"`
 }
 
 // DescribeRepositoriesResponse is the response for DescribeRepositories.
@@ -162,7 +162,7 @@ type ListImagesRequest struct {
 	RepositoryName string            `json:"repositoryName"`
 	RegistryID     string            `json:"registryId,omitempty"`
 	NextToken      string            `json:"nextToken,omitempty"`
-	MaxResults     int32             `json:"maxResults,omitempty"`
+	MaxResults     *int32            `json:"maxResults,omitempty"`
 	Filter         *ListImagesFilter `json:"filter,omitempty"`
 }
 
