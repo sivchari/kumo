@@ -114,7 +114,19 @@ func (s *Service) DescribeRepositories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repos, nextToken, err := s.storage.DescribeRepositories(r.Context(), req.RepositoryNames, req.MaxResults, req.NextToken)
+	maxResults, ok := pageSize(w, req.MaxResults)
+	if !ok {
+		return
+	}
+
+	if len(req.RepositoryNames) > 0 && (req.MaxResults != nil || req.NextToken != "") {
+		writeError(w, errInvalidParameter,
+			"maxResults and nextToken cannot be used with repositoryNames", http.StatusBadRequest)
+
+		return
+	}
+
+	repos, nextToken, err := s.storage.DescribeRepositories(r.Context(), req.RepositoryNames, maxResults, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 
@@ -144,7 +156,12 @@ func (s *Service) ListImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	imageIDs, nextToken, err := s.storage.ListImages(r.Context(), req.RepositoryName, req.MaxResults, req.NextToken)
+	maxResults, ok := pageSize(w, req.MaxResults)
+	if !ok {
+		return
+	}
+
+	imageIDs, nextToken, err := s.storage.ListImages(r.Context(), req.RepositoryName, maxResults, req.NextToken)
 	if err != nil {
 		handleError(w, err)
 
