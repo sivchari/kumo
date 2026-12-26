@@ -70,6 +70,14 @@ func TestEventBridge_ListsOfMissingResource(t *testing.T) {
 		})
 	}
 
+	// The SDK only refuses a nil Rule, so an empty one reaches the server.
+	t.Run("targets without a rule name", func(t *testing.T) {
+		_, err := client.ListTargetsByRule(t.Context(), &eventbridge.ListTargetsByRuleInput{
+			Rule: aws.String(""), EventBusName: aws.String(bus),
+		})
+		assertAPIErrorCode(t, err, "ValidationException")
+	})
+
 	_, err = client.DeleteRule(t.Context(), &eventbridge.DeleteRuleInput{
 		Name: aws.String(rule), EventBusName: aws.String(bus),
 	})
