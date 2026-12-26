@@ -39,6 +39,7 @@ type Storage interface {
 	CreateDBSnapshot(ctx context.Context, input *CreateDBSnapshotInput) (*DBSnapshot, error)
 	DeleteDBSnapshot(ctx context.Context, identifier string) (*DBSnapshot, error)
 	DescribeDBSnapshots(ctx context.Context, identifier string) ([]DBSnapshot, error)
+	ModifyDBSnapshotAttribute(ctx context.Context, input *ModifyDBSnapshotAttributeInput) (*DBSnapshot, error)
 	DeleteDBClusterSnapshot(ctx context.Context, identifier string) (*DBClusterSnapshot, error)
 	DescribeDBClusterSnapshots(ctx context.Context, identifier string) ([]DBClusterSnapshot, error)
 	CreateDBSubnetGroup(ctx context.Context, group *DBSubnetGroup) (*DBSubnetGroup, error)
@@ -189,6 +190,8 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	input = m.storedInstanceInputLocked(input)
+
 	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
@@ -301,6 +304,8 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, s
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	identifier = storedIdentifier(m.Instances, identifier)
+
 	instance, exists := m.Instances[identifier]
 	if !exists {
 		return nil, &Error{
@@ -343,6 +348,8 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
+		identifier = storedIdentifier(m.Instances, identifier)
+
 		instance, exists := m.Instances[identifier]
 		if !exists {
 			return nil, &Error{
@@ -367,7 +374,9 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	instance, exists := m.Instances[input.DBInstanceIdentifier]
+	current := storedIdentifier(m.Instances, input.DBInstanceIdentifier)
+
+	instance, exists := m.Instances[current]
 	if !exists {
 		return nil, &Error{
 			Code:    errDBInstanceNotFound,
@@ -387,8 +396,8 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
-	id := cmp.Or(input.NewDBInstanceIdentifier, input.DBInstanceIdentifier)
-	if _, taken := m.Instances[id]; taken && id != input.DBInstanceIdentifier {
+	id := cmp.Or(storedIdentifier(m.Instances, input.NewDBInstanceIdentifier), current)
+	if _, taken := m.Instances[id]; taken && id != current {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", id),
@@ -397,7 +406,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 
 	applyDBInstanceModifications(instance, input)
 
-	if id != input.DBInstanceIdentifier {
+	if id != current {
 		m.renameInstanceLocked(instance, id)
 	}
 
@@ -495,6 +504,8 @@ func (m *MemoryStorage) StartDBInstance(_ context.Context, identifier string) (*
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	identifier = storedIdentifier(m.Instances, identifier)
+
 	instance, exists := m.Instances[identifier]
 	if !exists {
 		return nil, &Error{
@@ -522,6 +533,8 @@ func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*D
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	identifier = storedIdentifier(m.Instances, identifier)
+
 	instance, exists := m.Instances[identifier]
 	if !exists {
 		return nil, &Error{
@@ -548,6 +561,8 @@ func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*D
 func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBClusterInput) (*DBCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	input = m.storedClusterInputLocked(input)
 
 	if _, exists := m.Clusters[input.DBClusterIdentifier]; exists {
 		return nil, &Error{
@@ -639,6 +654,8 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
+		identifier = storedIdentifier(m.Clusters, identifier)
+
 		cluster, exists := m.Clusters[identifier]
 		if !exists {
 			return nil, clusterNotFoundError(identifier)
@@ -660,7 +677,9 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, exists := m.Clusters[input.DBClusterIdentifier]
+	current := storedIdentifier(m.Clusters, input.DBClusterIdentifier)
+
+	cluster, exists := m.Clusters[current]
 	if !exists {
 		return nil, &Error{
 			Code:    errDBClusterNotFound,
@@ -668,8 +687,8 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		}
 	}
 
-	id := cmp.Or(input.NewDBClusterIdentifier, input.DBClusterIdentifier)
-	if _, taken := m.Clusters[id]; taken && id != input.DBClusterIdentifier {
+	id := cmp.Or(storedIdentifier(m.Clusters, input.NewDBClusterIdentifier), current)
+	if _, taken := m.Clusters[id]; taken && id != current {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", id),
@@ -696,7 +715,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		cluster.CopyTagsToSnapshot = *input.CopyTagsToSnapshot
 	}
 
-	if id != input.DBClusterIdentifier {
+	if id != current {
 		m.renameClusterLocked(cluster, id)
 	}
 
@@ -724,16 +743,23 @@ func (m *MemoryStorage) renameClusterLocked(cluster *DBCluster, id string) {
 	}
 }
 
-// CreateDBSnapshot creates a DB snapshot.
+// CreateDBSnapshot creates a manual DB snapshot. Without tags of its own, it
+// takes those of an instance that copies its tags to snapshots.
 func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnapshotInput) (*DBSnapshot, error) {
+	err := rdsapi.CheckSnapshotIdentifier(paramDBSnapshotIdentifier, input.DBSnapshotIdentifier)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check the snapshot identifier: %w", err)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Snapshots[input.DBSnapshotIdentifier]; exists {
-		return nil, snapshotAlreadyExistsError(input.DBSnapshotIdentifier)
+	id := storedIdentifier(m.Snapshots, input.DBSnapshotIdentifier)
+	if _, exists := m.Snapshots[id]; exists {
+		return nil, snapshotAlreadyExistsError(id)
 	}
 
-	instance, exists := m.Instances[input.DBInstanceIdentifier]
+	instance, exists := m.Instances[storedIdentifier(m.Instances, input.DBInstanceIdentifier)]
 	if !exists {
 		return nil, &Error{
 			Code:    errDBInstanceNotFound,
@@ -741,8 +767,15 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 		}
 	}
 
-	snapshot := m.newDBSnapshot(input.DBSnapshotIdentifier, m.instanceViewLocked(instance), input.Tags)
-	m.Snapshots[input.DBSnapshotIdentifier] = snapshot
+	view := m.instanceViewLocked(instance)
+
+	tags := input.Tags
+	if len(tags) == 0 && view.CopyTagsToSnapshot {
+		tags = view.Tags
+	}
+
+	snapshot := m.newDBSnapshot(id, view, tags)
+	m.Snapshots[id] = snapshot
 
 	m.saveLocked()
 
@@ -753,6 +786,8 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 func (m *MemoryStorage) DeleteDBSnapshot(_ context.Context, identifier string) (*DBSnapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	identifier = storedIdentifier(m.Snapshots, identifier)
 
 	snapshot, exists := m.Snapshots[identifier]
 	if !exists {
@@ -785,6 +820,7 @@ func cloneCluster(cluster *DBCluster) *DBCluster {
 func cloneSnapshot(snapshot *DBSnapshot) *DBSnapshot {
 	clone := *snapshot
 	clone.Tags = slices.Clone(snapshot.Tags)
+	clone.RestoreAccounts = slices.Clone(snapshot.RestoreAccounts)
 
 	return &clone
 }

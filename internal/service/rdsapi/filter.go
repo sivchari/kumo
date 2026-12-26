@@ -104,21 +104,27 @@ func (filters Filters) Match(target *FilterTarget) bool {
 func (t *FilterTarget) has(name, value string) bool {
 	switch name {
 	case filterDBClusterID:
-		return t.ClusterID != "" && (value == t.ClusterID || value == clusterARN(t.ARN, t.ClusterID))
+		return t.ClusterID != "" && equalsAny(value, t.ClusterID, clusterARN(t.ARN, t.ClusterID))
 	case filterDBInstanceID:
-		return value == t.ID || value == t.ARN
+		return equalsAny(value, t.ID, t.ARN)
 	case filterDbiResourceID:
 		return t.ResourceID != "" && value == t.ResourceID
 	case filterEngine:
 		return value == t.Engine
 	case filterDBSnapshotID, filterDBClusterSnapshotID:
-		return value == t.SnapshotID
+		return equalsAny(value, t.SnapshotID)
 	case filterSnapshotType:
 		return value == t.SnapshotType
 	default:
 		// kumo has no domains, clone groups or cluster resource IDs.
 		return false
 	}
+}
+
+// equalsAny reports whether value is one of the identifiers or ARNs, which AWS
+// matches without regard to case.
+func equalsAny(value string, identifiers ...string) bool {
+	return slices.ContainsFunc(identifiers, func(id string) bool { return strings.EqualFold(value, id) })
 }
 
 // clusterARN returns the ARN of the cluster id in the region and account of the
