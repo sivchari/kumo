@@ -106,7 +106,7 @@ func TestEventBridge_ListRulesPaging(t *testing.T) {
 		putPagingRule(t, client, bus, fmt.Sprintf("rule-e%d", i))
 	}
 
-	golden.New(t).Assert(t.Name()+"_default", readEBPages(t, list(bus), nil))
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_default", readEBPages(t, list(bus), nil))
 }
 
 func TestEventBridge_ListTargetsByRulePaging(t *testing.T) {
@@ -187,7 +187,7 @@ func assertEBListPaging(t *testing.T, list ebListFunc, add func()) {
 
 	readings["addedBetweenPages"] = []string{strings.Join(first, ","), strings.Join(rest, ",")}
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	for _, limit := range []int32{0, 101} {
 		_, _, err = list(t, aws.Int32(limit), nil)
