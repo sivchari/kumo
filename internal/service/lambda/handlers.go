@@ -500,10 +500,12 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, endpoin
 		return
 	}
 
-	resp, err := s.async.client.Do(req)
+	// Deferred so that a panic in the call releases the gate too.
+	resp, err := func() (*http.Response, error) {
+		defer gate.release()
 
-	gate.release()
-
+		return s.async.client.Do(req)
+	}()
 	if err != nil {
 		writeFunctionError(w, ErrServiceException,
 			fmt.Sprintf("Failed to invoke endpoint: %v", err), http.StatusInternalServerError)
