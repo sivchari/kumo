@@ -33,6 +33,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	"github.com/aws/aws-sdk-go-v2/service/ram"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	route53Types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
@@ -1352,4 +1353,74 @@ func TestCLI_Budgets_Lifecycle(t *testing.T) {
 	if _, stderr, err := runCLIExpectError(t, "budgets", "describe-budget", "--account-id", budgetsAccountID, "--budget-name", name); err == nil {
 		t.Errorf("describe-budget of a deleted budget succeeded, stderr: %s", stderr)
 	}
+}
+
+// assertCLIGolden runs the CLI and records what it prints. It is not a closure,
+// whose generated name would end up in the golden file name.
+func assertCLIGolden(t *testing.T, option golden.Option, name string, args ...string) {
+	t.Helper()
+
+	golden.New(t, option).Assert(t.Name()+"_"+name, runCLI(t, args...))
+}
+
+func TestCLI_RAM_ResourceShare(t *testing.T) {
+	ignore := golden.WithIgnoreFields(
+		"ResourceShareArn", "CreationTime", "LastUpdatedTime", "ClientToken", "NextToken", "ResultMetadata",
+	)
+
+	createOut := runCLI(t, "ram", "create-resource-share",
+		"--name", "test-cli-ram",
+		"--resource-arns", ramSubnetARN,
+		"--principals", ramExternalAccount,
+		"--tags", "key=env,value=test",
+		"--resource-share-configuration", "retainSharingOnAccountLeaveOrganization=true",
+	)
+	golden.New(t, ignore).Assert(t.Name()+"_create", createOut)
+
+	share, _ := decodeCLIJSON(t, createOut)["ResourceShare"].(map[string]any)
+
+	arn, _ := share["ResourceShareArn"].(string)
+	if arn == "" {
+		t.Fatalf("create-resource-share: no ResourceShareArn in output: %s", createOut)
+	}
+
+	client := newRAMClient(t)
+	t.Cleanup(func() {
+		_, _ = client.DeleteResourceShare(context.Background(), &ram.DeleteResourceShareInput{
+			ResourceShareArn: aws.String(arn),
+		})
+	})
+
+	assertCLIGolden(t, ignore, "associate",
+		"ram", "associate-resource-share", "--resource-share-arn", arn, "--resource-arns", ramParameterARN)
+	assertCLIGolden(t, ignore, "associations",
+		"ram", "get-resource-share-associations", "--association-type", "RESOURCE", "--resource-share-arns", arn)
+	assertCLIGolden(t, ignore, "resources",
+		"ram", "list-resources", "--resource-owner", "SELF", "--resource-share-arns", arn,
+		"--resource-type", "ssm:Parameter")
+	assertCLIGolden(t, ignore, "principals",
+		"ram", "list-principals", "--resource-owner", "SELF", "--resource-share-arns", arn)
+
+	runCLI(t, "ram", "tag-resource", "--resource-share-arn", arn, "--tags", "key=team,value=a")
+	runCLI(t, "ram", "untag-resource", "--resource-share-arn", arn, "--tag-keys", "env")
+	assertCLIGolden(t, ignore, "tagged",
+		"ram", "get-resource-shares", "--resource-owner", "SELF", "--resource-share-arns", arn,
+		"--tag-filters", `[{"tagKey":"team","tagValues":["a"]}]`)
+
+	assertCLIGolden(t, ignore, "replace_permission",
+		"ram", "associate-resource-share-permission", "--resource-share-arn", arn,
+		"--permission-arn", ramParameterHistory, "--replace")
+	assertCLIGolden(t, ignore, "permissions",
+		"ram", "list-resource-share-permissions", "--resource-share-arn", arn)
+	assertCLIGolden(t, ignore, "available", "ram", "list-permissions", "--resource-type", "ssm:Parameter")
+	assertCLIGolden(t, ignore, "permission", "ram", "get-permission", "--permission-arn", ramParameterHistory)
+
+	assertCLIGolden(t, ignore, "disassociate",
+		"ram", "disassociate-resource-share", "--resource-share-arn", arn, "--resource-arns", ramParameterARN)
+	assertCLIGolden(t, ignore, "remove_permission",
+		"ram", "disassociate-resource-share-permission", "--resource-share-arn", arn,
+		"--permission-arn", ramParameterHistory)
+	assertCLIGolden(t, ignore, "update",
+		"ram", "update-resource-share", "--resource-share-arn", arn, "--name", "test-cli-ram-renamed")
+	assertCLIGolden(t, ignore, "delete", "ram", "delete-resource-share", "--resource-share-arn", arn)
 }
