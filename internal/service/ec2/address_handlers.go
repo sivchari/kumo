@@ -37,7 +37,7 @@ func nonEmpty(s string) []string {
 // Domain (vpc), PublicIpv4Pool (amazon), NetworkBorderGroup and
 // TagSpecification.N for the elastic-ip resource type. Address,
 // CustomerOwnedIpv4Pool and IpamPoolId need BYOIP infrastructure kumo does
-// not model, and DryRun is not supported.
+// not model.
 func (s *Service) AllocateAddress(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -66,7 +66,7 @@ func (s *Service) AllocateAddress(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// ReleaseAddress handles the ReleaseAddress action. DryRun is not supported.
+// ReleaseAddress handles the ReleaseAddress action.
 func (s *Service) ReleaseAddress(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -86,8 +86,7 @@ func (s *Service) ReleaseAddress(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// AssociateAddress handles the AssociateAddress action. DryRun is not
-// supported.
+// AssociateAddress handles the AssociateAddress action.
 func (s *Service) AssociateAddress(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -115,8 +114,7 @@ func (s *Service) AssociateAddress(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DisassociateAddress handles the DisassociateAddress action. DryRun is not
-// supported.
+// DisassociateAddress handles the DisassociateAddress action.
 func (s *Service) DisassociateAddress(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -136,7 +134,7 @@ func (s *Service) DisassociateAddress(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeAddresses handles the DescribeAddresses action. Honoured:
-// AllocationId.N, PublicIp.N and Filter.N. DryRun is not supported.
+// AllocationId.N, PublicIp.N and Filter.N.
 func (s *Service) DescribeAddresses(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

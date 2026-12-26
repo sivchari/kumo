@@ -319,8 +319,7 @@ func (m *MemoryStorage) ModifyInstanceMetadataOptions(_ context.Context, instanc
 	return m.instanceViewLocked(inst), nil
 }
 
-// MonitorInstances handles the MonitorInstances action. DryRun is not
-// supported.
+// MonitorInstances handles the MonitorInstances action.
 func (s *Service) MonitorInstances(w http.ResponseWriter, r *http.Request) {
 	changes, ok := s.monitorInstances(w, r, true)
 	if !ok {
@@ -332,8 +331,7 @@ func (s *Service) MonitorInstances(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// UnmonitorInstances handles the UnmonitorInstances action. DryRun is not
-// supported.
+// UnmonitorInstances handles the UnmonitorInstances action.
 func (s *Service) UnmonitorInstances(w http.ResponseWriter, r *http.Request) {
 	changes, ok := s.monitorInstances(w, r, false)
 	if !ok {
@@ -373,7 +371,7 @@ func (s *Service) monitorInstances(w http.ResponseWriter, r *http.Request, enabl
 }
 
 // DescribeInstanceCreditSpecifications handles the
-// DescribeInstanceCreditSpecifications action. DryRun is not supported.
+// DescribeInstanceCreditSpecifications action.
 func (s *Service) DescribeInstanceCreditSpecifications(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -434,7 +432,7 @@ func (s *Service) DescribeInstanceCreditSpecifications(w http.ResponseWriter, r 
 }
 
 // ModifyInstanceCreditSpecification handles the ModifyInstanceCreditSpecification
-// action. ClientToken and DryRun are not supported.
+// action. ClientToken is not supported.
 func (s *Service) ModifyInstanceCreditSpecification(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -485,7 +483,7 @@ func (s *Service) ModifyInstanceCreditSpecification(w http.ResponseWriter, r *ht
 }
 
 // ModifyInstanceMetadataOptions handles the ModifyInstanceMetadataOptions
-// action. DryRun is not supported.
+// action.
 func (s *Service) ModifyInstanceMetadataOptions(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

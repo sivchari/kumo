@@ -49,7 +49,7 @@ func (s *Service) networkACLHandlers() map[string]func(http.ResponseWriter, *htt
 }
 
 // CreateNetworkACL handles the CreateNetworkAcl action. ClientToken is echoed
-// but does not make the call idempotent; DryRun is not supported.
+// but does not make the call idempotent.
 func (s *Service) CreateNetworkACL(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -76,8 +76,7 @@ func (s *Service) CreateNetworkACL(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DeleteNetworkACL handles the DeleteNetworkAcl action. DryRun is not
-// supported.
+// DeleteNetworkACL handles the DeleteNetworkAcl action.
 func (s *Service) DeleteNetworkACL(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -98,7 +97,7 @@ func (s *Service) DeleteNetworkACL(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeNetworkACLs handles the DescribeNetworkAcls action. Honoured:
-// NetworkAclId.N, Filter.N, MaxResults and NextToken. DryRun is not supported.
+// NetworkAclId.N, Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeNetworkACLs(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -132,14 +131,12 @@ func (s *Service) DescribeNetworkACLs(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// CreateNetworkACLEntry handles the CreateNetworkAclEntry action. DryRun is not
-// supported.
+// CreateNetworkACLEntry handles the CreateNetworkAclEntry action.
 func (s *Service) CreateNetworkACLEntry(w http.ResponseWriter, r *http.Request) {
 	s.storeNetworkACLEntry(w, r, "CreateNetworkAclEntry", s.storage.CreateNetworkACLEntry)
 }
 
-// ReplaceNetworkACLEntry handles the ReplaceNetworkAclEntry action. DryRun is
-// not supported.
+// ReplaceNetworkACLEntry handles the ReplaceNetworkAclEntry action.
 func (s *Service) ReplaceNetworkACLEntry(w http.ResponseWriter, r *http.Request) {
 	s.storeNetworkACLEntry(w, r, "ReplaceNetworkAclEntry", s.storage.ReplaceNetworkACLEntry)
 }
@@ -173,8 +170,7 @@ func (s *Service) storeNetworkACLEntry(w http.ResponseWriter, r *http.Request, a
 	writeActionReturn(w, action)
 }
 
-// DeleteNetworkACLEntry handles the DeleteNetworkAclEntry action. DryRun is not
-// supported.
+// DeleteNetworkACLEntry handles the DeleteNetworkAclEntry action.
 func (s *Service) DeleteNetworkACLEntry(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -202,7 +198,6 @@ func (s *Service) DeleteNetworkACLEntry(w http.ResponseWriter, r *http.Request) 
 }
 
 // ReplaceNetworkACLAssociation handles the ReplaceNetworkAclAssociation action.
-// DryRun is not supported.
 func (s *Service) ReplaceNetworkACLAssociation(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

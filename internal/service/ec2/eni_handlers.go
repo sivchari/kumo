@@ -15,7 +15,7 @@ const minNetworkInterfacesMaxResults = 5
 // CreateNetworkInterface handles the CreateNetworkInterface action. Honoured:
 // SubnetId, Description, PrivateIpAddress, SecurityGroupId.N, InterfaceType
 // and TagSpecification.N for the network-interface resource type. Secondary
-// and IPv6 addresses, ClientToken and DryRun are not supported.
+// and IPv6 addresses and ClientToken are not supported.
 func (s *Service) CreateNetworkInterface(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -90,8 +90,7 @@ func requestedPrivateIP(form url.Values) (string, error) {
 	return ip, nil
 }
 
-// DeleteNetworkInterface handles the DeleteNetworkInterface action. DryRun is
-// not supported.
+// DeleteNetworkInterface handles the DeleteNetworkInterface action.
 func (s *Service) DeleteNetworkInterface(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -116,8 +115,7 @@ func (s *Service) DeleteNetworkInterface(w http.ResponseWriter, r *http.Request)
 }
 
 // DescribeNetworkInterfaces handles the DescribeNetworkInterfaces action.
-// Honoured: NetworkInterfaceId.N, Filter.N, MaxResults and NextToken. DryRun
-// is not supported.
+// Honoured: NetworkInterfaceId.N, Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeNetworkInterfaces(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

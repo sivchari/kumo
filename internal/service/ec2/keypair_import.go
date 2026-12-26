@@ -297,8 +297,7 @@ type XMLImportKeyPairResponse struct {
 }
 
 // ImportKeyPair handles the ImportKeyPair action. PublicKeyMaterial arrives
-// base64 encoded, as the Query protocol carries a blob. DryRun is not
-// supported.
+// base64 encoded, as the Query protocol carries a blob.
 func (s *Service) ImportKeyPair(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

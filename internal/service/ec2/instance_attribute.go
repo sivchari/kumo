@@ -108,7 +108,7 @@ func checkInstanceID(id string) error {
 }
 
 // DescribeInstanceAttribute handles the DescribeInstanceAttribute action. The
-// response holds only the attribute asked for. DryRun is not supported.
+// response holds only the attribute asked for.
 func (s *Service) DescribeInstanceAttribute(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

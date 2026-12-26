@@ -11,8 +11,8 @@ import (
 const minSnapshotsMaxResults = 5
 
 // CreateSnapshot handles the CreateSnapshot action. Honoured: VolumeId,
-// Description and TagSpecification.N for the snapshot resource type. Location,
-// OutpostArn and DryRun are not supported.
+// Description and TagSpecification.N for the snapshot resource type. Location
+// and OutpostArn are not supported.
 func (s *Service) CreateSnapshot(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -44,7 +44,7 @@ func (s *Service) CreateSnapshot(w http.ResponseWriter, r *http.Request) {
 	writeEC2XMLResponse(w, XMLCreateSnapshotResponse{Xmlns: ec2XMLNS, XMLSnapshot: xmlSnap})
 }
 
-// DeleteSnapshot handles the DeleteSnapshot action. DryRun is not supported.
+// DeleteSnapshot handles the DeleteSnapshot action.
 func (s *Service) DeleteSnapshot(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -68,7 +68,7 @@ func (s *Service) DeleteSnapshot(w http.ResponseWriter, r *http.Request) {
 // SnapshotId.N, Owner.N, RestorableBy.N, MaxResults, NextToken and the
 // snapshot-id, volume-id, status, owner-id, owner-alias, description,
 // volume-size, encrypted, progress, start-time, storage-tier, tag:<key>,
-// tag-key and tag-value filters. DryRun is not supported.
+// tag-key and tag-value filters.
 func (s *Service) DescribeSnapshots(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

@@ -63,7 +63,7 @@ func parseCreateVolumeRequest(form url.Values) (*CreateVolumeRequest, error) {
 // CreateVolume handles the CreateVolume action. Honoured: AvailabilityZone,
 // Size, SnapshotId, VolumeType, Iops, Throughput, Encrypted, KmsKeyId,
 // MultiAttachEnabled and TagSpecification.N for the volume resource type.
-// ClientToken, Outpost and DryRun are not supported.
+// ClientToken and Outpost are not supported.
 func (s *Service) CreateVolume(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -92,7 +92,7 @@ func (s *Service) CreateVolume(w http.ResponseWriter, r *http.Request) {
 	writeEC2XMLResponse(w, XMLCreateVolumeResponse{Xmlns: ec2XMLNS, XMLVolume: xmlVol})
 }
 
-// DeleteVolume handles the DeleteVolume action. DryRun is not supported.
+// DeleteVolume handles the DeleteVolume action.
 func (s *Service) DeleteVolume(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -113,7 +113,7 @@ func (s *Service) DeleteVolume(w http.ResponseWriter, r *http.Request) {
 }
 
 // DescribeVolumes handles the DescribeVolumes action. Honoured: VolumeId.N,
-// Filter.N, MaxResults and NextToken. DryRun is not supported.
+// Filter.N, MaxResults and NextToken.
 func (s *Service) DescribeVolumes(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -169,8 +169,7 @@ func (s *Service) DescribeVolumes(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// AttachVolume handles the AttachVolume action. DryRun and EbsCardIndex are
-// not supported.
+// AttachVolume handles the AttachVolume action. EbsCardIndex is not supported.
 func (s *Service) AttachVolume(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -198,8 +197,8 @@ func (s *Service) AttachVolume(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// DetachVolume handles the DetachVolume action. Force and DryRun are not
-// supported; a detach completes at once.
+// DetachVolume handles the DetachVolume action. Force is not supported; a
+// detach completes at once.
 func (s *Service) DetachVolume(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return

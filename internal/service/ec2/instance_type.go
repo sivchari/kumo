@@ -186,7 +186,7 @@ func selectInstanceTypes(names []string, filters map[string][]string) ([]*Instan
 
 // DescribeInstanceTypes handles the DescribeInstanceTypes action. Every
 // described instance type is offered in every region, so
-// IncludeUnsupportedInRegion changes nothing. DryRun is not supported.
+// IncludeUnsupportedInRegion changes nothing.
 func (s *Service) DescribeInstanceTypes(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
