@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -44,6 +45,9 @@ const (
 )
 
 // Storage defines the storage interface for ELB v2 service.
+//
+// The resources it returns are copies, so that reading them does not race with
+// later updates.
 type Storage interface {
 	CreateLoadBalancer(ctx context.Context, req *CreateLoadBalancerRequest) (*LoadBalancer, error)
 	DeleteLoadBalancer(ctx context.Context, loadBalancerArn string) error
@@ -244,7 +248,55 @@ func (m *MemoryStorage) CreateLoadBalancer(_ context.Context, req *CreateLoadBal
 
 	m.saveLocked()
 
-	return lb, nil
+	return lb.clone(), nil
+}
+
+// clone returns a copy that no later update changes.
+func (lb *LoadBalancer) clone() *LoadBalancer {
+	out := *lb
+	out.AvailabilityZones = slices.Clone(lb.AvailabilityZones)
+	out.SecurityGroups = slices.Clone(lb.SecurityGroups)
+	out.Attributes = maps.Clone(lb.Attributes)
+	out.Tags = maps.Clone(lb.Tags)
+
+	return &out
+}
+
+// clone returns a copy that no later update changes.
+func (tg *TargetGroup) clone() *TargetGroup {
+	out := *tg
+	out.LoadBalancerArns = slices.Clone(tg.LoadBalancerArns)
+	out.Attributes = maps.Clone(tg.Attributes)
+	out.Tags = maps.Clone(tg.Tags)
+
+	return &out
+}
+
+// clone returns a copy that no later update changes. What an action holds
+// behind a pointer is shared, because updates replace whole actions.
+func (l *Listener) clone() *Listener {
+	out := *l
+	out.DefaultActions = slices.Clone(l.DefaultActions)
+	out.Tags = maps.Clone(l.Tags)
+	out.Rules = slices.Clone(l.Rules)
+
+	for i := range out.Rules {
+		out.Rules[i] = out.Rules[i].clone()
+	}
+
+	return &out
+}
+
+// clone returns a copy that no later update changes. What a condition or an
+// action holds behind a pointer or slice is shared, because updates replace
+// whole conditions and actions.
+func (r *Rule) clone() Rule {
+	out := *r
+	out.Conditions = slices.Clone(r.Conditions)
+	out.Actions = slices.Clone(r.Actions)
+	out.Tags = maps.Clone(r.Tags)
+
+	return out
 }
 
 // checkDuplicateLoadBalancerName checks if a load balancer with the given name already exists.
@@ -311,6 +363,10 @@ func (m *MemoryStorage) DeleteLoadBalancer(_ context.Context, loadBalancerArn st
 		}
 	}
 
+	for _, tg := range m.TargetGroups {
+		tg.LoadBalancerArns = slices.DeleteFunc(tg.LoadBalancerArns, func(arn string) bool { return arn == loadBalancerArn })
+	}
+
 	delete(m.LoadBalancers, loadBalancerArn)
 
 	m.saveLocked()
@@ -327,7 +383,7 @@ func (m *MemoryStorage) DescribeLoadBalancers(_ context.Context, arns, names []s
 
 	if len(arns) == 0 && len(names) == 0 {
 		for _, lb := range m.LoadBalancers {
-			result = append(result, lb)
+			result = append(result, lb.clone())
 		}
 
 		return result, nil
@@ -345,13 +401,13 @@ func (m *MemoryStorage) DescribeLoadBalancers(_ context.Context, arns, names []s
 
 	for _, lb := range m.LoadBalancers {
 		if len(arns) > 0 && arnSet[lb.LoadBalancerArn] {
-			result = append(result, lb)
+			result = append(result, lb.clone())
 
 			continue
 		}
 
 		if len(names) > 0 && nameSet[lb.LoadBalancerName] {
-			result = append(result, lb)
+			result = append(result, lb.clone())
 		}
 	}
 
@@ -437,7 +493,7 @@ func (m *MemoryStorage) CreateTargetGroup(_ context.Context, req *CreateTargetGr
 
 	m.saveLocked()
 
-	return tg, nil
+	return tg.clone(), nil
 }
 
 // checkDuplicateTargetGroupName checks if a target group with the given name already exists.
@@ -534,7 +590,7 @@ func (m *MemoryStorage) DescribeTargetGroups(_ context.Context, arns, names []st
 
 	if len(arns) == 0 && len(names) == 0 && lbArn == "" {
 		for _, tg := range m.TargetGroups {
-			result = append(result, tg)
+			result = append(result, tg.clone())
 		}
 
 		return result, nil
@@ -552,19 +608,19 @@ func (m *MemoryStorage) DescribeTargetGroups(_ context.Context, arns, names []st
 
 	for _, tg := range m.TargetGroups {
 		if len(arns) > 0 && arnSet[tg.TargetGroupArn] {
-			result = append(result, tg)
+			result = append(result, tg.clone())
 
 			continue
 		}
 
 		if len(names) > 0 && nameSet[tg.TargetGroupName] {
-			result = append(result, tg)
+			result = append(result, tg.clone())
 
 			continue
 		}
 
 		if lbArn != "" && slices.Contains(tg.LoadBalancerArns, lbArn) {
-			result = append(result, tg)
+			result = append(result, tg.clone())
 		}
 	}
 
@@ -683,7 +739,7 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 
 	m.saveLocked()
 
-	return listener, nil
+	return listener.clone(), nil
 }
 
 // DeleteListener deletes a listener.
@@ -729,7 +785,9 @@ func (m *MemoryStorage) CreateRule(_ context.Context, listenerArn, priority stri
 
 	m.saveLocked()
 
-	return &listener.Rules[len(listener.Rules)-1], nil
+	created := rule.clone()
+
+	return &created, nil
 }
 
 // DescribeRules returns rules for a listener (or specific rule ARNs across
@@ -747,7 +805,7 @@ func (m *MemoryStorage) DescribeRules(_ context.Context, listenerArn string, rul
 		}
 
 		out = append(out, defaultRuleFor(listener))
-		out = append(out, listener.Rules...)
+		out = append(out, listener.clone().Rules...)
 
 		return out, nil
 	}
@@ -759,7 +817,7 @@ func (m *MemoryStorage) DescribeRules(_ context.Context, listenerArn string, rul
 	for _, listener := range m.Listeners {
 		for _, rule := range append([]Rule{defaultRuleFor(listener)}, listener.Rules...) {
 			if slices.Contains(ruleArns, rule.RuleArn) {
-				out = append(out, rule)
+				out = append(out, rule.clone())
 			}
 		}
 	}
@@ -801,7 +859,9 @@ func (m *MemoryStorage) ModifyRule(_ context.Context, ruleArn string, conditions
 
 			m.saveLocked()
 
-			return &listener.Rules[i], nil
+			modified := listener.Rules[i].clone()
+
+			return &modified, nil
 		}
 	}
 
@@ -842,7 +902,7 @@ func (m *MemoryStorage) SetRulePriorities(_ context.Context, priorities map[stri
 			for i := range listener.Rules {
 				if listener.Rules[i].RuleArn == arn {
 					listener.Rules[i].Priority = prio
-					updated = append(updated, listener.Rules[i])
+					updated = append(updated, listener.Rules[i].clone())
 					found = true
 
 					break
@@ -1184,7 +1244,7 @@ func (m *MemoryStorage) DescribeListeners(_ context.Context, listenerArns []stri
 				return nil, &Error{Code: errListenerNotFound, Message: "Listener '" + arn + "' not found"}
 			}
 
-			out = append(out, listener)
+			out = append(out, listener.clone())
 		}
 
 		return out, nil
@@ -1192,7 +1252,7 @@ func (m *MemoryStorage) DescribeListeners(_ context.Context, listenerArns []stri
 
 	for _, listener := range m.Listeners {
 		if lbArn == "" || listener.LoadBalancerArn == lbArn {
-			out = append(out, listener)
+			out = append(out, listener.clone())
 		}
 	}
 
@@ -1225,7 +1285,7 @@ func (m *MemoryStorage) ModifyListener(_ context.Context, listenerArn string, po
 
 	m.saveLocked()
 
-	return listener, nil
+	return listener.clone(), nil
 }
 
 // DescribeTargetHealth returns the health of registered targets in a target
