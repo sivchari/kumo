@@ -512,7 +512,7 @@ func decodeCloudWatchRequest(w http.ResponseWriter, r *http.Request, req any) bo
 			return false
 		}
 
-		err = json.Unmarshal(body, req)
+		err = service.UnmarshalJSONRequest(r, body, req)
 	}
 
 	if err != nil {

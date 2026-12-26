@@ -272,3 +272,47 @@ func structValue(t *testing.T, v any) any {
 
 	return jsonValue(t, body)
 }
+
+func TestCloudWatch_QueryProtocol_DecimalAndNumericTextValues(t *testing.T) {
+	ctx := t.Context()
+	alarmName := "query-form-values-alarm"
+
+	status, body := postCloudWatchQuery(ctx, t, "PutMetricAlarm", url.Values{
+		"AlarmName":          {alarmName},
+		"AlarmDescription":   {"123"},
+		"MetricName":         {"Latency"},
+		"Namespace":          {"Kumo/QueryFormValues"},
+		"Statistic":          {"Sum"},
+		"Period":             {"60"},
+		"EvaluationPeriods":  {"1"},
+		"Threshold":          {"1.0"},
+		"ComparisonOperator": {"GreaterThanOrEqualToThreshold"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("PutMetricAlarm: status=%d body=%s", status, body)
+	}
+
+	t.Cleanup(func() {
+		postCloudWatchQuery(context.WithoutCancel(ctx), t, "DeleteAlarms", url.Values{"AlarmNames.member.1": {alarmName}})
+	})
+
+	status, body = postCloudWatchQuery(ctx, t, "DescribeAlarms", url.Values{"AlarmNames.member.1": {alarmName}})
+	if status != http.StatusOK {
+		t.Fatalf("DescribeAlarms: status=%d body=%s", status, body)
+	}
+
+	for _, want := range []string{"<AlarmDescription>123</AlarmDescription>", "<Threshold>1</Threshold>"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("DescribeAlarms body lacks %s: %s", want, body)
+		}
+	}
+
+	status, body = postCloudWatchQuery(ctx, t, "PutMetricData", url.Values{
+		"Namespace":                      {"Kumo/QueryFormValues"},
+		"MetricData.member.1.MetricName": {"Latency"},
+		"MetricData.member.1.Value":      {"7.5"},
+	})
+	if status != http.StatusOK {
+		t.Errorf("PutMetricData: status=%d body=%s", status, body)
+	}
+}
