@@ -522,6 +522,10 @@ func (s *MemoryStorage) ListRules(_ context.Context, eventBusName, namePrefix st
 		eventBusName = defaultEventBusName
 	}
 
+	if _, exists := s.EventBuses[eventBusName]; !exists {
+		return nil, "", &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
+	}
+
 	var result []*Rule
 
 	for _, rule := range s.Rules[eventBusName] {
@@ -661,6 +665,14 @@ func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleN
 
 	if eventBusName == "" {
 		eventBusName = defaultEventBusName
+	}
+
+	if _, exists := s.EventBuses[eventBusName]; !exists {
+		return nil, "", &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
+	}
+
+	if _, exists := s.Rules[eventBusName][ruleName]; !exists {
+		return nil, "", &ServiceError{Code: errRuleNotFound, Message: msgRuleNotFound}
 	}
 
 	// Sorting a copy leaves the order the targets are delivered to as it was.
