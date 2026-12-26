@@ -532,14 +532,13 @@ func (s *MemoryStorage) ListRules(_ context.Context, eventBusName, namePrefix st
 		limit = 10
 	}
 
-	rules, exists := s.Rules[eventBusName]
-	if !exists {
-		return nil, "", nil
+	if _, exists := s.EventBuses[eventBusName]; !exists {
+		return nil, "", &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
 	}
 
 	var result []*Rule
 
-	for _, rule := range rules {
+	for _, rule := range s.Rules[eventBusName] {
 		if namePrefix == "" || strings.HasPrefix(rule.Name, namePrefix) {
 			result = append(result, rule)
 		}
@@ -683,6 +682,14 @@ func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleN
 
 	if limit <= 0 {
 		limit = 100
+	}
+
+	if _, exists := s.EventBuses[eventBusName]; !exists {
+		return nil, "", &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
+	}
+
+	if _, exists := s.Rules[eventBusName][ruleName]; !exists {
+		return nil, "", &ServiceError{Code: errRuleNotFound, Message: msgRuleNotFound}
 	}
 
 	targetKey := eventBusName + ":" + ruleName
