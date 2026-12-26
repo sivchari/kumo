@@ -22,55 +22,49 @@ jobs:
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
 
+      # With --json, findings do not change the exit code: anything but 0 means that the scan itself failed.
       - name: Run govulncheck (root)
-        id: root
-        run: |
-          set +e
-          govulncheck --json ./... > /tmp/govulncheck-root.json 2>&1
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+        run: govulncheck --json ./... > /tmp/govulncheck-root.json
 
+      # test/go.mod has no toolchain line: scan it with the Go version that kumo itself is built with.
       - name: Run govulncheck (test)
-        id: test
         working-directory: test
-        run: |
-          set +e
-          govulncheck --json ./... > /tmp/govulncheck-test.json 2>&1
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
+        run: GOTOOLCHAIN=$(go -C .. env GOVERSION) govulncheck --json ./... > /tmp/govulncheck-test.json
 
       - name: Create issues for vulnerabilities
-        if: steps.root.outputs.exit_code != '0' || steps.test.outputs.exit_code != '0'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          create_issue_if_new() {
-            local vuln_id="$1"
-            local module="$2"
-            local title="govulncheck: ${vuln_id} in ${module}"
+          set -o pipefail
 
-            # Check for existing open issue with the same vuln ID
-            existing=$(gh issue list --state open --search "${vuln_id}" --json number --jq 'length')
+          create_issue_if_new() {
+            local module="$1"
+            local vulns="$2"
+            local title="govulncheck: vulnerabilities in ${module}"
+
+            # Check for existing open issue for the same module
+            existing=$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq 'length')
             if [ "$existing" -gt 0 ]; then
-              echo "Issue for ${vuln_id} already exists, skipping."
+              echo "Issue for ${module} already exists, skipping."
               return
             fi
 
             gh issue create \
               --title "${title}" \
-              --body "\`govulncheck\` detected **${vuln_id}** in \`${module}\`.
+              --body "\`govulncheck\` detected vulnerabilities in \`${module}\` that kumo's code reaches:
 
-          See [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) for full output.
+          ${vulns}
 
-          Reference: https://pkg.go.dev/vuln/${vuln_id}" \
+          Found by this [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})." \
               --label bug
           }
 
-          # Parse vulnerabilities from JSON output
-          for file in /tmp/govulncheck-root.json /tmp/govulncheck-test.json; do
-            if [ ! -f "$file" ]; then
-              continue
-            fi
-            # Extract vulnerable modules (only reachable vulnerabilities)
-            jq -r '.Vulnerabilities[]? | select(.Reachable) | .OSV as $osv | .Modules[] | "\($osv):\(.Module)"' "$file" | sort -u | while IFS=: read -r vuln_id module; do
-              create_issue_if_new "$vuln_id" "$module"
+          # One line per module: its name and its reachable vulnerabilities (only those have a function in the trace)
+          jq -rs '
+            [.[].finding | select(.trace[0].function) | {module: .trace[0].module, osv, fixed_version}]
+            | unique | group_by(.module)[] | sort_by(.osv)
+            | [.[0].module, (map("- https://pkg.go.dev/vuln/\(.osv) (" + (if .fixed_version then "fixed in \(.fixed_version)" else "no fix yet" end) + ")") | join("\n"))]
+            | @tsv' /tmp/govulncheck-root.json /tmp/govulncheck-test.json |
+            while IFS=$'\t' read -r module vulns; do
+              create_issue_if_new "$module" "$(printf '%b' "$vulns")"
             done
-          done
