@@ -516,7 +516,7 @@ type QueryRequest struct {
 
 // QueryResponse is the response for Query.
 type QueryResponse struct {
-	Items            []Item `json:"Items"`
+	Items            []Item `json:"Items,omitzero"`
 	Count            int    `json:"Count"`
 	ScannedCount     int    `json:"ScannedCount"`
 	LastEvaluatedKey Item   `json:"LastEvaluatedKey,omitempty"`
@@ -525,6 +525,7 @@ type QueryResponse struct {
 // ScanRequest is the request for Scan.
 type ScanRequest struct {
 	TableName                 string                    `json:"TableName"`
+	IndexName                 string                    `json:"IndexName,omitempty"`
 	ScanFilter                map[string]KeyCondition   `json:"ScanFilter,omitempty"`
 	ConditionalOperator       string                    `json:"ConditionalOperator,omitempty"`
 	AttributesToGet           []string                  `json:"AttributesToGet,omitempty"`
@@ -542,7 +543,7 @@ type ScanRequest struct {
 
 // ScanResponse is the response for Scan.
 type ScanResponse struct {
-	Items            []Item `json:"Items"`
+	Items            []Item `json:"Items,omitzero"`
 	Count            int    `json:"Count"`
 	ScannedCount     int    `json:"ScannedCount"`
 	LastEvaluatedKey Item   `json:"LastEvaluatedKey,omitempty"`

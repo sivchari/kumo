@@ -377,7 +377,11 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proj = selectAttributes(proj, req.AttributesToGet)
+	proj, ok = s.readProjectionOrWriteError(r.Context(), w, req.TableName,
+		readSelection{req.Select, req.IndexName, req.ProjectionExpression, req.AttributesToGet}, proj)
+	if !ok {
+		return
+	}
 
 	scanForward := true
 	if req.ScanIndexForward != nil {
@@ -409,10 +413,8 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items = proj.projectAll(items)
-
 	writeJSONResponse(w, QueryResponse{
-		Items:            items,
+		Items:            answeredItems(req.Select, proj, items),
 		Count:            len(items),
 		ScannedCount:     scannedCount,
 		LastEvaluatedKey: lastKey,
@@ -439,7 +441,11 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proj = selectAttributes(proj, req.AttributesToGet)
+	proj, ok = s.readProjectionOrWriteError(r.Context(), w, req.TableName,
+		readSelection{req.Select, req.IndexName, req.ProjectionExpression, req.AttributesToGet}, proj)
+	if !ok {
+		return
+	}
 
 	items, lastKey, scannedCount, err := s.storage.Scan(
 		r.Context(),
@@ -465,10 +471,8 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items = proj.projectAll(items)
-
 	writeJSONResponse(w, ScanResponse{
-		Items:            items,
+		Items:            answeredItems(req.Select, proj, items),
 		Count:            len(items),
 		ScannedCount:     scannedCount,
 		LastEvaluatedKey: lastKey,

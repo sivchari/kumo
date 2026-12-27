@@ -87,10 +87,12 @@ func emptyValueKind(av *AttributeValue) string {
 	}
 }
 
-// secondaryIndex is the name and key schema of a global or local index.
+// secondaryIndex is what a global or local index of a table is made of.
 type secondaryIndex struct {
-	name      string
-	keySchema []KeySchemaElement
+	name       string
+	keySchema  []KeySchemaElement
+	projection Projection
+	global     bool
 }
 
 // secondaryIndexes returns the table's global indexes followed by its local ones.
@@ -99,12 +101,12 @@ func secondaryIndexes(table *Table) []secondaryIndex {
 
 	for i := range table.GlobalSecondaryIndexes {
 		gsi := &table.GlobalSecondaryIndexes[i]
-		indexes = append(indexes, secondaryIndex{gsi.IndexName, gsi.KeySchema})
+		indexes = append(indexes, secondaryIndex{gsi.IndexName, gsi.KeySchema, gsi.Projection, true})
 	}
 
 	for i := range table.LocalSecondaryIndexes {
 		lsi := &table.LocalSecondaryIndexes[i]
-		indexes = append(indexes, secondaryIndex{lsi.IndexName, lsi.KeySchema})
+		indexes = append(indexes, secondaryIndex{lsi.IndexName, lsi.KeySchema, lsi.Projection, false})
 	}
 
 	return indexes
