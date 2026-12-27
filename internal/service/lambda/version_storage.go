@@ -144,8 +144,8 @@ func (s *MemoryStorage) PublishVersion(_ context.Context, functionName string, r
 // check refuses to publish a $LATEST other than the one the request expects,
 // or to publish it anywhere but as a numbered version.
 func (req *PublishVersionRequest) check(fn *Function) error {
-	if req.PublishTo != "" {
-		return &FunctionError{Type: ErrInvalidParameterValue, Message: "PublishTo is not supported: " + req.PublishTo}
+	if err := checkPublishTo(req.PublishTo); err != nil {
+		return err
 	}
 
 	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {
@@ -165,6 +165,16 @@ func (req *PublishVersionRequest) check(fn *Function) error {
 	}
 
 	return nil
+}
+
+// checkPublishTo refuses any PublishTo: its one value publishes to
+// $LATEST.PUBLISHED, which kumo does not have.
+func checkPublishTo(publishTo string) error {
+	if publishTo == "" {
+		return nil
+	}
+
+	return &FunctionError{Type: ErrInvalidParameterValue, Message: "PublishTo is not supported: " + publishTo}
 }
 
 // The calls a caller reads the current RevisionId with.

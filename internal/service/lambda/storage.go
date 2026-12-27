@@ -225,6 +225,10 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 		return nil, err
 	}
 
+	if err := checkPublishTo(req.PublishTo); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -450,6 +454,10 @@ func (s *MemoryStorage) UpdateFunctionCode(_ context.Context, name string, req *
 			Type:    ErrResourceNotFound,
 			Message: fmt.Sprintf("Function not found: %s", name),
 		}
+	}
+
+	if err := checkPublishTo(req.PublishTo); err != nil {
+		return nil, err
 	}
 
 	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {

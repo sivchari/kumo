@@ -153,6 +153,7 @@ type CreateFunctionRequest struct {
 	Timeout        int               `json:"Timeout,omitempty"`
 	MemorySize     int               `json:"MemorySize,omitempty"`
 	Publish        bool              `json:"Publish,omitempty"`
+	PublishTo      string            `json:"PublishTo,omitempty"` // refused, as by PublishVersion
 	PackageType    string            `json:"PackageType,omitempty"`
 	Architectures  []string          `json:"Architectures,omitempty"`
 	Environment    *Environment      `json:"Environment,omitempty"`
@@ -261,6 +262,7 @@ type UpdateFunctionCodeRequest struct {
 	S3ObjectVersion string   `json:"S3ObjectVersion,omitempty"`
 	ImageURI        string   `json:"ImageURI,omitempty"`
 	Publish         bool     `json:"Publish,omitempty"`
+	PublishTo       string   `json:"PublishTo,omitempty"` // refused, as by PublishVersion
 	Architectures   []string `json:"Architectures,omitempty"`
 	RevisionID      string   `json:"RevisionId,omitempty"`
 }
