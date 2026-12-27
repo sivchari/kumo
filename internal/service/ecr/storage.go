@@ -25,6 +25,7 @@ const (
 	errRepositoryNotEmpty      = "RepositoryNotEmptyException"
 	errImageAlreadyExists      = "ImageAlreadyExistsException"
 	errImageTagAlreadyExists   = "ImageTagAlreadyExistsException"
+	errImageDigestDoesNotMatch = "ImageDigestDoesNotMatchException"
 	errInvalidParameter        = "InvalidParameterException"
 
 	msgRepositoryNotExist = "Repository does not exist"
