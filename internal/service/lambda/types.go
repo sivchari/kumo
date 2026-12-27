@@ -321,6 +321,14 @@ type CreateEventSourceMappingRequest struct {
 	BatchSize                      int    `json:"BatchSize,omitempty"`
 	MaximumBatchingWindowInSeconds int    `json:"MaximumBatchingWindowInSeconds,omitempty"`
 	Enabled                        *bool  `json:"Enabled,omitempty"`
+
+	// SelfManagedEventSource stands in for EventSourceArn. It is not stored.
+	SelfManagedEventSource *SelfManagedEventSource `json:"SelfManagedEventSource,omitempty"`
+}
+
+// SelfManagedEventSource is a self-managed Apache Kafka cluster.
+type SelfManagedEventSource struct {
+	Endpoints map[string][]string `json:"Endpoints,omitempty"`
 }
 
 // UpdateEventSourceMappingRequest is the request for UpdateEventSourceMapping.

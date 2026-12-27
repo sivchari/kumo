@@ -712,6 +712,14 @@ func (s *Service) CreateEventSourceMapping(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// A self-managed Apache Kafka cluster has no ARN.
+	if req.EventSourceArn == "" && req.SelfManagedEventSource == nil {
+		writeFunctionError(w, ErrInvalidParameterValue,
+			"EventSourceArn or SelfManagedEventSource is required", http.StatusBadRequest)
+
+		return
+	}
+
 	mapping, err := s.storage.CreateEventSourceMapping(r.Context(), &req)
 	if err != nil {
 		handleFunctionError(w, err)
