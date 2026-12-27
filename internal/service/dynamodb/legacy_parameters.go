@@ -152,49 +152,32 @@ func applyLegacyKeyConditions(req *QueryRequest) {
 		req.ExpressionAttributeValues = make(map[string]AttributeValue)
 	}
 
-	req.KeyConditionExpression = convertKeyConditionsToExpression(
-		req.KeyConditions, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	req.KeyConditionExpression = legacyExpression(
+		req.KeyConditions, keywordAnd, "kc", req.ExpressionAttributeNames, req.ExpressionAttributeValues)
 }
 
-// comparisonOperatorFormats maps legacy ComparisonOperator values to
-// format strings for KeyConditionExpression conversion.
-var comparisonOperatorFormats = map[string]string{
-	"EQ":          "%s = %s",
-	"LE":          "%s <= %s",
-	"LT":          "%s < %s",
-	"GE":          "%s >= %s",
-	"GT":          "%s > %s",
-	"BEGINS_WITH": "begins_with(%s, %s)",
-}
+// validateKeyConditions refuses a KeyConditions entry whose values do not fit
+// its operator, or whose operator a key cannot be queried with.
+func validateKeyConditions(conditions map[string]KeyCondition) error {
+	names := slices.Sorted(maps.Keys(conditions))
 
-// convertKeyConditionsToExpression converts legacy KeyConditions (v1 API) to
-// a KeyConditionExpression, adding its placeholders to names and values. An
-// attribute name is never written into the expression, where a reserved word
-// or a character such as "." would be read as syntax.
-// Supported operators: EQ, LE, LT, GE, GT, BEGINS_WITH, BETWEEN.
-func convertKeyConditionsToExpression(
-	conditions map[string]KeyCondition, names map[string]string, values map[string]AttributeValue,
-) string {
-	var parts []string
+	for _, name := range names {
+		condition := conditions[name]
 
-	for attrName := range conditions {
-		cond := conditions[attrName]
-
-		if format, ok := comparisonOperatorFormats[cond.ComparisonOperator]; ok {
-			if len(cond.AttributeValueList) < 1 {
-				continue
-			}
-
-			parts = append(parts, fmt.Sprintf(format,
-				addPlaceholder(names, "#kc", attrName),
-				addPlaceholder(values, ":kcv", cond.AttributeValueList[0])))
-		} else if cond.ComparisonOperator == "BETWEEN" && len(cond.AttributeValueList) >= 2 {
-			parts = append(parts, fmt.Sprintf("%s BETWEEN %s AND %s",
-				addPlaceholder(names, "#kc", attrName),
-				addPlaceholder(values, ":kcv", cond.AttributeValueList[0]),
-				addPlaceholder(values, ":kcv", cond.AttributeValueList[1])))
+		err := validateLegacyCondition("keyConditions."+name, condition.ComparisonOperator, condition.AttributeValueList)
+		if err != nil {
+			return newValidationException(err.Error())
 		}
 	}
 
-	return strings.Join(parts, " AND ")
+	indexable := []string{"EQ", "LE", "LT", "GE", "GT", "BEGINS_WITH", keywordBetween}
+
+	for _, name := range names {
+		if !slices.Contains(indexable, conditions[name].ComparisonOperator) {
+			return newValidationException(
+				invalidParametersPrefix + "Attempted conditional constraint is not an indexable operation")
+		}
+	}
+
+	return nil
 }
