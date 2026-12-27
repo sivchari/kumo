@@ -242,8 +242,11 @@ type MemoryStorage struct {
 	LaunchTemplateClaims map[string]launchTemplateClaim `json:"launchTemplateClaims"`
 	// VpcEndpoints are the VPC endpoints, by ID.
 	VpcEndpoints map[string]*VpcEndpoint `json:"vpcEndpoints"`
-	dataDir      string
-	region       string
+	// DeletedRouteTargets are the IDs of the deleted resources that routes
+	// may still target.
+	DeletedRouteTargets map[string]bool `json:"deletedRouteTargets"`
+	dataDir             string
+	region              string
 }
 
 // NewMemoryStorage creates a new in-memory EC2 storage.
@@ -269,6 +272,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		LaunchTemplates:      make(map[string]*LaunchTemplate),
 		LaunchTemplateClaims: make(map[string]launchTemplateClaim),
 		VpcEndpoints:         make(map[string]*VpcEndpoint),
+		DeletedRouteTargets:  make(map[string]bool),
 	}
 	for _, o := range opts {
 		o(s)
@@ -326,6 +330,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.LaunchTemplates = nonNilMap(m.LaunchTemplates)
 	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
 	m.VpcEndpoints = nonNilMap(m.VpcEndpoints)
+	m.DeletedRouteTargets = nonNilMap(m.DeletedRouteTargets)
 
 	for _, template := range m.LaunchTemplates {
 		if template != nil && template.Versions == nil {
@@ -1298,6 +1303,7 @@ func (m *MemoryStorage) DeleteInternetGateway(_ context.Context, igwID string) e
 	}
 
 	delete(m.InternetGateways, igwID)
+	m.DeletedRouteTargets[igwID] = true
 
 	m.saveLocked()
 
@@ -1441,7 +1447,7 @@ func (m *MemoryStorage) DescribeRouteTables(_ context.Context, rtbIDs []string) 
 	if len(rtbIDs) == 0 {
 		rts := make([]*RouteTable, 0, len(m.RouteTables))
 		for _, rt := range m.RouteTables {
-			rts = append(rts, rt.clone())
+			rts = append(rts, m.describedRouteTableLocked(rt))
 		}
 
 		return rts, nil
@@ -1458,7 +1464,7 @@ func (m *MemoryStorage) DescribeRouteTables(_ context.Context, rtbIDs []string) 
 			}
 		}
 
-		rts = append(rts, rt.clone())
+		rts = append(rts, m.describedRouteTableLocked(rt))
 	}
 
 	return rts, nil

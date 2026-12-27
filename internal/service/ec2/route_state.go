@@ -1,0 +1,41 @@
+package ec2
+
+import "slices"
+
+// routeStateBlackhole is the state of a route whose target cannot be reached.
+const routeStateBlackhole = "blackhole"
+
+// describedRouteTableLocked returns a copy of the route table whose routes
+// have their current state. The caller must hold the lock.
+func (m *MemoryStorage) describedRouteTableLocked(rt *RouteTable) *RouteTable {
+	out := rt.clone()
+
+	for i := range out.Routes {
+		if m.targetUnreachableLocked(out.VpcID, &out.Routes[i].RouteTarget) {
+			out.Routes[i].State = routeStateBlackhole
+		}
+	}
+
+	return out
+}
+
+// targetUnreachableLocked reports whether a route of the VPC can no longer
+// reach its target: a deleted NAT gateway or network interface, a terminated
+// instance, or an internet gateway that is deleted or not attached to the VPC.
+// An ID that kumo never held counts as reachable, because it may be of a
+// resource kumo does not emulate. The caller must hold the lock.
+func (m *MemoryStorage) targetUnreachableLocked(vpcID string, target *RouteTarget) bool {
+	if nat, ok := m.NatGateways[target.NatGatewayID]; ok && nat.State == natGatewayStateDeleted {
+		return true
+	}
+
+	if inst, ok := m.Instances[target.InstanceID]; ok && inst.State.Code == InstanceStateTerminated {
+		return true
+	}
+
+	if igw, ok := m.InternetGateways[target.GatewayID]; ok {
+		return !slices.ContainsFunc(igw.Attachments, func(a InternetGatewayAttachment) bool { return a.VpcID == vpcID })
+	}
+
+	return m.DeletedRouteTargets[target.GatewayID] || m.DeletedRouteTargets[target.NetworkInterfaceID]
+}
