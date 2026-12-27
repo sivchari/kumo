@@ -20,10 +20,11 @@ func (m *MemoryStorage) describedRouteTableLocked(rt *RouteTable) *RouteTable {
 }
 
 // targetUnreachableLocked reports whether a route of the VPC can no longer
-// reach its target: a deleted NAT gateway, network interface or VPC endpoint, a
-// terminated instance, or an internet gateway that is deleted or not attached
-// to the VPC. An ID that kumo never held counts as reachable, because it may be
-// of a resource kumo does not emulate. The caller must hold the lock.
+// reach its target: a deleted NAT gateway, egress-only internet gateway,
+// network interface or VPC endpoint, a terminated instance, or an internet
+// gateway that is deleted or not of the VPC. An ID that kumo never held counts
+// as reachable, because it may be of a resource kumo does not emulate. The
+// caller must hold the lock.
 func (m *MemoryStorage) targetUnreachableLocked(vpcID string, target *RouteTarget) bool {
 	// A request can name a NAT gateway as its gateway too.
 	for _, id := range []string{target.NatGatewayID, target.GatewayID} {
@@ -40,5 +41,10 @@ func (m *MemoryStorage) targetUnreachableLocked(vpcID string, target *RouteTarge
 		return !slices.ContainsFunc(igw.Attachments, func(a InternetGatewayAttachment) bool { return a.VpcID == vpcID })
 	}
 
-	return m.DeletedRouteTargets[target.GatewayID] || m.DeletedRouteTargets[target.NetworkInterfaceID]
+	if gateway, ok := m.EgressOnlyInternetGateways[target.EgressOnlyInternetGatewayID]; ok {
+		return gateway.VpcID != vpcID
+	}
+
+	return m.DeletedRouteTargets[target.GatewayID] || m.DeletedRouteTargets[target.NetworkInterfaceID] ||
+		m.DeletedRouteTargets[target.EgressOnlyInternetGatewayID]
 }

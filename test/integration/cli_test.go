@@ -588,6 +588,32 @@ func TestCLI_EC2_Route(t *testing.T) {
 	g.Assert(t.Name()+"_deleted", n.describeRouteTable(t, table).Routes)
 }
 
+func TestCLI_EC2_EgressOnlyInternetGateway(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.197.0.0/16")
+	g := golden.New(t, golden.WithIgnoreFields("EgressOnlyInternetGatewayId", "VpcId", "ClientToken", "ResultMetadata"))
+
+	created := runCLI(t, "ec2", "create-egress-only-internet-gateway", "--vpc-id", vpcID)
+	g.Assert(t.Name()+"_create", created)
+
+	gateway, _ := decodeCLIJSON(t, created)["EgressOnlyInternetGateway"].(map[string]any)
+
+	id, _ := gateway["EgressOnlyInternetGatewayId"].(string)
+	if id == "" {
+		t.Fatalf("create-egress-only-internet-gateway returned no ID: %s", created)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteEgressOnlyInternetGateway(context.Background(),
+			&ec2.DeleteEgressOnlyInternetGatewayInput{EgressOnlyInternetGatewayId: aws.String(id)})
+	})
+
+	g.Assert(t.Name()+"_describe", runCLI(t, "ec2", "describe-egress-only-internet-gateways",
+		"--egress-only-internet-gateway-ids", id))
+	g.Assert(t.Name()+"_delete", runCLI(t, "ec2", "delete-egress-only-internet-gateway",
+		"--egress-only-internet-gateway-id", id))
+}
+
 func TestCLI_EC2_VpcEndpoint(t *testing.T) {
 	client := newEC2Client(t)
 	vpcID := newTestVpc(t, client, "10.185.0.0/16")

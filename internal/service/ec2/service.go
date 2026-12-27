@@ -124,7 +124,7 @@ func (s *Service) Actions() []string {
 		"DescribeAvailabilityZones",
 		// AMI catalog
 		"DescribeImages",
-	}, resourceActions, networkACLActions, vpcEndpointActions)
+	}, resourceActions, networkACLActions, vpcEndpointActions, egressOnlyGatewayActions)
 }
 
 // ServiceIdentifier returns the SDK service identifier for User-Agent disambiguation.

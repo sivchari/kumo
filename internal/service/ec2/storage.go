@@ -128,6 +128,9 @@ type Storage interface {
 	DetachInternetGateway(ctx context.Context, igwID, vpcID string) error
 	DeleteInternetGateway(ctx context.Context, igwID string) error
 	DescribeInternetGateways(ctx context.Context, igwIDs []string) ([]*InternetGateway, error)
+	CreateEgressOnlyInternetGateway(ctx context.Context, vpcID, clientToken string) (*EgressOnlyInternetGateway, error)
+	DeleteEgressOnlyInternetGateway(ctx context.Context, id string) error
+	DescribeEgressOnlyInternetGateways(ctx context.Context, ids []string) ([]*EgressOnlyInternetGateway, error)
 
 	// Route Table operations
 	CreateRouteTable(ctx context.Context, req *CreateRouteTableRequest) (*RouteTable, error)
@@ -242,6 +245,8 @@ type MemoryStorage struct {
 	LaunchTemplateClaims map[string]launchTemplateClaim `json:"launchTemplateClaims"`
 	// VpcEndpoints are the VPC endpoints, by ID.
 	VpcEndpoints map[string]*VpcEndpoint `json:"vpcEndpoints"`
+	// EgressOnlyInternetGateways are the egress-only internet gateways, by ID.
+	EgressOnlyInternetGateways map[string]*EgressOnlyInternetGateway `json:"egressOnlyInternetGateways"`
 	// DeletedRouteTargets are the IDs of the deleted resources that routes
 	// may still target.
 	DeletedRouteTargets map[string]bool `json:"deletedRouteTargets"`
@@ -273,6 +278,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		LaunchTemplateClaims: make(map[string]launchTemplateClaim),
 		VpcEndpoints:         make(map[string]*VpcEndpoint),
 		DeletedRouteTargets:  make(map[string]bool),
+
+		EgressOnlyInternetGateways: make(map[string]*EgressOnlyInternetGateway),
 	}
 	for _, o := range opts {
 		o(s)
@@ -330,6 +337,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.LaunchTemplates = nonNilMap(m.LaunchTemplates)
 	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
 	m.VpcEndpoints = nonNilMap(m.VpcEndpoints)
+	m.EgressOnlyInternetGateways = nonNilMap(m.EgressOnlyInternetGateways)
 	m.DeletedRouteTargets = nonNilMap(m.DeletedRouteTargets)
 
 	for _, template := range m.LaunchTemplates {
@@ -1059,6 +1067,10 @@ func (m *MemoryStorage) DeleteVpc(_ context.Context, vpcID string) error {
 		}
 	}
 
+	if err := m.checkNoEgressOnlyGatewaysLocked(vpcID); err != nil {
+		return err
+	}
+
 	if err := m.checkNoRouteTablesLocked(vpcID); err != nil {
 		return err
 	}
@@ -1776,6 +1788,10 @@ func (m *MemoryStorage) lookupLaterTagsLocked(id string) ([]Tag, func([]Tag), er
 		return endpoint.Tags, func(t []Tag) { endpoint.Tags = t }, nil
 	}
 
+	if gateway, ok := m.EgressOnlyInternetGateways[id]; ok {
+		return gateway.Tags, func(t []Tag) { gateway.Tags = t }, nil
+	}
+
 	return nil, nil, &Error{
 		Code:    "InvalidID",
 		Message: fmt.Sprintf("The ID '%s' is not valid", id),
@@ -1845,8 +1861,13 @@ func (m *MemoryStorage) tagSourcesLocked() map[string]func() []Tag {
 }
 
 // laterTagSourcesLocked adds volumes, snapshots, launch templates, network
-// ACLs and VPC endpoints to the tag sources. The caller must hold the lock.
+// ACLs, VPC endpoints and egress-only internet gateways to the tag sources. The
+// caller must hold the lock.
 func (m *MemoryStorage) laterTagSourcesLocked(out map[string]func() []Tag) {
+	for id, v := range m.EgressOnlyInternetGateways {
+		out[id] = func() []Tag { return v.Tags }
+	}
+
 	for id, v := range m.VpcEndpoints {
 		out[id] = func() []Tag { return v.Tags }
 	}
@@ -1895,6 +1916,8 @@ var resourceTypePrefixes = map[string]string{
 	launchTemplateIDPrefix:   resourceTypeLaunchTemplate,
 	networkACLIDPrefix:       resourceTypeNetworkACL,
 	vpcEndpointIDPrefix:      resourceTypeVpcEndpoint,
+
+	egressOnlyInternetGatewayIDPrefix: resourceTypeEgressOnlyGateway,
 }
 
 // resourceTypeForID maps an EC2 resource ID prefix to its resource-type string.
