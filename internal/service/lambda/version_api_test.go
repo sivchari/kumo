@@ -324,6 +324,39 @@ func TestPublishVersion_PublishTo(t *testing.T) {
 	}
 }
 
+// A refused PublishTo creates and changes nothing, with Publish or without.
+func TestHandlers_PublishToChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorageWithFunctions(t, testFunctionName)
+	svc := newVersionedService(t, s)
+	before := getFunction(t, s, testFunctionName)
+
+	const refused = "refused"
+
+	for _, publishTrue := range []bool{false, true} {
+		create := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,"Publish":%t,"PublishTo":"LATEST_PUBLISHED"}`,
+			refused, testRoleARN, publishTrue)
+		expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", create), http.StatusBadRequest)
+
+		update := fmt.Sprintf(`{"ZipFile":"eA==","Publish":%t,"PublishTo":"LATEST_PUBLISHED"}`, publishTrue)
+		expect(t, "update", serve(t, svc.UpdateFunctionCode, http.MethodPut, codePath, update), http.StatusBadRequest)
+	}
+
+	_, err := s.GetFunction(t.Context(), refused)
+	wantErrorType(t, err, ErrResourceNotFound)
+
+	after := getFunction(t, s, testFunctionName)
+	if after.RevisionID != before.RevisionID || after.CodeSha256 != before.CodeSha256 {
+		t.Errorf("a refused update changed the function: %s %s", after.RevisionID, after.CodeSha256)
+	}
+
+	versions, err := s.ListVersionsByFunction(t.Context(), testFunctionName)
+	if err != nil || len(versions) != 1 {
+		t.Errorf("versions = %d, %v; want only $LATEST", len(versions), err)
+	}
+}
+
 // An alias invokes its main version and the one its routing weights.
 func TestListAliases_ByVersion(t *testing.T) {
 	t.Parallel()
