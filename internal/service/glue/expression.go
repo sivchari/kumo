@@ -26,6 +26,9 @@ func WithExpression(expression string) GetTablesOption {
 // wildcards such as "sales*", which AWS SDK for pandas builds for a name prefix:
 // https://github.com/aws/aws-sdk-pandas/blob/main/awswrangler/catalog/_get.py
 // Both are accepted. Case is ignored, as AWS stores names in lower case.
+//
+// The reference names no syntax. A pattern that package regexp cannot compile,
+// such as one with a lookahead, is refused rather than ignored.
 func nameMatcher(expression string) (func(string) bool, error) {
 	if expression == "" {
 		return func(string) bool { return true }, nil

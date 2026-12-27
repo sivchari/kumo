@@ -3,93 +3,116 @@ package glue
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // arnParts is the number of colon-separated parts of an ARN, the last one naming
 // the resource.
 const arnParts = 6
 
-// tagKey returns what the tags of a resource are stored under: what its ARN
-// names, such as "database/sales" or "job/etl". kumo keeps one set of resources
-// for every region and account, so those parts are left out. A string that is no
-// ARN is its own key.
-func tagKey(resourceArn string) string {
+// splitARN returns the account and the resource of an ARN. A string that is no
+// ARN is a resource of no account.
+func splitARN(resourceArn string) (account, resource string) {
 	parts := strings.SplitN(resourceArn, ":", arnParts)
-	if len(parts) < arnParts {
-		return resourceArn
+	if len(parts) < arnParts || parts[0] != "arn" {
+		return "", resourceArn
 	}
 
-	return parts[arnParts-1]
+	return parts[4], parts[5]
 }
 
-// checkResourceLocked fails when resourceArn, or the tag key of one, names a
-// database, table or job that does not exist. kumo has no other Glue resource to
-// check. The caller must hold the lock.
-func (s *MemoryStorage) checkResourceLocked(resourceArn string) error {
-	kind, name, _ := strings.Cut(tagKey(resourceArn), "/")
+// tagKeyLocked returns what the tags of the resource that resourceArn names are
+// stored under: its kind and its key among the resources of that kind, such as
+// "database/default/sales" or "job/etl". The region is left out, as kumo keeps
+// one set of resources for all of them. The caller must hold the lock.
+func (s *MemoryStorage) tagKeyLocked(resourceArn string) string {
+	account, resource := splitARN(resourceArn)
+	kind, name, _ := strings.Cut(resource, "/")
+
+	switch kind {
+	case "database":
+		return "database/" + databaseKey(s.arnCatalogLocked(account, name), name)
+	case "table":
+		database, table, _ := strings.Cut(name, "/")
+
+		return "table/" + tableKey(s.arnCatalogLocked(account, database), database, table)
+	default:
+		return resource
+	}
+}
+
+// arnCatalogLocked returns the catalog that an ARN of account means for the
+// database: the one of that name, except that kumo's own account stands for the
+// default catalog unless the database was created with the account as its
+// CatalogId. The caller must hold the lock.
+func (s *MemoryStorage) arnCatalogLocked(account, database string) string {
+	if _, explicit := s.Databases[databaseKey(account, database)]; account == service.AccountID() && !explicit {
+		return ""
+	}
+
+	return account
+}
+
+// existsLocked reports whether the database, table or job of a tag key exists.
+// kumo has no other Glue resource to check. The caller must hold the lock.
+func (s *MemoryStorage) existsLocked(key string) bool {
+	kind, name, _ := strings.Cut(key, "/")
 	exists := true
 
 	switch kind {
 	case "database":
-		exists = s.hasDatabaseLocked(name)
+		_, exists = s.Databases[name]
 	case "table":
-		exists = s.hasTableLocked(name)
+		_, exists = s.Tables[name]
 	case "job":
 		_, exists = s.Jobs[name]
 	}
 
-	if !exists {
-		return &Error{Code: errEntityNotFound, Message: fmt.Sprintf("%s %s not found", kind, name)}
-	}
-
-	return nil
+	return exists
 }
 
-// hasDatabaseLocked reports whether any catalog has a database of that name.
-func (s *MemoryStorage) hasDatabaseLocked(name string) bool {
-	for _, db := range s.Databases {
-		if db != nil && db.Name == name {
-			return true
-		}
+// resourceKeyLocked returns the tag key of the resource that resourceArn names,
+// and fails when that resource does not exist. The caller must hold the lock.
+func (s *MemoryStorage) resourceKeyLocked(resourceArn string) (string, error) {
+	key := s.tagKeyLocked(resourceArn)
+	if s.existsLocked(key) {
+		return key, nil
 	}
 
-	return false
-}
+	_, resource := splitARN(resourceArn)
+	kind, name, _ := strings.Cut(resource, "/")
 
-// hasTableLocked reports whether any catalog has the table that path names as
-// database/table.
-func (s *MemoryStorage) hasTableLocked(path string) bool {
-	database, name, _ := strings.Cut(path, "/")
-
-	for _, table := range s.Tables {
-		if table != nil && table.DatabaseName == database && table.Name == name {
-			return true
-		}
-	}
-
-	return false
+	return "", &Error{Code: errEntityNotFound, Message: fmt.Sprintf("%s %s not found", kind, name)}
 }
 
 // dropOrphanedTagsLocked removes the tags of resources that do not exist, so a
 // later resource of the same name starts without them. The caller must hold the
 // lock.
 func (s *MemoryStorage) dropOrphanedTagsLocked() {
-	maps.DeleteFunc(s.Tags, func(key string, _ map[string]string) bool { return s.checkResourceLocked(key) != nil })
+	maps.DeleteFunc(s.Tags, func(key string, _ map[string]string) bool { return !s.existsLocked(key) })
 }
 
-// rekeyTagsLocked moves the tags that a snapshot written before holds under the
-// whole ARN to the keys they are looked up by. The caller must hold the lock.
+// rekeyTagsLocked moves the tags that a snapshot written before holds under an
+// ARN to the key they are looked up by. Several ARNs can name one resource; they
+// are merged in the order of the ARNs, so that the result does not depend on the
+// map. The caller must hold the lock.
 func (s *MemoryStorage) rekeyTagsLocked() {
 	tags := make(map[string]map[string]string, len(s.Tags))
 
-	for stored, values := range s.Tags {
-		key := tagKey(stored)
+	for _, stored := range slices.Sorted(maps.Keys(s.Tags)) {
+		key := stored
+		if strings.HasPrefix(stored, "arn:") {
+			key = s.tagKeyLocked(stored)
+		}
+
 		if tags[key] == nil {
 			tags[key] = map[string]string{}
 		}
 
-		maps.Copy(tags[key], values)
+		maps.Copy(tags[key], s.Tags[stored])
 	}
 
 	s.Tags = tags

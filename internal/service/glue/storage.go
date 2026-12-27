@@ -272,7 +272,7 @@ func (s *MemoryStorage) CreateDatabase(_ context.Context, catalogID string, inpu
 	s.Databases[key] = db
 
 	if len(input.Tags) > 0 {
-		s.Tags[tagKey("database/"+input.Name)] = maps.Clone(input.Tags)
+		s.Tags["database/"+key] = maps.Clone(input.Tags)
 	}
 
 	s.saveLocked()
@@ -593,11 +593,12 @@ func (s *MemoryStorage) GetTags(_ context.Context, resourceArn string) (map[stri
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if err := s.checkResourceLocked(resourceArn); err != nil {
+	resource, err := s.resourceKeyLocked(resourceArn)
+	if err != nil {
 		return nil, err
 	}
 
-	tags, exists := s.Tags[tagKey(resourceArn)]
+	tags, exists := s.Tags[resource]
 	if !exists {
 		return map[string]string{}, nil
 	}
@@ -616,11 +617,11 @@ func (s *MemoryStorage) TagResource(_ context.Context, resourceArn string, tagsT
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.checkResourceLocked(resourceArn); err != nil {
+	key, err := s.resourceKeyLocked(resourceArn)
+	if err != nil {
 		return err
 	}
 
-	key := tagKey(resourceArn)
 	if s.Tags[key] == nil {
 		s.Tags[key] = make(map[string]string)
 	}
@@ -639,11 +640,12 @@ func (s *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tag
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.checkResourceLocked(resourceArn); err != nil {
+	resource, err := s.resourceKeyLocked(resourceArn)
+	if err != nil {
 		return err
 	}
 
-	tags, exists := s.Tags[tagKey(resourceArn)]
+	tags, exists := s.Tags[resource]
 	if !exists {
 		return nil
 	}
