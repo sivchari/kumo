@@ -18,6 +18,25 @@ func loadState(t *testing.T, state string) *MemoryStorage {
 	return store
 }
 
+// A NAT gateway or an egress-only internet gateway named as the gateway is
+// reported under its own attribute, as EC2 does.
+func TestRouteTargetParameters_GatewayOfAnotherKind(t *testing.T) {
+	t.Parallel()
+
+	for gateway, want := range map[string]RouteTarget{
+		"nat-0a":  {NatGatewayID: "nat-0a"},
+		"eigw-0a": {EgressOnlyInternetGatewayID: "eigw-0a"},
+		"igw-0a":  {GatewayID: "igw-0a"},
+		"vgw-0a":  {GatewayID: "vgw-0a"},
+		"local":   {GatewayID: "local"},
+	} {
+		params := RouteTargetParameters{RouteTarget: RouteTarget{GatewayID: gateway}}
+		if got := params.target(); got != want {
+			t.Errorf("target of gateway %s = %+v, want %+v", gateway, got, want)
+		}
+	}
+}
+
 // mainRouteTables returns the main route tables of the VPC.
 func mainRouteTables(store *MemoryStorage, vpcID string) []*RouteTable {
 	var out []*RouteTable

@@ -19,6 +19,9 @@ const (
 
 	errCodeInvalidRouteNotFound     = "InvalidRoute.NotFound"
 	errCodeInvalidGatewayIDNotFound = "InvalidGatewayID.NotFound"
+
+	egressOnlyInternetGatewayIDPrefix = "eigw-"
+	natGatewayIDPrefix                = "nat-"
 )
 
 // DeleteRouteTable deletes a route table that nothing is associated with.
@@ -314,10 +317,17 @@ func localRoute(cidrBlock string) Route {
 }
 
 // target returns the route target the parameters name. A VPC endpoint is the
-// gateway of its route.
+// gateway of its route. EC2 also takes some other IDs as the gateway and
+// reports them under their own attribute.
 func (p *RouteTargetParameters) target() RouteTarget {
 	target := p.RouteTarget
-	if target.GatewayID == "" {
+
+	switch {
+	case strings.HasPrefix(target.GatewayID, natGatewayIDPrefix):
+		target.NatGatewayID, target.GatewayID = target.GatewayID, ""
+	case strings.HasPrefix(target.GatewayID, egressOnlyInternetGatewayIDPrefix):
+		target.EgressOnlyInternetGatewayID, target.GatewayID = target.GatewayID, ""
+	case target.GatewayID == "":
 		target.GatewayID = p.VpcEndpointID
 	}
 

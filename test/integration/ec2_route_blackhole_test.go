@@ -36,6 +36,8 @@ func TestEC2_Route_Blackhole(t *testing.T) {
 		{DestinationCidrBlock: aws.String("10.3.0.0/24"), InstanceId: aws.String(instanceID)},
 		{DestinationCidrBlock: aws.String("10.4.0.0/24"), NetworkInterfaceId: eniID},
 		{DestinationCidrBlock: aws.String("10.5.0.0/24"), TransitGatewayId: aws.String("tgw-0123456789abcdef0")},
+		// EC2 reports a NAT gateway named as the gateway as a NAT gateway.
+		{DestinationCidrBlock: aws.String("10.6.0.0/24"), GatewayId: aws.String(nat)},
 	} {
 		input.RouteTableId = aws.String(table)
 		if _, err := n.client.CreateRoute(ctx, &input); err != nil {
