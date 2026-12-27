@@ -131,6 +131,12 @@ func applyAddActions(item Item, actions []*updateAction, exprValues map[string]A
 
 		existing, exists := getPath(item, action.path)
 
+		// ADD never changes the type of an attribute.
+		if exists && (val.N != nil || isSet(&val)) &&
+			attributeTypeDescriptor(&existing) != attributeTypeDescriptor(&val) {
+			return newValidationException(msgIncorrectOperandType)
+		}
+
 		merged, err := addAttributeValue(&existing, exists, &val)
 		if err != nil {
 			return err
@@ -158,18 +164,21 @@ func applyDeleteActions(item Item, actions []*updateAction, exprValues map[strin
 			continue
 		}
 
-		var remaining AttributeValue
-
-		switch {
-		case len(val.SS) > 0 && len(existing.SS) > 0:
-			remaining.SS = subtractStringSet(existing.SS, val.SS)
-		case len(val.NS) > 0 && len(existing.NS) > 0:
-			remaining.NS = subtractStringSet(existing.NS, val.NS)
-		default:
+		if !isSet(&val) {
 			continue
 		}
 
-		if len(remaining.SS) == 0 && len(remaining.NS) == 0 {
+		if attributeTypeDescriptor(&existing) != attributeTypeDescriptor(&val) {
+			return newValidationException(msgIncorrectOperandType)
+		}
+
+		remaining := AttributeValue{
+			SS: subtractStringSet(existing.SS, val.SS),
+			NS: subtractStringSet(existing.NS, val.NS),
+			BS: subtractBinarySet(existing.BS, val.BS),
+		}
+
+		if len(remaining.SS)+len(remaining.NS)+len(remaining.BS) == 0 {
 			removePath(item, action.path)
 
 			continue

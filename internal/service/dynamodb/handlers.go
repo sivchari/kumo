@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -303,8 +302,8 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.UpdateExpression == "" && len(req.AttributeUpdates) > 0 {
-		convertAttributeUpdates(&req)
+	if !acceptLegacyParameters(w, applyLegacyAttributeUpdates(&req)) {
+		return
 	}
 
 	cond := newConditionInput(
@@ -1094,51 +1093,6 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	handler(w, r)
 }
 
-// convertAttributeUpdates converts legacy AttributeUpdates to UpdateExpression.
-func convertAttributeUpdates(req *UpdateItemRequest) {
-	if req.ExpressionAttributeNames == nil {
-		req.ExpressionAttributeNames = make(map[string]string)
-	}
-
-	if req.ExpressionAttributeValues == nil {
-		req.ExpressionAttributeValues = make(map[string]AttributeValue)
-	}
-
-	var setParts, removeParts, addParts []string
-
-	for attr := range req.AttributeUpdates {
-		update := req.AttributeUpdates[attr]
-		nameKey := addPlaceholder(req.ExpressionAttributeNames, "#au", attr)
-
-		switch strings.ToUpper(update.Action) {
-		case "PUT", "":
-			valueKey := addPlaceholder(req.ExpressionAttributeValues, ":au", update.Value)
-			setParts = append(setParts, nameKey+" = "+valueKey)
-		case updateActionDel:
-			removeParts = append(removeParts, nameKey)
-		case updateActionAdd:
-			valueKey := addPlaceholder(req.ExpressionAttributeValues, ":au", update.Value)
-			addParts = append(addParts, nameKey+" "+valueKey)
-		}
-	}
-
-	var parts []string
-
-	if len(setParts) > 0 {
-		parts = append(parts, updateActionSet+" "+strings.Join(setParts, ", "))
-	}
-
-	if len(removeParts) > 0 {
-		parts = append(parts, updateActionRem+" "+strings.Join(removeParts, ", "))
-	}
-
-	if len(addParts) > 0 {
-		parts = append(parts, updateActionAdd+" "+strings.Join(addParts, ", "))
-	}
-
-	req.UpdateExpression = strings.Join(parts, " ")
-}
-
 // UpdateTable applies the requested changes (currently: TableClass) and
 // returns the updated table description.
 //
@@ -1250,79 +1204,4 @@ func (s *Service) DescribeContinuousBackups(w http.ResponseWriter, r *http.Reque
 	writeJSONResponse(w, DescribeContinuousBackupsResponse{
 		ContinuousBackupsDescription: *desc,
 	})
-}
-
-// addPlaceholder stores value under the first of prefix0, prefix1, ... that
-// placeholders does not hold, and returns that placeholder.
-func addPlaceholder[V any](placeholders map[string]V, prefix string, value V) string {
-	for i := 0; ; i++ {
-		name := prefix + strconv.Itoa(i)
-		if _, used := placeholders[name]; !used {
-			placeholders[name] = value
-
-			return name
-		}
-	}
-}
-
-// applyLegacyKeyConditions converts legacy KeyConditions to
-// KeyConditionExpression and its placeholders when needed.
-func applyLegacyKeyConditions(req *QueryRequest) {
-	if req.KeyConditionExpression != "" || len(req.KeyConditions) == 0 {
-		return
-	}
-
-	if req.ExpressionAttributeNames == nil {
-		req.ExpressionAttributeNames = make(map[string]string)
-	}
-
-	if req.ExpressionAttributeValues == nil {
-		req.ExpressionAttributeValues = make(map[string]AttributeValue)
-	}
-
-	req.KeyConditionExpression = convertKeyConditionsToExpression(
-		req.KeyConditions, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
-}
-
-// comparisonOperatorFormats maps legacy ComparisonOperator values to
-// format strings for KeyConditionExpression conversion.
-var comparisonOperatorFormats = map[string]string{
-	"EQ":          "%s = %s",
-	"LE":          "%s <= %s",
-	"LT":          "%s < %s",
-	"GE":          "%s >= %s",
-	"GT":          "%s > %s",
-	"BEGINS_WITH": "begins_with(%s, %s)",
-}
-
-// convertKeyConditionsToExpression converts legacy KeyConditions (v1 API) to
-// a KeyConditionExpression, adding its placeholders to names and values. An
-// attribute name is never written into the expression, where a reserved word
-// or a character such as "." would be read as syntax.
-// Supported operators: EQ, LE, LT, GE, GT, BEGINS_WITH, BETWEEN.
-func convertKeyConditionsToExpression(
-	conditions map[string]KeyCondition, names map[string]string, values map[string]AttributeValue,
-) string {
-	var parts []string
-
-	for attrName := range conditions {
-		cond := conditions[attrName]
-
-		if format, ok := comparisonOperatorFormats[cond.ComparisonOperator]; ok {
-			if len(cond.AttributeValueList) < 1 {
-				continue
-			}
-
-			parts = append(parts, fmt.Sprintf(format,
-				addPlaceholder(names, "#kc", attrName),
-				addPlaceholder(values, ":kcv", cond.AttributeValueList[0])))
-		} else if cond.ComparisonOperator == "BETWEEN" && len(cond.AttributeValueList) >= 2 {
-			parts = append(parts, fmt.Sprintf("%s BETWEEN %s AND %s",
-				addPlaceholder(names, "#kc", attrName),
-				addPlaceholder(values, ":kcv", cond.AttributeValueList[0]),
-				addPlaceholder(values, ":kcv", cond.AttributeValueList[1])))
-		}
-	}
-
-	return strings.Join(parts, " AND ")
 }
