@@ -5,6 +5,7 @@
   "deleted": "ResourceNotFoundException",
   "ofVersion2": [
     [
+      "live",
       "next"
     ]
   ],

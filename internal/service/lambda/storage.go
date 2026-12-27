@@ -221,6 +221,10 @@ func (s *MemoryStorage) Close() error {
 
 // CreateFunction creates a new Lambda function.
 func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionRequest) (*Function, error) {
+	if err := checkDescription(req.Description); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -508,6 +512,10 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 	}
 
 	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {
+		return nil, err
+	}
+
+	if err := checkDescription(req.Description); err != nil {
 		return nil, err
 	}
 
