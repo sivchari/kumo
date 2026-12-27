@@ -47,8 +47,11 @@ type Image struct {
 	ImageID       *ImageIdentifier `json:",omitempty"`
 	Tags          []string         `json:",omitempty"`
 	ImageManifest string
-	ImageDigest   string
-	PushedAt      time.Time
+	// ManifestMediaType is the media type given with the manifest, which counts
+	// when the manifest names none.
+	ManifestMediaType string `json:",omitempty"`
+	ImageDigest       string
+	PushedAt          time.Time
 }
 
 // ImageIdentifier identifies an image.
@@ -57,16 +60,41 @@ type ImageIdentifier struct {
 	ImageTag    string `json:"imageTag,omitempty"`
 }
 
-// ImageDetail represents detailed information about an image.
+// ImageDetail represents detailed information about an image. It has no scan
+// or pull fields, as kumo neither scans images nor records pulls.
 type ImageDetail struct {
-	RegistryID        string   `json:"registryId,omitempty"`
-	RepositoryName    string   `json:"repositoryName,omitempty"`
-	ImageDigest       string   `json:"imageDigest,omitempty"`
-	ImageTags         []string `json:"imageTags,omitempty"`
-	ImageSizeInBytes  int64    `json:"imageSizeInBytes,omitempty"`
-	ImagePushedAt     float64  `json:"imagePushedAt,omitempty"`
-	ImageManifest     string   `json:"imageManifest,omitempty"`
-	ArtifactMediaType string   `json:"artifactMediaType,omitempty"`
+	RegistryID             string   `json:"registryId,omitempty"`
+	RepositoryName         string   `json:"repositoryName,omitempty"`
+	ImageDigest            string   `json:"imageDigest,omitempty"`
+	ImageTags              []string `json:"imageTags,omitempty"`
+	ImageSizeInBytes       int64    `json:"imageSizeInBytes,omitempty"`
+	ImagePushedAt          float64  `json:"imagePushedAt,omitempty"`
+	ImageManifestMediaType string   `json:"imageManifestMediaType,omitempty"`
+	ArtifactMediaType      string   `json:"artifactMediaType,omitempty"`
+	ImageStatus            string   `json:"imageStatus,omitempty"`
+	SubjectManifestDigest  string   `json:"subjectManifestDigest,omitempty"`
+}
+
+// DescribeImagesRequest is the request for DescribeImages.
+type DescribeImagesRequest struct {
+	RepositoryName string                `json:"repositoryName"`
+	RegistryID     string                `json:"registryId,omitempty"`
+	ImageIDs       []ImageIdentifier     `json:"imageIds,omitempty"`
+	Filter         *DescribeImagesFilter `json:"filter,omitempty"`
+	NextToken      string                `json:"nextToken,omitempty"`
+	MaxResults     *int32                `json:"maxResults,omitempty"`
+}
+
+// DescribeImagesFilter is the filter for DescribeImages.
+type DescribeImagesFilter struct {
+	TagStatus   string `json:"tagStatus,omitempty"`
+	ImageStatus string `json:"imageStatus,omitempty"`
+}
+
+// DescribeImagesResponse is the response for DescribeImages.
+type DescribeImagesResponse struct {
+	ImageDetails []ImageDetail `json:"imageDetails"`
+	NextToken    string        `json:"nextToken,omitempty"`
 }
 
 // PutLifecyclePolicyRequest is the request for PutLifecyclePolicy.
@@ -200,7 +228,8 @@ type ListImagesRequest struct {
 
 // ListImagesFilter is the filter for ListImages.
 type ListImagesFilter struct {
-	TagStatus string `json:"tagStatus,omitempty"`
+	TagStatus   string `json:"tagStatus,omitempty"`
+	ImageStatus string `json:"imageStatus,omitempty"`
 }
 
 // ListImagesResponse is the response for ListImages.
@@ -211,11 +240,12 @@ type ListImagesResponse struct {
 
 // PutImageRequest is the request for PutImage.
 type PutImageRequest struct {
-	RepositoryName string `json:"repositoryName"`
-	ImageManifest  string `json:"imageManifest"`
-	ImageTag       string `json:"imageTag,omitempty"`
-	RegistryID     string `json:"registryId,omitempty"`
-	ImageDigest    string `json:"imageDigest,omitempty"`
+	RepositoryName         string `json:"repositoryName"`
+	ImageManifest          string `json:"imageManifest"`
+	ImageManifestMediaType string `json:"imageManifestMediaType,omitempty"`
+	ImageTag               string `json:"imageTag,omitempty"`
+	RegistryID             string `json:"registryId,omitempty"`
+	ImageDigest            string `json:"imageDigest,omitempty"`
 }
 
 // PutImageResponse is the response for PutImage.

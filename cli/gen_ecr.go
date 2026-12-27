@@ -26,6 +26,7 @@ func newECRCmd() *cobra.Command {
 		newECRCreateRepositoryCmd(),
 		newECRDeleteLifecyclePolicyCmd(),
 		newECRDeleteRepositoryCmd(),
+		newECRDescribeImagesCmd(),
 		newECRDescribeRepositoriesCmd(),
 		newECRGetAuthorizationTokenCmd(),
 		newECRGetLifecyclePolicyCmd(),
@@ -362,6 +363,91 @@ func newECRDeleteRepositoryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newECRDescribeImagesCmd() *cobra.Command {
+	var repositoryName string
+	var filter string
+	var imageIds []string
+	var maxResults int32
+	var nextToken string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "describe-images",
+		Short: "DescribeImages",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.DescribeImagesInput{}
+
+			if repositoryName != "" {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			if filter != "" {
+				var val types.DescribeImagesFilter
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), filter); err != nil {
+					return fmt.Errorf("describe-images: parse --filter: %w", err)
+				}
+				input.Filter = &val
+			}
+
+			for _, raw := range imageIds {
+				var val types.ImageIdentifier
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("describe-images: parse --image-ids: %w", err)
+				}
+				input.ImageIds = append(input.ImageIds, val)
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if registryId != "" {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.DescribeImages(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-images failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringVar(&filter, "filter", "", "Filter (key=value,key2=value2)")
+
+	cmd.Flags().StringArrayVar(&imageIds, "image-ids", nil, "Image ids (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 

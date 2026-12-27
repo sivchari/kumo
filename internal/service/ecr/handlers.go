@@ -24,6 +24,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"DescribeRepositories":  s.DescribeRepositories,
 		"PutImageTagMutability": s.PutImageTagMutability,
 		"ListImages":            s.ListImages,
+		"DescribeImages":        s.DescribeImages,
 		"PutImage":              s.PutImage,
 		"BatchGetImage":         s.BatchGetImage,
 		"BatchDeleteImage":      s.BatchDeleteImage,
@@ -231,7 +232,8 @@ func (s *Service) PutImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	img, err := s.storage.PutImage(r.Context(), req.RepositoryName, req.ImageManifest, req.ImageTag)
+	img, err := s.storage.PutImage(r.Context(), req.RepositoryName, req.ImageManifest, req.ImageTag,
+		req.ImageManifestMediaType)
 	if err != nil {
 		handleError(w, err)
 
