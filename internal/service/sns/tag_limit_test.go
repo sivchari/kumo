@@ -7,6 +7,14 @@ import (
 	"testing"
 )
 
+const (
+	oldValue = "old"
+	newValue = "new"
+	// firstTagKey is the first key of numberedTags and extraTagKey none of them.
+	firstTagKey = "key-00"
+	extraTagKey = "extra"
+)
+
 // numberedTags returns n tags of distinct keys, each with value.
 func numberedTags(n int, value string) []Tag {
 	tags := make([]Tag, 0, n)
@@ -35,13 +43,13 @@ func TestTagResource_Limit(t *testing.T) {
 		added   []Tag
 		refused bool
 	}{
-		{name: "50 at once", added: numberedTags(50, "new")},
-		{name: "51 at once", added: numberedTags(51, "new"), refused: true},
-		{name: "overwrites of 50", before: numberedTags(50, "old"), added: numberedTags(50, "new")},
-		{name: "one more than 50", before: numberedTags(50, "old"), added: []Tag{{Key: "extra"}}, refused: true},
+		{name: "50 at once", added: numberedTags(50, newValue)},
+		{name: "51 at once", added: numberedTags(51, newValue), refused: true},
+		{name: "overwrites of 50", before: numberedTags(50, oldValue), added: numberedTags(50, newValue)},
+		{name: "one more than 50", before: numberedTags(50, oldValue), added: []Tag{{Key: extraTagKey}}, refused: true},
 		{
-			name: "overwrite along with one more", before: numberedTags(50, "old"),
-			added: []Tag{{Key: "key-00", Value: "new"}, {Key: "extra"}}, refused: true,
+			name: "overwrite along with one more", before: numberedTags(50, oldValue),
+			added: []Tag{{Key: firstTagKey, Value: newValue}, {Key: extraTagKey}}, refused: true,
 		},
 	}
 
@@ -78,6 +86,38 @@ func TestTagResource_Limit(t *testing.T) {
 				t.Errorf("tags = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// A data directory written before the limit can hold a topic with more tags.
+func TestTagResource_AlreadyOverLimit(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage("http://localhost:4566")
+
+	topic, err := store.CreateTopic(t.Context(), "older", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store.Tags[topic.ARN] = numberedTags(51, oldValue)
+
+	if err := store.TagResource(t.Context(), topic.ARN, []Tag{{Key: firstTagKey, Value: newValue}}); err != nil {
+		t.Fatalf("overwrite of one of 51 tags: %v", err)
+	}
+
+	assertTagLimitExceeded(t, store.TagResource(t.Context(), topic.ARN, []Tag{{Key: extraTagKey}}))
+
+	want := numberedTags(51, oldValue)
+	want[0].Value = newValue
+
+	got, err := store.ListTagsForResource(t.Context(), topic.ARN)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("tags = %v, want %v", got, want)
 	}
 }
 
