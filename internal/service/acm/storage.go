@@ -472,7 +472,7 @@ func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, m
 		certs[certificateKey(cert)] = cert.clone()
 	}
 
-	return certificatePage(certs, maxItems, nextToken)
+	return certificatePage(certs, statuses, maxItems, nextToken)
 }
 
 // DeleteCertificate deletes a certificate.
@@ -597,7 +597,7 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 		KeyAlgorithm:       keyAlgorithmRSA2048,
 		Serial:             hex.EncodeToString(serialBytes),
 		Subject:            fmt.Sprintf("CN=%s", domainName),
-		CreatedAt:          now,
+		CreatedAt:          s.createdAtLocked(arn, now),
 		ImportedAt:         &now,
 		IssuedAt:           &now,
 		CertificateBody:    string(req.Certificate),
@@ -613,6 +613,16 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 	s.saveLocked()
 
 	return cert.clone(), nil
+}
+
+// createdAtLocked returns when the certificate of arn was created, which a
+// re-import keeps, or now for a new one. The caller must hold the lock.
+func (s *MemoryStorage) createdAtLocked(arn string, now time.Time) time.Time {
+	if cert, exists := s.Certificates[arn]; exists {
+		return cert.CreatedAt
+	}
+
+	return now
 }
 
 // ListTagsForCertificate returns the tags applied to a certificate.
