@@ -35,6 +35,25 @@ func TestSecurityGroupName_StoredCaseVariants(t *testing.T) {
 	}
 }
 
+// A lookup ignores case, and picks one group among stored case variants.
+func TestSecurityGroupName_LookupAmongStoredCaseVariants(t *testing.T) {
+	t.Parallel()
+
+	store := loadState(t, `{
+		"securityGroups": {
+			"sg-b": {"GroupID": "sg-b", "GroupName": "cache"},
+			"sg-a": {"GroupID": "sg-a", "GroupName": "Cache"}
+		}
+	}`)
+
+	for name, want := range map[string]string{"cache": "sg-b", "Cache": "sg-a", "CACHE": "sg-a"} {
+		got, err := store.DescribeSecurityGroups(t.Context(), nil, []string{name})
+		if err != nil || len(got) != 1 || got[0].GroupID != want {
+			t.Errorf("DescribeSecurityGroups(%q) = %v, %v; want %s", name, got, err, want)
+		}
+	}
+}
+
 // TestSecurityGroupName_DefaultVPCScope checks that a group created without a
 // VPC ID and a group that names the default VPC by ID share one name scope,
 // which a group of another VPC does not.

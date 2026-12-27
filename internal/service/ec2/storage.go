@@ -573,8 +573,7 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 
 	scope := m.vpcScopeLocked(req.VpcID)
 
-	// AWS compares the names within a VPC without case. Lookups by name stay
-	// exact: a stored state may hold names that differ only in case.
+	// AWS compares the names within a VPC without case.
 	for _, sg := range m.SecurityGroups {
 		if strings.EqualFold(sg.GroupName, req.GroupName) && m.vpcScopeLocked(sg.VpcID) == scope {
 			return nil, securityGroupDuplicate(req.GroupName, req.VpcID)
@@ -884,13 +883,31 @@ func (m *MemoryStorage) findSecurityGroup(groupID, groupName string) *SecurityGr
 		return m.SecurityGroups[groupID]
 	}
 
+	return m.securityGroupByNameLocked(groupName, m.inDefaultVPCLocked)
+}
+
+// securityGroupByNameLocked returns the group of the name among those that
+// inScope accepts, ignoring case as AWS does. A stored state may hold names
+// that differ only in case, so an exact match comes first and the lowest ID
+// breaks the other ties. The caller must hold the lock.
+func (m *MemoryStorage) securityGroupByNameLocked(name string, inScope func(*SecurityGroup) bool) *SecurityGroup {
+	var found *SecurityGroup
+
 	for _, sg := range m.SecurityGroups {
-		if sg.GroupName == groupName && m.inDefaultVPCLocked(sg) {
+		if !strings.EqualFold(sg.GroupName, name) || !inScope(sg) {
+			continue
+		}
+
+		if sg.GroupName == name {
 			return sg
+		}
+
+		if found == nil || sg.GroupID < found.GroupID {
+			found = sg
 		}
 	}
 
-	return nil
+	return found
 }
 
 // vpcScopeLocked returns the key that group names are unique within for a group
