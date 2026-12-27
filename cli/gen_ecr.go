@@ -31,6 +31,7 @@ func newECRCmd() *cobra.Command {
 		newECRGetLifecyclePolicyCmd(),
 		newECRListImagesCmd(),
 		newECRPutImageCmd(),
+		newECRPutImageTagMutabilityCmd(),
 		newECRPutLifecyclePolicyCmd(),
 	)
 
@@ -666,6 +667,73 @@ func newECRPutImageCmd() *cobra.Command {
 	cmd.Flags().StringVar(&imageManifestMediaType, "image-manifest-media-type", "", "Image manifest media type")
 
 	cmd.Flags().StringVar(&imageTag, "image-tag", "", "Image tag")
+
+	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newECRPutImageTagMutabilityCmd() *cobra.Command {
+	var imageTagMutability string
+	var repositoryName string
+	var imageTagMutabilityExclusionFilters []string
+	var registryId string
+
+	cmd := &cobra.Command{
+		Use:   "put-image-tag-mutability",
+		Short: "PutImageTagMutability",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecr.NewFromConfig(cfg, func(o *ecr.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecr.PutImageTagMutabilityInput{}
+
+			if imageTagMutability != "" {
+				input.ImageTagMutability = types.ImageTagMutability(imageTagMutability)
+			}
+
+			if repositoryName != "" {
+				input.RepositoryName = aws.String(repositoryName)
+			}
+
+			for _, raw := range imageTagMutabilityExclusionFilters {
+				var val types.ImageTagMutabilityExclusionFilter
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("put-image-tag-mutability: parse --image-tag-mutability-exclusion-filters: %w", err)
+				}
+				input.ImageTagMutabilityExclusionFilters = append(input.ImageTagMutabilityExclusionFilters, val)
+			}
+
+			if registryId != "" {
+				input.RegistryId = aws.String(registryId)
+			}
+
+			out, err := client.PutImageTagMutability(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-image-tag-mutability failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&imageTagMutability, "image-tag-mutability", "", "Image tag mutability")
+
+	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
+
+	cmd.Flags().StringArrayVar(&imageTagMutabilityExclusionFilters, "image-tag-mutability-exclusion-filters", nil, "Image tag mutability exclusion filters (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
