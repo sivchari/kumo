@@ -136,7 +136,14 @@ func (s *Service) ListCertificates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	certs, nextToken, err := s.storage.ListCertificates(r.Context(), req.CertificateStatuses, req.MaxItems, req.NextToken)
+	maxItems, err := pageSize(req.MaxItems)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
+	certs, nextToken, err := s.storage.ListCertificates(r.Context(), req.CertificateStatuses, maxItems, req.NextToken)
 	if err != nil {
 		handleStorageError(w, err)
 
