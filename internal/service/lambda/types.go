@@ -269,7 +269,7 @@ type UpdateFunctionCodeRequest struct {
 
 // UpdateFunctionConfigurationRequest is the request for UpdateFunctionConfiguration.
 type UpdateFunctionConfigurationRequest struct {
-	Description    string       `json:"Description,omitempty"`
+	Description    *string      `json:"Description,omitempty"` // empty clears it
 	Handler        string       `json:"Handler,omitempty"`
 	MemorySize     *int         `json:"MemorySize,omitempty"`
 	Role           string       `json:"Role,omitempty"`

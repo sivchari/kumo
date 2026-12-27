@@ -591,7 +591,7 @@ func publishAndMove(t *testing.T, s *MemoryStorage, publisher string, rounds int
 	ctx := t.Context()
 
 	for i := range rounds {
-		req := &UpdateFunctionConfigurationRequest{Description: publisher + strconv.Itoa(i)}
+		req := &UpdateFunctionConfigurationRequest{Description: new(publisher + strconv.Itoa(i))}
 		if _, err := s.UpdateFunctionConfiguration(ctx, testFunctionName, req); err != nil {
 			t.Errorf("UpdateFunctionConfiguration: %v", err)
 

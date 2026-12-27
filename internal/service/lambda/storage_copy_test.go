@@ -111,7 +111,7 @@ func updateEverything(t *testing.T, s *MemoryStorage, c creations) {
 	addStatements(t, s, name, laterValue)
 
 	_, configErr := s.UpdateFunctionConfiguration(t.Context(), name,
-		&UpdateFunctionConfigurationRequest{Description: laterValue})
+		&UpdateFunctionConfigurationRequest{Description: new(laterValue)})
 	_, codeErr := s.UpdateFunctionCode(t.Context(), name, &UpdateFunctionCodeRequest{S3Key: laterValue})
 	_, mappingErr := s.UpdateEventSourceMapping(t.Context(), c.mapping.UUID,
 		&UpdateEventSourceMappingRequest{BatchSize: 99, Enabled: &disabled})
@@ -169,7 +169,7 @@ var copiedResults = []struct {
 	}},
 	{"UpdateFunctionConfiguration", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
 		return s.UpdateFunctionConfiguration(ctx, c.fn.FunctionName,
-			&UpdateFunctionConfigurationRequest{Description: seedValue})
+			&UpdateFunctionConfigurationRequest{Description: new(seedValue)})
 	}},
 	{"CreateEventSourceMapping", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
 		return c.mapping, nil
@@ -256,7 +256,7 @@ func TestHandlers_ReadsDoNotRaceWithWrites(t *testing.T) {
 			sid := strings.Repeat("s", i+1) + "x"
 			_ = s.AddPermission(t.Context(), testFunctionName, &PolicyStatement{Sid: sid}, "")
 			_ = s.RemovePermission(t.Context(), testFunctionName, seedValue, "")
-			_, _ = s.UpdateFunctionConfiguration(t.Context(), testFunctionName, &UpdateFunctionConfigurationRequest{Description: sid})
+			_, _ = s.UpdateFunctionConfiguration(t.Context(), testFunctionName, &UpdateFunctionConfigurationRequest{Description: &sid})
 			_, _ = s.UpdateEventSourceMapping(t.Context(), mapping.UUID, &UpdateEventSourceMappingRequest{BatchSize: i + 1})
 		}
 	}()
