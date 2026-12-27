@@ -34,6 +34,28 @@ const (
 		"The AttributeValue for a key attribute cannot contain an empty %s value."
 )
 
+// Messages of the refusal of a value of another type than the one an index key
+// is defined with. PutItem, BatchWriteItem and a transaction name the key;
+// UpdateItem does not.
+const (
+	msgIndexKeyType = "One or more parameter values were invalid: " +
+		"Type mismatch for Index Key %s Expected: %s Actual: %s IndexName: %s"
+	msgUpdatedIndexKeyType = "The update expression attempted to update the secondary index key to unsupported type"
+)
+
+// indexKeyTypeError refuses an update that would leave an index key with a
+// value of another type. It unwraps to the refusal of UpdateItem, and mismatch
+// is what a transaction reports instead.
+type indexKeyTypeError struct {
+	refusal  *TableError
+	mismatch string
+}
+
+func (e *indexKeyTypeError) Error() string { return e.refusal.Error() }
+
+// Unwrap returns the refusal of UpdateItem.
+func (e *indexKeyTypeError) Unwrap() error { return e.refusal }
+
 // keyPartEscaper keeps a separator inside a string value from ending its part.
 var keyPartEscaper = strings.NewReplacer(`\`, `\\`, keyPartSeparator, `\`+keyPartSeparator)
 
@@ -112,10 +134,39 @@ func secondaryIndexes(table *Table) []secondaryIndex {
 	return indexes
 }
 
+// secondaryIndexesByName returns the table's indexes in the order of their
+// names, the order in which DynamoDB picks the one a refusal names.
+func secondaryIndexesByName(table *Table) []secondaryIndex {
+	indexes := secondaryIndexes(table)
+	slices.SortFunc(indexes, func(a, b secondaryIndex) int { return strings.Compare(a.name, b.name) })
+
+	return indexes
+}
+
+// indexKeyTypeMismatch returns the message that names the first index key of
+// item whose value is not of the type the table defines for it, or "". An
+// attribute without a definition takes any type.
+func indexKeyTypeMismatch(table *Table, item Item) string {
+	types := keyAttributeTypes(table)
+
+	for _, index := range secondaryIndexesByName(table) {
+		for _, ks := range index.keySchema {
+			av, ok := item[ks.AttributeName]
+			want := types[ks.AttributeName]
+
+			if ok && want != "" && !matchesKeyAttributeType(av, want) {
+				return fmt.Sprintf(msgIndexKeyType, ks.AttributeName, want, attributeTypeDescriptor(&av), index.name)
+			}
+		}
+	}
+
+	return ""
+}
+
 // validateIndexKeyValues rejects an item with an empty value in a secondary
 // index key. An item may leave an index key attribute out.
 func validateIndexKeyValues(table *Table, item Item) error {
-	for _, index := range secondaryIndexes(table) {
+	for _, index := range secondaryIndexesByName(table) {
 		for _, ks := range index.keySchema {
 			av, ok := item[ks.AttributeName]
 			if !ok {
@@ -131,11 +182,14 @@ func validateIndexKeyValues(table *Table, item Item) error {
 	return nil
 }
 
-// validateUpdatedIndexKeys rejects an update expression that gave a secondary
-// index key attribute an empty value in updated.
+// validateUpdatedIndexKeys rejects an update expression that leaves a secondary
+// index key of updated with a value of another type, or that gave one an empty
+// value.
 //
-// Only the attributes the expression names are checked, so an item saved with
-// an empty index key by an earlier version can still be updated.
+// Empty values are checked only in the attributes the expression names, so an
+// item saved with one by an earlier version can still be updated. A type is
+// checked in every index key, as DynamoDB does: such an item has to be
+// repaired by the update that touches it.
 func validateUpdatedIndexKeys(table *Table, updated Item, updateExpr string, exprNames map[string]string) error {
 	indexKeys := make(map[string]bool)
 
@@ -148,6 +202,10 @@ func validateUpdatedIndexKeys(table *Table, updated Item, updateExpr string, exp
 	clauses, err := parseUpdateClauses(updateExpr)
 	if err != nil {
 		return err
+	}
+
+	if mismatch := indexKeyTypeMismatch(table, updated); mismatch != "" && len(clauses) > 0 {
+		return &indexKeyTypeError{refusal: newValidationException(msgUpdatedIndexKeyType), mismatch: mismatch}
 	}
 
 	for _, clause := range clauses {
