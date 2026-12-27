@@ -550,23 +550,14 @@ func (s *MemoryStorage) retrievable(arn string) (*Certificate, error) {
 	return cert.clone(), nil
 }
 
-// ImportCertificate imports a certificate.
+// ImportCertificate imports a certificate, over the one of CertificateArn when
+// the request names it.
 func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertificateInput) (*Certificate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if len(req.Certificate) == 0 {
-		return nil, &Error{
-			Code:    errInvalidParameter,
-			Message: "Certificate is required",
-		}
-	}
-
-	if len(req.PrivateKey) == 0 {
-		return nil, &Error{
-			Code:    errInvalidParameter,
-			Message: "PrivateKey is required",
-		}
+	if err := checkImportParts(req); err != nil {
+		return nil, err
 	}
 
 	tags, err := mergeTags(nil, req.Tags)
@@ -597,7 +588,7 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 		KeyAlgorithm:       keyAlgorithmRSA2048,
 		Serial:             hex.EncodeToString(serialBytes),
 		Subject:            fmt.Sprintf("CN=%s", domainName),
-		CreatedAt:          s.createdAtLocked(arn, now),
+		CreatedAt:          now,
 		ImportedAt:         &now,
 		IssuedAt:           &now,
 		CertificateBody:    string(req.Certificate),
@@ -608,6 +599,12 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 		Tags:               tags,
 	}
 
+	if req.CertificateArn != "" {
+		if err := s.reimportLocked(cert, req.Tags); err != nil {
+			return nil, err
+		}
+	}
+
 	s.Certificates[arn] = cert
 
 	s.saveLocked()
@@ -615,14 +612,36 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 	return cert.clone(), nil
 }
 
-// createdAtLocked returns when the certificate of arn was created, which a
-// re-import keeps, or now for a new one. The caller must hold the lock.
-func (s *MemoryStorage) createdAtLocked(arn string, now time.Time) time.Time {
-	if cert, exists := s.Certificates[arn]; exists {
-		return cert.CreatedAt
+// checkImportParts fails an import that lacks the certificate or its key.
+func checkImportParts(req *ImportCertificateInput) error {
+	if len(req.Certificate) == 0 {
+		return &Error{Code: errInvalidParameter, Message: "Certificate is required"}
 	}
 
-	return now
+	if len(req.PrivateKey) == 0 {
+		return &Error{Code: errInvalidParameter, Message: "PrivateKey is required"}
+	}
+
+	return nil
+}
+
+// reimportLocked readies cert to replace the certificate of its ARN, which must
+// exist: it keeps when that one was created, its tags and what uses it. A
+// re-import cannot set tags, so newTags must be empty. The caller must hold the
+// lock.
+func (s *MemoryStorage) reimportLocked(cert *Certificate, newTags []Tag) error {
+	replaced, exists := s.Certificates[cert.CertificateArn]
+	if !exists {
+		return certificateNotFound(cert.CertificateArn)
+	}
+
+	if len(newTags) > 0 {
+		return &Error{Code: errInvalidParameter, Message: "You cannot apply tags when reimporting a certificate"}
+	}
+
+	cert.CreatedAt, cert.Tags, cert.InUseBy = replaced.CreatedAt, replaced.Tags, replaced.InUseBy
+
+	return nil
 }
 
 // ListTagsForCertificate returns the tags applied to a certificate.
