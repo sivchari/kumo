@@ -22,7 +22,7 @@ func addStatements(t *testing.T, s *MemoryStorage, fn string, sids ...string) {
 	t.Helper()
 
 	for _, sid := range sids {
-		if err := s.AddPermission(t.Context(), fn, &PolicyStatement{Sid: sid}); err != nil {
+		if err := s.AddPermission(t.Context(), fn, &PolicyStatement{Sid: sid}, ""); err != nil {
 			t.Fatalf("AddPermission(%q): %v", sid, err)
 		}
 	}
@@ -49,7 +49,7 @@ func TestMemoryStorageGetPolicy_UnaffectedByLaterRemoval(t *testing.T) {
 		t.Fatalf("GetPolicy: %v", err)
 	}
 
-	if err := s.RemovePermission(t.Context(), testFunctionName, "a"); err != nil {
+	if err := s.RemovePermission(t.Context(), testFunctionName, "a", ""); err != nil {
 		t.Fatalf("RemovePermission: %v", err)
 	}
 
@@ -254,8 +254,8 @@ func TestHandlers_ReadsDoNotRaceWithWrites(t *testing.T) {
 
 		for i := range rounds {
 			sid := strings.Repeat("s", i+1) + "x"
-			_ = s.AddPermission(t.Context(), testFunctionName, &PolicyStatement{Sid: sid})
-			_ = s.RemovePermission(t.Context(), testFunctionName, seedValue)
+			_ = s.AddPermission(t.Context(), testFunctionName, &PolicyStatement{Sid: sid}, "")
+			_ = s.RemovePermission(t.Context(), testFunctionName, seedValue, "")
 			_, _ = s.UpdateFunctionConfiguration(t.Context(), testFunctionName, &UpdateFunctionConfigurationRequest{Description: sid})
 			_, _ = s.UpdateEventSourceMapping(t.Context(), mapping.UUID, &UpdateEventSourceMappingRequest{BatchSize: i + 1})
 		}

@@ -143,7 +143,11 @@ func (s *MemoryStorage) PublishVersion(_ context.Context, functionName string, r
 
 // check refuses to publish a $LATEST other than the one the request expects.
 func (req *PublishVersionRequest) check(fn *Function) error {
-	if err := checkRevision(fn.RevisionID, req.RevisionID); err != nil {
+	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {
+		return err
+	}
+
+	if err := checkDescription(req.Description); err != nil {
 		return err
 	}
 
@@ -158,9 +162,15 @@ func (req *PublishVersionRequest) check(fn *Function) error {
 	return nil
 }
 
+// The calls a caller reads the current RevisionId with.
+const (
+	readFunction = "GetFunction/GetAlias"
+	readPolicy   = "GetPolicy"
+)
+
 // checkRevision refuses a change made against a revision that is no longer the
-// current one. An empty revisionID accepts any.
-func checkRevision(current, revisionID string) error {
+// current one, naming the call that reads it. An empty revisionID accepts any.
+func checkRevision(current, revisionID, read string) error {
 	if revisionID == "" || revisionID == current {
 		return nil
 	}
@@ -168,7 +178,7 @@ func checkRevision(current, revisionID string) error {
 	return &FunctionError{
 		Type: ErrPreconditionFailed,
 		Message: "The Revision Id provided does not match the latest Revision Id. " +
-			"Call the GetFunction/GetAlias API to retrieve the latest Revision Id",
+			"Call the " + read + " API to retrieve the latest Revision Id",
 	}
 }
 
