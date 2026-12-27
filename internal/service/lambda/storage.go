@@ -230,7 +230,7 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 		return nil, err
 	}
 
-	if err := checkLimits(req.MemorySize, req.Timeout); err != nil {
+	if err := checkLimits(req.MemorySize, req.Timeout, req.CapacityProviderConfig != nil); err != nil {
 		return nil, err
 	}
 
@@ -289,26 +289,33 @@ func (m *EventSourceMapping) clone() *EventSourceMapping {
 	return &out
 }
 
-// The memory in MB and the timeout in seconds of a standard function. The
-// higher quotas of Lambda Managed Instances do not apply: kumo has no capacity
-// providers to run a function on.
+// The memory in MB and the timeout in seconds of a function. The managed
+// maximums are those of Lambda Managed Instances.
 // https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
+// https://docs.aws.amazon.com/lambda/latest/api/API_CreateFunction.html
 const (
-	minMemorySize  = 128 // also the default
-	maxMemorySize  = 10240
-	minTimeout     = 1
-	maxTimeout     = 1800
-	defaultTimeout = 3
+	minMemorySize        = 128 // also the default
+	maxMemorySize        = 10240
+	maxManagedMemorySize = 32768
+	minTimeout           = 1
+	maxTimeout           = 1800
+	maxManagedTimeout    = 5400
+	defaultTimeout       = 3
 )
 
-// checkLimits refuses a memory size or timeout outside the quotas. A nil
-// setting is not set.
-func checkLimits(memorySize, timeout *int) error {
-	if err := checkRange("MemorySize", memorySize, minMemorySize, maxMemorySize); err != nil {
+// checkLimits refuses a memory size or timeout outside the quotas, which are
+// higher for a function of Managed Instances. A nil setting is not set.
+func checkLimits(memorySize, timeout *int, managed bool) error {
+	highestMemorySize, highestTimeout := maxMemorySize, maxTimeout
+	if managed {
+		highestMemorySize, highestTimeout = maxManagedMemorySize, maxManagedTimeout
+	}
+
+	if err := checkRange("MemorySize", memorySize, minMemorySize, highestMemorySize); err != nil {
 		return err
 	}
 
-	return checkRange("Timeout", timeout, minTimeout, maxTimeout)
+	return checkRange("Timeout", timeout, minTimeout, highestTimeout)
 }
 
 func checkRange(field string, value *int, lowest, highest int) error {
@@ -378,6 +385,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 		Environment:      req.Environment,
 		Tags:             req.Tags,
 		InvokeEndpoint:   req.InvokeEndpoint,
+		ManagedInstances: req.CapacityProviderConfig != nil,
 		Code: &FunctionCode{
 			ZipFile:         req.Code.ZipFile,
 			S3Bucket:        req.Code.S3Bucket,
@@ -605,10 +613,12 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 		}
 	}
 
-	if err := checkLimits(req.MemorySize, req.Timeout); err != nil {
+	managed := fn.ManagedInstances || req.CapacityProviderConfig != nil
+	if err := checkLimits(req.MemorySize, req.Timeout, managed); err != nil {
 		return nil, err
 	}
 
+	fn.ManagedInstances = managed
 	fn.applyConfiguration(req)
 	fn.RevisionID = uuid.NewString()
 	fn.LastModified = time.Now().UTC()
