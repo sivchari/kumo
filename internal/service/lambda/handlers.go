@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -293,12 +294,41 @@ func (s *Service) UpdateFunctionConfiguration(w http.ResponseWriter, r *http.Req
 	writeJSONResponse(w, http.StatusOK, resp)
 }
 
+// The values of X-Amz-Invocation-Type.
+const (
+	invocationRequestResponse = "RequestResponse"
+	invocationEvent           = "Event"
+	invocationDryRun          = "DryRun"
+)
+
+// invocationTypeOf returns the X-Amz-Invocation-Type of r, RequestResponse if
+// it has none. It answers the request itself if the type is unknown.
+func invocationTypeOf(w http.ResponseWriter, r *http.Request) (string, bool) {
+	invocationType := cmp.Or(r.Header.Get("X-Amz-Invocation-Type"), invocationRequestResponse)
+
+	switch invocationType {
+	case invocationRequestResponse, invocationEvent, invocationDryRun:
+		return invocationType, true
+	}
+
+	writeFunctionError(w, ErrInvalidParameterValue, fmt.Sprintf(
+		"1 validation error detected: Value '%s' at 'invocationType' failed to satisfy constraint: "+
+			"Member must satisfy enum value set: [Event, RequestResponse, DryRun]", invocationType), http.StatusBadRequest)
+
+	return "", false
+}
+
 // Invoke handles the Invoke API.
 func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	functionName := extractFunctionNameFromInvokePath(r.URL.Path)
 	if functionName == "" {
 		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
 
+		return
+	}
+
+	invocationType, ok := invocationTypeOf(w, r)
+	if !ok {
 		return
 	}
 
@@ -311,7 +341,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	functionName, ok := qualifiedName(w, r, functionName)
+	functionName, ok = qualifiedName(w, r, functionName)
 	if !ok {
 		return
 	}
@@ -323,20 +353,15 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	invocationType := r.Header.Get("X-Amz-Invocation-Type")
-	if invocationType == "" {
-		invocationType = "RequestResponse"
-	}
-
 	// DryRun validates access without executing the function.
-	if invocationType == "DryRun" {
+	if invocationType == invocationDryRun {
 		writeInvokeHeaders(w, fn.Version)
 		w.WriteHeader(http.StatusNoContent)
 
 		return
 	}
 
-	async := invocationType == "Event"
+	async := invocationType == invocationEvent
 
 	// Resolution order: a handler polling the Runtime API wins, then a
 	// configured InvokeEndpoint, otherwise there is nothing to execute. Both
