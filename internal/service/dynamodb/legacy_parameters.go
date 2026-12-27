@@ -95,8 +95,13 @@ func refuseMixedParameters(
 	return newValidationException(prefix + fault)
 }
 
+// expectedParameters lists the legacy parameters of a write's condition.
+//
+// An empty Expected or AttributeUpdates counts as not given, as DynamoDB's
+// answer to one beside an expression is not known. It does count an empty
+// QueryFilter, ScanFilter or KeyConditions as given.
 func expectedParameters(expected map[string]ExpectedAttributeValue, operator string) []parameter {
-	return []parameter{{"Expected", expected != nil}, {paramConditionalOperator, operator != ""}}
+	return []parameter{{"Expected", len(expected) > 0}, {paramConditionalOperator, operator != ""}}
 }
 
 // applyExpected converts Expected to the condition expression of a write,
@@ -200,7 +205,7 @@ func applyLegacyDelete(req *DeleteItemRequest) error {
 func applyLegacyUpdate(req *UpdateItemRequest) error {
 	err := refuseMixedParameters(validationErrorPrefix,
 		append(expectedParameters(req.Expected, req.ConditionalOperator),
-			parameter{"AttributeUpdates", req.AttributeUpdates != nil}),
+			parameter{"AttributeUpdates", len(req.AttributeUpdates) > 0}),
 		[]parameter{
 			{paramConditionExpression, req.ConditionExpression != ""},
 			{"UpdateExpression", req.UpdateExpression != ""},
