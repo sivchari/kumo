@@ -79,7 +79,7 @@ type Storage interface {
 	UpdateItem(ctx context.Context, tableName string, key Item, updateExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, returnValues string, cond ConditionInput) (Item, error)
 	Query(ctx context.Context, tableName, indexName string, keyCondExpr string, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, scanForward bool) ([]Item, Item, int, error)
 	Scan(ctx context.Context, tableName string, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error)
-	ScanIndex(ctx context.Context, tableName, indexName string, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error)
+	ScanIndex(ctx context.Context, tableName, indexName string, fetches bool, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error)
 	TransactWriteItems(ctx context.Context, items []TransactWriteItem) ([]CancellationReason, error)
 	TransactGetItems(ctx context.Context, items []TransactGetItem) ([]Item, error)
 	BatchWriteItem(ctx context.Context, requestItems map[string][]WriteRequest) (map[string][]WriteRequest, error)
@@ -1199,12 +1199,13 @@ func (m *MemoryStorage) evaluatePage(pageKeyNames []string, candidates []Item, f
 
 // Scan scans items from a table.
 func (m *MemoryStorage) Scan(ctx context.Context, tableName, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error) {
-	return m.ScanIndex(ctx, tableName, "", filterExpr, exprNames, exprValues, limit, exclusiveStartKey, segment, totalSegments)
+	return m.ScanIndex(ctx, tableName, "", false, filterExpr, exprNames, exprValues, limit, exclusiveStartKey, segment, totalSegments)
 }
 
 // ScanIndex scans the items that the secondary index holds, or those of the
-// table when indexName is empty.
-func (m *MemoryStorage) ScanIndex(_ context.Context, tableName, indexName, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error) {
+// table when indexName is empty. With fetches, the filter and the result see
+// the whole table items rather than what the index holds of them.
+func (m *MemoryStorage) ScanIndex(_ context.Context, tableName, indexName string, fetches bool, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1236,7 +1237,10 @@ func (m *MemoryStorage) ScanIndex(_ context.Context, tableName, indexName, filte
 	// ExclusiveStartKey (see evaluatePage).
 	candidates := m.scanCandidateItems(td, segment, totalSegments)
 	if indexName != "" {
-		candidates = indexEntries(td.Table, indexName, itemsInIndex(td.Table, keySchema, candidates))
+		candidates = itemsInIndex(td.Table, keySchema, candidates)
+		if !fetches {
+			candidates = indexEntries(td.Table, indexName, candidates)
+		}
 	}
 
 	items, lastKey, scannedCount, err := m.sortByKeyAndEvaluate(td.Table, keySchema, candidates, exclusiveStartKey, filterExpr, exprNames, exprValues, limit)

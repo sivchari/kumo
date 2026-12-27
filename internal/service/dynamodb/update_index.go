@@ -190,7 +190,7 @@ func validateIndexProjection(projection Projection) error {
 	case projection.ProjectionType == "INCLUDE" && len(projection.NonKeyAttributes) == 0:
 		return newValidationException(invalidParametersPrefix +
 			"ProjectionType is INCLUDE, but NonKeyAttributes is not specified")
-	case projection.ProjectionType == "KEYS_ONLY" && projection.NonKeyAttributes != nil:
+	case projection.ProjectionType == projectionTypeKeysOnly && projection.NonKeyAttributes != nil:
 		return newValidationException(invalidParametersPrefix +
 			"ProjectionType is KEYS_ONLY, but NonKeyAttributes is specified")
 	default:

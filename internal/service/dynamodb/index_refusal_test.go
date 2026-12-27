@@ -56,6 +56,9 @@ func TestIndexRead_FilterOnUnprojectedAttributes(t *testing.T) {
 			filterOnly + `"attribute_exists(a)"`, refusal("k", "a")},
 		{"with COUNT", queryAction, `"IndexName":"k","Select":"COUNT",` + queryOfG + `},` +
 			filterOnly + `"attribute_exists(a)"`, refusal("k", "a")},
+		// No measurement of the refusal for a local index is at hand.
+		{"a query of a local index", queryAction, `"IndexName":"l","KeyConditionExpression":"pk = :p",
+			"ExpressionAttributeValues":{":p":{"S":"p"}},` + filterOnly + `"attribute_exists(a)"`, refusal("l", "a")},
 		{"a projected attribute", scanAction, `"IndexName":"i",` + filterOnly + `"attribute_exists(a)"`, ""},
 		{"a key of the table", scanAction, `"IndexName":"k",` + filterOnly + `"attribute_exists(sk)"`, ""},
 		{"a local index", scanAction, `"IndexName":"l",` + filterOnly + `"attribute_exists(b)"`, ""},
@@ -64,6 +67,37 @@ func TestIndexRead_FilterOnUnprojectedAttributes(t *testing.T) {
 		got := call(t, svc, tt.action, `{"TableName":"t",`+tt.body+`}`)
 		if got.message() != tt.want {
 			t.Errorf("%s: %d %v, want %q", tt.name, got.status, got.body, tt.want)
+		}
+	}
+}
+
+// A Scan of a local index reads the table items only when it returns what the
+// index does not hold, and only then does its filter see it.
+func TestIndexScan_LocalIndexFilterSeesWhatTheReadTakes(t *testing.T) {
+	t.Parallel()
+
+	svc := newProjectedIndexService(t)
+
+	const equalsA = `"a = :x","ExpressionAttributeValues":{":x":{"S":"x"}}`
+
+	for _, tt := range []struct {
+		name, body string
+		count      int
+	}{
+		{"nothing fetched", filterOnly + `"attribute_exists(b)"`, 0},
+		{"nothing fetched, attribute_not_exists", filterOnly + `"attribute_not_exists(b)"`, 1},
+		{"COUNT", `"Select":"COUNT",` + filterOnly + `"attribute_exists(b)"`, 0},
+		{"a held attribute", `"ProjectionExpression":"sk",` + filterOnly + `"attribute_exists(b)"`, 0},
+		{"an unheld attribute", `"ProjectionExpression":"b",` + filterOnly + `"attribute_exists(b)"`, 1},
+		{"another unheld attribute", `"ProjectionExpression":"b",` + filterOnly + equalsA, 1},
+		{"ALL_ATTRIBUTES", `"Select":"ALL_ATTRIBUTES",` + filterOnly + equalsA, 1},
+		{"AttributesToGet", `"AttributesToGet":["b"],"ScanFilter":{"a":{"ComparisonOperator":"NOT_NULL"}}`, 1},
+	} {
+		got := call(t, svc, scanAction, `{"TableName":"t","IndexName":"l",`+tt.body+`}`)
+		count, _ := got.body["Count"].(float64)
+
+		if got.message() != "" || int(count) != tt.count {
+			t.Errorf("%s: %d %v, want Count %d", tt.name, got.status, got.body, tt.count)
 		}
 	}
 }
