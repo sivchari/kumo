@@ -672,8 +672,9 @@ func (m *MemoryStorage) RevokeSecurityGroupEgress(ctx context.Context, groupID s
 // DescribeSecurityGroups returns SGs filtered by GroupId / GroupName,
 // or every SG when both filters are empty. A GroupName names a group of the
 // default VPC only, as the AWS API does; callers look up a group of another
-// VPC by ID or by the group-name filter. The groups are deep copies, so the
-// caller may read them while rules are authorized or revoked.
+// VPC by ID or by the group-name filter. An ID or a name of no group is an
+// InvalidGroup.NotFound error. The groups are deep copies, so the caller may
+// read them while rules are authorized or revoked.
 func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, groupNames []string) ([]*SecurityGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -690,15 +691,21 @@ func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, grou
 	out := make([]*SecurityGroup, 0)
 
 	for _, id := range groupIDs {
-		if sg, ok := m.SecurityGroups[id]; ok {
-			out = append(out, sg.clone())
+		sg, ok := m.SecurityGroups[id]
+		if !ok {
+			return nil, securityGroupNotFound(id, "")
 		}
+
+		out = append(out, sg.clone())
 	}
 
 	for _, name := range groupNames {
-		if sg := m.findSecurityGroup("", name); sg != nil {
-			out = append(out, sg.clone())
+		sg := m.findSecurityGroup("", name)
+		if sg == nil {
+			return nil, securityGroupNotFound("", name)
 		}
+
+		out = append(out, sg.clone())
 	}
 
 	return out, nil

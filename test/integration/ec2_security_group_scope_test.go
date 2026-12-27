@@ -252,6 +252,24 @@ func TestEC2_SecurityGroupName_PerVPC(t *testing.T) {
 	}
 }
 
+// TestEC2_DescribeSecurityGroups_NotFound checks that one ID or name of no
+// group fails the call.
+func TestEC2_DescribeSecurityGroups_NotFound(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	held := mustCreateSecurityGroupIn(t, client, "kumo-test-sg-not-found", "")
+
+	_, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{
+		GroupIds: []string{held, "sg-0000000000000000f"},
+	})
+	golden.New(t).Assert(t.Name()+"_id", asEC2APIError(t, err))
+
+	_, err = client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{
+		GroupNames: []string{"kumo-test-sg-lost"},
+	})
+	golden.New(t).Assert(t.Name()+"_name", asEC2APIError(t, err))
+}
+
 // TestEC2_SecurityGroupName_ResolvesInDefaultVPC checks that every action that
 // takes a GroupName finds a group of the default VPC only, as the AWS API does,
 // and never a same-named group of another VPC.
