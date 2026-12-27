@@ -71,6 +71,10 @@ func evalContains(av AttributeValue, operand AttributeValue) bool {
 		return strings.Contains(*av.S, *operand.S)
 	}
 
+	if av.B != nil && operand.B != nil {
+		return bytes.Contains(av.B, operand.B)
+	}
+
 	if av.SS != nil && operand.S != nil {
 		for _, s := range av.SS {
 			if s == *operand.S {
@@ -91,21 +95,9 @@ func evalContains(av AttributeValue, operand AttributeValue) bool {
 		return slices.ContainsFunc(av.BS, func(b []byte) bool { return bytes.Equal(b, operand.B) })
 	}
 
-	if av.L != nil {
-		for _, elem := range av.L {
-			if elem == nil {
-				continue
-			}
-
-			if compareAttributeValues(*elem, operand, "=") {
-				return true
-			}
-		}
-
-		return false
-	}
-
-	return false
+	return slices.ContainsFunc(av.L, func(elem *AttributeValue) bool {
+		return elem != nil && compareAttributeValues(*elem, operand, "=")
+	})
 }
 
 // attributeSize returns the size of an attribute value.

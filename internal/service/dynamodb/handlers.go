@@ -157,6 +157,10 @@ func (s *Service) PutItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !acceptLegacyParameters(w, applyLegacyPut(&req)) {
+		return
+	}
+
 	returnOld := req.ReturnValues == ReturnValuesAllOld
 
 	cond := newConditionInput(
@@ -205,10 +209,17 @@ func (s *Service) GetItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !acceptLegacyParameters(w, checkLegacyGet(
+		req.AttributesToGet, req.ProjectionExpression, req.ExpressionAttributeNames)) {
+		return
+	}
+
 	proj, ok := parseProjectionOrWriteError(w, req.ProjectionExpression, req.ExpressionAttributeNames)
 	if !ok {
 		return
 	}
+
+	proj = selectAttributes(proj, req.AttributesToGet)
 
 	item, err := s.storage.GetItem(r.Context(), req.TableName, req.Key)
 	if err != nil {
@@ -246,6 +257,10 @@ func (s *Service) DeleteItem(w http.ResponseWriter, r *http.Request) {
 
 	if !requireValidReturnValuesOnConditionCheckFailure(
 		w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
+		return
+	}
+
+	if !acceptLegacyParameters(w, applyLegacyDelete(&req)) {
 		return
 	}
 
@@ -302,7 +317,7 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !acceptLegacyParameters(w, applyLegacyAttributeUpdates(&req)) {
+	if !acceptLegacyParameters(w, applyLegacyUpdate(&req)) {
 		return
 	}
 
@@ -357,16 +372,16 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !acceptLegacyParameters(w, s.applyLegacyQuery(r.Context(), &req)) {
+		return
+	}
+
 	proj, ok := parseProjectionOrWriteError(w, req.ProjectionExpression, req.ExpressionAttributeNames)
 	if !ok {
 		return
 	}
 
-	if !acceptLegacyParameters(w, validateKeyConditions(req.KeyConditions)) {
-		return
-	}
-
-	applyLegacyKeyConditions(&req)
+	proj = selectAttributes(proj, req.AttributesToGet)
 
 	scanForward := true
 	if req.ScanIndexForward != nil {
@@ -419,10 +434,16 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !acceptLegacyParameters(w, applyLegacyScan(&req)) {
+		return
+	}
+
 	proj, ok := parseProjectionOrWriteError(w, req.ProjectionExpression, req.ExpressionAttributeNames)
 	if !ok {
 		return
 	}
+
+	proj = selectAttributes(proj, req.AttributesToGet)
 
 	items, lastKey, scannedCount, err := s.storage.Scan(
 		r.Context(),
@@ -1047,12 +1068,17 @@ func (s *Service) BatchGetItem(w http.ResponseWriter, r *http.Request) {
 	projections := make(map[string]projection, len(req.RequestItems))
 
 	for tableName, ka := range req.RequestItems {
+		if !acceptLegacyParameters(w, checkLegacyGet(
+			ka.AttributesToGet, ka.ProjectionExpression, ka.ExpressionAttributeNames)) {
+			return
+		}
+
 		proj, ok := parseProjectionOrWriteError(w, ka.ProjectionExpression, ka.ExpressionAttributeNames)
 		if !ok {
 			return
 		}
 
-		projections[tableName] = proj
+		projections[tableName] = selectAttributes(proj, ka.AttributesToGet)
 	}
 
 	responses, err := s.storage.BatchGetItem(r.Context(), req.RequestItems)

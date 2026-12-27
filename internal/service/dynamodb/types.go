@@ -403,13 +403,15 @@ type DescribeTableResponse struct {
 
 // PutItemRequest is the request for PutItem.
 type PutItemRequest struct {
-	TableName                           string                    `json:"TableName"`
-	Item                                Item                      `json:"Item"`
-	ConditionExpression                 string                    `json:"ConditionExpression,omitempty"`
-	ExpressionAttributeNames            map[string]string         `json:"ExpressionAttributeNames,omitempty"`
-	ExpressionAttributeValues           map[string]AttributeValue `json:"ExpressionAttributeValues,omitempty"`
-	ReturnValues                        string                    `json:"ReturnValues,omitempty"`
-	ReturnValuesOnConditionCheckFailure string                    `json:"ReturnValuesOnConditionCheckFailure,omitempty"`
+	TableName                           string                            `json:"TableName"`
+	Item                                Item                              `json:"Item"`
+	Expected                            map[string]ExpectedAttributeValue `json:"Expected,omitempty"`
+	ConditionalOperator                 string                            `json:"ConditionalOperator,omitempty"`
+	ConditionExpression                 string                            `json:"ConditionExpression,omitempty"`
+	ExpressionAttributeNames            map[string]string                 `json:"ExpressionAttributeNames,omitempty"`
+	ExpressionAttributeValues           map[string]AttributeValue         `json:"ExpressionAttributeValues,omitempty"`
+	ReturnValues                        string                            `json:"ReturnValues,omitempty"`
+	ReturnValuesOnConditionCheckFailure string                            `json:"ReturnValuesOnConditionCheckFailure,omitempty"`
 }
 
 // PutItemResponse is the response for PutItem.
@@ -422,6 +424,7 @@ type GetItemRequest struct {
 	TableName                string            `json:"TableName"`
 	Key                      Item              `json:"Key"`
 	ProjectionExpression     string            `json:"ProjectionExpression,omitempty"`
+	AttributesToGet          []string          `json:"AttributesToGet,omitempty"`
 	ExpressionAttributeNames map[string]string `json:"ExpressionAttributeNames,omitempty"`
 	ConsistentRead           bool              `json:"ConsistentRead,omitempty"`
 }
@@ -433,13 +436,15 @@ type GetItemResponse struct {
 
 // DeleteItemRequest is the request for DeleteItem.
 type DeleteItemRequest struct {
-	TableName                           string                    `json:"TableName"`
-	Key                                 Item                      `json:"Key"`
-	ConditionExpression                 string                    `json:"ConditionExpression,omitempty"`
-	ExpressionAttributeNames            map[string]string         `json:"ExpressionAttributeNames,omitempty"`
-	ExpressionAttributeValues           map[string]AttributeValue `json:"ExpressionAttributeValues,omitempty"`
-	ReturnValues                        string                    `json:"ReturnValues,omitempty"`
-	ReturnValuesOnConditionCheckFailure string                    `json:"ReturnValuesOnConditionCheckFailure,omitempty"`
+	TableName                           string                            `json:"TableName"`
+	Key                                 Item                              `json:"Key"`
+	Expected                            map[string]ExpectedAttributeValue `json:"Expected,omitempty"`
+	ConditionalOperator                 string                            `json:"ConditionalOperator,omitempty"`
+	ConditionExpression                 string                            `json:"ConditionExpression,omitempty"`
+	ExpressionAttributeNames            map[string]string                 `json:"ExpressionAttributeNames,omitempty"`
+	ExpressionAttributeValues           map[string]AttributeValue         `json:"ExpressionAttributeValues,omitempty"`
+	ReturnValues                        string                            `json:"ReturnValues,omitempty"`
+	ReturnValuesOnConditionCheckFailure string                            `json:"ReturnValuesOnConditionCheckFailure,omitempty"`
 }
 
 // DeleteItemResponse is the response for DeleteItem.
@@ -455,15 +460,17 @@ type AttributeValueUpdate struct {
 
 // UpdateItemRequest is the request for UpdateItem.
 type UpdateItemRequest struct {
-	TableName                           string                          `json:"TableName"`
-	Key                                 Item                            `json:"Key"`
-	UpdateExpression                    string                          `json:"UpdateExpression,omitempty"`
-	ConditionExpression                 string                          `json:"ConditionExpression,omitempty"`
-	ExpressionAttributeNames            map[string]string               `json:"ExpressionAttributeNames,omitempty"`
-	ExpressionAttributeValues           map[string]AttributeValue       `json:"ExpressionAttributeValues,omitempty"`
-	AttributeUpdates                    map[string]AttributeValueUpdate `json:"AttributeUpdates,omitempty"`
-	ReturnValues                        string                          `json:"ReturnValues,omitempty"`
-	ReturnValuesOnConditionCheckFailure string                          `json:"ReturnValuesOnConditionCheckFailure,omitempty"`
+	TableName                           string                            `json:"TableName"`
+	Key                                 Item                              `json:"Key"`
+	UpdateExpression                    string                            `json:"UpdateExpression,omitempty"`
+	ConditionExpression                 string                            `json:"ConditionExpression,omitempty"`
+	ExpressionAttributeNames            map[string]string                 `json:"ExpressionAttributeNames,omitempty"`
+	ExpressionAttributeValues           map[string]AttributeValue         `json:"ExpressionAttributeValues,omitempty"`
+	AttributeUpdates                    map[string]AttributeValueUpdate   `json:"AttributeUpdates,omitempty"`
+	Expected                            map[string]ExpectedAttributeValue `json:"Expected,omitempty"`
+	ConditionalOperator                 string                            `json:"ConditionalOperator,omitempty"`
+	ReturnValues                        string                            `json:"ReturnValues,omitempty"`
+	ReturnValuesOnConditionCheckFailure string                            `json:"ReturnValuesOnConditionCheckFailure,omitempty"`
 }
 
 // UpdateItemResponse is the response for UpdateItem.
@@ -471,10 +478,20 @@ type UpdateItemResponse struct {
 	Attributes Item `json:"Attributes,omitempty"`
 }
 
-// KeyCondition represents a legacy v1 key condition used in KeyConditions.
+// KeyCondition is a legacy condition of KeyConditions, QueryFilter or
+// ScanFilter.
 type KeyCondition struct {
 	AttributeValueList []AttributeValue `json:"AttributeValueList"`
 	ComparisonOperator string           `json:"ComparisonOperator"`
+}
+
+// ExpectedAttributeValue is a legacy condition of Expected: a comparison, or
+// the older Value and Exists form.
+type ExpectedAttributeValue struct {
+	Value              *AttributeValue  `json:"Value,omitempty"`
+	Exists             *bool            `json:"Exists,omitempty"`
+	ComparisonOperator string           `json:"ComparisonOperator,omitempty"`
+	AttributeValueList []AttributeValue `json:"AttributeValueList,omitempty"`
 }
 
 // QueryRequest is the request for Query.
@@ -483,6 +500,9 @@ type QueryRequest struct {
 	IndexName                 string                    `json:"IndexName,omitempty"`
 	KeyConditionExpression    string                    `json:"KeyConditionExpression,omitempty"`
 	KeyConditions             map[string]KeyCondition   `json:"KeyConditions,omitempty"`
+	QueryFilter               map[string]KeyCondition   `json:"QueryFilter,omitempty"`
+	ConditionalOperator       string                    `json:"ConditionalOperator,omitempty"`
+	AttributesToGet           []string                  `json:"AttributesToGet,omitempty"`
 	FilterExpression          string                    `json:"FilterExpression,omitempty"`
 	ProjectionExpression      string                    `json:"ProjectionExpression,omitempty"`
 	ExpressionAttributeNames  map[string]string         `json:"ExpressionAttributeNames,omitempty"`
@@ -505,6 +525,9 @@ type QueryResponse struct {
 // ScanRequest is the request for Scan.
 type ScanRequest struct {
 	TableName                 string                    `json:"TableName"`
+	ScanFilter                map[string]KeyCondition   `json:"ScanFilter,omitempty"`
+	ConditionalOperator       string                    `json:"ConditionalOperator,omitempty"`
+	AttributesToGet           []string                  `json:"AttributesToGet,omitempty"`
 	FilterExpression          string                    `json:"FilterExpression,omitempty"`
 	ProjectionExpression      string                    `json:"ProjectionExpression,omitempty"`
 	ExpressionAttributeNames  map[string]string         `json:"ExpressionAttributeNames,omitempty"`
@@ -717,6 +740,7 @@ type BatchGetItemRequest struct {
 type KeysAndAttributes struct {
 	Keys                     []Item            `json:"Keys"`
 	ProjectionExpression     string            `json:"ProjectionExpression,omitempty"`
+	AttributesToGet          []string          `json:"AttributesToGet,omitempty"`
 	ExpressionAttributeNames map[string]string `json:"ExpressionAttributeNames,omitempty"`
 	ConsistentRead           bool              `json:"ConsistentRead,omitempty"`
 }
