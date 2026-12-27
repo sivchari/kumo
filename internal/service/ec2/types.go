@@ -765,7 +765,10 @@ type RouteTable struct {
 
 // Route represents a route in a route table.
 type Route struct {
-	DestinationCidrBlock string
+	// A route has one of DestinationCidrBlock, DestinationIPv6CidrBlock and
+	// DestinationPrefixListID.
+	DestinationCidrBlock     string
+	DestinationIPv6CidrBlock string
 	RouteTarget
 	State  string
 	Origin string
@@ -862,8 +865,9 @@ type CreateRouteTableRequest struct {
 
 // CreateRouteRequest represents a CreateRoute request.
 type CreateRouteRequest struct {
-	RouteTableID         string `json:"RouteTableId"`
-	DestinationCidrBlock string `json:"DestinationCidrBlock"`
+	RouteTableID             string `json:"RouteTableId"`
+	DestinationCidrBlock     string `json:"DestinationCidrBlock"`
+	DestinationIPv6CidrBlock string `json:"DestinationIpv6CidrBlock,omitempty"`
 	RouteTargetParameters
 }
 
@@ -1041,7 +1045,8 @@ type XMLRouteSet struct {
 
 // XMLRoute represents a route in XML format.
 type XMLRoute struct {
-	DestinationCidrBlock string `xml:"destinationCidrBlock,omitempty"`
+	DestinationCidrBlock     string `xml:"destinationCidrBlock,omitempty"`
+	DestinationIPv6CidrBlock string `xml:"destinationIpv6CidrBlock,omitempty"`
 	RouteTarget
 	State                   string `xml:"state"`
 	Origin                  string `xml:"origin"`

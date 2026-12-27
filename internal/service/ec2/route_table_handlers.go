@@ -1,22 +1,30 @@
 package ec2
 
 import (
-	"cmp"
 	"encoding/xml"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 
 	"github.com/google/uuid"
 )
 
-// associationStateAssociated is the state of a route table association, which
-// takes effect immediately.
-const associationStateAssociated = "associated"
+const (
+	// associationStateAssociated is the state of a route table association,
+	// which takes effect immediately.
+	associationStateAssociated = "associated"
+
+	// The parameters that name the CIDR block of a route.
+	destinationCIDRParameter     = "DestinationCidrBlock"
+	destinationIPv6CIDRParameter = "DestinationIpv6CidrBlock"
+)
 
 // ReplaceRouteRequest represents a ReplaceRoute request.
 type ReplaceRouteRequest struct {
 	RouteTableID string
-	// DestinationCidrBlock holds the prefix list ID when the request names one.
+	// DestinationCidrBlock holds the IPv6 CIDR block or the prefix list ID
+	// when the request names one of those.
 	DestinationCidrBlock string
 	Target               RouteTarget
 	// LocalTarget resets the local route to its default target.
@@ -104,8 +112,8 @@ func (s *Service) DeleteRouteTable(w http.ResponseWriter, r *http.Request) {
 	writeActionReturn(w, "DeleteRouteTable")
 }
 
-// DeleteRoute handles the DeleteRoute action. The destination is an IPv4 CIDR
-// block or a prefix list ID.
+// DeleteRoute handles the DeleteRoute action. The destination is an IPv4 or
+// IPv6 CIDR block or a prefix list ID.
 func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
@@ -130,21 +138,43 @@ func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 	writeActionReturn(w, "DeleteRoute")
 }
 
-// routeDestination returns the destination that names a route: its CIDR block
-// or its prefix list ID. It writes the error and returns false unless the form
-// has exactly one of them.
+// routeDestination returns the destination that names a route: its IPv4 or IPv6
+// CIDR block, the latter in canonical form, or its prefix list ID. It writes the
+// error and returns false unless the form has exactly one of them.
 func routeDestination(w http.ResponseWriter, form url.Values) (string, bool) {
-	cidr, prefixList := form.Get("DestinationCidrBlock"), form.Get("DestinationPrefixListId")
-	if cidr != "" && prefixList != "" {
+	var given []string
+
+	for _, name := range []string{destinationCIDRParameter, destinationIPv6CIDRParameter, "DestinationPrefixListId"} {
+		if form.Get(name) != "" {
+			given = append(given, name)
+		}
+	}
+
+	if len(given) == 0 {
+		return "", requireEC2Parameter(w, true, destinationCIDRParameter)
+	}
+
+	if len(given) > 1 {
 		writeError(w, errCodeInvalidParameterCombination,
-			"DestinationCidrBlock cannot be specified together with DestinationPrefixListId", http.StatusBadRequest)
+			given[0]+" cannot be specified together with "+given[1], http.StatusBadRequest)
 
 		return "", false
 	}
 
-	destination := cmp.Or(cidr, prefixList)
+	destination := form.Get(given[0])
+	if given[0] != destinationIPv6CIDRParameter {
+		return destination, true
+	}
 
-	return destination, requireEC2Parameter(w, destination == "", "DestinationCidrBlock")
+	prefix, err := netip.ParsePrefix(destination)
+	if err != nil || !prefix.Addr().Is6() {
+		writeError(w, errInvalidParameter,
+			fmt.Sprintf("Value (%s) for parameter destinationIpv6CidrBlock is invalid.", destination), http.StatusBadRequest)
+
+		return "", false
+	}
+
+	return prefix.Masked().String(), true
 }
 
 // ReplaceRoute handles the ReplaceRoute action. It takes a destination as

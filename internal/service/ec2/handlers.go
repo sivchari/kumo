@@ -734,7 +734,7 @@ func (s *Service) CreateRouteTable(w http.ResponseWriter, r *http.Request) {
 // CreateRoute handles the CreateRoute action.
 func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
 	var req CreateRouteRequest
-	if !decodeEC2Request(w, r, &req) {
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
 		return
 	}
 
@@ -742,8 +742,19 @@ func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireEC2Parameter(w, req.DestinationCidrBlock == "", "DestinationCidrBlock") {
+	destination, ok := routeDestination(w, r.Form)
+	if !ok {
 		return
+	}
+
+	// CreateRoute takes no prefix list destination.
+	if !requireEC2Parameter(w, req.DestinationCidrBlock == "" && req.DestinationIPv6CidrBlock == "",
+		destinationCIDRParameter) {
+		return
+	}
+
+	if req.DestinationIPv6CidrBlock != "" {
+		req.DestinationIPv6CidrBlock = destination
 	}
 
 	if !requireOneRouteTarget(w, req.count()) {

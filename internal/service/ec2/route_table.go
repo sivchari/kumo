@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -48,8 +49,8 @@ func (m *MemoryStorage) DeleteRouteTable(_ context.Context, routeTableID string)
 	return nil
 }
 
-// DeleteRoute deletes the route to the destination, a CIDR block or a prefix
-// list ID. The local route and the route of an endpoint cannot be deleted.
+// DeleteRoute deletes the route to the destination, an IPv4 or IPv6 CIDR block
+// or a prefix list ID. The local route and the route of an endpoint cannot be deleted.
 func (m *MemoryStorage) DeleteRoute(_ context.Context, routeTableID, destination string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -216,14 +217,15 @@ func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTab
 		return nil, 0, err
 	}
 
-	// A route has one kind of destination and the other is empty.
-	i := slices.IndexFunc(rt.Routes, func(r Route) bool {
-		return r.DestinationCidrBlock == destination || r.DestinationPrefixListID == destination
-	})
+	i := slices.IndexFunc(rt.Routes, func(r Route) bool { return r.destination() == destination })
 	if i < 0 {
 		kind := "destination-cidr-block"
-		if strings.HasPrefix(destination, prefixListIDPrefix) {
+
+		switch {
+		case strings.HasPrefix(destination, prefixListIDPrefix):
 			kind = "destination-prefix-list-id"
+		case strings.Contains(destination, ":"):
+			kind = "destination-ipv6-cidr-block"
 		}
 
 		return nil, 0, &Error{
@@ -233,6 +235,12 @@ func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTab
 	}
 
 	return rt, i, nil
+}
+
+// destination returns what the route matches: its IPv4 or IPv6 CIDR block, or
+// its prefix list ID.
+func (r *Route) destination() string {
+	return cmp.Or(r.DestinationCidrBlock, r.DestinationIPv6CidrBlock, r.DestinationPrefixListID)
 }
 
 // associationLocked returns the route table holding the association and its
