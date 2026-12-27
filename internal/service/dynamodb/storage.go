@@ -78,6 +78,7 @@ type Storage interface {
 	UpdateItem(ctx context.Context, tableName string, key Item, updateExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, returnValues string, cond ConditionInput) (Item, error)
 	Query(ctx context.Context, tableName, indexName string, keyCondExpr string, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, scanForward bool) ([]Item, Item, int, error)
 	Scan(ctx context.Context, tableName string, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error)
+	ScanIndex(ctx context.Context, tableName, indexName string, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error)
 	TransactWriteItems(ctx context.Context, items []TransactWriteItem) ([]CancellationReason, error)
 	TransactGetItems(ctx context.Context, items []TransactGetItem) ([]Item, error)
 	BatchWriteItem(ctx context.Context, requestItems map[string][]WriteRequest) (map[string][]WriteRequest, error)
@@ -888,6 +889,10 @@ func (m *MemoryStorage) Query(_ context.Context, tableName, indexName, keyCondEx
 		return nil, nil, 0, err
 	}
 
+	if indexName != "" {
+		candidates = itemsInIndex(td.Table, keySchema, candidates)
+	}
+
 	pageKeyNames := keyNames(keySchema, td.Table.KeySchema)
 	if err := validateStartKey(td.Table, exclusiveStartKey, pageKeyNames); err != nil {
 		return nil, nil, 0, err
@@ -963,6 +968,21 @@ func (m *MemoryStorage) queryMatchingItems(items map[string]Item, partitionKeyNa
 	}
 
 	return candidates, nil
+}
+
+// itemsInIndex returns the items that an index with the given key schema holds:
+// those with every attribute of the key, each of its declared type. It reuses
+// the space of items.
+func itemsInIndex(table *Table, indexKeys []KeySchemaElement, items []Item) []Item {
+	attrTypes := keyAttributeTypes(table)
+
+	return slices.DeleteFunc(items, func(item Item) bool {
+		return slices.ContainsFunc(indexKeys, func(key KeySchemaElement) bool {
+			av, ok := item[key.AttributeName]
+
+			return !ok || !matchesKeyAttributeType(av, attrTypes[key.AttributeName])
+		})
+	})
 }
 
 // keyNames returns the attribute names of the given key schemas, each
@@ -1155,7 +1175,13 @@ func (m *MemoryStorage) evaluatePage(pageKeyNames []string, candidates []Item, f
 }
 
 // Scan scans items from a table.
-func (m *MemoryStorage) Scan(_ context.Context, tableName, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error) {
+func (m *MemoryStorage) Scan(ctx context.Context, tableName, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error) {
+	return m.ScanIndex(ctx, tableName, "", filterExpr, exprNames, exprValues, limit, exclusiveStartKey, segment, totalSegments)
+}
+
+// ScanIndex scans the items that the secondary index holds, or those of the
+// table when indexName is empty.
+func (m *MemoryStorage) ScanIndex(_ context.Context, tableName, indexName, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, exclusiveStartKey Item, segment, totalSegments *int) ([]Item, Item, int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1171,6 +1197,11 @@ func (m *MemoryStorage) Scan(_ context.Context, tableName, filterExpr string, ex
 		return nil, nil, 0, err
 	}
 
+	keySchema, err := resolveKeySchema(td.Table, indexName)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
 	// Validate the filter up front so an unparseable FilterExpression is rejected
 	// even when the table is empty, instead of returning an empty result.
 	if err := m.validateFilterExpression(filterExpr, exprNames, exprValues); err != nil {
@@ -1181,8 +1212,11 @@ func (m *MemoryStorage) Scan(_ context.Context, tableName, filterExpr string, ex
 	// once the candidates are ordered by primary key and positioned past
 	// ExclusiveStartKey (see evaluatePage).
 	candidates := m.scanCandidateItems(td, segment, totalSegments)
+	if indexName != "" {
+		candidates = itemsInIndex(td.Table, keySchema, candidates)
+	}
 
-	items, lastKey, scannedCount, err := m.sortByKeyAndEvaluate(td.Table, candidates, exclusiveStartKey, filterExpr, exprNames, exprValues, limit)
+	items, lastKey, scannedCount, err := m.sortByKeyAndEvaluate(td.Table, keySchema, candidates, exclusiveStartKey, filterExpr, exprNames, exprValues, limit)
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -1190,11 +1224,11 @@ func (m *MemoryStorage) Scan(_ context.Context, tableName, filterExpr string, ex
 	return items, lastKey, scannedCount, nil
 }
 
-// sortByKeyAndEvaluate orders scan candidates by primary key (Scan has no
-// sort-key ordering), positions past ExclusiveStartKey, and then evaluates up
-// to Limit items against the filter via evaluatePage.
-func (m *MemoryStorage) sortByKeyAndEvaluate(table *Table, candidates []Item, exclusiveStartKey Item, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int) ([]Item, Item, int, error) {
-	pageKeyNames := keyNames(table.KeySchema)
+// sortByKeyAndEvaluate orders scan candidates by the key being scanned and then
+// the primary key, positions past ExclusiveStartKey, and then evaluates up to
+// Limit items against the filter via evaluatePage.
+func (m *MemoryStorage) sortByKeyAndEvaluate(table *Table, keySchema []KeySchemaElement, candidates []Item, exclusiveStartKey Item, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int) ([]Item, Item, int, error) {
+	pageKeyNames := keyNames(keySchema, table.KeySchema)
 	if err := validateStartKey(table, exclusiveStartKey, pageKeyNames); err != nil {
 		return nil, nil, 0, err
 	}
