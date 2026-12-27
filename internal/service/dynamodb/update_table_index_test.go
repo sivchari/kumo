@@ -11,6 +11,10 @@ const (
 		"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],
 		"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"}]}`
 
+	createOnDemandTable = `{"TableName":"d","BillingMode":"PAY_PER_REQUEST",
+		"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],
+		"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"}]}`
+
 	createIndexG = `{"TableName":"t",
 		"AttributeDefinitions":[{"AttributeName":"gpk","AttributeType":"S"}],
 		"GlobalSecondaryIndexUpdates":[{"Create":{"IndexName":"g",
@@ -20,7 +24,7 @@ const (
 )
 
 // describedIndexes returns what DescribeTable shows of table "t": each global
-// index with its read capacity, and the names of the attribute definitions.
+// index with its read capacity, and the attribute definitions as "name type".
 func describedIndexes(t *testing.T, svc *Service) (map[string]float64, []string) {
 	t.Helper()
 
@@ -42,7 +46,8 @@ func describedIndexes(t *testing.T, svc *Service) (map[string]float64, []string)
 	for _, entry := range definitions {
 		definition, _ := entry.(map[string]any)
 		name, _ := definition["AttributeName"].(string)
-		defined = append(defined, name)
+		typ, _ := definition["AttributeType"].(string)
+		defined = append(defined, name+" "+typ)
 	}
 
 	slices.Sort(defined)
@@ -75,21 +80,95 @@ func TestUpdateTable_GlobalSecondaryIndexUpdates(t *testing.T) {
 	mustCall(t, svc, "PutItem", `{"TableName":"t","Item":{"pk":{"S":"3"},"gpk":{"N":"3"}}}`)
 
 	mustCall(t, svc, "UpdateTable", createIndexG)
-	assertIndexes(t, svc, "after Create", map[string]float64{"g": 1}, "gpk", "pk")
+	assertIndexes(t, svc, "after Create", map[string]float64{"g": 1}, "gpk S", "pk S")
 
 	// An existing item with another type of key is not in the new index.
-	if got := readPage(t, svc, "Scan", `{"TableName":"t","IndexName":"g"}`); got.scanned != 1 {
+	if got := readPage(t, svc, scanAction, `{"TableName":"t","IndexName":"g"}`); got.scanned != 1 {
 		t.Fatalf("Scan of the new index read %d items, want 1", got.scanned)
 	}
 
 	mustCall(t, svc, "UpdateTable", `{"TableName":"t","GlobalSecondaryIndexUpdates":[{"Update":{"IndexName":"g",
 		"ProvisionedThroughput":{"ReadCapacityUnits":5,"WriteCapacityUnits":5}}}]}`)
-	assertIndexes(t, svc, "after Update", map[string]float64{"g": 5}, "gpk", "pk")
+	assertIndexes(t, svc, "after Update", map[string]float64{"g": 5}, "gpk S", "pk S")
 
 	mustCall(t, svc, "UpdateTable", `{"TableName":"t","GlobalSecondaryIndexUpdates":[{"Delete":{"IndexName":"g"}}]}`)
-	assertIndexes(t, svc, "after Delete", map[string]float64{}, "pk")
-	assertRefusal(t, call(t, svc, "Scan", `{"TableName":"t","IndexName":"g"}`),
+	assertIndexes(t, svc, "after Delete", map[string]float64{}, "pk S")
+	assertRefusal(t, call(t, svc, scanAction, `{"TableName":"t","IndexName":"g"}`),
 		"The table does not have the specified index: g")
+}
+
+// A request may declare an attribute that is already defined with another type,
+// and definitions that no key uses. Neither is kept.
+func TestUpdateTable_AttributeDefinitionsOfTheRequest(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createKeyedTable)
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t",
+		"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"N"},
+			{"AttributeName":"gpk","AttributeType":"S"},{"AttributeName":"unused","AttributeType":"S"}],
+		"GlobalSecondaryIndexUpdates":[{"Create":{"IndexName":"g",
+			"KeySchema":[{"AttributeName":"gpk","KeyType":"HASH"}],"Projection":{"ProjectionType":"KEYS_ONLY"},
+			"ProvisionedThroughput":{"ReadCapacityUnits":1,"WriteCapacityUnits":1}}}]}`)
+
+	assertIndexes(t, svc, "after Create", map[string]float64{"g": 1}, "gpk S", "pk S")
+}
+
+// indexCreation returns a Create of an index "h" keyed by gk, with the members
+// given in addition.
+func indexCreation(members string) string {
+	return `{"Create":{"IndexName":"h","KeySchema":[{"AttributeName":"gk","KeyType":"HASH"}]` + members + `}}`
+}
+
+// refusedIndexUpdate is a request UpdateTable refuses, for table with the given
+// definitions and index updates.
+type refusedIndexUpdate struct {
+	name, table, definitions, updates, kind, message string
+}
+
+func refusedIndexUpdates() []refusedIndexUpdate {
+	const (
+		gk       = `{"AttributeName":"gk","AttributeType":"S"}`
+		all      = `,"Projection":{"ProjectionType":"ALL"}`
+		capacity = `,"ProvisionedThroughput":{"ReadCapacityUnits":1,"WriteCapacityUnits":1}`
+		invalid  = "One or more parameter values were invalid: "
+		limit    = "Subscriber limit exceeded: Only 1 online index can be created or deleted simultaneously per table"
+		missing  = "Requested resource not found: Index nothing for table t"
+		absent   = `{"Delete":{"IndexName":"nothing"}}`
+	)
+
+	create := indexCreation(all + capacity)
+	undefined := invalid + "Some index key attributes are not defined in AttributeDefinitions: "
+
+	return []refusedIndexUpdate{
+		{"an index that exists", "t", gk, strings.Replace(create, `"h"`, `"g"`, 1),
+			errCodeValidation, invalid + "Duplicate index name: g"},
+		{"an undefined key attribute", "t", "", create, errCodeValidation, undefined + "gk"},
+		{"a key of the table not declared again", "t", gk,
+			`{"Create":{"IndexName":"h","KeySchema":[{"AttributeName":"pk","KeyType":"HASH"},
+				{"AttributeName":"gk","KeyType":"RANGE"}]` + all + capacity + `}}`,
+			errCodeValidation, undefined + "pk"},
+		{"an attribute declared twice", "t", gk + `,{"AttributeName":"gk","AttributeType":"N"}`, create,
+			errCodeValidation, "Attribute Name is duplicated: gk"},
+		{"no HASH element", "t", gk, strings.Replace(create, `"HASH"`, `"RANGE"`, 1),
+			errCodeValidation, "Invalid KeySchema: The first KeySchemaElement is not a HASH key type"},
+		{"INCLUDE naming nothing", "t", gk, indexCreation(`,"Projection":{"ProjectionType":"INCLUDE"}` + capacity),
+			errCodeValidation, invalid + "ProjectionType is INCLUDE, but NonKeyAttributes is not specified"},
+		{"KEYS_ONLY naming attributes", "t", gk,
+			indexCreation(`,"Projection":{"ProjectionType":"KEYS_ONLY","NonKeyAttributes":["a"]}` + capacity),
+			errCodeValidation, invalid + "ProjectionType is KEYS_ONLY, but NonKeyAttributes is specified"},
+		{"no throughput on a provisioned table", "t", gk, indexCreation(all), errCodeValidation,
+			invalid + "Both ReadCapacityUnits and WriteCapacityUnits must be specified for index: h"},
+		{"throughput on an on-demand table", "d", gk, create, errCodeValidation,
+			invalid + "Neither ReadCapacityUnits nor WriteCapacityUnits can be specified for index: h " +
+				"when BillingMode is PAY_PER_REQUEST"},
+		{"two changes in one entry", "t", gk, strings.TrimSuffix(create, "}") + `,"Delete":{"IndexName":"g"}}`,
+			errCodeValidation, invalid + "A GlobalSecondaryIndexUpdate must have exactly one of Create, Update and Delete"},
+		{"a create and a delete", "t", gk, create + `,{"Delete":{"IndexName":"g"}}`, errCodeLimitExceeded, limit},
+		{"two deletes of nothing", "t", "", absent + "," + absent, errCodeLimitExceeded, limit},
+		{"a missing index to delete", "t", "", absent, errCodeResourceNotFound, missing},
+		{"a missing index to update", "t", "", `{"Update":{"IndexName":"nothing"}}`, errCodeResourceNotFound, missing},
+	}
 }
 
 func TestUpdateTable_RefusedIndexUpdates(t *testing.T) {
@@ -98,35 +177,17 @@ func TestUpdateTable_RefusedIndexUpdates(t *testing.T) {
 	svc := newHandlerService(t)
 	mustCall(t, svc, "CreateTable", createKeyedTable)
 	mustCall(t, svc, "UpdateTable", createIndexG)
+	mustCall(t, svc, "CreateTable", createOnDemandTable)
 
-	const create = `{"Create":{"IndexName":"h","KeySchema":[{"AttributeName":"gpk","KeyType":"HASH"}],
-		"Projection":{"ProjectionType":"ALL"}}}`
-
-	for _, tt := range []struct {
-		name, updates, kind string
-	}{
-		{"an index that exists", `{"Create":{"IndexName":"g","KeySchema":[{"AttributeName":"gpk","KeyType":"HASH"}],
-			"Projection":{"ProjectionType":"ALL"}}}`, errCodeValidation},
-		{"an undefined key attribute", `{"Create":{"IndexName":"h","KeySchema":[{"AttributeName":"zz","KeyType":"HASH"}],
-			"Projection":{"ProjectionType":"ALL"}}}`, errCodeValidation},
-		{"two changes in one entry", `{"Create":{"IndexName":"h","KeySchema":[{"AttributeName":"gpk","KeyType":"HASH"}],
-			"Projection":{"ProjectionType":"ALL"}},"Delete":{"IndexName":"g"}}`, errCodeValidation},
-		{"two indexes at once", create + `,{"Delete":{"IndexName":"g"}}`, errCodeLimitExceeded},
-		{"a missing index", `{"Delete":{"IndexName":"nothing"}}`, errCodeResourceNotFound},
-	} {
-		got := call(t, svc, "UpdateTable",
-			`{"TableName":"t","TableClass":"STANDARD_INFREQUENT_ACCESS","GlobalSecondaryIndexUpdates":[`+tt.updates+`]}`)
-		if kind, _ := got.body["__type"].(string); got.status != 400 || !strings.HasSuffix(kind, tt.kind) {
-			t.Errorf("%s: %d %v, want %s", tt.name, got.status, got.body, tt.kind)
+	for _, tt := range refusedIndexUpdates() {
+		got := call(t, svc, "UpdateTable", `{"TableName":"`+tt.table+`","TableClass":"STANDARD_INFREQUENT_ACCESS",
+			"AttributeDefinitions":[`+tt.definitions+`],"GlobalSecondaryIndexUpdates":[`+tt.updates+`]}`)
+		if kind, _ := got.body["__type"].(string); !strings.HasSuffix(kind, tt.kind) || got.message() != tt.message {
+			t.Errorf("%s: %d %v, want %s %q", tt.name, got.status, got.body, tt.kind, tt.message)
 		}
 	}
 
-	assertRefusal(t, call(t, svc, "UpdateTable", `{"TableName":"t",
-		"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"N"}],
-		"GlobalSecondaryIndexUpdates":[{"Delete":{"IndexName":"g"}}]}`),
-		"One or more parameter values were invalid: AttributeDefinitions cannot change the type of attribute pk")
-
-	assertIndexes(t, svc, "after the refusals", map[string]float64{"g": 1}, "gpk", "pk")
+	assertIndexes(t, svc, "after the refusals", map[string]float64{"g": 1}, "gpk S", "pk S")
 
 	table, _ := mustCall(t, svc, "DescribeTable", `{"TableName":"t"}`).body["Table"].(map[string]any)
 	class, _ := table["TableClassSummary"].(map[string]any)
@@ -134,6 +195,37 @@ func TestUpdateTable_RefusedIndexUpdates(t *testing.T) {
 	if class["TableClass"] != "STANDARD" {
 		t.Errorf("a refused request changed the table class to %v", class["TableClass"])
 	}
+}
+
+// The billing mode that UpdateTable switches to decides whether a new index
+// takes a throughput, in the same request and in later ones.
+func TestUpdateTable_BillingModeOfAnIndex(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createKeyedTable)
+
+	const toOnDemand = `"BillingMode":"PAY_PER_REQUEST",`
+
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t",`+toOnDemand+`
+		"AttributeDefinitions":[{"AttributeName":"gk","AttributeType":"S"}],
+		"GlobalSecondaryIndexUpdates":[`+indexCreation(`,"Projection":{"ProjectionType":"ALL"}`)+`]}`)
+
+	table, _ := mustCall(t, svc, "DescribeTable", `{"TableName":"t"}`).body["Table"].(map[string]any)
+	billing, _ := table["BillingModeSummary"].(map[string]any)
+
+	if billing["BillingMode"] != billingModePayPerRequest {
+		t.Errorf("billing mode = %v, want %s", billing["BillingMode"], billingModePayPerRequest)
+	}
+
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t","GlobalSecondaryIndexUpdates":[{"Delete":{"IndexName":"h"}}]}`)
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t","BillingMode":"PROVISIONED",
+		"ProvisionedThroughput":{"ReadCapacityUnits":2,"WriteCapacityUnits":2}}`)
+	assertRefusal(t, call(t, svc, "UpdateTable", `{"TableName":"t",
+		"AttributeDefinitions":[{"AttributeName":"gk","AttributeType":"S"}],
+		"GlobalSecondaryIndexUpdates":[`+indexCreation(`,"Projection":{"ProjectionType":"ALL"}`)+`]}`),
+		"One or more parameter values were invalid: "+
+			"Both ReadCapacityUnits and WriteCapacityUnits must be specified for index: h")
 }
 
 func TestUpdateTable_IndexUpdatesPersist(t *testing.T) {
@@ -158,5 +250,5 @@ func TestUpdateTable_IndexUpdatesPersist(t *testing.T) {
 
 	t.Cleanup(func() { _ = storage.Close() })
 
-	assertIndexes(t, svc, "after reopening", map[string]float64{"g": 1}, "gpk", "pk")
+	assertIndexes(t, svc, "after reopening", map[string]float64{"g": 1}, "gpk S", "pk S")
 }

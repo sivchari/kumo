@@ -1132,11 +1132,13 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	handler(w, r)
 }
 
-// UpdateTable applies the requested changes of TableClass and of the global
-// secondary indexes, and returns the updated table description.
+// UpdateTable applies the requested changes of TableClass, of the billing mode
+// and of the global secondary indexes, and returns the updated table
+// description.
 //
-// Other members of the request are accepted and not applied. A created index
-// is ACTIVE at once.
+// ProvisionedThroughput is applied only with a switch to PROVISIONED. Other
+// members of the request are accepted and not applied. A created index is
+// ACTIVE at once.
 func (s *Service) UpdateTable(w http.ResponseWriter, r *http.Request) {
 	var req UpdateTableRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil || req.TableName == "" {
