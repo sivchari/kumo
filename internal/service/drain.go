@@ -4,7 +4,13 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 )
+
+// CloseTimeout bounds how long a Close waits for background work before it
+// saves. It is part of the server's time to stop, once, since the services
+// close at once.
+const CloseTimeout = time.Second
 
 // WaitContext waits for wg until ctx ends, and returns an error if ctx ended
 // first.

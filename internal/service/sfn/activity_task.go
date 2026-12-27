@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // isActivityResource reports whether resource is an activity ARN
@@ -87,7 +89,10 @@ func (s *MemoryStorage) GetActivityTask(ctx context.Context, activityArn, _ stri
 		return "", "", &ServiceError{Code: errActivityDoesNotExist, Message: "Activity does not exist"}
 	}
 
-	task := s.engine.activityQueues.get(activityArn).poll(ctx, s.engine.activityPollTimeout)
+	waiting, stopWaiting := service.WaitingContext(ctx)
+	defer stopWaiting()
+
+	task := s.engine.activityQueues.get(activityArn).poll(waiting, s.engine.activityPollTimeout)
 	if task == nil {
 		return "", "", nil
 	}

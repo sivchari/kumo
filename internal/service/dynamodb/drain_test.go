@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 // heldStore holds every PutObject and ListKeys until release is closed.
@@ -111,6 +112,44 @@ func TestClose_DoesNotWaitForTheJobsDrainGaveUp(t *testing.T) {
 		if err := <-closed; err != nil {
 			t.Errorf("Close() error = %v", err)
 		}
+	})
+}
+
+// Close without a drain before it waits for the jobs, but not for longer than
+// the server has to stop.
+func TestClose_GivesUpOnJobsAfterASecond(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemoryObjectStore(testExportBucket)
+		m := newExportTestStorage(t, store)
+		release := make(chan struct{})
+		m.SetObjectStore(heldStore{memoryObjectStore: store, release: release})
+		exportARN := startExport(t, m)
+
+		synctest.Wait()
+
+		start := time.Now()
+
+		if err := m.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+
+		if elapsed := time.Since(start); elapsed != time.Second {
+			t.Errorf("gave up after %s, want 1s", elapsed)
+		}
+
+		export, err := m.DescribeExport(t.Context(), exportARN)
+		if err != nil {
+			t.Fatalf("DescribeExport() error = %v", err)
+		}
+
+		if export.ExportStatus != exportStatusFailed {
+			t.Errorf("export status = %s, want %s", export.ExportStatus, exportStatusFailed)
+		}
+
+		close(release)
+		m.jobs.Wait()
 	})
 }
 
