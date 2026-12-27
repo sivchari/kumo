@@ -26,6 +26,32 @@ func TestExtractEventSourceMappingUUIDWithEndpointPrefixes(t *testing.T) {
 	}
 }
 
+func TestInvoke_InvocationType(t *testing.T) {
+	t.Parallel()
+
+	// The function has no backend: a synchronous invocation reports that, an
+	// accepted asynchronous one is 202.
+	for _, tt := range []struct {
+		invocationType string
+		status         int
+	}{
+		{"", http.StatusBadGateway},
+		{"RequestResponse", http.StatusBadGateway},
+		{invocationEvent, http.StatusAccepted},
+		{"DryRun", http.StatusNoContent},
+		{"event", http.StatusBadRequest},
+		{"Async", http.StatusBadRequest},
+	} {
+		t.Run(tt.invocationType, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			newInvokeTestService(t, "fn", "").Invoke(rec, invokeRequest(t, "fn", tt.invocationType))
+			expect(t, "invoke", rec, tt.status)
+		})
+	}
+}
+
 // TestInvoke_ByARNReachesRuntimeHandler verifies that Invoke with the
 // function's ARN reaches a handler polling the Runtime API under the
 // function's name.
