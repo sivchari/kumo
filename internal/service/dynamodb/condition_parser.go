@@ -417,7 +417,10 @@ func (p *conditionParser) parseOperand() (conditionOperand, error) {
 	}
 
 	if strings.HasPrefix(text, ":") {
-		value := p.values[text]
+		value, defined := p.values[text]
+		if !defined {
+			p.refusef("An expression attribute value used in expression is not defined; attribute value: %s", text)
+		}
 
 		return conditionOperand{value: &value}, nil
 	}
@@ -429,7 +432,10 @@ func (p *conditionParser) parseOperand() (conditionOperand, error) {
 		return conditionOperand{}, p.syntaxError()
 	}
 
-	// A path with an undefined name is nil, which matches no attribute.
+	if err != nil {
+		p.refusef("%s", err)
+	}
+
 	return conditionOperand{path: path}, nil
 }
 
