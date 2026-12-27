@@ -71,6 +71,12 @@
       "PrivateDnsNames": [
         {
           "PrivateDnsName": "s3.us-east-1.amazonaws.com"
+        },
+        {
+          "PrivateDnsName": "s3-control.us-east-1.amazonaws.com"
+        },
+        {
+          "PrivateDnsName": "s3-accesspoint.us-east-1.amazonaws.com"
         }
       ],
       "ServiceId": "vpce-svc-4624ed1bb3546bb13",
