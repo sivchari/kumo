@@ -58,7 +58,7 @@ func TestS3_ListMultipartUploadsPaging(t *testing.T) {
 			aws.ToInt32(out.MaxUploads), len(out.Uploads), aws.ToBool(out.IsTruncated))}
 	}
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	_, err := client.ListMultipartUploads(t.Context(), &s3.ListMultipartUploadsInput{
 		Bucket:     aws.String(bucket),
@@ -195,7 +195,7 @@ func TestS3_ListObjectVersionsPaging(t *testing.T) {
 		}
 	})
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	for name, invalid := range map[string]*s3.ListObjectVersionsInput{
 		"negative max-keys": {Bucket: aws.String(bucket), MaxKeys: aws.Int32(-1)},
@@ -264,7 +264,7 @@ func TestS3_ListPartsPaging(t *testing.T) {
 		}
 	}
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	invalid := input
 	invalid.PartNumberMarker = aws.String("not-a-number")
@@ -368,7 +368,7 @@ func TestS3_ListBucketsPaging(t *testing.T) {
 		}
 	}
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	for name, invalid := range map[string]*s3.ListBucketsInput{
 		"max-buckets 0":     {MaxBuckets: aws.Int32(0)},
