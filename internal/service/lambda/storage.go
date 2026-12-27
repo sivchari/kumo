@@ -35,6 +35,7 @@ type Storage interface {
 	GetFunctionByARN(ctx context.Context, arn string) (*Function, error)
 	DeleteFunction(ctx context.Context, name string) error
 	ListFunctions(ctx context.Context, marker string, maxItems int) ([]*Function, string, error)
+	ListFunctionVersions(ctx context.Context, marker string, maxItems int) ([]*Function, string, error)
 	UpdateFunctionCode(ctx context.Context, name string, req *UpdateFunctionCodeRequest) (*Function, error)
 	UpdateFunctionConfiguration(ctx context.Context, name string, req *UpdateFunctionConfigurationRequest) (*Function, error)
 
@@ -438,6 +439,38 @@ func (s *MemoryStorage) ListFunctions(_ context.Context, marker string, maxItems
 
 	for i, fn := range page {
 		page[i] = fn.clone()
+	}
+
+	return page, nextMarker, nil
+}
+
+// ListFunctionVersions is ListFunctions with the published versions of each
+// function after its $LATEST. The ARN of every entry is qualified.
+func (s *MemoryStorage) ListFunctionVersions(_ context.Context, marker string, maxItems int) ([]*Function, string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var versions []*Function
+
+	for name, fn := range s.Functions {
+		versions = append(versions, fn)
+
+		if rel, ok := s.Releases[name]; ok {
+			versions = slices.AppendSeq(versions, maps.Values(rel.Versions))
+		}
+	}
+
+	// '!' sorts before every character of a function name, so the versions of
+	// a function stay together and the functions keep their order.
+	page, nextMarker := pageAfter(versions, func(fn *Function) string { return fn.FunctionName + "!" + versionOrder(fn) },
+		marker, maxItems, maxFunctionsPerPage)
+
+	for i, fn := range page {
+		page[i] = fn.clone()
+
+		if fn.Version == latestVersion {
+			page[i].FunctionArn += ":" + latestVersion
+		}
 	}
 
 	return page, nextMarker, nil
