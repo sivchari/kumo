@@ -208,23 +208,7 @@ func (p *updateParser) expect(text string) error {
 // syntaxError builds the ValidationException for the unexpected token at index
 // i; an index past the last token reports <EOF>.
 func (p *updateParser) syntaxError(i int) error {
-	if i >= len(p.tokens) {
-		return newValidationException(fmt.Sprintf("%sSyntax error; token: %q, near: %q",
-			updateExpressionPrefix, tokenEOF, p.tokens[len(p.tokens)-1].text))
-	}
-
-	from, to := i, i
-	if i > 0 {
-		from = i - 1
-	}
-
-	if i+1 < len(p.tokens) {
-		to = i + 1
-	}
-
-	token, near := p.tokens[i].text, p.expr[p.tokens[from].start:p.tokens[to].end]
-
-	return newValidationException(fmt.Sprintf("%sSyntax error; token: %q, near: %q", updateExpressionPrefix, token, near))
+	return newValidationException(updateExpressionPrefix + syntaxErrorMessage(p.expr, p.tokens, i))
 }
 
 // parseBody checks the clause body against the grammar of action.
