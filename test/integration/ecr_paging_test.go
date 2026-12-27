@@ -78,7 +78,7 @@ func TestECR_DescribeRepositoriesPaging(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]any{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
 		"pagesOfOne":        own(readECRPages(t, list, aws.Int32(1))),
 		"exactPageCount":    len(exact),
 		"oneShortPageCount": len(short),
@@ -152,7 +152,7 @@ func TestECR_ListImagesPaging(t *testing.T) {
 
 	readings["addedBetweenPages"] = []string{strings.Join(first, ","), strings.Join(rest, ",")}
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	assertECRListErrors(t, list(repository))
 
