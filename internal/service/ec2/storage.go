@@ -1405,18 +1405,19 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 		return errLocalGatewayNotFound()
 	}
 
-	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == req.DestinationCidrBlock }) {
+	route := Route{
+		DestinationCidrBlock:     req.DestinationCidrBlock,
+		DestinationIPv6CidrBlock: req.DestinationIPv6CidrBlock,
+		RouteTarget:              req.target(),
+		State:                    routeStateActive,
+		Origin:                   routeOriginCreateRoute,
+	}
+
+	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.destination() == route.destination() }) {
 		return &Error{
 			Code:    errCodeRouteAlreadyExists,
 			Message: "The route already exists",
 		}
-	}
-
-	route := Route{
-		DestinationCidrBlock: req.DestinationCidrBlock,
-		RouteTarget:          req.target(),
-		State:                routeStateActive,
-		Origin:               routeOriginCreateRoute,
 	}
 
 	rt.Routes = append(rt.Routes, route)
