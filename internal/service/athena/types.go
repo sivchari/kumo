@@ -310,7 +310,7 @@ type EngineVersionOutput struct {
 type GetQueryResultsRequest struct {
 	QueryExecutionID string `json:"QueryExecutionId"`
 	NextToken        string `json:"NextToken,omitempty"`
-	MaxResults       int32  `json:"MaxResults,omitempty"`
+	MaxResults       *int32 `json:"MaxResults,omitempty"`
 }
 
 // GetQueryResultsResponse is the response for GetQueryResults.
@@ -358,7 +358,7 @@ type ColumnInfoOutput struct {
 // ListQueryExecutionsRequest is the request for ListQueryExecutions.
 type ListQueryExecutionsRequest struct {
 	NextToken  string `json:"NextToken,omitempty"`
-	MaxResults int32  `json:"MaxResults,omitempty"`
+	MaxResults *int32 `json:"MaxResults,omitempty"`
 	WorkGroup  string `json:"WorkGroup,omitempty"`
 }
 
