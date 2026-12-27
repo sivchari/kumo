@@ -185,7 +185,7 @@ func TestSFN_GetExecutionHistory(t *testing.T) {
 	client := newSFNClient(t)
 	ctx := t.Context()
 
-	name := "test-history-state-machine"
+	name := uniqueName("test-history-state-machine")
 	definition := `{"StartAt": "Pass", "States": {"Pass": {"Type": "Pass", "End": true}}}`
 	roleArn := "arn:aws:iam::000000000000:role/test-role"
 
@@ -207,6 +207,9 @@ func TestSFN_GetExecutionHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	// The execution runs in the background, so its history is complete only once it is over.
+	waitForSFNExecutionTerminal(t, client, *startOutput.ExecutionArn)
 
 	// Get execution history.
 	historyOutput, err := client.GetExecutionHistory(ctx, &sfn.GetExecutionHistoryInput{
