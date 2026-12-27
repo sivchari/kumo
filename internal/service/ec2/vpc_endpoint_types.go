@@ -166,6 +166,46 @@ type XMLUnsuccessfulError struct {
 	Message string `xml:"message"`
 }
 
+// XMLDescribeVpcEndpointServicesResponse is the XML response for
+// DescribeVpcEndpointServices.
+type XMLDescribeVpcEndpointServicesResponse struct {
+	XMLName        xml.Name           `xml:"DescribeVpcEndpointServicesResponse"`
+	Xmlns          string             `xml:"xmlns,attr"`
+	RequestID      string             `xml:"requestId"`
+	ServiceNames   []string           `xml:"serviceNameSet>item"`
+	ServiceDetails []XMLServiceDetail `xml:"serviceDetailSet>item"`
+	NextToken      string             `xml:"nextToken,omitempty"`
+}
+
+// XMLServiceDetail describes an endpoint service in XML format.
+type XMLServiceDetail struct {
+	ServiceName                     string                 `xml:"serviceName"`
+	ServiceID                       string                 `xml:"serviceId"`
+	ServiceType                     []XMLServiceTypeDetail `xml:"serviceType>item"`
+	ServiceRegion                   string                 `xml:"serviceRegion"`
+	AvailabilityZones               []string               `xml:"availabilityZoneSet>item"`
+	AvailabilityZoneIDs             []string               `xml:"availabilityZoneIdSet>item"`
+	Owner                           string                 `xml:"owner"`
+	BaseEndpointDNSNames            []string               `xml:"baseEndpointDnsNameSet>item"`
+	PrivateDNSName                  string                 `xml:"privateDnsName,omitempty"`
+	PrivateDNSNames                 []XMLPrivateDNSDetails `xml:"privateDnsNameSet>item"`
+	PrivateDNSNameVerificationState string                 `xml:"privateDnsNameVerificationState,omitempty"`
+	VpcEndpointPolicySupported      bool                   `xml:"vpcEndpointPolicySupported"`
+	AcceptanceRequired              bool                   `xml:"acceptanceRequired"`
+	ManagesVpcEndpoints             bool                   `xml:"managesVpcEndpoints"`
+	SupportedIPAddressTypes         []string               `xml:"supportedIpAddressTypeSet>item"`
+}
+
+// XMLServiceTypeDetail is the type of the endpoints a service takes.
+type XMLServiceTypeDetail struct {
+	ServiceType string `xml:"serviceType"`
+}
+
+// XMLPrivateDNSDetails is one private DNS name of an endpoint service.
+type XMLPrivateDNSDetails struct {
+	PrivateDNSName string `xml:"privateDnsName"`
+}
+
 // XMLDescribePrefixListsResponse is the XML response for DescribePrefixLists.
 type XMLDescribePrefixListsResponse struct {
 	XMLName     xml.Name        `xml:"DescribePrefixListsResponse"`

@@ -617,6 +617,14 @@ func TestCLI_EC2_VpcEndpoint(t *testing.T) {
 	}
 }
 
+func TestCLI_EC2_DescribeVpcEndpointServices(t *testing.T) {
+	// Both the service and its region are named, so that the region of the CLI
+	// does not show in the output.
+	out := runCLI(t, "ec2", "describe-vpc-endpoint-services",
+		"--service-names", "com.amazonaws.eu-west-1.ssm", "--service-regions", "eu-west-1")
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
+}
+
 func TestCLI_EC2_NetworkAcl(t *testing.T) {
 	client := newEC2Client(t)
 	vpcID := newTestVpc(t, client, "10.158.0.0/16")

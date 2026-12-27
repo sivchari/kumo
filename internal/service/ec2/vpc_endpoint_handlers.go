@@ -17,6 +17,7 @@ var vpcEndpointActions = []string{
 	"ModifyVpcEndpoint",
 	"DeleteVpcEndpoints",
 	"DescribeVpcEndpoints",
+	"DescribeVpcEndpointServices",
 	"DescribePrefixLists",
 }
 
@@ -45,12 +46,86 @@ var prefixListFilters = filterTable[*PrefixList]{
 // vpcEndpointHandlers returns the handlers of vpcEndpointActions.
 func (s *Service) vpcEndpointHandlers() map[string]func(http.ResponseWriter, *http.Request) {
 	return map[string]func(http.ResponseWriter, *http.Request){
-		"CreateVpcEndpoint":    s.CreateVpcEndpoint,
-		"ModifyVpcEndpoint":    s.ModifyVpcEndpoint,
-		"DeleteVpcEndpoints":   s.DeleteVpcEndpoints,
-		"DescribeVpcEndpoints": s.DescribeVpcEndpoints,
-		"DescribePrefixLists":  s.DescribePrefixLists,
+		"CreateVpcEndpoint":           s.CreateVpcEndpoint,
+		"ModifyVpcEndpoint":           s.ModifyVpcEndpoint,
+		"DeleteVpcEndpoints":          s.DeleteVpcEndpoints,
+		"DescribeVpcEndpoints":        s.DescribeVpcEndpoints,
+		"DescribeVpcEndpointServices": s.DescribeVpcEndpointServices,
+		"DescribePrefixLists":         s.DescribePrefixLists,
 	}
+}
+
+// DescribeVpcEndpointServices handles the DescribeVpcEndpointServices action
+// for the services of AWS.
+func (s *Service) DescribeVpcEndpointServices(w http.ResponseWriter, r *http.Request) {
+	if !decodeEC2Form(w, r) {
+		return
+	}
+
+	services, err := selectEndpointServices(requestRegion(r, s.region),
+		parseIndexedListFromForm(r.Form, "ServiceName"), parseIndexedListFromForm(r.Form, "ServiceRegion"))
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	page, next, err := describePage(endpointServiceFilters, services, (*endpointService).key, r.Form, maxPageResults)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	names := make([]string, 0, len(page))
+	details := make([]XMLServiceDetail, 0, len(page))
+
+	for _, svc := range page {
+		names = append(names, svc.name)
+		details = append(details, convertToXMLServiceDetail(svc))
+	}
+
+	writeEC2XMLResponse(w, XMLDescribeVpcEndpointServicesResponse{
+		Xmlns:          ec2XMLNS,
+		RequestID:      uuid.New().String(),
+		ServiceNames:   slices.Compact(names),
+		ServiceDetails: details,
+		NextToken:      next,
+	})
+}
+
+// convertToXMLServiceDetail converts an endpoint service to its XML form.
+func convertToXMLServiceDetail(svc *endpointService) XMLServiceDetail {
+	endpoint := &VpcEndpoint{ServiceName: svc.name, ServiceRegion: svc.region}
+	out := XMLServiceDetail{
+		ServiceName:                svc.name,
+		ServiceID:                  derivedID("vpce-svc-", svc.name+" "+svc.kind),
+		ServiceType:                []XMLServiceTypeDetail{{ServiceType: svc.kind}},
+		ServiceRegion:              svc.region,
+		Owner:                      endpointServiceOwner,
+		VpcEndpointPolicySupported: true,
+		SupportedIPAddressTypes:    []string{ipAddressTypeIPv4},
+	}
+
+	for _, zone := range zonesInRegion(svc.region) {
+		out.AvailabilityZones = append(out.AvailabilityZones, zone.Name)
+		out.AvailabilityZoneIDs = append(out.AvailabilityZoneIDs, zone.ID)
+	}
+
+	if svc.kind == vpcEndpointTypeGateway {
+		out.BaseEndpointDNSNames = []string{serviceDNSName(endpoint)}
+
+		return out
+	}
+
+	out.BaseEndpointDNSNames = []string{
+		shortServiceName(endpoint) + "." + svc.region + ".vpce." + dnsSuffix(svc.region),
+	}
+	out.PrivateDNSName = serviceDNSName(endpoint)
+	out.PrivateDNSNames = []XMLPrivateDNSDetails{{PrivateDNSName: out.PrivateDNSName}}
+	out.PrivateDNSNameVerificationState = "verified"
+
+	return out
 }
 
 // CreateVpcEndpoint handles the CreateVpcEndpoint action for Gateway, the
@@ -315,12 +390,28 @@ func shortServiceName(e *VpcEndpoint) string {
 
 // serviceDNSName returns the public name of the service, which private DNS
 // resolves to the endpoint. The labels of a service name are the reverse of
-// those of its host name: ecr.api answers at api.ecr.
+// those of its host name: ecr.api answers at api.ecr, and
+// aws.api.us-east-1.qbusiness at qbusiness.us-east-1.api.aws.
 func serviceDNSName(e *VpcEndpoint) string {
-	labels := strings.Split(shortServiceName(e), ".")
-	slices.Reverse(labels)
+	name := e.ServiceName
 
-	return strings.Join(labels, ".") + "." + e.ServiceRegion + "." + dnsSuffix(e.ServiceRegion)
+	whole := strings.HasPrefix(name, awsNamePrefix)
+	if !whole {
+		name = shortServiceName(e)
+	}
+
+	labels := strings.Split(name, ".")
+	slices.Reverse(labels)
+	host := strings.Join(labels, ".")
+
+	switch {
+	case whole:
+		return host
+	case serviceNameRegion(e.ServiceName, "") == "":
+		return host + "." + dnsSuffix(e.ServiceRegion)
+	default:
+		return host + "." + e.ServiceRegion + "." + dnsSuffix(e.ServiceRegion)
+	}
 }
 
 func dnsSuffix(region string) string {
