@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -304,6 +305,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		return fmt.Errorf("failed to shutdown server: %w", err)
 	}
 
+	s.drainServices(ctx)
+
 	for _, svc := range s.registry.All() {
 		if c, ok := svc.(io.Closer); ok {
 			s.closeService(svc.Name(), c)
@@ -311,6 +314,31 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// drainServices waits for the background work that writes to other services,
+// which has to end before any of them is closed and saves nothing more. The
+// services are drained at once, so that each has until ctx ends.
+func (s *Server) drainServices(ctx context.Context) {
+	var wg sync.WaitGroup
+
+	for _, svc := range s.registry.All() {
+		if d, ok := svc.(service.Drainer); ok {
+			wg.Go(func() { s.drainService(ctx, svc.Name(), d) })
+		}
+	}
+
+	wg.Wait()
+}
+
+// drainService drains a service and logs what did not finish. A panic is logged
+// too, so that it does not end the shutdown.
+func (s *Server) drainService(ctx context.Context, name string, d service.Drainer) {
+	defer panics.Recover("server: draining a service panicked", "service", name)
+
+	if err := d.Drain(ctx); err != nil {
+		s.logger.Warn("background work did not finish before shutdown", "service", name, "error", err)
+	}
 }
 
 // closeService closes a service and logs why it could not. A panic is logged

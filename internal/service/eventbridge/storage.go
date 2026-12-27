@@ -134,6 +134,10 @@ type MemoryStorage struct {
 	// of outliving the server.
 	deliveryCtx    context.Context //nolint:containedctx // intentional: scopes background goroutines to storage lifetime
 	deliveryCancel context.CancelFunc
+	// retries is done once deliveries are no longer to wait for a retry: on
+	// Drain, and with deliveryCtx on Close.
+	retries     <-chan struct{}
+	stopRetries context.CancelFunc
 	// deliveries counts the delivery goroutines still running.
 	deliveries sync.WaitGroup
 	// snsPublisher and stateMachineStarter are the in-process hops to the
@@ -154,6 +158,7 @@ func (s *MemoryStorage) selfURL() string {
 // NewMemoryStorage creates a new in-memory storage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	ctx, cancel := context.WithCancel(context.Background())
+	retryCtx, stopRetries := context.WithCancel(ctx)
 
 	region := os.Getenv("AWS_DEFAULT_REGION")
 	if region == "" {
@@ -176,6 +181,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		destinationThrottle: newThrottle(),
 		deliveryCtx:         ctx,
 		deliveryCancel:      cancel,
+		retries:             retryCtx.Done(),
+		stopRetries:         stopRetries,
 	}
 	for _, o := range opts {
 		o(s)
