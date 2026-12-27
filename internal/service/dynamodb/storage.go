@@ -50,6 +50,7 @@ const (
 	// Cancellation reason codes reported in a TransactionCanceledException.
 	cancellationReasonNone                   = "None"
 	cancellationReasonConditionalCheckFailed = "ConditionalCheckFailed"
+	cancellationReasonValidationError        = "ValidationError"
 
 	funcListAppend = "list_append"
 )
@@ -1326,6 +1327,10 @@ func validateItemKey(table *Table, item Item) error {
 		return err
 	}
 
+	if mismatch := indexKeyTypeMismatch(table, item); mismatch != "" {
+		return newValidationException(mismatch)
+	}
+
 	return validateIndexKeyValues(table, item)
 }
 
@@ -1904,7 +1909,16 @@ func (m *MemoryStorage) validateTransactPut(put *TransactPut) (*CancellationReas
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", put.TableName)}
 	}
 
-	if err := validateItemKey(td.Table, put.Item); err != nil {
+	if err := validateKeyAttributes(td.Table, put.Item, false); err != nil {
+		return nil, err
+	}
+
+	// A wrong type cancels the transaction; an empty value refuses the request.
+	if mismatch := indexKeyTypeMismatch(td.Table, put.Item); mismatch != "" {
+		return &CancellationReason{Code: cancellationReasonValidationError, Message: mismatch}, nil
+	}
+
+	if err := validateIndexKeyValues(td.Table, put.Item); err != nil {
 		return nil, err
 	}
 
@@ -1972,6 +1986,11 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return reason, err
 	}
 
+	var wrongType *indexKeyTypeError
+	if errors.As(updateErr, &wrongType) {
+		return &CancellationReason{Code: cancellationReasonValidationError, Message: wrongType.mismatch}, nil
+	}
+
 	return nil, updateErr
 }
 
@@ -1986,7 +2005,7 @@ func dependsOnItem(err error) bool {
 
 	return strings.HasPrefix(refused.Message, msgListAppendOperandType) || slices.Contains([]string{
 		msgIncorrectOperandType, msgMissingAttribute, msgInvalidDocumentPath,
-		msgNumberOverflow, msgNumberUnderflow, msgNumberPrecision,
+		msgNumberOverflow, msgNumberUnderflow, msgNumberPrecision, msgUpdatedIndexKeyType,
 	}, refused.Message)
 }
 
