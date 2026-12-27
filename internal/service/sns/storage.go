@@ -388,10 +388,24 @@ func (m *MemoryStorage) DeleteTopic(_ context.Context, topicARN string) error {
 	return nil
 }
 
+// checkTaggableLocked fails unless the ARN is of a topic, the one SNS resource
+// that carries tags. The caller must hold the lock.
+func (m *MemoryStorage) checkTaggableLocked(resourceArn string) error {
+	if _, ok := m.Topics[resourceArn]; !ok {
+		return &TopicError{Code: errResourceNotFound, Message: "Resource does not exist"}
+	}
+
+	return nil
+}
+
 // ListTagsForResource returns the tags for a given resource ARN.
 func (m *MemoryStorage) ListTagsForResource(_ context.Context, resourceArn string) ([]Tag, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if err := m.checkTaggableLocked(resourceArn); err != nil {
+		return nil, err
+	}
 
 	tags, ok := m.Tags[resourceArn]
 	if !ok {
@@ -408,6 +422,10 @@ func (m *MemoryStorage) ListTagsForResource(_ context.Context, resourceArn strin
 func (m *MemoryStorage) TagResource(_ context.Context, resourceArn string, tags []Tag) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkTaggableLocked(resourceArn); err != nil {
+		return err
+	}
 
 	existing := m.Tags[resourceArn]
 
@@ -439,6 +457,10 @@ func (m *MemoryStorage) TagResource(_ context.Context, resourceArn string, tags 
 func (m *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tagKeys []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkTaggableLocked(resourceArn); err != nil {
+		return err
+	}
 
 	existing, exists := m.Tags[resourceArn]
 	if !exists {
@@ -473,6 +495,10 @@ func (m *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tag
 
 // ListTopics returns all topics.
 func (m *MemoryStorage) ListTopics(_ context.Context, nextToken string) ([]*Topic, string, error) {
+	if err := checkNextToken(nextToken, isTopicToken); err != nil {
+		return nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1083,6 +1109,10 @@ func buildSNSNotificationEnvelope(sub *Subscription, message, subject, messageID
 
 // ListSubscriptions returns all subscriptions.
 func (m *MemoryStorage) ListSubscriptions(_ context.Context, nextToken string) ([]*Subscription, string, error) {
+	if err := checkNextToken(nextToken, isSubscriptionToken); err != nil {
+		return nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -1111,6 +1141,11 @@ func (m *MemoryStorage) ListSubscriptions(_ context.Context, nextToken string) (
 
 // ListSubscriptionsByTopic returns subscriptions for a specific topic.
 func (m *MemoryStorage) ListSubscriptionsByTopic(_ context.Context, topicARN, nextToken string) ([]*Subscription, string, error) {
+	ofTopic := func(token string) bool { return strings.HasPrefix(token, topicARN+":") }
+	if err := checkNextToken(nextToken, ofTopic); err != nil {
+		return nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
