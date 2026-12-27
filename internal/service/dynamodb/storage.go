@@ -1888,16 +1888,35 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return nil, err
 	}
 
-	if err := m.checkUpdateExpressionEvaluates(td, upd); err != nil {
-		return nil, err
+	// An update that cannot be applied to the item it finds is refused only if
+	// the condition holds; a false condition cancels the transaction instead.
+	updateErr := m.checkUpdateExpressionEvaluates(td, upd)
+	if updateErr != nil && !dependsOnItem(updateErr) {
+		return nil, updateErr
 	}
 
-	return m.checkTransactCondition(upd.TableName, upd.Key, ConditionInput{
+	reason, err := m.checkTransactCondition(upd.TableName, upd.Key, ConditionInput{
 		Expression:                          upd.ConditionExpression,
 		ExprNames:                           upd.ExpressionAttributeNames,
 		ExprValues:                          upd.ExpressionAttributeValues,
 		ReturnValuesOnConditionCheckFailure: upd.ReturnValuesOnConditionCheckFailure,
 	})
+	if err != nil || reason != nil {
+		return reason, err
+	}
+
+	return nil, updateErr
+}
+
+// dependsOnItem reports whether err, from applying an update expression, can
+// come from what the item holds rather than from the request alone.
+func dependsOnItem(err error) bool {
+	var refused *TableError
+
+	return errors.As(err, &refused) && slices.Contains([]string{
+		msgIncorrectOperandType, msgMissingAttribute, msgInvalidDocumentPath,
+		msgNumberOverflow, msgNumberUnderflow, msgNumberPrecision,
+	}, refused.Message)
 }
 
 // checkUpdateExpressionEvaluates dry-runs upd's update expression against the
