@@ -23,30 +23,41 @@ func routeStates(t *testing.T, store *MemoryStorage) map[string]string {
 	return states
 }
 
+// routeTargetsState is a stored state with one route for each kind of target,
+// named by its destination.
+const routeTargetsState = `{
+	"routeTables": {"rtb-1": {"RouteTableID": "rtb-1", "VpcID": "vpc-1", "Routes": [
+		{"DestinationCidrBlock": "nat", "NatGatewayId": "nat-gone", "State": "active"},
+		{"DestinationCidrBlock": "nat-as-gateway", "GatewayId": "nat-gone", "State": "active"},
+		{"DestinationCidrBlock": "endpoint", "GatewayId": "vpce-1", "State": "active"},
+		{"DestinationCidrBlock": "instance", "InstanceId": "i-gone", "State": "active"},
+		{"DestinationCidrBlock": "attached", "GatewayId": "igw-1", "State": "active"},
+		{"DestinationCidrBlock": "detached", "GatewayId": "igw-2", "State": "active"},
+		{"DestinationCidrBlock": "eni", "NetworkInterfaceId": "eni-1", "State": "active"},
+		{"DestinationCidrBlock": "gateway", "GatewayId": "igw-3", "State": "active"},
+		{"DestinationCidrBlock": "unknown", "NetworkInterfaceId": "eni-never", "State": "active"}
+	]}},
+	"natGateways": {"nat-gone": {"NatGatewayID": "nat-gone", "State": "deleted"}},
+	"instances": {"i-gone": {"InstanceID": "i-gone", "State": {"Code": 48, "Name": "terminated"}}},
+	"internetGateways": {
+		"igw-1": {"InternetGatewayID": "igw-1", "Attachments": [{"VpcID": "vpc-1"}]},
+		"igw-2": {"InternetGatewayID": "igw-2", "Attachments": [{"VpcID": "vpc-2"}]},
+		"igw-3": {"InternetGatewayID": "igw-3"}
+	},
+	"networkInterfaces": {"eni-1": {"NetworkInterfaceID": "eni-1"}},
+	"vpcEndpoints": {"vpce-1": {"VpcEndpointID": "vpce-1", "VpcID": "vpc-1"}}
+}`
+
 // Deleted resources stay known to their routes, whether the stored state still
 // holds them or not, and IDs that kumo never held stay reachable.
 func TestRouteState_StoredTargets(t *testing.T) {
 	t.Parallel()
 
-	store := loadState(t, `{
-		"routeTables": {"rtb-1": {"RouteTableID": "rtb-1", "VpcID": "vpc-1", "Routes": [
-			{"DestinationCidrBlock": "nat", "NatGatewayId": "nat-gone", "State": "active"},
-			{"DestinationCidrBlock": "instance", "InstanceId": "i-gone", "State": "active"},
-			{"DestinationCidrBlock": "attached", "GatewayId": "igw-1", "State": "active"},
-			{"DestinationCidrBlock": "detached", "GatewayId": "igw-2", "State": "active"},
-			{"DestinationCidrBlock": "eni", "NetworkInterfaceId": "eni-1", "State": "active"},
-			{"DestinationCidrBlock": "gateway", "GatewayId": "igw-3", "State": "active"},
-			{"DestinationCidrBlock": "unknown", "NetworkInterfaceId": "eni-never", "State": "active"}
-		]}},
-		"natGateways": {"nat-gone": {"NatGatewayID": "nat-gone", "State": "deleted"}},
-		"instances": {"i-gone": {"InstanceID": "i-gone", "State": {"Code": 48, "Name": "terminated"}}},
-		"internetGateways": {
-			"igw-1": {"InternetGatewayID": "igw-1", "Attachments": [{"VpcID": "vpc-1"}]},
-			"igw-2": {"InternetGatewayID": "igw-2", "Attachments": [{"VpcID": "vpc-2"}]},
-			"igw-3": {"InternetGatewayID": "igw-3"}
-		},
-		"networkInterfaces": {"eni-1": {"NetworkInterfaceID": "eni-1"}}
-	}`)
+	store := loadState(t, routeTargetsState)
+
+	if missing := store.DeleteVpcEndpoints(t.Context(), []string{"vpce-1"}); len(missing) != 0 {
+		t.Fatalf("missing endpoints = %v", missing)
+	}
 
 	if err := store.DeleteNetworkInterface(t.Context(), "eni-1"); err != nil {
 		t.Fatal(err)
@@ -57,13 +68,15 @@ func TestRouteState_StoredTargets(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"nat":      routeStateBlackhole,
-		"instance": routeStateBlackhole,
-		"attached": routeStateActive,
-		"detached": routeStateBlackhole,
-		"eni":      routeStateBlackhole,
-		"gateway":  routeStateBlackhole,
-		"unknown":  routeStateActive,
+		"nat":            routeStateBlackhole,
+		"nat-as-gateway": routeStateBlackhole,
+		"endpoint":       routeStateBlackhole,
+		"instance":       routeStateBlackhole,
+		"attached":       routeStateActive,
+		"detached":       routeStateBlackhole,
+		"eni":            routeStateBlackhole,
+		"gateway":        routeStateBlackhole,
+		"unknown":        routeStateActive,
 	}
 
 	if got := routeStates(t, store); !maps.Equal(got, want) {

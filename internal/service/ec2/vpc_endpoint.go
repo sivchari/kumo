@@ -148,6 +148,7 @@ func (m *MemoryStorage) DeleteVpcEndpoints(_ context.Context, ids []string) []st
 		}
 
 		delete(m.VpcEndpoints, id)
+		m.DeletedRouteTargets[id] = true
 	}
 
 	m.saveLocked()
