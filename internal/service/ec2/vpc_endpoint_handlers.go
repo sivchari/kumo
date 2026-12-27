@@ -80,9 +80,13 @@ func (s *Service) DescribeVpcEndpointServices(w http.ResponseWriter, r *http.Req
 	names := make([]string, 0, len(page))
 	details := make([]XMLServiceDetail, 0, len(page))
 
+	// Endpoints go into the subnets of kumo, whose zones are of the region kumo
+	// emulates and not of the one a request is signed for.
+	zones := zonesInRegion(s.region)
+
 	for _, svc := range page {
 		names = append(names, svc.name)
-		details = append(details, convertToXMLServiceDetail(svc))
+		details = append(details, convertToXMLServiceDetail(svc, zones))
 	}
 
 	writeEC2XMLResponse(w, XMLDescribeVpcEndpointServicesResponse{
@@ -94,8 +98,9 @@ func (s *Service) DescribeVpcEndpointServices(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// convertToXMLServiceDetail converts an endpoint service to its XML form.
-func convertToXMLServiceDetail(svc *endpointService) XMLServiceDetail {
+// convertToXMLServiceDetail converts an endpoint service, available in the
+// zones, to its XML form.
+func convertToXMLServiceDetail(svc *endpointService, zones []*zoneInfo) XMLServiceDetail {
 	endpoint := &VpcEndpoint{ServiceName: svc.name, ServiceRegion: svc.region}
 	out := XMLServiceDetail{
 		ServiceName:                svc.name,
@@ -107,7 +112,7 @@ func convertToXMLServiceDetail(svc *endpointService) XMLServiceDetail {
 		SupportedIPAddressTypes:    []string{ipAddressTypeIPv4},
 	}
 
-	for _, zone := range zonesInRegion(svc.region) {
+	for _, zone := range zones {
 		out.AvailabilityZones = append(out.AvailabilityZones, zone.Name)
 		out.AvailabilityZoneIDs = append(out.AvailabilityZoneIDs, zone.ID)
 	}

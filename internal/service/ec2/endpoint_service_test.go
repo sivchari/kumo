@@ -1,9 +1,45 @@
 package ec2
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 )
+
+// The zones of a service are those DescribeAvailabilityZones reports, where
+// subnets can be, whatever region the request is signed for.
+func TestDescribeVpcEndpointServices_Zones(t *testing.T) {
+	t.Parallel()
+
+	const signed = "eu-west-1"
+
+	svc := New(NewMemoryStorage())
+	svc.region = defaultRegion
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", http.NoBody)
+	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/20260101/"+signed+"/ec2/aws4_request")
+	r.Form = url.Values{"ServiceName.1": {awsServicePrefix + signed + ".ssm"}}
+
+	w := httptest.NewRecorder()
+	svc.DescribeVpcEndpointServices(w, r)
+
+	body := w.Body.String()
+
+	for _, zone := range zonesInRegion(defaultRegion) {
+		if !strings.Contains(body, ">"+zone.Name+"<") || !strings.Contains(body, ">"+zone.ID+"<") {
+			t.Errorf("response lacks zone %s (%s): %s", zone.Name, zone.ID, body)
+		}
+	}
+
+	for _, zone := range zonesInRegion(signed) {
+		if strings.Contains(body, ">"+zone.Name+"<") {
+			t.Errorf("response has zone %s of the signed region", zone.Name)
+		}
+	}
+}
 
 // CreateVpcEndpoint takes every listed service, and no two share a key.
 func TestSelectEndpointServices_ListedServicesCreatable(t *testing.T) {
