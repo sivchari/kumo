@@ -69,7 +69,7 @@ func TestCloudWatchLogs_GetLogEventsPaging(t *testing.T) {
 
 	filled, _ := readForward(t, client, empty, emptyEnd)
 
-	golden.New(t).Assert(t.Name(), map[string]eventReading{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]eventReading{
 		"forward":              forward,
 		"backward":             backward,
 		"exactPage":            exact,
@@ -119,7 +119,7 @@ func TestCloudWatchLogs_FilterLogEventsPaging(t *testing.T) {
 	filtered.FilterPattern = aws.String("b")
 	readings["filtered"] = readFiltered(t, client, &filtered)
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	for name, mutate := range map[string]func(*cloudwatchlogs.FilterLogEventsInput){
 		"limit 0":     func(in *cloudwatchlogs.FilterLogEventsInput) { in.Limit = aws.Int32(0) },
@@ -171,7 +171,7 @@ func TestCloudWatchLogs_LogEventsDefaultPage(t *testing.T) {
 		filteredPages = append(filteredPages, len(page.Events))
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]any{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
 		"getLogEventsFirstPage": len(got.Events),
 		"filterLogEventsPages":  filteredPages,
 	})
