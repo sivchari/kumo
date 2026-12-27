@@ -37,6 +37,7 @@ func (m *MemoryStorage) Drain(ctx context.Context) error {
 
 	m.failInterruptedJobs()
 	m.saveLocked()
+	m.gaveUpJobs.Store(true)
 
 	return fmt.Errorf("exports or imports did not finish: %w", err)
 }

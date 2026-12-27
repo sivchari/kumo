@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -132,6 +133,9 @@ type MemoryStorage struct {
 	objectStore ObjectStore
 	// jobs tracks the exports and imports still running in the background.
 	jobs sync.WaitGroup
+	// gaveUpJobs says that Drain has failed the jobs still running, which
+	// Close then does not wait for.
+	gaveUpJobs atomic.Bool
 	// dropped holds the saved items the last load did not keep, until they are
 	// reported.
 	dropped []droppedItem
@@ -322,7 +326,10 @@ func (m *MemoryStorage) saveLocked() {
 func (m *MemoryStorage) Close() error {
 	m.stopOnce.Do(func() { close(m.stopTTL) })
 
-	m.jobs.Wait()
+	// Jobs that Drain gave up are saved as failed, whatever they still do.
+	if !m.gaveUpJobs.Load() {
+		m.jobs.Wait()
+	}
 
 	if m.dataDir == "" {
 		return nil
