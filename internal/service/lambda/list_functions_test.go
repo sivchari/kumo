@@ -42,7 +42,7 @@ func TestListFunctions_AllVersions(t *testing.T) {
 	s := newTestStorageWithFunctions(t, "a-b", "a")
 
 	for _, description := range []string{"one", "two"} {
-		req := &UpdateFunctionConfigurationRequest{Description: description}
+		req := &UpdateFunctionConfigurationRequest{Description: &description}
 		if _, err := s.UpdateFunctionConfiguration(t.Context(), "a", req); err != nil {
 			t.Fatalf("UpdateFunctionConfiguration: %v", err)
 		}

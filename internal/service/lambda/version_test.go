@@ -33,7 +33,7 @@ func publish(t *testing.T, s *MemoryStorage) string {
 func describeFunction(t *testing.T, s *MemoryStorage, description string) {
 	t.Helper()
 
-	req := &UpdateFunctionConfigurationRequest{Description: description}
+	req := &UpdateFunctionConfigurationRequest{Description: &description}
 	if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName, req); err != nil {
 		t.Fatalf("UpdateFunctionConfiguration: %v", err)
 	}

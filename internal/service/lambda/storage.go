@@ -599,8 +599,10 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 		return nil, err
 	}
 
-	if err := checkDescription(req.Description); err != nil {
-		return nil, err
+	if req.Description != nil {
+		if err := checkDescription(*req.Description); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := checkLimits(req.MemorySize, req.Timeout); err != nil {
@@ -618,7 +620,10 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 
 // applyConfiguration replaces the settings of f that are present in req.
 func (f *Function) applyConfiguration(req *UpdateFunctionConfigurationRequest) {
-	f.Description = cmp.Or(req.Description, f.Description)
+	if req.Description != nil {
+		f.Description = *req.Description
+	}
+
 	f.Handler = cmp.Or(req.Handler, f.Handler)
 	f.Role = cmp.Or(req.Role, f.Role)
 	f.Runtime = cmp.Or(req.Runtime, f.Runtime)
