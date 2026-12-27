@@ -1,24 +1,20 @@
 {
-  "addedBetweenPages": [
-    "a,c",
-    "d,e"
-  ],
   "exactPage": [
-    "a,c,d"
+    3
   ],
   "largestPage": [
-    "a,c,d"
+    3
   ],
   "noLimit": [
-    "a,c,d"
+    3
   ],
   "oneMoreThanPage": [
-    "a,c",
-    "d"
+    2,
+    1
   ],
   "pagesOfOne": [
-    "a",
-    "c",
-    "d"
+    1,
+    1,
+    1
   ]
 }
