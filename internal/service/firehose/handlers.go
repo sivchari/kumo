@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -137,6 +138,9 @@ func (s *Service) DescribeDeliveryStream(w http.ResponseWriter, r *http.Request)
 	writeResponse(w, resp)
 }
 
+// maxListDeliveryStreams is the largest Limit ListDeliveryStreams accepts.
+const maxListDeliveryStreams = 10000
+
 // ListDeliveryStreams handles the ListDeliveryStreams API.
 func (s *Service) ListDeliveryStreams(w http.ResponseWriter, r *http.Request) {
 	var req ListDeliveryStreamsInput
@@ -146,11 +150,16 @@ func (s *Service) ListDeliveryStreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 0 selects the default, and the storage caps a value above the maximum.
-	if req.Limit < 0 {
+	// An unset Limit decodes to 0, which selects the default.
+	if req.Limit < 0 || req.Limit > maxListDeliveryStreams {
+		bound := "greater than or equal to 1"
+		if req.Limit > 0 {
+			bound = "less than or equal to " + strconv.Itoa(maxListDeliveryStreams)
+		}
+
 		writeError(w, "ValidationException", fmt.Sprintf(
 			"1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
-				"Member must have value greater than or equal to 1", req.Limit), http.StatusBadRequest)
+				"Member must have value %s", req.Limit, bound), http.StatusBadRequest)
 
 		return
 	}
