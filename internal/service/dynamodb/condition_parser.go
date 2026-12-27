@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"strconv"
@@ -237,12 +238,41 @@ func (p *conditionParser) parseFunction(name string) (conditionClause, error) {
 		return never, nil
 	}
 
-	if name == funcAttributeType && args[1].value != nil && args[1].value.S == nil {
-		p.refusef("Incorrect operand type for operator or function; operator or function: %s, operand type: %s",
-			name, attributeTypeDescriptor(args[1].value))
-	}
+	p.checkOperandType(name, args)
 
 	return conditionClause{matches: functionMatcher(name, args)}, nil
+}
+
+// checkOperandType refuses a second operand whose type is known from the
+// request and is not one the function takes.
+func (p *conditionParser) checkOperandType(name string, args []conditionOperand) {
+	var accepted func(AttributeValue) bool
+
+	switch name {
+	case funcAttributeType:
+		accepted = func(av AttributeValue) bool { return av.S != nil }
+	case funcBeginsWith:
+		accepted = func(av AttributeValue) bool { return av.S != nil || av.B != nil }
+	default:
+		return
+	}
+
+	// The type of an attribute is known only for an item; a size is a number.
+	var value AttributeValue
+
+	switch operand := args[1]; {
+	case operand.size:
+		value = AttributeValue{N: new("0")}
+	case operand.value != nil:
+		value = *operand.value
+	default:
+		return
+	}
+
+	if !accepted(value) {
+		p.refusef("Incorrect operand type for operator or function; operator or function: %s, operand type: %s",
+			name, attributeTypeDescriptor(&value))
+	}
 }
 
 // checkOperands refuses a function call that does not have arity operands, the
@@ -293,11 +323,21 @@ func functionMatcher(name string, args []conditionOperand) func(Item) bool {
 		case funcAttributeType:
 			return operand.S != nil && matchesAttributeType(av, *operand.S)
 		case funcBeginsWith:
-			return av.S != nil && operand.S != nil && strings.HasPrefix(*av.S, *operand.S)
+			return beginsWith(&av, &operand)
 		default:
 			return evalContains(av, operand)
 		}
 	}
+}
+
+// beginsWith reports whether the string or binary av starts with prefix, which
+// must be of the same type.
+func beginsWith(av, prefix *AttributeValue) bool {
+	if av.B != nil && prefix.B != nil {
+		return bytes.HasPrefix(av.B, prefix.B)
+	}
+
+	return av.S != nil && prefix.S != nil && strings.HasPrefix(*av.S, *prefix.S)
 }
 
 // parseComparison parses "operand op operand", "operand BETWEEN low AND high"
