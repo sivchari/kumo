@@ -3,6 +3,7 @@ package ecr
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -175,6 +176,14 @@ func (s *Service) PutImage(w http.ResponseWriter, r *http.Request) {
 	var req PutImageRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if req.ImageDigest != "" && req.ImageDigest != calculateDigest(req.ImageManifest) {
+		writeError(w, errImageDigestDoesNotMatch,
+			fmt.Sprintf("The image digest '%s' does not match the digest of the manifest", req.ImageDigest),
+			http.StatusBadRequest)
 
 		return
 	}
