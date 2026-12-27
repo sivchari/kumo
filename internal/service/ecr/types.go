@@ -33,10 +33,13 @@ type EncryptionConfiguration struct {
 type Image struct {
 	RegistryID     string
 	RepositoryName string
-	ImageID        *ImageIdentifier
-	ImageManifest  string
-	ImageDigest    string
-	PushedAt       time.Time
+	// ImageID is how a response addresses the image. A stored image has none,
+	// except in snapshots that kept one tag an image, which hold the tag here.
+	ImageID       *ImageIdentifier `json:",omitempty"`
+	Tags          []string         `json:",omitempty"`
+	ImageManifest string
+	ImageDigest   string
+	PushedAt      time.Time
 }
 
 // ImageIdentifier identifies an image.

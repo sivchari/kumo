@@ -13,24 +13,38 @@ func compareImages(a, b *Image) int {
 	return cmp.Or(b.PushedAt.Compare(a.PushedAt), strings.Compare(a.ImageDigest, b.ImageDigest))
 }
 
-// imagesToken returns the key that the next token of the page ending at last
-// holds. It describes the place of last in the order, so it stays valid when
-// that image is deleted.
-func imagesToken(last *Image) string {
-	return strconv.FormatInt(last.PushedAt.UnixNano(), 10) + ":" + last.ImageDigest
+// imageEntry is one entry of ListImages: an image under one of its tags.
+type imageEntry struct {
+	image *Image
+	id    ImageIdentifier
 }
 
-// imagesStartIndex returns where the page after key starts in the sorted
-// images. A key that cannot be read selects the first page.
-func imagesStartIndex(images []*Image, key string) int {
-	pushedAt, digest, _ := strings.Cut(key, ":")
+// compareEntries orders the entries of ListImages by image, then by tag.
+func compareEntries(a, b imageEntry) int {
+	return cmp.Or(compareImages(a.image, b.image), strings.Compare(a.id.ImageTag, b.id.ImageTag))
+}
+
+// imagesToken returns the next token of the page after the one ending at last.
+// It describes the place of last in the order, so it stays valid when that
+// image or tag is deleted.
+func imagesToken(last imageEntry) string {
+	return strconv.FormatInt(last.image.PushedAt.UnixNano(), 10) + ":" + last.image.ImageDigest + "@" + last.id.ImageTag
+}
+
+// imagesStartIndex returns where the page of nextToken starts in the sorted
+// entries. A token that cannot be read selects the first page.
+func imagesStartIndex(entries []imageEntry, nextToken string) int {
+	pushedAt, rest, _ := strings.Cut(nextToken, ":")
+	digest, tag, _ := strings.Cut(rest, "@")
 
 	nanos, err := strconv.ParseInt(pushedAt, 10, 64)
 	if err != nil {
 		return 0
 	}
 
-	index, found := slices.BinarySearchFunc(images, &Image{PushedAt: time.Unix(0, nanos), ImageDigest: digest}, compareImages)
+	last := imageEntry{image: &Image{PushedAt: time.Unix(0, nanos), ImageDigest: digest}, id: ImageIdentifier{ImageTag: tag}}
+
+	index, found := slices.BinarySearchFunc(entries, last, compareEntries)
 	if found {
 		index++
 	}
