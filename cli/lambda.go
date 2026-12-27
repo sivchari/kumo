@@ -517,10 +517,13 @@ type lambdaUpdateFunctionConfigurationParams struct {
 // UpdateFunctionConfiguration request body. Built as a map for the same
 // reason as buildLambdaCreateFunctionBody: the wire format mirrors
 // internal/service/lambda's PascalCase JSON API.
-func buildLambdaUpdateFunctionConfigurationBody(p *lambdaUpdateFunctionConfigurationParams) (map[string]any, error) {
+//
+// The description and the sizes are sent whenever their flag was given: an
+// empty description clears it, and the server refuses a zero size.
+func buildLambdaUpdateFunctionConfigurationBody(p *lambdaUpdateFunctionConfigurationParams, given func(flag string) bool) (map[string]any, error) {
 	body := map[string]any{}
 
-	if p.description != "" {
+	if given("description") {
 		body["Description"] = p.description
 	}
 
@@ -528,7 +531,7 @@ func buildLambdaUpdateFunctionConfigurationBody(p *lambdaUpdateFunctionConfigura
 		body["Handler"] = p.handler
 	}
 
-	if p.memorySize > 0 {
+	if given("memory-size") {
 		body["MemorySize"] = p.memorySize
 	}
 
@@ -540,7 +543,7 @@ func buildLambdaUpdateFunctionConfigurationBody(p *lambdaUpdateFunctionConfigura
 		body["Runtime"] = p.runtime
 	}
 
-	if p.timeout > 0 {
+	if given("timeout") {
 		body["Timeout"] = p.timeout
 	}
 
@@ -567,7 +570,7 @@ func newLambdaUpdateFunctionConfigurationCmd() *cobra.Command {
 		Use:   "update-function-configuration",
 		Short: "Update a Lambda function's configuration",
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			body, err := buildLambdaUpdateFunctionConfigurationBody(&p)
+			body, err := buildLambdaUpdateFunctionConfigurationBody(&p, cmd.Flags().Changed)
 			if err != nil {
 				return err
 			}
