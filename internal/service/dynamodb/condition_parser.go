@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 )
@@ -35,6 +36,22 @@ func (e expressionError) Error() string { return string(e) }
 // conditionClause is a parsed condition.
 type conditionClause struct {
 	matches func(item Item) bool
+	// equals holds, by name, the value a top-level attribute must have for
+	// matches to be true: the "=" comparisons that are not under OR or NOT.
+	equals map[string]*AttributeValue
+}
+
+// equality returns the attribute that "a = b" fixes to a value, if any.
+func equality(a, b conditionOperand) map[string]*AttributeValue {
+	if a.value != nil {
+		a, b = b, a
+	}
+
+	if !a.isPath() || len(a.path) != 1 || b.value == nil {
+		return nil
+	}
+
+	return map[string]*AttributeValue{a.path[0].name: b.value}
 }
 
 // conditionOperand is an operand of a condition: a value placeholder, a
@@ -173,7 +190,10 @@ func (p *conditionParser) parseAnd() (conditionClause, error) {
 
 		right, err = p.parseNot()
 		a, b := clause.matches, right.matches
-		clause = conditionClause{matches: func(item Item) bool { return a(item) && b(item) }}
+		equals := map[string]*AttributeValue{}
+		maps.Copy(equals, clause.equals)
+		maps.Copy(equals, right.equals)
+		clause = conditionClause{matches: func(item Item) bool { return a(item) && b(item) }, equals: equals}
 	}
 
 	return clause, err
@@ -370,7 +390,12 @@ func (p *conditionParser) parseComparison() (conditionClause, error) {
 	p.checkSizeOperand(left, right)
 	p.checkSizeOperand(right, left)
 
-	return conditionClause{matches: func(item Item) bool { return compareOperands(item, left, right, op) }}, nil
+	clause := conditionClause{matches: func(item Item) bool { return compareOperands(item, left, right, op) }}
+	if op == "=" {
+		clause.equals = equality(left, right)
+	}
+
+	return clause, nil
 }
 
 // checkSizeOperand refuses a size compared with a value that is not a number.

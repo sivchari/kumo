@@ -1429,36 +1429,16 @@ func keyAttributes(names []string, item Item) Item {
 	return key
 }
 
-// extractPartitionKeyValue extracts the partition key value from a key condition expression.
+// extractPartitionKeyValue returns the value a key condition expression fixes
+// the partition key to, or nil. An expression that does not parse also gives
+// nil; Query reports its fault when it validates the expression.
 func (m *MemoryStorage) extractPartitionKeyValue(keyCondExpr, partitionKeyName string, exprNames map[string]string, exprValues map[string]AttributeValue) *AttributeValue {
-	if keyCondExpr == "" {
+	clause, err := parseCondition(ConditionInput{Expression: keyCondExpr, ExprNames: exprNames, ExprValues: exprValues})
+	if err != nil {
 		return nil
 	}
 
-	// Simple parsing: look for "attrName = :value" pattern.
-	parts := strings.Split(keyCondExpr, " AND ")
-
-	for _, part := range parts {
-		eqParts := strings.SplitN(strings.TrimSpace(part), "=", 2)
-		if len(eqParts) != 2 {
-			continue
-		}
-
-		name := strings.TrimSpace(eqParts[0])
-		if resolved, ok := exprNames[name]; ok {
-			name = resolved
-		}
-
-		if name != partitionKeyName {
-			continue
-		}
-
-		if val, ok := exprValues[strings.TrimSpace(eqParts[1])]; ok {
-			return &val
-		}
-	}
-
-	return nil
+	return clause.equals[partitionKeyName]
 }
 
 // filterItem reports whether an item passes a filter expression, where an
