@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -43,6 +44,33 @@ func readSnapshot(t *testing.T, dataDir, name string) string {
 	}
 
 	return string(data)
+}
+
+// A tick lists what is due before it writes, so a Save can come between the two,
+// and after it a reload by the next instance.
+func TestFlushOrRetry_SkipsWhatWasSavedSinceItWasListed(t *testing.T) {
+	dataDir := t.TempDir()
+	key := snapKey{dataDir: dataDir, name: "listed"}
+
+	ScheduleSave(dataDir, "listed", json.RawMessage(`"older"`).MarshalJSON)
+
+	if !slices.Contains(dueSnapshots(), key) {
+		t.Fatal("the scheduled write is not due")
+	}
+
+	if err := Save(dataDir, "listed", json.RawMessage(`"final"`)); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	if err := Load(dataDir, "listed", &json.RawMessage{}); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	flushOrRetry(key)
+
+	if got := readSnapshot(t, dataDir, "listed"); got != `"final"` {
+		t.Errorf("snapshot = %s, want \"final\"", got)
+	}
 }
 
 func TestSaveNow_WritesBeforeReturning(t *testing.T) {
