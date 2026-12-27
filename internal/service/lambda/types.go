@@ -2,6 +2,7 @@
 package lambda
 
 import (
+	"encoding/json"
 	"time"
 )
 
@@ -322,6 +323,8 @@ type EventSourceMapping struct {
 	Enabled                        *bool   `json:"Enabled,omitempty"`
 	LastModified                   float64 `json:"LastModified,omitempty"`
 	LastProcessingResult           string  `json:"LastProcessingResult,omitempty"`
+
+	EventSourceSettings
 }
 
 // CreateEventSourceMappingRequest is the request for CreateEventSourceMapping.
@@ -332,13 +335,38 @@ type CreateEventSourceMappingRequest struct {
 	MaximumBatchingWindowInSeconds int    `json:"MaximumBatchingWindowInSeconds,omitempty"`
 	Enabled                        *bool  `json:"Enabled,omitempty"`
 
-	// SelfManagedEventSource stands in for EventSourceArn. It is not stored.
-	SelfManagedEventSource *SelfManagedEventSource `json:"SelfManagedEventSource,omitempty"`
+	EventSourceSettings
+}
+
+// EventSourceSettings are the settings a mapping returns as it was given them.
+type EventSourceSettings struct {
+	// SelfManagedEventSource stands in for EventSourceArn.
+	SelfManagedEventSource            *SelfManagedEventSource            `json:"SelfManagedEventSource,omitempty"`
+	SelfManagedKafkaEventSourceConfig *SelfManagedKafkaEventSourceConfig `json:"SelfManagedKafkaEventSourceConfig,omitempty"`
+	SourceAccessConfigurations        []SourceAccessConfiguration        `json:"SourceAccessConfigurations,omitempty"`
+	Topics                            []string                           `json:"Topics,omitempty"`
+	StartingPosition                  string                             `json:"StartingPosition,omitempty"`
+	StartingPositionTimestamp         float64                            `json:"StartingPositionTimestamp,omitempty"`
 }
 
 // SelfManagedEventSource is a self-managed Apache Kafka cluster.
 type SelfManagedEventSource struct {
 	Endpoints map[string][]string `json:"Endpoints,omitempty"`
+}
+
+// SelfManagedKafkaEventSourceConfig holds how a mapping consumes a
+// self-managed Apache Kafka cluster.
+type SelfManagedKafkaEventSourceConfig struct {
+	ConsumerGroupID      string          `json:"ConsumerGroupId,omitempty"`
+	ConsumptionMode      string          `json:"ConsumptionMode,omitempty"` // empty is Stream
+	SchemaRegistryConfig json.RawMessage `json:"SchemaRegistryConfig,omitempty"`
+}
+
+// SourceAccessConfiguration is one authentication or network setting of an
+// event source.
+type SourceAccessConfiguration struct {
+	Type string `json:"Type,omitempty"`
+	URI  string `json:"URI,omitempty"`
 }
 
 // UpdateEventSourceMappingRequest is the request for UpdateEventSourceMapping.
@@ -347,6 +375,9 @@ type UpdateEventSourceMappingRequest struct {
 	BatchSize                      int    `json:"BatchSize,omitempty"`
 	MaximumBatchingWindowInSeconds int    `json:"MaximumBatchingWindowInSeconds,omitempty"`
 	Enabled                        *bool  `json:"Enabled,omitempty"`
+
+	SelfManagedKafkaEventSourceConfig *SelfManagedKafkaEventSourceConfig `json:"SelfManagedKafkaEventSourceConfig,omitempty"`
+	SourceAccessConfigurations        []SourceAccessConfiguration        `json:"SourceAccessConfigurations,omitempty"` // nil keeps them
 }
 
 // ListEventSourceMappingsResponse is the response for ListEventSourceMappings.

@@ -905,37 +905,12 @@ func (s *MemoryStorage) CreateEventSourceMapping(_ context.Context, req *CreateE
 		return nil, err
 	}
 
-	mappingUUID := generateUUID()
-
-	// Set defaults
-	batchSize := req.BatchSize
-	if batchSize == 0 {
-		batchSize = 10
+	if err := s.consumerGroupConflictLocked(req.SelfManagedKafkaEventSourceConfig.consumerGroup()); err != nil {
+		return nil, err
 	}
 
-	enabled := true
-	if req.Enabled != nil {
-		enabled = *req.Enabled
-	}
-
-	state := "Enabled"
-	if !enabled {
-		state = "Disabled"
-	}
-
-	mapping := &EventSourceMapping{
-		UUID:                           mappingUUID,
-		FunctionArn:                    fn.FunctionArn,
-		EventSourceArn:                 req.EventSourceArn,
-		State:                          state,
-		BatchSize:                      batchSize,
-		MaximumBatchingWindowInSeconds: req.MaximumBatchingWindowInSeconds,
-		Enabled:                        &enabled,
-		LastModified:                   toUnixTimestamp(time.Now().UTC()),
-		LastProcessingResult:           "No records processed",
-	}
-
-	s.EventSourceMappings[mappingUUID] = mapping
+	mapping := newEventSourceMapping(fn.FunctionArn, req)
+	s.EventSourceMappings[mapping.UUID] = mapping
 
 	s.saveLocked()
 
@@ -1026,6 +1001,10 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 		}
 	}
 
+	if err := mapping.checkKafkaUpdate(req.SelfManagedKafkaEventSourceConfig); err != nil {
+		return nil, err
+	}
+
 	if req.FunctionName != "" {
 		fn, fnExists := s.mappingTargetLocked(req.FunctionName)
 		if !fnExists {
@@ -1057,6 +1036,7 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 		}
 	}
 
+	mapping.applyKafkaUpdate(req)
 	mapping.LastModified = toUnixTimestamp(time.Now().UTC())
 
 	s.saveLocked()
