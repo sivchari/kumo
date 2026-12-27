@@ -45,14 +45,26 @@
         "ValidationStatus": "SUCCESS"
       }
     ],
-    "ExtendedKeyUsages": null,
+    "ExtendedKeyUsages": [
+      {
+        "Name": "TLS_WEB_SERVER_AUTHENTICATION",
+        "OID": "1.3.6.1.5.5.7.3.1"
+      }
+    ],
     "FailureReason": "",
     "ImportedAt": null,
     "InUseBy": null,
     "IssuedAt": "2026-03-23T07:45:24.794Z",
     "Issuer": "kumo local CA",
     "KeyAlgorithm": "RSA_2048",
-    "KeyUsages": null,
+    "KeyUsages": [
+      {
+        "Name": "DIGITAL_SIGNATURE"
+      },
+      {
+        "Name": "KEY_ENCIPHERMENT"
+      }
+    ],
     "ManagedBy": "",
     "NotAfter": "2027-03-23T07:45:24Z",
     "NotBefore": "2026-03-23T07:45:24Z",

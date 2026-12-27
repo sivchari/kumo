@@ -206,6 +206,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	for _, cert := range s.Certificates {
 		cert.Tags = applyTags(nil, cert.Tags)
+		describeStored(cert)
 
 		if _, err := s.issueIfDueLocked(cert); err != nil {
 			return err
@@ -599,6 +600,10 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 		RenewalEligibility: renewalIneligible,
 		InUseBy:            []string{},
 		Tags:               tags,
+	}
+
+	if !describeImported(cert) {
+		return nil, &Error{Code: errInvalidParameter, Message: "The key algorithm of the certificate is not supported"}
 	}
 
 	if req.CertificateArn != "" {
