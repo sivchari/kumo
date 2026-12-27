@@ -1,6 +1,7 @@
 package lambda
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -9,6 +10,8 @@ import (
 	"maps"
 	"os"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -726,6 +729,10 @@ func (s *MemoryStorage) CreateEventSourceMapping(_ context.Context, req *CreateE
 		}
 	}
 
+	if err := s.mappingConflictLocked(fn, req.EventSourceArn, ""); err != nil {
+		return nil, err
+	}
+
 	mappingUUID := generateUUID()
 
 	// Set defaults
@@ -807,11 +814,16 @@ func (s *MemoryStorage) ListEventSourceMappings(_ context.Context, functionName,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Collect matching mappings
-	var mappings []*EventSourceMapping
+	// Not nil, so that no match is an empty list in the response.
+	mappings := []*EventSourceMapping{}
+
+	var target string
+	if functionName != "" {
+		target = s.namedFunctionARNLocked(functionName)
+	}
 
 	for _, m := range s.EventSourceMappings {
-		if functionName != "" && !matchesFunctionName(m.FunctionArn, functionName) {
+		if functionName != "" && m.FunctionArn != target {
 			continue
 		}
 
@@ -848,6 +860,10 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 				Type:    ErrResourceNotFound,
 				Message: fmt.Sprintf("Function not found: %s", req.FunctionName),
 			}
+		}
+
+		if err := s.mappingConflictLocked(fn, mapping.EventSourceArn, uuid); err != nil {
+			return nil, err
 		}
 
 		mapping.FunctionArn = fn.FunctionArn
@@ -893,41 +909,53 @@ func toUnixTimestamp(t time.Time) float64 {
 	return float64(t.Unix()) + float64(t.Nanosecond())/1e9
 }
 
-// matchesFunctionName checks if the function ARN matches the function name.
-func matchesFunctionName(functionArn, functionName string) bool {
-	// Function name can be the full ARN or just the function name
-	if functionArn == functionName {
-		return true
+// namedFunctionARNLocked returns the ARN of the function a FunctionName names,
+// whether or not that function still exists: event source mappings outlive it.
+// The caller must hold s.mu.
+func (s *MemoryStorage) namedFunctionARNLocked(functionName string) string {
+	if fn, ok := s.lookupLocked(functionName); ok {
+		return fn.FunctionArn
 	}
 
-	// ARN format: arn:aws:lambda:region:account:function:name
-	parts := splitARN(functionArn)
-	if len(parts) >= 7 && parts[6] == functionName {
-		return true
+	m := functionNamePattern.FindStringSubmatch(functionName)
+	if m == nil {
+		return functionName
 	}
 
-	return false
+	region := cmp.Or(m[functionNamePattern.SubexpIndex("region")], s.region)
+	account := cmp.Or(m[functionNamePattern.SubexpIndex("account")], s.accountID)
+
+	if q := m[functionNamePattern.SubexpIndex("qualifier")]; q != "" && q != latestVersion {
+		return functionName
+	}
+
+	return functionARN(region, account, m[functionNamePattern.SubexpIndex("name")])
 }
 
-// splitARN splits an ARN into its components.
-func splitARN(arn string) []string {
-	return splitString(arn, ':')
+// functionARN returns the ARN of a function.
+func functionARN(region, account, name string) string {
+	return fmt.Sprintf("arn:aws:lambda:%s:%s:function:%s", region, account, name)
 }
 
-// splitString splits a string by separator.
-func splitString(s string, sep byte) []string {
-	var result []string
+// mappingConflictLocked reports whether the function already reads from the
+// source through a mapping other than except. Only queues and streams are
+// checked: a Kafka or MQ source is read per topic or queue, which kumo does not
+// model. The caller must hold s.mu.
+func (s *MemoryStorage) mappingConflictLocked(fn *Function, sourceARN, except string) error {
+	parts := strings.SplitN(sourceARN, ":", 4)
+	if len(parts) < 4 || !slices.Contains([]string{"sqs", "kinesis", "dynamodb"}, parts[2]) {
+		return nil
+	}
 
-	start := 0
-
-	for i := 0; i < len(s); i++ {
-		if s[i] == sep {
-			result = append(result, s[start:i])
-			start = i + 1
+	for id, m := range s.EventSourceMappings {
+		if id != except && m.FunctionArn == fn.FunctionArn && m.EventSourceArn == sourceARN {
+			return &FunctionError{
+				Type: ErrResourceConflict,
+				Message: fmt.Sprintf("The event source arn (%q) and function (%q) provided mapping already exists. "+
+					"Please update or delete the existing mapping with UUID %s", sourceARN, fn.FunctionName, id),
+			}
 		}
 	}
 
-	result = append(result, s[start:])
-
-	return result
+	return nil
 }

@@ -786,8 +786,12 @@ func handleFunctionError(w http.ResponseWriter, err error) {
 	var lambdaErr *FunctionError
 	if errors.As(err, &lambdaErr) {
 		status := http.StatusBadRequest
-		if lambdaErr.Type == ErrResourceNotFound {
+
+		switch lambdaErr.Type {
+		case ErrResourceNotFound:
 			status = http.StatusNotFound
+		case ErrResourceConflict:
+			status = http.StatusConflict
 		}
 
 		writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
