@@ -49,7 +49,6 @@ const (
 	// Cancellation reason codes reported in a TransactionCanceledException.
 	cancellationReasonNone                   = "None"
 	cancellationReasonConditionalCheckFailed = "ConditionalCheckFailed"
-	cancellationReasonValidationError        = "ValidationError"
 
 	funcListAppend = "list_append"
 )
@@ -1944,9 +1943,11 @@ func (m *MemoryStorage) checkTransactCondition(tableName string, keyOrItem Item,
 		existing = e
 	}
 
+	// An expression that does not parse refuses the request; only its result
+	// cancels the transaction.
 	ok, err := evaluateCondition(existing, cond)
 	if err != nil {
-		return &CancellationReason{Code: cancellationReasonValidationError, Message: err.Error()}, nil //nolint:nilerr // Condition error is returned as cancellation reason, not as error.
+		return nil, newValidationException("Invalid ConditionExpression: " + err.Error())
 	}
 
 	if !ok {

@@ -24,19 +24,9 @@ func parseProjectionExpression(expression string, exprNames map[string]string) (
 		return projection{}, nil
 	}
 
-	var paths [][]pathSegment
-
-	for _, token := range strings.Split(expression, ",") {
-		path, err := parseDocumentPath(strings.TrimSpace(token), exprNames, projectionExpressionPrefix)
-		if errors.Is(err, errMalformedDocumentPath) {
-			continue
-		}
-
-		if err != nil {
-			return projection{}, err
-		}
-
-		paths = append(paths, path)
+	paths, err := parsePathList(expression, exprNames)
+	if err != nil {
+		return projection{}, err
 	}
 
 	for i, one := range paths {
@@ -51,6 +41,44 @@ func parseProjectionExpression(expression string, exprNames map[string]string) (
 	}
 
 	return projection{active: true, paths: paths}, nil
+}
+
+// parsePathList parses the comma separated document paths of a projection. A
+// syntax error is reported before an undefined expression attribute name.
+func parsePathList(expression string, exprNames map[string]string) ([][]pathSegment, error) {
+	var (
+		paths     [][]pathSegment
+		undefined error
+	)
+
+	tokens := lexExpression(expression)
+	syntaxError := func(at int) error {
+		return newValidationException(projectionExpressionPrefix + syntaxErrorMessage(expression, tokens, at))
+	}
+
+	for i := 0; ; i += 2 {
+		if i >= len(tokens) || !tokens[i].word {
+			return nil, syntaxError(i)
+		}
+
+		path, err := parseDocumentPath(tokens[i].text, exprNames, projectionExpressionPrefix)
+		if errors.Is(err, errMalformedDocumentPath) {
+			return nil, syntaxError(i)
+		}
+
+		if undefined == nil {
+			undefined = err
+		}
+
+		paths = append(paths, path)
+
+		switch {
+		case i+1 == len(tokens):
+			return paths, undefined
+		case tokens[i+1].text != tokenComma:
+			return nil, syntaxError(i + 1)
+		}
+	}
 }
 
 // projectAll applies the projection to every item.
