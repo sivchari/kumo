@@ -351,6 +351,7 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 			ImageDigest:    digest,
 			PushedAt:       time.Now(),
 		}
+		img.recordFirstTag()
 		rd.Images[digest] = img
 	}
 

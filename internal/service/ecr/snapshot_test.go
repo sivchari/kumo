@@ -1,7 +1,9 @@
 package ecr
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 )
@@ -36,6 +38,71 @@ func TestMemoryStorage_LoadsSingleTagSnapshot(t *testing.T) {
 	if got := listedImages(t, loadSnapshot(t, saved)); !slices.Equal(got, want) {
 		t.Errorf("images after saving and loading = %q, want %q", got, want)
 	}
+}
+
+// Versions that kept one tag an image dereference ImageID of every image they
+// load, so a snapshot keeps writing the first tag of an image there.
+func TestMemoryStorage_SnapshotKeepsImageID(t *testing.T) {
+	t.Parallel()
+
+	s := loadSnapshot(t, []byte(singleTagSnapshot))
+
+	const moved = "moved"
+
+	for _, push := range []struct{ manifest, tag string }{
+		{`{"n":1}`, "b"}, {`{"n":1}`, "a"}, {`{"n":2}`, ""}, {`{"n":3}`, moved}, {`{"n":4}`, moved},
+	} {
+		if _, err := s.PutImage(t.Context(), "repo", push.manifest, push.tag); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want := map[string]string{
+		calculateDigest(`{"n":1}`): "a",
+		calculateDigest(`{"n":2}`): "",
+		calculateDigest(`{"n":3}`): "",
+		calculateDigest(`{"n":4}`): moved,
+		"sha256:old":               "",
+		"sha256:new":               "latest",
+		"sha256:one":               "v1",
+		"sha256:bare":              "",
+	}
+	if got := singleTags(t, s); !maps.Equal(got, want) {
+		t.Errorf("tags by digest = %q, want %q", got, want)
+	}
+}
+
+// singleTags saves s and returns the tag of each image as a version that kept
+// one tag an image reads it.
+func singleTags(t *testing.T, s *MemoryStorage) map[string]string {
+	t.Helper()
+
+	data, err := s.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var saved struct {
+		Repositories map[string]struct {
+			Images map[string]struct{ ImageID *ImageIdentifier } `json:"images"`
+		} `json:"repositories"`
+	}
+
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+
+	tags := map[string]string{}
+
+	for digest, image := range saved.Repositories["repo"].Images {
+		if image.ImageID == nil || image.ImageID.ImageDigest != digest {
+			t.Fatalf("image %s has the ImageID %v", digest, image.ImageID)
+		}
+
+		tags[digest] = image.ImageID.ImageTag
+	}
+
+	return tags
 }
 
 func loadSnapshot(t *testing.T, data []byte) *MemoryStorage {
