@@ -989,16 +989,20 @@ func (m *MemoryStorage) queryMatchingItems(items map[string]Item, partitionKeyNa
 }
 
 // itemsInIndex returns the items that an index with the given key schema holds:
-// those with every attribute of the key, each of its declared type. It reuses
-// the space of items.
+// those with every attribute of the key, each of its declared type and not
+// empty. It reuses the space of items.
+//
+// CreateTable does not require the key attributes of an index to be defined, so
+// an attribute without a definition may have any type.
 func itemsInIndex(table *Table, indexKeys []KeySchemaElement, items []Item) []Item {
 	attrTypes := keyAttributeTypes(table)
 
 	return slices.DeleteFunc(items, func(item Item) bool {
 		return slices.ContainsFunc(indexKeys, func(key KeySchemaElement) bool {
 			av, ok := item[key.AttributeName]
+			attrType := attrTypes[key.AttributeName]
 
-			return !ok || !matchesKeyAttributeType(av, attrTypes[key.AttributeName])
+			return !ok || emptyValueKind(&av) != "" || (attrType != "" && !matchesKeyAttributeType(av, attrType))
 		})
 	})
 }
