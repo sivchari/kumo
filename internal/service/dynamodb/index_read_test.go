@@ -64,8 +64,14 @@ func readPage(t *testing.T, svc *Service, action, body string) page {
 	}
 
 	read := page{scanned: decoded.ScannedCount}
+
 	for _, item := range decoded.Items {
-		read.items = append(read.items, *item["pk"].S+*item["sk"].S)
+		name := *item["pk"].S
+		if sortKey := item["sk"].S; sortKey != nil {
+			name += *sortKey
+		}
+
+		read.items = append(read.items, name)
 	}
 
 	if decoded.LastEvaluatedKey != nil {

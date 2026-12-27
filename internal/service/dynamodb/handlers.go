@@ -1134,13 +1134,11 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	handler(w, r)
 }
 
-// UpdateTable applies the requested changes (currently: TableClass) and
-// returns the updated table description.
+// UpdateTable applies the requested changes of TableClass and of the global
+// secondary indexes, and returns the updated table description.
 //
-// terraform-provider-aws also calls UpdateTable during terraform destroy to
-// remove GSIs before deleting the table; fields it doesn't recognize (e.g.
-// GlobalSecondaryIndexUpdates) are accepted but not applied, matching the
-// previous no-op behavior for that case.
+// Other members of the request are accepted and not applied. A created index
+// is ACTIVE at once.
 func (s *Service) UpdateTable(w http.ResponseWriter, r *http.Request) {
 	var req UpdateTableRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil || req.TableName == "" {
