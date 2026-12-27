@@ -14,7 +14,7 @@ import (
 func TestBucketObjectLock_PutAndGet(t *testing.T) {
 	t.Parallel()
 
-	svc := New(NewMemoryStorage(), "")
+	svc := New(NewMemoryStorage())
 	ctx := context.Background()
 
 	store, ok := svc.storage.(*MemoryStorage)
@@ -34,7 +34,7 @@ func TestBucketObjectLock_PutAndGet(t *testing.T) {
 func TestBucketObjectLock_PutDoesNotFallThroughToCreateBucket(t *testing.T) {
 	t.Parallel()
 
-	svc := New(NewMemoryStorage(), "")
+	svc := New(NewMemoryStorage())
 	ctx := context.Background()
 
 	store, ok := svc.storage.(*MemoryStorage)
@@ -52,7 +52,7 @@ func TestBucketObjectLock_PutDoesNotFallThroughToCreateBucket(t *testing.T) {
 func TestBucketObjectLock_GetUnconfigured(t *testing.T) {
 	t.Parallel()
 
-	svc := New(NewMemoryStorage(), "")
+	svc := New(NewMemoryStorage())
 	ctx := context.Background()
 
 	store, ok := svc.storage.(*MemoryStorage)

@@ -61,7 +61,7 @@ func TestResolveInputPath(t *testing.T) {
 		},
 		{
 			name:      "extract scalar field",
-			inputPath: "$.detail.orderId",
+			inputPath: testOrderIDPath,
 			want:      `"123"`,
 		},
 		{

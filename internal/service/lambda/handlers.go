@@ -361,35 +361,71 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	async := invocationType == invocationEvent
+	if invocationType == invocationEvent {
+		s.enqueueAsync(fn, payload)
+		writeInvokeAccepted(w, fn.Version)
+
+		return
+	}
 
 	// Resolution order: a handler polling the Runtime API wins, then a
 	// configured InvokeEndpoint, otherwise there is nothing to execute. Both
 	// belong to the function and serve all of its versions.
 	switch {
 	case s.broker.registered(fn.FunctionName):
-		s.invokeViaRuntime(w, r, fn, payload, async)
+		s.invokeViaRuntime(w, r, fn, payload)
 	case fn.InvokeEndpoint != "":
-		s.invokeViaEndpoint(w, r, fn, payload, async)
+		s.invokeSync(r.Context(), w, fn, payload, s.async.gate(fn.FunctionName))
 	default:
-		s.invokeNoBackend(w, fn, async)
+		s.invokeNoBackend(w, fn.FunctionName)
 	}
 }
 
-// invokeViaRuntime dispatches to a handler connected through the Runtime API.
-func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, target *Function, payload []byte, async bool) {
+// InvokeAsync queues an asynchronous invocation of the function, version or
+// alias functionName names, as Invoke with the invocation type Event does. The
+// other services of kumo invoke functions through it, without the server's
+// listener.
+func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload []byte) error {
+	fn, err := s.storage.ResolveFunction(ctx, functionName, s.draw())
+	if err != nil {
+		return fmt.Errorf("failed to invoke %s: %w", functionName, err)
+	}
+
+	s.enqueueAsync(fn, payload)
+
+	return nil
+}
+
+// enqueueAsync queues payload for fn, so that accepting an event means "to be
+// delivered": failed deliveries are retried. A function with neither a Runtime
+// API handler nor an InvokeEndpoint has nothing to run, and the event is
+// dropped.
+//
+// An InvokeEndpoint is delivered to under the same per-function gate
+// (asyncDispatcher.gate) as synchronous calls, so that a single-concurrency
+// endpoint, such as the Lambda RIE, never sees two overlapping requests (issue
+// #859).
+func (s *Service) enqueueAsync(fn *Function, payload []byte) {
+	name := fn.FunctionName
+
+	switch {
+	case s.broker.registered(name):
+		// The ARN of a resolved function ends in what the caller named.
+		qualifier := qualifierInName(fn.FunctionArn)
+		s.async.enqueue(name, &runtimeDeliverer{broker: s.broker, fn: name, qualifier: qualifier, timeout: functionTimeout(fn)}, payload)
+	case fn.InvokeEndpoint != "":
+		s.async.enqueue(name, &endpointDeliverer{client: s.async.client, endpoint: fn.InvokeEndpoint, gate: s.async.gate(name)}, payload)
+	}
+}
+
+// invokeViaRuntime invokes target on a handler connected through the Runtime
+// API.
+func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, target *Function, payload []byte) {
 	// FunctionName may be an ARN; handlers poll the Runtime API under the
 	// function's name, so route by the name the lookup resolved to.
 	fn, timeout := target.FunctionName, functionTimeout(target)
 	// The ARN of a resolved target ends in what the caller named.
 	qualifier := qualifierInName(target.FunctionArn)
-
-	if async {
-		s.async.enqueue(fn, &runtimeDeliverer{broker: s.broker, fn: fn, qualifier: qualifier, timeout: timeout}, payload)
-		writeInvokeAccepted(w, target.Version)
-
-		return
-	}
 
 	// Lambda passes the client context of synchronous invocations only.
 	clientContext, ok := decodeClientContext(r.Header.Get("X-Amz-Client-Context"))
@@ -430,38 +466,10 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 	writeInvokePayload(w, res.payload)
 }
 
-// invokeViaEndpoint forwards to a function's configured InvokeEndpoint.
-// Async invocations are queued on the dispatcher so the 202 means "accepted
-// for delivery": failed deliveries are retried instead of dropped. Both the
-// async delivery attempt and the synchronous call below share the same
-// per-function gate (asyncDispatcher.gate) so a single-concurrency endpoint,
-// such as the Lambda RIE, never sees two overlapping requests (issue #859).
-func (s *Service) invokeViaEndpoint(w http.ResponseWriter, r *http.Request, target *Function, payload []byte, async bool) {
-	fn, endpoint := target.FunctionName, target.InvokeEndpoint
-	gate := s.async.gate(fn)
-
-	if async {
-		s.async.enqueue(fn, &endpointDeliverer{client: s.async.client, endpoint: endpoint, gate: gate}, payload)
-		writeInvokeAccepted(w, target.Version)
-
-		return
-	}
-
-	s.invokeSync(r.Context(), w, target, payload, gate)
-}
-
-// invokeNoBackend handles a function with neither a Runtime API handler nor an
-// InvokeEndpoint. Async invocations are accepted (and dropped); a
-// RequestResponse invocation has nothing to execute and fails — kumo does not
-// fabricate an echo response.
-func (s *Service) invokeNoBackend(w http.ResponseWriter, target *Function, async bool) {
-	if async {
-		writeInvokeAccepted(w, target.Version)
-
-		return
-	}
-
-	fn := target.FunctionName
+// invokeNoBackend fails a RequestResponse invocation of a function with neither
+// a Runtime API handler nor an InvokeEndpoint: there is nothing to execute, and
+// kumo does not fabricate an echo response.
+func (s *Service) invokeNoBackend(w http.ResponseWriter, fn string) {
 	writeFunctionError(w, ErrServiceException,
 		"function "+fn+" has no runtime handler; run it with AWS_LAMBDA_RUNTIME_API=<kumo>/_runtime/"+fn+" or set InvokeEndpoint",
 		http.StatusBadGateway)

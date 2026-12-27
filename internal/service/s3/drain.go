@@ -24,9 +24,6 @@ func (s *Service) notifyObjectCreated(bucket, key, eventName string, obj *Object
 
 // Drain waits for the event notifications under way, which write to the
 // services they are delivered to.
-//
-// Notifications to EventBridge and Lambda go through kumo's own HTTP listener,
-// so they cannot arrive once the server has closed it.
 func (s *Service) Drain(ctx context.Context) error {
 	if err := service.WaitContext(ctx, &s.notifications); err != nil {
 		return fmt.Errorf("event notifications did not finish: %w", err)

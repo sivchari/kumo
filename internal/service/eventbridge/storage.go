@@ -17,8 +17,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/sivchari/kumo/internal/awsauth"
-	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
@@ -93,14 +91,6 @@ func WithDataDir(dir string) Option {
 	}
 }
 
-// WithBaseURL overrides the base URL for internal service-to-service
-// communication; without it the storage follows service.BaseURL.
-func WithBaseURL(url string) Option {
-	return func(s *MemoryStorage) {
-		s.baseURL = url
-	}
-}
-
 // Compile-time interface checks.
 var (
 	_ json.Marshaler   = (*MemoryStorage)(nil)
@@ -120,11 +110,7 @@ type MemoryStorage struct {
 	region          string
 	accountID       string
 	dataDir         string
-	baseURL         string
 	logger          *slog.Logger
-	// httpClient is shared across delivery goroutines so the underlying
-	// transport can pool connections instead of leaking one per event.
-	httpClient *http.Client
 	// destinationClient sends the requests to API destinations.
 	destinationClient *http.Client
 	// throttle bounds the delivery attempts in flight to AWS service targets,
@@ -142,19 +128,12 @@ type MemoryStorage struct {
 	stopRetries context.CancelFunc
 	// deliveries counts the delivery goroutines still running.
 	deliveries service.Group
-	// snsPublisher and stateMachineStarter are the in-process hops to the
-	// SNS and Step Functions services, installed by the server wiring layer.
+	// The in-process hops to the other services, installed by the server wiring
+	// layer.
 	snsPublisher        SNSPublisher
 	stateMachineStarter StateMachineStarter
-}
-
-// selfURL returns the endpoint used for in-process calls back into kumo.
-func (s *MemoryStorage) selfURL() string {
-	if s.baseURL != "" {
-		return s.baseURL
-	}
-
-	return service.BaseURL()
+	queueSender         QueueSender
+	functionInvoker     FunctionInvoker
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -181,7 +160,6 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		region:              region,
 		accountID:           service.AccountID(),
 		logger:              slog.New(slog.NewTextHandler(os.Stdout, nil)),
-		httpClient:          &http.Client{Timeout: deliveryTimeout, Transport: newDeliveryTransport()},
 		throttle:            newThrottle(),
 		destinationThrottle: newThrottle(),
 		deliveryCtx:         ctx,
@@ -823,6 +801,7 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte) func() error 
 
 	dest := s.resolveAPIDestination(target.Arn)
 	publisher, starter := s.snsPublisher, s.stateMachineStarter
+	queues, functions := s.queueSender, s.functionInvoker
 
 	switch {
 	case dest != nil:
@@ -831,10 +810,10 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte) func() error 
 		return func() error {
 			return &DeliveryError{Code: ErrorCodeNoResource, Message: "API destination does not exist: " + target.Arn}
 		}
-	case isSQSArn(target.Arn):
-		return func() error { return s.deliverToSQS(target, event, payload) }
-	case isLambdaArn(target.Arn):
-		return func() error { return s.deliverToLambda(target, payload) }
+	case isSQSArn(target.Arn) && queues != nil:
+		return func() error { return s.deliverToSQS(queues, target, event, payload) }
+	case isLambdaArn(target.Arn) && functions != nil:
+		return func() error { return s.deliverToLambda(functions, target, payload) }
 	case isSNSArn(target.Arn) && publisher != nil:
 		return func() error { return s.deliverToSNS(publisher, target, payload) }
 	case isStateMachineArn(target.Arn) && starter != nil:
@@ -1083,14 +1062,14 @@ func isSQSArn(arn string) bool {
 
 // deliverToSQS sends an event to an SQS queue target. event is the matched
 // event that a JSON path in SqsParameters refers to.
-func (s *MemoryStorage) deliverToSQS(target *Target, event, payload []byte) error {
+func (s *MemoryStorage) deliverToSQS(queues QueueSender, target *Target, event, payload []byte) error {
 	groupID, err := messageGroupID(target.SQSParameters, event)
 	if err != nil {
 		return err
 	}
 
-	if err := s.sendToSQS(target.Arn, string(payload), groupID, nil); err != nil {
-		return err
+	if err := queues.SendMessage(s.deliveryCtx, target.Arn, string(payload), groupID, nil); err != nil {
+		return fmt.Errorf("failed to send event to SQS: %w", err)
 	}
 
 	s.logger.Info("delivered event to SQS", "queue", target.Arn)
@@ -1130,94 +1109,25 @@ func extractJSONPathBytes(data []byte, path string) any {
 	return extractJSONPath(obj, path)
 }
 
-// sendToSQS sends a message to an SQS queue via the local kumo SQS endpoint.
-func (s *MemoryStorage) sendToSQS(queueARN, message, groupID string, attributes map[string]any) error {
-	// Extract queue name from ARN: arn:aws:sqs:region:account:queue-name
-	parts := strings.Split(queueARN, ":")
-	if len(parts) < sqsARNSegments {
-		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: "invalid SQS ARN: " + queueARN}
-	}
-
-	baseURL := s.selfURL()
-
-	reqBody := map[string]any{
-		"QueueUrl":    fmt.Sprintf("%s/%s/%s", baseURL, s.accountID, parts[len(parts)-1]),
-		"MessageBody": message,
-	}
-	if groupID != "" {
-		reqBody["MessageGroupId"] = groupID
-	}
-
-	if len(attributes) > 0 {
-		reqBody["MessageAttributes"] = attributes
-	}
-
-	body, err := json.Marshal(reqBody)
-	if err != nil {
-		return fmt.Errorf("failed to marshal SQS SendMessage request: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, baseURL+"/", bytes.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("failed to create SQS request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
-	req.Header.Set("X-Amz-Target", "AmazonSQS.SendMessage")
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return transportError(err)
-	}
-
-	defer func() {
-		drain(resp.Body)
-		_ = resp.Body.Close()
-	}()
-
-	return replyError(resp, serviceFailure)
-}
-
 // isLambdaArn returns true if the ARN is a Lambda function ARN.
 func isLambdaArn(arn string) bool {
 	return strings.Contains(arn, ":lambda:")
 }
 
-// deliverToLambda invokes a Lambda function asynchronously via the local kumo Lambda endpoint.
-func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) error {
+// deliverToLambda queues an asynchronous invocation of a Lambda function
+// target.
+func (s *MemoryStorage) deliverToLambda(functions FunctionInvoker, target *Target, payload []byte) error {
 	// Lambda ARN: arn:aws:lambda:region:account:function:function-name[:qualifier]
 	parts := strings.Split(target.Arn, ":")
 	if len(parts) < 7 || parts[5] != "function" {
 		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: "invalid Lambda ARN: " + target.Arn}
 	}
 
-	functionName := awsname.LambdaFunctionName(target.Arn)
-	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", s.selfURL(), functionName)
-
-	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("failed to create Lambda invoke request: %w", err)
+	if err := functions.InvokeAsync(s.deliveryCtx, target.Arn, payload); err != nil {
+		return fmt.Errorf("failed to invoke Lambda function: %w", err)
 	}
 
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Amz-Invocation-Type", "Event")
-	req.Header.Set("Authorization", awsauth.ScopeHeader("lambda"))
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return transportError(err)
-	}
-
-	defer func() {
-		drain(resp.Body)
-		_ = resp.Body.Close()
-	}()
-
-	if err := replyError(resp, serviceFailure); err != nil {
-		return err
-	}
-
-	s.logger.Info("delivered event to Lambda", "function", functionName)
+	s.logger.Info("delivered event to Lambda", "function", parts[6])
 
 	return nil
 }

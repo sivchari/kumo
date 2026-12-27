@@ -1,30 +1,19 @@
 package eventbridge
 
-import (
-	"net/http"
-	"net/http/httptest"
-	"testing"
-)
+import "testing"
 
 func TestDeliverToLambda_PassesTheQualifierOn(t *testing.T) {
 	t.Parallel()
 
-	paths := make(chan string, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths <- r.URL.Path
-
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	t.Cleanup(server.Close)
-
-	s := NewMemoryStorage(WithBaseURL(server.URL))
+	invoker := &fakeFunctionInvoker{calls: make(chan deliveredCall, 1)}
+	s := NewMemoryStorage()
 	target := &Target{ID: "t", Arn: "arn:aws:lambda:us-east-1:000000000000:function:f:ghost"}
 
-	if err := s.deliverToLambda(target, []byte(`{}`)); err != nil {
+	if err := s.deliverToLambda(invoker, target, []byte(`{}`)); err != nil {
 		t.Fatalf("deliverToLambda: %v", err)
 	}
 
-	if got, want := <-paths, "/2015-03-31/functions/f:ghost/invocations"; got != want {
-		t.Errorf("requested %s, want %s", got, want)
+	if got := (<-invoker.calls).arn; got != target.Arn {
+		t.Errorf("invoked %s, want %s", got, target.Arn)
 	}
 }

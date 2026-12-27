@@ -12,7 +12,7 @@ func TestCopyObjectCopiesSpecifiedSourceVersion(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	v1, v2 := setupVersionedSourceObject(t, store)
@@ -47,7 +47,7 @@ func TestUploadPartCopyCopiesSpecifiedSourceVersion(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	v1, v2 := setupVersionedSourceObject(t, store)

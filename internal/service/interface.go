@@ -73,6 +73,31 @@ type Drainer interface {
 	Drain(ctx context.Context) error
 }
 
+// StagedDrainer is a Drainer with a place of its own in the order the server
+// drains in. A Drainer without one is drained at DrainSenders.
+type StagedDrainer interface {
+	Drainer
+	// DrainStage returns when the service is drained.
+	DrainStage() DrainStage
+}
+
+// DrainStage orders the drains, so that what one service still sends does not
+// reach another whose drain has ended.
+type DrainStage int
+
+// The stages of a drain. The first three follow one another.
+const (
+	// DrainSenders is for services that send to those of the later stages.
+	DrainSenders DrainStage = iota
+	// DrainRouters is for services that pass on what senders send them.
+	DrainRouters
+	// DrainReceivers is for services that senders and routers send to.
+	DrainReceivers
+	// DrainApart is for services that neither send to nor hear from the others,
+	// which are drained alongside all the stages.
+	DrainApart
+)
+
 // Router is the interface for registering HTTP routes.
 type Router interface {
 	// Handle registers a handler for the given method and pattern.

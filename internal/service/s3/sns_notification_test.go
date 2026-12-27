@@ -68,7 +68,7 @@ func newSNSNotificationTestService(t *testing.T, bucket string) (*MemoryStorage,
 	t.Helper()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	if err := store.CreateBucket(context.Background(), bucket); err != nil {
 		t.Fatalf("CreateBucket: %v", err)

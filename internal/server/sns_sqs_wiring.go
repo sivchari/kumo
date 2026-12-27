@@ -1,15 +1,10 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
-	"time"
 
-	"github.com/sivchari/kumo/internal/awsauth"
 	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/lambda"
@@ -225,11 +220,12 @@ func wireS3toLambda(registry *service.Registry) {
 		return
 	}
 
-	if _, ok := lambdaSvc.(*lambda.Service); !ok {
+	lambdaTyped, ok := lambdaSvc.(*lambda.Service)
+	if !ok {
 		return
 	}
 
-	s3Typed.SetLambdaInvoker(newLambdaAsyncInvoker())
+	s3Typed.SetLambdaInvoker(&lambdaAsyncInvoker{lambda: lambdaTyped})
 }
 
 // wireSNStoLambda connects the SNS service to the Lambda service so that
@@ -254,7 +250,8 @@ func wireSNStoLambda(registry *service.Registry) {
 		return
 	}
 
-	if _, ok := lambdaSvc.(*lambda.Service); !ok {
+	lambdaTyped, ok := lambdaSvc.(*lambda.Service)
+	if !ok {
 		return
 	}
 
@@ -263,62 +260,20 @@ func wireSNStoLambda(registry *service.Registry) {
 		return
 	}
 
-	snsStorage.SetLambdaInvoker(newLambdaAsyncInvoker())
+	snsStorage.SetLambdaInvoker(&lambdaAsyncInvoker{lambda: lambdaTyped})
 }
 
-// lambdaAsyncInvoker adapts the Lambda service's HTTP invoke endpoint to
-// the LambdaInvoker interfaces of the S3 and SNS services. It POSTs the
-// event payload to the Lambda invoke endpoint with the async
-// invocation-type header so the request rides Lambda's async dispatch
-// queue instead of blocking for a response.
+// lambdaAsyncInvoker adapts the Lambda service to the LambdaInvoker
+// interfaces of the S3 and SNS services, which name a function by its ARN.
 type lambdaAsyncInvoker struct {
-	// baseURL overrides the server's own address; empty means follow
-	// service.BaseURL at call time.
-	baseURL    string
-	httpClient *http.Client
+	lambda *lambda.Service
 }
 
-func newLambdaAsyncInvoker() *lambdaAsyncInvoker {
-	return &lambdaAsyncInvoker{
-		httpClient: &http.Client{Timeout: 5 * time.Second},
-	}
-}
-
-func (inv *lambdaAsyncInvoker) selfURL() string {
-	if inv.baseURL != "" {
-		return inv.baseURL
-	}
-
-	return service.BaseURL()
-}
-
-// InvokeAsync invokes the Lambda function identified by functionArn,
-// asynchronously delivering the event payload.
+// InvokeAsync queues an asynchronous invocation of the function functionArn
+// names.
 func (inv *lambdaAsyncInvoker) InvokeAsync(ctx context.Context, functionArn string, payload []byte) error {
-	functionName := awsname.LambdaFunctionName(functionArn)
-
-	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", inv.selfURL(), functionName)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("failed to create Lambda invoke request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Amz-Invocation-Type", "Event")
-	req.Header.Set("Authorization", awsauth.ScopeHeader("lambda"))
-
-	resp, err := inv.httpClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("failed to invoke Lambda function %s: %w", functionName, err)
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-
-		return fmt.Errorf("invoke lambda %s returned %d: %s", functionName, resp.StatusCode, body)
+	if err := inv.lambda.InvokeAsync(ctx, awsname.LambdaFunctionName(functionArn), payload); err != nil {
+		return fmt.Errorf("async invocation failed: %w", err)
 	}
 
 	return nil

@@ -11,6 +11,8 @@ const (
 	testSNSTopicARN     = "arn:aws:sns:us-east-1:000000000000:orders"
 	testStateMachineARN = "arn:aws:states:us-east-1:000000000000:stateMachine:order-flow"
 	testDeliveryTimeout = 10 * time.Second
+	testOrderIDPath     = "$.detail.orderId"
+	testConstantInput   = `{"static":true}`
 )
 
 func TestIsSNSArn(t *testing.T) {
@@ -150,7 +152,7 @@ func TestPutEvents_DeliversToSNSTarget(t *testing.T) {
 		ID:  testTargetID1,
 		Arn: testSNSTopicARN,
 		InputTransformer: &InputTransformerInput{
-			InputPathsMap: map[string]string{"order": "$.detail.orderId"},
+			InputPathsMap: map[string]string{"order": testOrderIDPath},
 			InputTemplate: `{"id":<order>}`,
 		},
 	})
@@ -206,13 +208,68 @@ func TestPutEvents_ConstantInputReplacesEvent(t *testing.T) {
 	starter := &fakeStateMachineStarter{calls: make(chan deliveredCall, 1)}
 	s.SetStateMachineStarter(starter)
 
-	const constant = `{"static":true}`
-
-	putRuleWithTarget(t, s, "input.target", &TargetInput{ID: testTargetID1, Arn: testStateMachineARN, Input: constant})
+	putRuleWithTarget(t, s, "input.target", &TargetInput{ID: testTargetID1, Arn: testStateMachineARN, Input: testConstantInput})
 	putOrderEvent(t, s, "input.target")
 
-	if call := receiveDelivery(t, starter.calls); call.payload != constant {
-		t.Errorf("input = %q, want %q", call.payload, constant)
+	if call := receiveDelivery(t, starter.calls); call.payload != testConstantInput {
+		t.Errorf("input = %q, want %q", call.payload, testConstantInput)
+	}
+}
+
+type fakeFunctionInvoker struct {
+	calls chan deliveredCall
+}
+
+func (f *fakeFunctionInvoker) InvokeAsync(_ context.Context, functionARN string, payload []byte) error {
+	f.calls <- deliveredCall{arn: functionARN, payload: string(payload)}
+
+	return nil
+}
+
+func TestPutEvents_DeliversToQueueTarget(t *testing.T) {
+	t.Parallel()
+
+	const queueARN = "arn:aws:sqs:us-east-1:000000000000:orders.fifo"
+
+	s := NewMemoryStorage()
+	queues := &queueLog{}
+	s.SetQueueSender(queues)
+
+	putRuleWithTarget(t, s, "sqs.target", &TargetInput{
+		ID:            testTargetID1,
+		Arn:           queueARN,
+		Input:         testConstantInput,
+		SQSParameters: &SQSParameters{MessageGroupID: testOrderIDPath},
+	})
+	putOrderEvent(t, s, "sqs.target")
+	s.deliveries.Wait()
+
+	got := queues.all()
+	if len(got) != 1 {
+		t.Fatalf("messages = %d, want 1", len(got))
+	}
+
+	want := sentMessage{queueARN: queueARN, body: testConstantInput, groupID: "o-1"}
+	if got[0].queueARN != want.queueARN || got[0].body != want.body || got[0].groupID != want.groupID || len(got[0].attributes) != 0 {
+		t.Errorf("message = %+v, want %+v", got[0], want)
+	}
+}
+
+func TestPutEvents_DeliversToFunctionTarget(t *testing.T) {
+	t.Parallel()
+
+	const functionARN = "arn:aws:lambda:us-east-1:000000000000:function:ship"
+
+	s := NewMemoryStorage()
+	invoker := &fakeFunctionInvoker{calls: make(chan deliveredCall, 1)}
+	s.SetFunctionInvoker(invoker)
+
+	putRuleWithTarget(t, s, "lambda.target", &TargetInput{ID: testTargetID1, Arn: functionARN, Input: testConstantInput})
+	putOrderEvent(t, s, "lambda.target")
+
+	want := deliveredCall{arn: functionARN, payload: testConstantInput}
+	if call := receiveDelivery(t, invoker.calls); call != want {
+		t.Errorf("call = %+v, want %+v", call, want)
 	}
 }
 

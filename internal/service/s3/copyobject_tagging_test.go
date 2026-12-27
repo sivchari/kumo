@@ -76,7 +76,7 @@ func setupCopyObjectTaggingFixture(t *testing.T) (*MemoryStorage, *Service) {
 	t.Helper()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	if err := store.CreateBucket(ctx, "src"); err != nil {

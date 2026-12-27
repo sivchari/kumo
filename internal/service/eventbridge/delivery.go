@@ -1,13 +1,11 @@
 package eventbridge
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -240,11 +238,13 @@ func (s *MemoryStorage) deadLetter(d *delivery, failure *DeliveryError, conditio
 	)
 
 	config := d.target.DeadLetterConfig
-	if config == nil || config.Arn == "" || d.event == nil {
+	queues := s.deadLetterSender()
+
+	if config == nil || config.Arn == "" || d.event == nil || queues == nil {
 		return
 	}
 
-	attributes := map[string]any{
+	attributes := map[string]MessageAttribute{
 		"RULE_ARN":       messageAttribute(attributeTypeString, d.ruleARN),
 		"TARGET_ARN":     messageAttribute(attributeTypeString, d.target.Arn),
 		"ERROR_CODE":     messageAttribute(attributeTypeString, failure.Code),
@@ -256,16 +256,25 @@ func (s *MemoryStorage) deadLetter(d *delivery, failure *DeliveryError, conditio
 	}
 
 	err := s.attempt(s.throttle, config.Arn, 0, nil, func() error {
-		return s.sendToSQS(config.Arn, string(d.event), "", attributes)
+		return queues.SendMessage(s.deliveryCtx, config.Arn, string(d.event), "", attributes)
 	})
 	if err != nil {
 		s.logger.Error("failed to send event to dead-letter queue", "queue", config.Arn, "error", err)
 	}
 }
 
-// messageAttribute returns an SQS message attribute of the JSON protocol.
-func messageAttribute(dataType, value string) map[string]string {
-	return map[string]string{"DataType": dataType, "StringValue": value}
+// deadLetterSender returns the sender of dead-letter messages, or nil when none
+// is installed.
+func (s *MemoryStorage) deadLetterSender() QueueSender {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.queueSender
+}
+
+// messageAttribute returns an attribute of a dead-letter message.
+func messageAttribute(dataType, value string) MessageAttribute {
+	return MessageAttribute{DataType: dataType, StringValue: value}
 }
 
 // asDeliveryError classifies an error returned by a target.
@@ -307,32 +316,6 @@ func transportError(err error) *DeliveryError {
 	default:
 		return &DeliveryError{Code: errorCodeConnectionFailure, Message: err.Error(), Retryable: true}
 	}
-}
-
-// serviceFailure classifies the error reply of an AWS service target (SQS or
-// Lambda).
-func serviceFailure(status int, body []byte) *DeliveryError {
-	var reply ErrorResponse
-
-	_ = json.Unmarshal(body, &reply)
-
-	failure := &DeliveryError{Code: ErrorCodeInvalidParameter, Message: reply.Message}
-	if failure.Message == "" {
-		failure.Message = http.StatusText(status)
-	}
-
-	switch {
-	case status == http.StatusNotFound || strings.HasSuffix(reply.Type, "NonExistentQueue"):
-		failure.Code = ErrorCodeNoResource
-	case status == http.StatusForbidden:
-		failure.Code = errorCodeNoPermissions
-	case status == http.StatusTooManyRequests:
-		failure.Code, failure.Retryable = errorCodeThrottling, true
-	case status >= http.StatusInternalServerError:
-		failure.Code, failure.Retryable = errorCodeInternalError, true
-	}
-
-	return failure
 }
 
 // apiDestinationReply returns the classifier of the error reply that carries

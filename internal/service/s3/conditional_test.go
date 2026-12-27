@@ -113,7 +113,7 @@ func TestGetObject_ConditionalRequests(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	_ = store.CreateBucket(ctx, "cb")
@@ -158,7 +158,7 @@ func TestGetObject_ResponseHeaderOverrides(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	_ = store.CreateBucket(ctx, "rb")
@@ -406,7 +406,7 @@ func TestPutObject_ConditionalRequests(t *testing.T) {
 			t.Parallel()
 
 			store := NewMemoryStorage()
-			svc := New(store, "")
+			svc := New(store)
 			ctx := context.Background()
 
 			_ = store.CreateBucket(ctx, "pb")
@@ -459,7 +459,7 @@ func TestPutObject_ConditionalRequests_DeleteMarker(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	_ = store.CreateBucket(ctx, "db")
@@ -495,7 +495,7 @@ func TestCompleteMultipartUpload_ConditionalRequest(t *testing.T) {
 	const bucket = "cmu-cond-http"
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	_ = store.CreateBucket(ctx, bucket)

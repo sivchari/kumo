@@ -14,7 +14,7 @@ import (
 // Keys and common prefixes are paged together, so each prefix shows up once.
 func TestListObjectsV2_DelimiterPagesPrefixesOnce(t *testing.T) {
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	_ = store.CreateBucket(ctx, "lb")

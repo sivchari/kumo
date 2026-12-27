@@ -115,6 +115,9 @@ func New(config Config) *Server {
 	wireACMPCAToS3(registry)
 	wireEventBridgeToSNS(registry)
 	wireEventBridgeToSFN(registry)
+	wireEventBridgeToSQS(registry)
+	wireEventBridgeToLambda(registry)
+	wireS3toEventBridge(registry)
 	wireBudgetsActions(registry)
 	wireAutoScaling(registry)
 
@@ -334,6 +337,15 @@ const (
 	drainTimeout   = 5 * time.Second
 )
 
+// When the stages of the drain have to end, counted from its start: a stage that
+// ends early leaves its time to the next. Senders write to kumo's own memory, so
+// they need little; the two stages after them call out, to API destinations and
+// invoke endpoints, and share the rest, with no less than 1.5s each.
+const (
+	sendersEnd = 2 * time.Second
+	routersEnd = 3500 * time.Millisecond
+)
+
 // stopRequests stops accepting requests and waits for those in progress, for no
 // longer than requestTimeout. The connections of those still running are then
 // closed, which ends their context.
@@ -377,17 +389,58 @@ func (s *Server) closeServices() error {
 
 // drainServices waits for the background work that writes to other services,
 // which has to end before any of them is closed and saves nothing more. The
-// services are drained at once, so that each has the whole of drainTimeout.
+// stages are drained one after another, all within drainTimeout.
 func (s *Server) drainServices(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
+	start := time.Now()
+
+	ctx, cancel := context.WithDeadline(ctx, start.Add(drainTimeout))
 	defer cancel()
 
-	var wg sync.WaitGroup
+	stages := make(map[service.DrainStage]map[string]service.Drainer)
 
 	for _, svc := range s.registry.All() {
-		if d, ok := svc.(service.Drainer); ok {
-			wg.Go(func() { s.drainService(ctx, svc.Name(), d) })
+		d, ok := svc.(service.Drainer)
+		if !ok {
+			continue
 		}
+
+		stage := service.DrainSenders
+		if staged, ok := svc.(service.StagedDrainer); ok {
+			stage = staged.DrainStage()
+		}
+
+		if stages[stage] == nil {
+			stages[stage] = make(map[string]service.Drainer)
+		}
+
+		stages[stage][svc.Name()] = d
+	}
+
+	var apart sync.WaitGroup
+
+	apart.Go(func() { s.drainAtOnce(ctx, stages[service.DrainApart]) })
+
+	s.drainStage(ctx, start.Add(sendersEnd), stages[service.DrainSenders])
+	s.drainStage(ctx, start.Add(routersEnd), stages[service.DrainRouters])
+	s.drainAtOnce(ctx, stages[service.DrainReceivers])
+	apart.Wait()
+}
+
+// drainStage drains the services of a stage, which has to end by end.
+func (s *Server) drainStage(ctx context.Context, end time.Time, drainers map[string]service.Drainer) {
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
+
+	s.drainAtOnce(ctx, drainers)
+}
+
+// drainAtOnce drains the services at once, so that each has all of the time ctx
+// leaves.
+func (s *Server) drainAtOnce(ctx context.Context, drainers map[string]service.Drainer) {
+	var wg sync.WaitGroup
+
+	for name, d := range drainers {
+		wg.Go(func() { s.drainService(ctx, name, d) })
 	}
 
 	wg.Wait()
