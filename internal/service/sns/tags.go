@@ -9,8 +9,9 @@ const maxTagsPerTopic = 50
 const errTagLimitExceeded = "TagLimitExceeded"
 
 // mergeTags returns existing with added laid over it, a later tag replacing an
-// earlier one of the same key, and leaves existing as it was. It fails when the
-// result has more tags than a topic carries.
+// earlier one of the same key, and leaves existing as it was. It fails when it
+// adds tags to more than a topic carries. A topic of an older data directory can
+// already have more, and its tags can still be overwritten.
 func mergeTags(existing, added []Tag) ([]Tag, error) {
 	merged := slices.Clone(existing)
 
@@ -25,7 +26,7 @@ func mergeTags(existing, added []Tag) ([]Tag, error) {
 		merged[i] = tag
 	}
 
-	if len(merged) > maxTagsPerTopic {
+	if len(merged) > maxTagsPerTopic && len(merged) > len(existing) {
 		return nil, &TopicError{Code: errTagLimitExceeded, Message: "Can't add more than 50 tags to a topic."}
 	}
 
