@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -117,7 +119,16 @@ type MemoryStorage struct {
 	dataDir       string
 	baseURL       string
 	engine        *executionEngine
+
+	// closed keeps executions from starting to run once Close has begun to wait
+	// for running. It is checked under mu, so that none joins running after
+	// stopExecutions has had the read lock.
+	closed  atomic.Bool
+	running sync.WaitGroup
 }
+
+// closeTimeout bounds how long Close waits for executions to stop.
+const closeTimeout = 5 * time.Second
 
 // firstHistoryEventID is the id of an execution's first history event. Events
 // are numbered sequentially within one execution's history, starting at one,
@@ -230,8 +241,13 @@ func (s *MemoryStorage) saveLocked() {
 	storage.ScheduleSave(s.dataDir, "states", s.MarshalJSON)
 }
 
-// Close saves the storage state to disk if persistence is enabled.
+// Close saves the storage state to disk if persistence is enabled, and stops the
+// running executions.
 func (s *MemoryStorage) Close() error {
+	// After the save, so that the snapshot keeps them RUNNING rather than
+	// failed by the shutdown.
+	defer s.stopExecutions()
+
 	if s.dataDir == "" {
 		return nil
 	}
@@ -241,6 +257,34 @@ func (s *MemoryStorage) Close() error {
 	}
 
 	return nil
+}
+
+// stopExecutions cancels the running executions and waits for their goroutines,
+// for no longer than closeTimeout.
+func (s *MemoryStorage) stopExecutions() {
+	s.closed.Store(true)
+
+	s.mu.RLock()
+	for _, ed := range s.Executions {
+		if ed.cancel != nil {
+			ed.cancel()
+		}
+	}
+	s.mu.RUnlock()
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		s.running.Wait()
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(closeTimeout):
+		slog.Warn("sfn: executions did not stop in time", "timeout", closeTimeout)
+	}
 }
 
 // CreateStateMachine creates a new state machine.
@@ -388,7 +432,9 @@ func (s *MemoryStorage) startExecutionAtDepth(_ context.Context, stateMachineArn
 	// Parse the definition and run the state machine asynchronously.
 	definition := sm.Definition
 
-	go s.runExecution(ed, definition, input, startID, depth)
+	if !s.closed.Load() {
+		s.running.Go(func() { s.runExecution(ed, definition, input, startID, depth) })
+	}
 
 	return copyExecution(exec), nil
 }
@@ -490,13 +536,13 @@ func executionTimeoutDiagnosis(def *stateMachineDefinition, definitionTimeoutApp
 }
 
 // attachCancel records cancel on ed so StopExecution can stop the goroutine.
-// It reports false if ed already left RUNNING, in which case the goroutine
-// must not run.
+// It reports false if ed already left RUNNING or the storage is closed, in which
+// case the goroutine must not run.
 func (s *MemoryStorage) attachCancel(ed *ExecutionData, cancel context.CancelFunc) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if ed.Execution.Status != ExecutionStatusRunning {
+	if s.closed.Load() || ed.Execution.Status != ExecutionStatusRunning {
 		return false
 	}
 
