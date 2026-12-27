@@ -338,7 +338,8 @@ func (s *MemoryStorage) GetUserPool(_ context.Context, userPoolID string) (*User
 	return pool, nil
 }
 
-// ListUserPools lists all user pools, ordered by name.
+// ListUserPools lists all user pools, ordered by ID so that a rename does not
+// move a pool between pages.
 func (s *MemoryStorage) ListUserPools(_ context.Context, maxResults int32, nextToken string) ([]*UserPool, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -349,7 +350,7 @@ func (s *MemoryStorage) ListUserPools(_ context.Context, maxResults int32, nextT
 		pools = append(pools, pool)
 	}
 
-	return pageByKey(pools, func(pool *UserPool) string { return pool.Name + "\x00" + pool.ID },
+	return pageByKey(pools, func(pool *UserPool) string { return pool.ID },
 		maxResults, nextToken, "ListUserPools")
 }
 
@@ -442,7 +443,7 @@ func (s *MemoryStorage) GetUserPoolClient(_ context.Context, userPoolID, clientI
 	return client, nil
 }
 
-// ListUserPoolClients lists the clients of a user pool, ordered by name.
+// ListUserPoolClients lists the clients of a user pool, ordered by ID.
 func (s *MemoryStorage) ListUserPoolClients(_ context.Context, userPoolID string, maxResults int32, nextToken string) ([]*UserPoolClient, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -455,7 +456,7 @@ func (s *MemoryStorage) ListUserPoolClients(_ context.Context, userPoolID string
 		}
 	}
 
-	return pageByKey(clients, func(client *UserPoolClient) string { return client.ClientName + "\x00" + client.ClientID },
+	return pageByKey(clients, func(client *UserPoolClient) string { return client.ClientID },
 		maxResults, nextToken, "ListUserPoolClients", userPoolID)
 }
 

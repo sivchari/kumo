@@ -20,13 +20,21 @@ const maxCognitoPages = 200
 // cognitoListFunc reads one page of a list.
 type cognitoListFunc func(t *testing.T, limit *int32, token *string) ([]string, *string, error)
 
+// Pools and clients are listed in the order of their IDs, which are random, so
+// these tests compare them in Go rather than with a golden file of names.
 func TestCognito_ListUserPoolsPaging(t *testing.T) {
 	const prefix = "test-paging-pool-"
 
 	client := newCognitoClient(t)
 
-	for _, name := range []string{"c", "a", "d"} {
-		createPagingPool(t, client, prefix+name)
+	var mine []string
+
+	create := func(names ...string) {
+		for _, name := range names {
+			mine = append(mine, createPagingPool(t, client, prefix+name))
+		}
+
+		slices.Sort(mine)
 	}
 
 	list := func(t *testing.T, limit *int32, token *string) ([]string, *string, error) {
@@ -41,37 +49,41 @@ func TestCognito_ListUserPoolsPaging(t *testing.T) {
 
 		page := make([]string, 0, len(out.UserPools))
 		for _, pool := range out.UserPools {
-			page = append(page, aws.ToString(pool.Name))
+			page = append(page, aws.ToString(pool.Id))
 		}
 
 		return page, out.NextToken, nil
 	}
 
-	own := func(pages []string) []string {
-		names := strings.Split(strings.Join(pages, ","), ",")
-
-		return slices.DeleteFunc(names, func(name string) bool { return !strings.HasPrefix(name, prefix) })
+	// Other tests leave pools behind.
+	own := func(ids []string) []string {
+		return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(mine, id) })
 	}
 
-	all := strings.Split(strings.Join(readCognitoPages(t, list, aws.Int32(60)), ","), ",")
+	create("c", "a", "d")
 
-	_, token, err := list(t, aws.Int32(int32(slices.Index(all, prefix+"c")+1)), nil)
+	all := splitCognitoPages(readCognitoPages(t, list, aws.Int32(1)))
+	assertCognitoIDs(t, "pages of one", own(all), mine)
+
+	if !slices.IsSorted(all) {
+		t.Errorf("pools are not in ID order: %v", all)
+	}
+
+	last := mine[1]
+
+	_, token, err := list(t, aws.Int32(int32(slices.Index(all, last)+1)), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	createPagingPool(t, client, prefix+"b")
-	createPagingPool(t, client, prefix+"e")
+	create("b", "e")
 
 	rest, _, err := list(t, aws.Int32(60), token)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]any{
-		"pagesOfOne":        own(readCognitoPages(t, list, aws.Int32(1))),
-		"addedBetweenPages": own([]string{strings.Join(rest, ",")}),
-	})
+	assertCognitoIDs(t, "added between pages", own(rest), mine[slices.Index(mine, last)+1:])
 
 	// MaxResults is required, and at most 60.
 	for _, limit := range []int32{0, 61} {
@@ -88,8 +100,14 @@ func TestCognito_ListUserPoolClientsPaging(t *testing.T) {
 	pool := createPagingPool(t, client, "test-paging-clients")
 	other := createPagingPool(t, client, "test-paging-clients-other")
 
-	for _, name := range []string{"c", "a", "d"} {
-		createPagingPoolClient(t, client, pool, name)
+	var ids []string
+
+	create := func(names ...string) {
+		for _, name := range names {
+			ids = append(ids, createPagingPoolClient(t, client, pool, name))
+		}
+
+		slices.Sort(ids)
 	}
 
 	list := func(poolID string) cognitoListFunc {
@@ -105,31 +123,42 @@ func TestCognito_ListUserPoolClientsPaging(t *testing.T) {
 
 			page := make([]string, 0, len(out.UserPoolClients))
 			for _, userPoolClient := range out.UserPoolClients {
-				page = append(page, aws.ToString(userPoolClient.ClientName))
+				page = append(page, aws.ToString(userPoolClient.ClientId))
 			}
 
 			return page, out.NextToken, nil
 		}
 	}
 
-	readings := readCognitoSizes(t, list(pool), 3)
+	create("c", "a", "d")
+
+	sizes := map[string][]int{}
+
+	for name, pages := range readCognitoSizes(t, list(pool), 3) {
+		assertCognitoIDs(t, name, splitCognitoPages(pages), ids)
+
+		for _, page := range pages {
+			sizes[name] = append(sizes[name], len(splitCognitoPages([]string{page})))
+		}
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), sizes)
 
 	first, token, err := list(pool)(t, aws.Int32(2), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	createPagingPoolClient(t, client, pool, "b")
-	createPagingPoolClient(t, client, pool, "e")
+	assertCognitoIDs(t, "first page", first, ids[:2])
+
+	create("b", "e")
 
 	rest, _, err := list(pool)(t, nil, token)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	readings["addedBetweenPages"] = []string{strings.Join(first, ","), strings.Join(rest, ",")}
-
-	golden.New(t).Assert(t.Name(), readings)
+	assertCognitoIDs(t, "added between pages", rest, ids[slices.Index(ids, first[len(first)-1])+1:])
 
 	assertCognitoListErrors(t, list(pool), 0)
 
@@ -185,7 +214,7 @@ func TestCognito_ListUsersPaging(t *testing.T) {
 
 	readings["addedBetweenPages"] = []string{strings.Join(first, ","), strings.Join(rest, ",")}
 
-	golden.New(t).Assert(t.Name(), readings)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
 	assertCognitoListErrors(t, list(pool), -1)
 
@@ -222,6 +251,19 @@ func assertCognitoListErrors(t *testing.T, list cognitoListFunc, belowRange int3
 
 	_, _, err := list(t, nil, aws.String("not-a-token"))
 	assertAPIErrorCode(t, err, "InvalidParameterException")
+}
+
+func assertCognitoIDs(t *testing.T, reading string, got, want []string) {
+	t.Helper()
+
+	if !slices.Equal(got, want) {
+		t.Errorf("%s: got %v, want %v", reading, got, want)
+	}
+}
+
+// splitCognitoPages returns the items of the pages in the order read.
+func splitCognitoPages(pages []string) []string {
+	return strings.Split(strings.Join(pages, ","), ",")
 }
 
 // readCognitoPages follows the tokens to the end and returns each page.
@@ -274,15 +316,17 @@ func createPagingPool(t *testing.T, client *cognitoidentityprovider.Client, name
 	return id
 }
 
-func createPagingPoolClient(t *testing.T, client *cognitoidentityprovider.Client, poolID, name string) {
+func createPagingPoolClient(t *testing.T, client *cognitoidentityprovider.Client, poolID, name string) string {
 	t.Helper()
 
-	_, err := client.CreateUserPoolClient(t.Context(), &cognitoidentityprovider.CreateUserPoolClientInput{
+	out, err := client.CreateUserPoolClient(t.Context(), &cognitoidentityprovider.CreateUserPoolClientInput{
 		UserPoolId: aws.String(poolID), ClientName: aws.String(name),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	return aws.ToString(out.UserPoolClient.ClientId)
 }
 
 func createPagingUser(t *testing.T, client *cognitoidentityprovider.Client, poolID, name string) {
