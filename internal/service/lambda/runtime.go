@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -70,11 +71,24 @@ type funcRuntime struct {
 
 	// polling counts the handlers waiting in next.
 	polling int
+	// answerBy maps each invocation a handler holds to the deadline it was
+	// given. Past that, the handler counts as gone.
+	answerBy map[string]time.Time
 	// forgotten is set when the function is deleted and cleared when a handler
-	// polls or takes an invocation again.
+	// polls, takes an invocation or answers one.
 	forgotten bool
 	// deleted is closed, and replaced, when the function is deleted.
 	deleted chan struct{}
+}
+
+// busy reports whether a handler holds an invocation it can still answer. The
+// caller must hold runtimeBroker.mu.
+func (fr *funcRuntime) busy() bool {
+	now := time.Now()
+
+	maps.DeleteFunc(fr.answerBy, func(_ string, deadline time.Time) bool { return !now.Before(deadline) })
+
+	return len(fr.answerBy) > 0
 }
 
 type runtimeInvocation struct {
@@ -104,18 +118,20 @@ func (b *runtimeBroker) stop() {
 }
 
 // registered reports whether the function is backed by a Runtime API handler:
-// one is polling for it now, or has polled since it was last deleted.
+// one is polling for it or processing an invocation now, or has polled since it
+// was last deleted.
 func (b *runtimeBroker) registered(fn string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	fr, ok := b.funcs[fn]
 
-	return ok && (!fr.forgotten || fr.polling > 0)
+	return ok && (!fr.forgotten || fr.polling > 0 || fr.busy())
 }
 
 // forget drops the registration of a deleted function and ends the waits for a
-// handler to pick up its invocations. A handler that is polling stays.
+// handler to pick up its invocations. A handler that is polling or processing
+// one stays.
 func (b *runtimeBroker) forget(fn string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -144,6 +160,7 @@ func (b *runtimeBroker) getLocked(fn string) *funcRuntime {
 		fr = &funcRuntime{
 			invocations: make(chan *runtimeInvocation),
 			pending:     make(map[string]chan runtimeResult),
+			answerBy:    make(map[string]time.Time),
 			deleted:     make(chan struct{}),
 		}
 		b.funcs[fn] = fr
@@ -163,15 +180,40 @@ func (b *runtimeBroker) target(fn string) (*funcRuntime, <-chan struct{}) {
 	return fr, fr.deleted
 }
 
-// addPollers records that handlers started (1) or stopped (-1) waiting for fn.
-// A start or a stop with an invocation in hand registers the function.
-func (b *runtimeBroker) addPollers(fr *funcRuntime, delta int, register bool) {
+// startPolling records a handler waiting in next, which registers the function.
+func (b *runtimeBroker) startPolling(fr *funcRuntime) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	fr.polling += delta
+	fr.polling++
+	fr.forgotten = false
+}
 
-	if register {
+// stopPolling records that a handler left next, holding inv unless it is nil.
+func (b *runtimeBroker) stopPolling(fr *funcRuntime, inv *runtimeInvocation) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	fr.polling--
+
+	if inv == nil {
+		return
+	}
+
+	// Drops the invocations no handler answered in time.
+	fr.busy()
+	fr.answerBy[inv.id] = time.Now().Add(inv.timeout)
+	fr.forgotten = false
+}
+
+// answered records a handler's answer. The handler polls next, so it registers
+// the function until it does.
+func (b *runtimeBroker) answered(fr *funcRuntime, id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if _, ok := fr.answerBy[id]; ok {
+		delete(fr.answerBy, id)
 		fr.forgotten = false
 	}
 }
@@ -305,16 +347,14 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation, error) {
 	fr := b.get(fn)
 
-	b.addPollers(fr, 1, true)
+	b.startPolling(fr)
 
-	taken := false
-	defer func() { b.addPollers(fr, -1, taken) }()
+	var taken *runtimeInvocation
+	defer func() { b.stopPolling(fr, taken) }()
 
 	select {
-	case inv := <-fr.invocations:
-		taken = true
-
-		return inv, nil
+	case taken = <-fr.invocations:
+		return taken, nil
 	case <-b.stopped:
 		return nil, errRuntimeStopped
 	case <-ctx.Done():
@@ -325,6 +365,8 @@ func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation
 // respond delivers a handler's result to the waiting invoker.
 func (b *runtimeBroker) respond(fn, id string, payload []byte, errored bool) {
 	fr := b.get(fn)
+
+	b.answered(fr, id)
 
 	fr.mu.Lock()
 	ch := fr.pending[id]
