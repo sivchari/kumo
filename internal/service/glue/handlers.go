@@ -126,7 +126,14 @@ func (s *Service) GetDatabases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	databases, nextToken, err := s.storage.GetDatabases(r.Context(), req.CatalogID, req.MaxResults, req.NextToken)
+	size, err := pageSize(req.MaxResults)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
+	databases, nextToken, err := s.storage.GetDatabases(r.Context(), req.CatalogID, size, req.NextToken)
 	if err != nil {
 		handleStorageError(w, err)
 
@@ -272,7 +279,14 @@ func (s *Service) GetTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tables, nextToken, err := s.storage.GetTables(r.Context(), req.CatalogID, req.DatabaseName, req.MaxResults, req.NextToken)
+	size, err := pageSize(req.MaxResults)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
+	tables, nextToken, err := s.storage.GetTables(r.Context(), req.CatalogID, req.DatabaseName, size, req.NextToken)
 	if err != nil {
 		handleStorageError(w, err)
 

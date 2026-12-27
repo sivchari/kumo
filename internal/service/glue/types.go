@@ -230,7 +230,7 @@ type DatabaseResponse struct {
 type GetDatabasesInput struct {
 	CatalogID  string `json:"CatalogId,omitempty"`
 	NextToken  string `json:"NextToken,omitempty"`
-	MaxResults int32  `json:"MaxResults,omitempty"`
+	MaxResults *int32 `json:"MaxResults,omitempty"`
 }
 
 // GetDatabasesOutput is the response for GetDatabases.
@@ -290,7 +290,7 @@ type GetTablesInput struct {
 	DatabaseName string `json:"DatabaseName"`
 	Expression   string `json:"Expression,omitempty"`
 	NextToken    string `json:"NextToken,omitempty"`
-	MaxResults   int32  `json:"MaxResults,omitempty"`
+	MaxResults   *int32 `json:"MaxResults,omitempty"`
 }
 
 // GetTablesOutput is the response for GetTables.

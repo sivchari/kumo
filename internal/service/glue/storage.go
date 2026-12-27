@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -234,33 +236,12 @@ func (s *MemoryStorage) GetDatabase(_ context.Context, catalogID, name string) (
 	return db, nil
 }
 
-// GetDatabases lists all databases.
-func (s *MemoryStorage) GetDatabases(_ context.Context, catalogID string, maxResults int32, _ string) ([]*Database, string, error) {
+// GetDatabases returns a page of the databases of the catalog, in name order.
+func (s *MemoryStorage) GetDatabases(_ context.Context, catalogID string, maxResults int32, nextToken string) ([]*Database, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if maxResults <= 0 {
-		maxResults = 100
-	}
-
-	if catalogID == "" {
-		catalogID = defaultCatalogID
-	}
-
-	prefix := catalogID + "/"
-	databases := make([]*Database, 0)
-
-	for key, db := range s.Databases {
-		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
-			databases = append(databases, db)
-
-			if len(databases) >= int(maxResults) {
-				break
-			}
-		}
-	}
-
-	return databases, "", nil
+	return pageOf(s.Databases, "databases", databaseKey(catalogID, ""), maxResults, nextToken)
 }
 
 // DeleteDatabase deletes a database.
@@ -278,6 +259,11 @@ func (s *MemoryStorage) DeleteDatabase(_ context.Context, catalogID, name string
 	}
 
 	delete(s.Databases, key)
+
+	// The tables of a database go with it.
+	prefix := tableKey(catalogID, name, "")
+
+	maps.DeleteFunc(s.Tables, func(table string, _ *Table) bool { return strings.HasPrefix(table, prefix) })
 
 	s.saveLocked()
 
@@ -356,33 +342,19 @@ func (s *MemoryStorage) GetTable(_ context.Context, catalogID, databaseName, nam
 	return table, nil
 }
 
-// GetTables lists tables in a database.
-func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName string, maxResults int32, _ string) ([]*Table, string, error) {
+// GetTables returns a page of the tables of the database, in name order.
+func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName string, maxResults int32, nextToken string) ([]*Table, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if maxResults <= 0 {
-		maxResults = 100
-	}
-
-	if catalogID == "" {
-		catalogID = defaultCatalogID
-	}
-
-	prefix := catalogID + "/" + databaseName + "/"
-	tables := make([]*Table, 0)
-
-	for key, table := range s.Tables {
-		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
-			tables = append(tables, table)
-
-			if len(tables) >= int(maxResults) {
-				break
-			}
+	if _, exists := s.Databases[databaseKey(catalogID, databaseName)]; !exists {
+		return nil, "", &Error{
+			Code:    errEntityNotFound,
+			Message: fmt.Sprintf("Database %s not found", databaseName),
 		}
 	}
 
-	return tables, "", nil
+	return pageOf(s.Tables, "tables", tableKey(catalogID, databaseName, ""), maxResults, nextToken)
 }
 
 // DeleteTable deletes a table.
