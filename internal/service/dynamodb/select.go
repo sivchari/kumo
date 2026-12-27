@@ -18,17 +18,39 @@ const (
 
 const projectionTypeAll = "ALL"
 
-// readSelection is what a Query or a Scan says about the attributes it returns.
+// readSelection is what a Query or a Scan says about what it reads and returns.
 type readSelection struct {
 	selected   string
 	index      string
 	expression string
 	attributes []string
+	consistent bool
+	// filtered lists the attributes its filter reads.
+	filtered []string
+}
+
+// querySelection returns the selection of req, whose legacy parameters have
+// been converted.
+func querySelection(req *QueryRequest) *readSelection {
+	return &readSelection{
+		selected: req.Select, index: req.IndexName, expression: req.ProjectionExpression,
+		attributes: req.AttributesToGet, consistent: req.ConsistentRead,
+		filtered: readAttributes(req.FilterExpression, req.ExpressionAttributeNames),
+	}
+}
+
+// scanSelection is querySelection for a Scan.
+func scanSelection(req *ScanRequest) *readSelection {
+	return &readSelection{
+		selected: req.Select, index: req.IndexName, expression: req.ProjectionExpression,
+		attributes: req.AttributesToGet, consistent: req.ConsistentRead,
+		filtered: readAttributes(req.FilterExpression, req.ExpressionAttributeNames),
+	}
 }
 
 // refuseSelect refuses a Select that does not go with the other parameters of
 // its request.
-func refuseSelect(sel readSelection) error {
+func refuseSelect(sel *readSelection) error {
 	refuse := func(format string, args ...any) error {
 		return newValidationException(validationErrorPrefix + fmt.Sprintf(format, args...))
 	}
@@ -91,8 +113,8 @@ func (p projection) outside(held []string) []string {
 // indexProjection returns what a read of the secondary index in sel keeps of
 // each item: the requested attributes, or without a request those the index
 // holds. A local index reads what it does not hold from the table; a global one
-// refuses to.
-func indexProjection(table *Table, sel readSelection, requested projection) (projection, error) {
+// refuses to, in a filter too, and refuses a consistent read.
+func indexProjection(table *Table, sel *readSelection, requested projection) (projection, error) {
 	indexes := secondaryIndexes(table)
 
 	at := slices.IndexFunc(indexes, func(index secondaryIndex) bool { return index.name == sel.index })
@@ -101,14 +123,22 @@ func indexProjection(table *Table, sel readSelection, requested projection) (pro
 	}
 
 	index := &indexes[at]
+	if index.global && sel.consistent {
+		return requested, newValidationException("Consistent reads are not supported on global secondary indexes")
+	}
 
 	if kind := index.projection.ProjectionType; kind == "" || kind == projectionTypeAll {
 		return requested, nil
 	}
 
 	held := index.heldAttributes(table.KeySchema)
+	unheld := slices.DeleteFunc(slices.Clone(sel.filtered), func(name string) bool { return slices.Contains(held, name) })
 
 	switch {
+	case index.global && len(unheld) > 0:
+		return requested, newValidationException(fmt.Sprintf(invalidParametersPrefix+
+			"Secondary index %s does not project one or more filter attributes: [%s]",
+			sel.index, strings.Join(unheld, ", ")))
 	case index.global && sel.selected == selectAllAttributes:
 		return requested, newValidationException(fmt.Sprintf(invalidParametersPrefix+
 			"Select type %s is not supported for global secondary index %s because its projection type is not ALL",
@@ -127,7 +157,7 @@ func indexProjection(table *Table, sel readSelection, requested projection) (pro
 // it finds, writing the ValidationException and returning false when sel cannot
 // be served.
 func (s *Service) readProjectionOrWriteError(
-	ctx context.Context, w http.ResponseWriter, tableName string, sel readSelection, requested projection,
+	ctx context.Context, w http.ResponseWriter, tableName string, sel *readSelection, requested projection,
 ) (projection, bool) {
 	proj := selectAttributes(requested, sel.attributes)
 	err := refuseSelect(sel)

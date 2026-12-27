@@ -377,8 +377,7 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proj, ok = s.readProjectionOrWriteError(r.Context(), w, req.TableName,
-		readSelection{req.Select, req.IndexName, req.ProjectionExpression, req.AttributesToGet}, proj)
+	proj, ok = s.readProjectionOrWriteError(r.Context(), w, req.TableName, querySelection(&req), proj)
 	if !ok {
 		return
 	}
@@ -441,8 +440,7 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proj, ok = s.readProjectionOrWriteError(r.Context(), w, req.TableName,
-		readSelection{req.Select, req.IndexName, req.ProjectionExpression, req.AttributesToGet}, proj)
+	proj, ok = s.readProjectionOrWriteError(r.Context(), w, req.TableName, scanSelection(&req), proj)
 	if !ok {
 		return
 	}

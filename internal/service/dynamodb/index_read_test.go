@@ -95,9 +95,9 @@ func TestScan_IndexHoldsItemsWithItsKeys(t *testing.T) {
 		action, body string
 		want         []string
 	}{
-		{"Scan", `{"TableName":"t","IndexName":"g"}`, []string{"b1", "a1"}},
-		{"Scan", `{"TableName":"t","IndexName":"l"}`, []string{"a1"}},
-		{"Query", `{"TableName":"t","IndexName":"g","KeyConditionExpression":"gpk = :g",
+		{scanAction, `{"TableName":"t","IndexName":"g"}`, []string{"b1", "a1"}},
+		{scanAction, `{"TableName":"t","IndexName":"l"}`, []string{"a1"}},
+		{queryAction, `{"TableName":"t","IndexName":"g","KeyConditionExpression":"gpk = :g",
 			"ExpressionAttributeValues":{":g":{"S":"g"}}}`, []string{"b1", "a1"}},
 	} {
 		got := readPage(t, svc, tt.action, tt.body)
