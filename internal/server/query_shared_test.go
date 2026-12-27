@@ -41,6 +41,10 @@ const (
 
 	describeInstances = "DescribeDBInstances"
 	clusterNotFound   = "DBClusterNotFoundFault"
+	ambiguous         = "AmbiguousAction"
+
+	rdsAPI     = "api/rds#1.0.0"
+	neptuneAPI = "api/neptune#1.0.0"
 
 	auroraARN  = "arn:aws:rds:us-east-1:000000000000:cluster:aurora"
 	neptuneARN = "arn:aws:rds:us-east-1:000000000000:cluster:graph"
@@ -71,6 +75,12 @@ type sharedReply struct {
 func newRDSFamilyServer(t *testing.T) *Server {
 	t.Helper()
 
+	return newServerHolding(rds.NewMemoryStorage(), neptune.NewMemoryStorage(), documentdb.NewMemoryStorage())
+}
+
+// newServerHolding returns a server of RDS, Neptune and DocumentDB on the given
+// storages.
+func newServerHolding(rdsStorage rds.Storage, neptuneStorage neptune.Storage, docdbStorage documentdb.Storage) *Server {
 	logger := slog.New(slog.DiscardHandler)
 	srv := &Server{
 		registry:        service.NewRegistry(),
@@ -81,9 +91,9 @@ func newRDSFamilyServer(t *testing.T) *Server {
 		logger:          logger,
 	}
 
-	srv.RegisterService(rds.New(rds.NewMemoryStorage()))
-	srv.RegisterService(neptune.New(neptune.NewMemoryStorage()))
-	srv.RegisterService(documentdb.New(documentdb.NewMemoryStorage()))
+	srv.RegisterService(rds.New(rdsStorage))
+	srv.RegisterService(neptune.New(neptuneStorage))
+	srv.RegisterService(documentdb.New(docdbStorage))
 
 	return srv
 }
@@ -414,8 +424,8 @@ func TestQueryDispatcher_SharedSigningName_Tags(t *testing.T) {
 
 	tests := []struct{ name, userAgent string }{
 		{name: "unnamed"},
-		{name: queryRDS, userAgent: "api/rds#1.0.0"},
-		{name: queryNeptune, userAgent: "api/neptune#1.0.0"},
+		{name: queryRDS, userAgent: rdsAPI},
+		{name: queryNeptune, userAgent: neptuneAPI},
 		{name: queryDocumentDB, userAgent: "api/docdb#1.0.0"},
 	}
 
@@ -450,15 +460,12 @@ func TestQueryDispatcher_SharedSigningName_Tags(t *testing.T) {
 }
 
 // Two resources with one ARN can only come from requests naming two services.
-// A call on its tags that names none goes to RDS.
+// A signed call on its tags that names none is ambiguous, and one that is not
+// even signed goes to RDS.
 func TestQueryDispatcher_SharedSigningName_TagNamesakes(t *testing.T) {
 	t.Parallel()
 
-	const (
-		rdsAPI     = "api/rds#1.0.0"
-		neptuneAPI = "api/neptune#1.0.0"
-		twinARN    = "arn:aws:rds:us-east-1:000000000000:cluster:twin"
-	)
+	const twinARN = "arn:aws:rds:us-east-1:000000000000:cluster:twin"
 
 	for _, unsigned := range []bool{false, true} {
 		srv := newRDSFamilyServer(t)
@@ -472,11 +479,16 @@ func TestQueryDispatcher_SharedSigningName_TagNamesakes(t *testing.T) {
 		add := tagCall("AddTagsToResource", twinARN, "Tags.Tag.1.Key", "env", "Tags.Tag.1.Value", "rds")
 		add.unsigned = unsigned
 
-		if reply := add.send(t, srv); reply.status != http.StatusOK {
-			t.Fatalf("add, unsigned %t: status %d %s %s", unsigned, reply.status, reply.code, reply.message)
+		wantCode, wantTags := ambiguous, []string(nil)
+		if unsigned {
+			wantCode, wantTags = "", []string{"rds"}
 		}
 
-		for api, want := range map[string][]string{rdsAPI: {"rds"}, neptuneAPI: nil} {
+		if reply := add.send(t, srv); reply.code != wantCode {
+			t.Fatalf("add, unsigned %t: status %d code %q %s, want code %q", unsigned, reply.status, reply.code, reply.message, wantCode)
+		}
+
+		for api, want := range map[string][]string{rdsAPI: wantTags, neptuneAPI: nil} {
 			reply := tagCall("ListTagsForResource", twinARN).as(api).send(t, srv)
 			if !slices.Equal(reply.tags, want) {
 				t.Errorf("list with %s, unsigned %t: tags %v, want %v", api, unsigned, reply.tags, want)
@@ -485,17 +497,15 @@ func TestQueryDispatcher_SharedSigningName_TagNamesakes(t *testing.T) {
 	}
 }
 
-// ModifyDBInstance was RDS's alone before Neptune and DocumentDB had it, so a
-// request naming no service still goes there when both it and another hold the
-// instance.
+// A signed ModifyDBInstance that names no service does not guess which of two
+// instances of one name is meant. One that is not even signed goes to RDS, whose
+// action it was before Neptune and DocumentDB had it.
 func TestQueryDispatcher_SharedSigningName_InstanceNamesakes(t *testing.T) {
 	t.Parallel()
 
 	const (
-		rdsAPI     = "api/rds#1.0.0"
-		neptuneAPI = "api/neptune#1.0.0"
-		small      = "db.r5.large"
-		large      = "db.r5.xlarge"
+		small = "db.r5.large"
+		large = "db.r5.xlarge"
 	)
 
 	for _, unsigned := range []bool{false, true} {
@@ -513,11 +523,17 @@ func TestQueryDispatcher_SharedSigningName_InstanceNamesakes(t *testing.T) {
 		modify := sharedCall{unsigned: unsigned, params: map[string]string{
 			sharedAction: modifyInstance, sharedInstance: idInstance, sharedClass: large,
 		}}
-		if reply := modify.send(t, srv); reply.status != http.StatusOK {
-			t.Fatalf("modify, unsigned %t: status %d %s %s", unsigned, reply.status, reply.code, reply.message)
+		wantCode, wantClass := ambiguous, small
+
+		if unsigned {
+			wantCode, wantClass = "", large
 		}
 
-		for api, want := range map[string]string{rdsAPI: large, neptuneAPI: small} {
+		if reply := modify.send(t, srv); reply.code != wantCode {
+			t.Fatalf("modify, unsigned %t: status %d code %q %s, want code %q", unsigned, reply.status, reply.code, reply.message, wantCode)
+		}
+
+		for api, want := range map[string]string{rdsAPI: wantClass, neptuneAPI: small} {
 			describe := sharedCall{userAgent: api, params: map[string]string{sharedAction: describeInstances, sharedInstance: idInstance}}
 			if reply := describe.send(t, srv); !slices.Equal(reply.classes, []string{want}) {
 				t.Errorf("describe with %s, unsigned %t: classes %v, want %s", api, unsigned, reply.classes, want)

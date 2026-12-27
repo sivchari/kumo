@@ -197,6 +197,11 @@ type QueryResourceOwner interface {
 	// resource the service holds.
 	HoldsQueryResource(ctx context.Context, params url.Values) bool
 
+	// HoldsQueryResourceAsSpelled reports whether such a resource is held under
+	// the identifier exactly as the parameters spell it. Identifiers match in
+	// any case, so this tells apart resources that several services hold.
+	HoldsQueryResourceAsSpelled(ctx context.Context, params url.Values) bool
+
 	// OwnsEngine reports whether a request to create a resource of the database
 	// engine is for this service rather than for the one the signing name is
 	// called after, which takes every engine no other service owns.
