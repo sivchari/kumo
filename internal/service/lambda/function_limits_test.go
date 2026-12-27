@@ -7,6 +7,54 @@ import (
 	"testing"
 )
 
+// CapacityProviderConfig makes a function one of Lambda Managed Instances,
+// which has higher limits. Later updates need not repeat it.
+func TestHandlers_ManagedInstancesLimits(t *testing.T) {
+	t.Parallel()
+
+	const provider = `"CapacityProviderConfig":{"LambdaManagedInstancesCapacityProviderConfig":{}}`
+
+	for _, tt := range []struct {
+		name, settings string
+		accepted       bool
+	}{
+		{"highest", provider + `,"MemorySize":32768,"Timeout":5400`, true},
+		{"memory above", provider + `,"MemorySize":32769`, false},
+		{"timeout above", provider + `,"Timeout":5401`, false},
+		{"null provider", `"CapacityProviderConfig":null,"MemorySize":32768`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := newVersionedService(t, newTestStorageWithFunctions(t, testFunctionName))
+			created, updated := http.StatusCreated, http.StatusOK
+
+			if !tt.accepted {
+				created, updated = http.StatusBadRequest, http.StatusBadRequest
+			}
+
+			body := fmt.Sprintf(`{"FunctionName":"new","Role":%q,%s}`, testRoleARN, tt.settings)
+			rec := serve(t, svc.CreateFunction, http.MethodPost, "", body)
+			expect(t, "create", rec, created)
+
+			rec = serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, "{"+tt.settings+"}")
+			expect(t, "update a standard function", rec, updated)
+		})
+	}
+}
+
+func TestHandlers_ManagedInstancesUpdate(t *testing.T) {
+	t.Parallel()
+
+	svc := newVersionedService(t, NewMemoryStorage(defaultBaseURL))
+
+	body := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,"CapacityProviderConfig":{}}`, testFunctionName, testRoleARN)
+	expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", body), http.StatusCreated)
+
+	rec := serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, `{"MemorySize":32768,"Timeout":5400}`)
+	expect(t, "update without CapacityProviderConfig", rec, http.StatusOK)
+}
+
 // The limits of a standard function:
 // https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
 func TestHandlers_FunctionLimits(t *testing.T) {

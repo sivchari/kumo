@@ -32,6 +32,7 @@ type Function struct {
 	InvokeEndpoint   string // kumo extension: HTTP endpoint to proxy invocations
 	RevisionID       string // changes with every update
 	CodeGeneration   int    // counts the code updates CodeSha256 cannot show
+	ManagedInstances bool   // given a CapacityProviderConfig
 }
 
 // FunctionURLConfig is a function URL. A function and each of its aliases have
@@ -159,7 +160,13 @@ type CreateFunctionRequest struct {
 	Environment    *Environment      `json:"Environment,omitempty"`
 	Tags           map[string]string `json:"Tags,omitempty"`
 	InvokeEndpoint string            `json:"InvokeEndpoint,omitempty"` // kumo extension
+
+	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
 }
+
+// CapacityProviderConfig makes a function one of Lambda Managed Instances.
+// kumo has no capacity providers, so it reads nothing inside.
+type CapacityProviderConfig struct{}
 
 // CreateFunctionResponse is the response for CreateFunction.
 type CreateFunctionResponse struct {
@@ -278,6 +285,8 @@ type UpdateFunctionConfigurationRequest struct {
 	Environment    *Environment `json:"Environment,omitempty"`
 	InvokeEndpoint string       `json:"InvokeEndpoint,omitempty"` // kumo extension
 	RevisionID     string       `json:"RevisionId,omitempty"`
+
+	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
 }
 
 // FunctionError represents a Lambda error.
