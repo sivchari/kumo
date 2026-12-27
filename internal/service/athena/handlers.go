@@ -110,7 +110,14 @@ func (s *Service) GetQueryResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rs, nextToken, err := s.storage.GetQueryResults(r.Context(), req.QueryExecutionID, req.NextToken, req.MaxResults)
+	size, err := pageSize(req.MaxResults, 1, maxResultRowPage)
+	if err != nil {
+		handleAthenaError(w, err)
+
+		return
+	}
+
+	rs, nextToken, err := s.storage.GetQueryResults(r.Context(), req.QueryExecutionID, req.NextToken, size)
 	if err != nil {
 		handleAthenaError(w, err)
 
@@ -132,7 +139,14 @@ func (s *Service) ListQueryExecutions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids, nextToken, err := s.storage.ListQueryExecutions(r.Context(), req.WorkGroup, req.NextToken, req.MaxResults)
+	size, err := pageSize(req.MaxResults, 0, maxQueryExecutionPage)
+	if err != nil {
+		handleAthenaError(w, err)
+
+		return
+	}
+
+	ids, nextToken, err := s.storage.ListQueryExecutions(r.Context(), req.WorkGroup, req.NextToken, size)
 	if err != nil {
 		handleAthenaError(w, err)
 

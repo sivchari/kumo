@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -272,7 +273,7 @@ func (s *MemoryStorage) GetQueryExecution(_ context.Context, queryExecutionID st
 }
 
 // GetQueryResults retrieves results for a query execution.
-func (s *MemoryStorage) GetQueryResults(_ context.Context, queryExecutionID, _ string, _ int32) (*ResultSet, string, error) {
+func (s *MemoryStorage) GetQueryResults(_ context.Context, queryExecutionID, nextToken string, maxResults int32) (*ResultSet, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -293,39 +294,43 @@ func (s *MemoryStorage) GetQueryResults(_ context.Context, queryExecutionID, _ s
 
 	rs, ok := s.QueryResults[queryExecutionID]
 	if !ok {
-		return &ResultSet{
+		rs = &ResultSet{
 			Rows:              []Row{},
 			ResultSetMetadata: &ResultSetMetadata{ColumnInfo: []ColumnInfo{}},
-		}, "", nil
+		}
 	}
 
-	return rs, "", nil
+	return rowPage(rs, "rows of "+queryExecutionID, maxResults, nextToken)
 }
 
-// ListQueryExecutions lists query execution IDs.
-func (s *MemoryStorage) ListQueryExecutions(_ context.Context, workGroup, _ string, maxResults int32) ([]string, string, error) {
+// ListQueryExecutions returns a page of the query execution IDs of the
+// workgroup, the primary one when none is named, the newest first.
+func (s *MemoryStorage) ListQueryExecutions(_ context.Context, workGroup, nextToken string, maxResults int32) ([]string, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if maxResults <= 0 {
-		maxResults = 50
+	if workGroup == "" {
+		workGroup = defaultWorkGroupName
 	}
 
-	ids := make([]string, 0)
-
-	for id, qe := range s.QueryExecutions {
-		if workGroup != "" && qe.WorkGroup != workGroup {
-			continue
-		}
-
-		ids = append(ids, id)
-
-		if len(ids) >= int(maxResults) {
-			break
+	if _, ok := s.WorkGroups[workGroup]; !ok {
+		return nil, "", &ServiceError{
+			Code:    errInvalidRequestException,
+			Message: fmt.Sprintf("WorkGroup %s is not found.", workGroup),
 		}
 	}
 
-	return ids, "", nil
+	keys := make([]string, 0, len(s.QueryExecutions))
+
+	for _, qe := range s.QueryExecutions {
+		if qe.WorkGroup == workGroup {
+			keys = append(keys, executionKey(qe))
+		}
+	}
+
+	slices.Sort(keys)
+
+	return executionPage(keys, "executions of "+workGroup, maxResults, nextToken)
 }
 
 // CreateWorkGroup creates a new workgroup.
