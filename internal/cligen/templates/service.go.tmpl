@@ -78,7 +78,6 @@ func {{.FuncName}}() *cobra.Command {
 {{range .Flags}}
 	{{.Register}}
 {{end}}
-	cmd.Flags().String("region", "", "Region override (ignored)")
 {{- if .Aliases}}
 
 	aliasFlags(cmd, map[string]string{

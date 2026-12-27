@@ -81,8 +81,6 @@ func newACMAddTagsToCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -118,8 +116,6 @@ func newACMDeleteCertificateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -161,8 +157,6 @@ func newACMDescribeCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -202,8 +196,6 @@ func newACMGetCertificateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -289,8 +281,6 @@ func newACMImportCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -368,8 +358,6 @@ func newACMListCertificatesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sortOrder, "sort-order", "", "Sort order")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -409,8 +397,6 @@ func newACMListTagsForCertificateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -458,8 +444,6 @@ func newACMRemoveTagsFromCertificateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -575,8 +559,6 @@ func newACMRequestCertificateCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&validationMethod, "validation-method", "", "Validation method")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

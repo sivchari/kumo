@@ -2,8 +2,10 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -12,6 +14,14 @@ import (
 
 	"github.com/sivchari/kumo/internal/service"
 )
+
+// defaultRegion is the region the server emulates unless told otherwise.
+const defaultRegion = "us-east-1"
+
+// regionFromEnv returns the region to sign for when --region is not given.
+func regionFromEnv() string {
+	return cmp.Or(os.Getenv("AWS_REGION"), os.Getenv("AWS_DEFAULT_REGION"), defaultRegion)
+}
 
 var (
 	endpointURL  string
@@ -28,7 +38,8 @@ func NewRootCmd() *cobra.Command {
 	}
 
 	cmd.PersistentFlags().StringVar(&endpointURL, "endpoint-url", service.BaseURL(), "kumo endpoint URL (default follows KUMO_HOST / KUMO_PORT)")
-	cmd.PersistentFlags().StringVar(&region, "region", "ap-northeast-1", "AWS region")
+	cmd.PersistentFlags().StringVar(&region, "region", regionFromEnv(),
+		"AWS region (default follows AWS_REGION / AWS_DEFAULT_REGION)")
 	cmd.PersistentFlags().StringVar(&queryFlag, "query", "", "JMESPath query (limited support)")
 	cmd.PersistentFlags().StringVar(&outputFormat, "output", "", "Output format (json|text)")
 

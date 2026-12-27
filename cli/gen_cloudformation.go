@@ -219,8 +219,6 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&timeoutInMinutes, "timeout-in-minutes", 0, "Timeout in minutes")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"notification-a-r-ns": "notification-arns",
 	})
@@ -300,8 +298,6 @@ func newCloudFormationDeleteStackCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleARN, "role-arn", "", "Role arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -356,8 +352,6 @@ func newCloudFormationDescribeStackResourcesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&stackName, "stack-name", "", "Stack name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -404,8 +398,6 @@ func newCloudFormationDescribeStacksCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&stackName, "stack-name", "", "Stack name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -461,8 +453,6 @@ func newCloudFormationGetTemplateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&templateStage, "template-stage", "", "Template stage")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -509,8 +499,6 @@ func newCloudFormationListStacksCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&stackStatusFilter, "stack-status-filter", nil, "Stack status filter")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -699,8 +687,6 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&usePreviousTemplate, "use-previous-template", false, "Use previous template")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"notification-a-r-ns": "notification-arns",
 	})
@@ -751,8 +737,6 @@ func newCloudFormationValidateTemplateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&templateBody, "template-body", "", "Template body")
 
 	cmd.Flags().StringVar(&templateURL, "template-url", "", "Template url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

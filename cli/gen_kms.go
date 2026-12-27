@@ -108,8 +108,6 @@ func newKMSCreateAliasCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&targetKeyId, "target-key-id", "", "Target key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -200,8 +198,6 @@ func newKMSCreateGrantCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	cmd.Flags().StringVar(&retiringPrincipal, "retiring-principal", "", "Retiring principal")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -317,8 +313,6 @@ func newKMSCreateKeyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&xksKeyId, "xks-key-id", "", "Xks key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -418,8 +412,6 @@ func newKMSDecryptCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -455,8 +447,6 @@ func newKMSDeleteAliasCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&aliasName, "alias-name", "", "Alias name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -505,8 +495,6 @@ func newKMSDeleteImportedKeyMaterialCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&keyMaterialId, "key-material-id", "", "Key material id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -554,8 +542,6 @@ func newKMSDescribeKeyCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -591,8 +577,6 @@ func newKMSDisableKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -630,8 +614,6 @@ func newKMSDisableKeyRotationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -667,8 +649,6 @@ func newKMSEnableKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -712,8 +692,6 @@ func newKMSEnableKeyRotationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().Int32Var(&rotationPeriodInDays, "rotation-period-in-days", 0, "Rotation period in days")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -795,8 +773,6 @@ func newKMSEncryptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&encryptionContext, "encryption-context", "", "Encryption context (JSON)")
 
 	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -886,8 +862,6 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -965,8 +939,6 @@ func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&numberOfBytes, "number-of-bytes", 0, "Number of bytes")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1025,8 +997,6 @@ func newKMSGenerateRandomCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&recipient, "recipient", "", "Recipient (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1074,8 +1044,6 @@ func newKMSGetKeyPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1115,8 +1083,6 @@ func newKMSGetKeyRotationStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1172,8 +1138,6 @@ func newKMSGetParametersForImportCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&wrappingKeySpec, "wrapping-key-spec", "", "Wrapping key spec")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1220,8 +1184,6 @@ func newKMSGetPublicKeyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1324,8 +1286,6 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&validTo, "valid-to", "", "Valid to (RFC3339)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1379,8 +1339,6 @@ func newKMSListAliasesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1450,8 +1408,6 @@ func newKMSListGrantsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1505,8 +1461,6 @@ func newKMSListKeyPoliciesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1569,8 +1523,6 @@ func newKMSListKeyRotationsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1617,8 +1569,6 @@ func newKMSListKeysCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1674,8 +1624,6 @@ func newKMSListResourceTagsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1729,8 +1677,6 @@ func newKMSListRetirableGrantsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1788,8 +1734,6 @@ func newKMSPutKeyPolicyCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&bypassPolicyLockoutSafetyCheck, "bypass-policy-lockout-safety-check", false, "Bypass policy lockout safety check")
 
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1902,8 +1846,6 @@ func newKMSReEncryptCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sourceKeyId, "source-key-id", "", "Source key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1961,8 +1903,6 @@ func newKMSRetireGrantCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2013,8 +1953,6 @@ func newKMSRevokeGrantCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2054,8 +1992,6 @@ func newKMSRotateKeyOnDemandCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2104,8 +2040,6 @@ func newKMSScheduleKeyDeletionCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&pendingWindowInDays, "pending-window-in-days", 0, "Pending window in days")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2153,8 +2087,6 @@ func newKMSTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2197,8 +2129,6 @@ func newKMSUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2243,8 +2173,6 @@ func newKMSUpdateAliasCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&targetKeyId, "target-key-id", "", "Target key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2287,8 +2215,6 @@ func newKMSUpdateKeyDescriptionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Description")
 
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

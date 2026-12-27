@@ -94,8 +94,6 @@ func newSNSCheckIfPhoneNumberIsOptedOutCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&phoneNumber, "phone-number", "", "Phone number")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -149,8 +147,6 @@ func newSNSConfirmSubscriptionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
 
 	cmd.Flags().StringVar(&authenticateOnUnsubscribe, "authenticate-on-unsubscribe", "", "Authenticate on unsubscribe")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -207,8 +203,6 @@ func newSNSCreatePlatformApplicationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	cmd.Flags().StringVar(&platform, "platform", "", "Platform")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -272,8 +266,6 @@ func newSNSCreatePlatformEndpointCmd() *cobra.Command {
 	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
 
 	cmd.Flags().StringVar(&customUserData, "custom-user-data", "", "Custom user data")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -342,8 +334,6 @@ func newSNSCreateTopicCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -379,8 +369,6 @@ func newSNSDeleteEndpointCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&endpointArn, "endpoint-arn", "", "Endpoint arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -418,8 +406,6 @@ func newSNSDeletePlatformApplicationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -455,8 +441,6 @@ func newSNSDeleteTopicCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -498,8 +482,6 @@ func newSNSGetEndpointAttributesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&endpointArn, "endpoint-arn", "", "Endpoint arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -539,8 +521,6 @@ func newSNSGetPlatformApplicationAttributesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -582,8 +562,6 @@ func newSNSGetSubscriptionAttributesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&subscriptionArn, "subscription-arn", "", "Subscription arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -623,8 +601,6 @@ func newSNSGetTopicAttributesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -673,8 +649,6 @@ func newSNSListEndpointsByPlatformApplicationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -714,8 +688,6 @@ func newSNSListPhoneNumbersOptedOutCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -757,8 +729,6 @@ func newSNSListPlatformApplicationsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -798,8 +768,6 @@ func newSNSListSubscriptionsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -848,8 +816,6 @@ func newSNSListSubscriptionsByTopicCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -889,8 +855,6 @@ func newSNSListTagsForResourceCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -932,8 +896,6 @@ func newSNSListTopicsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -969,8 +931,6 @@ func newSNSOptInPhoneNumberCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&phoneNumber, "phone-number", "", "Phone number")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1070,8 +1030,6 @@ func newSNSPublishCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1121,8 +1079,6 @@ func newSNSPublishBatchCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1168,8 +1124,6 @@ func newSNSSetEndpointAttributesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&endpointArn, "endpoint-arn", "", "Endpoint arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1214,8 +1168,6 @@ func newSNSSetPlatformApplicationAttributesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
 
 	cmd.Flags().StringVar(&platformApplicationArn, "platform-application-arn", "", "Platform application arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1267,8 +1219,6 @@ func newSNSSetSubscriptionAttributesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&attributeValue, "attribute-value", "", "Attribute value")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1318,8 +1268,6 @@ func newSNSSetTopicAttributesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&topicArn, "topic-arn", "", "Topic arn")
 
 	cmd.Flags().StringVar(&attributeValue, "attribute-value", "", "Attribute value")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1391,8 +1339,6 @@ func newSNSSubscribeCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&returnSubscriptionArn, "return-subscription-arn", false, "Return subscription arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1440,8 +1386,6 @@ func newSNSTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1477,8 +1421,6 @@ func newSNSUnsubscribeCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&subscriptionArn, "subscription-arn", "", "Subscription arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1522,8 +1464,6 @@ func newSNSUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

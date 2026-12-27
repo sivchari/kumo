@@ -91,8 +91,6 @@ func newDynamoDBStreamsDescribeStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&shardFilter, "shard-filter", "", "Shard filter (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -139,8 +137,6 @@ func newDynamoDBStreamsGetRecordsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&shardIterator, "shard-iterator", "", "Shard iterator")
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -202,8 +198,6 @@ func newDynamoDBStreamsGetShardIteratorCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamArn, "stream-arn", "", "Stream arn")
 
 	cmd.Flags().StringVar(&sequenceNumber, "sequence-number", "", "Sequence number")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

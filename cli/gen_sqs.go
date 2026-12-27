@@ -100,8 +100,6 @@ func newSQSAddPermissionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -151,8 +149,6 @@ func newSQSChangeMessageVisibilityCmd() *cobra.Command {
 	cmd.Flags().StringVar(&receiptHandle, "receipt-handle", "", "Receipt handle")
 
 	cmd.Flags().Int32Var(&visibilityTimeout, "visibility-timeout", 0, "Visibility timeout")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -204,8 +200,6 @@ func newSQSChangeMessageVisibilityBatchCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&entries, "entries", nil, "Entries (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -265,8 +259,6 @@ func newSQSCreateQueueCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -309,8 +301,6 @@ func newSQSDeleteMessageCmd() *cobra.Command {
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
 
 	cmd.Flags().StringVar(&receiptHandle, "receipt-handle", "", "Receipt handle")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -363,8 +353,6 @@ func newSQSDeleteMessageBatchCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -400,8 +388,6 @@ func newSQSDeleteQueueCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -450,8 +436,6 @@ func newSQSGetQueueAttributesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&attributeNames, "attribute-names", nil, "Attribute names")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -499,8 +483,6 @@ func newSQSGetQueueUrlCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&queueOwnerAWSAccountId, "queue-owner-aws-account-id", "", "Queue owner aws account id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -540,8 +522,6 @@ func newSQSListQueueTagsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -597,8 +577,6 @@ func newSQSListQueuesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&queueNamePrefix, "queue-name-prefix", "", "Queue name prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -634,8 +612,6 @@ func newSQSPurgeQueueCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -726,8 +702,6 @@ func newSQSReceiveMessageCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&waitTimeSeconds, "wait-time-seconds", 0, "Wait time seconds")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -770,8 +744,6 @@ func newSQSRemovePermissionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&label, "label", "", "Label")
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -859,8 +831,6 @@ func newSQSSendMessageCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&messageSystemAttributes, "message-system-attributes", "", "Message system attributes (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -910,8 +880,6 @@ func newSQSSendMessageBatchCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -956,8 +924,6 @@ func newSQSSetQueueAttributesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1004,8 +970,6 @@ func newSQSTagQueueCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1048,8 +1012,6 @@ func newSQSUntagQueueCmd() *cobra.Command {
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

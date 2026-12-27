@@ -110,8 +110,6 @@ func newSecretsManagerBatchGetSecretValueCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&secretIdList, "secret-id-list", nil, "Secret id list")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -151,8 +149,6 @@ func newSecretsManagerCancelRotateSecretCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -269,8 +265,6 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&typeValue, "type", "", "Type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -310,8 +304,6 @@ func newSecretsManagerDeleteResourcePolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -367,8 +359,6 @@ func newSecretsManagerDeleteSecretCmd() *cobra.Command {
 
 	cmd.Flags().Int64Var(&recoveryWindowInDays, "recovery-window-in-days", 0, "Recovery window in days")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -408,8 +398,6 @@ func newSecretsManagerDescribeSecretCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -500,8 +488,6 @@ func newSecretsManagerGetRandomPasswordCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&requireEachIncludedType, "require-each-included-type", false, "Require each included type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -541,8 +527,6 @@ func newSecretsManagerGetResourcePolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -597,8 +581,6 @@ func newSecretsManagerGetSecretValueCmd() *cobra.Command {
 	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
 
 	cmd.Flags().StringVar(&versionStage, "version-stage", "", "Version stage")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -660,8 +642,6 @@ func newSecretsManagerListSecretVersionIdsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -740,8 +720,6 @@ func newSecretsManagerListSecretsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sortOrder, "sort-order", "", "Sort order")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -795,8 +773,6 @@ func newSecretsManagerPutResourcePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().BoolVar(&blockPublicPolicy, "block-public-policy", false, "Block public policy")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -877,8 +853,6 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&versionStages, "version-stages", nil, "Version stages")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -925,8 +899,6 @@ func newSecretsManagerRemoveRegionsFromReplicationCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&removeReplicaRegions, "remove-replica-regions", nil, "Remove replica regions")
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -986,8 +958,6 @@ func newSecretsManagerReplicateSecretToRegionsCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&forceOverwriteReplicaSecret, "force-overwrite-replica-secret", false, "Force overwrite replica secret")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1027,8 +997,6 @@ func newSecretsManagerRestoreSecretCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1120,8 +1088,6 @@ func newSecretsManagerRotateSecretCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&rotationRules, "rotation-rules", "", "Rotation rules (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1169,8 +1135,6 @@ func newSecretsManagerTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1213,8 +1177,6 @@ func newSecretsManagerUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1302,8 +1264,6 @@ func newSecretsManagerUpdateSecretCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&typeValue, "type", "", "Type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1365,8 +1325,6 @@ func newSecretsManagerUpdateSecretVersionStageCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&removeFromVersionId, "remove-from-version-id", "", "Remove from version id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1413,8 +1371,6 @@ func newSecretsManagerValidateResourcePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourcePolicy, "resource-policy", "", "Resource policy")
 
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
