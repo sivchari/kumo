@@ -4,26 +4,35 @@ import (
 	"cmp"
 	"fmt"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
 )
 
-// The batch sizes a mapping starts with.
+// The batch sizes a mapping starts with: SQS has a smaller one than every
+// other source.
 // https://docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html
 const (
-	defaultBatchSize      = 10
-	defaultKafkaBatchSize = 100 // self-managed Apache Kafka
+	defaultSQSBatchSize = 10
+	defaultBatchSize    = 100
 )
 
 // streamMode is the ConsumptionMode of a Kafka mapping that names none.
 const streamMode = "Stream"
 
+// defaultBatchSizeOf returns the batch size of a new mapping that names none.
+// sourceARN is empty for self-managed Apache Kafka.
+func defaultBatchSizeOf(sourceARN string) int {
+	source, err := arn.Parse(sourceARN)
+	if err == nil && source.Service == "sqs" {
+		return defaultSQSBatchSize
+	}
+
+	return defaultBatchSize
+}
+
 // newEventSourceMapping returns the mapping req asks for, with defaults
 // applied.
 func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequest) *EventSourceMapping {
-	batchSize := defaultBatchSize
-	if req.SelfManagedEventSource != nil {
-		batchSize = defaultKafkaBatchSize
-	}
-
 	enabled := req.Enabled == nil || *req.Enabled
 
 	state := "Enabled"
@@ -36,7 +45,7 @@ func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequ
 		FunctionArn:                    functionARN,
 		EventSourceArn:                 req.EventSourceArn,
 		State:                          state,
-		BatchSize:                      cmp.Or(req.BatchSize, batchSize),
+		BatchSize:                      cmp.Or(req.BatchSize, defaultBatchSizeOf(req.EventSourceArn)),
 		MaximumBatchingWindowInSeconds: req.MaximumBatchingWindowInSeconds,
 		Enabled:                        &enabled,
 		LastModified:                   toUnixTimestamp(time.Now().UTC()),
