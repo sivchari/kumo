@@ -1231,7 +1231,7 @@ func (m *MemoryStorage) ScanIndex(_ context.Context, tableName, indexName, filte
 	// ExclusiveStartKey (see evaluatePage).
 	candidates := m.scanCandidateItems(td, segment, totalSegments)
 	if indexName != "" {
-		candidates = itemsInIndex(td.Table, keySchema, candidates)
+		candidates = indexEntries(td.Table, indexName, itemsInIndex(td.Table, keySchema, candidates))
 	}
 
 	items, lastKey, scannedCount, err := m.sortByKeyAndEvaluate(td.Table, keySchema, candidates, exclusiveStartKey, filterExpr, exprNames, exprValues, limit)
