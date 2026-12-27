@@ -25,11 +25,16 @@ func (s *Service) Drain(ctx context.Context) error {
 
 // Drain waits for the deliveries under way, which may write to other services.
 // A retry can be a day away, so a delivery that would wait for one is given up,
-// as on Close.
+// as on Close. Those still under way or queued when ctx ends are cancelled.
+//
+// Deliveries to SQS queues and Lambda functions go through kumo's own HTTP
+// listener, so they cannot arrive once the server has closed it.
 func (s *MemoryStorage) Drain(ctx context.Context) error {
 	s.stopRetries()
 
 	if err := service.WaitContext(ctx, &s.deliveries); err != nil {
+		s.deliveryCancel()
+
 		return fmt.Errorf("deliveries did not finish: %w", err)
 	}
 

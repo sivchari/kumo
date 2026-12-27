@@ -58,6 +58,39 @@ func TestDrain_WaitsForTheSendUnderWay(t *testing.T) {
 	})
 }
 
+// The services that deliveries write to close once the drain has given up, so
+// those still queued for a rate limit must not be sent.
+func TestDrain_CancelsWhatItGivesUpOn(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		log := &sendLog{status: http.StatusOK}
+		s.destinationClient = log.client()
+
+		putDestinationRule(t, s, "queued", "http://endpoint.test/queued", 1, nil)
+		putManyEvents(t, s, "queued", 5)
+		synctest.Wait()
+
+		short, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+		defer cancel()
+
+		if err := s.Drain(short); err == nil {
+			t.Error("Drain with deliveries queued succeeded")
+		}
+
+		given := len(log.times("/queued"))
+
+		// Returns once the deliveries have ended, however long that takes.
+		s.deliveries.Wait()
+
+		if sent := len(log.times("/queued")); sent != given {
+			t.Errorf("requests after Drain gave up = %d, want none", sent-given)
+		}
+	})
+}
+
 // A failing delivery may go on retrying for a day, which a shutdown cannot wait
 // for.
 func TestDrain_DoesNotWaitOutRetries(t *testing.T) {

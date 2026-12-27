@@ -316,10 +316,17 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return nil
 }
 
+// drainTimeout bounds the drain of the services. docker stop kills a container
+// after ten seconds, and what is not closed by then is not saved.
+const drainTimeout = 5 * time.Second
+
 // drainServices waits for the background work that writes to other services,
 // which has to end before any of them is closed and saves nothing more. The
-// services are drained at once, so that each has until ctx ends.
+// services are drained at once, so that each has the whole of drainTimeout.
 func (s *Server) drainServices(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, drainTimeout)
+	defer cancel()
+
 	var wg sync.WaitGroup
 
 	for _, svc := range s.registry.All() {
