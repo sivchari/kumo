@@ -1896,6 +1896,11 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return nil, updateErr
 	}
 
+	// A type that the request alone decides refuses it whatever the item holds.
+	if err := checkValueOperandTypes(upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues); err != nil {
+		return nil, err
+	}
+
 	reason, err := m.checkTransactCondition(upd.TableName, upd.Key, ConditionInput{
 		Expression:                          upd.ConditionExpression,
 		ExprNames:                           upd.ExpressionAttributeNames,
@@ -1914,7 +1919,11 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 func dependsOnItem(err error) bool {
 	var refused *TableError
 
-	return errors.As(err, &refused) && slices.Contains([]string{
+	if !errors.As(err, &refused) {
+		return false
+	}
+
+	return strings.HasPrefix(refused.Message, msgListAppendOperandType) || slices.Contains([]string{
 		msgIncorrectOperandType, msgMissingAttribute, msgInvalidDocumentPath,
 		msgNumberOverflow, msgNumberUnderflow, msgNumberPrecision,
 	}, refused.Message)

@@ -1,11 +1,83 @@
 package dynamodb
 
 import (
-	"fmt"
 	"math/big"
 )
 
 const msgIncorrectOperandType = "An operand in the update expression has an incorrect data type"
+
+// msgListAppendOperandType is followed by the type that list_append was given.
+const msgListAppendOperandType = updateExpressionPrefix +
+	"Incorrect operand type for operator or function; operator or function: " + funcListAppend + ", operand type: "
+
+// checkValueOperandTypes refuses a SET whose expression attribute values have
+// types that its operators and functions cannot take. No item can make such an
+// update apply.
+func checkValueOperandTypes(updateExpr string, exprNames map[string]string, exprValues map[string]AttributeValue) error {
+	if updateExpr == "" {
+		return nil
+	}
+
+	clauses, err := parseUpdateClauses(updateExpr)
+	if err != nil {
+		return err
+	}
+
+	for _, clause := range clauses {
+		if clause.action != updateActionSet {
+			continue
+		}
+
+		actions, err := parseUpdateActions(clause, exprNames)
+		if err != nil {
+			return err
+		}
+
+		for _, action := range actions {
+			if err := checkSetOperandTypes(&action.set, exprValues); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// checkSetOperandTypes checks the value operands of one right-hand side of SET.
+func checkSetOperandTypes(sv *setValue, exprValues map[string]AttributeValue) error {
+	for _, op := range []*updateOperand{&sv.left, &sv.right} {
+		if value, given := exprValues[op.name]; sv.op != "" && op.kind == operandValue && given && value.N == nil {
+			return newValidationException(msgIncorrectOperandType)
+		}
+
+		if err := checkListAppendValues(op, exprValues); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkListAppendValues refuses a value that is not a list as an operand of a
+// list_append in op.
+func checkListAppendValues(op *updateOperand, exprValues map[string]AttributeValue) error {
+	if op.kind != operandFunc || op.name != funcListAppend {
+		return nil
+	}
+
+	for i := range op.args {
+		arg := &op.args[i]
+		if value, given := exprValues[arg.name]; arg.kind == operandValue && given && value.L == nil {
+			return newValidationException(msgListAppendOperandType + attributeTypeDescriptor(&value))
+		}
+
+		if err := checkListAppendValues(arg, exprValues); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
 
 // applySetActions applies the SET actions to item. Operands are read from
 // source, the item as it was before the update, so that "SET a = b, b = a"
@@ -109,9 +181,7 @@ func evalListAppend(item Item, fn updateOperand, exprValues map[string]Attribute
 		}
 
 		if val.L == nil {
-			return AttributeValue{}, newValidationException(fmt.Sprintf(
-				"%sIncorrect operand type for operator or function; operator or function: %s, operand type: %s",
-				updateExpressionPrefix, funcListAppend, attributeTypeDescriptor(&val)))
+			return AttributeValue{}, newValidationException(msgListAppendOperandType + attributeTypeDescriptor(&val))
 		}
 
 		list = append(list, val.L...)
