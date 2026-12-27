@@ -22,6 +22,7 @@ const (
 	ramReadOnlyParameter = "arn:aws:ram::aws:permission/AWSRAMDefaultPermissionSSMParameterReadOnly"
 	ramParameterHistory  = "arn:aws:ram::aws:permission/AWSRAMPermissionSSMParameterReadOnlyWithHistory"
 	ramSubnetPermission  = "arn:aws:ram::aws:permission/AWSRAMDefaultPermissionSubnet"
+	ramGlueReadWrite     = "arn:aws:ram::aws:permission/AWSRAMPermissionGlueDatabaseReadWrite"
 	ramServicePrincipal  = "pca-connector-ad.amazonaws.com"
 )
 
@@ -367,6 +368,7 @@ func TestRAM_PermissionCatalog(t *testing.T) {
 	for name, input := range map[string]*ram.ListPermissionsInput{
 		"all":        {},
 		"parameters": {ResourceType: aws.String("SSM:parameter")},
+		"databases":  {ResourceType: aws.String("glue:Database")},
 		"attachable": {PermissionStatus: types.PermissionStatusAttachable},
 		"deprecated": {PermissionStatus: types.PermissionStatusDeprecated},
 		"own":        {ResourceOwner: types.ResourceOwnerSelf},
@@ -390,6 +392,23 @@ func TestRAM_PermissionCatalog(t *testing.T) {
 		}
 
 		ramCatalogGolden(t).Assert(t.Name()+"_"+name, permission)
+	}
+
+	// The Glue permission has version 2 and no other.
+	second, err := client.GetPermission(ctx, &ram.GetPermissionInput{
+		PermissionArn: aws.String(ramGlueReadWrite), PermissionVersion: aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("GetPermission version 2: %v", err)
+	}
+
+	ramCatalogGolden(t).Assert(t.Name()+"_database_read_write", second)
+
+	_, err = client.GetPermission(ctx, &ram.GetPermissionInput{
+		PermissionArn: aws.String(ramGlueReadWrite), PermissionVersion: aws.Int32(1),
+	})
+	if code := ramErrorCode(t, err); code != "InvalidParameterException" {
+		t.Errorf("GetPermission version 1: code %s", code)
 	}
 }
 

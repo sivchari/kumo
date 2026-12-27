@@ -367,7 +367,8 @@ func matchesShare(share *Share, req *GetResourceSharesRequest) bool {
 }
 
 func usesPermission(share *Share, arn string, version *int) bool {
-	if version != nil && *version != 1 {
+	permission, ok := findPermission(arn)
+	if !ok || checkPermissionVersion(permission, version) != nil {
 		return false
 	}
 
