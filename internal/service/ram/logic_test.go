@@ -120,6 +120,34 @@ func TestManagedPermissions_Catalog(t *testing.T) {
 	}
 }
 
+func TestUsesPermission_Version(t *testing.T) {
+	t.Parallel()
+
+	arn := managedPermissionPrefix + "AWSRAMPermissionGlueDatabaseReadWrite"
+	share := &Share{Permissions: []SharePermission{{ARN: arn}}}
+	one, two := 1, 2
+
+	tests := []struct {
+		name    string
+		version *int
+		want    bool
+	}{
+		{name: "any version", want: true},
+		{name: "the version it has", version: &two, want: true},
+		{name: "another version", version: &one},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := usesPermission(share, arn, tt.version); got != tt.want {
+				t.Errorf("usesPermission = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // walk returns the page of two items that follows token, and the next token.
 func walk(t *testing.T, token string, items ...string) ([]string, string) {
 	t.Helper()

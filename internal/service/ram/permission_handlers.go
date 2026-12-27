@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -29,9 +30,10 @@ func lookupPermission(arn string) (*managedPermission, *Error) {
 	return permission, nil
 }
 
-// checkPermissionVersion rejects versions other than the only one there is.
-func checkPermissionVersion(version *int) *Error {
-	if version != nil && *version != 1 {
+// checkPermissionVersion rejects versions other than the one the permission
+// has.
+func checkPermissionVersion(permission *managedPermission, version *int) *Error {
+	if version != nil && *version != permission.version {
 		return newError(errInvalidParameter, "The permission has no version %d.", *version)
 	}
 
@@ -48,7 +50,7 @@ func toPermissionSummary(p *managedPermission) PermissionSummary {
 		PermissionType:        permissionTypeAWSManaged,
 		ResourceType:          p.resourceType,
 		Status:                permissionAttachable,
-		Version:               managedPermissionsVersion,
+		Version:               strconv.Itoa(p.version),
 	}
 }
 
@@ -121,7 +123,7 @@ func (s *Service) GetPermission(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		if err := checkPermissionVersion(req.PermissionVersion); err != nil {
+		if err := checkPermissionVersion(permission, req.PermissionVersion); err != nil {
 			return nil, err
 		}
 
@@ -163,7 +165,7 @@ func (s *Service) changePermission(
 func (s *Service) AssociateResourceSharePermission(w http.ResponseWriter, r *http.Request) {
 	s.changePermission(w, r, operationAssociatePermission,
 		func(ctx context.Context, req *SharePermissionRequest, permission *managedPermission) *Error {
-			if err := checkPermissionVersion(req.PermissionVersion); err != nil {
+			if err := checkPermissionVersion(permission, req.PermissionVersion); err != nil {
 				return err
 			}
 

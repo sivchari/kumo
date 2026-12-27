@@ -24,9 +24,8 @@ const (
 )
 
 const (
-	managedPermissionPrefix   = "arn:aws:ram::aws:permission/"
-	permissionTypeAWSManaged  = "AWS_MANAGED"
-	managedPermissionsVersion = "1"
+	managedPermissionPrefix  = "arn:aws:ram::aws:permission/"
+	permissionTypeAWSManaged = "AWS_MANAGED"
 )
 
 // managedPermission is a permission that AWS manages. kumo has one version of
@@ -34,6 +33,7 @@ const (
 type managedPermission struct {
 	name         string
 	resourceType string
+	version      int
 	// isDefault says that the permission is attached to a share that gets a
 	// resource of the type without naming a permission.
 	isDefault bool
@@ -45,24 +45,31 @@ func (p *managedPermission) arn() string {
 	return managedPermissionPrefix + p.name
 }
 
-// managedPermissions holds the AWS managed permissions that AWS documentation
-// names, ordered by name. The other shareable types have no permission here,
-// because their names are not published.
+// managedPermissions holds a selection of the AWS managed permissions that AWS
+// documentation names, ordered by name. It is not the whole set that AWS offers,
+// so a permission or a default that is missing here may well exist in AWS.
 var managedPermissions = []managedPermission{
 	// https://docs.aws.amazon.com/cli/latest/reference/ram/list-permissions.html
-	{name: "AWSRAMDefaultPermissionGlueDatabase", resourceType: typeGlueDatabase, isDefault: true},
+	{name: "AWSRAMDefaultPermissionGlueDatabase", resourceType: typeGlueDatabase, version: 1, isDefault: true},
 	// https://docs.aws.amazon.com/cli/latest/reference/ram/list-resource-share-permissions.html
-	{name: "AWSRAMDefaultPermissionLicenseConfiguration", resourceType: typeLicenseConfiguration, isDefault: true},
+	{
+		name: "AWSRAMDefaultPermissionLicenseConfiguration", resourceType: typeLicenseConfiguration, version: 1,
+		isDefault: true,
+	},
 	// https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-shared-parameters.html
 	{
-		name: "AWSRAMDefaultPermissionSSMParameterReadOnly", resourceType: typeSSMParameter, isDefault: true,
+		name: "AWSRAMDefaultPermissionSSMParameterReadOnly", resourceType: typeSSMParameter, version: 1, isDefault: true,
 		policy: `{"Effect":"Allow","Action":["ssm:DescribeParameters","ssm:GetParameter","ssm:GetParameters"]}`,
 	},
 	// https://docs.aws.amazon.com/ram/latest/userguide/security-ram-permissions.html
-	{name: "AWSRAMDefaultPermissionSubnet", resourceType: typeEC2Subnet, isDefault: true},
+	{name: "AWSRAMDefaultPermissionSubnet", resourceType: typeEC2Subnet, version: 1, isDefault: true},
+	// https://docs.aws.amazon.com/cli/latest/reference/ram/list-permissions.html
+	{name: "AWSRAMPermissionGlueAllTablesReadWriteForDatabase", resourceType: typeGlueDatabase, version: 2},
+	{name: "AWSRAMPermissionGlueDatabaseReadWrite", resourceType: typeGlueDatabase, version: 2},
+	{name: "AWSRAMPermissionGlueTableReadWriteForDatabase", resourceType: typeGlueDatabase, version: 2},
 	// https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-shared-parameters.html
 	{
-		name: "AWSRAMPermissionSSMParameterReadOnlyWithHistory", resourceType: typeSSMParameter,
+		name: "AWSRAMPermissionSSMParameterReadOnlyWithHistory", resourceType: typeSSMParameter, version: 1,
 		policy: `{"Effect":"Allow","Action":["ssm:DescribeParameters","ssm:GetParameter","ssm:GetParameters",` +
 			`"ssm:GetParameterHistory"]}`,
 	},
