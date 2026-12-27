@@ -368,7 +368,7 @@ func validateAttributeUpdate(name string, update *AttributeValueUpdate) error {
 			"Member must satisfy enum value set: [ADD, PUT, DELETE]", update.Action, name))
 	case typ == "" && action != updateActionDel:
 		return refuse("Only DELETE action is allowed when no attribute value is specified")
-	case action == updateActionAdd && typ != "N" && !isSet(&update.Value):
+	case action == updateActionAdd && typ != "N" && !isSet(&update.Value) && !isEmptyList(&update.Value):
 		return refuse("ADD action is not supported for the type %s", typ)
 	case action == updateActionDel && typ != "" && !isSet(&update.Value):
 		return refuse("DELETE action with value is not supported for the type %s", typ)
@@ -384,6 +384,12 @@ func validateAttributeUpdate(name string, update *AttributeValueUpdate) error {
 // isSet reports whether av is a string, number or binary set.
 func isSet(av *AttributeValue) bool {
 	return av.SS != nil || av.NS != nil || av.BS != nil
+}
+
+// isEmptyList reports whether av is a list without elements, which DynamoDB
+// accepts as the value of ADD and which adds nothing.
+func isEmptyList(av *AttributeValue) bool {
+	return av.L != nil && len(av.L) == 0
 }
 
 // convertAttributeUpdates converts legacy AttributeUpdates to UpdateExpression.
@@ -417,7 +423,9 @@ func convertAttributeUpdates(req *UpdateItemRequest) {
 				clauses[updateActionRem] = append(clauses[updateActionRem], nameKey)
 			}
 		case updateActionAdd:
-			clauses[updateActionAdd] = append(clauses[updateActionAdd], nameKey+" "+withValue())
+			if !isEmptyList(&update.Value) {
+				clauses[updateActionAdd] = append(clauses[updateActionAdd], nameKey+" "+withValue())
+			}
 		}
 	}
 
