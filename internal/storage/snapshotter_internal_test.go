@@ -73,6 +73,42 @@ func TestFlushOrRetry_SkipsWhatWasSavedSinceItWasListed(t *testing.T) {
 	}
 }
 
+// A Save that fails has not made the last write, so what is scheduled stays.
+func TestSave_FailureDropsNothing(t *testing.T) {
+	dataDir := t.TempDir()
+	path := filepath.Join(dataDir, "failed.json")
+
+	// A directory in the way of the file fails the write.
+	if err := os.Mkdir(path, 0o750); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	ScheduleSave(dataDir, "failed", json.RawMessage(`"scheduled"`).MarshalJSON)
+
+	if err := Save(dataDir, "failed", json.RawMessage(`"final"`)); err == nil {
+		t.Fatal("Save succeeded")
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove: %v", err)
+	}
+
+	assertFlushed := func(want string) {
+		t.Helper()
+
+		FlushSnapshots()
+
+		if got := readSnapshot(t, dataDir, "failed"); got != want {
+			t.Errorf("snapshot = %s, want %s", got, want)
+		}
+	}
+
+	assertFlushed(`"scheduled"`)
+
+	ScheduleSave(dataDir, "failed", json.RawMessage(`"next"`).MarshalJSON)
+	assertFlushed(`"next"`)
+}
+
 func TestSaveNow_WritesBeforeReturning(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "not-there-yet")
 
