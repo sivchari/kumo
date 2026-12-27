@@ -203,7 +203,7 @@ func TestCreateAlias_Refused(t *testing.T) {
 		{"name in use", takenAlias, "1", nil, ErrResourceConflict},
 		{"no version", freeAlias, "", nil, ErrInvalidParameterValue},
 		{"unknown version", freeAlias, "9", nil, ErrResourceNotFound},
-		{"alias of an alias", freeAlias, takenAlias, nil, ErrResourceNotFound},
+		{"alias of an alias", freeAlias, takenAlias, nil, ErrInvalidParameterValue},
 		{"unknown weighted version", freeAlias, "1", weights("9", 0.5), ErrResourceNotFound},
 		{"weighted $LATEST primary", freeAlias, latestVersion, weights("1", 0.5), ErrInvalidParameterValue},
 		{"weighted $LATEST", freeAlias, "1", weights(latestVersion, 0.5), ErrInvalidParameterValue},
@@ -267,7 +267,7 @@ func TestMemoryStorage_VersionsSurviveRestart(t *testing.T) {
 	publishTwo(t, s)
 	createLiveAlias(t, s, 0)
 
-	if err := s.AddPermission(t.Context(), testFunctionName+":live", &PolicyStatement{Sid: "aliased"}); err != nil {
+	if err := s.AddPermission(t.Context(), testFunctionName+":live", &PolicyStatement{Sid: "aliased"}, ""); err != nil {
 		t.Fatalf("AddPermission: %v", err)
 	}
 

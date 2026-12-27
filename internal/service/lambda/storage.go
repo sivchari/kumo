@@ -52,8 +52,8 @@ type Storage interface {
 	LookupFunctionURL(ctx context.Context, urlID string) (*FunctionURLConfig, string, error)
 
 	// Permission operations
-	AddPermission(ctx context.Context, functionName string, stmt *PolicyStatement, revisionID ...string) error
-	RemovePermission(ctx context.Context, functionName, statementID string, revisionID ...string) error
+	AddPermission(ctx context.Context, functionName string, stmt *PolicyStatement, revisionID string) error
+	RemovePermission(ctx context.Context, functionName, statementID, revisionID string) error
 	GetPolicy(ctx context.Context, functionName string) (*ResourcePolicy, error)
 
 	// Version operations
@@ -448,7 +448,7 @@ func (s *MemoryStorage) UpdateFunctionCode(_ context.Context, name string, req *
 		}
 	}
 
-	if err := checkRevision(fn.RevisionID, req.RevisionID); err != nil {
+	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {
 		return nil, err
 	}
 
@@ -507,7 +507,7 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 		}
 	}
 
-	if err := checkRevision(fn.RevisionID, req.RevisionID); err != nil {
+	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {
 		return nil, err
 	}
 
@@ -576,8 +576,8 @@ func (s *MemoryStorage) policyLocked(functionName string) (**ResourcePolicy, *st
 }
 
 // AddPermission adds a statement to the resource policy of a function, version
-// or alias. A revisionID, when given, must be the current one.
-func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, stmt *PolicyStatement, revisionID ...string) error {
+// or alias. A non-empty revisionID must be the current one.
+func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, stmt *PolicyStatement, revisionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -586,7 +586,7 @@ func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, st
 		return err
 	}
 
-	if err := checkRevision(*revision, cmp.Or(revisionID...)); err != nil {
+	if err := checkRevision(*revision, revisionID, readPolicy); err != nil {
 		return err
 	}
 
@@ -615,8 +615,8 @@ func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, st
 }
 
 // RemovePermission removes a statement from the resource policy of a function,
-// version or alias. A revisionID, when given, must be the current one.
-func (s *MemoryStorage) RemovePermission(_ context.Context, functionName, statementID string, revisionID ...string) error {
+// version or alias. A non-empty revisionID must be the current one.
+func (s *MemoryStorage) RemovePermission(_ context.Context, functionName, statementID, revisionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -625,7 +625,7 @@ func (s *MemoryStorage) RemovePermission(_ context.Context, functionName, statem
 		return err
 	}
 
-	if err := checkRevision(*revision, cmp.Or(revisionID...)); err != nil {
+	if err := checkRevision(*revision, revisionID, readPolicy); err != nil {
 		return err
 	}
 

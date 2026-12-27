@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -16,6 +17,34 @@ const maxAliasNameLength = 128
 // aliasNamePattern is the alias Name pattern of the Lambda API, which also
 // refuses a name of digits only.
 var aliasNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-_]+$`)
+
+// maxDescriptionLength is the longest Description of a version or alias.
+const maxDescriptionLength = 256
+
+// aliasVersionPattern is the FunctionVersion pattern of the alias APIs.
+var aliasVersionPattern = regexp.MustCompile(`^(\$LATEST(\.PUBLISHED)?|\d+)$`)
+
+// checkDescription refuses a Description longer than the API accepts.
+func checkDescription(description string) error {
+	if utf8.RuneCountInString(description) <= maxDescriptionLength {
+		return nil
+	}
+
+	return &FunctionError{
+		Type:    ErrInvalidParameterValue,
+		Message: fmt.Sprintf("Description must be at most %d characters", maxDescriptionLength),
+	}
+}
+
+// checkFunctionVersion refuses a FunctionVersion that does not have the form
+// of one.
+func checkFunctionVersion(version string) error {
+	if aliasVersionPattern.MatchString(version) {
+		return nil
+	}
+
+	return &FunctionError{Type: ErrInvalidParameterValue, Message: "Invalid FunctionVersion: " + version}
+}
 
 // functionAlias is a stored alias: what the alias APIs report and the policy
 // attached to it.
@@ -63,6 +92,10 @@ func (s *MemoryStorage) CreateAlias(_ context.Context, functionName string, req 
 
 	if req.FunctionVersion == "" {
 		return nil, &FunctionError{Type: ErrInvalidParameterValue, Message: "FunctionVersion is required"}
+	}
+
+	if err := checkDescription(req.Description); err != nil {
+		return nil, err
 	}
 
 	routing := normalizeRouting(req.RoutingConfig)
@@ -118,8 +151,14 @@ func (s *MemoryStorage) UpdateAlias(_ context.Context, functionName, name string
 		return nil, err
 	}
 
-	if err := checkRevision(alias.RevisionID, req.RevisionID); err != nil {
+	if err := checkRevision(alias.RevisionID, req.RevisionID, readFunction); err != nil {
 		return nil, err
+	}
+
+	if req.Description != nil {
+		if err := checkDescription(*req.Description); err != nil {
+			return nil, err
+		}
 	}
 
 	version := cmp.Or(req.FunctionVersion, alias.FunctionVersion)
@@ -175,6 +214,12 @@ func (s *MemoryStorage) ListAliases(_ context.Context, functionName, functionVer
 	fn, ok := s.lookupLocked(functionName)
 	if !ok {
 		return nil, s.notFoundLocked(functionName)
+	}
+
+	if functionVersion != "" {
+		if err := checkFunctionVersion(functionVersion); err != nil {
+			return nil, err
+		}
 	}
 
 	// Not nil, so that no alias is an empty list in the response.
@@ -252,6 +297,10 @@ func versionInUse(version string, aliases []string) error {
 // checkAliasTargetLocked refuses an alias that would not point at versions of
 // fn it can route between. The caller must hold s.mu.
 func (s *MemoryStorage) checkAliasTargetLocked(fn *Function, version string, routing *AliasRoutingConfiguration) error {
+	if err := checkFunctionVersion(version); err != nil {
+		return err
+	}
+
 	primary, ok := s.versionLocked(fn, version)
 	if !ok {
 		return &FunctionError{Type: ErrResourceNotFound, Message: "Function not found: " + fn.FunctionArn + ":" + version}
@@ -268,6 +317,10 @@ func (s *MemoryStorage) checkAliasTargetLocked(fn *Function, version string, rou
 	for additional, weight := range routing.AdditionalVersionWeights {
 		if version == latestVersion || additional == latestVersion {
 			return invalidRouting("$LATEST cannot be weighted")
+		}
+
+		if err := checkFunctionVersion(additional); err != nil {
+			return err
 		}
 
 		if additional == version {

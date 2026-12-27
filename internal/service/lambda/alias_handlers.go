@@ -6,10 +6,6 @@ import (
 	"strings"
 )
 
-// maxAliasesPerPage is the most aliases one ListAliases response holds,
-// whatever MaxItems asks for.
-const maxAliasesPerPage = 50
-
 const pathSegmentAliases = "aliases"
 
 // CreateAlias handles the CreateAlias API.
@@ -104,7 +100,7 @@ func (s *Service) ListAliases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	maxItems, ok := parseListMaxItems(w, r, maxAliasesPerPage)
+	maxItems, ok := parseListMaxItems(w, r, maxListItems)
 	if !ok {
 		return
 	}
@@ -119,7 +115,7 @@ func (s *Service) ListAliases(w http.ResponseWriter, r *http.Request) {
 	}
 
 	page, nextMarker := pageAfter(aliases, func(a *AliasConfiguration) string { return a.Name },
-		query.Get("Marker"), maxItems, maxAliasesPerPage)
+		query.Get("Marker"), maxItems, maxListItems)
 
 	writeJSONResponse(w, http.StatusOK, listAliasesResponse{Aliases: page, NextMarker: nextMarker})
 }

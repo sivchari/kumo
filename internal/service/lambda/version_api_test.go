@@ -259,6 +259,105 @@ func policyRevision(t *testing.T, svc *Service) string {
 	return resp.RevisionID
 }
 
+// The API reference limits Description to 256 characters and gives
+// FunctionVersion a pattern.
+func TestHandlers_DocumentedConstraints(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorageWithFunctions(t, testFunctionName)
+	publishTwo(t, s)
+	createLiveAlias(t, s, 0)
+
+	svc := newVersionedService(t, s)
+	aliases, alias, versions := testFunctionName+"/aliases", testFunctionName+"/aliases/live", testFunctionName+"/versions"
+	longest := strings.Repeat("é", maxDescriptionLength)
+	tooLong := longest + "e"
+
+	const noVersion = "one"
+
+	tests := []struct {
+		step    string
+		handler http.HandlerFunc
+		method  string
+		path    string
+		body    string
+		status  int
+	}{
+		{"create, longest", svc.CreateAlias, http.MethodPost, aliases,
+			`{"Name":"a","FunctionVersion":"1","Description":"` + longest + `"}`, http.StatusCreated},
+		{"create, too long", svc.CreateAlias, http.MethodPost, aliases,
+			`{"Name":"b","FunctionVersion":"1","Description":"` + tooLong + `"}`, http.StatusBadRequest},
+		{"update, too long", svc.UpdateAlias, http.MethodPut, alias, `{"Description":"` + tooLong + `"}`, http.StatusBadRequest},
+		{"publish, too long", svc.PublishVersion, http.MethodPost, versions,
+			`{"Description":"` + tooLong + `"}`, http.StatusBadRequest},
+		{"create, no version", svc.CreateAlias, http.MethodPost, aliases,
+			`{"Name":"c","FunctionVersion":"` + noVersion + `"}`, http.StatusBadRequest},
+		{"update, no version", svc.UpdateAlias, http.MethodPut, alias,
+			`{"FunctionVersion":"` + noVersion + `"}`, http.StatusBadRequest},
+		{"weight, no version", svc.UpdateAlias, http.MethodPut, alias,
+			`{"RoutingConfig":{"AdditionalVersionWeights":{"` + noVersion + `":0.5}}}`, http.StatusBadRequest},
+		{"list, no version", svc.ListAliases, http.MethodGet, aliases + "?FunctionVersion=" + noVersion, "", http.StatusBadRequest},
+		{"list $LATEST", svc.ListAliases, http.MethodGet, aliases + "?FunctionVersion=$LATEST", "", http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		expect(t, tt.step, serve(t, tt.handler, tt.method, tt.path, tt.body), tt.status)
+	}
+}
+
+// Only ListVersionsByFunction is documented to hold 50 items at most.
+func TestListAliases_MoreThanFifty(t *testing.T) {
+	t.Parallel()
+
+	const count = 60
+
+	s := newTestStorageWithFunctions(t, testFunctionName)
+	publish(t, s)
+
+	for i := range count {
+		createAlias(t, s, "a"+strconv.Itoa(i), "1")
+	}
+
+	svc := newVersionedService(t, s)
+
+	for _, query := range []string{"", "?MaxItems=100"} {
+		rec := serve(t, svc.ListAliases, http.MethodGet, testFunctionName+"/aliases"+query, "")
+
+		var page listAliasesResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+			t.Fatalf("ListAliases: %d %s", rec.Code, rec.Body)
+		}
+
+		if len(page.Aliases) != count || page.NextMarker != "" {
+			t.Errorf("ListAliases%s = %d aliases, marker %q; want %d and none", query, len(page.Aliases), page.NextMarker, count)
+		}
+	}
+}
+
+// The API reference tells a permission call to read the revision with
+// GetPolicy, and every other call with GetFunction or GetAlias.
+func TestStaleRevision_NamesTheRead(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorageWithFunctions(t, testFunctionName)
+	stmt := &PolicyStatement{Sid: "a"}
+
+	for read, err := range map[string]error{
+		"GetPolicy API": s.AddPermission(t.Context(), testFunctionName, stmt, "stale"),
+		"GetFunction/GetAlias API": func() error {
+			_, err := s.PublishVersion(t.Context(), testFunctionName, &PublishVersionRequest{RevisionID: "stale"})
+
+			return err
+		}(),
+	} {
+		wantErrorType(t, err, ErrPreconditionFailed)
+
+		if err == nil || !strings.Contains(err.Error(), read) {
+			t.Errorf("error = %v, want it to name the %s", err, read)
+		}
+	}
+}
+
 // startInvocation invokes target, a path below the functions, in the
 // background and returns what the polling handler receives. The invocation is
 // answered before the test ends.
