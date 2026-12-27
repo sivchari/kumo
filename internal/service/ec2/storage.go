@@ -1420,9 +1420,14 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 	route := Route{
 		DestinationCidrBlock:     req.DestinationCidrBlock,
 		DestinationIPv6CidrBlock: req.DestinationIPv6CidrBlock,
+		DestinationPrefixListID:  req.DestinationPrefixListID,
 		RouteTarget:              req.target(),
 		State:                    routeStateActive,
 		Origin:                   routeOriginCreateRoute,
+	}
+
+	if err := checkPrefixListTarget(route.DestinationPrefixListID, &route.RouteTarget); err != nil {
+		return err
 	}
 
 	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.destination() == route.destination() }) {
