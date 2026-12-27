@@ -46,19 +46,11 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"sfn.attachCancel",
 		"sfn.executionDone",
 	}
-	// CloudFront does not keep public keys and key groups in its snapshot here.
-	// #1212 adds them, and saves them; remove these once it is merged.
-	pending := []string{
-		"cloudfront.CreateKeyGroup",
-		"cloudfront.CreatePublicKey",
-		"cloudfront.DeleteKeyGroup",
-		"cloudfront.DeletePublicKey",
-	}
 
 	unsaved := unsavedOfServices(t)
 
 	for _, name := range unsaved {
-		if !slices.Contains(exempt, name) && !slices.Contains(pending, name) {
+		if !slices.Contains(exempt, name) {
 			t.Errorf("%s takes the write lock and schedules no save", name)
 		}
 	}
