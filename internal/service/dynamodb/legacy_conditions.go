@@ -97,11 +97,13 @@ func legacyJoiner(operator string, conditions int) (string, error) {
 	switch {
 	case operator == "":
 		return keywordAnd, nil
+	case conditions == 0:
+		return "", expressionError("ConditionalOperator cannot be used without Filter or Expected")
+	case conditions < 2:
+		return "", expressionError("ConditionalOperator can only be used when Filter or Expected has two or more elements")
 	case operator != keywordAnd && operator != keywordOr:
 		return "", expressionError(fmt.Sprintf("Value '%s' at 'conditionalOperator' failed to satisfy constraint: "+
 			"Member must satisfy enum value set: [%s, %s]", operator, keywordAnd, keywordOr))
-	case conditions < 2:
-		return "", expressionError("ConditionalOperator can only be used when Filter or Expected has two or more elements")
 	default:
 		return operator, nil
 	}
