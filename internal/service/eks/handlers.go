@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 )
 
 // Error codes.
@@ -86,25 +85,18 @@ func (s *Service) DescribeCluster(w http.ResponseWriter, r *http.Request) {
 
 // ListClusters handles the ListClusters operation.
 func (s *Service) ListClusters(w http.ResponseWriter, r *http.Request) {
-	const maxResultsLimit = 100
+	maxResults, err := pageSize(r.URL.Query().Get("maxResults"))
+	if err != nil {
+		handleError(w, err)
 
-	maxResults := maxResultsLimit
-
-	if v := r.URL.Query().Get("maxResults"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxResults = n
-			// Enforce upper limit per AWS API specification.
-			if maxResults > maxResultsLimit {
-				maxResults = maxResultsLimit
-			}
-		}
+		return
 	}
 
 	nextToken := r.URL.Query().Get("nextToken")
 
 	clusters, next, err := s.storage.ListClusters(r.Context(), maxResults, nextToken)
 	if err != nil {
-		writeError(w, errInternalServerError, err.Error(), http.StatusInternalServerError)
+		handleError(w, err)
 
 		return
 	}
@@ -212,18 +204,11 @@ func (s *Service) ListNodegroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	const maxResultsLimit = 100
+	maxResults, err := pageSize(r.URL.Query().Get("maxResults"))
+	if err != nil {
+		handleError(w, err)
 
-	maxResults := maxResultsLimit
-
-	if v := r.URL.Query().Get("maxResults"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			maxResults = n
-			// Enforce upper limit per AWS API specification.
-			if maxResults > maxResultsLimit {
-				maxResults = maxResultsLimit
-			}
-		}
+		return
 	}
 
 	nextToken := r.URL.Query().Get("nextToken")

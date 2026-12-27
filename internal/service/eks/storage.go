@@ -299,8 +299,8 @@ func (s *MemoryStorage) DescribeCluster(_ context.Context, name string) (*Cluste
 	return cluster, nil
 }
 
-// ListClusters lists all EKS clusters.
-func (s *MemoryStorage) ListClusters(_ context.Context, _ int, _ string) ([]string, string, error) {
+// ListClusters returns a page of cluster names in name order.
+func (s *MemoryStorage) ListClusters(_ context.Context, maxResults int, nextToken string) ([]string, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -309,7 +309,7 @@ func (s *MemoryStorage) ListClusters(_ context.Context, _ int, _ string) ([]stri
 		names = append(names, name)
 	}
 
-	return names, "", nil
+	return pageOf(names, "clusters", maxResults, nextToken)
 }
 
 // CreateNodegroup creates a new EKS node group.
@@ -468,8 +468,8 @@ func (s *MemoryStorage) DescribeNodegroup(_ context.Context, clusterName, nodegr
 	return nodegroup, nil
 }
 
-// ListNodegroups lists all EKS node groups for a cluster.
-func (s *MemoryStorage) ListNodegroups(_ context.Context, clusterName string, _ int, _ string) ([]string, string, error) {
+// ListNodegroups returns a page of a cluster's node group names in name order.
+func (s *MemoryStorage) ListNodegroups(_ context.Context, clusterName string, maxResults int, nextToken string) ([]string, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -480,15 +480,10 @@ func (s *MemoryStorage) ListNodegroups(_ context.Context, clusterName string, _ 
 		}
 	}
 
-	nodegroups, exists := s.Nodegroups[clusterName]
-	if !exists {
-		return []string{}, "", nil
-	}
-
-	names := make([]string, 0, len(nodegroups))
-	for name := range nodegroups {
+	names := make([]string, 0, len(s.Nodegroups[clusterName]))
+	for name := range s.Nodegroups[clusterName] {
 		names = append(names, name)
 	}
 
-	return names, "", nil
+	return pageOf(names, "nodegroups "+clusterName, maxResults, nextToken)
 }
