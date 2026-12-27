@@ -136,8 +136,6 @@ func newECSCreateClusterCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -400,8 +398,6 @@ func newECSCreateServiceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&vpcLatticeConfigurations, "vpc-lattice-configurations", nil, "Vpc lattice configurations (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",
 	})
@@ -445,8 +441,6 @@ func newECSDeleteClusterCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -502,8 +496,6 @@ func newECSDeleteServiceCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -543,8 +535,6 @@ func newECSDeregisterTaskDefinitionCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&taskDefinition, "task-definition", "", "Task definition")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -592,8 +582,6 @@ func newECSDescribeClustersCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&clusters, "clusters", nil, "Clusters")
 
 	cmd.Flags().StringArrayVar(&include, "include", nil, "Include")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -649,8 +637,6 @@ func newECSDescribeTasksCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&include, "include", nil, "Include")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -697,8 +683,6 @@ func newECSListClustersCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -884,8 +868,6 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&taskRoleArn, "task-role-arn", "", "Task role arn")
 
 	cmd.Flags().StringVar(&volumes, "volumes", "", "Volumes (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1075,8 +1057,6 @@ func newECSRunTaskCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&volumeConfigurations, "volume-configurations", "", "Volume configurations (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",
 	})
@@ -1134,8 +1114,6 @@ func newECSStopTaskCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
 
 	cmd.Flags().StringVar(&reason, "reason", "", "Reason")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1366,8 +1344,6 @@ func newECSUpdateServiceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&volumeConfigurations, "volume-configurations", "", "Volume configurations (JSON)")
 
 	cmd.Flags().StringArrayVar(&vpcLatticeConfigurations, "vpc-lattice-configurations", nil, "Vpc lattice configurations (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",

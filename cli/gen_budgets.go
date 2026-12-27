@@ -117,8 +117,6 @@ func newBudgetsCreateBudgetCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&resourceTags, "resource-tags", nil, "Resource tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -234,8 +232,6 @@ func newBudgetsCreateBudgetActionCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&resourceTags, "resource-tags", nil, "Resource tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -298,8 +294,6 @@ func newBudgetsCreateNotificationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&notification, "notification", "", "Notification (JSON)")
 
 	cmd.Flags().StringArrayVar(&subscribers, "subscribers", nil, "Subscribers (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -364,8 +358,6 @@ func newBudgetsCreateSubscriberCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&subscriber, "subscriber", "", "Subscriber (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -408,8 +400,6 @@ func newBudgetsDeleteBudgetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&accountId, "account-id", "", "Account id")
 
 	cmd.Flags().StringVar(&budgetName, "budget-name", "", "Budget name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -465,8 +455,6 @@ func newBudgetsDeleteBudgetActionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&budgetName, "budget-name", "", "Budget name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -518,8 +506,6 @@ func newBudgetsDeleteNotificationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&budgetName, "budget-name", "", "Budget name")
 
 	cmd.Flags().StringVar(&notification, "notification", "", "Notification (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -584,8 +570,6 @@ func newBudgetsDeleteSubscriberCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&subscriber, "subscriber", "", "Subscriber (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -640,8 +624,6 @@ func newBudgetsDescribeBudgetCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&showFilterExpression, "show-filter-expression", false, "Show filter expression")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -695,8 +677,6 @@ func newBudgetsDescribeBudgetActionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&actionId, "action-id", "", "Action id")
 
 	cmd.Flags().StringVar(&budgetName, "budget-name", "", "Budget name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -775,8 +755,6 @@ func newBudgetsDescribeBudgetActionHistoriesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&timePeriod, "time-period", "", "Time period (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -837,8 +815,6 @@ func newBudgetsDescribeBudgetActionsForAccountCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&metrics, "metrics", nil, "Metrics")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -901,8 +877,6 @@ func newBudgetsDescribeBudgetActionsForBudgetCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -963,8 +937,6 @@ func newBudgetsDescribeBudgetNotificationsForAccountCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&metrics, "metrics", nil, "Metrics")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1035,8 +1007,6 @@ func newBudgetsDescribeBudgetPerformanceHistoryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&timePeriod, "time-period", "", "Time period (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1119,8 +1089,6 @@ func newBudgetsDescribeBudgetSpendCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1185,8 +1153,6 @@ func newBudgetsDescribeBudgetSpendForPrincipalCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1256,8 +1222,6 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&showFilterExpression, "show-filter-expression", false, "Show filter expression")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1318,8 +1282,6 @@ func newBudgetsDescribeNotificationsForBudgetCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1391,8 +1353,6 @@ func newBudgetsDescribeSubscribersForNotificationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1454,8 +1414,6 @@ func newBudgetsExecuteBudgetActionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&executionType, "execution-type", "", "Execution type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1495,8 +1453,6 @@ func newBudgetsListTagsForResourceCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1545,8 +1501,6 @@ func newBudgetsTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&resourceTags, "resource-tags", nil, "Resource tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1589,8 +1543,6 @@ func newBudgetsUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&resourceTagKeys, "resource-tag-keys", nil, "Resource tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1636,8 +1588,6 @@ func newBudgetsUpdateBudgetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&accountId, "account-id", "", "Account id")
 
 	cmd.Flags().StringVar(&newBudget, "new-budget", "", "New budget (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1743,8 +1693,6 @@ func newBudgetsUpdateBudgetActionCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&subscribers, "subscribers", nil, "Subscribers (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1805,8 +1753,6 @@ func newBudgetsUpdateNotificationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&newNotification, "new-notification", "", "New notification (JSON)")
 
 	cmd.Flags().StringVar(&oldNotification, "old-notification", "", "Old notification (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1881,8 +1827,6 @@ func newBudgetsUpdateSubscriberCmd() *cobra.Command {
 	cmd.Flags().StringVar(&notification, "notification", "", "Notification (JSON)")
 
 	cmd.Flags().StringVar(&oldSubscriber, "old-subscriber", "", "Old subscriber (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

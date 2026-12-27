@@ -149,8 +149,6 @@ func newACMPCACreateCertificateAuthorityCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&usageMode, "usage-mode", "", "Usage mode")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -204,8 +202,6 @@ func newACMPCACreateCertificateAuthorityAuditReportCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
 	cmd.Flags().StringVar(&s3BucketName, "s3-bucket-name", "", "S3 bucket name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"s-3-bucket-name": "s3-bucket-name",
@@ -268,8 +264,6 @@ func newACMPCACreatePermissionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sourceAccount, "source-account", "", "Source account")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -312,8 +306,6 @@ func newACMPCADeleteCertificateAuthorityCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
 	cmd.Flags().Int32Var(&permanentDeletionTimeInDays, "permanent-deletion-time-in-days", 0, "Permanent deletion time in days")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -365,8 +357,6 @@ func newACMPCADeletePermissionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sourceAccount, "source-account", "", "Source account")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -402,8 +392,6 @@ func newACMPCADeletePolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -444,8 +432,6 @@ func newACMPCADescribeCertificateAuthorityCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -494,8 +480,6 @@ func newACMPCADescribeCertificateAuthorityAuditReportCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -543,8 +527,6 @@ func newACMPCAGetCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -584,8 +566,6 @@ func newACMPCAGetCertificateAuthorityCertificateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -627,8 +607,6 @@ func newACMPCAGetCertificateAuthorityCsrCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -668,8 +646,6 @@ func newACMPCAGetPolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -728,8 +704,6 @@ func newACMPCAImportCertificateAuthorityCertificateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
 	cmd.Flags().StringVar(&certificateChain, "certificate-chain", "", "Certificate chain (base64-encoded)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -841,8 +815,6 @@ func newACMPCAIssueCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&validityNotBefore, "validity-not-before", "", "Validity not before (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -896,8 +868,6 @@ func newACMPCAListCertificateAuthoritiesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&resourceOwner, "resource-owner", "", "Resource owner")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -953,8 +923,6 @@ func newACMPCAListPermissionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1009,8 +977,6 @@ func newACMPCAListTagsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1054,8 +1020,6 @@ func newACMPCAPutPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1091,8 +1055,6 @@ func newACMPCARestoreCertificateAuthorityCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1144,8 +1106,6 @@ func newACMPCARevokeCertificateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&revocationReason, "revocation-reason", "", "Revocation reason")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1193,8 +1153,6 @@ func newACMPCATagCertificateAuthorityCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1241,8 +1199,6 @@ func newACMPCAUntagCertificateAuthorityCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1295,8 +1251,6 @@ func newACMPCAUpdateCertificateAuthorityCmd() *cobra.Command {
 	cmd.Flags().StringVar(&revocationConfiguration, "revocation-configuration", "", "Revocation configuration (JSON)")
 
 	cmd.Flags().StringVar(&status, "status", "", "Status")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

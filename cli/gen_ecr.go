@@ -94,8 +94,6 @@ func newECRBatchDeleteImageCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -160,8 +158,6 @@ func newECRBatchGetImageCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&acceptedMediaTypes, "accepted-media-types", nil, "Accepted media types")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -261,8 +257,6 @@ func newECRCreateRepositoryCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -309,8 +303,6 @@ func newECRDeleteLifecyclePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -365,8 +357,6 @@ func newECRDeleteRepositoryCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -451,8 +441,6 @@ func newECRDescribeImagesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -514,8 +502,6 @@ func newECRDescribeRepositoriesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&repositoryNames, "repository-names", nil, "Repository names")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -555,8 +541,6 @@ func newECRGetAuthorizationTokenCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringArrayVar(&registryIds, "registry-ids", nil, "Registry ids")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -604,8 +588,6 @@ func newECRGetLifecyclePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -678,8 +660,6 @@ func newECRListImagesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -756,8 +736,6 @@ func newECRPutImageCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -823,8 +801,6 @@ func newECRPutImageTagMutabilityCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -878,8 +854,6 @@ func newECRPutLifecyclePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

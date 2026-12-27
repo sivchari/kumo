@@ -159,8 +159,6 @@ func newSTSAssumeRoleCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&transitiveTagKeys, "transitive-tag-keys", nil, "Transitive tag keys")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -239,8 +237,6 @@ func newSTSAssumeRoleWithSAMLCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policy, "policy", "", "Policy")
 
 	cmd.Flags().StringArrayVar(&policyArns, "policy-arns", nil, "Policy arns (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"s-a-m-l-assertion": "saml-assertion",
@@ -332,8 +328,6 @@ func newSTSAssumeRoleWithWebIdentityCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&providerId, "provider-id", "", "Provider id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -366,8 +360,6 @@ func newSTSGetCallerIdentityCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -445,8 +437,6 @@ func newSTSGetFederationTokenCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -500,8 +490,6 @@ func newSTSGetSessionTokenCmd() *cobra.Command {
 	cmd.Flags().StringVar(&serialNumber, "serial-number", "", "Serial number")
 
 	cmd.Flags().StringVar(&tokenCode, "token-code", "", "Token code")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

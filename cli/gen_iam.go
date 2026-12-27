@@ -141,8 +141,6 @@ func newIAMAddRoleToInstanceProfileCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -185,8 +183,6 @@ func newIAMAddUserToGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -231,8 +227,6 @@ func newIAMAttachGroupPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -275,8 +269,6 @@ func newIAMAttachRolePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -321,8 +313,6 @@ func newIAMAttachUserPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -362,8 +352,6 @@ func newIAMCreateAccessKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -411,8 +399,6 @@ func newIAMCreateGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
 
 	cmd.Flags().StringVar(&path, "path", "", "Path")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -472,8 +458,6 @@ func newIAMCreateInstanceProfileCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -527,8 +511,6 @@ func newIAMCreateLoginProfileCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&passwordResetRequired, "password-reset-required", false, "Password reset required")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -594,8 +576,6 @@ func newIAMCreateOpenIDConnectProviderCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringArrayVar(&thumbprintList, "thumbprint-list", nil, "Thumbprint list")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -669,8 +649,6 @@ func newIAMCreatePolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -724,8 +702,6 @@ func newIAMCreatePolicyVersionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().BoolVar(&setAsDefault, "set-as-default", false, "Set as default")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -813,8 +789,6 @@ func newIAMCreateRoleCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -880,8 +854,6 @@ func newIAMCreateUserCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -925,8 +897,6 @@ func newIAMDeleteAccessKeyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -962,8 +932,6 @@ func newIAMDeleteGroupCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1008,8 +976,6 @@ func newIAMDeleteGroupPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1045,8 +1011,6 @@ func newIAMDeleteInstanceProfileCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1084,8 +1048,6 @@ func newIAMDeleteLoginProfileCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1122,8 +1084,6 @@ func newIAMDeleteOpenIDConnectProviderCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1159,8 +1119,6 @@ func newIAMDeletePolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1205,8 +1163,6 @@ func newIAMDeletePolicyVersionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1242,8 +1198,6 @@ func newIAMDeleteRoleCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1288,8 +1242,6 @@ func newIAMDeleteRolePolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1325,8 +1277,6 @@ func newIAMDeleteUserCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1371,8 +1321,6 @@ func newIAMDeleteUserPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1415,8 +1363,6 @@ func newIAMDetachGroupPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
 
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1461,8 +1407,6 @@ func newIAMDetachRolePolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1506,8 +1450,6 @@ func newIAMDetachUserPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1547,8 +1489,6 @@ func newIAMGetAccessKeyLastUsedCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&accessKeyId, "access-key-id", "", "Access key id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1604,8 +1544,6 @@ func newIAMGetGroupCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1653,8 +1591,6 @@ func newIAMGetGroupPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1694,8 +1630,6 @@ func newIAMGetInstanceProfileCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1737,8 +1671,6 @@ func newIAMGetLoginProfileCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1779,8 +1711,6 @@ func newIAMGetOpenIDConnectProviderCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1820,8 +1750,6 @@ func newIAMGetPolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1870,8 +1798,6 @@ func newIAMGetPolicyVersionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1911,8 +1837,6 @@ func newIAMGetRoleCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1961,8 +1885,6 @@ func newIAMGetRolePolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2002,8 +1924,6 @@ func newIAMGetUserCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2051,8 +1971,6 @@ func newIAMGetUserPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2107,8 +2025,6 @@ func newIAMListAccessKeysCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2171,8 +2087,6 @@ func newIAMListAttachedGroupPoliciesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2233,8 +2147,6 @@ func newIAMListAttachedRolePoliciesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2297,8 +2209,6 @@ func newIAMListAttachedUserPoliciesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2352,8 +2262,6 @@ func newIAMListGroupPoliciesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2409,8 +2317,6 @@ func newIAMListGroupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2464,8 +2370,6 @@ func newIAMListGroupsForUserCmd() *cobra.Command {
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2521,8 +2425,6 @@ func newIAMListInstanceProfilesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2577,8 +2479,6 @@ func newIAMListInstanceProfilesForRoleCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2611,8 +2511,6 @@ func newIAMListOpenIDConnectProvidersCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2689,8 +2587,6 @@ func newIAMListPoliciesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&scope, "scope", "", "Scope")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2744,8 +2640,6 @@ func newIAMListPolicyVersionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2801,8 +2695,6 @@ func newIAMListRolePoliciesCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2856,8 +2748,6 @@ func newIAMListRoleTagsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2913,8 +2803,6 @@ func newIAMListRolesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2968,8 +2856,6 @@ func newIAMListUserPoliciesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3025,8 +2911,6 @@ func newIAMListUserTagsCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3081,8 +2965,6 @@ func newIAMListUsersCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3132,8 +3014,6 @@ func newIAMPutGroupPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3185,8 +3065,6 @@ func newIAMPutRolePolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3237,8 +3115,6 @@ func newIAMPutUserPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3281,8 +3157,6 @@ func newIAMRemoveRoleFromInstanceProfileCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceProfileName, "instance-profile-name", "", "Instance profile name")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3327,8 +3201,6 @@ func newIAMRemoveUserFromGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3371,8 +3243,6 @@ func newIAMSetDefaultPolicyVersionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
 
 	cmd.Flags().StringVar(&versionId, "version-id", "", "Version id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3421,8 +3291,6 @@ func newIAMTagRoleCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3470,8 +3338,6 @@ func newIAMTagUserCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3515,8 +3381,6 @@ func newIAMUntagRoleCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3559,8 +3423,6 @@ func newIAMUntagUserCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3612,8 +3474,6 @@ func newIAMUpdateAccessKeyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3656,8 +3516,6 @@ func newIAMUpdateAssumeRolePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3709,8 +3567,6 @@ func newIAMUpdateLoginProfileCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&passwordResetRequired, "password-reset-required", false, "Password reset required")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3753,8 +3609,6 @@ func newIAMUpdateOpenIDConnectProviderThumbprintCmd() *cobra.Command {
 	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
 
 	cmd.Flags().StringArrayVar(&thumbprintList, "thumbprint-list", nil, "Thumbprint list")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3806,8 +3660,6 @@ func newIAMUpdateRoleCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&maxSessionDuration, "max-session-duration", 0, "Max session duration")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3857,8 +3709,6 @@ func newIAMUpdateUserCmd() *cobra.Command {
 	cmd.Flags().StringVar(&newPath, "new-path", "", "New path")
 
 	cmd.Flags().StringVar(&newUserName, "new-user-name", "", "New user name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

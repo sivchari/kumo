@@ -120,8 +120,6 @@ func newEventsCreateApiDestinationCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&invocationRateLimitPerSecond, "invocation-rate-limit-per-second", 0, "Invocation rate limit per second")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -200,8 +198,6 @@ func newEventsCreateConnectionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&invocationConnectivityParameters, "invocation-connectivity-parameters", "", "Invocation connectivity parameters (JSON)")
 
 	cmd.Flags().StringVar(&kmsKeyIdentifier, "kms-key-identifier", "", "Kms key identifier")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -297,8 +293,6 @@ func newEventsCreateEventBusCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -334,8 +328,6 @@ func newEventsDeleteApiDestinationCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -377,8 +369,6 @@ func newEventsDeleteConnectionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -414,8 +404,6 @@ func newEventsDeleteEventBusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -467,8 +455,6 @@ func newEventsDeleteRuleCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -508,8 +494,6 @@ func newEventsDescribeApiDestinationCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -551,8 +535,6 @@ func newEventsDescribeConnectionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -592,8 +574,6 @@ func newEventsDescribeEventBusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -641,8 +621,6 @@ func newEventsDescribeRuleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -697,8 +675,6 @@ func newEventsListEventBusesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&namePrefix, "name-prefix", "", "Name prefix")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -761,8 +737,6 @@ func newEventsListRulesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -802,8 +776,6 @@ func newEventsListTagsForResourceCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -866,8 +838,6 @@ func newEventsListTargetsByRuleCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -916,8 +886,6 @@ func newEventsPutEventsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&entries, "entries", "", "Entries (JSON)")
 
 	cmd.Flags().StringVar(&endpointId, "endpoint-id", "", "Endpoint id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1012,8 +980,6 @@ func newEventsPutRuleCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1069,8 +1035,6 @@ func newEventsPutTargetsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&targets, "targets", "", "Targets (JSON)")
 
 	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1133,8 +1097,6 @@ func newEventsRemoveTargetsCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1182,8 +1144,6 @@ func newEventsTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1226,8 +1186,6 @@ func newEventsUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

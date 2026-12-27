@@ -111,8 +111,6 @@ func newSFNCreateActivityCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -230,8 +228,6 @@ func newSFNCreateStateMachineCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&versionDescription, "version-description", "", "Version description")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -268,8 +264,6 @@ func newSFNDeleteActivityCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&activityArn, "activity-arn", "", "Activity arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -305,8 +299,6 @@ func newSFNDeleteStateMachineCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&stateMachineArn, "state-machine-arn", "", "State machine arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -347,8 +339,6 @@ func newSFNDescribeActivityCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&activityArn, "activity-arn", "", "Activity arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -397,8 +387,6 @@ func newSFNDescribeExecutionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&includedData, "included-data", "", "Included data")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -438,8 +426,6 @@ func newSFNDescribeMapRunCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&mapRunArn, "map-run-arn", "", "Map run arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -488,8 +474,6 @@ func newSFNDescribeStateMachineCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&includedData, "included-data", "", "Included data")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -536,8 +520,6 @@ func newSFNGetActivityTaskCmd() *cobra.Command {
 	cmd.Flags().StringVar(&activityArn, "activity-arn", "", "Activity arn")
 
 	cmd.Flags().StringVar(&workerName, "worker-name", "", "Worker name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -607,8 +589,6 @@ func newSFNGetExecutionHistoryCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&reverseOrder, "reverse-order", false, "Reverse order")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -655,8 +635,6 @@ func newSFNListActivitiesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -733,8 +711,6 @@ func newSFNListExecutionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&statusFilter, "status-filter", "", "Status filter")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -788,8 +764,6 @@ func newSFNListMapRunsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -845,8 +819,6 @@ func newSFNListStateMachineAliasesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -901,8 +873,6 @@ func newSFNListStateMachineVersionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -950,8 +920,6 @@ func newSFNListStateMachinesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -991,8 +959,6 @@ func newSFNListTagsForResourceCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1044,8 +1010,6 @@ func newSFNSendTaskFailureCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&errorValue, "error", "", "Error")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1081,8 +1045,6 @@ func newSFNSendTaskHeartbeatCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&taskToken, "task-token", "", "Task token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1126,8 +1088,6 @@ func newSFNSendTaskSuccessCmd() *cobra.Command {
 	cmd.Flags().StringVar(&output, "task-output", "", "Output")
 
 	cmd.Flags().StringVar(&taskToken, "task-token", "", "Task token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1190,8 +1150,6 @@ func newSFNStartExecutionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&traceHeader, "trace-header", "", "Trace header")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1246,8 +1204,6 @@ func newSFNStopExecutionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&errorValue, "error", "", "Error")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1295,8 +1251,6 @@ func newSFNTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1339,8 +1293,6 @@ func newSFNUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1402,8 +1354,6 @@ func newSFNValidateStateMachineDefinitionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&severity, "severity", "", "Severity")
 
 	cmd.Flags().StringVar(&typeValue, "type", "", "Type")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

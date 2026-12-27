@@ -217,8 +217,6 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"customer-owned-ipv-4-pool": "customer-owned-ipv4-pool",
 		"public-ipv-4-pool":         "public-ipv4-pool",
@@ -306,8 +304,6 @@ func newEC2AssociateAddressCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -375,8 +371,6 @@ func newEC2AssociateRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&publicIpv4Pool, "public-ipv4-pool", "", "Public ipv4 pool")
 
 	cmd.Flags().StringVar(&subnetId, "subnet-id", "", "Subnet id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"public-ipv-4-pool": "public-ipv4-pool",
@@ -485,8 +479,6 @@ func newEC2AssociateVpcCidrBlockCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&ipv6Pool, "ipv6-pool", "", "Ipv6 pool")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"amazon-provided-ipv-6-cidr-block":      "amazon-provided-ipv6-cidr-block",
 		"ipv-4-ipam-pool-id":                    "ipv4-ipam-pool-id",
@@ -547,8 +539,6 @@ func newEC2AttachInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -617,8 +607,6 @@ func newEC2AttachVolumeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().Int32Var(&ebsCardIndex, "ebs-card-index", 0, "Ebs card index")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -726,8 +714,6 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().Int32Var(&toPort, "to-port", 0, "To port")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -843,8 +829,6 @@ func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&toPort, "to-port", 0, "To port")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -908,8 +892,6 @@ func newEC2CreateEgressOnlyInternetGatewayCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -958,8 +940,6 @@ func newEC2CreateInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1030,8 +1010,6 @@ func newEC2CreateKeyPairCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyType, "key-type", "", "Key type")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1123,8 +1101,6 @@ func newEC2CreateLaunchTemplateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&versionDescription, "version-description", "", "Version description")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1215,8 +1191,6 @@ func newEC2CreateLaunchTemplateVersionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sourceVersion, "source-version", "", "Source version")
 
 	cmd.Flags().StringVar(&versionDescription, "version-description", "", "Version description")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1346,8 +1320,6 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1410,8 +1382,6 @@ func newEC2CreateNetworkAclCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1526,8 +1496,6 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
 
 	cmd.Flags().StringVar(&portRange, "port-range", "", "Port range (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"ipv-6-cidr-block": "ipv6-cidr-block",
@@ -1725,8 +1693,6 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"enable-primary-ipv-6": "enable-primary-ipv6",
 		"ipv-4-prefix-count":   "ipv4-prefix-count",
@@ -1889,8 +1855,6 @@ func newEC2CreateRouteCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&vpcPeeringConnectionId, "vpc-peering-connection-id", "", "Vpc peering connection id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
 	})
@@ -1957,8 +1921,6 @@ func newEC2CreateRouteTableCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2029,8 +1991,6 @@ func newEC2CreateSecurityGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2108,8 +2068,6 @@ func newEC2CreateSnapshotCmd() *cobra.Command {
 	cmd.Flags().StringVar(&outpostArn, "outpost-arn", "", "Outpost arn")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2237,8 +2195,6 @@ func newEC2CreateSubnetCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"ipv-4-ipam-pool-id":   "ipv4-ipam-pool-id",
 		"ipv-4-netmask-length": "ipv4-netmask-length",
@@ -2301,8 +2257,6 @@ func newEC2CreateTagsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2455,8 +2409,6 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&volumeType, "volume-type", "", "Volume type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2586,8 +2538,6 @@ func newEC2CreateVpcCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().StringVar(&vpcEncryptionControl, "vpc-encryption-control", "", "Vpc encryption control (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"amazon-provided-ipv-6-cidr-block":      "amazon-provided-ipv6-cidr-block",
@@ -2760,8 +2710,6 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&vpcEndpointType, "vpc-endpoint-type", "", "Vpc endpoint type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2809,8 +2757,6 @@ func newEC2DeleteEgressOnlyInternetGatewayCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2853,8 +2799,6 @@ func newEC2DeleteInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&internetGatewayId, "internet-gateway-id", "", "Internet gateway id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2910,8 +2854,6 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&keyPairId, "key-pair-id", "", "Key pair id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2965,8 +2907,6 @@ func newEC2DeleteLaunchTemplateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
 	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3029,8 +2969,6 @@ func newEC2DeleteLaunchTemplateVersionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3078,8 +3016,6 @@ func newEC2DeleteNatGatewayCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3122,8 +3058,6 @@ func newEC2DeleteNetworkAclCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3189,8 +3123,6 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3233,8 +3165,6 @@ func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkInterfaceId, "network-interface-id", "", "Network interface id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3300,8 +3230,6 @@ func newEC2DeleteRouteCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
 	})
@@ -3348,8 +3276,6 @@ func newEC2DeleteRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3405,8 +3331,6 @@ func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3450,8 +3374,6 @@ func newEC2DeleteSnapshotCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3494,8 +3416,6 @@ func newEC2DeleteSubnetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&subnetId, "subnet-id", "", "Subnet id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3551,8 +3471,6 @@ func newEC2DeleteTagsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3596,8 +3514,6 @@ func newEC2DeleteVolumeCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3640,8 +3556,6 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3689,8 +3603,6 @@ func newEC2DeleteVpcEndpointsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&vpcEndpointIds, "vpc-endpoint-ids", nil, "Vpc endpoint ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3754,8 +3666,6 @@ func newEC2DescribeAddressesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().StringArrayVar(&publicIps, "public-ips", nil, "Public ips")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3824,8 +3734,6 @@ func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3897,8 +3805,6 @@ func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&zoneNames, "zone-names", nil, "Zone names")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3968,8 +3874,6 @@ func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -4069,8 +3973,6 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&owners, "owners", nil, "Owners")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4124,8 +4026,6 @@ func newEC2DescribeInstanceAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -4196,8 +4096,6 @@ func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -4276,8 +4174,6 @@ func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4355,8 +4251,6 @@ func newEC2DescribeInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4427,8 +4321,6 @@ func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4498,8 +4390,6 @@ func newEC2DescribeKeyPairsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&keyNames, "key-names", nil, "Key names")
 
 	cmd.Flags().StringArrayVar(&keyPairIds, "key-pair-ids", nil, "Key pair ids")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -4613,8 +4503,6 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&versions, "versions", nil, "Versions")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4699,8 +4587,6 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4771,8 +4657,6 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4842,8 +4726,6 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&networkAclIds, "network-acl-ids", nil, "Network acl ids")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -4922,8 +4804,6 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -4994,8 +4874,6 @@ func newEC2DescribePrefixListsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&prefixListIds, "prefix-list-ids", nil, "Prefix list ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5058,8 +4936,6 @@ func newEC2DescribeRegionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().StringArrayVar(&regionNames, "region-names", nil, "Region names")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5131,8 +5007,6 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&routeTableIds, "route-table-ids", nil, "Route table ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5202,8 +5076,6 @@ func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&securityGroupRuleIds, "security-group-rule-ids", nil, "Security group rule ids")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5281,8 +5153,6 @@ func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5368,8 +5238,6 @@ func newEC2DescribeSnapshotsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&snapshotIds, "snapshot-ids", nil, "Snapshot ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5440,8 +5308,6 @@ func newEC2DescribeSubnetsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&subnetIds, "subnet-ids", nil, "Subnet ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5504,8 +5370,6 @@ func newEC2DescribeTagsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5584,8 +5448,6 @@ func newEC2DescribeVolumesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&volumeIds, "volume-ids", nil, "Volume ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5639,8 +5501,6 @@ func newEC2DescribeVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5719,8 +5579,6 @@ func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&serviceRegions, "service-regions", nil, "Service regions")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5790,8 +5648,6 @@ func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringArrayVar(&vpcEndpointIds, "vpc-endpoint-ids", nil, "Vpc endpoint ids")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5863,8 +5719,6 @@ func newEC2DescribeVpcsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&vpcIds, "vpc-ids", nil, "Vpc ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -5914,8 +5768,6 @@ func newEC2DetachInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -5985,8 +5837,6 @@ func newEC2DetachVolumeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -6037,8 +5887,6 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -6082,8 +5930,6 @@ func newEC2DisassociateRouteTableCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -6123,8 +5969,6 @@ func newEC2DisassociateVpcCidrBlockCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -6172,8 +6016,6 @@ func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -6241,8 +6083,6 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -6449,8 +6289,6 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&value, "value", "", "Value")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -6508,8 +6346,6 @@ func newEC2ModifyInstanceCreditSpecificationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -6593,8 +6429,6 @@ func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&instanceMetadataTags, "instance-metadata-tags", "", "Instance metadata tags")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"http-protocol-ipv-6": "http-protocol-ipv6",
 	})
@@ -6666,8 +6500,6 @@ func newEC2ModifyLaunchTemplateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
 	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -6803,8 +6635,6 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&privateDnsHostnameTypeOnLaunch, "private-dns-hostname-type-on-launch", "", "Private dns hostname type on launch")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"assign-ipv-6-address-on-creation":                  "assign-ipv6-address-on-creation",
 		"customer-owned-ipv-4-pool":                         "customer-owned-ipv4-pool",
@@ -6880,8 +6710,6 @@ func newEC2ModifyVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&enableDnsSupport, "enable-dns-support", "", "Enable dns support (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&enableNetworkAddressUsageMetrics, "enable-network-address-usage-metrics", "", "Enable network address usage metrics (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -7020,8 +6848,6 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&subnetConfigurations, "subnet-configurations", nil, "Subnet configurations (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -7069,8 +6895,6 @@ func newEC2MonitorInstancesCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -7113,8 +6937,6 @@ func newEC2RebootInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -7173,8 +6995,6 @@ func newEC2ReleaseAddressCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -7228,8 +7048,6 @@ func newEC2ReplaceNetworkAclAssociationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -7344,8 +7162,6 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
 
 	cmd.Flags().StringVar(&portRange, "port-range", "", "Port range (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"ipv-6-cidr-block": "ipv6-cidr-block",
@@ -7506,8 +7322,6 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&vpcPeeringConnectionId, "vpc-peering-connection-id", "", "Vpc peering connection id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
 	})
@@ -7565,8 +7379,6 @@ func newEC2ReplaceRouteTableAssociationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -7672,8 +7484,6 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sourceSecurityGroupOwnerId, "source-security-group-owner-id", "", "Source security group owner id")
 
 	cmd.Flags().Int32Var(&toPort, "to-port", 0, "To port")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -7786,8 +7596,6 @@ func newEC2RevokeSecurityGroupIngressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sourceSecurityGroupOwnerId, "source-security-group-owner-id", "", "Source security group owner id")
 
 	cmd.Flags().Int32Var(&toPort, "to-port", 0, "To port")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -8210,8 +8018,6 @@ func newEC2RunInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userData, "user-data", "", "User data")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"enable-primary-ipv-6": "enable-primary-ipv6",
 		"ipv-6-address-count":  "ipv6-address-count",
@@ -8271,8 +8077,6 @@ func newEC2StartInstancesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&additionalInfo, "additional-info", "", "Additional info")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -8342,8 +8146,6 @@ func newEC2StopInstancesCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&skipOsShutdown, "skip-os-shutdown", false, "Skip os shutdown")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -8405,8 +8207,6 @@ func newEC2TerminateInstancesCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&skipOsShutdown, "skip-os-shutdown", false, "Skip os shutdown")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -8453,8 +8253,6 @@ func newEC2UnmonitorInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
