@@ -128,7 +128,7 @@ type Storage interface {
 	DetachInternetGateway(ctx context.Context, igwID, vpcID string) error
 	DeleteInternetGateway(ctx context.Context, igwID string) error
 	DescribeInternetGateways(ctx context.Context, igwIDs []string) ([]*InternetGateway, error)
-	CreateEgressOnlyInternetGateway(ctx context.Context, vpcID, clientToken string) (*EgressOnlyInternetGateway, error)
+	CreateEgressOnlyInternetGateway(ctx context.Context, req *CreateEgressOnlyInternetGatewayRequest) (*EgressOnlyInternetGateway, error)
 	DeleteEgressOnlyInternetGateway(ctx context.Context, id string) error
 	DescribeEgressOnlyInternetGateways(ctx context.Context, ids []string) ([]*EgressOnlyInternetGateway, error)
 
@@ -1430,7 +1430,7 @@ func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) 
 		return err
 	}
 
-	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.destination() == route.destination() }) {
+	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.leadsTo(route.destination()) }) {
 		return &Error{
 			Code:    errCodeRouteAlreadyExists,
 			Message: "The route already exists",

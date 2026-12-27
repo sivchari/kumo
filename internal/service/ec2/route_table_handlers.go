@@ -141,8 +141,9 @@ func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // routeDestination returns the destination that names a route: its IPv4 or IPv6
-// CIDR block, the latter in canonical form, or its prefix list ID. It writes the
-// error and returns false unless the form has exactly one of them.
+// CIDR block in canonical form, or its prefix list ID. It writes the error and
+// returns false unless the form has exactly one of them, valid for its
+// parameter.
 func routeDestination(w http.ResponseWriter, form url.Values) (string, bool) {
 	var given []string
 
@@ -163,24 +164,25 @@ func routeDestination(w http.ResponseWriter, form url.Values) (string, bool) {
 		return "", false
 	}
 
-	destination := form.Get(given[0])
+	name, destination := given[0], form.Get(given[0])
 
-	// A block given as a prefix list ID would name the route of that block.
-	if given[0] == destinationPrefixListParameter && !strings.HasPrefix(destination, prefixListIDPrefix) {
-		writeError(w, errCodeInvalidPrefixListIDMalformed,
-			fmt.Sprintf("Invalid id: %q (expecting \"%s...\")", destination, prefixListIDPrefix), http.StatusBadRequest)
+	if name == destinationPrefixListParameter {
+		// A block given as a prefix list ID would name the route of that block.
+		if !strings.HasPrefix(destination, prefixListIDPrefix) {
+			writeError(w, errCodeInvalidPrefixListIDMalformed,
+				fmt.Sprintf("Invalid id: %q (expecting \"%s...\")", destination, prefixListIDPrefix), http.StatusBadRequest)
 
-		return "", false
-	}
+			return "", false
+		}
 
-	if given[0] != destinationIPv6CIDRParameter {
 		return destination, true
 	}
 
 	prefix, err := netip.ParsePrefix(destination)
-	if err != nil || !prefix.Addr().Is6() {
+	if err != nil || prefix.Addr().Is6() != (name == destinationIPv6CIDRParameter) {
 		writeError(w, errInvalidParameter,
-			fmt.Sprintf("Value (%s) for parameter destinationIpv6CidrBlock is invalid.", destination), http.StatusBadRequest)
+			fmt.Sprintf("Value (%s) for parameter %s is invalid.", destination, strings.ToLower(name[:1])+name[1:]),
+			http.StatusBadRequest)
 
 		return "", false
 	}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -234,7 +235,7 @@ func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTab
 		return nil, 0, err
 	}
 
-	i := slices.IndexFunc(rt.Routes, func(r Route) bool { return r.destination() == destination })
+	i := slices.IndexFunc(rt.Routes, func(r Route) bool { return r.leadsTo(destination) })
 	if i < 0 {
 		kind := "destination-cidr-block"
 
@@ -258,6 +259,24 @@ func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTab
 // its prefix list ID.
 func (r *Route) destination() string {
 	return cmp.Or(r.DestinationCidrBlock, r.DestinationIPv6CidrBlock, r.DestinationPrefixListID)
+}
+
+// leadsTo reports whether the route is the one to the destination. CIDR blocks
+// match without their host bits, which the CIDR block of a VPC and routes
+// persisted by earlier versions may have set.
+func (r *Route) leadsTo(destination string) bool {
+	return canonicalDestination(r.destination()) == canonicalDestination(destination)
+}
+
+// canonicalDestination returns a CIDR block with its host bits cleared, and
+// any other destination as it is.
+func canonicalDestination(destination string) string {
+	prefix, err := netip.ParsePrefix(destination)
+	if err != nil {
+		return destination
+	}
+
+	return prefix.Masked().String()
 }
 
 // associationLocked returns the route table holding the association and its

@@ -15,7 +15,17 @@ type EgressOnlyInternetGateway struct {
 	VpcID                       string
 	// ClientToken is the token of the creation.
 	ClientToken string
-	Tags        []Tag
+	// RequestDigest identifies the parameters of the creation.
+	RequestDigest string
+	Tags          []Tag
+}
+
+// CreateEgressOnlyInternetGatewayRequest is the parameters of a creation.
+type CreateEgressOnlyInternetGatewayRequest struct {
+	VpcID       string
+	ClientToken string
+	// Tags are the tags the gateway is created with.
+	Tags []Tag
 }
 
 // clone returns a deep copy of the gateway.
@@ -33,18 +43,26 @@ var egressOnlyGatewayFilters = filterTable[*EgressOnlyInternetGateway]{
 }
 
 // CreateEgressOnlyInternetGateway creates a gateway for the VPC. A client token
-// that was used before returns its gateway, and is an error for another VPC.
-func (m *MemoryStorage) CreateEgressOnlyInternetGateway(_ context.Context, vpcID, clientToken string) (*EgressOnlyInternetGateway, error) {
+// that was used before returns its gateway as it is now, and is an error when
+// any parameter differs from those of the creation.
+func (m *MemoryStorage) CreateEgressOnlyInternetGateway(
+	_ context.Context, req *CreateEgressOnlyInternetGatewayRequest,
+) (*EgressOnlyInternetGateway, error) {
+	digest, err := requestDigest(req)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if clientToken != "" {
+	if req.ClientToken != "" {
 		for _, gateway := range m.EgressOnlyInternetGateways {
-			if gateway.ClientToken != clientToken {
+			if gateway.ClientToken != req.ClientToken {
 				continue
 			}
 
-			if gateway.VpcID != vpcID {
+			if gateway.RequestDigest != digest {
 				return nil, idempotentParameterMismatch()
 			}
 
@@ -52,18 +70,19 @@ func (m *MemoryStorage) CreateEgressOnlyInternetGateway(_ context.Context, vpcID
 		}
 	}
 
-	if _, ok := m.Vpcs[vpcID]; !ok {
+	if _, ok := m.Vpcs[req.VpcID]; !ok {
 		return nil, &Error{
 			Code:    errCodeInvalidVpcIDNotFound,
-			Message: fmt.Sprintf("The vpc ID '%s' does not exist", vpcID),
+			Message: fmt.Sprintf("The vpc ID '%s' does not exist", req.VpcID),
 		}
 	}
 
 	gateway := &EgressOnlyInternetGateway{
 		EgressOnlyInternetGatewayID: newResourceID(egressOnlyInternetGatewayIDPrefix),
-		VpcID:                       vpcID,
-		ClientToken:                 clientToken,
-		Tags:                        []Tag{},
+		VpcID:                       req.VpcID,
+		ClientToken:                 req.ClientToken,
+		RequestDigest:               digest,
+		Tags:                        mergeTags(nil, req.Tags),
 	}
 	m.EgressOnlyInternetGateways[gateway.EgressOnlyInternetGatewayID] = gateway
 
