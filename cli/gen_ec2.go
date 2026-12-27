@@ -30,6 +30,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2AttachVolumeCmd(),
 		newEC2AuthorizeSecurityGroupEgressCmd(),
 		newEC2AuthorizeSecurityGroupIngressCmd(),
+		newEC2CreateEgressOnlyInternetGatewayCmd(),
 		newEC2CreateInternetGatewayCmd(),
 		newEC2CreateKeyPairCmd(),
 		newEC2CreateLaunchTemplateCmd(),
@@ -47,6 +48,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2CreateVolumeCmd(),
 		newEC2CreateVpcCmd(),
 		newEC2CreateVpcEndpointCmd(),
+		newEC2DeleteEgressOnlyInternetGatewayCmd(),
 		newEC2DeleteInternetGatewayCmd(),
 		newEC2DeleteKeyPairCmd(),
 		newEC2DeleteLaunchTemplateCmd(),
@@ -67,6 +69,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeAddressesCmd(),
 		newEC2DescribeAddressesAttributeCmd(),
 		newEC2DescribeAvailabilityZonesCmd(),
+		newEC2DescribeEgressOnlyInternetGatewaysCmd(),
 		newEC2DescribeImagesCmd(),
 		newEC2DescribeInstanceAttributeCmd(),
 		newEC2DescribeInstanceCreditSpecificationsCmd(),
@@ -721,6 +724,71 @@ func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().Int32Var(&toPort, "to-port", 0, "To port")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2CreateEgressOnlyInternetGatewayCmd() *cobra.Command {
+	var vpcId string
+	var clientToken string
+	var dryRun bool
+	var tagSpecifications string
+
+	cmd := &cobra.Command{
+		Use:   "create-egress-only-internet-gateway",
+		Short: "CreateEgressOnlyInternetGateway",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.CreateEgressOnlyInternetGatewayInput{}
+
+			if vpcId != "" {
+				input.VpcId = aws.String(vpcId)
+			}
+
+			if clientToken != "" {
+				input.ClientToken = aws.String(clientToken)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if tagSpecifications != "" {
+				if err := json.Unmarshal([]byte(tagSpecifications), &input.TagSpecifications); err != nil {
+					return fmt.Errorf("create-egress-only-internet-gateway: parse --tag-specifications: %w", err)
+				}
+			}
+
+			out, err := client.CreateEgressOnlyInternetGateway(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("create-egress-only-internet-gateway failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
@@ -2579,6 +2647,55 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 	return cmd
 }
 
+func newEC2DeleteEgressOnlyInternetGatewayCmd() *cobra.Command {
+	var egressOnlyInternetGatewayId string
+	var dryRun bool
+
+	cmd := &cobra.Command{
+		Use:   "delete-egress-only-internet-gateway",
+		Short: "DeleteEgressOnlyInternetGateway",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DeleteEgressOnlyInternetGatewayInput{}
+
+			if egressOnlyInternetGatewayId != "" {
+				input.EgressOnlyInternetGatewayId = aws.String(egressOnlyInternetGatewayId)
+			}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			out, err := client.DeleteEgressOnlyInternetGateway(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-egress-only-internet-gateway failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&egressOnlyInternetGatewayId, "egress-only-internet-gateway-id", "", "Egress only internet gateway id")
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
 func newEC2DeleteInternetGatewayCmd() *cobra.Command {
 	var internetGatewayId string
 	var dryRun bool
@@ -3661,6 +3778,78 @@ func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&zoneIds, "zone-ids", nil, "Zone ids")
 
 	cmd.Flags().StringArrayVar(&zoneNames, "zone-names", nil, "Zone names")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
+	var dryRun bool
+	var egressOnlyInternetGatewayIds []string
+	var filters string
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-egress-only-internet-gateways",
+		Short: "DescribeEgressOnlyInternetGateways",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeEgressOnlyInternetGatewaysInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if len(egressOnlyInternetGatewayIds) > 0 {
+				input.EgressOnlyInternetGatewayIds = egressOnlyInternetGatewayIds
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-egress-only-internet-gateways: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.DescribeEgressOnlyInternetGateways(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-egress-only-internet-gateways failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringArrayVar(&egressOnlyInternetGatewayIds, "egress-only-internet-gateway-ids", nil, "Egress only internet gateway ids")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
