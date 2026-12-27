@@ -726,7 +726,8 @@ func (m *MemoryStorage) UpdateItem(_ context.Context, tableName string, key Item
 	case itemExists:
 		oldItem = m.copyItem(item)
 	case cond.KeepMissing:
-		return Item{}, nil
+		// Nothing is stored, but a key attribute still cannot be updated.
+		return Item{}, validateUpdateExpressionDoesNotTouchKeys(updateExpr, exprNames, td.Table.KeySchema)
 	default:
 		item = m.copyItem(key)
 	}
