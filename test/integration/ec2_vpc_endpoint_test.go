@@ -277,7 +277,26 @@ func TestEC2_VpcEndpoint_Interface(t *testing.T) {
 		t.Errorf("private DNS name = %s, want ssm.us-east-1.amazonaws.com", got)
 	}
 
+	// One endpoint of a VPC holds the private DNS name of a service.
+	_, err = client.CreateVpcEndpoint(ctx, input)
+	golden.New(t).Assert(t.Name()+"_private_dns_conflict", asEC2APIErrorMasked(t, err, vpcID))
+
+	input.PrivateDnsEnabled = aws.Bool(false)
+	second := aws.ToString(createTestVpcEndpoint(t, client, input).VpcEndpoint.VpcEndpointId)
+
+	_, err = client.ModifyVpcEndpoint(ctx, &ec2.ModifyVpcEndpointInput{
+		VpcEndpointId:     aws.String(second),
+		PrivateDnsEnabled: aws.Bool(true),
+	})
+	golden.New(t).Assert(t.Name()+"_modify_private_dns_conflict", asEC2APIErrorMasked(t, err, vpcID))
+
+	_, err = client.DeleteVpcEndpoints(ctx, &ec2.DeleteVpcEndpointsInput{VpcEndpointIds: []string{second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	// The private name spells the labels of the service in reverse.
+	input.PrivateDnsEnabled = aws.Bool(true)
 	input.ServiceName = aws.String("com.amazonaws.us-east-1.ecr.api")
 	ecr := createTestVpcEndpoint(t, client, input).VpcEndpoint
 
