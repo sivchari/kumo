@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/httpclient"
 )
 
@@ -282,8 +283,8 @@ func forwardHTTP(w http.ResponseWriter, r *http.Request, uri string) {
 	_, _ = w.Write(body)
 }
 
-// LambdaFunctionNameFromURI extracts the Lambda function name from an
-// AWS_PROXY integration URI. It accepts both the v1 REST form
+// LambdaFunctionNameFromURI extracts the FunctionName to invoke, qualifier
+// included, from an AWS_PROXY integration URI. It accepts both the v1 REST form
 //
 //	arn:aws:apigateway:{region}:lambda:path/2015-03-31/functions/{lambdaArn}/invocations
 //
@@ -309,14 +310,15 @@ func LambdaFunctionNameFromURI(uri string) string {
 	}
 
 	// rest is the Lambda ARN (or bare name).
-	if strings.Contains(rest, ":function:") {
-		parts := strings.Split(rest, ":")
-		if len(parts) >= 7 {
-			return parts[6]
-		}
+	name := awsname.LambdaFunctionName(rest)
+
+	// kumo does not substitute stage variables into URIs, so a qualifier
+	// written as one cannot be passed on.
+	if base, _, found := strings.Cut(name, ":${"); found {
+		return base
 	}
 
-	return rest
+	return name
 }
 
 // writeError writes an API Gateway style error body.

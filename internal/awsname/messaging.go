@@ -1,6 +1,6 @@
-// Package awsname holds resource-name validators shared between AWS service
-// emulators (currently SNS topics, SQS queues — same character rules, different
-// length caps).
+// Package awsname holds the resource-name rules shared between AWS service
+// emulators: the validator of SNS topic and SQS queue names (same character
+// rules, different length caps) and the reading of Lambda function ARNs.
 package awsname
 
 import "strings"
