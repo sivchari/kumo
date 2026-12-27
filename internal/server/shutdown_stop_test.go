@@ -70,9 +70,8 @@ func newStoppingServer(services ...service.Service) *Server {
 	return &Server{registry: registry, logger: slog.New(slog.DiscardHandler)}
 }
 
-// request serves handler with srv and sends it a request. The returned channel
-// gets the status of the response, or 0 if there was none.
-func request(t *testing.T, srv *Server, handler http.HandlerFunc) <-chan int {
+// serve serves handler with srv on a listener in memory.
+func serve(t *testing.T, srv *Server, handler http.Handler) *pipeListener {
 	t.Helper()
 
 	ln := &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
@@ -90,6 +89,16 @@ func request(t *testing.T, srv *Server, handler http.HandlerFunc) <-chan int {
 			t.Errorf("Serve() error = %v", err)
 		}
 	})
+
+	return ln
+}
+
+// request serves handler with srv and sends it a request. The returned channel
+// gets the status of the response, or 0 if there was none.
+func request(t *testing.T, srv *Server, handler http.HandlerFunc) <-chan int {
+	t.Helper()
+
+	ln := serve(t, srv, handler)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://kumo.test/", http.NoBody)
 	if err != nil {
@@ -224,6 +233,39 @@ func TestShutdown_CutsOffARequestThatDoesNotFinish(t *testing.T) {
 
 		if !ended {
 			t.Error("the request is still running")
+		}
+	})
+}
+
+// Shutdown also waits for a connection that has sent no request yet, which is
+// no request cut off.
+func TestShutdown_DoesNotWarnAboutAConnectionWithoutARequest(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+
+		srv := newStoppingServer()
+		srv.logger = slog.New(slog.NewTextHandler(&log, nil))
+		ln := serve(t, srv, http.NotFoundHandler())
+
+		conn, err := ln.dial(t.Context(), "", "")
+		if err != nil {
+			t.Fatalf("dial() error = %v", err)
+		}
+
+		synctest.Wait()
+
+		if err := shutdown(t, srv); err != nil {
+			t.Errorf("Shutdown() error = %v", err)
+		}
+
+		if strings.Contains(log.String(), "level=WARN") {
+			t.Errorf("log = %q, want no warning", log.String())
+		}
+
+		if err := conn.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
 		}
 	})
 }

@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +11,31 @@ import (
 
 	"github.com/sivchari/kumo/internal/service"
 )
+
+// A server that stops ends the polls, so an invocation that waits to be picked
+// up never will be.
+func TestRuntimeBroker_StopEndsTheWaitForAPoller(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		stop, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		time.AfterFunc(time.Second, cancel)
+
+		start := time.Now()
+
+		_, err := newRuntimeBroker().invoke(service.WithStop(t.Context(), stop), "stopping", nil,
+			runtimePickupTimeout, defaultFunctionTimeout)
+		if !errors.Is(err, errRuntimeNoPoller) {
+			t.Errorf("invoke() error = %v, want %v", err, errRuntimeNoPoller)
+		}
+
+		if elapsed := time.Since(start); elapsed != time.Second {
+			t.Errorf("returned after %s, want 1s", elapsed)
+		}
+	})
+}
 
 // A handler waiting for an invocation is told that kumo stops: it would take a
 // 200 for an invocation.

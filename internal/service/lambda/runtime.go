@@ -129,10 +129,18 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 		fr.mu.Unlock()
 	}()
 
+	// A server that stops ends the polls, so nobody is left to pick it up.
+	waiting, stopWaiting := service.WaitingContext(ctx)
+	defer stopWaiting()
+
 	select {
 	case fr.invocations <- inv:
-	case <-ctx.Done():
-		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
+	case <-waiting.Done():
+		if ctx.Err() != nil {
+			return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
+		}
+
+		return runtimeResult{}, errRuntimeNoPoller
 	case <-time.After(pickupTimeout):
 		return runtimeResult{}, errRuntimeNoPoller
 	}
