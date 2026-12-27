@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
@@ -33,7 +32,7 @@ func newCustomErrorBucket(t *testing.T) string {
 	t.Helper()
 
 	client := newS3Client(t)
-	bucket := "cf-custom-errors-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	bucket := uniqueName("cf-custom-errors")
 
 	if _, err := client.CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
@@ -80,7 +79,7 @@ func createCustomErrorDistribution(t *testing.T, domain string, defaultBehavior 
 	defaultBehavior.CachePolicyId = aws.String(cachingDisabledID)
 
 	created, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{DistributionConfig: &cloudfronttypes.DistributionConfig{
-		CallerReference: aws.String("test-cf-custom-errors-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		CallerReference: aws.String(uniqueName("test-cf-custom-errors")),
 		Comment:         aws.String("custom error responses"),
 		Enabled:         aws.Bool(true),
 		Origins: &cloudfronttypes.Origins{Quantity: aws.Int32(1), Items: []cloudfronttypes.Origin{{
@@ -272,7 +271,7 @@ func createLocalCustomErrorDistribution(t *testing.T, contentURL, pagesURL strin
 	client := newCloudFrontClient(t)
 
 	created, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{DistributionConfig: &cloudfronttypes.DistributionConfig{
-		CallerReference: aws.String("test-cf-local-custom-errors-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		CallerReference: aws.String(uniqueName("test-cf-local-custom-errors")),
 		Comment:         aws.String("custom error responses over local origins"),
 		Enabled:         aws.Bool(true),
 		Origins: &cloudfronttypes.Origins{Quantity: aws.Int32(2), Items: []cloudfronttypes.Origin{
@@ -366,7 +365,7 @@ func newTrustedKeyGroupBehavior(t *testing.T) *cloudfronttypes.DefaultCacheBehav
 
 	client := newCloudFrontClient(t)
 	_, pubPEM := generateTestKeyPair(t)
-	suffix := strconv.FormatInt(time.Now().UnixNano(), 36)
+	suffix := uniqueSuffix()
 
 	pk, err := client.CreatePublicKey(t.Context(), &cloudfront.CreatePublicKeyInput{PublicKeyConfig: &cloudfronttypes.PublicKeyConfig{
 		CallerReference: aws.String("test-cf-custom-errors-pk-" + suffix),

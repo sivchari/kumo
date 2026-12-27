@@ -45,6 +45,8 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"DescribeGlobalClusters":    s.DescribeGlobalClusters,
 		"CreateDBSnapshot":          s.CreateDBSnapshot,
 		"DeleteDBSnapshot":          s.DeleteDBSnapshot,
+		"DescribeDBSnapshots":       s.DescribeDBSnapshots,
+		"DeleteDBClusterSnapshot":   s.DeleteDBClusterSnapshot,
 		"CreateDBSubnetGroup":       s.CreateDBSubnetGroup,
 		"DescribeDBSubnetGroups":    s.DescribeDBSubnetGroups,
 		"ModifyDBSubnetGroup":       s.ModifyDBSubnetGroup,
@@ -58,6 +60,8 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"ListTagsForResource":       s.ListTagsForResource,
 		"AddTagsToResource":         s.AddTagsToResource,
 		"RemoveTagsFromResource":    s.RemoveTagsFromResource,
+
+		"DescribeDBClusterSnapshots": s.DescribeDBClusterSnapshots,
 	}
 }
 
@@ -126,7 +130,8 @@ func (s *Service) DeleteDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	instance, err := s.storage.DeleteDBInstance(r.Context(), req.DBInstanceIdentifier, req.SkipFinalSnapshot)
+	instance, err := s.storage.DeleteDBInstance(r.Context(), req.DBInstanceIdentifier, req.SkipFinalSnapshot,
+		WithFinalSnapshot(req.FinalDBSnapshotIdentifier))
 	if err != nil {
 		handleError(w, err)
 
@@ -332,10 +337,13 @@ func (s *Service) DeleteDBCluster(w http.ResponseWriter, r *http.Request) {
 		err     error
 	)
 
+	final := WithFinalSnapshot(req.FinalDBSnapshotIdentifier)
+
 	if req.DeleteDBInstances {
-		cluster, err = s.storage.DeleteDBClusterAndInstances(r.Context(), req.DBClusterIdentifier)
+		cluster, err = s.storage.DeleteDBClusterAndInstances(r.Context(), req.DBClusterIdentifier,
+			final, WithSkipFinalSnapshot(req.SkipFinalSnapshot))
 	} else {
-		cluster, err = s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot)
+		cluster, err = s.storage.DeleteDBCluster(r.Context(), req.DBClusterIdentifier, req.SkipFinalSnapshot, final)
 	}
 
 	if err != nil {
@@ -596,8 +604,8 @@ func handleError(w http.ResponseWriter, err error) {
 // the NotFound faults and 400 for every other client error.
 func statusForCode(code string) int {
 	switch code {
-	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBSubnetGroupNotFound,
-		errDBParameterGroupNotFound, rdsapi.CodeGlobalClusterNotFound:
+	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, errDBClusterSnapshotNotFound,
+		errDBSubnetGroupNotFound, errDBParameterGroupNotFound, rdsapi.CodeGlobalClusterNotFound:
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest
@@ -729,6 +737,7 @@ func convertToXMLDBSnapshot(snapshot *DBSnapshot) XMLDBSnapshot {
 		StorageType:          snapshot.StorageType,
 		Encrypted:            snapshot.Encrypted,
 		TagList:              convertToXMLTagList(snapshot.Tags),
+		DbiResourceID:        snapshot.DbiResourceID,
 	}
 }
 
@@ -952,6 +961,7 @@ type XMLDBSnapshot struct {
 	StorageType          string     `xml:"StorageType,omitempty"`
 	Encrypted            bool       `xml:"Encrypted"`
 	TagList              XMLTagList `xml:"TagList"`
+	DbiResourceID        string     `xml:"DbiResourceId,omitempty"`
 }
 
 // XMLErrorResponse is the XML error response.

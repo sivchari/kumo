@@ -497,6 +497,7 @@ func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePa
 // (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/http-3xx-status-codes.html),
 // and writeErrorPage handles the 3xx itself.
 var errorPageClient = &http.Client{
+	Transport:     originTransport,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 

@@ -211,6 +211,18 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.OptedOutPhoneNumbers = make(map[string]struct{})
 	}
 
+	for _, topic := range m.Topics {
+		if topic != nil && topic.Subscriptions == nil {
+			topic.Subscriptions = make(map[string]*Subscription)
+		}
+	}
+
+	for _, endpoint := range m.PlatformEndpoints {
+		if endpoint != nil && endpoint.Attributes == nil {
+			endpoint.Attributes = make(map[string]string)
+		}
+	}
+
 	return nil
 }
 

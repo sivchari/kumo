@@ -614,6 +614,11 @@ func TestEC2_CreateNatGateway(t *testing.T) {
 
 	natgwID := *natgwResult.NatGateway.NatGatewayId
 
+	// The subnet cannot be deleted while the gateway is in it.
+	t.Cleanup(func() {
+		_, _ = client.DeleteNatGateway(context.Background(), &ec2.DeleteNatGatewayInput{NatGatewayId: aws.String(natgwID)})
+	})
+
 	// Describe NAT Gateways
 	descResult, err := client.DescribeNatGateways(ctx, &ec2.DescribeNatGatewaysInput{
 		NatGatewayIds: []string{natgwID},
@@ -1357,8 +1362,10 @@ func TestEC2_SecurityGroupRules(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
 
-	web := newTestSecurityGroup(t, client, "kumo-test-sgr-web")
+	// db comes first so that the cleanup deletes web, whose rules name db,
+	// before it.
 	db := newTestSecurityGroup(t, client, "kumo-test-sgr-db")
+	web := newTestSecurityGroup(t, client, "kumo-test-sgr-web")
 
 	// The "-1 0.0.0.0/0" egress rule authorized below is the default rule.
 	revokeDefaultEgress(t, client, web)

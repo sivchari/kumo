@@ -500,7 +500,7 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, endpoin
 		return
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := s.async.client.Do(req)
 
 	gate.release()
 

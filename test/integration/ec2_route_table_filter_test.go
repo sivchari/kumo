@@ -81,6 +81,11 @@ func TestEC2_DescribeRouteTables_Filters(t *testing.T) {
 
 	natID := aws.ToString(nat.NatGateway.NatGatewayId)
 
+	// The subnet cannot be deleted while the gateway is in it.
+	t.Cleanup(func() {
+		_, _ = d.client.DeleteNatGateway(context.Background(), &ec2.DeleteNatGatewayInput{NatGatewayId: aws.String(natID)})
+	})
+
 	d.createRoute(t, &ec2.CreateRouteInput{
 		RouteTableId: aws.String(public), DestinationCidrBlock: aws.String("0.0.0.0/0"), GatewayId: aws.String(gateway),
 	})

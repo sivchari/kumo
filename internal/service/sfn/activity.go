@@ -3,7 +3,6 @@ package sfn
 import (
 	"context"
 	"fmt"
-	"sort"
 	"time"
 )
 
@@ -70,29 +69,22 @@ func (s *MemoryStorage) DescribeActivity(_ context.Context, arn string) (*Activi
 	return activity, nil
 }
 
-// ListActivities lists all activities, ordered by creation date.
-func (s *MemoryStorage) ListActivities(_ context.Context, maxResults int32, _ string) ([]*Activity, string, error) {
+// ListActivities lists activities, oldest first.
+func (s *MemoryStorage) ListActivities(_ context.Context, maxResults int32, nextToken string) ([]*Activity, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults <= 0 {
-		maxResults = 100
-	}
 
 	activities := make([]*Activity, 0, len(s.Activities))
 	for _, a := range s.Activities {
 		activities = append(activities, a)
 	}
 
-	sort.Slice(activities, func(i, j int) bool {
-		return activities[i].CreationDate.Before(activities[j].CreationDate)
-	})
-
-	if limit := int(maxResults); len(activities) > limit {
-		activities = activities[:limit]
-	}
-
-	return activities, "", nil
+	return listing[*Activity]{
+		scope: []string{"ListActivities"},
+		position: func(a *Activity) position {
+			return position{number: a.CreationDate.UnixNano(), id: a.ActivityArn}
+		},
+	}.page(activities, maxResults, nextToken)
 }
 
 // DeleteActivity deletes an activity. Per AWS's documented errors for this

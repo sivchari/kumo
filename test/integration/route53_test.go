@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
@@ -102,7 +101,7 @@ func TestRoute53_CreateHostedZone_LowercasesName(t *testing.T) {
 
 	// A per-run token keeps these zones apart from zones that an interrupted
 	// run left on a persisted server. The goldens show it as {token}.
-	token := fmt.Sprint(time.Now().UnixNano())
+	token := uniqueSuffix()
 	wantName := "lowercase-test-" + token + ".example.com."
 
 	createResult := createZone("Lowercase-Test-"+token+".Example.COM", "test-create-hosted-zone-lowercase-"+token)
@@ -684,7 +683,7 @@ func TestRoute53_ListHostedZones_Pagination(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		result, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
 			Name:            aws.String(fmt.Sprintf("pagination-test-%d.example.com", i)),
-			CallerReference: aws.String(fmt.Sprintf("test-pagination-%d-%d", i, time.Now().UnixNano())),
+			CallerReference: aws.String(uniqueName("test-pagination")),
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -810,7 +809,7 @@ func TestRoute53_TagOperations(t *testing.T) {
 	// Create a hosted zone for tagging.
 	createResult, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
 		Name:            aws.String("tag-test.example.com"),
-		CallerReference: aws.String(fmt.Sprintf("test-tag-ops-%d", time.Now().UnixNano())),
+		CallerReference: aws.String(uniqueName("test-tag-ops")),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -886,12 +885,10 @@ func TestRoute53_ListHostedZonesByName(t *testing.T) {
 
 	// Create three zones with names that span the alphabet so we can verify
 	// the ascending-order start filter.
-	for i, name := range []string{"alpha.example.com.", "kumo-zone.example.com.", "zeta.example.com."} {
-		ref := fmt.Sprintf("lhzbn-test-%d-%d", time.Now().UnixNano(), i)
-
+	for _, name := range []string{"alpha.example.com.", "kumo-zone.example.com.", "zeta.example.com."} {
 		zoneRes, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
 			Name:            aws.String(name),
-			CallerReference: aws.String(ref),
+			CallerReference: aws.String(uniqueName("lhzbn-test")),
 		})
 		if err != nil {
 			t.Fatalf("CreateHostedZone(%s): %v", name, err)

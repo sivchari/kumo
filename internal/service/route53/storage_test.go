@@ -64,7 +64,15 @@ func loadSnapshot(t *testing.T, records []ResourceRecordSet) *MemoryStorage {
 		t.Fatal(err)
 	}
 
-	return NewMemoryStorage(WithDataDir(dataDir))
+	store := NewMemoryStorage(WithDataDir(dataDir))
+	// Flush synchronously so no debounced save outlives the temp dir.
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
+	return store
 }
 
 var snapshotRecordNameTests = []struct {

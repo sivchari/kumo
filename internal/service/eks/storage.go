@@ -123,6 +123,12 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Nodegroups = make(map[string]map[string]*Nodegroup)
 	}
 
+	for name := range s.Clusters {
+		if s.Nodegroups[name] == nil {
+			s.Nodegroups[name] = make(map[string]*Nodegroup)
+		}
+	}
+
 	return nil
 }
 

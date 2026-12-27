@@ -11,6 +11,7 @@ import (
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/acmpca"
+	"github.com/sivchari/kumo/internal/service/athena"
 )
 
 // TestSnapshots_LoadWhatTheySave saves, for every service, a state with all its
@@ -18,9 +19,22 @@ import (
 func TestSnapshots_LoadWhatTheySave(t *testing.T) {
 	t.Parallel()
 
+	values := validValues(t)
+
+	forEachStorage(t, func(t *testing.T, name string, storageType reflect.Type) {
+		t.Helper()
+
+		checkSnapshot(t, name, storageType, values)
+	})
+}
+
+// forEachStorage runs check on the storage of every service that has a
+// snapshot, each in a parallel subtest.
+func forEachStorage(t *testing.T, check func(t *testing.T, name string, storageType reflect.Type)) {
+	t.Helper()
+
 	// These services keep nothing in a snapshot.
 	stateless := map[string]bool{"cloudcontrol": true, "comprehend": true, "dynamodbstreams": true}
-	values := validValues(t)
 
 	for _, svc := range service.Services() {
 		t.Run(svc.Name(), func(t *testing.T) {
@@ -35,42 +49,50 @@ func TestSnapshots_LoadWhatTheySave(t *testing.T) {
 				return
 			}
 
-			checkSnapshot(t, svc.Name(), storageType, values)
+			check(t, svc.Name(), storageType)
 		})
 	}
+}
+
+// newStorage returns an empty storage of the service.
+func newStorage(name string, storageType reflect.Type) any {
+	switch name {
+	case "acmpca":
+		// It only works as its constructor leaves it.
+		return acmpca.NewMemoryStorage()
+	case "athena":
+		// Loading adds the workgroup that the constructor already made.
+		return athena.NewMemoryStorage()
+	}
+
+	return reflect.New(storageType.Elem()).Interface()
+}
+
+func unmarshaler(t *testing.T, storage any) json.Unmarshaler {
+	t.Helper()
+
+	u, ok := storage.(json.Unmarshaler)
+	if !ok {
+		t.Fatalf("%T saves a snapshot that it cannot load", storage)
+	}
+
+	return u
 }
 
 func checkSnapshot(t *testing.T, name string, storageType reflect.Type, values map[reflect.Type]any) {
 	t.Helper()
 
-	// Storages that only work as their constructor leaves them.
-	constructors := map[string]func() any{
-		"acmpca": func() any { return acmpca.NewMemoryStorage() },
-	}
 	// Loading these rewrites what older versions saved, which the values set
 	// here look like.
 	migrates := map[string]bool{"dynamodb": true, "ec2": true, "iam": true}
 
-	newStorage := func() any {
-		if constructor, ok := constructors[name]; ok {
-			return constructor()
-		}
-
-		return reflect.New(storageType.Elem()).Interface()
-	}
-
-	saved := newStorage()
+	saved := newStorage(name, storageType)
 	fill(reflect.ValueOf(saved).Elem(), values, 0)
 	data := marshal(t, saved)
 
-	loaded := newStorage()
+	loaded := newStorage(name, storageType)
 
-	unmarshaler, ok := loaded.(json.Unmarshaler)
-	if !ok {
-		t.Fatalf("%s saves a snapshot that it cannot load", storageType)
-	}
-
-	if err := unmarshaler.UnmarshalJSON(data); err != nil {
+	if err := unmarshaler(t, loaded).UnmarshalJSON(data); err != nil {
 		t.Fatalf("the saved state does not load: %v", err)
 	}
 
@@ -184,7 +206,11 @@ func fillHeld(v reflect.Value, values map[reflect.Type]any, depth int) {
 		key, elem := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
 		fill(key, values, depth)
 		fill(elem, values, depth)
-		v.Set(reflect.MakeMap(v.Type()))
+
+		if v.IsNil() {
+			v.Set(reflect.MakeMap(v.Type()))
+		}
+
 		v.SetMapIndex(key, elem)
 	}
 }

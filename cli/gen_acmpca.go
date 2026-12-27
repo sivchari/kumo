@@ -203,9 +203,13 @@ func newACMPCACreateCertificateAuthorityAuditReportCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&certificateAuthorityArn, "certificate-authority-arn", "", "Certificate authority arn")
 
-	cmd.Flags().StringVar(&s3BucketName, "s-3-bucket-name", "", "S 3 bucket name")
+	cmd.Flags().StringVar(&s3BucketName, "s3-bucket-name", "", "S3 bucket name")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"s-3-bucket-name": "s3-bucket-name",
+	})
 
 	return cmd
 }

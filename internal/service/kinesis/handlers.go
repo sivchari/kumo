@@ -1,11 +1,14 @@
 package kinesis
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -107,7 +110,14 @@ func (s *Service) DescribeStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	stream, shards, hasMoreShards, err := s.storage.DescribeStream(r.Context(), streamName, req.Limit, req.ExclusiveStartShardID)
+	limit, err := requestedPageSize("Limit", req.Limit)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	stream, shards, hasMoreShards, err := s.storage.DescribeStream(r.Context(), streamName, limit, req.ExclusiveStartShardID)
 	if err != nil {
 		handleError(w, err)
 
@@ -203,7 +213,14 @@ func (s *Service) ListStreams(w http.ResponseWriter, r *http.Request) {
 		exclusiveStartStreamName = req.NextToken
 	}
 
-	streams, hasMoreStreams, err := s.storage.ListStreams(r.Context(), exclusiveStartStreamName, req.Limit)
+	limit, err := requestedPageSize("Limit", req.Limit)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	streams, hasMoreStreams, err := s.storage.ListStreams(r.Context(), exclusiveStartStreamName, limit)
 	if err != nil {
 		handleError(w, err)
 
@@ -246,15 +263,7 @@ func (s *Service) ListShards(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
-		}
-	}
-
-	shards, nextToken, err := s.storage.ListShards(r.Context(), streamName, req.NextToken, req.MaxResults)
+	shards, nextToken, err := s.listShardsPage(r.Context(), &req)
 	if err != nil {
 		handleError(w, err)
 
@@ -278,6 +287,38 @@ func (s *Service) ListShards(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, resp)
+}
+
+// listShardsPage returns the shards a ListShards request selects and the
+// NextToken for the shards after them, which is empty on the last page.
+func (s *Service) listShardsPage(ctx context.Context, req *ListShardsRequest) ([]*Shard, string, error) {
+	maxResults, err := requestedPageSize("MaxResults", req.MaxResults)
+	if err != nil {
+		return nil, "", err
+	}
+
+	now := time.Now()
+
+	position, err := shardPosition(req, now)
+	if err != nil {
+		return nil, "", err
+	}
+
+	shards, after, err := s.storage.ListShards(ctx, position.Stream, position.After, maxResults)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to list shards: %w", err)
+	}
+
+	if after == "" {
+		return shards, "", nil
+	}
+
+	nextToken, err := shardPageToken{Stream: position.Stream, After: after, Issued: now}.encode()
+	if err != nil {
+		return nil, "", err
+	}
+
+	return shards, nextToken, nil
 }
 
 // PutRecord handles the PutRecord API.

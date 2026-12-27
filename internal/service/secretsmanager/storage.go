@@ -150,6 +150,12 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Policies = make(map[string]string)
 	}
 
+	for _, secret := range m.Secrets {
+		if secret != nil && secret.VersionIDs == nil {
+			secret.VersionIDs = make(map[string]*SecretVersion)
+		}
+	}
+
 	return nil
 }
 

@@ -316,6 +316,12 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.LaunchTemplates = nonNilMap(m.LaunchTemplates)
 	m.LaunchTemplateClaims = nonNilMap(m.LaunchTemplateClaims)
 
+	for _, template := range m.LaunchTemplates {
+		if template != nil && template.Versions == nil {
+			template.Versions = make(map[int64]*LaunchTemplateVersion)
+		}
+	}
+
 	m.releaseStaleAddressesLocked()
 	// Before the rule IDs, which the rules of an added group need.
 	m.ensureDefaultSecurityGroupsLocked()
@@ -581,7 +587,7 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 }
 
 // DeleteSecurityGroup deletes a security group. The default group of a VPC
-// cannot be deleted.
+// cannot be deleted, nor can a group that is in use.
 func (m *MemoryStorage) DeleteSecurityGroup(_ context.Context, groupID, groupName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -593,6 +599,10 @@ func (m *MemoryStorage) DeleteSecurityGroup(_ context.Context, groupID, groupNam
 
 	if m.isDefaultSecurityGroupLocked(sg) {
 		return cannotDeleteDefaultSecurityGroup(sg.GroupID)
+	}
+
+	if err := m.checkSecurityGroupUnusedLocked(sg); err != nil {
+		return err
 	}
 
 	delete(m.SecurityGroups, sg.GroupID)
@@ -1110,7 +1120,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	return subnet.clone(), nil
 }
 
-// DeleteSubnet deletes a subnet.
+// DeleteSubnet deletes a subnet that nothing is in.
 func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1122,13 +1132,8 @@ func (m *MemoryStorage) DeleteSubnet(_ context.Context, subnetID string) error {
 		}
 	}
 
-	for _, eni := range m.NetworkInterfaces {
-		if eni.SubnetID == subnetID {
-			return &Error{
-				Code:    errCodeDependencyViolation,
-				Message: fmt.Sprintf("The subnet '%s' has dependencies and cannot be deleted.", subnetID),
-			}
-		}
+	if err := m.checkSubnetUnusedLocked(subnetID); err != nil {
+		return err
 	}
 
 	delete(m.Subnets, subnetID)

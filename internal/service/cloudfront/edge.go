@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/cloudfront/cache"
@@ -727,9 +728,15 @@ func (s *Service) warnCachePolicyFallback(id, reason string, args ...any) {
 type upstreamTarget struct {
 	url     string
 	signing *originSigning
-	// client sends the request; nil means http.DefaultClient.
+	// client sends the request; nil means originClient.
 	client *http.Client
 }
+
+// originTransport holds the connections to origins.
+var originTransport = httpclient.NewTransport()
+
+// originClient sends origin requests that name no client of their own.
+var originClient = &http.Client{Transport: originTransport}
 
 // resolveUpstream picks the origin the matched behaviour points at, builds
 // its URL and decides whether the edge signs the request. A Lambda origin
@@ -1023,7 +1030,7 @@ func originRequest(target upstreamTarget, r *http.Request, reqBody io.Reader) (*
 		}
 	}
 
-	client := http.DefaultClient
+	client := originClient
 	if target.client != nil {
 		client = target.client
 	}

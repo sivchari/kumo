@@ -169,9 +169,13 @@ func newAutoScalingAttachLoadBalancerTargetGroupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
-	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-a-r-ns", nil, "Target group a r ns")
+	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-arns", nil, "Target group arns")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"target-group-a-r-ns": "target-group-arns",
+	})
 
 	return cmd
 }
@@ -755,7 +759,7 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-a-r-ns", nil, "Target group a r ns")
+	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-arns", nil, "Target group arns")
 
 	cmd.Flags().StringArrayVar(&terminationPolicies, "termination-policies", nil, "Termination policies")
 
@@ -764,6 +768,10 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vPCZoneIdentifier, "vpc-zone-identifier", "", "Vpc zone identifier")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"target-group-a-r-ns": "target-group-arns",
+	})
 
 	return cmd
 }
@@ -2541,9 +2549,13 @@ func newAutoScalingDetachLoadBalancerTargetGroupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
-	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-a-r-ns", nil, "Target group a r ns")
+	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-arns", nil, "Target group arns")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"target-group-a-r-ns": "target-group-arns",
+	})
 
 	return cmd
 }

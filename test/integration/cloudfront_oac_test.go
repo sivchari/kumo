@@ -5,9 +5,7 @@ package integration
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
@@ -17,10 +15,6 @@ import (
 
 // oacGoldenIgnores hides the per-run identifiers.
 var oacGoldenIgnores = golden.WithIgnoreFields("ResultMetadata", "Id", "ETag", "Location", "Name")
-
-func uniqueName(prefix string) string {
-	return prefix + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-}
 
 func oacConfig(name string, originType cloudfronttypes.OriginAccessControlOriginTypes, behavior cloudfronttypes.OriginAccessControlSigningBehaviors) *cloudfronttypes.OriginAccessControlConfig {
 	return &cloudfronttypes.OriginAccessControlConfig{

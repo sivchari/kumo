@@ -158,7 +158,36 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.Routes = make(map[string]map[string]map[string]*RouteData)
 	}
 
+	for meshName := range m.Meshes {
+		m.initMeshMaps(meshName)
+	}
+
 	return nil
+}
+
+// initMeshMaps makes the maps of a loaded mesh that its snapshot does not hold.
+func (m *MemoryStorage) initMeshMaps(meshName string) {
+	if m.VirtualNodes[meshName] == nil {
+		m.VirtualNodes[meshName] = make(map[string]*VirtualNodeData)
+	}
+
+	if m.VirtualServices[meshName] == nil {
+		m.VirtualServices[meshName] = make(map[string]*VirtualServiceData)
+	}
+
+	if m.VirtualRouters[meshName] == nil {
+		m.VirtualRouters[meshName] = make(map[string]*VirtualRouterData)
+	}
+
+	if m.Routes[meshName] == nil {
+		m.Routes[meshName] = make(map[string]map[string]*RouteData)
+	}
+
+	for routerName := range m.VirtualRouters[meshName] {
+		if m.Routes[meshName][routerName] == nil {
+			m.Routes[meshName][routerName] = make(map[string]*RouteData)
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.

@@ -184,6 +184,8 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	for _, r := range m.GroupRecords {
+		r.initMaps()
+
 		for _, inst := range r.Instances {
 			if inst.ID == "" {
 				m.endUnfinishedLocked(inst)
@@ -194,6 +196,25 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// initMaps makes the maps of a loaded group that its snapshot does not hold.
+func (r *groupRecord) initMaps() {
+	if r.Suspended == nil {
+		r.Suspended = make(map[string]time.Time)
+	}
+
+	if r.Hooks == nil {
+		r.Hooks = make(map[string]*LifecycleHook)
+	}
+
+	if r.Policies == nil {
+		r.Policies = make(map[string]*ScalingPolicy)
+	}
+
+	if r.ScheduledActions == nil {
+		r.ScheduledActions = make(map[string]*ScheduledAction)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.

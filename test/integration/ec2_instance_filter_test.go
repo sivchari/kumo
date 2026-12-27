@@ -4,10 +4,8 @@ package integration
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -96,7 +94,7 @@ func newFilterFixture(t *testing.T) *filterFixture {
 
 	return &filterFixture{
 		client:  newEC2Client(t),
-		run:     fmt.Sprintf("%s-%d", t.Name(), time.Now().UnixNano()),
+		run:     uniqueName(t.Name()),
 		aliases: map[string]string{},
 	}
 }
@@ -256,7 +254,7 @@ func TestEC2_DescribeInstances_FilterErrors(t *testing.T) {
 func TestEC2_RunInstances_ClientToken(t *testing.T) {
 	client := newEC2Client(t)
 	// A token of digits is still a string.
-	token := fmt.Sprint(time.Now().UnixNano())
+	token := uniqueSuffix()
 	input := &ec2.RunInstancesInput{
 		ImageId:     aws.String(amiAL2023X86),
 		MinCount:    aws.Int32(2),

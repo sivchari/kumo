@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/sivchari/kumo/internal/httpclient"
 )
 
 // Caps on the delivery attempts in flight, applied separately to API
@@ -28,11 +30,7 @@ const maxDrainBytes = 64 * 1024
 // every attempt that can be in flight, so that attempts reuse connections
 // instead of each taking an ephemeral port.
 func newDeliveryTransport() *http.Transport {
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
-	if base, ok := http.DefaultTransport.(*http.Transport); ok {
-		transport = base.Clone()
-	}
-
+	transport := httpclient.NewTransport()
 	transport.MaxIdleConns = maxConcurrentAttempts
 	transport.MaxIdleConnsPerHost = maxConcurrentAttempts
 	transport.MaxConnsPerHost = maxConcurrentAttempts

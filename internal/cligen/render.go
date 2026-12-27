@@ -46,6 +46,17 @@ type actionView struct {
 	OutputTypeName string
 	HasOutput      bool
 	Flags          []flagView
+	// LegacyUse is the earlier name of the command, served by a hidden
+	// second one. Empty when the name has not changed.
+	LegacyUse string
+	// Aliases are the earlier names of the flags whose name has changed.
+	Aliases []aliasView
+}
+
+// aliasView maps an earlier flag name to the current one.
+type aliasView struct {
+	Old  string
+	Name string
 }
 
 // flagView is the template data for one generated cobra flag, with all
@@ -217,6 +228,10 @@ func buildActionView(binding sdkBinding, action *Action, fields []FieldFlag, imp
 		HasOutput:      hasOutputContent(action.OutputType) && !isOutputPrintSuppressed(action.ServiceName, action.SDKMethod),
 	}
 
+	if old := legacyKebabCase(action.SDKMethod); old != use {
+		av.LegacyUse = old
+	}
+
 	for _, f := range fields {
 		fv, err := buildFlagView(&f, use, imports)
 		if err != nil {
@@ -224,6 +239,11 @@ func buildActionView(binding sdkBinding, action *Action, fields []FieldFlag, imp
 		}
 
 		av.Flags = append(av.Flags, fv)
+
+		// An overridden flag name is not derived, so it has not changed.
+		if old := legacyKebabCase(f.FieldName); f.FlagName == toKebabCase(f.FieldName) && old != f.FlagName {
+			av.Aliases = append(av.Aliases, aliasView{Old: old, Name: f.FlagName})
+		}
 	}
 
 	return av, nil

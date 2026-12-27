@@ -17,8 +17,8 @@ import (
 // Lives on MemoryStorage but kept in its own file so the signing
 // surface can be reviewed in isolation from Distribution / Invalidation.
 type signingStore struct {
-	PublicKeys map[string]*PublicKey `json:"publicKeys"`
-	KeyGroups  map[string]*KeyGroup  `json:"keyGroups"`
+	PublicKeys map[string]*PublicKey `json:"publicKeys,omitempty"`
+	KeyGroups  map[string]*KeyGroup  `json:"keyGroups,omitempty"`
 }
 
 // CreatePublicKey adds a new PublicKey. CallerReference dedupes — a
@@ -42,6 +42,8 @@ func (s *MemoryStorage) CreatePublicKey(_ context.Context, cfg *PublicKeyConfig)
 		PublicKeyConfig: cfg,
 	}
 	s.signing.PublicKeys[key.ID] = key
+
+	s.saveLocked()
 
 	return key, nil
 }
@@ -102,6 +104,8 @@ func (s *MemoryStorage) DeletePublicKey(_ context.Context, id string) error {
 
 	delete(s.signing.PublicKeys, id)
 
+	s.saveLocked()
+
 	return nil
 }
 
@@ -132,6 +136,8 @@ func (s *MemoryStorage) CreateKeyGroup(_ context.Context, cfg *KeyGroupConfig) (
 		KeyGroupConfig: cfg,
 	}
 	s.signing.KeyGroups[group.ID] = group
+
+	s.saveLocked()
 
 	return group, nil
 }
@@ -186,6 +192,8 @@ func (s *MemoryStorage) DeleteKeyGroup(_ context.Context, id string) error {
 	}
 
 	delete(s.signing.KeyGroups, id)
+
+	s.saveLocked()
 
 	return nil
 }

@@ -380,23 +380,6 @@ func grantIDFromToken(token string) (string, bool) {
 	return grantID, ok && grantID != "" && nonce != ""
 }
 
-// encodeGrantMarker returns the opaque marker that resumes a listing after grantID.
-func encodeGrantMarker(prefix, grantID string) string {
-	return hex.EncodeToString([]byte(prefix + grantID))
-}
-
-// decodeGrantMarker returns the grant ID a marker resumes after.
-func decodeGrantMarker(prefix, marker string) (string, bool) {
-	decoded, err := hex.DecodeString(marker)
-	if err != nil {
-		return "", false
-	}
-
-	grantID, ok := strings.CutPrefix(string(decoded), prefix)
-
-	return grantID, ok && grantID != ""
-}
-
 // resolveGrantKeyLocked resolves the key a grant operation names. Unlike other
 // operations, grant operations take a key ID or key ARN but not an alias. The
 // caller must hold s.mu.
@@ -581,8 +564,7 @@ func (s *MemoryStorage) ListRetirableGrants(_ context.Context, retiringPrincipal
 }
 
 // paginateGrants orders grants by ID and returns the page that follows
-// page.Marker. A marker resumes after the grant ID it names, so removing that
-// grant between pages does not invalidate it.
+// page.Marker.
 func paginateGrants(grants []*Grant, page GrantPage, markerPrefix string) ([]*Grant, string, error) {
 	sort.Slice(grants, func(i, j int) bool { return grants[i].GrantID < grants[j].GrantID })
 
@@ -590,29 +572,18 @@ func paginateGrants(grants []*Grant, page GrantPage, markerPrefix string) ([]*Gr
 		page.Limit = defaultGrantPageSize
 	}
 
-	start := 0
-
-	if page.Marker != "" {
-		after, ok := decodeGrantMarker(markerPrefix, page.Marker)
-		if !ok {
-			return nil, "", &ServiceError{Code: errInvalidMarker}
-		}
-
-		start = sort.Search(len(grants), func(i int) bool { return grants[i].GrantID > after })
+	selected, nextMarker, err := pageByMarker(grants, func(g *Grant) string { return g.GrantID }, markerPrefix, page.Limit, page.Marker)
+	if err != nil {
+		return nil, "", err
 	}
 
-	end := min(start+page.Limit, len(grants))
-	listed := make([]*Grant, 0, end-start)
+	listed := make([]*Grant, 0, len(selected))
 
-	for _, g := range grants[start:end] {
+	for _, g := range selected {
 		listed = append(listed, g.clone())
 	}
 
-	if end == len(grants) {
-		return listed, "", nil
-	}
-
-	return listed, encodeGrantMarker(markerPrefix, listed[len(listed)-1].GrantID), nil
+	return listed, nextMarker, nil
 }
 
 // RetireGrant removes the grant the request identifies.

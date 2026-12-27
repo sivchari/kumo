@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/httpclient"
 )
 
 // Integration types.
@@ -231,6 +232,9 @@ func writeProxyResponse(w http.ResponseWriter, respBody []byte, v2 bool) {
 	_, _ = w.Write(out)
 }
 
+// forwardClient sends the requests of HTTP_PROXY integrations.
+var forwardClient = &http.Client{Transport: httpclient.NewTransport()}
+
 // forwardHTTP proxies the request verbatim to an HTTP_PROXY integration URI.
 func forwardHTTP(w http.ResponseWriter, r *http.Request, uri string) {
 	if uri == "" {
@@ -252,7 +256,7 @@ func forwardHTTP(w http.ResponseWriter, r *http.Request, uri string) {
 		}
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := forwardClient.Do(req)
 	if err != nil {
 		writeError(w, http.StatusBadGateway)
 

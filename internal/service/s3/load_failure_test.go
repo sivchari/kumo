@@ -7,6 +7,33 @@ import (
 	"testing"
 )
 
+// A type error leaves the rest of a snapshot decoded, which must not be served.
+func TestNewMemoryStorage_StartsEmptyOnTypeError(t *testing.T) {
+	t.Parallel()
+
+	dataDir := t.TempDir()
+	snapshot := []byte(`{"buckets":{"b":{"name":"b","objects":{},"versioningStatus":1}}}`)
+
+	if err := os.WriteFile(filepath.Join(dataDir, "s3.json"), snapshot, 0o600); err != nil {
+		t.Fatalf("write snapshot: %v", err)
+	}
+
+	s := NewMemoryStorage(WithDataDir(dataDir))
+
+	buckets, err := s.ListBuckets(t.Context())
+	if err != nil || len(buckets) != 0 {
+		t.Fatalf("ListBuckets = %v, %v, want none", buckets, err)
+	}
+
+	if err := s.CreateBucket(t.Context(), "b"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if _, err := s.CreateMultipartUpload(t.Context(), "b", "k", nil); err != nil {
+		t.Fatalf("CreateMultipartUpload: %v", err)
+	}
+}
+
 // A snapshot that does not load holds the only record of the object bodies on
 // disk: saving the state that was loaded instead would delete them as orphans.
 func TestMemoryStorage_Close_KeepsBlobsOfUnreadableSnapshot(t *testing.T) {

@@ -1186,7 +1186,8 @@ func TestS3_MultipartUpload_ListMultipartUploads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("UploadId", "Initiated", "ResultMetadata")).Assert(t.Name(), listResult)
+	golden.New(t, golden.WithIgnoreFields("UploadId", "NextUploadIdMarker", "Initiated", "ResultMetadata"),
+		golden.WithIgnoreOrder(false)).Assert(t.Name(), listResult)
 
 	// Cleanup
 	_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{
@@ -1265,7 +1266,8 @@ func TestS3_MultipartUpload_ListParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("UploadId", "ETag", "LastModified", "ResultMetadata")).Assert(t.Name()+"_list", listResult)
+	golden.New(t, golden.WithIgnoreFields("UploadId", "ETag", "LastModified", "ResultMetadata"),
+		golden.WithIgnoreOrder(false)).Assert(t.Name()+"_list", listResult)
 
 	// Cleanup
 	_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{

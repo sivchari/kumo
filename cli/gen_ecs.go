@@ -362,7 +362,7 @@ func newECSCreateServiceCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&desiredCount, "desired-count", 0, "Desired count")
 
-	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-e-c-s-managed-tags", false, "Enable e c s managed tags")
+	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-ecs-managed-tags", false, "Enable ecs managed tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
 
@@ -401,6 +401,10 @@ func newECSCreateServiceCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&vpcLatticeConfigurations, "vpc-lattice-configurations", nil, "Vpc lattice configurations (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",
+	})
 
 	return cmd
 }
@@ -1043,7 +1047,7 @@ func newECSRunTaskCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&count, "count", 0, "Count")
 
-	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-e-c-s-managed-tags", false, "Enable e c s managed tags")
+	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-ecs-managed-tags", false, "Enable ecs managed tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
 
@@ -1072,6 +1076,10 @@ func newECSRunTaskCmd() *cobra.Command {
 	cmd.Flags().StringVar(&volumeConfigurations, "volume-configurations", "", "Volume configurations (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",
+	})
 
 	return cmd
 }
@@ -1327,7 +1335,7 @@ func newECSUpdateServiceCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&desiredCount, "desired-count", 0, "Desired count")
 
-	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-e-c-s-managed-tags", false, "Enable e c s managed tags")
+	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-ecs-managed-tags", false, "Enable ecs managed tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
 
@@ -1360,6 +1368,10 @@ func newECSUpdateServiceCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&vpcLatticeConfigurations, "vpc-lattice-configurations", nil, "Vpc lattice configurations (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"enable-e-c-s-managed-tags": "enable-ecs-managed-tags",
+	})
 
 	return cmd
 }

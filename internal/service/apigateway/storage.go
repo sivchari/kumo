@@ -144,15 +144,40 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.RestAPIs = make(map[string]*RestAPIData)
 	}
 
-	// Authorizers was added after the first persisted format; initialize it
-	// for REST APIs loaded from older snapshots so handlers never nil-panic.
-	for _, data := range s.RestAPIs {
-		if data.Authorizers == nil {
-			data.Authorizers = make(map[string]*Authorizer)
+	for _, api := range s.RestAPIs {
+		if api != nil {
+			api.initMaps()
 		}
 	}
 
 	return nil
+}
+
+// initMaps makes the maps of a loaded REST API that its snapshot does not hold:
+// Authorizers is absent from older ones, and a resource without methods is
+// saved without its map.
+func (d *RestAPIData) initMaps() {
+	if d.Resources == nil {
+		d.Resources = make(map[string]*Resource)
+	}
+
+	if d.Deployments == nil {
+		d.Deployments = make(map[string]*Deployment)
+	}
+
+	if d.Stages == nil {
+		d.Stages = make(map[string]*Stage)
+	}
+
+	if d.Authorizers == nil {
+		d.Authorizers = make(map[string]*Authorizer)
+	}
+
+	for _, resource := range d.Resources {
+		if resource != nil && resource.ResourceMethods == nil {
+			resource.ResourceMethods = make(map[string]Method)
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.

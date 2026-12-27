@@ -30,6 +30,34 @@ func pageRequestFrom(r *http.Request) (PageRequest, *Error) {
 	return parsePageRequest(getFormValue(r, "Marker"), getFormValue(r, "MaxItems"))
 }
 
+// checkPageRequest reports whether the Marker and MaxItems of r can be read,
+// writing the error response when they cannot. A handler that looks up a parent
+// calls it first, so that a bad request is reported as one whether or not the
+// parent exists.
+func checkPageRequest(w http.ResponseWriter, r *http.Request) bool {
+	_, pageErr := pageRequestFrom(r)
+
+	return checkParams(w, pageErr)
+}
+
+// pageList returns the page of items that the Marker and MaxItems of r select,
+// and whether it could. It writes the error response when it could not.
+func pageList[T any](w http.ResponseWriter, r *http.Request, items []T, key func(T) string, scope string) ([]T, PageInfo, bool) {
+	req, pageErr := pageRequestFrom(r)
+	if !checkParams(w, pageErr) {
+		return nil, PageInfo{}, false
+	}
+
+	page, info, err := paginate(items, key, scope, req, false)
+	if err != nil {
+		handleIAMError(w, err)
+
+		return nil, PageInfo{}, false
+	}
+
+	return page, info, true
+}
+
 // CreateGroup handles the CreateGroup action.
 func (s *Service) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	name, path := getFormValue(r, "GroupName"), getFormValue(r, "Path")

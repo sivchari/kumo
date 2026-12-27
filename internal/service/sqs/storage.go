@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -273,9 +274,22 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if qd.Queue != nil && qd.Queue.FifoQueue && qd.DeduplicationCache == nil {
 			qd.DeduplicationCache = make(map[string]DeduplicationEntry)
 		}
+
+		initMessageAttributes(qd.Messages)
+		initMessageAttributes(slices.Collect(maps.Values(qd.Inflight)))
 	}
 
 	return nil
+}
+
+// initMessageAttributes makes the system attributes of loaded messages that
+// have none, which delivering a message writes to.
+func initMessageAttributes(messages []*Message) {
+	for _, message := range messages {
+		if message != nil && message.Attributes == nil {
+			message.Attributes = make(map[string]string)
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -473,6 +487,9 @@ func (s *MemoryStorage) ListQueues(_ context.Context, prefix string) ([]string, 
 			urls = append(urls, url)
 		}
 	}
+
+	// Name order, which a ListQueues NextToken relies on.
+	slices.SortFunc(urls, func(a, b string) int { return strings.Compare(path.Base(a), path.Base(b)) })
 
 	return urls, nil
 }

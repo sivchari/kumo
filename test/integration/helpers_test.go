@@ -3,7 +3,9 @@
 package integration
 
 import (
+	"math/rand/v2"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -36,6 +38,19 @@ func testEndpoint() string {
 	}
 
 	return defaultEndpoint
+}
+
+// uniqueSuffix returns a random string of digits, for tokens and names that
+// must differ between tests and from those earlier runs left on a server.
+//
+// The clock alone is not enough: two calls can read the same time.
+func uniqueSuffix() string {
+	return strconv.FormatInt(rand.Int64(), 10)
+}
+
+// uniqueName returns prefix, a hyphen and a uniqueSuffix.
+func uniqueName(prefix string) string {
+	return prefix + "-" + uniqueSuffix()
 }
 
 // awsConfig builds the shared aws-sdk-go-v2 config used by every AWS

@@ -68,8 +68,6 @@ func TestEC2_ModifyInstanceAttribute(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
 
-	instanceID := runTestInstance(t, client)
-
 	group, err := client.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
 		GroupName:   aws.String("tf-modify-attribute"),
 		Description: aws.String("tf-modify-attribute"),
@@ -81,6 +79,10 @@ func TestEC2_ModifyInstanceAttribute(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId})
 	})
+
+	// The instance comes after the group it is moved into, so that the cleanup
+	// terminates it first.
+	instanceID := runTestInstance(t, client)
 
 	// The instance type only changes while the instance is stopped.
 	_, err = client.ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{

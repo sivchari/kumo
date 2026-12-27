@@ -110,7 +110,7 @@ type DeleteStreamResponse struct{}
 type DescribeStreamRequest struct {
 	StreamName            string `json:"StreamName,omitempty"`
 	StreamARN             string `json:"StreamARN,omitempty"`
-	Limit                 int32  `json:"Limit,omitempty"`
+	Limit                 *int32 `json:"Limit,omitempty"`
 	ExclusiveStartShardID string `json:"ExclusiveStartShardId,omitempty"`
 }
 
@@ -174,7 +174,7 @@ type ShardOutput struct {
 // ListStreamsRequest is the request for ListStreams.
 type ListStreamsRequest struct {
 	ExclusiveStartStreamName string `json:"ExclusiveStartStreamName,omitempty"`
-	Limit                    int32  `json:"Limit,omitempty"`
+	Limit                    *int32 `json:"Limit,omitempty"`
 	NextToken                string `json:"NextToken,omitempty"`
 }
 
@@ -201,7 +201,7 @@ type ListShardsRequest struct {
 	StreamARN               string       `json:"StreamARN,omitempty"`
 	NextToken               string       `json:"NextToken,omitempty"`
 	ExclusiveStartShardID   string       `json:"ExclusiveStartShardId,omitempty"`
-	MaxResults              int32        `json:"MaxResults,omitempty"`
+	MaxResults              *int32       `json:"MaxResults,omitempty"`
 	StreamCreationTimestamp float64      `json:"StreamCreationTimestamp,omitempty"`
 	ShardFilter             *ShardFilter `json:"ShardFilter,omitempty"`
 }

@@ -112,6 +112,20 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.APIs = make(map[string]*APIData)
 	}
 
+	for _, api := range s.APIs {
+		if api == nil {
+			continue
+		}
+
+		if api.DataSources == nil {
+			api.DataSources = make(map[string]*DataSource)
+		}
+
+		if api.Resolvers == nil {
+			api.Resolvers = make(map[string]*Resolver)
+		}
+	}
+
 	return nil
 }
 

@@ -25,6 +25,9 @@ func new{{.CLIName}}Cmd() *cobra.Command {
 	cmd.AddCommand(
 {{- range .Actions}}
 		{{.FuncName}}(),
+{{- if .LegacyUse}}
+		renamedCommand({{.FuncName}}(), "{{.LegacyUse}}"),
+{{- end}}
 {{- end}}
 	)
 {{- if .HasOverrides}}
@@ -76,6 +79,14 @@ func {{.FuncName}}() *cobra.Command {
 	{{.Register}}
 {{end}}
 	cmd.Flags().String("region", "", "Region override (ignored)")
+{{- if .Aliases}}
+
+	aliasFlags(cmd, map[string]string{
+{{- range .Aliases}}
+		"{{.Old}}": "{{.Name}}",
+{{- end}}
+	})
+{{- end}}
 
 	return cmd
 }

@@ -150,6 +150,9 @@ type ListAllMyBucketsResult struct {
 	Xmlns   string   `xml:"xmlns,attr"`
 	Buckets Buckets  `xml:"Buckets"`
 	Owner   Owner    `xml:"Owner"`
+	// ContinuationToken is set when more buckets follow.
+	ContinuationToken string `xml:"ContinuationToken,omitempty"`
+	Prefix            string `xml:"Prefix,omitempty"`
 }
 
 // Owner represents the bucket owner.

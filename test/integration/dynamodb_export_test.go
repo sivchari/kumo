@@ -7,7 +7,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -802,7 +801,7 @@ func TestDynamoDB_ListExports(t *testing.T) {
 	ctx := t.Context()
 	// Exports outlive their table, so a name unique to the run keeps the
 	// exports of earlier runs out of the listing.
-	tableName := fmt.Sprintf("test-list-exports-%d", time.Now().UnixNano())
+	tableName := uniqueName("test-list-exports")
 	bucket := "test-list-exports-bucket"
 
 	createExportBucket(t, s3c, bucket)
@@ -1096,15 +1095,13 @@ func TestDynamoDB_ListImports(t *testing.T) {
 
 	// Imports outlive their table, so names unique to the run keep the imports
 	// of earlier runs out of the listing.
-	suffix := time.Now().UnixNano()
-
 	var (
 		want       []string
 		tableARNs  []string
 		tableNames = []string{
-			fmt.Sprintf("test-list-imports-a-%d", suffix),
-			fmt.Sprintf("test-list-imports-b-%d", suffix),
-			fmt.Sprintf("test-list-imports-c-%d", suffix),
+			uniqueName("test-list-imports-a"),
+			uniqueName("test-list-imports-b"),
+			uniqueName("test-list-imports-c"),
 		}
 	)
 

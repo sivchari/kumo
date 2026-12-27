@@ -239,6 +239,14 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Targets = make(map[string]map[string][]*Target)
 	}
 
+	if s.Connections == nil {
+		s.Connections = make(map[string]*Connection)
+	}
+
+	if s.APIDestinations == nil {
+		s.APIDestinations = make(map[string]*APIDestination)
+	}
+
 	if s.Tags == nil {
 		s.Tags = make(map[string][]Tag)
 	}

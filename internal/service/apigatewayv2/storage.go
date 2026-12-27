@@ -166,18 +166,37 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.APIs = make(map[string]*APIData)
 	}
 
-	// Authorizers was added after the initial persistence format, so a
-	// snapshot written before this feature existed restores APIData with a
-	// nil Authorizers map; re-initialize it here the same way CreateAPI
-	// does, otherwise the first CreateAuthorizer against a restored API
-	// panics with "assignment to entry in nil map".
-	for _, data := range s.APIs {
-		if data.Authorizers == nil {
-			data.Authorizers = make(map[string]*Authorizer)
+	for _, api := range s.APIs {
+		if api != nil {
+			api.initMaps()
 		}
 	}
 
 	return nil
+}
+
+// initMaps makes the maps of a loaded API that its snapshot does not hold, such
+// as Authorizers in an older one.
+func (d *APIData) initMaps() {
+	if d.Routes == nil {
+		d.Routes = make(map[string]*Route)
+	}
+
+	if d.Authorizers == nil {
+		d.Authorizers = make(map[string]*Authorizer)
+	}
+
+	if d.Integrations == nil {
+		d.Integrations = make(map[string]*Integration)
+	}
+
+	if d.Stages == nil {
+		d.Stages = make(map[string]*Stage)
+	}
+
+	if d.Deployments == nil {
+		d.Deployments = make(map[string]*Deployment)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.

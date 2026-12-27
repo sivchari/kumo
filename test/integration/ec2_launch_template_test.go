@@ -5,12 +5,10 @@ package integration
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
 	"math"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -428,7 +426,7 @@ func TestEC2_RunInstances_LaunchTemplateClientToken(t *testing.T) {
 		LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-token")},
 		MinCount:       aws.Int32(1),
 		MaxCount:       aws.Int32(1),
-		ClientToken:    aws.String(fmt.Sprintf("it-lt-token-%d", time.Now().UnixNano())),
+		ClientToken:    aws.String(uniqueName("it-lt-token")),
 	}
 
 	first, err := client.RunInstances(t.Context(), input)

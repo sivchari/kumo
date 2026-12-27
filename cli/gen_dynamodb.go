@@ -1075,7 +1075,7 @@ func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&s3Bucket, "s-3-bucket", "", "S 3 bucket")
+	cmd.Flags().StringVar(&s3Bucket, "s3-bucket", "", "S3 bucket")
 
 	cmd.Flags().StringVar(&tableArn, "table-arn", "", "Table arn")
 
@@ -1089,15 +1089,23 @@ func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&incrementalExportSpecification, "incremental-export-specification", "", "Incremental export specification (JSON)")
 
-	cmd.Flags().StringVar(&s3BucketOwner, "s-3-bucket-owner", "", "S 3 bucket owner")
+	cmd.Flags().StringVar(&s3BucketOwner, "s3-bucket-owner", "", "S3 bucket owner")
 
-	cmd.Flags().StringVar(&s3Prefix, "s-3-prefix", "", "S 3 prefix")
+	cmd.Flags().StringVar(&s3Prefix, "s3-prefix", "", "S3 prefix")
 
-	cmd.Flags().StringVar(&s3SseAlgorithm, "s-3-sse-algorithm", "", "S 3 sse algorithm")
+	cmd.Flags().StringVar(&s3SseAlgorithm, "s3-sse-algorithm", "", "S3 sse algorithm")
 
-	cmd.Flags().StringVar(&s3SseKmsKeyId, "s-3-sse-kms-key-id", "", "S 3 sse kms key id")
+	cmd.Flags().StringVar(&s3SseKmsKeyId, "s3-sse-kms-key-id", "", "S3 sse kms key id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"s-3-bucket":         "s3-bucket",
+		"s-3-bucket-owner":   "s3-bucket-owner",
+		"s-3-prefix":         "s3-prefix",
+		"s-3-sse-algorithm":  "s3-sse-algorithm",
+		"s-3-sse-kms-key-id": "s3-sse-kms-key-id",
+	})
 
 	return cmd
 }
@@ -1222,7 +1230,7 @@ func newDynamoDBImportTableCmd() *cobra.Command {
 			if s3BucketSource != "" {
 				var val types.S3BucketSource
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), s3BucketSource); err != nil {
-					return fmt.Errorf("import-table: parse --s-3-bucket-source: %w", err)
+					return fmt.Errorf("import-table: parse --s3-bucket-source: %w", err)
 				}
 				input.S3BucketSource = &val
 			}
@@ -1262,7 +1270,7 @@ func newDynamoDBImportTableCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&inputFormat, "input-format", "", "Input format")
 
-	cmd.Flags().StringVar(&s3BucketSource, "s-3-bucket-source", "", "S 3 bucket source (key=value,key2=value2)")
+	cmd.Flags().StringVar(&s3BucketSource, "s3-bucket-source", "", "S3 bucket source (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&tableCreationParameters, "table-creation-parameters", "", "Table creation parameters (JSON)")
 
@@ -1273,6 +1281,10 @@ func newDynamoDBImportTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&inputFormatOptions, "input-format-options", "", "Input format options (JSON)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"s-3-bucket-source": "s3-bucket-source",
+	})
 
 	return cmd
 }

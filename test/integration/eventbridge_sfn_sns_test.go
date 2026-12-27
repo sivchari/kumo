@@ -5,7 +5,6 @@ package integration
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"testing"
 	"time"
 
@@ -98,7 +97,7 @@ func createEventBridgeTargetStateMachine(t *testing.T, client *sfn.Client, name 
 	t.Helper()
 
 	out, err := client.CreateStateMachine(t.Context(), &sfn.CreateStateMachineInput{
-		Name:       aws.String(name + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		Name:       aws.String(uniqueName(name)),
 		Definition: aws.String(ebTargetPassDefinition),
 		RoleArn:    aws.String(ebTargetRoleARN),
 		Type:       smType,

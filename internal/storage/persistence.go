@@ -20,7 +20,11 @@ var ErrUnreadable = errors.New("storage: snapshot did not load and is left as it
 // Any other failure is logged and leaves the file unreadable: nothing in this
 // package writes over it until a later Load of it succeeds. That includes an
 // empty file, which no save produces, and a link to a missing file, which a save
-// would replace. v may have been partly filled.
+// would replace.
+//
+// A v that failed to unmarshal is emptied again, so that no part of a snapshot
+// is served as the saved state. v.UnmarshalJSON must therefore accept null for
+// every top-level field and make anew the maps that it needs.
 func Load(dataDir, name string, v json.Unmarshaler) error {
 	// A write that has already found the file readable ends before it is judged.
 	writeMu.Lock()
@@ -53,10 +57,40 @@ func load(path string, v json.Unmarshaler) error {
 	}
 
 	if err := v.UnmarshalJSON(data); err != nil {
+		discard(v, data)
+
 		return fmt.Errorf("failed to unmarshal snapshot %s: %w", path, err)
 	}
 
 	return nil
+}
+
+// discard empties v after it failed to unmarshal data, which leaves in v what
+// was decoded before and around the error.
+//
+// It has v load the fields of data again, each as null: that drops the maps,
+// slices and pointers that were filled, without replacing v or copying its
+// lock. Numbers, strings and booleans keep what was read.
+func discard(v json.Unmarshaler, data []byte) {
+	var fields map[string]json.RawMessage
+
+	// Nothing is decoded from data that is not an object.
+	if json.Unmarshal(data, &fields) != nil {
+		return
+	}
+
+	for name := range fields {
+		fields[name] = nil
+	}
+
+	empty, err := json.Marshal(fields)
+	if err == nil {
+		err = v.UnmarshalJSON(empty)
+	}
+
+	if err != nil {
+		slog.Error("failed to empty a partly loaded state", "error", err)
+	}
 }
 
 // Save marshals v to JSON and writes it atomically to dataDir/{name}.json.

@@ -62,6 +62,22 @@ func callBudgets(t *testing.T, svc *budgets.Service, operation, body string) str
 	return response
 }
 
+// newBudgetsService returns a service persisting to dataDir, closed when the
+// test ends so that no scheduled save outlives the directory.
+func newBudgetsService(t *testing.T, dataDir string) *budgets.Service {
+	t.Helper()
+
+	svc := budgets.New(budgets.NewMemoryStorage(budgets.WithDataDir(dataDir)))
+
+	t.Cleanup(func() {
+		if err := svc.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
+	return svc
+}
+
 // restartAfterApproval approves an action naming roles and returns it as
 // restarted from what was on disk right after the policy was attached.
 func restartAfterApproval(t *testing.T, roles ...string) *crashedApproval {
@@ -84,7 +100,7 @@ func restartAfterApproval(t *testing.T, roles ...string) *crashedApproval {
 	}
 
 	dataDir := t.TempDir()
-	before := budgets.New(budgets.NewMemoryStorage(budgets.WithDataDir(dataDir)))
+	before := newBudgetsService(t, dataDir)
 	dying := &dyingTarget{budgetActionTarget: &budgetActionTarget{iam: iamStorage}, dataDir: dataDir}
 	before.SetActionTarget(dying)
 
@@ -107,7 +123,7 @@ func restartAfterApproval(t *testing.T, roles ...string) *crashedApproval {
 		t.Fatalf("write snapshot: %v", err)
 	}
 
-	crashed.svc = budgets.New(budgets.NewMemoryStorage(budgets.WithDataDir(restartDir)))
+	crashed.svc = newBudgetsService(t, restartDir)
 	crashed.svc.SetActionTarget(&budgetActionTarget{iam: iamStorage})
 
 	return crashed

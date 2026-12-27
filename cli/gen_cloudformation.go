@@ -193,7 +193,7 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&enableTerminationProtection, "enable-termination-protection", false, "Enable termination protection")
 
-	cmd.Flags().StringArrayVar(&notificationARNs, "notification-a-r-ns", nil, "Notification a r ns")
+	cmd.Flags().StringArrayVar(&notificationARNs, "notification-arns", nil, "Notification arns")
 
 	cmd.Flags().StringVar(&onFailure, "on-failure", "", "On failure")
 
@@ -220,6 +220,10 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&timeoutInMinutes, "timeout-in-minutes", 0, "Timeout in minutes")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"notification-a-r-ns": "notification-arns",
+	})
 
 	return cmd
 }
@@ -667,7 +671,7 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&disableValidation, "disable-validation", false, "Disable validation")
 
-	cmd.Flags().StringArrayVar(&notificationARNs, "notification-a-r-ns", nil, "Notification a r ns")
+	cmd.Flags().StringArrayVar(&notificationARNs, "notification-arns", nil, "Notification arns")
 
 	cmd.Flags().StringArrayVar(&parameters, "parameters", nil, "Parameters (key=value,key2=value2, repeatable)")
 
@@ -696,6 +700,10 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&usePreviousTemplate, "use-previous-template", false, "Use previous template")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"notification-a-r-ns": "notification-arns",
+	})
 
 	return cmd
 }

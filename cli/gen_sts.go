@@ -23,6 +23,7 @@ func newSTSCmd() *cobra.Command {
 	cmd.AddCommand(
 		newSTSAssumeRoleCmd(),
 		newSTSAssumeRoleWithSAMLCmd(),
+		renamedCommand(newSTSAssumeRoleWithSAMLCmd(), "assume-role-with-s-a-m-l"),
 		newSTSAssumeRoleWithWebIdentityCmd(),
 		newSTSGetCallerIdentityCmd(),
 		newSTSGetFederationTokenCmd(),
@@ -172,7 +173,7 @@ func newSTSAssumeRoleWithSAMLCmd() *cobra.Command {
 	var policyArns []string
 
 	cmd := &cobra.Command{
-		Use:   "assume-role-with-s-a-m-l",
+		Use:   "assume-role-with-saml",
 		Short: "AssumeRoleWithSAML",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := newAWSConfig(cmd.Context())
@@ -209,14 +210,14 @@ func newSTSAssumeRoleWithSAMLCmd() *cobra.Command {
 			for _, raw := range policyArns {
 				var val types.PolicyDescriptorType
 				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
-					return fmt.Errorf("assume-role-with-s-a-m-l: parse --policy-arns: %w", err)
+					return fmt.Errorf("assume-role-with-saml: parse --policy-arns: %w", err)
 				}
 				input.PolicyArns = append(input.PolicyArns, val)
 			}
 
 			out, err := client.AssumeRoleWithSAML(cmd.Context(), input)
 			if err != nil {
-				return fmt.Errorf("assume-role-with-s-a-m-l failed: %w", err)
+				return fmt.Errorf("assume-role-with-saml failed: %w", err)
 			}
 
 			if err := writeOutput(out); err != nil {
@@ -231,7 +232,7 @@ func newSTSAssumeRoleWithSAMLCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleArn, "role-arn", "", "Role arn")
 
-	cmd.Flags().StringVar(&sAMLAssertion, "s-a-m-l-assertion", "", "S a m l assertion")
+	cmd.Flags().StringVar(&sAMLAssertion, "saml-assertion", "", "Saml assertion")
 
 	cmd.Flags().Int32Var(&durationSeconds, "duration-seconds", 0, "Duration seconds")
 
@@ -240,6 +241,10 @@ func newSTSAssumeRoleWithSAMLCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&policyArns, "policy-arns", nil, "Policy arns (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"s-a-m-l-assertion": "saml-assertion",
+	})
 
 	return cmd
 }

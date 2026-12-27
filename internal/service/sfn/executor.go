@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -269,7 +270,8 @@ func newExecutionEngine(baseURL string) *executionEngine {
 	return &executionEngine{
 		baseURL: baseURL,
 		client: &http.Client{
-			Timeout: 30 * time.Second,
+			Timeout:   30 * time.Second,
+			Transport: httpclient.NewTransport(),
 		},
 		tokens:              newTokenRegistry(),
 		activityQueues:      newActivityQueueRegistry(),

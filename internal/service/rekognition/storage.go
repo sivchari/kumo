@@ -129,6 +129,12 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Collections = make(map[string]*Collection)
 	}
 
+	for _, collection := range s.Collections {
+		if collection != nil && collection.Faces == nil {
+			collection.Faces = make(map[string]*Face)
+		}
+	}
+
 	return nil
 }
 

@@ -25,6 +25,7 @@ const (
 	errInvalidArgument  = "InvalidArgumentException"
 	errExpiredIterator  = "ExpiredIteratorException"
 	errValidation       = "ValidationException"
+	errExpiredNextToken = "ExpiredNextTokenException"
 
 	msgStreamNotFound = "Stream not found"
 )
@@ -40,6 +41,14 @@ const (
 	maxHashKeyString        = "340282366920938463463374607431768211455"
 )
 
+// The most items one response of each list call holds, which is also how many
+// it holds when the request names no number.
+const (
+	maxListedStreams        = 100
+	maxDescribeStreamShards = 100
+	maxListedShards         = 1000
+)
+
 const (
 	streamModeOnDemand    = "ON_DEMAND"
 	streamModeProvisioned = "PROVISIONED"
@@ -52,7 +61,7 @@ type Storage interface {
 	DeleteStream(ctx context.Context, streamName string) error
 	DescribeStream(ctx context.Context, streamName string, limit int32, exclusiveStartShardID string) (*Stream, []*Shard, bool, error)
 	ListStreams(ctx context.Context, exclusiveStartStreamName string, limit int32) ([]*Stream, bool, error)
-	ListShards(ctx context.Context, streamName string, nextToken string, maxResults int32) ([]*Shard, string, error)
+	ListShards(ctx context.Context, streamName string, afterShardID string, maxResults int32) ([]*Shard, string, error)
 
 	// Record operations.
 	PutRecord(ctx context.Context, streamName string, data []byte, partitionKey string, explicitHashKey string) (string, string, error)
@@ -328,6 +337,24 @@ func (s *MemoryStorage) DescribeStream(_ context.Context, streamName string, lim
 		return nil, nil, false, &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
 	}
 
+	page, more := shardsAfter(sd, exclusiveStartShardID, pageSize(limit, maxDescribeStreamShards))
+
+	return sd.Stream, page, more, nil
+}
+
+// pageSize returns the number of items a page holds: the requested number, or
+// maxSize when none or more is requested.
+func pageSize(requested int32, maxSize int) int {
+	if requested <= 0 {
+		return maxSize
+	}
+
+	return min(int(requested), maxSize)
+}
+
+// shardsAfter returns up to size shards in ID order whose IDs sort after
+// afterShardID, which need not name a shard, and whether more follow them.
+func shardsAfter(sd *StreamData, afterShardID string, size int) ([]*Shard, bool) {
 	shards := make([]*Shard, 0, len(sd.Shards))
 	for _, shardData := range sd.Shards {
 		shards = append(shards, shardData.Shard)
@@ -337,33 +364,16 @@ func (s *MemoryStorage) DescribeStream(_ context.Context, streamName string, lim
 		return shards[i].ShardID < shards[j].ShardID
 	})
 
-	// The first shard after the start ID, which need not name a shard.
-	startIndex := sort.Search(len(shards), func(i int) bool { return shards[i].ShardID > exclusiveStartShardID })
+	start := sort.Search(len(shards), func(i int) bool { return shards[i].ShardID > afterShardID })
+	end := min(start+size, len(shards))
 
-	if limit <= 0 {
-		limit = 100
-	}
-
-	endIndex := startIndex + int(limit)
-	hasMoreShards := false
-
-	if endIndex > len(shards) {
-		endIndex = len(shards)
-	} else {
-		hasMoreShards = true
-	}
-
-	return sd.Stream, shards[startIndex:endIndex], hasMoreShards, nil
+	return shards[start:end], end < len(shards)
 }
 
 // ListStreams lists all streams.
 func (s *MemoryStorage) ListStreams(_ context.Context, exclusiveStartStreamName string, limit int32) ([]*Stream, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if limit <= 0 {
-		limit = 100
-	}
 
 	names := make([]string, 0, len(s.Streams))
 	for name := range s.Streams {
@@ -375,25 +385,19 @@ func (s *MemoryStorage) ListStreams(_ context.Context, exclusiveStartStreamName 
 	// The first name after the start name, whose stream may be deleted by now.
 	startIndex := sort.Search(len(names), func(i int) bool { return names[i] > exclusiveStartStreamName })
 
-	endIndex := startIndex + int(limit)
-	hasMoreStreams := false
-
-	if endIndex > len(names) {
-		endIndex = len(names)
-	} else {
-		hasMoreStreams = true
-	}
+	endIndex := min(startIndex+pageSize(limit, maxListedStreams), len(names))
 
 	streams := make([]*Stream, endIndex-startIndex)
 	for i, name := range names[startIndex:endIndex] {
 		streams[i] = s.Streams[name].Stream
 	}
 
-	return streams, hasMoreStreams, nil
+	return streams, endIndex < len(names), nil
 }
 
-// ListShards lists shards for a stream.
-func (s *MemoryStorage) ListShards(_ context.Context, streamName, _ string, maxResults int32) ([]*Shard, string, error) {
+// ListShards returns the page of shards that follows afterShardID, and the
+// shard ID the next page follows, which is empty on the last page.
+func (s *MemoryStorage) ListShards(_ context.Context, streamName, afterShardID string, maxResults int32) ([]*Shard, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -402,24 +406,12 @@ func (s *MemoryStorage) ListShards(_ context.Context, streamName, _ string, maxR
 		return nil, "", &ServiceError{Code: errResourceNotFound, Message: msgStreamNotFound}
 	}
 
-	if maxResults <= 0 {
-		maxResults = 100
+	page, more := shardsAfter(sd, afterShardID, pageSize(maxResults, maxListedShards))
+	if !more {
+		return page, "", nil
 	}
 
-	shards := make([]*Shard, 0, len(sd.Shards))
-	for _, shardData := range sd.Shards {
-		shards = append(shards, shardData.Shard)
-	}
-
-	sort.Slice(shards, func(i, j int) bool {
-		return shards[i].ShardID < shards[j].ShardID
-	})
-
-	if int32(len(shards)) > maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-		shards = shards[:maxResults]
-	}
-
-	return shards, "", nil
+	return page, page[len(page)-1].ShardID, nil
 }
 
 // PutRecord puts a single record to a stream.

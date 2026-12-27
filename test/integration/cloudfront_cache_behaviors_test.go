@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -94,7 +92,7 @@ func legacyCacheBehavior(pattern, target string) cloudfronttypes.CacheBehavior {
 func TestCloudFront_OrderedCacheBehaviorsRoundTrip(t *testing.T) {
 	client := newCloudFrontClient(t)
 	ctx := t.Context()
-	ref := "test-cf-cache-behaviors-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	ref := uniqueName("test-cf-cache-behaviors")
 
 	config := &cloudfronttypes.DistributionConfig{
 		CallerReference: aws.String(ref),
@@ -167,7 +165,7 @@ func TestCloudFront_CacheBehaviorTargetMustExist(t *testing.T) {
 	client := newCloudFrontClient(t)
 
 	_, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{DistributionConfig: &cloudfronttypes.DistributionConfig{
-		CallerReference: aws.String("test-cf-missing-target-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		CallerReference: aws.String(uniqueName("test-cf-missing-target")),
 		Comment:         aws.String("missing target"),
 		Enabled:         aws.Bool(true),
 		Origins:         &cloudfronttypes.Origins{Quantity: aws.Int32(1), Items: []cloudfronttypes.Origin{customOrigin("assets", "assets.example.com")}},
@@ -194,7 +192,7 @@ func TestCloudFront_CacheBehaviorPathPatternInvalid(t *testing.T) {
 		}
 
 		_, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{DistributionConfig: &cloudfronttypes.DistributionConfig{
-			CallerReference: aws.String("test-cf-" + name + "-pattern-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+			CallerReference: aws.String(uniqueName("test-cf-" + name + "-pattern")),
 			Comment:         aws.String(name + " path pattern"),
 			Enabled:         aws.Bool(true),
 			Origins:         &cloudfronttypes.Origins{Quantity: aws.Int32(1), Items: []cloudfronttypes.Origin{customOrigin("assets", "assets.example.com")}},
@@ -220,7 +218,7 @@ func TestCloudFront_EdgeRoutesOrderedCacheBehaviors(t *testing.T) {
 	client := newCloudFrontClient(t)
 
 	created, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{DistributionConfig: &cloudfronttypes.DistributionConfig{
-		CallerReference: aws.String("test-cf-behaviors-edge-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		CallerReference: aws.String(uniqueName("test-cf-behaviors-edge")),
 		Comment:         aws.String("edge routing"),
 		Enabled:         aws.Bool(true),
 		Origins:         &cloudfronttypes.Origins{Quantity: aws.Int32(2), Items: []cloudfronttypes.Origin{customOrigin("assets", assetsDomain), customOrigin("api", apiDomain)}},
@@ -270,7 +268,7 @@ func TestCloudFront_EdgeMatchesTrailingSlashPathPattern(t *testing.T) {
 	client := newCloudFrontClient(t)
 
 	created, err := client.CreateDistribution(t.Context(), &cloudfront.CreateDistributionInput{DistributionConfig: &cloudfronttypes.DistributionConfig{
-		CallerReference: aws.String("test-cf-slash-edge-" + strconv.FormatInt(time.Now().UnixNano(), 36)),
+		CallerReference: aws.String(uniqueName("test-cf-slash-edge")),
 		Comment:         aws.String("trailing slash path pattern"),
 		Enabled:         aws.Bool(true),
 		Origins:         &cloudfronttypes.Origins{Quantity: aws.Int32(2), Items: []cloudfronttypes.Origin{customOrigin("assets", assetsDomain), customOrigin("app", appDomain)}},

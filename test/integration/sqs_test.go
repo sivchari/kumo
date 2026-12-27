@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"strings"
 	"testing"
 	"time"
 
@@ -1591,5 +1593,60 @@ func TestSQS_SendMessage_InvalidSystemAttributes(t *testing.T) {
 				"Message": apiErr.ErrorMessage(),
 			})
 		})
+	}
+}
+
+func TestSQS_ListQueuesPaging(t *testing.T) {
+	client := newSQSClient(t)
+	ctx := t.Context()
+	prefix := aws.String("paging-boundary-")
+
+	for _, suffix := range []string{"c", "a", "b"} {
+		out, err := client.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(*prefix + suffix)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{QueueUrl: out.QueueUrl})
+		})
+	}
+
+	list := func(t *testing.T, limit int32, token *string) ([]string, *string, bool) {
+		t.Helper()
+
+		input := &sqs.ListQueuesInput{QueueNamePrefix: prefix, NextToken: token}
+		if limit > 0 {
+			input.MaxResults = aws.Int32(limit)
+		}
+
+		out, err := client.ListQueues(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0, len(out.QueueUrls))
+		for _, url := range out.QueueUrls {
+			names = append(names, path.Base(url))
+		}
+
+		return names, out.NextToken, out.NextToken != nil
+	}
+
+	unsized, unsizedNext, _ := list(t, 0, nil)
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"boundary":         pageAroundEnd(t, list, 3),
+		"withoutMax":       strings.Join(unsized, ","),
+		"withoutMaxNoNext": unsizedNext == nil,
+	})
+
+	for _, input := range []*sqs.ListQueuesInput{
+		{MaxResults: aws.Int32(0)},
+		{MaxResults: aws.Int32(1001)},
+		{MaxResults: aws.Int32(1), NextToken: aws.String("not-a-token")},
+	} {
+		_, err := client.ListQueues(ctx, input)
+		assertAPIErrorCode(t, err, "InvalidParameterValue")
 	}
 }

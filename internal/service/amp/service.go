@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/service"
 )
 
@@ -125,6 +126,7 @@ func backendURL(backend string) (*url.URL, error) {
 
 func newDataPlaneProxy(target *url.URL) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
+		Transport: httpclient.NewTransport(),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.SetXForwarded()

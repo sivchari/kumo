@@ -4,6 +4,7 @@ package integration
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -91,6 +92,41 @@ func readOnAfterDeletion(
 	t.Fatal("no token was made from an item of the test")
 
 	return deletionOutcome{}
+}
+
+// sizedListFunc reads one page of at most limit items, returning the items'
+// IDs, the next token and whether the response said that more follow.
+type sizedListFunc func(t *testing.T, limit int32, token *string) ([]string, *string, bool)
+
+// pageOutcome is what one page reported.
+type pageOutcome struct {
+	Items     string `json:"items"`
+	More      bool   `json:"more"`
+	NextToken bool   `json:"nextToken"`
+}
+
+// pageAroundEnd reads a list of total items in a page of exactly that size,
+// then in one a single item short, followed by the rest.
+func pageAroundEnd(t *testing.T, list sizedListFunc, total int32) map[string]pageOutcome {
+	t.Helper()
+
+	outcome := func(items []string, next *string, more bool) pageOutcome {
+		return pageOutcome{Items: strings.Join(items, ","), More: more, NextToken: next != nil}
+	}
+
+	full, fullNext, fullMore := list(t, total, nil)
+	first, firstNext, firstMore := list(t, total-1, nil)
+	rest, restNext, restMore := list(t, total-1, firstNext)
+
+	if !slices.Equal(full, slices.Concat(first, rest)) {
+		t.Errorf("pages %v + %v do not add up to %v", first, rest, full)
+	}
+
+	return map[string]pageOutcome{
+		"full":  outcome(full, fullNext, fullMore),
+		"first": outcome(first, firstNext, firstMore),
+		"rest":  outcome(rest, restNext, restMore),
+	}
 }
 
 // outcomeOf compares what reading on returned with what had been seen and what

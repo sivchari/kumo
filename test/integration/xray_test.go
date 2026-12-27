@@ -215,7 +215,7 @@ func TestXRay_CreateGroup(t *testing.T) {
 	ctx := t.Context()
 	client := createXRayClient(t, ctx)
 
-	groupName := "test-group-" + time.Now().Format("20060102150405")
+	groupName := uniqueName("test-group")
 
 	// Create a group.
 	result, err := client.CreateGroup(ctx, &xray.CreateGroupInput{
@@ -251,7 +251,8 @@ func TestXRay_DeleteGroup(t *testing.T) {
 	ctx := t.Context()
 	client := createXRayClient(t, ctx)
 
-	groupName := "delete-test-group-" + time.Now().Format("20060102150405")
+	// X-Ray group names are at most 32 characters.
+	groupName := uniqueName("del-group")
 
 	// Create a group first.
 	_, err := client.CreateGroup(ctx, &xray.CreateGroupInput{
