@@ -35,6 +35,9 @@ type snapshotEntry struct {
 	dirty   bool
 	// unreadable says that the last Load of the file failed.
 	unreadable bool
+	// closed says that Save has made the last write, so that nothing is
+	// scheduled until the next Load.
+	closed bool
 	// flushErr is the message of the last scheduled write, empty if it succeeded.
 	flushErr string
 }
@@ -60,6 +63,11 @@ func SaveNow(dataDir, name string, v json.Marshaler) error {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 
+	return writeNow(dataDir, name, v)
+}
+
+// writeNow is SaveNow for a caller that holds writeMu.
+func writeNow(dataDir, name string, v json.Marshaler) error {
 	// MarshalJSON may change other files: S3 removes the object bodies that
 	// its state no longer refers to.
 	if err := checkReadable(snapKey{dataDir: dataDir, name: name}); err != nil {
@@ -78,13 +86,17 @@ func SaveNow(dataDir, name string, v json.Marshaler) error {
 	return writeSnapshot(dataDir, name, data)
 }
 
-// flush writes one scheduled snapshot.
-func flush(key snapKey, marshal Marshaler) error {
-	writeMu.Lock()
-	defer writeMu.Unlock()
-
+// flush writes the snapshot of key if a scheduled write of it is still due,
+// which it no longer is once another flush or a Save has written it. The caller
+// holds writeMu.
+func flush(key snapKey) error {
 	if err := checkReadable(key); err != nil {
 		return err
+	}
+
+	marshal := claim(key)
+	if marshal == nil {
+		return nil
 	}
 
 	data, err := marshal()
@@ -107,8 +119,9 @@ func flush(key snapKey, marshal Marshaler) error {
 //
 // Durability trade-off: up to one flush interval of mutations may be lost on a
 // hard crash. Graceful shutdown still persists synchronously via Save in each
-// service's Close (which also clears the pending entry, see markClean).
-// Nothing is scheduled for an unreadable snapshot.
+// service's Close.
+// Nothing is scheduled for an unreadable snapshot, or after a Save until the
+// next Load.
 func ScheduleSave(dataDir, name string, marshal Marshaler) {
 	if dataDir == "" {
 		return
@@ -124,7 +137,7 @@ func ScheduleSave(dataDir, name string, marshal Marshaler) {
 		snapEntries[key] = e
 	}
 
-	if e.unreadable {
+	if e.unreadable || e.closed {
 		snapMu.Unlock()
 
 		return
@@ -157,17 +170,37 @@ func ScheduleSave(dataDir, name string, marshal Marshaler) {
 	}
 }
 
-// markClean clears any pending dirty state for (dataDir, name). Save calls it
-// after a synchronous write so a service's Close persists the final state and the
-// background flusher will not later resurrect it (e.g. recreating a just-removed
-// data directory).
-func markClean(dataDir, name string) {
+// claim takes the scheduled write of key, or returns nil if none is due.
+func claim(key snapKey) Marshaler {
 	snapMu.Lock()
 	defer snapMu.Unlock()
 
-	if e := snapEntries[snapKey{dataDir: dataDir, name: name}]; e != nil {
-		e.dirty = false
+	e := snapEntries[key]
+	if e == nil || !e.dirty {
+		return nil
 	}
+
+	e.dirty = false
+
+	return e.marshal
+}
+
+// markSaved records that Save has made the last write of key: what is due is
+// dropped, nothing more is scheduled until the next Load, and the marshal
+// callback is let go with the state it holds.
+func markSaved(key snapKey) {
+	snapMu.Lock()
+	defer snapMu.Unlock()
+
+	e := snapEntries[key]
+	if e == nil {
+		e = &snapshotEntry{}
+		snapEntries[key] = e
+	}
+
+	e.marshal = nil
+	e.dirty = false
+	e.closed = true
 }
 
 // markLoaded records the outcome of a Load, dropping what was pending for a file
@@ -188,6 +221,7 @@ func markLoaded(key snapKey, loadErr error) bool {
 
 	turned := loadErr != nil && !e.unreadable
 	e.unreadable = loadErr != nil
+	e.closed = false
 
 	if e.unreadable {
 		e.dirty = false
@@ -262,31 +296,29 @@ func flushLoop() {
 // FlushSnapshots writes every dirty snapshot to disk now. The background loop
 // calls it on each tick; it is also exported so tests can force a flush.
 func FlushSnapshots() {
-	type job struct {
-		key     snapKey
-		marshal Marshaler
+	// Marshal and write off snapMu so a slow disk never blocks mutations.
+	// writeSnapshot does not create dataDir, so a flush racing with dataDir
+	// removal fails instead of resurrecting the directory.
+	for _, key := range dueSnapshots() {
+		flushOrRetry(key)
 	}
+}
 
+// dueSnapshots lists the snapshots with a scheduled write. Each stays due until
+// it is claimed under writeMu, so that a Save made meanwhile takes it over.
+func dueSnapshots() []snapKey {
 	snapMu.Lock()
+	defer snapMu.Unlock()
 
-	var jobs []job
+	var keys []snapKey
 
 	for key, e := range snapEntries {
 		if e.dirty {
-			e.dirty = false
-
-			jobs = append(jobs, job{key: key, marshal: e.marshal})
+			keys = append(keys, key)
 		}
 	}
 
-	snapMu.Unlock()
-
-	// Marshal and write off the lock so a slow disk never blocks mutations.
-	// writeSnapshot does not create dataDir, so a flush racing with dataDir
-	// removal fails here instead of resurrecting the directory.
-	for _, j := range jobs {
-		flushOrRetry(j.key, j.marshal)
-	}
+	return keys
 }
 
 // flushOrRetry writes one scheduled snapshot, or marks it dirty again so that
@@ -296,8 +328,13 @@ func FlushSnapshots() {
 // marshalled whole before any of it is written, and the file is replaced by
 // renaming. The entry is not marked dirty again, since the same state would
 // panic again; the next change to the service schedules another attempt.
-func flushOrRetry(key snapKey, marshal Marshaler) {
+func flushOrRetry(key snapKey) {
 	defer panics.Recover("storage: snapshot panicked", "service", key.name, "dataDir", key.dataDir)
 
-	settleFlush(key, flush(key, marshal))
+	// Held until the outcome is recorded, so that a Save never comes before a
+	// failed write is marked to be retried.
+	writeMu.Lock()
+	defer writeMu.Unlock()
+
+	settleFlush(key, flush(key))
 }

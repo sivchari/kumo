@@ -17,6 +17,8 @@ var ErrUnreadable = errors.New("storage: snapshot did not load and is left as it
 // Load reads a JSON snapshot from dataDir/{name}.json and unmarshals it into v.
 // Returns nil if the file does not exist.
 //
+// A Load also allows saves to be scheduled again after a Save.
+//
 // Any other failure is logged and leaves the file unreadable: nothing in this
 // package writes over it until a later Load of it succeeds. That includes an
 // empty file, which no save produces, and a link to a missing file, which a save
@@ -93,15 +95,19 @@ func discard(v json.Unmarshaler, data []byte) {
 	}
 }
 
-// Save marshals v to JSON and writes it atomically to dataDir/{name}.json.
-// It also clears any pending debounced snapshot for (dataDir, name): callers use
-// Save for synchronous, authoritative persistence (e.g. a service's Close), after
-// which the background flusher must not resurrect the entry.
+// Save marshals v to JSON and writes it atomically to dataDir/{name}.json, as
+// the last write of that state: what is scheduled for (dataDir, name) is dropped,
+// and so is what gets scheduled afterwards, until the next Load. A service's
+// Close uses it, so that work still running in the background writes nothing
+// once the service is closed. A Save that fails drops nothing.
 //
 // An unreadable snapshot is left as it is without an error, as Load has already
 // reported it; use SaveNow where the state has to be on disk.
 func Save(dataDir, name string, v json.Marshaler) error {
-	err := SaveNow(dataDir, name, v)
+	writeMu.Lock()
+	defer writeMu.Unlock()
+
+	err := writeNow(dataDir, name, v)
 	if errors.Is(err, ErrUnreadable) {
 		return nil
 	}
@@ -110,7 +116,7 @@ func Save(dataDir, name string, v json.Marshaler) error {
 		return err
 	}
 
-	markClean(dataDir, name)
+	markSaved(snapKey{dataDir: dataDir, name: name})
 
 	return nil
 }

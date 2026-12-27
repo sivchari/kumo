@@ -12,16 +12,21 @@ func snapshotDirty(key snapKey) bool {
 	return e != nil && e.dirty
 }
 
+// flushDue writes key as a tick would with marshal scheduled for it.
+func flushDue(key snapKey, marshal Marshaler) {
+	snapMu.Lock()
+	snapEntries[key] = &snapshotEntry{marshal: marshal, dirty: true}
+	snapMu.Unlock()
+
+	flushOrRetry(key)
+}
+
 // The test calls flushOrRetry itself, so that the background loop other tests
 // may have started cannot take the job from it.
 func TestFlushOrRetry_PanicKeepsTheSnapshot(t *testing.T) {
 	key := snapKey{dataDir: t.TempDir(), name: "panicking"}
 
-	flushOrRetry(key, func() ([]byte, error) { return []byte(`"good"`), nil })
-
-	snapMu.Lock()
-	snapEntries[key] = &snapshotEntry{}
-	snapMu.Unlock()
+	flushDue(key, func() ([]byte, error) { return []byte(`"good"`), nil })
 
 	t.Cleanup(func() {
 		snapMu.Lock()
@@ -30,7 +35,7 @@ func TestFlushOrRetry_PanicKeepsTheSnapshot(t *testing.T) {
 		delete(snapEntries, key)
 	})
 
-	flushOrRetry(key, func() ([]byte, error) { panic("marshal bug") })
+	flushDue(key, func() ([]byte, error) { panic("marshal bug") })
 
 	if got := readSnapshot(t, key.dataDir, key.name); got != `"good"` {
 		t.Errorf("snapshot = %q, want %q", got, `"good"`)
@@ -42,7 +47,7 @@ func TestFlushOrRetry_PanicKeepsTheSnapshot(t *testing.T) {
 
 	// The write lock is free, so the next change is saved. This would hang
 	// otherwise.
-	flushOrRetry(key, func() ([]byte, error) { return []byte(`"later"`), nil })
+	flushDue(key, func() ([]byte, error) { return []byte(`"later"`), nil })
 
 	if got := readSnapshot(t, key.dataDir, key.name); got != `"later"` {
 		t.Errorf("snapshot after the next change = %q, want %q", got, `"later"`)

@@ -283,7 +283,7 @@ func TestLoad_FailureDropsTheScheduledSave(t *testing.T) {
 	FlushSnapshots()
 
 	// A flush that had collected the save before the Load writes nothing either.
-	if err := flush(snapKey{dataDir: dataDir, name: "dropped"}, marshal); !errors.Is(err, ErrUnreadable) {
+	if err := flush(snapKey{dataDir: dataDir, name: "dropped"}); !errors.Is(err, ErrUnreadable) {
 		t.Errorf("flush error = %v, want ErrUnreadable", err)
 	}
 

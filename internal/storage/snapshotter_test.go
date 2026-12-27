@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,6 +10,45 @@ import (
 
 	"github.com/sivchari/kumo/internal/storage"
 )
+
+// A Save is the last write of a state, so that work still running in the
+// background after a Close writes nothing, until the state is loaded again.
+func TestSave_DropsWhatIsScheduledAfterIt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "snaptest-closed.json")
+
+	schedule := func(state string) {
+		storage.ScheduleSave(dir, "snaptest-closed", json.RawMessage(state).MarshalJSON)
+		storage.FlushSnapshots()
+	}
+
+	assertSnapshot := func(want string) {
+		t.Helper()
+
+		data, err := os.ReadFile(filepath.Clean(path))
+		if err != nil {
+			t.Fatalf("read snapshot: %v", err)
+		}
+
+		if string(data) != want {
+			t.Errorf("snapshot = %s, want %s", data, want)
+		}
+	}
+
+	if err := storage.Save(dir, "snaptest-closed", json.RawMessage(`"final"`)); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	schedule(`"late"`)
+	assertSnapshot(`"final"`)
+
+	if err := storage.Load(dir, "snaptest-closed", &json.RawMessage{}); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	schedule(`"reloaded"`)
+	assertSnapshot(`"reloaded"`)
+}
 
 func TestScheduleSave_FlushWritesSnapshot(t *testing.T) {
 	dir := t.TempDir()
