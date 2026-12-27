@@ -374,6 +374,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	input = m.storedInstanceChangeLocked(input)
 	current := rdsapi.StoredIdentifier(m.Instances, input.DBInstanceIdentifier)
 
 	instance, exists := m.Instances[current]

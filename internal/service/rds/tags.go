@@ -242,7 +242,7 @@ func (m *MemoryStorage) clusterSnapshotTagsLocked(arn, id string) (*[]Tag, error
 }
 
 func (m *MemoryStorage) subnetGroupTagsLocked(arn, id string) (*[]Tag, error) {
-	if group, ok := m.SubnetGroups[id]; ok && group.DBSubnetGroupArn == arn {
+	if group, ok := m.SubnetGroups[rdsapi.StoredIdentifier(m.SubnetGroups, id)]; ok && strings.EqualFold(group.DBSubnetGroupArn, arn) {
 		return &group.Tags, nil
 	}
 
@@ -250,7 +250,7 @@ func (m *MemoryStorage) subnetGroupTagsLocked(arn, id string) (*[]Tag, error) {
 }
 
 func (m *MemoryStorage) parameterGroupTagsLocked(arn, id string) (*[]Tag, error) {
-	if group, ok := m.ParameterGroups[id]; ok && group.DBParameterGroupArn == arn {
+	if group, ok := m.ParameterGroups[rdsapi.StoredIdentifier(m.ParameterGroups, id)]; ok && strings.EqualFold(group.DBParameterGroupArn, arn) {
 		return &group.Tags, nil
 	}
 
