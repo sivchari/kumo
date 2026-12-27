@@ -1,6 +1,7 @@
 package ecr
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -182,9 +183,9 @@ func (s *MemoryStorage) CreateRepository(_ context.Context, req *CreateRepositor
 		return nil, &ServiceError{Code: errRepositoryAlreadyExists, Message: "Repository already exists"}
 	}
 
-	tagMutability := req.ImageTagMutability
-	if tagMutability == "" {
-		tagMutability = "MUTABLE"
+	tagMutability := cmp.Or(req.ImageTagMutability, mutabilityMutable)
+	if err := checkTagMutability(tagMutability, req.ImageTagMutabilityExclusionFilters); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
