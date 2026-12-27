@@ -16,12 +16,23 @@ const (
 func (img *Image) addTag(tag string) {
 	if i, found := slices.BinarySearch(img.Tags, tag); !found {
 		img.Tags = slices.Insert(img.Tags, i, tag)
+		img.recordFirstTag()
 	}
 }
 
 // removeTag takes a tag away from the image.
 func (img *Image) removeTag(tag string) {
 	img.Tags = slices.DeleteFunc(img.Tags, func(t string) bool { return t == tag })
+	img.recordFirstTag()
+}
+
+// recordFirstTag sets the ImageID of a stored image, which versions that kept
+// one tag an image read from a snapshot. They fail on an image without one.
+func (img *Image) recordFirstTag() {
+	img.ImageID = &ImageIdentifier{ImageDigest: img.ImageDigest}
+	if len(img.Tags) > 0 {
+		img.ImageID.ImageTag = img.Tags[0]
+	}
 }
 
 // identifiers returns one identifier for each tag of the image, or its digest
@@ -101,6 +112,7 @@ func (rd *repositoryData) adoptSingleTags() {
 			img.addTag(tag)
 		}
 
-		img.ImageID = nil
+		// An image that lost its tag to a newer one must not claim it again.
+		img.recordFirstTag()
 	}
 }
