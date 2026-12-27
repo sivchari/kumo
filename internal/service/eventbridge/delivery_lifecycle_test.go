@@ -116,8 +116,10 @@ func TestClose_WaitsForDeliveries(t *testing.T) {
 		releaseAfter time.Duration
 		want         time.Duration
 	}{
-		{name: "until they return", releaseAfter: time.Second, want: time.Second},
-		{name: "within a bound", releaseAfter: time.Hour, want: closeTimeout},
+		{name: "until they return", releaseAfter: time.Second / 2, want: time.Second / 2},
+		// The wait is part of the server's time to stop, in which docker stop
+		// gives it ten seconds.
+		{name: "for a second at most", releaseAfter: time.Hour, want: time.Second},
 	}
 
 	for _, tt := range tests {

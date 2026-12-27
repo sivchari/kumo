@@ -242,9 +242,17 @@ func (s *Service) RuntimeNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inv, err := s.broker.next(r.Context(), fn)
+	waiting, stopWaiting := service.WaitingContext(r.Context())
+	defer stopWaiting()
+
+	inv, err := s.broker.next(waiting, fn)
 	if err != nil {
-		// Client (handler) disconnected or shutting down.
+		// A handler that is still connected has to be told that kumo stops: it
+		// would take an empty 200 for an invocation.
+		if r.Context().Err() == nil {
+			writeFunctionError(w, ErrServiceException, "kumo is shutting down", http.StatusServiceUnavailable)
+		}
+
 		return
 	}
 

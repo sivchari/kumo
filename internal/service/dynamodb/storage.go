@@ -322,13 +322,20 @@ func (m *MemoryStorage) saveLocked() {
 	storage.ScheduleSave(m.dataDir, snapshotName, m.MarshalJSON)
 }
 
-// Close stops the TTL reaper and saves the storage state to disk if persistence is enabled.
+// Close stops the TTL reaper and saves the storage state to disk if persistence
+// is enabled. Exports and imports still running are given service.CloseTimeout,
+// as by Drain.
 func (m *MemoryStorage) Close() error {
 	m.stopOnce.Do(func() { close(m.stopTTL) })
 
 	// Jobs that Drain gave up are saved as failed, whatever they still do.
 	if !m.gaveUpJobs.Load() {
-		m.jobs.Wait()
+		ctx, cancel := context.WithTimeout(context.Background(), service.CloseTimeout)
+		defer cancel()
+
+		if err := m.Drain(ctx); err != nil {
+			slog.Warn("dynamodb: jobs did not stop in time", "error", err)
+		}
 	}
 
 	if m.dataDir == "" {

@@ -1131,6 +1131,7 @@ func WithVisibilityTimeout(seconds *int) ReceiveOption {
 // queue's ReceiveMessageWaitTimeSeconds when it did not; a duration above zero
 // makes the call wait for a message to arrive. Deleting the queue ends the wait
 // with ErrQueueDoesNotExist, also when a queue of the same name replaces it.
+// A server that stops ends it with no messages.
 func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, maxMessages, visibilityTimeout int, waitTimeSeconds *int, opts ...ReceiveOption) ([]*Message, error) {
 	wait, err := s.receiveWaitTime(queueURL, waitTimeSeconds)
 	if err != nil {
@@ -1155,6 +1156,9 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 	timer := time.NewTimer(time.Duration(wait) * time.Second)
 	defer timer.Stop()
 
+	waiting, stopWaiting := service.WaitingContext(ctx)
+	defer stopWaiting()
+
 	for {
 		// A nil channel is never selected, so no message to wait for means no wake-up.
 		var visible <-chan time.Time
@@ -1163,8 +1167,14 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 		}
 
 		select {
-		case <-ctx.Done():
-			return nil, fmt.Errorf("receive message cancelled: %w", ctx.Err())
+		case <-waiting.Done():
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("receive message cancelled: %w", ctx.Err())
+			}
+
+			// The server is stopping: the caller is answered as if the wait had
+			// run out.
+			return []*Message{}, nil
 		case <-timer.C:
 			return []*Message{}, nil
 		case <-notify: // a mutation may have made a message receivable

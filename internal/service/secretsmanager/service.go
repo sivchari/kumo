@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -97,10 +98,17 @@ func (s *Service) Stop() {
 }
 
 // Close stops the rotation scheduler and background rotations, and saves the
-// storage state if persistence is enabled.
+// storage state if persistence is enabled. A rotation that does not stop within
+// service.CloseTimeout does not hold up the save.
 func (s *Service) Close() error {
 	s.Stop()
-	s.wg.Wait()
+
+	ctx, cancel := context.WithTimeout(context.Background(), service.CloseTimeout)
+	defer cancel()
+
+	if err := service.WaitContext(ctx, &s.wg); err != nil {
+		slog.Warn("secretsmanager: rotations did not stop in time", "error", err)
+	}
 
 	if c, ok := s.storage.(io.Closer); ok {
 		if err := c.Close(); err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/panics"
+	"github.com/sivchari/kumo/internal/service"
 )
 
 const (
@@ -162,11 +163,18 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 	}
 }
 
-// close stops all drain goroutines and waits for them to exit. In-flight
-// requests are aborted through each drain goroutine's context.
+// close stops all drain goroutines and waits for them to exit, for no longer
+// than service.CloseTimeout. In-flight requests are aborted through each drain
+// goroutine's context.
 func (d *asyncDispatcher) close() {
 	close(d.done)
-	d.wg.Wait()
+
+	ctx, cancel := context.WithTimeout(context.Background(), service.CloseTimeout)
+	defer cancel()
+
+	if err := service.WaitContext(ctx, &d.wg); err != nil {
+		slog.Warn("lambda: async deliveries did not stop in time", "error", err)
+	}
 }
 
 // drain delivers queued events one at a time. Head-of-line blocking is
