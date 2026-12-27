@@ -27,7 +27,7 @@ func newRuntimeTestService(t *testing.T, fn string, timeoutSeconds int) *Service
 	if _, err := storage.CreateFunction(t.Context(), &CreateFunctionRequest{
 		FunctionName: fn,
 		Role:         "arn:aws:iam::000000000000:role/test",
-		Timeout:      timeoutSeconds,
+		Timeout:      &timeoutSeconds,
 	}); err != nil {
 		t.Fatalf("create function %s: %v", fn, err)
 	}
