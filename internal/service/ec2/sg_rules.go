@@ -273,17 +273,16 @@ func (m *MemoryStorage) resolveGroupPairsLocked(sg *SecurityGroup, p *IPPermissi
 		local := pair.UserID == "" || pair.UserID == service.AccountID()
 
 		if pair.GroupID == "" {
-			for _, cand := range m.SecurityGroups {
-				if cand.GroupName == pair.GroupName && m.vpcScopeLocked(cand.VpcID) == m.vpcScopeLocked(sg.VpcID) {
-					pair.GroupID = cand.GroupID
+			scope := m.vpcScopeLocked(sg.VpcID)
 
-					break
-				}
-			}
-
-			if pair.GroupID == "" {
+			cand := m.securityGroupByNameLocked(pair.GroupName, func(c *SecurityGroup) bool {
+				return m.vpcScopeLocked(c.VpcID) == scope
+			})
+			if cand == nil {
 				return securityGroupNotFound("", pair.GroupName)
 			}
+
+			pair.GroupID = cand.GroupID
 		}
 
 		if _, ok := m.SecurityGroups[pair.GroupID]; !ok && local {

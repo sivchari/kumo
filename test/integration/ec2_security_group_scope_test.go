@@ -134,6 +134,75 @@ func TestEC2_SecurityGroupName_Case(t *testing.T) {
 	mustCreateSecurityGroupIn(t, client, "Kumo-Test-SG-Case", otherID)
 }
 
+// TestEC2_SecurityGroupName_LookupIgnoresCase checks that the actions that
+// take a group name find the group whatever the case.
+func TestEC2_SecurityGroupName_LookupIgnoresCase(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	const name = "kumo-test-sg-lookup"
+
+	id := mustCreateSecurityGroupIn(t, client, name, "")
+	sourceID := mustCreateSecurityGroupIn(t, client, name+"-source", "")
+	otherCase := aws.String("Kumo-Test-SG-Lookup")
+
+	described, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupNames: []string{*otherCase}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(described.SecurityGroups) != 1 || aws.ToString(described.SecurityGroups[0].GroupId) != id {
+		t.Errorf("GroupNames = %v, want the group %s", described.SecurityGroups, id)
+	}
+
+	permissions := []types.IpPermission{{
+		IpProtocol: aws.String("tcp"),
+		FromPort:   aws.Int32(22),
+		ToPort:     aws.Int32(22),
+		UserIdGroupPairs: []types.UserIdGroupPair{
+			{GroupName: aws.String(strings.ToUpper(name) + "-SOURCE")},
+		},
+	}}
+
+	authorized, err := client.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupName:     otherCase,
+		IpPermissions: permissions,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rules := authorized.SecurityGroupRules
+	if len(rules) != 1 || aws.ToString(rules[0].GroupId) != id ||
+		rules[0].ReferencedGroupInfo == nil || aws.ToString(rules[0].ReferencedGroupInfo.GroupId) != sourceID {
+		t.Fatalf("authorized rules = %+v, want one of %s referencing %s", rules, id, sourceID)
+	}
+
+	_, err = client.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupName:     otherCase,
+		IpPermissions: permissions,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	left, err := client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{id}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(left.SecurityGroups) != 1 || len(left.SecurityGroups[0].IpPermissions) != 0 {
+		t.Errorf("rules after revoking by name = %+v", left.SecurityGroups)
+	}
+
+	if _, err := client.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{GroupName: otherCase}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{GroupName: otherCase})
+	golden.New(t).Assert(t.Name()+"_delete_unknown", asEC2APIError(t, err))
+}
+
 // TestEC2_SecurityGroupName_PerVPC checks that a group name is unique within a
 // VPC rather than across all of them. A group created without a VpcId lives in
 // the default VPC and has a scope of its own.
