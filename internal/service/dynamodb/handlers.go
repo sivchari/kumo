@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -1105,28 +1106,20 @@ func convertAttributeUpdates(req *UpdateItemRequest) {
 
 	var setParts, removeParts, addParts []string
 
-	idx := 0
-
 	for attr := range req.AttributeUpdates {
 		update := req.AttributeUpdates[attr]
-		nameKey := fmt.Sprintf("#au%d", idx)
-		valueKey := fmt.Sprintf(":au%d", idx)
-		req.ExpressionAttributeNames[nameKey] = attr
+		nameKey := addPlaceholder(req.ExpressionAttributeNames, "#au", attr)
 
 		switch strings.ToUpper(update.Action) {
 		case "PUT", "":
-			req.ExpressionAttributeValues[valueKey] = update.Value
-
+			valueKey := addPlaceholder(req.ExpressionAttributeValues, ":au", update.Value)
 			setParts = append(setParts, nameKey+" = "+valueKey)
 		case updateActionDel:
 			removeParts = append(removeParts, nameKey)
 		case updateActionAdd:
-			req.ExpressionAttributeValues[valueKey] = update.Value
-
+			valueKey := addPlaceholder(req.ExpressionAttributeValues, ":au", update.Value)
 			addParts = append(addParts, nameKey+" "+valueKey)
 		}
-
-		idx++
 	}
 
 	var parts []string
@@ -1259,25 +1252,36 @@ func (s *Service) DescribeContinuousBackups(w http.ResponseWriter, r *http.Reque
 	})
 }
 
+// addPlaceholder stores value under the first of prefix0, prefix1, ... that
+// placeholders does not hold, and returns that placeholder.
+func addPlaceholder[V any](placeholders map[string]V, prefix string, value V) string {
+	for i := 0; ; i++ {
+		name := prefix + strconv.Itoa(i)
+		if _, used := placeholders[name]; !used {
+			placeholders[name] = value
+
+			return name
+		}
+	}
+}
+
 // applyLegacyKeyConditions converts legacy KeyConditions to
-// KeyConditionExpression + ExpressionAttributeValues when needed.
+// KeyConditionExpression and its placeholders when needed.
 func applyLegacyKeyConditions(req *QueryRequest) {
 	if req.KeyConditionExpression != "" || len(req.KeyConditions) == 0 {
 		return
 	}
 
-	expr, vals := convertKeyConditionsToExpression(req.KeyConditions)
-	req.KeyConditionExpression = expr
+	if req.ExpressionAttributeNames == nil {
+		req.ExpressionAttributeNames = make(map[string]string)
+	}
 
 	if req.ExpressionAttributeValues == nil {
-		req.ExpressionAttributeValues = vals
-
-		return
+		req.ExpressionAttributeValues = make(map[string]AttributeValue)
 	}
 
-	for k := range vals {
-		req.ExpressionAttributeValues[k] = vals[k]
-	}
+	req.KeyConditionExpression = convertKeyConditionsToExpression(
+		req.KeyConditions, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
 }
 
 // comparisonOperatorFormats maps legacy ComparisonOperator values to
@@ -1292,38 +1296,33 @@ var comparisonOperatorFormats = map[string]string{
 }
 
 // convertKeyConditionsToExpression converts legacy KeyConditions (v1 API) to
-// a KeyConditionExpression string and synthetic ExpressionAttributeValues.
+// a KeyConditionExpression, adding its placeholders to names and values. An
+// attribute name is never written into the expression, where a reserved word
+// or a character such as "." would be read as syntax.
 // Supported operators: EQ, LE, LT, GE, GT, BEGINS_WITH, BETWEEN.
-func convertKeyConditionsToExpression(conditions map[string]KeyCondition) (string, map[string]AttributeValue) {
-	exprValues := make(map[string]AttributeValue)
-
+func convertKeyConditionsToExpression(
+	conditions map[string]KeyCondition, names map[string]string, values map[string]AttributeValue,
+) string {
 	var parts []string
-
-	idx := 0
 
 	for attrName := range conditions {
 		cond := conditions[attrName]
-		placeholder := fmt.Sprintf(":kcv%d", idx)
-		idx++
 
 		if format, ok := comparisonOperatorFormats[cond.ComparisonOperator]; ok {
 			if len(cond.AttributeValueList) < 1 {
 				continue
 			}
 
-			exprValues[placeholder] = cond.AttributeValueList[0]
-
-			parts = append(parts, fmt.Sprintf(format, attrName, placeholder))
+			parts = append(parts, fmt.Sprintf(format,
+				addPlaceholder(names, "#kc", attrName),
+				addPlaceholder(values, ":kcv", cond.AttributeValueList[0])))
 		} else if cond.ComparisonOperator == "BETWEEN" && len(cond.AttributeValueList) >= 2 {
-			placeholder2 := fmt.Sprintf(":kcv%d", idx)
-			idx++
-
-			exprValues[placeholder] = cond.AttributeValueList[0]
-			exprValues[placeholder2] = cond.AttributeValueList[1]
-
-			parts = append(parts, fmt.Sprintf("%s BETWEEN %s AND %s", attrName, placeholder, placeholder2))
+			parts = append(parts, fmt.Sprintf("%s BETWEEN %s AND %s",
+				addPlaceholder(names, "#kc", attrName),
+				addPlaceholder(values, ":kcv", cond.AttributeValueList[0]),
+				addPlaceholder(values, ":kcv", cond.AttributeValueList[1])))
 		}
 	}
 
-	return strings.Join(parts, " AND "), exprValues
+	return strings.Join(parts, " AND ")
 }
