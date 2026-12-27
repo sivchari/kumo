@@ -95,23 +95,20 @@ func listedEndpointServices(region, serviceRegion string) []*endpointService {
 // interfaceServiceNames returns the names of the services of interface endpoints
 // in the region that the catalog lists.
 func interfaceServiceNames(region string) []string {
-	var chinaPrefixed []string
-	if chinaRegion(region) {
-		chinaPrefixed = append(strings.Fields(chinaServices), chinaRegionServices[region]...)
-	}
-
+	china, unprefixed := chinaRegion(region), strings.Fields(chinaUnprefixedServices)
 	short := strings.Fields(interfaceServices)
 	names := make([]string, 0, len(short)+len(regionalServicePatterns)+len(globalServices))
 
 	for _, svc := range short {
 		name := awsServicePrefix + region + "." + svc
 
-		if slices.Contains(chinaPrefixed, svc) {
-			name = chinaNamePrefix + name
+		if china {
+			if svc == chinaMissingService {
+				continue
+			}
 
-			// The China regions end the name of Transcribe in ".cn" as well.
-			if svc == "transcribe" {
-				name += ".cn"
+			if !slices.Contains(unprefixed, svc) {
+				name = chinaNamePrefix + name
 			}
 		}
 

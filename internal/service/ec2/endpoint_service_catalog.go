@@ -69,10 +69,10 @@ social-messaging-fips sqs sqs-fips ssm ssm-contacts ssm-incidents ssm-incidents-
 ssm-sap-fips ssmmessages sso sso-oauth sso.portal sso.portal.app states storage-omics storagegateway
 streaming-rekognition streaming-rekognition-fips sts sts-fips swf swf-fips sync-states synthetics
 synthetics-fips tagging tags-omics tags-omics-fips tax textract textract-fips thinclient.api
-timestream-influxdb timestream-influxdb-fips tnb transcribe transcribe-fips transcribestreaming transfer
-transform transform-custom translate trustedadvisor verifiedpermissions verifiedpermissions-fips voiceid
-vpc-lattice wafv2 wafv2-fips wellarchitected wisdom workflows-omics workflows-omics-fips workmail
-workmailmessageflow workspaces workspaces-web workspaces-web-fips xray`
+timestream-influxdb timestream-influxdb-fips tnb transcribe transcribe-fips transcribestreaming
+transcribestreaming-fips transfer transform transform-custom translate trustedadvisor verifiedpermissions
+verifiedpermissions-fips voiceid vpc-lattice wafv2 wafv2-fips wellarchitected wisdom workflows-omics
+workflows-omics-fips workmail workmailmessageflow workspaces workspaces-web workspaces-web-fips xray`
 
 // regionalServicePatterns are the services of interface endpoints whose names
 // start otherwise, with "%s" for the region.
@@ -80,6 +80,8 @@ var regionalServicePatterns = []string{
 	"aws.api.%s.bcm-data-exports",
 	"aws.api.%s.kendra-ranking",
 	"aws.api.%s.qbusiness",
+	"aws.api.%s.s3files",
+	"aws.api.%s.s3files-fips",
 	"aws.sagemaker.%s.experiments",
 	"aws.sagemaker.%s.notebook",
 	"aws.sagemaker.%s.partner-app",
@@ -96,19 +98,40 @@ var globalServices = []string{
 	"com.amazonaws.savingsplans",
 }
 
-// The services the China regions name "cn.com.amazonaws.<region>.<service>",
-// as the AWS CDK lists them in
-// https://github.com/aws/aws-cdk/blob/main/packages/aws-cdk-lib/aws-ec2/lib/vpc-endpoint.ts
-const chinaServices = `
-application-autoscaling appmesh-envoy-management athena autoscaling awsconnector backup batch cassandra
-cloudcontrolapi cloudformation codedeploy-commands-secure databrew dms ebs ec2 ecr.api ecr.dkr eks elasticache
-elasticbeanstalk elasticfilesystem elasticfilesystem-fips emr-containers execute-api fsx imagebuilder iot.data
-kinesis-streams lambda license-manager monitoring rds redshift redshift-data s3 sagemaker.api
-sagemaker.featurestore-runtime sagemaker.runtime securityhub servicecatalog sms sqs states sts sync-states
-synthetics transcribe transcribestreaming transfer xray`
+// The China regions differ as the China edition of the table lists them in
+// https://docs.amazonaws.cn/en_us/vpc/latest/privatelink/aws-services-privatelink-support.html:
+// their names are "cn.com.amazonaws.<region>.<service>", but for
+// chinaUnprefixedServices, and chinaMissingService is not offered.
+const chinaUnprefixedServices = `
+access-analyzer acm acm-pca apigateway appconfig appconfig-fips appconfigdata appconfigdata-fips
+applicationinsights appsync-api chime-sdk-voice cloudtrail codebuild codecommit compute-optimizer config-fips
+data-servicediscovery datasync directconnect dlm ds dynamodb dynamodb-streams ec2messages ecs ecs-agent
+ecs-telemetry eks-mcp eks-proxy elasticbeanstalk-health elasticloadbalancing elasticmapreduce events fms
+gamelift git-codecommit glue guardduty identity-chime identity-chime-fips identitystore inspector-scan
+inspector2 kafka kinesis-firehose kinesisanalytics kms lakeformation launchwizard
+license-manager-linux-subscriptions logs media-pipelines-chime media-pipelines-chime-fips meetings-chime
+messaging-chime messaging-chime-fips mq network-firewall oam oidc-eks personalize personalize-events
+personalize-runtime pi pipes pipes-data ram rbin redshift-serverless resource-groups rolesanywhere scheduler
+schemas secretsmanager securityagent serverlessrepo servicediscovery servicequotas sns ssm ssmmessages
+storagegateway sts-fips swf tagging timestream-influxdb transform transform-custom verifiedpermissions wafv2
+wafv2-fips`
 
-// chinaRegionServices are the services one China region adds to chinaServices.
-var chinaRegionServices = map[string][]string{
-	"cn-north-1":     {"iotsitewise.api", "iotsitewise.data"},
-	"cn-northwest-1": {"account", "polly", "workspaces"},
+const chinaMissingService = "repostspace"
+
+// privateDNSHosts are the services whose private DNS names are not their
+// service names in reverse, with the host names less the region and suffix.
+// The first is the one a service reports as its private DNS name. Sources:
+//   - https://docs.aws.amazon.com/AmazonECR/latest/userguide/Registries.html
+//   - https://docs.aws.amazon.com/apigateway/latest/developerguide/apigateway-private-api-test-invoke-url.html
+//   - https://docs.aws.amazon.com/AmazonS3/latest/userguide/privatelink-interface-endpoints.html
+//   - https://docs.aws.amazon.com/general/latest/gr/ak.html
+//   - https://docs.aws.amazon.com/general/latest/gr/fh.html
+var privateDNSHosts = map[string][]string{
+	"ecr.dkr":              {"*.dkr.ecr"},
+	"execute-api":          {"*.execute-api"},
+	"kinesis-firehose":     {"firehose"},
+	"kinesis-streams":      {"kinesis"},
+	"kinesis-streams-fips": {"kinesis-fips"},
+	"s3":                   {"s3", "s3-control", "s3-accesspoint"},
+	"s3-fips":              {"s3-fips", "s3-control-fips", "s3-accesspoint-fips"},
 }

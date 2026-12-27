@@ -122,7 +122,11 @@ func convertToXMLServiceDetail(svc *endpointService) XMLServiceDetail {
 		shortServiceName(endpoint) + "." + svc.region + ".vpce." + dnsSuffix(svc.region),
 	}
 	out.PrivateDNSName = serviceDNSName(endpoint)
-	out.PrivateDNSNames = []XMLPrivateDNSDetails{{PrivateDNSName: out.PrivateDNSName}}
+
+	for _, name := range privateDNSNames(endpoint) {
+		out.PrivateDNSNames = append(out.PrivateDNSNames, XMLPrivateDNSDetails{PrivateDNSName: name})
+	}
+
 	out.PrivateDNSNameVerificationState = "verified"
 
 	return out
@@ -356,8 +360,8 @@ func (s *Service) convertToXMLVpcEndpoint(e *VpcEndpoint) XMLVpcEndpoint {
 }
 
 // endpointDNSEntries returns the names that reach the interfaces of an
-// interface endpoint: its own name, and the public name of the service when
-// private DNS is on.
+// interface endpoint: its own name, and the private DNS names of the service
+// when private DNS is on.
 func endpointDNSEntries(e *VpcEndpoint) []XMLVpcEndpointDNSEntry {
 	if e.VpcEndpointType != vpcEndpointTypeInterface || len(e.SubnetIDs) == 0 {
 		return nil
@@ -370,14 +374,16 @@ func endpointDNSEntries(e *VpcEndpoint) []XMLVpcEndpointDNSEntry {
 		HostedZoneID: derivedID("Z", region),
 	}
 
+	entries := []XMLVpcEndpointDNSEntry{own}
 	if !e.PrivateDNS {
-		return []XMLVpcEndpointDNSEntry{own}
+		return entries
 	}
 
-	return []XMLVpcEndpointDNSEntry{own, {
-		DNSName:      serviceDNSName(e),
-		HostedZoneID: derivedID("Z", e.VpcEndpointID),
-	}}
+	for _, name := range privateDNSNames(e) {
+		entries = append(entries, XMLVpcEndpointDNSEntry{DNSName: name, HostedZoneID: derivedID("Z", e.VpcEndpointID)})
+	}
+
+	return entries
 }
 
 // shortServiceName returns the service name without the parts that every AWS
@@ -388,11 +394,32 @@ func shortServiceName(e *VpcEndpoint) string {
 	return strings.TrimPrefix(strings.TrimPrefix(name, awsServicePrefix), e.ServiceRegion+".")
 }
 
-// serviceDNSName returns the public name of the service, which private DNS
-// resolves to the endpoint. The labels of a service name are the reverse of
-// those of its host name: ecr.api answers at api.ecr, and
-// aws.api.us-east-1.qbusiness at qbusiness.us-east-1.api.aws.
+// serviceDNSName returns the public name of the service, the first of its
+// private DNS names.
 func serviceDNSName(e *VpcEndpoint) string {
+	return privateDNSNames(e)[0]
+}
+
+// privateDNSNames returns the public names of the service, which private DNS
+// resolves to the endpoint.
+func privateDNSNames(e *VpcEndpoint) []string {
+	hosts, ok := privateDNSHosts[shortServiceName(e)]
+	if !ok {
+		return []string{reversedDNSName(e)}
+	}
+
+	names := make([]string, 0, len(hosts))
+	for _, host := range hosts {
+		names = append(names, host+"."+e.ServiceRegion+"."+dnsSuffix(e.ServiceRegion))
+	}
+
+	return names
+}
+
+// reversedDNSName returns the host name that the labels of the service name
+// spell in reverse: ecr.api answers at api.ecr, and aws.api.us-east-1.qbusiness
+// at qbusiness.us-east-1.api.aws.
+func reversedDNSName(e *VpcEndpoint) string {
 	name := e.ServiceName
 
 	whole := strings.HasPrefix(name, awsNamePrefix)

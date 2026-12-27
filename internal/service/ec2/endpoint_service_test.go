@@ -95,11 +95,52 @@ func TestServiceDNSName(t *testing.T) {
 		"aws.sagemaker.us-east-1.notebook":            "notebook.us-east-1.sagemaker.aws",
 		"com.amazonaws.s3-global.accesspoint":         "accesspoint.s3-global.amazonaws.com",
 		"cn.com.amazonaws.cn-north-1.transcribe.cn":   "cn.transcribe.cn-north-1.amazonaws.com.cn",
-		"cn.com.amazonaws.cn-north-1.kinesis-streams": "kinesis-streams.cn-north-1.amazonaws.com.cn",
+		"cn.com.amazonaws.cn-north-1.kinesis-streams": "kinesis.cn-north-1.amazonaws.com.cn",
 	} {
 		region := serviceNameRegion(name, defaultRegion)
 		if got := serviceDNSName(&VpcEndpoint{ServiceName: name, ServiceRegion: region}); got != want {
 			t.Errorf("DNS name of %s = %s, want %s", name, got, want)
+		}
+	}
+}
+
+// Some services have private DNS names that their service names do not spell.
+func TestPrivateDNSNames_Irregular(t *testing.T) {
+	t.Parallel()
+
+	for service, want := range map[string][]string{
+		"ecr.dkr":          {"*.dkr.ecr.us-east-1.amazonaws.com"},
+		"execute-api":      {"*.execute-api.us-east-1.amazonaws.com"},
+		"kinesis-firehose": {"firehose.us-east-1.amazonaws.com"},
+		"s3": {
+			"s3.us-east-1.amazonaws.com",
+			"s3-control.us-east-1.amazonaws.com",
+			"s3-accesspoint.us-east-1.amazonaws.com",
+		},
+	} {
+		got := privateDNSNames(&VpcEndpoint{ServiceName: awsServicePrefix + "us-east-1." + service, ServiceRegion: defaultRegion})
+		if !slices.Equal(got, want) {
+			t.Errorf("DNS names of %s = %v, want %v", service, got, want)
+		}
+	}
+}
+
+// The China regions name most services "cn.com.amazonaws", and lack some.
+func TestInterfaceServiceNames_China(t *testing.T) {
+	t.Parallel()
+
+	names := interfaceServiceNames("cn-north-1")
+
+	for name, want := range map[string]bool{
+		"cn.com.amazonaws.cn-north-1.transcribe":               true,
+		"cn.com.amazonaws.cn-north-1.transcribestreaming-fips": true,
+		"com.amazonaws.cn-north-1.ssm":                         true,
+		"cn.com.amazonaws.cn-north-1.ssm":                      false,
+		"com.amazonaws.cn-north-1.repostspace":                 false,
+		"cn.com.amazonaws.cn-north-1.repostspace":              false,
+	} {
+		if got := slices.Contains(names, name); got != want {
+			t.Errorf("%s listed = %t, want %t", name, got, want)
 		}
 	}
 }
