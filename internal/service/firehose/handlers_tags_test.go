@@ -170,6 +170,7 @@ type pagingCase struct {
 	body        string
 	wantKeys    []string
 	wantHasMore bool
+	wantRefused bool
 }
 
 // listTagsPagingCases enumerates the paging table for a stream tagged with the
@@ -209,12 +210,12 @@ func listTagsPagingCases(streamName string) []pagingCase {
 			wantKeys: []string{tagKeyTeam},
 		},
 		{
-			name:     "limit above the maximum is clamped, not an error",
-			body:     req(`,"Limit":9999`),
-			wantKeys: allKeys,
+			name:        "limit above the maximum is refused",
+			body:        req(`,"Limit":9999`),
+			wantRefused: true,
 		},
 		{
-			name:     "unknown exclusive start key restarts from the first tag",
+			name:     "unknown exclusive start key is followed by the keys after it",
 			body:     req(`,"ExclusiveStartTagKey":"absent"`),
 			wantKeys: allKeys,
 		},
@@ -238,6 +239,15 @@ func TestFirehose_ListTagsPagination(t *testing.T) {
 			t.Parallel()
 
 			w := dispatchTag(t, svc, "ListTagsForDeliveryStream", tc.body)
+
+			if tc.wantRefused {
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("got %d, want 400 (body=%s)", w.Code, w.Body.String())
+				}
+
+				return
+			}
+
 			if w.Code != http.StatusOK {
 				t.Fatalf("got %d, want 200 (body=%s)", w.Code, w.Body.String())
 			}

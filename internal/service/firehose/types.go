@@ -230,7 +230,7 @@ type DeliveryStreamDescription struct {
 type ListDeliveryStreamsInput struct {
 	DeliveryStreamType               string `json:"DeliveryStreamType,omitempty"`
 	ExclusiveStartDeliveryStreamName string `json:"ExclusiveStartDeliveryStreamName,omitempty"`
-	Limit                            int32  `json:"Limit,omitempty"`
+	Limit                            *int32 `json:"Limit,omitempty"`
 }
 
 // ListDeliveryStreamsOutput is the output for ListDeliveryStreams.
@@ -311,7 +311,7 @@ type UpdateDestinationOutput struct{}
 type ListTagsForDeliveryStreamInput struct {
 	DeliveryStreamName   string `json:"DeliveryStreamName"`
 	ExclusiveStartTagKey string `json:"ExclusiveStartTagKey,omitempty"`
-	Limit                int32  `json:"Limit,omitempty"`
+	Limit                *int32 `json:"Limit,omitempty"`
 }
 
 // ListTagsForDeliveryStreamOutput is the output for ListTagsForDeliveryStream.

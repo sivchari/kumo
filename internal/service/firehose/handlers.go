@@ -141,6 +141,31 @@ func (s *Service) DescribeDeliveryStream(w http.ResponseWriter, r *http.Request)
 // maxListDeliveryStreams is the largest Limit ListDeliveryStreams accepts.
 const maxListDeliveryStreams = 10000
 
+// limitOf returns the Limit of a list request, or 0, which selects the default, when it is unset.
+// It refuses a value outside 1..maxLimit.
+func limitOf(limit *int32, maxLimit int32) (int32, error) {
+	if limit == nil {
+		return 0, nil
+	}
+
+	var bound string
+
+	switch {
+	case *limit < 1:
+		bound = "greater than or equal to 1"
+	case *limit > maxLimit:
+		bound = "less than or equal to " + strconv.Itoa(int(maxLimit))
+	default:
+		return *limit, nil
+	}
+
+	return 0, &Error{
+		Code: "ValidationException",
+		Message: fmt.Sprintf("1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
+			"Member must have value %s", *limit, bound),
+	}
+}
+
 // ListDeliveryStreams handles the ListDeliveryStreams API.
 func (s *Service) ListDeliveryStreams(w http.ResponseWriter, r *http.Request) {
 	var req ListDeliveryStreamsInput
@@ -150,21 +175,14 @@ func (s *Service) ListDeliveryStreams(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// An unset Limit decodes to 0, which selects the default.
-	if req.Limit < 0 || req.Limit > maxListDeliveryStreams {
-		bound := "greater than or equal to 1"
-		if req.Limit > 0 {
-			bound = "less than or equal to " + strconv.Itoa(maxListDeliveryStreams)
-		}
-
-		writeError(w, "ValidationException", fmt.Sprintf(
-			"1 validation error detected: Value '%d' at 'limit' failed to satisfy constraint: "+
-				"Member must have value %s", req.Limit, bound), http.StatusBadRequest)
+	limit, err := limitOf(req.Limit, maxListDeliveryStreams)
+	if err != nil {
+		handleError(w, err)
 
 		return
 	}
 
-	names, hasMore, err := s.storage.ListDeliveryStreams(r.Context(), req.DeliveryStreamType, req.ExclusiveStartDeliveryStreamName, req.Limit)
+	names, hasMore, err := s.storage.ListDeliveryStreams(r.Context(), req.DeliveryStreamType, req.ExclusiveStartDeliveryStreamName, limit)
 	if err != nil {
 		handleError(w, err)
 
@@ -295,7 +313,14 @@ func (s *Service) ListTagsForDeliveryStream(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	tags, hasMore, err := s.storage.ListTagsForDeliveryStream(r.Context(), req.DeliveryStreamName, req.ExclusiveStartTagKey, req.Limit)
+	limit, err := limitOf(req.Limit, maxDeliveryStreamTags)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	tags, hasMore, err := s.storage.ListTagsForDeliveryStream(r.Context(), req.DeliveryStreamName, req.ExclusiveStartTagKey, limit)
 	if err != nil {
 		handleError(w, err)
 
