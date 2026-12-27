@@ -1,8 +1,11 @@
 package firehose
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -60,27 +63,36 @@ func TestListTagsForDeliveryStream_AfterMissingKey(t *testing.T) {
 	}
 }
 
-func TestListDeliveryStreams_LimitRange(t *testing.T) {
+func TestList_LimitRange(t *testing.T) {
 	t.Parallel()
 
 	svc := newTagTestService(t)
+	createStreamWithTags(t, svc, "limited", "")
 
-	tests := []struct {
-		body   string
-		status int
+	lists := []struct {
+		handler http.HandlerFunc
+		fields  string
+		max     int
 	}{
-		{`{"Limit":10000}`, http.StatusOK},
-		{`{"Limit":10001}`, http.StatusBadRequest},
-		{`{"Limit":-1}`, http.StatusBadRequest},
+		{svc.ListDeliveryStreams, ``, 10000},
+		{svc.ListTagsForDeliveryStream, `"DeliveryStreamName":"limited",`, 50},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.body, func(t *testing.T) {
-			t.Parallel()
+	for _, list := range lists {
+		for limit, status := range map[int]int{
+			-1:           http.StatusBadRequest,
+			0:            http.StatusBadRequest,
+			1:            http.StatusOK,
+			list.max:     http.StatusOK,
+			list.max + 1: http.StatusBadRequest,
+		} {
+			body := fmt.Sprintf(`{%s"Limit":%d}`, list.fields, limit)
+			w := httptest.NewRecorder()
+			list.handler(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body)))
 
-			if w := dispatchTag(t, svc, "ListDeliveryStreams", tt.body); w.Code != tt.status {
-				t.Fatalf("got %d, want %d (body=%s)", w.Code, tt.status, w.Body.String())
+			if w.Code != status {
+				t.Errorf("%s: got %d, want %d (body=%s)", body, w.Code, status, w.Body.String())
 			}
-		})
+		}
 	}
 }
