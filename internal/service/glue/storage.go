@@ -135,6 +135,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 		return plain, tableKey(table.CatalogID, table.DatabaseName, table.Name)
 	})
+	s.dropOrphanedTables()
 
 	if s.Jobs == nil {
 		s.Jobs = make(map[string]*Job)
@@ -149,6 +150,23 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// dropOrphanedTables removes the tables of databases that do not exist, while the
+// caller holds the lock. DeleteDatabase used to leave them behind, where a new
+// database of the same name would pick them up.
+func (s *MemoryStorage) dropOrphanedTables() {
+	databases := make(map[string]bool, len(s.Databases))
+
+	for _, db := range s.Databases {
+		if db != nil {
+			databases[databaseKey(db.CatalogID, db.Name)] = true
+		}
+	}
+
+	maps.DeleteFunc(s.Tables, func(_ string, table *Table) bool {
+		return table == nil || !databases[databaseKey(table.CatalogID, table.DatabaseName)]
+	})
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
