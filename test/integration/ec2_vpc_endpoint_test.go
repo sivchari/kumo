@@ -425,6 +425,35 @@ func TestEC2_VpcEndpoint_Regions(t *testing.T) {
 	}
 }
 
+// The China regions name some interface services "cn.com.amazonaws".
+func TestEC2_VpcEndpoint_China(t *testing.T) {
+	ctx := t.Context()
+	vpcID := createEndpointTestVpc(t, newEC2Client(t), "10.189.0.0/16")
+	beijing := ec2.NewFromConfig(awsConfig(t), func(o *ec2.Options) {
+		o.BaseEndpoint = aws.String(testEndpoint())
+		o.Region = "cn-north-1"
+	})
+
+	endpoint := createTestVpcEndpoint(t, beijing, &ec2.CreateVpcEndpointInput{
+		VpcId:           aws.String(vpcID),
+		ServiceName:     aws.String("cn.com.amazonaws.cn-north-1.ecr.dkr"),
+		VpcEndpointType: types.VpcEndpointTypeInterface,
+	})
+
+	got := describeVpcEndpoint(t, beijing, aws.ToString(endpoint.VpcEndpoint.VpcEndpointId))
+	if name := aws.ToString(got.ServiceName); name != "cn.com.amazonaws.cn-north-1.ecr.dkr" {
+		t.Errorf("service name = %s", name)
+	}
+
+	// Only the China regions have such names.
+	_, err := newEC2Client(t).CreateVpcEndpoint(ctx, &ec2.CreateVpcEndpointInput{
+		VpcId:           aws.String(vpcID),
+		ServiceName:     aws.String("cn.com.amazonaws.us-east-1.ecr.dkr"),
+		VpcEndpointType: types.VpcEndpointTypeInterface,
+	})
+	golden.New(t).Assert(t.Name()+"_outside_china", asEC2APIError(t, err))
+}
+
 // sortedPrefixListNames returns the names of the eu-west-1 lists in order. The
 // endpoints of other tests add lists of their own regions.
 func sortedPrefixListNames(lists []types.PrefixList) []string {

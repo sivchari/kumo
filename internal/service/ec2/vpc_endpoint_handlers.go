@@ -288,12 +288,10 @@ func endpointDNSEntries(e *VpcEndpoint) []XMLVpcEndpointDNSEntry {
 		return nil
 	}
 
-	// The service name without the parts that every AWS host name has.
 	region := e.ServiceRegion
-	shortName := strings.TrimPrefix(strings.TrimPrefix(e.ServiceName, awsServicePrefix), region+".")
-
 	own := XMLVpcEndpointDNSEntry{
-		DNSName:      derivedID(e.VpcEndpointID+"-", e.ServiceName) + "." + shortName + "." + region + ".vpce.amazonaws.com",
+		DNSName: derivedID(e.VpcEndpointID+"-", e.ServiceName) + "." + shortServiceName(e) + "." + region +
+			".vpce." + dnsSuffix(region),
 		HostedZoneID: derivedID("Z", region),
 	}
 
@@ -301,13 +299,34 @@ func endpointDNSEntries(e *VpcEndpoint) []XMLVpcEndpointDNSEntry {
 		return []XMLVpcEndpointDNSEntry{own}
 	}
 
-	// The labels of a service name are the reverse of those of its host name:
-	// ecr.api answers at api.ecr.
-	labels := strings.Split(shortName, ".")
-	slices.Reverse(labels)
-
 	return []XMLVpcEndpointDNSEntry{own, {
-		DNSName:      strings.Join(labels, ".") + "." + region + ".amazonaws.com",
+		DNSName:      serviceDNSName(e),
 		HostedZoneID: derivedID("Z", e.VpcEndpointID),
 	}}
+}
+
+// shortServiceName returns the service name without the parts that every AWS
+// host name has.
+func shortServiceName(e *VpcEndpoint) string {
+	name := strings.TrimPrefix(e.ServiceName, chinaNamePrefix)
+
+	return strings.TrimPrefix(strings.TrimPrefix(name, awsServicePrefix), e.ServiceRegion+".")
+}
+
+// serviceDNSName returns the public name of the service, which private DNS
+// resolves to the endpoint. The labels of a service name are the reverse of
+// those of its host name: ecr.api answers at api.ecr.
+func serviceDNSName(e *VpcEndpoint) string {
+	labels := strings.Split(shortServiceName(e), ".")
+	slices.Reverse(labels)
+
+	return strings.Join(labels, ".") + "." + e.ServiceRegion + "." + dnsSuffix(e.ServiceRegion)
+}
+
+func dnsSuffix(region string) string {
+	if chinaRegion(region) {
+		return "amazonaws.com.cn"
+	}
+
+	return "amazonaws.com"
 }

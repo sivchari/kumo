@@ -29,6 +29,10 @@ const (
 	// awsServicePrefix starts the names of the endpoint services of AWS.
 	awsServicePrefix = "com.amazonaws."
 
+	// chinaNamePrefix comes before awsServicePrefix in the names of some
+	// services of the China regions.
+	chinaNamePrefix = "cn."
+
 	// defaultEndpointPolicy allows full access, which AWS attaches to an
 	// endpoint created without a policy.
 	defaultEndpointPolicy = `{"Version":"2008-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*"}]}`
@@ -268,7 +272,7 @@ func checkEndpointService(endpointType, name, region, serviceRegion string) erro
 			return invalidServiceName(name)
 		}
 	case vpcEndpointTypeInterface:
-		if !strings.HasPrefix(name, awsServicePrefix) && !strings.HasPrefix(name, "aws.") {
+		if !namesInterfaceService(name, serviceRegion) {
 			return invalidServiceName(name)
 		}
 	default:
@@ -279,6 +283,20 @@ func checkEndpointService(endpointType, name, region, serviceRegion string) erro
 	}
 
 	return nil
+}
+
+// namesInterfaceService reports whether the name can be that of a service of
+// AWS in the region. The China regions start some names with "cn.".
+func namesInterfaceService(name, region string) bool {
+	if chinaRegion(region) {
+		name = strings.TrimPrefix(name, chinaNamePrefix)
+	}
+
+	return strings.HasPrefix(name, awsServicePrefix) || strings.HasPrefix(name, "aws.")
+}
+
+func chinaRegion(region string) bool {
+	return strings.HasPrefix(region, "cn-")
 }
 
 func invalidServiceName(name string) error {

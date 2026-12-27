@@ -2,6 +2,7 @@ package ec2
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -108,6 +109,39 @@ func TestDeleteVpcEndpoints_AfterRestart(t *testing.T) {
 	routes := reloaded.RouteTables[f.routeTableID].Routes
 	if slices.ContainsFunc(routes, func(r Route) bool { return r.GatewayID == f.gateway.VpcEndpointID }) {
 		t.Errorf("routes = %+v, want none to the endpoint", routes)
+	}
+}
+
+// The China regions name some interface services "cn.com.amazonaws" and end
+// their host names in amazonaws.com.cn.
+func TestEndpointDNSEntries_China(t *testing.T) {
+	t.Parallel()
+
+	for name, want := range map[string]string{
+		"cn.com.amazonaws.cn-north-1.ecr.api": "api.ecr.cn-north-1.amazonaws.com.cn",
+		"com.amazonaws.cn-north-1.ssm":        "ssm.cn-north-1.amazonaws.com.cn",
+	} {
+		if err := checkEndpointService(vpcEndpointTypeInterface, name, "cn-north-1", "cn-north-1"); err != nil {
+			t.Errorf("service %s: %v", name, err)
+
+			continue
+		}
+
+		entries := endpointDNSEntries(&VpcEndpoint{
+			VpcEndpointType: vpcEndpointTypeInterface,
+			ServiceName:     name,
+			ServiceRegion:   "cn-north-1",
+			SubnetIDs:       []string{"subnet-0a"},
+			PrivateDNS:      true,
+		})
+
+		if got := entries[1].DNSName; got != want {
+			t.Errorf("private DNS name of %s = %s, want %s", name, got, want)
+		}
+
+		if got := entries[0].DNSName; !strings.HasSuffix(got, ".cn-north-1.vpce.amazonaws.com.cn") {
+			t.Errorf("own DNS name of %s = %s", name, got)
+		}
 	}
 }
 
