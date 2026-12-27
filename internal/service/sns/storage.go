@@ -273,6 +273,12 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 
 	arn := m.buildTopicARN(name)
 
+	// Checked before anything is stored: a refused request leaves no topic.
+	tags, err := mergeTags(nil, tags)
+	if err != nil {
+		return nil, err
+	}
+
 	if topic, exists := m.Topics[arn]; exists {
 		return topic, nil
 	}
@@ -401,24 +407,12 @@ func (m *MemoryStorage) TagResource(_ context.Context, resourceArn string, tags 
 
 	existing := m.Tags[resourceArn]
 
-	for _, tag := range tags {
-		replaced := false
-
-		for i, e := range existing {
-			if e.Key == tag.Key {
-				existing[i] = tag
-				replaced = true
-
-				break
-			}
-		}
-
-		if !replaced {
-			existing = append(existing, tag)
-		}
+	merged, err := mergeTags(existing, tags)
+	if err != nil {
+		return err
 	}
 
-	m.Tags[resourceArn] = existing
+	m.Tags[resourceArn] = merged
 
 	m.saveLocked()
 
