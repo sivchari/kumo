@@ -161,7 +161,12 @@ func (s *Service) ListImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	imageIDs, nextToken, err := s.storage.ListImages(r.Context(), req.RepositoryName, maxResults, req.NextToken)
+	var filters []ListImagesFilter
+	if req.Filter != nil {
+		filters = append(filters, *req.Filter)
+	}
+
+	imageIDs, nextToken, err := s.storage.ListImages(r.Context(), req.RepositoryName, maxResults, req.NextToken, filters...)
 	if err != nil {
 		handleError(w, err)
 
