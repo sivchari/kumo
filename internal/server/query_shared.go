@@ -113,9 +113,10 @@ func (d *QueryProtocolDispatcher) sharingHandlers(signingName, action string) ([
 }
 
 // resolveNamedResource returns the handler of another service signing with rds
-// than the one r names, when that one, and not the named one, holds the resource
-// r gives the ARN of. AWS serves them as one API, so a client of one reaches the
-// tags of the resources of all.
+// than the one r names, when r gives the ARN of a resource that only the other
+// one holds, or that only the other one holds as the ARN spells it, though the
+// named one may hold it in another case. AWS serves them as one API, so a client
+// of one reaches the tags of the resources of all.
 func (d *QueryProtocolDispatcher) resolveNamedResource(r *http.Request, svcID, action string) (queryHandlerEntry, bool) {
 	signers := signingIdentifiers[queryRDS]
 	if r.Form.Get(resourceNameParam) == "" || !slices.Contains(signers, svcID) {

@@ -80,10 +80,10 @@ func MatchesIdentifier(want, identifier string) bool {
 
 // RenamedIdentifier returns the key that a rename to the identifier id gives
 // what resources holds under current, and whether something else has it. An
-// empty id renames nothing, and one that differs from current in case only
-// changes the spelling an earlier version saved.
+// empty id or current itself renames nothing, and one that differs from current
+// in case only changes the spelling an earlier version saved.
 func RenamedIdentifier[V any](resources map[string]V, current, id string) (string, bool) {
-	if id == "" {
+	if id == "" || id == current {
 		return current, false
 	}
 

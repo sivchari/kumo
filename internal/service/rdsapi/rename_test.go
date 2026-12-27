@@ -18,6 +18,7 @@ func TestRenamedIdentifier(t *testing.T) {
 		taken                   bool
 	}{
 		{name: "no new identifier", current: saved, want: saved},
+		{name: "exactly the current spelling", current: saved, id: saved, want: saved},
 		{name: "a free one", current: saved, id: "New", want: "new"},
 		{name: "one in use", current: saved, id: "BUSY", want: "busy", taken: true},
 		{name: "in case only", current: saved, id: lower, want: lower},
