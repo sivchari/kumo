@@ -122,6 +122,22 @@ type CreateRepositoryRequest struct {
 	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:"imageTagMutabilityExclusionFilters,omitempty"`
 }
 
+// PutImageTagMutabilityRequest is the request for PutImageTagMutability.
+type PutImageTagMutabilityRequest struct {
+	RegistryID                         string                              `json:"registryId,omitempty"`
+	RepositoryName                     string                              `json:"repositoryName"`
+	ImageTagMutability                 string                              `json:"imageTagMutability"`
+	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:"imageTagMutabilityExclusionFilters,omitempty"`
+}
+
+// PutImageTagMutabilityResponse is the response for PutImageTagMutability.
+type PutImageTagMutabilityResponse struct {
+	RegistryID                         string                              `json:"registryId,omitempty"`
+	RepositoryName                     string                              `json:"repositoryName,omitempty"`
+	ImageTagMutability                 string                              `json:"imageTagMutability,omitempty"`
+	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:"imageTagMutabilityExclusionFilters,omitempty"`
+}
+
 // Tag represents a tag.
 type Tag struct {
 	Key   string `json:"Key"`

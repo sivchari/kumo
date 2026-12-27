@@ -36,6 +36,7 @@ const (
 type Storage interface {
 	CreateRepository(ctx context.Context, req *CreateRepositoryRequest) (*Repository, error)
 	DeleteRepository(ctx context.Context, repositoryName string, force bool) (*Repository, error)
+	PutImageTagMutability(ctx context.Context, repositoryName, mutability string, filters []ImageTagMutabilityExclusionFilter) (*Repository, error)
 	DescribeRepositories(ctx context.Context, names []string, maxResults int32, nextToken string) ([]*Repository, string, error)
 	ListImages(ctx context.Context, repositoryName string, maxResults int32, nextToken string, filters ...ListImagesFilter) ([]*ImageIdentifier, string, error)
 	PutImage(ctx context.Context, repositoryName, imageManifest, imageTag string) (*Image, error)
@@ -227,6 +228,33 @@ func (s *MemoryStorage) DeleteRepository(_ context.Context, repositoryName strin
 	}
 
 	delete(s.Repositories, repositoryName)
+
+	s.saveLocked()
+
+	return rd.Repository, nil
+}
+
+// PutImageTagMutability replaces the tag mutability setting of a repository
+// and its exclusion filters.
+func (s *MemoryStorage) PutImageTagMutability(_ context.Context, repositoryName, mutability string, filters []ImageTagMutabilityExclusionFilter) (*Repository, error) {
+	if err := checkTagMutability(mutability, filters); err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rd, exists := s.Repositories[repositoryName]
+	if !exists {
+		return nil, &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
+	}
+
+	// Readers hold the repository outside the lock, so it is replaced rather
+	// than changed.
+	updated := *rd.Repository
+	updated.ImageTagMutability = mutability
+	updated.ImageTagMutabilityExclusionFilters = filters
+	rd.Repository = &updated
 
 	s.saveLocked()
 

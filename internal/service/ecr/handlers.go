@@ -22,6 +22,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"CreateRepository":      s.CreateRepository,
 		"DeleteRepository":      s.DeleteRepository,
 		"DescribeRepositories":  s.DescribeRepositories,
+		"PutImageTagMutability": s.PutImageTagMutability,
 		"ListImages":            s.ListImages,
 		"PutImage":              s.PutImage,
 		"BatchGetImage":         s.BatchGetImage,
@@ -104,6 +105,31 @@ func (s *Service) DeleteRepository(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, resp)
+}
+
+// PutImageTagMutability handles the PutImageTagMutability API.
+func (s *Service) PutImageTagMutability(w http.ResponseWriter, r *http.Request) {
+	var req PutImageTagMutabilityRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+
+		return
+	}
+
+	repo, err := s.storage.PutImageTagMutability(r.Context(), req.RepositoryName,
+		req.ImageTagMutability, req.ImageTagMutabilityExclusionFilters)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeResponse(w, &PutImageTagMutabilityResponse{
+		RegistryID:                         repo.RegistryID,
+		RepositoryName:                     repo.RepositoryName,
+		ImageTagMutability:                 repo.ImageTagMutability,
+		ImageTagMutabilityExclusionFilters: repo.ImageTagMutabilityExclusionFilters,
+	})
 }
 
 // DescribeRepositories handles the DescribeRepositories API.
