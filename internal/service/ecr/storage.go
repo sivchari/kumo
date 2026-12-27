@@ -31,9 +31,6 @@ const (
 	msgRepositoryNotExist = "Repository does not exist"
 )
 
-// The imageTagMutability that keeps a tag on the image it was first put on.
-const tagImmutable = "IMMUTABLE"
-
 // Storage defines the ECR storage interface.
 type Storage interface {
 	CreateRepository(ctx context.Context, req *CreateRepositoryRequest) (*Repository, error)
@@ -200,6 +197,8 @@ func (s *MemoryStorage) CreateRepository(_ context.Context, req *CreateRepositor
 		ImageTagMutability:         tagMutability,
 		ImageScanningConfiguration: req.ImageScanningConfiguration,
 		EncryptionConfiguration:    req.EncryptionConfiguration,
+
+		ImageTagMutabilityExclusionFilters: req.ImageTagMutabilityExclusionFilters,
 	}
 
 	s.Repositories[req.RepositoryName] = &repositoryData{
@@ -334,7 +333,7 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 			Code:    errImageAlreadyExists,
 			Message: fmt.Sprintf("Image with digest '%s' and tag '%s' already exists in the repository", digest, imageTag),
 		}
-	case tagged != nil && rd.Repository.ImageTagMutability == tagImmutable:
+	case tagged != nil && rd.Repository.tagIsImmutable(imageTag):
 		return nil, &ServiceError{
 			Code:    errImageTagAlreadyExists,
 			Message: fmt.Sprintf("The image tag '%s' already exists and cannot be overwritten because the tag is immutable", imageTag),

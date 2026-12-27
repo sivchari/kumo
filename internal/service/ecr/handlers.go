@@ -290,6 +290,8 @@ func toRepositoryOutput(repo *Repository) *RepositoryOutput {
 		ImageTagMutability:         repo.ImageTagMutability,
 		ImageScanningConfiguration: repo.ImageScanningConfiguration,
 		EncryptionConfiguration:    repo.EncryptionConfiguration,
+
+		ImageTagMutabilityExclusionFilters: repo.ImageTagMutabilityExclusionFilters,
 	}
 }
 
