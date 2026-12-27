@@ -770,8 +770,25 @@ type Tag struct {
 
 // UpdateTableRequest is the request for UpdateTable.
 type UpdateTableRequest struct {
-	TableName  string `json:"TableName"`
-	TableClass string `json:"TableClass,omitempty"`
+	TableName                   string                       `json:"TableName"`
+	TableClass                  string                       `json:"TableClass,omitempty"`
+	AttributeDefinitions        []AttributeDefinition        `json:"AttributeDefinitions,omitempty"`
+	GlobalSecondaryIndexUpdates []GlobalSecondaryIndexUpdate `json:"GlobalSecondaryIndexUpdates,omitempty"`
+}
+
+// GlobalSecondaryIndexUpdate is one change UpdateTable makes to the global
+// secondary indexes: exactly one of its members is set.
+type GlobalSecondaryIndexUpdate struct {
+	Create *GlobalSecondaryIndex       `json:"Create,omitempty"`
+	Update *GlobalSecondaryIndexChange `json:"Update,omitempty"`
+	Delete *GlobalSecondaryIndexChange `json:"Delete,omitempty"`
+}
+
+// GlobalSecondaryIndexChange names the index to update or delete. Delete takes
+// the name alone.
+type GlobalSecondaryIndexChange struct {
+	IndexName             string                 `json:"IndexName"`
+	ProvisionedThroughput *ProvisionedThroughput `json:"ProvisionedThroughput,omitempty"`
 }
 
 // UpdateTableResponse is the response for UpdateTable.

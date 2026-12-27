@@ -561,6 +561,17 @@ func (m *MemoryStorage) UpdateTable(_ context.Context, req *UpdateTableRequest) 
 		}
 	}
 
+	if len(req.GlobalSecondaryIndexUpdates) > 0 {
+		// A new Table, so that a reader holding the old one is not raced. It
+		// comes first: a refused change leaves the whole table as it was.
+		updated, err := updateIndexes(td.Table, req.AttributeDefinitions, req.GlobalSecondaryIndexUpdates)
+		if err != nil {
+			return nil, err
+		}
+
+		td.Table = updated
+	}
+
 	if req.TableClass != "" && req.TableClass != td.Table.TableClass {
 		td.Table.TableClass = req.TableClass
 		td.Table.TableClassUpdatedAt = time.Now()
