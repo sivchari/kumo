@@ -146,7 +146,7 @@ func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
 
 			for _, action := range []string{describeSnapshots, deleteSnapshot} {
 				reply := clusterCall(action, "", rdsapi.ParamClusterSnapshot, tt.ask).send(t, srv)
-				if reply.code != "AmbiguousAction" || len(reply.snapshots) != 0 {
+				if reply.code != ambiguous || len(reply.snapshots) != 0 {
 					t.Errorf("%s: status %d code %q snapshots %v, want AmbiguousAction", action, reply.status, reply.code, reply.snapshots)
 				}
 			}

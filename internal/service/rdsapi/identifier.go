@@ -3,6 +3,7 @@ package rdsapi
 import (
 	"cmp"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -77,7 +78,54 @@ func MatchesIdentifier(want, identifier string) bool {
 	return want == "" || strings.EqualFold(want, identifier)
 }
 
-// RenameHost returns host,a name starting with the identifier oldID, with
+// RenamedIdentifier returns the key that a rename to the identifier id gives
+// what resources holds under current, and whether something else has it. An
+// empty id renames nothing, and one that differs from current in case only
+// changes the spelling an earlier version saved.
+func RenamedIdentifier[V any](resources map[string]V, current, id string) (string, bool) {
+	if id == "" {
+		return current, false
+	}
+
+	if stored := StoredIdentifier(resources, id); stored != current {
+		_, taken := resources[stored]
+
+		return stored, taken
+	}
+
+	// id spells current, but something else may have the lowercase name.
+	lower := strings.ToLower(id)
+	if _, taken := resources[lower]; taken && lower != current {
+		return current, false
+	}
+
+	return lower, false
+}
+
+// HeldAsSpelled reports whether a resource params name is held under the
+// identifier exactly as they spell it. stored returns the identifier under
+// which the DB instance, cluster or cluster snapshot id names is held, given
+// its ARN resource type, or "" if it is not held.
+func HeldAsSpelled(params url.Values, stored func(resourceType, id string) string) bool {
+	holds := func(resourceType, id string) bool {
+		return id != "" && stored(resourceType, id) == id
+	}
+
+	if arn := params.Get("ResourceName"); arn != "" {
+		parts := strings.SplitN(arn, ":", arnParts)
+
+		return len(parts) == arnParts && holds(parts[arnParts-2], parts[arnParts-1])
+	}
+
+	if id := params.Get(ParamClusterSnapshot); id != "" {
+		return holds(ARNTypeClusterSnapshot, id)
+	}
+
+	return holds(ARNTypeInstance, params.Get("DBInstanceIdentifier")) ||
+		holds(ARNTypeCluster, params.Get("DBClusterIdentifier"))
+}
+
+// RenameHost returns host, a name starting with the identifier oldID, with
 // newID in its place. A host naming something else, such as a local database
 // kumo was told to point at, is returned as it is.
 func RenameHost(host, oldID, newID string) string {

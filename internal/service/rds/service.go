@@ -141,6 +141,29 @@ func (s *Service) HoldsQueryResource(ctx context.Context, params url.Values) boo
 	return false
 }
 
+// HoldsQueryResourceAsSpelled reports whether a resource params name is held
+// under the identifier exactly as they spell it.
+func (s *Service) HoldsQueryResourceAsSpelled(ctx context.Context, params url.Values) bool {
+	return rdsapi.HeldAsSpelled(params, func(resourceType, id string) string {
+		switch resourceType {
+		case rdsapi.ARNTypeInstance:
+			if instances, err := s.storage.DescribeDBInstances(ctx, id); err == nil {
+				return instances[0].DBInstanceIdentifier
+			}
+		case rdsapi.ARNTypeCluster:
+			if clusters, err := s.storage.DescribeDBClusters(ctx, id); err == nil {
+				return clusters[0].DBClusterIdentifier
+			}
+		case rdsapi.ARNTypeClusterSnapshot:
+			if snapshots, err := s.storage.DescribeDBClusterSnapshots(ctx, id); err == nil {
+				return snapshots[0].DBClusterSnapshotIdentifier
+			}
+		}
+
+		return ""
+	})
+}
+
 // OwnsEngine reports false: RDS takes the engines no other service owns by
 // being the service its signing name is called after.
 func (s *Service) OwnsEngine(string) bool { return false }

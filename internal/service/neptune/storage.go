@@ -1,7 +1,6 @@
 package neptune
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -368,8 +367,8 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		}
 	}
 
-	id := cmp.Or(rdsapi.StoredIdentifier(m.Clusters, input.NewDBClusterIdentifier), current)
-	if _, taken := m.Clusters[id]; taken && id != current {
+	id, taken := rdsapi.RenamedIdentifier(m.Clusters, current, input.NewDBClusterIdentifier)
+	if taken {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", id),
@@ -496,8 +495,8 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
-	id := cmp.Or(rdsapi.StoredIdentifier(m.Instances, input.NewDBInstanceIdentifier), current)
-	if _, taken := m.Instances[id]; taken && id != current {
+	id, taken := rdsapi.RenamedIdentifier(m.Instances, current, input.NewDBInstanceIdentifier)
+	if taken {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", id),

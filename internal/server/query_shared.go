@@ -32,11 +32,12 @@ const actionDescribeClusterSnapshots = "DescribeDBClusterSnapshots"
 // namespace of identifiers, so the request goes, in this order: to the service
 // holding the resource it names, to the one owning the engine it creates, to all
 // of them when it describes a list, and otherwise to the one the signing name is
-// called after. An ARN held by several, among them that last one, goes to it,
-// and a DB cluster snapshot held by several is ambiguous. A list of DB cluster
-// snapshots naming none goes to all of them whatever else it names. The command
-// the AWS CLI v2 puts in the User-Agent does not count, since each of "aws rds",
-// "aws neptune" and "aws docdb" reaches the resources of all three on AWS.
+// called after. A resource held by several goes to the only one holding it as the
+// request spells it, and is ambiguous if there is no such one. A list of DB
+// cluster snapshots naming none goes to all of them whatever else it names. The
+// command the AWS CLI v2 puts in the User-Agent does not count, since each of
+// "aws rds", "aws neptune" and "aws docdb" reaches the resources of all three on
+// AWS.
 func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, unresolved *queryResolveError) (queryHandlerEntry, *queryResolveError) {
 	signingName := sigV4SigningName(r)
 	signers := signingIdentifiers[signingName]
@@ -46,25 +47,19 @@ func (d *QueryProtocolDispatcher) resolveShared(r *http.Request, action string, 
 		return queryHandlerEntry{}, unresolved
 	}
 
-	snapshot := r.Form.Get(rdsapi.ParamClusterSnapshot)
-
 	// Snapshots outlive their cluster, so the service holding a live cluster of
 	// the name such a list asks about does not say who has them.
-	if action == actionDescribeClusterSnapshots && snapshot == "" {
+	if action == actionDescribeClusterSnapshots && r.Form.Get(rdsapi.ParamClusterSnapshot) == "" {
 		return queryHandlerEntry{handler: mergeQueryLists(action, sharing, r.Form)}, nil
 	}
 
 	holders := d.holders(r, signers)
 
 	switch {
-	case len(holders) > 1 && snapshot != "":
-		// An error of its own, so that the action does not fall back to the
-		// service that had it first: a delete must not guess.
-		return queryHandlerEntry{}, ambiguousActionError(action)
-	case len(holders) > 1 && r.Form.Get(resourceNameParam) != "" && slices.Contains(holders, signingName):
-		return d.resolveByService(signingName, action)
 	case len(holders) > 1:
-		return queryHandlerEntry{}, unresolved
+		// An error of its own, so that the action does not fall back to the
+		// service that had it first: neither a change nor a delete must guess.
+		return queryHandlerEntry{}, ambiguousActionError(action)
 	case len(holders) == 1:
 		return d.resolveByService(holders[0], action)
 	}
@@ -138,13 +133,26 @@ func (d *QueryProtocolDispatcher) resolveNamedResource(r *http.Request, svcID, a
 }
 
 // holders returns the identifiers of the services holding a resource r names.
+// Of several, it returns only the one holding it as r spells it, if just one
+// does.
 func (d *QueryProtocolDispatcher) holders(r *http.Request, signers []string) []string {
-	var holders []string
+	var holders, asSpelled []string
 
 	for _, identifier := range signers {
-		if owner := d.owners[identifier]; owner != nil && owner.HoldsQueryResource(r.Context(), r.Form) {
-			holders = append(holders, identifier)
+		owner := d.owners[identifier]
+		if owner == nil || !owner.HoldsQueryResource(r.Context(), r.Form) {
+			continue
 		}
+
+		holders = append(holders, identifier)
+
+		if owner.HoldsQueryResourceAsSpelled(r.Context(), r.Form) {
+			asSpelled = append(asSpelled, identifier)
+		}
+	}
+
+	if len(asSpelled) == 1 {
+		return asSpelled
 	}
 
 	return holders
