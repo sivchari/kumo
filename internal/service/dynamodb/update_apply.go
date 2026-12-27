@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"fmt"
 	"math/big"
 )
 
@@ -10,9 +11,9 @@ const msgIncorrectOperandType = "An operand in the update expression has an inco
 const msgListAppendOperandType = updateExpressionPrefix +
 	"Incorrect operand type for operator or function; operator or function: " + funcListAppend + ", operand type: "
 
-// checkValueOperandTypes refuses a SET whose expression attribute values have
-// types that its operators and functions cannot take. No item can make such an
-// update apply.
+// checkValueOperandTypes refuses an update whose expression attribute values
+// have types that its actions, operators and functions cannot take. No item can
+// make such an update apply.
 func checkValueOperandTypes(updateExpr string, exprNames map[string]string, exprValues map[string]AttributeValue) error {
 	if updateExpr == "" {
 		return nil
@@ -24,7 +25,7 @@ func checkValueOperandTypes(updateExpr string, exprNames map[string]string, expr
 	}
 
 	for _, clause := range clauses {
-		if clause.action != updateActionSet {
+		if clause.action == updateActionRem {
 			continue
 		}
 
@@ -34,13 +35,43 @@ func checkValueOperandTypes(updateExpr string, exprNames map[string]string, expr
 		}
 
 		for _, action := range actions {
-			if err := checkSetOperandTypes(&action.set, exprValues); err != nil {
+			if err := checkActionOperandTypes(clause.action, action, exprValues); err != nil {
 				return err
 			}
 		}
 	}
 
 	return nil
+}
+
+// checkActionOperandTypes checks the value operands of one SET, ADD or DELETE
+// action.
+func checkActionOperandTypes(kind string, action *updateAction, exprValues map[string]AttributeValue) error {
+	if kind == updateActionSet {
+		return checkSetOperandTypes(&action.set, exprValues)
+	}
+
+	value, given := exprValues[action.placeholder]
+	if !given || isSet(&value) || (kind == updateActionAdd && value.N != nil) {
+		return nil
+	}
+
+	return newValidationException(fmt.Sprintf(
+		"%sIncorrect operand type for operator or function; operator: %s, operand type: %s, typeSet: ALLOWED_FOR_%s_OPERAND",
+		updateExpressionPrefix, kind, operandTypeName(&value), kind))
+}
+
+// operandTypeName returns the name DynamoDB gives the type of av in an operand
+// type error.
+func operandTypeName(av *AttributeValue) string {
+	typ := attributeTypeDescriptor(av)
+	if name, ok := map[string]string{
+		"S": "STRING", "N": "NUMBER", "B": "Binary", "L": "LIST", "M": "MAP",
+	}[typ]; ok {
+		return name
+	}
+
+	return typ
 }
 
 // checkSetOperandTypes checks the value operands of one right-hand side of SET.
@@ -59,15 +90,17 @@ func checkSetOperandTypes(sv *setValue, exprValues map[string]AttributeValue) er
 }
 
 // checkListAppendValues refuses a value that is not a list as an operand of a
-// list_append in op.
+// list_append, op itself or one nested in it.
 func checkListAppendValues(op *updateOperand, exprValues map[string]AttributeValue) error {
-	if op.kind != operandFunc || op.name != funcListAppend {
+	if op.kind != operandFunc {
 		return nil
 	}
 
 	for i := range op.args {
 		arg := &op.args[i]
-		if value, given := exprValues[arg.name]; arg.kind == operandValue && given && value.L == nil {
+		value, given := exprValues[arg.name]
+
+		if op.name == funcListAppend && arg.kind == operandValue && given && value.L == nil {
 			return newValidationException(msgListAppendOperandType + attributeTypeDescriptor(&value))
 		}
 
