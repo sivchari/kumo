@@ -60,6 +60,7 @@ type MemoryStorage struct {
 	Clusters         map[string]*DBCluster   `json:"clusters"`
 	Instances        map[string]*DBInstance  `json:"instances"`
 	ClusterSnapshots rdsapi.ClusterSnapshots `json:"clusterSnapshots"`
+	namespace        *rdsapi.Namespace
 	region           string
 	dataDir          string
 }
@@ -178,11 +179,14 @@ func (m *MemoryStorage) Close() error {
 
 // CreateDBCluster creates a new DocumentDB DB cluster.
 func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBClusterInput) (*DBCluster, error) {
+	release, held := m.namespace.Reserve(m, rdsapi.ClusterName, input.DBClusterIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	identifier := rdsapi.StoredIdentifier(m.Clusters, input.DBClusterIdentifier)
-	if _, exists := m.Clusters[identifier]; exists {
+	if _, exists := m.Clusters[identifier]; exists || held {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", identifier),
@@ -302,6 +306,9 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 
 // ModifyDBCluster modifies a DocumentDB DB cluster.
 func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBClusterInput) (*DBCluster, error) {
+	release, held := m.namespace.ReserveRename(m, rdsapi.ClusterName, input.DBClusterIdentifier, input.NewDBClusterIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -316,7 +323,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Clusters, current, input.NewDBClusterIdentifier)
-	if taken {
+	if taken || held {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", id),
@@ -421,6 +428,9 @@ func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion s
 // ModifyDBInstance modifies a DocumentDB DB instance, applying the changes at
 // once.
 func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInstanceInput) (*DBInstance, error) {
+	release, held := m.namespace.ReserveRename(m, rdsapi.InstanceName, input.DBInstanceIdentifier, input.NewDBInstanceIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -435,7 +445,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Instances, current, input.NewDBInstanceIdentifier)
-	if taken {
+	if taken || held {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", id),
@@ -459,12 +469,15 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 
 // CreateDBInstance creates a new DocumentDB DB instance.
 func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInstanceInput) (*DBInstance, error) {
+	release, held := m.namespace.Reserve(m, rdsapi.InstanceName, input.DBInstanceIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	input = m.storedInstanceInputLocked(input)
 
-	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists {
+	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists || held {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", input.DBInstanceIdentifier),

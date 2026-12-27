@@ -82,6 +82,7 @@ type MemoryStorage struct {
 	ClusterSnapshots rdsapi.ClusterSnapshots      `json:"clusterSnapshots"`
 	SubnetGroups     map[string]*DBSubnetGroup    `json:"subnetGroups"`
 	ParameterGroups  map[string]*DBParameterGroup `json:"parameterGroups"`
+	namespace        *rdsapi.Namespace
 	dataDir          string
 }
 
@@ -187,12 +188,15 @@ func (m *MemoryStorage) Close() error {
 
 // CreateDBInstance creates a new DB instance.
 func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInstanceInput) (*DBInstance, error) {
+	release, held := m.namespace.Reserve(m, rdsapi.InstanceName, input.DBInstanceIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	input = m.storedInstanceInputLocked(input)
 
-	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists {
+	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists || held {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", input.DBInstanceIdentifier),
@@ -371,6 +375,9 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 
 // ModifyDBInstance modifies a DB instance.
 func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInstanceInput) (*DBInstance, error) {
+	release, held := m.namespace.ReserveRename(m, rdsapi.InstanceName, input.DBInstanceIdentifier, input.NewDBInstanceIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -398,7 +405,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Instances, current, input.NewDBInstanceIdentifier)
-	if taken {
+	if taken || held {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", id),
@@ -560,12 +567,15 @@ func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*D
 
 // CreateDBCluster creates a new DB cluster.
 func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBClusterInput) (*DBCluster, error) {
+	release, held := m.namespace.Reserve(m, rdsapi.ClusterName, input.DBClusterIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	input = m.storedClusterInputLocked(input)
 
-	if _, exists := m.Clusters[input.DBClusterIdentifier]; exists {
+	if _, exists := m.Clusters[input.DBClusterIdentifier]; exists || held {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", input.DBClusterIdentifier),
@@ -580,11 +590,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 
 	now := time.Now()
 
-	port := input.Port
-	if port == 0 {
-		port = m.getDefaultPort(input.Engine)
-	}
-
+	port := cmp.Or(input.Port, m.getDefaultPort(input.Engine))
 	clusterAddr, clusterPort := endpointFor(input.Engine, input.DBClusterIdentifier, port)
 	readerAddr, _ := endpointFor(input.Engine, input.DBClusterIdentifier+"-ro", port)
 
@@ -675,6 +681,9 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 
 // ModifyDBCluster modifies a DB cluster.
 func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBClusterInput) (*DBCluster, error) {
+	release, held := m.namespace.ReserveRename(m, rdsapi.ClusterName, input.DBClusterIdentifier, input.NewDBClusterIdentifier)
+	defer release()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -689,7 +698,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Clusters, current, input.NewDBClusterIdentifier)
-	if taken {
+	if taken || held {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", id),

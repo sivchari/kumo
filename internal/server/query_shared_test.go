@@ -23,6 +23,7 @@ const (
 	sharedInstance = "DBInstanceIdentifier"
 	sharedClass    = "DBInstanceClass"
 	modifyInstance = "ModifyDBInstance"
+	createInstance = "CreateDBInstance"
 
 	createCluster    = "CreateDBCluster"
 	deleteCluster    = "DeleteDBCluster"
@@ -79,7 +80,8 @@ func newRDSFamilyServer(t *testing.T) *Server {
 }
 
 // newServerHolding returns a server of RDS, Neptune and DocumentDB on the given
-// storages.
+// storages. It leaves their names unshared, so that a test can set up the
+// namesakes that data saved by earlier versions holds; shareNames shares them.
 func newServerHolding(rdsStorage rds.Storage, neptuneStorage neptune.Storage, docdbStorage documentdb.Storage) *Server {
 	logger := slog.New(slog.DiscardHandler)
 	srv := &Server{
@@ -355,7 +357,7 @@ func TestQueryDispatcher_SharedSigningName_Instances(t *testing.T) {
 		params []string
 		want   []string
 	}{
-		{name: "create", params: []string{sharedAction, "CreateDBInstance", sharedInstance, idInstance, sharedCluster, idNeptune, sharedEngine, engineNeptune, sharedClass, "db.r5.large"}, want: []string{instanceARN}},
+		{name: "create", params: []string{sharedAction, createInstance, sharedInstance, idInstance, sharedCluster, idNeptune, sharedEngine, engineNeptune, sharedClass, "db.r5.large"}, want: []string{instanceARN}},
 		{name: "describe", params: []string{sharedAction, describeInstances, sharedInstance, idInstance}, want: []string{instanceARN}},
 		{name: "list", params: []string{sharedAction, describeInstances}, want: []string{instanceARN}},
 		{name: "modify", params: []string{sharedAction, modifyInstance, sharedInstance, idInstance, sharedClass, "db.r5.xlarge"}, want: []string{instanceARN}},
@@ -385,7 +387,7 @@ func TestQueryDispatcher_SharedSigningName_Filters(t *testing.T) {
 	createClusters(t, srv)
 
 	for id, engine := range map[string]string{idAurora: engineMySQL, idNeptune: engineNeptune, idDocDB: engineDocDB} {
-		create := clusterCall("CreateDBInstance", id, sharedInstance, id+"-node", sharedClass, "db.r5.large", sharedEngine, engine)
+		create := clusterCall(createInstance, id, sharedInstance, id+"-node", sharedClass, "db.r5.large", sharedEngine, engine)
 		if reply := create.send(t, srv); reply.status != http.StatusOK {
 			t.Fatalf("create instance of %s: status %d %s %s", id, reply.status, reply.code, reply.message)
 		}
@@ -513,7 +515,7 @@ func TestQueryDispatcher_SharedSigningName_InstanceNamesakes(t *testing.T) {
 
 		for _, api := range []string{rdsAPI, neptuneAPI} {
 			create := sharedCall{userAgent: api, params: map[string]string{
-				sharedAction: "CreateDBInstance", sharedInstance: idInstance, sharedClass: small, sharedEngine: engineNeptune,
+				sharedAction: createInstance, sharedInstance: idInstance, sharedClass: small, sharedEngine: engineNeptune,
 			}}
 			if reply := create.send(t, srv); reply.status != http.StatusOK {
 				t.Fatalf("create with %s: status %d %s", api, reply.status, reply.message)

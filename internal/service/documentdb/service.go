@@ -24,6 +24,7 @@ func init() {
 	}
 
 	storage := NewMemoryStorage(opts...)
+	rdsapi.Registered.Join(storage)
 	service.Register(New(storage))
 }
 

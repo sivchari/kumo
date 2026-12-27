@@ -186,7 +186,7 @@ func TestQueryDispatcher_SharedSigningName_DocDBInstanceSnapshot(t *testing.T) {
 	srv := newRDSFamilyServer(t)
 	createClusters(t, srv)
 
-	create := clusterCall("CreateDBInstance", idDocDB, sharedInstance, idInstance, sharedClass, "db.r5.large", sharedEngine, engineDocDB)
+	create := clusterCall(createInstance, idDocDB, sharedInstance, idInstance, sharedClass, "db.r5.large", sharedEngine, engineDocDB)
 	if reply := create.send(t, srv); reply.status != http.StatusOK {
 		t.Fatalf("create instance: status %d %s: %s", reply.status, reply.code, reply.message)
 	}
