@@ -8,6 +8,12 @@ import (
 	"testing"
 )
 
+// The actions that read more than one item.
+const (
+	queryAction = "Query"
+	scanAction  = "Scan"
+)
+
 // answer is what an action answered.
 type answer struct {
 	status int

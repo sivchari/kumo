@@ -136,6 +136,21 @@ type conditionParser struct {
 	// refused is the first fault of an expression whose syntax is valid.
 	// DynamoDB reports a syntax error before it, so parsing continues.
 	refused error
+	// reads holds the top-level attribute of each document path parsed.
+	reads []string
+}
+
+// readAttributes returns the top-level attributes that expression reads, or
+// none when it does not parse.
+func readAttributes(expression string, names map[string]string) []string {
+	p := &conditionParser{expr: expression, tokens: lexExpression(expression), names: names}
+	if _, err := p.parseOr(); err != nil || p.pos < len(p.tokens) {
+		return nil
+	}
+
+	slices.Sort(p.reads)
+
+	return slices.Compact(p.reads)
 }
 
 // parseCondition parses the whole of cond.Expression.
@@ -606,6 +621,8 @@ func (p *conditionParser) parseBareOperand() (conditionOperand, error) {
 
 	if err != nil {
 		p.refusef("%s", err)
+	} else {
+		p.reads = append(p.reads, path[0].name)
 	}
 
 	return conditionOperand{path: path}, nil
