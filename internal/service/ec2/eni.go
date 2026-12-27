@@ -324,6 +324,7 @@ func (m *MemoryStorage) removeNetworkInterfaceLocked(eni *NetworkInterface) {
 	}
 
 	delete(m.NetworkInterfaces, eni.NetworkInterfaceID)
+	m.DeletedRouteTargets[eni.NetworkInterfaceID] = true
 }
 
 // DescribeNetworkInterfaces describes network interfaces in ID order. An ID
