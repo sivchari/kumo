@@ -613,6 +613,12 @@ func (l *Listener) targetGroupArns() []string {
 		actions = append(actions, l.Rules[i].Actions...)
 	}
 
+	return forwardedTargetGroupArns(actions)
+}
+
+// forwardedTargetGroupArns returns the target groups the actions forward to,
+// weighted ones included.
+func forwardedTargetGroupArns(actions []Action) []string {
 	var arns []string
 
 	for _, action := range actions {
@@ -630,6 +636,23 @@ func (l *Listener) targetGroupArns() []string {
 	}
 
 	return arns
+}
+
+// checkTargetGroupsLocked fails if an action forwards to a target group that
+// does not exist. The caller must hold the lock.
+func (m *MemoryStorage) checkTargetGroupsLocked(actions []Action) error {
+	for _, arn := range forwardedTargetGroupArns(actions) {
+		// A weighted tuple that names no group is not an unknown group.
+		if arn == "" {
+			continue
+		}
+
+		if _, ok := m.TargetGroups[arn]; !ok {
+			return &Error{Code: errTargetGroupNotFound, Message: fmt.Sprintf("Target group '%s' not found", arn)}
+		}
+	}
+
+	return nil
 }
 
 // describedTargetGroup returns a copy of tg that names the load balancers
@@ -766,6 +789,10 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 		}
 	}
 
+	if err := m.checkTargetGroupsLocked(req.DefaultActions); err != nil {
+		return nil, err
+	}
+
 	listenerID := uuid.New().String()[:17]
 
 	lbIDStart := len(req.LoadBalancerArn) - 17
@@ -819,6 +846,10 @@ func (m *MemoryStorage) CreateRule(_ context.Context, listenerArn, priority stri
 	listener, ok := m.Listeners[listenerArn]
 	if !ok {
 		return nil, &Error{Code: errListenerNotFound, Message: "Listener '" + listenerArn + "' not found"}
+	}
+
+	if err := m.checkTargetGroupsLocked(actions); err != nil {
+		return nil, err
 	}
 
 	// AWS rule ARNs replace ":listener/" with ":listener-rule/" and append
@@ -897,6 +928,10 @@ func (m *MemoryStorage) ModifyRule(_ context.Context, ruleArn string, conditions
 		for i := range listener.Rules {
 			if listener.Rules[i].RuleArn != ruleArn {
 				continue
+			}
+
+			if err := m.checkTargetGroupsLocked(actions); err != nil {
+				return nil, err
 			}
 
 			if conditions != nil {
@@ -1319,6 +1354,10 @@ func (m *MemoryStorage) ModifyListener(_ context.Context, listenerArn string, po
 	listener, ok := m.Listeners[listenerArn]
 	if !ok {
 		return nil, &Error{Code: errListenerNotFound, Message: "Listener '" + listenerArn + "' not found"}
+	}
+
+	if err := m.checkTargetGroupsLocked(defaultActions); err != nil {
+		return nil, err
 	}
 
 	if port != 0 {
