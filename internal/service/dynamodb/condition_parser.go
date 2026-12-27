@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -47,15 +48,15 @@ func equality(a, b conditionOperand) map[string]*AttributeValue {
 		a, b = b, a
 	}
 
-	if !a.isPath() || len(a.path) != 1 || b.value == nil {
+	if !a.isPath() || len(a.path) != 1 || b.value == nil || b.size {
 		return nil
 	}
 
 	return map[string]*AttributeValue{a.path[0].name: b.value}
 }
 
-// conditionOperand is an operand of a condition: a value placeholder, a
-// document path, or the size of one.
+// conditionOperand is an operand of a condition: a value placeholder or a
+// document path, or the size of one of them.
 type conditionOperand struct {
 	value *AttributeValue
 	path  []pathSegment
@@ -65,11 +66,7 @@ type conditionOperand struct {
 // resolve returns the operand's value for item. It reports false for the size
 // of an attribute the item does not have, which no comparison matches.
 func (o conditionOperand) resolve(item Item) (AttributeValue, bool) {
-	if o.value != nil {
-		return *o.value, true
-	}
-
-	av, found := getPath(item, o.path)
+	av, found := o.held(item)
 	if !o.size {
 		return av, true
 	}
@@ -83,8 +80,41 @@ func (o conditionOperand) resolve(item Item) (AttributeValue, bool) {
 	return AttributeValue{N: &n}, true
 }
 
+// held returns the value or the attribute the operand names, whose size a size
+// operand takes.
+func (o conditionOperand) held(item Item) (AttributeValue, bool) {
+	if o.value != nil {
+		return *o.value, true
+	}
+
+	return getPath(item, o.path)
+}
+
+// lookup is resolve for the operand of a function, which an absent attribute
+// does not satisfy.
+func (o conditionOperand) lookup(item Item) (AttributeValue, bool) {
+	if o.isPath() {
+		return getPath(item, o.path)
+	}
+
+	return o.resolve(item)
+}
+
 func (o conditionOperand) isPath() bool {
 	return o.value == nil && !o.size
+}
+
+// knownType returns the type of an operand that has one without an item: a
+// value, or the number a size is.
+func (o conditionOperand) knownType() (string, bool) {
+	switch {
+	case o.size:
+		return "N", true
+	case o.value != nil:
+		return attributeTypeDescriptor(o.value), true
+	default:
+		return "", false
+	}
 }
 
 // compareOperands reports whether the two operands of item satisfy op.
@@ -213,6 +243,11 @@ func (p *conditionParser) parseNot() (conditionClause, error) {
 // parsePrimary parses a parenthesized condition, a function that is a
 // condition of its own, or a comparison.
 func (p *conditionParser) parsePrimary() (conditionClause, error) {
+	// A comparison may start with "(" or a function too, as in "(a) = :v".
+	if p.startsComparison() {
+		return p.parseComparison()
+	}
+
 	if p.accept(tokenOpenParen) {
 		inner, err := p.parseOr()
 		if err != nil {
@@ -231,6 +266,64 @@ func (p *conditionParser) parsePrimary() (conditionClause, error) {
 	}
 
 	return p.parseComparison()
+}
+
+// startsComparison reports whether the next tokens are an operand, in
+// parentheses or not, that a comparator, BETWEEN or IN follows.
+func (p *conditionParser) startsComparison() bool {
+	i, depth := p.pos, 0
+	for p.tokenAt(i) == tokenOpenParen {
+		i++
+		depth++
+	}
+
+	if i >= len(p.tokens) || !p.tokens[i].word {
+		return false
+	}
+
+	i++
+	if p.tokenAt(i) == tokenOpenParen {
+		i = p.afterCall(i)
+	}
+
+	for ; depth > 0; depth-- {
+		if p.tokenAt(i) != tokenCloseP {
+			return false
+		}
+
+		i++
+	}
+
+	next := p.tokenAt(i)
+
+	return isComparator(next) || asciiUpper(next) == keywordBetween || asciiUpper(next) == keywordIn
+}
+
+// tokenAt returns the text of the token at i, or "" past the last one.
+func (p *conditionParser) tokenAt(i int) string {
+	if i >= len(p.tokens) {
+		return ""
+	}
+
+	return p.tokens[i].text
+}
+
+// afterCall returns the position after the ")" that closes the "(" at i.
+func (p *conditionParser) afterCall(i int) int {
+	for depth := 0; i < len(p.tokens); i++ {
+		switch p.tokens[i].text {
+		case tokenOpenParen:
+			depth++
+		case tokenCloseP:
+			depth--
+		}
+
+		if depth == 0 {
+			return i + 1
+		}
+	}
+
+	return i
 }
 
 // parseFunction parses the operands of the function name, after its "(".
@@ -263,40 +356,35 @@ func (p *conditionParser) parseFunction(name string) (conditionClause, error) {
 	return conditionClause{matches: functionMatcher(name, args)}, nil
 }
 
-// checkOperandType refuses a second operand whose type is known from the
-// request and is not one the function takes.
+// checkOperandType refuses an operand whose type is known from the request and
+// is not one the function takes: the type name of attribute_type, and either
+// operand of begins_with.
 func (p *conditionParser) checkOperandType(name string, args []conditionOperand) {
-	var accepted func(AttributeValue) bool
+	var accepted []string
 
 	switch name {
 	case funcAttributeType:
-		accepted = func(av AttributeValue) bool { return av.S != nil }
+		args, accepted = args[1:], []string{"S"}
 	case funcBeginsWith:
-		accepted = func(av AttributeValue) bool { return av.S != nil || av.B != nil }
+		accepted = []string{"S", "B"}
 	default:
 		return
 	}
 
-	// The type of an attribute is known only for an item; a size is a number.
-	var value AttributeValue
-
-	switch operand := args[1]; {
-	case operand.size:
-		value = AttributeValue{N: new("0")}
-	case operand.value != nil:
-		value = *operand.value
-	default:
-		return
-	}
-
-	if !accepted(value) {
-		p.refusef("Incorrect operand type for operator or function; operator or function: %s, operand type: %s",
-			name, attributeTypeDescriptor(&value))
+	for _, operand := range args {
+		if typ, known := operand.knownType(); known && !slices.Contains(accepted, typ) {
+			p.refuseOperandType(name, typ)
+		}
 	}
 }
 
-// checkOperands refuses a function call that does not have arity operands, the
-// first of them a document path.
+func (p *conditionParser) refuseOperandType(name, typ string) {
+	p.refusef("Incorrect operand type for operator or function; operator or function: %s, operand type: %s",
+		name, typ)
+}
+
+// checkOperands refuses a function call that does not have arity operands, or
+// that asks whether something other than a document path exists.
 func (p *conditionParser) checkOperands(name string, args []conditionOperand, arity int) bool {
 	if len(args) != arity {
 		p.refusef("Incorrect number of operands for operator or function; operator or function: %s, number of operands: %d",
@@ -305,7 +393,7 @@ func (p *conditionParser) checkOperands(name string, args []conditionOperand, ar
 		return false
 	}
 
-	if !args[0].isPath() {
+	if (name == funcAttributeExists || name == funcAttributeNotExists) && !args[0].isPath() {
 		p.refusef("Operator or function requires a document path; operator or function: %s", name)
 
 		return false
@@ -332,8 +420,8 @@ func functionMatcher(name string, args []conditionOperand) func(Item) bool {
 	}
 
 	return func(item Item) bool {
-		av, found := getPath(item, args[0].path)
-		operand, ok := args[1].resolve(item)
+		av, found := args[0].lookup(item)
+		operand, ok := args[1].lookup(item)
 
 		if !found || !ok {
 			return false
@@ -400,7 +488,7 @@ func (p *conditionParser) parseComparison() (conditionClause, error) {
 
 // checkSizeOperand refuses a size compared with a value that is not a number.
 func (p *conditionParser) checkSizeOperand(size, other conditionOperand) {
-	if size.size && other.value != nil && other.value.N == nil {
+	if size.size && !other.size && other.value != nil && other.value.N == nil {
 		p.refusef("size() comparison requires numeric operand")
 	}
 }
@@ -468,8 +556,27 @@ func (p *conditionParser) parseOperandList() ([]conditionOperand, error) {
 	}
 }
 
-// parseOperand parses a value placeholder, a document path or size(path).
+// parseOperand parses a value placeholder, a document path or size(operand),
+// any of them in one pair of parentheses.
 func (p *conditionParser) parseOperand() (conditionOperand, error) {
+	depth := 0
+	for p.accept(tokenOpenParen) {
+		depth++
+	}
+
+	operand, err := p.parseBareOperand()
+	for i := 0; i < depth && err == nil; i++ {
+		err = p.expect(tokenCloseP)
+	}
+
+	if depth > 1 {
+		p.refusef("The expression has redundant parentheses;")
+	}
+
+	return operand, err
+}
+
+func (p *conditionParser) parseBareOperand() (conditionOperand, error) {
 	if p.pos >= len(p.tokens) || !p.tokens[p.pos].word || isOperatorKeyword(p.tokens[p.pos].text) {
 		return conditionOperand{}, p.syntaxError()
 	}
@@ -515,7 +622,11 @@ func (p *conditionParser) parseOperandCall(name string) (conditionOperand, error
 	switch name {
 	case funcSize:
 		if p.checkOperands(name, args, 1) {
-			return conditionOperand{path: args[0].path, size: true}, nil
+			if typ, known := args[0].knownType(); known && slices.Contains([]string{"N", typeBool, typeNull}, typ) {
+				p.refuseOperandType(name, typ)
+			}
+
+			return conditionOperand{value: args[0].value, path: args[0].path, size: true}, nil
 		}
 	case funcAttributeExists, funcAttributeNotExists, funcAttributeType, funcBeginsWith, funcContains:
 		p.refusef("The function is not allowed to be used this way in an expression; function: %s", name)

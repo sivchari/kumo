@@ -54,9 +54,9 @@ func matchesAttributeType(av AttributeValue, typ string) bool {
 		return av.M != nil
 	case "L":
 		return av.L != nil
-	case "NULL":
+	case typeNull:
 		return av.NULL != nil
-	case "BOOL":
+	case typeBool:
 		return av.BOOL != nil
 	default:
 		return false

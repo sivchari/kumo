@@ -56,7 +56,14 @@ const (
 
 // attributeTypeDescriptors lists the DynamoDB type descriptors in the order
 // attributeTypeDescriptor probes them.
-var attributeTypeDescriptors = []string{"S", "N", "B", "SS", "NS", "BS", "M", "L", "NULL", "BOOL"}
+var attributeTypeDescriptors = []string{"S", "N", "B", "SS", "NS", "BS", "M", "L", typeNull, typeBool}
+
+// The descriptors named in more than one place. NULL is also a legacy
+// ComparisonOperator.
+const (
+	typeNull = "NULL"
+	typeBool = "BOOL"
+)
 
 // Storage defines the interface for DynamoDB storage operations.
 type Storage interface {
