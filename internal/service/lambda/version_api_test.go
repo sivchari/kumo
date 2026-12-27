@@ -474,31 +474,12 @@ func TestStaleRevision_NamesTheRead(t *testing.T) {
 func startInvocation(t *testing.T, svc *Service, target, invocationType string) http.Header {
 	t.Helper()
 
-	next := pollNext(t, svc, testFunctionName)
-	invoked := make(chan struct{})
-
 	name, query, _ := strings.Cut(target, "?")
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 		"/2015-03-31/functions/"+name+"/invocations?"+query, bytes.NewReader([]byte(`{}`)))
 	req.Header.Set("X-Amz-Invocation-Type", invocationType)
 
-	go func() {
-		defer close(invoked)
-
-		svc.Invoke(httptest.NewRecorder(), req)
-	}()
-
-	select {
-	case rec := <-next:
-		svc.broker.respond(testFunctionName, rec.Header().Get("Lambda-Runtime-Aws-Request-Id"), []byte(`{}`), false)
-		<-invoked
-
-		return rec.Header()
-	case <-time.After(5 * time.Second):
-		t.Fatal("handler never received the invocation")
-
-		return nil
-	}
+	return deliverNext(t, svc, req)
 }
 
 func TestRuntimeNext_InvokedQualifier(t *testing.T) {
@@ -513,7 +494,7 @@ func TestRuntimeNext_InvokedQualifier(t *testing.T) {
 		{"numbered version", testFunctionName + "?Qualifier=1", "", ":1", 900 * time.Second},
 		{"version in the name", testFunctionName + ":1", "", ":1", 900 * time.Second},
 		{"alias", testFunctionName + "?Qualifier=live", "", ":live", 900 * time.Second},
-		{"async alias", testFunctionName + ":live", "Event", ":live", 900 * time.Second},
+		{"async alias", testFunctionName + ":live", invocationEvent, ":live", 900 * time.Second},
 	}
 
 	for _, tt := range tests {
