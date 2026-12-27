@@ -46,18 +46,16 @@ func TestIndexRead_FilterOnUnprojectedAttributes(t *testing.T) {
 	}{
 		{"a query", queryAction, `"IndexName":"k",` + queryOfG + `,":x":{"S":"x"}},` + filterOnly + `"a = :x"`,
 			refusal("k", "a")},
-		{"two attributes", scanAction, `"IndexName":"k",` + filterOnly + `"size(b) > size(a) AND attribute_exists(a)"`,
-			refusal("k", "a, b")},
-		{"a name placeholder", scanAction, `"IndexName":"i",` + filterOnly + `"attribute_exists(#n)",
+		{"two attributes", queryAction, `"IndexName":"k",` + queryOfG + `},` + filterOnly +
+			`"size(b) > size(a) AND attribute_exists(a)"`, refusal("k", "a, b")},
+		{"a name placeholder", queryAction, `"IndexName":"i",` + queryOfG + `},` + filterOnly + `"attribute_exists(#n)",
 			"ExpressionAttributeNames":{"#n":"b"}`, refusal("i", "b")},
 		{"QueryFilter", queryAction, `"IndexName":"k",` + legacyOfG +
 			`,"QueryFilter":{"a":{"ComparisonOperator":"NOT_NULL"}}`, refusal("k", "a")},
-		{"ScanFilter", scanAction, `"IndexName":"k","ScanFilter":{"a":{"ComparisonOperator":"NOT_NULL"}}`,
-			refusal("k", "a")},
-		{"before ALL_ATTRIBUTES", scanAction, `"IndexName":"k","Select":"ALL_ATTRIBUTES",` +
+		{"before ALL_ATTRIBUTES", queryAction, `"IndexName":"k","Select":"ALL_ATTRIBUTES",` + queryOfG + `},` +
 			filterOnly + `"attribute_exists(a)"`, refusal("k", "a")},
-		{"with COUNT", scanAction, `"IndexName":"k","Select":"COUNT",` + filterOnly + `"attribute_exists(a)"`,
-			refusal("k", "a")},
+		{"with COUNT", queryAction, `"IndexName":"k","Select":"COUNT",` + queryOfG + `},` +
+			filterOnly + `"attribute_exists(a)"`, refusal("k", "a")},
 		{"a projected attribute", scanAction, `"IndexName":"i",` + filterOnly + `"attribute_exists(a)"`, ""},
 		{"a key of the table", scanAction, `"IndexName":"k",` + filterOnly + `"attribute_exists(sk)"`, ""},
 		{"a local index", scanAction, `"IndexName":"l",` + filterOnly + `"attribute_exists(b)"`, ""},
@@ -68,6 +66,46 @@ func TestIndexRead_FilterOnUnprojectedAttributes(t *testing.T) {
 			t.Errorf("%s: %d %v, want %q", tt.name, got.status, got.body, tt.want)
 		}
 	}
+}
+
+// A Scan of a global index accepts a filter on an attribute the index does not
+// project, and finds no such attribute in its entries.
+func TestIndexScan_FilterSeesOnlyWhatTheIndexHolds(t *testing.T) {
+	t.Parallel()
+
+	svc := newProjectedIndexService(t)
+
+	for _, tt := range []struct {
+		name, body string
+		count      int
+	}{
+		{"an equality", `"IndexName":"k",` + filterOnly + `"a = :x","ExpressionAttributeValues":{":x":{"S":"x"}}`, 0},
+		{"attribute_exists", `"IndexName":"k",` + filterOnly + `"size(b) > size(a) AND attribute_exists(a)"`, 0},
+		{"attribute_not_exists", `"IndexName":"k",` + filterOnly + `"attribute_not_exists(a)"`, 1},
+		{"a name placeholder", `"IndexName":"i",` + filterOnly + `"attribute_not_exists(#n)",
+			"ExpressionAttributeNames":{"#n":"b"}`, 1},
+		{"a projected attribute", `"IndexName":"i",` + filterOnly + `"attribute_exists(a)"`, 1},
+		{"with COUNT", `"IndexName":"k","Select":"COUNT",` + filterOnly + `"attribute_exists(a)"`, 0},
+		// ScanFilter is taken to see what a FilterExpression sees; this is an
+		// analogy, not a measurement.
+		{"ScanFilter NOT_NULL", `"IndexName":"k","ScanFilter":{"a":{"ComparisonOperator":"NOT_NULL"}}`, 0},
+		{"ScanFilter NULL", `"IndexName":"k","ScanFilter":{"a":{"ComparisonOperator":"NULL"}}`, 1},
+	} {
+		got := call(t, svc, scanAction, `{"TableName":"t",`+tt.body+`}`)
+		count, _ := got.body["Count"].(float64)
+		scanned, _ := got.body["ScannedCount"].(float64)
+
+		if int(count) != tt.count || scanned != 1 {
+			t.Errorf("%s: %d %v, want Count %d of 1 scanned", tt.name, got.status, got.body, tt.count)
+		}
+	}
+
+	const selectAll = `{"TableName":"t","IndexName":"k","Select":"ALL_ATTRIBUTES",
+		"FilterExpression":"attribute_exists(a)"}`
+
+	assertRefusal(t, call(t, svc, scanAction, selectAll),
+		"One or more parameter values were invalid: Select type ALL_ATTRIBUTES is not supported "+
+			"for global secondary index k because its projection type is not ALL")
 }
 
 func TestIndexRead_ConsistentRead(t *testing.T) {

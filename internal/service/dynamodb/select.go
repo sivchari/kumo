@@ -25,7 +25,8 @@ type readSelection struct {
 	expression string
 	attributes []string
 	consistent bool
-	// filtered lists the attributes its filter reads.
+	// filtered lists the attributes the filter of a Query reads. A Scan leaves
+	// it empty: its filter may name what the index does not hold.
 	filtered []string
 }
 
@@ -44,8 +45,41 @@ func scanSelection(req *ScanRequest) *readSelection {
 	return &readSelection{
 		selected: req.Select, index: req.IndexName, expression: req.ProjectionExpression,
 		attributes: req.AttributesToGet, consistent: req.ConsistentRead,
-		filtered: readAttributes(req.FilterExpression, req.ExpressionAttributeNames),
 	}
+}
+
+// projectsAll reports whether an index with this projection holds every
+// attribute.
+func (p Projection) projectsAll() bool {
+	return p.ProjectionType == "" || p.ProjectionType == projectionTypeAll
+}
+
+// indexEntries returns items as the index with the given name holds them, which
+// is what the filter of a Scan sees. A global index has no other attribute to
+// offer. The elements of items are replaced, not changed.
+func indexEntries(table *Table, name string, items []Item) []Item {
+	indexes := secondaryIndexes(table)
+
+	at := slices.IndexFunc(indexes, func(index secondaryIndex) bool { return index.name == name })
+	if at < 0 || !indexes[at].global || indexes[at].projection.projectsAll() {
+		return items
+	}
+
+	held := indexes[at].heldAttributes(table.KeySchema)
+
+	for i, item := range items {
+		entry := make(Item, len(held))
+
+		for _, attribute := range held {
+			if value, ok := item[attribute]; ok {
+				entry[attribute] = value
+			}
+		}
+
+		items[i] = entry
+	}
+
+	return items
 }
 
 // refuseSelect refuses a Select that does not go with the other parameters of
@@ -113,7 +147,7 @@ func (p projection) outside(held []string) []string {
 // indexProjection returns what a read of the secondary index in sel keeps of
 // each item: the requested attributes, or without a request those the index
 // holds. A local index reads what it does not hold from the table; a global one
-// refuses to, in a filter too, and refuses a consistent read.
+// refuses to, in the filter of a Query too, and refuses a consistent read.
 func indexProjection(table *Table, sel *readSelection, requested projection) (projection, error) {
 	indexes := secondaryIndexes(table)
 
@@ -127,7 +161,7 @@ func indexProjection(table *Table, sel *readSelection, requested projection) (pr
 		return requested, newValidationException("Consistent reads are not supported on global secondary indexes")
 	}
 
-	if kind := index.projection.ProjectionType; kind == "" || kind == projectionTypeAll {
+	if index.projection.projectsAll() {
 		return requested, nil
 	}
 
