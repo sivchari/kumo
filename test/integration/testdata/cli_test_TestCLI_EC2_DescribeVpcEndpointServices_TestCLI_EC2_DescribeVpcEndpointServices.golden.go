@@ -5,14 +5,20 @@
     {
       "AcceptanceRequired": false,
       "AvailabilityZoneIds": [
-        "euw1-az1",
-        "euw1-az2",
-        "euw1-az3"
+        "use1-az1",
+        "use1-az2",
+        "use1-az3",
+        "use1-az4",
+        "use1-az5",
+        "use1-az6"
       ],
       "AvailabilityZones": [
-        "eu-west-1a",
-        "eu-west-1b",
-        "eu-west-1c"
+        "us-east-1a",
+        "us-east-1b",
+        "us-east-1c",
+        "us-east-1d",
+        "us-east-1e",
+        "us-east-1f"
       ],
       "BaseEndpointDnsNames": [
         "ssm.eu-west-1.vpce.amazonaws.com"
