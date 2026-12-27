@@ -30,7 +30,7 @@ func (m *MemoryStorage) takeFinalSnapshotLocked(instance *DBInstance, final *rds
 		return nil
 	}
 
-	id := storedIdentifier(m.Snapshots, final.Identifier)
+	id := rdsapi.StoredIdentifier(m.Snapshots, final.Identifier)
 	if _, exists := m.Snapshots[id]; exists {
 		return snapshotAlreadyExistsError(id)
 	}
@@ -59,7 +59,7 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 	}
 
 	if err := m.ClusterSnapshots.Add(defaultRegion, &DBClusterSnapshot{
-		DBClusterSnapshotIdentifier: storedIdentifier(m.ClusterSnapshots, final.Identifier),
+		DBClusterSnapshotIdentifier: final.Identifier,
 		DBClusterIdentifier:         cluster.DBClusterIdentifier,
 		Engine:                      cluster.Engine,
 		EngineVersion:               cluster.EngineVersion,

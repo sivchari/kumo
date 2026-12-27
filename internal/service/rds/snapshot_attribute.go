@@ -9,6 +9,8 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 const (
@@ -36,7 +38,7 @@ func (m *MemoryStorage) ModifyDBSnapshotAttribute(_ context.Context, input *Modi
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	id := storedIdentifier(m.Snapshots, input.DBSnapshotIdentifier)
+	id := rdsapi.StoredIdentifier(m.Snapshots, input.DBSnapshotIdentifier)
 
 	snapshot, exists := m.Snapshots[id]
 	if !exists {

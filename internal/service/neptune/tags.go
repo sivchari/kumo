@@ -90,13 +90,13 @@ func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
 	tags, err := rdsapi.ResourceTags(arn, func(resourceType, id string) (string, *[]Tag) {
 		switch resourceType {
 		case rdsapi.ARNTypeCluster:
-			if cluster, ok := m.Clusters[id]; ok {
+			if cluster, ok := m.Clusters[rdsapi.StoredIdentifier(m.Clusters, id)]; ok {
 				return cluster.DBClusterArn, &cluster.Tags
 			}
 		case rdsapi.ARNTypeClusterSnapshot:
 			return m.ClusterSnapshots.Tags(id)
 		default:
-			if instance, ok := m.Instances[id]; ok {
+			if instance, ok := m.Instances[rdsapi.StoredIdentifier(m.Instances, id)]; ok {
 				return instance.DBInstanceArn, &instance.Tags
 			}
 		}

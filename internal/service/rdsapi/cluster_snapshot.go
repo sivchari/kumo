@@ -49,19 +49,21 @@ type ClusterSnapshot struct {
 	Tags                        []Tag
 }
 
-// ClusterSnapshots are the DB cluster snapshots of a service by identifier. The
-// service guards them, and they are copied in and out.
+// ClusterSnapshots are the DB cluster snapshots of a service by identifier,
+// which its methods take in any case (see StoredIdentifier). The service guards
+// them, and they are copied in and out.
 type ClusterSnapshots map[string]*ClusterSnapshot
 
 // Add stores snapshot as a manual snapshot taken now, giving it its ARN in
 // region, unless its identifier is taken.
 func (s ClusterSnapshots) Add(region string, snapshot *ClusterSnapshot) error {
-	id := snapshot.DBClusterSnapshotIdentifier
+	id := StoredIdentifier(s, snapshot.DBClusterSnapshotIdentifier)
 	if _, exists := s[id]; exists {
-		return codedError(codeClusterSnapshotExists, "DB cluster snapshot already exists: "+id)
+		return codedError(codeClusterSnapshotExists, "DB cluster snapshot already exists: "+snapshot.DBClusterSnapshotIdentifier)
 	}
 
 	stored := snapshot.clone()
+	stored.DBClusterSnapshotIdentifier = id
 	stored.DBClusterSnapshotArn = ARN(region, ARNTypeClusterSnapshot, id)
 	stored.Status = SnapshotStatusAvailable
 	stored.SnapshotType = SnapshotTypeManual
@@ -77,11 +79,12 @@ func (s ClusterSnapshots) Describe(identifier string) ([]ClusterSnapshot, error)
 	ids := slices.Sorted(maps.Keys(s))
 
 	if identifier != "" {
-		if _, exists := s[identifier]; !exists {
+		id := StoredIdentifier(s, identifier)
+		if _, exists := s[id]; !exists {
 			return nil, clusterSnapshotNotFound(identifier)
 		}
 
-		ids = []string{identifier}
+		ids = []string{id}
 	}
 
 	snapshots := make([]ClusterSnapshot, 0, len(ids))
@@ -94,12 +97,14 @@ func (s ClusterSnapshots) Describe(identifier string) ([]ClusterSnapshot, error)
 
 // Delete removes the snapshot identifier names and returns what it was.
 func (s ClusterSnapshots) Delete(identifier string) (*ClusterSnapshot, error) {
-	snapshot, exists := s[identifier]
+	id := StoredIdentifier(s, identifier)
+
+	snapshot, exists := s[id]
 	if !exists {
 		return nil, clusterSnapshotNotFound(identifier)
 	}
 
-	delete(s, identifier)
+	delete(s, id)
 
 	return snapshot.clone(), nil
 }
@@ -107,7 +112,7 @@ func (s ClusterSnapshots) Delete(identifier string) (*ClusterSnapshot, error) {
 // Tags returns the ARN and the tag list of the snapshot identifier names, or a
 // nil list if there is none.
 func (s ClusterSnapshots) Tags(identifier string) (string, *[]Tag) {
-	if snapshot, exists := s[identifier]; exists {
+	if snapshot, exists := s[StoredIdentifier(s, identifier)]; exists {
 		return snapshot.DBClusterSnapshotArn, &snapshot.Tags
 	}
 
@@ -175,7 +180,7 @@ func DescribeClusterSnapshots(r *http.Request, store ClusterSnapshotStore, xmlns
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot ClusterSnapshot) bool {
 		// kumo gives DB clusters no resource ID, so none matches one.
 		return !matchesParam(req.DbClusterResourceID, "") ||
-			!matchesIdentifier(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
+			!MatchesIdentifier(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(&FilterTarget{
 				ARN:          snapshot.DBClusterSnapshotArn,
@@ -230,12 +235,6 @@ func DeleteClusterSnapshot(r *http.Request, store ClusterSnapshotStore, xmlns st
 // selects every value if it is empty.
 func matchesParam(want, value string) bool {
 	return want == "" || want == value
-}
-
-// matchesIdentifier is matchesParam for a parameter holding an identifier, which
-// AWS matches without regard to case.
-func matchesIdentifier(want, identifier string) bool {
-	return want == "" || equalsAny(want, identifier)
 }
 
 type describeClusterSnapshotsResponse struct {

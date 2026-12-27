@@ -174,10 +174,11 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Clusters[input.DBClusterIdentifier]; exists {
+	identifier := rdsapi.StoredIdentifier(m.Clusters, input.DBClusterIdentifier)
+	if _, exists := m.Clusters[identifier]; exists {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
-			Message: fmt.Sprintf("DB cluster already exists: %s", input.DBClusterIdentifier),
+			Message: fmt.Sprintf("DB cluster already exists: %s", identifier),
 		}
 	}
 
@@ -197,13 +198,13 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 	}
 
 	cluster := &DBCluster{
-		DBClusterIdentifier: input.DBClusterIdentifier,
-		DBClusterArn:        m.dbClusterArn(input.DBClusterIdentifier),
+		DBClusterIdentifier: identifier,
+		DBClusterArn:        m.dbClusterArn(identifier),
 		Engine:              engine,
 		EngineVersion:       engineVersion,
 		Status:              DBClusterStatusAvailable,
-		Endpoint:            fmt.Sprintf("%s.cluster-%s.%s.neptune.amazonaws.com", input.DBClusterIdentifier, generateID(), defaultRegion),
-		ReaderEndpoint:      fmt.Sprintf("%s.cluster-ro-%s.%s.neptune.amazonaws.com", input.DBClusterIdentifier, generateID(), defaultRegion),
+		Endpoint:            fmt.Sprintf("%s.cluster-%s.%s.neptune.amazonaws.com", identifier, generateID(), defaultRegion),
+		ReaderEndpoint:      fmt.Sprintf("%s.cluster-ro-%s.%s.neptune.amazonaws.com", identifier, generateID(), defaultRegion),
 		Port:                port,
 		ClusterCreateTime:   time.Now(),
 		Tags:                rdsapi.MergeTags(nil, input.Tags),
@@ -212,7 +213,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 	}
 
 	cluster.Merge(&input.ClusterSettings)
-	m.Clusters[input.DBClusterIdentifier] = cluster
+	m.Clusters[identifier] = cluster
 
 	m.saveLocked()
 
@@ -223,6 +224,8 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 func (m *MemoryStorage) DeleteDBCluster(_ context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	identifier = rdsapi.StoredIdentifier(m.Clusters, identifier)
 
 	cluster, exists := m.Clusters[identifier]
 	if !exists {
@@ -270,7 +273,7 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
-		cluster, exists := m.Clusters[identifier]
+		cluster, exists := m.Clusters[rdsapi.StoredIdentifier(m.Clusters, identifier)]
 		if !exists {
 			return nil, &Error{
 				Code:    errDBClusterNotFound,
@@ -293,6 +296,8 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInstanceInput) (*DBInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	input = m.storedInstanceInputLocked(input)
 
 	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists {
 		return nil, &Error{
@@ -353,7 +358,9 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, exists := m.Clusters[input.DBClusterIdentifier]
+	current := rdsapi.StoredIdentifier(m.Clusters, input.DBClusterIdentifier)
+
+	cluster, exists := m.Clusters[current]
 	if !exists {
 		return nil, &Error{
 			Code:    errDBClusterNotFound,
@@ -361,8 +368,8 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		}
 	}
 
-	id := cmp.Or(input.NewDBClusterIdentifier, input.DBClusterIdentifier)
-	if _, taken := m.Clusters[id]; taken && id != input.DBClusterIdentifier {
+	id := cmp.Or(rdsapi.StoredIdentifier(m.Clusters, input.NewDBClusterIdentifier), current)
+	if _, taken := m.Clusters[id]; taken && id != current {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
 			Message: fmt.Sprintf("DB cluster already exists: %s", id),
@@ -384,7 +391,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	cluster.Merge(&input.ClusterSettings)
 	cluster.EnableCloudwatchLogsExports = input.CloudwatchLogsExportConfiguration.Apply(cluster.EnableCloudwatchLogsExports)
 
-	if id != input.DBClusterIdentifier {
+	if id != current {
 		m.renameClusterLocked(cluster, id)
 	}
 
@@ -479,7 +486,9 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	instance, exists := m.Instances[input.DBInstanceIdentifier]
+	current := rdsapi.StoredIdentifier(m.Instances, input.DBInstanceIdentifier)
+
+	instance, exists := m.Instances[current]
 	if !exists {
 		return nil, &Error{
 			Code:    errDBInstanceNotFound,
@@ -487,8 +496,8 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
-	id := cmp.Or(input.NewDBInstanceIdentifier, input.DBInstanceIdentifier)
-	if _, taken := m.Instances[id]; taken && id != input.DBInstanceIdentifier {
+	id := cmp.Or(rdsapi.StoredIdentifier(m.Instances, input.NewDBInstanceIdentifier), current)
+	if _, taken := m.Instances[id]; taken && id != current {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
 			Message: fmt.Sprintf("DB instance already exists: %s", id),
@@ -501,7 +510,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 
 	instance.Merge(&input.InstanceSettings)
 
-	if id != input.DBInstanceIdentifier {
+	if id != current {
 		m.renameInstanceLocked(instance, id)
 	}
 
@@ -514,6 +523,8 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, _ bool, opts ...rdsapi.DeleteOption) (*DBInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	identifier = rdsapi.StoredIdentifier(m.Instances, identifier)
 
 	instance, exists := m.Instances[identifier]
 	if !exists {
@@ -547,7 +558,7 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
-		instance, exists := m.Instances[identifier]
+		instance, exists := m.Instances[rdsapi.StoredIdentifier(m.Instances, identifier)]
 		if !exists {
 			return nil, &Error{
 				Code:    errDBInstanceNotFound,

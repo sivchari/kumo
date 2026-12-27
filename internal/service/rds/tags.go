@@ -210,7 +210,7 @@ func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
 }
 
 func (m *MemoryStorage) instanceTagsLocked(arn, id string) (*[]Tag, error) {
-	if instance, ok := m.Instances[storedIdentifier(m.Instances, id)]; ok && strings.EqualFold(instance.DBInstanceArn, arn) {
+	if instance, ok := m.Instances[rdsapi.StoredIdentifier(m.Instances, id)]; ok && strings.EqualFold(instance.DBInstanceArn, arn) {
 		return &instance.Tags, nil
 	}
 
@@ -218,7 +218,7 @@ func (m *MemoryStorage) instanceTagsLocked(arn, id string) (*[]Tag, error) {
 }
 
 func (m *MemoryStorage) clusterTagsLocked(arn, id string) (*[]Tag, error) {
-	if cluster, ok := m.Clusters[storedIdentifier(m.Clusters, id)]; ok && strings.EqualFold(cluster.DBClusterArn, arn) {
+	if cluster, ok := m.Clusters[rdsapi.StoredIdentifier(m.Clusters, id)]; ok && strings.EqualFold(cluster.DBClusterArn, arn) {
 		return &cluster.Tags, nil
 	}
 
@@ -226,7 +226,7 @@ func (m *MemoryStorage) clusterTagsLocked(arn, id string) (*[]Tag, error) {
 }
 
 func (m *MemoryStorage) snapshotTagsLocked(arn, id string) (*[]Tag, error) {
-	if snapshot, ok := m.Snapshots[storedIdentifier(m.Snapshots, id)]; ok && strings.EqualFold(snapshot.DBSnapshotArn, arn) {
+	if snapshot, ok := m.Snapshots[rdsapi.StoredIdentifier(m.Snapshots, id)]; ok && strings.EqualFold(snapshot.DBSnapshotArn, arn) {
 		return &snapshot.Tags, nil
 	}
 
@@ -234,7 +234,7 @@ func (m *MemoryStorage) snapshotTagsLocked(arn, id string) (*[]Tag, error) {
 }
 
 func (m *MemoryStorage) clusterSnapshotTagsLocked(arn, id string) (*[]Tag, error) {
-	if found, tags := m.ClusterSnapshots.Tags(storedIdentifier(m.ClusterSnapshots, id)); tags != nil && strings.EqualFold(found, arn) {
+	if found, tags := m.ClusterSnapshots.Tags(id); tags != nil && strings.EqualFold(found, arn) {
 		return tags, nil
 	}
 

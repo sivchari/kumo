@@ -54,7 +54,7 @@ func (m *MemoryStorage) DeleteDBClusterAndInstances(_ context.Context, identifie
 // valid request about its final snapshot and it is not protected from deletion.
 // The caller must hold m.mu.
 func (m *MemoryStorage) deletableClusterLocked(identifier string, final *rdsapi.FinalSnapshot) (*DBCluster, error) {
-	identifier = storedIdentifier(m.Clusters, identifier)
+	identifier = rdsapi.StoredIdentifier(m.Clusters, identifier)
 
 	cluster, exists := m.Clusters[identifier]
 	if !exists {

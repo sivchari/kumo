@@ -69,7 +69,8 @@ func ResourceTags(arn string, find func(resourceType, id string) (string, *[]Tag
 	}
 
 	found, tags := find(resourceType, id)
-	if tags == nil || found != arn {
+	// The ARN holds an identifier, which AWS matches without regard to case.
+	if tags == nil || !strings.EqualFold(found, arn) {
 		return nil, codedError(code, fmt.Sprintf("DB %s not found: %s", kind, id))
 	}
 
