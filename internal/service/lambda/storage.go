@@ -821,15 +821,12 @@ func (s *MemoryStorage) DeleteEventSourceMapping(_ context.Context, uuid string)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	mapping, exists := s.EventSourceMappings[uuid]
-	if !exists {
+	if _, exists := s.EventSourceMappings[uuid]; !exists {
 		return &FunctionError{
 			Type:    ErrResourceNotFound,
 			Message: fmt.Sprintf("Event source mapping not found: %s", uuid),
 		}
 	}
-
-	mapping.State = "Deleting"
 
 	delete(s.EventSourceMappings, uuid)
 

@@ -1,11 +1,20 @@
 package lambda
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+)
+
+// Values the copy tests write before and after taking a result.
+const (
+	seedValue  = "seed"
+	laterValue = "later"
 )
 
 // addStatements gives fn one permission statement per sid.
@@ -49,58 +58,136 @@ func TestMemoryStorageGetPolicy_UnaffectedByLaterRemoval(t *testing.T) {
 	}
 }
 
-func TestMemoryStorageGetFunction_UnaffectedByLaterUpdates(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStorageWithFunctions(t, testFunctionName)
-
-	fn, err := s.GetFunction(t.Context(), testFunctionName)
-	if err != nil {
-		t.Fatalf("GetFunction: %v", err)
-	}
-
-	if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName,
-		&UpdateFunctionConfigurationRequest{Description: "changed"}); err != nil {
-		t.Fatalf("UpdateFunctionConfiguration: %v", err)
-	}
-
-	if _, err := s.UpdateFunctionCode(t.Context(), testFunctionName,
-		&UpdateFunctionCodeRequest{S3Key: "changed"}); err != nil {
-		t.Fatalf("UpdateFunctionCode: %v", err)
-	}
-
-	if err := s.TagResource(t.Context(), fn.FunctionArn, map[string]string{"k": "v"}); err != nil {
-		t.Fatalf("TagResource: %v", err)
-	}
-
-	if fn.Description != "" || fn.Code.S3Key != "" || len(fn.Tags) != 0 {
-		t.Errorf("earlier result changed: description %q, S3 key %q, tags %v", fn.Description, fn.Code.S3Key, fn.Tags)
-	}
+// creations holds what the two Create methods returned.
+type creations struct {
+	fn      *Function
+	mapping *EventSourceMapping
 }
 
-func TestMemoryStorageGetEventSourceMapping_UnaffectedByLaterUpdate(t *testing.T) {
-	t.Parallel()
+// newCreations creates a function and a mapping for it. The function has a tag
+// and a permission, so that later writes have something to change in place.
+func newCreations(t *testing.T, s *MemoryStorage) creations {
+	t.Helper()
 
-	s := newTestStorageWithFunctions(t, testFunctionName)
+	fn, err := s.CreateFunction(t.Context(), &CreateFunctionRequest{
+		FunctionName: testFunctionName,
+		Role:         testRoleARN,
+		Tags:         map[string]string{seedValue: seedValue},
+	})
+	if err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
 
-	created, err := s.CreateEventSourceMapping(t.Context(), &CreateEventSourceMappingRequest{FunctionName: testFunctionName})
+	addStatements(t, s, testFunctionName, seedValue)
+
+	mapping, err := s.CreateEventSourceMapping(t.Context(), &CreateEventSourceMappingRequest{FunctionName: testFunctionName})
 	if err != nil {
 		t.Fatalf("CreateEventSourceMapping: %v", err)
 	}
 
-	got, err := s.GetEventSourceMapping(t.Context(), created.UUID)
+	return creations{fn: fn, mapping: mapping}
+}
+
+// updateEverything changes what storage holds for the function and its mapping.
+func updateEverything(t *testing.T, s *MemoryStorage, c creations) {
+	t.Helper()
+
+	name, disabled := c.fn.FunctionName, false
+
+	addStatements(t, s, name, laterValue)
+
+	_, configErr := s.UpdateFunctionConfiguration(t.Context(), name,
+		&UpdateFunctionConfigurationRequest{Description: laterValue})
+	_, codeErr := s.UpdateFunctionCode(t.Context(), name, &UpdateFunctionCodeRequest{S3Key: laterValue})
+	_, mappingErr := s.UpdateEventSourceMapping(t.Context(), c.mapping.UUID,
+		&UpdateEventSourceMappingRequest{BatchSize: 99, Enabled: &disabled})
+	tagErr := s.TagResource(t.Context(), c.fn.FunctionArn, map[string]string{laterValue: laterValue})
+
+	if err := errors.Join(configErr, codeErr, mappingErr, tagErr); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+}
+
+// copiedResults calls every method that returns stored functions or mappings.
+var copiedResults = []struct {
+	name string
+	call func(ctx context.Context, s *MemoryStorage, c creations) (any, error)
+}{
+	{"CreateFunction", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
+		return c.fn, nil
+	}},
+	{"GetFunction", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.GetFunction(ctx, c.fn.FunctionName)
+	}},
+	{"GetFunctionByARN", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.GetFunctionByARN(ctx, c.fn.FunctionArn)
+	}},
+	{"ListFunctions", func(ctx context.Context, s *MemoryStorage, _ creations) (any, error) {
+		functions, _, err := s.ListFunctions(ctx, "", 0)
+
+		return functions, err
+	}},
+	{"ListVersionsByFunction", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.ListVersionsByFunction(ctx, c.fn.FunctionName)
+	}},
+	{"UpdateFunctionCode", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.UpdateFunctionCode(ctx, c.fn.FunctionName, &UpdateFunctionCodeRequest{S3Key: seedValue})
+	}},
+	{"UpdateFunctionConfiguration", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.UpdateFunctionConfiguration(ctx, c.fn.FunctionName,
+			&UpdateFunctionConfigurationRequest{Description: seedValue})
+	}},
+	{"CreateEventSourceMapping", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
+		return c.mapping, nil
+	}},
+	{"GetEventSourceMapping", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.GetEventSourceMapping(ctx, c.mapping.UUID)
+	}},
+	{"ListEventSourceMappings", func(ctx context.Context, s *MemoryStorage, _ creations) (any, error) {
+		mappings, _, err := s.ListEventSourceMappings(ctx, "", "", "", 0)
+
+		return mappings, err
+	}},
+	{"UpdateEventSourceMapping", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.UpdateEventSourceMapping(ctx, c.mapping.UUID, &UpdateEventSourceMappingRequest{BatchSize: 5})
+	}},
+}
+
+// Every method that returns stored values hands out its own copy of them.
+func TestMemoryStorage_ResultsUnaffectedByLaterUpdates(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range copiedResults {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newTestStorageWithFunctions(t)
+			c := newCreations(t, s)
+
+			result, err := tt.call(t.Context(), s, c)
+			if err != nil {
+				t.Fatalf("%s: %v", tt.name, err)
+			}
+
+			before := marshalString(t, result)
+			updateEverything(t, s, c)
+
+			if after := marshalString(t, result); after != before {
+				t.Errorf("result changed with a later update:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+}
+
+func marshalString(t *testing.T, v any) string {
+	t.Helper()
+
+	data, err := json.Marshal(v)
 	if err != nil {
-		t.Fatalf("GetEventSourceMapping: %v", err)
+		t.Fatalf("marshal: %v", err)
 	}
 
-	if _, err := s.UpdateEventSourceMapping(t.Context(), created.UUID,
-		&UpdateEventSourceMappingRequest{BatchSize: 99}); err != nil {
-		t.Fatalf("UpdateEventSourceMapping: %v", err)
-	}
-
-	if created.BatchSize != 10 || got.BatchSize != 10 {
-		t.Errorf("earlier results changed: batch sizes %d and %d, want 10", created.BatchSize, got.BatchSize)
-	}
+	return string(data)
 }
 
 // Reads must not race with writes of what they return; the race detector
@@ -111,7 +198,7 @@ func TestHandlers_ReadsDoNotRaceWithWrites(t *testing.T) {
 	const rounds = 100
 
 	s := newTestStorageWithFunctions(t, testFunctionName)
-	addStatements(t, s, testFunctionName, "seed")
+	addStatements(t, s, testFunctionName, seedValue)
 
 	mapping, err := s.CreateEventSourceMapping(t.Context(), &CreateEventSourceMappingRequest{FunctionName: testFunctionName})
 	if err != nil {
@@ -134,7 +221,7 @@ func TestHandlers_ReadsDoNotRaceWithWrites(t *testing.T) {
 		for i := range rounds {
 			sid := strings.Repeat("s", i+1) + "x"
 			_ = s.AddPermission(t.Context(), testFunctionName, &PolicyStatement{Sid: sid})
-			_ = s.RemovePermission(t.Context(), testFunctionName, "seed")
+			_ = s.RemovePermission(t.Context(), testFunctionName, seedValue)
 			_, _ = s.UpdateFunctionConfiguration(t.Context(), testFunctionName, &UpdateFunctionConfigurationRequest{Description: sid})
 			_, _ = s.UpdateEventSourceMapping(t.Context(), mapping.UUID, &UpdateEventSourceMappingRequest{BatchSize: i + 1})
 		}
