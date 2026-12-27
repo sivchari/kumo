@@ -151,7 +151,7 @@ func TestLambda_FunctionURLConfigConflictsAndNotFound(t *testing.T) {
 	_, err = client.GetFunctionUrlConfig(ctx, &lambda.GetFunctionUrlConfigInput{FunctionName: aws.String("test-function-url-missing")})
 	assertLambdaAPIError(t, err, "ResourceNotFoundException", http.StatusNotFound)
 
-	// kumo has no aliases, so a qualified target never exists.
+	// The function has no alias of this name.
 	_, err = client.CreateFunctionUrlConfig(ctx, &lambda.CreateFunctionUrlConfigInput{
 		FunctionName: aws.String(name),
 		Qualifier:    aws.String("prod"),

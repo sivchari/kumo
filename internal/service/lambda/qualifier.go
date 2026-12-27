@@ -6,29 +6,31 @@ import (
 	"strings"
 )
 
-// kumo publishes no versions and has no aliases, so $LATEST is the only
-// Qualifier that names something.
-
-// servesQualifier reports whether the Qualifier parameter of a request names a
-// version that exists. It writes ResourceNotFoundException otherwise.
-func (s *Service) servesQualifier(w http.ResponseWriter, r *http.Request, functionName string) bool {
+// qualifiedName returns the FunctionName of a request with its Qualifier
+// parameter as part of it. It writes InvalidParameterValueException when the
+// name already carries a different one.
+func qualifiedName(w http.ResponseWriter, r *http.Request, functionName string) (string, bool) {
 	qualifier := r.URL.Query().Get("Qualifier")
-	if qualifier == "" || qualifier == latestVersion {
-		return true
+	if qualifier == "" {
+		return functionName, true
 	}
 
-	target := functionName
-	if fn, err := s.storage.GetFunction(r.Context(), functionName); err == nil {
-		target = fn.FunctionArn
+	switch qualifierInName(functionName) {
+	case "":
+		return functionName + ":" + qualifier, true
+	case qualifier:
+		return functionName, true
 	}
 
-	writeFunctionError(w, ErrResourceNotFound, "Function not found: "+target+":"+qualifier, http.StatusNotFound)
+	writeFunctionError(w, ErrInvalidParameterValue,
+		"The derived qualifier from the function name does not match the specified qualifier.", http.StatusBadRequest)
 
-	return false
+	return "", false
 }
 
-// policyTarget returns the function a policy request addresses. It writes the
-// error response and returns false when the request cannot be served.
+// policyTarget returns the function, version or alias a policy request
+// addresses. It writes the error response and returns false when the request
+// cannot be served.
 func (s *Service) policyTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name := extractFunctionNameForListChild(r.URL.Path, "policy")
 	if name == "" {
@@ -37,7 +39,7 @@ func (s *Service) policyTarget(w http.ResponseWriter, r *http.Request) (string, 
 		return "", false
 	}
 
-	return name, s.servesQualifier(w, r, name)
+	return qualifiedName(w, r, name)
 }
 
 // permissionTarget is policyTarget for AddPermission, which also refuses
@@ -48,7 +50,7 @@ func (s *Service) permissionTarget(w http.ResponseWriter, r *http.Request) (stri
 		return "", false
 	}
 
-	if r.URL.Query().Get("Qualifier") == latestVersion || qualifierInName(name) == latestVersion {
+	if qualifierInName(name) == latestVersion {
 		writeFunctionError(w, ErrInvalidParameterValue,
 			"We currently do not support adding policies for $LATEST.", http.StatusBadRequest)
 
@@ -73,7 +75,11 @@ func qualifierInName(functionName string) string {
 // $LATEST and aliases cannot be deleted this way, and deleting a version that
 // does not exist succeeds.
 func (s *Service) removesFunction(w http.ResponseWriter, r *http.Request, functionName string) bool {
-	inName := qualifierInName(functionName)
+	if _, ok := qualifiedName(w, r, functionName); !ok {
+		return false
+	}
+
+	unqualified, inName := splitQualifiedName(functionName)
 
 	switch qualifier := cmp.Or(r.URL.Query().Get("Qualifier"), inName); {
 	case qualifier == "":
@@ -85,9 +91,8 @@ func (s *Service) removesFunction(w http.ResponseWriter, r *http.Request, functi
 		writeFunctionError(w, ErrInvalidParameterValue,
 			"Deletion of aliases is not currently supported.", http.StatusBadRequest)
 	default:
-		unqualified := strings.TrimSuffix(functionName, ":"+inName)
-		if _, err := s.storage.GetFunction(r.Context(), unqualified); err != nil {
-			handleGetFunctionError(w, err)
+		if err := s.storage.DeleteVersion(r.Context(), unqualified, qualifier); err != nil {
+			handleFunctionError(w, err)
 
 			return false
 		}

@@ -817,7 +817,7 @@ func TestCLI_Lambda_FunctionLifecycle(t *testing.T) {
 		"--code", code,
 	)
 	golden.New(t, golden.WithIgnoreFields(
-		"FunctionArn", "CodeSha256", "LastModified",
+		"FunctionArn", "CodeSha256", "LastModified", "RevisionId",
 	)).Assert(t.Name()+"_create", createOut)
 
 	client := newLambdaClient(t)
@@ -849,7 +849,7 @@ func TestCLI_Lambda_FunctionLifecycle(t *testing.T) {
 
 	getOut := runCLI(t, "lambda", "get-function", "--function-name", functionName)
 	golden.New(t, golden.WithIgnoreFields(
-		"FunctionArn", "CodeSha256", "LastModified", "Location",
+		"FunctionArn", "CodeSha256", "LastModified", "Location", "RevisionId",
 	)).Assert(t.Name()+"_get", getOut)
 
 	runCLI(t, "lambda", "delete-function", "--function-name", functionName)

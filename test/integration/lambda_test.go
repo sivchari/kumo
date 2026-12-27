@@ -55,7 +55,7 @@ func TestLambda_CreateAndDeleteFunction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name()+"_create", createOutput)
 
 	// Delete function.
 	_, err = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
@@ -119,7 +119,7 @@ func TestLambda_GetFunction(t *testing.T) {
 		t.Errorf("Code.Location = %q, want port %q and path %q", location, endpoint.Port(), "/lambda-code/"+functionName)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "Location")).Assert(t.Name()+"_get", getOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "Location", "RevisionId")).Assert(t.Name()+"_get", getOutput)
 }
 
 // createPagingFunctions creates one function per name and deletes them when
@@ -669,7 +669,7 @@ func TestLambda_UpdateFunctionCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified")).Assert(t.Name()+"_update", updateOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name()+"_update", updateOutput)
 }
 
 func TestLambda_UpdateFunctionConfiguration(t *testing.T) {
@@ -710,7 +710,7 @@ func TestLambda_UpdateFunctionConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified")).Assert(t.Name()+"_update", updateOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name()+"_update", updateOutput)
 }
 
 func TestLambda_CreateFunctionIdempotent(t *testing.T) {
@@ -976,7 +976,7 @@ func TestLambda_GetFunctionConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified")).Assert(t.Name(), getOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name(), getOutput)
 }
 
 func TestLambda_TagOperations(t *testing.T) {

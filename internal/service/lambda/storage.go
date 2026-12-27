@@ -11,10 +11,12 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
+	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
@@ -23,8 +25,7 @@ import (
 // Default values.
 const defaultRegion = "us-east-1"
 
-// latestVersion is the only function version kumo has: it publishes no
-// versions or aliases.
+// latestVersion names the unpublished version, the one updates change.
 const latestVersion = "$LATEST"
 
 // Storage defines the Lambda storage interface.
@@ -51,13 +52,24 @@ type Storage interface {
 	LookupFunctionURL(ctx context.Context, urlID string) (*FunctionURLConfig, string, error)
 
 	// Permission operations
-	AddPermission(ctx context.Context, functionName string, stmt *PolicyStatement) error
-	RemovePermission(ctx context.Context, functionName, statementID string) error
+	AddPermission(ctx context.Context, functionName string, stmt *PolicyStatement, revisionID ...string) error
+	RemovePermission(ctx context.Context, functionName, statementID string, revisionID ...string) error
 	GetPolicy(ctx context.Context, functionName string) (*ResourcePolicy, error)
 
+	// Version operations
+	ResolveFunction(ctx context.Context, functionName string, draw float64) (*Function, error)
+	PublishVersion(ctx context.Context, functionName string, req *PublishVersionRequest) (*Function, error)
+	ListVersionsByFunction(ctx context.Context, functionName string) ([]*Function, error)
+	DeleteVersion(ctx context.Context, functionName, version string) error
+
+	// Alias operations
+	CreateAlias(ctx context.Context, functionName string, req *CreateAliasRequest) (*AliasConfiguration, error)
+	GetAlias(ctx context.Context, functionName, name string) (*AliasConfiguration, error)
+	UpdateAlias(ctx context.Context, functionName, name string, req *UpdateAliasRequest) (*AliasConfiguration, error)
+	DeleteAlias(ctx context.Context, functionName, name string) error
+	ListAliases(ctx context.Context, functionName, functionVersion string) ([]*AliasConfiguration, error)
+
 	// Read-only accessors
-	ListVersionsByFunction(ctx context.Context, functionName string) (*Function, error)
-	ListAliases(ctx context.Context, functionName string) error
 	ListFunctionEventInvokeConfigs(ctx context.Context, functionName string) error
 	GetFunctionCodeSigningConfig(ctx context.Context, functionName string) (string, error)
 
@@ -91,6 +103,7 @@ type MemoryStorage struct {
 	Functions           map[string]*Function           `json:"functions"`
 	EventSourceMappings map[string]*EventSourceMapping `json:"eventSourceMappings"`
 	FunctionURLs        map[string]*FunctionURLConfig  `json:"functionUrls,omitempty"` // keyed by function name
+	Releases            map[string]*releases           `json:"releases,omitempty"`     // keyed by function name
 	baseURL             string
 	region              string
 	accountID           string
@@ -108,6 +121,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		Functions:           make(map[string]*Function),
 		EventSourceMappings: make(map[string]*EventSourceMapping),
 		FunctionURLs:        make(map[string]*FunctionURLConfig),
+		Releases:            make(map[string]*releases),
 		baseURL:             baseURL,
 		region:              region,
 		accountID:           service.AccountID(),
@@ -155,12 +169,21 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Functions = make(map[string]*Function)
 	}
 
-	// Snapshots written before LastUpdateStatus existed restore it empty;
-	// updates were applied synchronously then too, so backfill Successful.
+	// Snapshots written before LastUpdateStatus or RevisionID existed restore
+	// them empty; updates were applied synchronously then too.
 	for _, fn := range s.Functions {
 		if fn.LastUpdateStatus == "" {
 			fn.LastUpdateStatus = "Successful"
 		}
+
+		if fn.RevisionID == "" {
+			fn.RevisionID = uuid.NewString()
+		}
+	}
+
+	// Snapshots without versions have no releases.
+	if s.Releases == nil {
+		s.Releases = make(map[string]*releases)
 	}
 
 	if s.EventSourceMappings == nil {
@@ -210,6 +233,10 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 
 	fn := s.buildFunction(req)
 	s.Functions[req.FunctionName] = fn
+
+	if req.Publish {
+		fn = s.publishLocked(fn, "")
+	}
 
 	s.saveLocked()
 
@@ -286,6 +313,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 		CodeSize:     int64(len(req.Code.ZipFile)),
 		CodeSha256:   codeSha256,
 		Version:      latestVersion,
+		RevisionID:   uuid.NewString(),
 		LastModified: time.Now().UTC(),
 		State:        "Active",
 		// kumo applies configuration/code updates synchronously, so the
@@ -320,51 +348,47 @@ var functionNamePattern = regexp.MustCompile(
 		`(?P<name>[a-zA-Z0-9-_\.]+)` +
 		`(?::(?P<qualifier>\$LATEST(?:\.PUBLISHED)?|[a-zA-Z0-9-_]+))?$`)
 
-// lookupLocked finds the function a FunctionName refers to. As in the
-// Lambda API, it accepts the function name, the full ARN or a partial ARN.
-// kumo publishes no versions or aliases, so a qualifier resolves only when
-// it is $LATEST. A region or account that does not match this storage finds
-// nothing. An exact key match wins, so a function whose name itself looks
-// like an ARN stays reachable by that name. The caller must hold s.mu.
+// lookupLocked finds the function a FunctionName refers to, for the
+// operations that only take $LATEST: a name qualified with a version or alias
+// finds nothing. The caller must hold s.mu.
 func (s *MemoryStorage) lookupLocked(functionName string) (*Function, bool) {
+	fn, qualifier, ok := s.addressLocked(functionName)
+
+	return fn, ok && (qualifier == "" || qualifier == latestVersion)
+}
+
+// addressLocked splits a FunctionName into the function and the qualifier,
+// without checking that the qualifier names anything. As in the Lambda API,
+// it accepts the function name, the full ARN or a partial ARN. A region or
+// account that does not match this storage finds nothing. An exact key match
+// wins, so a function whose name itself looks like an ARN stays reachable by
+// that name. The caller must hold s.mu.
+func (s *MemoryStorage) addressLocked(functionName string) (*Function, string, bool) {
 	if fn, ok := s.Functions[functionName]; ok {
-		return fn, true
+		return fn, "", true
 	}
 
 	m := functionNamePattern.FindStringSubmatch(functionName)
 	if m == nil {
-		return nil, false
+		return nil, "", false
 	}
 
 	region := m[functionNamePattern.SubexpIndex("region")]
 	account := m[functionNamePattern.SubexpIndex("account")]
-	qualifier := m[functionNamePattern.SubexpIndex("qualifier")]
 
-	if (region != "" && region != s.region) ||
-		(account != "" && account != s.accountID) ||
-		(qualifier != "" && qualifier != latestVersion) {
-		return nil, false
+	if (region != "" && region != s.region) || (account != "" && account != s.accountID) {
+		return nil, "", false
 	}
 
 	fn, ok := s.Functions[m[functionNamePattern.SubexpIndex("name")]]
 
-	return fn, ok
+	return fn, m[functionNamePattern.SubexpIndex("qualifier")], ok
 }
 
-// GetFunction retrieves a Lambda function by name.
-func (s *MemoryStorage) GetFunction(_ context.Context, name string) (*Function, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	fn, exists := s.lookupLocked(name)
-	if !exists {
-		return nil, &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", name),
-		}
-	}
-
-	return fn.clone(), nil
+// GetFunction retrieves the configuration a FunctionName addresses; a weighted
+// alias gives its own version.
+func (s *MemoryStorage) GetFunction(ctx context.Context, name string) (*Function, error) {
+	return s.ResolveFunction(ctx, name, primaryOnly)
 }
 
 // DeleteFunction deletes a Lambda function.
@@ -381,7 +405,10 @@ func (s *MemoryStorage) DeleteFunction(_ context.Context, name string) error {
 	}
 
 	delete(s.Functions, fn.FunctionName)
-	delete(s.FunctionURLs, fn.FunctionName)
+	maps.DeleteFunc(s.FunctionURLs, func(key string, _ *FunctionURLConfig) bool {
+		return key == fn.FunctionName || strings.HasPrefix(key, fn.FunctionName+":")
+	})
+	s.retireReleasesLocked(fn.FunctionName)
 
 	s.saveLocked()
 
@@ -421,39 +448,50 @@ func (s *MemoryStorage) UpdateFunctionCode(_ context.Context, name string, req *
 		}
 	}
 
-	// Update code.
-	if len(req.ZipFile) > 0 {
-		fn.Code.ZipFile = req.ZipFile
-		codeHash := sha256.Sum256(req.ZipFile)
-		fn.CodeSha256 = base64.StdEncoding.EncodeToString(codeHash[:])
-		fn.CodeSize = int64(len(req.ZipFile))
+	if err := checkRevision(fn.RevisionID, req.RevisionID); err != nil {
+		return nil, err
 	}
 
-	if req.S3Bucket != "" {
-		fn.Code.S3Bucket = req.S3Bucket
-	}
-
-	if req.S3Key != "" {
-		fn.Code.S3Key = req.S3Key
-	}
-
-	if req.S3ObjectVersion != "" {
-		fn.Code.S3ObjectVersion = req.S3ObjectVersion
-	}
-
-	if req.ImageURI != "" {
-		fn.Code.ImageURI = req.ImageURI
-	}
-
-	if len(req.Architectures) > 0 {
-		fn.Architectures = req.Architectures
-	}
-
+	fn.applyCode(req)
+	fn.RevisionID = uuid.NewString()
 	fn.LastModified = time.Now().UTC()
+
+	if req.Publish {
+		fn = s.publishLocked(fn, "")
+	}
 
 	s.saveLocked()
 
 	return fn.clone(), nil
+}
+
+// applyCode replaces the code of f with the parts present in req.
+func (f *Function) applyCode(req *UpdateFunctionCodeRequest) {
+	if f.Code == nil {
+		f.Code = &FunctionCode{}
+	}
+
+	if len(req.ZipFile) > 0 {
+		f.Code.ZipFile = req.ZipFile
+		codeHash := sha256.Sum256(req.ZipFile)
+		f.CodeSha256 = base64.StdEncoding.EncodeToString(codeHash[:])
+		f.CodeSize = int64(len(req.ZipFile))
+	}
+
+	f.Code.S3Bucket = cmp.Or(req.S3Bucket, f.Code.S3Bucket)
+	f.Code.S3Key = cmp.Or(req.S3Key, f.Code.S3Key)
+	f.Code.S3ObjectVersion = cmp.Or(req.S3ObjectVersion, f.Code.S3ObjectVersion)
+	f.Code.ImageURI = cmp.Or(req.ImageURI, f.Code.ImageURI)
+
+	// kumo does not fetch these, so it cannot tell unchanged content apart:
+	// each such update counts as new code.
+	if req.S3Bucket != "" || req.S3Key != "" || req.S3ObjectVersion != "" || req.ImageURI != "" {
+		f.CodeGeneration++
+	}
+
+	if len(req.Architectures) > 0 {
+		f.Architectures = req.Architectures
+	}
 }
 
 // UpdateFunctionConfiguration updates the configuration of a Lambda function.
@@ -469,43 +507,35 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 		}
 	}
 
-	if req.Description != "" {
-		fn.Description = req.Description
+	if err := checkRevision(fn.RevisionID, req.RevisionID); err != nil {
+		return nil, err
 	}
 
-	if req.Handler != "" {
-		fn.Handler = req.Handler
-	}
-
-	if req.MemorySize > 0 {
-		fn.MemorySize = req.MemorySize
-	}
-
-	if req.Role != "" {
-		fn.Role = req.Role
-	}
-
-	if req.Runtime != "" {
-		fn.Runtime = req.Runtime
-	}
-
-	if req.Timeout > 0 {
-		fn.Timeout = req.Timeout
-	}
-
-	if req.Environment != nil {
-		fn.Environment = req.Environment
-	}
-
-	if req.InvokeEndpoint != "" {
-		fn.InvokeEndpoint = req.InvokeEndpoint
-	}
-
+	fn.applyConfiguration(req)
+	fn.RevisionID = uuid.NewString()
 	fn.LastModified = time.Now().UTC()
 
 	s.saveLocked()
 
 	return fn.clone(), nil
+}
+
+// applyConfiguration replaces the settings of f that are present in req.
+func (f *Function) applyConfiguration(req *UpdateFunctionConfigurationRequest) {
+	f.Description = cmp.Or(req.Description, f.Description)
+	f.Handler = cmp.Or(req.Handler, f.Handler)
+	f.Role = cmp.Or(req.Role, f.Role)
+	f.Runtime = cmp.Or(req.Runtime, f.Runtime)
+	f.InvokeEndpoint = cmp.Or(req.InvokeEndpoint, f.InvokeEndpoint)
+	f.Environment = cmp.Or(req.Environment, f.Environment)
+
+	if req.MemorySize > 0 {
+		f.MemorySize = req.MemorySize
+	}
+
+	if req.Timeout > 0 {
+		f.Timeout = req.Timeout
+	}
 }
 
 // GetFunctionByARN retrieves a Lambda function by its ARN.
@@ -525,27 +555,49 @@ func (s *MemoryStorage) GetFunctionByARN(_ context.Context, arn string) (*Functi
 	}
 }
 
-// AddPermission adds a statement to a function's resource policy.
-func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, stmt *PolicyStatement) error {
+// policyLocked returns where the policy and the revision of what a
+// FunctionName addresses are kept: the function, each version and each alias
+// have their own. The caller must hold s.mu.
+func (s *MemoryStorage) policyLocked(functionName string) (**ResourcePolicy, *string, error) {
+	fn, qualifier, ok := s.addressLocked(functionName)
+	if ok && qualifier != "" {
+		if alias := s.aliasLocked(fn.FunctionName, qualifier); alias != nil {
+			return &alias.Policy, &alias.RevisionID, nil
+		}
+
+		fn, ok = s.versionLocked(fn, qualifier)
+	}
+
+	if !ok {
+		return nil, nil, s.notFoundLocked(functionName)
+	}
+
+	return &fn.Policy, &fn.RevisionID, nil
+}
+
+// AddPermission adds a statement to the resource policy of a function, version
+// or alias. A revisionID, when given, must be the current one.
+func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, stmt *PolicyStatement, revisionID ...string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	fn, exists := s.lookupLocked(functionName)
-	if !exists {
-		return &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
+	policy, revision, err := s.policyLocked(functionName)
+	if err != nil {
+		return err
 	}
 
-	if fn.Policy == nil {
-		fn.Policy = &ResourcePolicy{
+	if err := checkRevision(*revision, cmp.Or(revisionID...)); err != nil {
+		return err
+	}
+
+	if *policy == nil {
+		*policy = &ResourcePolicy{
 			Version: "2012-10-17",
 			ID:      policyID(functionName),
 		}
 	}
 
-	for _, existing := range fn.Policy.Statements {
+	for _, existing := range (*policy).Statements {
 		if existing.Sid == stmt.Sid {
 			return &FunctionError{
 				Type:    ErrResourceConflict,
@@ -554,36 +606,40 @@ func (s *MemoryStorage) AddPermission(_ context.Context, functionName string, st
 		}
 	}
 
-	fn.Policy.Statements = append(fn.Policy.Statements, stmt)
+	(*policy).Statements = append((*policy).Statements, stmt)
+	*revision = uuid.NewString()
 
 	s.saveLocked()
 
 	return nil
 }
 
-// RemovePermission removes a statement from a function's resource policy.
-func (s *MemoryStorage) RemovePermission(_ context.Context, functionName, statementID string) error {
+// RemovePermission removes a statement from the resource policy of a function,
+// version or alias. A revisionID, when given, must be the current one.
+func (s *MemoryStorage) RemovePermission(_ context.Context, functionName, statementID string, revisionID ...string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	fn, exists := s.lookupLocked(functionName)
-	if !exists {
-		return &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
+	policy, revision, err := s.policyLocked(functionName)
+	if err != nil {
+		return err
 	}
 
-	if fn.Policy == nil {
+	if err := checkRevision(*revision, cmp.Or(revisionID...)); err != nil {
+		return err
+	}
+
+	if *policy == nil {
 		return &FunctionError{
 			Type:    ErrResourceNotFound,
 			Message: "No policy is associated with the given resource.",
 		}
 	}
 
-	for i, stmt := range fn.Policy.Statements {
+	for i, stmt := range (*policy).Statements {
 		if stmt.Sid == statementID {
-			fn.Policy.Statements = append(fn.Policy.Statements[:i], fn.Policy.Statements[i+1:]...)
+			(*policy).Statements = append((*policy).Statements[:i], (*policy).Statements[i+1:]...)
+			*revision = uuid.NewString()
 
 			s.saveLocked()
 
@@ -597,20 +653,22 @@ func (s *MemoryStorage) RemovePermission(_ context.Context, functionName, statem
 	}
 }
 
-// GetPolicy returns the resource policy for a function.
+// GetPolicy returns the resource policy of a function, version or alias.
 func (s *MemoryStorage) GetPolicy(_ context.Context, functionName string) (*ResourcePolicy, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	fn, exists := s.lookupLocked(functionName)
-	if !exists {
-		return nil, &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
+	policy, revision, err := s.policyLocked(functionName)
+	if err != nil {
+		return nil, err
 	}
 
-	return fn.Policy.clone(), nil
+	out := (*policy).clone()
+	if out != nil {
+		out.RevisionID = *revision
+	}
+
+	return out, nil
 }
 
 // ListTags returns the tags for a function identified by its ARN.
@@ -691,37 +749,6 @@ func (s *MemoryStorage) UntagResource(_ context.Context, arn string, tagKeys []s
 	}
 }
 
-// ListVersionsByFunction returns the function for version listing.
-func (s *MemoryStorage) ListVersionsByFunction(_ context.Context, functionName string) (*Function, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	fn, exists := s.lookupLocked(functionName)
-	if !exists {
-		return nil, &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
-	}
-
-	return fn.clone(), nil
-}
-
-// ListAliases validates the function exists for alias listing.
-func (s *MemoryStorage) ListAliases(_ context.Context, functionName string) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if _, exists := s.lookupLocked(functionName); !exists {
-		return &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
-	}
-
-	return nil
-}
-
 // ListFunctionEventInvokeConfigs validates the function exists for event invoke config listing.
 func (s *MemoryStorage) ListFunctionEventInvokeConfigs(_ context.Context, functionName string) error {
 	s.mu.RLock()
@@ -758,12 +785,9 @@ func (s *MemoryStorage) CreateEventSourceMapping(_ context.Context, req *CreateE
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	fn, exists := s.lookupLocked(req.FunctionName)
+	fn, exists := s.mappingTargetLocked(req.FunctionName)
 	if !exists {
-		return nil, &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", req.FunctionName),
-		}
+		return nil, s.notFoundLocked(req.FunctionName)
 	}
 
 	if err := s.mappingConflictLocked(fn, req.EventSourceArn, ""); err != nil {
@@ -892,12 +916,9 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 	}
 
 	if req.FunctionName != "" {
-		fn, fnExists := s.lookupLocked(req.FunctionName)
+		fn, fnExists := s.mappingTargetLocked(req.FunctionName)
 		if !fnExists {
-			return nil, &FunctionError{
-				Type:    ErrResourceNotFound,
-				Message: fmt.Sprintf("Function not found: %s", req.FunctionName),
-			}
+			return nil, s.notFoundLocked(req.FunctionName)
 		}
 
 		if err := s.mappingConflictLocked(fn, mapping.EventSourceArn, uuid); err != nil {
@@ -947,11 +968,23 @@ func toUnixTimestamp(t time.Time) float64 {
 	return float64(t.Unix()) + float64(t.Nanosecond())/1e9
 }
 
-// namedFunctionARNLocked returns the ARN of the function a FunctionName names,
-// whether or not that function still exists: event source mappings outlive it.
-// The caller must hold s.mu.
+// mappingTargetLocked returns the function, version or alias an event source
+// mapping is to invoke, under the ARN the mapping reports. The caller must
+// hold s.mu.
+func (s *MemoryStorage) mappingTargetLocked(functionName string) (*Function, bool) {
+	fn, ok := s.resolveLocked(functionName, primaryOnly)
+	if ok {
+		fn.FunctionArn = s.namedFunctionARNLocked(functionName)
+	}
+
+	return fn, ok
+}
+
+// namedFunctionARNLocked returns the ARN a FunctionName stands for, whether or
+// not it still exists: event source mappings outlive it. $LATEST is the
+// unqualified ARN. The caller must hold s.mu.
 func (s *MemoryStorage) namedFunctionARNLocked(functionName string) string {
-	if fn, ok := s.lookupLocked(functionName); ok {
+	if fn, ok := s.Functions[functionName]; ok {
 		return fn.FunctionArn
 	}
 
@@ -962,12 +995,13 @@ func (s *MemoryStorage) namedFunctionARNLocked(functionName string) string {
 
 	region := cmp.Or(m[functionNamePattern.SubexpIndex("region")], s.region)
 	account := cmp.Or(m[functionNamePattern.SubexpIndex("account")], s.accountID)
+	arn := functionARN(region, account, m[functionNamePattern.SubexpIndex("name")])
 
 	if q := m[functionNamePattern.SubexpIndex("qualifier")]; q != "" && q != latestVersion {
-		return functionName
+		return arn + ":" + q
 	}
 
-	return functionARN(region, account, m[functionNamePattern.SubexpIndex("name")])
+	return arn
 }
 
 // functionARN returns the ARN of a function.

@@ -30,10 +30,12 @@ type Function struct {
 	Tags             map[string]string
 	Policy           *ResourcePolicy
 	InvokeEndpoint   string // kumo extension: HTTP endpoint to proxy invocations
+	RevisionID       string // changes with every update
+	CodeGeneration   int    // counts the code updates CodeSha256 cannot show
 }
 
-// FunctionURLConfig is a function URL. kumo has no aliases, so a function
-// has at most one URL, keyed by function name in storage.
+// FunctionURLConfig is a function URL. A function and each of its aliases have
+// at most one, keyed by name or name:alias in storage.
 type FunctionURLConfig struct {
 	URLID            string           `json:"UrlId"`
 	FunctionArn      string           `json:"FunctionArn"`
@@ -111,6 +113,9 @@ type ResourcePolicy struct {
 	Version    string             `json:"Version"`
 	ID         string             `json:"Id"`
 	Statements []*PolicyStatement `json:"Statement"`
+
+	// RevisionID is that of what the policy belongs to. GetPolicy fills it in.
+	RevisionID string `json:"-"`
 }
 
 // PolicyStatement represents a single statement in a resource policy.
@@ -176,6 +181,7 @@ type CreateFunctionResponse struct {
 	PackageType      string       `json:"PackageType,omitempty"`
 	Architectures    []string     `json:"Architectures,omitempty"`
 	Environment      *Environment `json:"Environment,omitempty"`
+	RevisionID       string       `json:"RevisionId,omitempty"`
 }
 
 // GetFunctionResponse is the response for GetFunction.
@@ -206,6 +212,14 @@ type FunctionConfiguration struct {
 	PackageType      string       `json:"PackageType,omitempty"`
 	Architectures    []string     `json:"Architectures,omitempty"`
 	Environment      *Environment `json:"Environment,omitempty"`
+	RevisionID       string       `json:"RevisionId,omitempty"`
+}
+
+// PublishVersionRequest is the request for PublishVersion.
+type PublishVersionRequest struct {
+	Description string `json:"Description,omitempty"`
+	CodeSha256  string `json:"CodeSha256,omitempty"`
+	RevisionID  string `json:"RevisionId,omitempty"`
 }
 
 // FunctionCodeLocation contains the location of the function code.
@@ -247,6 +261,7 @@ type UpdateFunctionCodeRequest struct {
 	ImageURI        string   `json:"ImageURI,omitempty"`
 	Publish         bool     `json:"Publish,omitempty"`
 	Architectures   []string `json:"Architectures,omitempty"`
+	RevisionID      string   `json:"RevisionId,omitempty"`
 }
 
 // UpdateFunctionConfigurationRequest is the request for UpdateFunctionConfiguration.
@@ -259,6 +274,7 @@ type UpdateFunctionConfigurationRequest struct {
 	Timeout        int          `json:"Timeout,omitempty"`
 	Environment    *Environment `json:"Environment,omitempty"`
 	InvokeEndpoint string       `json:"InvokeEndpoint,omitempty"` // kumo extension
+	RevisionID     string       `json:"RevisionId,omitempty"`
 }
 
 // FunctionError represents a Lambda error.
@@ -278,6 +294,7 @@ const (
 	ErrResourceConflict      = "ResourceConflictException"
 	ErrInvalidParameterValue = "InvalidParameterValueException"
 	ErrServiceException      = "ServiceException"
+	ErrPreconditionFailed    = "PreconditionFailedException"
 )
 
 // EventSourceMapping represents a Lambda event source mapping.
@@ -319,33 +336,48 @@ type ListEventSourceMappingsResponse struct {
 
 // listVersionsByFunctionResponse is the wire shape of ListVersionsByFunction.
 type listVersionsByFunctionResponse struct {
-	Versions   []functionConfigurationVersion `json:"Versions"`
-	NextMarker string                         `json:"NextMarker,omitempty"`
-}
-
-// functionConfigurationVersion is the per-version function config block
-// terraform-provider-aws reads on every refresh.
-type functionConfigurationVersion struct {
-	FunctionName string `json:"FunctionName"`
-	FunctionArn  string `json:"FunctionArn"`
-	Runtime      string `json:"Runtime,omitempty"`
-	Role         string `json:"Role,omitempty"`
-	Handler      string `json:"Handler,omitempty"`
-	Version      string `json:"Version"`
-	LastModified string `json:"LastModified,omitempty"`
+	Versions   []*FunctionConfiguration `json:"Versions"`
+	NextMarker string                   `json:"NextMarker,omitempty"`
 }
 
 // listAliasesResponse is the wire shape of ListAliases.
 type listAliasesResponse struct {
-	Aliases []aliasConfiguration `json:"Aliases"`
+	Aliases    []*AliasConfiguration `json:"Aliases"`
+	NextMarker string                `json:"NextMarker,omitempty"`
 }
 
-// aliasConfiguration mirrors AWS's AliasConfiguration; tags omitted because
-// no aliases are ever produced by this stub.
-type aliasConfiguration struct {
-	Name            string `json:"Name"`
-	AliasArn        string `json:"AliasArn"`
-	FunctionVersion string `json:"FunctionVersion"`
+// AliasConfiguration is a Lambda alias: a name for a version, which may share
+// its requests with a second one.
+type AliasConfiguration struct {
+	Name            string                     `json:"Name"`
+	AliasArn        string                     `json:"AliasArn"`
+	FunctionVersion string                     `json:"FunctionVersion"`
+	Description     string                     `json:"Description,omitempty"`
+	RevisionID      string                     `json:"RevisionId,omitempty"`
+	RoutingConfig   *AliasRoutingConfiguration `json:"RoutingConfig,omitempty"`
+}
+
+// AliasRoutingConfiguration gives the share, from 0 to 1, of an alias's
+// requests that a second version receives.
+type AliasRoutingConfiguration struct {
+	AdditionalVersionWeights map[string]float64 `json:"AdditionalVersionWeights,omitempty"`
+}
+
+// CreateAliasRequest is the request for CreateAlias.
+type CreateAliasRequest struct {
+	Name            string                     `json:"Name"`
+	FunctionVersion string                     `json:"FunctionVersion"`
+	Description     string                     `json:"Description,omitempty"`
+	RoutingConfig   *AliasRoutingConfiguration `json:"RoutingConfig,omitempty"`
+}
+
+// UpdateAliasRequest is the request for UpdateAlias. Absent fields are left as
+// they are.
+type UpdateAliasRequest struct {
+	FunctionVersion string                     `json:"FunctionVersion,omitempty"`
+	Description     *string                    `json:"Description,omitempty"`
+	RevisionID      string                     `json:"RevisionId,omitempty"`
+	RoutingConfig   *AliasRoutingConfiguration `json:"RoutingConfig,omitempty"`
 }
 
 // getFunctionCodeSigningConfigResponse mirrors AWS's response.

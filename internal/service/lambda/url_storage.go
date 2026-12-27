@@ -119,8 +119,8 @@ func (s *MemoryStorage) DeleteFunctionURLConfig(_ context.Context, functionName 
 	return nil
 }
 
-// ListFunctionURLConfigs returns the function URLs of functionName: an empty,
-// non-nil slice or the single URL a function can have.
+// ListFunctionURLConfigs returns, in no particular order, the function URLs a
+// key covers: those of a function and its aliases, or that of one name:alias.
 func (s *MemoryStorage) ListFunctionURLConfigs(_ context.Context, functionName string) ([]*FunctionURLConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -129,25 +129,36 @@ func (s *MemoryStorage) ListFunctionURLConfigs(_ context.Context, functionName s
 		return nil, err
 	}
 
-	configs := make([]*FunctionURLConfig, 0, 1)
-	if cfg, exists := s.FunctionURLs[functionName]; exists {
-		configs = append(configs, cfg.clone())
+	// Not nil, so that no URL is an empty list in the response.
+	configs := []*FunctionURLConfig{}
+
+	for key, cfg := range s.FunctionURLs {
+		if key == functionName || strings.HasPrefix(key, functionName+":") {
+			configs = append(configs, cfg.clone())
+		}
 	}
 
 	return configs, nil
 }
 
-// functionLocked returns the function or the not-found error; the caller holds the lock.
-func (s *MemoryStorage) functionLocked(functionName string) (*Function, error) {
-	fn, exists := s.Functions[functionName]
-	if !exists {
-		return nil, &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
+// functionLocked returns what a function URL key names, a function or
+// name:alias, under its ARN, or the not-found error; the caller holds the lock.
+func (s *MemoryStorage) functionLocked(key string) (*Function, error) {
+	if fn, exists := s.Functions[key]; exists {
+		return fn, nil
 	}
 
-	return fn, nil
+	name, alias, _ := strings.Cut(key, ":")
+
+	fn, exists := s.Functions[name]
+	if !exists || s.aliasLocked(name, alias) == nil {
+		return nil, s.notFoundLocked(key)
+	}
+
+	out := fn.clone()
+	out.FunctionArn += ":" + alias
+
+	return out, nil
 }
 
 // functionURLLocked returns the stored URL config of an existing function; the

@@ -98,6 +98,10 @@ type runtimeInvocation struct {
 	// timeout is the function's execution timeout. The handler that picks
 	// up the invocation is given a deadline this far in the future.
 	timeout time.Duration
+
+	// qualifier is the version or alias the caller named, empty for an
+	// unqualified invocation. It ends the ARN the handler is told.
+	qualifier string
 }
 
 type runtimeResult struct {
@@ -235,8 +239,14 @@ func functionTimeout(fn *Function) time.Duration {
 // semantics should queue a runtimeDeliverer on the asyncDispatcher instead
 // of calling invoke directly — see invokeViaRuntime.
 func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, pickupTimeout, timeout time.Duration) (runtimeResult, error) {
+	return b.handOver(ctx, fn, &runtimeInvocation{payload: payload, timeout: timeout}, pickupTimeout)
+}
+
+// handOver is invoke for an invocation the caller has described. It assigns
+// the request ID.
+func (b *runtimeBroker) handOver(ctx context.Context, fn string, inv *runtimeInvocation, pickupTimeout time.Duration) (runtimeResult, error) {
 	fr, deleted := b.target(fn)
-	inv := &runtimeInvocation{id: uuid.New().String(), payload: payload, timeout: timeout}
+	inv.id = uuid.New().String()
 
 	resCh := make(chan runtimeResult, 1)
 
@@ -269,7 +279,7 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 		return awaitResponseInFlight(ctx, resCh)
 	case <-ctx.Done():
 		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
-	case <-time.After(timeout):
+	case <-time.After(inv.timeout):
 		return runtimeResult{}, errRuntimeResponseTimeout
 	}
 }
@@ -295,6 +305,9 @@ func awaitResponseInFlight(ctx context.Context, resCh <-chan runtimeResult) (run
 type runtimeDeliverer struct {
 	broker *runtimeBroker
 	fn     string
+
+	// qualifier is the version or alias the event was sent to, if any.
+	qualifier string
 
 	// timeout is the function's execution timeout: how long one delivery
 	// attempt waits for the handler's response once it has picked up the
@@ -326,7 +339,9 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 		timeout = defaultFunctionTimeout
 	}
 
-	res, err := r.broker.invoke(ctx, r.fn, payload, pickupTimeout, timeout)
+	inv := &runtimeInvocation{payload: payload, timeout: timeout, qualifier: r.qualifier}
+
+	res, err := r.broker.handOver(ctx, r.fn, inv, pickupTimeout)
 	if err != nil {
 		if errors.Is(err, errRuntimeResponseTimeout) {
 			return asyncFunctionError
@@ -411,10 +426,15 @@ func (s *Service) RuntimeNext(w http.ResponseWriter, r *http.Request) {
 	// https://docs.aws.amazon.com/lambda/latest/dg/runtimes-api.html#runtimes-api-next
 	deadline := time.Now().Add(inv.timeout).UnixMilli()
 
+	arn := "arn:aws:lambda:local:" + service.AccountID() + ":function:" + fn
+	if inv.qualifier != "" {
+		arn += ":" + inv.qualifier
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Lambda-Runtime-Aws-Request-Id", inv.id)
 	w.Header().Set("Lambda-Runtime-Deadline-Ms", strconv.FormatInt(deadline, 10))
-	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", "arn:aws:lambda:local:"+service.AccountID()+":function:"+fn)
+	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", arn)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(inv.payload)
 }
