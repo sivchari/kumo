@@ -94,7 +94,6 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
 	if err := checkPromotionTier(req.PromotionTier); err != nil {
@@ -200,7 +199,6 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
 	identifierErr := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier)
@@ -302,8 +300,6 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-
-	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
 
 	cluster, err := s.storage.CreateDBCluster(r.Context(), &req)
 	if err != nil {

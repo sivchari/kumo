@@ -271,7 +271,7 @@ func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	groups, err := s.storage.DescribeDBSubnetGroups(r.Context(), normalizeSubnetGroupName(req.DBSubnetGroupName))
+	groups, err := s.storage.DescribeDBSubnetGroups(r.Context(), req.DBSubnetGroupName)
 	if err != nil {
 		handleError(w, err)
 
@@ -318,8 +318,6 @@ func (s *Service) ModifyDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req.DBSubnetGroupName = normalizeSubnetGroupName(req.DBSubnetGroupName)
-
 	if _, err := s.storage.DescribeDBSubnetGroups(r.Context(), req.DBSubnetGroupName); err != nil {
 		handleError(w, err)
 
@@ -362,7 +360,7 @@ func (s *Service) DeleteDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.DeleteDBSubnetGroup(r.Context(), normalizeSubnetGroupName(req.DBSubnetGroupName)); err != nil {
+	if err := s.storage.DeleteDBSubnetGroup(r.Context(), req.DBSubnetGroupName); err != nil {
 		handleError(w, err)
 
 		return
@@ -393,13 +391,15 @@ func (m *MemoryStorage) CreateDBSubnetGroup(_ context.Context, group *DBSubnetGr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.SubnetGroups[group.DBSubnetGroupName]; exists {
-		return nil, subnetGroupExistsError(group.DBSubnetGroupName)
+	name := rdsapi.StoredIdentifier(m.SubnetGroups, group.DBSubnetGroupName)
+	if _, exists := m.SubnetGroups[name]; exists {
+		return nil, subnetGroupExistsError(name)
 	}
 
 	stored := cloneSubnetGroup(group)
+	stored.DBSubnetGroupName = name
 	stored.SubnetGroupStatus = subnetGroupStatusComplete
-	stored.DBSubnetGroupArn = m.dbSubnetGroupArn(group.DBSubnetGroupName)
+	stored.DBSubnetGroupArn = m.dbSubnetGroupArn(name)
 	stored.SupportedNetworkTypes = []string{networkTypeIPv4}
 	m.SubnetGroups[stored.DBSubnetGroupName] = stored
 
@@ -415,6 +415,8 @@ func (m *MemoryStorage) DescribeDBSubnetGroups(_ context.Context, name string) (
 	defer m.mu.RUnlock()
 
 	if name != "" {
+		name = rdsapi.StoredIdentifier(m.SubnetGroups, name)
+
 		group, exists := m.SubnetGroups[name]
 		if !exists {
 			return nil, subnetGroupNotFoundError(name)
@@ -444,6 +446,8 @@ func (m *MemoryStorage) ModifyDBSubnetGroup(_ context.Context, name, description
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	name = rdsapi.StoredIdentifier(m.SubnetGroups, name)
+
 	group, exists := m.SubnetGroups[name]
 	if !exists {
 		return nil, subnetGroupNotFoundError(name)
@@ -467,6 +471,7 @@ func (m *MemoryStorage) DeleteDBSubnetGroup(_ context.Context, name string) erro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	name = rdsapi.StoredIdentifier(m.SubnetGroups, name)
 	if _, exists := m.SubnetGroups[name]; !exists {
 		return subnetGroupNotFoundError(name)
 	}

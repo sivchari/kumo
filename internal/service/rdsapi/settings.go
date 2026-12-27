@@ -3,6 +3,7 @@ package rdsapi
 import (
 	"reflect"
 	"slices"
+	"strings"
 )
 
 // StatusInSync is the status of a parameter group that is applied.
@@ -30,9 +31,24 @@ type ClusterSettings struct {
 	VpcSecurityGroupIDs             []string
 }
 
-// Merge replaces the settings of s that update sets.
+// Merge replaces the settings of s that update sets. The names of groups are
+// kept in lowercase, as AWS stores them.
 func (s *ClusterSettings) Merge(update *ClusterSettings) {
-	mergeSet(s, update)
+	set := *update
+	set.DBClusterParameterGroupName = lowercase(update.DBClusterParameterGroupName)
+	set.DBSubnetGroupName = lowercase(update.DBSubnetGroupName)
+	mergeSet(s, &set)
+}
+
+// lowercase returns a lowercase copy of name, or nil if it is not set.
+func lowercase(name *string) *string {
+	if name == nil {
+		return nil
+	}
+
+	lower := strings.ToLower(*name)
+
+	return &lower
 }
 
 // XML returns how s appears in a DB cluster.
@@ -150,9 +166,13 @@ type InstanceSettings struct {
 	PubliclyAccessible         *bool
 }
 
-// Merge replaces the settings of s that update sets.
+// Merge replaces the settings of s that update sets. The names of groups are
+// kept in lowercase, as AWS stores them.
 func (s *InstanceSettings) Merge(update *InstanceSettings) {
-	mergeSet(s, update)
+	set := *update
+	set.DBParameterGroupName = lowercase(update.DBParameterGroupName)
+	set.DBSubnetGroupName = lowercase(update.DBSubnetGroupName)
+	mergeSet(s, &set)
 }
 
 // XML returns how s appears in a DB instance.
