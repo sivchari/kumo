@@ -168,7 +168,7 @@ func TestSFN_ListExecutionsPaging(t *testing.T) {
 	all := list("")
 	succeeded := list(sfntypes.ExecutionStatusSucceeded)
 
-	golden.New(t).Assert(t.Name(), map[string][]string{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string][]string{
 		"pagesOfOne":      readSFNPages(t, all, 1),
 		"oneMoreThanPage": readSFNPages(t, all, 2),
 		"exactPage":       readSFNPages(t, all, 3),
@@ -212,7 +212,7 @@ func TestSFN_GetExecutionHistoryPaging(t *testing.T) {
 		}
 	}
 
-	golden.New(t).Assert(t.Name(), map[string][]string{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string][]string{
 		"oneMoreThanPage": readSFNPages(t, history(false), 1),
 		"exactPage":       readSFNPages(t, history(false), 2),
 		"reversed":        readSFNPages(t, history(true), 1),
@@ -263,7 +263,7 @@ func TestSFN_ListMapRunsPaging(t *testing.T) {
 		sizes = append(sizes, len(strings.Split(page, ",")))
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]any{
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
 		"pageSizes": sizes,
 		"boundary":  sfnBoundaryOf(t, list),
 	})
@@ -284,7 +284,7 @@ func assertSFNListPaging(t *testing.T, list sfnListFunc, prefix string) {
 		}
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]any{"own": own, "boundary": sfnBoundaryOf(t, list)})
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{"own": own, "boundary": sfnBoundaryOf(t, list)})
 
 	assertSFNListErrors(t, list)
 }
