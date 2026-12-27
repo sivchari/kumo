@@ -128,7 +128,7 @@ type MemoryStorage struct {
 }
 
 // closeTimeout bounds how long Close waits for executions to stop.
-const closeTimeout = 5 * time.Second
+const closeTimeout = service.CloseTimeout
 
 // firstHistoryEventID is the id of an execution's first history event. Events
 // are numbered sequentially within one execution's history, starting at one,

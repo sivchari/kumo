@@ -71,6 +71,7 @@ type Server struct {
 	cborDispatcher  *CBORProtocolDispatcher
 	logger          *slog.Logger
 	server          *http.Server
+	running         runningRequests
 }
 
 // New creates a new server with the given configuration.
@@ -234,10 +235,7 @@ func (s *Server) Handler() http.Handler {
 // Start starts the HTTP server. It accepts an optional readyCh channel that will be
 // closed once the server is listening and ready to accept connections.
 func (s *Server) Start(readyCh ...chan struct{}) error {
-	s.server = &http.Server{
-		Handler:           s.router,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	s.server = s.newHTTPServer(s.router)
 
 	s.logger.Info("starting kumo server", "addr", s.Addr())
 
@@ -273,6 +271,22 @@ func (s *Server) Start(readyCh ...chan struct{}) error {
 	return nil
 }
 
+// newHTTPServer returns the server that Start runs. Its requests learn through
+// service.WaitingContext that it stops.
+func (s *Server) newHTTPServer(handler http.Handler) *http.Server {
+	stop, cancel := context.WithCancel(context.Background())
+	srv := &http.Server{
+		Handler:           s.running.track(handler),
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext: func(net.Listener) context.Context {
+			return service.WithStop(context.Background(), stop)
+		},
+	}
+	srv.RegisterOnShutdown(cancel)
+
+	return srv
+}
+
 // startServices starts the background work of the services that have any.
 func (s *Server) startServices() {
 	for _, svc := range s.registry.All() {
@@ -291,34 +305,73 @@ func (s *Server) stopServices() {
 	}
 }
 
-// Shutdown gracefully shuts down the server.
+// Shutdown gracefully shuts down the server: requests that wait are answered at
+// once, those in progress are given requestTimeout to finish, background work
+// is drained and the services are closed, which saves their state. A request
+// that had to be cut off is logged; the error reports the services that could
+// not be closed, whose state is then not saved.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.logger.Info("shutting down server")
 
 	// Background work calls back into kumo, which is about to refuse it.
 	s.stopServices()
 
-	// Drain in-flight requests first so no handler mutates state after we take
-	// the final snapshot. Persistence is now debounced (see internal/storage), so
-	// a mutation that lands after Close would otherwise be lost on exit.
-	if err := s.server.Shutdown(ctx); err != nil {
-		return fmt.Errorf("failed to shutdown server: %w", err)
-	}
-
+	// Requests end first so that no handler mutates state after the final
+	// snapshot. Persistence is debounced (see internal/storage), so a mutation
+	// that lands after Close would be lost on exit.
+	s.stopRequests(ctx)
 	s.drainServices(ctx)
 
-	for _, svc := range s.registry.All() {
+	return s.closeServices()
+}
+
+// docker stop kills a container after ten seconds, and what is not closed by
+// then is not saved. The requests and the drain have their own limits, which
+// leave time to close: the services close at once, and none waits for more than
+// a second before it saves.
+const (
+	requestTimeout = 2 * time.Second
+	drainTimeout   = 5 * time.Second
+)
+
+// stopRequests stops accepting requests and waits for those in progress, for no
+// longer than requestTimeout. The connections of those still running are then
+// closed, which ends their context.
+func (s *Server) stopRequests(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	err := s.server.Shutdown(ctx)
+	if err == nil {
+		return
+	}
+
+	cut := s.running.list()
+	s.logger.Warn("shutdown cut off requests that did not finish", "count", len(cut), "requests", cut, "error", err)
+
+	if err := s.server.Close(); err != nil {
+		s.logger.Warn("failed to close the server", "error", err)
+	}
+}
+
+// closeServices closes the services at once, so that one that waits for its
+// background work does not hold up the save of another.
+func (s *Server) closeServices() error {
+	services := s.registry.All()
+	errs := make([]error, len(services))
+
+	var wg sync.WaitGroup
+
+	for i, svc := range services {
 		if c, ok := svc.(io.Closer); ok {
-			s.closeService(svc.Name(), c)
+			wg.Go(func() { errs[i] = s.closeService(svc.Name(), c) })
 		}
 	}
 
-	return nil
-}
+	wg.Wait()
 
-// drainTimeout bounds the drain of the services. docker stop kills a container
-// after ten seconds, and what is not closed by then is not saved.
-const drainTimeout = 5 * time.Second
+	return errors.Join(errs...)
+}
 
 // drainServices waits for the background work that writes to other services,
 // which has to end before any of them is closed and saves nothing more. The
@@ -348,14 +401,22 @@ func (s *Server) drainService(ctx context.Context, name string, d service.Draine
 	}
 }
 
-// closeService closes a service and logs why it could not. A panic is logged
-// too, so that the services after this one still save their state.
-func (s *Server) closeService(name string, c io.Closer) {
-	defer panics.Recover("server: closing a service panicked", "service", name)
+// closeService closes a service and logs why it could not. A panic is an error
+// too, so that it does not stop the others from saving their state.
+func (s *Server) closeService(name string, c io.Closer) error {
+	var err error
 
-	if err := c.Close(); err != nil {
-		s.logger.Error("failed to save snapshot", "service", name, "error", err)
+	if panicked := panics.Run(func() { err = c.Close() }, "server: closing a service panicked", "service", name); panicked != nil {
+		err = panicked
 	}
+
+	if err == nil {
+		return nil
+	}
+
+	s.logger.Error("failed to save snapshot", "service", name, "error", err)
+
+	return fmt.Errorf("failed to close %s: %w", name, err)
 }
 
 // Run starts the server and handles graceful shutdown.

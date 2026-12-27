@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/panics"
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // closeTimeout bounds how long Close waits for deliveries to stop.
-const closeTimeout = 5 * time.Second
+const closeTimeout = service.CloseTimeout
 
 // errDeliveryAbandoned is returned by a delivery check when the rule no longer
 // has the target, so that the event is dropped.
