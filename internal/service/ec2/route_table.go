@@ -96,6 +96,10 @@ func (m *MemoryStorage) ReplaceRoute(_ context.Context, req *ReplaceRouteRequest
 		return err
 	}
 
+	if err := checkPrefixListTarget(route.DestinationPrefixListID, &target); err != nil {
+		return err
+	}
+
 	// Naming "local" as the gateway restores the local route, and no other
 	// route can have it.
 	if target.GatewayID == localGatewayID && route.Origin != routeOriginCreateRouteTable {
@@ -195,10 +199,23 @@ func (m *MemoryStorage) routeTableLocked(routeTableID string) (*RouteTable, erro
 	return rt, nil
 }
 
+// checkPrefixListTarget refuses a prefix list route to a VPC endpoint.
+func checkPrefixListTarget(prefixListID string, target *RouteTarget) error {
+	if prefixListID == "" || !strings.HasPrefix(target.GatewayID, vpcEndpointIDPrefix) {
+		return nil
+	}
+
+	return &Error{
+		Code:    errInvalidParameter,
+		Message: "Cannot create or replace a prefix list route targeting a VPC Endpoint.",
+	}
+}
+
 // checkNotEndpointRoute refuses to change the route of a gateway endpoint,
-// which only the endpoint adds and removes.
+// which only the endpoint adds and removes. It is the prefix list route that
+// targets an endpoint: no other can.
 func checkNotEndpointRoute(route *Route) error {
-	if route.DestinationPrefixListID == "" {
+	if route.DestinationPrefixListID == "" || !strings.HasPrefix(route.GatewayID, vpcEndpointIDPrefix) {
 		return nil
 	}
 

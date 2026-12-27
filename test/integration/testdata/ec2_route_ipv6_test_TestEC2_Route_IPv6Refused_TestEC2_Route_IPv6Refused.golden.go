@@ -15,10 +15,6 @@
     "Code": "InvalidParameterValue",
     "Message": "Value (10.1.0.0/24) for parameter destinationIpv6CidrBlock is invalid."
   },
-  "prefix_list_only": {
-    "Code": "MissingParameter",
-    "Message": "The request must contain the parameter DestinationCidrBlock"
-  },
   "replace_two_destinations": {
     "Code": "InvalidParameterCombination",
     "Message": "DestinationCidrBlock cannot be specified together with DestinationIpv6CidrBlock"

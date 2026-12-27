@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	prefixListIDPrefix                 = "pl-"
-	errCodeInvalidPrefixListIDNotFound = "InvalidPrefixListID.NotFound"
+	prefixListIDPrefix                  = "pl-"
+	errCodeInvalidPrefixListIDNotFound  = "InvalidPrefixListID.NotFound"
+	errCodeInvalidPrefixListIDMalformed = "InvalidPrefixListId.Malformed"
 )
 
 // gatewayServiceCidrs are the blocks of the prefix list of each gateway

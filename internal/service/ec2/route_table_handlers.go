@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -15,9 +16,10 @@ const (
 	// which takes effect immediately.
 	associationStateAssociated = "associated"
 
-	// The parameters that name the CIDR block of a route.
-	destinationCIDRParameter     = "DestinationCidrBlock"
-	destinationIPv6CIDRParameter = "DestinationIpv6CidrBlock"
+	// The parameters that name the destination of a route.
+	destinationCIDRParameter       = "DestinationCidrBlock"
+	destinationIPv6CIDRParameter   = "DestinationIpv6CidrBlock"
+	destinationPrefixListParameter = "DestinationPrefixListId"
 )
 
 // ReplaceRouteRequest represents a ReplaceRoute request.
@@ -144,7 +146,7 @@ func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 func routeDestination(w http.ResponseWriter, form url.Values) (string, bool) {
 	var given []string
 
-	for _, name := range []string{destinationCIDRParameter, destinationIPv6CIDRParameter, "DestinationPrefixListId"} {
+	for _, name := range []string{destinationCIDRParameter, destinationIPv6CIDRParameter, destinationPrefixListParameter} {
 		if form.Get(name) != "" {
 			given = append(given, name)
 		}
@@ -162,6 +164,15 @@ func routeDestination(w http.ResponseWriter, form url.Values) (string, bool) {
 	}
 
 	destination := form.Get(given[0])
+
+	// A block given as a prefix list ID would name the route of that block.
+	if given[0] == destinationPrefixListParameter && !strings.HasPrefix(destination, prefixListIDPrefix) {
+		writeError(w, errCodeInvalidPrefixListIDMalformed,
+			fmt.Sprintf("Invalid id: %q (expecting \"%s...\")", destination, prefixListIDPrefix), http.StatusBadRequest)
+
+		return "", false
+	}
+
 	if given[0] != destinationIPv6CIDRParameter {
 		return destination, true
 	}

@@ -89,9 +89,6 @@ func TestEC2_Route_IPv6Refused(t *testing.T) {
 		"ipv4_block_as_ipv6": create(ec2.CreateRouteInput{
 			DestinationIpv6CidrBlock: aws.String("10.1.0.0/24"), GatewayId: gateway,
 		}),
-		"prefix_list_only": create(ec2.CreateRouteInput{
-			DestinationPrefixListId: aws.String("pl-0123456789abcdef0"), GatewayId: gateway,
-		}),
 		"replace_two_destinations": func(ctx context.Context) error {
 			_, err := n.client.ReplaceRoute(ctx, &ec2.ReplaceRouteInput{
 				RouteTableId:             table,

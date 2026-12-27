@@ -747,12 +747,6 @@ func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// CreateRoute takes no prefix list destination.
-	if !requireEC2Parameter(w, req.DestinationCidrBlock == "" && req.DestinationIPv6CidrBlock == "",
-		destinationCIDRParameter) {
-		return
-	}
-
 	if req.DestinationIPv6CidrBlock != "" {
 		req.DestinationIPv6CidrBlock = destination
 	}

@@ -868,6 +868,9 @@ type CreateRouteRequest struct {
 	RouteTableID             string `json:"RouteTableId"`
 	DestinationCidrBlock     string `json:"DestinationCidrBlock"`
 	DestinationIPv6CidrBlock string `json:"DestinationIpv6CidrBlock,omitempty"`
+	// DestinationPrefixListID may name a prefix list that kumo does not hold,
+	// as it does not emulate those that customers manage.
+	DestinationPrefixListID string `json:"DestinationPrefixListId,omitempty"`
 	RouteTargetParameters
 }
 
