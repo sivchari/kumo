@@ -603,7 +603,7 @@ type DeleteComputeEnvironmentInput struct {
 // DescribeComputeEnvironmentsInput is the request for DescribeComputeEnvironments.
 type DescribeComputeEnvironmentsInput struct {
 	ComputeEnvironments []string `json:"computeEnvironments,omitempty"`
-	MaxResults          int32    `json:"maxResults,omitempty"`
+	MaxResults          *int32   `json:"maxResults,omitempty"`
 	NextToken           string   `json:"nextToken,omitempty"`
 }
 
@@ -638,7 +638,7 @@ type DeleteJobQueueInput struct {
 // DescribeJobQueuesInput is the request for DescribeJobQueues.
 type DescribeJobQueuesInput struct {
 	JobQueues  []string `json:"jobQueues,omitempty"`
-	MaxResults int32    `json:"maxResults,omitempty"`
+	MaxResults *int32   `json:"maxResults,omitempty"`
 	NextToken  string   `json:"nextToken,omitempty"`
 }
 

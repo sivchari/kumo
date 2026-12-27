@@ -90,8 +90,17 @@ func (s *Service) DescribeComputeEnvironments(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	ces, next, err := pageOf(ces, func(ce ComputeEnvironment) string { return ce.ComputeEnvironmentName },
+		listScope("compute-environments", names), req.MaxResults, req.NextToken)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
 	writeJSONResponse(w, DescribeComputeEnvironmentsOutput{
 		ComputeEnvironments: ces,
+		NextToken:           next,
 	})
 }
 
@@ -177,8 +186,17 @@ func (s *Service) DescribeJobQueues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	jqs, next, err := pageOf(jqs, func(jq JobQueue) string { return jq.JobQueueName },
+		listScope("job-queues", names), req.MaxResults, req.NextToken)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
 	writeJSONResponse(w, DescribeJobQueuesOutput{
 		JobQueues: jqs,
+		NextToken: next,
 	})
 }
 
