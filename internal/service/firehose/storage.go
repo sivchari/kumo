@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -306,8 +307,8 @@ func (s *MemoryStorage) ListDeliveryStreams(_ context.Context, streamType, exclu
 		limit = 10
 	}
 
-	if limit > 10000 {
-		limit = 10000
+	if limit > maxListDeliveryStreams {
+		limit = maxListDeliveryStreams
 	}
 
 	names := s.collectStreamNames(streamType)
@@ -345,18 +346,15 @@ func (s *MemoryStorage) collectStreamNames(streamType string) []string {
 	return names
 }
 
+// findStartIndex returns the index of the first of the sorted names that comes after exclusiveStartName.
+// exclusiveStartName need not be among them: it may have been deleted since it was listed.
 func (s *MemoryStorage) findStartIndex(names []string, exclusiveStartName string) int {
-	if exclusiveStartName == "" {
-		return 0
+	i, found := slices.BinarySearch(names, exclusiveStartName)
+	if found {
+		i++
 	}
 
-	for i, name := range names {
-		if name == exclusiveStartName {
-			return i + 1
-		}
-	}
-
-	return 0
+	return i
 }
 
 // PutRecord puts a record to a delivery stream.
