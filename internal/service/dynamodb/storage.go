@@ -705,6 +705,11 @@ func (m *MemoryStorage) UpdateItem(_ context.Context, tableName string, key Item
 		return nil, err
 	}
 
+	// A type that the request alone decides refuses it before the item is read.
+	if err := checkValueOperandTypes(updateExpr, exprNames, exprValues); err != nil {
+		return nil, err
+	}
+
 	keyStr := m.serializeKey(td.Table, key)
 	item, itemExists := td.Items[keyStr]
 
