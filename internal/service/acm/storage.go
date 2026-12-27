@@ -626,13 +626,17 @@ func checkImportParts(req *ImportCertificateInput) error {
 }
 
 // reimportLocked readies cert to replace the certificate of its ARN, which must
-// exist: it keeps when that one was created, its tags and what uses it. A
-// re-import cannot set tags, so newTags must be empty. The caller must hold the
-// lock.
+// be an imported one: it keeps when that one was created, its tags and what uses
+// it. A re-import cannot set tags, so newTags must be empty. The caller must hold
+// the lock.
 func (s *MemoryStorage) reimportLocked(cert *Certificate, newTags []Tag) error {
 	replaced, exists := s.Certificates[cert.CertificateArn]
 	if !exists {
 		return certificateNotFound(cert.CertificateArn)
+	}
+
+	if replaced.Type != certificateTypeImported {
+		return &Error{Code: errInvalidParameter, Message: "Only an imported certificate can be reimported"}
 	}
 
 	if len(newTags) > 0 {
