@@ -1,7 +1,11 @@
 package lambda
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +106,52 @@ type runtimeInvocation struct {
 	// qualifier is the version or alias the caller named, empty for an
 	// unqualified invocation. It ends the ARN the handler is told.
 	qualifier string
+
+	// attemptID and traceHeader are new for every hand over, like id.
+	attemptID   string
+	traceHeader string
+
+	// clientContext is the JSON of the caller's client context, or empty.
+	clientContext string
+}
+
+// maxClientContextLength is the limit on the base64 text of a client context.
+const maxClientContextLength = 3583
+
+// decodeClientContext returns the JSON a runtime is given for the
+// X-Amz-Client-Context of an invocation. It reports false if encoded is not a
+// base64-encoded JSON object within the length limit.
+// https://docs.aws.amazon.com/lambda/latest/api/API_Invoke.html#API_Invoke_RequestParameters
+func decodeClientContext(encoded string) (string, bool) {
+	if encoded == "" {
+		return "", true
+	}
+
+	if len(encoded) > maxClientContextLength {
+		return "", false
+	}
+
+	decoded, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(encoded, "="))
+	if err != nil {
+		return "", false
+	}
+
+	var compact bytes.Buffer
+	if json.Compact(&compact, decoded) != nil || compact.Bytes()[0] != '{' {
+		return "", false
+	}
+
+	return compact.String(), true
+}
+
+// newTraceHeader returns an X-Ray tracing header for an invocation. kumo does
+// not trace, so it never says that the request was sampled.
+func newTraceHeader() string {
+	var id [20]byte
+
+	_, _ = rand.Read(id[:]) // never fails
+
+	return fmt.Sprintf("Root=1-%08x-%x;Parent=%x;Sampled=0", time.Now().Unix(), id[:12], id[12:])
 }
 
 type runtimeResult struct {
@@ -247,6 +297,8 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 func (b *runtimeBroker) handOver(ctx context.Context, fn string, inv *runtimeInvocation, pickupTimeout time.Duration) (runtimeResult, error) {
 	fr, deleted := b.target(fn)
 	inv.id = uuid.New().String()
+	inv.attemptID = uuid.New().String()
+	inv.traceHeader = newTraceHeader()
 
 	resCh := make(chan runtimeResult, 1)
 
@@ -435,6 +487,13 @@ func (s *Service) RuntimeNext(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Lambda-Runtime-Aws-Request-Id", inv.id)
 	w.Header().Set("Lambda-Runtime-Deadline-Ms", strconv.FormatInt(deadline, 10))
 	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", arn)
+	w.Header().Set("Lambda-Runtime-Invocation-Id", inv.attemptID)
+	w.Header().Set("Lambda-Runtime-Trace-Id", inv.traceHeader)
+
+	if inv.clientContext != "" {
+		w.Header().Set("Lambda-Runtime-Client-Context", inv.clientContext)
+	}
+
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(inv.payload)
 }

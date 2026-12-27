@@ -391,7 +391,16 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 		return
 	}
 
-	inv := &runtimeInvocation{payload: payload, timeout: timeout, qualifier: qualifier}
+	// Lambda passes the client context of synchronous invocations only.
+	clientContext, ok := decodeClientContext(r.Header.Get("X-Amz-Client-Context"))
+	if !ok {
+		writeFunctionError(w, ErrInvalidRequestContent,
+			"Client context must be a valid Base64-encoded JSON object.", http.StatusBadRequest)
+
+		return
+	}
+
+	inv := &runtimeInvocation{payload: payload, timeout: timeout, qualifier: qualifier, clientContext: clientContext}
 
 	res, err := s.broker.handOver(r.Context(), fn, inv, runtimePickupTimeout)
 	if errors.Is(err, errRuntimeResponseTimeout) {

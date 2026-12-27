@@ -298,6 +298,7 @@ const (
 	ErrInvalidParameterValue = "InvalidParameterValueException"
 	ErrServiceException      = "ServiceException"
 	ErrPreconditionFailed    = "PreconditionFailedException"
+	ErrInvalidRequestContent = "InvalidRequestContentException"
 )
 
 // EventSourceMapping represents a Lambda event source mapping.
