@@ -11,9 +11,10 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
@@ -937,13 +938,20 @@ func functionARN(region, account, name string) string {
 	return fmt.Sprintf("arn:aws:lambda:%s:%s:function:%s", region, account, name)
 }
 
+// takesOneMapping reports whether a function reads the source through at most
+// one event source mapping.
+func takesOneMapping(sourceARN string) bool {
+	source, err := arn.Parse(sourceARN)
+
+	return err == nil && slices.Contains([]string{"sqs", "kinesis", "dynamodb"}, source.Service)
+}
+
 // mappingConflictLocked reports whether the function already reads from the
 // source through a mapping other than except. Only queues and streams are
 // checked: a Kafka or MQ source is read per topic or queue, which kumo does not
 // model. The caller must hold s.mu.
 func (s *MemoryStorage) mappingConflictLocked(fn *Function, sourceARN, except string) error {
-	parts := strings.SplitN(sourceARN, ":", 4)
-	if len(parts) < 4 || !slices.Contains([]string{"sqs", "kinesis", "dynamodb"}, parts[2]) {
+	if !takesOneMapping(sourceARN) {
 		return nil
 	}
 
