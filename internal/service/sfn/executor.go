@@ -9,10 +9,12 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/httpclient"
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -743,8 +745,8 @@ func (e *executionEngine) executeLambdaInvoke(ctx context.Context, params map[st
 		return "", fmt.Errorf("lambda invoke: FunctionName is required")
 	}
 
-	// Extract just the function name from ARN if provided.
-	functionName = extractLambdaFunctionName(functionName)
+	functionName = awsname.LambdaFunctionName(functionName)
+	qualifier, _ := params["Qualifier"].(string)
 
 	var payload []byte
 
@@ -759,7 +761,7 @@ func (e *executionEngine) executeLambdaInvoke(ctx context.Context, params map[st
 		payload = []byte("{}")
 	}
 
-	respBody, err := e.callLambda(ctx, functionName, payload)
+	respBody, err := e.callLambda(ctx, functionName, qualifier, payload)
 	if err != nil {
 		return "", err
 	}
@@ -793,7 +795,7 @@ func (e *executionEngine) executeLambdaInvoke(ctx context.Context, params map[st
 // Parameters) becomes the payload verbatim, and output is the response
 // payload with no wrapping.
 func (e *executionEngine) executeLambdaFunctionTask(ctx context.Context, name, resourceARN string, params map[string]any, input string) (string, error) {
-	functionName := extractLambdaFunctionName(resourceARN)
+	functionName := awsname.LambdaFunctionName(resourceARN)
 
 	payload := []byte(input)
 
@@ -806,7 +808,7 @@ func (e *executionEngine) executeLambdaFunctionTask(ctx context.Context, name, r
 		}
 	}
 
-	respBody, err := e.callLambda(ctx, functionName, payload)
+	respBody, err := e.callLambda(ctx, functionName, "", payload)
 	if err != nil {
 		return "", err
 	}
@@ -817,9 +819,12 @@ func (e *executionEngine) executeLambdaFunctionTask(ctx context.Context, name, r
 }
 
 // callLambda performs the HTTP call to invoke a Lambda function and returns
-// the raw response body.
-func (e *executionEngine) callLambda(ctx context.Context, functionName string, payload []byte) ([]byte, error) {
+// the raw response body. qualifier is the Qualifier parameter, "" for none.
+func (e *executionEngine) callLambda(ctx context.Context, functionName, qualifier string, payload []byte) ([]byte, error) {
 	invokeURL := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", e.selfURL(), functionName)
+	if qualifier != "" {
+		invokeURL += "?" + url.Values{"Qualifier": {qualifier}}.Encode()
+	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, invokeURL, bytes.NewReader(payload))
 	if err != nil {
@@ -846,19 +851,4 @@ func (e *executionEngine) callLambda(ctx context.Context, functionName string, p
 	}
 
 	return respBody, nil
-}
-
-// extractLambdaFunctionName extracts the function name from an ARN or returns the input as-is.
-func extractLambdaFunctionName(nameOrARN string) string {
-	if !strings.HasPrefix(nameOrARN, "arn:") {
-		return nameOrARN
-	}
-
-	// arn:aws:lambda:<region>:<account>:function:<name>
-	parts := strings.Split(nameOrARN, ":")
-	if len(parts) >= 7 {
-		return parts[6]
-	}
-
-	return nameOrARN
 }

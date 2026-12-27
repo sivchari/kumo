@@ -649,6 +649,8 @@ func TestBuildMethodArn(t *testing.T) {
 func TestLambdaFunctionNameFromURI_Authorizer(t *testing.T) {
 	t.Parallel()
 
+	const function = "my-authorizer"
+
 	cases := []struct {
 		name string
 		uri  string
@@ -658,12 +660,24 @@ func TestLambdaFunctionNameFromURI_Authorizer(t *testing.T) {
 			"rest authorizer uri",
 			"arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/" +
 				"arn:aws:lambda:us-east-1:000000000000:function:my-authorizer/invocations",
-			"my-authorizer",
+			function,
 		},
 		{
 			"bare function arn",
 			"arn:aws:lambda:us-east-1:000000000000:function:my-authorizer",
-			"my-authorizer",
+			function,
+		},
+		{
+			"qualified function arn",
+			"arn:aws:lambda:us-east-1:000000000000:function:my-authorizer:live",
+			"my-authorizer:live",
+		},
+		{
+			// kumo does not substitute stage variables into URIs.
+			"qualifier from a stage variable",
+			"arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/" +
+				"arn:aws:lambda:us-east-1:000000000000:function:my-authorizer:${stageVariables.alias}/invocations",
+			function,
 		},
 	}
 

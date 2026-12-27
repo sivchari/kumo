@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
@@ -1187,7 +1188,7 @@ func (s *MemoryStorage) deliverToLambda(target *Target, payload []byte) error {
 		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: "invalid Lambda ARN: " + target.Arn}
 	}
 
-	functionName := parts[6]
+	functionName := awsname.LambdaFunctionName(target.Arn)
 	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", s.selfURL(), functionName)
 
 	req, err := http.NewRequestWithContext(s.deliveryCtx, http.MethodPost, endpoint, bytes.NewReader(payload))

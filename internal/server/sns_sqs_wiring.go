@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/lambda"
 	"github.com/sivchari/kumo/internal/service/s3"
@@ -294,7 +295,7 @@ func (inv *lambdaAsyncInvoker) selfURL() string {
 // InvokeAsync invokes the Lambda function identified by functionArn,
 // asynchronously delivering the event payload.
 func (inv *lambdaAsyncInvoker) InvokeAsync(ctx context.Context, functionArn string, payload []byte) error {
-	functionName := lambdaFunctionNameFromArn(functionArn)
+	functionName := awsname.LambdaFunctionName(functionArn)
 
 	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", inv.selfURL(), functionName)
 
@@ -321,23 +322,6 @@ func (inv *lambdaAsyncInvoker) InvokeAsync(ctx context.Context, functionArn stri
 	}
 
 	return nil
-}
-
-// lambdaFunctionNameFromArn extracts the bare function name from a Lambda
-// function ARN (arn:aws:lambda:region:account:function:name[:qualifier]),
-// dropping any qualifier. If the input has no ":" it is assumed to
-// already be a bare function name and is returned unchanged.
-func lambdaFunctionNameFromArn(arn string) string {
-	if !strings.Contains(arn, ":") {
-		return arn
-	}
-
-	parts := strings.Split(arn, ":")
-	if len(parts) >= 7 && parts[5] == "function" {
-		return parts[6]
-	}
-
-	return arn
 }
 
 // wireCloudWatchToSNS connects the CloudWatch service to the SNS service

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/awsname"
 	"github.com/sivchari/kumo/internal/panics"
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -32,9 +33,6 @@ const (
 	headerFunctionError = "X-Amz-Function-Error"
 	// errorBodyLimit caps how much of a failed invocation's body is logged.
 	errorBodyLimit = 1024
-
-	lambdaFunctionPartCount = 7
-	lambdaFunctionKeyword   = "function"
 )
 
 // rotationJob is a running background rotation.
@@ -62,7 +60,7 @@ func newHTTPLambdaInvoker() *httpLambdaInvoker {
 // Invoke posts the payload to the function's invocations endpoint and waits
 // for the result.
 func (inv *httpLambdaInvoker) Invoke(ctx context.Context, functionARN string, payload []byte) error {
-	name := lambdaFunctionName(functionARN)
+	name := awsname.LambdaFunctionName(functionARN)
 	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", service.BaseURL(), name)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
@@ -92,18 +90,6 @@ func (inv *httpLambdaInvoker) Invoke(ctx context.Context, functionARN string, pa
 	}
 
 	return nil
-}
-
-// lambdaFunctionName extracts the function name from a Lambda function ARN
-// (arn:aws:lambda:region:account:function:name[:qualifier]); anything else is
-// taken to be a name already.
-func lambdaFunctionName(arn string) string {
-	parts := strings.Split(arn, ":")
-	if len(parts) >= lambdaFunctionPartCount && parts[5] == lambdaFunctionKeyword {
-		return parts[6]
-	}
-
-	return arn
 }
 
 // SetLambdaInvoker replaces the invoker used to run rotation functions.
