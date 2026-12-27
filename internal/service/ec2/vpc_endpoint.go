@@ -1,10 +1,12 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +47,16 @@ const (
 
 // gatewayServices are the services that gateway endpoints reach.
 var gatewayServices = []string{"dynamodb", "s3", "s3express"}
+
+// regionLabel matches the name of a region, such as us-east-1, among the labels
+// of a service name.
+var regionLabel = regexp.MustCompile(`^[a-z]{2,4}(-[a-z]+)+-\d+$`)
+
+// requesterManaged reports whether a service created the interface for a
+// resource of its own, which restricts what users may do with it.
+func (n *NetworkInterface) requesterManaged() bool {
+	return n.VpcEndpointID != ""
+}
 
 // endpointPlan is a change to an endpoint that has passed every check.
 type endpointPlan struct {
@@ -207,48 +219,66 @@ func (m *MemoryStorage) newVpcEndpointLocked(req *CreateVpcEndpointRequest) (*Vp
 		}
 	}
 
+	region := cmp.Or(req.Region, m.region)
+	serviceRegion := cmp.Or(req.ServiceRegion, region)
+
+	if err := checkEndpointService(req.VpcEndpointType, req.ServiceName, region, serviceRegion); err != nil {
+		return nil, err
+	}
+
 	endpoint := &VpcEndpoint{
 		VpcEndpointID:   newResourceID(vpcEndpointIDPrefix),
 		VpcID:           req.VpcID,
 		ServiceName:     req.ServiceName,
+		ServiceRegion:   serviceRegion,
 		VpcEndpointType: req.VpcEndpointType,
 		PolicyDocument:  defaultEndpointPolicy,
 		CreateTime:      time.Now().UTC(),
 		Tags:            slices.Clone(req.Tags),
 	}
 
-	switch req.VpcEndpointType {
-	case vpcEndpointTypeGateway:
-		if !isGatewayService(req.ServiceName) {
-			return nil, invalidServiceName(req.ServiceName)
-		}
-	case vpcEndpointTypeInterface:
-		if !strings.HasPrefix(req.ServiceName, awsServicePrefix) && !strings.HasPrefix(req.ServiceName, "aws.") {
-			return nil, invalidServiceName(req.ServiceName)
-		}
-
+	if req.VpcEndpointType == vpcEndpointTypeInterface {
 		endpoint.IPAddressType, endpoint.DNSRecordIPType = ipAddressTypeIPv4, ipAddressTypeIPv4
-	default:
-		return nil, &Error{
-			Code:    errCodeInvalidVpcEndpointType,
-			Message: fmt.Sprintf("kumo supports Gateway and Interface endpoints, not '%s'", req.VpcEndpointType),
-		}
 	}
 
 	return endpoint, nil
 }
 
-// isGatewayService reports whether the service name is one of a gateway
-// endpoint service: "com.amazonaws.<region>.<service>".
-func isGatewayService(name string) bool {
-	rest, ok := strings.CutPrefix(name, awsServicePrefix)
-	if !ok {
-		return false
+// checkEndpointService checks that an endpoint of the type, in region, can
+// reach the named service hosted in serviceRegion. Only an interface endpoint
+// reaches a service of another region.
+func checkEndpointService(endpointType, name, region, serviceRegion string) error {
+	labels := strings.Split(name, ".")
+	if i := slices.IndexFunc(labels, regionLabel.MatchString); i >= 0 && labels[i] != serviceRegion {
+		return invalidServiceName(name)
 	}
 
-	region, svc, ok := strings.Cut(rest, ".")
+	switch endpointType {
+	case vpcEndpointTypeGateway:
+		if serviceRegion != region {
+			return &Error{
+				Code:    errCodeInvalidParameter,
+				Message: "A gateway endpoint reaches the services of its own region only",
+			}
+		}
 
-	return ok && region != "" && slices.Contains(gatewayServices, svc)
+		// A gateway service name is "com.amazonaws.<region>.<service>".
+		svc, ok := strings.CutPrefix(name, awsServicePrefix+region+".")
+		if !ok || !slices.Contains(gatewayServices, svc) {
+			return invalidServiceName(name)
+		}
+	case vpcEndpointTypeInterface:
+		if !strings.HasPrefix(name, awsServicePrefix) && !strings.HasPrefix(name, "aws.") {
+			return invalidServiceName(name)
+		}
+	default:
+		return &Error{
+			Code:    errCodeInvalidVpcEndpointType,
+			Message: fmt.Sprintf("kumo supports Gateway and Interface endpoints, not '%s'", endpointType),
+		}
+	}
+
+	return nil
 }
 
 func invalidServiceName(name string) error {

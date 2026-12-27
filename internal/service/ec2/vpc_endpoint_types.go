@@ -13,6 +13,7 @@ type VpcEndpoint struct {
 	VpcEndpointID   string
 	VpcID           string
 	ServiceName     string
+	ServiceRegion   string
 	VpcEndpointType string
 	PolicyDocument  string
 	RouteTableIDs   []string
@@ -66,8 +67,12 @@ type VpcEndpointChange struct {
 
 // CreateVpcEndpointRequest is the parsed CreateVpcEndpoint request.
 type CreateVpcEndpointRequest struct {
-	VpcID           string
-	ServiceName     string
+	// Region is the region of the request, and the server's when empty.
+	Region      string
+	VpcID       string
+	ServiceName string
+	// ServiceRegion is the region hosting the service, and Region when empty.
+	ServiceRegion   string
 	VpcEndpointType string
 	Tags            []Tag
 	Change          VpcEndpointChange

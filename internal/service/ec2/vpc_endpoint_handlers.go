@@ -29,9 +29,9 @@ var vpcEndpointFilters = filterTable[*VpcEndpoint]{
 		"vpc-endpoint-id":    func(e *VpcEndpoint) []string { return []string{e.VpcEndpointID} },
 		"vpc-endpoint-state": fixedValue[*VpcEndpoint](stateAvailable),
 		"vpc-endpoint-type":  func(e *VpcEndpoint) []string { return []string{e.VpcEndpointType} },
+		"service-region":     func(e *VpcEndpoint) []string { return []string{e.ServiceRegion} },
 	},
-	unheld: []string{"service-region"},
-	tags:   func(e *VpcEndpoint) []Tag { return e.Tags },
+	tags: func(e *VpcEndpoint) []Tag { return e.Tags },
 }
 
 // prefixListFilters are the DescribePrefixLists filters.
@@ -71,8 +71,10 @@ func (s *Service) CreateVpcEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 
 	endpoint, err := s.storage.CreateVpcEndpoint(r.Context(), &CreateVpcEndpointRequest{
+		Region:          requestRegion(r, s.region),
 		VpcID:           vpcID,
 		ServiceName:     serviceName,
+		ServiceRegion:   r.Form.Get("ServiceRegion"),
 		VpcEndpointType: endpointType,
 		Tags:            parseTagSpecificationsForResourceType(r.Form, resourceTypeVpcEndpoint),
 		Change:          parseVpcEndpointChange(r.Form, ""),
@@ -215,7 +217,8 @@ func (s *Service) DescribePrefixLists(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lists, err := s.storage.DescribePrefixLists(r.Context(), parseIndexedListFromForm(r.Form, "PrefixListId"))
+	lists, err := s.storage.DescribePrefixLists(r.Context(), requestRegion(r, s.region),
+		parseIndexedListFromForm(r.Form, "PrefixListId"))
 	if err != nil {
 		handleError(w, err)
 
@@ -250,14 +253,12 @@ func (s *Service) convertToXMLVpcEndpoint(e *VpcEndpoint) XMLVpcEndpoint {
 		groups = append(groups, XMLGroupIdentifier(g))
 	}
 
-	region, shortName := splitServiceName(e.ServiceName, s.region)
-
 	out := XMLVpcEndpoint{
 		VpcEndpointID:       e.VpcEndpointID,
 		VpcEndpointType:     e.VpcEndpointType,
 		VpcID:               e.VpcID,
 		ServiceName:         e.ServiceName,
-		ServiceRegion:       region,
+		ServiceRegion:       e.ServiceRegion,
 		State:               stateAvailable,
 		PolicyDocument:      e.PolicyDocument,
 		RouteTableIDs:       e.RouteTableIDs,
@@ -266,7 +267,7 @@ func (s *Service) convertToXMLVpcEndpoint(e *VpcEndpoint) XMLVpcEndpoint {
 		IPAddressType:       e.IPAddressType,
 		PrivateDNSEnabled:   e.PrivateDNS,
 		NetworkInterfaceIDs: e.NetworkInterfaceIDs,
-		DNSEntries:          endpointDNSEntries(e, region, shortName),
+		DNSEntries:          endpointDNSEntries(e),
 		CreationTimestamp:   formatEC2Time(e.CreateTime),
 		TagSet:              convertToXMLTagSet(e.Tags),
 		OwnerID:             service.AccountID(),
@@ -279,31 +280,17 @@ func (s *Service) convertToXMLVpcEndpoint(e *VpcEndpoint) XMLVpcEndpoint {
 	return out
 }
 
-// splitServiceName returns the region and the short name of an endpoint
-// service. A name that does not carry them is its own short name, in the
-// default region.
-func splitServiceName(name, defaultRegion string) (region, shortName string) {
-	rest, ok := strings.CutPrefix(name, awsServicePrefix)
-	if !ok {
-		return defaultRegion, name
-	}
-
-	region, shortName, ok = strings.Cut(rest, ".")
-	// A region has hyphens, unlike the "vpce" of a custom endpoint service.
-	if !ok || !strings.Contains(region, "-") {
-		return defaultRegion, rest
-	}
-
-	return region, shortName
-}
-
 // endpointDNSEntries returns the names that reach the interfaces of an
 // interface endpoint: its own name, and the public name of the service when
 // private DNS is on.
-func endpointDNSEntries(e *VpcEndpoint, region, shortName string) []XMLVpcEndpointDNSEntry {
+func endpointDNSEntries(e *VpcEndpoint) []XMLVpcEndpointDNSEntry {
 	if e.VpcEndpointType != vpcEndpointTypeInterface || len(e.SubnetIDs) == 0 {
 		return nil
 	}
+
+	// The service name without the parts that every AWS host name has.
+	region := e.ServiceRegion
+	shortName := strings.TrimPrefix(strings.TrimPrefix(e.ServiceName, awsServicePrefix), region+".")
 
 	own := XMLVpcEndpointDNSEntry{
 		DNSName:      derivedID(e.VpcEndpointID+"-", e.ServiceName) + "." + shortName + "." + region + ".vpce.amazonaws.com",

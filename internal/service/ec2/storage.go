@@ -171,7 +171,7 @@ type Storage interface {
 	ModifyVpcEndpoint(ctx context.Context, req *ModifyVpcEndpointRequest) error
 	DeleteVpcEndpoints(ctx context.Context, ids []string) []string
 	DescribeVpcEndpoints(ctx context.Context, ids []string) ([]*VpcEndpoint, error)
-	DescribePrefixLists(ctx context.Context, ids []string) ([]*PrefixList, error)
+	DescribePrefixLists(ctx context.Context, region string, ids []string) ([]*PrefixList, error)
 
 	// Network interface operations
 	CreateNetworkInterface(ctx context.Context, req *CreateNetworkInterfaceRequest) (*NetworkInterface, error)

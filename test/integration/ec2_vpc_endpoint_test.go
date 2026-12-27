@@ -4,6 +4,8 @@ package integration
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,6 +19,13 @@ const (
 	interfaceEndpointService = "com.amazonaws.us-east-1.ssm"
 	unknownVpcEndpointID     = "vpce-0000000000000000f"
 )
+
+// orderedGolden compares arrays in order, which golden does not by default.
+func orderedGolden(t *testing.T, ignored ...string) *golden.Golden {
+	t.Helper()
+
+	return golden.New(t, golden.WithIgnoreFields(ignored...), golden.WithIgnoreOrder(false))
+}
 
 // createEndpointTestVpc creates a VPC that is deleted when the test ends.
 func createEndpointTestVpc(t *testing.T, client *ec2.Client, cidr string) string {
@@ -98,9 +107,9 @@ func TestEC2_VpcEndpoint_Gateway(t *testing.T) {
 	created := createTestVpcEndpoint(t, client, input)
 	id := aws.ToString(created.VpcEndpoint.VpcEndpointId)
 
-	golden.New(t, golden.WithIgnoreFields(
+	orderedGolden(t,
 		"ClientToken", "VpcEndpointId", "VpcId", "RouteTableIds", "CreationTimestamp", "ResultMetadata",
-	)).Assert(t.Name()+"_create", created)
+	).Assert(t.Name()+"_create", created)
 
 	retried, err := client.CreateVpcEndpoint(ctx, input)
 	if err != nil {
@@ -122,12 +131,14 @@ func TestEC2_VpcEndpoint_Gateway(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_prefix_list", lists)
+	orderedGolden(t, "ResultMetadata").Assert(t.Name()+"_prefix_list", lists)
+
+	prefixListID := aws.ToString(lists.PrefixLists[0].PrefixListId)
 
 	routed, err := client.DescribeRouteTables(ctx, &ec2.DescribeRouteTablesInput{
 		Filters: []types.Filter{
 			{Name: aws.String("vpc-id"), Values: []string{vpcID}},
-			{Name: aws.String("route.destination-prefix-list-id"), Values: []string{aws.ToString(lists.PrefixLists[0].PrefixListId)}},
+			{Name: aws.String("route.destination-prefix-list-id"), Values: []string{prefixListID}},
 		},
 	})
 	if err != nil {
@@ -138,7 +149,48 @@ func TestEC2_VpcEndpoint_Gateway(t *testing.T) {
 		t.Fatalf("route tables with the prefix list = %+v, want %s", routed.RouteTables, routeTableID)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("GatewayId")).Assert(t.Name()+"_routes", routed.RouteTables[0].Routes)
+	routes := routed.RouteTables[0].Routes
+	orderedGolden(t, "GatewayId").Assert(t.Name()+"_routes", routes)
+
+	i := slices.IndexFunc(routes, func(r types.Route) bool { return r.DestinationPrefixListId != nil })
+	if i < 0 || aws.ToString(routes[i].GatewayId) != id {
+		t.Errorf("routes = %+v, want the prefix list route to target %s", routes, id)
+	}
+
+	_, err = client.DeleteRoute(ctx, &ec2.DeleteRouteInput{
+		RouteTableId:            aws.String(routeTableID),
+		DestinationPrefixListId: aws.String(prefixListID),
+	})
+	golden.New(t).Assert(t.Name()+"_delete_route", asEC2APIErrorMasked(t, err, id))
+
+	_, err = client.ReplaceRoute(ctx, &ec2.ReplaceRouteInput{
+		RouteTableId:            aws.String(routeTableID),
+		DestinationPrefixListId: aws.String(prefixListID),
+		GatewayId:               aws.String("igw-0000000000000000f"),
+	})
+	golden.New(t).Assert(t.Name()+"_replace_route", asEC2APIErrorMasked(t, err, id))
+
+	_, err = client.DeleteRoute(ctx, &ec2.DeleteRouteInput{
+		RouteTableId:            aws.String(routeTableID),
+		DestinationPrefixListId: aws.String("pl-0000000000000000f"),
+	})
+	golden.New(t).Assert(t.Name()+"_delete_unknown_route", asEC2APIErrorMasked(t, err, routeTableID))
+
+	for region, want := range map[string]int{"us-east-1": 1, "eu-west-1": 0} {
+		filtered, err := client.DescribeVpcEndpoints(ctx, &ec2.DescribeVpcEndpointsInput{
+			Filters: []types.Filter{
+				{Name: aws.String("vpc-id"), Values: []string{vpcID}},
+				{Name: aws.String("service-region"), Values: []string{region}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := len(filtered.VpcEndpoints); got != want {
+			t.Errorf("endpoints with service-region %s = %d, want %d", region, got, want)
+		}
+	}
 
 	_, err = client.ModifyVpcEndpoint(ctx, &ec2.ModifyVpcEndpointInput{
 		VpcEndpointId:       aws.String(id),
@@ -149,7 +201,7 @@ func TestEC2_VpcEndpoint_Gateway(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("VpcEndpointId", "VpcId", "CreationTimestamp")).
+	orderedGolden(t, "VpcEndpointId", "VpcId", "CreationTimestamp").
 		Assert(t.Name()+"_modified", describeVpcEndpoint(t, client, id))
 
 	deleted, err := client.DeleteVpcEndpoints(ctx, &ec2.DeleteVpcEndpointsInput{
@@ -159,7 +211,7 @@ func TestEC2_VpcEndpoint_Gateway(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete", deleted)
+	orderedGolden(t, "ResultMetadata").Assert(t.Name()+"_delete", deleted)
 
 	_, err = client.DescribeVpcEndpoints(ctx, &ec2.DescribeVpcEndpointsInput{VpcEndpointIds: []string{id}})
 	golden.New(t).Assert(t.Name()+"_describe_deleted", asEC2APIErrorMasked(t, err, id))
@@ -207,13 +259,30 @@ func TestEC2_VpcEndpoint_Interface(t *testing.T) {
 	id := aws.ToString(createTestVpcEndpoint(t, client, input).VpcEndpoint.VpcEndpointId)
 	endpoint := describeVpcEndpoint(t, client, id)
 
-	golden.New(t, golden.WithIgnoreFields(
+	orderedGolden(t,
 		"VpcEndpointId", "VpcId", "SubnetIds", "GroupId", "NetworkInterfaceIds", "DnsName", "HostedZoneId",
 		"CreationTimestamp",
-	)).Assert(t.Name()+"_describe", endpoint)
+	).Assert(t.Name()+"_describe", endpoint)
 
-	if len(endpoint.NetworkInterfaceIds) != 1 {
-		t.Fatalf("network interfaces = %v, want one", endpoint.NetworkInterfaceIds)
+	if len(endpoint.NetworkInterfaceIds) != 1 || len(endpoint.DnsEntries) != 2 {
+		t.Fatalf("network interfaces = %v, DNS entries = %+v", endpoint.NetworkInterfaceIds, endpoint.DnsEntries)
+	}
+
+	own := aws.ToString(endpoint.DnsEntries[0].DnsName)
+	if !strings.HasPrefix(own, id+"-") || !strings.HasSuffix(own, ".ssm.us-east-1.vpce.amazonaws.com") {
+		t.Errorf("own DNS name = %s", own)
+	}
+
+	if got := aws.ToString(endpoint.DnsEntries[1].DnsName); got != "ssm.us-east-1.amazonaws.com" {
+		t.Errorf("private DNS name = %s, want ssm.us-east-1.amazonaws.com", got)
+	}
+
+	// The private name spells the labels of the service in reverse.
+	input.ServiceName = aws.String("com.amazonaws.us-east-1.ecr.api")
+	ecr := createTestVpcEndpoint(t, client, input).VpcEndpoint
+
+	if len(ecr.DnsEntries) != 2 || aws.ToString(ecr.DnsEntries[1].DnsName) != "api.ecr.us-east-1.amazonaws.com" {
+		t.Errorf("DNS entries of ecr.api = %+v, want api.ecr.us-east-1.amazonaws.com", ecr.DnsEntries)
 	}
 
 	eniID := endpoint.NetworkInterfaceIds[0]
@@ -225,9 +294,38 @@ func TestEC2_VpcEndpoint_Interface(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields(
+	orderedGolden(t,
 		"NetworkInterfaceId", "VpcId", "SubnetId", "GroupId", "MacAddress", "Description", "ResultMetadata",
-	)).Assert(t.Name()+"_network_interface", enis)
+	).Assert(t.Name()+"_network_interface", enis)
+
+	managed, err := client.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{
+		Filters: []types.Filter{
+			{Name: aws.String("vpc-id"), Values: []string{vpcID}},
+			{Name: aws.String("requester-managed"), Values: []string{"true"}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := len(managed.NetworkInterfaces); got != 2 {
+		t.Errorf("requester-managed interfaces = %d, want one per endpoint", got)
+	}
+
+	address, err := client.AllocateAddress(ctx, &ec2.AllocateAddressInput{Domain: types.DomainTypeVpc})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.ReleaseAddress(context.Background(), &ec2.ReleaseAddressInput{AllocationId: address.AllocationId})
+	})
+
+	_, err = client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId:       address.AllocationId,
+		NetworkInterfaceId: aws.String(eniID),
+	})
+	golden.New(t).Assert(t.Name()+"_associate_address", asEC2APIErrorMasked(t, err, eniID))
 
 	_, err = client.DeleteNetworkInterface(ctx, &ec2.DeleteNetworkInterfaceInput{NetworkInterfaceId: aws.String(eniID)})
 
@@ -271,8 +369,7 @@ func TestEC2_VpcEndpoint_Interface(t *testing.T) {
 	})
 	golden.New(t).Assert(t.Name()+"_add_route_table", asEC2APIError(t, err))
 
-	golden.New(t, golden.WithIgnoreFields("GroupId")).
-		Assert(t.Name()+"_groups", describeVpcEndpoint(t, client, id).Groups)
+	orderedGolden(t, "GroupId").Assert(t.Name()+"_groups", describeVpcEndpoint(t, client, id).Groups)
 
 	if got := describeVpcEndpoint(t, client, id).SubnetIds; len(got) != 1 {
 		t.Errorf("subnets after a refused modification = %v", got)
@@ -287,6 +384,61 @@ func TestEC2_VpcEndpoint_Interface(t *testing.T) {
 		NetworkInterfaceIds: []string{eniID},
 	})
 	golden.New(t).Assert(t.Name()+"_network_interface_deleted", asEC2APIErrorMasked(t, err, eniID))
+}
+
+// A client of another region reaches the services of its region, and an
+// interface endpoint reaches another region when asked to.
+func TestEC2_VpcEndpoint_Regions(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+	vpcID := createEndpointTestVpc(t, client, "10.187.0.0/16")
+	ireland := ec2.NewFromConfig(awsConfig(t), func(o *ec2.Options) {
+		o.BaseEndpoint = aws.String(testEndpoint())
+		o.Region = "eu-west-1"
+	})
+
+	gateway := createTestVpcEndpoint(t, ireland, &ec2.CreateVpcEndpointInput{
+		VpcId:       aws.String(vpcID),
+		ServiceName: aws.String("com.amazonaws.eu-west-1.s3"),
+	})
+
+	if got := aws.ToString(gateway.VpcEndpoint.ServiceRegion); got != "eu-west-1" {
+		t.Errorf("service region of the gateway = %s, want eu-west-1", got)
+	}
+
+	lists, err := ireland.DescribePrefixLists(ctx, &ec2.DescribePrefixListsInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	orderedGolden(t, "ResultMetadata").Assert(t.Name()+"_prefix_lists", sortedPrefixListNames(lists.PrefixLists))
+
+	crossRegion := createTestVpcEndpoint(t, client, &ec2.CreateVpcEndpointInput{
+		VpcId:           aws.String(vpcID),
+		ServiceName:     aws.String("com.amazonaws.eu-west-1.ssm"),
+		ServiceRegion:   aws.String("eu-west-1"),
+		VpcEndpointType: types.VpcEndpointTypeInterface,
+	})
+
+	if got := aws.ToString(crossRegion.VpcEndpoint.ServiceRegion); got != "eu-west-1" {
+		t.Errorf("service region of the interface endpoint = %s, want eu-west-1", got)
+	}
+}
+
+// sortedPrefixListNames returns the names of the eu-west-1 lists in order. The
+// endpoints of other tests add lists of their own regions.
+func sortedPrefixListNames(lists []types.PrefixList) []string {
+	names := make([]string, 0, len(lists))
+
+	for _, list := range lists {
+		if name := aws.ToString(list.PrefixListName); strings.Contains(name, ".eu-west-1.") {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
 }
 
 func TestEC2_VpcEndpoint_Errors(t *testing.T) {
@@ -312,6 +464,17 @@ func TestEC2_VpcEndpoint_Errors(t *testing.T) {
 		}),
 		"unknown_service": create(ec2.CreateVpcEndpointInput{
 			ServiceName: aws.String("com.amazonaws.us-east-1.nothing"),
+		}),
+		"gateway_of_another_region": create(ec2.CreateVpcEndpointInput{
+			ServiceName: aws.String("com.amazonaws.eu-west-1.s3"),
+		}),
+		"interface_of_another_region": create(ec2.CreateVpcEndpointInput{
+			ServiceName:     aws.String("com.amazonaws.eu-west-1.ssm"),
+			VpcEndpointType: types.VpcEndpointTypeInterface,
+		}),
+		"gateway_with_service_region": create(ec2.CreateVpcEndpointInput{
+			ServiceName:   aws.String("com.amazonaws.eu-west-1.s3"),
+			ServiceRegion: aws.String("eu-west-1"),
 		}),
 		"unsupported_type": create(ec2.CreateVpcEndpointInput{
 			ServiceName:     aws.String(interfaceEndpointService),

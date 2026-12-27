@@ -1,7 +1,7 @@
 {
-  "ClientToken": "endpoint-3671542527966037702",
+  "ClientToken": "endpoint-4700833322616433207",
   "VpcEndpoint": {
-    "CreationTimestamp": "2026-12-26T13:54:04.974Z",
+    "CreationTimestamp": "2026-12-27T00:38:25.493Z",
     "DnsEntries": [],
     "DnsOptions": null,
     "FailureReason": null,
@@ -17,7 +17,7 @@
     "RequesterManaged": false,
     "ResourceConfigurationArn": null,
     "RouteTableIds": [
-      "rtb-5196bcd6-ad29-406"
+      "rtb-1b442edf-7360-406"
     ],
     "ServiceName": "com.amazonaws.us-east-1.s3",
     "ServiceNetworkArn": null,
@@ -30,9 +30,9 @@
         "Value": "gateway"
       }
     ],
-    "VpcEndpointId": "vpce-f0763377defbdd45b",
+    "VpcEndpointId": "vpce-54bbb7a83c20d3ec1",
     "VpcEndpointType": "Gateway",
-    "VpcId": "vpc-2d682a19-d799-46d"
+    "VpcId": "vpc-5a5135ff-60ab-49b"
   },
   "ResultMetadata": {}
 }

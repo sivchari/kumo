@@ -200,6 +200,7 @@ func (s *Service) convertToXMLNetworkInterface(eni *NetworkInterface) XMLNetwork
 		AvailabilityZone:   eni.AvailabilityZone,
 		Description:        eni.Description,
 		OwnerID:            eni.OwnerID,
+		RequesterManaged:   eni.requesterManaged(),
 		Status:             eni.Status,
 		MacAddress:         eni.MacAddress,
 		PrivateIPAddress:   eni.PrivateIPAddress,

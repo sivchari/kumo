@@ -1,5 +1,5 @@
 {
-  "CreationTimestamp": "2026-12-26T13:54:04.974Z",
+  "CreationTimestamp": "2026-12-27T00:38:25.493Z",
   "DnsEntries": [],
   "DnsOptions": null,
   "FailureReason": null,
@@ -26,7 +26,7 @@
       "Value": "gateway"
     }
   ],
-  "VpcEndpointId": "vpce-f0763377defbdd45b",
+  "VpcEndpointId": "vpce-54bbb7a83c20d3ec1",
   "VpcEndpointType": "Gateway",
-  "VpcId": "vpc-2d682a19-d799-46d"
+  "VpcId": "vpc-5a5135ff-60ab-49b"
 }
