@@ -179,17 +179,17 @@ func (m *MemoryStorage) Close() error {
 
 // CreateDBCluster creates a new DocumentDB DB cluster.
 func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBClusterInput) (*DBCluster, error) {
-	release, held := m.namespace.Reserve(m, rdsapi.ClusterName, input.DBClusterIdentifier)
+	release, holder := m.namespace.Reserve(m, rdsapi.ClusterName, input.DBClusterIdentifier)
 	defer release()
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	identifier := rdsapi.StoredIdentifier(m.Clusters, input.DBClusterIdentifier)
-	if _, exists := m.Clusters[identifier]; exists || held {
+	if _, exists := m.Clusters[identifier]; exists || holder != "" {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
-			Message: fmt.Sprintf("DB cluster already exists: %s", identifier),
+			Message: fmt.Sprintf("DB cluster already exists: %s%s", identifier, rdsapi.HeldBy(holder, exists)),
 		}
 	}
 
@@ -306,7 +306,7 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 
 // ModifyDBCluster modifies a DocumentDB DB cluster.
 func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBClusterInput) (*DBCluster, error) {
-	release, held := m.namespace.ReserveRename(m, rdsapi.ClusterName, input.DBClusterIdentifier, input.NewDBClusterIdentifier)
+	release, holder := m.namespace.ReserveRename(m, rdsapi.ClusterName, input.DBClusterIdentifier, input.NewDBClusterIdentifier)
 	defer release()
 
 	m.mu.Lock()
@@ -323,10 +323,10 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Clusters, current, input.NewDBClusterIdentifier)
-	if taken || held {
+	if taken || holder != "" {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
-			Message: fmt.Sprintf("DB cluster already exists: %s", id),
+			Message: fmt.Sprintf("DB cluster already exists: %s%s", id, rdsapi.HeldBy(holder, taken)),
 		}
 	}
 
@@ -428,7 +428,7 @@ func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion s
 // ModifyDBInstance modifies a DocumentDB DB instance, applying the changes at
 // once.
 func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInstanceInput) (*DBInstance, error) {
-	release, held := m.namespace.ReserveRename(m, rdsapi.InstanceName, input.DBInstanceIdentifier, input.NewDBInstanceIdentifier)
+	release, holder := m.namespace.ReserveRename(m, rdsapi.InstanceName, input.DBInstanceIdentifier, input.NewDBInstanceIdentifier)
 	defer release()
 
 	m.mu.Lock()
@@ -445,10 +445,10 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Instances, current, input.NewDBInstanceIdentifier)
-	if taken || held {
+	if taken || holder != "" {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
-			Message: fmt.Sprintf("DB instance already exists: %s", id),
+			Message: fmt.Sprintf("DB instance already exists: %s%s", id, rdsapi.HeldBy(holder, taken)),
 		}
 	}
 
@@ -469,7 +469,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 
 // CreateDBInstance creates a new DocumentDB DB instance.
 func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInstanceInput) (*DBInstance, error) {
-	release, held := m.namespace.Reserve(m, rdsapi.InstanceName, input.DBInstanceIdentifier)
+	release, holder := m.namespace.Reserve(m, rdsapi.InstanceName, input.DBInstanceIdentifier)
 	defer release()
 
 	m.mu.Lock()
@@ -477,10 +477,10 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 
 	input = m.storedInstanceInputLocked(input)
 
-	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists || held {
+	if _, exists := m.Instances[input.DBInstanceIdentifier]; exists || holder != "" {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
-			Message: fmt.Sprintf("DB instance already exists: %s", input.DBInstanceIdentifier),
+			Message: fmt.Sprintf("DB instance already exists: %s%s", input.DBInstanceIdentifier, rdsapi.HeldBy(holder, exists)),
 		}
 	}
 
