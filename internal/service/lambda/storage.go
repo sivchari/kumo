@@ -230,6 +230,10 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 		return nil, err
 	}
 
+	if err := checkLimits(req.MemorySize, req.Timeout); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -285,19 +289,58 @@ func (m *EventSourceMapping) clone() *EventSourceMapping {
 	return &out
 }
 
+// The memory in MB and the timeout in seconds of a standard function. The
+// higher quotas of Lambda Managed Instances do not apply: kumo has no capacity
+// providers to run a function on.
+// https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html
+const (
+	minMemorySize  = 128 // also the default
+	maxMemorySize  = 10240
+	minTimeout     = 1
+	maxTimeout     = 1800
+	defaultTimeout = 3
+)
+
+// checkLimits refuses a memory size or timeout outside the quotas. A nil
+// setting is not set.
+func checkLimits(memorySize, timeout *int) error {
+	if err := checkRange("MemorySize", memorySize, minMemorySize, maxMemorySize); err != nil {
+		return err
+	}
+
+	return checkRange("Timeout", timeout, minTimeout, maxTimeout)
+}
+
+func checkRange(field string, value *int, lowest, highest int) error {
+	if value == nil || (*value >= lowest && *value <= highest) {
+		return nil
+	}
+
+	bound := fmt.Sprintf("greater than or equal to %d", lowest)
+	if *value > highest {
+		bound = fmt.Sprintf("less than or equal to %d", highest)
+	}
+
+	return &FunctionError{
+		Type: ErrInvalidParameterValue,
+		Message: fmt.Sprintf("1 validation error detected: '%s' value failed to satisfy constraint: "+
+			"Member must have value %s", field, bound),
+	}
+}
+
 // buildFunction creates a Function from a CreateFunctionRequest with defaults applied.
 func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 	codeHash := sha256.Sum256(req.Code.ZipFile)
 	codeSha256 := base64.StdEncoding.EncodeToString(codeHash[:])
 
-	timeout := req.Timeout
-	if timeout == 0 {
-		timeout = 3
+	timeout := defaultTimeout
+	if req.Timeout != nil {
+		timeout = *req.Timeout
 	}
 
-	memorySize := req.MemorySize
-	if memorySize == 0 {
-		memorySize = 128
+	memorySize := minMemorySize
+	if req.MemorySize != nil {
+		memorySize = *req.MemorySize
 	}
 
 	packageType := req.PackageType
@@ -560,6 +603,10 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 		return nil, err
 	}
 
+	if err := checkLimits(req.MemorySize, req.Timeout); err != nil {
+		return nil, err
+	}
+
 	fn.applyConfiguration(req)
 	fn.RevisionID = uuid.NewString()
 	fn.LastModified = time.Now().UTC()
@@ -578,12 +625,12 @@ func (f *Function) applyConfiguration(req *UpdateFunctionConfigurationRequest) {
 	f.InvokeEndpoint = cmp.Or(req.InvokeEndpoint, f.InvokeEndpoint)
 	f.Environment = cmp.Or(req.Environment, f.Environment)
 
-	if req.MemorySize > 0 {
-		f.MemorySize = req.MemorySize
+	if req.MemorySize != nil {
+		f.MemorySize = *req.MemorySize
 	}
 
-	if req.Timeout > 0 {
-		f.Timeout = req.Timeout
+	if req.Timeout != nil {
+		f.Timeout = *req.Timeout
 	}
 }
 

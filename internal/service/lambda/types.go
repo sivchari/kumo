@@ -150,8 +150,8 @@ type CreateFunctionRequest struct {
 	Handler        string            `json:"Handler,omitempty"`
 	Code           FunctionCode      `json:"Code"`
 	Description    string            `json:"Description,omitempty"`
-	Timeout        int               `json:"Timeout,omitempty"`
-	MemorySize     int               `json:"MemorySize,omitempty"`
+	Timeout        *int              `json:"Timeout,omitempty"` // nil is the default
+	MemorySize     *int              `json:"MemorySize,omitempty"`
 	Publish        bool              `json:"Publish,omitempty"`
 	PublishTo      string            `json:"PublishTo,omitempty"` // refused, as by PublishVersion
 	PackageType    string            `json:"PackageType,omitempty"`
@@ -271,10 +271,10 @@ type UpdateFunctionCodeRequest struct {
 type UpdateFunctionConfigurationRequest struct {
 	Description    string       `json:"Description,omitempty"`
 	Handler        string       `json:"Handler,omitempty"`
-	MemorySize     int          `json:"MemorySize,omitempty"`
+	MemorySize     *int         `json:"MemorySize,omitempty"`
 	Role           string       `json:"Role,omitempty"`
 	Runtime        string       `json:"Runtime,omitempty"`
-	Timeout        int          `json:"Timeout,omitempty"`
+	Timeout        *int         `json:"Timeout,omitempty"`
 	Environment    *Environment `json:"Environment,omitempty"`
 	InvokeEndpoint string       `json:"InvokeEndpoint,omitempty"` // kumo extension
 	RevisionID     string       `json:"RevisionId,omitempty"`

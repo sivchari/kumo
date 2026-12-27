@@ -61,7 +61,7 @@ func TestPublishVersion_Immutable(t *testing.T) {
 	if _, err := s.CreateFunction(t.Context(), &CreateFunctionRequest{
 		FunctionName: testFunctionName,
 		Role:         testRoleARN,
-		Timeout:      7,
+		Timeout:      new(7),
 		Code:         FunctionCode{ZipFile: []byte(published1)},
 		Environment:  &Environment{Variables: map[string]string{"KEY": published1}},
 		Publish:      true,
@@ -77,7 +77,7 @@ func TestPublishVersion_Immutable(t *testing.T) {
 	}
 
 	if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName, &UpdateFunctionConfigurationRequest{
-		Timeout:     9,
+		Timeout:     new(9),
 		Environment: &Environment{Variables: map[string]string{"KEY": "new"}},
 	}); err != nil {
 		t.Fatalf("UpdateFunctionConfiguration: %v", err)
@@ -531,7 +531,7 @@ func TestRuntimeNext_InvokedQualifier(t *testing.T) {
 			createFirstVersionAlias(t, s, testAlias)
 
 			if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName,
-				&UpdateFunctionConfigurationRequest{Timeout: 30}); err != nil {
+				&UpdateFunctionConfigurationRequest{Timeout: new(30)}); err != nil {
 				t.Fatalf("UpdateFunctionConfiguration: %v", err)
 			}
 
