@@ -44,6 +44,10 @@ var errRuntimeResponseTimeout = errors.New("runtime handler did not respond befo
 // errRuntimeStopped ends the waits on handlers when kumo shuts down.
 var errRuntimeStopped = errors.New("lambda: kumo is shutting down")
 
+// errRuntimeFunctionDeleted ends the wait for a handler to pick up an
+// invocation of a function that has been deleted.
+var errRuntimeFunctionDeleted = errors.New("lambda: function deleted before a handler picked up the invocation")
+
 // runtimeBroker bridges kumo invocations to handlers that speak the AWS
 // Lambda Runtime API (lambda.Start). A handler polls next for its function;
 // kumo hands it queued invocations and collects the responses.
@@ -61,6 +65,16 @@ type funcRuntime struct {
 
 	mu      sync.Mutex
 	pending map[string]chan runtimeResult
+
+	// The fields below are guarded by runtimeBroker.mu.
+
+	// polling counts the handlers waiting in next.
+	polling int
+	// forgotten is set when the function is deleted and cleared when a handler
+	// polls or takes an invocation again.
+	forgotten bool
+	// deleted is closed, and replaced, when the function is deleted.
+	deleted chan struct{}
 }
 
 type runtimeInvocation struct {
@@ -89,15 +103,31 @@ func (b *runtimeBroker) stop() {
 	b.stopOnce.Do(func() { close(b.stopped) })
 }
 
-// registered reports whether a handler has ever polled for this function,
-// i.e. the function is backed by a Runtime API handler.
+// registered reports whether the function is backed by a Runtime API handler:
+// one is polling for it now, or has polled since it was last deleted.
 func (b *runtimeBroker) registered(fn string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	_, ok := b.funcs[fn]
+	fr, ok := b.funcs[fn]
 
-	return ok
+	return ok && (!fr.forgotten || fr.polling > 0)
+}
+
+// forget drops the registration of a deleted function and ends the waits for a
+// handler to pick up its invocations. A handler that is polling stays.
+func (b *runtimeBroker) forget(fn string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	fr, ok := b.funcs[fn]
+	if !ok {
+		return
+	}
+
+	fr.forgotten = true
+	close(fr.deleted)
+	fr.deleted = make(chan struct{})
 }
 
 // get returns (creating if needed) the per-function runtime state.
@@ -105,16 +135,45 @@ func (b *runtimeBroker) get(fn string) *funcRuntime {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	return b.getLocked(fn)
+}
+
+func (b *runtimeBroker) getLocked(fn string) *funcRuntime {
 	fr, ok := b.funcs[fn]
 	if !ok {
 		fr = &funcRuntime{
 			invocations: make(chan *runtimeInvocation),
 			pending:     make(map[string]chan runtimeResult),
+			deleted:     make(chan struct{}),
 		}
 		b.funcs[fn] = fr
 	}
 
 	return fr
+}
+
+// target returns the state an invocation of fn is handed to and the channel
+// that is closed if fn is deleted meanwhile.
+func (b *runtimeBroker) target(fn string) (*funcRuntime, <-chan struct{}) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	fr := b.getLocked(fn)
+
+	return fr, fr.deleted
+}
+
+// addPollers records that handlers started (1) or stopped (-1) waiting for fn.
+// A start or a stop with an invocation in hand registers the function.
+func (b *runtimeBroker) addPollers(fr *funcRuntime, delta int, register bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	fr.polling += delta
+
+	if register {
+		fr.forgotten = false
+	}
 }
 
 // functionTimeout returns fn's configured execution timeout.
@@ -134,7 +193,7 @@ func functionTimeout(fn *Function) time.Duration {
 // semantics should queue a runtimeDeliverer on the asyncDispatcher instead
 // of calling invoke directly — see invokeViaRuntime.
 func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, pickupTimeout, timeout time.Duration) (runtimeResult, error) {
-	fr := b.get(fn)
+	fr, deleted := b.target(fn)
 	inv := &runtimeInvocation{id: uuid.New().String(), payload: payload, timeout: timeout}
 
 	resCh := make(chan runtimeResult, 1)
@@ -153,6 +212,8 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 	case fr.invocations <- inv:
 	case <-b.stopped:
 		return runtimeResult{}, errRuntimeStopped
+	case <-deleted:
+		return runtimeResult{}, errRuntimeFunctionDeleted
 	case <-ctx.Done():
 		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
 	case <-time.After(pickupTimeout):
@@ -244,8 +305,15 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation, error) {
 	fr := b.get(fn)
 
+	b.addPollers(fr, 1, true)
+
+	taken := false
+	defer func() { b.addPollers(fr, -1, taken) }()
+
 	select {
 	case inv := <-fr.invocations:
+		taken = true
+
 		return inv, nil
 	case <-b.stopped:
 		return nil, errRuntimeStopped
