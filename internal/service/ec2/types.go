@@ -772,8 +772,8 @@ type Route struct {
 	RouteTarget
 	State  string
 	Origin string
-	// DestinationPrefixListID is the destination of the route of a gateway
-	// endpoint, which has no CIDR block.
+	// DestinationPrefixListID is the destination of the routes of gateway
+	// endpoints and of routes created with a prefix list.
 	DestinationPrefixListID string
 }
 

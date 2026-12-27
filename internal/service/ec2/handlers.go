@@ -747,6 +747,11 @@ func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The route is stored under the canonical form of its block.
+	if req.DestinationCidrBlock != "" {
+		req.DestinationCidrBlock = destination
+	}
+
 	if req.DestinationIPv6CidrBlock != "" {
 		req.DestinationIPv6CidrBlock = destination
 	}

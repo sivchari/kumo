@@ -76,15 +76,16 @@ func (s *Service) CreateEgressOnlyInternetGateway(w http.ResponseWriter, r *http
 		return
 	}
 
-	gateway, err := s.storage.CreateEgressOnlyInternetGateway(r.Context(), vpcID, clientToken)
+	gateway, err := s.storage.CreateEgressOnlyInternetGateway(r.Context(), &CreateEgressOnlyInternetGatewayRequest{
+		VpcID:       vpcID,
+		ClientToken: clientToken,
+		Tags:        parseTagSpecificationsForResourceType(r.Form, resourceTypeEgressOnlyGateway),
+	})
 	if err != nil {
 		handleError(w, err)
 
 		return
 	}
-
-	gateway.Tags = mergeTags(gateway.Tags,
-		applyTagsOnCreate(r, s.storage, gateway.EgressOnlyInternetGatewayID, resourceTypeEgressOnlyGateway))
 
 	writeEC2XMLResponse(w, XMLCreateEgressOnlyInternetGatewayResponse{
 		Xmlns:       ec2XMLNS,

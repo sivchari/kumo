@@ -1,6 +1,50 @@
 package ec2
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
+
+// EC2 takes any parameter but the Region or zone that differs as a mismatch.
+func TestCreateEgressOnlyInternetGateway_TokenWithOtherTags(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage()
+	svc := New(store)
+
+	vpc, err := store.CreateVpc(t.Context(), &CreateVpcRequest{CidrBlock: cidrTenSlash16})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := func(value string) map[string]string {
+		params := map[string]string{"VpcId": vpc.VpcID, "ClientToken": "token"}
+		if value != "" {
+			params["TagSpecification.1.ResourceType"] = resourceTypeEgressOnlyGateway
+			params["TagSpecification.1.Tag.1.Key"] = "purpose"
+			params["TagSpecification.1.Tag.1.Value"] = value
+		}
+
+		return params
+	}
+
+	assertEC2OK(t, queryEC2(t, svc.CreateEgressOnlyInternetGateway, request("first")))
+	assertEC2OK(t, queryEC2(t, svc.CreateEgressOnlyInternetGateway, request("first")))
+
+	for _, value := range []string{changedValue, ""} {
+		assertEC2Error(t, queryEC2(t, svc.CreateEgressOnlyInternetGateway, request(value)),
+			errCodeIdempotentParameterMismatch)
+	}
+
+	gateways, err := store.DescribeEgressOnlyInternetGateways(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(gateways) != 1 || !slices.Equal(gateways[0].Tags, []Tag{{Key: "purpose", Value: "first"}}) {
+		t.Errorf("gateways = %+v, want one with the first tags", gateways)
+	}
+}
 
 // A restart keeps the gateways, their tags and the loss of the deleted ones.
 func TestEgressOnlyInternetGateway_AfterRestart(t *testing.T) {
@@ -15,12 +59,14 @@ func TestEgressOnlyInternetGateway_AfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	kept, err := store.CreateEgressOnlyInternetGateway(ctx, vpc.VpcID, "")
+	request := &CreateEgressOnlyInternetGatewayRequest{VpcID: vpc.VpcID}
+
+	kept, err := store.CreateEgressOnlyInternetGateway(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	lost, err := store.CreateEgressOnlyInternetGateway(ctx, vpc.VpcID, "")
+	lost, err := store.CreateEgressOnlyInternetGateway(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
