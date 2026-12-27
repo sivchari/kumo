@@ -16,7 +16,11 @@ const (
 	selectCount         = "COUNT"
 )
 
-const projectionTypeAll = "ALL"
+// The projection types of an index that hold less or more than the rest.
+const (
+	projectionTypeAll      = "ALL"
+	projectionTypeKeysOnly = "KEYS_ONLY"
+)
 
 // readSelection is what a Query or a Scan says about what it reads and returns.
 type readSelection struct {
@@ -28,6 +32,9 @@ type readSelection struct {
 	// filtered lists the attributes the filter of a Query reads. A Scan leaves
 	// it empty: its filter may name what the index does not hold.
 	filtered []string
+	// fetches is set by indexProjection when the read returns what the index
+	// does not hold, which a local index takes from the table items.
+	fetches bool
 }
 
 // querySelection returns the selection of req, whose legacy parameters have
@@ -55,13 +62,13 @@ func (p Projection) projectsAll() bool {
 }
 
 // indexEntries returns items as the index with the given name holds them, which
-// is what the filter of a Scan sees. A global index has no other attribute to
-// offer. The elements of items are replaced, not changed.
+// is what the filter of a Scan sees unless the Scan fetches the table items. The
+// elements of items are replaced, not changed.
 func indexEntries(table *Table, name string, items []Item) []Item {
 	indexes := secondaryIndexes(table)
 
 	at := slices.IndexFunc(indexes, func(index secondaryIndex) bool { return index.name == name })
-	if at < 0 || !indexes[at].global || indexes[at].projection.projectsAll() {
+	if at < 0 || indexes[at].projection.projectsAll() {
 		return items
 	}
 
@@ -166,24 +173,41 @@ func indexProjection(table *Table, sel *readSelection, requested projection) (pr
 	}
 
 	held := index.heldAttributes(table.KeySchema)
+	if err := refuseUnheld(index, sel, requested, held); err != nil {
+		return requested, err
+	}
+
+	sel.fetches = sel.selected == selectAllAttributes || len(requested.outside(held)) > 0
+
+	if requested.active || sel.selected == selectAllAttributes {
+		return requested, nil
+	}
+
+	return selectAttributes(projection{}, held), nil
+}
+
+// refuseUnheld refuses a read that asks index for what it cannot give. held
+// lists the attributes it has.
+func refuseUnheld(index *secondaryIndex, sel *readSelection, requested projection, held []string) error {
+	refuse := func(format string, args ...any) error {
+		return newValidationException(invalidParametersPrefix + fmt.Sprintf(format, args...))
+	}
 	unheld := slices.DeleteFunc(slices.Clone(sel.filtered), func(name string) bool { return slices.Contains(held, name) })
+	missing := requested.outside(held)
 
 	switch {
-	case index.global && len(unheld) > 0:
-		return requested, newValidationException(fmt.Sprintf(invalidParametersPrefix+
-			"Secondary index %s does not project one or more filter attributes: [%s]",
-			sel.index, strings.Join(unheld, ", ")))
-	case index.global && sel.selected == selectAllAttributes:
-		return requested, newValidationException(fmt.Sprintf(invalidParametersPrefix+
-			"Select type %s is not supported for global secondary index %s because its projection type is not ALL",
-			selectAllAttributes, sel.index))
-	case index.global && len(requested.outside(held)) > 0:
-		return requested, newValidationException(fmt.Sprintf(invalidParametersPrefix+
-			"Global secondary index %s does not project [%s]", sel.index, strings.Join(requested.outside(held), ", ")))
-	case requested.active || sel.selected == selectAllAttributes:
-		return requested, nil
+	case len(unheld) > 0 && (index.global || index.projection.ProjectionType == projectionTypeKeysOnly):
+		return refuse("Secondary index %s does not project one or more filter attributes: [%s]",
+			index.name, strings.Join(unheld, ", "))
+	case !index.global:
+		return nil
+	case sel.selected == selectAllAttributes:
+		return refuse("Select type %s is not supported for global secondary index %s because its projection type is not ALL",
+			selectAllAttributes, index.name)
+	case len(missing) > 0:
+		return refuse("Global secondary index %s does not project [%s]", index.name, strings.Join(missing, ", "))
 	default:
-		return selectAttributes(projection{}, held), nil
+		return nil
 	}
 }
 
