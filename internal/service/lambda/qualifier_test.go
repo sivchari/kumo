@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+const policyPath = "fn/policy"
+
 // qualified serves one request on the function "fn" with a Qualifier.
 func qualified(t *testing.T, handler http.HandlerFunc, method, path, qualifier, body string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -40,8 +42,8 @@ func TestHandlers_UnknownQualifier(t *testing.T) {
 		{name: "GetFunction", handler: svc.GetFunction, method: http.MethodGet, path: "fn"},
 		{name: "GetFunctionConfiguration", handler: svc.GetFunctionConfiguration, method: http.MethodGet, path: "fn/configuration"},
 		{name: "Invoke", handler: svc.Invoke, method: http.MethodPost, path: "fn/invocations"},
-		{name: "GetPolicy", handler: svc.GetPolicy, method: http.MethodGet, path: "fn/policy"},
-		{name: "AddPermission", handler: svc.AddPermission, method: http.MethodPost, path: "fn/policy", body: permission},
+		{name: "GetPolicy", handler: svc.GetPolicy, method: http.MethodGet, path: policyPath},
+		{name: "AddPermission", handler: svc.AddPermission, method: http.MethodPost, path: policyPath, body: permission},
 		{name: "RemovePermission", handler: svc.RemovePermission, method: http.MethodDelete, path: "fn/policy/s"},
 	}
 
@@ -56,6 +58,37 @@ func TestHandlers_UnknownQualifier(t *testing.T) {
 				if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), want) {
 					t.Errorf("Qualifier=%s: %d %s, want 404 %q", qualifier, rec.Code, rec.Body, want)
 				}
+			}
+		})
+	}
+}
+
+// Lambda adds no policy to $LATEST.
+func TestAddPermission_Latest(t *testing.T) {
+	t.Parallel()
+
+	const permission = `{"StatementId":"s","Action":"lambda:InvokeFunction","Principal":"s3.amazonaws.com"}`
+
+	tests := []struct {
+		name      string
+		path      string
+		qualifier string
+	}{
+		{name: "parameter", path: policyPath, qualifier: latestVersion},
+		{name: "in the name", path: "fn:$LATEST/policy"},
+		{name: "in an ARN", path: "arn:aws:lambda:us-east-1:000000000000:function:fn:$LATEST/policy"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := newInvokeTestService(t, "fn", "")
+			rec := qualified(t, svc.AddPermission, http.MethodPost, tt.path, tt.qualifier, permission)
+
+			const want = "do not support adding policies for $LATEST"
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("AddPermission = %d %s, want 400 %q", rec.Code, rec.Body, want)
 			}
 		})
 	}

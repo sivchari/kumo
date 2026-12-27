@@ -310,6 +310,15 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The body comes first: the function may be deleted or recreated while it
+	// is still arriving.
+	payload, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeFunctionError(w, ErrInvalidParameterValue, "Failed to read request body", http.StatusBadRequest)
+
+		return
+	}
+
 	if !s.servesQualifier(w, r, functionName) {
 		return
 	}
@@ -317,13 +326,6 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
 		handleGetFunctionError(w, err)
-
-		return
-	}
-
-	payload, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeFunctionError(w, ErrInvalidParameterValue, "Failed to read request body", http.StatusBadRequest)
 
 		return
 	}
@@ -959,7 +961,7 @@ func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
 
 // AddPermission adds a permission to a Lambda function's resource policy.
 func (s *Service) AddPermission(w http.ResponseWriter, r *http.Request) {
-	name, ok := s.policyTarget(w, r)
+	name, ok := s.permissionTarget(w, r)
 	if !ok {
 		return
 	}

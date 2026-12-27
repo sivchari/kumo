@@ -169,6 +169,13 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 	ev.dropped = q.removed
 	d.mu.Unlock()
 
+	// A copy: the caller may queue one deliverer for several events.
+	if e, ok := deliverer.(*endpointDeliverer); ok {
+		gated := *e
+		gated.dropped = ev.dropped
+		ev.deliverer = &gated
+	}
+
 	select {
 	case q.events <- ev:
 	default:
@@ -298,6 +305,8 @@ type endpointDeliverer struct {
 	// InvokeEndpoint call (sync or async) for the same function; see
 	// asyncDispatcher.gate.
 	gate invokeGate
+	// dropped is closed when the function is deleted; nil never is.
+	dropped <-chan struct{}
 }
 
 // deliver performs a single delivery attempt.
@@ -316,6 +325,15 @@ func (e *endpointDeliverer) deliver(ctx context.Context, functionName string, pa
 		// canceled): give up waiting on a peer holding the gate rather than
 		// blocking asyncDispatcher.close forever.
 		return asyncSystemError
+	}
+
+	// The function may have been deleted while this attempt waited its turn.
+	select {
+	case <-e.dropped:
+		e.gate.release()
+
+		return asyncPermanentFailure
+	default:
 	}
 
 	status, err := e.post(req)

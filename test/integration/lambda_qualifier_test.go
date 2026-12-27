@@ -31,6 +31,13 @@ func TestLambda_Qualifier(t *testing.T) {
 	})
 	golden.New(t).Assert(t.Name()+"_delete_latest", apiErrorOf(t, err))
 
+	_, err = client.AddPermission(t.Context(), &lambda.AddPermissionInput{
+		FunctionName: functionName, Qualifier: aws.String("$LATEST"),
+		StatementId: aws.String("s"), Action: aws.String("lambda:InvokeFunction"),
+		Principal: aws.String("s3.amazonaws.com"),
+	})
+	golden.New(t).Assert(t.Name()+"_permission_latest", apiErrorOf(t, err))
+
 	// Deleting a version that does not exist succeeds and leaves the function.
 	if _, err := client.DeleteFunction(t.Context(), &lambda.DeleteFunctionInput{
 		FunctionName: functionName, Qualifier: aws.String("1"),

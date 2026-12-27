@@ -40,15 +40,40 @@ func (s *Service) policyTarget(w http.ResponseWriter, r *http.Request) (string, 
 	return name, s.servesQualifier(w, r, name)
 }
 
+// permissionTarget is policyTarget for AddPermission, which also refuses
+// $LATEST: Lambda adds no policy to that version.
+func (s *Service) permissionTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
+	name, ok := s.policyTarget(w, r)
+	if !ok {
+		return "", false
+	}
+
+	if r.URL.Query().Get("Qualifier") == latestVersion || qualifierInName(name) == latestVersion {
+		writeFunctionError(w, ErrInvalidParameterValue,
+			"We currently do not support adding policies for $LATEST.", http.StatusBadRequest)
+
+		return "", false
+	}
+
+	return name, true
+}
+
+// qualifierInName returns the qualifier that is part of a FunctionName, if any.
+func qualifierInName(functionName string) string {
+	m := functionNamePattern.FindStringSubmatch(functionName)
+	if m == nil {
+		return ""
+	}
+
+	return m[functionNamePattern.SubexpIndex("qualifier")]
+}
+
 // removesFunction reports whether a DeleteFunction request removes the function,
 // which only an unqualified one does. It answers a qualified request itself:
 // $LATEST and aliases cannot be deleted this way, and deleting a version that
 // does not exist succeeds.
 func (s *Service) removesFunction(w http.ResponseWriter, r *http.Request, functionName string) bool {
-	var inName string
-	if m := functionNamePattern.FindStringSubmatch(functionName); m != nil {
-		inName = m[functionNamePattern.SubexpIndex("qualifier")]
-	}
+	inName := qualifierInName(functionName)
 
 	switch qualifier := cmp.Or(r.URL.Query().Get("Qualifier"), inName); {
 	case qualifier == "":
