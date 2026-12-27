@@ -205,7 +205,21 @@ func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	functions, nextMarker, err := s.storage.ListFunctions(r.Context(), marker, maxItems)
+	list := s.storage.ListFunctions
+
+	switch version := r.URL.Query().Get("FunctionVersion"); version {
+	case "":
+	case "ALL":
+		list = s.storage.ListFunctionVersions
+	default:
+		writeFunctionError(w, ErrInvalidParameterValue, fmt.Sprintf(
+			"1 validation error detected: Value '%s' at 'functionVersion' failed to satisfy constraint: "+
+				"Member must satisfy enum value set: [ALL]", version), http.StatusBadRequest)
+
+		return
+	}
+
+	functions, nextMarker, err := list(r.Context(), marker, maxItems)
 	if err != nil {
 		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 
