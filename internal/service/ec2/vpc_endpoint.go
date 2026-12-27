@@ -317,6 +317,10 @@ func (m *MemoryStorage) planEndpointLocked(endpoint *VpcEndpoint, change *VpcEnd
 		return nil, err
 	}
 
+	if err := m.checkPrivateDNSFreeLocked(endpoint, change); err != nil {
+		return nil, err
+	}
+
 	plan := &endpointPlan{
 		routeTables: changedIDs(endpoint.RouteTableIDs, change.AddRouteTableIDs, change.RemoveRouteTableIDs),
 		subnets:     changedIDs(endpoint.SubnetIDs, change.AddSubnetIDs, change.RemoveSubnetIDs),
@@ -403,6 +407,29 @@ func (m *MemoryStorage) checkEndpointSettingsLocked(vpcID string, change *VpcEnd
 		Message: "Enabling private DNS requires both enableDnsSupport and enableDnsHostnames " +
 			"VPC attributes set to true",
 	}
+}
+
+// checkPrivateDNSFreeLocked refuses to enable private DNS when another
+// endpoint of the VPC holds the name of the service. The caller must hold the
+// lock.
+func (m *MemoryStorage) checkPrivateDNSFreeLocked(endpoint *VpcEndpoint, change *VpcEndpointChange) error {
+	if change.PrivateDNS == nil || !*change.PrivateDNS {
+		return nil
+	}
+
+	domain := serviceDNSName(endpoint)
+
+	for id, other := range m.VpcEndpoints {
+		if id != endpoint.VpcEndpointID && other.VpcID == endpoint.VpcID && other.PrivateDNS && serviceDNSName(other) == domain {
+			return &Error{
+				Code: errCodeInvalidParameter,
+				Message: fmt.Sprintf("private-dns-enabled cannot be set because there is already a conflicting "+
+					"DNS domain for %s in the VPC %s", domain, endpoint.VpcID),
+			}
+		}
+	}
+
+	return nil
 }
 
 // changedIDs returns held without removed and with added, each ID once.
