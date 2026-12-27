@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -16,6 +17,11 @@ const (
 	validationErrorPrefix = "1 validation error detected: "
 
 	actionPut = "PUT"
+
+	paramAttributesToGet      = "AttributesToGet"
+	paramConditionalOperator  = "ConditionalOperator"
+	paramConditionExpression  = "ConditionExpression"
+	paramProjectionExpression = "ProjectionExpression"
 )
 
 // addPlaceholder stores value under the first of prefix0, prefix1, ... that
@@ -43,10 +49,291 @@ func acceptLegacyParameters(w http.ResponseWriter, err error) bool {
 	return false
 }
 
+// parameter is a request parameter and whether the request has it.
+type parameter struct {
+	name  string
+	given bool
+}
+
+func givenNames(parameters []parameter) string {
+	var names []string
+
+	for _, p := range parameters {
+		if p.given {
+			names = append(names, p.name)
+		}
+	}
+
+	return strings.Join(names, ", ")
+}
+
+// refuseMixedParameters refuses a request that has legacy parameters together
+// with expression parameters, or with placeholders that only an expression can
+// use. prefix starts the message.
+func refuseMixedParameters(
+	prefix string, legacy, expressions []parameter, names map[string]string, values map[string]AttributeValue,
+) error {
+	old := givenNames(legacy)
+	if old == "" {
+		return nil
+	}
+
+	var fault string
+
+	switch current := givenNames(expressions); {
+	case current != "":
+		fault = "Can not use both expression and non-expression parameters in the same request: " +
+			"Non-expression parameters: {" + old + "} Expression parameters: {" + current + "}"
+	case names != nil:
+		fault = "ExpressionAttributeNames can only be specified when using expressions"
+	case values != nil:
+		fault = "ExpressionAttributeValues can only be specified when using expressions"
+	default:
+		return nil
+	}
+
+	return newValidationException(prefix + fault)
+}
+
+func expectedParameters(expected map[string]ExpectedAttributeValue, operator string) []parameter {
+	return []parameter{{"Expected", expected != nil}, {paramConditionalOperator, operator != ""}}
+}
+
+// applyExpected converts Expected to the condition expression of a write,
+// adding its placeholders to names and values, which must not be nil.
+func applyExpected(
+	expected map[string]ExpectedAttributeValue, operator string,
+	expression *string, names map[string]string, values map[string]AttributeValue,
+) error {
+	joiner, err := legacyJoiner(operator, len(expected))
+	if err != nil {
+		return newValidationException(validationErrorPrefix + err.Error())
+	}
+
+	conditions, err := expectedConditions(expected)
+	if err != nil {
+		return newValidationException(validationErrorPrefix + err.Error())
+	}
+
+	if len(conditions) > 0 {
+		*expression = legacyExpression(conditions, joiner, "ex", names, values)
+	}
+
+	return nil
+}
+
+// applyFilter converts QueryFilter or ScanFilter, named member, to the filter
+// expression of a read, adding its placeholders to names and values, which must
+// not be nil.
+func applyFilter(
+	member string, filter map[string]KeyCondition, operator string,
+	expression *string, names map[string]string, values map[string]AttributeValue,
+) error {
+	joiner, err := legacyJoiner(operator, len(filter))
+	if err != nil {
+		return newValidationException(err.Error())
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(filter)) {
+		condition := filter[name]
+
+		err := validateLegacyCondition(member+"."+name, condition.ComparisonOperator, condition.AttributeValueList)
+		if err != nil {
+			return newValidationException(err.Error())
+		}
+	}
+
+	if len(filter) > 0 {
+		*expression = legacyExpression(filter, joiner, "qf", names, values)
+	}
+
+	return nil
+}
+
+// placeholderMaps returns names and values, made if the request has none.
+func placeholderMaps(
+	names map[string]string, values map[string]AttributeValue,
+) (map[string]string, map[string]AttributeValue) {
+	if names == nil {
+		names = make(map[string]string)
+	}
+
+	if values == nil {
+		values = make(map[string]AttributeValue)
+	}
+
+	return names, values
+}
+
+func applyLegacyPut(req *PutItemRequest) error {
+	err := refuseMixedParameters(validationErrorPrefix,
+		expectedParameters(req.Expected, req.ConditionalOperator),
+		[]parameter{{paramConditionExpression, req.ConditionExpression != ""}},
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	if err != nil {
+		return err
+	}
+
+	req.ExpressionAttributeNames, req.ExpressionAttributeValues = placeholderMaps(
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+
+	return applyExpected(req.Expected, req.ConditionalOperator,
+		&req.ConditionExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+}
+
+func applyLegacyDelete(req *DeleteItemRequest) error {
+	err := refuseMixedParameters(validationErrorPrefix,
+		expectedParameters(req.Expected, req.ConditionalOperator),
+		[]parameter{{paramConditionExpression, req.ConditionExpression != ""}},
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	if err != nil {
+		return err
+	}
+
+	req.ExpressionAttributeNames, req.ExpressionAttributeValues = placeholderMaps(
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+
+	return applyExpected(req.Expected, req.ConditionalOperator,
+		&req.ConditionExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+}
+
+func applyLegacyUpdate(req *UpdateItemRequest) error {
+	err := refuseMixedParameters(validationErrorPrefix,
+		append(expectedParameters(req.Expected, req.ConditionalOperator),
+			parameter{"AttributeUpdates", req.AttributeUpdates != nil}),
+		[]parameter{
+			{paramConditionExpression, req.ConditionExpression != ""},
+			{"UpdateExpression", req.UpdateExpression != ""},
+		},
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	if err != nil {
+		return err
+	}
+
+	if err := applyLegacyAttributeUpdates(req); err != nil {
+		return err
+	}
+
+	req.ExpressionAttributeNames, req.ExpressionAttributeValues = placeholderMaps(
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+
+	return applyExpected(req.Expected, req.ConditionalOperator,
+		&req.ConditionExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+}
+
+// applyLegacyQueryParameters converts KeyConditions and QueryFilter to the
+// expressions of req.
+func applyLegacyQueryParameters(req *QueryRequest) error {
+	err := refuseMixedParameters("",
+		[]parameter{
+			{paramAttributesToGet, req.AttributesToGet != nil},
+			{"QueryFilter", req.QueryFilter != nil},
+			{paramConditionalOperator, req.ConditionalOperator != ""},
+			{"KeyConditions", req.KeyConditions != nil},
+		},
+		[]parameter{
+			{paramProjectionExpression, req.ProjectionExpression != ""},
+			{"FilterExpression", req.FilterExpression != ""},
+			{"KeyConditionExpression", req.KeyConditionExpression != ""},
+		},
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	if err != nil {
+		return err
+	}
+
+	if err := validateKeyConditions(req.KeyConditions); err != nil {
+		return err
+	}
+
+	req.ExpressionAttributeNames, req.ExpressionAttributeValues = placeholderMaps(
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+
+	err = applyFilter("queryFilter", req.QueryFilter, req.ConditionalOperator,
+		&req.FilterExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	if err != nil {
+		return err
+	}
+
+	applyLegacyKeyConditions(req)
+
+	return nil
+}
+
+// applyLegacyScan converts ScanFilter to the filter expression of req.
+func applyLegacyScan(req *ScanRequest) error {
+	err := refuseMixedParameters("",
+		[]parameter{
+			{paramAttributesToGet, req.AttributesToGet != nil},
+			{"ScanFilter", req.ScanFilter != nil},
+			{paramConditionalOperator, req.ConditionalOperator != ""},
+		},
+		[]parameter{
+			{paramProjectionExpression, req.ProjectionExpression != ""},
+			{"FilterExpression", req.FilterExpression != ""},
+		},
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+	if err != nil {
+		return err
+	}
+
+	req.ExpressionAttributeNames, req.ExpressionAttributeValues = placeholderMaps(
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+
+	return applyFilter("scanFilter", req.ScanFilter, req.ConditionalOperator,
+		&req.FilterExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues)
+}
+
+// checkLegacyGet refuses AttributesToGet together with expression parameters.
+func checkLegacyGet(attributes []string, projectionExpression string, names map[string]string) error {
+	return refuseMixedParameters("",
+		[]parameter{{paramAttributesToGet, attributes != nil}},
+		[]parameter{{paramProjectionExpression, projectionExpression != ""}},
+		names, nil)
+}
+
+// selectAttributes returns the projection of AttributesToGet if the request has
+// it, and proj, that of ProjectionExpression, otherwise. An attribute name is
+// taken whole, not as a document path.
+func selectAttributes(proj projection, attributes []string) projection {
+	if len(attributes) == 0 {
+		return proj
+	}
+
+	paths := make([][]pathSegment, 0, len(attributes))
+	for _, name := range attributes {
+		paths = append(paths, []pathSegment{{name: name, index: -1}})
+	}
+
+	return projection{active: true, paths: paths}
+}
+
+// applyLegacyQuery converts the legacy parameters of a Query. It refuses a
+// QueryFilter on a key attribute of the table or index queried.
+func (s *Service) applyLegacyQuery(ctx context.Context, req *QueryRequest) error {
+	if err := applyLegacyQueryParameters(req); err != nil {
+		return err
+	}
+
+	// Query reports a table or an index that cannot be found.
+	table, err := s.storage.DescribeTable(ctx, req.TableName)
+	if err == nil {
+		keys, keyErr := resolveKeySchema(table, req.IndexName)
+		for i := 0; keyErr == nil && i < len(keys); i++ {
+			if _, filtered := req.QueryFilter[keys[i].AttributeName]; filtered {
+				return newValidationException(
+					"QueryFilter can only contain non-primary key attributes: Primary key attribute: " +
+						keys[i].AttributeName)
+			}
+		}
+	}
+
+	return nil
+}
+
 // applyLegacyAttributeUpdates converts legacy AttributeUpdates to the update
 // expression of req, refusing an entry whose action does not take its value.
 func applyLegacyAttributeUpdates(req *UpdateItemRequest) error {
-	if req.UpdateExpression != "" || len(req.AttributeUpdates) == 0 {
+	if len(req.AttributeUpdates) == 0 {
 		return nil
 	}
 
@@ -144,13 +431,8 @@ func applyLegacyKeyConditions(req *QueryRequest) {
 		return
 	}
 
-	if req.ExpressionAttributeNames == nil {
-		req.ExpressionAttributeNames = make(map[string]string)
-	}
-
-	if req.ExpressionAttributeValues == nil {
-		req.ExpressionAttributeValues = make(map[string]AttributeValue)
-	}
+	req.ExpressionAttributeNames, req.ExpressionAttributeValues = placeholderMaps(
+		req.ExpressionAttributeNames, req.ExpressionAttributeValues)
 
 	req.KeyConditionExpression = legacyExpression(
 		req.KeyConditions, keywordAnd, "kc", req.ExpressionAttributeNames, req.ExpressionAttributeValues)

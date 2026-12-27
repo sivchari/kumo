@@ -23,7 +23,7 @@ type legacyOperator struct {
 	format string
 }
 
-// legacyOperator returns the ComparisonOperator called name.
+// legacyOperatorOf returns the ComparisonOperator called name.
 func legacyOperatorOf(name string) (legacyOperator, bool) {
 	scalar := []string{"S", "N", "B"}
 	contained := []string{"S", "N", "B", typeBool, typeNull}
@@ -84,10 +84,100 @@ func validateLegacyValues(name string, operator legacyOperator, values []Attribu
 		return invalidParameter("ComparisonOperator %s is not valid for %s AttributeValue type", name, types[0])
 	case len(slices.Compact(types)) > 1:
 		return invalidParameter("AttributeValues inside AttributeValueList must be of same type")
-	case name == "BETWEEN" && compareAttributeValues(values[0], values[1], ">"):
+	case name == keywordBetween && compareAttributeValues(values[0], values[1], ">"):
 		return invalidParameter("The BETWEEN condition was provided a range where the lower bound is greater than the upper bound")
 	default:
 		return nil
+	}
+}
+
+// legacyJoiner returns the keyword that joins the conditions of a request as
+// its ConditionalOperator says.
+func legacyJoiner(operator string, conditions int) (string, error) {
+	switch {
+	case operator == "":
+		return keywordAnd, nil
+	case operator != keywordAnd && operator != keywordOr:
+		return "", expressionError(fmt.Sprintf("Value '%s' at 'conditionalOperator' failed to satisfy constraint: "+
+			"Member must satisfy enum value set: [%s, %s]", operator, keywordAnd, keywordOr))
+	case conditions < 2:
+		return "", expressionError("ConditionalOperator can only be used when Filter or Expected has two or more elements")
+	default:
+		return operator, nil
+	}
+}
+
+// expectedConditions converts Expected to the conditions it stands for,
+// refusing an entry whose fields do not go together.
+func expectedConditions(expected map[string]ExpectedAttributeValue) (map[string]KeyCondition, error) {
+	conditions := make(map[string]KeyCondition, len(expected))
+
+	for _, name := range slices.Sorted(maps.Keys(expected)) {
+		entry := expected[name]
+
+		condition, err := expectedCondition(name, &entry)
+		if err != nil {
+			return nil, err
+		}
+
+		err = validateLegacyCondition("expected."+name, condition.ComparisonOperator, condition.AttributeValueList)
+		if err != nil {
+			return nil, err
+		}
+
+		conditions[name] = condition
+	}
+
+	return conditions, nil
+}
+
+func expectedCondition(name string, entry *ExpectedAttributeValue) (KeyCondition, error) {
+	refuse := func(fault string) (KeyCondition, error) {
+		return KeyCondition{}, invalidParameter("%s for Attribute: %s", fault, name)
+	}
+	operator, values := entry.ComparisonOperator, entry.AttributeValueList
+
+	switch {
+	case entry.Exists != nil && operator != "":
+		return refuse("Exists and ComparisonOperator cannot be used together")
+	case entry.Value != nil && values != nil:
+		return refuse("Value and AttributeValueList cannot be used together")
+	case values != nil && operator == "":
+		return refuse("AttributeValueList can only be used with a ComparisonOperator")
+	}
+
+	if entry.Value != nil {
+		values = []AttributeValue{*entry.Value}
+	}
+
+	if operator == "" {
+		return existenceCondition(name, entry)
+	}
+
+	if known, ok := legacyOperatorOf(operator); ok && known.values != 0 && values == nil {
+		return refuse("Value or AttributeValueList must be used with ComparisonOperator: " + operator)
+	}
+
+	return KeyCondition{ComparisonOperator: operator, AttributeValueList: values}, nil
+}
+
+// existenceCondition converts an entry in the Value and Exists form.
+func existenceCondition(name string, entry *ExpectedAttributeValue) (KeyCondition, error) {
+	refuse := func(fault string) (KeyCondition, error) {
+		return KeyCondition{}, invalidParameter("%s for Attribute: %s", fault, name)
+	}
+
+	switch mustExist := entry.Exists == nil || *entry.Exists; {
+	case !mustExist && entry.Value != nil:
+		return refuse("Value cannot be used when Exists is false")
+	case !mustExist:
+		return KeyCondition{ComparisonOperator: typeNull}, nil
+	case entry.Value != nil:
+		return KeyCondition{ComparisonOperator: "EQ", AttributeValueList: []AttributeValue{*entry.Value}}, nil
+	case entry.Exists == nil:
+		return refuse("Value must be provided when Exists is null")
+	default:
+		return refuse("Value must be provided when Exists is true")
 	}
 }
 
