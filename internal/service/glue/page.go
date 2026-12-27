@@ -25,43 +25,41 @@ func pageSize(maxResults *int32) (int32, error) {
 	return *maxResults, nil
 }
 
-// pageOf returns up to size of the items whose keys start with prefix, in key
-// order, and the token of the following page, which is empty on the last one.
+// pageOf returns up to size of the items in name order, and the token of the
+// following page, which is empty on the last one. items holds the whole list by
+// name.
 //
-// A token names the list and the key the page starts at, so it still works once
+// A token names the list and the name the page starts at, so it still works once
 // that item is deleted, and a token of another list is refused.
-func pageOf[T any](items map[string]T, list, prefix string, size int32, token string) ([]T, string, error) {
+func pageOf[T any](items map[string]T, list string, size int32, token string) ([]T, string, error) {
 	if size <= 0 {
 		size = maxPageSize
 	}
 
-	keys := slices.DeleteFunc(slices.Sorted(maps.Keys(items)), func(key string) bool {
-		return !strings.HasPrefix(key, prefix)
-	})
-
+	names := slices.Sorted(maps.Keys(items))
 	start := 0
 
 	if token != "" {
 		data, err := base64.URLEncoding.DecodeString(token)
-		from, ok := strings.CutPrefix(string(data), list+":")
 
-		if err != nil || !ok || !strings.HasPrefix(from, prefix) {
+		from, ok := strings.CutPrefix(string(data), list+"\n")
+		if err != nil || !ok {
 			return nil, "", &Error{Code: errInvalidInput, Message: "Invalid NextToken"}
 		}
 
-		start, _ = slices.BinarySearch(keys, from)
+		start, _ = slices.BinarySearch(names, from)
 	}
 
-	end := min(start+int(size), len(keys))
+	end := min(start+int(size), len(names))
 	page := make([]T, 0, end-start)
 
-	for _, key := range keys[start:end] {
-		page = append(page, items[key])
+	for _, name := range names[start:end] {
+		page = append(page, items[name])
 	}
 
-	if end == len(keys) {
+	if end == len(names) {
 		return page, "", nil
 	}
 
-	return page, base64.URLEncoding.EncodeToString([]byte(list + ":" + keys[end])), nil
+	return page, base64.URLEncoding.EncodeToString([]byte(list + "\n" + names[end])), nil
 }

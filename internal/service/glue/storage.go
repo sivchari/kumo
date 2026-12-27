@@ -63,8 +63,8 @@ var (
 // MemoryStorage implements Storage with in-memory data structures.
 type MemoryStorage struct {
 	mu        sync.RWMutex                 `json:"-"`
-	Databases map[string]*Database         `json:"databases"` // key: catalogID/databaseName
-	Tables    map[string]*Table            `json:"tables"`    // key: catalogID/databaseName/tableName
+	Databases map[string]*Database         `json:"databases"` // key: databaseKey
+	Tables    map[string]*Table            `json:"tables"`    // key: tableKey
 	Jobs      map[string]*Job              `json:"jobs"`      // key: jobName
 	JobRuns   map[string]*JobRun           `json:"jobRuns"`   // key: jobRunID
 	Tags      map[string]map[string]string `json:"tags"`      // key: resourceArn -> tags
@@ -127,6 +127,15 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Tables = make(map[string]*Table)
 	}
 
+	rekey(s.Databases, func(db *Database) (string, string) {
+		return catalogOf(db.CatalogID) + "/" + db.Name, databaseKey(db.CatalogID, db.Name)
+	})
+	rekey(s.Tables, func(table *Table) (string, string) {
+		plain := catalogOf(table.CatalogID) + "/" + table.DatabaseName + "/" + table.Name
+
+		return plain, tableKey(table.CatalogID, table.DatabaseName, table.Name)
+	})
+
 	if s.Jobs == nil {
 		s.Jobs = make(map[string]*Job)
 	}
@@ -164,20 +173,52 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-func databaseKey(catalogID, name string) string {
+// keyEscaper keeps a "/" of a name apart from the ones that join the parts of a
+// key. A name with neither "/" nor "%" stays as it is.
+var keyEscaper = strings.NewReplacer("%", "%25", "/", "%2F")
+
+// catalogOf returns the catalog that catalogID names, the default one when it is
+// empty.
+func catalogOf(catalogID string) string {
 	if catalogID == "" {
-		catalogID = defaultCatalogID
+		return defaultCatalogID
 	}
 
-	return catalogID + "/" + name
+	return catalogID
+}
+
+func databaseKey(catalogID, name string) string {
+	return keyEscaper.Replace(catalogOf(catalogID)) + "/" + keyEscaper.Replace(name)
 }
 
 func tableKey(catalogID, databaseName, tableName string) string {
-	if catalogID == "" {
-		catalogID = defaultCatalogID
+	return databaseKey(catalogID, databaseName) + "/" + keyEscaper.Replace(tableName)
+}
+
+// in reports whether the table belongs to that database of the catalog.
+func (t *Table) in(catalogID, databaseName string) bool {
+	return catalogOf(t.CatalogID) == catalogOf(catalogID) && t.DatabaseName == databaseName
+}
+
+// rekey moves the resources that a snapshot written before names were escaped
+// holds under the plain join of their names to the keys they are looked up by.
+// keys returns both for a resource. Other entries stay where they are.
+func rekey[T any](items map[string]*T, keys func(*T) (plain, escaped string)) {
+	moved := map[string]*T{}
+
+	for stored, item := range items {
+		if item == nil {
+			continue
+		}
+
+		if plain, escaped := keys(item); stored == plain && plain != escaped {
+			delete(items, stored)
+
+			moved[escaped] = item
+		}
 	}
 
-	return catalogID + "/" + databaseName + "/" + tableName
+	maps.Copy(items, moved)
 }
 
 // CreateDatabase creates a new database.
@@ -241,7 +282,15 @@ func (s *MemoryStorage) GetDatabases(_ context.Context, catalogID string, maxRes
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	return pageOf(s.Databases, "databases", databaseKey(catalogID, ""), maxResults, nextToken)
+	byName := make(map[string]*Database)
+
+	for _, db := range s.Databases {
+		if catalogOf(db.CatalogID) == catalogOf(catalogID) {
+			byName[db.Name] = db
+		}
+	}
+
+	return pageOf(byName, "databases of "+catalogOf(catalogID), maxResults, nextToken)
 }
 
 // DeleteDatabase deletes a database.
@@ -261,9 +310,7 @@ func (s *MemoryStorage) DeleteDatabase(_ context.Context, catalogID, name string
 	delete(s.Databases, key)
 
 	// The tables of a database go with it.
-	prefix := tableKey(catalogID, name, "")
-
-	maps.DeleteFunc(s.Tables, func(table string, _ *Table) bool { return strings.HasPrefix(table, prefix) })
+	maps.DeleteFunc(s.Tables, func(_ string, table *Table) bool { return table.in(catalogID, name) })
 
 	s.saveLocked()
 
@@ -354,7 +401,15 @@ func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName str
 		}
 	}
 
-	return pageOf(s.Tables, "tables", tableKey(catalogID, databaseName, ""), maxResults, nextToken)
+	byName := make(map[string]*Table)
+
+	for _, table := range s.Tables {
+		if table.in(catalogID, databaseName) {
+			byName[table.Name] = table
+		}
+	}
+
+	return pageOf(byName, "tables of "+databaseKey(catalogID, databaseName), maxResults, nextToken)
 }
 
 // DeleteTable deletes a table.
