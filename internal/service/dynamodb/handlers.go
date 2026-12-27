@@ -447,9 +447,10 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, lastKey, scannedCount, err := s.storage.Scan(
+	items, lastKey, scannedCount, err := s.storage.ScanIndex(
 		r.Context(),
 		req.TableName,
+		req.IndexName,
 		req.FilterExpression,
 		req.ExpressionAttributeNames,
 		req.ExpressionAttributeValues,
