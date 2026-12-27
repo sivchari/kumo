@@ -16,6 +16,15 @@ type Repository struct {
 	ImageTagMutability         string
 	ImageScanningConfiguration *ImageScanningConfiguration
 	EncryptionConfiguration    *EncryptionConfiguration
+
+	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:",omitempty"`
+}
+
+// ImageTagMutabilityExclusionFilter names tags that the repository treats the
+// other way round from its imageTagMutability. Filter may hold * wildcards.
+type ImageTagMutabilityExclusionFilter struct {
+	Filter     string `json:"filter"`
+	FilterType string `json:"filterType"`
 }
 
 // ImageScanningConfiguration represents image scanning configuration.
@@ -109,6 +118,8 @@ type CreateRepositoryRequest struct {
 	ImageTagMutability         string                      `json:"imageTagMutability,omitempty"`
 	ImageScanningConfiguration *ImageScanningConfiguration `json:"imageScanningConfiguration,omitempty"`
 	EncryptionConfiguration    *EncryptionConfiguration    `json:"encryptionConfiguration,omitempty"`
+
+	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:"imageTagMutabilityExclusionFilters,omitempty"`
 }
 
 // Tag represents a tag.
@@ -132,6 +143,8 @@ type RepositoryOutput struct {
 	ImageTagMutability         string                      `json:"imageTagMutability,omitempty"`
 	ImageScanningConfiguration *ImageScanningConfiguration `json:"imageScanningConfiguration,omitempty"`
 	EncryptionConfiguration    *EncryptionConfiguration    `json:"encryptionConfiguration,omitempty"`
+
+	ImageTagMutabilityExclusionFilters []ImageTagMutabilityExclusionFilter `json:"imageTagMutabilityExclusionFilters,omitempty"`
 }
 
 // DeleteRepositoryRequest is the request for DeleteRepository.
