@@ -294,8 +294,9 @@ func (m *MemoryStorage) finishImport(arn string, outcome *importOutcome) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// An import that Drain has already failed stays failed.
 	imp, exists := m.Imports[arn]
-	if !exists {
+	if !exists || imp.Status != importStatusInProgress {
 		return
 	}
 

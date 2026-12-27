@@ -1,0 +1,100 @@
+package eventbridge
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// heldSNSPublisher holds every Publish until release is closed.
+type heldSNSPublisher struct{ release chan struct{} }
+
+func (p heldSNSPublisher) Publish(context.Context, string, string) error {
+	<-p.release
+
+	return nil
+}
+
+func TestDrain_WaitsForTheSendUnderWay(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		release := make(chan struct{})
+		s.SetSNSPublisher(heldSNSPublisher{release: release})
+
+		if _, err := s.PutRule(t.Context(), &PutRuleRequest{Name: "held", EventPattern: `{"source":["held"]}`}); err != nil {
+			t.Fatalf("PutRule: %v", err)
+		}
+
+		targets := []TargetInput{{ID: testTargetID1, Arn: testSNSTopicARN}}
+		if _, err := s.PutTargets(t.Context(), "", "held", targets); err != nil {
+			t.Fatalf("PutTargets: %v", err)
+		}
+
+		entry := PutEventsRequestEntry{Source: "held", DetailType: testDetailTypeOrder, Detail: `{}`}
+		if _, err := s.PutEvents(t.Context(), []PutEventsRequestEntry{entry}); err != nil {
+			t.Fatalf("PutEvents: %v", err)
+		}
+
+		synctest.Wait()
+
+		short, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+
+		if err := s.Drain(short); err == nil {
+			t.Error("Drain with a send under way succeeded")
+		}
+
+		close(release)
+
+		if err := s.Drain(t.Context()); err != nil {
+			t.Errorf("Drain: %v", err)
+		}
+	})
+}
+
+// A failing delivery may go on retrying for a day, which a shutdown cannot wait
+// for.
+func TestDrain_DoesNotWaitOutRetries(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const name = "retrying"
+
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		log := &sendLog{status: http.StatusInternalServerError}
+		s.destinationClient = log.client()
+
+		putBusDestinationRule(t, s, name, "http://endpoint.test/"+name)
+
+		entry := PutEventsRequestEntry{EventBusName: name, Source: name, DetailType: testDetailTypeOrder, Detail: `{}`}
+		if _, err := s.PutEvents(t.Context(), []PutEventsRequestEntry{entry}); err != nil {
+			t.Fatalf("PutEvents: %v", err)
+		}
+
+		synctest.Wait()
+
+		start := time.Now()
+
+		if err := s.Drain(t.Context()); err != nil {
+			t.Fatalf("Drain: %v", err)
+		}
+
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("Drain waited %s", waited)
+		}
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		if sent := len(log.times("/" + name)); sent != 1 {
+			t.Errorf("requests = %d, want the first one only", sent)
+		}
+	})
+}

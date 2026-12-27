@@ -63,6 +63,16 @@ type Starter interface {
 	Stop()
 }
 
+// Drainer is an optional interface for services with background work that
+// writes to other services. The server drains them once it has stopped accepting
+// requests and before it closes any service, so that what they write is saved.
+type Drainer interface {
+	// Drain waits for that work to end. It returns an error if some is still
+	// running when ctx ends, having made sure that none of it is recorded as
+	// done.
+	Drain(ctx context.Context) error
+}
+
 // Router is the interface for registering HTTP routes.
 type Router interface {
 	// Handle registers a handler for the given method and pattern.

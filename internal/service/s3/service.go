@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -67,6 +68,8 @@ type Service struct {
 	sqsPublisher  SQSPublisher
 	lambdaInvoker LambdaInvoker
 	snsPublisher  SNSPublisher
+	// notifications counts the goroutines sending event notifications.
+	notifications sync.WaitGroup
 }
 
 // New creates a new S3 service. An empty baseURL resolves to

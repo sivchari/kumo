@@ -1,7 +1,6 @@
 package s3
 
 import (
-	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -92,9 +91,8 @@ func (s *Service) PostObject(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-amz-version-id", obj.VersionID)
 	}
 
-	go s.emitObjectCreatedEvent(context.Background(), bucket, upload.key, obj.Size, obj.ETag)
-	go s.emitSQSNotifications(context.Background(), bucket, upload.key, "s3:ObjectCreated:Post", obj.Size, obj.ETag)
-	go s.emitLambdaNotifications(context.Background(), bucket, upload.key, "s3:ObjectCreated:Post", obj.Size, obj.ETag)
+	s.notifyObjectCreated(bucket, upload.key, "s3:ObjectCreated:Post", obj,
+		s.emitSQSNotifications, s.emitLambdaNotifications)
 
 	writePostObjectResponse(w, r, bucket, upload.key, obj)
 }

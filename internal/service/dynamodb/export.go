@@ -246,8 +246,9 @@ func (m *MemoryStorage) finishExport(arn string, outcome *exportOutcome) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// An export that Drain has already failed stays failed.
 	export, exists := m.Exports[arn]
-	if !exists {
+	if !exists || export.Status != exportStatusInProgress {
 		return
 	}
 

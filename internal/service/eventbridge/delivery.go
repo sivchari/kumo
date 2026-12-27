@@ -147,7 +147,7 @@ func (s *MemoryStorage) deliver(d *delivery) {
 		}
 
 		select {
-		case <-s.deliveryCtx.Done():
+		case <-s.retries:
 			return
 		case <-time.After(delay):
 		}
