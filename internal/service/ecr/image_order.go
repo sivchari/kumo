@@ -8,12 +8,14 @@ import (
 	"time"
 )
 
-// compareImages orders ListImages: newest first, then by digest.
+// compareImages orders ListImages and DescribeImages: newest first, then by
+// digest.
 func compareImages(a, b *Image) int {
 	return cmp.Or(b.PushedAt.Compare(a.PushedAt), strings.Compare(a.ImageDigest, b.ImageDigest))
 }
 
-// imageEntry is one entry of ListImages: an image under one of its tags.
+// imageEntry is one entry of ListImages: an image under one of its tags. An
+// entry of DescribeImages is an image alone, with a zero id.
 type imageEntry struct {
 	image *Image
 	id    ImageIdentifier

@@ -27,6 +27,7 @@ const (
 	errImageAlreadyExists      = "ImageAlreadyExistsException"
 	errImageTagAlreadyExists   = "ImageTagAlreadyExistsException"
 	errImageDigestDoesNotMatch = "ImageDigestDoesNotMatchException"
+	errImageNotFound           = "ImageNotFoundException"
 	errInvalidParameter        = "InvalidParameterException"
 
 	msgRepositoryNotExist = "Repository does not exist"
@@ -39,7 +40,8 @@ type Storage interface {
 	PutImageTagMutability(ctx context.Context, repositoryName, mutability string, filters []ImageTagMutabilityExclusionFilter) (*Repository, error)
 	DescribeRepositories(ctx context.Context, names []string, maxResults int32, nextToken string) ([]*Repository, string, error)
 	ListImages(ctx context.Context, repositoryName string, maxResults int32, nextToken string, filters ...ListImagesFilter) ([]*ImageIdentifier, string, error)
-	PutImage(ctx context.Context, repositoryName, imageManifest, imageTag string) (*Image, error)
+	PutImage(ctx context.Context, repositoryName, imageManifest, imageTag string, manifestMediaType ...string) (*Image, error)
+	DescribeImages(ctx context.Context, req *DescribeImagesRequest, maxResults int32) ([]ImageDetail, string, error)
 	BatchGetImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]*Image, []ImageFailure, error)
 	BatchDeleteImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]ImageIdentifier, []ImageFailure, error)
 	GetAuthorizationToken(ctx context.Context) ([]AuthorizationData, error)
@@ -328,12 +330,22 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 		maxResults = defaultPageSize
 	}
 
+	var requested string
+	for _, filter := range filters {
+		requested = cmp.Or(filter.ImageStatus, requested)
+	}
+
+	imageStatus, err := checkImageStatus(requested)
+	if err != nil {
+		return nil, "", err
+	}
+
+	listing := []string{"ListImages", repositoryName, imageStatus}
+
 	var last string
 
 	if nextToken != "" {
-		var err error
-
-		last, err = decodeToken(nextToken, "ListImages", repositoryName)
+		last, err = decodeToken(nextToken, listing...)
 		if err != nil {
 			return nil, "", err
 		}
@@ -344,7 +356,10 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 		return nil, "", err
 	}
 
-	entries := rd.entries(status)
+	var entries []imageEntry
+	if matchesImageStatus(imageStatus) {
+		entries = rd.entries(status)
+	}
 
 	var imageIDs []*ImageIdentifier
 
@@ -352,7 +367,7 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 
 	for i := imagesStartIndex(entries, after); i < len(entries); i++ {
 		if len(imageIDs) >= int(maxResults) {
-			newNextToken = encodeToken(status+"/"+imagesToken(entries[i-1]), "ListImages", repositoryName)
+			newNextToken = encodeToken(status+"/"+imagesToken(entries[i-1]), listing...)
 
 			break
 		}
@@ -366,7 +381,8 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 // PutImage stores a manifest under its digest and points imageTag at it,
 // taking the tag from the image that had it. It refuses a push that changes
 // nothing, and moving a tag in a repository with immutable tags.
-func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifest, imageTag string) (*Image, error) {
+// manifestMediaType holds at most the media type given with the manifest.
+func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifest, imageTag string, manifestMediaType ...string) (*Image, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -410,6 +426,10 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 		img.recordFirstTag()
 		rd.Images[digest] = img
 	}
+
+	// The manifest is that of the image already, so a type given later counts
+	// where none was.
+	img.ManifestMediaType = cmp.Or(img.ManifestMediaType, cmp.Or(manifestMediaType...))
 
 	if tagged != nil {
 		tagged.removeTag(imageTag)
