@@ -110,8 +110,6 @@ func newDynamoDBBatchGetItemCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&returnConsumedCapacity, "return-consumed-capacity", "", "Return consumed capacity")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -168,8 +166,6 @@ func newDynamoDBBatchWriteItemCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&returnItemCollectionMetrics, "return-item-collection-metrics", "", "Return item collection metrics")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -216,8 +212,6 @@ func newDynamoDBCreateBackupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&backupName, "backup-name", "", "Backup name")
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -407,8 +401,6 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&warmThroughput, "warm-throughput", "", "Warm throughput (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -448,8 +440,6 @@ func newDynamoDBDeleteBackupCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&backupArn, "backup-arn", "", "Backup arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -573,8 +563,6 @@ func newDynamoDBDeleteItemCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&returnValuesOnConditionCheckFailure, "return-values-on-condition-check-failure", "", "Return values on condition check failure")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -614,8 +602,6 @@ func newDynamoDBDeleteTableCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -657,8 +643,6 @@ func newDynamoDBDescribeBackupCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&backupArn, "backup-arn", "", "Backup arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -699,8 +683,6 @@ func newDynamoDBDescribeContinuousBackupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -733,8 +715,6 @@ func newDynamoDBDescribeEndpointsCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -776,8 +756,6 @@ func newDynamoDBDescribeExportCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&exportArn, "export-arn", "", "Export arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -818,8 +796,6 @@ func newDynamoDBDescribeImportCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&importArn, "import-arn", "", "Import arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -852,8 +828,6 @@ func newDynamoDBDescribeLimitsCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -895,8 +869,6 @@ func newDynamoDBDescribeTableCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -937,8 +909,6 @@ func newDynamoDBDescribeTableReplicaAutoScalingCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -978,8 +948,6 @@ func newDynamoDBDescribeTimeToLiveCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1097,8 +1065,6 @@ func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&s3SseKmsKeyId, "s3-sse-kms-key-id", "", "S3 sse kms key id")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"s-3-bucket":         "s3-bucket",
 		"s-3-bucket-owner":   "s3-bucket-owner",
@@ -1195,8 +1161,6 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&returnConsumedCapacity, "return-consumed-capacity", "", "Return consumed capacity")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1279,8 +1243,6 @@ func newDynamoDBImportTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&inputCompressionType, "input-compression-type", "", "Input compression type")
 
 	cmd.Flags().StringVar(&inputFormatOptions, "input-format-options", "", "Input format options (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"s-3-bucket-source": "s3-bucket-source",
@@ -1369,8 +1331,6 @@ func newDynamoDBListBackupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&timeRangeUpperBound, "time-range-upper-bound", "", "Time range upper bound (RFC3339)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1424,8 +1384,6 @@ func newDynamoDBListExportsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&tableArn, "table-arn", "", "Table arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1481,8 +1439,6 @@ func newDynamoDBListImportsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tableArn, "table-arn", "", "Table arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1530,8 +1486,6 @@ func newDynamoDBListTablesCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1578,8 +1532,6 @@ func newDynamoDBListTagsOfResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1702,8 +1654,6 @@ func newDynamoDBPutItemCmd() *cobra.Command {
 	cmd.Flags().StringVar(&returnValues, "return-values", "", "Return values")
 
 	cmd.Flags().StringVar(&returnValuesOnConditionCheckFailure, "return-values-on-condition-check-failure", "", "Return values on condition check failure")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1871,8 +1821,6 @@ func newDynamoDBQueryCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&selectValue, "select", "", "Select")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1977,8 +1925,6 @@ func newDynamoDBRestoreTableFromBackupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&provisionedThroughputOverride, "provisioned-throughput-override", "", "Provisioned throughput override (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&sSESpecificationOverride, "sse-specification-override", "", "Sse specification override (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2137,8 +2083,6 @@ func newDynamoDBScanCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&totalSegments, "total-segments", 0, "Total segments")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2185,8 +2129,6 @@ func newDynamoDBTagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2236,8 +2178,6 @@ func newDynamoDBTransactGetItemsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&transactItems, "transact-items", "", "Transact items (JSON)")
 
 	cmd.Flags().StringVar(&returnConsumedCapacity, "return-consumed-capacity", "", "Return consumed capacity")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2302,8 +2242,6 @@ func newDynamoDBTransactWriteItemsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&returnItemCollectionMetrics, "return-item-collection-metrics", "", "Return item collection metrics")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2346,8 +2284,6 @@ func newDynamoDBUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2399,8 +2335,6 @@ func newDynamoDBUpdateContinuousBackupsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&pointInTimeRecoverySpecification, "point-in-time-recovery-specification", "", "Point in time recovery specification (key=value,key2=value2)")
 
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2539,8 +2473,6 @@ func newDynamoDBUpdateItemCmd() *cobra.Command {
 	cmd.Flags().StringVar(&returnValuesOnConditionCheckFailure, "return-values-on-condition-check-failure", "", "Return values on condition check failure")
 
 	cmd.Flags().StringVar(&updateExpression, "update-expression", "", "Update expression")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2710,8 +2642,6 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&warmThroughput, "warm-throughput", "", "Warm throughput (key=value,key2=value2)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2758,8 +2688,6 @@ func newDynamoDBUpdateTimeToLiveCmd() *cobra.Command {
 	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	cmd.Flags().StringVar(&timeToLiveSpecification, "time-to-live-specification", "", "Time to live specification (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

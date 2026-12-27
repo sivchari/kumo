@@ -233,8 +233,6 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"extended-s-3-destination-configuration": "extended-s3-destination-configuration",
 		"m-s-k-source-configuration":             "msk-source-configuration",
@@ -283,8 +281,6 @@ func newFirehoseDeleteDeliveryStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
 
 	cmd.Flags().BoolVar(&allowForceDelete, "allow-force-delete", false, "Allow force delete")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -340,8 +336,6 @@ func newFirehoseDescribeDeliveryStreamCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -395,8 +389,6 @@ func newFirehoseListDeliveryStreamsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&exclusiveStartDeliveryStreamName, "exclusive-start-delivery-stream-name", "", "Exclusive start delivery stream name")
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -452,8 +444,6 @@ func newFirehoseListTagsForDeliveryStreamCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -504,8 +494,6 @@ func newFirehosePutRecordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
 
 	cmd.Flags().StringVar(&record, "record", "", "Record (key=value,key2=value2)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -558,8 +546,6 @@ func newFirehosePutRecordBatchCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&records, "records", nil, "Records (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -607,8 +593,6 @@ func newFirehoseTagDeliveryStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -651,8 +635,6 @@ func newFirehoseUntagDeliveryStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -793,8 +775,6 @@ func newFirehoseUpdateDestinationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&snowflakeDestinationUpdate, "snowflake-destination-update", "", "Snowflake destination update (JSON)")
 
 	cmd.Flags().StringVar(&splunkDestinationUpdate, "splunk-destination-update", "", "Splunk destination update (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"extended-s-3-destination-update": "extended-s3-destination-update",

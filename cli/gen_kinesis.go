@@ -113,8 +113,6 @@ func newKinesisCreateStreamCmd() *cobra.Command {
 
 	cmd.Flags().Int32Var(&warmThroughputMiBps, "warm-throughput-mi-bps", 0, "Warm throughput mi bps")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -171,8 +169,6 @@ func newKinesisDeleteStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -242,8 +238,6 @@ func newKinesisDescribeStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -297,8 +291,6 @@ func newKinesisDescribeStreamSummaryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -360,8 +352,6 @@ func newKinesisGetRecordsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
 
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -448,8 +438,6 @@ func newKinesisGetShardIteratorCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
 	cmd.Flags().StringVar(&timestamp, "timestamp", "", "Timestamp (RFC3339)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -546,8 +534,6 @@ func newKinesisListShardsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -601,8 +587,6 @@ func newKinesisListStreamsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -690,8 +674,6 @@ func newKinesisPutRecordCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -756,8 +738,6 @@ func newKinesisPutRecordsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

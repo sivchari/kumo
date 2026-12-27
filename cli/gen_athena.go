@@ -94,8 +94,6 @@ func newAthenaCreateWorkGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -139,8 +137,6 @@ func newAthenaDeleteWorkGroupCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&recursiveDeleteOption, "recursive-delete-option", false, "Recursive delete option")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -180,8 +176,6 @@ func newAthenaGetQueryExecutionCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&queryExecutionId, "query-execution-id", "", "Query execution id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -244,8 +238,6 @@ func newAthenaGetQueryResultsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&queryResultType, "query-result-type", "", "Query result type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -299,8 +291,6 @@ func newAthenaListQueryExecutionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&workGroup, "work-group", "", "Work group")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -401,8 +391,6 @@ func newAthenaStartQueryExecutionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&workGroup, "work-group", "", "Work group")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -438,8 +426,6 @@ func newAthenaStopQueryExecutionCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&queryExecutionId, "query-execution-id", "", "Query execution id")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

@@ -2,7 +2,7 @@
   "ClientToken": null,
   "ResultMetadata": {},
   "VpcEndpoint": {
-    "CreationTimestamp": "2026-12-27T00:43:16.119Z",
+    "CreationTimestamp": "2026-12-27T06:25:51.621Z",
     "DnsEntries": [],
     "DnsOptions": null,
     "FailureReason": null,
@@ -19,14 +19,14 @@
     "RequesterManaged": false,
     "ResourceConfigurationArn": null,
     "RouteTableIds": [],
-    "ServiceName": "com.amazonaws.ap-northeast-1.s3",
+    "ServiceName": "com.amazonaws.us-east-1.s3",
     "ServiceNetworkArn": null,
-    "ServiceRegion": "ap-northeast-1",
+    "ServiceRegion": "us-east-1",
     "State": "available",
     "SubnetIds": [],
     "Tags": [],
-    "VpcEndpointId": "vpce-019787d163d544e7e",
+    "VpcEndpointId": "vpce-1a2bd8bcb34bb4716",
     "VpcEndpointType": "Gateway",
-    "VpcId": "vpc-a4d1ab00-a3be-4a8"
+    "VpcId": "vpc-7c91ae02-5116-446"
   }
 }

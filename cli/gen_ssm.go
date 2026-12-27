@@ -88,8 +88,6 @@ func newSSMAddTagsToResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -125,8 +123,6 @@ func newSSMDeleteParameterCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&name, "name", "", "Name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -167,8 +163,6 @@ func newSSMDeleteParametersCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringArrayVar(&names, "names", nil, "Names")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -242,8 +236,6 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&shared, "shared", false, "Shared")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -291,8 +283,6 @@ func newSSMGetParameterCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -339,8 +329,6 @@ func newSSMGetParametersCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&names, "names", nil, "Names")
 
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -419,8 +407,6 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -467,8 +453,6 @@ func newSSMListTagsForResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceId, "resource-id", "", "Resource id")
 
 	cmd.Flags().StringVar(&resourceType, "resource-type", "", "Resource type")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -584,8 +568,6 @@ func newSSMPutParameterCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&typeValue, "type", "", "Type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -635,8 +617,6 @@ func newSSMRemoveTagsFromResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceType, "resource-type", "", "Resource type")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

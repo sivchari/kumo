@@ -71,8 +71,6 @@ func newCloudWatchDeleteAlarmsCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&alarmNames, "alarm-names", nil, "Alarm names")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -169,8 +167,6 @@ func newCloudWatchDescribeAlarmsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&stateValue, "state-value", "", "State value")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -266,8 +262,6 @@ func newCloudWatchGetMetricDataCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&scanBy, "scan-by", "", "Scan by")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -377,8 +371,6 @@ func newCloudWatchGetMetricStatisticsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&unit, "unit", "", "Unit")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -465,8 +457,6 @@ func newCloudWatchListMetricsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&recentlyActive, "recently-active", "", "Recently active")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -506,8 +496,6 @@ func newCloudWatchListTagsForResourceCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -570,8 +558,6 @@ func newCloudWatchPutMetricDataCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&strictEntityValidation, "strict-entity-validation", false, "Strict entity validation")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -629,8 +615,6 @@ func newCloudWatchSetAlarmStateCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&stateReasonData, "state-reason-data", "", "State reason data")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -678,8 +662,6 @@ func newCloudWatchTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -722,8 +704,6 @@ func newCloudWatchUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

@@ -107,8 +107,6 @@ func newLogsCreateLogGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -152,8 +150,6 @@ func newLogsCreateLogStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&logStreamName, "log-stream-name", "", "Log stream name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -189,8 +185,6 @@ func newLogsDeleteLogGroupCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -235,8 +229,6 @@ func newLogsDeleteLogStreamCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&logStreamName, "log-stream-name", "", "Log stream name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -272,8 +264,6 @@ func newLogsDeleteRetentionPolicyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -364,8 +354,6 @@ func newLogsDescribeLogGroupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -447,8 +435,6 @@ func newLogsDescribeLogStreamsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&orderBy, "order-by", "", "Order by")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -567,8 +553,6 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&unmask, "unmask", false, "Unmask")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -665,8 +649,6 @@ func newLogsGetLogEventsCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&unmask, "unmask", false, "Unmask")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -707,8 +689,6 @@ func newLogsListTagsForResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -748,8 +728,6 @@ func newLogsListTagsLogGroupCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -825,8 +803,6 @@ func newLogsPutLogEventsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sequenceToken, "sequence-token", "", "Sequence token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -869,8 +845,6 @@ func newLogsPutRetentionPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
 
 	cmd.Flags().Int32Var(&retentionInDays, "retention-in-days", 0, "Retention in days")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -917,8 +891,6 @@ func newLogsTagLogGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -964,8 +936,6 @@ func newLogsTagResourceCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1009,8 +979,6 @@ func newLogsUntagLogGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1053,8 +1021,6 @@ func newLogsUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

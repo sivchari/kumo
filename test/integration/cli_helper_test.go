@@ -86,6 +86,9 @@ func execCLI(t *testing.T, args ...string) (stdout, stderr []byte, err error) {
 	fullArgs = append(fullArgs, "--endpoint-url", testEndpoint())
 
 	cmd := exec.CommandContext(t.Context(), bin, fullArgs...)
+	// The CLI signs for AWS_REGION, which must not depend on who runs the
+	// tests.
+	cmd.Env = append(os.Environ(), "AWS_REGION=us-east-1")
 
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf

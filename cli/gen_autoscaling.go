@@ -126,8 +126,6 @@ func newAutoScalingAttachInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -170,8 +168,6 @@ func newAutoScalingAttachLoadBalancerTargetGroupsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-arns", nil, "Target group arns")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"target-group-a-r-ns": "target-group-arns",
@@ -231,8 +227,6 @@ func newAutoScalingAttachTrafficSourcesCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&skipZonalShiftValidation, "skip-zonal-shift-validation", false, "Skip zonal shift validation")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -279,8 +273,6 @@ func newAutoScalingBatchDeleteScheduledActionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&scheduledActionNames, "scheduled-action-names", nil, "Scheduled action names")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -331,8 +323,6 @@ func newAutoScalingBatchPutScheduledUpdateGroupActionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&scheduledUpdateGroupActions, "scheduled-update-group-actions", "", "Scheduled update group actions (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -379,8 +369,6 @@ func newAutoScalingCancelInstanceRefreshCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().BoolVar(&waitForTransitioningInstances, "wait-for-transitioning-instances", false, "Wait for transitioning instances")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -445,8 +433,6 @@ func newAutoScalingCompleteLifecycleActionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().StringVar(&lifecycleActionToken, "lifecycle-action-token", "", "Lifecycle action token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -767,8 +753,6 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&vPCZoneIdentifier, "vpc-zone-identifier", "", "Vpc zone identifier")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	aliasFlags(cmd, map[string]string{
 		"target-group-a-r-ns": "target-group-arns",
 	})
@@ -945,8 +929,6 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&userData, "user-data", "", "User data")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -986,8 +968,6 @@ func newAutoScalingCreateOrUpdateTagsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1032,8 +1012,6 @@ func newAutoScalingDeleteAutoScalingGroupCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&forceDelete, "force-delete", false, "Force delete")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1069,8 +1047,6 @@ func newAutoScalingDeleteLaunchConfigurationCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&launchConfigurationName, "launch-configuration-name", "", "Launch configuration name")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1115,8 +1091,6 @@ func newAutoScalingDeleteLifecycleHookCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&lifecycleHookName, "lifecycle-hook-name", "", "Lifecycle hook name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1159,8 +1133,6 @@ func newAutoScalingDeleteNotificationConfigurationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringVar(&topicARN, "topic-arn", "", "Topic arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1205,8 +1177,6 @@ func newAutoScalingDeletePolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1250,8 +1220,6 @@ func newAutoScalingDeleteScheduledActionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&scheduledActionName, "scheduled-action-name", "", "Scheduled action name")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1291,8 +1259,6 @@ func newAutoScalingDeleteTagsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1337,8 +1303,6 @@ func newAutoScalingDeleteWarmPoolCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&forceDelete, "force-delete", false, "Force delete")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1372,8 +1336,6 @@ func newAutoScalingDescribeAccountLimitsCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1406,8 +1368,6 @@ func newAutoScalingDescribeAdjustmentTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1486,8 +1446,6 @@ func newAutoScalingDescribeAutoScalingGroupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1549,8 +1507,6 @@ func newAutoScalingDescribeAutoScalingInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1583,8 +1539,6 @@ func newAutoScalingDescribeAutoScalingNotificationTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1647,8 +1601,6 @@ func newAutoScalingDescribeInstanceRefreshesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1703,8 +1655,6 @@ func newAutoScalingDescribeLaunchConfigurationsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1737,8 +1687,6 @@ func newAutoScalingDescribeLifecycleHookTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1786,8 +1734,6 @@ func newAutoScalingDescribeLifecycleHooksCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&lifecycleHookNames, "lifecycle-hook-names", nil, "Lifecycle hook names")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1843,8 +1789,6 @@ func newAutoScalingDescribeLoadBalancerTargetGroupsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -1877,8 +1821,6 @@ func newAutoScalingDescribeMetricCollectionTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -1940,8 +1882,6 @@ func newAutoScalingDescribeNotificationConfigurationsCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2017,8 +1957,6 @@ func newAutoScalingDescribePoliciesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&policyNames, "policy-names", nil, "Policy names")
 
 	cmd.Flags().StringArrayVar(&policyTypes, "policy-types", nil, "Policy types")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2104,8 +2042,6 @@ func newAutoScalingDescribeScalingActivitiesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2138,8 +2074,6 @@ func newAutoScalingDescribeScalingProcessTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2231,8 +2165,6 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&startTime, "start-time", "", "Start time (RFC3339)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2296,8 +2228,6 @@ func newAutoScalingDescribeTagsCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2330,8 +2260,6 @@ func newAutoScalingDescribeTerminationPolicyTypesCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2394,8 +2322,6 @@ func newAutoScalingDescribeTrafficSourcesCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&trafficSourceType, "traffic-source-type", "", "Traffic source type")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2449,8 +2375,6 @@ func newAutoScalingDescribeWarmPoolCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2506,8 +2430,6 @@ func newAutoScalingDetachInstancesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2550,8 +2472,6 @@ func newAutoScalingDetachLoadBalancerTargetGroupsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&targetGroupARNs, "target-group-arns", nil, "Target group arns")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	aliasFlags(cmd, map[string]string{
 		"target-group-a-r-ns": "target-group-arns",
@@ -2604,8 +2524,6 @@ func newAutoScalingDetachTrafficSourcesCmd() *cobra.Command {
 
 	cmd.Flags().StringArrayVar(&trafficSources, "traffic-sources", nil, "Traffic sources (key=value,key2=value2, repeatable)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2648,8 +2566,6 @@ func newAutoScalingDisableMetricsCollectionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&metrics, "metrics", nil, "Metrics")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2700,8 +2616,6 @@ func newAutoScalingEnableMetricsCollectionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&granularity, "granularity", "", "Granularity")
 
 	cmd.Flags().StringArrayVar(&metrics, "metrics", nil, "Metrics")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2770,8 +2684,6 @@ func newAutoScalingExecutePolicyCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&honorCooldown, "honor-cooldown", false, "Honor cooldown")
 
 	cmd.Flags().StringVar(&metricValue, "metric-value", "", "Metric value (JSON)")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -2858,8 +2770,6 @@ func newAutoScalingPutLifecycleHookCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&roleARN, "role-arn", "", "Role arn")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -2909,8 +2819,6 @@ func newAutoScalingPutNotificationConfigurationCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&notificationTypes, "notification-types", nil, "Notification types")
 
 	cmd.Flags().StringVar(&topicARN, "topic-arn", "", "Topic arn")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3049,8 +2957,6 @@ func newAutoScalingPutScalingPolicyCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&targetTrackingConfiguration, "target-tracking-configuration", "", "Target tracking configuration (JSON)")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3162,8 +3068,6 @@ func newAutoScalingPutScheduledUpdateGroupActionCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&timeZone, "time-zone", "", "Time zone")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3232,8 +3136,6 @@ func newAutoScalingPutWarmPoolCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&poolState, "pool-state", "", "Pool state")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3291,8 +3193,6 @@ func newAutoScalingRecordLifecycleActionHeartbeatCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&lifecycleActionToken, "lifecycle-action-token", "", "Lifecycle action token")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3335,8 +3235,6 @@ func newAutoScalingResumeProcessesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&scalingProcesses, "scaling-processes", nil, "Scaling processes")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3388,8 +3286,6 @@ func newAutoScalingSetDesiredCapacityCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&honorCooldown, "honor-cooldown", false, "Honor cooldown")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3440,8 +3336,6 @@ func newAutoScalingSetInstanceHealthCmd() *cobra.Command {
 
 	cmd.Flags().BoolVar(&shouldRespectGracePeriod, "should-respect-grace-period", false, "Should respect grace period")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3491,8 +3385,6 @@ func newAutoScalingSetInstanceProtectionCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&protectedFromScaleIn, "protected-from-scale-in", false, "Protected from scale in")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3559,8 +3451,6 @@ func newAutoScalingStartInstanceRefreshCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&strategy, "strategy", "", "Strategy")
 
-	cmd.Flags().String("region", "", "Region override (ignored)")
-
 	return cmd
 }
 
@@ -3603,8 +3493,6 @@ func newAutoScalingSuspendProcessesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&scalingProcesses, "scaling-processes", nil, "Scaling processes")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3666,8 +3554,6 @@ func newAutoScalingTerminateInstanceInAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }
@@ -3922,8 +3808,6 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&terminationPolicies, "termination-policies", nil, "Termination policies")
 
 	cmd.Flags().StringVar(&vPCZoneIdentifier, "vpc-zone-identifier", "", "Vpc zone identifier")
-
-	cmd.Flags().String("region", "", "Region override (ignored)")
 
 	return cmd
 }

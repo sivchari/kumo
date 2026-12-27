@@ -592,9 +592,7 @@ func TestCLI_EC2_VpcEndpoint(t *testing.T) {
 	client := newEC2Client(t)
 	vpcID := newTestVpc(t, client, "10.185.0.0/16")
 
-	// A gateway endpoint reaches the region the CLI calls, which is its default.
-	created := runCLI(t, "ec2", "create-vpc-endpoint", "--vpc-id", vpcID,
-		"--service-name", "com.amazonaws.ap-northeast-1.s3")
+	created := runCLI(t, "ec2", "create-vpc-endpoint", "--vpc-id", vpcID, "--service-name", gatewayEndpointService)
 
 	endpoint, _ := decodeCLIJSON(t, created)["VpcEndpoint"].(map[string]any)
 
