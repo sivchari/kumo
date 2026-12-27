@@ -17,6 +17,9 @@ func (m *MemoryStorage) HoldsName(kind rdsapi.NameKind, id string) bool {
 	return rdsapi.HoldsIdentifier(m.Instances, id)
 }
 
+// HolderName returns "RDS".
+func (*MemoryStorage) HolderName() string { return "RDS" }
+
 // SetNamespace sets the namespace that new identifiers are reserved in.
 func (m *MemoryStorage) SetNamespace(namespace *rdsapi.Namespace) {
 	m.namespace = namespace

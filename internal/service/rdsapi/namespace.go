@@ -23,6 +23,8 @@ type NameHolder interface {
 	// HoldsName reports whether the holder has a resource of kind under the
 	// identifier id in any case.
 	HoldsName(kind NameKind, id string) bool
+	// HolderName returns the name of the service, as error messages give it.
+	HolderName() string
 }
 
 // NamespaceMember is a NameHolder that can join a Namespace.
@@ -56,27 +58,41 @@ func (n *Namespace) Join(member NamespaceMember) {
 	member.SetNamespace(n)
 }
 
-// Reserve reports whether a member other than self holds a resource of kind
-// under id, and keeps every other reservation waiting until release is called,
-// which the caller does once its own resource is stored. An empty id, and a nil
-// Namespace, reserve nothing.
-func (n *Namespace) Reserve(self NameHolder, kind NameKind, id string) (release func(), held bool) {
+// Reserve returns the name of a member other than self that holds a resource of
+// kind under id, or else "", and keeps every other reservation waiting until
+// release is called, which the caller does once its own resource is stored. An
+// empty id, and a nil Namespace, reserve nothing.
+func (n *Namespace) Reserve(self NameHolder, kind NameKind, id string) (release func(), holder string) {
 	if n == nil || id == "" {
-		return func() {}, false
+		return func() {}, ""
 	}
 
 	n.mu.Lock()
 
-	held = slices.ContainsFunc(n.members, func(member NameHolder) bool {
+	i := slices.IndexFunc(n.members, func(member NameHolder) bool {
 		return member != self && member.HoldsName(kind, id)
 	})
+	if i >= 0 {
+		holder = n.members[i].HolderName()
+	}
 
-	return n.mu.Unlock, held
+	return n.mu.Unlock, holder
+}
+
+// HeldBy returns what an AlreadyExists message adds to say that another service,
+// holder, has the identifier, as a describe by the service asked does not find
+// it. It adds nothing when no other has it, or own says the service asked does.
+func HeldBy(holder string, own bool) string {
+	if holder == "" || own {
+		return ""
+	}
+
+	return " (held by " + holder + ")"
 }
 
 // ReserveRename is Reserve for a rename of current to id, which takes no new
 // identifier when id is empty or differs from current in case only.
-func (n *Namespace) ReserveRename(self NameHolder, kind NameKind, current, id string) (release func(), held bool) {
+func (n *Namespace) ReserveRename(self NameHolder, kind NameKind, current, id string) (release func(), holder string) {
 	if strings.EqualFold(current, id) {
 		id = ""
 	}

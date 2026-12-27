@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,18 +18,21 @@ import (
 	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
+const clusterExists = "DBClusterAlreadyExistsFault"
+
 // namespaceService is one of the services that name their DB instances and
 // clusters in the same namespace.
 type namespaceService struct {
+	name   string
 	api    string
 	engine string
 }
 
 func namespaceServices() []namespaceService {
 	return []namespaceService{
-		{api: rdsAPI, engine: engineMySQL},
-		{api: neptuneAPI, engine: engineNeptune},
-		{api: "api/docdb#1.0.0", engine: engineDocDB},
+		{name: "RDS", api: rdsAPI, engine: engineMySQL},
+		{name: "Neptune", api: neptuneAPI, engine: engineNeptune},
+		{name: "DocumentDB", api: "api/docdb#1.0.0", engine: engineDocDB},
 	}
 }
 
@@ -54,11 +58,13 @@ func (s namespaceService) renameInstance(id, newID string) sharedCall {
 	}}
 }
 
-// namespaceStep is a call and the error code it answers with, none for success.
+// namespaceStep is a call and the error code it answers with, none for success,
+// and the other service its message says holds the name, if any.
 type namespaceStep struct {
-	name string
-	call sharedCall
-	code string
+	name   string
+	call   sharedCall
+	code   string
+	holder string
 }
 
 func runNamespaceSteps(t *testing.T, srv *Server, steps []namespaceStep) {
@@ -68,6 +74,11 @@ func runNamespaceSteps(t *testing.T, srv *Server, steps []namespaceStep) {
 		reply := step.call.send(t, srv)
 		if reply.code != step.code || (step.code == "" && reply.status != http.StatusOK) {
 			t.Fatalf("%s: status %d %q %s, want code %q", step.name, reply.status, reply.code, reply.message, step.code)
+		}
+
+		_, clause, _ := strings.Cut(reply.message, " (held by ")
+		if got := strings.TrimSuffix(clause, ")"); got != step.holder {
+			t.Fatalf("%s: message %q names %q as the holder, want %q", step.name, reply.message, got, step.holder)
 		}
 	}
 }
@@ -104,12 +115,11 @@ func TestQueryDispatcher_SharedNamespace_TakenIdentifiers(t *testing.T) {
 
 func takenIdentifierSteps(holder, other namespaceService) []namespaceStep {
 	const (
-		taken      = "shared"
-		takenNode  = "shared-node"
-		own        = "own"
-		ownNode    = "own-node"
-		clusterDup = "DBClusterAlreadyExistsFault"
-		nodeDup    = "DBInstanceAlreadyExists"
+		taken     = "shared"
+		takenNode = "shared-node"
+		own       = "own"
+		ownNode   = "own-node"
+		nodeDup   = "DBInstanceAlreadyExists"
 	)
 
 	renameCluster := func(id, newID string) sharedCall {
@@ -121,10 +131,12 @@ func takenIdentifierSteps(holder, other namespaceService) []namespaceStep {
 		{name: "holder's instance", call: holder.createInstance(takenNode, taken)},
 		{name: "own cluster", call: other.createCluster(own)},
 		{name: "own instance", call: other.createInstance(ownNode, own)},
-		{name: "create cluster", call: other.createCluster("Shared"), code: clusterDup},
-		{name: "rename cluster", call: renameCluster(own, "SHARED"), code: clusterDup},
-		{name: "create instance", call: other.createInstance("Shared-Node", own), code: nodeDup},
-		{name: "rename instance", call: other.renameInstance(ownNode, takenNode), code: nodeDup},
+		{name: "create cluster", call: other.createCluster("Shared"), code: clusterExists, holder: holder.name},
+		{name: "rename cluster", call: renameCluster(own, "SHARED"), code: clusterExists, holder: holder.name},
+		{name: "create instance", call: other.createInstance("Shared-Node", own), code: nodeDup, holder: holder.name},
+		{name: "rename instance", call: other.renameInstance(ownNode, takenNode), code: nodeDup, holder: holder.name},
+		{name: "create own cluster again", call: other.createCluster(own), code: clusterExists},
+		{name: "create own instance again", call: other.createInstance(ownNode, own), code: nodeDup},
 		{name: "a cluster's name for an instance", call: other.createInstance(taken, own)},
 		{name: "rename in case only", call: renameCluster(own, "OWN")},
 		{name: "rename to a free name", call: renameCluster(own, "freed")},
@@ -154,6 +166,7 @@ func TestQueryDispatcher_SharedNamespace_SavedNamesakes(t *testing.T) {
 	shareNames(rdsStorage, neptuneStorage, docdbStorage)
 
 	runNamespaceSteps(t, srv, []namespaceStep{
+		{name: "create a namesake the service has", call: second.createCluster(id), code: clusterExists},
 		{name: "modify", call: clusterCall(modifyCluster, id).as(second.api)},
 		{name: "rename in case only", call: clusterCall(modifyCluster, id, "NewDBClusterIdentifier", "Namesake").as(second.api)},
 	})
@@ -180,8 +193,8 @@ func TestQueryDispatcher_SharedNamespace_RegisteredServices(t *testing.T) {
 
 	runNamespaceSteps(t, srv, []namespaceStep{
 		{name: "create in RDS", call: services[0].createCluster(id)},
-		{name: "create in Neptune", call: services[1].createCluster(id), code: "DBClusterAlreadyExistsFault"},
-		{name: "create in DocumentDB", call: services[2].createCluster(id), code: "DBClusterAlreadyExistsFault"},
+		{name: "create in Neptune", call: services[1].createCluster(id), code: clusterExists, holder: services[0].name},
+		{name: "create in DocumentDB", call: services[2].createCluster(id), code: clusterExists, holder: services[0].name},
 	})
 }
 
