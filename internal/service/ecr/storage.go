@@ -235,9 +235,12 @@ func (s *MemoryStorage) DescribeRepositories(_ context.Context, names []string, 
 
 	if len(names) > 0 {
 		for _, name := range names {
-			if rd, exists := s.Repositories[name]; exists {
-				repos = append(repos, rd.Repository)
+			rd, exists := s.Repositories[name]
+			if !exists {
+				return nil, "", &ServiceError{Code: errRepositoryNotFound, Message: msgRepositoryNotExist}
 			}
+
+			repos = append(repos, rd.Repository)
 		}
 	} else {
 		for _, rd := range s.Repositories {
@@ -347,6 +350,12 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 			ImageTag:    imageTag,
 		},
 		PushedAt: time.Now(),
+	}
+
+	// ListImages orders by PushedAt, so a new date would move an image that a
+	// reader has yet to reach into a page it has already read.
+	if existing, ok := rd.Images[digest]; ok {
+		img.PushedAt = existing.PushedAt
 	}
 
 	rd.Images[digest] = img
