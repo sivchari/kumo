@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -38,7 +37,7 @@ type Storage interface {
 	CreateRepository(ctx context.Context, req *CreateRepositoryRequest) (*Repository, error)
 	DeleteRepository(ctx context.Context, repositoryName string, force bool) (*Repository, error)
 	DescribeRepositories(ctx context.Context, names []string, maxResults int32, nextToken string) ([]*Repository, string, error)
-	ListImages(ctx context.Context, repositoryName string, maxResults int32, nextToken string) ([]*ImageIdentifier, string, error)
+	ListImages(ctx context.Context, repositoryName string, maxResults int32, nextToken string, filters ...ListImagesFilter) ([]*ImageIdentifier, string, error)
 	PutImage(ctx context.Context, repositoryName, imageManifest, imageTag string) (*Image, error)
 	BatchGetImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]*Image, []ImageFailure, error)
 	BatchDeleteImage(ctx context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]ImageIdentifier, []ImageFailure, error)
@@ -270,7 +269,7 @@ func (s *MemoryStorage) DescribeRepositories(_ context.Context, names []string, 
 }
 
 // ListImages lists images in a repository.
-func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, maxResults int32, nextToken string) ([]*ImageIdentifier, string, error) {
+func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, maxResults int32, nextToken string, filters ...ListImagesFilter) ([]*ImageIdentifier, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -283,23 +282,20 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 		maxResults = 100
 	}
 
-	entries := make([]imageEntry, 0, len(rd.Images))
-
-	for _, img := range rd.Images {
-		for _, id := range img.identifiers() {
-			entries = append(entries, imageEntry{image: img, id: id})
-		}
+	status, after, err := listCursor(nextToken, filters)
+	if err != nil {
+		return nil, "", err
 	}
 
-	slices.SortFunc(entries, compareEntries)
+	entries := rd.entries(status)
 
 	var imageIDs []*ImageIdentifier
 
 	var newNextToken string
 
-	for i := imagesStartIndex(entries, nextToken); i < len(entries); i++ {
+	for i := imagesStartIndex(entries, after); i < len(entries); i++ {
 		if int32(len(imageIDs)) >= maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-			newNextToken = imagesToken(entries[i-1])
+			newNextToken = status + "/" + imagesToken(entries[i-1])
 
 			break
 		}
