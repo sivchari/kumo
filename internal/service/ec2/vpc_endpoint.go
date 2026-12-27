@@ -33,6 +33,10 @@ const (
 	// services of the China regions.
 	chinaNamePrefix = "cn."
 
+	// awsNamePrefix starts the names that spell a whole host name in reverse,
+	// such as aws.api.us-east-1.qbusiness.
+	awsNamePrefix = "aws."
+
 	// defaultEndpointPolicy allows full access, which AWS attaches to an
 	// endpoint created without a policy.
 	defaultEndpointPolicy = `{"Version":"2008-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*"}]}`
@@ -292,7 +296,7 @@ func namesInterfaceService(name, region string) bool {
 		name = strings.TrimPrefix(name, chinaNamePrefix)
 	}
 
-	return strings.HasPrefix(name, awsServicePrefix) || strings.HasPrefix(name, "aws.")
+	return strings.HasPrefix(name, awsServicePrefix) || strings.HasPrefix(name, awsNamePrefix)
 }
 
 func chinaRegion(region string) bool {

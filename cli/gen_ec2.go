@@ -89,6 +89,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DescribeTagsCmd(),
 		newEC2DescribeVolumesCmd(),
 		newEC2DescribeVpcAttributeCmd(),
+		newEC2DescribeVpcEndpointServicesCmd(),
 		newEC2DescribeVpcEndpointsCmd(),
 		newEC2DescribeVpcsCmd(),
 		newEC2DetachInternetGatewayCmd(),
@@ -5331,6 +5332,85 @@ func newEC2DescribeVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
+	var dryRun bool
+	var filters string
+	var maxResults int32
+	var nextToken string
+	var serviceNames []string
+	var serviceRegions []string
+
+	cmd := &cobra.Command{
+		Use:   "describe-vpc-endpoint-services",
+		Short: "DescribeVpcEndpointServices",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DescribeVpcEndpointServicesInput{}
+
+			if dryRun {
+				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if filters != "" {
+				if err := json.Unmarshal([]byte(filters), &input.Filters); err != nil {
+					return fmt.Errorf("describe-vpc-endpoint-services: parse --filters: %w", err)
+				}
+			}
+
+			if maxResults != 0 {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if nextToken != "" {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if len(serviceNames) > 0 {
+				input.ServiceNames = serviceNames
+			}
+
+			if len(serviceRegions) > 0 {
+				input.ServiceRegions = serviceRegions
+			}
+
+			out, err := client.DescribeVpcEndpointServices(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-vpc-endpoint-services failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringArrayVar(&serviceNames, "service-names", nil, "Service names")
+
+	cmd.Flags().StringArrayVar(&serviceRegions, "service-regions", nil, "Service regions")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 
