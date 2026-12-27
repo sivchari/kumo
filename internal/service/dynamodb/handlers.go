@@ -362,6 +362,10 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !acceptLegacyParameters(w, validateKeyConditions(req.KeyConditions)) {
+		return
+	}
+
 	applyLegacyKeyConditions(&req)
 
 	scanForward := true

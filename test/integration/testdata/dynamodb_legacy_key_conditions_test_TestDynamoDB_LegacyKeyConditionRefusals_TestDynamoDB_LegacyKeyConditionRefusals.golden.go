@@ -1,0 +1,21 @@
+{
+  "BEGINS_WITH": "found a",
+  "BEGINS_WITH number": "ValidationException: One or more parameter values were invalid: ComparisonOperator BEGINS_WITH is not valid for N AttributeValue type",
+  "BEGINS_WITH without": "ValidationException: One or more parameter values were invalid: Invalid number of argument(s) for the BEGINS_WITH ComparisonOperator",
+  "BETWEEN": "found a b",
+  "BETWEEN of two types": "ValidationException: One or more parameter values were invalid: AttributeValues inside AttributeValueList must be of same type",
+  "BETWEEN reversed": "ValidationException: One or more parameter values were invalid: The BETWEEN condition was provided a range where the lower bound is greater than the upper bound",
+  "BETWEEN with one": "ValidationException: One or more parameter values were invalid: Invalid number of argument(s) for the BETWEEN ComparisonOperator",
+  "CONTAINS": "ValidationException: One or more parameter values were invalid: Attempted conditional constraint is not an indexable operation",
+  "EQ with two values": "ValidationException: One or more parameter values were invalid: Invalid number of argument(s) for the EQ ComparisonOperator",
+  "EQ without a value": "ValidationException: One or more parameter values were invalid: Invalid number of argument(s) for the EQ ComparisonOperator",
+  "GT a set of strings": "ValidationException: One or more parameter values were invalid: ComparisonOperator GT is not valid for SS AttributeValue type",
+  "IN": "ValidationException: One or more parameter values were invalid: Attempted conditional constraint is not an indexable operation",
+  "LT of another type ok": "found",
+  "NE": "ValidationException: One or more parameter values were invalid: Attempted conditional constraint is not an indexable operation",
+  "NOT_CONTAINS": "ValidationException: One or more parameter values were invalid: Attempted conditional constraint is not an indexable operation",
+  "NOT_NULL": "ValidationException: One or more parameter values were invalid: Attempted conditional constraint is not an indexable operation",
+  "NULL": "ValidationException: One or more parameter values were invalid: Attempted conditional constraint is not an indexable operation",
+  "partition key without a value": "ValidationException: One or more parameter values were invalid: Invalid number of argument(s) for the EQ ComparisonOperator",
+  "unknown operator": "ValidationException: Value 'BOGUS' at 'keyConditions.sk.member.comparisonOperator' failed to satisfy constraint: Member must satisfy enum value set: [IN, NULL, BETWEEN, LT, NOT_CONTAINS, EQ, GT, NOT_NULL, NE, LE, BEGINS_WITH, GE, CONTAINS]"
+}
