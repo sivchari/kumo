@@ -58,14 +58,17 @@ func TestMemoryStorageGetPolicy_UnaffectedByLaterRemoval(t *testing.T) {
 	}
 }
 
-// creations holds what the two Create methods returned.
+// creations holds what the Create and Publish methods returned.
 type creations struct {
 	fn      *Function
 	mapping *EventSourceMapping
+	version *Function
+	alias   *AliasConfiguration
 }
 
-// newCreations creates a function and a mapping for it. The function has a tag
-// and a permission, so that later writes have something to change in place.
+// newCreations creates a function, a mapping for it, a version and an alias.
+// The function has a tag and a permission, so that later writes have something
+// to change in place.
 func newCreations(t *testing.T, s *MemoryStorage) creations {
 	t.Helper()
 
@@ -85,7 +88,18 @@ func newCreations(t *testing.T, s *MemoryStorage) creations {
 		t.Fatalf("CreateEventSourceMapping: %v", err)
 	}
 
-	return creations{fn: fn, mapping: mapping}
+	version, err := s.PublishVersion(t.Context(), testFunctionName, &PublishVersionRequest{})
+	if err != nil {
+		t.Fatalf("PublishVersion: %v", err)
+	}
+
+	alias, err := s.CreateAlias(t.Context(), testFunctionName,
+		&CreateAliasRequest{Name: seedValue, FunctionVersion: version.Version})
+	if err != nil {
+		t.Fatalf("CreateAlias: %v", err)
+	}
+
+	return creations{fn: fn, mapping: mapping, version: version, alias: alias}
 }
 
 // updateEverything changes what storage holds for the function and its mapping.
@@ -103,7 +117,12 @@ func updateEverything(t *testing.T, s *MemoryStorage, c creations) {
 		&UpdateEventSourceMappingRequest{BatchSize: 99, Enabled: &disabled})
 	tagErr := s.TagResource(t.Context(), c.fn.FunctionArn, map[string]string{laterValue: laterValue})
 
-	if err := errors.Join(configErr, codeErr, mappingErr, tagErr); err != nil {
+	addStatements(t, s, name+":"+c.version.Version, laterValue)
+
+	description := laterValue
+	_, aliasErr := s.UpdateAlias(t.Context(), name, c.alias.Name, &UpdateAliasRequest{Description: &description})
+
+	if err := errors.Join(configErr, codeErr, mappingErr, tagErr, aliasErr); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 }
@@ -129,6 +148,21 @@ var copiedResults = []struct {
 	}},
 	{"ListVersionsByFunction", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
 		return s.ListVersionsByFunction(ctx, c.fn.FunctionName)
+	}},
+	{"PublishVersion", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
+		return c.version, nil
+	}},
+	{"ResolveFunction", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.ResolveFunction(ctx, c.fn.FunctionName+":"+c.alias.Name, primaryOnly)
+	}},
+	{"CreateAlias", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
+		return c.alias, nil
+	}},
+	{"GetAlias", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.GetAlias(ctx, c.fn.FunctionName, c.alias.Name)
+	}},
+	{"ListAliases", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.ListAliases(ctx, c.fn.FunctionName, "")
 	}},
 	{"UpdateFunctionCode", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
 		return s.UpdateFunctionCode(ctx, c.fn.FunctionName, &UpdateFunctionCodeRequest{S3Key: seedValue})

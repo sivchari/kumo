@@ -76,7 +76,8 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.servesQualifier(w, r, functionName) {
+	functionName, ok := qualifiedName(w, r, functionName)
+	if !ok {
 		return
 	}
 
@@ -121,7 +122,8 @@ func (s *Service) GetFunctionConfiguration(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !s.servesQualifier(w, r, functionName) {
+	functionName, ok := qualifiedName(w, r, functionName)
+	if !ok {
 		return
 	}
 
@@ -241,19 +243,7 @@ func (s *Service) UpdateFunctionCode(w http.ResponseWriter, r *http.Request) {
 
 	fn, err := s.storage.UpdateFunctionCode(r.Context(), functionName, &req)
 	if err != nil {
-		var lambdaErr *FunctionError
-		if errors.As(err, &lambdaErr) {
-			status := http.StatusBadRequest
-			if lambdaErr.Type == ErrResourceNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
-
-			return
-		}
-
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -280,19 +270,7 @@ func (s *Service) UpdateFunctionConfiguration(w http.ResponseWriter, r *http.Req
 
 	fn, err := s.storage.UpdateFunctionConfiguration(r.Context(), functionName, &req)
 	if err != nil {
-		var lambdaErr *FunctionError
-		if errors.As(err, &lambdaErr) {
-			status := http.StatusBadRequest
-			if lambdaErr.Type == ErrResourceNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
-
-			return
-		}
-
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -319,11 +297,12 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.servesQualifier(w, r, functionName) {
+	functionName, ok := qualifiedName(w, r, functionName)
+	if !ok {
 		return
 	}
 
-	fn, err := s.storage.GetFunction(r.Context(), functionName)
+	fn, err := s.storage.ResolveFunction(r.Context(), functionName, s.draw())
 	if err != nil {
 		handleGetFunctionError(w, err)
 
@@ -337,7 +316,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 
 	// DryRun validates access without executing the function.
 	if invocationType == "DryRun" {
-		writeInvokeHeaders(w)
+		writeInvokeHeaders(w, fn.Version)
 		w.WriteHeader(http.StatusNoContent)
 
 		return
@@ -345,36 +324,41 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 
 	async := invocationType == "Event"
 
-	// FunctionName may be an ARN; handlers poll the Runtime API under the
-	// function's name, so route by the name the lookup resolved to.
-	name := fn.FunctionName
-
 	// Resolution order: a handler polling the Runtime API wins, then a
-	// configured InvokeEndpoint, otherwise there is nothing to execute.
+	// configured InvokeEndpoint, otherwise there is nothing to execute. Both
+	// belong to the function and serve all of its versions.
 	switch {
-	case s.broker.registered(name):
-		s.invokeViaRuntime(w, r, name, functionTimeout(fn), payload, async)
+	case s.broker.registered(fn.FunctionName):
+		s.invokeViaRuntime(w, r, fn, payload, async)
 	case fn.InvokeEndpoint != "":
-		s.invokeViaEndpoint(w, r, name, fn.InvokeEndpoint, payload, async)
+		s.invokeViaEndpoint(w, r, fn, payload, async)
 	default:
-		s.invokeNoBackend(w, name, async)
+		s.invokeNoBackend(w, fn, async)
 	}
 }
 
 // invokeViaRuntime dispatches to a handler connected through the Runtime API.
-func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, fn string, timeout time.Duration, payload []byte, async bool) {
+func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, target *Function, payload []byte, async bool) {
+	// FunctionName may be an ARN; handlers poll the Runtime API under the
+	// function's name, so route by the name the lookup resolved to.
+	fn, timeout := target.FunctionName, functionTimeout(target)
+	// The ARN of a resolved target ends in what the caller named.
+	qualifier := qualifierInName(target.FunctionArn)
+
 	if async {
-		s.async.enqueue(fn, &runtimeDeliverer{broker: s.broker, fn: fn, timeout: timeout}, payload)
-		writeInvokeAccepted(w)
+		s.async.enqueue(fn, &runtimeDeliverer{broker: s.broker, fn: fn, qualifier: qualifier, timeout: timeout}, payload)
+		writeInvokeAccepted(w, target.Version)
 
 		return
 	}
 
-	res, err := s.broker.invoke(r.Context(), fn, payload, runtimePickupTimeout, timeout)
+	inv := &runtimeInvocation{payload: payload, timeout: timeout, qualifier: qualifier}
+
+	res, err := s.broker.handOver(r.Context(), fn, inv, runtimePickupTimeout)
 	if errors.Is(err, errRuntimeResponseTimeout) {
 		// As on AWS, a function timeout is a function error, not a service
 		// failure.
-		writeInvokeHeaders(w)
+		writeInvokeHeaders(w, target.Version)
 		w.Header().Set("X-Amz-Function-Error", "Unhandled")
 		w.WriteHeader(http.StatusOK)
 		writeInvokePayload(w, timedOutPayload(timeout))
@@ -388,7 +372,7 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, fn st
 		return
 	}
 
-	writeInvokeHeaders(w)
+	writeInvokeHeaders(w, target.Version)
 
 	if res.errored {
 		w.Header().Set(headerFunctionError, "Unhandled")
@@ -404,30 +388,32 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, fn st
 // async delivery attempt and the synchronous call below share the same
 // per-function gate (asyncDispatcher.gate) so a single-concurrency endpoint,
 // such as the Lambda RIE, never sees two overlapping requests (issue #859).
-func (s *Service) invokeViaEndpoint(w http.ResponseWriter, r *http.Request, fn, endpoint string, payload []byte, async bool) {
+func (s *Service) invokeViaEndpoint(w http.ResponseWriter, r *http.Request, target *Function, payload []byte, async bool) {
+	fn, endpoint := target.FunctionName, target.InvokeEndpoint
 	gate := s.async.gate(fn)
 
 	if async {
 		s.async.enqueue(fn, &endpointDeliverer{client: s.async.client, endpoint: endpoint, gate: gate}, payload)
-		writeInvokeAccepted(w)
+		writeInvokeAccepted(w, target.Version)
 
 		return
 	}
 
-	s.invokeSync(r.Context(), w, endpoint, payload, gate)
+	s.invokeSync(r.Context(), w, target, payload, gate)
 }
 
 // invokeNoBackend handles a function with neither a Runtime API handler nor an
 // InvokeEndpoint. Async invocations are accepted (and dropped); a
 // RequestResponse invocation has nothing to execute and fails — kumo does not
 // fabricate an echo response.
-func (s *Service) invokeNoBackend(w http.ResponseWriter, fn string, async bool) {
+func (s *Service) invokeNoBackend(w http.ResponseWriter, target *Function, async bool) {
 	if async {
-		writeInvokeAccepted(w)
+		writeInvokeAccepted(w, target.Version)
 
 		return
 	}
 
+	fn := target.FunctionName
 	writeFunctionError(w, ErrServiceException,
 		"function "+fn+" has no runtime handler; run it with AWS_LAMBDA_RUNTIME_API=<kumo>/_runtime/"+fn+" or set InvokeEndpoint",
 		http.StatusBadGateway)
@@ -445,8 +431,8 @@ func timedOutPayload(timeout time.Duration) []byte {
 }
 
 // writeInvokeAccepted writes the 202 response for an async invocation.
-func writeInvokeAccepted(w http.ResponseWriter) {
-	writeInvokeHeaders(w)
+func writeInvokeAccepted(w http.ResponseWriter, executedVersion string) {
+	writeInvokeHeaders(w, executedVersion)
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = w.Write([]byte("{}"))
 }
@@ -480,9 +466,9 @@ func handleGetFunctionError(w http.ResponseWriter, err error) {
 }
 
 // writeInvokeHeaders writes common invoke response headers.
-func writeInvokeHeaders(w http.ResponseWriter) {
+func writeInvokeHeaders(w http.ResponseWriter, executedVersion string) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Amz-Executed-Version", latestVersion)
+	w.Header().Set("X-Amz-Executed-Version", executedVersion)
 	w.Header().Set("X-Amz-Request-Id", uuid.New().String())
 }
 
@@ -491,8 +477,8 @@ func writeInvokeHeaders(w http.ResponseWriter) {
 // delivery attempt for the same function (issue #859). Acquiring is bounded
 // by ctx, so a client that disconnects while waiting for a peer to finish
 // gives up instead of leaking this goroutine.
-func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, endpoint string, payload []byte, gate invokeGate) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target *Function, payload []byte, gate invokeGate) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.InvokeEndpoint, bytes.NewReader(payload))
 	if err != nil {
 		writeFunctionError(w, ErrServiceException,
 			fmt.Sprintf("Failed to create request: %v", err), http.StatusInternalServerError)
@@ -532,7 +518,7 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, endpoin
 		return
 	}
 
-	writeInvokeHeaders(w)
+	writeInvokeHeaders(w, target.Version)
 
 	// An endpoint that emulates a failing function reports it the way the
 	// Runtime API path does, so callers (SDK FunctionError, execute-api,
@@ -625,6 +611,7 @@ func functionToCreateResponse(fn *Function) *CreateFunctionResponse {
 		PackageType:      fn.PackageType,
 		Architectures:    fn.Architectures,
 		Environment:      fn.Environment,
+		RevisionID:       fn.RevisionID,
 	}
 }
 
@@ -650,6 +637,7 @@ func functionToConfiguration(fn *Function) *FunctionConfiguration {
 		PackageType:      fn.PackageType,
 		Architectures:    fn.Architectures,
 		Environment:      fn.Environment,
+		RevisionID:       fn.RevisionID,
 	}
 }
 
@@ -803,6 +791,8 @@ func handleFunctionError(w http.ResponseWriter, err error) {
 			status = http.StatusNotFound
 		case ErrResourceConflict:
 			status = http.StatusConflict
+		case ErrPreconditionFailed:
+			status = http.StatusPreconditionFailed
 		}
 
 		writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
@@ -829,59 +819,6 @@ func extractEventSourceMappingUUID(path string) string {
 	}
 
 	return ""
-}
-
-// ListVersionsByFunction returns a single $LATEST entry for any existing
-// function. terraform-provider-aws calls this on every refresh of
-// aws_lambda_function and apply errors immediately after CreateFunction
-// without it.
-func (s *Service) ListVersionsByFunction(w http.ResponseWriter, r *http.Request) {
-	name := extractFunctionNameForListChild(r.URL.Path, "versions")
-	if name == "" {
-		writeFunctionError(w, "InvalidParameterValueException", "FunctionName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	fn, err := s.storage.ListVersionsByFunction(r.Context(), name)
-	if err != nil {
-		writeFunctionError(w, "ResourceNotFoundException", err.Error(), http.StatusNotFound)
-
-		return
-	}
-
-	writeJSONResponse(w, http.StatusOK, listVersionsByFunctionResponse{
-		Versions: []functionConfigurationVersion{
-			{
-				FunctionName: fn.FunctionName,
-				FunctionArn:  fn.FunctionArn,
-				Runtime:      fn.Runtime,
-				Role:         fn.Role,
-				Handler:      fn.Handler,
-				Version:      latestVersion,
-				LastModified: fn.LastModified.UTC().Format("2006-01-02T15:04:05.000+0000"),
-			},
-		},
-	})
-}
-
-// ListAliases returns an empty Aliases list. terraform-provider-aws calls
-// this on every refresh of aws_lambda_function. Aliases are not modeled.
-func (s *Service) ListAliases(w http.ResponseWriter, r *http.Request) {
-	name := extractFunctionNameForListChild(r.URL.Path, "aliases")
-	if name == "" {
-		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.ListAliases(r.Context(), name); err != nil {
-		handleFunctionError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, http.StatusOK, listAliasesResponse{Aliases: []aliasConfiguration{}})
 }
 
 // GetFunctionCodeSigningConfig reports no code-signing config for any
@@ -955,7 +892,7 @@ func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
 
 	writeJSONResponse(w, http.StatusOK, getPolicyResponse{
 		Policy:     string(policyJSON),
-		RevisionID: "default",
+		RevisionID: policy.RevisionID,
 	})
 }
 
@@ -1003,7 +940,7 @@ func (s *Service) AddPermission(w http.ResponseWriter, r *http.Request) {
 
 	stmt := buildPermissionStatement(&req, fn.FunctionArn)
 
-	if err := s.storage.AddPermission(r.Context(), name, stmt); err != nil {
+	if err := s.storage.AddPermission(r.Context(), name, stmt, req.RevisionID); err != nil {
 		handleFunctionError(w, err)
 
 		return
@@ -1071,11 +1008,13 @@ func (s *Service) RemovePermission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.servesQualifier(w, r, name) {
+	name, ok := qualifiedName(w, r, name)
+	if !ok {
 		return
 	}
 
-	if err := s.storage.RemovePermission(r.Context(), name, statementID); err != nil {
+	revisionID := r.URL.Query().Get("RevisionId")
+	if err := s.storage.RemovePermission(r.Context(), name, statementID, revisionID); err != nil {
 		handleFunctionError(w, err)
 
 		return

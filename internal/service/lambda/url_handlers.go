@@ -128,8 +128,8 @@ func (s *Service) DeleteFunctionURLConfig(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// ListFunctionURLConfigs handles ListFunctionUrlConfigs. A function has at
-// most one URL, so Marker is accepted but never needed.
+// ListFunctionURLConfigs handles ListFunctionUrlConfigs: the URLs of a
+// function and its aliases, or the one of the alias asked for.
 func (s *Service) ListFunctionURLConfigs(w http.ResponseWriter, r *http.Request) {
 	name, ok := s.functionURLTarget(w, r, pathSegmentURLs)
 	if !ok {
@@ -149,18 +149,26 @@ func (s *Service) ListFunctionURLConfigs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	resp := listFunctionURLConfigsResponse{FunctionURLConfigs: make([]functionURLConfigResponse, 0, len(configs))}
-	for _, cfg := range configs {
+	// MaxItems is valid or absent, and absent selects the largest page.
+	maxItems, _ := strconv.Atoi(r.URL.Query().Get("MaxItems"))
+	page, nextMarker := pageAfter(configs, func(c *FunctionURLConfig) string { return c.FunctionArn },
+		r.URL.Query().Get("Marker"), maxItems, maxListFunctionURLConfigs)
+
+	resp := listFunctionURLConfigsResponse{
+		FunctionURLConfigs: make([]functionURLConfigResponse, 0, len(page)),
+		NextMarker:         nextMarker,
+	}
+	for _, cfg := range page {
 		resp.FunctionURLConfigs = append(resp.FunctionURLConfigs, functionURLConfigToResponse(cfg, true))
 	}
 
 	writeJSONResponse(w, http.StatusOK, resp)
 }
 
-// functionURLTarget resolves the function a FunctionUrlConfig request addresses
-// (name, partial ARN or ARN). kumo has no aliases, so a qualified target from
-// the identifier or the Qualifier parameter is reported as not found. It writes
-// the error response and returns false when the request cannot be served.
+// functionURLTarget resolves what a FunctionUrlConfig request addresses (name,
+// partial ARN or ARN) to the key of its URL: a function, or name:alias. A
+// version takes no URL. It writes the error response and returns false when
+// the request cannot be served.
 func (s *Service) functionURLTarget(w http.ResponseWriter, r *http.Request, sub string) (string, bool) {
 	identifier := extractFunctionNameFromSubresource(r.URL.Path, sub)
 	if identifier == "" {
@@ -169,23 +177,24 @@ func (s *Service) functionURLTarget(w http.ResponseWriter, r *http.Request, sub 
 		return "", false
 	}
 
+	identifier, ok := qualifiedName(w, r, identifier)
+	if !ok {
+		return "", false
+	}
+
 	name, qualifier := resolveFunctionName(identifier)
-	if q := r.URL.Query().Get("Qualifier"); q != "" {
-		qualifier = q
-	}
 
-	if qualifier == "" {
+	switch {
+	case qualifier == "":
 		return name, true
+	case qualifier == latestVersion || isVersionNumber(qualifier):
+		writeFunctionError(w, ErrInvalidParameterValue,
+			"A function URL can be configured on a function or an alias, not on a version.", http.StatusBadRequest)
+
+		return "", false
 	}
 
-	target := name + ":" + qualifier
-	if fn, err := s.storage.GetFunction(r.Context(), name); err == nil {
-		target = fn.FunctionArn + ":" + qualifier
-	}
-
-	writeFunctionError(w, ErrResourceNotFound, "Function not found: "+target, http.StatusNotFound)
-
-	return "", false
+	return name + ":" + qualifier, true
 }
 
 // resolveFunctionName splits a function identifier (name, name:qualifier,
