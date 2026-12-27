@@ -71,6 +71,31 @@ func TestMemoryStorage_CreateTable_SlashDoesNotJoinNames(t *testing.T) {
 	assertTableNames(t, s, "sales/eu", "sales/eu t")
 }
 
+// DeleteDatabase used to leave the tables behind, and older snapshots still hold them.
+func TestMemoryStorage_UnmarshalJSON_TablesOfDeletedDatabase(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+
+	err := s.UnmarshalJSON([]byte(`{
+		"databases": {"default/kept": {"Name": "kept"}},
+		"tables": {
+			"default/gone/t": {"Name": "t", "DatabaseName": "gone"},
+			"default/kept/t": {"Name": "t", "DatabaseName": "kept"}
+		}
+	}`))
+	if err != nil {
+		t.Fatalf("UnmarshalJSON: %v", err)
+	}
+
+	if err := s.CreateDatabase(t.Context(), "", &DatabaseInput{Name: "gone"}); err != nil {
+		t.Fatalf("CreateDatabase: %v", err)
+	}
+
+	assertTableNames(t, s, "gone")
+	assertTableNames(t, s, "kept", "kept t")
+}
+
 // Snapshots written before keys were escaped join the names with a plain "/".
 func TestMemoryStorage_UnmarshalJSON_UnescapedKeys(t *testing.T) {
 	t.Parallel()
