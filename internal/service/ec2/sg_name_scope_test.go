@@ -98,3 +98,35 @@ func TestSecurityGroupName_DefaultVPCScope(t *testing.T) {
 		t.Fatalf("DescribeSecurityGroups by name = %v, %v; want only %s", got, err, implicit.GroupID)
 	}
 }
+
+// One ID or name of no group fails the whole call, and a name is of the
+// default VPC.
+func TestDescribeSecurityGroups_Unknown(t *testing.T) {
+	t.Parallel()
+
+	store := loadState(t, `{
+		"vpcs": {"vpc-0a": {"VpcID": "vpc-0a", "CidrBlock": "10.0.0.0/16", "IsDefault": true}},
+		"securityGroups": {"sg-0a": {"GroupID": "sg-0a", "GroupName": "held", "VpcID": "vpc-0a"}}
+	}`)
+
+	tests := map[string]struct {
+		ids, names []string
+		want       string
+	}{
+		"unknown ID":   {ids: []string{"sg-0a", "sg-0b"}, want: "The security group 'sg-0b' does not exist"},
+		"unknown name": {names: []string{"held", "lost"}, want: "The security group 'lost' does not exist"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := store.DescribeSecurityGroups(t.Context(), tt.ids, tt.names)
+
+			var ec2Err *Error
+			if !errors.As(err, &ec2Err) || ec2Err.Code != errCodeInvalidGroupNotFound || ec2Err.Message != tt.want {
+				t.Errorf("DescribeSecurityGroups = %v, %v; want %s", got, err, tt.want)
+			}
+		})
+	}
+}
