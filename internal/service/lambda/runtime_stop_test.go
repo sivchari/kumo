@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -76,15 +77,69 @@ func TestServiceStop_LetsTheServerShutDownDuringAPoll(t *testing.T) {
 	}
 }
 
+// The server waits for a response request it has already accepted, so the
+// invocation has to wait for it too.
+func TestServiceStop_DeliversAResponseInFlight(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		svc := newInvokeTestService(t, "waiting", "")
+		svc.broker.get("waiting")
+
+		body, upload := io.Pipe()
+
+		go func() {
+			inv, err := svc.broker.next(t.Context(), "waiting")
+			if err != nil {
+				t.Errorf("next: %v", err)
+
+				return
+			}
+
+			svc.RuntimeResponse(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/_runtime/waiting/2018-06-01/runtime/invocation/"+inv.id+"/response", body))
+		}()
+
+		rec := httptest.NewRecorder()
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			svc.Invoke(rec, invokeRequest(t, "waiting", ""))
+		}()
+
+		// The handler has the invocation and is still sending its response.
+		synctest.Wait()
+		stopBackgroundWork(svc)
+		synctest.Wait()
+
+		if _, err := io.WriteString(upload, `{"handled":true}`); err != nil {
+			t.Fatalf("send response: %v", err)
+		}
+
+		if err := upload.Close(); err != nil {
+			t.Fatalf("end response: %v", err)
+		}
+
+		<-done
+
+		if got := rec.Body.String(); rec.Code != http.StatusOK || got != `{"handled":true}` {
+			t.Errorf("invoke = %d %s, want 200 with the handler's response", rec.Code, got)
+		}
+	})
+}
+
 func TestServiceStop_EndsWaitingInvocations(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name     string
 		pickedUp bool
+		want     time.Duration
 	}{
-		{name: "no handler has picked it up", pickedUp: false},
-		{name: "the handler has not responded", pickedUp: true},
+		{name: "no handler has picked it up", pickedUp: false, want: 0},
+		{name: "the handler has not responded", pickedUp: true, want: runtimeStopGrace},
 	}
 
 	for _, tt := range tests {
@@ -114,8 +169,8 @@ func TestServiceStop_EndsWaitingInvocations(t *testing.T) {
 				stopBackgroundWork(svc)
 				<-done
 
-				if elapsed := time.Since(start); elapsed != 0 {
-					t.Errorf("invocation ended %v after Stop", elapsed)
+				if elapsed := time.Since(start); elapsed != tt.want {
+					t.Errorf("invocation ended %v after Stop, want %v", elapsed, tt.want)
 				}
 
 				if rec.Code != http.StatusBadGateway {

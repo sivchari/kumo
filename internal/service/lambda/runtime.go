@@ -25,6 +25,11 @@ const runtimePickupTimeout = 30 * time.Second
 // function has no Timeout configured.
 const defaultFunctionTimeout = 3 * time.Second
 
+// runtimeStopGrace is how long, once kumo is shutting down, an invocation a
+// handler has taken still waits for its response. It is enough for a response
+// that is being sent, and short enough that shutdown stays quick when none is.
+const runtimeStopGrace = time.Second
+
 // errRuntimeNoPoller is returned when no handler polls next and picks up an
 // invocation within the pickup timeout — nobody ever started the work, which
 // AWS treats as a system-level delivery failure (retried with backoff).
@@ -158,11 +163,24 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 	case res := <-resCh:
 		return res, nil
 	case <-b.stopped:
-		return runtimeResult{}, errRuntimeStopped
+		return awaitResponseInFlight(ctx, resCh)
 	case <-ctx.Done():
 		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
 	case <-time.After(timeout):
 		return runtimeResult{}, errRuntimeResponseTimeout
+	}
+}
+
+// awaitResponseInFlight waits runtimeStopGrace for a response the server may
+// already be receiving: a shutting down server finishes such a request.
+func awaitResponseInFlight(ctx context.Context, resCh <-chan runtimeResult) (runtimeResult, error) {
+	select {
+	case res := <-resCh:
+		return res, nil
+	case <-ctx.Done():
+		return runtimeResult{}, fmt.Errorf("invocation canceled: %w", ctx.Err())
+	case <-time.After(runtimeStopGrace):
+		return runtimeResult{}, errRuntimeStopped
 	}
 }
 
