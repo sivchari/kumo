@@ -1,13 +1,13 @@
 {
-  "CreationTimestamp": "2026-12-26T13:54:04.983Z",
+  "CreationTimestamp": "2026-12-27T00:38:25.517Z",
   "DnsEntries": [
     {
-      "DnsName": "vpce-56d5a21b87bed4b7d-248eccf76434d5acf.ssm.us-east-1.vpce.amazonaws.com",
+      "DnsName": "vpce-e27bf217c8e6fe610-68c8ada440d379c8f.ssm.us-east-1.vpce.amazonaws.com",
       "HostedZoneId": "Zb8e2cbf0f35e3f826"
     },
     {
       "DnsName": "ssm.us-east-1.amazonaws.com",
-      "HostedZoneId": "Z85762c8d759b524f5"
+      "HostedZoneId": "Z04d28aafac7f7a553"
     }
   ],
   "DnsOptions": {
@@ -19,7 +19,7 @@
   "FailureReason": null,
   "Groups": [
     {
-      "GroupId": "sg-05cf8623-f1e9-441",
+      "GroupId": "sg-4b77ae28-538b-4dc",
       "GroupName": "default"
     }
   ],
@@ -28,7 +28,7 @@
   "Ipv6Prefixes": null,
   "LastError": null,
   "NetworkInterfaceIds": [
-    "eni-2cc74a2d428f2cce9"
+    "eni-3cca4f8b6b4cfad4e"
   ],
   "OwnerId": "000000000000",
   "PolicyDocument": "{\"Version\":\"2008-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"*\",\"Resource\":\"*\"}]}",
@@ -41,10 +41,10 @@
   "ServiceRegion": "us-east-1",
   "State": "available",
   "SubnetIds": [
-    "subnet-ee696ae2-b541-479"
+    "subnet-cdb0f090-5f7f-44b"
   ],
   "Tags": [],
-  "VpcEndpointId": "vpce-56d5a21b87bed4b7d",
+  "VpcEndpointId": "vpce-e27bf217c8e6fe610",
   "VpcEndpointType": "Interface",
-  "VpcId": "vpc-d3f72d02-d60f-41c"
+  "VpcId": "vpc-daddd818-be58-48d"
 }

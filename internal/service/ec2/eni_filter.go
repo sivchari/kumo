@@ -34,11 +34,13 @@ func networkInterfaceFilters(region string) filterTable[*NetworkInterface] {
 			"source-dest-check": func(n *NetworkInterface) []string {
 				return []string{boolString(n.SourceDestCheck)}
 			},
-			// Users create every interface of kumo themselves.
+			// No service operator manages an interface of kumo.
 			filterNameOperatorManaged: fixedValue[*NetworkInterface](valueFalse),
-			"requester-managed":       fixedValue[*NetworkInterface](valueFalse),
-			filterNameGroupID:         interfaceGroupValues(func(g GroupIdentifier) string { return g.GroupID }),
-			filterNameGroupName:       interfaceGroupValues(func(g GroupIdentifier) string { return g.GroupName }),
+			"requester-managed": func(n *NetworkInterface) []string {
+				return []string{boolString(n.requesterManaged())}
+			},
+			filterNameGroupID:   interfaceGroupValues(func(g GroupIdentifier) string { return g.GroupID }),
+			filterNameGroupName: interfaceGroupValues(func(g GroupIdentifier) string { return g.GroupName }),
 		},
 		unheld: []string{
 			"association.public-dns-name",

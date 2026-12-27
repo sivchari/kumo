@@ -1,8 +1,10 @@
 package ec2
 
 import (
+	"cmp"
 	"encoding/xml"
 	"net/http"
+	"net/url"
 
 	"github.com/google/uuid"
 )
@@ -13,7 +15,8 @@ const associationStateAssociated = "associated"
 
 // ReplaceRouteRequest represents a ReplaceRoute request.
 type ReplaceRouteRequest struct {
-	RouteTableID         string
+	RouteTableID string
+	// DestinationCidrBlock holds the prefix list ID when the request names one.
 	DestinationCidrBlock string
 	Target               RouteTarget
 	// LocalTarget resets the local route to its default target.
@@ -101,16 +104,20 @@ func (s *Service) DeleteRouteTable(w http.ResponseWriter, r *http.Request) {
 	writeActionReturn(w, "DeleteRouteTable")
 }
 
-// DeleteRoute handles the DeleteRoute action. Only IPv4 destinations are
-// supported.
+// DeleteRoute handles the DeleteRoute action. The destination is an IPv4 CIDR
+// block or a prefix list ID.
 func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 	if !decodeEC2Form(w, r) {
 		return
 	}
 
-	id, destination := r.Form.Get("RouteTableId"), r.Form.Get("DestinationCidrBlock")
-	if !requireEC2Parameter(w, id == "", "RouteTableId") ||
-		!requireEC2Parameter(w, destination == "", "DestinationCidrBlock") {
+	id := r.Form.Get("RouteTableId")
+	if !requireEC2Parameter(w, id == "", "RouteTableId") {
+		return
+	}
+
+	destination, ok := routeDestination(w, r.Form)
+	if !ok {
 		return
 	}
 
@@ -123,8 +130,25 @@ func (s *Service) DeleteRoute(w http.ResponseWriter, r *http.Request) {
 	writeActionReturn(w, "DeleteRoute")
 }
 
-// ReplaceRoute handles the ReplaceRoute action. It takes an IPv4 destination
-// and either one target or LocalTarget.
+// routeDestination returns the destination that names a route: its CIDR block
+// or its prefix list ID. It writes the error and returns false unless the form
+// has exactly one of them.
+func routeDestination(w http.ResponseWriter, form url.Values) (string, bool) {
+	cidr, prefixList := form.Get("DestinationCidrBlock"), form.Get("DestinationPrefixListId")
+	if cidr != "" && prefixList != "" {
+		writeError(w, errCodeInvalidParameterCombination,
+			"DestinationCidrBlock cannot be specified together with DestinationPrefixListId", http.StatusBadRequest)
+
+		return "", false
+	}
+
+	destination := cmp.Or(cidr, prefixList)
+
+	return destination, requireEC2Parameter(w, destination == "", "DestinationCidrBlock")
+}
+
+// ReplaceRoute handles the ReplaceRoute action. It takes a destination as
+// DeleteRoute does, and either one target or LocalTarget.
 func (s *Service) ReplaceRoute(w http.ResponseWriter, r *http.Request) {
 	var params RouteTargetParameters
 	if !decodeEC2Request(w, r, &params) || !decodeEC2Form(w, r) {
@@ -132,16 +156,21 @@ func (s *Service) ReplaceRoute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := ReplaceRouteRequest{
-		RouteTableID:         r.Form.Get("RouteTableId"),
-		DestinationCidrBlock: r.Form.Get("DestinationCidrBlock"),
-		Target:               params.target(),
-		LocalTarget:          r.Form.Get("LocalTarget") == valueTrue,
+		RouteTableID: r.Form.Get("RouteTableId"),
+		Target:       params.target(),
+		LocalTarget:  r.Form.Get("LocalTarget") == valueTrue,
 	}
 
-	if !requireEC2Parameter(w, req.RouteTableID == "", "RouteTableId") ||
-		!requireEC2Parameter(w, req.DestinationCidrBlock == "", "DestinationCidrBlock") {
+	if !requireEC2Parameter(w, req.RouteTableID == "", "RouteTableId") {
 		return
 	}
+
+	destination, ok := routeDestination(w, r.Form)
+	if !ok {
+		return
+	}
+
+	req.DestinationCidrBlock = destination
 
 	targets := params.count()
 	if req.LocalTarget {

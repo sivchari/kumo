@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 const (
@@ -44,14 +45,18 @@ func (m *MemoryStorage) DeleteRouteTable(_ context.Context, routeTableID string)
 	return nil
 }
 
-// DeleteRoute deletes the route to the destination. The local route cannot be
-// deleted.
+// DeleteRoute deletes the route to the destination, a CIDR block or a prefix
+// list ID. The local route and the route of an endpoint cannot be deleted.
 func (m *MemoryStorage) DeleteRoute(_ context.Context, routeTableID, destination string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	rt, i, err := m.routeLocked(routeTableID, destination)
 	if err != nil {
+		return err
+	}
+
+	if err := checkNotEndpointRoute(&rt.Routes[i]); err != nil {
 		return err
 	}
 
@@ -82,6 +87,10 @@ func (m *MemoryStorage) ReplaceRoute(_ context.Context, req *ReplaceRouteRequest
 
 	route := &rt.Routes[i]
 	target := req.Target
+
+	if err := checkNotEndpointRoute(route); err != nil {
+		return err
+	}
 
 	// Naming "local" as the gateway restores the local route, and no other
 	// route can have it.
@@ -182,6 +191,20 @@ func (m *MemoryStorage) routeTableLocked(routeTableID string) (*RouteTable, erro
 	return rt, nil
 }
 
+// checkNotEndpointRoute refuses to change the route of a gateway endpoint,
+// which only the endpoint adds and removes.
+func checkNotEndpointRoute(route *Route) error {
+	if route.DestinationPrefixListID == "" {
+		return nil
+	}
+
+	return &Error{
+		Code: errInvalidParameter,
+		Message: fmt.Sprintf("The route to %s belongs to VPC endpoint %s and cannot be changed",
+			route.DestinationPrefixListID, route.GatewayID),
+	}
+}
+
 // routeLocked returns the route table and the index of its route to the
 // destination. The caller must hold the lock.
 func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTable, int, error) {
@@ -190,11 +213,19 @@ func (m *MemoryStorage) routeLocked(routeTableID, destination string) (*RouteTab
 		return nil, 0, err
 	}
 
-	i := slices.IndexFunc(rt.Routes, func(r Route) bool { return r.DestinationCidrBlock == destination })
+	// A route has one kind of destination and the other is empty.
+	i := slices.IndexFunc(rt.Routes, func(r Route) bool {
+		return r.DestinationCidrBlock == destination || r.DestinationPrefixListID == destination
+	})
 	if i < 0 {
+		kind := "destination-cidr-block"
+		if strings.HasPrefix(destination, prefixListIDPrefix) {
+			kind = "destination-prefix-list-id"
+		}
+
 		return nil, 0, &Error{
 			Code:    errCodeInvalidRouteNotFound,
-			Message: fmt.Sprintf("No route with destination-cidr-block %s in route table %s", destination, routeTableID),
+			Message: fmt.Sprintf("No route with %s %s in route table %s", kind, destination, routeTableID),
 		}
 	}
 

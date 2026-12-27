@@ -3,6 +3,18 @@
     "Code": "DependencyViolation",
     "Message": "The vpc has dependencies and cannot be deleted"
   },
+  "gateway_of_another_region": {
+    "Code": "InvalidServiceName",
+    "Message": "The Vpc Endpoint Service 'com.amazonaws.eu-west-1.s3' does not exist"
+  },
+  "gateway_with_service_region": {
+    "Code": "InvalidParameter",
+    "Message": "A gateway endpoint reaches the services of its own region only"
+  },
+  "interface_of_another_region": {
+    "Code": "InvalidServiceName",
+    "Message": "The Vpc Endpoint Service 'com.amazonaws.eu-west-1.ssm' does not exist"
+  },
   "invalid_policy": {
     "Code": "InvalidPolicyDocument",
     "Message": "The policy document is not valid JSON"

@@ -2,6 +2,7 @@ package ec2
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"sort"
 	"strconv"
@@ -89,6 +90,23 @@ func regionFromEnv() string {
 	}
 
 	return defaultRegion
+}
+
+// requestRegion returns the region the request was signed for, which is the
+// region of the endpoint the client called, or fallback when it names none.
+func requestRegion(r *http.Request, fallback string) string {
+	_, credential, ok := strings.Cut(r.Header.Get("Authorization"), "Credential=")
+	if !ok {
+		return fallback
+	}
+
+	// AccessKeyID/Date/Region/Service/aws4_request
+	parts := strings.Split(credential, "/")
+	if len(parts) < 3 || parts[2] == "" {
+		return fallback
+	}
+
+	return parts[2]
 }
 
 // knownRegions returns every region kumo reports, in name order. The region

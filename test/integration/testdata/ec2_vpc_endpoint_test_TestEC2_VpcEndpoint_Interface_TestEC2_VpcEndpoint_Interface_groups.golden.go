@@ -1,6 +1,6 @@
 [
   {
-    "GroupId": "sg-8f713d7d-e24f-412",
+    "GroupId": "sg-0637da1c-2cd4-444",
     "GroupName": "endpoint"
   }
 ]

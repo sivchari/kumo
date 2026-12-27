@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-const errCodeInvalidPrefixListIDNotFound = "InvalidPrefixListID.NotFound"
+const (
+	prefixListIDPrefix                 = "pl-"
+	errCodeInvalidPrefixListIDNotFound = "InvalidPrefixListID.NotFound"
+)
 
 // gatewayServiceCidrs are the blocks of the prefix list of each gateway
 // endpoint service. They are documentation blocks (RFC 5737), not the
@@ -22,13 +25,13 @@ var gatewayServiceCidrs = map[string]string{
 // prefixListID returns the ID of the prefix list of a gateway endpoint
 // service, which is the same on every server.
 func prefixListID(serviceName string) string {
-	return derivedID("pl-", serviceName)
+	return derivedID(prefixListIDPrefix, serviceName)
 }
 
 // DescribePrefixLists returns the prefix lists with the IDs, or all of them
 // when none is given. They are those of the gateway endpoint services of the
 // region, and of the services that gateway endpoints reach elsewhere.
-func (m *MemoryStorage) DescribePrefixLists(_ context.Context, ids []string) ([]*PrefixList, error) {
+func (m *MemoryStorage) DescribePrefixLists(_ context.Context, region string, ids []string) ([]*PrefixList, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -42,7 +45,7 @@ func (m *MemoryStorage) DescribePrefixLists(_ context.Context, ids []string) ([]
 	}
 
 	for svc := range gatewayServiceCidrs {
-		add(awsServicePrefix + m.region + "." + svc)
+		add(awsServicePrefix + region + "." + svc)
 	}
 
 	for _, endpoint := range m.VpcEndpoints {

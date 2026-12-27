@@ -26,7 +26,7 @@
     "DestinationIpv6CidrBlock": null,
     "DestinationPrefixListId": "pl-3792429f8bb969309",
     "EgressOnlyInternetGatewayId": null,
-    "GatewayId": "vpce-f0763377defbdd45b",
+    "GatewayId": "vpce-54bbb7a83c20d3ec1",
     "InstanceId": null,
     "InstanceOwnerId": null,
     "IpAddress": null,

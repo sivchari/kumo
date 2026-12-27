@@ -8,10 +8,10 @@
       "AvailabilityZoneId": null,
       "ConnectionTrackingConfiguration": null,
       "DenyAllIgwTraffic": null,
-      "Description": "VPC Endpoint Interface vpce-56d5a21b87bed4b7d",
+      "Description": "VPC Endpoint Interface vpce-e27bf217c8e6fe610",
       "Groups": [
         {
-          "GroupId": "sg-05cf8623-f1e9-441",
+          "GroupId": "sg-4b77ae28-538b-4dc",
           "GroupName": "default"
         }
       ],
@@ -21,8 +21,8 @@
       "Ipv6Addresses": null,
       "Ipv6Native": null,
       "Ipv6Prefixes": null,
-      "MacAddress": "e6:d0:cf:7e:6b:9b",
-      "NetworkInterfaceId": "eni-2cc74a2d428f2cce9",
+      "MacAddress": "4e:6b:06:1b:fe:a5",
+      "NetworkInterfaceId": "eni-3cca4f8b6b4cfad4e",
       "Operator": null,
       "OutpostArn": null,
       "OwnerId": "000000000000",
@@ -39,12 +39,12 @@
       "PublicDnsName": null,
       "PublicIpDnsNameOptions": null,
       "RequesterId": null,
-      "RequesterManaged": false,
+      "RequesterManaged": true,
       "SourceDestCheck": true,
       "Status": "in-use",
-      "SubnetId": "subnet-ee696ae2-b541-479",
+      "SubnetId": "subnet-cdb0f090-5f7f-44b",
       "TagSet": [],
-      "VpcId": "vpc-d3f72d02-d60f-41c"
+      "VpcId": "vpc-daddd818-be58-48d"
     }
   ],
   "NextToken": null,

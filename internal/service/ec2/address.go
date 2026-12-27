@@ -350,6 +350,14 @@ func (m *MemoryStorage) resolveAssociationTargetLocked(req *AssociateAddressRequ
 			return associationTarget{}, networkInterfaceNotFound(req.NetworkInterfaceID)
 		}
 
+		if eni.requesterManaged() {
+			return associationTarget{}, &Error{
+				Code: errCodeOperationNotPermitted,
+				Message: fmt.Sprintf("You cannot associate an Elastic IP address with the requester-managed "+
+					"network interface '%s'", eni.NetworkInterfaceID),
+			}
+		}
+
 		if err := checkPrivateIP(req.PrivateIPAddress, eni.PrivateIPAddress, eni.NetworkInterfaceID); err != nil {
 			return associationTarget{}, err
 		}
