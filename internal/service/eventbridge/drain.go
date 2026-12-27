@@ -8,9 +8,13 @@ import (
 )
 
 var (
-	_ service.Drainer = (*Service)(nil)
-	_ service.Drainer = (*MemoryStorage)(nil)
+	_ service.StagedDrainer = (*Service)(nil)
+	_ service.Drainer       = (*MemoryStorage)(nil)
 )
+
+// DrainStage drains EventBridge after the services that put events while they
+// drain.
+func (s *Service) DrainStage() service.DrainStage { return service.DrainRouters }
 
 // Drain waits for the background work of the storage, if it has any.
 func (s *Service) Drain(ctx context.Context) error {
@@ -26,9 +30,6 @@ func (s *Service) Drain(ctx context.Context) error {
 // Drain waits for the deliveries under way, which may write to other services.
 // A retry can be a day away, so a delivery that would wait for one is given up,
 // as on Close. Those still under way or queued when ctx ends are cancelled.
-//
-// Deliveries to SQS queues and Lambda functions go through kumo's own HTTP
-// listener, so they cannot arrive once the server has closed it.
 func (s *MemoryStorage) Drain(ctx context.Context) error {
 	s.stopRetries()
 

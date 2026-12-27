@@ -1,13 +1,11 @@
 package s3
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -36,6 +34,23 @@ type LambdaInvoker interface {
 	InvokeAsync(ctx context.Context, functionArn string, payload []byte) error
 }
 
+// EventBridgePublisher is the interface the S3 service uses to put the events
+// of a bucket with EventBridge notifications on the default event bus. The
+// server wiring layer provides a concrete implementation backed by the
+// EventBridge storage.
+type EventBridgePublisher interface {
+	PutEvent(ctx context.Context, event *EventBridgeEvent) error
+}
+
+// EventBridgeEvent is an event of a bucket as EventBridge receives it. Detail
+// is a JSON object and Resources are ARNs.
+type EventBridgeEvent struct {
+	Source     string
+	DetailType string
+	Detail     string
+	Resources  []string
+}
+
 // SNSPublisher is the interface the S3 service uses to deliver event
 // notification messages to SNS topics. The server wiring layer provides
 // a concrete implementation backed by the SNS storage.
@@ -56,39 +71,28 @@ func init() {
 		opts = append(opts, WithDataDir(dir))
 	}
 
-	// An empty base URL follows the address the server listens on.
-	service.Register(New(NewMemoryStorage(opts...), ""))
+	service.Register(New(NewMemoryStorage(opts...)))
 }
 
 // Service implements the S3 service.
 type Service struct {
 	storage       Storage
-	baseURL       string
 	logger        *slog.Logger
 	sqsPublisher  SQSPublisher
 	lambdaInvoker LambdaInvoker
 	snsPublisher  SNSPublisher
+	// eventBridge is the in-process hop to the EventBridge service.
+	eventBridge EventBridgePublisher
 	// notifications counts the goroutines sending event notifications.
 	notifications sync.WaitGroup
 }
 
-// New creates a new S3 service. An empty baseURL resolves to
-// service.BaseURL at use time.
-func New(storage Storage, baseURL string) *Service {
+// New creates a new S3 service.
+func New(storage Storage) *Service {
 	return &Service{
 		storage: storage,
-		baseURL: baseURL,
 		logger:  slog.New(slog.NewTextHandler(os.Stdout, nil)),
 	}
-}
-
-// selfURL returns the endpoint used for in-process calls back into kumo.
-func (s *Service) selfURL() string {
-	if s.baseURL != "" {
-		return s.baseURL
-	}
-
-	return service.BaseURL()
 }
 
 // Name returns the service name.
@@ -157,6 +161,13 @@ func (s *Service) SetLambdaInvoker(inv LambdaInvoker) {
 // layer after all services have been registered.
 func (s *Service) SetSNSPublisher(p SNSPublisher) {
 	s.snsPublisher = p
+}
+
+// SetEventBridgePublisher installs the adapter that puts the events of buckets
+// with EventBridge notifications on the event bus. Called by the server wiring
+// layer after all services have been registered.
+func (s *Service) SetEventBridgePublisher(p EventBridgePublisher) {
+	s.eventBridge = p
 }
 
 // buildEventNotification constructs the S3 event notification message
@@ -361,7 +372,7 @@ const bucketARNPrefix = "arn:aws:s3:::"
 func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string, size int64, etag string) {
 	defer panics.Recover("s3: event notification to EventBridge panicked", "bucket", bucket, "key", key)
 
-	if !s.storage.IsEventBridgeEnabled(ctx, bucket) {
+	if !s.storage.IsEventBridgeEnabled(ctx, bucket) || s.eventBridge == nil {
 		return
 	}
 
@@ -379,38 +390,20 @@ func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string
 		return
 	}
 
-	body, _ := json.Marshal(map[string]any{
-		"Entries": []map[string]any{{
-			"Source": "aws.s3", "DetailType": "Object Created", "Detail": string(detailJSON),
-			"Resources": []string{bucketARNPrefix + bucket},
-		}},
-	})
+	event := &EventBridgeEvent{
+		Source:     "aws.s3",
+		DetailType: "Object Created",
+		Detail:     string(detailJSON),
+		Resources:  []string{bucketARNPrefix + bucket},
+	}
 
-	s.putEvents(ctx, body, bucket, key)
-}
-
-// putEvents sends a PutEvents request to the internal EventBridge endpoint.
-func (s *Service) putEvents(ctx context.Context, body []byte, bucket, key string) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.selfURL()+"/", bytes.NewReader(body))
-	if err != nil {
-		s.logger.Error("failed to create EventBridge request", "error", err)
+	if err := s.eventBridge.PutEvent(ctx, event); err != nil {
+		s.logger.Error("failed to emit S3 event to EventBridge", "bucket", bucket, "key", key, "error", err)
 
 		return
 	}
 
-	req.Header.Set("Content-Type", "application/x-amz-json-1.1")
-	req.Header.Set("X-Amz-Target", "AWSEvents.PutEvents")
-
-	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
-	if err != nil {
-		s.logger.Error("failed to emit S3 event to EventBridge", "error", err)
-
-		return
-	}
-
-	defer func() { _ = resp.Body.Close() }()
-
-	s.logger.Info("emitted S3 Object Created event", "bucket", bucket, "key", key, "status", resp.StatusCode)
+	s.logger.Info("emitted S3 Object Created event", "bucket", bucket, "key", key)
 }
 
 // Meta returns the service's documentation metadata.

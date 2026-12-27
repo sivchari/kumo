@@ -20,6 +20,28 @@ type StateMachineStarter interface {
 	StartExecution(ctx context.Context, stateMachineARN, input string) error
 }
 
+// QueueSender sends a message to the SQS queue that queueARN names, for SQS
+// targets and dead-letter queues. The server wiring layer provides an
+// implementation backed by the SQS storage. A failure that no retry can fix is
+// a *DeliveryError; any other is retried.
+type QueueSender interface {
+	SendMessage(ctx context.Context, queueARN, body, groupID string, attributes map[string]MessageAttribute) error
+}
+
+// MessageAttribute is an attribute of a message sent to a queue.
+type MessageAttribute struct {
+	DataType    string
+	StringValue string
+}
+
+// FunctionInvoker queues an asynchronous invocation of the Lambda function that
+// functionARN names. The server wiring layer provides an implementation backed
+// by the Lambda service. A failure that no retry can fix is a *DeliveryError;
+// any other is retried.
+type FunctionInvoker interface {
+	InvokeAsync(ctx context.Context, functionARN string, payload []byte) error
+}
+
 // Position of the service and resource-type segments in an ARN of the form
 // arn:partition:service:region:account:resource-type:resource.
 const (
@@ -81,6 +103,26 @@ func (s *MemoryStorage) SetStateMachineStarter(st StateMachineStarter) {
 	defer s.mu.Unlock()
 
 	s.stateMachineStarter = st
+}
+
+// SetQueueSender installs the sender that delivers events to SQS queue targets
+// and dead-letter queues. It is called by the server wiring layer after all
+// services have been registered; without it SQS targets are only recorded.
+func (s *MemoryStorage) SetQueueSender(q QueueSender) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.queueSender = q
+}
+
+// SetFunctionInvoker installs the invoker that delivers events to Lambda
+// function targets. It is called by the server wiring layer after all services
+// have been registered; without it Lambda targets are only recorded.
+func (s *MemoryStorage) SetFunctionInvoker(f FunctionInvoker) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.functionInvoker = f
 }
 
 // deliverToSNS publishes the event to an SNS topic target.

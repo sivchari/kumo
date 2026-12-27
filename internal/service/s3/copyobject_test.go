@@ -159,7 +159,7 @@ func TestCopyObjectDoesNotInheritSourceEncryptionWithNoDefault(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	if err := store.CreateBucket(ctx, "src"); err != nil {
@@ -202,7 +202,7 @@ func setupCopyObjectMetadataFixture(t *testing.T) (*MemoryStorage, *Service) {
 	t.Helper()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 	ctx := context.Background()
 
 	if err := store.CreateBucket(ctx, "src"); err != nil {

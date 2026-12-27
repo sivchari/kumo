@@ -410,7 +410,7 @@ func writeTraversalKeys(t *testing.T, s *MemoryStorage, keys []string) map[objec
 	)
 
 	ctx := t.Context()
-	svc := New(s, "")
+	svc := New(s)
 
 	for _, b := range []string{putBucket, multipartBucket, copyBucket} {
 		if err := s.CreateBucket(ctx, b); err != nil {

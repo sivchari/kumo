@@ -170,20 +170,12 @@ func TestRetryDelay(t *testing.T) {
 func TestDeliveryFailureClassification(t *testing.T) {
 	t.Parallel()
 
-	nonExistent := []byte(`{"__type":"AWS.SimpleQueueService.NonExistentQueue","message":"no queue"}`)
-
 	tests := []struct {
 		name      string
 		got       *DeliveryError
 		code      string
 		retryable bool
 	}{
-		{name: "missing queue", got: serviceFailure(http.StatusBadRequest, nonExistent), code: ErrorCodeNoResource},
-		{name: "missing function", got: serviceFailure(http.StatusNotFound, nil), code: ErrorCodeNoResource},
-		{name: "denied", got: serviceFailure(http.StatusForbidden, nil), code: errorCodeNoPermissions},
-		{name: "throttled", got: serviceFailure(http.StatusTooManyRequests, nil), code: errorCodeThrottling, retryable: true},
-		{name: "server error", got: serviceFailure(http.StatusBadGateway, nil), code: errorCodeInternalError, retryable: true},
-		{name: "bad request", got: serviceFailure(http.StatusBadRequest, []byte("not JSON")), code: ErrorCodeInvalidParameter},
 		{name: "destination 400", got: apiDestinationFailure(http.StatusBadRequest, nil), code: errorCodeErrorFromTarget},
 		{name: "destination 401", got: apiDestinationFailure(http.StatusUnauthorized, nil), code: errorCodeNoPermissions, retryable: true},
 		{name: "destination 403", got: apiDestinationFailure(http.StatusForbidden, nil), code: errorCodeNoPermissions},

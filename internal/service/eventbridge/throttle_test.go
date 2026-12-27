@@ -3,13 +3,11 @@ package eventbridge
 import (
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -281,31 +279,32 @@ func TestDelivery_InvocationRateLimit(t *testing.T) {
 	})
 }
 
-// bodyLog is a transport that accepts every request and keeps its body.
-type bodyLog struct {
-	mu     sync.Mutex
-	bodies []string
+// sentMessage is a message a queueLog was asked to send.
+type sentMessage struct {
+	queueARN, body, groupID string
+	attributes              map[string]MessageAttribute
 }
 
-func (l *bodyLog) RoundTrip(req *http.Request) (*http.Response, error) {
-	var body strings.Builder
-	if _, err := io.Copy(&body, req.Body); err != nil {
-		return nil, fmt.Errorf("read request body: %w", err)
-	}
+// queueLog is a QueueSender that accepts every message and keeps it.
+type queueLog struct {
+	mu       sync.Mutex
+	messages []sentMessage
+}
 
+func (l *queueLog) SendMessage(_ context.Context, queueARN, body, groupID string, attributes map[string]MessageAttribute) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.bodies = append(l.bodies, body.String())
+	l.messages = append(l.messages, sentMessage{queueARN: queueARN, body: body, groupID: groupID, attributes: attributes})
 
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: http.NoBody}, nil
+	return nil
 }
 
-func (l *bodyLog) all() []string {
+func (l *queueLog) all() []sentMessage {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return slices.Clone(l.bodies)
+	return slices.Clone(l.messages)
 }
 
 // putSlowRule targets an API destination that takes one request a second, with
@@ -352,8 +351,8 @@ func TestDelivery_EventExpiresWhileWaiting(t *testing.T) {
 		s.logger = slog.New(slog.DiscardHandler)
 		sends := &sendLog{status: http.StatusOK}
 		s.destinationClient = sends.client()
-		deadLetters := &bodyLog{}
-		s.httpClient = &http.Client{Transport: deadLetters}
+		deadLetters := &queueLog{}
+		s.SetQueueSender(deadLetters)
 
 		putSlowRule(t, s, "slow", maxAge)
 
@@ -378,9 +377,12 @@ func TestDelivery_EventExpiresWhileWaiting(t *testing.T) {
 			t.Fatalf("dead-lettered events = %d, want %d", len(expired), events-inTime)
 		}
 
-		for _, want := range []string{conditionMaximumEventAge, errorCodeThrottling} {
-			if !strings.Contains(expired[0], want) {
-				t.Errorf("dead-letter message lacks %s: %s", want, expired[0])
+		for name, want := range map[string]string{
+			"EXHAUSTED_RETRY_CONDITION": conditionMaximumEventAge,
+			"ERROR_CODE":                errorCodeThrottling,
+		} {
+			if got := expired[0].attributes[name].StringValue; got != want {
+				t.Errorf("dead-letter attribute %s = %q, want %q", name, got, want)
 			}
 		}
 	})

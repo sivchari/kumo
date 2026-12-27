@@ -79,7 +79,7 @@ func TestGetObject_RangeRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	const body = "0123456789abcdef" // 16 bytes
 
@@ -139,7 +139,7 @@ func TestGetObject_AdvertisesAcceptRanges(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	_ = store.CreateBucket(context.Background(), "ar-test")
 	_, _ = store.PutObject(context.Background(), "ar-test", "k",

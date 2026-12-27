@@ -10,7 +10,7 @@ type brokenStorage struct{ Storage }
 func TestEmitNotifications_PanicIsRecovered(t *testing.T) {
 	t.Parallel()
 
-	svc := New(brokenStorage{}, "")
+	svc := New(brokenStorage{})
 	svc.SetSQSPublisher(&fakeSQSPublisher{})
 	svc.SetSNSPublisher(newFakeSNSPublisher())
 	svc.SetLambdaInvoker(&fakeLambdaInvoker{})

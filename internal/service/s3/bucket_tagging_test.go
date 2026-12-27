@@ -50,7 +50,7 @@ func newBucketTaggingFixture(t *testing.T) (*MemoryStorage, *Service) {
 	t.Helper()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	if err := store.CreateBucket(context.Background(), testTaggedBucket); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
@@ -340,7 +340,7 @@ func TestCreateBucketWithTagSetStoresTags(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	w := issueCreateBucket(t, svc, testTaggedBucket,
 		createBucketConfigurationXML(testTagKeyOwner, testTagValueOwner, testTagKeyEnv, testTagValueEnv))
@@ -367,7 +367,7 @@ func TestCreateBucketWithoutBodyHasNoTagSet(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	w := issueCreateBucket(t, svc, testTaggedBucket, "")
 
@@ -384,7 +384,7 @@ func TestCreateBucketRejectsMalformedConfigurationBody(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	w := issueCreateBucket(t, svc, testTaggedBucket, "<CreateBucketConfiguration>")
 
@@ -404,7 +404,7 @@ func TestCreateBucketRejectsDuplicateTagKeys(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	w := issueCreateBucket(t, svc, "dup-tag-bucket",
 		createBucketConfigurationXML(testTagKeyEnv, testTagValueEnv, testTagKeyEnv, testTagValueProd))

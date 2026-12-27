@@ -18,7 +18,7 @@ func TestMetadataHeadersAreLowerCase(t *testing.T) {
 	t.Parallel()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	if err := store.CreateBucket(t.Context(), metaTestBucket); err != nil {
 		t.Fatalf("CreateBucket: %v", err)

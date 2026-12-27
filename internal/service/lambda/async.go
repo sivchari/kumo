@@ -54,11 +54,16 @@ type asyncEvent struct {
 	dropped <-chan struct{}
 }
 
-// asyncQueue holds the events of one function.
+// asyncQueue holds the events of one function. The counts are guarded by the
+// dispatcher's mu.
 type asyncQueue struct {
 	events chan *asyncEvent
 	// removed is closed when the function is deleted.
 	removed chan struct{}
+	// unsettled counts the events neither delivered nor dropped, and awaited
+	// those of them that can still be delivered once the server has stopped
+	// listening.
+	unsettled, awaited int
 }
 
 // asyncDispatcher queues Event invocations per function and delivers them in
@@ -88,6 +93,10 @@ type asyncDispatcher struct {
 	// queues holds the queues that have a drain goroutine.
 	queues map[string]*asyncQueue
 	gates  map[string]invokeGate
+	// settled, when await asked for it, is closed once the counts of a queue go
+	// down. It is made on demand: one made inside a testing/synctest bubble must
+	// not outlive it.
+	settled chan struct{}
 }
 
 func newAsyncDispatcher() *asyncDispatcher {
@@ -240,8 +249,15 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 		ev.deliverer = &gated
 	}
 
+	// Counted under the lock the drain goroutine settles under, so that the
+	// event cannot settle first.
 	select {
 	case q.events <- ev:
+		q.unsettled++
+
+		if !needsListener(deliverer) {
+			q.awaited++
+		}
 	default:
 		slog.Error("async invoke queue full, event dropped", "function", functionName)
 	}
@@ -256,12 +272,78 @@ func (d *asyncDispatcher) forget(functionName string) {
 	if q, ok := d.queues[functionName]; ok {
 		close(q.removed)
 		delete(d.queues, functionName)
+		d.wakeLocked()
+	}
+}
+
+// needsListener reports whether deliverer reaches its target through kumo's own
+// listener, as a Runtime API handler does.
+func needsListener(deliverer asyncDeliverer) bool {
+	_, ok := deliverer.(*runtimeDeliverer)
+
+	return ok
+}
+
+// settle records that an event of q was delivered or dropped.
+func (d *asyncDispatcher) settle(q *asyncQueue, ev *asyncEvent) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	q.unsettled--
+
+	if !needsListener(ev.deliverer) {
+		q.awaited--
+	}
+
+	d.wakeLocked()
+}
+
+// wakeLocked makes await count again. d.mu must be held.
+func (d *asyncDispatcher) wakeLocked() {
+	if d.settled != nil {
+		close(d.settled)
+		d.settled = nil
+	}
+}
+
+// pending returns the number of events await waits for and, if there are any,
+// the channel that is closed when that number may have changed.
+func (d *asyncDispatcher) pending() (int, <-chan struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	awaited := 0
+	for _, q := range d.queues {
+		awaited += q.awaited
+	}
+
+	if awaited > 0 && d.settled == nil {
+		d.settled = make(chan struct{})
+	}
+
+	return awaited, d.settled
+}
+
+// await waits until no queued event is left that can be delivered without
+// kumo's listener. It returns an error if some are when ctx ends.
+func (d *asyncDispatcher) await(ctx context.Context) error {
+	for {
+		awaited, settled := d.pending()
+		if awaited == 0 {
+			return nil
+		}
+
+		select {
+		case <-settled:
+		case <-ctx.Done():
+			return fmt.Errorf("%d asynchronous invocations were not delivered: %w", awaited, ctx.Err())
+		}
 	}
 }
 
 // close stops all drain goroutines and waits for them to exit, for no longer
 // than service.CloseTimeout. In-flight requests are aborted through each drain
-// goroutine's context.
+// goroutine's context. The events still queued are lost, which it logs.
 func (d *asyncDispatcher) close() {
 	d.cancel()
 
@@ -270,6 +352,15 @@ func (d *asyncDispatcher) close() {
 
 	if err := service.WaitContext(ctx, d.drains.Running()); err != nil {
 		slog.Warn("lambda: async deliveries did not stop in time", "error", err)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for functionName, q := range d.queues {
+		if q.unsettled > 0 {
+			slog.Error("async invoke events lost at shutdown", "function", functionName, "events", q.unsettled)
+		}
 	}
 }
 
@@ -292,7 +383,9 @@ func (d *asyncDispatcher) drain(functionName string, q *asyncQueue) {
 		case <-q.removed:
 			return
 		case ev := <-q.events:
-			d.deliver(ctx, functionName, ev)
+			if !d.deliver(ctx, functionName, ev) {
+				d.settle(q, ev)
+			}
 		default:
 			if d.retire(functionName, q) {
 				return
@@ -335,9 +428,9 @@ const (
 
 // deliver hands the event to its deliverer, retrying failures until the event
 // is delivered, exhausts its function-error retries, expires, or its function
-// is deleted. A panic drops the event only, so that the ones queued behind it
-// are still delivered.
-func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *asyncEvent) {
+// is deleted. It reports whether it gave the event up because ctx ended. A panic
+// drops the event only, so that the ones queued behind it are still delivered.
+func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *asyncEvent) (abandoned bool) {
 	defer panics.Recover("lambda: async invoke panicked, event dropped", "function", functionName)
 
 	backoff := d.initialBackoff
@@ -346,19 +439,19 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 	for {
 		select {
 		case <-ev.dropped:
-			return
+			return false
 		default:
 		}
 
 		switch ev.deliverer.deliver(ctx, functionName, ev.payload) {
 		case asyncDelivered, asyncPermanentFailure:
-			return
+			return false
 		case asyncFunctionError:
 			if functionErrorRetries >= asyncMaxFunctionErrorRetries {
 				slog.Error("async invoke dropped after function error retries",
 					"function", functionName, "retries", functionErrorRetries)
 
-				return
+				return false
 			}
 
 			functionErrorRetries++
@@ -366,15 +459,15 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 			if time.Now().After(ev.deadline) {
 				slog.Error("async invoke dropped, event expired", "function", functionName)
 
-				return
+				return false
 			}
 		}
 
 		select {
 		case <-ctx.Done():
-			return
+			return true
 		case <-ev.dropped:
-			return
+			return false
 		case <-time.After(backoff):
 		}
 

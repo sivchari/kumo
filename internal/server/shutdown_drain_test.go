@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -24,6 +25,67 @@ func (s *drainingService) Drain(ctx context.Context) error {
 	s.drain(ctx)
 
 	return nil
+}
+
+// stagedService is a drainingService with a stage of its own.
+type stagedService struct {
+	drainingService
+	stage service.DrainStage
+}
+
+func (s *stagedService) DrainStage() service.DrainStage { return s.stage }
+
+// drainTimes is when a drain began and how long it was given.
+type drainTimes struct {
+	after, given time.Duration
+}
+
+// What an earlier stage still sends may not reach a service whose drain has
+// begun, and a stage that does not end may not use up the time of the next.
+func TestShutdown_DrainsInStages(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		stages := []service.DrainStage{service.DrainSenders, service.DrainRouters, service.DrainReceivers, service.DrainApart}
+		got := make([]drainTimes, len(stages))
+		registry := service.NewRegistry()
+
+		for i, stage := range stages {
+			registry.Register(&stagedService{
+				stage: stage,
+				drainingService: drainingService{
+					closingService: closingService{name: strconv.Itoa(i), close: func() {}},
+					drain: func(ctx context.Context) {
+						deadline, _ := ctx.Deadline()
+						got[i] = drainTimes{after: time.Since(start), given: time.Until(deadline)}
+
+						<-ctx.Done()
+					},
+				},
+			})
+		}
+
+		srv := &Server{
+			registry: registry,
+			logger:   slog.New(slog.DiscardHandler),
+			server:   &http.Server{ReadHeaderTimeout: time.Second},
+		}
+
+		if err := shutdown(t, srv); err != nil {
+			t.Fatalf("Shutdown() error = %v", err)
+		}
+
+		want := []drainTimes{
+			{after: 0, given: 2 * time.Second},
+			{after: 2 * time.Second, given: 1500 * time.Millisecond},
+			{after: 3500 * time.Millisecond, given: 1500 * time.Millisecond},
+			{after: 0, given: 5 * time.Second},
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("drains = %v, want %v", got, want)
+		}
+	})
 }
 
 // docker stop kills a container after ten seconds, so work that does not end may
@@ -47,15 +109,12 @@ func TestShutdown_BoundsTheDrain(t *testing.T) {
 			server:   &http.Server{ReadHeaderTimeout: time.Second},
 		}
 
-		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-		defer cancel()
-
-		if err := srv.Shutdown(ctx); err != nil {
+		if err := shutdown(t, srv); err != nil {
 			t.Fatalf("Shutdown() error = %v", err)
 		}
 
-		if closedAfter != 5*time.Second {
-			t.Errorf("closed after %s, want 5s", closedAfter)
+		if closedAfter != 2*time.Second {
+			t.Errorf("closed after %s, want 2s", closedAfter)
 		}
 	})
 }

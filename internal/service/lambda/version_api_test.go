@@ -535,6 +535,40 @@ func TestRuntimeNext_InvokedQualifier(t *testing.T) {
 	}
 }
 
+// The other services of kumo invoke through InvokeAsync, which takes a
+// qualifier in the name as Invoke does.
+func TestInvokeAsync_KeepsTheQualifier(t *testing.T) {
+	t.Parallel()
+
+	svc := newRuntimeTestService(t, testFunctionName, 900)
+
+	s, ok := svc.storage.(*MemoryStorage)
+	if !ok {
+		t.Fatalf("storage is %T", svc.storage)
+	}
+
+	publish(t, s)
+	createFirstVersionAlias(t, s, testAlias)
+
+	next := pollNext(t, svc, testFunctionName)
+
+	if err := svc.InvokeAsync(t.Context(), testFunctionName+":"+testAlias, []byte(`{}`)); err != nil {
+		t.Fatalf("InvokeAsync: %v", err)
+	}
+
+	select {
+	case rec := <-next:
+		want := ":function:" + testFunctionName + ":" + testAlias
+		if arn := rec.Header().Get("Lambda-Runtime-Invoked-Function-Arn"); !strings.HasSuffix(arn, want) {
+			t.Errorf("invoked ARN = %q, want suffix %q", arn, want)
+		}
+
+		svc.broker.respond(testFunctionName, rec.Header().Get("Lambda-Runtime-Aws-Request-Id"), []byte(`{}`), false)
+	case <-time.After(5 * time.Second):
+		t.Fatal("handler never received the invocation")
+	}
+}
+
 // createFirstVersionAlias creates an alias of version 1.
 func createFirstVersionAlias(t *testing.T, s *MemoryStorage, name string) {
 	t.Helper()

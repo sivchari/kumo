@@ -54,7 +54,7 @@ func EnvListenAddress() (string, int) {
 
 // BaseURL returns the URL under which kumo reaches its own listener, such as
 // "http://localhost:4566". Services use it for self-calls (Lambda invoke from
-// SNS or S3, queue URLs, and so on) and must call it at use time, not in
+// API Gateway, queue URLs, and so on) and must call it at use time, not in
 // init(): the flag-selected address is only known once the server starts.
 //
 // Before the server starts it falls back to KUMO_HOST / KUMO_PORT. A wildcard

@@ -20,7 +20,7 @@ func newObjectTaggingFixture(t *testing.T) (*MemoryStorage, *Service) {
 
 	ctx := context.Background()
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	if err := store.CreateBucket(ctx, testObjTagBucket); err != nil {
 		t.Fatalf("CreateBucket: %v", err)

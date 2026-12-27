@@ -73,7 +73,7 @@ func newLambdaNotificationTestService(t *testing.T, bucket string) (*MemoryStora
 	t.Helper()
 
 	store := NewMemoryStorage()
-	svc := New(store, "")
+	svc := New(store)
 
 	if err := store.CreateBucket(context.Background(), bucket); err != nil {
 		t.Fatalf("CreateBucket: %v", err)
