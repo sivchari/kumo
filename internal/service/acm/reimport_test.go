@@ -94,6 +94,25 @@ func TestImportCertificate_ReimportRefusesTags(t *testing.T) {
 	}
 }
 
+func TestImportCertificate_OverRequestedCertificate(t *testing.T) {
+	t.Parallel()
+
+	store := NewMemoryStorage()
+
+	requested, err := store.RequestCertificate(t.Context(), &RequestCertificateInput{DomainName: "requested.example.com"})
+	if err != nil {
+		t.Fatalf("RequestCertificate: %v", err)
+	}
+
+	_, err = store.ImportCertificate(t.Context(), importInput(requested.CertificateArn))
+	assertErrorCode(t, err, errInvalidParameter)
+
+	got := store.Certificates[requested.CertificateArn]
+	if got.Type != certificateTypeAmazonIssued || got.DomainName != requested.DomainName {
+		t.Errorf("certificate after a refused import = %s %s, want it unchanged", got.Type, got.DomainName)
+	}
+}
+
 func TestImportCertificate_UnknownARN(t *testing.T) {
 	t.Parallel()
 
