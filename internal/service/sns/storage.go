@@ -1141,8 +1141,9 @@ func (m *MemoryStorage) ListSubscriptions(_ context.Context, nextToken string) (
 
 // ListSubscriptionsByTopic returns subscriptions for a specific topic.
 func (m *MemoryStorage) ListSubscriptionsByTopic(_ context.Context, topicARN, nextToken string) ([]*Subscription, string, error) {
-	ofTopic := func(token string) bool { return strings.HasPrefix(token, topicARN+":") }
-	if err := checkNextToken(nextToken, ofTopic); err != nil {
+	// A subscription ARN repeats the name of its topic.
+	name, _ := snsResource(topicARN)
+	if err := checkNextToken(nextToken, underResource(name+":")); err != nil {
 		return nil, "", err
 	}
 

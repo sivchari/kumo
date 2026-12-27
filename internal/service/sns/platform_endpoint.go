@@ -339,10 +339,10 @@ func (m *MemoryStorage) ListEndpointsByPlatformApplication(_ context.Context, ap
 	}
 
 	// An endpoint ARN repeats the platform and name of its application.
-	prefix := strings.Replace(applicationARN, ":app/", ":endpoint/", 1) + "/"
-	ofApplication := func(token string) bool { return strings.HasPrefix(token, prefix) }
+	resource, _ := snsResource(applicationARN)
+	prefix := "endpoint/" + strings.TrimPrefix(resource, "app/") + "/"
 
-	if err := checkNextToken(nextToken, ofApplication); err != nil {
+	if err := checkNextToken(nextToken, underResource(prefix)); err != nil {
 		return nil, "", err
 	}
 
