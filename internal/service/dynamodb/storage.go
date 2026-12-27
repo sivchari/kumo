@@ -1661,7 +1661,9 @@ func addAttributeValue(existing *AttributeValue, exists bool, val *AttributeValu
 			return *val, nil
 		}
 
-		return AttributeValue{BS: append(existing.BS, val.BS...)}, nil
+		added := subtractBinarySet(val.BS, existing.BS)
+
+		return AttributeValue{BS: append(existing.BS, added...)}, nil
 
 	default:
 		return *val, nil
@@ -1712,6 +1714,19 @@ func subtractStringSet(existing, removals []string) []string {
 
 	for _, v := range existing {
 		if _, ok := remove[v]; !ok {
+			result = append(result, v)
+		}
+	}
+
+	return result
+}
+
+// subtractBinarySet returns the elements of existing that are not in removals.
+func subtractBinarySet(existing, removals [][]byte) [][]byte {
+	var result [][]byte
+
+	for _, v := range existing {
+		if !slices.ContainsFunc(removals, func(r []byte) bool { return bytes.Equal(r, v) }) {
 			result = append(result, v)
 		}
 	}
