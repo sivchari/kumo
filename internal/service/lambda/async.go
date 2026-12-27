@@ -49,6 +49,15 @@ type asyncEvent struct {
 	deliverer asyncDeliverer
 	payload   []byte
 	deadline  time.Time
+	// dropped is closed when the function is deleted; nil never is.
+	dropped <-chan struct{}
+}
+
+// asyncQueue holds the events of one function.
+type asyncQueue struct {
+	events chan *asyncEvent
+	// removed is closed when the function is deleted.
+	removed chan struct{}
 }
 
 // asyncDispatcher queues Event invocations per function and delivers them in
@@ -66,7 +75,7 @@ type asyncDispatcher struct {
 	maxEventAge    time.Duration
 
 	mu     sync.Mutex
-	queues map[string]chan *asyncEvent
+	queues map[string]*asyncQueue
 	gates  map[string]invokeGate
 }
 
@@ -77,7 +86,7 @@ func newAsyncDispatcher() *asyncDispatcher {
 		initialBackoff: asyncInitialBackoff,
 		maxBackoff:     asyncMaxBackoff,
 		maxEventAge:    asyncMaxEventAge,
-		queues:         make(map[string]chan *asyncEvent),
+		queues:         make(map[string]*asyncQueue),
 		gates:          make(map[string]invokeGate),
 	}
 }
@@ -146,19 +155,36 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 
 	q, ok := d.queues[functionName]
 	if !ok {
-		q = make(chan *asyncEvent, asyncQueueCapacity)
+		q = &asyncQueue{
+			events:  make(chan *asyncEvent, asyncQueueCapacity),
+			removed: make(chan struct{}),
+		}
 		d.queues[functionName] = q
 
 		d.wg.Go(func() {
 			d.drain(functionName, q)
 		})
 	}
+
+	ev.dropped = q.removed
 	d.mu.Unlock()
 
 	select {
-	case q <- ev:
+	case q.events <- ev:
 	default:
 		slog.Error("async invoke queue full, event dropped", "function", functionName)
+	}
+}
+
+// forget drops the events queued for a deleted function. An attempt that is
+// under way runs to its end but is not retried.
+func (d *asyncDispatcher) forget(functionName string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if q, ok := d.queues[functionName]; ok {
+		close(q.removed)
+		delete(d.queues, functionName)
 	}
 }
 
@@ -171,7 +197,7 @@ func (d *asyncDispatcher) close() {
 
 // drain delivers queued events one at a time. Head-of-line blocking is
 // deliberate: it preserves per-function delivery order.
-func (d *asyncDispatcher) drain(functionName string, q chan *asyncEvent) {
+func (d *asyncDispatcher) drain(functionName string, q *asyncQueue) {
 	// Lifecycle context for this goroutine's deliveries, canceled when the
 	// dispatcher closes so in-flight requests are aborted. Created here and
 	// passed down instead of being stored on the dispatcher.
@@ -190,7 +216,9 @@ func (d *asyncDispatcher) drain(functionName string, q chan *asyncEvent) {
 		select {
 		case <-d.done:
 			return
-		case ev := <-q:
+		case <-q.removed:
+			return
+		case ev := <-q.events:
 			d.deliver(ctx, functionName, ev)
 		}
 	}
@@ -211,8 +239,9 @@ const (
 )
 
 // deliver hands the event to its deliverer, retrying failures until the event
-// is delivered, exhausts its function-error retries, or expires. A panic drops
-// the event only, so that the ones queued behind it are still delivered.
+// is delivered, exhausts its function-error retries, expires, or its function
+// is deleted. A panic drops the event only, so that the ones queued behind it
+// are still delivered.
 func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *asyncEvent) {
 	defer panics.Recover("lambda: async invoke panicked, event dropped", "function", functionName)
 
@@ -220,6 +249,12 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 	functionErrorRetries := 0
 
 	for {
+		select {
+		case <-ev.dropped:
+			return
+		default:
+		}
+
 		switch ev.deliverer.deliver(ctx, functionName, ev.payload) {
 		case asyncDelivered, asyncPermanentFailure:
 			return
@@ -242,6 +277,8 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 
 		select {
 		case <-ctx.Done():
+			return
+		case <-ev.dropped:
 			return
 		case <-time.After(backoff):
 		}

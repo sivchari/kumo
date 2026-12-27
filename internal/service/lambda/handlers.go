@@ -145,24 +145,24 @@ func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.storage.DeleteFunction(r.Context(), functionName)
+	// FunctionName may be an ARN; what runs for the function is kept by name.
+	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
-		var lambdaErr *FunctionError
-		if errors.As(err, &lambdaErr) {
-			status := http.StatusBadRequest
-			if lambdaErr.Type == ErrResourceNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
-
-			return
-		}
-
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleGetFunctionError(w, err)
 
 		return
 	}
+
+	if err := s.storage.DeleteFunction(r.Context(), fn.FunctionName); err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	// The queued events go first, so that none of them starts another wait for
+	// a handler.
+	s.async.forget(fn.FunctionName)
+	s.broker.forget(fn.FunctionName)
 
 	w.WriteHeader(http.StatusNoContent)
 }
