@@ -118,7 +118,7 @@ func TestQueryDispatcher_SharedSigningName_SnapshotsOfDeletedCluster(t *testing.
 }
 
 // A call naming a DB cluster snapshot that several services have reaches none of
-// them, unless it says which service it means.
+// them, in whatever case it names it, unless it says which service it means.
 func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
 	t.Parallel()
 
@@ -127,9 +127,12 @@ func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
 	tests := []struct {
 		name    string
 		engines []string
+		ask     string
 	}{
-		{name: "all three", engines: []string{engineMySQL, engineNeptune, engineDocDB}},
-		{name: "neptune and docdb", engines: []string{engineNeptune, engineDocDB}},
+		{name: "all three", engines: []string{engineMySQL, engineNeptune, engineDocDB}, ask: id},
+		{name: "neptune and docdb", engines: []string{engineNeptune, engineDocDB}, ask: id},
+		{name: "rds and neptune in another case", engines: []string{engineMySQL, engineNeptune}, ask: "TWIN"},
+		{name: "neptune and docdb in another case", engines: []string{engineNeptune, engineDocDB}, ask: "Twin"},
 	}
 
 	for _, tt := range tests {
@@ -142,7 +145,7 @@ func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
 			}
 
 			for _, action := range []string{describeSnapshots, deleteSnapshot} {
-				reply := clusterCall(action, "", rdsapi.ParamClusterSnapshot, id).send(t, srv)
+				reply := clusterCall(action, "", rdsapi.ParamClusterSnapshot, tt.ask).send(t, srv)
 				if reply.code != "AmbiguousAction" || len(reply.snapshots) != 0 {
 					t.Errorf("%s: status %d code %q snapshots %v, want AmbiguousAction", action, reply.status, reply.code, reply.snapshots)
 				}
@@ -152,7 +155,7 @@ func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
 				t.Errorf("snapshots left = %v, want %d", reply.snapshots, len(tt.engines))
 			}
 
-			named := clusterCall(deleteSnapshot, "", rdsapi.ParamClusterSnapshot, id).as("api/neptune#1.0.0")
+			named := clusterCall(deleteSnapshot, "", rdsapi.ParamClusterSnapshot, tt.ask).as("api/neptune#1.0.0")
 			if reply := named.send(t, srv); reply.status != http.StatusOK {
 				t.Errorf("delete naming Neptune: status %d %s: %s", reply.status, reply.code, reply.message)
 			}

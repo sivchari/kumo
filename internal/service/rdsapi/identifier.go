@@ -1,6 +1,7 @@
 package rdsapi
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strings"
@@ -42,7 +43,41 @@ func checkIdentifier(param, id string, maxLength int) error {
 	return codedError(codeInvalidParameterValue, message)
 }
 
-// RenameHost returns host, a name starting with the identifier oldID, with
+// StoredIdentifier returns the key under which resources holds what the
+// identifier id names, or, if it holds nothing by that name, id as AWS would
+// store it.
+//
+// AWS matches the identifiers of DB instances, clusters and snapshots without
+// regard to case and stores them in lowercase. Data saved by earlier versions
+// keeps the case it was given, so an exact match wins over one that differs in
+// case only.
+func StoredIdentifier[V any](resources map[string]V, id string) string {
+	lower := strings.ToLower(id)
+
+	for _, key := range []string{id, lower} {
+		if _, ok := resources[key]; ok {
+			return key
+		}
+	}
+
+	var match string
+
+	for key := range resources {
+		if strings.EqualFold(key, id) && (match == "" || key < match) {
+			match = key
+		}
+	}
+
+	return cmp.Or(match, lower)
+}
+
+// MatchesIdentifier reports whether identifier passes the request parameter
+// want, which selects every identifier if it is empty.
+func MatchesIdentifier(want, identifier string) bool {
+	return want == "" || strings.EqualFold(want, identifier)
+}
+
+// RenameHost returns host,a name starting with the identifier oldID, with
 // newID in its place. A host naming something else, such as a local database
 // kumo was told to point at, is returned as it is.
 func RenameHost(host, oldID, newID string) string {

@@ -304,7 +304,7 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, s
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	identifier = storedIdentifier(m.Instances, identifier)
+	identifier = rdsapi.StoredIdentifier(m.Instances, identifier)
 
 	instance, exists := m.Instances[identifier]
 	if !exists {
@@ -348,7 +348,7 @@ func (m *MemoryStorage) DescribeDBInstances(_ context.Context, identifier string
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
-		identifier = storedIdentifier(m.Instances, identifier)
+		identifier = rdsapi.StoredIdentifier(m.Instances, identifier)
 
 		instance, exists := m.Instances[identifier]
 		if !exists {
@@ -374,7 +374,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	current := storedIdentifier(m.Instances, input.DBInstanceIdentifier)
+	current := rdsapi.StoredIdentifier(m.Instances, input.DBInstanceIdentifier)
 
 	instance, exists := m.Instances[current]
 	if !exists {
@@ -396,7 +396,7 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
-	id := cmp.Or(storedIdentifier(m.Instances, input.NewDBInstanceIdentifier), current)
+	id := cmp.Or(rdsapi.StoredIdentifier(m.Instances, input.NewDBInstanceIdentifier), current)
 	if _, taken := m.Instances[id]; taken && id != current {
 		return nil, &Error{
 			Code:    errDBInstanceAlreadyExists,
@@ -504,7 +504,7 @@ func (m *MemoryStorage) StartDBInstance(_ context.Context, identifier string) (*
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	identifier = storedIdentifier(m.Instances, identifier)
+	identifier = rdsapi.StoredIdentifier(m.Instances, identifier)
 
 	instance, exists := m.Instances[identifier]
 	if !exists {
@@ -533,7 +533,7 @@ func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*D
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	identifier = storedIdentifier(m.Instances, identifier)
+	identifier = rdsapi.StoredIdentifier(m.Instances, identifier)
 
 	instance, exists := m.Instances[identifier]
 	if !exists {
@@ -654,7 +654,7 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 	defer m.mu.RUnlock()
 
 	if identifier != "" {
-		identifier = storedIdentifier(m.Clusters, identifier)
+		identifier = rdsapi.StoredIdentifier(m.Clusters, identifier)
 
 		cluster, exists := m.Clusters[identifier]
 		if !exists {
@@ -677,7 +677,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	current := storedIdentifier(m.Clusters, input.DBClusterIdentifier)
+	current := rdsapi.StoredIdentifier(m.Clusters, input.DBClusterIdentifier)
 
 	cluster, exists := m.Clusters[current]
 	if !exists {
@@ -687,7 +687,7 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		}
 	}
 
-	id := cmp.Or(storedIdentifier(m.Clusters, input.NewDBClusterIdentifier), current)
+	id := cmp.Or(rdsapi.StoredIdentifier(m.Clusters, input.NewDBClusterIdentifier), current)
 	if _, taken := m.Clusters[id]; taken && id != current {
 		return nil, &Error{
 			Code:    errDBClusterAlreadyExists,
@@ -754,12 +754,12 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	id := storedIdentifier(m.Snapshots, input.DBSnapshotIdentifier)
+	id := rdsapi.StoredIdentifier(m.Snapshots, input.DBSnapshotIdentifier)
 	if _, exists := m.Snapshots[id]; exists {
 		return nil, snapshotAlreadyExistsError(id)
 	}
 
-	instance, exists := m.Instances[storedIdentifier(m.Instances, input.DBInstanceIdentifier)]
+	instance, exists := m.Instances[rdsapi.StoredIdentifier(m.Instances, input.DBInstanceIdentifier)]
 	if !exists {
 		return nil, &Error{
 			Code:    errDBInstanceNotFound,
@@ -787,7 +787,7 @@ func (m *MemoryStorage) DeleteDBSnapshot(_ context.Context, identifier string) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	identifier = storedIdentifier(m.Snapshots, identifier)
+	identifier = rdsapi.StoredIdentifier(m.Snapshots, identifier)
 
 	snapshot, exists := m.Snapshots[identifier]
 	if !exists {
