@@ -1501,7 +1501,7 @@ func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewa
 	}
 
 	natgw := &NatGateway{
-		NatGatewayID: "nat-" + generateID(),
+		NatGatewayID: natGatewayIDPrefix + generateID(),
 		SubnetID:     req.SubnetID,
 		VpcID:        subnet.VpcID,
 		State:        stateAvailable,
@@ -1881,12 +1881,12 @@ var resourceTypePrefixes = map[string]string{
 	"subnet-": "subnet",
 	"igw-":    "internet-gateway",
 	"rtb-":    "route-table",
-	"nat-":    resourceTypeNatGateway,
 	"i-":      "instance",
 	"sg-":     "security-group",
 	"sgr-":    resourceTypeSecurityGroupRule,
 	"key-":    resourceTypeKeyPair,
 
+	natGatewayIDPrefix:       resourceTypeNatGateway,
 	allocationIDPrefix:       "elastic-ip",
 	networkInterfaceIDPrefix: "network-interface",
 	volumeIDPrefix:           "volume",
