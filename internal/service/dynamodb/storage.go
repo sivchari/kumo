@@ -708,19 +708,19 @@ func (m *MemoryStorage) UpdateItem(_ context.Context, tableName string, key Item
 	keyStr := m.serializeKey(td.Table, key)
 	item, itemExists := td.Items[keyStr]
 
-	var condItem Item
-	if itemExists {
-		condItem = item
-	}
-
-	if err := checkWriteCondition(condItem, cond); err != nil {
-		return m.conditionCheckFailedItem(condItem, cond, err), err
+	// A missing item is nil here, which is what the condition sees.
+	if err := checkWriteCondition(item, cond); err != nil {
+		return m.conditionCheckFailedItem(item, cond, err), err
 	}
 
 	var oldItem Item
-	if itemExists {
+
+	switch {
+	case itemExists:
 		oldItem = m.copyItem(item)
-	} else {
+	case cond.KeepMissing:
+		return Item{}, nil
+	default:
 		item = m.copyItem(key)
 	}
 

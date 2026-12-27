@@ -15,6 +15,9 @@ type ConditionInput struct {
 	// ReturnValuesOnConditionCheckFailure is the write request's option of the
 	// same name; ALL_OLD returns the existing item when the condition fails.
 	ReturnValuesOnConditionCheckFailure string
+	// KeepMissing leaves a missing item missing: an update of AttributeUpdates
+	// that can store no attribute creates none.
+	KeepMissing bool
 }
 
 // evaluateCondition evaluates a condition expression against an item.
