@@ -62,9 +62,11 @@ type TargetGroup struct {
 	UnhealthyThresholdCount    int
 	Matcher                    string
 	TargetType                 string // instance | ip | lambda | alb
-	LoadBalancerArns           []string
-	Attributes                 map[string]string
-	Tags                       map[string]string
+	// LoadBalancerArns is filled in when the target group is read, from the
+	// listeners and rules that forward to it.
+	LoadBalancerArns []string
+	Attributes       map[string]string
+	Tags             map[string]string
 }
 
 // Listener represents an ELB listener.

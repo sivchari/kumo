@@ -34,6 +34,7 @@ const (
 	errListenerNotFound     = "ListenerNotFound"
 	errRuleNotFound         = "RuleNotFound"
 	errTooManyTags          = "TooManyTags"
+	errResourceInUse        = "ResourceInUse"
 )
 
 // Stringly-typed boolean attribute values, as ELBv2's attribute maps
@@ -363,10 +364,6 @@ func (m *MemoryStorage) DeleteLoadBalancer(_ context.Context, loadBalancerArn st
 		}
 	}
 
-	for _, tg := range m.TargetGroups {
-		tg.LoadBalancerArns = slices.DeleteFunc(tg.LoadBalancerArns, func(arn string) bool { return arn == loadBalancerArn })
-	}
-
 	delete(m.LoadBalancers, loadBalancerArn)
 
 	m.saveLocked()
@@ -573,6 +570,13 @@ func (m *MemoryStorage) DeleteTargetGroup(_ context.Context, targetGroupArn stri
 		}
 	}
 
+	if _, used := m.loadBalancersByTargetGroupLocked()[targetGroupArn]; used {
+		return &Error{
+			Code:    errResourceInUse,
+			Message: fmt.Sprintf("Target group '%s' is currently in use by a listener or a rule", targetGroupArn),
+		}
+	}
+
 	delete(m.TargetGroups, targetGroupArn)
 	delete(m.Targets, targetGroupArn)
 
@@ -581,16 +585,73 @@ func (m *MemoryStorage) DeleteTargetGroup(_ context.Context, targetGroupArn stri
 	return nil
 }
 
+// loadBalancersByTargetGroupLocked returns, for each target group that a
+// default action or a rule forwards to, the load balancers of those listeners.
+// The caller must hold the lock.
+func (m *MemoryStorage) loadBalancersByTargetGroupLocked() map[string][]string {
+	users := make(map[string][]string)
+
+	for _, listener := range m.Listeners {
+		for _, arn := range listener.targetGroupArns() {
+			users[arn] = append(users[arn], listener.LoadBalancerArn)
+		}
+	}
+
+	for arn, loadBalancers := range users {
+		slices.Sort(loadBalancers)
+		users[arn] = slices.Compact(loadBalancers)
+	}
+
+	return users
+}
+
+// targetGroupArns returns the target groups that the default actions and the
+// rules of the listener forward to, weighted ones included.
+func (l *Listener) targetGroupArns() []string {
+	actions := slices.Clone(l.DefaultActions)
+	for i := range l.Rules {
+		actions = append(actions, l.Rules[i].Actions...)
+	}
+
+	var arns []string
+
+	for _, action := range actions {
+		if action.TargetGroupArn != "" {
+			arns = append(arns, action.TargetGroupArn)
+		}
+
+		if action.ForwardConfig == nil {
+			continue
+		}
+
+		for _, tuple := range action.ForwardConfig.TargetGroups {
+			arns = append(arns, tuple.TargetGroupArn)
+		}
+	}
+
+	return arns
+}
+
+// describedTargetGroup returns a copy of tg that names the load balancers
+// using it, out of users.
+func describedTargetGroup(tg *TargetGroup, users map[string][]string) *TargetGroup {
+	out := tg.clone()
+	out.LoadBalancerArns = append([]string{}, users[tg.TargetGroupArn]...)
+
+	return out
+}
+
 // DescribeTargetGroups describes target groups.
 func (m *MemoryStorage) DescribeTargetGroups(_ context.Context, arns, names []string, lbArn string) ([]*TargetGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	result := make([]*TargetGroup, 0)
+	users := m.loadBalancersByTargetGroupLocked()
 
 	if len(arns) == 0 && len(names) == 0 && lbArn == "" {
 		for _, tg := range m.TargetGroups {
-			result = append(result, tg.clone())
+			result = append(result, describedTargetGroup(tg, users))
 		}
 
 		return result, nil
@@ -608,19 +669,19 @@ func (m *MemoryStorage) DescribeTargetGroups(_ context.Context, arns, names []st
 
 	for _, tg := range m.TargetGroups {
 		if len(arns) > 0 && arnSet[tg.TargetGroupArn] {
-			result = append(result, tg.clone())
+			result = append(result, describedTargetGroup(tg, users))
 
 			continue
 		}
 
 		if len(names) > 0 && nameSet[tg.TargetGroupName] {
-			result = append(result, tg.clone())
+			result = append(result, describedTargetGroup(tg, users))
 
 			continue
 		}
 
-		if lbArn != "" && slices.Contains(tg.LoadBalancerArns, lbArn) {
-			result = append(result, tg.clone())
+		if lbArn != "" && slices.Contains(users[tg.TargetGroupArn], lbArn) {
+			result = append(result, describedTargetGroup(tg, users))
 		}
 	}
 
@@ -725,17 +786,6 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 	}
 
 	m.Listeners[arn] = listener
-
-	// Update target group's load balancer ARNs.
-	for _, action := range req.DefaultActions {
-		if action.TargetGroupArn != "" {
-			if tg, exists := m.TargetGroups[action.TargetGroupArn]; exists {
-				if !slices.Contains(tg.LoadBalancerArns, req.LoadBalancerArn) {
-					tg.LoadBalancerArns = append(tg.LoadBalancerArns, req.LoadBalancerArn)
-				}
-			}
-		}
-	}
 
 	m.saveLocked()
 
