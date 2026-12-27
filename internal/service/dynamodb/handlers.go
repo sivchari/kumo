@@ -321,10 +321,6 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cond := newConditionInput(
-		req.ConditionExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues,
-		req.ReturnValuesOnConditionCheckFailure)
-
 	result, err := s.storage.UpdateItem(
 		r.Context(),
 		req.TableName,
@@ -333,7 +329,7 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		req.ExpressionAttributeNames,
 		req.ExpressionAttributeValues,
 		req.ReturnValues,
-		cond,
+		updateConditionInput(&req),
 	)
 	if err != nil {
 		var tErr *TableError
@@ -667,6 +663,16 @@ func newConditionInput(
 		ExprValues:                          values,
 		ReturnValuesOnConditionCheckFailure: returnValues,
 	}
+}
+
+// updateConditionInput returns the condition and write options of req.
+func updateConditionInput(req *UpdateItemRequest) ConditionInput {
+	cond := newConditionInput(
+		req.ConditionExpression, req.ExpressionAttributeNames, req.ExpressionAttributeValues,
+		req.ReturnValuesOnConditionCheckFailure)
+	cond.KeepMissing = storesNothing(req.AttributeUpdates)
+
+	return cond
 }
 
 // parseProjectionOrWriteError parses a ProjectionExpression, writing the

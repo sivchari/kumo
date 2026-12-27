@@ -392,6 +392,21 @@ func isEmptyList(av *AttributeValue) bool {
 	return av.L != nil && len(av.L) == 0
 }
 
+// storesNothing reports whether updates are given and none of them can store an
+// attribute: each is a DELETE, or an ADD of an empty list.
+func storesNothing(updates map[string]AttributeValueUpdate) bool {
+	for name := range updates {
+		update := updates[name]
+		action := strings.ToUpper(update.Action)
+
+		if action != updateActionDel && (action != updateActionAdd || !isEmptyList(&update.Value)) {
+			return false
+		}
+	}
+
+	return len(updates) > 0
+}
+
 // convertAttributeUpdates converts legacy AttributeUpdates to UpdateExpression.
 // DELETE with a value takes its elements out of a set; without one it removes
 // the attribute.
