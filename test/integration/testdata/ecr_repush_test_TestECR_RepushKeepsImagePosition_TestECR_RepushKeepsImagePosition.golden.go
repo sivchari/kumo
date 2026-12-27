@@ -1,12 +1,14 @@
 {
   "all": [
     "v2",
-    "stable"
+    "stable",
+    "v1"
   ],
   "firstPage": [
     "v2"
   ],
   "restPage": [
-    "stable"
+    "stable",
+    "v1"
   ]
 }

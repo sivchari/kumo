@@ -23,11 +23,15 @@ const defaultRegion = "us-east-1"
 const (
 	errRepositoryNotFound      = "RepositoryNotFoundException"
 	errRepositoryAlreadyExists = "RepositoryAlreadyExistsException"
-	errImageNotFound           = "ImageNotFoundException"
+	errImageAlreadyExists      = "ImageAlreadyExistsException"
+	errImageTagAlreadyExists   = "ImageTagAlreadyExistsException"
 	errInvalidParameter        = "InvalidParameterException"
 
 	msgRepositoryNotExist = "Repository does not exist"
 )
+
+// The imageTagMutability that keeps a tag on the image it was first put on.
+const tagImmutable = "IMMUTABLE"
 
 // Storage defines the ECR storage interface.
 type Storage interface {
@@ -135,9 +139,15 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	for _, repository := range s.Repositories {
-		if repository != nil && repository.Images == nil {
+		if repository == nil {
+			continue
+		}
+
+		if repository.Images == nil {
 			repository.Images = make(map[string]*Image)
 		}
+
+		repository.adoptSingleTags()
 	}
 
 	return nil
@@ -273,35 +283,36 @@ func (s *MemoryStorage) ListImages(_ context.Context, repositoryName string, max
 		maxResults = 100
 	}
 
-	images := make([]*Image, 0, len(rd.Images))
+	entries := make([]imageEntry, 0, len(rd.Images))
+
 	for _, img := range rd.Images {
-		images = append(images, img)
+		for _, id := range img.identifiers() {
+			entries = append(entries, imageEntry{image: img, id: id})
+		}
 	}
 
-	slices.SortFunc(images, compareImages)
+	slices.SortFunc(entries, compareEntries)
 
 	var imageIDs []*ImageIdentifier
 
 	var newNextToken string
 
-	for i := imagesStartIndex(images, nextToken); i < len(images); i++ {
+	for i := imagesStartIndex(entries, nextToken); i < len(entries); i++ {
 		if int32(len(imageIDs)) >= maxResults { //nolint:gosec // slice length bounded by maxResults parameter
-			newNextToken = imagesToken(images[i-1])
+			newNextToken = imagesToken(entries[i-1])
 
 			break
 		}
 
-		img := images[i]
-		imageIDs = append(imageIDs, &ImageIdentifier{
-			ImageDigest: img.ImageDigest,
-			ImageTag:    img.ImageID.ImageTag,
-		})
+		imageIDs = append(imageIDs, &entries[i].id)
 	}
 
 	return imageIDs, newNextToken, nil
 }
 
-// PutImage puts an image into a repository.
+// PutImage stores a manifest under its digest and points imageTag at it,
+// taking the tag from the image that had it. It refuses a push that changes
+// nothing, and moving a tag in a repository with immutable tags.
 func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifest, imageTag string) (*Image, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -312,30 +323,51 @@ func (s *MemoryStorage) PutImage(_ context.Context, repositoryName, imageManifes
 	}
 
 	digest := calculateDigest(imageManifest)
+	img := rd.Images[digest]
 
-	img := &Image{
-		RegistryID:     s.accountID,
-		RepositoryName: repositoryName,
-		ImageManifest:  imageManifest,
-		ImageDigest:    digest,
-		ImageID: &ImageIdentifier{
-			ImageDigest: digest,
-			ImageTag:    imageTag,
-		},
-		PushedAt: time.Now(),
+	var tagged *Image
+	if imageTag != "" {
+		tagged = rd.imageByTag(imageTag)
 	}
 
-	// ListImages orders by PushedAt, so a new date would move an image that a
-	// reader has yet to reach into a page it has already read.
-	if existing, ok := rd.Images[digest]; ok {
-		img.PushedAt = existing.PushedAt
+	switch {
+	case img != nil && (imageTag == "" || tagged == img):
+		return nil, &ServiceError{
+			Code:    errImageAlreadyExists,
+			Message: fmt.Sprintf("Image with digest '%s' and tag '%s' already exists in the repository", digest, imageTag),
+		}
+	case tagged != nil && rd.Repository.ImageTagMutability == tagImmutable:
+		return nil, &ServiceError{
+			Code:    errImageTagAlreadyExists,
+			Message: fmt.Sprintf("The image tag '%s' already exists and cannot be overwritten because the tag is immutable", imageTag),
+		}
 	}
 
-	rd.Images[digest] = img
+	// An image keeps the PushedAt of its first push: ListImages orders by it, so
+	// a new date would move an image that a reader has yet to reach into a page
+	// it has already read.
+	if img == nil {
+		img = &Image{
+			RegistryID:     s.accountID,
+			RepositoryName: repositoryName,
+			ImageManifest:  imageManifest,
+			ImageDigest:    digest,
+			PushedAt:       time.Now(),
+		}
+		rd.Images[digest] = img
+	}
+
+	if tagged != nil {
+		tagged.removeTag(imageTag)
+	}
+
+	if imageTag != "" {
+		img.addTag(imageTag)
+	}
 
 	s.saveLocked()
 
-	return img, nil
+	return img.addressedBy(imageTag), nil
 }
 
 // BatchGetImage gets multiple images.
@@ -353,31 +385,21 @@ func (s *MemoryStorage) BatchGetImage(_ context.Context, repositoryName string, 
 	var failures []ImageFailure
 
 	for _, id := range imageIDs {
-		found := false
+		img, failure := rd.lookupImage(id)
+		if failure != nil {
+			failures = append(failures, *failure)
 
-		for _, img := range rd.Images {
-			if (id.ImageDigest != "" && img.ImageDigest == id.ImageDigest) ||
-				(id.ImageTag != "" && img.ImageID.ImageTag == id.ImageTag) {
-				images = append(images, img)
-				found = true
-
-				break
-			}
+			continue
 		}
 
-		if !found {
-			failures = append(failures, ImageFailure{
-				ImageID:       &id,
-				FailureCode:   "ImageNotFound",
-				FailureReason: "Image not found",
-			})
-		}
+		images = append(images, img.addressedBy(id.ImageTag))
 	}
 
 	return images, failures, nil
 }
 
-// BatchDeleteImage deletes multiple images.
+// BatchDeleteImage deletes images and tags. A tag alone removes the tag, and
+// the image with its last one; a digest removes the image with all its tags.
 func (s *MemoryStorage) BatchDeleteImage(_ context.Context, repositoryName string, imageIDs []ImageIdentifier) ([]ImageIdentifier, []ImageFailure, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -392,30 +414,28 @@ func (s *MemoryStorage) BatchDeleteImage(_ context.Context, repositoryName strin
 	var failures []ImageFailure
 
 	for _, id := range imageIDs {
-		found := false
+		img, failure := rd.lookupImage(id)
+		if failure != nil {
+			failures = append(failures, *failure)
 
-		for digest, img := range rd.Images {
-			if (id.ImageDigest != "" && img.ImageDigest == id.ImageDigest) ||
-				(id.ImageTag != "" && img.ImageID.ImageTag == id.ImageTag) {
-				delete(rd.Images, digest)
-
-				deleted = append(deleted, ImageIdentifier{
-					ImageDigest: img.ImageDigest,
-					ImageTag:    img.ImageID.ImageTag,
-				})
-				found = true
-
-				break
-			}
+			continue
 		}
 
-		if !found {
-			failures = append(failures, ImageFailure{
-				ImageID:       &id,
-				FailureCode:   "ImageNotFound",
-				FailureReason: "Image not found",
-			})
+		if id.ImageDigest != "" {
+			delete(rd.Images, img.ImageDigest)
+
+			deleted = append(deleted, img.identifiers()...)
+
+			continue
 		}
+
+		img.removeTag(id.ImageTag)
+
+		if len(img.Tags) == 0 {
+			delete(rd.Images, img.ImageDigest)
+		}
+
+		deleted = append(deleted, ImageIdentifier{ImageDigest: img.ImageDigest, ImageTag: id.ImageTag})
 	}
 
 	s.saveLocked()

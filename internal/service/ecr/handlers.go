@@ -403,25 +403,12 @@ func writeError(w http.ResponseWriter, code, message string, status int) {
 func handleError(w http.ResponseWriter, err error) {
 	var svcErr *ServiceError
 	if errors.As(err, &svcErr) {
-		status := getErrorStatus(svcErr.Code)
-		writeError(w, svcErr.Code, svcErr.Message, status)
+		// The API reference gives 400 for every client error, including
+		// missing and existing resources.
+		writeError(w, svcErr.Code, svcErr.Message, http.StatusBadRequest)
 
 		return
 	}
 
 	writeError(w, "InternalServiceError", err.Error(), http.StatusInternalServerError)
-}
-
-// getErrorStatus returns the HTTP status code for a given error code.
-func getErrorStatus(code string) int {
-	switch code {
-	case errRepositoryNotFound, errImageNotFound:
-		return http.StatusNotFound
-	case errRepositoryAlreadyExists:
-		return http.StatusConflict
-	case errInvalidParameter:
-		return http.StatusBadRequest
-	default:
-		return http.StatusBadRequest
-	}
 }
