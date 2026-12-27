@@ -184,6 +184,13 @@ type ListCertificatesInput struct {
 	NextToken           string   `json:"NextToken,omitempty"`
 	SortBy              string   `json:"SortBy,omitempty"`
 	SortOrder           string   `json:"SortOrder,omitempty"`
+	Includes            *Filters `json:"Includes,omitempty"`
+}
+
+// Filters narrows the certificates ListCertificates returns. kumo applies only
+// the key types of its members.
+type Filters struct {
+	KeyTypes []string `json:"keyTypes,omitempty"`
 }
 
 // ListCertificatesOutput is the response for ListCertificates.

@@ -17,12 +17,6 @@ const (
 	errInvalidArgs = "InvalidArgsException"
 )
 
-// certificateKey orders the certificates, the newest first. It stays the same
-// for as long as the certificate exists, since a re-import keeps CreatedAt.
-func certificateKey(cert *Certificate) string {
-	return fmt.Sprintf("%020d/%s", ^uint64(cert.CreatedAt.UnixNano()), cert.CertificateArn)
-}
-
 // pageSize returns the page size a request names, or zero when it names none.
 func pageSize(maxItems *int32) (int32, error) {
 	if maxItems == nil {
@@ -36,25 +30,18 @@ func pageSize(maxItems *int32) (int32, error) {
 	return *maxItems, nil
 }
 
-// tokenPrefix starts the tokens of the list that the statuses filter, whatever
-// order they are named in.
-func tokenPrefix(statuses []string) string {
-	return "certificates " + strings.Join(slices.Compact(slices.Sorted(slices.Values(statuses))), ",") + "\n"
-}
-
 // certificatePage returns up to size of the certificates from where the token
 // points, and the token of the following page, which is empty on the last one.
-// byKey holds the certificates in one of the statuses.
+// byKey holds the certificates of the list whose tokens start with prefix.
 //
-// A token names the statuses and the certificate the page starts at, so it
-// still works once that certificate is deleted, and not with another filter.
-func certificatePage(byKey map[string]*Certificate, statuses []string, size int32, token string) ([]*Certificate, string, error) {
+// A token names the list and the certificate the page starts at, so it still
+// works once that certificate is deleted, and not with another filter or order.
+func certificatePage(byKey map[string]*Certificate, prefix string, size int32, token string) ([]*Certificate, string, error) {
 	if size <= 0 {
 		size = defaultMaxItems
 	}
 
 	keys := slices.Sorted(maps.Keys(byKey))
-	prefix := tokenPrefix(statuses)
 	start := 0
 
 	if token != "" {

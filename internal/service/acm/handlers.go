@@ -143,7 +143,14 @@ func (s *Service) ListCertificates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	certs, nextToken, err := s.storage.ListCertificates(r.Context(), req.CertificateStatuses, maxItems, req.NextToken)
+	opts, err := listOptions(&req)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
+	certs, nextToken, err := s.storage.ListCertificates(r.Context(), req.CertificateStatuses, maxItems, req.NextToken, opts...)
 	if err != nil {
 		handleStorageError(w, err)
 
@@ -151,44 +158,46 @@ func (s *Service) ListCertificates(w http.ResponseWriter, r *http.Request) {
 	}
 
 	summaries := make([]CertificateSummary, 0, len(certs))
-
 	for _, cert := range certs {
-		keyUsages := make([]string, 0, len(cert.KeyUsages))
-		for _, ku := range cert.KeyUsages {
-			keyUsages = append(keyUsages, ku.Name)
-		}
-
-		extendedKeyUsages := make([]string, 0, len(cert.ExtendedKeyUsages))
-		for _, eku := range cert.ExtendedKeyUsages {
-			extendedKeyUsages = append(extendedKeyUsages, eku.Name)
-		}
-
-		summary := CertificateSummary{
-			CertificateArn:          cert.CertificateArn,
-			DomainName:              cert.DomainName,
-			SubjectAlternativeNames: cert.SubjectAlternativeNames,
-			Status:                  cert.Status,
-			Type:                    cert.Type,
-			KeyAlgorithm:            cert.KeyAlgorithm,
-			CreatedAt:               ToAWSTimestamp(cert.CreatedAt).Ptr(),
-			IssuedAt:                ToAWSTimestampPtr(cert.IssuedAt),
-			ImportedAt:              ToAWSTimestampPtr(cert.ImportedAt),
-			NotBefore:               ToAWSTimestampPtr(cert.NotBefore),
-			NotAfter:                ToAWSTimestampPtr(cert.NotAfter),
-			RenewalEligibility:      cert.RenewalEligibility,
-			Exported:                cert.Type == certificateTypeImported,
-			InUse:                   len(cert.InUseBy) > 0,
-			KeyUsages:               keyUsages,
-			ExtendedKeyUsages:       extendedKeyUsages,
-		}
-
-		summaries = append(summaries, summary)
+		summaries = append(summaries, certificateSummary(cert))
 	}
 
 	writeJSONResponse(w, ListCertificatesOutput{
 		CertificateSummaryList: summaries,
 		NextToken:              nextToken,
 	})
+}
+
+// certificateSummary returns what ListCertificates reports of the certificate.
+func certificateSummary(cert *Certificate) CertificateSummary {
+	keyUsages := make([]string, 0, len(cert.KeyUsages))
+	for _, ku := range cert.KeyUsages {
+		keyUsages = append(keyUsages, ku.Name)
+	}
+
+	extendedKeyUsages := make([]string, 0, len(cert.ExtendedKeyUsages))
+	for _, eku := range cert.ExtendedKeyUsages {
+		extendedKeyUsages = append(extendedKeyUsages, eku.Name)
+	}
+
+	return CertificateSummary{
+		CertificateArn:          cert.CertificateArn,
+		DomainName:              cert.DomainName,
+		SubjectAlternativeNames: cert.SubjectAlternativeNames,
+		Status:                  cert.Status,
+		Type:                    cert.Type,
+		KeyAlgorithm:            cert.KeyAlgorithm,
+		CreatedAt:               ToAWSTimestamp(cert.CreatedAt).Ptr(),
+		IssuedAt:                ToAWSTimestampPtr(cert.IssuedAt),
+		ImportedAt:              ToAWSTimestampPtr(cert.ImportedAt),
+		NotBefore:               ToAWSTimestampPtr(cert.NotBefore),
+		NotAfter:                ToAWSTimestampPtr(cert.NotAfter),
+		RenewalEligibility:      cert.RenewalEligibility,
+		Exported:                cert.Type == certificateTypeImported,
+		InUse:                   len(cert.InUseBy) > 0,
+		KeyUsages:               keyUsages,
+		ExtendedKeyUsages:       extendedKeyUsages,
+	}
 }
 
 // DeleteCertificate handles the DeleteCertificate operation.

@@ -81,7 +81,7 @@ const renewalIneligible = "INELIGIBLE"
 type Storage interface {
 	RequestCertificate(ctx context.Context, req *RequestCertificateInput) (*Certificate, error)
 	DescribeCertificate(ctx context.Context, arn string) (*Certificate, error)
-	ListCertificates(ctx context.Context, statuses []string, maxItems int32, nextToken string) ([]*Certificate, string, error)
+	ListCertificates(ctx context.Context, statuses []string, maxItems int32, nextToken string, opts ...ListOption) ([]*Certificate, string, error)
 	DeleteCertificate(ctx context.Context, arn string) error
 	GetCertificate(ctx context.Context, arn string) (*Certificate, error)
 	ImportCertificate(ctx context.Context, req *ImportCertificateInput) (*Certificate, error)
@@ -445,11 +445,13 @@ func (s *MemoryStorage) DescribeCertificate(_ context.Context, arn string) (*Cer
 }
 
 // ListCertificates returns a page of the certificates in one of the statuses,
-// or of all of them when none is named, the newest first.
-func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, maxItems int32, nextToken string) ([]*Certificate, string, error) {
+// or in any when none is named, newest first and of the default key types
+// unless opts say otherwise.
+func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, maxItems int32, nextToken string, opts ...ListOption) ([]*Certificate, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	query := newListQuery(opts)
 	certs := make(map[string]*Certificate, len(s.Certificates))
 	saved := false
 
@@ -465,14 +467,14 @@ func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, m
 			saved = true
 		}
 
-		if len(statuses) > 0 && !slices.Contains(statuses, cert.Status) {
+		if !query.matches(cert) || len(statuses) > 0 && !slices.Contains(statuses, cert.Status) {
 			continue
 		}
 
-		certs[certificateKey(cert)] = cert.clone()
+		certs[query.certificateKey(cert)] = cert.clone()
 	}
 
-	return certificatePage(certs, statuses, maxItems, nextToken)
+	return certificatePage(certs, query.tokenPrefix(statuses), maxItems, nextToken)
 }
 
 // DeleteCertificate deletes a certificate.
