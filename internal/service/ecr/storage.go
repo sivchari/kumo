@@ -22,6 +22,7 @@ const defaultRegion = "us-east-1"
 const (
 	errRepositoryNotFound      = "RepositoryNotFoundException"
 	errRepositoryAlreadyExists = "RepositoryAlreadyExistsException"
+	errRepositoryNotEmpty      = "RepositoryNotEmptyException"
 	errImageAlreadyExists      = "ImageAlreadyExistsException"
 	errImageTagAlreadyExists   = "ImageTagAlreadyExistsException"
 	errInvalidParameter        = "InvalidParameterException"
@@ -221,7 +222,7 @@ func (s *MemoryStorage) DeleteRepository(_ context.Context, repositoryName strin
 	}
 
 	if !force && len(rd.Images) > 0 {
-		return nil, &ServiceError{Code: errInvalidParameter, Message: "Repository contains images"}
+		return nil, &ServiceError{Code: errRepositoryNotEmpty, Message: "Repository contains images"}
 	}
 
 	delete(s.Repositories, repositoryName)
