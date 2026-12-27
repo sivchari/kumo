@@ -73,6 +73,8 @@ func (s *Service) CreateDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.DatabaseInput.Tags = req.Tags
+
 	if err := s.storage.CreateDatabase(r.Context(), req.CatalogID, req.DatabaseInput); err != nil {
 		handleStorageError(w, err)
 
@@ -286,7 +288,7 @@ func (s *Service) GetTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tables, nextToken, err := s.storage.GetTables(r.Context(), req.CatalogID, req.DatabaseName, size, req.NextToken)
+	tables, nextToken, err := s.storage.GetTables(r.Context(), req.CatalogID, req.DatabaseName, size, req.NextToken, WithExpression(req.Expression))
 	if err != nil {
 		handleStorageError(w, err)
 

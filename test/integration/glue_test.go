@@ -20,6 +20,16 @@ func newGlueClient(t *testing.T) *glue.Client {
 	})
 }
 
+// deleteGlueDatabaseAtEnd deletes the database, with its tables, when the test
+// ends. The context of the test is over by then.
+func deleteGlueDatabaseAtEnd(t *testing.T, client *glue.Client, name string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDatabase(context.Background(), &glue.DeleteDatabaseInput{Name: aws.String(name)})
+	})
+}
+
 func TestGlue_CreateAndGetDatabase(t *testing.T) {
 	client := newGlueClient(t)
 	ctx := t.Context()
@@ -36,6 +46,8 @@ func TestGlue_CreateAndGetDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	deleteGlueDatabaseAtEnd(t, client, dbName)
 
 	// Get database.
 	getOutput, err := client.GetDatabase(ctx, &glue.GetDatabaseInput{
@@ -143,6 +155,8 @@ func TestGlue_CreateAndGetTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	deleteGlueDatabaseAtEnd(t, client, dbName)
+
 	// Create table.
 	_, err = client.CreateTable(ctx, &glue.CreateTableInput{
 		DatabaseName: aws.String(dbName),
@@ -200,6 +214,8 @@ func TestGlue_GetTables(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	deleteGlueDatabaseAtEnd(t, client, dbName)
+
 	// Create table.
 	_, err = client.CreateTable(ctx, &glue.CreateTableInput{
 		DatabaseName: aws.String(dbName),
@@ -252,6 +268,8 @@ func TestGlue_DeleteTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	deleteGlueDatabaseAtEnd(t, client, dbName)
 
 	// Create table.
 	_, err = client.CreateTable(ctx, &glue.CreateTableInput{
@@ -339,6 +357,10 @@ func TestGlue_StartJobRun(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Cleanup(func() {
+		_, _ = client.DeleteJob(context.Background(), &glue.DeleteJobInput{JobName: aws.String(jobName)})
+	})
+
 	// Start job run.
 	runOutput, err := client.StartJobRun(ctx, &glue.StartJobRunInput{
 		JobName: aws.String(jobName),
@@ -370,11 +392,7 @@ func TestGlue_TagOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteDatabase(ctx, &glue.DeleteDatabaseInput{
-			Name: aws.String(dbName),
-		})
-	})
+	deleteGlueDatabaseAtEnd(t, client, dbName)
 
 	resourceArn := "arn:aws:glue:us-east-1:000000000000:database/" + dbName
 
@@ -419,15 +437,30 @@ func TestGlue_TagOperations(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_untag", getOutput2)
 
-	// GetTags — verify empty resource returns empty tags.
+	// GetTags — a resource without tags has an empty map.
+	untagged := "tag_test_untagged_database"
+
+	if _, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
+		DatabaseInput: &types.DatabaseInput{Name: aws.String(untagged)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deleteGlueDatabaseAtEnd(t, client, untagged)
+
 	getOutput3, err := client.GetTags(ctx, &glue.GetTagsInput{
-		ResourceArn: aws.String("arn:aws:glue:us-east-1:000000000000:database/nonexistent"),
+		ResourceArn: aws.String("arn:aws:glue:us-east-1:000000000000:database/" + untagged),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_empty", getOutput3)
+
+	_, err = client.GetTags(ctx, &glue.GetTagsInput{
+		ResourceArn: aws.String("arn:aws:glue:us-east-1:000000000000:database/nonexistent"),
+	})
+	assertAPIErrorCode(t, err, "EntityNotFoundException")
 }
 
 func TestGlue_GetNonExistentDatabase(t *testing.T) {
@@ -458,6 +491,8 @@ func TestGlue_CreateDuplicateDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	deleteGlueDatabaseAtEnd(t, client, dbName)
 
 	// Try to create the same database again.
 	_, err = client.CreateDatabase(ctx, &glue.CreateDatabaseInput{

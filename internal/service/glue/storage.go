@@ -32,7 +32,7 @@ type Storage interface {
 
 	CreateTable(ctx context.Context, catalogID, databaseName string, input *TableInput) error
 	GetTable(ctx context.Context, catalogID, databaseName, name string) (*Table, error)
-	GetTables(ctx context.Context, catalogID, databaseName string, maxResults int32, nextToken string) ([]*Table, string, error)
+	GetTables(ctx context.Context, catalogID, databaseName string, maxResults int32, nextToken string, opts ...GetTablesOption) ([]*Table, string, error)
 	DeleteTable(ctx context.Context, catalogID, databaseName, name string) error
 
 	CreateJob(ctx context.Context, input *CreateJobInput) (*Job, error)
@@ -145,9 +145,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.JobRuns = make(map[string]*JobRun)
 	}
 
-	if s.Tags == nil {
-		s.Tags = make(map[string]map[string]string)
-	}
+	s.rekeyTagsLocked()
+	s.dropOrphanedTagsLocked()
 
 	return nil
 }
@@ -272,6 +271,10 @@ func (s *MemoryStorage) CreateDatabase(_ context.Context, catalogID string, inpu
 
 	s.Databases[key] = db
 
+	if len(input.Tags) > 0 {
+		s.Tags[tagKey("database/"+input.Name)] = maps.Clone(input.Tags)
+	}
+
 	s.saveLocked()
 
 	return nil
@@ -329,6 +332,7 @@ func (s *MemoryStorage) DeleteDatabase(_ context.Context, catalogID, name string
 
 	// The tables of a database go with it.
 	maps.DeleteFunc(s.Tables, func(_ string, table *Table) bool { return table.in(catalogID, name) })
+	s.dropOrphanedTagsLocked()
 
 	s.saveLocked()
 
@@ -407,8 +411,19 @@ func (s *MemoryStorage) GetTable(_ context.Context, catalogID, databaseName, nam
 	return table, nil
 }
 
-// GetTables returns a page of the tables of the database, in name order.
-func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName string, maxResults int32, nextToken string) ([]*Table, string, error) {
+// GetTables returns a page of the tables of the database that opts select, in
+// name order.
+func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName string, maxResults int32, nextToken string, opts ...GetTablesOption) ([]*Table, string, error) {
+	var query tablesQuery
+	for _, opt := range opts {
+		opt(&query)
+	}
+
+	matches, err := nameMatcher(query.expression)
+	if err != nil {
+		return nil, "", err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -422,12 +437,14 @@ func (s *MemoryStorage) GetTables(_ context.Context, catalogID, databaseName str
 	byName := make(map[string]*Table)
 
 	for _, table := range s.Tables {
-		if table.in(catalogID, databaseName) {
+		if table.in(catalogID, databaseName) && matches(table.Name) {
 			byName[table.Name] = table
 		}
 	}
 
-	return pageOf(byName, "tables of "+databaseKey(catalogID, databaseName), maxResults, nextToken)
+	list := fmt.Sprintf("tables of %s matching %q", databaseKey(catalogID, databaseName), query.expression)
+
+	return pageOf(byName, list, maxResults, nextToken)
 }
 
 // DeleteTable deletes a table.
@@ -445,6 +462,7 @@ func (s *MemoryStorage) DeleteTable(_ context.Context, catalogID, databaseName, 
 	}
 
 	delete(s.Tables, key)
+	s.dropOrphanedTagsLocked()
 
 	s.saveLocked()
 
@@ -499,6 +517,10 @@ func (s *MemoryStorage) CreateJob(_ context.Context, input *CreateJobInput) (*Jo
 
 	s.Jobs[input.Name] = job
 
+	if len(input.Tags) > 0 {
+		s.Tags["job/"+input.Name] = maps.Clone(input.Tags)
+	}
+
 	s.saveLocked()
 
 	return job, nil
@@ -517,6 +539,7 @@ func (s *MemoryStorage) DeleteJob(_ context.Context, jobName string) error {
 	}
 
 	delete(s.Jobs, jobName)
+	s.dropOrphanedTagsLocked()
 
 	s.saveLocked()
 
@@ -570,7 +593,11 @@ func (s *MemoryStorage) GetTags(_ context.Context, resourceArn string) (map[stri
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	tags, exists := s.Tags[resourceArn]
+	if err := s.checkResourceLocked(resourceArn); err != nil {
+		return nil, err
+	}
+
+	tags, exists := s.Tags[tagKey(resourceArn)]
 	if !exists {
 		return map[string]string{}, nil
 	}
@@ -589,12 +616,17 @@ func (s *MemoryStorage) TagResource(_ context.Context, resourceArn string, tagsT
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.Tags[resourceArn] == nil {
-		s.Tags[resourceArn] = make(map[string]string)
+	if err := s.checkResourceLocked(resourceArn); err != nil {
+		return err
+	}
+
+	key := tagKey(resourceArn)
+	if s.Tags[key] == nil {
+		s.Tags[key] = make(map[string]string)
 	}
 
 	for k, v := range tagsToAdd {
-		s.Tags[resourceArn][k] = v
+		s.Tags[key][k] = v
 	}
 
 	s.saveLocked()
@@ -607,7 +639,11 @@ func (s *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tag
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	tags, exists := s.Tags[resourceArn]
+	if err := s.checkResourceLocked(resourceArn); err != nil {
+		return err
+	}
+
+	tags, exists := s.Tags[tagKey(resourceArn)]
 	if !exists {
 		return nil
 	}

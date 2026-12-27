@@ -64,6 +64,9 @@ type DatabaseInput struct {
 	LocationURI     string            `json:"LocationUri,omitempty"`
 	Parameters      map[string]string `json:"Parameters,omitempty"`
 	CreateTableMode string            `json:"CreateTableDefaultPermissions,omitempty"`
+
+	// Tags are those of CreateDatabase, which names them beside DatabaseInput.
+	Tags map[string]string `json:"-"`
 }
 
 // Table represents a Glue table.
@@ -200,8 +203,9 @@ type Predecessor struct {
 
 // CreateDatabaseInput is the request for CreateDatabase.
 type CreateDatabaseInput struct {
-	CatalogID     string         `json:"CatalogId,omitempty"`
-	DatabaseInput *DatabaseInput `json:"DatabaseInput"`
+	CatalogID     string            `json:"CatalogId,omitempty"`
+	DatabaseInput *DatabaseInput    `json:"DatabaseInput"`
+	Tags          map[string]string `json:"Tags,omitempty"`
 }
 
 // GetDatabaseInput is the request for GetDatabase.
@@ -322,6 +326,7 @@ type CreateJobInput struct {
 	NumberOfWorkers         int32              `json:"NumberOfWorkers,omitempty"`
 	GlueVersion             string             `json:"GlueVersion,omitempty"`
 	ExecutionProperty       *ExecutionProperty `json:"ExecutionProperty,omitempty"`
+	Tags                    map[string]string  `json:"Tags,omitempty"`
 }
 
 // CreateJobOutput is the response for CreateJob.
