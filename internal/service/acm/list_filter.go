@@ -15,8 +15,10 @@ const (
 // listQuery is what a ListCertificates call asks for beyond its statuses and
 // its page.
 type listQuery struct {
-	keyTypes    []string
-	oldestFirst bool
+	keyTypes          []string
+	keyUsages         []string
+	extendedKeyUsages []string
+	oldestFirst       bool
 }
 
 // ListOption narrows or orders what ListCertificates returns.
@@ -32,6 +34,19 @@ func WithKeyTypes(keyTypes []string) ListOption {
 	}
 }
 
+// WithKeyUsages lists the certificates with any of these key usages, or all when
+// the list is empty.
+func WithKeyUsages(usages []string) ListOption {
+	return func(q *listQuery) { q.keyUsages = usages }
+}
+
+// WithExtendedKeyUsages lists the certificates with any of these extended key
+// usages, NONE standing for a certificate without one, or all when the list is
+// empty.
+func WithExtendedKeyUsages(usages []string) ListOption {
+	return func(q *listQuery) { q.extendedKeyUsages = usages }
+}
+
 // WithOldestFirst lists the oldest certificate first instead of the newest.
 func WithOldestFirst() ListOption {
 	return func(q *listQuery) { q.oldestFirst = true }
@@ -41,7 +56,9 @@ func WithOldestFirst() ListOption {
 // https://docs.aws.amazon.com/acm/latest/APIReference/API_Filters.html
 // unless an option names others.
 func newListQuery(opts []ListOption) *listQuery {
-	query := &listQuery{keyTypes: []string{keyAlgorithmRSA1024, keyAlgorithmRSA2048}}
+	// The empty one is of a certificate imported before kumo refused its key
+	// type: no filter value names it, so only a list without key types has it.
+	query := &listQuery{keyTypes: []string{keyAlgorithmRSA1024, keyAlgorithmRSA2048, ""}}
 	for _, opt := range opts {
 		opt(query)
 	}
@@ -49,9 +66,29 @@ func newListQuery(opts []ListOption) *listQuery {
 	return query
 }
 
-// matches reports whether the certificate has one of the key types.
+// matches reports whether the certificate has one of the key types, and one of
+// the usages of each usage filter.
 func (q *listQuery) matches(cert *Certificate) bool {
-	return slices.Contains(q.keyTypes, cert.KeyAlgorithm)
+	return slices.Contains(q.keyTypes, cert.KeyAlgorithm) && q.matchesKeyUsage(cert) && q.matchesExtendedKeyUsage(cert)
+}
+
+func (q *listQuery) matchesKeyUsage(cert *Certificate) bool {
+	return len(q.keyUsages) == 0 || slices.ContainsFunc(cert.KeyUsages, func(usage KeyUsage) bool {
+		return slices.Contains(q.keyUsages, usage.Name)
+	})
+}
+
+func (q *listQuery) matchesExtendedKeyUsage(cert *Certificate) bool {
+	switch {
+	case len(q.extendedKeyUsages) == 0:
+		return true
+	case len(cert.ExtendedKeyUsages) == 0:
+		return slices.Contains(q.extendedKeyUsages, usageNone)
+	default:
+		return slices.ContainsFunc(cert.ExtendedKeyUsages, func(usage ExtendedKeyUsage) bool {
+			return slices.Contains(q.extendedKeyUsages, usage.Name)
+		})
+	}
 }
 
 // certificateKey orders the certificates by CreatedAt. It stays the same for as
@@ -70,7 +107,8 @@ func (q *listQuery) certificateKey(cert *Certificate) string {
 func (q *listQuery) tokenPrefix(statuses []string) string {
 	set := func(values []string) []string { return slices.Compact(slices.Sorted(slices.Values(values))) }
 
-	return fmt.Sprintf("certificates %q %q %t\n", set(statuses), set(q.keyTypes), q.oldestFirst)
+	return fmt.Sprintf("certificates %q %q %q %q %t\n",
+		set(statuses), set(q.keyTypes), set(q.keyUsages), set(q.extendedKeyUsages), q.oldestFirst)
 }
 
 // listOptions returns the options a request names. It fails a value the API
@@ -90,13 +128,39 @@ func listOptions(req *ListCertificatesInput) ([]ListOption, error) {
 		return opts, nil
 	}
 
-	for _, keyType := range req.Includes.KeyTypes {
-		if _, ok := keySpecs[keyType]; !ok {
-			return nil, &Error{Code: errInvalidParameter, Message: fmt.Sprintf("Unknown key type %q", keyType)}
+	filters := req.Includes
+	isKeyType := func(value string) bool {
+		_, ok := keySpecs[value]
+
+		return ok
+	}
+
+	for _, err := range []error{
+		checkValues("key type", filters.KeyTypes, isKeyType),
+		checkValues("key usage", filters.KeyUsage, isKeyUsage),
+		checkValues("extended key usage", filters.ExtendedKeyUsage, isExtendedKeyUsage),
+	} {
+		if err != nil {
+			return nil, err
 		}
 	}
 
-	return append(opts, WithKeyTypes(req.Includes.KeyTypes)), nil
+	return append(opts,
+		WithKeyTypes(filters.KeyTypes),
+		WithKeyUsages(filters.KeyUsage),
+		WithExtendedKeyUsages(filters.ExtendedKeyUsage),
+	), nil
+}
+
+// checkValues fails when one of the values of a filter is not known.
+func checkValues(filter string, values []string, known func(string) bool) error {
+	for _, value := range values {
+		if !known(value) {
+			return &Error{Code: errInvalidParameter, Message: fmt.Sprintf("Unknown %s %q", filter, value)}
+		}
+	}
+
+	return nil
 }
 
 func checkSort(sortBy, sortOrder string) error {

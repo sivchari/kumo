@@ -131,6 +131,7 @@ func markIssued(cert *Certificate, issuedAt time.Time) error {
 	cert.SignatureAlgorithm = signatureAlgorithmECDSAWithSHA256
 	cert.NotBefore = &notBefore
 	cert.NotAfter = &notAfter
+	describeIssued(cert)
 
 	return nil
 }
@@ -196,10 +197,7 @@ func leafTemplate(cert *Certificate, key crypto.Signer) (*x509.Certificate, erro
 		}
 	}
 
-	keyUsage := x509.KeyUsageDigitalSignature
-	if _, ok := key.(*rsa.PrivateKey); ok {
-		keyUsage |= x509.KeyUsageKeyEncipherment
-	}
+	_, isRSA := key.(*rsa.PrivateKey)
 
 	return &x509.Certificate{
 		SerialNumber: serial,
@@ -207,8 +205,8 @@ func leafTemplate(cert *Certificate, key crypto.Signer) (*x509.Certificate, erro
 		DNSNames:     dnsNames,
 		NotBefore:    *cert.NotBefore,
 		NotAfter:     *cert.NotAfter,
-		KeyUsage:     keyUsage,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		KeyUsage:     leafKeyUsage(isRSA),
+		ExtKeyUsage:  leafExtKeyUsages(),
 	}, nil
 }
 

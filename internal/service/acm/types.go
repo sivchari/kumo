@@ -187,10 +187,12 @@ type ListCertificatesInput struct {
 	Includes            *Filters `json:"Includes,omitempty"`
 }
 
-// Filters narrows the certificates ListCertificates returns. kumo applies only
-// the key types of its members.
+// Filters narrows the certificates ListCertificates returns. kumo does not apply
+// its exportOption and managedBy members.
 type Filters struct {
-	KeyTypes []string `json:"keyTypes,omitempty"`
+	KeyTypes         []string `json:"keyTypes,omitempty"`
+	KeyUsage         []string `json:"keyUsage,omitempty"`
+	ExtendedKeyUsage []string `json:"extendedKeyUsage,omitempty"`
 }
 
 // ListCertificatesOutput is the response for ListCertificates.
