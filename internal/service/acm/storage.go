@@ -444,16 +444,13 @@ func (s *MemoryStorage) DescribeCertificate(_ context.Context, arn string) (*Cer
 	return cert.clone(), nil
 }
 
-// ListCertificates lists certificates with optional filtering.
-func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, maxItems int32, _ string) ([]*Certificate, string, error) {
+// ListCertificates returns a page of the certificates in one of the statuses,
+// or of all of them when none is named, the newest first.
+func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, maxItems int32, nextToken string) ([]*Certificate, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if maxItems <= 0 {
-		maxItems = 100
-	}
-
-	certs := make([]*Certificate, 0, len(s.Certificates))
+	certs := make(map[string]*Certificate, len(s.Certificates))
 	saved := false
 
 	for _, cert := range s.Certificates {
@@ -472,14 +469,10 @@ func (s *MemoryStorage) ListCertificates(_ context.Context, statuses []string, m
 			continue
 		}
 
-		certs = append(certs, cert.clone())
+		certs[certificateKey(cert)] = cert.clone()
 	}
 
-	if len(certs) > int(maxItems) {
-		certs = certs[:maxItems]
-	}
-
-	return certs, "", nil
+	return certificatePage(certs, maxItems, nextToken)
 }
 
 // DeleteCertificate deletes a certificate.

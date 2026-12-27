@@ -180,7 +180,7 @@ type RenewalSummary struct {
 // ListCertificatesInput is the request for ListCertificates.
 type ListCertificatesInput struct {
 	CertificateStatuses []string `json:"CertificateStatuses,omitempty"`
-	MaxItems            int32    `json:"MaxItems,omitempty"`
+	MaxItems            *int32   `json:"MaxItems,omitempty"`
 	NextToken           string   `json:"NextToken,omitempty"`
 	SortBy              string   `json:"SortBy,omitempty"`
 	SortOrder           string   `json:"SortOrder,omitempty"`
