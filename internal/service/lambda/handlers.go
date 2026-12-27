@@ -76,6 +76,10 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.servesQualifier(w, r, functionName) {
+		return
+	}
+
 	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
 		var lambdaErr *FunctionError
@@ -117,6 +121,10 @@ func (s *Service) GetFunctionConfiguration(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if !s.servesQualifier(w, r, functionName) {
+		return
+	}
+
 	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
 		handleGetFunctionError(w, err)
@@ -133,6 +141,10 @@ func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
 	if functionName == "" {
 		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !s.removesFunction(w, r, functionName) {
 		return
 	}
 
@@ -295,6 +307,10 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	if functionName == "" {
 		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !s.servesQualifier(w, r, functionName) {
 		return
 	}
 
@@ -910,10 +926,8 @@ func (s *Service) ListFunctionEventInvokeConfigs(w http.ResponseWriter, r *http.
 // when a function has no attached policy; terraform-provider-aws expects
 // that and treats it as "no policy".
 func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
-	name := extractFunctionNameForListChild(r.URL.Path, "policy")
-	if name == "" {
-		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
-
+	name, ok := s.policyTarget(w, r)
+	if !ok {
 		return
 	}
 
@@ -945,10 +959,8 @@ func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
 
 // AddPermission adds a permission to a Lambda function's resource policy.
 func (s *Service) AddPermission(w http.ResponseWriter, r *http.Request) {
-	name := extractFunctionNameForListChild(r.URL.Path, "policy")
-	if name == "" {
-		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
-
+	name, ok := s.policyTarget(w, r)
+	if !ok {
 		return
 	}
 
@@ -1054,6 +1066,10 @@ func (s *Service) RemovePermission(w http.ResponseWriter, r *http.Request) {
 	if name == "" || statementID == "" {
 		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName and StatementId are required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !s.servesQualifier(w, r, name) {
 		return
 	}
 
