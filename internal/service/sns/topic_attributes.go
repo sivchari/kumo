@@ -247,7 +247,7 @@ func handleTopicError(w http.ResponseWriter, err error) {
 		status := http.StatusBadRequest
 
 		switch tErr.Code {
-		case errNotFound:
+		case errNotFound, errResourceNotFound:
 			status = http.StatusNotFound
 		case errAuthorizationError:
 			status = http.StatusForbidden

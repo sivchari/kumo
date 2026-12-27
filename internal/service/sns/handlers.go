@@ -16,6 +16,7 @@ const snsXMLNS = "http://sns.amazonaws.com/doc/2010-03-31/"
 // Error codes for SNS.
 const (
 	errNotFound             = "NotFound"
+	errResourceNotFound     = "ResourceNotFound"
 	errInvalidParameter     = "InvalidParameter"
 	errInternalServiceError = "InternalError"
 	errInvalidAction        = "InvalidAction"
@@ -115,7 +116,7 @@ func (s *Service) ListTopics(w http.ResponseWriter, r *http.Request) {
 
 	topics, nextToken, err := s.storage.ListTopics(r.Context(), req.NextToken)
 	if err != nil {
-		writeTopicError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
+		handleTopicError(w, err)
 
 		return
 	}
@@ -298,7 +299,7 @@ func (s *Service) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
 
 	subscriptions, nextToken, err := s.storage.ListSubscriptions(r.Context(), req.NextToken)
 	if err != nil {
-		writeTopicError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
+		handleTopicError(w, err)
 
 		return
 	}

@@ -361,6 +361,10 @@ func (m *MemoryStorage) SetPlatformApplicationAttributes(_ context.Context, appl
 
 // ListPlatformApplications returns one page of the platform applications.
 func (m *MemoryStorage) ListPlatformApplications(_ context.Context, nextToken string) ([]*PlatformApplication, string, error) {
+	if err := checkNextToken(nextToken, isPlatformApplicationARN); err != nil {
+		return nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

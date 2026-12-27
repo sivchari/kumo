@@ -44,6 +44,10 @@ func (m *MemoryStorage) IsPhoneNumberOptedOut(_ context.Context, phoneNumber str
 
 // ListOptedOutPhoneNumbers returns one page of the opted-out phone numbers.
 func (m *MemoryStorage) ListOptedOutPhoneNumbers(_ context.Context, nextToken string) ([]string, string, error) {
+	if err := checkNextToken(nextToken, e164Pattern.MatchString); err != nil {
+		return nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

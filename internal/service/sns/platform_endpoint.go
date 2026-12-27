@@ -338,6 +338,14 @@ func (m *MemoryStorage) ListEndpointsByPlatformApplication(_ context.Context, ap
 		return nil, "", invalidParameter("PlatformApplicationArn Reason: %s is not a platform application ARN", applicationARN)
 	}
 
+	// An endpoint ARN repeats the platform and name of its application.
+	prefix := strings.Replace(applicationARN, ":app/", ":endpoint/", 1) + "/"
+	ofApplication := func(token string) bool { return strings.HasPrefix(token, prefix) }
+
+	if err := checkNextToken(nextToken, ofApplication); err != nil {
+		return nil, "", err
+	}
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
