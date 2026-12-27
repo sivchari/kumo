@@ -18,7 +18,8 @@ const maxAliasNameLength = 128
 // refuses a name of digits only.
 var aliasNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-_]+$`)
 
-// maxDescriptionLength is the longest Description of a version or alias.
+// maxDescriptionLength is the longest Description of a function, version or
+// alias.
 const maxDescriptionLength = 256
 
 // aliasVersionPattern is the FunctionVersion pattern of the alias APIs.
@@ -60,6 +61,22 @@ func (a *functionAlias) describe() *AliasConfiguration {
 	out := a.AliasConfiguration
 
 	return &out
+}
+
+// invokes reports whether the alias can reach a version: its own one or the
+// one its routing weights.
+func (a *functionAlias) invokes(version string) bool {
+	if a.FunctionVersion == version {
+		return true
+	}
+
+	if a.RoutingConfig == nil {
+		return false
+	}
+
+	_, weighted := a.RoutingConfig.AdditionalVersionWeights[version]
+
+	return weighted
 }
 
 // versionFor returns the version a draw in [0,1) reaches: the additional
@@ -206,7 +223,7 @@ func (s *MemoryStorage) DeleteAlias(_ context.Context, functionName, name string
 }
 
 // ListAliases returns the aliases of a function, in no particular order. A
-// functionVersion keeps those that point at it.
+// functionVersion keeps those that invoke it.
 func (s *MemoryStorage) ListAliases(_ context.Context, functionName, functionVersion string) ([]*AliasConfiguration, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -227,7 +244,7 @@ func (s *MemoryStorage) ListAliases(_ context.Context, functionName, functionVer
 
 	if rel, ok := s.Releases[fn.FunctionName]; ok {
 		for _, alias := range rel.Aliases {
-			if functionVersion == "" || alias.FunctionVersion == functionVersion {
+			if functionVersion == "" || alias.invokes(functionVersion) {
 				aliases = append(aliases, alias.describe())
 			}
 		}
@@ -269,12 +286,7 @@ func (s *MemoryStorage) referencingAliasesLocked(functionName, version string) [
 
 	if rel, ok := s.Releases[functionName]; ok {
 		for name, alias := range rel.Aliases {
-			weighted := false
-			if alias.RoutingConfig != nil {
-				_, weighted = alias.RoutingConfig.AdditionalVersionWeights[version]
-			}
-
-			if alias.FunctionVersion == version || weighted {
+			if alias.invokes(version) {
 				names = append(names, name)
 			}
 		}

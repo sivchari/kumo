@@ -141,8 +141,13 @@ func (s *MemoryStorage) PublishVersion(_ context.Context, functionName string, r
 	return version.clone(), nil
 }
 
-// check refuses to publish a $LATEST other than the one the request expects.
+// check refuses to publish a $LATEST other than the one the request expects,
+// or to publish it anywhere but as a numbered version.
 func (req *PublishVersionRequest) check(fn *Function) error {
+	if req.PublishTo != "" {
+		return &FunctionError{Type: ErrInvalidParameterValue, Message: "PublishTo is not supported: " + req.PublishTo}
+	}
+
 	if err := checkRevision(fn.RevisionID, req.RevisionID, readFunction); err != nil {
 		return err
 	}

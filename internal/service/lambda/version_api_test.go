@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -305,6 +306,82 @@ func TestHandlers_DocumentedConstraints(t *testing.T) {
 	}
 }
 
+// kumo has no $LATEST.PUBLISHED, so it cannot publish there.
+func TestPublishVersion_PublishTo(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorageWithFunctions(t, testFunctionName)
+	svc := newVersionedService(t, s)
+
+	rec := serve(t, svc.PublishVersion, http.MethodPost, testFunctionName+"/versions", `{"PublishTo":"LATEST_PUBLISHED"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrInvalidParameterValue) {
+		t.Errorf("PublishVersion with PublishTo = %d %s, want 400", rec.Code, rec.Body)
+	}
+
+	versions, err := s.ListVersionsByFunction(t.Context(), testFunctionName)
+	if err != nil || len(versions) != 1 {
+		t.Errorf("versions = %d, %v; want only $LATEST", len(versions), err)
+	}
+}
+
+// An alias invokes its main version and the one its routing weights.
+func TestListAliases_ByVersion(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStorageWithFunctions(t, testFunctionName)
+	publishTwo(t, s)
+	createLiveAlias(t, s, 0.5)
+	createFirstVersionAlias(t, s, takenAlias)
+
+	for version, want := range map[string][]string{"1": {testAlias, takenAlias}, "2": {testAlias}} {
+		aliases, err := s.ListAliases(t.Context(), testFunctionName, version)
+		if err != nil {
+			t.Fatalf("ListAliases(%s): %v", version, err)
+		}
+
+		names := make([]string, 0, len(aliases))
+		for _, alias := range aliases {
+			names = append(names, alias.Name)
+		}
+
+		slices.Sort(names)
+
+		if !slices.Equal(names, want) {
+			t.Errorf("aliases of version %s = %v, want %v", version, names, want)
+		}
+	}
+}
+
+// The 256 character limit holds for the function itself too.
+func TestHandlers_FunctionDescriptionLimit(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage(defaultBaseURL)
+	svc := newVersionedService(t, s)
+	longest := strings.Repeat("é", maxDescriptionLength)
+	create := func(description string) string {
+		return fmt.Sprintf(`{"FunctionName":%q,"Role":%q,"Description":%q}`, testFunctionName, testRoleARN, description)
+	}
+	update := func(description string) string {
+		return fmt.Sprintf(`{"Description":%q}`, description)
+	}
+
+	expect(t, "create, too long", serve(t, svc.CreateFunction, http.MethodPost, "", create(longest+"e")),
+		http.StatusBadRequest)
+	expect(t, "create, longest", serve(t, svc.CreateFunction, http.MethodPost, "", create(longest)),
+		http.StatusCreated)
+	expect(t, "update, too long",
+		serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, update(longest+"e")),
+		http.StatusBadRequest)
+
+	if got := getFunction(t, s, testFunctionName).Description; got != longest {
+		t.Errorf("a refused update left a description of %d bytes", len(got))
+	}
+
+	expect(t, "update, longest",
+		serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, update(longest)), http.StatusOK)
+}
+
 // Only ListVersionsByFunction is documented to hold 50 items at most.
 func TestListAliases_MoreThanFifty(t *testing.T) {
 	t.Parallel()
@@ -315,7 +392,7 @@ func TestListAliases_MoreThanFifty(t *testing.T) {
 	publish(t, s)
 
 	for i := range count {
-		createAlias(t, s, "a"+strconv.Itoa(i), "1")
+		createFirstVersionAlias(t, s, "a"+strconv.Itoa(i))
 	}
 
 	svc := newVersionedService(t, s)
@@ -418,7 +495,7 @@ func TestRuntimeNext_InvokedQualifier(t *testing.T) {
 			}
 
 			publish(t, s)
-			createAlias(t, s, testAlias, "1")
+			createFirstVersionAlias(t, s, testAlias)
 
 			if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName,
 				&UpdateFunctionConfigurationRequest{Timeout: 30}); err != nil {
@@ -444,10 +521,11 @@ func TestRuntimeNext_InvokedQualifier(t *testing.T) {
 	}
 }
 
-func createAlias(t *testing.T, s *MemoryStorage, name, version string) {
+// createFirstVersionAlias creates an alias of version 1.
+func createFirstVersionAlias(t *testing.T, s *MemoryStorage, name string) {
 	t.Helper()
 
-	req := &CreateAliasRequest{Name: name, FunctionVersion: version}
+	req := &CreateAliasRequest{Name: name, FunctionVersion: "1"}
 	if _, err := s.CreateAlias(t.Context(), testFunctionName, req); err != nil {
 		t.Fatalf("CreateAlias: %v", err)
 	}
@@ -528,7 +606,7 @@ func TestVersions_ConcurrentChanges(t *testing.T) {
 
 	s := newTestStorageWithFunctions(t, testFunctionName)
 	publish(t, s)
-	createAlias(t, s, testAlias, "1")
+	createFirstVersionAlias(t, s, testAlias)
 
 	req := &UpdateFunctionConfigurationRequest{InvokeEndpoint: endpoint.URL}
 	if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName, req); err != nil {

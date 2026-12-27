@@ -220,6 +220,7 @@ type PublishVersionRequest struct {
 	Description string `json:"Description,omitempty"`
 	CodeSha256  string `json:"CodeSha256,omitempty"`
 	RevisionID  string `json:"RevisionId,omitempty"`
+	PublishTo   string `json:"PublishTo,omitempty"` // refused: kumo has no $LATEST.PUBLISHED
 }
 
 // FunctionCodeLocation contains the location of the function code.
