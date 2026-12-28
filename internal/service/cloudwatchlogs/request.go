@@ -12,6 +12,19 @@ import (
 
 const encodingGzip = "gzip"
 
+// validateTimeRange reports a startTime or endTime before the epoch.
+func validateTimeRange(startTime, endTime *int64) error {
+	if startTime != nil && *startTime < 0 {
+		return invalidParameter("1 validation error detected: Value at 'startTime' failed to satisfy constraint: Member must have value greater than or equal to 0")
+	}
+
+	if endTime != nil && *endTime < 0 {
+		return invalidParameter("1 validation error detected: Value at 'endTime' failed to satisfy constraint: Member must have value greater than or equal to 0")
+	}
+
+	return nil
+}
+
 // requestedLogGroup returns the name of the log group of a request, which gives
 // it by name or by identifier but not both. An identifier is a name or an ARN.
 func requestedLogGroup(name, identifier string) (string, error) {

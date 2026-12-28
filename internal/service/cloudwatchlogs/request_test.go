@@ -9,6 +9,33 @@ import (
 	"testing"
 )
 
+func TestValidateTimeRange_Bounds(t *testing.T) {
+	t.Parallel()
+
+	zero, negative := int64(0), int64(-1)
+
+	tests := []struct {
+		name       string
+		start, end *int64
+		wantErr    bool
+	}{
+		{name: "absent"},
+		{name: "epoch", start: &zero, end: &zero},
+		{name: "negative start", start: &negative, wantErr: true},
+		{name: "negative end", end: &negative, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := validateTimeRange(tt.start, tt.end); (err != nil) != tt.wantErr {
+				t.Errorf("validateTimeRange() = %v, wantErr %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestRequestedLogGroup_NameOrIdentifier(t *testing.T) {
 	t.Parallel()
 

@@ -488,6 +488,10 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 		}
 	}
 
+	if err := validateTimeRange(req.StartTime, req.EndTime); err != nil {
+		return nil, err
+	}
+
 	limit, err := eventPageSize(req.Limit)
 	if err != nil {
 		return nil, err
@@ -534,6 +538,10 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 
 	groupName, groupData, err := m.requestedGroupLocked(req.LogGroupName, req.LogGroupIdentifier)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := validateTimeRange(req.StartTime, req.EndTime); err != nil {
 		return nil, err
 	}
 
