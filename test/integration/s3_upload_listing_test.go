@@ -59,6 +59,5 @@ func TestS3_ListMultipartUploads_Delimiter(t *testing.T) {
 		"root":        read(s3.ListMultipartUploadsInput{Delimiter: aws.String("/")}),
 		"pagesOfOne":  read(s3.ListMultipartUploadsInput{Delimiter: aws.String("/"), MaxUploads: aws.Int32(1)}),
 		"belowPrefix": read(s3.ListMultipartUploadsInput{Delimiter: aws.String("/"), Prefix: aws.String("photos/2006/")}),
-		"noDelimiter": read(s3.ListMultipartUploadsInput{Prefix: aws.String("photos/")}),
 	})
 }

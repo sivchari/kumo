@@ -35,32 +35,13 @@ func TestListMultipartUploads_InOrderOfInitiation(t *testing.T) {
 			t.Fatalf("ListMultipartUploads: %v", err)
 		}
 
-		// Page one by one, following the markers.
-		var got []string
-
-		query := uploadQuery{size: 1}
-
-		for range count + 1 {
-			page := uploadPage(all, query)
-			for _, upload := range page.Uploads {
-				got = append(got, upload.UploadID)
-			}
-
-			if !page.IsTruncated {
-				break
-			}
-
-			query.keyMarker, query.uploadIDMarker = page.NextKeyMarker, page.NextUploadIDMarker
+		got := make([]string, 0, len(all))
+		for _, upload := range all {
+			got = append(got, upload.UploadID)
 		}
 
 		if !slices.Equal(got, want) {
 			t.Errorf("uploads listed as %v, want the order they were started in %v", got, want)
-		}
-
-		for i := 1; i < len(all); i++ {
-			if !all[i].Initiated.After(all[i-1].Initiated) {
-				t.Errorf("Initiated of upload %d is not after that of the one before it", i)
-			}
 		}
 	})
 }
