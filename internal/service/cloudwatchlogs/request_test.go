@@ -9,6 +9,36 @@ import (
 	"testing"
 )
 
+func TestValidateGroupNameFilter_PrefixAndPattern(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", maxGroupFilterLength+1)
+
+	tests := []struct {
+		name            string
+		prefix, pattern string
+		wantErr         bool
+	}{
+		{name: "no filter"},
+		{name: "prefix", prefix: "/aws/lambda/"},
+		{name: "pattern", pattern: "a.b-c_d/#"},
+		{name: "prefix and pattern", prefix: "a", pattern: "a", wantErr: true},
+		{name: "long prefix", prefix: long, wantErr: true},
+		{name: "long pattern", pattern: long, wantErr: true},
+		{name: "pattern with a wildcard", pattern: "a*", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := validateGroupNameFilter(tt.prefix, tt.pattern); (err != nil) != tt.wantErr {
+				t.Errorf("validateGroupNameFilter() = %v, wantErr %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestDescribePageSize_Range(t *testing.T) {
 	t.Parallel()
 

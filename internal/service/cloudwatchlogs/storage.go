@@ -683,6 +683,10 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 		return nil, err
 	}
 
+	if err := validateGroupNameFilter(req.LogGroupNamePrefix, req.LogGroupNamePattern); err != nil {
+		return nil, err
+	}
+
 	groups := m.filterLogGroups(req)
 
 	sort.Slice(groups, func(i, j int) bool {
@@ -706,7 +710,13 @@ func (m *MemoryStorage) filterLogGroups(req *DescribeLogGroupsRequest) []LogGrou
 			continue
 		}
 
-		groups = append(groups, buildLogGroupResponse(groupData.Group))
+		response := buildLogGroupResponse(groupData.Group)
+		if req.LogGroupNamePattern != "" {
+			// AWS describes less of the groups it finds by pattern.
+			response = LogGroupResponse{LogGroupName: name, LogGroupARN: response.LogGroupARN, CreationTime: response.CreationTime}
+		}
+
+		groups = append(groups, response)
 	}
 
 	return groups
@@ -731,13 +741,16 @@ func (m *MemoryStorage) matchLogGroupFilters(name string, group *LogGroup, req *
 
 // buildLogGroupResponse builds a LogGroupResponse from a LogGroup.
 func buildLogGroupResponse(group *LogGroup) LogGroupResponse {
+	// Copies, as the response is encoded after the lock is released.
+	metricFilterCount, storedBytes := group.MetricFilterCount, group.StoredBytes
+
 	return LogGroupResponse{
 		LogGroupName:      group.LogGroupName,
 		LogGroupARN:       group.LogGroupARN,
 		CreationTime:      group.CreationTime,
 		RetentionInDays:   group.RetentionInDays,
-		MetricFilterCount: group.MetricFilterCount,
-		StoredBytes:       group.StoredBytes,
+		MetricFilterCount: &metricFilterCount,
+		StoredBytes:       &storedBytes,
 		KmsKeyID:          group.KmsKeyID,
 		LogGroupClass:     group.LogGroupClass,
 	}

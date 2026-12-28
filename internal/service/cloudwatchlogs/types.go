@@ -225,8 +225,8 @@ type LogGroupResponse struct {
 	LogGroupARN          string   `json:"arn"`
 	CreationTime         int64    `json:"creationTime"`
 	RetentionInDays      *int32   `json:"retentionInDays,omitempty"`
-	MetricFilterCount    int32    `json:"metricFilterCount"`
-	StoredBytes          int64    `json:"storedBytes"`
+	MetricFilterCount    *int32   `json:"metricFilterCount,omitempty"`
+	StoredBytes          *int64   `json:"storedBytes,omitempty"`
 	KmsKeyID             string   `json:"kmsKeyId,omitempty"`
 	DataProtectionStatus string   `json:"dataProtectionStatus,omitempty"`
 	InheritedProperties  []string `json:"inheritedProperties,omitempty"`
