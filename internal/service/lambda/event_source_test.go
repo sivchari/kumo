@@ -237,12 +237,14 @@ func TestUpdateEventSourceMapping_BatchingWindow(t *testing.T) {
 
 	for _, tt := range []struct {
 		name, request string
+		status        int
 		want          any // nil when the response leaves it out
 	}{
-		{"absent", `{}`, 30.0},
-		{"changed", `{"MaximumBatchingWindowInSeconds": 5}`, 5.0},
-		{"removed", `{"MaximumBatchingWindowInSeconds": 0}`, nil},
-		{"negative", `{"MaximumBatchingWindowInSeconds": -1}`, 30.0},
+		{"absent", `{}`, http.StatusOK, 30.0},
+		{"changed", `{"MaximumBatchingWindowInSeconds": 5}`, http.StatusOK, 5.0},
+		{"removed", `{"MaximumBatchingWindowInSeconds": 0}`, http.StatusOK, nil},
+		{"negative", `{"MaximumBatchingWindowInSeconds": -1}`, http.StatusBadRequest, 30.0},
+		{"over the limit", `{"MaximumBatchingWindowInSeconds": 301}`, http.StatusBadRequest, 30.0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -251,7 +253,7 @@ func TestUpdateEventSourceMapping_BatchingWindow(t *testing.T) {
 			settings := `{"EventSourceArn": "arn:aws:sqs:ap-northeast-1:000000000000:queue", "MaximumBatchingWindowInSeconds": 30}`
 			path := fmt.Sprintf("%s/%s", mappingsPath, createMapping(t, svc, settings, http.StatusCreated)["UUID"])
 
-			callMapping(t, svc.UpdateEventSourceMapping, http.MethodPut, path, tt.request, http.StatusOK)
+			callMapping(t, svc.UpdateEventSourceMapping, http.MethodPut, path, tt.request, tt.status)
 
 			got := callMapping(t, svc.GetEventSourceMapping, http.MethodGet, path, "", http.StatusOK)
 			if got["MaximumBatchingWindowInSeconds"] != tt.want {
