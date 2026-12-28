@@ -1418,7 +1418,17 @@ func handleGetObjectError(w http.ResponseWriter, r *http.Request, err error) {
 
 	var objErr *ObjectError
 	if errors.As(err, &objErr) {
-		writeS3Error(w, r, objErr.Code, objErr.Message, http.StatusNotFound)
+		status := http.StatusNotFound
+
+		// The requested version is a delete marker.
+		if objErr.Code == errCodeMethodNotAllowed {
+			status = http.StatusMethodNotAllowed
+
+			w.Header().Set("x-amz-delete-marker", "true")
+			w.Header().Set("Last-Modified", objErr.LastModified.UTC().Format(timeFormatHTTP))
+		}
+
+		writeS3Error(w, r, objErr.Code, objErr.Message, status)
 
 		return
 	}
