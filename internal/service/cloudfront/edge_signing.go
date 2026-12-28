@@ -2,13 +2,12 @@ package cloudfront
 
 import (
 	"crypto"
+	"crypto/ecdsa"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // CloudFront uses RSA-SHA1 for legacy signed URL/cookie verification.
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"net"
 	"net/http"
@@ -195,7 +194,7 @@ func (s *Service) verifySigned(r *http.Request, dist *Distribution, behavior *De
 // verifyCannedPolicy checks a signature over the canned policy of the
 // requested object. The policy is not sent, so it is rebuilt for each URL that
 // names the object.
-func verifyCannedPolicy(r *http.Request, dist *Distribution, pubKey *rsa.PublicKey, creds *signedCredentials, now time.Time) error {
+func verifyCannedPolicy(r *http.Request, dist *Distribution, pubKey crypto.PublicKey, creds *signedCredentials, now time.Time) error {
 	if creds.Expires == 0 {
 		return fmt.Errorf("no policy or expires provided")
 	}
@@ -217,7 +216,7 @@ func verifyCannedPolicy(r *http.Request, dist *Distribution, pubKey *rsa.PublicK
 
 // verifyCustomPolicy checks a custom policy: its signature, its one statement,
 // the resource it names, if any, and its conditions.
-func verifyCustomPolicy(r *http.Request, dist *Distribution, pubKey *rsa.PublicKey, creds *signedCredentials, now time.Time) error {
+func verifyCustomPolicy(r *http.Request, dist *Distribution, pubKey crypto.PublicKey, creds *signedCredentials, now time.Time) error {
 	document, err := cfBase64Decode(creds.Policy)
 	if err != nil {
 		return fmt.Errorf("invalid policy: %w", err)
@@ -248,7 +247,7 @@ func verifyCustomPolicy(r *http.Request, dist *Distribution, pubKey *rsa.PublicK
 
 // resolvePublicKey finds the PEM-encoded public key matching keyPairID
 // through the behaviour's TrustedKeyGroups.
-func (s *Service) resolvePublicKey(r *http.Request, behavior *DefaultCacheBehavior, keyPairID string) (*rsa.PublicKey, error) {
+func (s *Service) resolvePublicKey(r *http.Request, behavior *DefaultCacheBehavior, keyPairID string) (crypto.PublicKey, error) {
 	for _, kgID := range behavior.TrustedKeyGroups.Items {
 		kg, err := s.storage.GetKeyGroup(r.Context(), kgID)
 		if err != nil {
@@ -265,31 +264,11 @@ func (s *Service) resolvePublicKey(r *http.Request, behavior *DefaultCacheBehavi
 				continue
 			}
 
-			return parseRSAPublicKey(pk.PublicKeyConfig.EncodedKey)
+			return parsePublicKey(pk.PublicKeyConfig.EncodedKey)
 		}
 	}
 
 	return nil, fmt.Errorf("key pair %s not found in trusted key groups", keyPairID)
-}
-
-// parseRSAPublicKey parses a PEM-encoded RSA public key.
-func parseRSAPublicKey(encoded string) (*rsa.PublicKey, error) {
-	block, _ := pem.Decode([]byte(encoded))
-	if block == nil {
-		return nil, fmt.Errorf("no PEM block found")
-	}
-
-	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("parse public key: %w", err)
-	}
-
-	rsaPub, ok := pub.(*rsa.PublicKey)
-	if !ok {
-		return nil, fmt.Errorf("not an RSA public key")
-	}
-
-	return rsaPub, nil
 }
 
 // cfBase64Decode decodes CloudFront's modified Base64 encoding.
@@ -307,52 +286,35 @@ func cfBase64Decode(s string) ([]byte, error) {
 	return decoded, nil
 }
 
-// verifySignature verifies an RSA signature against the message using
-// the hash algorithm advertised by CloudFront. hashAlg comes from the
-// CloudFront-Hash-Algorithm cookie or the Hash-Algorithm query
-// parameter. AWS CloudFront began supporting RSA-SHA256 signing on
-// 2026-04-01; an empty or "SHA1" value selects the legacy RSA-SHA1 path
-// so previously issued signatures keep working.
-func verifySignature(pub *rsa.PublicKey, message []byte, sig, hashAlg string) error {
-	if strings.EqualFold(hashAlg, hashAlgorithmSHA256) {
-		return verifyRSASHA256(pub, message, sig)
-	}
-
-	return verifyRSASHA1(pub, message, sig)
-}
-
-// verifyRSASHA1 verifies an RSA-SHA1 signature against the given
-// message using CloudFront's modified Base64 for the signature.
-func verifyRSASHA1(pub *rsa.PublicKey, message []byte, sig string) error {
+// verifySignature verifies a CloudFront-Base64 signature over message: PKCS #1
+// v1.5 of an RSA key, ASN.1 of an ECDSA one. hashAlg comes from the
+// CloudFront-Hash-Algorithm cookie or the Hash-Algorithm query parameter; an
+// empty or "SHA1" value selects SHA-1, so earlier signatures keep working.
+func verifySignature(pub crypto.PublicKey, message []byte, sig, hashAlg string) error {
 	sigBytes, err := cfBase64Decode(sig)
 	if err != nil {
 		return fmt.Errorf("decode signature: %w", err)
 	}
 
 	h := sha1.Sum(message) //nolint:gosec // CloudFront legacy signatures use SHA1.
+	hash, digest := crypto.SHA1, h[:]
 
-	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA1, h[:], sigBytes); err != nil {
-		return fmt.Errorf("rsa verify: %w", err)
+	if strings.EqualFold(hashAlg, hashAlgorithmSHA256) {
+		sum := sha256.Sum256(message)
+		hash, digest = crypto.SHA256, sum[:]
 	}
 
-	return nil
-}
-
-// verifyRSASHA256 verifies an RSA-SHA256 signature against the given
-// message. Used when a request advertises CloudFront-Hash-Algorithm=
-// SHA256 (AWS CloudFront 2026-04 behavior). KMS-backed signers can only
-// produce SHA256 or stronger, so this is the path real CloudFront takes
-// for KMS-signed cookies.
-func verifyRSASHA256(pub *rsa.PublicKey, message []byte, sig string) error {
-	sigBytes, err := cfBase64Decode(sig)
-	if err != nil {
-		return fmt.Errorf("decode signature: %w", err)
-	}
-
-	h := sha256.Sum256(message)
-
-	if err := rsa.VerifyPKCS1v15(pub, crypto.SHA256, h[:], sigBytes); err != nil {
-		return fmt.Errorf("rsa verify: %w", err)
+	switch key := pub.(type) {
+	case *rsa.PublicKey:
+		if err := rsa.VerifyPKCS1v15(key, hash, digest, sigBytes); err != nil {
+			return fmt.Errorf("rsa verify: %w", err)
+		}
+	case *ecdsa.PublicKey:
+		if !ecdsa.VerifyASN1(key, digest, sigBytes) {
+			return fmt.Errorf("ecdsa verify: signature does not match")
+		}
+	default:
+		return fmt.Errorf("unsupported public key type %T", pub)
 	}
 
 	return nil

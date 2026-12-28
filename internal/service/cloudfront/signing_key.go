@@ -1,11 +1,13 @@
 package cloudfront
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"strconv"
 )
@@ -14,18 +16,27 @@ import (
 // without MaxItems.
 const signingListMaxItems = 100
 
+// parsePublicKey parses a PEM-encoded public key.
+func parsePublicKey(encoded string) (crypto.PublicKey, error) {
+	block, _ := pem.Decode([]byte(encoded))
+	if block == nil {
+		return nil, fmt.Errorf("no PEM block found")
+	}
+
+	key, err := x509.ParsePKIXPublicKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("parse public key: %w", err)
+	}
+
+	return key, nil
+}
+
 // validatePublicKey accepts the keys CloudFront does, RSA 2048 and ECDSA P-256
-// in PEM. See PublicKeyConfig in the API reference. kumo verifies signatures of
-// the RSA ones only.
+// in PEM. See PublicKeyConfig in the API reference.
 func validatePublicKey(encoded string) error {
 	invalid := &Error{Code: errInvalidArgument, Message: "EncodedKey must be an RSA 2048 or ECDSA P-256 public key in PEM format."}
 
-	block, _ := pem.Decode([]byte(encoded))
-	if block == nil {
-		return invalid
-	}
-
-	parsed, err := x509.ParsePKIXPublicKey(block.Bytes)
+	parsed, err := parsePublicKey(encoded)
 	if err != nil {
 		return invalid
 	}
