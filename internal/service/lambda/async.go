@@ -17,7 +17,7 @@ import (
 
 const (
 	// asyncQueueCapacity bounds each function's event queue. Enqueue never
-	// blocks the Invoke handler; events beyond this are dropped and logged.
+	// blocks the Invoke handler; events beyond this are refused.
 	asyncQueueCapacity = 1024
 
 	// asyncInitialBackoff is the first retry delay after a delivery failure.

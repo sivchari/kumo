@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -99,8 +100,10 @@ func TestDrain_DoesNotWaitOutRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const name = "retrying"
 
+		var logged strings.Builder
+
 		s := NewMemoryStorage()
-		s.logger = slog.New(slog.DiscardHandler)
+		s.logger = slog.New(slog.NewTextHandler(&logged, nil))
 		log := &sendLog{status: http.StatusInternalServerError}
 		s.destinationClient = log.client()
 
@@ -121,6 +124,13 @@ func TestDrain_DoesNotWaitOutRetries(t *testing.T) {
 
 		if waited := time.Since(start); waited != 0 {
 			t.Errorf("Drain waited %s", waited)
+		}
+
+		// The retry that is given up is all that tells the event was lost.
+		for _, want := range []string{"target=arn:aws:events:", "errorCode=" + errorCodeErrorFromTarget} {
+			if !strings.Contains(logged.String(), want) {
+				t.Errorf("log = %q, want %q in it", logged.String(), want)
+			}
 		}
 
 		time.Sleep(time.Hour)
