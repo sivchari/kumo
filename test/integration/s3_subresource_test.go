@@ -107,7 +107,8 @@ func TestS3_Subresources_DoNotActOnBucketOrObject(t *testing.T) {
 		{http.MethodHead, "/test-subresources?acl", http.StatusNotImplemented, ""},
 		{http.MethodDelete, object + "?acl", http.StatusMethodNotAllowed, notAllowed},
 		{http.MethodDelete, object + "?uploadId=", http.StatusBadRequest, badRequest},
-		{http.MethodDelete, object + "?unheard-of", http.StatusNotImplemented, lacking},
+		{http.MethodDelete, "/test-subresources-empty?versioning;x", http.StatusBadRequest, "InvalidURI"},
+		{http.MethodDelete, "/test-subresources-empty?list-type=2", http.StatusMethodNotAllowed, notAllowed},
 		{http.MethodPut, object + "?legal-hold", http.StatusNotImplemented, lacking},
 		{http.MethodPut, object + "?partNumber=1", http.StatusBadRequest, badRequest},
 		{http.MethodGet, object + "?attributes", http.StatusNotImplemented, lacking},
@@ -132,15 +133,17 @@ func TestS3_Subresources_DoNotActOnBucketOrObject(t *testing.T) {
 	}
 }
 
-// Parameters that sign a request, or bust a browser cache on a read, are part of
-// no sub-resource and do not get the request refused.
-func TestS3_Subresources_RequestParametersAreAccepted(t *testing.T) {
+// A parameter that names no sub-resource does not get a request refused: the
+// headers a presigned URL carries in its query, a caller's own signed one, or a
+// cache buster. A read also ignores a pair that does not parse.
+func TestS3_Subresources_OtherParametersAreIgnored(t *testing.T) {
 	newSubresourceBucket(t, newS3Client(t), "test-request-parameters")
 
 	const (
 		object = "/test-request-parameters/survivor"
-		// A Signature Version 2 presigned URL, as botocore builds it.
-		signed = "?AWSAccessKeyId=test&Signature=sig&Expires=4102444800&content-type=text%2Fplain&x-amz-acl=private"
+		// A presigned URL as the SDK for JavaScript v2 builds it.
+		signed = "?AWSAccessKeyId=test&Signature=sig&Expires=4102444800&Content-Disposition=attachment" +
+			"&Cache-Control=max-age%3D60&Content-Encoding=identity&custom=1"
 	)
 
 	for _, tc := range []struct {
@@ -149,6 +152,7 @@ func TestS3_Subresources_RequestParametersAreAccepted(t *testing.T) {
 		answer         string
 	}{
 		{http.MethodGet, object + "?v=2", http.StatusOK, "original"},
+		{http.MethodGet, object + "?v=100%", http.StatusOK, "original"},
 		{http.MethodPut, object + signed, http.StatusOK, ""},
 		{http.MethodDelete, object + signed, http.StatusNoContent, ""},
 	} {

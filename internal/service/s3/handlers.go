@@ -365,7 +365,7 @@ func (s *Service) handleObjectHead(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleObjectPut(w http.ResponseWriter, r *http.Request) {
 	s.applyCORSHeaders(w, r, r.PathValue("bucket"))
 
-	if rejectUnserved(w, r, []string{subresourceACL, subresourceTagging}, "uploadId", "partNumber") {
+	if rejectUnserved(w, r, []string{subresourceACL, subresourceTagging}) {
 		return
 	}
 
@@ -434,7 +434,7 @@ func (s *Service) handleObjectGet(w http.ResponseWriter, r *http.Request) {
 
 // handleObjectDelete dispatches DELETE /{bucket}/{key} requests based on query parameters.
 func (s *Service) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
-	if rejectUnserved(w, r, []string{subresourceTagging}, "versionId", "uploadId") {
+	if rejectUnserved(w, r, []string{subresourceTagging}) {
 		return
 	}
 
@@ -456,7 +456,7 @@ func (s *Service) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
 
 // handleObjectPost dispatches POST /{bucket}/{key} requests based on query parameters.
 func (s *Service) handleObjectPost(w http.ResponseWriter, r *http.Request) {
-	if rejectUnserved(w, r, []string{subresourceUploads, "restore"}, "uploadId") {
+	if rejectUnserved(w, r, []string{subresourceUploads, "restore"}) {
 		return
 	}
 
