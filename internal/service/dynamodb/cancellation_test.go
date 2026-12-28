@@ -171,6 +171,35 @@ func TestTransactWriteItems_ExpressionBeforeIndexKeyType(t *testing.T) {
 	assertRefusalOf(t, got, "Put", "Invalid ConditionExpression: Syntax error")
 }
 
+// A faulty expression refuses the request before any table is looked up,
+// whichever action carries it. Of two faulty ones, the first is reported.
+func TestTransactWriteItems_ExpressionBeforeMissingTable(t *testing.T) {
+	t.Parallel()
+
+	svc := newKeyedService(t)
+	write := func(actions ...string) answer {
+		return call(t, svc, "TransactWriteItems", `{"TransactItems":[`+strings.Join(actions, ",")+`]}`)
+	}
+
+	const (
+		missing = `{"Put":{"TableName":"absent","Item":{"pk":{"S":"a"}}}}`
+		check   = `{"ConditionCheck":{"TableName":"t","Key":{"pk":{"S":"p"}},"ConditionExpression":"attribute_not_exists("}}`
+		update  = `{"Update":{"TableName":"t","Key":{"pk":{"S":"q"}},"UpdateExpression":"SET = ="}}`
+		// The text DynamoDB was measured to answer for check.
+		syntax = `Invalid ConditionExpression: Syntax error; token: "<EOF>", near: "("`
+	)
+
+	assertRefusal(t, write(missing, check), syntax)
+	assertRefusalOf(t, write(missing, update), "an update after a missing table", "Invalid UpdateExpression: Syntax error")
+	assertRefusal(t, write(check, update), syntax)
+	assertRefusalOf(t, write(update, check), "an update before a condition", "Invalid UpdateExpression: Syntax error")
+
+	got := write(missing, `{"ConditionCheck":{"TableName":"t","Key":{"pk":{"S":"p"}},"ConditionExpression":"attribute_exists(pk)"}}`)
+	if kind, _ := got.body["__type"].(string); !strings.HasSuffix(kind, errCodeResourceNotFound) {
+		t.Errorf("sound expressions after a missing table: answer = %d %v, want %s", got.status, got.body, errCodeResourceNotFound)
+	}
+}
+
 // assertRefusalOf fails the test unless got is a ValidationException whose
 // message holds want.
 func assertRefusalOf(t *testing.T, got answer, name, want string) {
