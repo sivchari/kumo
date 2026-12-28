@@ -20,8 +20,10 @@ import (
 
 const (
 	defaultRegion = "us-east-1"
-	defaultLimit  = 50
-	maxLimit      = 10000
+	// maxDescribeLimit bounds a page of log groups or log streams, maxLimit
+	// one of log events.
+	maxDescribeLimit = 50
+	maxLimit         = 10000
 
 	maxTagsPerResource = 50
 )
@@ -657,13 +659,18 @@ func matchesTimeRange(timestamp int64, startTime, endTime *int64) bool {
 	return true
 }
 
-// getLimit returns the limit value from the request or the default.
-func getLimit(limit *int32) int {
-	if limit != nil && *limit > 0 {
-		return min(int(*limit), maxLimit)
+// describePageSize returns the page size of a DescribeLogGroups or
+// DescribeLogStreams request. Without a limit it is the largest one.
+func describePageSize(limit *int32) (int, error) {
+	if limit == nil {
+		return maxDescribeLimit, nil
 	}
 
-	return defaultLimit
+	if *limit < 1 || *limit > maxDescribeLimit {
+		return 0, invalidParameter("1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value between 1 and %d", maxDescribeLimit)
+	}
+
+	return int(*limit), nil
 }
 
 // DescribeLogGroups describes log groups.
@@ -671,7 +678,11 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	limit := getLimit(req.Limit)
+	limit, err := describePageSize(req.Limit)
+	if err != nil {
+		return nil, err
+	}
+
 	groups := m.filterLogGroups(req)
 
 	sort.Slice(groups, func(i, j int) bool {
@@ -796,7 +807,11 @@ func (m *MemoryStorage) DescribeLogStreams(_ context.Context, req *DescribeLogSt
 		return nil, err
 	}
 
-	limit := getLimit(req.Limit)
+	limit, err := describePageSize(req.Limit)
+	if err != nil {
+		return nil, err
+	}
+
 	streams := m.filterLogStreams(groupData, req.LogStreamNamePrefix)
 	order := newLogStreamOrder(req.OrderBy, req.Descending)
 	order.sort(streams)
