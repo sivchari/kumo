@@ -159,7 +159,8 @@ type QueueData struct {
 	DeduplicationCache map[string]DeduplicationEntry `json:"-"`                  // deduplicationID -> entry (FIFO only)
 	SequenceCounter    uint64                        `json:"sequenceCounter"`    // Per-queue sequence number (FIFO only)
 	OrderCounter       uint64                        `json:"orderCounter"`       // Last QueueOrder handed out
-	notify             chan struct{}                 // closed and replaced when a queue mutation may make a message receivable; time passing is not a mutation, see nextVisibleAt
+	notify             chan struct{}                 // closed when a queue mutation may make a message receivable, see broadcastLocked and watchLocked
+	watchers           int                           // the receives waiting for notify
 }
 
 // enqueueLocked adds a message that joins the queue, behind all it already holds.
@@ -181,11 +182,11 @@ func compareQueueOrder(a, b *Message) int {
 // FIFO queue.
 // Call it after a mutation that may make a message receivable: a send, a
 // visibility change, a FIFO delete that unlocks a message group, or a move to
-// a dead letter queue. It closes the current notify channel and installs a
-// fresh one for the next change. A closed channel stays closed, so a receiver
-// that captured it but has not parked yet still sees the change, and every
-// waiter is released without being counted. A non-blocking send wakes at most
-// one of them, and in that gap is dropped or buffered for only one.
+// a dead letter queue. It closes the current notify channel, so that the next
+// receive to wait makes a fresh one. A closed channel stays closed, so a
+// receiver that captured it but has not parked yet still sees the change, and
+// every waiter is released. A non-blocking send wakes at most one of them, and
+// in that gap is dropped or buffered for only one.
 // Time passing is not a mutation; receivers cover it with nextVisibleAt.
 // The caller must hold MemoryStorage.mu for writing.
 func (qd *QueueData) broadcastLocked() {
@@ -193,7 +194,48 @@ func (qd *QueueData) broadcastLocked() {
 		close(qd.notify)
 	}
 
-	qd.notify = make(chan struct{})
+	qd.notify, qd.watchers = nil, 0
+}
+
+// watchLocked returns the channel the next broadcastLocked closes, and counts
+// the caller as waiting for it until it passes the channel to unwatchLocked.
+// The channel is made for those waiting and dropped with the last of them: the
+// storage outlives a testing/synctest bubble, and a channel made inside one
+// cannot be used outside of it.
+// The caller must hold MemoryStorage.mu for writing.
+func (qd *QueueData) watchLocked() <-chan struct{} {
+	if qd.notify == nil {
+		qd.notify = make(chan struct{})
+	}
+
+	qd.watchers++
+
+	return qd.notify
+}
+
+// unwatchLocked ends a wait for notify, which broadcastLocked may have closed.
+// The caller must hold MemoryStorage.mu for writing.
+func (qd *QueueData) unwatchLocked(notify <-chan struct{}) {
+	if notify == nil || notify != qd.notify {
+		return
+	}
+
+	qd.watchers--
+	if qd.watchers == 0 {
+		qd.notify = nil
+	}
+}
+
+// unwatch is unwatchLocked under the lock. qd may be nil if notify is.
+func (s *MemoryStorage) unwatch(qd *QueueData, notify <-chan struct{}) {
+	if notify == nil {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	qd.unwatchLocked(notify)
 }
 
 // queueBaseURL returns the base URL queue URLs are built from; an empty
@@ -265,10 +307,6 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 		if qd.Inflight == nil {
 			qd.Inflight = make(map[string]*Message)
-		}
-
-		if qd.notify == nil {
-			qd.notify = make(chan struct{})
 		}
 
 		if qd.Queue != nil && qd.Queue.FifoQueue && qd.DeduplicationCache == nil {
@@ -390,7 +428,6 @@ func (s *MemoryStorage) CreateQueue(_ context.Context, name string, attributes, 
 		Queue:    queue,
 		Messages: make([]*Message, 0),
 		Inflight: make(map[string]*Message),
-		notify:   make(chan struct{}),
 	}
 
 	if isFifo {
@@ -1148,6 +1185,9 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 		return nil, err
 	}
 
+	// A closure, to end the wait of whichever look at the queue was the last.
+	defer func() { s.unwatch(polled, notify) }()
+
 	if len(result) > 0 || wait <= 0 {
 		return result, nil
 	}
@@ -1183,6 +1223,8 @@ func (s *MemoryStorage) ReceiveMessage(ctx context.Context, queueURL string, max
 
 		// Both inputs are replaced: the woken notify channel is closed and
 		// would spin the loop, and visibleAt is now in the past.
+		s.unwatch(polled, notify)
+
 		result, notify, visibleAt, err = s.receiveMessagesLocked(queueURL, maxMessages, visibilityTimeout, opts...)
 		if err != nil {
 			return nil, err
@@ -1223,8 +1265,9 @@ func (s *MemoryStorage) receiveWaitTime(queueURL string, requested *int) (int, e
 
 // receiveMessagesLocked attempts to receive messages while holding the lock.
 // Returns what long polling waits on if no messages are available: the notify
-// channel and the time the next message becomes visible (zero if none will).
-// Both are read under the same lock as the delivery, so no change is missed.
+// channel, nil when there are messages, and the time the next message becomes
+// visible (zero if none will). Both are read under the same lock as the
+// delivery, so no change is missed.
 func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visibilityTimeout int, opts ...ReceiveOption) ([]*Message, <-chan struct{}, time.Time, error) {
 	o := newReceiveOptions(visibilityTimeout, opts)
 
@@ -1254,7 +1297,12 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 
 	s.saveLocked()
 
-	return result, qd.notify, qd.nextVisibleAt(now), nil
+	var notify <-chan struct{}
+	if len(result) == 0 {
+		notify = qd.watchLocked()
+	}
+
+	return result, notify, qd.nextVisibleAt(now), nil
 }
 
 // deliverPending delivers up to maxMessages of the queue's messages and returns
