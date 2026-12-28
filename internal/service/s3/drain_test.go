@@ -3,7 +3,6 @@ package s3
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -27,18 +26,14 @@ func TestDrain_WaitsForNotifications(t *testing.T) {
 
 	const bucket = "drain-notify"
 
-	_, svc := newLambdaNotificationTestService(t, bucket)
-	putLambdaNotificationConfig(t, svc, bucket, []string{eventObjectCreatedAll})
+	_, svc := newNotificationTestService(t, bucket)
+	serve(t, svc.PutBucketNotificationConfiguration, http.MethodPut, bucket, "", "notification",
+		`<NotificationConfiguration>`+lambdaConfigXML("fn", []string{eventObjectCreatedAll}, "")+`</NotificationConfiguration>`, nil)
 
 	invoker := heldLambdaInvoker{release: make(chan struct{}), invoked: make(chan struct{}, 1)}
 	svc.SetLambdaInvoker(invoker)
 
-	w := httptest.NewRecorder()
-	svc.PutObject(w, putObjectRequest(t, bucket, "hello.txt", "hello"))
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("PutObject status: got %d (body=%s)", w.Code, w.Body.String())
-	}
+	serve(t, svc.PutObject, http.MethodPut, bucket, "hello.txt", "", "hello", nil)
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
