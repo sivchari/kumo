@@ -325,6 +325,11 @@ func (s *Service) GetExecutionHistory(w http.ResponseWriter, r *http.Request) {
 			ExecutionFailedEventDetails:    event.ExecutionFailedEventDetails,
 			ExecutionAbortedEventDetails:   event.ExecutionAbortedEventDetails,
 			ExecutionTimedOutEventDetails:  event.ExecutionTimedOutEventDetails,
+			Details:                        event.Details,
+		}
+
+		if req.IncludeExecutionData != nil && !*req.IncludeExecutionData {
+			omitExecutionData(&eventOutputs[i])
 		}
 	}
 
@@ -334,6 +339,28 @@ func (s *Service) GetExecutionHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, resp)
+}
+
+// omitExecutionData drops the inputs, outputs and parameters of an event. The
+// details are copied first: the stored event shares them.
+func omitExecutionData(event *HistoryEventOutput) {
+	if d := event.Details; d != nil {
+		without := *d
+		without.Input, without.Output, without.Parameters = "", "", ""
+		event.Details = &without
+	}
+
+	if d := event.ExecutionStartedEventDetails; d != nil {
+		without := *d
+		without.Input = ""
+		event.ExecutionStartedEventDetails = &without
+	}
+
+	if d := event.ExecutionSucceededEventDetails; d != nil {
+		without := *d
+		without.Output = ""
+		event.ExecutionSucceededEventDetails = &without
+	}
 }
 
 // DescribeMapRun handles the DescribeMapRun API.

@@ -36,6 +36,19 @@ func (e *taskTimeoutError) errorName() string {
 // bounded by TimeoutSeconds/TimeoutSecondsPath. Called once per Retry
 // attempt, so the timeout bounds a single attempt, not the retry budget.
 func (e *executionEngine) executeTaskStateWithTimeout(ctx context.Context, name string, state *stateDefinition, input string) (string, error) {
+	attemptCtx, events := withTaskEvents(ctx, state, input)
+
+	output, err := e.attemptTask(attemptCtx, name, state, input)
+	// An attempt canceled with its execution or branch has no outcome.
+	if ctx.Err() == nil {
+		events.finished(output, err)
+	}
+
+	return output, err
+}
+
+// attemptTask runs a Task state once, bounded by its timeout.
+func (e *executionEngine) attemptTask(ctx context.Context, name string, state *stateDefinition, input string) (string, error) {
 	timeout, err := taskTimeout(state, input)
 	if err != nil {
 		return "", fmt.Errorf("task state %q: %w", name, err)

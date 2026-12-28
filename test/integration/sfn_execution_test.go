@@ -448,6 +448,106 @@ func TestSFN_ActivityTasks(t *testing.T) {
 	golden.New(t).Assert(t.Name(), got)
 }
 
+// sfnEvents returns an execution's history without the timestamps, the unset
+// fields and the given names.
+func sfnEvents(t *testing.T, client *sfn.Client, executionArn string, includeData *bool, names *strings.Replacer) []map[string]any {
+	t.Helper()
+
+	out, err := client.GetExecutionHistory(t.Context(), &sfn.GetExecutionHistoryInput{
+		ExecutionArn: aws.String(executionArn), IncludeExecutionData: includeData,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, err := json.Marshal(out.Events)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var events []map[string]any
+	if err := json.Unmarshal([]byte(names.Replace(string(encoded))), &events); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, event := range events {
+		delete(event, "Timestamp")
+
+		for field, value := range event {
+			if value == nil {
+				delete(event, field)
+			}
+		}
+	}
+
+	return events
+}
+
+func TestSFN_ExecutionHistory(t *testing.T) {
+	client := newSFNClient(t)
+	function := sfnEchoFunction(t, client)
+	functionArn := "arn:aws:lambda:us-east-1:000000000000:function:" + function
+
+	activity := func(name string) string {
+		out, err := client.CreateActivity(t.Context(), &sfn.CreateActivityInput{Name: aws.String(uniqueName(name))})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteActivity(context.Background(), &sfn.DeleteActivityInput{ActivityArn: out.ActivityArn})
+		})
+
+		return aws.ToString(out.ActivityArn)
+	}
+	worked, ignored := activity("sfn-worked"), activity("sfn-ignored")
+
+	// One branch and one item, so that the events have one order.
+	machine := createSFNStateMachine(t, client, fmt.Sprintf(`{"StartAt": "P", "States": {
+		"P": {"Type": "Pass", "Next": "M"},
+		"M": {"Type": "Map", "ItemsPath": "$.items", "ResultPath": "$.mapped", "Next": "R",
+			"ItemProcessor": {"StartAt": "I", "States": {"I": {"Type": "Succeed"}}}},
+		"R": {"Type": "Parallel", "ResultPath": "$.both", "Next": "C",
+			"Branches": [{"StartAt": "B", "States": {"B": {"Type": "Wait", "Seconds": 1, "End": true}}}]},
+		"C": {"Type": "Choice", "Choices": [{"Variable": "$.items", "IsPresent": true, "Next": "T"}]},
+		"T": {"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke", "ResultPath": "$.invoked",
+			"Parameters": {"FunctionName": %q, "Payload": {"v": 1}}, "Next": "F"},
+		"F": {"Type": "Task", "Resource": %q, "Parameters": {"Throw": {"errorType": "Order.Rejected"}},
+			"Catch": [{"ErrorEquals": ["States.ALL"], "ResultPath": "$.thrown", "Next": "A"}], "Next": "A"},
+		"A": {"Type": "Task", "Resource": %q, "Parameters": {"job": 1}, "ResultPath": "$.worked",
+			"TimeoutSeconds": 60, "HeartbeatSeconds": 30, "Next": "G"},
+		"G": {"Type": "Task", "Resource": %q, "TimeoutSeconds": 1, "End": true,
+			"Catch": [{"ErrorEquals": ["States.Timeout"], "Next": "E"}]},
+		"E": {"Type": "Fail", "Error": "Gave.Up"}}}`, function, functionArn, worked, ignored))
+
+	arn := startSFNExecution(t, client, machine, `{"items": [1]}`)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	task, err := client.GetActivityTask(ctx, &sfn.GetActivityTaskInput{ActivityArn: &worked, WorkerName: aws.String("w1")})
+	if err != nil || aws.ToString(task.TaskToken) == "" {
+		t.Fatalf("GetActivityTask: %v, want a task", err)
+	}
+
+	if _, err := client.SendTaskSuccess(t.Context(), &sfn.SendTaskSuccessInput{
+		TaskToken: task.TaskToken, Output: aws.String(`{"ok":true}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	awaitSFNResult(t, client, arn)
+
+	names := strings.NewReplacer(function, "<function>", worked, "<worked>", ignored, "<ignored>")
+	without := sfnEvents(t, client, arn, aws.Bool(false), names)
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string]any{
+		"events": sfnEvents(t, client, arn, nil, names),
+		// ExecutionStarted, PassStateEntered and PassStateExited.
+		"without execution data": without[:3],
+	})
+}
+
 func TestSFN_ChildExecutions(t *testing.T) {
 	client := newSFNClient(t)
 	echo := createSFNStateMachine(t, client, `{"StartAt": "P", "States": {"P": {"Type": "Pass", "End": true}}}`)

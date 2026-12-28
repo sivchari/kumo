@@ -93,7 +93,7 @@ func itemSelector(state *stateDefinition) (json.RawMessage, error) {
 // state's output: item-output array, or -- when ResultWriter is set --
 // ResultWriterDetails{Bucket, Key}. Also records a Map Run for a
 // Distributed-mode processor, whose ARN is included in ResultWriter output.
-func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string, state *stateDefinition, processor *stateMachineDefinition, units []mapUnit, totalItems int, input string) (string, error) {
+func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string, state *stateDefinition, processor *stateMachineDefinition, units []mapUnit, totalItems int, input string) (_ string, err error) {
 	tolerance, err := resolveMapTolerance(state, input)
 	if err != nil {
 		return "", fmt.Errorf("map state %q: %w", name, err)
@@ -104,13 +104,21 @@ func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string,
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
 
-	itemCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
 	mapRunArn := e.startMapRunIfDistributed(ctx, name, processor, maxConcurrency, tolerance)
+
+	unitCtx, recordEnd := mapStateEvents(ctx, name, mapRunArn, isDistributedMode(processor), totalItems)
+
+	itemCtx, cancel := context.WithCancel(unitCtx)
+	defer cancel()
 
 	returned := false
 	defer e.failAbandonedMapRun(&returned, mapRunArn, units, totalItems)
+	// A panic unwinding through here is not the end of the Map state.
+	defer func() {
+		if returned {
+			recordEnd(err)
+		}
+	}()
 
 	results, err := runMapUnits(itemCtx, e, processor, units, maxConcurrency, tolerance.enabled(), cancel)
 	returned = true
@@ -137,18 +145,24 @@ func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string,
 
 	e.finishMapRunIfDistributed(mapRunArn, mapRunStatusSucceeded, units, results, totalItems)
 
-	if len(state.ResultWriter) > 0 {
-		written, err := writeMapResultToS3(ctx, e, state.ResultWriter, outputs, input, mapRunArn)
-		if err != nil {
-			return "", fmt.Errorf("map state %q: %w", name, err)
-		}
+	result, err := e.mapStateResult(ctx, state, outputs, input, mapRunArn)
+	if err != nil {
+		return "", fmt.Errorf("map state %q: %w", name, err)
+	}
 
-		return written, nil
+	return result, nil
+}
+
+// mapStateResult is the item outputs as an array or, with ResultWriter, where
+// they were written.
+func (e *executionEngine) mapStateResult(ctx context.Context, state *stateDefinition, outputs []json.RawMessage, input, mapRunArn string) (string, error) {
+	if len(state.ResultWriter) > 0 {
+		return writeMapResultToS3(ctx, e, state.ResultWriter, outputs, input, mapRunArn)
 	}
 
 	result, err := json.Marshal(outputs)
 	if err != nil {
-		return "", fmt.Errorf("map state %q: marshal item outputs: %w", name, err)
+		return "", fmt.Errorf("marshal item outputs: %w", err)
 	}
 
 	return string(result), nil

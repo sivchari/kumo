@@ -514,17 +514,19 @@ func (s *MemoryStorage) runExecution(ed *ExecutionData, definition, input string
 	ctx = withNestedExecutionDepth(ctx, depth)
 	ctx = withExecutionArn(ctx, ed.Execution.ExecutionArn)
 
-	output, err := s.engine.execute(ctx, def, input)
+	trail := &historyTrail{storage: s, ed: ed, last: lastEventID}
+
+	output, err := s.engine.execute(withHistoryTrail(ctx, trail), def, input)
 	if err != nil {
 		switch {
 		case !errors.Is(ctx.Err(), context.DeadlineExceeded):
-			s.failExecution(ed, lastEventID, executionErrorCode(err), executionErrorCause(err))
+			s.failExecution(ed, trail.lastID(), executionErrorCode(err), executionErrorCause(err))
 		case definitionTimeoutApplies:
-			s.timeOutExecution(ed, lastEventID, *def.TimeoutSeconds)
+			s.timeOutExecution(ed, trail.lastID(), *def.TimeoutSeconds)
 		default:
 			// The cap is kumo's own, so it is not reported as a timeout of the
 			// state machine.
-			s.failExecution(ed, lastEventID, errorStatesRuntime, fmt.Sprintf(
+			s.failExecution(ed, trail.lastID(), errorStatesRuntime, fmt.Sprintf(
 				"kumo enforced its internal %s execution cap; the state machine did not set a TimeoutSeconds within that bound",
 				executionTimeoutCap,
 			))
@@ -533,7 +535,7 @@ func (s *MemoryStorage) runExecution(ed *ExecutionData, definition, input string
 		return
 	}
 
-	s.succeedExecution(ed, lastEventID, output)
+	s.succeedExecution(ed, trail.lastID(), output)
 }
 
 // executionContext builds the execution's context with deadline

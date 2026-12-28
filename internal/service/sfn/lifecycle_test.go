@@ -313,14 +313,54 @@ func TestMemoryStorage_Restart(t *testing.T) {
 		t.Errorf("after a restart:\n%s\nbefore:\n%s", after, before)
 	}
 
-	if _, err := restored.StopExecution(ctx, running.ExecutionArn, "", ""); err != nil {
+	assertStopAddsOneEvent(t, restored, running.ExecutionArn)
+}
+
+// assertStopAddsOneEvent checks that stopping the execution continues its
+// history.
+func assertStopAddsOneEvent(t *testing.T, store *MemoryStorage, executionArn string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	kept, _, err := store.GetExecutionHistory(ctx, executionArn, 0, "", false)
+	if err != nil {
+		t.Fatalf("GetExecutionHistory: %v", err)
+	}
+
+	if _, err := store.StopExecution(ctx, executionArn, "", ""); err != nil {
 		t.Fatalf("StopExecution: %v", err)
 	}
 
-	events, _, err := restored.GetExecutionHistory(ctx, running.ExecutionArn, 0, "", false)
-	if err != nil || len(events) != 2 || events[1].ID != 2 || events[1].PreviousEventID != 1 {
-		t.Errorf("history after stopping: %+v, %v, want the events 1 and 2", events, err)
+	events, _, err := store.GetExecutionHistory(ctx, executionArn, 0, "", false)
+	if err != nil || len(events) != len(kept)+1 {
+		t.Fatalf("history after stopping: %d events, %v, want %d", len(events), err, len(kept)+1)
 	}
+
+	if last := events[len(kept)]; last.ID != int64(len(events)) || last.PreviousEventID != int64(len(kept)) {
+		t.Errorf("the stop event is %d after %d, want %d after %d", last.ID, last.PreviousEventID, len(events), len(kept))
+	}
+}
+
+// A loop of states that never block ends at the quota of history events.
+func TestExecution_HistoryQuota(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := NewMemoryStorage()
+		started := startBubbleExecution(t, store, `{"StartAt": "A", "States": {
+			"A": {"Type": "Pass", "Next": "B"}, "B": {"Type": "Pass", "Next": "A"}}}`)
+
+		exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
+		if exec.Status != ExecutionStatusFailed || exec.Error != errorStatesRuntime {
+			t.Errorf("got %s %q, want FAILED %s", exec.Status, exec.Error, errorStatesRuntime)
+		}
+
+		events, _, err := store.GetExecutionHistory(context.Background(), started.ExecutionArn, 1, "", true)
+		if err != nil || len(events) != 1 || events[0].ID != maxHistoryEvents {
+			t.Errorf("last event: %+v, %v, want the id %d", events, err, maxHistoryEvents)
+		}
+	})
 }
 
 // snapshot is what the API reports about the resources, as JSON.
