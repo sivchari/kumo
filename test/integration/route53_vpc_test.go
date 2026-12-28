@@ -105,6 +105,43 @@ func TestRoute53_PrivateZoneVPCs(t *testing.T) {
 		})
 }
 
+// The Terraform AWS provider calls GetDNSSEC when it destroys a zone with
+// force_destroy, and expects these answers.
+func TestRoute53_GetDNSSEC(t *testing.T) {
+	client := newRoute53Client(t)
+	ctx := t.Context()
+
+	create := func(name string, vpc *types.VPC) string {
+		created, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
+			Name: aws.String(name), CallerReference: aws.String(uniqueName(name)), VPC: vpc,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		id := aws.ToString(created.HostedZone.Id)
+		deleteZoneOnCleanup(t, client, id)
+
+		return id
+	}
+
+	public, err := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{HostedZoneId: aws.String(create("zz-dnssec.example", nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, private := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{
+		HostedZoneId: aws.String(create("zz-dnssec-private.example", testVPC("vpc-zz-dnssec"))),
+	})
+	_, unknown := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{HostedZoneId: aws.String("ZZZMISSING")})
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), map[string]any{
+		"public":          public,
+		"refusal_private": apiErrorOf(t, private),
+		"refusal_unknown": apiErrorOf(t, unknown),
+	})
+}
+
 func TestCLI_Route53_PrivateZoneVPCs(t *testing.T) {
 	createOut := runCLI(t, "route53", "create-hosted-zone",
 		"--name", "zz-cli-vpcs.example",
