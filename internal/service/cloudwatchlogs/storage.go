@@ -837,6 +837,10 @@ func (m *MemoryStorage) DescribeLogStreams(_ context.Context, req *DescribeLogSt
 		return nil, err
 	}
 
+	if err := validateStreamOrder(req.OrderBy, req.LogStreamNamePrefix); err != nil {
+		return nil, err
+	}
+
 	streams := m.filterLogStreams(groupData, req.LogStreamNamePrefix)
 	order := newLogStreamOrder(req.OrderBy, req.Descending)
 	order.sort(streams)

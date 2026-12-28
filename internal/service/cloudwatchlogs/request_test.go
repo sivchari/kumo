@@ -39,6 +39,32 @@ func TestValidateGroupNameFilter_PrefixAndPattern(t *testing.T) {
 	}
 }
 
+func TestValidateStreamOrder_OrderByAndPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		orderBy, prefix string
+		wantErr         bool
+	}{
+		{name: "default with a prefix", prefix: "a"},
+		{name: "by name with a prefix", orderBy: orderByLogStreamName, prefix: "a"},
+		{name: "by event time", orderBy: orderByLastEventTime},
+		{name: "by event time with a prefix", orderBy: orderByLastEventTime, prefix: "a", wantErr: true},
+		{name: "unknown", orderBy: "CreationTime", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := validateStreamOrder(tt.orderBy, tt.prefix); (err != nil) != tt.wantErr {
+				t.Errorf("validateStreamOrder() = %v, wantErr %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestDescribePageSize_Range(t *testing.T) {
 	t.Parallel()
 
