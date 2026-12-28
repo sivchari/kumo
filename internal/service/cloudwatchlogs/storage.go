@@ -11,10 +11,12 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service"
+	"github.com/sivchari/kumo/internal/service/cloudwatchlogs/filterpattern"
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -582,7 +584,12 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		return nil, err
 	}
 
-	events := m.filterEventsFromStreams(groupData, req)
+	matches, err := filterMatcher(req.FilterPattern)
+	if err != nil {
+		return nil, err
+	}
+
+	events := m.filterEventsFromStreams(groupData, req, matches)
 	sortEvents(events)
 
 	page, nextToken := filterPage(events, cursor, direction, listing, limit)
@@ -595,8 +602,25 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 	}, nil
 }
 
+// maxFilterPatternLength is how long the filterPattern of a request can be.
+const maxFilterPatternLength = 1024
+
+// filterMatcher returns the matcher of the filterPattern of a request.
+func filterMatcher(pattern string) (filterpattern.Matcher, error) {
+	if utf8.RuneCountInString(pattern) > maxFilterPatternLength {
+		return nil, invalidParameter("1 validation error detected: Value at 'filterPattern' failed to satisfy constraint: Member must have length less than or equal to %d", maxFilterPatternLength)
+	}
+
+	matches, err := filterpattern.Parse(pattern)
+	if err != nil {
+		return nil, invalidParameter("%s", err)
+	}
+
+	return matches, nil
+}
+
 // filterEventsFromStreams returns the events that match the request.
-func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest) []keyedEvent {
+func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest, matches filterpattern.Matcher) []keyedEvent {
 	var allEvents []keyedEvent
 
 	for _, streamName := range slices.Sorted(maps.Keys(groupData.Streams)) {
@@ -605,8 +629,7 @@ func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *Fi
 		}
 
 		events := streamEvents(streamName, groupData.Streams[streamName].Events, func(event *LogEvent) bool {
-			return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) &&
-				(req.FilterPattern == "" || strings.Contains(event.Message, req.FilterPattern))
+			return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) && matches(event.Message)
 		})
 		allEvents = append(allEvents, events...)
 	}
