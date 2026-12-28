@@ -482,73 +482,6 @@ func InitialAge(respHeader http.Header) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
-// RequestDirectives holds the subset of `Cache-Control` directives a
-// client may put on a *request* (RFC 9111 §5.2.1).
-type RequestDirectives struct {
-	NoCache      bool   // "always revalidate this hit before serving"
-	NoStore      bool   // "do not store the response"
-	OnlyIfCached bool   // "serve from cache or 504"
-	MaxAge       *int64 // "I'll only accept entries whose age <= MaxAge"
-	MinFresh     *int64 // "I want at least MinFresh seconds of remaining freshness"
-	MaxStale     *int64 // "I'll accept stale entries up to MaxStale seconds past TTL"
-	HasMaxStale  bool   // distinguishes `max-stale` (no value, means infinity) from absent
-}
-
-// ParseRequestCacheControl reads the request's Cache-Control header.
-// Same parsing logic as the response side, but exposes the
-// request-applicable directives via a separate type so callers don't
-// confuse the two.
-func ParseRequestCacheControl(reqHeader http.Header) RequestDirectives {
-	raw := reqHeader.Get(hdrCacheControl)
-	if raw == "" {
-		return RequestDirectives{}
-	}
-
-	var d RequestDirectives
-
-	for _, part := range strings.Split(raw, ",") {
-		applyRequestDirective(&d, strings.TrimSpace(part))
-	}
-
-	return d
-}
-
-// applyRequestDirective folds one parsed directive into d. Pulled out
-// of ParseRequestCacheControl to satisfy the cyclop budget — and to
-// give the per-directive parsing somewhere to grow if we add more.
-func applyRequestDirective(d *RequestDirectives, part string) {
-	if part == "" {
-		return
-	}
-
-	key, value, _ := strings.Cut(part, "=")
-	key = strings.ToLower(strings.TrimSpace(key))
-	value = strings.TrimSpace(strings.Trim(value, `"`))
-
-	switch key {
-	case "no-cache":
-		d.NoCache = true
-	case "no-store":
-		d.NoStore = true
-	case "only-if-cached":
-		d.OnlyIfCached = true
-	case "max-age":
-		if v, ok := parseNonNegativeInt(value); ok {
-			d.MaxAge = &v
-		}
-	case "min-fresh":
-		if v, ok := parseNonNegativeInt(value); ok {
-			d.MinFresh = &v
-		}
-	case "max-stale":
-		d.HasMaxStale = true
-
-		if v, ok := parseNonNegativeInt(value); ok {
-			d.MaxStale = &v
-		}
-	}
-}
-
 // parseNonNegativeInt parses a base-10 int64 and returns ok=false on
 // error or negative values.
 func parseNonNegativeInt(s string) (int64, bool) {
@@ -558,54 +491,6 @@ func parseNonNegativeInt(s string) (int64, bool) {
 	}
 
 	return v, true
-}
-
-// EvaluateClient decides whether a cached entry can be served given
-// the request's Cache-Control directives. age is the entry's current
-// age (`time.Since(StoredAt) + InitialAge`). ttl is the entry's
-// effective TTL.
-//
-// Returns:
-//
-//	servable=true  → cached entry satisfies the request
-//	revalidate=true → cache may serve only after origin revalidation
-
-// ClientDecision is the verdict EvaluateClient returns.
-type ClientDecision struct {
-	Servable   bool
-	Revalidate bool
-	Reason     string
-}
-
-// EvaluateClient runs the request-side directives against an entry.
-func EvaluateClient(req RequestDirectives, age, ttl time.Duration) ClientDecision {
-	if req.NoCache {
-		return ClientDecision{Revalidate: true, Reason: "request: no-cache"}
-	}
-
-	if req.MaxAge != nil && age > time.Duration(*req.MaxAge)*time.Second {
-		return ClientDecision{Revalidate: true, Reason: "request: max-age exceeded"}
-	}
-
-	if req.MinFresh != nil {
-		remaining := ttl - age
-		if remaining < time.Duration(*req.MinFresh)*time.Second {
-			return ClientDecision{Revalidate: true, Reason: "request: min-fresh not met"}
-		}
-	}
-
-	stale := age >= ttl
-	if stale && req.HasMaxStale {
-		if req.MaxStale == nil || age-ttl <= time.Duration(*req.MaxStale)*time.Second {
-			return ClientDecision{Servable: true, Reason: "request: max-stale honoured"}
-		}
-	}
-
-	if stale {
-		return ClientDecision{Revalidate: true, Reason: "stale"}
-	}
-
-	return ClientDecision{Servable: true}
 }
 
 // ParseRange interprets a single-range "Range: bytes=START-END"

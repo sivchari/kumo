@@ -375,17 +375,12 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 		return
 	}
 
-	clientCC := cache.ParseRequestCacheControl(r.Header)
+	// The viewer's Cache-Control and Pragma play no part in what follows:
+	// "CloudFront ignores those header fields in viewer requests"
+	// (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html).
 	base := edgeCacheKey(r, r.PathValue("path"), &settings)
 
-	// Request `no-store` bypasses the cache on both serve and store.
-	if !clientCC.NoStore && s.tryServeFromCache(w, r, distID, base, target, cfg, clientCC, dist) {
-		return
-	}
-
-	if clientCC.OnlyIfCached {
-		http.Error(w, "only-if-cached: not in cache", http.StatusGatewayTimeout)
-
+	if s.tryServeFromCache(w, r, distID, base, target, cfg, dist) {
 		return
 	}
 
@@ -396,10 +391,7 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 		return
 	}
 
-	if !clientCC.NoStore {
-		storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
-	}
-
+	storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
 	writeUpstream(w, upstream, "Miss from kumo", 0)
 }
 
@@ -407,17 +399,17 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 // triggers a revalidation, or reports back that the caller must do a
 // fresh origin fetch. Returns true when the response has already been
 // written.
-func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, distID, base string, target upstreamTarget, cfg cache.DistributionConfig, clientCC cache.RequestDirectives, dist *Distribution) bool {
+func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, distID, base string, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) bool {
 	entry, hit := s.edgeCache.lookup(distID, base, r)
 	if !hit {
 		return false
 	}
 
 	age := entry.age(time.Now())
+	staleness := age - entry.TTL
 	serverForcesRevalidate := cache.MustRevalidate(entry.Header) && !entry.ErrorResponse
-	clientDecision := cache.EvaluateClient(clientCC, age, entry.TTL)
 
-	if !serverForcesRevalidate && clientDecision.Servable {
+	if !serverForcesRevalidate && staleness < 0 {
 		serveFromCache(w, r, entry, age)
 
 		return true
@@ -425,21 +417,16 @@ func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, dist
 
 	// Stale-while-revalidate: per CloudFront's CDN-Cache-Control
 	// reading of RFC 9213, a stale entry within the SWR window may
-	// be served immediately if the client allows it. A background
-	// revalidation refreshes the cache for the next request.
-	staleness := age - entry.TTL
-	if staleness > 0 && staleness <= entry.StaleWhileRevalidate && !serverForcesRevalidate && !clientCC.NoCache {
+	// be served immediately. A background revalidation refreshes the
+	// cache for the next request.
+	if staleness > 0 && staleness <= entry.StaleWhileRevalidate && !serverForcesRevalidate {
 		s.kickBackgroundRevalidate(distID, base, r, entry, target, cfg, dist)
 		serveFromCache(w, r, entry, age)
 
 		return true
 	}
 
-	if clientDecision.Revalidate || serverForcesRevalidate {
-		return s.revalidate(w, r, distID, base, entry, target, cfg, dist)
-	}
-
-	return false
+	return s.revalidate(w, r, distID, base, entry, target, cfg, dist)
 }
 
 // kickBackgroundRevalidate launches a goroutine that revalidates the
@@ -496,7 +483,10 @@ func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request,
 // requests (→ 206 Partial Content) before falling back to the full
 // 200 response.
 func serveFromCache(w http.ResponseWriter, r *http.Request, entry *cacheEntry, age time.Duration) {
-	if cache.IfNoneMatchSatisfied(r.Header, entry.Header) || cache.IfModifiedSinceSatisfied(r.Header, entry.Header) {
+	// If-Modified-Since only counts without If-None-Match (RFC 9110 Section
+	// 13.2.2).
+	unmodified := r.Header.Get("If-None-Match") == "" && cache.IfModifiedSinceSatisfied(r.Header, entry.Header)
+	if unmodified || cache.IfNoneMatchSatisfied(r.Header, entry.Header) {
 		writeNotModified(w, entry, age)
 
 		return

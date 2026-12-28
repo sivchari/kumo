@@ -157,6 +157,47 @@ func TestCloudFront_EdgeDoesNotCachePartialOrNotModified(t *testing.T) {
 	}
 }
 
+// TestCloudFront_EdgeIgnoresViewerCacheControl — "CloudFront ignores those
+// header fields in viewer requests", so a viewer cannot reach past the cache.
+func TestCloudFront_EdgeIgnoresViewerCacheControl(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, numbered)
+	distID := createEdgeDistribution(t, origin.url, "")
+
+	edgeGet(t, distID, "/object")
+
+	for _, directive := range []string{"no-cache", "no-store", "max-age=0", "min-fresh=999999"} {
+		if _, body := edgeGet(t, distID, "/object", "Cache-Control", directive); body != "1" {
+			t.Errorf("%s: got answer %q, want the cached %q", directive, body, "1")
+		}
+	}
+
+	if resp, body := edgeGet(t, distID, "/uncached", "Cache-Control", "only-if-cached"); resp.StatusCode != http.StatusOK || body != "1" {
+		t.Errorf("only-if-cached: got %d %q, want the origin's answer", resp.StatusCode, body)
+	}
+}
+
+// TestCloudFront_EdgeIfNoneMatchOverridesIfModifiedSince — a viewer whose
+// entity tag no longer matches gets the object, whatever date it also sends.
+func TestCloudFront_EdgeIfNoneMatchOverridesIfModifiedSince(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, _ *http.Request, _ int) {
+		w.Header().Set("ETag", `"v2"`)
+		w.Header().Set("Last-Modified", "Mon, 02 Jan 2006 15:04:05 GMT")
+		_, _ = io.WriteString(w, "object")
+	})
+	distID := createEdgeDistribution(t, origin.url, "")
+
+	edgeGet(t, distID, "/object")
+
+	resp, body := edgeGet(t, distID, "/object", "If-None-Match", `"v1"`, "If-Modified-Since", "Tue, 03 Jan 2006 15:04:05 GMT")
+	if resp.StatusCode != http.StatusOK || body != "object" {
+		t.Errorf("got %d %q, want 200 with the object", resp.StatusCode, body)
+	}
+}
+
 // TestCloudFront_InvalidationDropsCachedObjects — an invalidation path, with
 // or without a trailing wildcard, removes what it names and nothing else.
 func TestCloudFront_InvalidationDropsCachedObjects(t *testing.T) {
