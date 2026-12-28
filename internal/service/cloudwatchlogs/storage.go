@@ -707,7 +707,8 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 
 // filterLogGroups filters log groups based on request criteria.
 func (m *MemoryStorage) filterLogGroups(req *DescribeLogGroupsRequest) []LogGroupResponse {
-	var groups []LogGroupResponse
+	// Not nil, so that no match is an empty list in the response.
+	groups := []LogGroupResponse{}
 
 	identified := make([]string, len(req.LogGroupIdentifiers))
 	for i, identifier := range req.LogGroupIdentifiers {
@@ -854,7 +855,7 @@ func (m *MemoryStorage) DescribeLogStreams(_ context.Context, req *DescribeLogSt
 
 // filterLogStreams filters log streams based on prefix.
 func (m *MemoryStorage) filterLogStreams(groupData *LogGroupData, prefix string) []LogStreamResponse {
-	var streams []LogStreamResponse
+	streams := []LogStreamResponse{}
 
 	for name, streamData := range groupData.Streams {
 		if prefix != "" && !strings.HasPrefix(name, prefix) {
