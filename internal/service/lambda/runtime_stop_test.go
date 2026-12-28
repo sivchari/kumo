@@ -152,7 +152,7 @@ func TestServiceStop_EndsWaitingInvocations(t *testing.T) {
 				svc.broker.get("waiting")
 
 				if tt.pickedUp {
-					startPoller(t, svc.broker, "waiting", 0, -1)
+					startPoller(t, svc.broker, "waiting")
 				}
 
 				rec := httptest.NewRecorder()

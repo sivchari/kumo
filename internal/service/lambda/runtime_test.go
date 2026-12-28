@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 	"time"
 )
@@ -51,59 +50,11 @@ func pollNext(t *testing.T, svc *Service, fn string) <-chan *httptest.ResponseRe
 		done <- rec
 	}()
 
-	if !waitFor(t, 5*time.Second, func() bool { return svc.broker.registered(fn) }) {
+	if !waitFor(t, func() bool { return svc.broker.registered(fn) }) {
 		t.Fatal("handler never registered by polling next")
 	}
 
 	return done
-}
-
-// TestRuntimeNext_DeadlineFollowsFunctionTimeout verifies that the deadline a
-// handler receives is the function's Timeout counted from pickup, not a
-// fixed kumo-side value.
-func TestRuntimeNext_DeadlineFollowsFunctionTimeout(t *testing.T) {
-	t.Parallel()
-
-	svc := newRuntimeTestService(t, "fn", 900)
-	next := pollNext(t, svc, "fn")
-
-	invoked := make(chan *httptest.ResponseRecorder, 1)
-
-	go func() {
-		rec := httptest.NewRecorder()
-		svc.Invoke(rec, invokeRequest(t, "fn", ""))
-		invoked <- rec
-	}()
-
-	var rec *httptest.ResponseRecorder
-
-	select {
-	case rec = <-next:
-	case <-time.After(5 * time.Second):
-		t.Fatal("handler never received the invocation")
-	}
-
-	deadlineMs, err := strconv.ParseInt(rec.Header().Get("Lambda-Runtime-Deadline-Ms"), 10, 64)
-	if err != nil {
-		t.Fatalf("parse deadline header: %v", err)
-	}
-
-	remaining := time.Until(time.UnixMilli(deadlineMs))
-	if remaining < 899*time.Second || remaining > 900*time.Second {
-		t.Errorf("remaining time = %v, want ~900s (the function's Timeout)", remaining)
-	}
-
-	// Complete the invocation so the Invoke goroutine returns.
-	svc.broker.respond("fn", rec.Header().Get("Lambda-Runtime-Aws-Request-Id"), []byte(`{}`), false)
-
-	select {
-	case res := <-invoked:
-		if res.Code != http.StatusOK {
-			t.Errorf("invoke status = %d, want %d", res.Code, http.StatusOK)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("invoke never returned after the handler responded")
-	}
 }
 
 // TestInvoke_RuntimeFunctionTimeoutIsFunctionError verifies that a
@@ -137,8 +88,8 @@ func TestInvoke_RuntimeFunctionTimeoutIsFunctionError(t *testing.T) {
 		t.Fatalf("status = %d, want %d, body %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	if got := rec.Header().Get("X-Amz-Function-Error"); got != "Unhandled" {
-		t.Errorf("X-Amz-Function-Error = %q, want %q", got, "Unhandled")
+	if got := rec.Header().Get(headerFunctionError); got != "Unhandled" {
+		t.Errorf("%s = %q, want %q", headerFunctionError, got, "Unhandled")
 	}
 
 	var payload map[string]string

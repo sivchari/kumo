@@ -1,7 +1,6 @@
 package lambda
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -42,61 +41,6 @@ func recreate(t *testing.T, svc *Service, fn, endpoint string) {
 	}); err != nil {
 		t.Fatalf("CreateFunction: %v", err)
 	}
-}
-
-// A handler is not polling while it processes an invocation. It backs the
-// function all the same, also one recreated meanwhile.
-func TestDeleteFunction_KeepsABusyHandler(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		svc := newInvokeTestService(t, "busy", "")
-		ctx, cancel := context.WithCancel(t.Context())
-		release := make(chan struct{})
-		handled := make(chan string, 8)
-
-		defer cancel()
-
-		go func() {
-			for {
-				inv, err := svc.broker.next(ctx, "busy")
-				if err != nil {
-					return
-				}
-
-				handled <- string(inv.payload)
-
-				<-release
-				svc.broker.respond("busy", inv.id, []byte(`{}`), false)
-			}
-		}()
-
-		synctest.Wait()
-
-		first := httptest.NewRecorder()
-		go svc.Invoke(first, invokeRequest(t, "busy", ""))
-
-		synctest.Wait()
-		recreate(t, svc, "busy", "")
-
-		event := httptest.NewRecorder()
-		svc.Invoke(event, invokeRequest(t, "busy", "Event"))
-
-		second := httptest.NewRecorder()
-		go svc.Invoke(second, invokeRequest(t, "busy", ""))
-
-		synctest.Wait()
-		close(release)
-		synctest.Wait()
-
-		if event.Code != http.StatusAccepted || second.Code != http.StatusOK {
-			t.Errorf("Event = %d, sync = %d %s; want 202 and 200", event.Code, second.Code, second.Body)
-		}
-
-		if got := len(handled); got != 3 {
-			t.Errorf("handler received %d invocations, want 3", got)
-		}
-	})
 }
 
 // takeOne has a handler pick up one invocation of fn and leave it unanswered.

@@ -20,13 +20,20 @@ type panickingTransport struct{}
 
 func (panickingTransport) RoundTrip(*http.Request) (*http.Response, error) { panic("transport bug") }
 
+// A panic while an event is delivered drops that event alone: the ones behind
+// it are delivered and the gate of the function is free again.
 func TestAsyncDispatcher_PanicDropsOnlyItsEvent(t *testing.T) {
 	t.Parallel()
 
 	d := newAsyncDispatcher()
+	gate := d.gate("fn")
 	delivered := make(chan string, 1)
 
-	d.enqueue("fn", delivererFunc(func([]byte) deliveryResult { panic("deliverer bug") }), []byte("first"))
+	d.enqueue("fn", &endpointDeliverer{
+		client:   &http.Client{Transport: panickingTransport{}},
+		endpoint: "http://127.0.0.1:0/invoke",
+		gate:     gate,
+	}, []byte("first"))
 	d.enqueue("fn", delivererFunc(func(payload []byte) deliveryResult {
 		delivered <- string(payload)
 
@@ -40,6 +47,10 @@ func TestAsyncDispatcher_PanicDropsOnlyItsEvent(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the event queued behind the panicking one was never delivered")
+	}
+
+	if gate.held() {
+		t.Errorf("gate is still held")
 	}
 
 	d.close()
@@ -64,31 +75,6 @@ func TestInvoke_PanicReleasesTheGate(t *testing.T) {
 	}()
 
 	if svc.async.gate("panicking").held() {
-		t.Errorf("gate is still held")
-	}
-}
-
-func TestEndpointDeliverer_PanicReleasesTheGate(t *testing.T) {
-	t.Parallel()
-
-	gate := newInvokeGate()
-	deliverer := &endpointDeliverer{
-		client:   &http.Client{Transport: panickingTransport{}},
-		endpoint: "http://127.0.0.1:0/invoke",
-		gate:     gate,
-	}
-
-	func() {
-		defer func() {
-			if recover() == nil {
-				t.Error("deliver did not panic")
-			}
-		}()
-
-		deliverer.deliver(t.Context(), "fn", []byte(`{}`))
-	}()
-
-	if gate.held() {
 		t.Errorf("gate is still held")
 	}
 }
