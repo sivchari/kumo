@@ -24,6 +24,7 @@ func newDynamoDBStreamsCmd() *cobra.Command {
 		newDynamoDBStreamsDescribeStreamCmd(),
 		newDynamoDBStreamsGetRecordsCmd(),
 		newDynamoDBStreamsGetShardIteratorCmd(),
+		newDynamoDBStreamsListStreamsCmd(),
 	)
 
 	return cmd
@@ -198,6 +199,60 @@ func newDynamoDBStreamsGetShardIteratorCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamArn, "stream-arn", "", "Stream arn")
 
 	cmd.Flags().StringVar(&sequenceNumber, "sequence-number", "", "Sequence number")
+
+	return cmd
+}
+
+func newDynamoDBStreamsListStreamsCmd() *cobra.Command {
+	var exclusiveStartStreamArn string
+	var limit int32
+	var tableName string
+
+	cmd := &cobra.Command{
+		Use:   "list-streams",
+		Short: "ListStreams",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := dynamodbstreams.NewFromConfig(cfg, func(o *dynamodbstreams.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &dynamodbstreams.ListStreamsInput{}
+
+			if cmd.Flags().Changed("exclusive-start-stream-arn") {
+				input.ExclusiveStartStreamArn = aws.String(exclusiveStartStreamArn)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("table-name") {
+				input.TableName = aws.String(tableName)
+			}
+
+			out, err := client.ListStreams(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-streams failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&exclusiveStartStreamArn, "exclusive-start-stream-arn", "", "Exclusive start stream arn")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&tableName, "table-name", "", "Table name")
 
 	return cmd
 }

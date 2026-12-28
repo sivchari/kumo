@@ -37,8 +37,6 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"autoscaling.Observations",
 		"autoscaling.TakeMessages",
 		"dynamodb.SetObjectStore",
-		"dynamodbstreams.GetRecords",
-		"dynamodbstreams.GetShardIterator",
 		"eventbridge.SetFunctionInvoker",
 		"eventbridge.SetQueueSender",
 		"eventbridge.SetSNSPublisher",
