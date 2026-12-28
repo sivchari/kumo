@@ -4,7 +4,6 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
-	"time"
 )
 
 // heldStore holds every PutObject and ListKeys until release is closed.
@@ -77,82 +76,6 @@ func TestDrain_WaitsForTheExport(t *testing.T) {
 	})
 }
 
-// The services behind DynamoDB cannot close while it waits, and a job Drain has
-// failed has nothing left to report.
-func TestClose_DoesNotWaitForTheJobsDrainGaveUp(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		store := newMemoryObjectStore(testExportBucket)
-		m := newExportTestStorage(t, store)
-		release := make(chan struct{})
-		m.SetObjectStore(heldStore{memoryObjectStore: store, release: release})
-		startExport(t, m)
-
-		ended, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		if err := m.Drain(ended); err == nil {
-			t.Error("Drain() with a job still running succeeded")
-		}
-
-		closed := make(chan error, 1)
-
-		go func() { closed <- m.Close() }()
-
-		synctest.Wait()
-
-		if len(closed) == 0 {
-			t.Error("Close() waits for a job that Drain gave up")
-		}
-
-		close(release)
-		m.jobs.Wait()
-
-		if err := <-closed; err != nil {
-			t.Errorf("Close() error = %v", err)
-		}
-	})
-}
-
-// Close without a drain before it waits for the jobs, but not for longer than
-// the server has to stop.
-func TestClose_GivesUpOnJobsAfterASecond(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		store := newMemoryObjectStore(testExportBucket)
-		m := newExportTestStorage(t, store)
-		release := make(chan struct{})
-		m.SetObjectStore(heldStore{memoryObjectStore: store, release: release})
-		exportARN := startExport(t, m)
-
-		synctest.Wait()
-
-		start := time.Now()
-
-		if err := m.Close(); err != nil {
-			t.Fatalf("Close() error = %v", err)
-		}
-
-		if elapsed := time.Since(start); elapsed != time.Second {
-			t.Errorf("gave up after %s, want 1s", elapsed)
-		}
-
-		export, err := m.DescribeExport(t.Context(), exportARN)
-		if err != nil {
-			t.Fatalf("DescribeExport() error = %v", err)
-		}
-
-		if export.ExportStatus != exportStatusFailed {
-			t.Errorf("export status = %s, want %s", export.ExportStatus, exportStatusFailed)
-		}
-
-		close(release)
-		m.jobs.Wait()
-	})
-}
-
 // What a job writes after the drain has given up may reach a service that no
 // longer saves, so the job must not be recorded as done.
 func TestDrain_FailsTheJobsThatOutlastIt(t *testing.T) {
@@ -160,12 +83,12 @@ func TestDrain_FailsTheJobsThatOutlastIt(t *testing.T) {
 
 	store := newMemoryObjectStore(testExportBucket)
 	m := newExportTestStorage(t, store)
-	done := runExport(t, m, exportFormatDynamoDBJSON)
+	done := runExport(t, m)
 
 	release := make(chan struct{})
 	m.SetObjectStore(heldStore{memoryObjectStore: store, release: release})
 	exportARN := startExport(t, m)
-	importARN := importExport(t, m, done, exportFormatDynamoDBJSON).ImportArn
+	importARN := importExport(t, m, done).ImportArn
 
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()

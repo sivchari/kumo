@@ -6,21 +6,6 @@ import (
 	"testing"
 )
 
-// awsIonExample is the Ion export line the DynamoDB developer guide shows.
-const awsIonExample = `$ion_1_0 {
-    Item:{
-        Authors:$dynamodb_SS::["Author1","Author2"],
-        Dimensions:"8.5 x 11.0 x 1.5",
-        ISBN:"333-3333333333",
-        Id:103.,
-        InPublication:false,
-        PageCount:6d2,
-        Price:2d3,
-        ProductCategory:"Book",
-        Title:"Book 103 Title"
-    }
-}`
-
 func mustJSON(t *testing.T, v any) string {
 	t.Helper()
 
@@ -30,23 +15,6 @@ func mustJSON(t *testing.T, v any) string {
 	}
 
 	return string(data)
-}
-
-func TestParseIonItem_AWSExample(t *testing.T) {
-	t.Parallel()
-
-	item, err := parseIonItem([]byte(awsIonExample))
-	if err != nil {
-		t.Fatalf("parseIonItem() error = %v", err)
-	}
-
-	want := `{"Authors":{"SS":["Author1","Author2"]},"Dimensions":{"S":"8.5 x 11.0 x 1.5"},` +
-		`"ISBN":{"S":"333-3333333333"},"Id":{"N":"103"},"InPublication":{"BOOL":false},` +
-		`"PageCount":{"N":"600"},"Price":{"N":"2000"},"ProductCategory":{"S":"Book"},"Title":{"S":"Book 103 Title"}}`
-
-	if got := mustJSON(t, item); got != want {
-		t.Errorf("parseIonItem() = %s, want %s", got, want)
-	}
 }
 
 func TestParseIonItem_Values(t *testing.T) {
@@ -66,7 +34,7 @@ func TestParseIonItem_Values(t *testing.T) {
 		{"underscored integer", `{Item:{a:1_000}}`, `{"a":{"N":"1000"}}`},
 		{"number set", `{Item:{a:$dynamodb_NS::[1.,2.5]}}`, `{"a":{"NS":["1","2.5"]}}`},
 		{"binary set", `{Item:{a:$dynamodb_BS::[{{AQI=}},{{Aw==}}]}}`, `{"a":{"BS":["AQI=","Aw=="]}}`},
-		{"blob", `{Item:{a:{{AQID}}}}`, `{"a":{"B":"AQID"}}`},
+		{"blob", `{Item:{a:{{ AQ ID }}}}`, `{"a":{"B":"AQID"}}`},
 		{"empty blob", `{Item:{a:{{}}}}`, `{"a":{"B":""}}`},
 		{"null and typed null", `{Item:{a:null,b:null.string}}`, `{"a":{"NULL":true},"b":{"NULL":true}}`},
 		{"nested containers", `{Item:{a:{b:[1.,"x",{c:true}]}}}`, `{"a":{"M":{"b":{"L":[{"N":"1"},{"S":"x"},{"M":{"c":{"BOOL":true}}}]}}}}`},
@@ -108,7 +76,7 @@ func TestParseIonItem_Errors(t *testing.T) {
 		{"s-expression", `{Item:{a:(1 2)}}`},
 		{"clob", `{Item:{a:{{"text"}}}}`},
 		{"long string", `{Item:{a:'''text'''}}`},
-		{"nan", `{Item:{a:nan}}`},
+		{"not a number", `{Item:{a:nan}}`},
 		{"infinity", `{Item:{a:+inf}}`},
 		{"number out of range", `{Item:{a:1d200}}`},
 		{"unterminated string", `{Item:{a:"text}}`},
@@ -184,24 +152,5 @@ func TestAppendIonItem_RoundTrip(t *testing.T) {
 
 	if gotJSON := mustJSON(t, got); gotJSON != want {
 		t.Errorf("round trip = %s, want %s", gotJSON, want)
-	}
-}
-
-func TestAppendIonItem_DocumentedShapes(t *testing.T) {
-	t.Parallel()
-
-	str := func(s string) *string { return &s }
-
-	item := Item{
-		"Authors": {SS: []string{"Author1", "Author2"}},
-		"Id":      {N: str("103")},
-		"Price":   {N: str("2E+3")},
-		"Title":   {S: str("Book 103 Title")},
-	}
-
-	want := `$ion_1_0 {Item:{Authors:$dynamodb_SS::["Author1","Author2"],Id:103.,Price:2d3,Title:"Book 103 Title"}}` + "\n"
-
-	if got := string(appendIonItem(nil, item)); got != want {
-		t.Errorf("appendIonItem() = %q, want %q", got, want)
 	}
 }

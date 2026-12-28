@@ -1,187 +1,151 @@
 package dynamodb
 
 import (
-	"context"
-	"errors"
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestParseUpdateClauses(t *testing.T) {
-	t.Parallel()
+const createKeyedTable = `{"TableName":"t",
+	"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],
+	"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"}]}`
 
-	tests := []struct {
-		name string
-		expr string
-		want []updateClause
-	}{
-		{
-			name: "single set",
-			expr: "SET a = :s",
-			want: []updateClause{{action: updateActionSet, body: "a = :s"}},
-		},
-		{
-			name: "lower case and newline separated",
-			expr: "set a = :s\nremove b\n",
-			want: []updateClause{{action: updateActionSet, body: "a = :s"}, {action: updateActionRem, body: "b"}},
-		},
-		{
-			name: "placeholder looking like a keyword stays in its clause",
-			expr: "SET #Remove = :s, #Set = if_not_exists(#Set, :Add)",
-			want: []updateClause{{action: updateActionSet, body: "#Remove = :s, #Set = if_not_exists(#Set, :Add)"}},
-		},
-		{
-			name: "all four clauses",
-			expr: "SET a = a + :v ADD b :n DELETE c :d REMOVE e, f",
-			want: []updateClause{
-				{action: updateActionSet, body: "a = a + :v"},
-				{action: updateActionAdd, body: "b :n"},
-				{action: updateActionDel, body: "c :d"},
-				{action: updateActionRem, body: "e, f"},
-			},
-		},
-	}
+// The values most of the update expressions below share.
+const (
+	numberOneValue = `":v":{"N":"1"}`
+	stringValueV   = `":v":{"S":"v"}`
+)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, err := parseUpdateClauses(tt.expr)
-			if err != nil {
-				t.Fatalf("parseUpdateClauses(%q): %v", tt.expr, err)
-			}
-
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("parseUpdateClauses(%q) = %v, want %v", tt.expr, got, tt.want)
-			}
-		})
-	}
-}
-
-// assertValidationError fails unless err is a ValidationException TableError
-// carrying exactly want.
-func assertValidationError(t *testing.T, expr string, err error, want string) {
+// updateOnce stores an item with the given attributes, applies the update
+// expression to it and returns the answer and the item as it then stands.
+func updateOnce(t *testing.T, attributes, expression, values string) (answer, any) {
 	t.Helper()
 
-	var tableErr *TableError
-	if !errors.As(err, &tableErr) {
-		t.Fatalf("parseUpdateClauses(%q) error = %v, want *TableError", expr, err)
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createKeyedTable)
+
+	item := `{"pk":{"S":"p"}}`
+	if attributes != "" {
+		item = `{"pk":{"S":"p"},` + attributes + `}`
 	}
 
-	if tableErr.Code != errCodeValidation || tableErr.Message != want {
-		t.Errorf("parseUpdateClauses(%q) = %s: %q, want %s: %q", expr, tableErr.Code, tableErr.Message, errCodeValidation, want)
+	mustCall(t, svc, putItemAction, `{"TableName":"t","Item":`+item+`}`)
+
+	body := `{"TableName":"t","Key":{"pk":{"S":"p"}},"UpdateExpression":"` + expression + `"`
+	if values != "" {
+		body += `,"ExpressionAttributeValues":{` + values + `}`
 	}
+
+	got := call(t, svc, updateItemAction, body+`}`)
+	stored := mustCall(t, svc, getItemAction, `{"TableName":"t","Key":{"pk":{"S":"p"}}}`)
+
+	return got, stored.body["Item"]
 }
 
-func TestParseUpdateClauses_DuplicateSection(t *testing.T) {
+func TestUpdateItem_UpdateExpression(t *testing.T) {
 	t.Parallel()
 
-	const prefix = "Invalid UpdateExpression: "
-
 	tests := []struct {
-		name string
-		expr string
-		want string
+		name, item, expression, values, want string
 	}{
-		{
-			name: "same section twice",
-			expr: "SET a = :s SET c = :s",
-			want: prefix + `The "SET" section can only be used once in an update expression;`,
-		},
-		{
-			name: "remove across case and newline",
-			expr: "remove a\n\tREMOVE b",
-			want: prefix + `The "REMOVE" section can only be used once in an update expression;`,
-		},
-		{
-			name: "add separated by another clause",
-			expr: "ADD a :v SET b = :v Add c :v",
-			want: prefix + `The "ADD" section can only be used once in an update expression;`,
-		},
+		{"arithmetic keeps all 38 digits", `"n":{"N":"99999999999999999999999999999999999997"}`,
+			"SET n = n + :v", numberOneValue, `"n":{"N":"99999999999999999999999999999999999998"}`},
+		{"minus", `"n":{"N":"10"}`, "SET n = n - :v", `":v":{"N":"3"}`, `"n":{"N":"7"}`},
+		{"every SET reads the item as it was", `"a":{"S":"1"},"b":{"S":"2"}`,
+			"SET a = b, b = a", "", `"a":{"S":"2"},"b":{"S":"1"}`},
+		{"if_not_exists keeps what is there", `"a":{"S":"old"}`,
+			"SET a = if_not_exists(a, :v), b = if_not_exists(b, :v)", `":v":{"S":"new"}`,
+			`"a":{"S":"old"},"b":{"S":"new"}`},
+		{"list_append joins in argument order", `"l":{"L":[{"S":"a"}]}`,
+			"SET l = list_append(:v, l), m = list_append(l, :v)", `":v":{"L":[{"S":"b"}]}`,
+			`"l":{"L":[{"S":"b"},{"S":"a"}]},"m":{"L":[{"S":"a"},{"S":"b"}]}`},
+		{"nested path and past the end of a list", `"m":{"M":{}},"l":{"L":[{"S":"a"}]}`,
+			"SET m.k = :v, l[5] = :v", stringValueV,
+			`"m":{"M":{"k":{"S":"v"}}},"l":{"L":[{"S":"a"},{"S":"v"}]}`},
+		{"remove a list element", `"l":{"L":[{"S":"a"},{"S":"b"},{"S":"c"}]}`,
+			"REMOVE l[1]", "", `"l":{"L":[{"S":"a"},{"S":"c"}]}`},
+		{"ADD sums numbers and unites sets", `"n":{"N":"1"},"s":{"SS":["a"]}`,
+			"ADD n :n, s :s, fresh :n", `":n":{"N":"2"},":s":{"SS":["a","b"]}`,
+			`"n":{"N":"3"},"s":{"SS":["a","b"]},"fresh":{"N":"2"}`},
+		{"DELETE drops a set it empties", `"s":{"SS":["a","b"]},"t":{"SS":["a"]}`,
+			"DELETE s :v, t :v", `":v":{"SS":["a"]}`, `"s":{"SS":["b"]}`},
+		{"keywords in any case, one clause a line", `"b":{"S":"x"},"n":{"N":"1"}`,
+			`set a = :v\nRemove b\nadd n :n`, stringValueV + `,":n":{"N":"1"}`, `"a":{"S":"v"},"n":{"N":"2"}`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := parseUpdateClauses(tt.expr)
-			assertValidationError(t, tt.expr, err, tt.want)
+			got, stored := updateOnce(t, tt.item, tt.expression, tt.values)
+
+			var want map[string]any
+			if err := json.Unmarshal([]byte(`{"pk":{"S":"p"},`+tt.want+`}`), &want); err != nil {
+				t.Fatal(err)
+			}
+
+			if got.status != 200 || !reflect.DeepEqual(stored, any(want)) {
+				t.Errorf("answer = %d %v, item = %v, want %v", got.status, got.body, stored, want)
+			}
 		})
 	}
 }
 
-func TestParseUpdateClauses_SyntaxError(t *testing.T) {
+// A refused update leaves the item as it was.
+func TestUpdateItem_UpdateExpressionRefused(t *testing.T) {
 	t.Parallel()
 
-	const prefix = "Invalid UpdateExpression: "
+	const item = `"n":{"N":"1"},"s":{"S":"x"},"l":{"L":[]}`
 
 	tests := []struct {
-		name string
-		expr string
-		want string
+		expression, values, want string
 	}{
-		{"unknown trailing clause", "SET a = :s FOO b", prefix + `Syntax error; token: "FOO", near: ":s FOO b"`},
-		{"unknown leading clause", "FOO SET a = :s", prefix + `Syntax error; token: "FOO", near: "FOO SET"`},
-		{"remove with trailing garbage", "REMOVE a b", prefix + `Syntax error; token: "b", near: "a b"`},
-		{"empty clause body at end", "SET a = :s REMOVE", prefix + `Syntax error; token: "<EOF>", near: "REMOVE"`},
-		{"empty clause body before next clause", "SET REMOVE a", prefix + `Syntax error; token: "REMOVE", near: "SET REMOVE a"`},
-		{"missing value", "SET a =", prefix + `Syntax error; token: "<EOF>", near: "="`},
-		{"trailing comma", "REMOVE a,", prefix + `Syntax error; token: "<EOF>", near: ","`},
-		{"whitespace only", " \n", prefix + "The expression can not be empty;"},
+		{"SET a = :v SET b = :v", stringValueV, `"SET" section can only be used once`},
+		{"SET a = :v junk", stringValueV, "Syntax error"},
+		{"SET pk = :v", `":v":{"S":"q"}`, "Cannot update key attribute pk"},
+		{"REMOVE pk", "", "Cannot update key attribute pk"},
+		{"SET a = missing + :v", numberOneValue, "does not exist in the item"},
+		{"SET zz.a = :v", numberOneValue, "document path provided in the update expression is invalid"},
+		{"SET n = n + :v, s = s + :v", numberOneValue, "incorrect data type"},
+		{"ADD s :v", numberOneValue, "incorrect data type"},
+		{"ADD n :v", `":v":{"S":"a"}`, "operand type"},
+		{"SET l = list_append(l, :v)", `":v":{"S":"a"}`, "operand type"},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tt.expression, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := parseUpdateClauses(tt.expr)
-			assertValidationError(t, tt.expr, err, tt.want)
+			got, stored := updateOnce(t, item, tt.expression, tt.values)
+
+			var want map[string]any
+			if err := json.Unmarshal([]byte(`{"pk":{"S":"p"},`+item+`}`), &want); err != nil {
+				t.Fatal(err)
+			}
+
+			if got.status != 400 || !strings.Contains(got.message(), tt.want) {
+				t.Errorf("answer = %d %v, want a refusal holding %q", got.status, got.body, tt.want)
+			}
+
+			// An empty list is stored as one.
+			if !reflect.DeepEqual(stored, any(want)) {
+				t.Errorf("item = %v, want %v", stored, want)
+			}
 		})
 	}
 }
 
-// A name placeholder that resolves to a clause keyword must not split the
-// expression; the update used to be dropped silently.
-func TestUpdateItemKeywordNamedAttribute(t *testing.T) {
+// A transaction refuses a change of a key attribute as a single write does.
+func TestTransactWriteItems_UpdateOfAKeyAttribute(t *testing.T) {
 	t.Parallel()
 
-	const removeName = "Remove"
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createKeyedTable)
 
-	s := NewMemoryStorage("http://localhost:4566")
-	ctx := context.Background()
-
-	_, err := s.CreateTable(ctx, &CreateTableRequest{
-		TableName: "test-keyword-attribute",
-		KeySchema: []KeySchemaElement{
-			{AttributeName: "pk", KeyType: keyTypeHash},
-		},
-		AttributeDefinitions: []AttributeDefinition{
-			{AttributeName: "pk", AttributeType: "S"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	key := Item{"pk": {S: new("k")}}
-
-	result, err := s.UpdateItem(
-		ctx,
-		"test-keyword-attribute",
-		key,
-		"SET #n = :s, #m = :s REMOVE #r",
-		map[string]string{"#n": removeName, "#m": "set", "#r": "Add"},
-		map[string]AttributeValue{":s": {S: new("v")}},
-		ReturnValuesAllNew,
-		ConditionInput{},
-	)
-	if err != nil {
-		t.Fatalf("UpdateItem: %v", err)
-	}
-
-	for _, name := range []string{removeName, "set"} {
-		if got := result[name].S; got == nil || *got != "v" {
-			t.Errorf("attribute %q = %v, want v", name, result[name])
-		}
+	got := call(t, svc, transactWriteAction, `{"TransactItems":[{"Update":{"TableName":"t","Key":{"pk":{"S":"p"}},
+		"UpdateExpression":"REMOVE pk"}}]}`)
+	if !strings.Contains(got.message(), "Cannot update key attribute pk") {
+		t.Errorf("answer = %d %v, want the refusal of the key attribute", got.status, got.body)
 	}
 }

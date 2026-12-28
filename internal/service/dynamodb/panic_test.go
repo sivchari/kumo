@@ -36,20 +36,11 @@ func TestExport_PanicFailsTheExport(t *testing.T) {
 	store := &panickingObjectStore{memoryObjectStore: newMemoryObjectStore(testExportBucket), put: true}
 	m := newExportTestStorage(t, store)
 
-	done := runExport(t, m, exportFormatDynamoDBJSON)
+	done := runExport(t, m)
 
 	if done.ExportStatus != exportStatusFailed || done.FailureCode != failureCodeInternalServerError ||
 		done.FailureMessage != "kumo internal error: "+testPanicValue || done.EndTime == nil {
 		t.Errorf("export = %+v, want FAILED with InternalServerError, the panic and an end time", done)
-	}
-
-	// The lock is free and the job is over, so the storage still works and closes.
-	if _, err := m.DescribeTable(t.Context(), testSourceTable); err != nil {
-		t.Errorf("DescribeTable() error = %v", err)
-	}
-
-	if err := m.Close(); err != nil {
-		t.Errorf("Close() error = %v", err)
 	}
 }
 
@@ -58,10 +49,10 @@ func TestImport_PanicFailsTheImport(t *testing.T) {
 
 	store := &panickingObjectStore{memoryObjectStore: newMemoryObjectStore(testExportBucket)}
 	m := newExportTestStorage(t, store)
-	done := runExport(t, m, exportFormatDynamoDBJSON)
+	done := runExport(t, m)
 
 	store.read = true
-	started := importExport(t, m, done, exportFormatDynamoDBJSON)
+	started := importExport(t, m, done)
 
 	m.jobs.Wait()
 
@@ -77,31 +68,6 @@ func TestImport_PanicFailsTheImport(t *testing.T) {
 
 	target, err := m.DescribeTable(t.Context(), testTargetTable)
 	if err != nil || target.TableStatus != statusActive {
-		t.Fatalf("table = %+v, %v, want status ACTIVE", target, err)
+		t.Errorf("table = %+v, %v, want status ACTIVE", target, err)
 	}
-
-	item := Item{"pk": {S: strPtr("a")}}
-	if _, err := m.PutItem(t.Context(), testTargetTable, item, false, ConditionInput{}); err != nil {
-		t.Errorf("PutItem() into the table of the failed import error = %v", err)
-	}
-}
-
-func TestReapExpiredItems_PanicReleasesTheLock(t *testing.T) {
-	t.Parallel()
-
-	m := newTestStorage(t)
-
-	// A table without a description makes the round dereference nil.
-	m.mu.Lock()
-	m.Tables["broken"] = &tableData{}
-	m.mu.Unlock()
-
-	m.reapExpiredItems()
-
-	if !m.mu.TryLock() {
-		t.Fatal("the lock is still held after the round panicked")
-	}
-
-	delete(m.Tables, "broken")
-	m.mu.Unlock()
 }

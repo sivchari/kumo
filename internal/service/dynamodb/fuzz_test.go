@@ -30,8 +30,8 @@ func FuzzConditionExpressionNoPanic(f *testing.F) {
 		_, _ = evaluateCondition(item, ConditionInput{
 			Expression: expression,
 			ExprNames: map[string]string{
-				"#items": testAttrItems,
-				"#name":  testAttrName,
+				"#items": "items",
+				"#name":  "name",
 			},
 			ExprValues: values,
 		})
