@@ -5,9 +5,12 @@ package integration
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // CloudFront uses RSA-SHA1 for legacy signed URL/cookie verification.
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -352,6 +355,43 @@ func TestCloudFront_EdgeHoldsViewersToWhatWasSigned(t *testing.T) {
 	} {
 		if resp, body := edgeGet(t, distID, tc.path, "Cookie", tc.cookie); resp.StatusCode != tc.want {
 			t.Errorf("%s: %d %q, want %d", name, resp.StatusCode, body, tc.want)
+		}
+	}
+}
+
+// TestCloudFront_EdgeVerifiesECDSASignatures — a key group may hold an ECDSA
+// key, whose signatures open what they sign and nothing else.
+func TestCloudFront_EdgeVerifiesECDSASignatures(t *testing.T) {
+	t.Parallel()
+
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+
+	der, err := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	if err != nil {
+		t.Fatalf("marshal public key: %v", err)
+	}
+
+	key, group := createSigningKeys(t, newCloudFrontClient(t), string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})))
+	distID, _ := createRestrictedDistribution(t, newEdgeOrigin(t, numbered).url, &types.DefaultCacheBehavior{
+		TrustedKeyGroups: &types.TrustedKeyGroups{Enabled: aws.Bool(true), Quantity: aws.Int32(1), Items: []string{aws.ToString(group.KeyGroup.Id)}},
+	})
+
+	policy := `{"Statement":[{"Resource":"` + kumoEndpoint + "/kumo/cdn/" + distID + `/a","Condition":{"DateLessThan":{"AWS:EpochTime":9999999999}}}]}`
+	digest := sha256.Sum256([]byte(policy))
+
+	signature, err := ecdsa.SignASN1(rand.Reader, priv, digest[:])
+	if err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+
+	query := "?Expires=9999999999&Signature=" + cfBase64(signature) + "&Key-Pair-Id=" + aws.ToString(key.PublicKey.Id) + "&Hash-Algorithm=SHA256"
+
+	for path, want := range map[string]int{"/a": http.StatusOK, "/b": http.StatusForbidden} {
+		if resp, body := edgeGet(t, distID, path+query); resp.StatusCode != want {
+			t.Errorf("GET %s: %d %q, want %d", path, resp.StatusCode, body, want)
 		}
 	}
 }
