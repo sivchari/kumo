@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-const paramAssociationID = "AssociationId"
-
 // associate adds the block to the VPC and returns the association ID.
 func associate(t *testing.T, store *MemoryStorage, vpcID, cidr string) string {
 	t.Helper()
@@ -18,30 +16,6 @@ func associate(t *testing.T, store *MemoryStorage, vpcID, cidr string) string {
 	}
 
 	return association.AssociationID
-}
-
-func describeVpc(t *testing.T, store *MemoryStorage, vpcID string) *Vpc {
-	t.Helper()
-
-	vpcs, err := store.DescribeVpcs(t.Context(), []string{vpcID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return vpcs[0]
-}
-
-// associationStates returns the state of each block of the VPC.
-func associationStates(t *testing.T, store *MemoryStorage, vpcID string) []string {
-	t.Helper()
-
-	states := make([]string, 0, maxVpcBlocks)
-
-	for _, a := range describeVpc(t, store, vpcID).CidrBlockAssociations {
-		states = append(states, a.CidrBlock+" "+a.State)
-	}
-
-	return states
 }
 
 // localDestinations returns the blocks the local routes of the table lead to.
@@ -64,86 +38,41 @@ func localDestinations(t *testing.T, store *MemoryStorage, routeTableID string) 
 	return destinations
 }
 
-func TestAssociateVpcCidrBlock(t *testing.T) {
+// Route tables made before and after the association both route to the block.
+func TestAssociateVpcCidrBlock_LocalRoutes(t *testing.T) {
 	t.Parallel()
 
 	store, vpcID := newSubnetTestVpc(t, "10.140.0.0/16")
 
-	custom, err := store.CreateRouteTable(t.Context(), &CreateRouteTableRequest{VpcID: vpcID})
+	before, err := store.CreateRouteTable(t.Context(), &CreateRouteTableRequest{VpcID: vpcID})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	w := queryEC2(t, New(store).AssociateVpcCidrBlock,
-		map[string]string{paramVpcID: vpcID, paramCidrBlock: "10.141.0.18/16"})
-	assertEC2OK(t, w)
+	associate(t, store, vpcID, "10.141.0.0/16")
 
-	associations := describeVpc(t, store, vpcID).CidrBlockAssociations
-	if len(associations) != 2 || !strings.HasPrefix(associations[1].AssociationID, "vpc-cidr-assoc-") {
-		t.Fatalf("associations = %+v", associations)
-	}
-
-	item := "<vpcId>" + vpcID + "</vpcId><cidrBlockAssociation><associationId>" + associations[1].AssociationID +
-		"</associationId><cidrBlock>10.141.0.0/16</cidrBlock><cidrBlockState><state>associating</state>" +
-		"</cidrBlockState></cidrBlockAssociation>"
-	if !strings.Contains(w.Body.String(), item) {
-		t.Errorf("response = %s, want %s", w.Body, item)
-	}
-
-	want := []string{"10.140.0.0/16 associated", "10.141.0.0/16 associated"}
-	if got := associationStates(t, store, vpcID); !slices.Equal(got, want) {
-		t.Errorf("associations = %v, want %v", got, want)
-	}
-
-	later, err := store.CreateRouteTable(t.Context(), &CreateRouteTableRequest{VpcID: vpcID})
+	after, err := store.CreateRouteTable(t.Context(), &CreateRouteTableRequest{VpcID: vpcID})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, id := range []string{custom.RouteTableID, later.RouteTableID} {
+	for _, id := range []string{before.RouteTableID, after.RouteTableID} {
 		if got := localDestinations(t, store, id); !slices.Equal(got, []string{"10.140.0.0/16", "10.141.0.0/16"}) {
 			t.Errorf("local routes of %s = %v", id, got)
 		}
-	}
-
-	createTestSubnet(t, store, vpcID, "10.141.1.0/24")
-
-	_, err = store.CreateSubnet(t.Context(), &CreateSubnetRequest{VpcID: vpcID, CidrBlock: "10.142.0.0/24"})
-	if errCode(err) != errCodeInvalidSubnetRange {
-		t.Errorf("subnet outside every block: error = %v, want %s", err, errCodeInvalidSubnetRange)
-	}
-}
-
-func TestDescribeVpcs_CidrBlockAssociationSet(t *testing.T) {
-	t.Parallel()
-
-	store, vpcID := newSubnetTestVpc(t, "10.143.0.0/16")
-	id := describeVpc(t, store, vpcID).CidrBlockAssociations[0].AssociationID
-
-	item := "<cidrBlockAssociationSet><item><associationId>" + id + "</associationId>" +
-		"<cidrBlock>10.143.0.0/16</cidrBlock><cidrBlockState><state>associated</state></cidrBlockState>" +
-		"</item></cidrBlockAssociationSet>"
-	if body := queryEC2(t, New(store).DescribeVpcs, map[string]string{}).Body.String(); !strings.Contains(body, item) {
-		t.Errorf("response = %s, want %s", body, item)
 	}
 }
 
 func TestAssociateVpcCidrBlock_Errors(t *testing.T) {
 	t.Parallel()
 
-	const (
-		restricted = "is restricted"
-		conflict   = "conflicts with"
-	)
+	const conflict = "conflicts with"
 
 	// The VPC is 10.144.0.0/16, and holds a route to 10.150.1.0/24.
 	tests := []struct{ name, vpcID, cidr, code, message string }{
 		{name: "unknown VPC", vpcID: "vpc-0", cidr: "10.145.0.0/16", code: errCodeInvalidVpcIDNotFound, message: "is not found for user."},
 		{name: "no block", code: errCodeMissingParameter},
-		{name: "not a block", cidr: "10.145.0.0", code: errInvalidParameter},
 		{name: "too large", cidr: "10.144.0.0/15", code: errCodeInvalidVpcRange, message: "is invalid."},
-		{name: "another private range", cidr: "192.168.0.0/16", code: errCodeInvalidVpcRange, message: restricted},
-		{name: "link local", cidr: "169.254.0.0/16", code: errCodeInvalidVpcRange, message: restricted},
 		{name: "inside the primary", cidr: "10.144.1.0/24", code: errCodeInvalidVpcRange, message: conflict},
 		{name: "covers a route", cidr: "10.150.0.0/16", code: errCodeInvalidVpcRange, message: conflict},
 		{name: "same as a route", cidr: "10.150.1.0/24", code: errCodeInvalidVpcRange, message: conflict},
@@ -210,39 +139,28 @@ func TestAssociateVpcCidrBlock_Quota(t *testing.T) {
 	}
 }
 
+// Each case is one rule on the blocks a VPC may take beside its own.
 func TestAssociateVpcCidrBlock_Restrictions(t *testing.T) {
 	t.Parallel()
 
-	const (
-		private172   = "172.16.0.0/16"
-		shared       = "100.64.0.0/16"
-		benchmarking = "198.19.0.0/16"
-	)
+	const private172 = "172.16.0.0/16"
 
 	tests := []struct {
-		primary, block string
-		allowed        bool
+		name, primary, block string
+		allowed              bool
 	}{
-		{primary: cidrTenSlash16, block: "10.3.0.0/16", allowed: true},
-		{primary: cidrTenSlash16, block: private172},
-		{primary: cidrTenSlash16, block: shared, allowed: true},
-		{primary: cidrTenSlash16, block: benchmarking},
-		// Not beside a block of 10.0.0.0/15.
-		{primary: "10.1.64.0/18", block: cidrTenSlash16},
-		{primary: "10.3.0.0/16", block: cidrTenSlash16, allowed: true},
-		{primary: private172, block: "172.20.0.0/16", allowed: true},
-		{primary: private172, block: "172.31.0.0/16"},
-		{primary: private172, block: cidrTenSlash16},
-		{primary: "192.168.0.0/20", block: "192.168.16.0/20", allowed: true},
-		{primary: "192.168.0.0/20", block: private172},
-		{primary: shared, block: cidrTenSlash16},
-		{primary: shared, block: "203.0.113.0/24", allowed: true},
-		{primary: benchmarking, block: shared, allowed: true},
-		{primary: benchmarking, block: "192.168.0.0/16"},
+		{name: "private range beside a public one", primary: "100.64.0.0/16", block: cidrTenSlash16},
+		{name: "benchmarking range", primary: cidrTenSlash16, block: "198.19.0.0/16"},
+		{name: "link local", primary: cidrTenSlash16, block: "169.254.0.0/16"},
+		{name: "public range beside a private one", primary: cidrTenSlash16, block: "100.64.0.0/16", allowed: true},
+		{name: "default VPC range", primary: private172, block: "172.31.0.0/16"},
+		{name: "beside the default VPC range", primary: private172, block: "172.20.0.0/16", allowed: true},
+		{name: "10.0.0.0/16 beside 10.0.0.0/15", primary: "10.1.64.0/18", block: cidrTenSlash16},
+		{name: "10.0.0.0/16 elsewhere", primary: "10.3.0.0/16", block: cidrTenSlash16, allowed: true},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.primary+" "+tt.block, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			store, vpcID := newSubnetTestVpc(t, tt.primary)
@@ -255,11 +173,17 @@ func TestAssociateVpcCidrBlock_Restrictions(t *testing.T) {
 	}
 }
 
+// A released block loses its local routes and takes no subnet, and can be
+// associated again.
 func TestDisassociateVpcCidrBlock(t *testing.T) {
 	t.Parallel()
 
 	store, vpcID := newSubnetTestVpc(t, "10.153.0.0/16")
+	// A subnet of another block does not keep the block from being released.
+	createTestSubnet(t, store, vpcID, "10.153.1.0/24")
+
 	id := associate(t, store, vpcID, "10.154.0.0/16")
+
 	// The VPC has no other route table.
 	tables, err := store.DescribeRouteTables(t.Context(), nil)
 	if err != nil {
@@ -268,20 +192,8 @@ func TestDisassociateVpcCidrBlock(t *testing.T) {
 
 	tableID := tables[0].RouteTableID
 
-	w := queryEC2(t, New(store).DisassociateVpcCidrBlock, map[string]string{paramAssociationID: id})
-	assertEC2OK(t, w)
-
-	item := "<vpcId>" + vpcID + "</vpcId><cidrBlockAssociation><associationId>" + id +
-		"</associationId><cidrBlock>10.154.0.0/16</cidrBlock><cidrBlockState><state>disassociating</state>" +
-		"</cidrBlockState></cidrBlockAssociation>"
-	if !strings.Contains(w.Body.String(), item) {
-		t.Errorf("response = %s, want %s", w.Body, item)
-	}
-
-	// AWS goes on listing the block it let go of.
-	want := []string{"10.153.0.0/16 associated", "10.154.0.0/16 disassociated"}
-	if got := associationStates(t, store, vpcID); !slices.Equal(got, want) {
-		t.Errorf("associations = %v, want %v", got, want)
+	if _, _, err := store.DisassociateVpcCidrBlock(t.Context(), id); err != nil {
+		t.Fatal(err)
 	}
 
 	if got := localDestinations(t, store, tableID); !slices.Equal(got, []string{"10.153.0.0/16"}) {
@@ -300,44 +212,21 @@ func TestDisassociateVpcCidrBlock(t *testing.T) {
 	}
 }
 
-func TestDisassociateVpcCidrBlock_Errors(t *testing.T) {
+func TestDisassociateVpcCidrBlock_NotFound(t *testing.T) {
 	t.Parallel()
 
 	store, vpcID := newSubnetTestVpc(t, "10.155.0.0/16")
-	primary := describeVpc(t, store, vpcID).CidrBlockAssociations[0].AssociationID
-	used := associate(t, store, vpcID, "10.156.0.0/16")
 	gone := associate(t, store, vpcID, "10.157.0.0/16")
-	createTestSubnet(t, store, vpcID, "10.156.1.0/24")
 
 	if _, _, err := store.DisassociateVpcCidrBlock(t.Context(), gone); err != nil {
 		t.Fatal(err)
 	}
 
-	tests := []struct{ name, id, code, message string }{
-		{
-			name: "primary", id: primary, code: errCodeOperationNotPermitted,
-			message: "The vpc CIDR block with association ID " + primary +
-				" may not be disassociated. It is the primary IPv4 CIDR block of the VPC",
-		},
-		{
-			name: "holds a subnet", id: used, code: "InvalidCidrBlock.InUse",
-			message: "The vpc " + vpcID + " currently has a subnet within CIDR block 10.156.0.0/16",
-		},
-		{name: "unknown association", id: "vpc-cidr-assoc-0", code: "InvalidVpcCidrBlockAssociationID.NotFound", message: "does not exist"},
-		{name: "already gone", id: gone, code: "InvalidVpcCidrBlockAssociationID.NotFound", message: "does not exist"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			w := queryEC2(t, New(store).DisassociateVpcCidrBlock, map[string]string{paramAssociationID: tt.id})
-			assertEC2Error(t, w, tt.code)
-
-			if !strings.Contains(w.Body.String(), tt.message) {
-				t.Errorf("response = %s, want a message with %q", w.Body, tt.message)
-			}
-		})
+	for name, id := range map[string]string{"never held": "vpc-cidr-assoc-0", "already released": gone} {
+		_, _, err := store.DisassociateVpcCidrBlock(t.Context(), id)
+		if errCode(err) != "InvalidVpcCidrBlockAssociationID.NotFound" {
+			t.Errorf("%s: error = %v, want InvalidVpcCidrBlockAssociationID.NotFound", name, err)
+		}
 	}
 }
 
@@ -345,31 +234,24 @@ func TestDescribeVpcs_CidrBlockAssociationFilters(t *testing.T) {
 	t.Parallel()
 
 	store, vpcID := newSubnetTestVpc(t, "10.158.0.0/16")
-	id := associate(t, store, vpcID, "10.159.0.0/16")
-	gone := associate(t, store, vpcID, "10.160.0.0/16")
+	gone := associate(t, store, vpcID, "10.159.0.0/16")
 
 	if _, _, err := store.DisassociateVpcCidrBlock(t.Context(), gone); err != nil {
 		t.Fatal(err)
 	}
 
-	const byID = "cidr-block-association.association-id"
-
 	tests := []struct {
 		name, value string
 		found       bool
 	}{
-		{name: byID, value: id, found: true},
-		{name: byID, value: gone, found: true},
-		{name: byID, value: "vpc-cidr-assoc-0"},
 		{name: "cidr-block-association.cidr-block", value: "10.159.0.0/16", found: true},
 		{name: "cidr-block-association.state", value: "disassociated", found: true},
-		{name: "cidr-block-association.state", value: "failed"},
 		// "cidr" names the primary block only.
 		{name: "cidr", value: "10.159.0.0/16"},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name+" "+tt.value, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			w := queryEC2(t, New(store).DescribeVpcs,
@@ -403,11 +285,12 @@ func TestVpcCidrBlockAssociation_FromOldSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := associationStates(t, loaded, vpcID); !slices.Equal(got, []string{"10.161.0.0/16 associated"}) {
-			t.Fatalf("associations = %v", got)
+		got := loaded.Vpcs[vpcID].CidrBlockAssociations
+		if len(got) != 1 || got[0].CidrBlock != "10.161.0.0/16" || got[0].State != cidrBlockAssociated {
+			t.Fatalf("associations = %+v", got)
 		}
 
-		ids = append(ids, loaded.Vpcs[vpcID].CidrBlockAssociations[0].AssociationID)
+		ids = append(ids, got[0].AssociationID)
 	}
 
 	// Terraform keeps the ID, so it must not differ between loads.

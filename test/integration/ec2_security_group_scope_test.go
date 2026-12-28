@@ -265,7 +265,7 @@ func TestEC2_DescribeSecurityGroups_NotFound(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_id", asEC2APIError(t, err))
 
 	_, err = client.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{
-		GroupNames: []string{"kumo-test-sg-lost"},
+		GroupNames: []string{"kumo-test-sg-not-found", "kumo-test-sg-lost"},
 	})
 	golden.New(t).Assert(t.Name()+"_name", asEC2APIError(t, err))
 }
