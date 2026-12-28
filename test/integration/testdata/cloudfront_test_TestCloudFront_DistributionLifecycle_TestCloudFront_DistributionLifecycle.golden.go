@@ -16,9 +16,10 @@
         "CachedMethods": {
           "Items": [
             "GET",
-            "HEAD"
+            "HEAD",
+            "OPTIONS"
           ],
-          "Quantity": 2
+          "Quantity": 3
         }
       },
       "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
