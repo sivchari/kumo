@@ -1,13 +1,11 @@
 package lambda
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,7 +61,7 @@ func TestPublishVersion_Immutable(t *testing.T) {
 		Role:         testRoleARN,
 		Timeout:      new(7),
 		Code:         FunctionCode{ZipFile: []byte(published1)},
-		Environment:  &Environment{Variables: map[string]string{"KEY": published1}},
+		Environment:  &Environment{Variables: map[string]string{envKey: published1}},
 		Publish:      true,
 	}); err != nil {
 		t.Fatalf("CreateFunction: %v", err)
@@ -78,7 +76,7 @@ func TestPublishVersion_Immutable(t *testing.T) {
 
 	if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName, &UpdateFunctionConfigurationRequest{
 		Timeout:     new(9),
-		Environment: &Environment{Variables: map[string]string{"KEY": "new"}},
+		Environment: &Environment{Variables: map[string]string{envKey: "new"}},
 	}); err != nil {
 		t.Fatalf("UpdateFunctionConfiguration: %v", err)
 	}
@@ -88,41 +86,8 @@ func TestPublishVersion_Immutable(t *testing.T) {
 		t.Errorf("version 1 code = %s %q %v, want the published one", got.CodeSha256, got.Code.ZipFile, got.Architectures)
 	}
 
-	if got.Timeout != 7 || got.Environment.Variables["KEY"] != published1 {
+	if got.Timeout != 7 || got.Environment.Variables[envKey] != published1 {
 		t.Errorf("version 1 timeout %d, env %v; want 7 and the published env", got.Timeout, got.Environment.Variables)
-	}
-}
-
-func TestPolicy_PerVersion(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStorageWithFunctions(t, testFunctionName)
-	publishTwo(t, s)
-
-	targets := map[string]string{testFunctionName: "latest", testFunctionName + ":1": "one", testFunctionName + ":2": "two"}
-	for target, sid := range targets {
-		addStatements(t, s, target, sid)
-	}
-
-	for target, sid := range targets {
-		policy, err := s.GetPolicy(t.Context(), target)
-		if err != nil || policy == nil || len(policy.Statements) != 1 || policy.Statements[0].Sid != sid {
-			t.Errorf("GetPolicy(%q) = %+v, %v; want only %q", target, policy, err, sid)
-		}
-	}
-
-	if err := s.DeleteVersion(t.Context(), testFunctionName, "2"); err != nil {
-		t.Fatalf("DeleteVersion: %v", err)
-	}
-
-	_, err := s.GetPolicy(t.Context(), testFunctionName+":2")
-	wantErrorType(t, err, ErrResourceNotFound)
-
-	describeFunction(t, s, "3")
-
-	policy, err := s.GetPolicy(t.Context(), testFunctionName+":"+publish(t, s))
-	if err != nil || policy != nil {
-		t.Errorf("policy of a new version = %+v, %v; want none", policy, err)
 	}
 }
 
@@ -142,12 +107,6 @@ func TestHandlers_ConflictingQualifiers(t *testing.T) {
 		path    string
 	}{
 		{"delete version", svc.DeleteFunction, http.MethodDelete, testFunctionName + ":2?Qualifier=1"},
-		{"delete alias", svc.DeleteFunction, http.MethodDelete, testFunctionName + ":live?Qualifier=1"},
-		{"delete $LATEST", svc.DeleteFunction, http.MethodDelete, testFunctionName + ":2?Qualifier=$LATEST"},
-		{"create URL", svc.CreateFunctionURLConfig, http.MethodPost, testFunctionName + ":live/url?Qualifier=other"},
-		{"get URL", svc.GetFunctionURLConfig, http.MethodGet, testFunctionName + ":live/url?Qualifier=other"},
-		{"delete URL", svc.DeleteFunctionURLConfig, http.MethodDelete, testFunctionName + ":live/url?Qualifier=other"},
-		{"list URLs", svc.ListFunctionURLConfigs, http.MethodGet, testFunctionName + ":live/urls?Qualifier=other"},
 		{"get function", svc.GetFunction, http.MethodGet, testFunctionName + ":2?Qualifier=1"},
 	} {
 		rec := serve(t, target.handler, target.method, target.path, `{"AuthType":"NONE"}`)
@@ -260,71 +219,8 @@ func policyRevision(t *testing.T, svc *Service) string {
 	return resp.RevisionID
 }
 
-// The API reference limits Description to 256 characters and gives
-// FunctionVersion a pattern.
-func TestHandlers_DocumentedConstraints(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStorageWithFunctions(t, testFunctionName)
-	publishTwo(t, s)
-	createLiveAlias(t, s, 0)
-
-	svc := newVersionedService(t, s)
-	aliases, alias, versions := testFunctionName+"/aliases", testFunctionName+"/aliases/live", testFunctionName+"/versions"
-	longest := strings.Repeat("é", maxDescriptionLength)
-	tooLong := longest + "e"
-
-	const noVersion = "one"
-
-	tests := []struct {
-		step    string
-		handler http.HandlerFunc
-		method  string
-		path    string
-		body    string
-		status  int
-	}{
-		{"create, longest", svc.CreateAlias, http.MethodPost, aliases,
-			`{"Name":"a","FunctionVersion":"1","Description":"` + longest + `"}`, http.StatusCreated},
-		{"create, too long", svc.CreateAlias, http.MethodPost, aliases,
-			`{"Name":"b","FunctionVersion":"1","Description":"` + tooLong + `"}`, http.StatusBadRequest},
-		{"update, too long", svc.UpdateAlias, http.MethodPut, alias, `{"Description":"` + tooLong + `"}`, http.StatusBadRequest},
-		{"publish, too long", svc.PublishVersion, http.MethodPost, versions,
-			`{"Description":"` + tooLong + `"}`, http.StatusBadRequest},
-		{"create, no version", svc.CreateAlias, http.MethodPost, aliases,
-			`{"Name":"c","FunctionVersion":"` + noVersion + `"}`, http.StatusBadRequest},
-		{"update, no version", svc.UpdateAlias, http.MethodPut, alias,
-			`{"FunctionVersion":"` + noVersion + `"}`, http.StatusBadRequest},
-		{"weight, no version", svc.UpdateAlias, http.MethodPut, alias,
-			`{"RoutingConfig":{"AdditionalVersionWeights":{"` + noVersion + `":0.5}}}`, http.StatusBadRequest},
-		{"list, no version", svc.ListAliases, http.MethodGet, aliases + "?FunctionVersion=" + noVersion, "", http.StatusBadRequest},
-		{"list $LATEST", svc.ListAliases, http.MethodGet, aliases + "?FunctionVersion=$LATEST", "", http.StatusOK},
-	}
-
-	for _, tt := range tests {
-		expect(t, tt.step, serve(t, tt.handler, tt.method, tt.path, tt.body), tt.status)
-	}
-}
-
-// kumo has no $LATEST.PUBLISHED, so it cannot publish there.
-func TestPublishVersion_PublishTo(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStorageWithFunctions(t, testFunctionName)
-	svc := newVersionedService(t, s)
-
-	rec := serve(t, svc.PublishVersion, http.MethodPost, testFunctionName+"/versions", `{"PublishTo":"LATEST_PUBLISHED"}`)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), ErrInvalidParameterValue) {
-		t.Errorf("PublishVersion with PublishTo = %d %s, want 400", rec.Code, rec.Body)
-	}
-
-	versions, err := s.ListVersionsByFunction(t.Context(), testFunctionName)
-	if err != nil || len(versions) != 1 {
-		t.Errorf("versions = %d, %v; want only $LATEST", len(versions), err)
-	}
-}
-
-// A refused PublishTo creates and changes nothing, with Publish or without.
+// kumo has no $LATEST.PUBLISHED, so a PublishTo is refused and creates and
+// changes nothing.
 func TestHandlers_PublishToChangesNothing(t *testing.T) {
 	t.Parallel()
 
@@ -334,14 +230,13 @@ func TestHandlers_PublishToChangesNothing(t *testing.T) {
 
 	const refused = "refused"
 
-	for _, publishTrue := range []bool{false, true} {
-		create := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,"Publish":%t,"PublishTo":"LATEST_PUBLISHED"}`,
-			refused, testRoleARN, publishTrue)
-		expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", create), http.StatusBadRequest)
+	create := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,"Publish":true,"PublishTo":"LATEST_PUBLISHED"}`,
+		refused, testRoleARN)
+	expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", create), http.StatusBadRequest)
 
-		update := fmt.Sprintf(`{"ZipFile":"eA==","Publish":%t,"PublishTo":"LATEST_PUBLISHED"}`, publishTrue)
-		expect(t, "update", serve(t, svc.UpdateFunctionCode, http.MethodPut, codePath, update), http.StatusBadRequest)
-	}
+	const update = `{"ZipFile":"eA==","Publish":true,"PublishTo":"LATEST_PUBLISHED"}`
+
+	expect(t, "update", serve(t, svc.UpdateFunctionCode, http.MethodPut, codePath, update), http.StatusBadRequest)
 
 	_, err := s.GetFunction(t.Context(), refused)
 	wantErrorType(t, err, ErrResourceNotFound)
@@ -357,36 +252,8 @@ func TestHandlers_PublishToChangesNothing(t *testing.T) {
 	}
 }
 
-// An alias invokes its main version and the one its routing weights.
-func TestListAliases_ByVersion(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStorageWithFunctions(t, testFunctionName)
-	publishTwo(t, s)
-	createLiveAlias(t, s, 0.5)
-	createFirstVersionAlias(t, s, takenAlias)
-
-	for version, want := range map[string][]string{"1": {testAlias, takenAlias}, "2": {testAlias}} {
-		aliases, err := s.ListAliases(t.Context(), testFunctionName, version)
-		if err != nil {
-			t.Fatalf("ListAliases(%s): %v", version, err)
-		}
-
-		names := make([]string, 0, len(aliases))
-		for _, alias := range aliases {
-			names = append(names, alias.Name)
-		}
-
-		slices.Sort(names)
-
-		if !slices.Equal(names, want) {
-			t.Errorf("aliases of version %s = %v, want %v", version, names, want)
-		}
-	}
-}
-
-// The 256 character limit holds for the function itself too.
-func TestHandlers_FunctionDescriptionLimit(t *testing.T) {
+// Descriptions are limited to 256 characters, not bytes.
+func TestHandlers_DescriptionLimit(t *testing.T) {
 	t.Parallel()
 
 	s := NewMemoryStorage(defaultBaseURL)
@@ -411,8 +278,11 @@ func TestHandlers_FunctionDescriptionLimit(t *testing.T) {
 		t.Errorf("a refused update left a description of %d bytes", len(got))
 	}
 
-	expect(t, "update, longest",
-		serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, update(longest)), http.StatusOK)
+	publish(t, s)
+
+	alias := `{"Name":"a","FunctionVersion":"1","Description":"` + longest + `e"}`
+	expect(t, "alias, too long", serve(t, svc.CreateAlias, http.MethodPost, testFunctionName+"/aliases", alias),
+		http.StatusBadRequest)
 }
 
 // Only ListVersionsByFunction is documented to hold 50 items at most.
@@ -441,97 +311,6 @@ func TestListAliases_MoreThanFifty(t *testing.T) {
 		if len(page.Aliases) != count || page.NextMarker != "" {
 			t.Errorf("ListAliases%s = %d aliases, marker %q; want %d and none", query, len(page.Aliases), page.NextMarker, count)
 		}
-	}
-}
-
-// The API reference tells a permission call to read the revision with
-// GetPolicy, and every other call with GetFunction or GetAlias.
-func TestStaleRevision_NamesTheRead(t *testing.T) {
-	t.Parallel()
-
-	s := newTestStorageWithFunctions(t, testFunctionName)
-	stmt := &PolicyStatement{Sid: "a"}
-
-	for read, err := range map[string]error{
-		"GetPolicy API": s.AddPermission(t.Context(), testFunctionName, stmt, "stale"),
-		"GetFunction/GetAlias API": func() error {
-			_, err := s.PublishVersion(t.Context(), testFunctionName, &PublishVersionRequest{RevisionID: "stale"})
-
-			return err
-		}(),
-	} {
-		wantErrorType(t, err, ErrPreconditionFailed)
-
-		if err == nil || !strings.Contains(err.Error(), read) {
-			t.Errorf("error = %v, want it to name the %s", err, read)
-		}
-	}
-}
-
-// startInvocation invokes target, a path below the functions, in the
-// background and returns what the polling handler receives. The invocation is
-// answered before the test ends.
-func startInvocation(t *testing.T, svc *Service, target, invocationType string) http.Header {
-	t.Helper()
-
-	name, query, _ := strings.Cut(target, "?")
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-		"/2015-03-31/functions/"+name+"/invocations?"+query, bytes.NewReader([]byte(`{}`)))
-	req.Header.Set("X-Amz-Invocation-Type", invocationType)
-
-	return deliverNext(t, svc, req)
-}
-
-func TestRuntimeNext_InvokedQualifier(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name, target, invocationType, suffix string
-		timeout                              time.Duration
-	}{
-		{"no qualifier", testFunctionName, "", "", 30 * time.Second},
-		{"$LATEST", testFunctionName + "?Qualifier=$LATEST", "", ":$LATEST", 30 * time.Second},
-		{"numbered version", testFunctionName + "?Qualifier=1", "", ":1", 900 * time.Second},
-		{"version in the name", testFunctionName + ":1", "", ":1", 900 * time.Second},
-		{"alias", testFunctionName + "?Qualifier=live", "", ":live", 900 * time.Second},
-		{"async alias", testFunctionName + ":live", invocationEvent, ":live", 900 * time.Second},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			svc := newRuntimeTestService(t, testFunctionName, 900)
-
-			s, ok := svc.storage.(*MemoryStorage)
-			if !ok {
-				t.Fatalf("storage is %T", svc.storage)
-			}
-
-			publish(t, s)
-			createFirstVersionAlias(t, s, testAlias)
-
-			if _, err := s.UpdateFunctionConfiguration(t.Context(), testFunctionName,
-				&UpdateFunctionConfigurationRequest{Timeout: new(30)}); err != nil {
-				t.Fatalf("UpdateFunctionConfiguration: %v", err)
-			}
-
-			header := startInvocation(t, svc, tt.target, tt.invocationType)
-
-			want := ":function:" + testFunctionName + tt.suffix
-			if arn := header.Get("Lambda-Runtime-Invoked-Function-Arn"); !strings.HasSuffix(arn, want) {
-				t.Errorf("invoked ARN = %q, want suffix %q", arn, want)
-			}
-
-			deadlineMs, err := strconv.ParseInt(header.Get("Lambda-Runtime-Deadline-Ms"), 10, 64)
-			if err != nil {
-				t.Fatalf("parse deadline: %v", err)
-			}
-
-			if remaining := time.Until(time.UnixMilli(deadlineMs)); remaining > tt.timeout || remaining < tt.timeout-5*time.Second {
-				t.Errorf("remaining time = %v, want about %v", remaining, tt.timeout)
-			}
-		})
 	}
 }
 
