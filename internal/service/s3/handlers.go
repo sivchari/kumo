@@ -2353,7 +2353,13 @@ func checkPresignedURL(w http.ResponseWriter, r *http.Request) bool {
 	if err := validatePresignedURL(r); err != nil {
 		var presignErr *PresignedURLError
 		if errors.As(err, &presignErr) {
-			writeS3Error(w, r, presignErr.Code, presignErr.Message, http.StatusForbidden)
+			status := http.StatusForbidden
+			// Parameters that cannot be used are a bad request, not a refusal.
+			if presignErr.Code == errCodeAuthQueryParamsError {
+				status = http.StatusBadRequest
+			}
+
+			writeS3Error(w, r, presignErr.Code, presignErr.Message, status)
 
 			return false
 		}
@@ -2382,6 +2388,10 @@ func validatePresignedURL(r *http.Request) error {
 	expires, err := strconv.ParseInt(expiresStr, 10, 64)
 	if err != nil {
 		return &PresignedURLError{Code: errCodeAuthQueryParamsError, Message: "X-Amz-Expires must be a number"}
+	}
+
+	if expires < 0 {
+		return &PresignedURLError{Code: errCodeAuthQueryParamsError, Message: "X-Amz-Expires must be non-negative"}
 	}
 
 	// AWS allows max 7 days (604800 seconds) for presigned URLs
