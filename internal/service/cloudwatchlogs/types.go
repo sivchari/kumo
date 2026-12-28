@@ -140,9 +140,10 @@ type PutLogEventsResponse struct {
 
 // RejectedLogEventsInfo contains info about rejected log events.
 type RejectedLogEventsInfo struct {
-	TooNewLogEventStartIndex int32 `json:"tooNewLogEventStartIndex,omitempty"`
-	TooOldLogEventEndIndex   int32 `json:"tooOldLogEventEndIndex,omitempty"`
-	ExpiredLogEventEndIndex  int32 `json:"expiredLogEventEndIndex,omitempty"`
+	// The indexes are pointers as 0 is an index too.
+	TooNewLogEventStartIndex *int32 `json:"tooNewLogEventStartIndex,omitempty"`
+	TooOldLogEventEndIndex   *int32 `json:"tooOldLogEventEndIndex,omitempty"`
+	ExpiredLogEventEndIndex  *int32 `json:"expiredLogEventEndIndex,omitempty"`
 }
 
 // RejectedEntityInfo contains info about rejected entity.

@@ -384,9 +384,11 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 		}
 	}
 
-	now := time.Now().UnixMilli()
+	received := time.Now()
+	now := received.UnixMilli()
+	accepted, rejected := acceptedEvents(events, groupData.Group.RetentionInDays, received)
 
-	for _, event := range events {
+	for _, event := range accepted {
 		logEvent := &LogEvent{
 			Timestamp: event.Timestamp,
 			Message:   event.Message,
@@ -402,7 +404,7 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 		streamData.Stream.StoredBytes += int64(len(event.Message))
 	}
 
-	groupData.Group.StoredBytes += sumEventBytes(events)
+	groupData.Group.StoredBytes += sumEventBytes(accepted)
 
 	newToken := uuid.New().String()
 	streamData.Stream.UploadSequenceToken = newToken
@@ -410,7 +412,8 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 	m.saveLocked()
 
 	return &PutLogEventsResponse{
-		NextSequenceToken: newToken,
+		NextSequenceToken:     newToken,
+		RejectedLogEventsInfo: rejected,
 	}, nil
 }
 
