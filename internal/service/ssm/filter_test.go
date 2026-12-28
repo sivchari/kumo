@@ -222,17 +222,67 @@ func TestGetParametersByPath_TokenIsBoundToFilters(t *testing.T) {
 	}
 }
 
-// A SecureString written without a KeyId is encrypted with the default key,
-// whichever key the version before it named.
+// A SecureString overwritten without a KeyId keeps its key. One that was not a
+// SecureString before has none to keep.
 func TestPutParameter_OverwriteWithoutKeyID(t *testing.T) {
 	t.Parallel()
 
-	s := filterService(t)
-	mustCall(t, s, "PutParameter", `{"Name":"`+nameRole+`","Value":"w","Overwrite":true}`)
+	overwrite := `{"Name":"` + nameRole + `","Value":"w","Overwrite":true`
+	tests := map[string]struct {
+		writes []string
+		want   []string
+	}{
+		"same type":       {[]string{overwrite + `}`}, []string{nameRole}},
+		"type given":      {[]string{overwrite + `,"Type":"SecureString"}`}, []string{nameRole}},
+		"type came back":  {[]string{overwrite + `,"Type":"String"}`, overwrite + `,"Type":"SecureString"}`}, nil},
+		"another key set": {[]string{overwrite + `,"KeyId":"alias/other"}`}, nil},
+	}
 
-	got := names(t, mustCall(t, s, actionDescribe, `{"ParameterFilters":[{"Key":"KeyId","Values":["alias/app"]}]}`))
-	if len(got) != 0 {
-		t.Errorf("%v still names the key of the version before", got)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := filterService(t)
+			for _, body := range tt.writes {
+				mustCall(t, s, "PutParameter", body)
+			}
+
+			got := names(t, mustCall(t, s, actionDescribe, `{"ParameterFilters":[{"Key":"KeyId","Values":["alias/app"]}]}`))
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("alias/app lists %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPutParameter_TagsWithOverwrite(t *testing.T) {
+	t.Parallel()
+
+	s := filterService(t)
+
+	for _, name := range []string{nameRole, "/not/there"} {
+		w := call(t, s, "PutParameter",
+			`{"Name":"`+name+`","Value":"v","Overwrite":true,"Tags":[{"Key":"owner","Value":"sre"}]}`)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "tags and overwrite can't be used together") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
+// Data directories written before tags went with their parameter still hold
+// them.
+func TestPutParameter_NewParameterHasNoLeftoverTags(t *testing.T) {
+	t.Parallel()
+
+	storage := NewMemoryStorage()
+	storage.Tags[tagKey(resourceTypeParameter, "/old")] = []Tag{{Key: "team", Value: "gone"}}
+	s := New(storage)
+
+	mustCall(t, s, "PutParameter", `{"Name":"/old","Value":"v"}`)
+
+	w := mustCall(t, s, "ListTagsForResource", `{"ResourceType":"Parameter","ResourceId":"/old"}`)
+	if strings.Contains(w.Body.String(), "gone") {
+		t.Errorf("ListTagsForResource = %s, want no tags", w.Body)
 	}
 }
 
