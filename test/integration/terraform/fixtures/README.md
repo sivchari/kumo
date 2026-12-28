@@ -13,7 +13,10 @@ the runner.
    running in parallel can never collide on a bucket/queue/table/etc. name,
    e.g. the `sqs_queue` fixture's queue is named `tf-sqs-queue-demo`.
 3. Do not add a `provider` or `terraform { required_providers { ... } }`
-   block — the runner generates and injects `provider.tf` for you.
+   block — the runner generates and injects `provider.tf` for you. Fixtures
+   can use only the providers listed there (`aws` and `archive`): the runner
+   downloads them once and the fixtures install them from that copy, so their
+   `init` needs no registry.
 4. Run the suite (see below) with `GOLDEN` not required here; the mandatory
    assertion is that a second `terraform plan` after `apply` reports no
    changes. If your fixture legitimately produces post-apply drift (e.g. a
