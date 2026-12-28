@@ -69,4 +69,9 @@ func TestPutLogEvents_EventTimesAcrossBatches(t *testing.T) {
 	if stream.LastEventTimestamp == nil || *stream.LastEventTimestamp != now-1000 {
 		t.Errorf("LastEventTimestamp = %v, want %d", stream.LastEventTimestamp, now-1000)
 	}
+
+	// AWS always reports 0 for a stream.
+	if stream.StoredBytes != 0 {
+		t.Errorf("StoredBytes = %d, want 0", stream.StoredBytes)
+	}
 }
