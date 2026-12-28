@@ -39,12 +39,15 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"dynamodb.SetObjectStore",
 		"dynamodbstreams.GetRecords",
 		"dynamodbstreams.GetShardIterator",
+		"eventbridge.SetFunctionInvoker",
+		"eventbridge.SetQueueSender",
 		"eventbridge.SetSNSPublisher",
 		"eventbridge.SetStateMachineStarter",
 		"eventbridge.stopDeliveries",
 		"kms.stopExpiries",
 		"sfn.attachCancel",
 		"sfn.executionDone",
+		"sqs.unwatch",
 	}
 
 	unsaved := unsavedOfServices(t)
