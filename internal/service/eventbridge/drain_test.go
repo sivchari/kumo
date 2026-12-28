@@ -65,8 +65,10 @@ func TestDrain_CancelsWhatItGivesUpOn(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
+		var logged strings.Builder
+
 		s := NewMemoryStorage()
-		s.logger = slog.New(slog.DiscardHandler)
+		s.logger = slog.New(slog.NewTextHandler(&logged, nil))
 		log := &sendLog{status: http.StatusOK}
 		s.destinationClient = log.client()
 
@@ -88,6 +90,11 @@ func TestDrain_CancelsWhatItGivesUpOn(t *testing.T) {
 
 		if sent := len(log.times("/queued")); sent != given {
 			t.Errorf("requests after Drain gave up = %d, want none", sent-given)
+		}
+
+		// Each event that is given up is logged, or nothing tells it was lost.
+		if lost := strings.Count(logged.String(), "gave up delivering event"); lost != 5-given {
+			t.Errorf("events logged as given up = %d, want %d: %s", lost, 5-given, logged.String())
 		}
 	})
 }
