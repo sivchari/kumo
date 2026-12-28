@@ -223,7 +223,7 @@ func TestExecutionTimeLimits(t *testing.T) {
 	const tolerated = `"StartAt": "P", "States": {
 		"P": {"Type": "Pass", "Result": [1], "Next": "M"},
 		"M": {"Type": "Map", "ToleratedFailurePercentage": 100, "End": true, "ItemProcessor": {
-			"ProcessorConfig": {"Mode": "DISTRIBUTED"}, "StartAt": "I",
+			"ProcessorConfig": {"Mode": "DISTRIBUTED", "ExecutionType": "STANDARD"}, "StartAt": "I",
 			"States": {"I": {"Type": "Wait", "Seconds": 10, "End": true}}}}}`
 
 	tests := []struct {

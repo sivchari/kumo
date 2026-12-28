@@ -153,6 +153,7 @@ const (
 	stateTypeWait     = "Wait"
 	stateTypeParallel = "Parallel"
 	stateTypeMap      = "Map"
+	stateTypeFail     = "Fail"
 )
 
 // Resource ARNs for the two synchronous Task integrations that support
@@ -374,7 +375,7 @@ func (e *executionEngine) executeState(ctx context.Context, name string, state *
 		output, err := e.executeSucceedState(state, input)
 
 		return output, "", err
-	case "Fail":
+	case stateTypeFail:
 		return "", "", e.executeFailState(state, input)
 	case stateTypeParallel:
 		return e.executeParallelStateWithPolicy(ctx, name, state, input)

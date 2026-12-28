@@ -234,7 +234,8 @@ func TestExecutionPanic(t *testing.T) {
 			activityTaskDefinition(activityArn, ""), panickingTaskState)
 		sm := createExecutionTestStateMachine(t, store, "panic-map", singleStateDefinition(fmt.Sprintf(
 			`{"Type": "Map", "ItemsPath": "$.items", "ToleratedFailurePercentage": 100, "End": true,
-			"ItemProcessor": {"ProcessorConfig": {"Mode": "DISTRIBUTED"}, "StartAt": "A", "States": {"A": %s}}}`, parallel)))
+			"ItemProcessor": {"ProcessorConfig": {"Mode": "DISTRIBUTED", "ExecutionType": "STANDARD"},
+				"StartAt": "A", "States": {"A": %s}}}`, parallel)))
 
 		exec, err := store.StartExecution(context.Background(), sm.StateMachineArn, "", `{"items": [1]}`, "")
 		if err != nil {
@@ -272,7 +273,8 @@ func TestMemoryStorage_Restart(t *testing.T) {
 	}
 
 	mapped := createExecutionTestStateMachine(t, store, "mapped", singleStateDefinition(
-		`{"Type": "Map", "End": true, "ItemProcessor": {"ProcessorConfig": {"Mode": "DISTRIBUTED"},
+		`{"Type": "Map", "End": true, "ItemProcessor": {
+			"ProcessorConfig": {"Mode": "DISTRIBUTED", "ExecutionType": "STANDARD"},
 			"StartAt": "A", "States": {"A": {"Type": "Succeed"}}}}`))
 	finished := startAndAwaitSuccess(t, store, mapped.StateMachineArn, `[1]`)
 

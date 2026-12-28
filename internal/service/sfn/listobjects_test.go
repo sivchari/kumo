@@ -34,7 +34,8 @@ func TestListS3Objects_ReadsEveryPage(t *testing.T) {
 		`{"Type": "Map", "End": true,
 			"ItemReader": {"Resource": "arn:aws:states:::s3:listObjectsV2", "Parameters": {"Bucket": "b"}},
 			"ItemSelector": {"key.$": "$$.Map.Item.Value.Key"},
-			"ItemProcessor": {"ProcessorConfig": {"Mode": "DISTRIBUTED"}, "StartAt": "A", "States": {"A": {"Type": "Pass", "End": true}}}}`))
+			"ItemProcessor": {"ProcessorConfig": {"Mode": "DISTRIBUTED", "ExecutionType": "STANDARD"},
+				"StartAt": "A", "States": {"A": {"Type": "Pass", "End": true}}}}`))
 
 	exec := startAndAwaitSuccess(t, store, sm.StateMachineArn, `{}`)
 	if want := `[{"key":"a"},{"key":"b"}]`; exec.Output != want {

@@ -1,6 +1,7 @@
 package sfn
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -41,7 +42,7 @@ const (
 var terminalStateTypes = map[string]bool{
 	stateTypeChoice:  true,
 	stateTypeSucceed: true,
-	"Fail":           true,
+	stateTypeFail:    true,
 }
 
 // pathFieldTypes, resultFieldTypes, resultSelectorTypes, and
@@ -204,6 +205,7 @@ func (v *definitionValidator) validateState(name string, state *stateDefinition,
 	v.validateStateFields(name, state, location)
 
 	switch state.Type {
+	case stateTypePass, stateTypeSucceed, stateTypeFail:
 	case stateTypeTask:
 		v.validateTaskState(name, state, location)
 	case stateTypeChoice:
@@ -214,7 +216,26 @@ func (v *definitionValidator) validateState(name string, state *stateDefinition,
 		v.validateMapState(name, state, location)
 	case stateTypeWait:
 		v.validateWaitState(name, state, location)
+	default:
+		v.addError(codeSchemaValidationFailed, location+"/Type", fmt.Sprintf("state %q has unknown Type %q", name, state.Type))
 	}
+}
+
+// checkDefinition returns InvalidDefinition for the first error that
+// ValidateStateMachineDefinition reports, so that a state machine which cannot
+// run is not created.
+func checkDefinition(definition string) error {
+	for _, d := range validateStateMachineDefinition(definition) {
+		if d.Severity != diagnosticSeverityError {
+			continue
+		}
+
+		return &ServiceError{Code: errInvalidDefinition, Message: fmt.Sprintf(
+			"Invalid State Machine Definition: '%s: %s at %s'", d.Code, d.Message, cmp.Or(d.Location, "/"),
+		)}
+	}
+
+	return nil
 }
 
 // validateStateFields flags a data-flow field set on a state Type the

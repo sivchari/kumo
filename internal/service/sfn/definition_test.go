@@ -54,6 +54,10 @@ var validationCases = map[string]struct {
 		[]string{"ERROR MISSING_TRANSITION_TARGET /States/A/Next"},
 	},
 	"neither Next nor End": {definitionOf(`"A": {"Type": "Pass"}`), []string{"ERROR MISSING_END_STATE /States/A"}},
+	"a Type that is no state type": {
+		definitionOf(`"A": {"Type": "Pas", "End": true}`),
+		[]string{"ERROR SCHEMA_VALIDATION_FAILED /States/A/Type"},
+	},
 	"Task without Resource": {
 		definitionOf(`"A": {"Type": "Task", "End": true}`),
 		[]string{"ERROR INVALID_RESOURCE /States/A/Resource"},
