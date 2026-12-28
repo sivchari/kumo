@@ -1048,16 +1048,6 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 	return updated.clone(), nil
 }
 
-// generateUUID generates a UUID for event source mapping.
-func generateUUID() string {
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		time.Now().UnixNano()&0xFFFFFFFF,
-		time.Now().UnixNano()>>32&0xFFFF,
-		0x4000|time.Now().UnixNano()>>48&0x0FFF,
-		0x8000|time.Now().UnixNano()>>60&0x3FFF,
-		time.Now().UnixNano()&0xFFFFFFFFFFFF)
-}
-
 // toUnixTimestamp converts time.Time to Unix timestamp as float64.
 func toUnixTimestamp(t time.Time) float64 {
 	return float64(t.Unix()) + float64(t.Nanosecond())/1e9

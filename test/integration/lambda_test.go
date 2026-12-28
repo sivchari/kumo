@@ -568,6 +568,11 @@ func TestLambda_EventSourceMappingLifecycle(t *testing.T) {
 		_, _ = client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{UUID: other.UUID})
 	})
 
+	// A UUID made from the clock repeats its middle groups from one mapping to the next.
+	if a, b := aws.ToString(created.UUID), aws.ToString(other.UUID); a[9:23] == b[9:23] {
+		t.Errorf("UUIDs %s and %s share their middle groups, want random UUIDs", a, b)
+	}
+
 	moved := functionName + "-moved"
 	createMappingFunction(t, client, moved)
 
