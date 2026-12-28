@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -248,9 +249,11 @@ func (s *Service) CreateScheduleGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req CreateScheduleGroupRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		// Empty body is OK for CreateScheduleGroup.
-		req = CreateScheduleGroupRequest{}
+	// An empty body is a request without any of the optional fields.
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, errValidationException, "Invalid request body", http.StatusBadRequest)
+
+		return
 	}
 
 	group, err := s.storage.CreateScheduleGroup(r.Context(), name, &req)
