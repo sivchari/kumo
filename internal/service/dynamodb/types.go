@@ -413,7 +413,7 @@ type DeleteTableResponse struct {
 // ListTablesRequest is the request for ListTables.
 type ListTablesRequest struct {
 	ExclusiveStartTableName string `json:"ExclusiveStartTableName,omitempty"`
-	Limit                   int    `json:"Limit,omitempty"`
+	Limit                   *int   `json:"Limit,omitempty"`
 }
 
 // ListTablesResponse is the response for ListTables.
@@ -538,7 +538,7 @@ type QueryRequest struct {
 	ProjectionExpression      string                    `json:"ProjectionExpression,omitempty"`
 	ExpressionAttributeNames  map[string]string         `json:"ExpressionAttributeNames,omitempty"`
 	ExpressionAttributeValues map[string]AttributeValue `json:"ExpressionAttributeValues,omitempty"`
-	Limit                     int                       `json:"Limit,omitempty"`
+	Limit                     *int                      `json:"Limit,omitempty"`
 	ExclusiveStartKey         Item                      `json:"ExclusiveStartKey,omitempty"`
 	ScanIndexForward          *bool                     `json:"ScanIndexForward,omitempty"`
 	ConsistentRead            bool                      `json:"ConsistentRead,omitempty"`
@@ -564,7 +564,7 @@ type ScanRequest struct {
 	ProjectionExpression      string                    `json:"ProjectionExpression,omitempty"`
 	ExpressionAttributeNames  map[string]string         `json:"ExpressionAttributeNames,omitempty"`
 	ExpressionAttributeValues map[string]AttributeValue `json:"ExpressionAttributeValues,omitempty"`
-	Limit                     int                       `json:"Limit,omitempty"`
+	Limit                     *int                      `json:"Limit,omitempty"`
 	ExclusiveStartKey         Item                      `json:"ExclusiveStartKey,omitempty"`
 	ConsistentRead            bool                      `json:"ConsistentRead,omitempty"`
 	Select                    string                    `json:"Select,omitempty"`

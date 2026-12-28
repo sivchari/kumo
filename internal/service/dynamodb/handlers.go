@@ -79,7 +79,12 @@ func (s *Service) ListTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	names, lastEvaluated, err := s.storage.ListTables(r.Context(), req.ExclusiveStartTableName, req.Limit)
+	limit, ok := requireValidLimit(w, req.Limit, maxListTablesLimit)
+	if !ok {
+		return
+	}
+
+	names, lastEvaluated, err := s.storage.ListTables(r.Context(), req.ExclusiveStartTableName, limit)
 	if err != nil {
 		writeStorageError(w, err)
 
@@ -321,6 +326,11 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limit, ok := requireValidLimit(w, req.Limit, 0)
+	if !ok {
+		return
+	}
+
 	scanForward := req.ScanIndexForward == nil || *req.ScanIndexForward
 
 	items, lastKey, scannedCount, err := s.storage.Query(
@@ -331,7 +341,7 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		req.FilterExpression,
 		req.ExpressionAttributeNames,
 		req.ExpressionAttributeValues,
-		req.Limit,
+		limit,
 		req.ExclusiveStartKey,
 		scanForward,
 	)
@@ -378,6 +388,11 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limit, ok := requireValidLimit(w, req.Limit, 0)
+	if !ok {
+		return
+	}
+
 	items, lastKey, scannedCount, err := s.storage.ScanIndex(
 		r.Context(),
 		req.TableName,
@@ -386,7 +401,7 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		req.FilterExpression,
 		req.ExpressionAttributeNames,
 		req.ExpressionAttributeValues,
-		req.Limit,
+		limit,
 		req.ExclusiveStartKey,
 		req.Segment,
 		req.TotalSegments,
