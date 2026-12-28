@@ -372,24 +372,6 @@ type ListFunctionsResponse struct {
 	NextMarker string                   `json:"NextMarker,omitempty"`
 }
 
-// InvokeRequest is the request for Invoke.
-type InvokeRequest struct {
-	Payload        []byte `json:"-"`
-	InvocationType string `json:"-"`
-	LogType        string `json:"-"`
-	ClientContext  string `json:"-"`
-	Qualifier      string `json:"-"`
-}
-
-// InvokeResponse is the response for Invoke.
-type InvokeResponse struct {
-	StatusCode      int    `json:"-"`
-	FunctionError   string `json:"-"`
-	LogResult       string `json:"-"`
-	Payload         []byte `json:"-"`
-	ExecutedVersion string `json:"-"`
-}
-
 // UpdateFunctionCodeRequest is the request for UpdateFunctionCode.
 type UpdateFunctionCodeRequest struct {
 	ZipFile         []byte   `json:"ZipFile,omitempty"`
