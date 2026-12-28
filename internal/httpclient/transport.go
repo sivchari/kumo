@@ -19,5 +19,6 @@ func NewTransport() *http.Transport {
 		return base.Clone()
 	}
 
-	return &http.Transport{Proxy: http.ProxyFromEnvironment}
+	// Without ForceAttemptHTTP2, a clone offers HTTP/2 without speaking it.
+	return &http.Transport{Proxy: http.ProxyFromEnvironment, ForceAttemptHTTP2: true}
 }
