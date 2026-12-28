@@ -119,6 +119,19 @@ type CreateHostedZoneResponse struct {
 	Location      string         `xml:"Location,omitempty"`
 }
 
+// UpdateHostedZoneCommentRequest is the body of UpdateHostedZoneComment.
+type UpdateHostedZoneCommentRequest struct {
+	XMLName xml.Name `xml:"UpdateHostedZoneCommentRequest"`
+	Comment string   `xml:"Comment,omitempty"`
+}
+
+// UpdateHostedZoneCommentResponse is the response to UpdateHostedZoneComment.
+type UpdateHostedZoneCommentResponse struct {
+	XMLName    xml.Name   `xml:"UpdateHostedZoneCommentResponse"`
+	XMLNS      string     `xml:"xmlns,attr"`
+	HostedZone HostedZone `xml:"HostedZone"`
+}
+
 // GetHostedZoneResponse represents a response to get hosted zone.
 type GetHostedZoneResponse struct {
 	XMLName       xml.Name       `xml:"GetHostedZoneResponse"`

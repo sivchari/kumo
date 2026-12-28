@@ -1095,6 +1095,9 @@ func TestCLI_Route53_HostedZoneAndRecordLifecycle(t *testing.T) {
 		"Id", "ResourceRecordSetCount", "NameServers", "ResultMetadata",
 	)).Assert(t.Name()+"_get", getOut)
 
+	commentOut := runCLI(t, "route53", "update-hosted-zone-comment", "--id", zoneID, "--comment", "updated by the CLI")
+	golden.New(t, golden.WithIgnoreFields("Id", "ResultMetadata")).Assert(t.Name()+"_update_comment", commentOut)
+
 	recordChangeBatch := `{"Changes":[{"Action":"CREATE","ResourceRecordSet":` +
 		`{"Name":"www.cli-test.example.com.","Type":"A","TTL":300,"ResourceRecords":[{"Value":"192.0.2.1"}]}}]}`
 

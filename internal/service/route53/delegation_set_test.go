@@ -16,7 +16,7 @@ func TestCreateHostedZone_DelegationSet(t *testing.T) {
 		wantCode string
 	}{
 		"unknown":  {id: "N1PA6795SAMPLE", wantCode: "NoSuchDelegationSet"},
-		"too long": {id: strings.Repeat("N", 33), wantCode: "InvalidInput"},
+		"too long": {id: strings.Repeat("N", 33), wantCode: invalidInput},
 	}
 
 	for name, tt := range tests {

@@ -21,6 +21,7 @@ func newRoute53Cmd() *cobra.Command {
 		newRoute53CreateHostedZoneCmd(),
 		newRoute53ListHostedZonesCmd(),
 		newRoute53GetHostedZoneCmd(),
+		newRoute53UpdateHostedZoneCommentCmd(),
 		newRoute53DeleteHostedZoneCmd(),
 		newRoute53ChangeResourceRecordSetsCmd(),
 		newRoute53ListResourceRecordSetsCmd(),
@@ -320,6 +321,36 @@ func newRoute53GetHostedZoneCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&id, "id", "", "Hosted zone ID")
+
+	return cmd
+}
+
+func newRoute53UpdateHostedZoneCommentCmd() *cobra.Command {
+	var id, comment string
+
+	cmd := &cobra.Command{
+		Use:   "update-hosted-zone-comment",
+		Short: "Replace the comment of a hosted zone",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			out, err := newRoute53Client(&cfg).UpdateHostedZoneComment(cmd.Context(), &route53.UpdateHostedZoneCommentInput{
+				Id:      aws.String(id),
+				Comment: aws.String(comment),
+			})
+			if err != nil {
+				return fmt.Errorf("update-hosted-zone-comment failed: %w", err)
+			}
+
+			return encodeJSON(out)
+		},
+	}
+
+	cmd.Flags().StringVar(&id, "id", "", "Hosted zone ID")
+	cmd.Flags().StringVar(&comment, "comment", "", "New comment; the comment is deleted without one")
 
 	return cmd
 }
