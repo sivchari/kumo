@@ -82,12 +82,16 @@ func TestS3_SystemMetadata_PutObject(t *testing.T) {
 	key := "report.txt"
 	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata", "LastModified", "Body"))
 
-	if _, err := client.PutObject(ctx, systemMetadataPut(bucket, key)); err != nil {
+	put := systemMetadataPut(bucket, key)
+	put.Metadata = map[string]string{"owner": "eric"}
+
+	if _, err := client.PutObject(ctx, put); err != nil {
 		t.Fatalf("failed to put object: %v", err)
 	}
 
 	got, err := client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key), ResponseCacheControl: aws.String("no-store"),
+		ResponseContentDisposition: aws.String("inline"),
 	})
 	if err != nil {
 		t.Fatalf("failed to get object: %v", err)

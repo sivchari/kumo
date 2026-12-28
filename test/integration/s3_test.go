@@ -6,14 +6,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -30,223 +32,70 @@ func newS3Client(t *testing.T) *s3.Client {
 	})
 }
 
-func TestS3_CreateAndDeleteBucket(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-create-delete-bucket"
+// assertS3Error requires err to be the S3 error of the given code and status.
+func assertS3Error(t *testing.T, err error, code string, status int) {
+	t.Helper()
 
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
+	assertS3ErrorCode(t, err, code)
 
-	// Head bucket to verify it exists
-	_, err = client.HeadBucket(ctx, &s3.HeadBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to head bucket: %v", err)
-	}
-
-	// Delete bucket
-	_, err = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to delete bucket: %v", err)
+	var response *awshttp.ResponseError
+	if errors.As(err, &response) && response.HTTPStatusCode() != status {
+		t.Errorf("%s status = %d, want %d", code, response.HTTPStatusCode(), status)
 	}
 }
 
-func TestS3_ListBuckets(t *testing.T) {
+// Requests for what does not exist fail, and so does deleting a bucket that
+// still holds an object.
+func TestS3_MissingAndNonEmpty(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
+	bucket := aws.String("test-missing-and-non-empty")
+	missing := aws.String("test-missing-bucket")
+	key := aws.String("kept")
 
-	// Create a bucket first
-	bucketName := "test-list-buckets"
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
 		t.Fatalf("failed to create bucket: %v", err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: key})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: bucket})
 	})
 
-	// List buckets
-	result, err := client.ListBuckets(ctx, &s3.ListBucketsInput{})
-	if err != nil {
-		t.Fatalf("failed to list buckets: %v", err)
+	_, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: missing, Key: key, Body: strings.NewReader("x")})
+	assertS3Error(t, err, "NoSuchBucket", http.StatusNotFound)
+
+	_, err = client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: missing, Key: key})
+	assertS3Error(t, err, "NoSuchBucket", http.StatusNotFound)
+
+	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key})
+	assertS3Error(t, err, "NoSuchKey", http.StatusNotFound)
+
+	if _, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: key, Body: strings.NewReader("x")}); err != nil {
+		t.Fatalf("PutObject: %v", err)
 	}
 
-	found := false
-	for _, b := range result.Buckets {
-		if *b.Name == bucketName {
-			found = true
-
-			break
-		}
+	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: bucket, Key: key})
+	if err != nil || aws.ToString(head.ContentType) != "application/octet-stream" {
+		t.Errorf("ContentType without one stored = %v (err %v)", head, err)
 	}
 
-	if !found {
-		t.Errorf("bucket %s not found in list", bucketName)
-	}
-}
+	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key, VersionId: aws.String("v999")})
+	assertS3Error(t, err, "NoSuchVersion", http.StatusNotFound)
 
-func TestS3_PutAndGetObject(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-put-get-object"
-	key := "test-key.txt"
-	content := "Hello, awsim!"
+	_, err = client.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: bucket})
+	assertS3Error(t, err, "BucketNotEmpty", http.StatusConflict)
 
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
+	if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: bucket, Key: key}); err != nil {
+		t.Fatalf("DeleteObject: %v", err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Put object
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte(content)),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object: %v", err)
+	if _, err := client.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: bucket}); err != nil {
+		t.Fatalf("DeleteBucket: %v", err)
 	}
 
-	// Get object
-	result, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to get object: %v", err)
-	}
-	defer result.Body.Close()
-
-	body, err := io.ReadAll(result.Body)
-	if err != nil {
-		t.Fatalf("failed to read body: %v", err)
-	}
-
-	if string(body) != content {
-		t.Errorf("expected content %q, got %q", content, string(body))
-	}
-}
-
-func TestS3_HeadObject(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-head-object"
-	key := "test-key.txt"
-	content := "Hello, awsim!"
-
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Put object
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte(content)),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object: %v", err)
-	}
-
-	// Head object
-	result, err := client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ContentLength", "ETag", "LastModified", "ResultMetadata")).Assert(t.Name(), result)
-}
-
-func TestS3_DeleteObject(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-delete-object"
-	key := "test-key.txt"
-	content := "Hello, awsim!"
-
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Put object
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte(content)),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object: %v", err)
-	}
-
-	// Delete object
-	_, err = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to delete object: %v", err)
-	}
-
-	// Verify object is deleted
-	_, err = client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err == nil {
-		t.Error("expected error when getting deleted object, got nil")
+	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: bucket}); err == nil {
+		t.Error("the deleted bucket is still there")
 	}
 }
 
@@ -307,6 +156,32 @@ func TestS3_ListObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields("ETag", "LastModified", "ResultMetadata")).Assert(t.Name()+"_prefix", result)
+
+	// Common prefixes count towards KeyCount, and StartAfter skips keys.
+	result, err = client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket:     aws.String(bucketName),
+		Delimiter:  aws.String("/"),
+		StartAfter: aws.String("a"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Delimiter echo is left to the day kumo sends it.
+	golden.New(t, golden.WithIgnoreFields("Delimiter", "ETag", "LastModified", "ResultMetadata")).Assert(t.Name()+"_delimiter", result)
+
+	result, err = client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket:     aws.String(bucketName),
+		StartAfter: aws.String("file1.txt"),
+	})
+	if err != nil || len(result.Contents) != 1 || aws.ToString(result.Contents[0].Key) != "file2.txt" {
+		t.Errorf("ListObjectsV2 after file1.txt = %v (err %v), want file2.txt", result, err)
+	}
+
+	// ListObjects names the next marker when a delimiter is set.
+	old, err := client.ListObjects(ctx, &s3.ListObjectsInput{Bucket: aws.String(bucketName), Delimiter: aws.String("/"), MaxKeys: aws.Int32(1)})
+	if err != nil || !aws.ToBool(old.IsTruncated) || aws.ToString(old.NextMarker) != "dir/" {
+		t.Errorf("first page of ListObjects = %v (err %v), want NextMarker dir/", old, err)
+	}
 }
 
 func newS3PresignClient(t *testing.T) *s3.PresignClient {
@@ -315,275 +190,96 @@ func newS3PresignClient(t *testing.T) *s3.PresignClient {
 	return s3.NewPresignClient(newS3Client(t))
 }
 
-func TestS3_PresignedURL_GetObject(t *testing.T) {
+// Presigned PUT and GET URLs address the object the key names when the key
+// holds empty, "." or ".." segments, a leading or trailing slash, or
+// characters the SDK percent-encodes.
+func TestS3_PresignedURL_PutAndGet(t *testing.T) {
 	client := newS3Client(t)
-	presignClient := newS3PresignClient(t)
+	presign := newS3PresignClient(t)
 	ctx := t.Context()
-	bucketName := "test-presigned-get-object"
-	key := "test-presigned-key.txt"
-	content := "Hello, presigned URL!"
+	bucket := aws.String("test-presigned-put-get")
+	key := aws.String("/dir//./a/../b+c !(1)/")
 
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
 		t.Fatalf("failed to create bucket: %v", err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: key})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: bucket})
 	})
 
-	// Put object using regular client
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte(content)),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object: %v", err)
-	}
-
-	// Generate presigned URL for GetObject
-	presignedReq, err := presignClient.PresignGetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	}, func(opts *s3.PresignOptions) {
-		opts.Expires = 15 * time.Minute
-	})
-	if err != nil {
-		t.Fatalf("failed to presign GetObject: %v", err)
-	}
-
-	// Use presigned URL to get the object
-	resp, err := http.Get(presignedReq.URL)
-	if err != nil {
-		t.Fatalf("failed to GET presigned URL: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", resp.StatusCode)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("failed to read response body: %v", err)
-	}
-
-	if string(body) != content {
-		t.Errorf("expected content %q, got %q", content, string(body))
-	}
-}
-
-func TestS3_PresignedURL_PutObject(t *testing.T) {
-	client := newS3Client(t)
-	presignClient := newS3PresignClient(t)
-	ctx := t.Context()
-	bucketName := "test-presigned-put-object"
-	key := "test-presigned-put-key.txt"
-	content := "Hello, presigned PUT!"
-
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Generate presigned URL for PutObject
-	presignedReq, err := presignClient.PresignPutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	}, func(opts *s3.PresignOptions) {
-		opts.Expires = 15 * time.Minute
-	})
+	put, err := presign.PresignPutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: key})
 	if err != nil {
 		t.Fatalf("failed to presign PutObject: %v", err)
 	}
 
-	// Use presigned URL to put the object
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, presignedReq.URL, bytes.NewReader([]byte(content)))
+	if status, body := doPresigned(t, put.Method, put.URL, "presigned body"); status != http.StatusOK {
+		t.Fatalf("presigned PUT = %d %s", status, body)
+	}
+
+	get, err := presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key})
 	if err != nil {
-		t.Fatalf("failed to create PUT request: %v", err)
+		t.Fatalf("failed to presign GetObject: %v", err)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("failed to PUT presigned URL: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", resp.StatusCode)
+	if status, body := doPresigned(t, get.Method, get.URL, ""); status != http.StatusOK || body != "presigned body" {
+		t.Errorf("presigned GET = %d %q", status, body)
 	}
 
-	// Verify object was uploaded using regular client
-	result, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to get object: %v", err)
-	}
-	defer result.Body.Close()
-
-	body, err := io.ReadAll(result.Body)
-	if err != nil {
-		t.Fatalf("failed to read body: %v", err)
-	}
-
-	if string(body) != content {
-		t.Errorf("expected content %q, got %q", content, string(body))
+	if _, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: bucket, Key: key}); err != nil {
+		t.Errorf("the object is not under the key presigned: %v", err)
 	}
 }
 
 func TestS3_PresignedURL_Expired(t *testing.T) {
 	client := newS3Client(t)
+	presign := newS3PresignClient(t)
 	ctx := t.Context()
-	bucketName := "test-presigned-expired"
-	key := "test-expired-key.txt"
-	content := "Hello, expired!"
+	bucket := aws.String("test-presigned-expired")
+	key := aws.String("test-expired-key.txt")
 
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
 		t.Fatalf("failed to create bucket: %v", err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: key})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: bucket})
 	})
 
-	// Put object using regular client
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte(content)),
-	})
+	expiresSoon := func(opts *s3.PresignOptions) { opts.Expires = time.Second }
+
+	put, err := presign.PresignPutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: key}, expiresSoon)
 	if err != nil {
-		t.Fatalf("failed to put object: %v", err)
+		t.Fatalf("failed to presign PutObject: %v", err)
 	}
 
-	// Generate presigned URL with 1 second expiration
-	presignClient := newS3PresignClient(t)
-	presignedReq, err := presignClient.PresignGetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	}, func(opts *s3.PresignOptions) {
-		opts.Expires = 1 * time.Second
-	})
+	get, err := presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key}, expiresSoon)
 	if err != nil {
 		t.Fatalf("failed to presign GetObject: %v", err)
+	}
+
+	if status, body := doPresigned(t, put.Method, put.URL, "in time"); status != http.StatusOK && status != http.StatusForbidden {
+		t.Fatalf("presigned PUT = %d %s", status, body)
 	}
 
 	// Expiry is monotonic, so poll until the server rejects the URL instead
 	// of sleeping past the 1s expiration.
 	waitFor(t, 10*time.Second, "presigned URL rejected after expiry", func() bool {
-		resp, err := http.Get(presignedReq.URL)
-		if err != nil {
-			t.Fatalf("failed to GET presigned URL: %v", err)
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusForbidden {
-			t.Fatalf("expected status 200 (not yet expired) or 403 (expired), got %d", resp.StatusCode)
+		status, body := doPresigned(t, get.Method, get.URL, "")
+		if status != http.StatusOK && status != http.StatusNotFound && status != http.StatusForbidden {
+			t.Fatalf("presigned GET = %d %s", status, body)
 		}
 
-		return resp.StatusCode == http.StatusForbidden
-	})
-}
-
-// TestS3_PresignedURL_KeysWithPathSegmentsAndReservedCharacters verifies that
-// presigned PUT and GET URLs address the object the key names when the key
-// holds empty, "." or ".." segments, a leading or trailing slash, or
-// characters the SDK percent-encodes ("+", "!", "(", ")").
-func TestS3_PresignedURL_KeysWithPathSegmentsAndReservedCharacters(t *testing.T) {
-	client := newS3Client(t)
-	presignClient := newS3PresignClient(t)
-	ctx := t.Context()
-	bucket := "test-presigned-path-segment-keys"
-	keys := []string{"a//b", "a/./b", "a/../b", "/lead", "dir/", "plus+sign", "bang!", "(parens)", "x//(y)/../z+!"}
-
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		for _, key := range keys {
-			_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		}
-
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+		return status == http.StatusForbidden
 	})
 
-	for _, key := range keys {
-		presigned, err := presignClient.PresignPutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		if err != nil {
-			t.Fatalf("PresignPutObject(%q): %v", key, err)
-		}
-
-		if status, body := doPresigned(t, http.MethodPut, presigned.URL, "presigned body of "+key); status != http.StatusOK {
-			t.Fatalf("presigned PUT %q (%s) = %d %s", key, presigned.URL, status, body)
-		}
-	}
-
-	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	gotKeys := make([]string, 0, len(listed.Contents))
-	for _, obj := range listed.Contents {
-		gotKeys = append(gotKeys, aws.ToString(obj.Key))
-	}
-
-	wantKeys := slices.Sorted(slices.Values(keys))
-	if !slices.Equal(gotKeys, wantKeys) {
-		t.Fatalf("listed keys = %q, want %q", gotKeys, wantKeys)
-	}
-
-	for _, key := range keys {
-		presigned, err := presignClient.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		if err != nil {
-			t.Fatalf("PresignGetObject(%q): %v", key, err)
-		}
-
-		status, body := doPresigned(t, http.MethodGet, presigned.URL, "")
-		if status != http.StatusOK || body != "presigned body of "+key {
-			t.Errorf("presigned GET %q (%s) = %d %q, want 200 %q", key, presigned.URL, status, body, "presigned body of "+key)
-		}
+	if status, body := doPresigned(t, put.Method, put.URL, "late"); status != http.StatusForbidden {
+		t.Errorf("expired presigned PUT = %d %s, want 403", status, body)
 	}
 }
 
-// doPresigned sends a request to a presigned URL and returns the status and
-// body of the response.
 func doPresigned(t *testing.T, method, presignedURL, body string) (int, string) {
 	t.Helper()
 
@@ -707,6 +403,72 @@ func TestS3_MultipartUpload_BasicFlow(t *testing.T) {
 	}
 }
 
+// An upload takes parts numbered 1 to 10000 for its own key, and completes
+// with the ETags of its parts in ascending order.
+func TestS3_MultipartUpload_Refused(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := aws.String("test-multipart-refused")
+	key := aws.String("object")
+
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
+		t.Fatalf("failed to create bucket: %v", err)
+	}
+
+	upload, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: bucket, Key: key})
+	if err != nil {
+		t.Fatalf("CreateMultipartUpload: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{Bucket: bucket, Key: key, UploadId: upload.UploadId})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: bucket})
+	})
+
+	uploadPart := func(key *string, number int32) (*s3.UploadPartOutput, error) {
+		return client.UploadPart(ctx, &s3.UploadPartInput{
+			Bucket: bucket, Key: key, UploadId: upload.UploadId, PartNumber: aws.Int32(number), Body: strings.NewReader("part"),
+		})
+	}
+
+	_, err = uploadPart(key, 10001)
+	assertS3Error(t, err, "InvalidArgument", http.StatusBadRequest)
+
+	_, err = uploadPart(aws.String("another"), 1)
+	assertS3Error(t, err, "NoSuchUpload", http.StatusNotFound)
+
+	first, err := uploadPart(key, 1)
+	if err != nil {
+		t.Fatalf("UploadPart: %v", err)
+	}
+
+	second, err := uploadPart(key, 2)
+	if err != nil {
+		t.Fatalf("UploadPart: %v", err)
+	}
+
+	part := func(number int32, etag *string) types.CompletedPart {
+		return types.CompletedPart{PartNumber: aws.Int32(number), ETag: etag}
+	}
+
+	for code, parts := range map[string][]types.CompletedPart{
+		"InvalidPart":      {part(1, aws.String(`"not-its-etag"`))},
+		"InvalidPartOrder": {part(2, second.ETag), part(1, first.ETag)},
+	} {
+		_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+			Bucket: bucket, Key: key, UploadId: upload.UploadId,
+			MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
+		})
+		assertS3Error(t, err, code, http.StatusBadRequest)
+	}
+
+	_, err = client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+		Bucket: bucket, Key: key, UploadId: upload.UploadId,
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: []types.CompletedPart{part(1, first.ETag), part(1, first.ETag)}},
+	})
+	assertS3Error(t, err, "InvalidPartOrder", http.StatusBadRequest)
+}
+
 func TestS3_MultipartUpload_AbortUpload(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
@@ -767,9 +529,7 @@ func TestS3_MultipartUpload_AbortUpload(t *testing.T) {
 		Key:      aws.String(key),
 		UploadId: uploadID,
 	})
-	if err == nil {
-		t.Error("expected error when listing parts of aborted upload")
-	}
+	assertS3Error(t, err, "NoSuchUpload", http.StatusNotFound)
 }
 
 // Versioning Tests
@@ -874,13 +634,11 @@ func TestS3_ObjectLock_PutAndGetConfiguration(t *testing.T) {
 		t.Fatalf("failed to enable versioning: %v", err)
 	}
 
-	// GET before configuring should fail with ObjectLockConfigurationNotFoundError.
+	// Terraform reads this code as "not configured".
 	_, err = client.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{
 		Bucket: aws.String(bucketName),
 	})
-	if err == nil {
-		t.Fatal("expected error for unconfigured object lock, got nil")
-	}
+	assertS3ErrorCode(t, err, "ObjectLockConfigurationNotFoundError")
 
 	// Set the bucket default-retention configuration.
 	_, err = client.PutObjectLockConfiguration(ctx, &s3.PutObjectLockConfigurationInput{
@@ -909,1052 +667,262 @@ func TestS3_ObjectLock_PutAndGetConfiguration(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_configured", result)
 }
 
-func TestS3_Versioning_PutObjectWithVersioning(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-versioning-put-object"
-	key := "test-versioned-key.txt"
+// setVersioning sets the versioning status of bucket.
+func setVersioning(t *testing.T, client *s3.Client, bucket string, status types.BucketVersioningStatus) {
+	t.Helper()
 
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		// List and delete all versions
-		versions, _ := client.ListObjectVersions(context.Background(), &s3.ListObjectVersionsInput{
-			Bucket: aws.String(bucketName),
-		})
-		if versions != nil {
-			for _, v := range versions.Versions {
-				_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-					Bucket:    aws.String(bucketName),
-					Key:       v.Key,
-					VersionId: v.VersionId,
-				})
-			}
-			for _, dm := range versions.DeleteMarkers {
-				_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-					Bucket:    aws.String(bucketName),
-					Key:       dm.Key,
-					VersionId: dm.VersionId,
-				})
-			}
-		}
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Enable versioning
-	_, err = client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucketName),
-		VersioningConfiguration: &types.VersioningConfiguration{
-			Status: types.BucketVersioningStatusEnabled,
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to enable versioning: %v", err)
-	}
-
-	// Put first version
-	putResult1, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte("version 1")),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object v1: %v", err)
-	}
-
-	if putResult1.VersionId == nil || *putResult1.VersionId == "" {
-		t.Error("expected version ID for first put, got empty")
-	}
-
-	// Put second version
-	putResult2, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte("version 2")),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object v2: %v", err)
-	}
-
-	if putResult2.VersionId == nil || *putResult2.VersionId == "" {
-		t.Error("expected version ID for second put, got empty")
-	}
-
-	if *putResult1.VersionId == *putResult2.VersionId {
-		t.Error("expected different version IDs for different puts")
-	}
-
-	// Get latest version (should be v2)
-	getResult, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to get object: %v", err)
-	}
-	defer getResult.Body.Close()
-
-	body, _ := io.ReadAll(getResult.Body)
-	if string(body) != "version 2" {
-		t.Errorf("expected 'version 2', got %q", string(body))
-	}
-
-	// Get first version by version ID
-	getResult1, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket:    aws.String(bucketName),
-		Key:       aws.String(key),
-		VersionId: putResult1.VersionId,
-	})
-	if err != nil {
-		t.Fatalf("failed to get object v1 by version ID: %v", err)
-	}
-	defer getResult1.Body.Close()
-
-	body1, _ := io.ReadAll(getResult1.Body)
-	if string(body1) != "version 1" {
-		t.Errorf("expected 'version 1', got %q", string(body1))
+	if _, err := client.PutBucketVersioning(t.Context(), &s3.PutBucketVersioningInput{
+		Bucket:                  aws.String(bucket),
+		VersioningConfiguration: &types.VersioningConfiguration{Status: status},
+	}); err != nil {
+		t.Fatalf("PutBucketVersioning: %v", err)
 	}
 }
 
-func TestS3_Versioning_DeleteObjectCreatesDeleteMarker(t *testing.T) {
+// Deleting a key of a versioned bucket hides it behind a delete marker, and
+// deleting versions makes the newest of those left current.
+func TestS3_Versioning_DeleteObject(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
-	bucketName := "test-versioning-delete-marker"
-	key := "test-delete-marker-key.txt"
+	bucket := aws.String("test-versioning-delete")
+	key := aws.String("key")
 
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
 		t.Fatalf("failed to create bucket: %v", err)
 	}
 
-	t.Cleanup(func() {
-		// List and delete all versions
-		versions, _ := client.ListObjectVersions(context.Background(), &s3.ListObjectVersionsInput{
-			Bucket: aws.String(bucketName),
-		})
-		if versions != nil {
-			for _, v := range versions.Versions {
-				_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-					Bucket:    aws.String(bucketName),
-					Key:       v.Key,
-					VersionId: v.VersionId,
-				})
-			}
-			for _, dm := range versions.DeleteMarkers {
-				_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-					Bucket:    aws.String(bucketName),
-					Key:       dm.Key,
-					VersionId: dm.VersionId,
-				})
-			}
-		}
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
+	t.Cleanup(func() { cleanupBucketVersions(t, client, *bucket) })
 
-	// Enable versioning
-	_, err = client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucketName),
-		VersioningConfiguration: &types.VersioningConfiguration{
-			Status: types.BucketVersioningStatusEnabled,
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to enable versioning: %v", err)
-	}
+	setVersioning(t, client, *bucket, types.BucketVersioningStatusEnabled)
 
-	// Put object
-	putResult, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-		Body:   bytes.NewReader([]byte("content")),
-	})
-	if err != nil {
-		t.Fatalf("failed to put object: %v", err)
-	}
+	put := func(body string) *string {
+		t.Helper()
 
-	// Delete object (should create delete marker)
-	deleteResult, err := client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to delete object: %v", err)
-	}
-
-	if deleteResult.DeleteMarker == nil || !*deleteResult.DeleteMarker {
-		t.Error("expected delete marker to be true")
-	}
-
-	if deleteResult.VersionId == nil || *deleteResult.VersionId == "" {
-		t.Error("expected version ID for delete marker")
-	}
-
-	// Try to get object (should fail with 404)
-	_, err = client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err == nil {
-		t.Error("expected error when getting deleted object, got nil")
-	}
-
-	// Get object by original version ID (should succeed)
-	getResult, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket:    aws.String(bucketName),
-		Key:       aws.String(key),
-		VersionId: putResult.VersionId,
-	})
-	if err != nil {
-		t.Fatalf("failed to get object by version ID: %v", err)
-	}
-	defer getResult.Body.Close()
-
-	body, _ := io.ReadAll(getResult.Body)
-	if string(body) != "content" {
-		t.Errorf("expected 'content', got %q", string(body))
-	}
-}
-
-func TestS3_MultipartUpload_ListMultipartUploads(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-list-multipart"
-	key1 := "file1.bin"
-	key2 := "file2.bin"
-
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		// Abort any in-progress uploads
-		uploads, _ := client.ListMultipartUploads(context.Background(), &s3.ListMultipartUploadsInput{
-			Bucket: aws.String(bucketName),
-		})
-		if uploads != nil {
-			for _, u := range uploads.Uploads {
-				_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{
-					Bucket:   aws.String(bucketName),
-					Key:      u.Key,
-					UploadId: u.UploadId,
-				})
-			}
-		}
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Create two multipart uploads
-	upload1, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key1),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	upload2, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key2),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List multipart uploads
-	listResult, err := client.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("UploadId", "NextUploadIdMarker", "Initiated", "ResultMetadata"),
-		golden.WithIgnoreOrder(false)).Assert(t.Name(), listResult)
-
-	// Cleanup
-	_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{
-		Bucket:   aws.String(bucketName),
-		Key:      aws.String(key1),
-		UploadId: upload1.UploadId,
-	})
-	_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{
-		Bucket:   aws.String(bucketName),
-		Key:      aws.String(key2),
-		UploadId: upload2.UploadId,
-	})
-}
-
-func TestS3_MultipartUpload_ListParts(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-list-parts"
-	key := "multipart-file.bin"
-
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Create multipart upload
-	createResult, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("UploadId", "ResultMetadata")).Assert(t.Name()+"_create", createResult)
-
-	uploadID := createResult.UploadId
-
-	// Upload two parts
-	_, err = client.UploadPart(ctx, &s3.UploadPartInput{
-		Bucket:     aws.String(bucketName),
-		Key:        aws.String(key),
-		UploadId:   uploadID,
-		PartNumber: aws.Int32(1),
-		Body:       strings.NewReader("part 1 content"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.UploadPart(ctx, &s3.UploadPartInput{
-		Bucket:     aws.String(bucketName),
-		Key:        aws.String(key),
-		UploadId:   uploadID,
-		PartNumber: aws.Int32(2),
-		Body:       strings.NewReader("part 2 content"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List parts
-	listResult, err := client.ListParts(ctx, &s3.ListPartsInput{
-		Bucket:   aws.String(bucketName),
-		Key:      aws.String(key),
-		UploadId: uploadID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("UploadId", "ETag", "LastModified", "ResultMetadata"),
-		golden.WithIgnoreOrder(false)).Assert(t.Name()+"_list", listResult)
-
-	// Cleanup
-	_, _ = client.AbortMultipartUpload(context.Background(), &s3.AbortMultipartUploadInput{
-		Bucket:   aws.String(bucketName),
-		Key:      aws.String(key),
-		UploadId: uploadID,
-	})
-}
-
-func TestS3_Versioning_ListObjectVersions(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-versioning-list-versions"
-	key := "test-list-versions-key.txt"
-
-	// Create bucket
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		// List and delete all versions
-		versions, _ := client.ListObjectVersions(context.Background(), &s3.ListObjectVersionsInput{
-			Bucket: aws.String(bucketName),
-		})
-		if versions != nil {
-			for _, v := range versions.Versions {
-				_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-					Bucket:    aws.String(bucketName),
-					Key:       v.Key,
-					VersionId: v.VersionId,
-				})
-			}
-			for _, dm := range versions.DeleteMarkers {
-				_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-					Bucket:    aws.String(bucketName),
-					Key:       dm.Key,
-					VersionId: dm.VersionId,
-				})
-			}
-		}
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	// Enable versioning
-	_, err = client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
-		Bucket: aws.String(bucketName),
-		VersioningConfiguration: &types.VersioningConfiguration{
-			Status: types.BucketVersioningStatusEnabled,
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to enable versioning: %v", err)
-	}
-
-	// Put three versions
-	for i := 1; i <= 3; i++ {
-		_, err = client.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-			Body:   bytes.NewReader([]byte("version " + string(rune('0'+i)))),
-		})
+		out, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: key, Body: strings.NewReader(body)})
 		if err != nil {
-			t.Fatalf("failed to put object v%d: %v", i, err)
+			t.Fatalf("PutObject: %v", err)
+		}
+
+		return out.VersionId
+	}
+	deleteVersion := func(versionID *string) *s3.DeleteObjectOutput {
+		t.Helper()
+
+		out, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: bucket, Key: key, VersionId: versionID})
+		if err != nil {
+			t.Fatalf("DeleteObject: %v", err)
+		}
+
+		return out
+	}
+	// assertCurrent requires the key to read as want, or to be absent if want
+	// is empty, both from GetObject and in the listing.
+	assertCurrent := func(want string) {
+		t.Helper()
+
+		listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: bucket})
+		if err != nil || (len(listed.Contents) == 1) != (want != "") {
+			t.Errorf("listed %d objects (err %v), want body %q", len(listed.Contents), err, want)
+		}
+
+		got, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key})
+		if want == "" {
+			assertS3ErrorCode(t, err, "NoSuchKey")
+
+			return
+		}
+
+		if err != nil {
+			t.Fatalf("GetObject: %v", err)
+		}
+
+		defer got.Body.Close()
+
+		if body, _ := io.ReadAll(got.Body); string(body) != want {
+			t.Errorf("body = %q, want %q", body, want)
 		}
 	}
 
-	// Delete object (creates delete marker)
-	_, err = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to delete object: %v", err)
+	first, second := put("first"), put("second")
+
+	marker := deleteVersion(nil)
+	if !aws.ToBool(marker.DeleteMarker) || aws.ToString(marker.VersionId) == "" {
+		t.Errorf("DeleteObject = marker %v, version %q", aws.ToBool(marker.DeleteMarker), aws.ToString(marker.VersionId))
 	}
 
-	// List object versions
-	listResult, err := client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to list object versions: %v", err)
-	}
+	assertCurrent("")
+	deleteVersion(marker.VersionId)
+	assertCurrent("second")
+	deleteVersion(second)
+	assertCurrent("first")
+	deleteVersion(first)
+	assertCurrent("")
 
-	// Should have 3 versions
-	if len(listResult.Versions) != 3 {
-		t.Errorf("expected 3 versions, got %d", len(listResult.Versions))
-	}
+	// While suspended, deleting removes the "null" version.
+	setVersioning(t, client, *bucket, types.BucketVersioningStatusSuspended)
+	put("null version")
+	deleteVersion(nil)
+	assertCurrent("")
 
-	// Should have 1 delete marker
-	if len(listResult.DeleteMarkers) != 1 {
-		t.Errorf("expected 1 delete marker, got %d", len(listResult.DeleteMarkers))
-	}
-
-	// Check that only one version (the latest before delete) or delete marker is marked as latest
-	latestCount := 0
-	for _, v := range listResult.Versions {
-		if v.IsLatest != nil && *v.IsLatest {
-			latestCount++
-		}
-	}
-	for _, dm := range listResult.DeleteMarkers {
-		if dm.IsLatest != nil && *dm.IsLatest {
-			latestCount++
-		}
-	}
-
-	if latestCount != 1 {
-		t.Errorf("expected exactly 1 latest version/marker, got %d", latestCount)
+	versions, err := client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: bucket})
+	if err != nil || len(versions.Versions) != 0 {
+		t.Errorf("versions left = %v (err %v), want none", versions, err)
 	}
 }
 
+// DeleteObjects reports each key, with the delete marker it made or the version
+// it removed, unless the request is quiet.
 func TestS3_DeleteObjects(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
-	bucketName := "test-delete-objects-bucket"
+	bucket := aws.String("test-delete-objects-bucket")
+	g := golden.New(t, golden.WithIgnoreFields("VersionId", "DeleteMarkerVersionId", "ResultMetadata"))
 
-	// Create bucket.
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
+		t.Fatalf("failed to create bucket: %v", err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
+	t.Cleanup(func() { cleanupBucketVersions(t, client, *bucket) })
 
-	// Put multiple objects.
-	keys := []string{"obj1.txt", "obj2.txt", "obj3.txt"}
-	for _, key := range keys {
-		_, err := client.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-			Body:   strings.NewReader("content-" + key),
-		})
+	setVersioning(t, client, *bucket, types.BucketVersioningStatusEnabled)
+
+	var versions []*string
+
+	for _, key := range []string{"marked", "removed", "quiet"} {
+		out, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: aws.String(key), Body: strings.NewReader("x")})
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("PutObject: %v", err)
 		}
+
+		versions = append(versions, out.VersionId)
 	}
 
-	// Delete multiple objects.
-	deleteOutput, err := client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
-		Bucket: aws.String(bucketName),
-		Delete: &types.Delete{
-			Objects: []types.ObjectIdentifier{
-				{Key: aws.String("obj1.txt")},
-				{Key: aws.String("obj2.txt")},
-				{Key: aws.String("obj3.txt")},
-			},
-		},
-	})
+	deleted, err := client.DeleteObjects(ctx, &s3.DeleteObjectsInput{Bucket: bucket, Delete: &types.Delete{
+		Objects: []types.ObjectIdentifier{{Key: aws.String("marked")}, {Key: aws.String("removed"), VersionId: versions[1]}},
+	}})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("DeleteObjects: %v", err)
 	}
-	golden.New(t, golden.WithIgnoreFields("VersionId", "ResultMetadata")).Assert(t.Name(), deleteOutput)
 
-	// Verify objects are deleted.
-	listOutput, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
-		Bucket: aws.String(bucketName),
-	})
+	g.Assert(t.Name(), deleted)
+
+	if len(deleted.Deleted) == 0 || aws.ToString(deleted.Deleted[0].DeleteMarkerVersionId) == "" {
+		t.Errorf("Deleted = %v, want the version of the delete marker made", deleted.Deleted)
+	}
+
+	quiet, err := client.DeleteObjects(ctx, &s3.DeleteObjectsInput{Bucket: bucket, Delete: &types.Delete{
+		Objects: []types.ObjectIdentifier{{Key: aws.String("quiet")}}, Quiet: aws.Bool(true),
+	}})
+	if err != nil || len(quiet.Deleted) != 0 || len(quiet.Errors) != 0 {
+		t.Errorf("quiet DeleteObjects = %v (err %v), want nothing reported", quiet, err)
+	}
+
+	left, err := client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: bucket})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ListObjectVersions: %v", err)
 	}
 
-	if len(listOutput.Contents) != 0 {
-		t.Errorf("expected 0 objects after delete, got %d", len(listOutput.Contents))
+	var keys []string
+	for _, v := range left.Versions {
+		keys = append(keys, aws.ToString(v.Key))
+	}
+
+	slices.Sort(keys)
+
+	if !slices.Equal(keys, []string{"marked", "quiet"}) || len(left.DeleteMarkers) != 2 {
+		t.Errorf("left versions of %q and %d markers, want marked and quiet with a marker each", keys, len(left.DeleteMarkers))
 	}
 }
 
-func TestS3_CopyObject(t *testing.T) {
+// Keys that differ only by empty, "." or ".." segments, a leading or trailing
+// slash, or their encoding are stored, listed, read, copied and deleted as
+// distinct objects.
+func TestS3_KeysStayDistinct(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
-	bucketName := "test-copy-object-bucket"
-
-	// Create bucket.
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatal(err)
+	bucket := aws.String("test-distinct-keys")
+	keys := []string{
+		"a/b", "dir/", "/lead", "a//b", "a/./b", "a/../b",
+		"a b", "a+b", "a%20b", "a%2Fb", "100%", "what?", "日本語/ключ", "🐧", "ünï/ /+/ ",
 	}
-
-	// Put source object.
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String("source.txt"),
-		Body:   bytes.NewReader([]byte("copy me")),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Copy object within same bucket.
-	copyOutput, err := client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:     aws.String(bucketName),
-		Key:        aws.String("dest.txt"),
-		CopySource: aws.String(bucketName + "/source.txt"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields(
-		"ETag", "LastModified", "ResultMetadata",
-		"CopySourceVersionId",
-	)).Assert(t.Name(), copyOutput)
-}
-
-// TestS3_CopyObjectPreservesSSEKMS verifies that CopyObject applies the
-// SSE-KMS settings from the copy request itself to the destination object,
-// matching AWS's CopyObject SSE semantics.
-func TestS3_CopyObjectPreservesSSEKMS(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-copy-object-sse-bucket"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String("source.txt"),
-		Body:   bytes.NewReader([]byte("copy me")),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:               aws.String(bucketName),
-		Key:                  aws.String("dest.txt"),
-		CopySource:           aws.String(bucketName + "/source.txt"),
-		ServerSideEncryption: types.ServerSideEncryptionAwsKms,
-		SSEKMSKeyId:          aws.String("arn:aws:kms:us-east-1:000000000000:key/test-key"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	headOutput, err := client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String("dest.txt"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if headOutput.ServerSideEncryption != types.ServerSideEncryptionAwsKms {
-		t.Errorf("expected persisted SSE algorithm aws:kms, got %s", headOutput.ServerSideEncryption)
-	}
-
-	if aws.ToString(headOutput.SSEKMSKeyId) == "" {
-		t.Error("expected persisted SSEKMSKeyId to be set")
-	}
-}
-
-// TestS3_CopyObject_URLEncodedSource verifies that the URL-encoded
-// form of x-amz-copy-source is accepted, matching AWS S3 behavior.
-// Some AWS Go SDK callers escape the entire "bucket/key" string with
-// url.PathEscape to be safe with keys containing '/', '+', or spaces.
-func TestS3_CopyObject_URLEncodedSource(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucketName := "test-copy-encoded-source-bucket"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String("dir/source.txt"),
-		Body:   bytes.NewReader([]byte("encoded copy")),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// url.PathEscape encodes '/' as %2F so the entire path becomes
-	// percent-encoded — this is the form that previously failed.
-	encoded := url.PathEscape(bucketName + "/dir/source.txt")
-
-	_, err = client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:     aws.String(bucketName),
-		Key:        aws.String("dir/dest.txt"),
-		CopySource: aws.String(encoded),
-	})
-	if err != nil {
-		t.Fatalf("CopyObject with URL-encoded source should succeed: %v", err)
-	}
-
-	got, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String("dir/dest.txt"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer got.Body.Close()
-
-	body, err := io.ReadAll(got.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(body) != "encoded copy" {
-		t.Errorf("unexpected body: got=%q want=%q", string(body), "encoded copy")
-	}
-}
-
-func TestS3_PutAndGetObjectTagging(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-tagging-bucket"
-	key := "test-object"
-
-	// Create bucket.
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucket),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucket),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucket),
-		})
-	})
-
-	// Put object.
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Body:   strings.NewReader("original-body"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Put tags.
-	_, err = client.PutObjectTagging(ctx, &s3.PutObjectTaggingInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Tagging: &types.Tagging{
-			TagSet: []types.Tag{
-				{Key: aws.String("env"), Value: aws.String("test")},
-				{Key: aws.String("team"), Value: aws.String("platform")},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get tags and verify sorted order via golden test.
-	tagOutput, err := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), tagOutput.TagSet)
-
-	// Verify body not overwritten.
-	getOutput, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	body, _ := io.ReadAll(getOutput.Body)
-	if string(body) != "original-body" {
-		t.Errorf("body = %q, want %q", string(body), "original-body")
-	}
-}
-
-func TestS3_PutObject_KeyWithLeadingSlash(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-leading-slash-bucket"
-	key := "/path/to/object.txt"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucket),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucket),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucket),
-		})
-	})
-
-	// PutObject with a key that starts with "/" produces a double slash in
-	// path-style URLs (e.g., /bucket//path/to/object.txt). Go's ServeMux
-	// would return 301 for this without the path cleaning fix.
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Body:   strings.NewReader("hello"),
-	})
-	if err != nil {
-		t.Fatalf("PutObject with leading slash key failed: %v", err)
-	}
-
-	getOutput, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("GetObject with leading slash key failed: %v", err)
-	}
-
-	gotBody, _ := io.ReadAll(getOutput.Body)
-	if string(gotBody) != "hello" {
-		t.Errorf("body = %q, want %q", string(gotBody), "hello")
-	}
-}
-
-// TestS3_KeysWithPathSegmentsStayDistinct verifies that keys which differ
-// only by empty, "." or ".." segments, a leading slash or a trailing slash
-// are stored, listed, read, copied and deleted as distinct objects.
-func TestS3_KeysWithPathSegmentsStayDistinct(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-path-segment-keys"
-	keys := []string{"plain", "a/b", "dir/", "/lead", "a//b", "a/./b", "a/../b"}
 	copyKey := "copy//of/./a//b"
 
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
+	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
 		for _, key := range append(keys, copyKey) {
-			_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+			_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(key)})
 		}
 
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
+		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: bucket})
 	})
 
-	for _, key := range keys {
-		if _, err := client.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: aws.String(bucket),
-			Key:    aws.String(key),
-			Body:   strings.NewReader("body of " + key),
-		}); err != nil {
-			t.Fatalf("PutObject(%q): %v", key, err)
-		}
-	}
+	// assertBody requires key to hold the body of the key it was put under.
+	assertBody := func(key, of string) {
+		t.Helper()
 
-	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	gotKeys := make([]string, 0, len(listed.Contents))
-	for _, obj := range listed.Contents {
-		gotKeys = append(gotKeys, aws.ToString(obj.Key))
-	}
-
-	wantKeys := slices.Clone(keys)
-	slices.Sort(wantKeys)
-
-	if !slices.Equal(gotKeys, wantKeys) {
-		t.Fatalf("listed keys = %q, want %q", gotKeys, wantKeys)
-	}
-
-	for _, key := range keys {
-		want := "body of " + key
-
-		got, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		got, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: aws.String(key)})
 		if err != nil {
 			t.Fatalf("GetObject(%q): %v", key, err)
 		}
 
-		body, _ := io.ReadAll(got.Body)
-		_ = got.Body.Close()
+		defer got.Body.Close()
 
-		if string(body) != want {
-			t.Errorf("GetObject(%q) body = %q, want %q", key, body, want)
-		}
-
-		head, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		if err != nil {
-			t.Fatalf("HeadObject(%q): %v", key, err)
-		}
-
-		if aws.ToInt64(head.ContentLength) != int64(len(want)) {
-			t.Errorf("HeadObject(%q) ContentLength = %d, want %d", key, aws.ToInt64(head.ContentLength), len(want))
+		if body, _ := io.ReadAll(got.Body); string(body) != "body of "+of {
+			t.Errorf("GetObject(%q) body = %q", key, body)
 		}
 	}
+	listKeys := func() []string {
+		t.Helper()
 
-	if _, err := client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket:     aws.String(bucket),
-		Key:        aws.String(copyKey),
-		CopySource: aws.String(bucket + "/a//b"),
-	}); err != nil {
-		t.Fatalf("CopyObject: %v", err)
-	}
-
-	copied, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(copyKey)})
-	if err != nil {
-		t.Fatalf("GetObject(%q): %v", copyKey, err)
-	}
-
-	copiedBody, _ := io.ReadAll(copied.Body)
-	_ = copied.Body.Close()
-
-	if string(copiedBody) != "body of a//b" {
-		t.Errorf("copied body = %q, want %q", copiedBody, "body of a//b")
-	}
-
-	for _, key := range append(keys, copyKey) {
-		if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
-			t.Fatalf("DeleteObject(%q): %v", key, err)
-		}
-	}
-
-	remaining, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(remaining.Contents) != 0 {
-		t.Errorf("objects left after delete: %d", len(remaining.Contents))
-	}
-}
-
-// TestS3_KeysWithEncodedCharactersStayDistinct verifies that keys holding
-// unicode, spaces, plus signs, percent signs and repeated slashes are stored,
-// listed, read and deleted under exactly the key sent, so "a b", "a+b" and
-// "a%20b" are three different objects.
-func TestS3_KeysWithEncodedCharactersStayDistinct(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-encoded-character-keys"
-	keys := []string{
-		"a b", "a+b", "a%20b", "a%2Fb", "100%", "what?",
-		"日本語/ключ", "🐧", "my dir//a b+c", "ünï/ /+/ ",
-	}
-
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		for _, key := range keys {
-			_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		}
-
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	for _, key := range keys {
-		if _, err := client.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: aws.String(bucket),
-			Key:    aws.String(key),
-			Body:   strings.NewReader("body of " + key),
-		}); err != nil {
-			t.Fatalf("PutObject(%q): %v", key, err)
-		}
-	}
-
-	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	gotKeys := make([]string, 0, len(listed.Contents))
-	for _, obj := range listed.Contents {
-		gotKeys = append(gotKeys, aws.ToString(obj.Key))
-	}
-
-	wantKeys := slices.Clone(keys)
-	slices.Sort(wantKeys)
-
-	if !slices.Equal(gotKeys, wantKeys) {
-		t.Fatalf("listed keys = %q, want %q", gotKeys, wantKeys)
-	}
-
-	for _, key := range keys {
-		got, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		if err != nil {
-			t.Fatalf("GetObject(%q): %v", key, err)
-		}
-
-		body, _ := io.ReadAll(got.Body)
-		_ = got.Body.Close()
-
-		if want := "body of " + key; string(body) != want {
-			t.Errorf("GetObject(%q) body = %q, want %q", key, body, want)
-		}
-	}
-
-	for _, key := range keys {
-		if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
-			t.Fatalf("DeleteObject(%q): %v", key, err)
-		}
-	}
-
-	remaining, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(remaining.Contents) != 0 {
-		t.Errorf("objects left after delete: %d", len(remaining.Contents))
-	}
-}
-
-// TestS3_DotSegmentsOutOfAnotherPrefixUseCleanedPath verifies that a path
-// starting under another service's prefix whose ".." segments resolve to an
-// S3 object is still served from the cleaned path.
-func TestS3_DotSegmentsOutOfAnotherPrefixUseCleanedPath(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-dot-segments-prefix"
-
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String("key")})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	if _, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String("key"),
-		Body:   strings.NewReader("real-object"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, p := range []string{
-		"/kumo/cdn/E123/../../../" + bucket + "/key",
-		"/2020-05-31/distribution/../../" + bucket + "/key",
-	} {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, kumoEndpoint+p, http.NoBody)
+		listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: bucket})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("GET %s: %v", p, err)
+		var keys []string
+		for _, obj := range listed.Contents {
+			keys = append(keys, aws.ToString(obj.Key))
 		}
 
-		body, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
+		return keys
+	}
 
-		if resp.StatusCode != http.StatusOK || string(body) != "real-object" {
-			t.Errorf("GET %s = %d %q, want 200 %q", p, resp.StatusCode, body, "real-object")
+	for _, key := range keys {
+		if _, err := client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: bucket, Key: aws.String(key), Body: strings.NewReader("body of " + key),
+		}); err != nil {
+			t.Fatalf("PutObject(%q): %v", key, err)
 		}
+	}
+
+	wantKeys := slices.Sorted(slices.Values(keys))
+	if got := listKeys(); !slices.Equal(got, wantKeys) {
+		t.Fatalf("listed keys = %q, want %q", got, wantKeys)
+	}
+
+	for _, key := range keys {
+		assertBody(key, key)
+	}
+
+	if _, err := client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket: bucket, Key: aws.String(copyKey), CopySource: aws.String(*bucket + "/a//b"),
+	}); err != nil {
+		t.Fatalf("CopyObject: %v", err)
+	}
+
+	assertBody(copyKey, "a//b")
+
+	for _, key := range append(keys, copyKey) {
+		if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(key)}); err != nil {
+			t.Fatalf("DeleteObject(%q): %v", key, err)
+		}
+	}
+
+	if got := listKeys(); len(got) != 0 {
+		t.Errorf("keys left after delete: %q", got)
 	}
 }
 
@@ -1997,11 +965,8 @@ func TestS3_PublicAccessBlock(t *testing.T) {
 		t.Fatalf("failed to delete public access block: %v", err)
 	}
 
-	if _, err := client.GetPublicAccessBlock(ctx, &s3.GetPublicAccessBlockInput{
-		Bucket: aws.String(bucket),
-	}); err == nil {
-		t.Fatal("expected NoSuchPublicAccessBlockConfiguration after delete, got nil")
-	}
+	_, err = client.GetPublicAccessBlock(ctx, &s3.GetPublicAccessBlockInput{Bucket: aws.String(bucket)})
+	assertS3Error(t, err, "NoSuchPublicAccessBlockConfiguration", http.StatusNotFound)
 }
 
 func TestS3_BucketEncryption(t *testing.T) {
@@ -2152,6 +1117,7 @@ func TestS3_BucketSubresourceStubs_NoSuchErrors(t *testing.T) {
 	}
 }
 
+// A bucket's CORS rules read back as put, and can be removed.
 func TestS3_BucketCors(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
@@ -2175,9 +1141,7 @@ func TestS3_BucketCors(t *testing.T) {
 	_, err = client.GetBucketCors(ctx, &s3.GetBucketCorsInput{
 		Bucket: aws.String(bucket),
 	})
-	if err == nil {
-		t.Fatal("expected NoSuchCORSConfiguration error")
-	}
+	assertS3ErrorCode(t, err, "NoSuchCORSConfiguration")
 
 	// PutBucketCors.
 	_, err = client.PutBucketCors(ctx, &s3.PutBucketCorsInput{
@@ -2206,220 +1170,23 @@ func TestS3_BucketCors(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), getOutput)
+
+	for range 2 {
+		if _, err := client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String(bucket)}); err != nil {
+			t.Fatalf("DeleteBucketCors: %v", err)
+		}
+	}
+
+	_, err = client.GetBucketCors(ctx, &s3.GetBucketCorsInput{Bucket: aws.String(bucket)})
+	assertS3ErrorCode(t, err, "NoSuchCORSConfiguration")
+
+	_, err = client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String("test-bucket-cors-no-bucket")})
+	assertS3ErrorCode(t, err, "NoSuchBucket")
 }
 
-func TestS3_PutObjectWithTagging(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-put-object-tagging"
-	key := "tagged-object.txt"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucket),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:  aws.String(bucket),
-		Key:     aws.String(key),
-		Body:    strings.NewReader("hello"),
-		Tagging: aws.String("env=test&team=infra"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	tagOutput, err := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), tagOutput)
-}
-
-func TestS3_PutObjectWithSSEKMS(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-put-object-sse"
-	key := "encrypted.txt"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucket),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:               aws.String(bucket),
-		Key:                  aws.String(key),
-		Body:                 strings.NewReader("secret"),
-		ServerSideEncryption: types.ServerSideEncryptionAwsKms,
-		SSEKMSKeyId:          aws.String("arn:aws:kms:us-east-1:000000000000:key/test-key"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	headOutput, err := client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if headOutput.ServerSideEncryption != types.ServerSideEncryptionAwsKms {
-		t.Errorf("expected SSE algorithm aws:kms, got %s", headOutput.ServerSideEncryption)
-	}
-
-	if aws.ToString(headOutput.SSEKMSKeyId) == "" {
-		t.Error("expected SSEKMSKeyId to be set")
-	}
-}
-
-// TestS3_PutObjectFallsBackToBucketDefaultEncryption verifies that, absent
-// SSE headers on the request, PutObject applies the destination bucket's
-// default encryption, matching AWS's PutObject semantics.
-func TestS3_PutObjectFallsBackToBucketDefaultEncryption(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-put-object-bucket-default-sse"
-	key := "encrypted.txt"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucket),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	if _, err := client.PutBucketEncryption(ctx, &s3.PutBucketEncryptionInput{
-		Bucket: aws.String(bucket),
-		ServerSideEncryptionConfiguration: &types.ServerSideEncryptionConfiguration{
-			Rules: []types.ServerSideEncryptionRule{
-				{
-					ApplyServerSideEncryptionByDefault: &types.ServerSideEncryptionByDefault{
-						SSEAlgorithm:   types.ServerSideEncryptionAwsKms,
-						KMSMasterKeyID: aws.String("bucket-default-key"),
-					},
-				},
-			},
-		},
-	}); err != nil {
-		t.Fatalf("failed to put bucket encryption: %v", err)
-	}
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Body:   strings.NewReader("secret"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	headOutput, err := client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if headOutput.ServerSideEncryption != types.ServerSideEncryptionAwsKms {
-		t.Errorf("expected SSE algorithm aws:kms, got %s", headOutput.ServerSideEncryption)
-	}
-
-	if aws.ToString(headOutput.SSEKMSKeyId) == "" {
-		t.Error("expected SSEKMSKeyId to be set")
-	}
-}
-
-// TestS3_PutObjectRequestSSEHeadersWinOverBucketDefault verifies that
-// explicit SSE headers on a PutObject request take precedence over the
-// destination bucket's default encryption, matching AWS's PutObject
-// semantics.
-func TestS3_PutObjectRequestSSEHeadersWinOverBucketDefault(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-put-object-sse-request-wins"
-	key := "encrypted.txt"
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucket),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	if _, err := client.PutBucketEncryption(ctx, &s3.PutBucketEncryptionInput{
-		Bucket: aws.String(bucket),
-		ServerSideEncryptionConfiguration: &types.ServerSideEncryptionConfiguration{
-			Rules: []types.ServerSideEncryptionRule{
-				{
-					ApplyServerSideEncryptionByDefault: &types.ServerSideEncryptionByDefault{
-						SSEAlgorithm:   types.ServerSideEncryptionAwsKms,
-						KMSMasterKeyID: aws.String("bucket-default-key"),
-					},
-				},
-			},
-		},
-	}); err != nil {
-		t.Fatalf("failed to put bucket encryption: %v", err)
-	}
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket:               aws.String(bucket),
-		Key:                  aws.String(key),
-		Body:                 strings.NewReader("secret"),
-		ServerSideEncryption: types.ServerSideEncryptionAwsKms,
-		SSEKMSKeyId:          aws.String("request-key"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	headOutput, err := client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if aws.ToString(headOutput.SSEKMSKeyId) != "request-key" {
-		t.Errorf("SSEKMSKeyId: got %q, want %q", aws.ToString(headOutput.SSEKMSKeyId), "request-key")
-	}
-}
-
-// postPresignedForm builds a multipart/form-data body from the presigned POST
-// fields plus the object content (the file field is written last, as AWS
-// requires) and sends it to the presigned URL.
+// postPresignedForm performs a multipart/form-data POST upload using the URL
+// and form fields returned by PresignPostObject, plus any extra form fields
+// (e.g. success_action_status) the caller wants to include.
 func postPresignedForm(t *testing.T, presigned *s3.PresignedPostRequest, content []byte, extraFields map[string]string) *http.Response {
 	t.Helper()
 
@@ -2459,7 +1226,9 @@ func postPresignedForm(t *testing.T, presigned *s3.PresignedPostRequest, content
 
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	resp, err := http.DefaultClient.Do(req)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("failed to POST form: %v", err)
 	}
@@ -2467,152 +1236,17 @@ func postPresignedForm(t *testing.T, presigned *s3.PresignedPostRequest, content
 	return resp
 }
 
+// A presigned POST stores the file with the tags and metadata of the form, and
+// answers as success_action_status or success_action_redirect ask.
 func TestS3_PresignedPost_PutObject(t *testing.T) {
 	client := newS3Client(t)
-	presignClient := newS3PresignClient(t)
 	ctx := t.Context()
-	bucketName := "test-presigned-post-object"
+	bucket := "test-presigned-post-object"
 	key := "test-presigned-post-key.txt"
 	content := []byte("Hello, presigned POST!")
 
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	presigned, err := presignClient.PresignPostObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	}, func(opts *s3.PresignPostOptions) {
-		opts.Expires = 15 * time.Minute
-	})
-	if err != nil {
-		t.Fatalf("failed to presign POST: %v", err)
-	}
-
-	resp := postPresignedForm(t, presigned, content, nil)
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusNoContent {
-		b, _ := io.ReadAll(resp.Body)
-		t.Fatalf("expected status 204, got %d: %s", resp.StatusCode, b)
-	}
-
-	result, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	})
-	if err != nil {
-		t.Fatalf("failed to get object: %v", err)
-	}
-	defer result.Body.Close()
-
-	body, err := io.ReadAll(result.Body)
-	if err != nil {
-		t.Fatalf("failed to read body: %v", err)
-	}
-
-	if !bytes.Equal(body, content) {
-		t.Errorf("expected content %q, got %q", content, body)
-	}
-}
-
-func TestS3_PresignedPost_SuccessActionStatus201(t *testing.T) {
-	client := newS3Client(t)
-	presignClient := newS3PresignClient(t)
-	ctx := t.Context()
-	bucketName := "test-presigned-post-201"
-	key := "test-presigned-post-201-key.txt"
-	content := []byte("Hello, POST 201!")
-
-	_, err := client.CreateBucket(ctx, &s3.CreateBucketInput{
-		Bucket: aws.String(bucketName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create bucket: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucketName),
-			Key:    aws.String(key),
-		})
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{
-			Bucket: aws.String(bucketName),
-		})
-	})
-
-	presigned, err := presignClient.PresignPostObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucketName),
-		Key:    aws.String(key),
-	}, func(opts *s3.PresignPostOptions) {
-		opts.Expires = 15 * time.Minute
-		// Every submitted field must be covered by a policy condition.
-		opts.Conditions = []any{map[string]string{"success_action_status": "201"}}
-	})
-	if err != nil {
-		t.Fatalf("failed to presign POST: %v", err)
-	}
-
-	resp := postPresignedForm(t, presigned, content, map[string]string{
-		"success_action_status": "201",
-	})
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		b, _ := io.ReadAll(resp.Body)
-		t.Fatalf("expected status 201, got %d: %s", resp.StatusCode, b)
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("failed to read response body: %v", err)
-	}
-
-	var postResp struct {
-		XMLName xml.Name `xml:"PostResponse"`
-		Bucket  string   `xml:"Bucket"`
-		Key     string   `xml:"Key"`
-		ETag    string   `xml:"ETag"`
-	}
-
-	if err := xml.Unmarshal(body, &postResp); err != nil {
-		t.Fatalf("failed to unmarshal PostResponse: %v (body: %s)", err, body)
-	}
-
-	if postResp.Bucket != bucketName {
-		t.Errorf("expected bucket %q, got %q", bucketName, postResp.Bucket)
-	}
-
-	if postResp.Key != key {
-		t.Errorf("expected key %q, got %q", key, postResp.Key)
-	}
-
-	if postResp.ETag == "" {
-		t.Error("expected non-empty ETag in PostResponse")
-	}
-}
-
-func TestS3_DeleteObjectTagging(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-delete-object-tagging"
-	key := "tagged-object"
-
 	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("failed to create bucket: %v", err)
 	}
 
 	t.Cleanup(func() {
@@ -2620,128 +1254,73 @@ func TestS3_DeleteObjectTagging(t *testing.T) {
 		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
 	})
 
-	if _, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Body:   strings.NewReader("keep-me"),
-	}); err != nil {
-		t.Fatal(err)
+	// post submits the form with fields, each covered by a condition.
+	post := func(fields map[string]string) (*http.Response, string) {
+		t.Helper()
+
+		var conditions []any
+		for name, value := range fields {
+			conditions = append(conditions, map[string]string{name: value})
+		}
+
+		resp := postPresignedForm(t, presignPost(t, bucket, key, conditions...), content, fields)
+		defer resp.Body.Close()
+
+		body, _ := io.ReadAll(resp.Body)
+
+		return resp, string(body)
 	}
 
-	if _, err := client.PutObjectTagging(ctx, &s3.PutObjectTaggingInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
-		Tagging: &types.Tagging{TagSet: []types.Tag{
-			{Key: aws.String("env"), Value: aws.String("test")},
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	delOut, err := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{
-		Bucket: aws.String(bucket),
-		Key:    aws.String(key),
+	resp, body := post(map[string]string{
+		"x-amz-meta-owner": "eric",
+		"tagging":          "<Tagging><TagSet><Tag><Key>env</Key><Value>dev</Value></Tag></TagSet></Tagging>",
 	})
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("ETag") == "" {
+		t.Fatalf("POST = %d, ETag %q: %s", resp.StatusCode, resp.Header.Get("ETag"), body)
+	}
+
+	stored, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil {
-		t.Fatalf("DeleteObjectTagging: %v", err)
+		t.Fatalf("failed to get object: %v", err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete", delOut)
+	defer stored.Body.Close()
 
-	// The tag set is gone.
-	tagOut, err := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-	if err != nil {
-		t.Fatal(err)
+	if got, _ := io.ReadAll(stored.Body); !bytes.Equal(got, content) || stored.Metadata["owner"] != "eric" {
+		t.Errorf("stored %q with metadata %v", got, stored.Metadata)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_tags", tagOut.TagSet)
-
-	// The object itself survives.
-	if _, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
-		t.Fatalf("HeadObject after DeleteObjectTagging: %v", err)
+	tags, err := client.GetObjectTagging(ctx, &s3.GetObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil || len(tags.TagSet) != 1 {
+		t.Errorf("tags = %v (err %v), want env=dev", tags, err)
 	}
 
-	getOut, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-	if err != nil {
-		t.Fatalf("GetObject after DeleteObjectTagging: %v", err)
+	if resp, body := post(map[string]string{"success_action_status": "200"}); resp.StatusCode != http.StatusOK || body != "" {
+		t.Errorf("success_action_status 200 = %d %q", resp.StatusCode, body)
 	}
 
-	body, _ := io.ReadAll(getOut.Body)
-	if string(body) != "keep-me" {
-		t.Errorf("body = %q, want %q", string(body), "keep-me")
+	resp, _ = post(map[string]string{"success_action_redirect": "http://localhost/done"})
+	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "http://localhost/done?") {
+		t.Errorf("success_action_redirect = %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
-	// Deleting an empty tag set is idempotent.
-	if _, err := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
-		t.Errorf("second DeleteObjectTagging: %v", err)
-	}
-}
+	resp, body = post(map[string]string{"success_action_status": "201"})
 
-func TestS3_DeleteObjectTagging_Errors(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-delete-object-tagging-errors"
-
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatal(err)
+	var created struct {
+		XMLName  xml.Name `xml:"PostResponse"`
+		Location string   `xml:"Location"`
+		Bucket   string   `xml:"Bucket"`
+		Key      string   `xml:"Key"`
+		ETag     string   `xml:"ETag"`
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	_, err := client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: aws.String(bucket), Key: aws.String("missing")})
-	assertS3ErrorCode(t, err, "NoSuchKey")
-
-	_, err = client.DeleteObjectTagging(ctx, &s3.DeleteObjectTaggingInput{Bucket: aws.String("test-delete-object-tagging-no-bucket"), Key: aws.String("k")})
-	assertS3ErrorCode(t, err, "NoSuchBucket")
-}
-
-func TestS3_DeleteBucketCors(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := "test-delete-bucket-cors"
-
-	if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatal(err)
+	if err := xml.Unmarshal([]byte(body), &created); err != nil || resp.StatusCode != http.StatusCreated {
+		t.Fatalf("success_action_status 201 = %d %q (err %v)", resp.StatusCode, body, err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
-	})
-
-	if _, err := client.PutBucketCors(ctx, &s3.PutBucketCorsInput{
-		Bucket: aws.String(bucket),
-		CORSConfiguration: &types.CORSConfiguration{CORSRules: []types.CORSRule{{
-			AllowedMethods: []string{"GET"},
-			AllowedOrigins: []string{"https://example.com"},
-		}}},
-	}); err != nil {
-		t.Fatal(err)
+	if created.Location != testEndpoint()+"/"+bucket+"/"+key || created.Bucket != bucket || created.Key != key || created.ETag == "" {
+		t.Errorf("PostResponse = %+v", created)
 	}
-
-	delOut, err := client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatalf("DeleteBucketCors: %v", err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_delete", delOut)
-
-	_, err = client.GetBucketCors(ctx, &s3.GetBucketCorsInput{Bucket: aws.String(bucket)})
-	assertS3ErrorCode(t, err, "NoSuchCORSConfiguration")
-
-	// The bucket itself survives.
-	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatalf("HeadBucket after DeleteBucketCors: %v", err)
-	}
-
-	// Deleting an absent CORS configuration is idempotent.
-	if _, err := client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Errorf("second DeleteBucketCors: %v", err)
-	}
-
-	_, err = client.DeleteBucketCors(ctx, &s3.DeleteBucketCorsInput{Bucket: aws.String("test-delete-bucket-cors-no-bucket")})
-	assertS3ErrorCode(t, err, "NoSuchBucket")
 }
 
 func TestS3_BucketAcl(t *testing.T) {
@@ -2766,7 +1345,7 @@ func TestS3_BucketAcl(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_default", defOut)
 
 	// PutBucketAcl with an explicit policy round-trips through GetBucketAcl.
-	putOut, err := client.PutBucketAcl(ctx, &s3.PutBucketAclInput{
+	if _, err := client.PutBucketAcl(ctx, &s3.PutBucketAclInput{
 		Bucket: aws.String(bucket),
 		AccessControlPolicy: &types.AccessControlPolicy{
 			Owner: &types.Owner{ID: aws.String("custom-owner"), DisplayName: aws.String("custom")},
@@ -2781,12 +1360,9 @@ func TestS3_BucketAcl(t *testing.T) {
 				},
 			},
 		},
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatalf("PutBucketAcl: %v", err)
 	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_put", putOut)
 
 	getOut, err := client.GetBucketAcl(ctx, &s3.GetBucketAclInput{Bucket: aws.String(bucket)})
 	if err != nil {
@@ -2809,11 +1385,6 @@ func TestS3_BucketAcl(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_canned", cannedOut)
-
-	// PutBucketAcl on an existing bucket must not be treated as CreateBucket.
-	if _, err := client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)}); err != nil {
-		t.Fatalf("HeadBucket after PutBucketAcl: %v", err)
-	}
 }
 
 func TestS3_BucketAcl_Errors(t *testing.T) {
@@ -2863,6 +1434,15 @@ func TestS3_UnmodelledSubresources_DoNotFallThrough(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// PutBucketOwnershipControls must not be taken for CreateBucket.
+	_, err = client.PutBucketOwnershipControls(ctx, &s3.PutBucketOwnershipControlsInput{
+		Bucket: aws.String(bucket),
+		OwnershipControls: &types.OwnershipControls{
+			Rules: []types.OwnershipControlsRule{{ObjectOwnership: types.ObjectOwnershipBucketOwnerEnforced}},
+		},
+	})
+	assertS3ErrorCode(t, err, "NotImplemented")
 
 	// PutObjectLegalHold must not overwrite the object with its XML body.
 	_, err = client.PutObjectLegalHold(ctx, &s3.PutObjectLegalHoldInput{

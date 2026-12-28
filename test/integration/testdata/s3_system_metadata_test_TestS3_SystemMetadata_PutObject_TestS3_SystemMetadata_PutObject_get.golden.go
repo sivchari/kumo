@@ -9,7 +9,7 @@
   "ChecksumSHA1": null,
   "ChecksumSHA256": null,
   "ChecksumType": "",
-  "ContentDisposition": "attachment; filename=\"report.txt\"",
+  "ContentDisposition": "inline",
   "ContentEncoding": "gzip",
   "ContentLanguage": "ja",
   "ContentLength": 5,
@@ -20,8 +20,10 @@
   "Expiration": null,
   "Expires": "2030-01-01T00:00:00Z",
   "ExpiresString": "Tue, 01 Jan 2030 00:00:00 GMT",
-  "LastModified": "2026-12-28T16:47:07Z",
-  "Metadata": null,
+  "LastModified": "2026-12-28T19:30:03Z",
+  "Metadata": {
+    "owner": "eric"
+  },
   "MissingMeta": null,
   "ObjectLockLegalHoldStatus": "",
   "ObjectLockMode": "",
