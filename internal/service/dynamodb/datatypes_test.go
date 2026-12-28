@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -123,6 +124,35 @@ func TestParseDynamoDBJSONItem_Datatypes(t *testing.T) {
 		if item, err := parseDynamoDBJSONItem([]byte(`{"Item":{"pk":{"S":"a"},"a":` + value + `}}`)); err == nil {
 			t.Errorf("parseDynamoDBJSONItem(%s) = %v, want an error", value, item)
 		}
+	}
+}
+
+// A descriptor in another letter case is an unknown one: it states no datatype,
+// and beside a known one it is not read.
+func TestAttributeValue_DescriptorSpelling(t *testing.T) {
+	t.Parallel()
+
+	svc := newKeyedService(t)
+
+	for _, value := range []string{
+		`{"s":"a"}`, `{"n":"1"}`, `{"Bool":true}`, `{"ss":["a"]}`, `{"m":{}}`, `{"L":[{"s":"a"}]}`,
+		// An escaped name is the name it spells.
+		`{"\u0073":"a"}`,
+	} {
+		assertRefusal(t, call(t, svc, putItemAction, `{"TableName":"t","Item":{"pk":{"S":"q"},"a":`+value+`}}`), noType)
+	}
+
+	mustCall(t, svc, putItemAction, `{"TableName":"t","Item":{"pk":{"S":"a"},"a":{"S":"x","s":"y","n":"1"},`+
+		`"b":{"\u0053":"escaped"},"c":{"S":"\"}{\"n\":"},"d":{"M":{"s":{"S":"y"}}}}}`)
+
+	got := mustCall(t, svc, getItemAction, `{"TableName":"t","Key":{"pk":{"S":"a"}}}`)
+	want := map[string]any{
+		"pk": map[string]any{"S": "a"}, "a": map[string]any{"S": "x"}, "b": map[string]any{"S": "escaped"},
+		"c": map[string]any{"S": `"}{"n":`}, "d": map[string]any{"M": map[string]any{"s": map[string]any{"S": "y"}}},
+	}
+
+	if !reflect.DeepEqual(got.body["Item"], want) {
+		t.Errorf("Item = %v, want %v", got.body["Item"], want)
 	}
 }
 

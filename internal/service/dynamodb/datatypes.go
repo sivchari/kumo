@@ -1,7 +1,10 @@
 package dynamodb
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 )
@@ -15,6 +18,9 @@ const (
 		"must contain exactly one of the supported datatypes"
 	msgNullValue = "The supplied Item contains a null AttributeValue"
 )
+
+// descriptors are the names under which an AttributeValue states its datatype.
+var descriptors = [...]string{"S", "N", "B", "SS", "NS", "BS", "M", "L", typeNull, typeBool}
 
 // valueHolder is a request that carries attribute values. datatypeFault returns
 // the refusal of a value that does not state exactly one datatype, or "" if
@@ -230,6 +236,94 @@ func itemFaults(items ...Item) valueFaults {
 	}
 
 	return faults
+}
+
+// exactDescriptors returns the attribute value in data without the members that
+// name a datatype in another letter case. DynamoDB takes them for unknown
+// descriptors, while encoding/json would read them as the datatype. data is
+// valid JSON and is returned as it is unless it has such a member.
+func exactDescriptors(data []byte) ([]byte, error) {
+	if !mayNameInAnotherCase(data) {
+		return data, nil
+	}
+
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		return nil, fmt.Errorf("attribute value: %w", err)
+	}
+
+	maps.DeleteFunc(members, func(name string, _ json.RawMessage) bool {
+		return !slices.Contains(descriptors[:], name)
+	})
+
+	exact, err := json.Marshal(members)
+	if err != nil {
+		return nil, fmt.Errorf("attribute value: %w", err)
+	}
+
+	return exact, nil
+}
+
+// mayNameInAnotherCase reports whether a member of the object in data may name a
+// datatype other than by its exact descriptor. It allocates nothing.
+func mayNameInAnotherCase(data []byte) bool {
+	depth := 0
+
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+		case '"':
+			end, escaped := stringEnd(data, i)
+			if depth == 1 && namesMember(data[end+1:]) && (escaped || foldsToDescriptor(data[i+1:end])) {
+				return true
+			}
+
+			i = end
+		}
+	}
+
+	return false
+}
+
+// stringEnd returns where the string that opens at data[start] closes, and
+// whether it has an escape.
+func stringEnd(data []byte, start int) (int, bool) {
+	escaped := false
+
+	for i := start + 1; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			escaped = true
+			i++
+		case '"':
+			return i, escaped
+		}
+	}
+
+	return len(data) - 1, escaped
+}
+
+// namesMember reports whether rest, which follows a string, makes it the name of
+// a member.
+func namesMember(rest []byte) bool {
+	rest = bytes.TrimLeft(rest, " \t\r\n")
+
+	return len(rest) > 0 && rest[0] == ':'
+}
+
+// foldsToDescriptor reports whether name is a descriptor in another letter case,
+// as encoding/json compares them.
+func foldsToDescriptor(name []byte) bool {
+	for _, descriptor := range descriptors {
+		if string(name) != descriptor && bytes.EqualFold(name, []byte(descriptor)) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // faultsOf returns the faults of value and of the values inside it. name is the
