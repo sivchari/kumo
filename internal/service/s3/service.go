@@ -172,27 +172,29 @@ func (s *Service) SetEventBridgePublisher(p EventBridgePublisher) {
 }
 
 // buildEventNotification constructs the S3 event notification message
-// body shared by every notification destination (SQS, Lambda, ...).
-func buildEventNotification(bucket, key, eventName string, size int64, etag, configID string) EventNotification {
+// body shared by every notification destination (SQS, Lambda, ...). Its event
+// name has no "s3:", unlike the one a configuration asks for.
+func buildEventNotification(event *objectEvent, configID string) EventNotification {
 	return EventNotification{
 		Records: []EventRecord{{
 			EventVersion: "2.1",
 			EventSource:  "aws:s3",
 			AWSRegion:    "us-east-1",
 			EventTime:    time.Now().UTC().Format(time.RFC3339),
-			EventName:    eventName,
+			EventName:    strings.TrimPrefix(event.name, "s3:"),
 			UserIdentity: map[string]string{"principalId": "EXAMPLE"},
 			S3: EventRecordS3Detail{
 				SchemaVersion:   "1.0",
 				ConfigurationID: configID,
 				Bucket: EventRecordBucket{
-					Name: bucket,
-					Arn:  bucketARNPrefix + bucket,
+					Name: event.bucket,
+					Arn:  bucketARNPrefix + event.bucket,
 				},
 				Object: EventRecordObject{
-					Key:  url.QueryEscape(key),
-					Size: size,
-					ETag: strings.Trim(etag, "\""),
+					Key:       url.QueryEscape(event.key),
+					Size:      event.size,
+					ETag:      strings.Trim(event.etag, "\""),
+					VersionID: event.versionID,
 				},
 			},
 		}},
@@ -201,9 +203,10 @@ func buildEventNotification(bucket, key, eventName string, size int64, etag, con
 
 // emitSQSNotifications delivers S3 event notification messages to
 // every SQS queue configured in the bucket's notification configuration
-// whose event filter matches the given eventName.
-func (s *Service) emitSQSNotifications(ctx context.Context, bucket, key, eventName string, size int64, etag string) {
-	defer panics.Recover("s3: event notification to SQS panicked", "bucket", bucket, "key", key, "event", eventName)
+// whose event filter matches the event.
+func (s *Service) emitSQSNotifications(ctx context.Context, event *objectEvent) {
+	bucket, key := event.bucket, event.key
+	defer panics.Recover("s3: event notification to SQS panicked", "bucket", bucket, "key", key, "event", event.name)
 
 	if s.sqsPublisher == nil {
 		return
@@ -215,11 +218,11 @@ func (s *Service) emitSQSNotifications(ctx context.Context, bucket, key, eventNa
 	}
 
 	for _, cfg := range configs {
-		if !matchesEventFilter(cfg.Events, eventName) || !matchesKeyFilter(cfg.Filter, key) {
+		if !matchesEventFilter(cfg.Events, event.name) || !matchesKeyFilter(cfg.Filter, key) {
 			continue
 		}
 
-		record := buildEventNotification(bucket, key, eventName, size, etag, cfg.ID)
+		record := buildEventNotification(event, cfg.ID)
 
 		body, err := json.Marshal(record)
 		if err != nil {
@@ -237,10 +240,10 @@ func (s *Service) emitSQSNotifications(ctx context.Context, bucket, key, eventNa
 
 // emitLambdaNotifications invokes every Lambda function configured in the
 // bucket's notification configuration whose event filter matches the
-// given eventName, asynchronously delivering the S3 event notification
-// payload.
-func (s *Service) emitLambdaNotifications(ctx context.Context, bucket, key, eventName string, size int64, etag string) {
-	defer panics.Recover("s3: event notification to Lambda panicked", "bucket", bucket, "key", key, "event", eventName)
+// event, asynchronously delivering the S3 event notification payload.
+func (s *Service) emitLambdaNotifications(ctx context.Context, event *objectEvent) {
+	bucket, key := event.bucket, event.key
+	defer panics.Recover("s3: event notification to Lambda panicked", "bucket", bucket, "key", key, "event", event.name)
 
 	if s.lambdaInvoker == nil {
 		return
@@ -252,11 +255,11 @@ func (s *Service) emitLambdaNotifications(ctx context.Context, bucket, key, even
 	}
 
 	for _, cfg := range configs {
-		if !matchesEventFilter(cfg.Events, eventName) || !matchesKeyFilter(cfg.Filter, key) {
+		if !matchesEventFilter(cfg.Events, event.name) || !matchesKeyFilter(cfg.Filter, key) {
 			continue
 		}
 
-		record := buildEventNotification(bucket, key, eventName, size, etag, cfg.ID)
+		record := buildEventNotification(event, cfg.ID)
 
 		body, err := json.Marshal(record)
 		if err != nil {
@@ -274,9 +277,10 @@ func (s *Service) emitLambdaNotifications(ctx context.Context, bucket, key, even
 
 // emitSNSNotifications publishes S3 event notification messages to every
 // SNS topic configured in the bucket's notification configuration whose
-// event filter matches the given eventName.
-func (s *Service) emitSNSNotifications(ctx context.Context, bucket, key, eventName string, size int64, etag string) {
-	defer panics.Recover("s3: event notification to SNS panicked", "bucket", bucket, "key", key, "event", eventName)
+// event filter matches the event.
+func (s *Service) emitSNSNotifications(ctx context.Context, event *objectEvent) {
+	bucket, key := event.bucket, event.key
+	defer panics.Recover("s3: event notification to SNS panicked", "bucket", bucket, "key", key, "event", event.name)
 
 	if s.snsPublisher == nil {
 		return
@@ -288,11 +292,11 @@ func (s *Service) emitSNSNotifications(ctx context.Context, bucket, key, eventNa
 	}
 
 	for _, cfg := range configs {
-		if !matchesEventFilter(cfg.Events, eventName) || !matchesKeyFilter(cfg.Filter, key) {
+		if !matchesEventFilter(cfg.Events, event.name) || !matchesKeyFilter(cfg.Filter, key) {
 			continue
 		}
 
-		record := buildEventNotification(bucket, key, eventName, size, etag, cfg.ID)
+		record := buildEventNotification(event, cfg.ID)
 
 		body, err := json.Marshal(record)
 		if err != nil {
@@ -369,20 +373,17 @@ func decodeFilterValue(value string) string {
 // bucketARNPrefix precedes the bucket name in a bucket ARN.
 const bucketARNPrefix = "arn:aws:s3:::"
 
-// emitObjectCreatedEvent sends an S3 Object Created event to EventBridge.
-func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string, size int64, etag string) {
+// emitEventBridge sends the event of an object to EventBridge, as Object
+// Created or Object Deleted.
+func (s *Service) emitEventBridge(ctx context.Context, event *objectEvent) {
+	bucket, key := event.bucket, event.key
 	defer panics.Recover("s3: event notification to EventBridge panicked", "bucket", bucket, "key", key)
 
 	if !s.storage.IsEventBridgeEnabled(ctx, bucket) || s.eventBridge == nil {
 		return
 	}
 
-	detail := map[string]any{
-		"version":    "0",
-		"bucket":     map[string]string{"name": bucket},
-		"object":     map[string]any{"key": key, "size": size, "etag": etag},
-		"request-id": uuid.New().String(),
-	}
+	detailType, detail := eventBridgeDetail(event)
 
 	detailJSON, err := json.Marshal(detail)
 	if err != nil {
@@ -391,20 +392,56 @@ func (s *Service) emitObjectCreatedEvent(ctx context.Context, bucket, key string
 		return
 	}
 
-	event := &EventBridgeEvent{
+	put := &EventBridgeEvent{
 		Source:     "aws.s3",
-		DetailType: "Object Created",
+		DetailType: detailType,
 		Detail:     string(detailJSON),
 		Resources:  []string{bucketARNPrefix + bucket},
 	}
 
-	if err := s.eventBridge.PutEvent(ctx, event); err != nil {
+	if err := s.eventBridge.PutEvent(ctx, put); err != nil {
 		s.logger.Error("failed to emit S3 event to EventBridge", "bucket", bucket, "key", key, "error", err)
 
 		return
 	}
 
-	s.logger.Info("emitted S3 Object Created event", "bucket", bucket, "key", key)
+	s.logger.Info("emitted S3 event", "detailType", detailType, "bucket", bucket, "key", key)
+}
+
+// eventBridgeDetail returns the detail type and the detail of the EventBridge
+// event of an object.
+func eventBridgeDetail(event *objectEvent) (detailType string, detail map[string]any) {
+	object := map[string]any{"key": event.key}
+
+	if event.size != nil {
+		object["size"] = *event.size
+	}
+
+	if event.etag != "" {
+		object["etag"] = strings.Trim(event.etag, "\"")
+	}
+
+	if event.versionID != "" {
+		object["version-id"] = event.versionID
+	}
+
+	detail = map[string]any{
+		"version":    "0",
+		"bucket":     map[string]string{"name": event.bucket},
+		"object":     object,
+		"request-id": uuid.New().String(),
+	}
+
+	switch event.name {
+	case eventObjectRemovedDelete:
+		detail["reason"], detail["deletion-type"] = "DeleteObject", "Permanently Deleted"
+	case eventObjectRemovedMarker:
+		detail["reason"], detail["deletion-type"] = "DeleteObject", "Delete Marker Created"
+	default:
+		return "Object Created", detail
+	}
+
+	return "Object Deleted", detail
 }
 
 // Meta returns the service's documentation metadata.

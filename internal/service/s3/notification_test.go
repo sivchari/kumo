@@ -327,12 +327,11 @@ func assertEventRecord(t *testing.T, d delivery, event, bucket, key, etag string
 		t.Errorf("record key = %q, want %q URL encoded", object.Key, key)
 	}
 
-	want := EventRecordObject{Key: object.Key, Size: int64(len(eventContent)), ETag: strings.Trim(etag, `"`)}
-	if object != want {
-		t.Errorf("record object = %+v, want %+v", object, want)
+	if object.Size == nil || *object.Size != int64(len(eventContent)) || object.ETag != strings.Trim(etag, `"`) {
+		t.Errorf("record object = %+v, want %d bytes of ETag %s", object, len(eventContent), etag)
 	}
 
-	if name := strings.TrimPrefix(record.EventName, "s3:"); name != "ObjectCreated:"+event {
+	if name := record.EventName; name != "ObjectCreated:"+event {
 		t.Errorf("record event = %q, want ObjectCreated:%s", record.EventName, event)
 	}
 

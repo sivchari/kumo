@@ -560,9 +560,11 @@ type EventRecordBucket struct {
 
 // EventRecordObject describes the object in an S3 event record.
 type EventRecordObject struct {
-	Key  string `json:"key"`
-	Size int64  `json:"size"`
-	ETag string `json:"eTag"`
+	Key string `json:"key"`
+	// Size and ETag are absent from the event of a permanent deletion.
+	Size      *int64 `json:"size,omitempty"`
+	ETag      string `json:"eTag,omitempty"`
+	VersionID string `json:"versionId,omitempty"`
 }
 
 // CORSConfiguration represents S3 bucket CORS configuration (XML request body).

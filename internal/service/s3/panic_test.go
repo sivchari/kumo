@@ -17,8 +17,10 @@ func TestEmitNotifications_PanicIsRecovered(t *testing.T) {
 
 	ctx := t.Context()
 
-	svc.emitSQSNotifications(ctx, "bucket", "key", eventObjectCreatedPut, 1, "etag")
-	svc.emitSNSNotifications(ctx, "bucket", "key", eventObjectCreatedPut, 1, "etag")
-	svc.emitLambdaNotifications(ctx, "bucket", "key", eventObjectCreatedPut, 1, "etag")
-	svc.emitObjectCreatedEvent(ctx, "bucket", "key", 1, "etag")
+	event := &objectEvent{name: eventObjectCreatedPut, bucket: "bucket", key: "key"}
+
+	svc.emitSQSNotifications(ctx, event)
+	svc.emitSNSNotifications(ctx, event)
+	svc.emitLambdaNotifications(ctx, event)
+	svc.emitEventBridge(ctx, event)
 }

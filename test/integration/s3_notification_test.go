@@ -86,9 +86,9 @@ func notificationTopic(t *testing.T, name, queueARN string) string {
 	return aws.ToString(topic.TopicArn)
 }
 
-// notificationRule sends the Object Created events of bucket to queueARN
+// notificationRule sends the events of bucket of the detail type to queueARN
 // through EventBridge.
-func notificationRule(t *testing.T, bucket, queueARN string) {
+func notificationRule(t *testing.T, bucket, detailType, queueARN string) {
 	t.Helper()
 
 	client := newEventBridgeClient(t)
@@ -96,7 +96,7 @@ func notificationRule(t *testing.T, bucket, queueARN string) {
 
 	if _, err := client.PutRule(t.Context(), &eventbridge.PutRuleInput{
 		Name:         rule,
-		EventPattern: aws.String(`{"source":["aws.s3"],"detail-type":["Object Created"],"detail":{"bucket":{"name":["` + bucket + `"]}}}`),
+		EventPattern: aws.String(`{"source":["aws.s3"],"detail-type":["` + detailType + `"],"detail":{"bucket":{"name":["` + bucket + `"]}}}`),
 		State:        ebtypes.RuleStateEnabled,
 	}); err != nil {
 		t.Fatalf("PutRule: %v", err)
@@ -153,6 +153,82 @@ func keyPrefix(prefix string) *types.NotificationConfigurationFilter {
 	}}
 }
 
+// A browser upload reaches a topic as any other upload does, and the message
+// names its event without the s3: of the configuration.
+func TestS3_Notification_PostUpload(t *testing.T) {
+	client := newRequestBucket(t, "s3-notif-post")
+	queueARN, fromTopic := notificationQueue(t, "s3-notif-post-topic-queue")
+
+	if _, err := client.PutBucketNotificationConfiguration(t.Context(), &s3.PutBucketNotificationConfigurationInput{
+		Bucket: aws.String("s3-notif-post"),
+		NotificationConfiguration: &types.NotificationConfiguration{
+			TopicConfigurations: []types.TopicConfiguration{{
+				TopicArn: aws.String(notificationTopic(t, "s3-notif-post-topic", queueARN)), Events: []types.Event{"s3:ObjectCreated:Post"},
+			}},
+		},
+	}); err != nil {
+		t.Fatalf("PutBucketNotificationConfiguration: %v", err)
+	}
+
+	resp := postPresignedForm(t, presignPost(t, "s3-notif-post", "posted"), []byte("body"), nil)
+	_ = resp.Body.Close()
+
+	// SNS carries the record as a string, its quotes escaped.
+	if message := fromTopic(); !strings.Contains(message, `\"eventName\":\"ObjectCreated:Post\"`) {
+		t.Errorf("topic got %s, want the event ObjectCreated:Post", message)
+	}
+}
+
+// A deletion is told to the destinations of the bucket: whether the object is
+// gone, or hidden behind a delete marker.
+func TestS3_Notification_Removed(t *testing.T) {
+	bucket := "s3-notif-removed"
+	client := newRequestBucket(t, bucket)
+	queueARN, fromQueue := notificationQueue(t, bucket+"-direct")
+	ruleQueueARN, fromRule := notificationQueue(t, bucket+"-rule-queue")
+	notificationRule(t, bucket, "Object Deleted", ruleQueueARN)
+	putRequestObject(t, client, bucket, "gone", "body")
+
+	if _, err := client.PutBucketNotificationConfiguration(t.Context(), &s3.PutBucketNotificationConfigurationInput{
+		Bucket: aws.String(bucket),
+		NotificationConfiguration: &types.NotificationConfiguration{
+			QueueConfigurations:      []types.QueueConfiguration{{QueueArn: aws.String(queueARN), Events: []types.Event{"s3:ObjectRemoved:*"}}},
+			EventBridgeConfiguration: &types.EventBridgeConfiguration{},
+		},
+	}); err != nil {
+		t.Fatalf("PutBucketNotificationConfiguration: %v", err)
+	}
+
+	remove := func(key, eventName, deletionType string) {
+		t.Helper()
+
+		if _, err := client.DeleteObject(t.Context(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+			t.Fatalf("DeleteObject(%s): %v", key, err)
+		}
+
+		for destination, want := range map[string][]string{
+			fromQueue(): {`"eventName":"` + eventName + `"`, `"key":"` + key + `"`},
+			fromRule():  {`"deletion-type":"` + deletionType + `"`, `"reason":"DeleteObject"`, key},
+		} {
+			for _, part := range want {
+				if !strings.Contains(destination, part) {
+					t.Errorf("after deleting %s got %s, want it to name %q", key, destination, part)
+				}
+			}
+		}
+	}
+
+	remove("gone", "ObjectRemoved:Delete", "Permanently Deleted")
+
+	if _, err := client.PutBucketVersioning(t.Context(), &s3.PutBucketVersioningInput{
+		Bucket: aws.String(bucket), VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
+	}); err != nil {
+		t.Fatalf("PutBucketVersioning: %v", err)
+	}
+
+	remove("hidden", "ObjectRemoved:DeleteMarkerCreated", "Delete Marker Created")
+}
+
 // An uploaded object reaches each kind of destination configured for its
 // bucket: a queue, a topic, a function and EventBridge.
 func TestS3_Notification_Destinations(t *testing.T) {
@@ -178,7 +254,7 @@ func TestS3_Notification_Destinations(t *testing.T) {
 	topicQueueARN, fromTopic := notificationQueue(t, bucket+"-topic-queue")
 	ruleQueueARN, fromRule := notificationQueue(t, bucket+"-rule-queue")
 	functionARN, fromFunction := notificationFunction(t, bucket+"-fn")
-	notificationRule(t, bucket, ruleQueueARN)
+	notificationRule(t, bucket, "Object Created", ruleQueueARN)
 
 	created := []types.Event{"s3:ObjectCreated:*"}
 	if _, err := client.PutBucketNotificationConfiguration(ctx, &s3.PutBucketNotificationConfigurationInput{
