@@ -4,6 +4,8 @@ BINARY_NAME=kumo
 VERSION?=$(shell grep 'const Version' version.go | cut -d'"' -f2)
 BUILD_DIR=bin
 GOLANGCI_LINT=go tool -modfile tools/go.mod golangci-lint
+# The toolchain of every target; to use another, pass it to make, as in
+# "make test GOTOOLCHAIN=local" for the installed Go.
 GOTOOLCHAIN=go1.26.8
 export GOTOOLCHAIN
 # Fuzzing before go1.27 intermittently reports "context deadline exceeded" as a
@@ -20,6 +22,7 @@ run:
 
 # Test
 test:
+	go version
 	go test -v -race ./...
 
 test-cover:
