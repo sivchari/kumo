@@ -221,35 +221,43 @@ func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// maxListItems is the documented maximum MaxItems of ListFunctions and
-// ListEventSourceMappings.
+// maxListItems is the documented maximum MaxItems of ListFunctions,
+// ListVersionsByFunction, ListAliases and ListEventSourceMappings.
 const maxListItems = 10000
 
-// parseListMaxItems returns the MaxItems query value capped at maxListItems, or
-// fallback when it is absent or not a number; 0 selects the default. A negative
-// value is refused and reported as false.
-func parseListMaxItems(w http.ResponseWriter, r *http.Request, fallback int) (int, bool) {
-	maxItems, err := strconv.Atoi(r.URL.Query().Get("MaxItems"))
-	if err != nil {
-		return fallback, true
+// parseListMaxItems returns the MaxItems query value, or 0, which selects the
+// largest page, when there is none. A value that is not a number from 1 to
+// highest is refused and reported as false.
+func parseListMaxItems(w http.ResponseWriter, r *http.Request, highest int) (int, bool) {
+	value := r.URL.Query().Get("MaxItems")
+	if value == "" {
+		return 0, true
 	}
 
-	if maxItems < 0 {
-		writeFunctionError(w, ErrInvalidParameterValue, fmt.Sprintf(
-			"1 validation error detected: Value '%d' at 'maxItems' failed to satisfy constraint: "+
-				"Member must have value greater than or equal to 1", maxItems), http.StatusBadRequest)
+	maxItems, err := strconv.Atoi(value)
 
-		return 0, false
+	bound := "greater than or equal to 1"
+
+	switch {
+	case err != nil || maxItems < 1:
+	case maxItems > highest:
+		bound = fmt.Sprintf("less than or equal to %d", highest)
+	default:
+		return maxItems, true
 	}
 
-	return min(maxItems, maxListItems), true
+	writeFunctionError(w, ErrInvalidParameterValue, fmt.Sprintf(
+		"1 validation error detected: Value '%s' at 'maxItems' failed to satisfy constraint: "+
+			"Member must have value %s", value, bound), http.StatusBadRequest)
+
+	return 0, false
 }
 
 // ListFunctions handles the ListFunctions API.
 func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
 	marker := r.URL.Query().Get("Marker")
 
-	maxItems, ok := parseListMaxItems(w, r, 50)
+	maxItems, ok := parseListMaxItems(w, r, maxListItems)
 	if !ok {
 		return
 	}
@@ -884,7 +892,7 @@ func (s *Service) ListEventSourceMappings(w http.ResponseWriter, r *http.Request
 	eventSourceArn := r.URL.Query().Get("EventSourceArn")
 	marker := r.URL.Query().Get("Marker")
 
-	maxItems, ok := parseListMaxItems(w, r, 100)
+	maxItems, ok := parseListMaxItems(w, r, maxListItems)
 	if !ok {
 		return
 	}

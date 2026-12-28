@@ -48,7 +48,7 @@ func (s *Service) ListVersionsByFunction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	maxItems, ok := parseListMaxItems(w, r, maxVersionsPerPage)
+	maxItems, ok := parseListMaxItems(w, r, maxListItems)
 	if !ok {
 		return
 	}

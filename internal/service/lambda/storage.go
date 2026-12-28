@@ -227,6 +227,15 @@ func (s *MemoryStorage) Close() error {
 
 // CreateFunction creates a new Lambda function.
 func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionRequest) (*Function, error) {
+	name, err := newFunctionName(req.FunctionName)
+	if err != nil {
+		return nil, err
+	}
+
+	named := *req
+	named.FunctionName = name
+	req = &named
+
 	if err := checkDescription(req.Description); err != nil {
 		return nil, err
 	}
@@ -420,6 +429,50 @@ var functionNamePattern = regexp.MustCompile(
 		`(?:function:)?` +
 		`(?P<name>[a-zA-Z0-9-_\.]+)` +
 		`(?::(?P<qualifier>\$LATEST(?:\.PUBLISHED)?|[a-zA-Z0-9-_]+))?$`)
+
+// The longest FunctionName of CreateFunction, and the longest one given as a
+// name alone.
+// https://docs.aws.amazon.com/lambda/latest/api/API_CreateFunction.html#API_CreateFunction_RequestParameters
+const (
+	maxFunctionNameLength = 140
+	maxBareNameLength     = 64
+)
+
+// newFunctionName returns the name of the function CreateFunction is to make:
+// FunctionName itself, or the name in an ARN or partial ARN, whose region and
+// account are not compared.
+//
+// It refuses a FunctionName that names a version or alias, since a new function
+// has neither.
+func newFunctionName(functionName string) (string, error) {
+	refuse := func(constraint string) (string, error) {
+		return "", &FunctionError{
+			Type: ErrInvalidParameterValue,
+			Message: fmt.Sprintf("1 validation error detected: Value '%s' at 'functionName' failed to satisfy "+
+				"constraint: %s", functionName, constraint),
+		}
+	}
+
+	m := functionNamePattern.FindStringSubmatch(functionName)
+
+	switch {
+	case m == nil:
+		return refuse("Member must satisfy regular expression pattern: " + functionNamePattern.String())
+	case len(functionName) > maxFunctionNameLength:
+		return refuse(fmt.Sprintf("Member must have length less than or equal to %d", maxFunctionNameLength))
+	}
+
+	name := m[functionNamePattern.SubexpIndex("name")]
+
+	switch qualifier := m[functionNamePattern.SubexpIndex("qualifier")]; {
+	case qualifier != "" && qualifier != latestVersion:
+		return refuse("Member must not name a version or alias")
+	case len(name) > maxBareNameLength && strings.TrimSuffix(functionName, ":"+qualifier) == name:
+		return refuse(fmt.Sprintf("Member must have length less than or equal to %d", maxBareNameLength))
+	}
+
+	return name, nil
+}
 
 // lookupLocked finds the function a FunctionName refers to, for the
 // operations that only take $LATEST: a name qualified with a version or alias
