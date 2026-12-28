@@ -51,8 +51,26 @@ type asyncEvent struct {
 	deliverer asyncDeliverer
 	payload   []byte
 	deadline  time.Time
+	// maxRetries is the number of retries after a function error; nil selects
+	// the default.
+	maxRetries *int
 	// dropped is closed when the function is deleted; nil never is.
 	dropped <-chan struct{}
+}
+
+// eventOption changes how one event is delivered.
+type eventOption func(*asyncEvent)
+
+// withSettings bounds the retries and the age of an event by settings; what
+// they leave unset keeps the default.
+func withSettings(settings FunctionEventInvokeSettings) eventOption {
+	return func(ev *asyncEvent) {
+		ev.maxRetries = settings.MaximumRetryAttempts
+
+		if age := settings.MaximumEventAgeInSeconds; age != nil {
+			ev.deadline = time.Now().Add(time.Duration(*age) * time.Second)
+		}
+	}
 }
 
 // asyncQueue holds the events of one function. The counts are guarded by the
@@ -250,7 +268,9 @@ func (r enqueueResult) err() error {
 
 // enqueue places an event on the function's FIFO queue without blocking the
 // caller. The drain goroutine for the function is started on first use.
-func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer, payload []byte) enqueueResult {
+func (d *asyncDispatcher) enqueue(
+	functionName string, deliverer asyncDeliverer, payload []byte, options ...eventOption,
+) enqueueResult {
 	payloadCopy := make([]byte, len(payload))
 	copy(payloadCopy, payload)
 
@@ -258,6 +278,10 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 		deliverer: deliverer,
 		payload:   payloadCopy,
 		deadline:  time.Now().Add(d.maxEventAge),
+	}
+
+	for _, option := range options {
+		option(ev)
 	}
 
 	// Held until the event is sent, so that the queue is not retired meanwhile.
@@ -483,6 +507,11 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 	backoff := d.initialBackoff
 	functionErrorRetries := 0
 
+	maxRetries := asyncMaxFunctionErrorRetries
+	if ev.maxRetries != nil {
+		maxRetries = *ev.maxRetries
+	}
+
 	for {
 		select {
 		case <-ev.dropped:
@@ -490,11 +519,19 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 		default:
 		}
 
+		// Also before the first attempt: an event may age while it waits for
+		// the ones ahead of it.
+		if time.Now().After(ev.deadline) {
+			slog.Error("async invoke dropped, event expired", "function", functionName)
+
+			return false
+		}
+
 		switch ev.deliverer.deliver(ctx, functionName, ev.payload) {
 		case asyncDelivered, asyncPermanentFailure:
 			return false
 		case asyncFunctionError:
-			if functionErrorRetries >= asyncMaxFunctionErrorRetries {
+			if functionErrorRetries >= maxRetries {
 				slog.Error("async invoke dropped after function error retries",
 					"function", functionName, "retries", functionErrorRetries)
 
@@ -503,11 +540,6 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 
 			functionErrorRetries++
 		case asyncSystemError:
-			if time.Now().After(ev.deadline) {
-				slog.Error("async invoke dropped, event expired", "function", functionName)
-
-				return false
-			}
 		}
 
 		select {

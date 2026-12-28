@@ -71,7 +71,11 @@ type Storage interface {
 	ListAliases(ctx context.Context, functionName, functionVersion string) ([]*AliasConfiguration, error)
 
 	// Read-only accessors
-	ListFunctionEventInvokeConfigs(ctx context.Context, functionName string) error
+	PutFunctionEventInvokeConfig(ctx context.Context, functionName string, settings *FunctionEventInvokeSettings) (*FunctionEventInvokeConfig, error)
+	UpdateFunctionEventInvokeConfig(ctx context.Context, functionName string, settings *FunctionEventInvokeSettings) (*FunctionEventInvokeConfig, error)
+	GetFunctionEventInvokeConfig(ctx context.Context, functionName string) (*FunctionEventInvokeConfig, error)
+	DeleteFunctionEventInvokeConfig(ctx context.Context, functionName string) error
+	ListFunctionEventInvokeConfigs(ctx context.Context, functionName string) ([]*FunctionEventInvokeConfig, error)
 	GetFunctionCodeSigningConfig(ctx context.Context, functionName string) (string, error)
 
 	// EventSourceMapping operations
@@ -105,10 +109,12 @@ type MemoryStorage struct {
 	EventSourceMappings map[string]*EventSourceMapping `json:"eventSourceMappings"`
 	FunctionURLs        map[string]*FunctionURLConfig  `json:"functionUrls,omitempty"` // keyed by function name
 	Releases            map[string]*releases           `json:"releases,omitempty"`     // keyed by function name
-	baseURL             string
-	region              string
-	accountID           string
-	dataDir             string
+	// EventInvokeConfigs is keyed by function name and qualifier.
+	EventInvokeConfigs map[string]*FunctionEventInvokeConfig `json:"eventInvokeConfigs,omitempty"`
+	baseURL            string
+	region             string
+	accountID          string
+	dataDir            string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -123,6 +129,7 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 		EventSourceMappings: make(map[string]*EventSourceMapping),
 		FunctionURLs:        make(map[string]*FunctionURLConfig),
 		Releases:            make(map[string]*releases),
+		EventInvokeConfigs:  make(map[string]*FunctionEventInvokeConfig),
 		baseURL:             baseURL,
 		region:              region,
 		accountID:           service.AccountID(),
@@ -198,6 +205,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if s.FunctionURLs == nil {
 		s.FunctionURLs = make(map[string]*FunctionURLConfig)
+	}
+
+	if s.EventInvokeConfigs == nil {
+		s.EventInvokeConfigs = make(map[string]*FunctionEventInvokeConfig)
 	}
 
 	return nil
@@ -533,6 +544,9 @@ func (s *MemoryStorage) DeleteFunction(_ context.Context, name string) error {
 	delete(s.Functions, fn.FunctionName)
 	maps.DeleteFunc(s.FunctionURLs, func(key string, _ *FunctionURLConfig) bool {
 		return key == fn.FunctionName || strings.HasPrefix(key, fn.FunctionName+":")
+	})
+	maps.DeleteFunc(s.EventInvokeConfigs, func(key string, _ *FunctionEventInvokeConfig) bool {
+		return strings.HasPrefix(key, fn.FunctionName+":")
 	})
 	s.retireReleasesLocked(fn.FunctionName)
 
@@ -931,21 +945,6 @@ func (s *MemoryStorage) tagsLocked(arn string) (map[string]string, func(map[stri
 		Type:    ErrResourceNotFound,
 		Message: fmt.Sprintf("Resource not found: %s", arn),
 	}
-}
-
-// ListFunctionEventInvokeConfigs validates the function exists for event invoke config listing.
-func (s *MemoryStorage) ListFunctionEventInvokeConfigs(_ context.Context, functionName string) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	if _, exists := s.lookupLocked(functionName); !exists {
-		return &FunctionError{
-			Type:    ErrResourceNotFound,
-			Message: fmt.Sprintf("Function not found: %s", functionName),
-		}
-	}
-
-	return nil
 }
 
 // GetFunctionCodeSigningConfig returns the code signing config ARN for a function.

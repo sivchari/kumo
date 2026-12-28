@@ -512,7 +512,8 @@ type ProcessingSettings struct {
 	TumblingWindowInSeconds     *int                             `json:"TumblingWindowInSeconds,omitempty"`
 }
 
-// DestinationConfig says where a mapping sends the records it gives up on.
+// DestinationConfig says where a mapping sends the records it gives up on, and
+// where the results of asynchronous invocations go.
 type DestinationConfig struct {
 	OnFailure *Destination `json:"OnFailure,omitempty"`
 	// OnSuccess is what mappings refuse.
@@ -660,9 +661,36 @@ type getFunctionCodeSigningConfigResponse struct {
 	CodeSigningConfigArn string `json:"CodeSigningConfigArn,omitempty"`
 }
 
+// FunctionEventInvokeSettings bounds the retries of the asynchronous
+// invocations of a function and names where their results go. It is the request
+// body of PutFunctionEventInvokeConfig and UpdateFunctionEventInvokeConfig.
+//
+// kumo keeps DestinationConfig and sends nothing to it.
+type FunctionEventInvokeSettings struct {
+	MaximumRetryAttempts     *int               `json:"MaximumRetryAttempts,omitempty"`
+	MaximumEventAgeInSeconds *int               `json:"MaximumEventAgeInSeconds,omitempty"`
+	DestinationConfig        *DestinationConfig `json:"DestinationConfig,omitempty"`
+}
+
+// FunctionEventInvokeConfig is the stored settings of one version or alias of a
+// function.
+type FunctionEventInvokeConfig struct {
+	FunctionArn  string    `json:"FunctionArn"`
+	LastModified time.Time `json:"LastModified"`
+	FunctionEventInvokeSettings
+}
+
+// functionEventInvokeConfigResponse is a config as the API reports it.
+type functionEventInvokeConfigResponse struct {
+	FunctionArn  string  `json:"FunctionArn"`
+	LastModified float64 `json:"LastModified"`
+	FunctionEventInvokeSettings
+}
+
 // listFunctionEventInvokeConfigsResponse mirrors AWS's response.
 type listFunctionEventInvokeConfigsResponse struct {
-	FunctionEventInvokeConfigs []map[string]any `json:"FunctionEventInvokeConfigs"`
+	FunctionEventInvokeConfigs []functionEventInvokeConfigResponse `json:"FunctionEventInvokeConfigs"`
+	NextMarker                 string                              `json:"NextMarker,omitempty"`
 }
 
 // addPermissionRequest is the request body for AddPermission.

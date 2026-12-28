@@ -216,6 +216,7 @@ func (s *MemoryStorage) DeleteAlias(_ context.Context, functionName, name string
 	if s.aliasLocked(fn.FunctionName, name) != nil {
 		delete(s.Releases[fn.FunctionName].Aliases, name)
 		delete(s.FunctionURLs, fn.FunctionName+":"+name)
+		delete(s.EventInvokeConfigs, fn.FunctionName+":"+name)
 		s.saveLocked()
 	}
 
