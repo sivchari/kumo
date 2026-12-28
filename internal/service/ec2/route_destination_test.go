@@ -157,14 +157,17 @@ func TestRouteDestination_IPv4Masked(t *testing.T) {
 	}
 }
 
-// Snapshots from before destinations were masked hold them as they were given.
+// Snapshots from before blocks were masked hold destinations, and the CIDR
+// blocks of VPCs, as they were given.
 func TestRouteDestination_UnmaskedInStorage(t *testing.T) {
 	t.Parallel()
 
 	const given = "172.16.5.18/24"
 
-	// The local route names the CIDR block of the VPC as it was given.
-	svc, store, tableID := newRouteTestService(t, "10.2.0.18/16")
+	svc, store, tableID := newRouteTestService(t, "10.2.0.0/16")
+
+	// The local route of an old VPC names its block with the host bits.
+	store.RouteTables[tableID].Routes[0].DestinationCidrBlock = "10.2.0.18/16"
 
 	for _, destination := range []string{given, "2001:db8:1::/64"} {
 		// An IPv6 block could be given as the IPv4 destination then.

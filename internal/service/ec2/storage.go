@@ -1011,14 +1011,20 @@ func generateFingerprint(pubKey []byte) string {
 	return hex.EncodeToString(hash[:])
 }
 
-// CreateVpc creates a new VPC.
+// CreateVpc creates a new VPC. It drops the host bits of the CIDR block, and
+// refuses a block that is not IPv4 or whose netmask is outside /16 to /28.
 func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vpc, error) {
+	cidrBlock, err := canonicalBlock(req.CidrBlock, errCodeInvalidVpcRange)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	vpc := &Vpc{
 		VpcID:              "vpc-" + generateID(),
-		CidrBlock:          req.CidrBlock,
+		CidrBlock:          cidrBlock,
 		State:              stateAvailable,
 		IsDefault:          false,
 		InstanceTenancy:    req.InstanceTenancy,
@@ -1141,8 +1147,14 @@ func (m *MemoryStorage) DescribeVpcs(_ context.Context, vpcIDs []string) ([]*Vpc
 	return vpcs, nil
 }
 
-// CreateSubnet creates a new subnet.
+// CreateSubnet creates a new subnet. It treats the CIDR block as CreateVpc
+// does.
 func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest) (*Subnet, error) {
+	cidrBlock, err := canonicalBlock(req.CidrBlock, errCodeInvalidSubnetRange)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1156,7 +1168,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	subnet := &Subnet{
 		SubnetID:                "subnet-" + generateID(),
 		VpcID:                   req.VpcID,
-		CidrBlock:               req.CidrBlock,
+		CidrBlock:               cidrBlock,
 		AvailabilityZone:        req.AvailabilityZone,
 		AvailableIPAddressCount: 251, // Default available IPs for /24
 		State:                   stateAvailable,
