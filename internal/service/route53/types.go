@@ -84,6 +84,8 @@ type CreateHostedZoneRequest struct {
 	HostedZoneConfig *HostedZoneConfig `xml:"HostedZoneConfig,omitempty"`
 	// VPC is named only for a private hosted zone.
 	VPC *VPC `xml:"VPC,omitempty"`
+	// DelegationSetID names a reusable delegation set, none of which exists.
+	DelegationSetID string `xml:"DelegationSetId,omitempty"`
 }
 
 // VPC names the VPC of a private hosted zone.

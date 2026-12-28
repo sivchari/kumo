@@ -984,3 +984,16 @@ func TestRoute53_ListHostedZonesPagingAfterDeletion(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), outcome)
 }
+
+// kumo has no reusable delegation sets, so naming one creates no zone.
+func TestRoute53_CreateHostedZone_DelegationSet(t *testing.T) {
+	client := newRoute53Client(t)
+
+	_, err := client.CreateHostedZone(t.Context(), &route53.CreateHostedZoneInput{
+		Name:            aws.String("zz-delegation-set.example"),
+		CallerReference: aws.String(uniqueName("delegation-set")),
+		DelegationSetId: aws.String("N1PA6795SAMPLE"),
+	})
+
+	golden.New(t).Assert(t.Name(), apiErrorOf(t, err))
+}
