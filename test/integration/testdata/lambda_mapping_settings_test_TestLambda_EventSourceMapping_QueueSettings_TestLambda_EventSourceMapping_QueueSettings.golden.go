@@ -5,13 +5,13 @@
   "DestinationConfig": null,
   "DocumentDBEventSourceConfig": null,
   "EventSourceArn": "arn:aws:sqs:us-east-1:000000000000:test-esm-settings",
-  "EventSourceMappingArn": null,
+  "EventSourceMappingArn": "arn:aws:lambda:us-east-1:000000000000:event-source-mapping:f3e214d0-69cc-48f5-8001-69ccf3e214d0",
   "FilterCriteria": null,
   "FilterCriteriaError": null,
   "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-esm-queue-settings",
   "FunctionResponseTypes": null,
   "KMSKeyArn": null,
-  "LastModified": "2026-12-28T12:02:33.632Z",
+  "LastModified": "2026-12-28T12:12:35.19Z",
   "LastProcessingResult": "No records processed",
   "LoggingConfig": null,
   "MaximumBatchingWindowInSeconds": null,
@@ -37,6 +37,6 @@
   "StateTransitionReason": null,
   "Topics": null,
   "TumblingWindowInSeconds": null,
-  "UUID": "e43b4c40-6940-48f5-8001-6940e43b5028",
+  "UUID": "f3e214d0-69cc-48f5-8001-69ccf3e214d0",
   "ResultMetadata": {}
 }
