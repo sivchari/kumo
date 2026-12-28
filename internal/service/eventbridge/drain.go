@@ -32,7 +32,7 @@ func (s *Service) Drain(ctx context.Context) error {
 func (s *MemoryStorage) Drain(ctx context.Context) error {
 	s.stopRetries()
 
-	if err := service.WaitContext(ctx, &s.deliveries); err != nil {
+	if err := service.WaitContext(ctx, s.deliveries.Running()); err != nil {
 		s.deliveryCancel()
 
 		return fmt.Errorf("deliveries did not finish: %w", err)

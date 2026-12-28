@@ -11,6 +11,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
+	"github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
@@ -96,6 +98,76 @@ func bubbleConfig(srv *httptest.Server) aws.Config {
 		HTTPClient:   srv.Client(),
 		BaseEndpoint: aws.String("http://example.com"),
 	}
+}
+
+// Not parallel: see TestNewTestServerHealth.
+func TestNewTestServerAfterSynctestEventBridge(t *testing.T) {
+	const name = "kumo-bubble-events"
+
+	// An event goes through a rule to a topic, and from there to a queue.
+	use := func(t *testing.T) {
+		t.Helper()
+
+		config := bubbleConfig(kumo.NewTestServer(t))
+		queues := sqs.NewFromConfig(config)
+		topics := sns.NewFromConfig(config)
+		events := eventbridge.NewFromConfig(config)
+
+		queue, err := queues.CreateQueue(t.Context(), &sqs.CreateQueueInput{QueueName: aws.String(name)})
+		if err != nil {
+			t.Fatalf("create queue: %v", err)
+		}
+
+		topic, err := topics.CreateTopic(t.Context(), &sns.CreateTopicInput{Name: aws.String(name)})
+		if err != nil {
+			t.Fatalf("create topic: %v", err)
+		}
+
+		subscription, err := topics.Subscribe(t.Context(), &sns.SubscribeInput{
+			TopicArn: topic.TopicArn, Protocol: aws.String("sqs"),
+			Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:" + name),
+		})
+		if err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+
+		if _, err := events.PutRule(t.Context(), &eventbridge.PutRuleInput{
+			Name: aws.String(name), EventPattern: aws.String(`{"source":["kumo.bubble"]}`),
+		}); err != nil {
+			t.Fatalf("put rule: %v", err)
+		}
+
+		if _, err := events.PutTargets(t.Context(), &eventbridge.PutTargetsInput{
+			Rule: aws.String(name), Targets: []types.Target{{Id: aws.String("topic"), Arn: topic.TopicArn}},
+		}); err != nil {
+			t.Fatalf("put targets: %v", err)
+		}
+
+		if _, err := events.PutEvents(t.Context(), &eventbridge.PutEventsInput{Entries: []types.PutEventsRequestEntry{
+			{Source: aws.String("kumo.bubble"), DetailType: aws.String("test"), Detail: aws.String("{}")},
+		}}); err != nil {
+			t.Fatalf("put events: %v", err)
+		}
+
+		out, err := queues.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: queue.QueueUrl, WaitTimeSeconds: 20})
+		if err != nil || len(out.Messages) != 1 {
+			t.Fatalf("receive message: %d messages, %v", len(out.Messages), err)
+		}
+
+		if _, err := queues.DeleteMessage(t.Context(), &sqs.DeleteMessageInput{
+			QueueUrl: queue.QueueUrl, ReceiptHandle: out.Messages[0].ReceiptHandle,
+		}); err != nil {
+			t.Fatalf("delete message: %v", err)
+		}
+
+		// Removed, so that the next use does not get the event twice.
+		if _, err := topics.Unsubscribe(t.Context(), &sns.UnsubscribeInput{SubscriptionArn: subscription.SubscriptionArn}); err != nil {
+			t.Fatalf("unsubscribe: %v", err)
+		}
+	}
+
+	synctest.Test(t, use)
+	use(t)
 }
 
 // Not parallel: see TestNewTestServerHealth.

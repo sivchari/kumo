@@ -146,11 +146,23 @@ func (s *MemoryStorage) deliver(d *delivery) {
 			return
 		}
 
-		select {
-		case <-s.retries:
+		if !s.awaitRetry(delay) {
 			return
-		case <-time.After(delay):
 		}
+	}
+}
+
+// awaitRetry waits delay before a retry, and reports false, without waiting it
+// out, once retries stop.
+func (s *MemoryStorage) awaitRetry(delay time.Duration) bool {
+	stopped, cancel := follow(s.retryCtx)
+	defer cancel()
+
+	select {
+	case <-stopped.Done():
+		return false
+	case <-time.After(delay):
+		return true
 	}
 }
 
@@ -158,7 +170,10 @@ func (s *MemoryStorage) deliver(d *delivery) {
 // for a retry holds none. Nothing is sent when the storage is closing or check
 // rejects the delivery.
 func (s *MemoryStorage) attempt(slots *throttle, target string, rate int32, check, send func() error) error {
-	release, err := slots.acquire(s.deliveryCtx, target, rate, check)
+	ctx, cancel := follow(s.deliveryCtx)
+	defer cancel()
+
+	release, err := slots.acquire(ctx, target, rate, check)
 	if err != nil {
 		return err
 	}
