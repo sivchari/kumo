@@ -904,7 +904,7 @@ func (m *MemoryStorage) UpdateItem(_ context.Context, tableName string, key Item
 	m.recordChange(td.Table, oldItem, item, nil)
 	m.saveLocked()
 
-	return m.returnUpdateResult(returnValues, oldItem, item), nil
+	return m.updateResult(returnValues, oldItem, item, updateExpr, exprNames), nil
 }
 
 // validateUpdateRequest validates the key and checks the update expression
@@ -959,19 +959,6 @@ func (m *MemoryStorage) conditionCheckFailedItem(existingItem Item, cond Conditi
 	}
 
 	return m.copyItem(existingItem)
-}
-
-// returnUpdateResult selects the item to return per the ReturnValues option.
-// UPDATED_OLD/UPDATED_NEW are simplified to the full old/new item; NONE returns nil.
-func (m *MemoryStorage) returnUpdateResult(returnValues string, oldItem, newItem Item) Item {
-	switch returnValues {
-	case ReturnValuesAllOld, ReturnValuesUpdatedOld:
-		return oldItem
-	case ReturnValuesAllNew, ReturnValuesUpdatedNew:
-		return m.copyItem(newItem)
-	default:
-		return nil
-	}
 }
 
 // resolveKeySchema returns the key schema for the given index name.

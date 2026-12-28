@@ -11,6 +11,7 @@ import (
 
 // ReturnValues constants for DynamoDB operations.
 const (
+	ReturnValuesNone       = "NONE"
 	ReturnValuesAllOld     = "ALL_OLD"
 	ReturnValuesAllNew     = "ALL_NEW"
 	ReturnValuesUpdatedOld = "UPDATED_OLD"
