@@ -54,6 +54,9 @@ const (
 	cancellationReasonValidationError        = "ValidationError"
 
 	funcListAppend = "list_append"
+
+	// streamLabelLayout is the time format of a stream's label.
+	streamLabelLayout = "2006-01-02T15:04:05.000"
 )
 
 // attributeTypeDescriptors lists the DynamoDB type descriptors in the order
@@ -231,6 +234,7 @@ func (m *MemoryStorage) deleteExpiredItems() {
 	defer m.mu.Unlock()
 
 	now := time.Now().Unix()
+	deleted := false
 
 	for _, td := range m.Tables {
 		if !td.Table.TTLEnabled || td.Table.TTLAttributeName == "" {
@@ -258,11 +262,17 @@ func (m *MemoryStorage) deleteExpiredItems() {
 		}
 
 		for _, key := range keysToDelete {
+			item := td.Items[key]
 			delete(td.Items, key)
+			m.recordChange(td.Table, item, nil, &streams.Identity{PrincipalID: "dynamodb.amazonaws.com", Type: "Service"})
+
+			deleted = true
 		}
 	}
 
-	m.saveLocked()
+	if deleted {
+		m.saveLocked()
+	}
 }
 
 // MarshalJSON serializes the storage state to JSON.
@@ -318,6 +328,15 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	m.failInterruptedJobs()
+
+	// The record store starts empty, so the tables' streams have to be opened
+	// again. The records written before the restart are not kept.
+	// A state that is only loaded to be looked at has no store to open them in.
+	for _, td := range m.Tables {
+		if m.streamStore != nil && td.Table.StreamEnabled && td.Table.LatestStreamArn != "" {
+			m.registerStream(td.Table)
+		}
+	}
 
 	return nil
 }
@@ -436,10 +455,22 @@ func (m *MemoryStorage) setupTableStream(table *Table, req *CreateTableRequest) 
 
 	table.StreamEnabled = true
 	table.StreamViewType = req.StreamSpecification.StreamViewType
-	table.LatestStreamArn = fmt.Sprintf("%s/stream/%s", table.TableARN, time.Now().Format("2006-01-02T15:04:05.000"))
+	table.LatestStreamArn = fmt.Sprintf("%s/stream/%s", table.TableARN, time.Now().Format(streamLabelLayout))
 
-	keySchema := make([]streams.KeySchemaElement, len(req.KeySchema))
-	for i, ks := range req.KeySchema {
+	m.registerStream(table)
+}
+
+// registerStream opens the stream of a table that has one to readers.
+func (m *MemoryStorage) registerStream(table *Table) {
+	label := table.LatestStreamArn[strings.LastIndex(table.LatestStreamArn, "/")+1:]
+
+	created, err := time.ParseInLocation(streamLabelLayout, label, time.Local)
+	if err != nil {
+		created = table.CreationDateTime
+	}
+
+	keySchema := make([]streams.KeySchemaElement, len(table.KeySchema))
+	for i, ks := range table.KeySchema {
 		keySchema[i] = streams.KeySchemaElement{
 			AttributeName: ks.AttributeName,
 			KeyType:       ks.KeyType,
@@ -450,10 +481,10 @@ func (m *MemoryStorage) setupTableStream(table *Table, req *CreateTableRequest) 
 		StreamARN:      table.LatestStreamArn,
 		TableName:      table.Name,
 		StreamViewType: table.StreamViewType,
-		StreamLabel:    time.Now().Format("2006-01-02T15:04:05.000"),
-		StreamStatus:   "ENABLED",
+		StreamLabel:    label,
+		StreamStatus:   streams.StreamStatusEnabled,
 		KeySchema:      keySchema,
-		CreationTime:   time.Now(),
+		CreationTime:   created,
 	})
 }
 
@@ -482,6 +513,10 @@ func (m *MemoryStorage) DeleteTable(_ context.Context, tableName string) (*Table
 	}
 
 	table.TableStatus = "DELETING"
+
+	if table.StreamEnabled {
+		m.streamStore.DisableStream(table.LatestStreamArn)
+	}
 
 	delete(m.Tables, tableName)
 	// The ARN is derived from the name, so a later table of the same name would
@@ -631,16 +666,7 @@ func (m *MemoryStorage) PutItem(_ context.Context, tableName string, item Item, 
 	}
 
 	td.Items[key] = m.copyItem(item)
-
-	if td.Table.StreamEnabled && td.Table.LatestStreamArn != "" {
-		eventName := streams.OperationTypeInsert
-		if existingItem != nil {
-			eventName = streams.OperationTypeModify
-		}
-
-		m.emitStreamEvent(td.Table, eventName, m.extractKey(td.Table, item), existingItem, item)
-	}
-
+	m.recordChange(td.Table, existingItem, item, nil)
 	m.saveLocked()
 
 	return oldItem, nil
@@ -708,10 +734,7 @@ func (m *MemoryStorage) DeleteItem(_ context.Context, tableName string, key Item
 		}
 
 		delete(td.Items, keyStr)
-
-		if td.Table.StreamEnabled && td.Table.LatestStreamArn != "" {
-			m.emitStreamEvent(td.Table, streams.OperationTypeRemove, key, existingItem, nil)
-		}
+		m.recordChange(td.Table, existingItem, nil, nil)
 	}
 
 	m.saveLocked()
@@ -771,16 +794,7 @@ func (m *MemoryStorage) UpdateItem(_ context.Context, tableName string, key Item
 	}
 
 	td.Items[keyStr] = item
-
-	if td.Table.StreamEnabled && td.Table.LatestStreamArn != "" {
-		eventName := streams.OperationTypeInsert
-		if itemExists {
-			eventName = streams.OperationTypeModify
-		}
-
-		m.emitStreamEvent(td.Table, eventName, key, oldItem, item)
-	}
-
+	m.recordChange(td.Table, oldItem, item, nil)
 	m.saveLocked()
 
 	return m.returnUpdateResult(returnValues, oldItem, item), nil
@@ -2142,19 +2156,25 @@ func (m *MemoryStorage) applyTransactWriteItem(twi TransactWriteItem) error {
 	case twi.Put != nil:
 		td := m.Tables[twi.Put.TableName]
 		key := m.serializeKey(td.Table, twi.Put.Item)
+		old := td.Items[key]
 		td.Items[key] = m.copyItem(twi.Put.Item)
+		m.recordChange(td.Table, old, td.Items[key], nil)
 
 	case twi.Delete != nil:
 		td := m.Tables[twi.Delete.TableName]
 		key := m.serializeKey(td.Table, twi.Delete.Key)
+		old := td.Items[key]
 		delete(td.Items, key)
+		m.recordChange(td.Table, old, nil, nil)
 
 	case twi.Update != nil:
 		td := m.Tables[twi.Update.TableName]
 		key := m.serializeKey(td.Table, twi.Update.Key)
 
-		item, ok := td.Items[key]
-		if !ok {
+		old := td.Items[key]
+
+		item := old
+		if item == nil {
 			item = m.copyItem(twi.Update.Key)
 		}
 
@@ -2168,6 +2188,7 @@ func (m *MemoryStorage) applyTransactWriteItem(twi TransactWriteItem) error {
 		}
 
 		td.Items[key] = item
+		m.recordChange(td.Table, old, item, nil)
 	case twi.ConditionCheck != nil:
 	}
 
@@ -2278,13 +2299,16 @@ func validateWriteRequest(table *Table, req WriteRequest) error {
 
 // applyWriteRequest applies a validated write request. Must be called under lock.
 func (m *MemoryStorage) applyWriteRequest(td *tableData, req WriteRequest) {
-	if req.PutRequest != nil {
-		td.Items[m.serializeKey(td.Table, req.PutRequest.Item)] = m.copyItem(req.PutRequest.Item)
+	key := m.serializeKey(td.Table, req.target())
+	old := td.Items[key]
 
-		return
+	if req.PutRequest != nil {
+		td.Items[key] = m.copyItem(req.PutRequest.Item)
+	} else {
+		delete(td.Items, key)
 	}
 
-	delete(td.Items, m.serializeKey(td.Table, req.DeleteRequest.Key))
+	m.recordChange(td.Table, old, td.Items[key], nil)
 }
 
 func countBatchWriteActions(req WriteRequest) int {
@@ -2373,9 +2397,28 @@ func (m *MemoryStorage) DescribeTimeToLive(_ context.Context, tableName string) 
 	return td.Table.TTLAttributeName, td.Table.TTLEnabled, nil
 }
 
-// emitStreamEvent publishes a stream record to the shared event store.
-// Must be called under m.mu lock since it reads table metadata.
-func (m *MemoryStorage) emitStreamEvent(table *Table, eventName streams.OperationType, keyItem, oldItem, newItem Item) {
+// recordChange publishes what a write did to an item to the table's stream.
+// oldItem is nil for an item that was not there and newItem for one that is
+// gone, and a write that changes nothing publishes no record. identity is set
+// for a change that no request made. Must be called under m.mu.
+func (m *MemoryStorage) recordChange(table *Table, oldItem, newItem Item, identity *streams.Identity) {
+	if !table.StreamEnabled || table.LatestStreamArn == "" {
+		return
+	}
+
+	eventName, item := streams.OperationTypeModify, newItem
+
+	switch {
+	case oldItem == nil && newItem == nil:
+		return
+	case oldItem == nil:
+		eventName = streams.OperationTypeInsert
+	case newItem == nil:
+		eventName, item = streams.OperationTypeRemove, oldItem
+	case sameItem(oldItem, newItem):
+		return
+	}
+
 	record := &streams.StreamRecord{
 		EventID:        uuid.New().String(),
 		EventName:      eventName,
@@ -2383,8 +2426,9 @@ func (m *MemoryStorage) emitStreamEvent(table *Table, eventName streams.Operatio
 		StreamViewType: table.StreamViewType,
 		TableName:      table.Name,
 		StreamARN:      table.LatestStreamArn,
-		Keys:           convertItemToStreamAttrs(keyItem),
+		Keys:           convertItemToStreamAttrs(m.extractKey(table, item)),
 		SizeBytes:      100, // Approximate size.
+		UserIdentity:   identity,
 	}
 
 	// Include old/new images based on stream view type.
@@ -2401,6 +2445,22 @@ func (m *MemoryStorage) emitStreamEvent(table *Table, eventName streams.Operatio
 	} //nolint:wsl // Intentional empty case with comment.
 
 	m.streamStore.PutRecord(record)
+}
+
+// sameItem reports whether two items hold the same data.
+func sameItem(a, b Item) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	for name := range a {
+		other, ok := b[name]
+		if !ok || !compareAttributeValues(a[name], other, "=") {
+			return false
+		}
+	}
+
+	return true
 }
 
 // convertItemToStreamAttrs converts DynamoDB Item to streams.AttributeValue map.
