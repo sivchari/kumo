@@ -1,4 +1,4 @@
 {
   "Code": "ValidationException",
-  "Message": "Invalid UpdateExpression: Syntax error; token: \"\u003cEOF\u003e\", near: \"REMOVE\""
+  "Message": "1 validation error detected: Invalid UpdateExpression: Syntax error; token: \"\u003cEOF\u003e\", near: \"REMOVE\""
 }

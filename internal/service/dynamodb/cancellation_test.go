@@ -141,7 +141,7 @@ func TestTransactWriteItems_ExpressionBeforeKeyType(t *testing.T) {
 		{"SET a = missing + :nope", undefined},
 		{"SET a = list_append(a, if_not_exists(b, :nope))", undefined},
 		{"ADD a :nope", undefined},
-		{"DELETE a :n", "Incorrect operand type"},
+		{"DELETE a :n", incorrectOperandType},
 		{"SET a = a + :s", "incorrect data type"},
 		{"SET pk = :s, a = :n", "Cannot update key attribute pk"},
 	} {
@@ -258,6 +258,67 @@ func TestWrite_UndefinedValueNamesTheExpression(t *testing.T) {
 	assertRefusal(t, call(t, svc, putItemAction, `{"TableName":"t","Item":{"pk":{"S":"p"}}`+checked+`}`), envelope+inCheck)
 	assertRefusal(t, call(t, svc, transactWriteAction, `{"TransactItems":[{"Update":{`+update+`}}]}`), inUpdate)
 	assertRefusal(t, call(t, svc, transactWriteAction, `{"TransactItems":[{"Delete":{`+key+checked+`}}]}`), inCheck)
+}
+
+const incorrectOperandType = "Incorrect operand type"
+
+// The other refusals of an expression that DynamoDB was measured to envelope on
+// a write of one item, and not in a transaction.
+func TestWrite_ExpressionRefusalEnvelope(t *testing.T) {
+	t.Parallel()
+
+	svc := newKeyedService(t)
+
+	const (
+		envelope = "1 validation error detected: "
+		key      = `"TableName":"t","Key":{"pk":{"S":"p"}}`
+		ofS      = `{":v":{"S":"x"}}`
+		ofN      = `{":v":{"N":"1"}}`
+		update   = "UpdateExpression"
+		check    = paramConditionExpression
+	)
+
+	for _, tt := range []struct{ member, expression, values, refusal string }{
+		{update, "SET a = ", "", "Syntax error"},
+		{update, "SET a = #u", "", "An expression attribute name"},
+		{update, "SET a = foo(b)", "", "Invalid function name"},
+		{update, "SET a = if_not_exists(b)", "", "Incorrect number of operands"},
+		{update, "DELETE a :v", ofS, incorrectOperandType},
+		{update, " ", "", ""},
+		{check, "a = =", "", "Syntax error"},
+		{check, "attribute_exists(#u)", "", "An expression attribute name"},
+		{check, "foo(a)", "", "Invalid function name"},
+		{check, "a = attribute_exists(b)", "", "The function is not allowed"},
+		{check, "attribute_exists(a, b)", "", "Incorrect number of operands"},
+		{check, "begins_with(a, :v)", ofN, incorrectOperandType},
+		{check, "((a)) = :v", ofS, "The expression has redundant parentheses"},
+	} {
+		body := key + `,"` + tt.member + `":"` + tt.expression + `"`
+		if tt.values != "" {
+			body += `,"ExpressionAttributeValues":` + tt.values
+		}
+
+		want := envelope + "Invalid " + tt.member + ": " + tt.refusal
+
+		actions := map[string]string{updateItemAction: `{` + body + `}`}
+		if tt.member == check {
+			actions[deleteItemAction] = `{` + body + `}`
+			actions[putItemAction] = `{` + strings.Replace(body, `"Key"`, `"Item"`, 1) + `}`
+		}
+
+		for action, sent := range actions {
+			if got := call(t, svc, action, sent); !strings.HasPrefix(got.message(), want) {
+				t.Errorf("%s %q = %v, want a message from %q", action, tt.expression, got.body, want)
+			}
+		}
+	}
+
+	got := call(t, svc, transactWriteAction, `{"TransactItems":[{"Delete":{`+key+`,"ConditionExpression":"a = ="}}]}`)
+	assertRefusalOf(t, got, "TransactWriteItems", "Invalid ConditionExpression: Syntax error")
+
+	if strings.HasPrefix(got.message(), envelope) {
+		t.Errorf("TransactWriteItems = %q, want no envelope", got.message())
+	}
 }
 
 // TransactGetItems reports a Key that does not fit the schema as a cancellation.

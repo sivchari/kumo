@@ -1,4 +1,4 @@
 {
   "Code": "ValidationException",
-  "Message": "Invalid UpdateExpression: Syntax error; token: \"FOO\", near: \":s FOO b\""
+  "Message": "1 validation error detected: Invalid UpdateExpression: Syntax error; token: \"FOO\", near: \":s FOO b\""
 }

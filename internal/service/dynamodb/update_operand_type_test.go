@@ -48,8 +48,9 @@ func TestUpdateItem_OperandTypeOfAValue(t *testing.T) {
 			request := `"TableName":"t",` + target.members + `,"UpdateExpression":"` + tt.update +
 				`","ExpressionAttributeValues":{":v":` + tt.value + `}`
 
-			if got := call(t, svc, "UpdateItem", `{`+request+`}`); got.message() != tt.want {
-				t.Errorf("%s on %s: %d %v, want %q", tt.name, target.name, got.status, got.body, tt.want)
+			single := validationErrorPrefix + tt.want
+			if got := call(t, svc, "UpdateItem", `{`+request+`}`); got.message() != single {
+				t.Errorf("%s on %s: %d %v, want %q", tt.name, target.name, got.status, got.body, single)
 			}
 
 			transaction := `{"TransactItems":[{"Update":{` + request + `}}]}`

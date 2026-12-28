@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -695,12 +696,30 @@ func updateConditionInput(req *UpdateItemRequest) ConditionInput {
 	return cond
 }
 
+// envelopedRefusals are the starts of the refusals of an expression that
+// DynamoDB was measured to put inside its validation envelope on a write of one
+// item.
+var envelopedRefusals = []string{
+	"Syntax error",
+	"An expression attribute ",
+	"Invalid function name",
+	"The function is not allowed",
+	"Incorrect number of operands",
+	"Incorrect operand type",
+	"The expression has redundant parentheses",
+	"The expression can not be empty",
+}
+
 // singleWriteMessage returns message as PutItem, UpdateItem and DeleteItem
-// answer it: DynamoDB puts its envelope around an undefined value there, and not
-// in a transaction.
+// answer it. A transaction has no envelope around these refusals.
 func singleWriteMessage(message string) string {
-	if strings.Contains(message, msgUndefinedValue) {
-		return validationErrorPrefix + message
+	for _, expression := range []string{updateExpressionPrefix, conditionExpressionPrefix} {
+		refusal, found := strings.CutPrefix(message, expression)
+		if found && slices.ContainsFunc(envelopedRefusals, func(start string) bool {
+			return strings.HasPrefix(refusal, start)
+		}) {
+			return validationErrorPrefix + message
+		}
 	}
 
 	return message
