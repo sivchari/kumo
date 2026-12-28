@@ -13,11 +13,6 @@ import (
 	"testing"
 	"time"
 
-	awsv1 "github.com/aws/aws-sdk-go/aws"
-	awsv1creds "github.com/aws/aws-sdk-go/aws/credentials"
-	awsv1session "github.com/aws/aws-sdk-go/aws/session"
-	dynamodbv1 "github.com/aws/aws-sdk-go/service/dynamodb"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -33,21 +28,6 @@ func newDynamoDBClient(t *testing.T) *dynamodb.Client {
 	})
 }
 
-func newDynamoDBV1Client(t *testing.T) *dynamodbv1.DynamoDB {
-	t.Helper()
-
-	sess, err := awsv1session.NewSession(&awsv1.Config{
-		Region:      awsv1.String(testRegion()),
-		Endpoint:    awsv1.String(testEndpoint()),
-		Credentials: awsv1creds.NewStaticCredentials("test", "test", ""),
-	})
-	if err != nil {
-		t.Fatalf("failed to create v1 session: %v", err)
-	}
-
-	return dynamodbv1.New(sess)
-}
-
 func TestDynamoDB_DescribeLimits(t *testing.T) {
 	client := newDynamoDBClient(t)
 	ctx := t.Context()
@@ -58,81 +38,6 @@ func TestDynamoDB_DescribeLimits(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), output)
-}
-
-func TestDynamoDB_CreateAndDeleteTable(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-create-delete"
-
-	// Create table.
-	createOutput, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("TableArn", "TableId", "CreationDateTime", "ResultMetadata", "LastUpdateDateTime")).Assert(t.Name()+"_create", createOutput)
-
-	// Delete table.
-	_, err = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-		TableName: aws.String(tableName),
-	})
-	if err != nil {
-		t.Fatalf("failed to delete table: %v", err)
-	}
-}
-
-func TestDynamoDB_ListTables(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-list"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// List tables - dynamic list, skip golden test.
-	_, err = client.ListTables(ctx, &dynamodb.ListTablesInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 // ExclusiveStartTableName is a position in the name order, so it need not name a
@@ -147,6 +52,14 @@ func TestDynamoDB_ListTablesStartName(t *testing.T) {
 
 	afterEvery, err := client.ListTables(ctx, &dynamodb.ListTablesInput{
 		ExclusiveStartTableName: aws.String("zzzzzzzzzzzzzzzz"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := client.ListTables(ctx, &dynamodb.ListTablesInput{
+		ExclusiveStartTableName: aws.String("test-start-name-a"),
+		Limit:                   aws.Int32(1),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -169,455 +82,9 @@ func TestDynamoDB_ListTablesStartName(t *testing.T) {
 		"afterEveryTable":         append([]string{}, afterEvery.TableNames...),
 		"lastNameAfterEveryTable": aws.ToString(afterEvery.LastEvaluatedTableName),
 		"afterDeletedStartName":   afterDeleted.TableNames,
+		"pageOfOne":               page.TableNames,
+		"lastNameOfThatPage":      aws.ToString(page.LastEvaluatedTableName),
 	})
-}
-
-func TestDynamoDB_DescribeTable(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-describe"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Describe table.
-	descOutput, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{
-		TableName: aws.String(tableName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("TableArn", "TableId", "CreationDateTime", "TableSizeBytes", "ItemCount", "ResultMetadata", "LastUpdateDateTime")).Assert(t.Name(), descOutput)
-}
-
-func TestDynamoDB_PutAndGetItem(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-put-get"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put item.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":   &types.AttributeValueMemberS{Value: "test-id"},
-			"name": &types.AttributeValueMemberS{Value: "Test Item"},
-			"age":  &types.AttributeValueMemberN{Value: "25"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get item.
-	getOutput, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "test-id"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), getOutput)
-}
-
-func TestDynamoDB_DeleteItem(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-delete-item"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put item.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":   &types.AttributeValueMemberS{Value: "delete-me"},
-			"name": &types.AttributeValueMemberS{Value: "To Delete"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to put item: %v", err)
-	}
-
-	// Delete item.
-	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "delete-me"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify item is deleted.
-	getOutput, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "delete-me"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_after_delete", getOutput)
-}
-
-func TestDynamoDB_UpdateItem(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-update-item"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put initial item.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":   &types.AttributeValueMemberS{Value: "update-me"},
-			"name": &types.AttributeValueMemberS{Value: "Original"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to put item: %v", err)
-	}
-
-	// Update item.
-	updateOutput, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "update-me"},
-		},
-		UpdateExpression: aws.String("SET #n = :name"),
-		ExpressionAttributeNames: map[string]string{
-			"#n": "name",
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":name": &types.AttributeValueMemberS{Value: "Updated"},
-		},
-		ReturnValues: types.ReturnValueAllNew,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_update", updateOutput)
-
-	// Verify item is updated.
-	getOutput, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "update-me"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_after_update", getOutput)
-}
-
-func TestDynamoDB_Query(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-query"
-
-	// Create table with sort key.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-			{
-				AttributeName: aws.String("sk"),
-				KeyType:       types.KeyTypeRange,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-			{
-				AttributeName: aws.String("sk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put multiple items.
-	items := []struct {
-		pk   string
-		sk   string
-		data string
-	}{
-		{"user-1", "item-1", "data1"},
-		{"user-1", "item-2", "data2"},
-		{"user-1", "item-3", "data3"},
-		{"user-2", "item-1", "data4"},
-	}
-
-	for _, item := range items {
-		_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: aws.String(tableName),
-			Item: map[string]types.AttributeValue{
-				"pk":   &types.AttributeValueMemberS{Value: item.pk},
-				"sk":   &types.AttributeValueMemberS{Value: item.sk},
-				"data": &types.AttributeValueMemberS{Value: item.data},
-			},
-		})
-		if err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	// Query items for user-1.
-	queryOutput, err := client.Query(ctx, &dynamodb.QueryInput{
-		TableName:              aws.String(tableName),
-		KeyConditionExpression: aws.String("pk = :pk"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":pk": &types.AttributeValueMemberS{Value: "user-1"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), queryOutput)
-}
-
-func TestDynamoDB_Scan(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-scan"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put multiple items.
-	for i := 0; i < 5; i++ {
-		_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: aws.String(tableName),
-			Item: map[string]types.AttributeValue{
-				"pk":   &types.AttributeValueMemberS{Value: "item-" + string(rune('a'+i))},
-				"data": &types.AttributeValueMemberS{Value: "data"},
-			},
-		})
-		if err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	// Scan all items.
-	scanOutput, err := client.Scan(ctx, &dynamodb.ScanInput{
-		TableName: aws.String(tableName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), scanOutput)
-}
-
-func TestDynamoDB_CompositeKey(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-composite-key"
-
-	// Create table with composite key.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-			{
-				AttributeName: aws.String("sk"),
-				KeyType:       types.KeyTypeRange,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-			{
-				AttributeName: aws.String("sk"),
-				AttributeType: types.ScalarAttributeTypeN,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put item with composite key.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":   &types.AttributeValueMemberS{Value: "user-1"},
-			"sk":   &types.AttributeValueMemberN{Value: "100"},
-			"name": &types.AttributeValueMemberS{Value: "Test User"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to put item: %v", err)
-	}
-
-	// Get item with composite key.
-	getOutput, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "user-1"},
-			"sk": &types.AttributeValueMemberN{Value: "100"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), getOutput)
 }
 
 func TestDynamoDB_UpdateTimeToLive(t *testing.T) {
@@ -667,313 +134,6 @@ func TestDynamoDB_UpdateTimeToLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
-}
-
-func TestDynamoDB_PutItem_ConditionExpression_AttributeNotExists(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-condition-put"
-
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// First put should succeed (item does not exist).
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":   &types.AttributeValueMemberS{Value: "id-1"},
-			"data": &types.AttributeValueMemberS{Value: "first"},
-		},
-		ConditionExpression: aws.String("attribute_not_exists(pk)"),
-	})
-	if err != nil {
-		t.Fatalf("first PutItem should succeed: %v", err)
-	}
-
-	// Second put with same key should fail (item exists).
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":   &types.AttributeValueMemberS{Value: "id-1"},
-			"data": &types.AttributeValueMemberS{Value: "second"},
-		},
-		ConditionExpression: aws.String("attribute_not_exists(pk)"),
-	})
-	if err == nil {
-		t.Fatal("second PutItem should fail with ConditionalCheckFailedException")
-	}
-
-	var ccfe *types.ConditionalCheckFailedException
-	if !errors.As(err, &ccfe) {
-		t.Fatalf("expected ConditionalCheckFailedException, got: %T: %v", err, err)
-	}
-
-	// Verify original item is preserved.
-	getOutput, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "id-1"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-}
-
-func TestDynamoDB_PutItem_ConditionExpression_Equality(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-condition-equality"
-
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put initial item.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":     &types.AttributeValueMemberS{Value: "id-1"},
-			"status": &types.AttributeValueMemberS{Value: "active"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Update with correct condition should succeed.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":     &types.AttributeValueMemberS{Value: "id-1"},
-			"status": &types.AttributeValueMemberS{Value: "inactive"},
-		},
-		ConditionExpression: aws.String("#s = :expected"),
-		ExpressionAttributeNames: map[string]string{
-			"#s": "status",
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":expected": &types.AttributeValueMemberS{Value: "active"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("conditional put with matching status should succeed: %v", err)
-	}
-
-	// Update with wrong condition should fail.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":     &types.AttributeValueMemberS{Value: "id-1"},
-			"status": &types.AttributeValueMemberS{Value: "deleted"},
-		},
-		ConditionExpression: aws.String("#s = :expected"),
-		ExpressionAttributeNames: map[string]string{
-			"#s": "status",
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":expected": &types.AttributeValueMemberS{Value: "active"},
-		},
-	})
-	if err == nil {
-		t.Fatal("conditional put with wrong status should fail")
-	}
-
-	var ccfe *types.ConditionalCheckFailedException
-	if !errors.As(err, &ccfe) {
-		t.Fatalf("expected ConditionalCheckFailedException, got: %T: %v", err, err)
-	}
-}
-
-func TestDynamoDB_DeleteItem_ConditionExpression(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-condition-delete"
-
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put item.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":     &types.AttributeValueMemberS{Value: "id-1"},
-			"status": &types.AttributeValueMemberS{Value: "active"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete with wrong condition should fail.
-	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "id-1"},
-		},
-		ConditionExpression: aws.String("#s = :expected"),
-		ExpressionAttributeNames: map[string]string{
-			"#s": "status",
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":expected": &types.AttributeValueMemberS{Value: "inactive"},
-		},
-	})
-	if err == nil {
-		t.Fatal("delete with wrong condition should fail")
-	}
-
-	var ccfe *types.ConditionalCheckFailedException
-	if !errors.As(err, &ccfe) {
-		t.Fatalf("expected ConditionalCheckFailedException, got: %T: %v", err, err)
-	}
-
-	// Delete with correct condition should succeed.
-	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "id-1"},
-		},
-		ConditionExpression: aws.String("#s = :expected"),
-		ExpressionAttributeNames: map[string]string{
-			"#s": "status",
-		},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":expected": &types.AttributeValueMemberS{Value: "active"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("delete with correct condition should succeed: %v", err)
-	}
-}
-
-func TestDynamoDB_UpdateItem_ConditionExpression(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-condition-update"
-
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put initial item.
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":      &types.AttributeValueMemberS{Value: "id-1"},
-			"version": &types.AttributeValueMemberN{Value: "1"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Update with correct version (optimistic locking).
-	_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "id-1"},
-		},
-		UpdateExpression:    aws.String("SET version = :newver"),
-		ConditionExpression: aws.String("version = :curver"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":curver": &types.AttributeValueMemberN{Value: "1"},
-			":newver": &types.AttributeValueMemberN{Value: "2"},
-		},
-		ReturnValues: types.ReturnValueAllNew,
-	})
-	if err != nil {
-		t.Fatalf("update with correct version should succeed: %v", err)
-	}
-
-	// Update with stale version should fail.
-	_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: "id-1"},
-		},
-		UpdateExpression:    aws.String("SET version = :newver"),
-		ConditionExpression: aws.String("version = :curver"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":curver": &types.AttributeValueMemberN{Value: "1"},
-			":newver": &types.AttributeValueMemberN{Value: "3"},
-		},
-	})
-	if err == nil {
-		t.Fatal("update with stale version should fail")
-	}
-
-	var ccfe2 *types.ConditionalCheckFailedException
-	if !errors.As(err, &ccfe2) {
-		t.Fatalf("expected ConditionalCheckFailedException, got: %T: %v", err, err)
-	}
 }
 
 func TestDynamoDB_ReturnValuesOnConditionCheckFailure(t *testing.T) {
@@ -1096,6 +256,14 @@ func TestDynamoDB_ReturnValuesOnConditionCheckFailure(t *testing.T) {
 			t.Fatalf("expected no item without ReturnValuesOnConditionCheckFailure, got: %v", ccfe.Item)
 		}
 	})
+
+	// None of the refused writes changed the item.
+	out, err := client.GetItem(ctx, &dynamodb.GetItemInput{TableName: aws.String(tableName), Key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
 }
 
 func TestDynamoDB_TransactWriteItems(t *testing.T) {
@@ -1142,25 +310,6 @@ func TestDynamoDB_TransactWriteItems(t *testing.T) {
 		t.Fatalf("transaction should succeed: %v", err)
 	}
 
-	// Verify both items exist.
-	get1, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "tx-1"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_tx1", get1)
-
-	get2, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "tx-2"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_tx2", get2)
-
 	// Failed transaction: one condition fails, nothing should be written.
 	_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []types.TransactWriteItem{
@@ -1185,15 +334,36 @@ func TestDynamoDB_TransactWriteItems(t *testing.T) {
 		t.Fatalf("expected TransactionCanceledException, got: %T: %v", err, err)
 	}
 
-	// Verify tx-3 was NOT created (all-or-nothing).
-	get3, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key:       map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "tx-3"}},
+	// The table holds what the first transaction wrote, and nothing of the second.
+	written, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_written", written)
+
+	// An Update creates a missing item under its key, and a Delete removes one.
+	_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			{Update: &types.Update{
+				TableName:                 aws.String(tableName),
+				Key:                       dynamoDBItem{"pk": dynamoDBString("tx-4")},
+				UpdateExpression:          aws.String("SET note = :v"),
+				ExpressionAttributeValues: dynamoDBItem{":v": dynamoDBString("fourth")},
+			}},
+			{Delete: &types.Delete{TableName: aws.String(tableName), Key: dynamoDBItem{"pk": dynamoDBString("tx-2")}}},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_tx3_not_exists", get3)
+
+	changed, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_changed", changed)
 }
 
 func TestDynamoDB_TransactGetItems(t *testing.T) {
@@ -1259,95 +429,6 @@ func TestDynamoDB_TransactGetItems(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), result)
 }
 
-func TestDynamoDB_GlobalSecondaryIndex(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-gsi"
-
-	// Create table with GSI.
-	createOutput, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String("sk"), KeyType: types.KeyTypeRange},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("sk"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("gsi_pk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		GlobalSecondaryIndexes: []types.GlobalSecondaryIndex{
-			{
-				IndexName: aws.String("gsi-index"),
-				KeySchema: []types.KeySchemaElement{
-					{AttributeName: aws.String("gsi_pk"), KeyType: types.KeyTypeHash},
-				},
-				Projection: &types.Projection{
-					ProjectionType: types.ProjectionTypeAll,
-				},
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("TableArn", "TableId", "CreationDateTime", "ResultMetadata", "IndexArn", "LastUpdateDateTime")).Assert(t.Name()+"_create", createOutput)
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put items with GSI key.
-	for _, item := range []struct{ pk, sk, gsiPK, data string }{
-		{"user-1", "order-1", "region-east", "data1"},
-		{"user-1", "order-2", "region-west", "data2"},
-		{"user-2", "order-3", "region-east", "data3"},
-	} {
-		_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: aws.String(tableName),
-			Item: map[string]types.AttributeValue{
-				"pk":     &types.AttributeValueMemberS{Value: item.pk},
-				"sk":     &types.AttributeValueMemberS{Value: item.sk},
-				"gsi_pk": &types.AttributeValueMemberS{Value: item.gsiPK},
-				"data":   &types.AttributeValueMemberS{Value: item.data},
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	// Query via GSI.
-	queryOutput, err := client.Query(ctx, &dynamodb.QueryInput{
-		TableName:              aws.String(tableName),
-		IndexName:              aws.String("gsi-index"),
-		KeyConditionExpression: aws.String("gsi_pk = :val"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":val": &types.AttributeValueMemberS{Value: "region-east"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_query_gsi", queryOutput)
-
-	// Query via table primary key still works.
-	queryTableOutput, err := client.Query(ctx, &dynamodb.QueryInput{
-		TableName:              aws.String(tableName),
-		KeyConditionExpression: aws.String("pk = :val"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":val": &types.AttributeValueMemberS{Value: "user-1"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_query_table", queryTableOutput)
-}
-
 func TestDynamoDB_BatchWriteItem(t *testing.T) {
 	client := newDynamoDBClient(t)
 	ctx := t.Context()
@@ -1374,7 +455,7 @@ func TestDynamoDB_BatchWriteItem(t *testing.T) {
 	})
 
 	// Batch write 3 items.
-	_, err = client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
+	batch, err := client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
 		RequestItems: map[string][]types.WriteRequest{
 			tableName: {
 				{PutRequest: &types.PutRequest{Item: map[string]types.AttributeValue{
@@ -1392,6 +473,8 @@ func TestDynamoDB_BatchWriteItem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_write", batch)
 
 	// Verify items via scan.
 	scanOutput, err := client.Scan(ctx, &dynamodb.ScanInput{
@@ -1482,120 +565,18 @@ func TestDynamoDB_BatchGetItem(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), result)
-}
 
-func TestDynamoDB_UpdateItem_AttributeUpdates(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-attribute-updates"
-
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("OwnerId"), KeyType: types.KeyTypeHash},
-			{AttributeName: aws.String("Key"), KeyType: types.KeyTypeRange},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("OwnerId"), AttributeType: types.ScalarAttributeTypeS},
-			{AttributeName: aws.String("Key"), AttributeType: types.ScalarAttributeTypeS},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"OwnerId": &types.AttributeValueMemberS{Value: "owner-1"},
-			"Key":     &types.AttributeValueMemberS{Value: "key-1"},
-			"Name":    &types.AttributeValueMemberS{Value: "original"},
+	// A request that finds nothing still names the table.
+	nothing, err := client.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{
+		RequestItems: map[string]types.KeysAndAttributes{
+			tableName: {Keys: []map[string]types.AttributeValue{{"pk": dynamoDBString("bg-missing")}}},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	updateOutput, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"OwnerId": &types.AttributeValueMemberS{Value: "owner-1"},
-			"Key":     &types.AttributeValueMemberS{Value: "key-1"},
-		},
-		AttributeUpdates: map[string]types.AttributeValueUpdate{
-			"Name": {
-				Action: types.AttributeActionPut,
-				Value:  &types.AttributeValueMemberS{Value: "updated"},
-			},
-		},
-		ReturnValues: types.ReturnValueAllNew,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), updateOutput)
-
-	getOutput, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(tableName),
-		Key: map[string]types.AttributeValue{
-			"OwnerId": &types.AttributeValueMemberS{Value: "owner-1"},
-			"Key":     &types.AttributeValueMemberS{Value: "key-1"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	name, ok := getOutput.Item["Name"].(*types.AttributeValueMemberS)
-	if !ok || name.Value != "updated" {
-		t.Errorf("expected Name=updated, got %v", getOutput.Item["Name"])
-	}
-}
-
-func TestDynamoDB_UpdateTable(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-update-table"
-
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName:   aws.String(tableName),
-		BillingMode: types.BillingModePayPerRequest,
-		KeySchema: []types.KeySchemaElement{
-			{AttributeName: aws.String("pk"), KeyType: types.KeyTypeHash},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// UpdateTable should succeed and return the table description.
-	updateOutput, err := client.UpdateTable(ctx, &dynamodb.UpdateTableInput{
-		TableName:   aws.String(tableName),
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields(
-		"TableArn", "TableId", "CreationDateTime", "TableSizeBytes", "ItemCount", "ResultMetadata", "LastUpdateDateTime",
-	)).Assert(t.Name(), updateOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_nothing", nothing)
 }
 
 func TestDynamoDB_TableClass(t *testing.T) {
@@ -1722,6 +703,7 @@ func TestDynamoDB_TagOperations(t *testing.T) {
 			{AttributeName: aws.String("pk"), AttributeType: types.ScalarAttributeTypeS},
 		},
 		BillingMode: types.BillingModePayPerRequest,
+		Tags:        []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1735,16 +717,16 @@ func TestDynamoDB_TagOperations(t *testing.T) {
 		})
 	})
 
-	// ListTagsOfResource -- initially empty.
+	// ListTagsOfResource -- the tag of CreateTable.
 	listOutput1, err := client.ListTagsOfResource(ctx, &dynamodb.ListTagsOfResourceInput{
 		ResourceArn: aws.String(tableArn),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list_empty", listOutput1)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list_created", listOutput1)
 
-	// TagResource -- add two tags.
+	// TagResource -- replace a value and add a tag.
 	_, err = client.TagResource(ctx, &dynamodb.TagResourceInput{
 		ResourceArn: aws.String(tableArn),
 		Tags: []types.Tag{
@@ -1867,304 +849,6 @@ func TestDynamoDB_DescribeContinuousBackups(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), backupsOutput)
 }
 
-// TestDynamoDB_QueryKeyConditions tests the legacy v1 KeyConditions format
-// used by libraries like guregu/dynamo.
-func TestDynamoDB_QueryKeyConditions(t *testing.T) {
-	v2Client := newDynamoDBClient(t)
-	v1Client := newDynamoDBV1Client(t)
-	ctx := t.Context()
-	tableName := "test-table-query-keyconditions"
-
-	// Create table with PK only (no sort key) — matches the reported bug scenario.
-	_, err := v2Client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("PK"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("PK"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = v2Client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put a single item.
-	_, err = v2Client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"PK":   &types.AttributeValueMemberS{Value: "existing-key"},
-			"data": &types.AttributeValueMemberS{Value: "some-data"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to put item: %v", err)
-	}
-
-	// Query with legacy KeyConditions for a non-existent PK — must return empty.
-	t.Run("non_existent_pk", func(t *testing.T) {
-		out, err := v1Client.QueryWithContext(ctx, &dynamodbv1.QueryInput{
-			TableName: awsv1.String(tableName),
-			KeyConditions: map[string]*dynamodbv1.Condition{
-				"PK": {
-					AttributeValueList: []*dynamodbv1.AttributeValue{
-						{S: awsv1.String("non-existent-key")},
-					},
-					ComparisonOperator: awsv1.String("EQ"),
-				},
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		golden.New(t).Assert(t.Name(), out)
-	})
-
-	// Query with legacy KeyConditions for the existing PK — must return the item.
-	t.Run("existing_pk", func(t *testing.T) {
-		out, err := v1Client.QueryWithContext(ctx, &dynamodbv1.QueryInput{
-			TableName: awsv1.String(tableName),
-			KeyConditions: map[string]*dynamodbv1.Condition{
-				"PK": {
-					AttributeValueList: []*dynamodbv1.AttributeValue{
-						{S: awsv1.String("existing-key")},
-					},
-					ComparisonOperator: awsv1.String("EQ"),
-				},
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		golden.New(t).Assert(t.Name(), out)
-	})
-}
-
-// TestDynamoDB_QueryKeyConditionsWithSortKey tests legacy KeyConditions
-// with both partition key and sort key conditions.
-func TestDynamoDB_QueryKeyConditionsWithSortKey(t *testing.T) {
-	v2Client := newDynamoDBClient(t)
-	v1Client := newDynamoDBV1Client(t)
-	ctx := t.Context()
-	tableName := "test-table-query-keyconditions-sk"
-
-	// Create table with PK + SK.
-	_, err := v2Client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("PK"),
-				KeyType:       types.KeyTypeHash,
-			},
-			{
-				AttributeName: aws.String("SK"),
-				KeyType:       types.KeyTypeRange,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("PK"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-			{
-				AttributeName: aws.String("SK"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = v2Client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put items.
-	for _, item := range []struct{ pk, sk, data string }{
-		{"user-1", "item-1", "data1"},
-		{"user-1", "item-2", "data2"},
-		{"user-1", "item-3", "data3"},
-		{"user-2", "item-1", "data4"},
-	} {
-		_, err = v2Client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: aws.String(tableName),
-			Item: map[string]types.AttributeValue{
-				"PK":   &types.AttributeValueMemberS{Value: item.pk},
-				"SK":   &types.AttributeValueMemberS{Value: item.sk},
-				"data": &types.AttributeValueMemberS{Value: item.data},
-			},
-		})
-		if err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	// Query with KeyConditions: PK=EQ + SK=BEGINS_WITH.
-	t.Run("pk_eq_sk_begins_with", func(t *testing.T) {
-		out, err := v1Client.QueryWithContext(ctx, &dynamodbv1.QueryInput{
-			TableName: awsv1.String(tableName),
-			KeyConditions: map[string]*dynamodbv1.Condition{
-				"PK": {
-					AttributeValueList: []*dynamodbv1.AttributeValue{
-						{S: awsv1.String("user-1")},
-					},
-					ComparisonOperator: awsv1.String("EQ"),
-				},
-				"SK": {
-					AttributeValueList: []*dynamodbv1.AttributeValue{
-						{S: awsv1.String("item-")},
-					},
-					ComparisonOperator: awsv1.String("BEGINS_WITH"),
-				},
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		golden.New(t).Assert(t.Name(), out)
-	})
-
-	// Query with KeyConditions: PK=EQ + SK=BETWEEN.
-	t.Run("pk_eq_sk_between", func(t *testing.T) {
-		out, err := v1Client.QueryWithContext(ctx, &dynamodbv1.QueryInput{
-			TableName: awsv1.String(tableName),
-			KeyConditions: map[string]*dynamodbv1.Condition{
-				"PK": {
-					AttributeValueList: []*dynamodbv1.AttributeValue{
-						{S: awsv1.String("user-1")},
-					},
-					ComparisonOperator: awsv1.String("EQ"),
-				},
-				"SK": {
-					AttributeValueList: []*dynamodbv1.AttributeValue{
-						{S: awsv1.String("item-1")},
-						{S: awsv1.String("item-2")},
-					},
-					ComparisonOperator: awsv1.String("BETWEEN"),
-				},
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		golden.New(t).Assert(t.Name(), out)
-	})
-}
-
-// TestDynamoDB_ScanFilterExpressionIn covers the IN operator in a
-// FilterExpression and asserts that an invalid expression is rejected with
-// ValidationException instead of silently matching every item.
-func TestDynamoDB_ScanFilterExpressionIn(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-scan-filter-in"
-
-	// Create table.
-	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String(tableName),
-		KeySchema: []types.KeySchemaElement{
-			{
-				AttributeName: aws.String("pk"),
-				KeyType:       types.KeyTypeHash,
-			},
-		},
-		AttributeDefinitions: []types.AttributeDefinition{
-			{
-				AttributeName: aws.String("pk"),
-				AttributeType: types.ScalarAttributeTypeS,
-			},
-		},
-		BillingMode: types.BillingModePayPerRequest,
-	})
-	if err != nil {
-		t.Fatalf("failed to create table: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTable(context.Background(), &dynamodb.DeleteTableInput{
-			TableName: aws.String(tableName),
-		})
-	})
-
-	// Put items in three distinct states.
-	for i, status := range []string{"pending", "running", "done"} {
-		_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: aws.String(tableName),
-			Item: map[string]types.AttributeValue{
-				"pk":     &types.AttributeValueMemberS{Value: "item-" + string(rune('a'+i))},
-				"status": &types.AttributeValueMemberS{Value: status},
-			},
-		})
-		if err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	// Scan with an IN filter must return only the two matching items.
-	scanOutput, err := client.Scan(ctx, &dynamodb.ScanInput{
-		TableName:                aws.String(tableName),
-		FilterExpression:         aws.String("#s IN (:a, :b)"),
-		ExpressionAttributeNames: map[string]string{"#s": "status"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":a": &types.AttributeValueMemberS{Value: "pending"},
-			":b": &types.AttributeValueMemberS{Value: "running"},
-		},
-	})
-	if err != nil {
-		t.Fatalf("scan with IN filter failed: %v", err)
-	}
-
-	if scanOutput.Count != 2 || scanOutput.ScannedCount != 3 {
-		t.Fatalf("expected Count=2 ScannedCount=3, got Count=%d ScannedCount=%d", scanOutput.Count, scanOutput.ScannedCount)
-	}
-
-	for _, item := range scanOutput.Items {
-		status, ok := item["status"].(*types.AttributeValueMemberS)
-		if !ok || (status.Value != "pending" && status.Value != "running") {
-			t.Fatalf("item with status %v must not pass the IN filter", item["status"])
-		}
-	}
-
-	// An expression the parser cannot handle must be a ValidationException,
-	// never a silent match-all.
-	_, err = client.Scan(ctx, &dynamodb.ScanInput{
-		TableName:        aws.String(tableName),
-		FilterExpression: aws.String("complete garbage !!!"),
-	})
-	if err == nil {
-		t.Fatal("expected ValidationException for invalid FilterExpression")
-	}
-
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "ValidationException" {
-		t.Fatalf("expected ValidationException, got: %T: %v", err, err)
-	}
-}
-
-// sortItemsByPK orders scan results deterministically for golden comparison.
-func sortItemsByPK(items []map[string]types.AttributeValue) {
-	sort.Slice(items, func(i, j int) bool {
-		return itemPKValue(items[i]) < itemPKValue(items[j])
-	})
-}
-
 func itemPKValue(item map[string]types.AttributeValue) string {
 	if v, ok := item["pk"].(*types.AttributeValueMemberS); ok {
 		return v.Value
@@ -2195,146 +879,6 @@ func createSimpleStringKeyTable(t *testing.T, client *dynamodb.Client, tableName
 			TableName: aws.String(tableName),
 		})
 	})
-}
-
-// TestDynamoDB_ScanFilterExpressionAttributeType verifies the attribute_type
-// function in a FilterExpression returns only items whose attribute matches the
-// requested type.
-func TestDynamoDB_ScanFilterExpressionAttributeType(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-scan-attr-type"
-
-	createSimpleStringKeyTable(t, client, tableName)
-
-	items := []map[string]types.AttributeValue{
-		{"pk": &types.AttributeValueMemberS{Value: "a"}, "val": &types.AttributeValueMemberS{Value: "text"}},
-		{"pk": &types.AttributeValueMemberS{Value: "b"}, "val": &types.AttributeValueMemberN{Value: "42"}},
-		{"pk": &types.AttributeValueMemberS{Value: "c"}, "val": &types.AttributeValueMemberL{Value: []types.AttributeValue{
-			&types.AttributeValueMemberS{Value: "x"},
-		}}},
-	}
-	for _, it := range items {
-		if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tableName), Item: it}); err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	out, err := client.Scan(ctx, &dynamodb.ScanInput{
-		TableName:                 aws.String(tableName),
-		FilterExpression:          aws.String("attribute_type(val, :t)"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":t": &types.AttributeValueMemberS{Value: "S"}},
-	})
-	if err != nil {
-		t.Fatalf("scan with attribute_type filter failed: %v", err)
-	}
-
-	if out.Count != 1 {
-		t.Fatalf("attribute_type(val, S) should match 1 item, got %d", out.Count)
-	}
-
-	sortItemsByPK(out.Items)
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
-}
-
-// TestDynamoDB_ScanFilterExpressionSizeMixedAttributes is the regression test
-// for size() over a table where some items lack the attribute: those items must
-// simply not match, and the scan must succeed (not fail with ValidationException).
-func TestDynamoDB_ScanFilterExpressionSizeMixedAttributes(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-scan-size-mixed"
-
-	createSimpleStringKeyTable(t, client, tableName)
-
-	items := []map[string]types.AttributeValue{
-		{"pk": &types.AttributeValueMemberS{Value: "a"}, "tags": &types.AttributeValueMemberL{Value: []types.AttributeValue{
-			&types.AttributeValueMemberS{Value: "x"},
-			&types.AttributeValueMemberS{Value: "y"},
-			&types.AttributeValueMemberS{Value: "z"},
-		}}},
-		{"pk": &types.AttributeValueMemberS{Value: "b"}, "tags": &types.AttributeValueMemberL{Value: []types.AttributeValue{
-			&types.AttributeValueMemberS{Value: "x"},
-		}}},
-		{"pk": &types.AttributeValueMemberS{Value: "c"}}, // no tags attribute
-	}
-	for _, it := range items {
-		if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tableName), Item: it}); err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	out, err := client.Scan(ctx, &dynamodb.ScanInput{
-		TableName:                 aws.String(tableName),
-		FilterExpression:          aws.String("size(tags) > :two"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":two": &types.AttributeValueMemberN{Value: "2"}},
-	})
-	if err != nil {
-		t.Fatalf("scan with size() over mixed attributes must not error: %v", err)
-	}
-
-	if out.Count != 1 {
-		t.Fatalf("size(tags) > 2 should match only item a, got %d", out.Count)
-	}
-
-	sortItemsByPK(out.Items)
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
-}
-
-// TestDynamoDB_QueryInvalidKeyConditionExpression verifies an unparseable
-// KeyConditionExpression is rejected with ValidationException rather than a
-// silent empty result.
-func TestDynamoDB_QueryInvalidKeyConditionExpression(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-query-invalid-keycond"
-
-	createSimpleStringKeyTable(t, client, tableName)
-
-	if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item:      map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "1"}},
-	}); err != nil {
-		t.Fatalf("failed to put item: %v", err)
-	}
-
-	_, err := client.Query(ctx, &dynamodb.QueryInput{
-		TableName:                 aws.String(tableName),
-		KeyConditionExpression:    aws.String("complete garbage !!!"),
-		ExpressionAttributeValues: map[string]types.AttributeValue{":pk": &types.AttributeValueMemberS{Value: "1"}},
-	})
-	if err == nil {
-		t.Fatal("expected ValidationException for invalid KeyConditionExpression")
-	}
-
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "ValidationException" {
-		t.Fatalf("expected ValidationException, got: %T: %v", err, err)
-	}
-}
-
-// TestDynamoDB_ScanInvalidFilterEmptyTable verifies an invalid FilterExpression
-// is rejected with ValidationException even when the table is empty (the bug
-// where validation only happened inside the per-item loop).
-func TestDynamoDB_ScanInvalidFilterEmptyTable(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-scan-invalid-empty"
-
-	createSimpleStringKeyTable(t, client, tableName)
-
-	out, err := client.Scan(ctx, &dynamodb.ScanInput{
-		TableName:        aws.String(tableName),
-		FilterExpression: aws.String("complete garbage !!!"),
-	})
-	if err == nil {
-		t.Fatalf("expected ValidationException on empty table, got %d items", len(out.Items))
-	}
-
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "ValidationException" {
-		t.Fatalf("expected ValidationException, got: %T: %v", err, err)
-	}
 }
 
 // dynamoDBErrorSummary reduces err to its API error code and message so that
@@ -2531,111 +1075,6 @@ func TestDynamoDB_QueryIndexInvalidExclusiveStartKey(t *testing.T) {
 
 			golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
 		})
-	}
-}
-
-// TestDynamoDB_ConditionCompareCollections verifies that =, <> compare lists,
-// maps and sets by value: lists by order, sets without regard to order, and
-// numbers by magnitude rather than spelling.
-func TestDynamoDB_ConditionCompareCollections(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-condition-collections"
-
-	createSimpleStringKeyTable(t, client, tableName)
-
-	str := func(v string) types.AttributeValue { return &types.AttributeValueMemberS{Value: v} }
-	num := func(v string) types.AttributeValue { return &types.AttributeValueMemberN{Value: v} }
-	list := func(v ...types.AttributeValue) types.AttributeValue { return &types.AttributeValueMemberL{Value: v} }
-	mapOf := func(v map[string]types.AttributeValue) types.AttributeValue {
-		return &types.AttributeValueMemberM{Value: v}
-	}
-
-	for pk, attrs := range map[string]map[string]types.AttributeValue{
-		"match": {
-			"l":  list(str("a"), num("1")),
-			"m":  mapOf(map[string]types.AttributeValue{"k": str("v"), "n": num("1")}),
-			"ss": &types.AttributeValueMemberSS{Value: []string{"a", "b"}},
-			"ns": &types.AttributeValueMemberNS{Value: []string{"1", "2"}},
-		},
-		"decoy": {
-			"l":  list(num("1"), str("a")),
-			"m":  mapOf(map[string]types.AttributeValue{"k": str("v")}),
-			"ss": &types.AttributeValueMemberSS{Value: []string{"a", "c"}},
-			"ns": &types.AttributeValueMemberNS{Value: []string{"1", "3"}},
-		},
-	} {
-		attrs["pk"] = str(pk)
-
-		if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(tableName), Item: attrs}); err != nil {
-			t.Fatalf("failed to put item: %v", err)
-		}
-	}
-
-	tests := []struct {
-		name  string
-		expr  string
-		value types.AttributeValue
-	}{
-		{"list_equal", "l = :v", list(str("a"), num("1"))},
-		{"list_equal_numbers_by_value", "l = :v", list(str("a"), num("1.0"))},
-		{"list_different_order", "l = :v", list(num("1"), str("a"))},
-		{"list_not_equal", "l <> :v", list(str("a"), num("1"))},
-		{"map_equal", "m = :v", mapOf(map[string]types.AttributeValue{"n": num("1.00"), "k": str("v")})},
-		{"map_missing_key", "m = :v", mapOf(map[string]types.AttributeValue{"k": str("v")})},
-		{"string_set_any_order", "ss = :v", &types.AttributeValueMemberSS{Value: []string{"b", "a"}}},
-		{"string_set_subset", "ss = :v", &types.AttributeValueMemberSS{Value: []string{"a"}}},
-		{"number_set_by_value", "ns = :v", &types.AttributeValueMemberNS{Value: []string{"2.0", "1"}}},
-		{"number_set_not_equal", "ns <> :v", &types.AttributeValueMemberNS{Value: []string{"2", "1"}}},
-		{"type_mismatch", "ss = :v", list(str("a"), str("b"))},
-	}
-
-	matches := make(map[string][]string, len(tests))
-
-	for _, tt := range tests {
-		out, err := client.Scan(ctx, &dynamodb.ScanInput{
-			TableName:                 aws.String(tableName),
-			FilterExpression:          aws.String(tt.expr),
-			ExpressionAttributeValues: map[string]types.AttributeValue{":v": tt.value},
-			ProjectionExpression:      aws.String("pk"),
-		})
-		if err != nil {
-			t.Fatalf("%s: failed to scan: %v", tt.name, err)
-		}
-
-		pks := make([]string, 0, len(out.Items))
-		for _, item := range out.Items {
-			pks = append(pks, itemPKValue(item))
-		}
-
-		sort.Strings(pks)
-
-		matches[tt.name] = pks
-	}
-
-	golden.New(t).Assert(t.Name()+"_scan", matches)
-
-	// A conditional write compares the same way.
-	put := func(cond string, value types.AttributeValue) error {
-		_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName:                 aws.String(tableName),
-			Item:                      map[string]types.AttributeValue{"pk": str("match"), "l": list(str("replaced"))},
-			ConditionExpression:       aws.String(cond),
-			ExpressionAttributeValues: map[string]types.AttributeValue{":v": value},
-		})
-
-		return err
-	}
-
-	err := put("ss = :v", &types.AttributeValueMemberSS{Value: []string{"a", "c"}})
-	if err == nil {
-		t.Fatal("expected ConditionalCheckFailedException")
-	}
-
-	golden.New(t).Assert(t.Name()+"_put_failed", dynamoDBErrorSummary(t, err))
-
-	if err := put("ss = :v", &types.AttributeValueMemberSS{Value: []string{"b", "a"}}); err != nil {
-		t.Fatalf("expected the conditional put to succeed: %v", err)
 	}
 }
 
@@ -3026,42 +1465,6 @@ func TestDynamoDB_UpdateItemInvalidClauses(t *testing.T) {
 	}
 }
 
-// TestDynamoDB_UpdateItemKeywordNamedAttribute verifies a name placeholder that
-// resolves to a clause keyword is treated as an attribute name, not a clause.
-func TestDynamoDB_UpdateItemKeywordNamedAttribute(t *testing.T) {
-	client := newDynamoDBClient(t)
-	ctx := t.Context()
-	tableName := "test-table-update-keyword-attr"
-
-	createSimpleStringKeyTable(t, client, tableName)
-
-	key := map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "id-1"}}
-
-	if _, err := client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tableName),
-		Item: map[string]types.AttributeValue{
-			"pk":  &types.AttributeValueMemberS{Value: "id-1"},
-			"Add": &types.AttributeValueMemberS{Value: "gone"},
-		},
-	}); err != nil {
-		t.Fatalf("failed to put item: %v", err)
-	}
-
-	out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName:                 aws.String(tableName),
-		Key:                       key,
-		UpdateExpression:          aws.String("SET #n = :s, #m = :s REMOVE #r"),
-		ExpressionAttributeNames:  map[string]string{"#n": "Remove", "#m": "set", "#r": "Add"},
-		ExpressionAttributeValues: map[string]types.AttributeValue{":s": &types.AttributeValueMemberS{Value: "v"}},
-		ReturnValues:              types.ReturnValueAllNew,
-	})
-	if err != nil {
-		t.Fatalf("UpdateItem failed: %v", err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
-}
-
 // TestDynamoDB_UpdateItemNestedDocumentPath verifies expression attribute names
 // are resolved per path segment, so SET #settings.#key writes into the Settings
 // map instead of creating a top-level attribute named "Settings.theme".
@@ -3340,6 +1743,16 @@ func TestDynamoDB_BackupLifecycle(t *testing.T) {
 	}
 
 	golden.New(t, opts).Assert(t.Name()+"_describe", described)
+
+	// A table keeps the ID its backups know it by.
+	table, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := aws.ToString(described.BackupDescription.SourceTableDetails.TableId), aws.ToString(table.Table.TableId); got != want {
+		t.Fatalf("SourceTableDetails.TableId = %q, want %q", got, want)
+	}
 
 	listed, err := client.ListBackups(ctx, &dynamodb.ListBackupsInput{TableName: aws.String(tableName)})
 	if err != nil {

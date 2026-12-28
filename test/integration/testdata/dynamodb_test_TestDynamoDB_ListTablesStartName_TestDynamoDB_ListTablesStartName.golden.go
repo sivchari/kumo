@@ -3,5 +3,9 @@
     "test-start-name-c"
   ],
   "afterEveryTable": [],
-  "lastNameAfterEveryTable": ""
+  "lastNameAfterEveryTable": "",
+  "lastNameOfThatPage": "test-start-name-b",
+  "pageOfOne": [
+    "test-start-name-b"
+  ]
 }

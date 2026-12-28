@@ -129,6 +129,7 @@ func TestDynamoDB_AttributeUpdates(t *testing.T) {
 	update("put without a value", map[string]types.AttributeValueUpdate{"s": action("PUT", nil)})
 	update("add without a value", map[string]types.AttributeValueUpdate{"n": action("ADD", nil)})
 	update("unknown action", map[string]types.AttributeValueUpdate{"s": action("REPLACE", dynamoDBString("w"))})
+	update("put a key attribute", map[string]types.AttributeValueUpdate{"pk": action("PUT", dynamoDBString("q"))})
 
 	stored, err := client.GetItem(t.Context(), &dynamodb.GetItemInput{TableName: aws.String(table), Key: key})
 	if err != nil {

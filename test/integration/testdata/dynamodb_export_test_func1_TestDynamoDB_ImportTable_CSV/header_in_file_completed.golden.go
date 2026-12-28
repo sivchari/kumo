@@ -1,11 +1,11 @@
 {
-  "ClientToken": "6b4e4ac4-b774-4685-9f10-6e297ed6d2a1",
+  "ClientToken": "0b49c5c6-1fb7-4043-965f-e886bf2879a5",
   "CloudWatchLogGroupArn": "arn:aws:logs:us-east-1:000000000000:log-group:/aws-dynamodb/imports:*",
-  "EndTime": "2026-12-21T07:09:29.697Z",
+  "EndTime": "2026-12-28T18:54:21.69Z",
   "ErrorCount": 0,
   "FailureCode": null,
   "FailureMessage": null,
-  "ImportArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-import-csv-plain/import/01797836969697-bf03c029",
+  "ImportArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-import-csv-plain/import/01798484061690-6b750a93",
   "ImportStatus": "COMPLETED",
   "ImportedItemCount": 3,
   "InputCompressionType": "NONE",
@@ -18,12 +18,16 @@
     "S3BucketOwner": null,
     "S3KeyPrefix": "plain/"
   },
-  "StartTime": "2026-12-21T07:09:29.697Z",
+  "StartTime": "2026-12-28T18:54:21.69Z",
   "TableArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-import-csv-plain",
   "TableCreationParameters": {
     "AttributeDefinitions": [
       {
         "AttributeName": "pk",
+        "AttributeType": "S"
+      },
+      {
+        "AttributeName": "name",
         "AttributeType": "S"
       }
     ],
@@ -35,10 +39,27 @@
     ],
     "TableName": "test-import-csv-plain",
     "BillingMode": "PAY_PER_REQUEST",
-    "GlobalSecondaryIndexes": null,
+    "GlobalSecondaryIndexes": [
+      {
+        "IndexName": "by-name",
+        "KeySchema": [
+          {
+            "AttributeName": "name",
+            "KeyType": "HASH"
+          }
+        ],
+        "Projection": {
+          "NonKeyAttributes": null,
+          "ProjectionType": "KEYS_ONLY"
+        },
+        "OnDemandThroughput": null,
+        "ProvisionedThroughput": null,
+        "WarmThroughput": null
+      }
+    ],
     "OnDemandThroughput": null,
     "ProvisionedThroughput": null,
     "SSESpecification": null
   },
-  "TableId": "f4ac5d4e-0417-434c-96f0-f9c6bf375904"
+  "TableId": "1116690f-1f6f-4b18-81a4-cc1d48fea662"
 }
