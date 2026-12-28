@@ -4088,7 +4088,7 @@ func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeAddressesAttribute(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeAddressesAttribute, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-addresses-attribute failed: %w", err)
 			}
@@ -4249,7 +4249,7 @@ func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeEgressOnlyInternetGateways(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeEgressOnlyInternetGateways, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-egress-only-internet-gateways failed: %w", err)
 			}
@@ -4356,7 +4356,7 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 				input.Owners = owners
 			}
 
-			out, err := client.DescribeImages(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeImages, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-images failed: %w", err)
 			}
@@ -4506,7 +4506,7 @@ func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeInstanceCreditSpecifications(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeInstanceCreditSpecifications, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-instance-credit-specifications failed: %w", err)
 			}
@@ -4593,7 +4593,7 @@ func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeInstanceTypes(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeInstanceTypes, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-instance-types failed: %w", err)
 			}
@@ -4684,7 +4684,7 @@ func newEC2DescribeInstancesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeInstances(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeInstances, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-instances failed: %w", err)
 			}
@@ -4765,7 +4765,7 @@ func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeInternetGateways(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeInternetGateways, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-internet-gateways failed: %w", err)
 			}
@@ -4966,7 +4966,7 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 				input.Versions = versions
 			}
 
-			out, err := client.DescribeLaunchTemplateVersions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeLaunchTemplateVersions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-launch-template-versions failed: %w", err)
 			}
@@ -5074,7 +5074,7 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeLaunchTemplates(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeLaunchTemplates, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-launch-templates failed: %w", err)
 			}
@@ -5157,7 +5157,7 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeNatGateways(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeNatGateways, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-nat-gateways failed: %w", err)
 			}
@@ -5234,7 +5234,7 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeNetworkAcls(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeNetworkAcls, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-network-acls failed: %w", err)
 			}
@@ -5321,7 +5321,7 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeNetworkInterfaces(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeNetworkInterfaces, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-network-interfaces failed: %w", err)
 			}
@@ -5402,7 +5402,7 @@ func newEC2DescribePrefixListsCmd() *cobra.Command {
 				input.PrefixListIds = prefixListIds
 			}
 
-			out, err := client.DescribePrefixLists(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribePrefixLists, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-prefix-lists failed: %w", err)
 			}
@@ -5556,7 +5556,7 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 				input.RouteTableIds = routeTableIds
 			}
 
-			out, err := client.DescribeRouteTables(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeRouteTables, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-route-tables failed: %w", err)
 			}
@@ -5633,7 +5633,7 @@ func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 				input.SecurityGroupRuleIds = securityGroupRuleIds
 			}
 
-			out, err := client.DescribeSecurityGroupRules(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeSecurityGroupRules, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-security-group-rules failed: %w", err)
 			}
@@ -5715,7 +5715,7 @@ func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeSecurityGroups(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeSecurityGroups, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-security-groups failed: %w", err)
 			}
@@ -5804,7 +5804,7 @@ func newEC2DescribeSnapshotsCmd() *cobra.Command {
 				input.SnapshotIds = snapshotIds
 			}
 
-			out, err := client.DescribeSnapshots(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeSnapshots, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-snapshots failed: %w", err)
 			}
@@ -5885,7 +5885,7 @@ func newEC2DescribeSubnetsCmd() *cobra.Command {
 				input.SubnetIds = subnetIds
 			}
 
-			out, err := client.DescribeSubnets(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeSubnets, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-subnets failed: %w", err)
 			}
@@ -5957,7 +5957,7 @@ func newEC2DescribeTagsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeTags(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeTags, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-tags failed: %w", err)
 			}
@@ -6042,7 +6042,7 @@ func newEC2DescribeVolumesCmd() *cobra.Command {
 				input.VolumeIds = volumeIds
 			}
 
-			out, err := client.DescribeVolumes(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeVolumes, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-volumes failed: %w", err)
 			}
@@ -6189,7 +6189,7 @@ func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 				input.ServiceRegions = serviceRegions
 			}
 
-			out, err := client.DescribeVpcEndpointServices(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeVpcEndpointServices, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-vpc-endpoint-services failed: %w", err)
 			}
@@ -6268,7 +6268,7 @@ func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 				input.VpcEndpointIds = vpcEndpointIds
 			}
 
-			out, err := client.DescribeVpcEndpoints(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeVpcEndpoints, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-vpc-endpoints failed: %w", err)
 			}
@@ -6345,7 +6345,7 @@ func newEC2DescribeVpcsCmd() *cobra.Command {
 				input.VpcIds = vpcIds
 			}
 
-			out, err := client.DescribeVpcs(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeVpcs, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-vpcs failed: %w", err)
 			}

@@ -423,7 +423,7 @@ func newECRDescribeImagesCmd() *cobra.Command {
 				input.RegistryId = aws.String(registryId)
 			}
 
-			out, err := client.DescribeImages(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeImages, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-images failed: %w", err)
 			}
@@ -488,7 +488,7 @@ func newECRDescribeRepositoriesCmd() *cobra.Command {
 				input.RepositoryNames = repositoryNames
 			}
 
-			out, err := client.DescribeRepositories(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeRepositories, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-repositories failed: %w", err)
 			}
@@ -645,7 +645,7 @@ func newECRListImagesCmd() *cobra.Command {
 				input.RegistryId = aws.String(registryId)
 			}
 
-			out, err := client.ListImages(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListImages, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-images failed: %w", err)
 			}

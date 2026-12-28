@@ -1320,7 +1320,7 @@ func newDynamoDBListBackupsCmd() *cobra.Command {
 				input.TimeRangeUpperBound = &parsed
 			}
 
-			out, err := client.ListBackups(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListBackups, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-backups failed: %w", err)
 			}
@@ -1483,7 +1483,7 @@ func newDynamoDBListTablesCmd() *cobra.Command {
 				input.Limit = aws.Int32(limit)
 			}
 
-			out, err := client.ListTables(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListTables, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-tables failed: %w", err)
 			}
@@ -1530,7 +1530,7 @@ func newDynamoDBListTagsOfResourceCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListTagsOfResource(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListTagsOfResource, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-tags-of-resource failed: %w", err)
 			}
@@ -1798,7 +1798,7 @@ func newDynamoDBQueryCmd() *cobra.Command {
 				input.Select = types.Select(selectValue)
 			}
 
-			out, err := client.Query(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.Query, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("query failed: %w", err)
 			}
@@ -2071,7 +2071,7 @@ func newDynamoDBScanCmd() *cobra.Command {
 				input.TotalSegments = aws.Int32(totalSegments)
 			}
 
-			out, err := client.Scan(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.Scan, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("scan failed: %w", err)
 			}

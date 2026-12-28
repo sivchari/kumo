@@ -410,7 +410,7 @@ func newCloudFormationDescribeStacksCmd() *cobra.Command {
 				input.StackName = aws.String(stackName)
 			}
 
-			out, err := client.DescribeStacks(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeStacks, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-stacks failed: %w", err)
 			}
@@ -511,7 +511,7 @@ func newCloudFormationListStacksCmd() *cobra.Command {
 				input.StackStatusFilter = append(input.StackStatusFilter, types.StackStatus(s))
 			}
 
-			out, err := client.ListStacks(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListStacks, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-stacks failed: %w", err)
 			}

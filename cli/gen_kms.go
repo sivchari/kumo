@@ -1370,7 +1370,7 @@ func newKMSListAliasesCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListAliases(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListAliases, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-aliases failed: %w", err)
 			}
@@ -1434,7 +1434,7 @@ func newKMSListGrantsCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListGrants(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListGrants, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-grants failed: %w", err)
 			}
@@ -1492,7 +1492,7 @@ func newKMSListKeyPoliciesCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListKeyPolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListKeyPolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-key-policies failed: %w", err)
 			}
@@ -1551,7 +1551,7 @@ func newKMSListKeyRotationsCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListKeyRotations(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListKeyRotations, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-key-rotations failed: %w", err)
 			}
@@ -1602,7 +1602,7 @@ func newKMSListKeysCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListKeys(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListKeys, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-keys failed: %w", err)
 			}
@@ -1654,7 +1654,7 @@ func newKMSListResourceTagsCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListResourceTags(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListResourceTags, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-resource-tags failed: %w", err)
 			}
@@ -1708,7 +1708,7 @@ func newKMSListRetirableGrantsCmd() *cobra.Command {
 				input.Marker = aws.String(marker)
 			}
 
-			out, err := client.ListRetirableGrants(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListRetirableGrants, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-retirable-grants failed: %w", err)
 			}

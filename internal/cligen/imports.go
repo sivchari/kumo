@@ -48,6 +48,11 @@ func (s *importSet) needTime() {
 
 func (s *importSet) needKV() {
 	s.std["reflect"] = true
+	s.needRuntime()
+}
+
+// needRuntime imports this package, for what the generated commands call in it.
+func (s *importSet) needRuntime() {
 	s.local[localModulePath+"/internal/cligen"] = true
 }
 

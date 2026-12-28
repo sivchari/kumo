@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backupTypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newBackupCmd() *cobra.Command {
@@ -121,7 +123,7 @@ func newBackupListBackupVaultsCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.ListBackupVaults(cmd.Context(), &backup.ListBackupVaultsInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.ListBackupVaults, &backup.ListBackupVaultsInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-backup-vaults failed: %w", err)
 			}
@@ -257,7 +259,7 @@ func newBackupListBackupPlansCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.ListBackupPlans(cmd.Context(), &backup.ListBackupPlansInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.ListBackupPlans, &backup.ListBackupPlansInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-backup-plans failed: %w", err)
 			}
@@ -399,9 +401,9 @@ func newBackupListBackupSelectionsCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.ListBackupSelections(cmd.Context(), &backup.ListBackupSelectionsInput{
+			out, err := cligen.Paginate(cmd.Context(), client.ListBackupSelections, &backup.ListBackupSelectionsInput{
 				BackupPlanId: aws.String(planID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-backup-selections failed: %w", err)
 			}

@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	route53Types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newRoute53Cmd() *cobra.Command {
@@ -184,7 +186,7 @@ func newRoute53ListHostedZonesByVPCCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := newRoute53Client(&cfg).ListHostedZonesByVPC(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), newRoute53Client(&cfg).ListHostedZonesByVPC, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-hosted-zones-by-vpc failed: %w", err)
 			}
@@ -282,7 +284,7 @@ func newRoute53ListHostedZonesCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := newRoute53Client(&cfg).ListHostedZones(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), newRoute53Client(&cfg).ListHostedZones, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-hosted-zones failed: %w", err)
 			}
@@ -432,9 +434,9 @@ func newRoute53ListResourceRecordSetsCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := newRoute53Client(&cfg).ListResourceRecordSets(cmd.Context(), &route53.ListResourceRecordSetsInput{
+			out, err := cligen.Paginate(cmd.Context(), newRoute53Client(&cfg).ListResourceRecordSets, &route53.ListResourceRecordSetsInput{
 				HostedZoneId: aws.String(hostedZoneID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-resource-record-sets failed: %w", err)
 			}

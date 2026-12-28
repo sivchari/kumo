@@ -337,7 +337,7 @@ func newLogsDescribeLogGroupsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeLogGroups(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeLogGroups, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-log-groups failed: %w", err)
 			}
@@ -428,7 +428,7 @@ func newLogsDescribeLogStreamsCmd() *cobra.Command {
 				input.OrderBy = types.OrderBy(orderBy)
 			}
 
-			out, err := client.DescribeLogStreams(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeLogStreams, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-log-streams failed: %w", err)
 			}
@@ -552,7 +552,7 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 				input.Unmask = !noUnmask
 			}
 
-			out, err := client.FilterLogEvents(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.FilterLogEvents, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("filter-log-events failed: %w", err)
 			}

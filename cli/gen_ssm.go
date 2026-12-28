@@ -218,7 +218,7 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 				input.Shared = aws.Bool(!noShared)
 			}
 
-			out, err := client.DescribeParameters(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeParameters, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-parameters failed: %w", err)
 			}
@@ -413,7 +413,7 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 				input.WithDecryption = aws.Bool(!noWithDecryption)
 			}
 
-			out, err := client.GetParametersByPath(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.GetParametersByPath, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-parameters-by-path failed: %w", err)
 			}

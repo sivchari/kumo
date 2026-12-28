@@ -28,6 +28,7 @@ var (
 	region       string
 	queryFlag    string
 	outputFormat string
+	noPaginate   bool
 )
 
 // NewRootCmd creates the root kumo CLI command.
@@ -42,6 +43,7 @@ func NewRootCmd() *cobra.Command {
 		"AWS region (default follows AWS_REGION / AWS_DEFAULT_REGION)")
 	cmd.PersistentFlags().StringVar(&queryFlag, "query", "", "JMESPath query (limited support)")
 	cmd.PersistentFlags().StringVar(&outputFormat, "output", "", "Output format (json|text)")
+	cmd.PersistentFlags().BoolVar(&noPaginate, "no-paginate", false, "Print the first page only of a paginated result")
 
 	cmd.AddCommand(
 		newAmplifyCmd(),

@@ -45,7 +45,9 @@ type actionView struct {
 	InputTypeName  string
 	OutputTypeName string
 	HasOutput      bool
-	Flags          []flagView
+	// Paginated is true when the AWS CLI follows the pages of the operation.
+	Paginated bool
+	Flags     []flagView
 	// LegacyUse is the earlier name of the command, served by a hidden
 	// second one. Empty when the name has not changed.
 	LegacyUse string
@@ -226,6 +228,15 @@ func buildActionView(binding sdkBinding, action *Action, fields []FieldFlag, imp
 		InputTypeName:  action.InputType.Name(),
 		OutputTypeName: action.OutputType.Name(),
 		HasOutput:      hasOutputContent(action.OutputType) && !isOutputPrintSuppressed(action.ServiceName, action.SDKMethod),
+	}
+
+	paged, err := paginationOf(action.InputType)
+	if err != nil {
+		return actionView{}, err
+	}
+
+	if av.Paginated = paged != nil; av.Paginated {
+		imports.needRuntime()
 	}
 
 	if old := legacyKebabCase(action.SDKMethod); old != use {

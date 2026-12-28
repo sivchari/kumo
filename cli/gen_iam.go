@@ -1539,7 +1539,7 @@ func newIAMGetGroupCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.GetGroup(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.GetGroup, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-group failed: %w", err)
 			}
@@ -2021,7 +2021,7 @@ func newIAMListAccessKeysCmd() *cobra.Command {
 				input.UserName = aws.String(userName)
 			}
 
-			out, err := client.ListAccessKeys(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListAccessKeys, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-access-keys failed: %w", err)
 			}
@@ -2080,7 +2080,7 @@ func newIAMListAttachedGroupPoliciesCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListAttachedGroupPolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListAttachedGroupPolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-attached-group-policies failed: %w", err)
 			}
@@ -2141,7 +2141,7 @@ func newIAMListAttachedRolePoliciesCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListAttachedRolePolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListAttachedRolePolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-attached-role-policies failed: %w", err)
 			}
@@ -2202,7 +2202,7 @@ func newIAMListAttachedUserPoliciesCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListAttachedUserPolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListAttachedUserPolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-attached-user-policies failed: %w", err)
 			}
@@ -2258,7 +2258,7 @@ func newIAMListGroupPoliciesCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListGroupPolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListGroupPolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-group-policies failed: %w", err)
 			}
@@ -2312,7 +2312,7 @@ func newIAMListGroupsCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListGroups(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListGroups, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-groups failed: %w", err)
 			}
@@ -2366,7 +2366,7 @@ func newIAMListGroupsForUserCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListGroupsForUser(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListGroupsForUser, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-groups-for-user failed: %w", err)
 			}
@@ -2420,7 +2420,7 @@ func newIAMListInstanceProfilesCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListInstanceProfiles(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListInstanceProfiles, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-instance-profiles failed: %w", err)
 			}
@@ -2474,7 +2474,7 @@ func newIAMListInstanceProfilesForRoleCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListInstanceProfilesForRole(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListInstanceProfilesForRole, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-instance-profiles-for-role failed: %w", err)
 			}
@@ -2581,7 +2581,7 @@ func newIAMListPoliciesCmd() *cobra.Command {
 				input.Scope = types.PolicyScopeType(scope)
 			}
 
-			out, err := client.ListPolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListPolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-policies failed: %w", err)
 			}
@@ -2643,7 +2643,7 @@ func newIAMListPolicyVersionsCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListPolicyVersions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListPolicyVersions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-policy-versions failed: %w", err)
 			}
@@ -2697,7 +2697,7 @@ func newIAMListRolePoliciesCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListRolePolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListRolePolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-role-policies failed: %w", err)
 			}
@@ -2751,7 +2751,7 @@ func newIAMListRoleTagsCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListRoleTags(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListRoleTags, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-role-tags failed: %w", err)
 			}
@@ -2805,7 +2805,7 @@ func newIAMListRolesCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListRoles(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListRoles, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-roles failed: %w", err)
 			}
@@ -2859,7 +2859,7 @@ func newIAMListUserPoliciesCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListUserPolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListUserPolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-user-policies failed: %w", err)
 			}
@@ -2913,7 +2913,7 @@ func newIAMListUserTagsCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListUserTags(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListUserTags, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-user-tags failed: %w", err)
 			}
@@ -2967,7 +2967,7 @@ func newIAMListUsersCmd() *cobra.Command {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			out, err := client.ListUsers(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListUsers, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-users failed: %w", err)
 			}

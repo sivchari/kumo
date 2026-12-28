@@ -562,7 +562,7 @@ func newSQSListDeadLetterSourceQueuesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListDeadLetterSourceQueues(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListDeadLetterSourceQueues, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-dead-letter-source-queues failed: %w", err)
 			}
@@ -703,7 +703,7 @@ func newSQSListQueuesCmd() *cobra.Command {
 				input.QueueNamePrefix = aws.String(queueNamePrefix)
 			}
 
-			out, err := client.ListQueues(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListQueues, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-queues failed: %w", err)
 			}

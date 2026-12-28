@@ -224,7 +224,7 @@ func newAthenaGetQueryResultsCmd() *cobra.Command {
 				input.QueryResultType = types.QueryResultType(queryResultType)
 			}
 
-			out, err := client.GetQueryResults(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.GetQueryResults, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-query-results failed: %w", err)
 			}
@@ -280,7 +280,7 @@ func newAthenaListQueryExecutionsCmd() *cobra.Command {
 				input.WorkGroup = aws.String(workGroup)
 			}
 
-			out, err := client.ListQueryExecutions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListQueryExecutions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-query-executions failed: %w", err)
 			}

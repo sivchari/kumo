@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/appsync"
 	appsyncTypes "github.com/aws/aws-sdk-go-v2/service/appsync/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newAppSyncCmd() *cobra.Command {
@@ -120,7 +122,7 @@ func newAppSyncListGraphqlAPIsCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.ListGraphqlApis(cmd.Context(), &appsync.ListGraphqlApisInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.ListGraphqlApis, &appsync.ListGraphqlApisInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-graphql-apis failed: %w", err)
 			}

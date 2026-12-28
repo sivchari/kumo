@@ -222,7 +222,7 @@ func newKinesisDescribeStreamCmd() *cobra.Command {
 				input.StreamName = aws.String(streamName)
 			}
 
-			out, err := client.DescribeStream(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeStream, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-stream failed: %w", err)
 			}
@@ -512,7 +512,7 @@ func newKinesisListShardsCmd() *cobra.Command {
 				input.StreamName = aws.String(streamName)
 			}
 
-			out, err := client.ListShards(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListShards, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-shards failed: %w", err)
 			}
@@ -576,7 +576,7 @@ func newKinesisListStreamsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListStreams(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListStreams, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-streams failed: %w", err)
 			}

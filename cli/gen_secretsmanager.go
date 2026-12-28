@@ -763,7 +763,7 @@ func newSecretsManagerListSecretsCmd() *cobra.Command {
 				input.SortOrder = types.SortOrderType(sortOrder)
 			}
 
-			out, err := client.ListSecrets(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListSecrets, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-secrets failed: %w", err)
 			}

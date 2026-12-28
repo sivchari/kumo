@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/amplify"
 	amplifyTypes "github.com/aws/aws-sdk-go-v2/service/amplify/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newAmplifyCmd() *cobra.Command {
@@ -135,7 +137,7 @@ func newAmplifyListAppsCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.ListApps(cmd.Context(), &amplify.ListAppsInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.ListApps, &amplify.ListAppsInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-apps failed: %w", err)
 			}
@@ -343,9 +345,9 @@ func newAmplifyListBranchesCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.ListBranches(cmd.Context(), &amplify.ListBranchesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.ListBranches, &amplify.ListBranchesInput{
 				AppId: aws.String(appID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-branches failed: %w", err)
 			}

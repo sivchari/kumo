@@ -61,7 +61,7 @@ func {{.FuncName}}() *cobra.Command {
 {{range .Flags}}
 			{{.Assign}}
 {{end}}
-			{{if .HasOutput}}out, err := client.{{.SDKMethod}}(cmd.Context(), input){{else}}_, err = client.{{.SDKMethod}}(cmd.Context(), input){{end}}
+			{{if .Paginated}}out, err := cligen.Paginate(cmd.Context(), client.{{.SDKMethod}}, input, noPaginate){{else if .HasOutput}}out, err := client.{{.SDKMethod}}(cmd.Context(), input){{else}}_, err = client.{{.SDKMethod}}(cmd.Context(), input){{end}}
 			if err != nil {
 				return fmt.Errorf("{{.Use}} failed: %w", err)
 			}
