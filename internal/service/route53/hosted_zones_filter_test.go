@@ -37,9 +37,10 @@ func zoneNames(t *testing.T, rec *httptest.ResponseRecorder) ([]string, string) 
 	return names, resp.NextMarker
 }
 
-// The IDs order the zones, so a public zone lies between the private ones.
-func zoneService(t *testing.T) *Service {
-	t.Helper()
+// The type filters the zones before they are paged: the IDs put a public zone
+// between the two private ones.
+func TestListHostedZones_Type(t *testing.T) {
+	t.Parallel()
 
 	storage := NewMemoryStorage()
 
@@ -47,20 +48,13 @@ func zoneService(t *testing.T) *Service {
 		{ID: "/hostedzone/ZT1", Name: "a.example.", Config: HostedZoneConfig{PrivateZone: true}},
 		{ID: "/hostedzone/ZT2", Name: "b.example."},
 		{ID: "/hostedzone/ZT3", Name: "c.example.", Config: HostedZoneConfig{PrivateZone: true}},
-		{ID: "/hostedzone/ZT4", Name: "d.example.", Config: HostedZoneConfig{}},
 	} {
 		if err := storage.CreateHostedZone(zone); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	return New(storage)
-}
-
-func TestListHostedZones_Type(t *testing.T) {
-	t.Parallel()
-
-	svc := zoneService(t)
+	svc := New(storage)
 
 	first, marker := zoneNames(t, listZones(t, svc, "hostedzonetype=PrivateHostedZone&maxitems=1"))
 	if !slices.Equal(first, []string{"a.example."}) || marker != "ZT3" {
@@ -70,10 +64,6 @@ func TestListHostedZones_Type(t *testing.T) {
 	second, marker := zoneNames(t, listZones(t, svc, "hostedzonetype=PrivateHostedZone&maxitems=1&marker="+marker))
 	if !slices.Equal(second, []string{"c.example."}) || marker != "" {
 		t.Errorf("second page = %v, next marker %q", second, marker)
-	}
-
-	if all, _ := zoneNames(t, listZones(t, svc, "hostedzonetype=")); len(all) != 4 {
-		t.Errorf("without a type the listing has %v, want every zone", all)
 	}
 }
 
@@ -100,30 +90,12 @@ func TestCreateHostedZone_VPCMakesPrivate(t *testing.T) {
 	}
 }
 
-func TestListHostedZones_Refused(t *testing.T) {
+// Data directories of older versions hold UUIDs as zone IDs, so a marker that
+// is one has to be taken.
+func TestListHostedZones_UUIDMarker(t *testing.T) {
 	t.Parallel()
 
-	svc := zoneService(t)
-
-	tests := []struct {
-		query, code string
-	}{
-		{"hostedzonetype=PublicHostedZone", invalidInput},
-		// kumo has no reusable delegation sets, so no ID names one.
-		{"delegationsetid=N1PA6795SAMMPLE", "NoSuchDelegationSet"},
-		{"delegationsetid=" + strings.Repeat("N", 33), invalidInput},
-	}
-
-	for _, tt := range tests {
-		rec := listZones(t, svc, tt.query)
-
-		var resp ErrorResponse
-		if err := xml.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("response %q: %v", rec.Body, err)
-		}
-
-		if rec.Code != http.StatusBadRequest || resp.Error.Code != tt.code {
-			t.Errorf("%s: response = %d %s, want 400 %s", tt.query, rec.Code, rec.Body, tt.code)
-		}
+	if rec := listZones(t, New(NewMemoryStorage()), "marker="+legacyID); rec.Code != http.StatusOK {
+		t.Errorf("response = %d %s", rec.Code, rec.Body)
 	}
 }

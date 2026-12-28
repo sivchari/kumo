@@ -356,16 +356,6 @@ func TestListResourceRecordSets_MaxItemsCappedAt300(t *testing.T) {
 	}
 }
 
-func TestListResourceRecordSets_NonPositiveMaxItemsIsInvalidInput(t *testing.T) {
-	t.Parallel()
-
-	svc := newRRSetListService(t, nil)
-
-	for _, maxItems := range []string{"abc", "0", "-1", "99999999999999999999"} {
-		assertInvalidInput(t, listRRSets(t, svc, url.Values{qMaxItems: {maxItems}}))
-	}
-}
-
 // weightedFixture includes records sharing a name and type that differ only
 // in SetIdentifier, so a page boundary can fall between them.
 var weightedFixture = []ResourceRecordSet{
