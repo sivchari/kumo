@@ -16,35 +16,47 @@
   "Description": null,
   "DurableConfig": null,
   "Environment": null,
-  "EphemeralStorage": null,
+  "EphemeralStorage": {
+    "Size": 512
+  },
   "FileSystemConfigs": null,
   "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-capacity-provider",
   "FunctionName": "test-capacity-provider",
   "Handler": "index.handler",
   "ImageConfigResponse": null,
   "KMSKeyArn": null,
-  "LastModified": "2026-12-28T12:06:54.500+0000",
+  "LastModified": "2026-12-28T21:16:56.820+0000",
   "LastUpdateStatus": "Successful",
   "LastUpdateStatusReason": null,
   "LastUpdateStatusReasonCode": "",
   "Layers": null,
-  "LoggingConfig": null,
+  "LoggingConfig": {
+    "ApplicationLogLevel": "INFO",
+    "LogFormat": "JSON",
+    "LogGroup": "/aws/lambda/test-capacity-provider",
+    "SystemLogLevel": "INFO"
+  },
   "MasterArn": null,
   "MemorySize": 32768,
   "PackageType": "Zip",
-  "RevisionId": "d660d9bf-b789-4e02-b24b-b4bd0f811165",
+  "RevisionId": "39de814f-e801-461c-ab60-cdce02244568",
   "Role": "arn:aws:iam::000000000000:role/test-role",
   "Runtime": "python3.12",
   "RuntimeVersionConfig": null,
   "SigningJobArn": null,
   "SigningProfileVersionArn": null,
-  "SnapStart": null,
+  "SnapStart": {
+    "ApplyOn": "None",
+    "OptimizationStatus": "Off"
+  },
   "State": "Active",
   "StateReason": null,
   "StateReasonCode": "",
   "TenancyConfig": null,
   "Timeout": 3,
-  "TracingConfig": null,
+  "TracingConfig": {
+    "Mode": "PassThrough"
+  },
   "Version": "$LATEST",
   "VpcConfig": null,
   "ResultMetadata": {}

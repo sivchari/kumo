@@ -2,7 +2,7 @@
   "Code": {
     "Error": null,
     "ImageUri": null,
-    "Location": "http://localhost:4566/lambda-code/test-cli-lambda-function",
+    "Location": "http://localhost:4862/lambda-code/test-cli-lambda-function",
     "RepositoryType": "S3",
     "ResolvedImageUri": null,
     "ResolvedS3Object": null,
@@ -21,35 +21,47 @@
     "Description": null,
     "DurableConfig": null,
     "Environment": null,
-    "EphemeralStorage": null,
+    "EphemeralStorage": {
+      "Size": 512
+    },
     "FileSystemConfigs": null,
     "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-cli-lambda-function",
     "FunctionName": "test-cli-lambda-function",
     "Handler": "index.handler",
     "ImageConfigResponse": null,
     "KMSKeyArn": null,
-    "LastModified": "2026-08-29T00:00:28.416+0000",
+    "LastModified": "2026-12-28T21:17:15.723+0000",
     "LastUpdateStatus": "Successful",
     "LastUpdateStatusReason": null,
     "LastUpdateStatusReasonCode": "",
     "Layers": null,
-    "LoggingConfig": null,
+    "LoggingConfig": {
+      "ApplicationLogLevel": "",
+      "LogFormat": "Text",
+      "LogGroup": "/aws/lambda/test-cli-lambda-function",
+      "SystemLogLevel": ""
+    },
     "MasterArn": null,
     "MemorySize": 128,
     "PackageType": "Zip",
-    "RevisionId": null,
+    "RevisionId": "8573bf22-9f47-418f-b5d8-0733ab339c28",
     "Role": "arn:aws:iam::000000000000:role/test-role",
     "Runtime": "python3.12",
     "RuntimeVersionConfig": null,
     "SigningJobArn": null,
     "SigningProfileVersionArn": null,
-    "SnapStart": null,
+    "SnapStart": {
+      "ApplyOn": "None",
+      "OptimizationStatus": "Off"
+    },
     "State": "Active",
     "StateReason": null,
     "StateReasonCode": "",
     "TenancyConfig": null,
     "Timeout": 3,
-    "TracingConfig": null,
+    "TracingConfig": {
+      "Mode": "PassThrough"
+    },
     "Version": "$LATEST",
     "VpcConfig": null
   },

@@ -1,9 +1,12 @@
 package lambda
 
 import (
+	"encoding/json"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -107,6 +110,57 @@ func TestMemoryStorage_SurvivesRestart(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("after the restart = %v, want %v", got, want)
+	}
+}
+
+// The settings a function was created with are returned after a restart.
+func TestHandlers_SettingsSurviveRestart(t *testing.T) {
+	t.Parallel()
+
+	const (
+		create = `{"FunctionName":"my-fn","Role":"arn:aws:iam::000000000000:role/r",` +
+			`"Layers":["arn:aws:lambda:us-east-1:000000000000:layer:l:1"],` +
+			`"VpcConfig":{"SubnetIds":["subnet-1"],"SecurityGroupIds":["sg-1"]},` +
+			`"TracingConfig":{"Mode":"Active"},"DeadLetterConfig":{"TargetArn":"arn:aws:sqs:::q"},` +
+			`"EphemeralStorage":{"Size":1024},"LoggingConfig":{"LogFormat":"JSON"},` +
+			`"ImageConfig":{"Command":["c"]},"KMSKeyArn":"arn:aws:kms:::key/k",` +
+			`"SnapStart":{"ApplyOn":"PublishedVersions"},` +
+			`"FileSystemConfigs":[{"Arn":"arn:fs","LocalMountPath":"/mnt/a"}]}`
+		returned = `{"Layers":[{"Arn":"arn:aws:lambda:us-east-1:000000000000:layer:l:1"}],` +
+			`"VpcConfig":{"SubnetIds":["subnet-1"],"SecurityGroupIds":["sg-1"],"Ipv6AllowedForDualStack":false},` +
+			`"TracingConfig":{"Mode":"Active"},"DeadLetterConfig":{"TargetArn":"arn:aws:sqs:::q"},` +
+			`"EphemeralStorage":{"Size":1024},"LoggingConfig":{"LogFormat":"JSON",` +
+			`"ApplicationLogLevel":"INFO","SystemLogLevel":"INFO","LogGroup":"/aws/lambda/my-fn"},` +
+			`"ImageConfigResponse":{"ImageConfig":{"Command":["c"]}},"KMSKeyArn":"arn:aws:kms:::key/k",` +
+			`"SnapStart":{"ApplyOn":"PublishedVersions","OptimizationStatus":"Off"},` +
+			`"FileSystemConfigs":[{"Arn":"arn:fs","LocalMountPath":"/mnt/a"}]}`
+	)
+
+	dir := t.TempDir()
+	svc := New(NewMemoryStorage(defaultBaseURL, WithDataDir(dir)), defaultBaseURL)
+
+	expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", create), http.StatusCreated)
+
+	if err := svc.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	restored := newVersionedService(t, NewMemoryStorage(defaultBaseURL, WithDataDir(dir)))
+	rec := serve(t, restored.GetFunctionConfiguration, http.MethodGet, testFunctionName+"/configuration", "")
+
+	var got, want map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("GetFunctionConfiguration: %d %s", rec.Code, rec.Body)
+	}
+
+	if err := json.Unmarshal([]byte(returned), &want); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, value := range want {
+		if !reflect.DeepEqual(got[name], value) {
+			t.Errorf("%s after the restart = %v, want %v", name, got[name], value)
+		}
 	}
 }
 

@@ -715,7 +715,8 @@ func functionToCreateResponse(fn *Function) *CreateFunctionResponse {
 		Environment:      fn.Environment,
 		RevisionID:       fn.RevisionID,
 
-		CapacityProviderConfig: fn.CapacityProviderConfig,
+		CapacityProviderConfig:   fn.CapacityProviderConfig,
+		FunctionSettingsResponse: settingsResponse(fn),
 	}
 }
 
@@ -743,7 +744,8 @@ func functionToConfiguration(fn *Function) *FunctionConfiguration {
 		Environment:      fn.Environment,
 		RevisionID:       fn.RevisionID,
 
-		CapacityProviderConfig: fn.CapacityProviderConfig,
+		CapacityProviderConfig:   fn.CapacityProviderConfig,
+		FunctionSettingsResponse: settingsResponse(fn),
 	}
 }
 
