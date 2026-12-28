@@ -445,31 +445,17 @@ func decodeSFNRequest(w http.ResponseWriter, r *http.Request, req any) bool {
 	return true
 }
 
-// handleError handles service errors.
+// handleError handles service errors. Step Functions answers every error of
+// the client's making with 400.
 func handleError(w http.ResponseWriter, err error) {
 	var svcErr *ServiceError
 	if errors.As(err, &svcErr) {
-		status := getErrorStatus(svcErr.Code)
-		writeError(w, svcErr.Code, svcErr.Message, status)
+		writeError(w, svcErr.Code, svcErr.Message, http.StatusBadRequest)
 
 		return
 	}
 
 	writeError(w, "InternalServiceError", err.Error(), http.StatusInternalServerError)
-}
-
-// getErrorStatus returns the HTTP status code for a given error code.
-func getErrorStatus(code string) int {
-	switch code {
-	case errStateMachineDoesNotExist, errExecutionDoesNotExist:
-		return http.StatusNotFound
-	case errStateMachineAlreadyExists, errExecutionAlreadyExists:
-		return http.StatusConflict
-	case errInvalidArn, errInvalidDefinition, errResourceNotFound:
-		return http.StatusBadRequest
-	default:
-		return http.StatusBadRequest
-	}
 }
 
 // SendTaskSuccess handles the SendTaskSuccess API.

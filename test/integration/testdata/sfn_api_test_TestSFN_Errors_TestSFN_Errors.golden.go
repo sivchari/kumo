@@ -8,10 +8,14 @@
   "GetActivityTask of a missing activity": "ActivityDoesNotExist",
   "GetExecutionHistory over the page limit": "ValidationException",
   "ListActivities over the page limit": "ValidationException",
+  "ListExecutions of a missing machine": "StateMachineDoesNotExist",
   "ListExecutions over the page limit": "ValidationException",
   "ListMapRuns of a missing execution": "ExecutionDoesNotExist",
   "ListMapRuns over the page limit": "ValidationException",
   "ListStateMachines over the page limit": "ValidationException",
+  "ListTagsForResource of a missing resource": "ResourceNotFound",
   "StartExecution of a missing machine": "StateMachineDoesNotExist",
-  "StartExecution with a taken name": "ExecutionAlreadyExists"
+  "StartExecution with a taken name": "ExecutionAlreadyExists",
+  "TagResource of a missing resource": "ResourceNotFound",
+  "UntagResource of a missing resource": "ResourceNotFound"
 }
