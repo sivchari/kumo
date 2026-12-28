@@ -205,6 +205,18 @@ func TestS3_UploadPartCopy_SourceConditions(t *testing.T) {
 	}
 }
 
+// A presigned URL cannot be valid for a negative time.
+func TestS3_PresignedURL_NegativeExpiry(t *testing.T) {
+	bucket := "test-negative-expiry"
+	client := newRequestBucket(t, bucket)
+	putRequestObject(t, client, bucket, "key", "body")
+
+	status, code := sendS3(t, http.MethodGet, "/"+bucket+"/key?X-Amz-Date=20300101T000000Z&X-Amz-Expires=-5&X-Amz-Signature=sig", "")
+	if status != http.StatusBadRequest || code != "AuthorizationQueryParametersError" {
+		t.Errorf("GET = %d %q, want 400 AuthorizationQueryParametersError", status, code)
+	}
+}
+
 // HeadObject answers its conditions and a range as GetObject does.
 func TestS3_HeadObject_ConditionsAndRange(t *testing.T) {
 	bucket := "test-head-conditions"
