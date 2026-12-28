@@ -10,14 +10,27 @@
     "DeleteTime": null,
     "FailureCode": null,
     "FailureMessage": null,
-    "NatGatewayAddresses": null,
-    "NatGatewayId": "nat-32c0512d-b030-453",
+    "NatGatewayAddresses": [
+      {
+        "AllocationId": null,
+        "AssociationId": null,
+        "AvailabilityZone": null,
+        "AvailabilityZoneId": null,
+        "FailureMessage": null,
+        "IsPrimary": true,
+        "NetworkInterfaceId": "eni-a0571e10e12c61adf",
+        "PrivateIp": "10.0.1.4",
+        "PublicIp": null,
+        "Status": "succeeded"
+      }
+    ],
+    "NatGatewayId": "nat-e352ea38-fdfb-4bb",
     "ProvisionedBandwidth": null,
     "RouteTableId": null,
     "State": "available",
-    "SubnetId": "subnet-633ea8de-9049-481",
+    "SubnetId": "subnet-460edf9c-5585-4bd",
     "Tags": [],
-    "VpcId": "vpc-d4ffa270-5cb6-49d"
+    "VpcId": "vpc-0bd5ff73-df4d-4a3"
   },
   "ResultMetadata": {}
 }

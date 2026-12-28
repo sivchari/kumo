@@ -4,18 +4,93 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // NAT gateway constants.
 const (
-	natGatewayStateDeleted = "deleted"
+	natGatewayStateDeleted           = "deleted"
+	natGatewayAddressStatusSucceeded = "succeeded"
+	interfaceTypeNatGateway          = "nat_gateway"
+	connectivityTypePrivate          = "private"
 
 	errCodeInvalidNatGatewayIDNotFound = "InvalidNatGatewayID.NotFound"
 )
+
+// addNatInterfaceLocked gives the gateway a network interface that holds the
+// address in the subnet, and puts its Elastic IP address on that interface.
+// The caller must hold the lock.
+func (m *MemoryStorage) addNatInterfaceLocked(natgw *NatGateway, subnet *Subnet, interfaceID, address string) {
+	eni := &NetworkInterface{
+		NetworkInterfaceID: interfaceID,
+		SubnetID:           subnet.SubnetID,
+		VpcID:              subnet.VpcID,
+		AvailabilityZone:   subnet.AvailabilityZone,
+		Description:        "Interface for NAT Gateway " + natgw.NatGatewayID,
+		OwnerID:            service.AccountID(),
+		Status:             networkInterfaceStatusInUse,
+		MacAddress:         newMacAddress(),
+		PrivateIPAddress:   address,
+		InterfaceType:      interfaceTypeNatGateway,
+		NatGatewayID:       natgw.NatGatewayID,
+	}
+
+	m.NetworkInterfaces[interfaceID] = eni
+	subnet.AvailableIPAddressCount--
+	natgw.NetworkInterfaceID, natgw.PrivateIPAddress = interfaceID, address
+
+	// An address that something else took over since stays where it is.
+	addr, ok := m.Addresses[natgw.AllocationID]
+	if ok && addr.InstanceID == "" && addr.NetworkInterfaceID == "" {
+		addr.NetworkInterfaceID, addr.NetworkInterfaceOwnerID = interfaceID, eni.OwnerID
+		addr.PrivateIPAddress = address
+	}
+}
+
+// ensureNatInterfacesLocked gives each NAT gateway from a snapshot of an
+// earlier version its network interface, if its subnet has a free address. The
+// caller must hold the lock.
+func (m *MemoryStorage) ensureNatInterfacesLocked() {
+	for _, id := range slices.Sorted(maps.Keys(m.NatGateways)) {
+		natgw := m.NatGateways[id]
+
+		subnet, ok := m.Subnets[natgw.SubnetID]
+		if !ok || natgw.State == natGatewayStateDeleted || natgw.NetworkInterfaceID != "" {
+			continue
+		}
+
+		address, err := m.subnetIPLocked(subnet, "")
+		if err != nil {
+			continue
+		}
+
+		// Derived, so that loading the same snapshot names the same interface.
+		m.addNatInterfaceLocked(natgw, subnet, derivedID(networkInterfaceIDPrefix, id), address)
+	}
+}
+
+// natGatewayViewLocked returns a copy of the gateway with what its Elastic IP
+// address says of it. The caller must hold the lock.
+func (m *MemoryStorage) natGatewayViewLocked(natgw *NatGateway) *NatGateway {
+	out := natgw.clone()
+
+	if addr, ok := m.Addresses[out.AllocationID]; ok {
+		out.PublicIP = addr.PublicIP
+
+		if out.NetworkInterfaceID != "" && addr.NetworkInterfaceID == out.NetworkInterfaceID {
+			out.AssociationID = addr.AssociationID
+		}
+	}
+
+	return out
+}
 
 // claimNatAddressLocked binds the Elastic IP address a public NAT gateway is
 // created with, so that it cannot be released or reused while the gateway
@@ -39,10 +114,10 @@ func (m *MemoryStorage) claimNatAddressLocked(allocationID string) error {
 	return nil
 }
 
-// DeleteNatGateway deletes a NAT gateway. The gateway stays visible in the
-// deleted state, as AWS keeps it for about an hour, and the Elastic IP address
-// it held is disassociated but not released. Deleting a gateway that is
-// already deleted succeeds and changes nothing.
+// DeleteNatGateway deletes a NAT gateway and its network interface. The gateway
+// stays visible in the deleted state, as AWS keeps it for about an hour, and the
+// Elastic IP address it held is disassociated but not released. Deleting a
+// gateway that is already deleted succeeds and changes nothing.
 func (m *MemoryStorage) DeleteNatGateway(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -61,6 +136,10 @@ func (m *MemoryStorage) DeleteNatGateway(_ context.Context, id string) error {
 
 	natgw.State = natGatewayStateDeleted
 	natgw.DeleteTime = time.Now()
+
+	if eni, ok := m.NetworkInterfaces[natgw.NetworkInterfaceID]; ok {
+		m.removeNetworkInterfaceLocked(eni)
+	}
 
 	// The address is the gateway's own only while nothing else holds it.
 	if addr, ok := m.Addresses[natgw.AllocationID]; ok && addr.InstanceID == "" && addr.NetworkInterfaceID == "" {

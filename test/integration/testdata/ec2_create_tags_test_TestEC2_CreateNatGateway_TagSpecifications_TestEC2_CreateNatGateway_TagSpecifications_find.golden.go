@@ -10,12 +10,25 @@
       "DeleteTime": null,
       "FailureCode": null,
       "FailureMessage": null,
-      "NatGatewayAddresses": null,
-      "NatGatewayId": "nat-a2c31aed-b3f2-4dc",
+      "NatGatewayAddresses": [
+        {
+          "AllocationId": null,
+          "AssociationId": null,
+          "AvailabilityZone": null,
+          "AvailabilityZoneId": null,
+          "FailureMessage": null,
+          "IsPrimary": true,
+          "NetworkInterfaceId": "eni-eea1b566525b77609",
+          "PrivateIp": "10.102.1.4",
+          "PublicIp": null,
+          "Status": "succeeded"
+        }
+      ],
+      "NatGatewayId": "nat-c59d776f-0020-464",
       "ProvisionedBandwidth": null,
       "RouteTableId": null,
       "State": "available",
-      "SubnetId": "subnet-d02e83ae-7f2a-46d",
+      "SubnetId": "subnet-11e8c2de-b205-450",
       "Tags": [
         {
           "Key": "Name",
@@ -26,7 +39,7 @@
           "Value": "dev"
         }
       ],
-      "VpcId": "vpc-08348e5a-463a-45c"
+      "VpcId": "vpc-8da4c798-0997-46f"
     }
   ],
   "NextToken": null,

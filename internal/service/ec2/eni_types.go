@@ -20,6 +20,9 @@ type NetworkInterface struct {
 	// VpcEndpointID names the VPC endpoint that owns the interface, and only
 	// that endpoint deletes it.
 	VpcEndpointID string
+	// NatGatewayID names the NAT gateway that owns the interface, and only
+	// deleting that gateway deletes it.
+	NatGatewayID string
 
 	// Association is the Elastic IP address bound to the interface. It is
 	// derived from the stored addresses when the interface is read and is not

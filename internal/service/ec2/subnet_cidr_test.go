@@ -129,6 +129,42 @@ func TestSubnet_AvailableIPAddressCount(t *testing.T) {
 	}
 }
 
+// A terminated instance gave its address back, and a running one holds one.
+func TestSubnet_AvailableIPAddressCountWithInstances(t *testing.T) {
+	t.Parallel()
+
+	store, vpcID := newSubnetTestVpc(t, "10.125.0.0/16")
+	subnet := createTestSubnet(t, store, vpcID, "10.125.1.0/24")
+
+	instances, _, err := store.RunInstances(t.Context(), &RunInstancesRequest{
+		ImageID: testImageID, MinCount: 2, MaxCount: 2, SubnetID: subnet.SubnetID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.TerminateInstances(t.Context(), []string{instances[0].InstanceID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A count that only recounting can put right.
+	store.Subnets[subnet.SubnetID].AvailableIPAddressCount = 100
+
+	data, err := store.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	loaded := NewMemoryStorage()
+	if err := loaded.UnmarshalJSON(data); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := loaded.Subnets[subnet.SubnetID].AvailableIPAddressCount; got != 250 {
+		t.Errorf("AvailableIPAddressCount = %d, want 250", got)
+	}
+}
+
 // Earlier versions saved 251, less the addresses in use, for every subnet.
 func TestSubnet_AvailableIPAddressCountFromOldSnapshot(t *testing.T) {
 	t.Parallel()

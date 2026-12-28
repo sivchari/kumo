@@ -355,6 +355,8 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.migrateAssociationsLocked()
 	m.ensureMainRouteTablesLocked()
 	m.ensureDefaultNetworkACLsLocked()
+	// Before the addresses of the subnets are counted.
+	m.ensureNatInterfacesLocked()
 	m.countSubnetAddressesLocked()
 
 	return nil
@@ -1552,8 +1554,14 @@ func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewa
 		Tags:         []Tag{},
 	}
 
-	if req.ConnectivityType == "private" {
-		natgw.ConnectivityType = "private"
+	// Before the Elastic IP address is claimed, which a refusal must not leave.
+	address, err := m.subnetIPLocked(subnet, req.PrivateIPAddress)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.ConnectivityType == connectivityTypePrivate {
+		natgw.ConnectivityType = connectivityTypePrivate
 	} else {
 		natgw.ConnectivityType = "public"
 		natgw.AllocationID = req.AllocationID
@@ -1564,10 +1572,11 @@ func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewa
 	}
 
 	m.NatGateways[natgw.NatGatewayID] = natgw
+	m.addNatInterfaceLocked(natgw, subnet, newResourceID(networkInterfaceIDPrefix), address)
 
 	m.saveLocked()
 
-	return natgw.clone(), nil
+	return m.natGatewayViewLocked(natgw), nil
 }
 
 // DescribeNatGateways describes NAT gateways.
@@ -1578,7 +1587,7 @@ func (m *MemoryStorage) DescribeNatGateways(_ context.Context, natgwIDs []string
 	if len(natgwIDs) == 0 {
 		natgws := make([]*NatGateway, 0, len(m.NatGateways))
 		for _, natgw := range m.NatGateways {
-			natgws = append(natgws, natgw.clone())
+			natgws = append(natgws, m.natGatewayViewLocked(natgw))
 		}
 
 		return natgws, nil
@@ -1595,7 +1604,7 @@ func (m *MemoryStorage) DescribeNatGateways(_ context.Context, natgwIDs []string
 			}
 		}
 
-		natgws = append(natgws, natgw.clone())
+		natgws = append(natgws, m.natGatewayViewLocked(natgw))
 	}
 
 	return natgws, nil

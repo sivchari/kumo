@@ -40,7 +40,7 @@ func TestEC2_CreateNatGateway_TagSpecifications(t *testing.T) {
 		_, _ = client.DeleteNatGateway(context.Background(), &ec2.DeleteNatGatewayInput{NatGatewayId: id})
 	})
 
-	ignore := golden.WithIgnoreFields("NatGatewayId", "SubnetId", "VpcId", "NextToken", "ResultMetadata")
+	ignore := golden.WithIgnoreFields("NatGatewayId", "NetworkInterfaceId", "SubnetId", "VpcId", "NextToken", "ResultMetadata")
 	golden.New(t, ignore).Assert(t.Name()+"_create", created)
 
 	// The subnet keeps out gateways of the same name left by other runs.
