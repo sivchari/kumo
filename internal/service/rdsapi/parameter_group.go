@@ -18,8 +18,9 @@ const defaultGroupPrefix = "default."
 // groups, one for each family of an engine that has instances of its own
 // settings. DocumentDB has none.
 var defaultParameterGroupPattern = regexp.MustCompile(
-	`^default\.((mysql|mariadb|aurora-mysql)\d+\.\d+|(postgres|aurora-postgresql)\d+|` +
-		`oracle-(ee|se2)(-cdb)?-\d+|sqlserver-(ee|se|ex|web)-\d+\.\d+|neptune\d+(\.\d+)?)$`)
+	`^default\.((mysql|mariadb|aurora-mysql)\d+\.\d+|(postgres|aurora-postgresql)(9\.\d+|[1-9]\d+)|` +
+		`oracle-(ee|se2)(-cdb)?-(1[12]\.\d+|1[3-9]|[2-9]\d)|db2-(se|ae|ce)-\d+\.\d+|` +
+		`sqlserver-(ee|se|ex|web)-\d+\.\d+|neptune\d+(\.\d+)?)$`)
 
 // parameterGroupFamily returns the parameter group family of engine at version,
 // or "" when version does not tell it.
@@ -36,12 +37,15 @@ func parameterGroupFamily(engine, version string) string {
 	hasMinor := err == nil
 
 	switch {
-	case engine == "aurora-postgresql" || engine == "postgres":
+	// PostgreSQL since 10 and Oracle since 13 have one family for a major version.
+	case (engine == "aurora-postgresql" || engine == "postgres") && majorNumber >= 10:
 		return engine + major
-	case strings.HasPrefix(engine, "oracle-"):
+	case strings.HasPrefix(engine, "oracle-") && majorNumber > 12:
 		return engine + "-" + major
 	case !hasMinor:
 		return ""
+	case strings.HasPrefix(engine, "oracle-") || strings.HasPrefix(engine, "db2-"):
+		return engine + "-" + major + "." + minor
 	// SQL Server writes its minor version with two digits, and its family with one.
 	case strings.HasPrefix(engine, "sqlserver-"):
 		return fmt.Sprintf("%s-%d.%d", engine, majorNumber, minorNumber)
@@ -92,6 +96,15 @@ func (s *XMLInstanceSettings) DefaultParameterGroup(engine, version string) {
 		s.DBParameterGroups = &XMLDBParameterGroups{Items: []XMLDBParameterGroup{
 			{Name: name, ParameterApplyStatus: StatusInSync},
 		}}
+	}
+}
+
+// ForgetDefaultParameterGroup drops a default DB parameter group, which belongs
+// to the family of one engine version, so that the group of a new version is
+// reported.
+func (s *InstanceSettings) ForgetDefaultParameterGroup() {
+	if s.DBParameterGroupName != nil && strings.HasPrefix(*s.DBParameterGroupName, defaultGroupPrefix) {
+		s.DBParameterGroupName = nil
 	}
 }
 
