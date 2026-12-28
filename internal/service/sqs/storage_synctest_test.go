@@ -33,6 +33,42 @@ func mustReceive(t *testing.T, s *MemoryStorage, queueURL string, waitTimeSecond
 	return msgs
 }
 
+func TestMemoryStorage_MessageRetention(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		queueURL := mustCreateQueue(t, s, "retention", map[string]string{"MessageRetentionPeriod": "60"})
+
+		for _, body := range []string{"in flight", "waiting"} {
+			if _, err := s.SendMessage(ctx, queueURL, body, 0, nil, "", ""); err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+		}
+
+		mustReceiveWithVisibility(t, s, queueURL, 3600)
+		time.Sleep(time.Minute)
+
+		counts := []string{"ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible"}
+
+		attrs, err := s.GetQueueAttributes(ctx, queueURL, counts)
+		if err != nil {
+			t.Fatalf("GetQueueAttributes: %v", err)
+		}
+
+		for _, name := range counts {
+			if attrs[name] != "0" {
+				t.Errorf("%s = %s after the retention period, want 0", name, attrs[name])
+			}
+		}
+
+		if got := mustReceive(t, s, queueURL, 0); len(got) != 0 {
+			t.Errorf("received %q after the retention period, want nothing", got[0].Body)
+		}
+	})
+}
+
 func TestMemoryStorage_FIFODeduplicationWindow(t *testing.T) {
 	t.Parallel()
 
