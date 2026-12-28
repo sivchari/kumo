@@ -64,6 +64,13 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"DescribeDBClusterSnapshots":   s.DescribeDBClusterSnapshots,
 		"DescribeDBSnapshotAttributes": s.DescribeDBSnapshotAttributes,
 		"ModifyDBSnapshotAttribute":    s.ModifyDBSnapshotAttribute,
+
+		"CreateDBClusterParameterGroup":    s.CreateDBClusterParameterGroup,
+		"DescribeDBClusterParameterGroups": s.DescribeDBClusterParameterGroups,
+		"ModifyDBClusterParameterGroup":    s.ModifyDBClusterParameterGroup,
+		"ResetDBClusterParameterGroup":     s.ResetDBClusterParameterGroup,
+		"DeleteDBClusterParameterGroup":    s.DeleteDBClusterParameterGroup,
+		"DescribeDBClusterParameters":      s.DescribeDBClusterParameters,
 	}
 }
 
@@ -603,7 +610,8 @@ func handleError(w http.ResponseWriter, err error) {
 func statusForCode(code string) int {
 	switch code {
 	case errDBInstanceNotFound, errDBClusterNotFound, errDBSnapshotNotFound, rdsapi.CodeClusterSnapshotNotFound,
-		errDBSubnetGroupNotFound, errDBParameterGroupNotFound, rdsapi.CodeGlobalClusterNotFound:
+		errDBSubnetGroupNotFound, errDBParameterGroupNotFound, rdsapi.CodeGlobalClusterNotFound,
+		rdsapi.CodeClusterParameterGroupNotFound:
 		return http.StatusNotFound
 	default:
 		return http.StatusBadRequest
@@ -715,6 +723,9 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		TagList:             convertToXMLTagList(cluster.Tags),
 		EngineMode:          cluster.EngineMode,
 		CopyTagsToSnapshot:  cluster.CopyTagsToSnapshot,
+
+		DBClusterParameterGroup: cmp.Or(cluster.DBClusterParameterGroupName,
+			rdsapi.DefaultClusterParameterGroup(cluster.Engine, cluster.EngineVersion)),
 	}
 }
 
@@ -917,6 +928,8 @@ type XMLDBCluster struct {
 	TagList             XMLTagList           `xml:"TagList"`
 	EngineMode          string               `xml:"EngineMode"`
 	CopyTagsToSnapshot  bool                 `xml:"CopyTagsToSnapshot"`
+
+	DBClusterParameterGroup string `xml:"DBClusterParameterGroup,omitempty"`
 }
 
 // XMLDBClusters is a list of XML DB clusters.

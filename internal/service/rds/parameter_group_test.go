@@ -37,7 +37,7 @@ func TestValidateParameterGroupName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := validateParameterGroupName(tt.input)
+			err := validateParameterGroupName("DBParameterGroupName", tt.input)
 			if !tt.wantErr {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)

@@ -201,6 +201,8 @@ func (m *MemoryStorage) resourceTagsLocked(arn string) (*[]Tag, error) {
 		return m.subnetGroupTagsLocked(arn, id)
 	case arnTypeParamGroup:
 		return m.parameterGroupTagsLocked(arn, id)
+	case arnTypeClusterParamGroup:
+		return m.clusterParameterGroupTagsLocked(arn, id)
 	default:
 		return nil, &Error{
 			Code:    errInvalidParameterValue,
@@ -255,6 +257,15 @@ func (m *MemoryStorage) parameterGroupTagsLocked(arn, id string) (*[]Tag, error)
 	}
 
 	return nil, parameterGroupNotFoundError(id)
+}
+
+func (m *MemoryStorage) clusterParameterGroupTagsLocked(arn, id string) (*[]Tag, error) {
+	group, ok := m.ClusterParameterGroups[rdsapi.StoredIdentifier(m.ClusterParameterGroups, id)]
+	if ok && strings.EqualFold(group.DBClusterParameterGroupArn, arn) {
+		return &group.Tags, nil
+	}
+
+	return nil, clusterParameterGroupNotFoundError(id)
 }
 
 // XMLListTagsForResourceResponse is the XML response for ListTagsForResource.

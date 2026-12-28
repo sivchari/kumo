@@ -52,6 +52,12 @@ type Storage interface {
 	ResetDBParameterGroup(ctx context.Context, name string, names []string, resetAll bool) error
 	DeleteDBParameterGroup(ctx context.Context, name string) error
 	DescribeDBParameters(ctx context.Context, name string) ([]Parameter, error)
+	CreateDBClusterParameterGroup(ctx context.Context, group *DBClusterParameterGroup) (*DBClusterParameterGroup, error)
+	DescribeDBClusterParameterGroups(ctx context.Context, name string) ([]DBClusterParameterGroup, error)
+	ModifyDBClusterParameterGroup(ctx context.Context, name string, params []Parameter) error
+	ResetDBClusterParameterGroup(ctx context.Context, name string, names []string, resetAll bool) error
+	DeleteDBClusterParameterGroup(ctx context.Context, name string) error
+	DescribeDBClusterParameters(ctx context.Context, name string) ([]Parameter, error)
 	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
 	AddTagsToResource(ctx context.Context, arn string, tags []Tag) error
 	RemoveTagsFromResource(ctx context.Context, arn string, keys []string) error
@@ -82,8 +88,11 @@ type MemoryStorage struct {
 	ClusterSnapshots rdsapi.ClusterSnapshots      `json:"clusterSnapshots"`
 	SubnetGroups     map[string]*DBSubnetGroup    `json:"subnetGroups"`
 	ParameterGroups  map[string]*DBParameterGroup `json:"parameterGroups"`
-	namespace        *rdsapi.Namespace
-	dataDir          string
+
+	ClusterParameterGroups map[string]*DBClusterParameterGroup `json:"clusterParameterGroups"`
+
+	namespace *rdsapi.Namespace
+	dataDir   string
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
@@ -95,6 +104,8 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		ClusterSnapshots: make(rdsapi.ClusterSnapshots),
 		SubnetGroups:     make(map[string]*DBSubnetGroup),
 		ParameterGroups:  make(map[string]*DBParameterGroup),
+
+		ClusterParameterGroups: make(map[string]*DBClusterParameterGroup),
 	}
 	for _, o := range opts {
 		o(s)
@@ -157,6 +168,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.ParameterGroups == nil {
 		m.ParameterGroups = make(map[string]*DBParameterGroup)
+	}
+
+	if m.ClusterParameterGroups == nil {
+		m.ClusterParameterGroups = make(map[string]*DBClusterParameterGroup)
 	}
 
 	m.upgradeSavedLocked()
@@ -582,10 +597,9 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		}
 	}
 
-	if input.DBSubnetGroupName != "" {
-		if _, exists := m.SubnetGroups[input.DBSubnetGroupName]; !exists {
-			return nil, subnetGroupNotFoundError(input.DBSubnetGroupName)
-		}
+	parameterGroup, err := m.clusterGroupsLocked(input)
+	if err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
@@ -615,6 +629,8 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		Tags:                input.Tags,
 		EngineMode:          cmp.Or(input.EngineMode, engineModeProvisioned),
 		CopyTagsToSnapshot:  input.CopyTagsToSnapshot,
+
+		DBClusterParameterGroupName: parameterGroup,
 	}
 
 	if len(input.AvailabilityZones) == 0 {
@@ -704,6 +720,13 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 			Message: fmt.Sprintf("DB cluster already exists: %s%s", id, rdsapi.HeldBy(holder, taken)),
 		}
 	}
+
+	parameterGroup, err := m.clusterParameterGroupLocked(input.DBClusterParameterGroupName)
+	if err != nil {
+		return nil, err
+	}
+
+	cluster.DBClusterParameterGroupName = cmp.Or(parameterGroup, cluster.DBClusterParameterGroupName)
 
 	if input.EngineVersion != "" {
 		cluster.EngineVersion = input.EngineVersion

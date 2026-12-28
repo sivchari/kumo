@@ -37,11 +37,14 @@ type NamespaceMember interface {
 // Namespace keeps a member from giving a DB instance or DB cluster an
 // identifier that another member uses for the same kind.
 //
-// Its lock is taken before the lock of any member, so a member must not hold its
-// own while it reserves an identifier.
+// Its locks are taken before the lock of any member, so a member must not hold
+// its own while it reserves an identifier or takes a group into use.
 type Namespace struct {
 	mu      sync.Mutex
 	members []NameHolder
+	// groups is read-locked while a member takes a group into use and locked
+	// while the holder deletes one. It is taken before mu.
+	groups sync.RWMutex
 }
 
 // Registered is the Namespace of the services that kumo registers. They join it
