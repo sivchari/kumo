@@ -307,11 +307,12 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 		}
 	}
 
-	if dist.ETag != etag {
-		return nil, &Error{
-			Code:    errInvalidIfMatchVersion,
-			Message: "The If-Match version is missing or not valid for the resource",
-		}
+	if err := requireIfMatch(etag); err != nil {
+		return nil, err
+	}
+
+	if err := checkIfMatch(dist.ETag, etag); err != nil {
+		return nil, err
 	}
 
 	distConfig := newDistributionConfig(config)
@@ -441,10 +442,18 @@ func (s *MemoryStorage) DeleteDistribution(_ context.Context, id, etag string) e
 		}
 	}
 
-	if dist.ETag != etag {
+	if err := requireIfMatch(etag); err != nil {
+		return err
+	}
+
+	if err := checkIfMatch(dist.ETag, etag); err != nil {
+		return err
+	}
+
+	if dist.DistributionConfig != nil && dist.DistributionConfig.Enabled {
 		return &Error{
-			Code:    errInvalidIfMatchVersion,
-			Message: "The If-Match version is missing or not valid for the resource",
+			Code:    errDistributionNotDisabled,
+			Message: "The distribution you are trying to delete has not been disabled.",
 		}
 	}
 

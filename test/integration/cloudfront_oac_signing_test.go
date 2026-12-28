@@ -76,7 +76,7 @@ func createSignedOriginDistribution(t *testing.T, client *cloudfront.Client, dom
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	return aws.ToString(created.Distribution.Id)

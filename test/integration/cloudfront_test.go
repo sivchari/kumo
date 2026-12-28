@@ -415,7 +415,7 @@ func TestCloudFront_SigningResources(t *testing.T) {
 	_, err = client.DeleteKeyGroup(ctx, &cloudfront.DeleteKeyGroupInput{Id: groupID, IfMatch: group.ETag})
 	assertCloudFrontAPIError(t, err, "ResourceInUse", http.StatusConflict)
 
-	if _, err := client.DeleteDistribution(ctx, &cloudfront.DeleteDistributionInput{Id: dist.Distribution.Id, IfMatch: dist.ETag}); err != nil {
+	if err := deleteDistribution(ctx, client, dist.Distribution.Id); err != nil {
 		t.Fatalf("DeleteDistribution: %v", err)
 	}
 

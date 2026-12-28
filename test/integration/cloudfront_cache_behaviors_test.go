@@ -121,7 +121,7 @@ func TestCloudFront_OrderedCacheBehaviorsRoundTrip(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	golden.New(t, cacheBehaviorGoldenIgnores).Assert(t.Name()+"_create", created)
@@ -234,7 +234,7 @@ func TestCloudFront_EdgeRoutesOrderedCacheBehaviors(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	distID := aws.ToString(created.Distribution.Id)
@@ -284,7 +284,7 @@ func TestCloudFront_EdgeMatchesTrailingSlashPathPattern(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	distID := aws.ToString(created.Distribution.Id)

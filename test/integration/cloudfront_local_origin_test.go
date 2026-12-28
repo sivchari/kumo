@@ -63,10 +63,7 @@ func createCustomOriginDistribution(t *testing.T, name, domain, originPath strin
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{
-			Id:      out.Distribution.Id,
-			IfMatch: out.ETag,
-		})
+		_ = deleteDistribution(context.Background(), client, out.Distribution.Id)
 	})
 
 	return aws.ToString(out.Distribution.Id)

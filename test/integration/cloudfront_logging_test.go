@@ -70,7 +70,7 @@ func TestCloudFront_DistributionLoggingRoundTrip(t *testing.T) {
 	etag := created.ETag
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: id, IfMatch: etag})
+		_ = deleteDistribution(context.Background(), client, id)
 	})
 
 	golden.New(t, cacheBehaviorGoldenIgnores).Assert(t.Name()+"_create", created)

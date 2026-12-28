@@ -112,14 +112,7 @@ func cachePolicyDistribution(t *testing.T, client *cloudfront.Client, enabled bo
 	}
 
 	t.Cleanup(func() {
-		ctx := context.Background()
-
-		current, err := client.GetDistribution(ctx, &cloudfront.GetDistributionInput{Id: dist.Distribution.Id})
-		if err != nil {
-			return
-		}
-
-		_, _ = client.DeleteDistribution(ctx, &cloudfront.DeleteDistributionInput{Id: dist.Distribution.Id, IfMatch: current.ETag})
+		_ = deleteDistribution(context.Background(), client, dist.Distribution.Id)
 	})
 
 	return dist
@@ -324,7 +317,7 @@ func TestCloudFront_CachePolicyInUse(t *testing.T) {
 		_, err := client.DeleteCachePolicy(ctx, &cloudfront.DeleteCachePolicyInput{Id: policy.CachePolicy.Id, IfMatch: policy.ETag})
 		assertCloudFrontAPIError(t, err, "CachePolicyInUse", http.StatusConflict)
 
-		if _, err := client.DeleteDistribution(ctx, &cloudfront.DeleteDistributionInput{Id: dist.Distribution.Id, IfMatch: dist.ETag}); err != nil {
+		if err := deleteDistribution(ctx, client, dist.Distribution.Id); err != nil {
 			t.Fatalf("DeleteDistribution: %v", err)
 		}
 

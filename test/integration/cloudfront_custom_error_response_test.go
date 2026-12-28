@@ -101,7 +101,7 @@ func createCustomErrorDistribution(t *testing.T, domain string, defaultBehavior 
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	return client, aws.ToString(created.Distribution.Id)
@@ -277,7 +277,7 @@ func createLocalCustomErrorDistribution(t *testing.T, contentURL, pagesURL strin
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	return aws.ToString(created.Distribution.Id)
