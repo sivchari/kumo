@@ -28,6 +28,7 @@ func TestParseSchedule_Valid(t *testing.T) {
 		"cron(0 17 L * ? *)",
 		"cron(0 0 ? 1/11 2#1 *)",
 		"cron(0 18 ? * SATL *)",
+		"cron(0 0 ? * L *)",
 	} {
 		if _, err := parseSchedule(expr); err != nil {
 			t.Errorf("parseSchedule(%q) = %v, want ok", expr, err)
@@ -105,6 +106,7 @@ func nextRotationCases() []nextRotationCase {
 			rules: &RotationRules{ScheduleExpression: "cron(0 18 ? * SAT *)"},
 			want:  time.Date(2026, time.January, 17, 18, 0, 0, 0, time.UTC),
 		},
+		{"a lone L is Saturday", &RotationRules{ScheduleExpression: "cron(0 0 ? * L *)"}, time.Date(2026, time.January, 17, 0, 0, 0, 0, time.UTC)},
 		{
 			name:  "first and fifteenth of the month",
 			rules: &RotationRules{ScheduleExpression: "cron(0 16 1,15 * ? *)"},
