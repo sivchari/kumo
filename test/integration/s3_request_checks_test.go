@@ -4,15 +4,66 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
+
+// putRequestObject stores body at key and returns its ETag.
+func putRequestObject(t *testing.T, client *s3.Client, bucket, key, body string) *string {
+	t.Helper()
+
+	out, err := client.PutObject(t.Context(), &s3.PutObjectInput{
+		Bucket: aws.String(bucket), Key: aws.String(key), Body: strings.NewReader(body),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out.ETag
+}
+
+// HeadObject answers its conditions and a range as GetObject does.
+func TestS3_HeadObject_ConditionsAndRange(t *testing.T) {
+	bucket := "test-head-conditions"
+	client := newRequestBucket(t, bucket)
+	etag := putRequestObject(t, client, bucket, "key", "0123456789")
+
+	for name, tc := range map[string]struct {
+		input  s3.HeadObjectInput
+		status int
+	}{
+		"matches none-match": {s3.HeadObjectInput{IfNoneMatch: etag}, http.StatusNotModified},
+		"fails match":        {s3.HeadObjectInput{IfMatch: aws.String(`"other"`)}, http.StatusPreconditionFailed},
+		"range past the end": {s3.HeadObjectInput{Range: aws.String("bytes=10-")}, http.StatusRequestedRangeNotSatisfiable},
+	} {
+		tc.input.Bucket, tc.input.Key = aws.String(bucket), aws.String("key")
+		_, err := client.HeadObject(t.Context(), &tc.input)
+
+		var response *awshttp.ResponseError
+		if !errors.As(err, &response) || response.HTTPStatusCode() != tc.status {
+			t.Errorf("%s: err = %v, want status %d", name, err, tc.status)
+		}
+	}
+
+	out, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{
+		Bucket: aws.String(bucket), Key: aws.String("key"), Range: aws.String("bytes=2-5"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToInt64(out.ContentLength) != 4 || aws.ToString(out.ContentRange) != "bytes 2-5/10" {
+		t.Errorf("range = %d bytes, %q, want 4 and bytes 2-5/10", aws.ToInt64(out.ContentLength), aws.ToString(out.ContentRange))
+	}
+}
 
 // newRequestBucket returns a client and a new bucket, which is emptied and
 // removed with the test.
