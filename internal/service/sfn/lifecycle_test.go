@@ -363,6 +363,71 @@ func TestExecution_HistoryQuota(t *testing.T) {
 	})
 }
 
+// What a caller does to a resource it got leaves the stored one alone.
+func TestMemoryStorage_ReturnsCopies(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := NewMemoryStorage()
+
+	const kept = "resource"
+
+	request := &CreateStateMachineRequest{Name: kept, Definition: singleStateDefinition(`{"Type": "Succeed"}`)}
+	machine := func() (*StateMachine, error) { return store.CreateStateMachine(ctx, request) }
+	activity := func() (*Activity, error) { return store.CreateActivity(ctx, kept, nil) }
+
+	created, err := machine()
+	if err != nil {
+		t.Fatalf("CreateStateMachine: %v", err)
+	}
+
+	worker, err := activity()
+	if err != nil {
+		t.Fatalf("CreateActivity: %v", err)
+	}
+
+	// Each returns the name field of what the call answers.
+	machineName := func(sm *StateMachine, err error) (*string, error) { return &sm.Name, err }
+	activityName := func(a *Activity, err error) (*string, error) { return &a.Name, err }
+
+	for name, get := range map[string]func() (*string, error){
+		"CreateStateMachine":        func() (*string, error) { return machineName(created, nil) },
+		"CreateStateMachine, again": func() (*string, error) { return machineName(machine()) },
+		"DescribeStateMachine": func() (*string, error) {
+			return machineName(store.DescribeStateMachine(ctx, created.StateMachineArn))
+		},
+		"a listed state machine": func() (*string, error) {
+			listed, _, err := store.ListStateMachines(ctx, 0, "")
+
+			return &listed[0].Name, err
+		},
+		"CreateActivity":        func() (*string, error) { return activityName(worker, nil) },
+		"CreateActivity, again": func() (*string, error) { return activityName(activity()) },
+		"DescribeActivity": func() (*string, error) {
+			return activityName(store.DescribeActivity(ctx, worker.ActivityArn))
+		},
+		"a listed activity": func() (*string, error) {
+			listed, _, err := store.ListActivities(ctx, 0, "")
+
+			return &listed[0].Name, err
+		},
+	} {
+		got, err := get()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		*got = "changed"
+
+		sm, smErr := store.DescribeStateMachine(ctx, created.StateMachineArn)
+		a, aErr := store.DescribeActivity(ctx, worker.ActivityArn)
+
+		if smErr != nil || aErr != nil || sm.Name != kept || a.Name != kept {
+			t.Fatalf("after changing what %s returned: %+v %v, %+v %v", name, sm, smErr, a, aErr)
+		}
+	}
+}
+
 // snapshot is what the API reports about the resources, as JSON.
 func snapshot(t *testing.T, store *MemoryStorage, machine, activity string, executions ...string) string {
 	t.Helper()

@@ -36,7 +36,7 @@ func (s *MemoryStorage) CreateActivity(_ context.Context, name string, tags []Ta
 	arn := s.activityARN(name)
 
 	if existing, ok := s.Activities[arn]; ok {
-		return existing, nil
+		return copyOf(existing), nil
 	}
 
 	activity := &Activity{
@@ -53,7 +53,7 @@ func (s *MemoryStorage) CreateActivity(_ context.Context, name string, tags []Ta
 
 	s.saveLocked()
 
-	return activity, nil
+	return copyOf(activity), nil
 }
 
 // DescribeActivity describes an activity.
@@ -66,7 +66,7 @@ func (s *MemoryStorage) DescribeActivity(_ context.Context, arn string) (*Activi
 		return nil, &ServiceError{Code: errActivityDoesNotExist, Message: "Activity does not exist"}
 	}
 
-	return activity, nil
+	return copyOf(activity), nil
 }
 
 // ListActivities lists activities, oldest first.
@@ -76,7 +76,7 @@ func (s *MemoryStorage) ListActivities(_ context.Context, maxResults int32, next
 
 	activities := make([]*Activity, 0, len(s.Activities))
 	for _, a := range s.Activities {
-		activities = append(activities, a)
+		activities = append(activities, copyOf(a))
 	}
 
 	return listing[*Activity]{

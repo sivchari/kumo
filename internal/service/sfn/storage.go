@@ -311,7 +311,7 @@ func (s *MemoryStorage) CreateStateMachine(_ context.Context, req *CreateStateMa
 			return nil, &ServiceError{Code: errStateMachineAlreadyExists, Message: "State machine already exists"}
 		}
 
-		return existing, nil
+		return copyOf(existing), nil
 	}
 
 	now := time.Now()
@@ -336,7 +336,15 @@ func (s *MemoryStorage) CreateStateMachine(_ context.Context, req *CreateStateMa
 
 	s.saveLocked()
 
-	return sm, nil
+	return copyOf(sm), nil
+}
+
+// copyOf returns a shallow copy of a stored resource, so that no caller holds
+// the stored one.
+func copyOf[T any](v *T) *T {
+	c := *v
+
+	return &c
 }
 
 // sameStateMachine reports whether req repeats the request that created sm.
@@ -371,7 +379,7 @@ func (s *MemoryStorage) DescribeStateMachine(_ context.Context, arn string) (*St
 		return nil, &ServiceError{Code: errStateMachineDoesNotExist, Message: msgStateMachineDoesNotExist}
 	}
 
-	return sm, nil
+	return copyOf(sm), nil
 }
 
 // ListStateMachines lists state machines, oldest first.
@@ -381,7 +389,7 @@ func (s *MemoryStorage) ListStateMachines(_ context.Context, maxResults int32, n
 
 	stateMachines := make([]*StateMachine, 0, len(s.StateMachines))
 	for _, sm := range s.StateMachines {
-		stateMachines = append(stateMachines, sm)
+		stateMachines = append(stateMachines, copyOf(sm))
 	}
 
 	return listing[*StateMachine]{
