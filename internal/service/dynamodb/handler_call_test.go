@@ -8,10 +8,15 @@ import (
 	"testing"
 )
 
-// The actions that read more than one item.
+// The actions that tables of test cases name.
 const (
-	queryAction = "Query"
-	scanAction  = "Scan"
+	queryAction         = "Query"
+	scanAction          = "Scan"
+	putItemAction       = "PutItem"
+	updateItemAction    = "UpdateItem"
+	deleteItemAction    = "DeleteItem"
+	batchWriteAction    = "BatchWriteItem"
+	transactWriteAction = "TransactWriteItems"
 )
 
 // answer is what an action answered.

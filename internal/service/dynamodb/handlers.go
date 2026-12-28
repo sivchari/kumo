@@ -776,6 +776,14 @@ func decodeDynamoDBRequest(w http.ResponseWriter, r *http.Request, req any) bool
 		return false
 	}
 
+	if holder, ok := req.(valueHolder); ok {
+		if fault := holder.datatypeFault(); fault != "" {
+			writeDynamoDBError(w, errCodeValidation, fault, http.StatusBadRequest)
+
+			return false
+		}
+	}
+
 	return true
 }
 
