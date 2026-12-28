@@ -549,6 +549,15 @@ func TestSSM_ListTagsForResource(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_remove", listAfterRemove)
+
+	// PutParameter refuses tags together with Overwrite.
+	_, err = client.PutParameter(ctx, &ssm.PutParameterInput{
+		Name:      aws.String(paramName),
+		Value:     aws.String("tag-test-value"),
+		Overwrite: aws.Bool(true),
+		Tags:      []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+	})
+	golden.New(t).Assert(t.Name()+"_overwrite_with_tags", apiErrorOf(t, err))
 }
 
 func TestSSM_PageSize(t *testing.T) {
