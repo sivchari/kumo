@@ -196,19 +196,8 @@ func (m *MemoryStorage) CreateSchedule(_ context.Context, name string, req *Crea
 		LastModificationDate:       now,
 	}
 
-	if req.StartDate != nil {
-		t, err := time.Parse(time.RFC3339, *req.StartDate)
-		if err == nil {
-			schedule.StartDate = &t
-		}
-	}
-
-	if req.EndDate != nil {
-		t, err := time.Parse(time.RFC3339, *req.EndDate)
-		if err == nil {
-			schedule.EndDate = &t
-		}
-	}
+	schedule.StartDate = (*time.Time)(req.StartDate)
+	schedule.EndDate = (*time.Time)(req.EndDate)
 
 	m.Schedules[key] = schedule
 
@@ -256,23 +245,8 @@ func (m *MemoryStorage) UpdateSchedule(_ context.Context, name string, req *Upda
 	schedule.ActionAfterCompletion = defaultString(req.ActionAfterCompletion, schedule.ActionAfterCompletion)
 	schedule.LastModificationDate = time.Now()
 
-	if req.StartDate != nil {
-		t, err := time.Parse(time.RFC3339, *req.StartDate)
-		if err == nil {
-			schedule.StartDate = &t
-		}
-	} else {
-		schedule.StartDate = nil
-	}
-
-	if req.EndDate != nil {
-		t, err := time.Parse(time.RFC3339, *req.EndDate)
-		if err == nil {
-			schedule.EndDate = &t
-		}
-	} else {
-		schedule.EndDate = nil
-	}
+	schedule.StartDate = (*time.Time)(req.StartDate)
+	schedule.EndDate = (*time.Time)(req.EndDate)
 
 	m.saveLocked()
 

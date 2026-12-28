@@ -1,7 +1,15 @@
 // Package scheduler provides EventBridge Scheduler service emulation for kumo.
 package scheduler
 
-import "time"
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+)
+
+const millisPerSecond = 1000
 
 // Schedule state constants.
 const (
@@ -120,18 +128,57 @@ type SqsParameters struct {
 	MessageGroupID string `json:"MessageGroupId,omitempty"`
 }
 
+// The seconds since the Unix epoch of the first and the last second that a
+// snapshot can hold, in the years 0 and 9999.
+const (
+	minEpochSeconds = -62167219200
+	maxEpochSeconds = 253402300799
+)
+
+var errTimestampRange = errors.New("scheduler: timestamp out of range")
+
+// Timestamp is a time of the API, which carries it as the number of seconds
+// since the Unix epoch, with the milliseconds as the fraction.
+type Timestamp time.Time
+
+// MarshalJSON implements json.Marshaler.
+func (t Timestamp) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(float64(time.Time(t).UnixMilli()) / millisPerSecond)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal timestamp: %w", err)
+	}
+
+	return data, nil
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (t *Timestamp) UnmarshalJSON(data []byte) error {
+	var seconds float64
+	if err := json.Unmarshal(data, &seconds); err != nil {
+		return fmt.Errorf("failed to unmarshal timestamp: %w", err)
+	}
+
+	if seconds < minEpochSeconds || seconds > maxEpochSeconds {
+		return errTimestampRange
+	}
+
+	*t = Timestamp(time.UnixMilli(int64(math.Round(seconds * millisPerSecond))).UTC())
+
+	return nil
+}
+
 // CreateScheduleRequest represents the CreateSchedule API request.
 type CreateScheduleRequest struct {
 	ActionAfterCompletion      string              `json:"ActionAfterCompletion,omitempty"`
 	ClientToken                string              `json:"ClientToken,omitempty"`
 	Description                string              `json:"Description,omitempty"`
-	EndDate                    *string             `json:"EndDate,omitempty"`
+	EndDate                    *Timestamp          `json:"EndDate,omitempty"`
 	FlexibleTimeWindow         *FlexibleTimeWindow `json:"FlexibleTimeWindow"`
 	GroupName                  string              `json:"GroupName,omitempty"`
 	KmsKeyArn                  string              `json:"KmsKeyArn,omitempty"`
 	ScheduleExpression         string              `json:"ScheduleExpression"`
 	ScheduleExpressionTimezone string              `json:"ScheduleExpressionTimezone,omitempty"`
-	StartDate                  *string             `json:"StartDate,omitempty"`
+	StartDate                  *Timestamp          `json:"StartDate,omitempty"`
 	State                      string              `json:"State,omitempty"`
 	Target                     *Target             `json:"Target"`
 }
@@ -147,7 +194,7 @@ type GetScheduleResponse struct {
 	Arn                        string              `json:"Arn"`
 	CreationDate               float64             `json:"CreationDate"`
 	Description                string              `json:"Description,omitempty"`
-	EndDate                    *string             `json:"EndDate,omitempty"`
+	EndDate                    *Timestamp          `json:"EndDate,omitempty"`
 	FlexibleTimeWindow         *FlexibleTimeWindow `json:"FlexibleTimeWindow"`
 	GroupName                  string              `json:"GroupName"`
 	KmsKeyArn                  string              `json:"KmsKeyArn,omitempty"`
@@ -155,7 +202,7 @@ type GetScheduleResponse struct {
 	Name                       string              `json:"Name"`
 	ScheduleExpression         string              `json:"ScheduleExpression"`
 	ScheduleExpressionTimezone string              `json:"ScheduleExpressionTimezone"`
-	StartDate                  *string             `json:"StartDate,omitempty"`
+	StartDate                  *Timestamp          `json:"StartDate,omitempty"`
 	State                      string              `json:"State"`
 	Target                     *Target             `json:"Target"`
 }
@@ -165,13 +212,13 @@ type UpdateScheduleRequest struct {
 	ActionAfterCompletion      string              `json:"ActionAfterCompletion,omitempty"`
 	ClientToken                string              `json:"ClientToken,omitempty"`
 	Description                string              `json:"Description,omitempty"`
-	EndDate                    *string             `json:"EndDate,omitempty"`
+	EndDate                    *Timestamp          `json:"EndDate,omitempty"`
 	FlexibleTimeWindow         *FlexibleTimeWindow `json:"FlexibleTimeWindow"`
 	GroupName                  string              `json:"GroupName,omitempty"`
 	KmsKeyArn                  string              `json:"KmsKeyArn,omitempty"`
 	ScheduleExpression         string              `json:"ScheduleExpression"`
 	ScheduleExpressionTimezone string              `json:"ScheduleExpressionTimezone,omitempty"`
-	StartDate                  *string             `json:"StartDate,omitempty"`
+	StartDate                  *Timestamp          `json:"StartDate,omitempty"`
 	State                      string              `json:"State,omitempty"`
 	Target                     *Target             `json:"Target"`
 }
