@@ -134,6 +134,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Tags = make(map[string][]Tag)
 	}
 
+	s.restoreApexRecordsLocked()
+
 	return nil
 }
 
@@ -159,8 +161,7 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-// CreateHostedZone creates a new hosted zone. A private zone starts with its NS
-// and SOA records; a public zone starts empty.
+// CreateHostedZone creates a new hosted zone with its NS and SOA records.
 func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,12 +170,8 @@ func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 		return ErrHostedZoneAlreadyExists
 	}
 
-	records := []ResourceRecordSet{}
-	if zone.Config != nil && zone.Config.PrivateZone {
-		records = apexRecords(zone.Name)
-		zone.ResourceRecordSetCount = int64(len(records))
-	}
-
+	records := apexRecords(zone.Name)
+	zone.ResourceRecordSetCount = int64(len(records))
 	s.HostedZones[zone.ID] = zone
 	s.RecordSets[zone.ID] = records
 
@@ -218,11 +215,9 @@ func (s *MemoryStorage) DeleteHostedZone(id string) error {
 		return ErrHostedZoneNotFound
 	}
 
-	if records, ok := s.RecordSets[id]; ok {
-		for i := range records {
-			if records[i].Type != typeNS && records[i].Type != typeSOA {
-				return ErrHostedZoneNotEmpty
-			}
+	for i := range s.RecordSets[id] {
+		if !isApexRecord(&s.RecordSets[id][i], s.HostedZones[id].Name) {
+			return ErrHostedZoneNotEmpty
 		}
 	}
 
@@ -301,11 +296,13 @@ func (s *MemoryStorage) ChangeRecordSets(hostedZoneID string, changes []Change) 
 		}
 	}
 
-	s.RecordSets[hostedZoneID] = records
-
-	if zone, exists := s.HostedZones[hostedZoneID]; exists {
-		zone.ResourceRecordSetCount = int64(len(records))
+	zone := s.HostedZones[hostedZoneID]
+	if err := lostApexRecord(zone.Name, s.RecordSets[hostedZoneID], records); err != nil {
+		return err
 	}
+
+	s.RecordSets[hostedZoneID] = records
+	zone.ResourceRecordSetCount = int64(len(records))
 
 	s.saveLocked()
 

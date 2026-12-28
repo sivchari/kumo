@@ -6,7 +6,7 @@
     "Config": null,
     "Features": null,
     "LinkedService": null,
-    "ResourceRecordSetCount": 0
+    "ResourceRecordSetCount": 2
   },
   "DelegationSet": {
     "NameServers": [

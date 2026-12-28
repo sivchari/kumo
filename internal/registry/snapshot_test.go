@@ -84,7 +84,7 @@ func checkSnapshot(t *testing.T, name string, storageType reflect.Type, values m
 
 	// Loading these rewrites what older versions saved, which the values set
 	// here look like.
-	migrates := map[string]bool{"dynamodb": true, "ec2": true, "iam": true}
+	migrates := map[string]bool{"dynamodb": true, "ec2": true, "iam": true, "route53": true}
 
 	saved := newStorage(name, storageType)
 	fill(reflect.ValueOf(saved).Elem(), values, 0)
