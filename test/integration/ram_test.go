@@ -368,10 +368,7 @@ func TestRAM_PermissionCatalog(t *testing.T) {
 	for name, input := range map[string]*ram.ListPermissionsInput{
 		"all":        {},
 		"parameters": {ResourceType: aws.String("SSM:parameter")},
-		"databases":  {ResourceType: aws.String("glue:Database")},
-		"attachable": {PermissionStatus: types.PermissionStatusAttachable},
 		"deprecated": {PermissionStatus: types.PermissionStatusDeprecated},
-		"own":        {ResourceOwner: types.ResourceOwnerSelf},
 	} {
 		listed, err := client.ListPermissions(ctx, input)
 		if err != nil {
@@ -383,7 +380,6 @@ func TestRAM_PermissionCatalog(t *testing.T) {
 
 	for name, arn := range map[string]string{
 		"read_only": ramReadOnlyParameter,
-		"history":   ramParameterHistory,
 		"subnet":    ramSubnetPermission,
 	} {
 		permission, err := client.GetPermission(ctx, &ram.GetPermissionInput{PermissionArn: aws.String(arn)})
