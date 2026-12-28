@@ -46,12 +46,30 @@ type cacheEntry struct {
 	InitialAge           time.Duration // Age the upstream reported on store
 	TTL                  time.Duration
 	ErrorResponse        bool              // ErrorCachingMinTTL, not ordinary behavior TTLs, controls freshness
-	StaleWhileRevalidate time.Duration     // window after TTL during which a stale serve+async revalidate is allowed (CDN-Cache-Control only)
-	StaleIfError         time.Duration     // window after TTL during which an origin error allows serving stale (CDN-Cache-Control only)
+	StaleWhileRevalidate time.Duration     // window after TTL during which a stale serve+async revalidate is allowed
+	StaleIfError         time.Duration     // window after TTL during which an origin error allows serving stale
+	HasStaleIfError      bool              // without the directive there is no such window limit
 	Vary                 []string          // header names that pinned this variant
 	VaryValues           map[string]string // request values seen at store time
 	revalidating         bool              // guards against duplicate background revalidations
-	revalidateMu         sync.Mutex        // protects `revalidating`
+	retryAt              time.Time         // the failing origin is not asked before this
+	revalidateMu         sync.Mutex        // protects `revalidating` and `retryAt`
+}
+
+// holdOrigin keeps requests for the entry from asking its origin until then.
+func (e *cacheEntry) holdOrigin(until time.Time) {
+	e.revalidateMu.Lock()
+	defer e.revalidateMu.Unlock()
+
+	e.retryAt = until
+}
+
+// originHeld reports whether holdOrigin still applies.
+func (e *cacheEntry) originHeld(now time.Time) bool {
+	e.revalidateMu.Lock()
+	defer e.revalidateMu.Unlock()
+
+	return now.Before(e.retryAt)
 }
 
 // age is the entry's current age — RFC 9111 §5.1: time we've held it
@@ -118,6 +136,22 @@ func (c *edgeCache) store(distID, base string, entry *cacheEntry) {
 
 	c.entries[distID][base] = append(variants, entry)
 	c.evictOldestLocked(maxEdgeCacheEntries)
+}
+
+// remove drops entry from the variants stored under base.
+func (c *edgeCache) remove(distID, base string, entry *cacheEntry) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	variants := c.entries[distID][base]
+
+	if i := slices.Index(variants, entry); i >= 0 {
+		c.entries[distID][base] = slices.Delete(variants, i, i+1)
+
+		if len(c.entries[distID][base]) == 0 {
+			delete(c.entries[distID], base)
+		}
+	}
 }
 
 // invalidate drops the distribution's objects that any invalidation path
@@ -395,38 +429,61 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 	writeUpstream(w, upstream, "Miss from kumo", 0)
 }
 
-// tryServeFromCache looks up the cache and either serves the entry,
-// triggers a revalidation, or reports back that the caller must do a
-// fresh origin fetch. Returns true when the response has already been
-// written.
+// tryServeFromCache serves the request from its cached entry, revalidating a
+// stale one first. It returns false, having written nothing, when nothing is
+// cached.
 func (s *Service) tryServeFromCache(w http.ResponseWriter, r *http.Request, distID, base string, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) bool {
 	entry, hit := s.edgeCache.lookup(distID, base, r)
 	if !hit {
 		return false
 	}
 
-	age := entry.age(time.Now())
+	now := time.Now()
+	age := entry.age(now)
 	staleness := age - entry.TTL
 	serverForcesRevalidate := cache.MustRevalidate(entry.Header) && !entry.ErrorResponse
 
-	if !serverForcesRevalidate && staleness < 0 {
-		serveFromCache(w, r, entry, age)
-
-		return true
-	}
-
-	// Stale-while-revalidate: per CloudFront's CDN-Cache-Control
-	// reading of RFC 9213, a stale entry within the SWR window may
-	// be served immediately. A background revalidation refreshes the
-	// cache for the next request.
-	if staleness > 0 && staleness <= entry.StaleWhileRevalidate && !serverForcesRevalidate {
+	switch {
+	case !serverForcesRevalidate && staleness < 0:
+	// An origin that just failed is left alone for the error caching TTL.
+	case entry.originHeld(now) && servesStaleOnError(entry, cfg, staleness):
+	case !serverForcesRevalidate && staleness > 0 && staleness <= staleWindow(entry.StaleWhileRevalidate, cfg):
 		s.kickBackgroundRevalidate(distID, base, r, entry, target, cfg, dist)
-		serveFromCache(w, r, entry, age)
+	default:
+		s.revalidate(w, r, distID, base, entry, target, cfg, dist)
 
 		return true
 	}
 
-	return s.revalidate(w, r, distID, base, entry, target, cfg, dist)
+	serveFromCache(w, r, entry, age)
+
+	return true
+}
+
+// staleWindow caps a stale-while-revalidate or stale-if-error duration at the
+// behavior's maximum TTL, as CloudFront does.
+func staleWindow(directive time.Duration, cfg cache.DistributionConfig) time.Duration {
+	if cfg.MaxTTL > 0 || cfg.CachePolicy {
+		return min(directive, cfg.MaxTTL)
+	}
+
+	return directive
+}
+
+// servesStaleOnError reports whether entry may answer, staleness past its TTL,
+// while the origin fails: without stale-if-error for as long as it is cached,
+// with it only that long. A cached error is never served stale.
+//
+// https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html
+func servesStaleOnError(entry *cacheEntry, cfg cache.DistributionConfig, staleness time.Duration) bool {
+	switch {
+	case entry.ErrorResponse:
+		return false
+	case !entry.HasStaleIfError:
+		return true
+	}
+
+	return entry.StaleIfError > 0 && staleness <= staleWindow(entry.StaleIfError, cfg)
 }
 
 // kickBackgroundRevalidate launches a goroutine that revalidates the
@@ -448,6 +505,9 @@ func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request,
 	// Detach the request from the response writer's lifecycle —
 	// the original handler returns immediately after we serve stale.
 	cloned := r.Clone(context.Background())
+	// This request is the cache's own: it wants the whole object.
+	cloned.Header.Del("Range")
+	cloned.Header.Del("If-Range")
 
 	go func() {
 		defer func() {
@@ -457,25 +517,48 @@ func (s *Service) kickBackgroundRevalidate(distID, base string, r *http.Request,
 		}()
 		defer panics.Recover("cloudfront: background revalidation panicked", "distributionId", distID, "origin", target.url)
 
-		cond := cache.ConditionalHeaders(entry.Header)
-		if len(cond) == 0 {
-			return
+		if _, _, err := s.askOrigin(cloned, distID, base, entry, target, cfg, dist); err != nil {
+			slog.Debug("cloudfront: background revalidation failed", "distributionId", distID, "error", err)
 		}
-
-		upstream, err := revalidateOrigin(target, cloned, cond)
-		if err != nil {
-			return
-		}
-
-		if upstream.StatusCode == http.StatusNotModified {
-			s.edgeCache.store(distID, base, refreshedEntry(entry, upstream.Header, cfg, time.Now(), dist))
-
-			return
-		}
-
-		// 200 — replace via the normal store path.
-		storeEdgeResponse(s.edgeCache, distID, base, cloned, upstream, cfg, dist)
 	}()
+}
+
+// askOrigin revalidates entry and updates the cache with the answer. It
+// returns the entry to serve when the stored object still stands, because the
+// origin says it has not changed or because the origin fails and the object may
+// be served stale, and the origin's response otherwise.
+func (s *Service) askOrigin(r *http.Request, distID, base string, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) (*cacheEntry, *originResponse, error) {
+	upstream, err := revalidateOrigin(target, r, cache.ConditionalHeaders(entry.Header))
+	now := time.Now()
+
+	if err == nil && upstream.StatusCode == http.StatusNotModified {
+		refreshed := refreshedEntry(entry, upstream.Header, cfg, now, dist)
+		s.edgeCache.store(distID, base, refreshed)
+
+		return refreshed, nil, nil
+	}
+
+	// An origin that cannot be reached counts as a 502.
+	status := http.StatusBadGateway
+	if err == nil {
+		status = upstream.StatusCode
+	}
+
+	if status >= http.StatusInternalServerError && servesStaleOnError(entry, cfg, entry.age(now)-entry.TTL) {
+		entry.holdOrigin(now.Add(errorCachingMinimumTTL(dist, status)))
+
+		return entry, nil, nil
+	}
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// The answer replaces the object, even when it cannot be cached itself.
+	s.edgeCache.remove(distID, base, entry)
+	storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
+
+	return nil, upstream, nil
 }
 
 // serveFromCache writes the cached entry, honouring client
@@ -504,38 +587,19 @@ func serveFromCache(w http.ResponseWriter, r *http.Request, entry *cacheEntry, a
 	writeFullCached(w, entry, age)
 }
 
-// revalidate sends a conditional request to the origin. Returns true
-// when it served a response (either 304-refreshed cache or 200-replaced
-// cache), false when the caller should fall through to a normal miss
-// fetch (e.g. the cached entry has no validators).
-func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, base string, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) bool {
-	cond := cache.ConditionalHeaders(entry.Header)
-	if len(cond) == 0 {
-		return false
-	}
+// revalidate answers the request after asking the origin about its stale
+// entry.
+func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, base string, entry *cacheEntry, target upstreamTarget, cfg cache.DistributionConfig, dist *Distribution) {
+	stored, upstream, err := s.askOrigin(r, distID, base, entry, target, cfg, dist)
 
-	upstream, err := revalidateOrigin(target, r, cond)
-	if err != nil {
+	switch {
+	case err != nil:
 		http.Error(w, "origin revalidate failed: "+err.Error(), http.StatusBadGateway)
-
-		return true
+	case stored != nil:
+		serveFromCache(w, r, stored, stored.age(time.Now()))
+	default:
+		writeUpstream(w, upstream, "Miss from kumo", 0)
 	}
-
-	if upstream.StatusCode == http.StatusNotModified {
-		// Refresh: keep the cached body, update headers + reset TTL.
-		refreshed := refreshedEntry(entry, upstream.Header, cfg, time.Now(), dist)
-		s.edgeCache.store(distID, base, refreshed)
-
-		serveFromCache(w, r, refreshed, 0)
-
-		return true
-	}
-
-	// 200 (or anything else) — replace the cache entry.
-	storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
-	writeUpstream(w, upstream, "Miss from kumo", 0)
-
-	return true
 }
 
 // refreshedEntry returns a replacement cache entry with the headers a
@@ -543,8 +607,10 @@ func (s *Service) revalidate(w http.ResponseWriter, r *http.Request, distID, bas
 // replaces validators / cache directives but keeps the rest.
 func refreshedEntry(entry *cacheEntry, fresh http.Header, cfg cache.DistributionConfig, now time.Time, dist *Distribution) *cacheEntry {
 	header := entry.Header.Clone()
+	// The object is as old as the 304 says, not as old as it first arrived.
+	header.Del("Age")
 
-	for _, h := range []string{"Cache-Control", "ETag", "Last-Modified", "Expires", "Vary", "Date"} {
+	for _, h := range []string{"Age", "Cache-Control", "CDN-Cache-Control", "ETag", "Last-Modified", "Expires", "Vary", "Date"} {
 		if v := fresh.Get(h); v != "" {
 			header.Set(h, v)
 		}
@@ -562,16 +628,19 @@ func refreshedEntry(entry *cacheEntry, fresh http.Header, cfg cache.Distribution
 		ttl, _ = errorResponseCacheTTL(dist, entry.StatusCode, header, cfg, now)
 	}
 
+	stale := cache.ReadStaleDirectives(header)
+
 	return &cacheEntry{
 		StatusCode:           entry.StatusCode,
 		Header:               header,
 		Body:                 append([]byte(nil), entry.Body...),
 		StoredAt:             now,
-		InitialAge:           entry.InitialAge,
+		InitialAge:           cache.InitialAge(header),
 		TTL:                  ttl,
 		ErrorResponse:        entry.ErrorResponse,
-		StaleWhileRevalidate: entry.StaleWhileRevalidate,
-		StaleIfError:         entry.StaleIfError,
+		StaleWhileRevalidate: stale.StaleWhileRevalidate,
+		StaleIfError:         stale.StaleIfError,
+		HasStaleIfError:      stale.HasStaleIfError,
 		Vary:                 vary,
 		VaryValues:           varyValues,
 	}
@@ -1013,9 +1082,9 @@ func forwardOrigin(target upstreamTarget, r *http.Request) (*originResponse, err
 }
 
 // revalidateOrigin sends a body-less GET/HEAD with the supplied
-// conditional headers attached. Used for stale-entry refresh; if the
-// origin returns 304 the cache extends the existing entry, otherwise
-// it replaces it.
+// conditional headers, which may be none, in place of the viewer's. Used for
+// stale-entry refresh; if the origin returns 304 the cache extends the
+// existing entry, otherwise it replaces it.
 func revalidateOrigin(target upstreamTarget, r *http.Request, conditional http.Header) (*originResponse, error) {
 	clone := r.Clone(r.Context())
 
@@ -1170,7 +1239,7 @@ func storeCacheEntry(c *edgeCache, distID, base string, r *http.Request, resp *o
 		values[name] = r.Header.Get(name)
 	}
 
-	stale := cache.ReadCDNStaleDirectives(resp.Header)
+	stale := cache.ReadStaleDirectives(resp.Header)
 	c.store(distID, base, &cacheEntry{
 		StatusCode:           resp.StatusCode,
 		Header:               resp.Header.Clone(),
@@ -1181,6 +1250,7 @@ func storeCacheEntry(c *edgeCache, distID, base string, r *http.Request, resp *o
 		ErrorResponse:        errorResponse,
 		StaleWhileRevalidate: stale.StaleWhileRevalidate,
 		StaleIfError:         stale.StaleIfError,
+		HasStaleIfError:      stale.HasStaleIfError,
 		Vary:                 vary,
 		VaryValues:           values,
 	})
