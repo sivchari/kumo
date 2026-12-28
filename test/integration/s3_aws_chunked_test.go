@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"strings"
@@ -15,12 +16,13 @@ import (
 	"github.com/sivchari/golden"
 )
 
-// putChunked uploads "hello" to url in aws-chunked framing, as an SDK that
-// streams its payload does, and returns the ETag of the response.
-func putChunked(t *testing.T, url string) string {
-	t.Helper()
+// chunkedHello is "hello" in aws-chunked framing.
+const chunkedHello = "3;chunk-signature=abc\r\nhel\r\n2;chunk-signature=def\r\nlo\r\n0;chunk-signature=012\r\n\r\n"
 
-	body := "3;chunk-signature=abc\r\nhel\r\n2;chunk-signature=def\r\nlo\r\n0;chunk-signature=012\r\n\r\n"
+// sendChunked uploads body to url as an SDK that streams its payload does,
+// announcing length as the length of the data.
+func sendChunked(t *testing.T, url, body, length string) *http.Response {
+	t.Helper()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, url, strings.NewReader(body))
 	if err != nil {
@@ -29,13 +31,21 @@ func putChunked(t *testing.T, url string) string {
 
 	req.Header.Set("Content-Encoding", "aws-chunked")
 	req.Header.Set("X-Amz-Content-Sha256", "STREAMING-AWS4-HMAC-SHA256-PAYLOAD")
-	req.Header.Set("X-Amz-Decoded-Content-Length", "5")
+	req.Header.Set("X-Amz-Decoded-Content-Length", length)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("failed to upload: %v", err)
 	}
 
+	return resp
+}
+
+// putChunked uploads "hello" to url and returns the ETag of the response.
+func putChunked(t *testing.T, url string) string {
+	t.Helper()
+
+	resp := sendChunked(t, url, chunkedHello, "5")
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
@@ -43,6 +53,40 @@ func putChunked(t *testing.T, url string) string {
 	}
 
 	return resp.Header.Get("ETag")
+}
+
+func TestS3_AwsChunkedUpload_Incomplete(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := newSystemMetadataBucket(t, client, "test-aws-chunked-incomplete")
+
+	refusals := make(map[string]any)
+
+	for name, upload := range map[string]struct{ body, length string }{
+		"cut_off":                {body: "5\r\nhel", length: "5"},
+		"no_last_chunk":          {body: "5\r\nhello\r\n", length: "5"},
+		"shorter_than_announced": {body: chunkedHello, length: "6"},
+	} {
+		resp := sendChunked(t, testEndpoint()+"/"+bucket+"/"+name, upload.body, upload.length)
+
+		var body s3ErrorBody
+		if err := xml.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("%s: failed to decode the error: %v", name, err)
+		}
+
+		_ = resp.Body.Close()
+
+		refusals[name] = map[string]any{"status": resp.StatusCode, "code": body.Code, "message": body.Message}
+	}
+
+	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("failed to list objects: %v", err)
+	}
+
+	refusals["stored"] = aws.ToInt32(listed.KeyCount)
+
+	golden.New(t).Assert(t.Name(), refusals)
 }
 
 func TestS3_AwsChunkedUpload(t *testing.T) {
