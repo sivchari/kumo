@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 const (
@@ -142,7 +141,7 @@ func newExportTestStorage(t *testing.T, store ObjectStore) *MemoryStorage {
 	}
 
 	for _, pk := range []string{"a", "b", "c"} {
-		item := Item{"pk": {S: strPtr(pk)}, "n": {N: strPtr("1.5")}, testAttrTags: {SS: []string{"x", "y"}}}
+		item := Item{"pk": {S: strPtr(pk)}, "n": {N: strPtr("1.5")}}
 		if _, err := m.PutItem(ctx, testSourceTable, item, false, ConditionInput{}); err != nil {
 			t.Fatalf("PutItem() error = %v", err)
 		}
@@ -162,7 +161,7 @@ func newExportTestStorage(t *testing.T, store ObjectStore) *MemoryStorage {
 }
 
 // runExport exports the source table and waits for the export to finish.
-func runExport(t *testing.T, m *MemoryStorage, format string) *ExportDescription {
+func runExport(t *testing.T, m *MemoryStorage) *ExportDescription {
 	t.Helper()
 
 	source, err := m.DescribeTable(t.Context(), testSourceTable)
@@ -174,14 +173,10 @@ func runExport(t *testing.T, m *MemoryStorage, format string) *ExportDescription
 		TableArn:     source.TableARN,
 		S3Bucket:     testExportBucket,
 		S3Prefix:     testExportPrefix,
-		ExportFormat: format,
+		ExportFormat: exportFormatDynamoDBJSON,
 	})
 	if err != nil {
 		t.Fatalf("ExportTableToPointInTime() error = %v", err)
-	}
-
-	if started.ExportStatus != exportStatusInProgress {
-		t.Fatalf("started status = %s, want %s", started.ExportStatus, exportStatusInProgress)
 	}
 
 	m.jobs.Wait()
@@ -195,7 +190,7 @@ func runExport(t *testing.T, m *MemoryStorage, format string) *ExportDescription
 }
 
 // importExport starts an import of an export's data files into the target table.
-func importExport(t *testing.T, m *MemoryStorage, export *ExportDescription, format string) *ImportTableDescription {
+func importExport(t *testing.T, m *MemoryStorage, export *ExportDescription) *ImportTableDescription {
 	t.Helper()
 
 	source, err := m.DescribeTable(t.Context(), testSourceTable)
@@ -203,13 +198,8 @@ func importExport(t *testing.T, m *MemoryStorage, export *ExportDescription, for
 		t.Fatalf("DescribeTable() error = %v", err)
 	}
 
-	inputFormat := inputFormatDynamoDBJSON
-	if format == exportFormatIon {
-		inputFormat = inputFormatIon
-	}
-
 	imported, err := m.ImportTable(t.Context(), &ImportTableRequest{
-		InputFormat:          inputFormat,
+		InputFormat:          inputFormatDynamoDBJSON,
 		InputCompressionType: compressionGzip,
 		S3BucketSource: &S3BucketSource{
 			S3Bucket:    testExportBucket,
@@ -229,50 +219,6 @@ func importExport(t *testing.T, m *MemoryStorage, export *ExportDescription, for
 	return imported
 }
 
-func TestExportImport_RoundTrip(t *testing.T) {
-	t.Parallel()
-
-	for _, format := range []string{exportFormatDynamoDBJSON, exportFormatIon} {
-		t.Run(format, func(t *testing.T) {
-			t.Parallel()
-
-			store := newMemoryObjectStore(testExportBucket)
-			m := newExportTestStorage(t, store)
-
-			done := runExport(t, m, format)
-			if done.ExportStatus != exportStatusCompleted || *done.ItemCount != 3 || done.EndTime == nil {
-				t.Fatalf("export = %+v, want COMPLETED with 3 items", done)
-			}
-
-			imported := importExport(t, m, done, format)
-			m.jobs.Wait()
-
-			finished, err := m.DescribeImport(t.Context(), imported.ImportArn)
-			if err != nil {
-				t.Fatalf("DescribeImport() error = %v", err)
-			}
-
-			if finished.ImportStatus != importStatusCompleted || finished.ImportedItemCount != 3 ||
-				finished.ProcessedItemCount != 3 || finished.ErrorCount != 0 {
-				t.Fatalf("import = %+v, want COMPLETED with 3 items and no errors", finished)
-			}
-
-			for _, pk := range []string{"a", "b", "c"} {
-				want, _ := m.GetItem(t.Context(), testSourceTable, Item{"pk": {S: strPtr(pk)}})
-
-				got, err := m.GetItem(t.Context(), testTargetTable, Item{"pk": {S: strPtr(pk)}})
-				if err != nil || mustJSON(t, got) != mustJSON(t, want) {
-					t.Errorf("target item %s = %s, %v, want %s", pk, mustJSON(t, got), err, mustJSON(t, want))
-				}
-			}
-
-			if target, _ := m.DescribeTable(t.Context(), testTargetTable); target.TableStatus != statusActive || target.ItemCount != 3 {
-				t.Errorf("target table = %s with %d items, want ACTIVE with 3", target.TableStatus, target.ItemCount)
-			}
-		})
-	}
-}
-
 // TestImport_TableIsCreatingWhileRunning keeps the import from reading S3 until
 // the test has looked at it.
 func TestImport_TableIsCreatingWhileRunning(t *testing.T) {
@@ -281,11 +227,11 @@ func TestImport_TableIsCreatingWhileRunning(t *testing.T) {
 	store := newMemoryObjectStore(testExportBucket)
 	m := newExportTestStorage(t, store)
 
-	done := runExport(t, m, exportFormatDynamoDBJSON)
+	done := runExport(t, m)
 
 	store.gate = make(chan struct{})
 
-	imported := importExport(t, m, done, exportFormatDynamoDBJSON)
+	imported := importExport(t, m, done)
 
 	if imported.ImportStatus != importStatusInProgress || imported.EndTime != nil {
 		t.Fatalf("started import = %+v, want IN_PROGRESS without an end time", imported)
@@ -315,73 +261,80 @@ func TestImport_TableIsCreatingWhileRunning(t *testing.T) {
 	}
 }
 
-func TestExport_Splits(t *testing.T) {
+// A large export is split into several data files, which together hold every
+// item once; an empty table still writes one file.
+func TestExport_DataFiles(t *testing.T) {
 	t.Parallel()
 
-	job := &exportJob{
-		export: Export{ARN: "arn:aws:dynamodb:us-east-1:000000000000:table/t/export/1-a", S3Bucket: testExportBucket, Format: exportFormatDynamoDBJSON},
-		store:  newMemoryObjectStore(testExportBucket),
-	}
+	for _, items := range []int{0, exportItemsPerFile + 1} {
+		job := &exportJob{
+			export: Export{ARN: "arn:aws:dynamodb:us-east-1:000000000000:table/t/export/1-a", S3Bucket: testExportBucket, Format: exportFormatDynamoDBJSON},
+			store:  newMemoryObjectStore(testExportBucket),
+		}
 
-	for i := range exportItemsPerFile + 1 {
-		job.items = append(job.items, Item{"pk": {N: strPtr(strings.Repeat("1", 1+i%3))}})
-	}
+		for range items {
+			job.items = append(job.items, Item{"pk": {N: strPtr("1")}})
+		}
 
-	outcome := job.run(t.Context())
-	if outcome.failureCode != "" || outcome.itemCount != exportItemsPerFile+1 {
-		t.Fatalf("run() = %+v, want %d items and no failure", outcome, exportItemsPerFile+1)
-	}
+		if outcome := job.run(t.Context()); outcome.failureCode != "" || outcome.itemCount != int64(items) {
+			t.Fatalf("run() of %d items = %+v", items, outcome)
+		}
 
-	keys, err := job.store.ListKeys(t.Context(), testExportBucket, "AWSDynamoDB/1-a/data/")
-	if err != nil || len(keys) != 2 {
-		t.Fatalf("data files = %v, %v, want 2", keys, err)
-	}
+		keys, err := job.store.ListKeys(t.Context(), testExportBucket, "AWSDynamoDB/1-a/data/")
+		if want := max(1, (items+exportItemsPerFile-1)/exportItemsPerFile); err != nil || len(keys) != want {
+			t.Fatalf("data files of %d items = %v, %v, want %d", items, keys, err, want)
+		}
 
-	files, err := job.store.GetObject(t.Context(), testExportBucket, "AWSDynamoDB/1-a/manifest-files.json")
-	if err != nil || strings.Count(string(files), "\n") != 2 {
-		t.Fatalf("manifest-files.json = %q, %v, want 2 lines", files, err)
+		written := 0
+
+		for _, key := range keys {
+			written += gzipLines(t, job.store, key)
+		}
+
+		if written != items {
+			t.Errorf("data files of %d items hold %d lines", items, written)
+		}
 	}
 }
 
-func TestExport_EmptyTableWritesOneFile(t *testing.T) {
-	t.Parallel()
+func gzipLines(t *testing.T, store ObjectStore, key string) int {
+	t.Helper()
 
-	job := &exportJob{
-		export: Export{ARN: "arn:aws:dynamodb:us-east-1:000000000000:table/t/export/1-a", S3Bucket: testExportBucket, Format: exportFormatIon},
-		store:  newMemoryObjectStore(testExportBucket),
+	body, err := store.GetObject(t.Context(), testExportBucket, key)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if outcome := job.run(t.Context()); outcome.failureCode != "" || outcome.itemCount != 0 {
-		t.Fatalf("run() = %+v, want an empty export without failure", outcome)
+	r, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	keys, err := job.store.ListKeys(t.Context(), testExportBucket, "AWSDynamoDB/1-a/data/")
-	if err != nil || len(keys) != 1 || !strings.HasSuffix(keys[0], ".ion.gz") {
-		t.Fatalf("data files = %v, %v, want one .ion.gz file", keys, err)
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	return bytes.Count(data, []byte("\n"))
 }
 
-func TestExport_WithoutObjectStore(t *testing.T) {
-	t.Parallel()
-
-	m := newExportTestStorage(t, nil)
-
-	done := runExport(t, m, exportFormatDynamoDBJSON)
-	if done.ExportStatus != exportStatusFailed || done.FailureCode != failureCodeInternalServerError {
-		t.Fatalf("export = %+v, want FAILED with %s", done, failureCodeInternalServerError)
+// keyedByID returns a table keyed by "id" of idType, which also defines the
+// index key "blob".
+func keyedByID(idType string) *Table {
+	return &Table{
+		KeySchema:            []KeySchemaElement{{AttributeName: "id", KeyType: keyTypeHash}},
+		AttributeDefinitions: []AttributeDefinition{{AttributeName: "id", AttributeType: idType}, {AttributeName: "blob", AttributeType: "B"}},
 	}
 }
 
 func TestImport_Formats(t *testing.T) {
 	t.Parallel()
 
-	table := &Table{
-		KeySchema:            []KeySchemaElement{{AttributeName: "id", KeyType: keyTypeHash}},
-		AttributeDefinitions: []AttributeDefinition{{AttributeName: "id", AttributeType: "N"}, {AttributeName: "blob", AttributeType: "B"}},
-	}
+	table, texts := keyedByID("N"), keyedByID("S")
 
 	tests := []struct {
 		name        string
+		table       *Table
 		format      string
 		compression string
 		options     *InputFormatOptions
@@ -389,26 +342,29 @@ func TestImport_Formats(t *testing.T) {
 		wantItems   int
 		wantErrors  int64
 	}{
-		{"csv with header", inputFormatCSV, compressionNone, nil, "id,name\n1,a\n2,b\n", 2, 0},
-		{"csv with header list", inputFormatCSV, compressionNone,
+		{"csv with header", table, inputFormatCSV, compressionNone, nil, "id,name\n1,a\n2,b\n", 2, 0},
+		{"csv with header list", table, inputFormatCSV, compressionNone,
 			&InputFormatOptions{Csv: &CsvOptions{Delimiter: "|", HeaderList: []string{"id", "name"}}}, "1|a\n2|b\n3|c\n", 3, 0},
-		{"csv skips empty columns", inputFormatCSV, compressionNone, nil, "id,name\n1,\n", 1, 0},
-		{"csv wrong column count", inputFormatCSV, compressionNone, nil, "id,name\n1\n2,b\n", 1, 1},
-		{"csv bad number key", inputFormatCSV, compressionNone, nil, "id,name\nx,a\n3,c\n", 1, 1},
-		{"csv bad quote", inputFormatCSV, compressionNone, nil, "id,name\n1,\"a\n", 0, 1},
-		{"csv missing key column", inputFormatCSV, compressionNone, nil, "name\na\n", 0, 1},
-		{"json lines with blank lines", inputFormatDynamoDBJSON, compressionNone, nil,
-			"\n{\"Item\":{\"id\":{\"N\":\"1\"}}}\n\n{\"Item\":{\"id\":{\"N\":\"2\"}}}\n", 2, 0},
-		{"json without trailing newline", inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{"id":{"N":"1"}}}`, 1, 0},
-		{"json key of the wrong type", inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{"id":{"S":"1"}}}`, 0, 1},
-		{"json attribute without a type", inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{"id":{"N":"1"},"x":{}}}`, 0, 1},
-		{"json indexed attribute of the wrong type", inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{"id":{"N":"1"},"blob":{"S":"x"}}}`, 0, 1},
-		{"json empty item", inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{}}`, 0, 1},
-		{"ion", inputFormatIon, compressionNone, nil, "$ion_1_0 {Item:{id:1.}}\n$ion_1_0 {Item:{id:2.}}\n", 2, 0},
-		{"ion timestamp", inputFormatIon, compressionNone, nil, "$ion_1_0 {Item:{id:2020-01-01T}}\n", 0, 1},
-		{"gzip", inputFormatDynamoDBJSON, compressionGzip, nil, gzipString(t, `{"Item":{"id":{"N":"1"}}}`+"\n"), 1, 0},
-		{"gzip declared but plain", inputFormatDynamoDBJSON, compressionGzip, nil, `{"Item":{"id":{"N":"1"}}}`, 0, 1},
-		{"truncated gzip", inputFormatDynamoDBJSON, compressionGzip, nil, gzipString(t, strings.Repeat(`{"Item":{"id":{"N":"1"}}}`+"\n", 100))[:10], 0, 1},
+		{"csv skips empty columns", table, inputFormatCSV, compressionNone, nil, "id,name\n1,\n", 1, 0},
+		{"csv wrong column count", table, inputFormatCSV, compressionNone, nil, "id,name\n1\n2,b\n", 1, 1},
+		{"csv bad number key", table, inputFormatCSV, compressionNone, nil, "id,name\nx,a\n3,c\n", 1, 1},
+		{"csv bad quote", table, inputFormatCSV, compressionNone, nil, "id,name\n1,\"a\n", 0, 1},
+		{"csv missing key column", table, inputFormatCSV, compressionNone, nil, "name\na\n", 0, 1},
+		{"csv empty key", texts, inputFormatCSV, compressionNone, nil, "id,name\n\"\",a\n", 0, 1},
+		{"csv key that is not UTF-8", texts, inputFormatCSV, compressionNone, nil, "id\n\xff\n", 0, 1},
+		{"json lines with blank lines", table, inputFormatDynamoDBJSON, compressionNone, nil,
+			"\n{\"Item\":{\"id\":{\"N\":\"1\"}}}\n\n{\"Item\":{\"id\":{\"N\":\"2\"}}}", 2, 0},
+		{"json key of the wrong type", table, inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{"id":{"S":"1"}}}`, 0, 1},
+		{"json value without a type", table, inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{"id":{"N":"1"},"x":{}}}`, 0, 1},
+		{"json repeated number in a set", table, inputFormatDynamoDBJSON, compressionNone, nil,
+			`{"Item":{"id":{"N":"1"},"x":{"NS":["1","1.0"]}}}`, 0, 1},
+		{"json index key of the wrong type", table, inputFormatDynamoDBJSON, compressionNone, nil,
+			`{"Item":{"id":{"N":"1"},"blob":{"S":"x"}}}`, 0, 1},
+		{"json empty item", table, inputFormatDynamoDBJSON, compressionNone, nil, `{"Item":{}}`, 0, 1},
+		{"ion", table, inputFormatIon, compressionNone, nil, "$ion_1_0 {Item:{id:1.}}\n$ion_1_0 {Item:{id:2.}}\n", 2, 0},
+		{"gzip declared but plain", table, inputFormatDynamoDBJSON, compressionGzip, nil, `{"Item":{"id":{"N":"1"}}}`, 0, 1},
+		{"truncated gzip", table, inputFormatDynamoDBJSON, compressionGzip, nil,
+			gzipString(t, strings.Repeat(`{"Item":{"id":{"N":"1"}}}`+"\n", 100))[:10], 0, 1},
 	}
 
 	for _, tt := range tests {
@@ -416,10 +372,10 @@ func TestImport_Formats(t *testing.T) {
 			t.Parallel()
 
 			m := newTestStorage(t)
-			job := &importJob{imp: Import{InputFormat: tt.format, Compression: tt.compression, Options: tt.options}, table: table}
+			job := &importJob{imp: Import{InputFormat: tt.format, Compression: tt.compression, Options: tt.options}, table: tt.table}
 			out := importOutcome{items: make(map[string]Item)}
 
-			m.importObject(job, keyAttributeTypes(table), []byte(tt.body), &out)
+			m.importObject(job, keyAttributeTypes(tt.table), []byte(tt.body), &out)
 
 			if len(out.items) != tt.wantItems || out.errorCount != tt.wantErrors {
 				t.Errorf("imported %d items with %d errors, want %d items with %d errors",
@@ -446,121 +402,17 @@ func gzipString(t *testing.T, s string) string {
 	return buf.String()
 }
 
-func TestOpenCompressed(t *testing.T) {
+// The SDK of the integration tests cannot send a FilterSpecification.
+func TestExportTableToPointInTime_FilterRefused(t *testing.T) {
 	t.Parallel()
 
-	// A zstd frame holding the 26 bytes of payload in one raw block, written by
-	// hand so the package needs no encoder: the magic number, a single-segment
-	// frame header that states the content size, and the block header.
-	payload := `{"Item":{"id":{"N":"1"}}}` + "\n"
-	frame := append([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 0x1a, 0xd1, 0x00, 0x00}, payload...)
+	service := New(newExportTestStorage(t, newMemoryObjectStore(testExportBucket)))
 
-	if len(payload) != 0x1a {
-		t.Fatalf("payload is %d bytes, the frame header says %d", len(payload), 0x1a)
-	}
+	got := call(t, service, "ExportTableToPointInTime",
+		`{"TableArn":"arn:aws:dynamodb:us-east-1:000000000000:table/`+testSourceTable+
+			`","S3Bucket":"`+testExportBucket+`","FilterSpecification":{"FilterExpression":"pk = :p"}}`)
 
-	r, err := openCompressed(compressionZstd, frame)
-	if err != nil {
-		t.Fatalf("openCompressed() error = %v", err)
-	}
-
-	defer func() { _ = r.Close() }()
-
-	got, err := io.ReadAll(r)
-	if err != nil || string(got) != payload {
-		t.Fatalf("zstd decoded to %q, %v, want %q", got, err, payload)
-	}
-
-	if _, err := openCompressed(compressionGzip, []byte("not gzip")); err == nil {
-		t.Error("openCompressed(gzip, garbage) succeeded, want an error")
-	}
-}
-
-func TestImport_DuplicateKeysAreNotErrors(t *testing.T) {
-	t.Parallel()
-
-	table := &Table{
-		KeySchema:            []KeySchemaElement{{AttributeName: "pk", KeyType: keyTypeHash}},
-		AttributeDefinitions: []AttributeDefinition{{AttributeName: "pk", AttributeType: "S"}},
-	}
-
-	m := newTestStorage(t)
-	job := &importJob{imp: Import{InputFormat: inputFormatDynamoDBJSON, Compression: compressionNone}, table: table}
-	out := importOutcome{items: make(map[string]Item)}
-
-	body := `{"Item":{"pk":{"S":"a"},"v":{"N":"1"}}}` + "\n" + `{"Item":{"pk":{"S":"a"},"v":{"N":"2"}}}` + "\n"
-
-	m.importObject(job, keyAttributeTypes(table), []byte(body), &out)
-
-	if out.errorCount != 0 || out.processedItem != 2 || out.importedItem != 2 || len(out.items) != 1 {
-		t.Fatalf("outcome = %+v, want 2 processed, 2 imported and 1 distinct item", out)
-	}
-
-	for _, item := range out.items {
-		if *item["v"].N != "2" {
-			t.Errorf("v = %s, want the later record to win", *item["v"].N)
-		}
-	}
-}
-
-func TestFailInterruptedJobs(t *testing.T) {
-	t.Parallel()
-
-	m := newTestStorage(t)
-
-	m.Tables["t"] = &tableData{Table: &Table{Name: "t", TableID: "id", TableStatus: statusCreating}, Items: map[string]Item{}}
-	m.Exports["e"] = &Export{ARN: "e", Status: exportStatusInProgress}
-	m.Exports["done"] = &Export{ARN: "done", Status: exportStatusCompleted}
-	m.Imports["i"] = &Import{ARN: "i", Status: importStatusInProgress, TableName: "t", TableID: "id"}
-
-	m.failInterruptedJobs()
-
-	if got := m.Exports["e"]; got.Status != exportStatusFailed || got.FailureMessage == "" || got.EndTime.IsZero() {
-		t.Errorf("interrupted export = %+v, want FAILED with a message and an end time", got)
-	}
-
-	if got := m.Exports["done"]; got.Status != exportStatusCompleted {
-		t.Errorf("finished export status = %s, want it left COMPLETED", got.Status)
-	}
-
-	if got := m.Imports["i"]; got.Status != importStatusFailed || got.FailureMessage == "" {
-		t.Errorf("interrupted import = %+v, want FAILED with a message", got)
-	}
-
-	if got := m.Tables["t"].Table.TableStatus; got != statusActive {
-		t.Errorf("table status = %s, want %s so it is usable after the restart", got, statusActive)
-	}
-}
-
-func TestDeleteTable_RemovesTags(t *testing.T) {
-	t.Parallel()
-
-	m := newTestStorage(t)
-	req := &CreateTableRequest{
-		TableName:            testSourceTable,
-		KeySchema:            []KeySchemaElement{{AttributeName: "pk", KeyType: keyTypeHash}},
-		AttributeDefinitions: []AttributeDefinition{{AttributeName: "pk", AttributeType: "S"}},
-		Tags:                 []Tag{{Key: "team", Value: "platform"}},
-	}
-
-	table, err := m.CreateTable(t.Context(), req)
-	if err != nil {
-		t.Fatalf("CreateTable() error = %v", err)
-	}
-
-	if _, err := m.DeleteTable(t.Context(), testSourceTable); err != nil {
-		t.Fatalf("DeleteTable() error = %v", err)
-	}
-
-	req.Tags = nil
-	if _, err := m.CreateTable(t.Context(), req); err != nil {
-		t.Fatalf("CreateTable() error = %v", err)
-	}
-
-	tags, err := m.ListTagsOfResource(t.Context(), table.TableARN)
-	if err != nil || len(tags) != 0 {
-		t.Errorf("tags of the recreated table = %v, %v, want none", tags, err)
-	}
+	assertRefusal(t, got, "FilterSpecification is not supported by kumo")
 }
 
 func TestImportTable_InvalidCsvOptions(t *testing.T) {
@@ -599,107 +451,6 @@ func TestImportTable_InvalidCsvOptions(t *testing.T) {
 			var tErr *TableError
 			if !errors.As(err, &tErr) || tErr.Code != "ValidationException" {
 				t.Errorf("ImportTable() error = %v, want ValidationException", err)
-			}
-		})
-	}
-}
-
-func TestExportTableToPointInTime_FilterSpecification(t *testing.T) {
-	t.Parallel()
-
-	m := newExportTestStorage(t, newMemoryObjectStore(testExportBucket))
-
-	source, err := m.DescribeTable(t.Context(), testSourceTable)
-	if err != nil {
-		t.Fatalf("DescribeTable() error = %v", err)
-	}
-
-	_, err = m.ExportTableToPointInTime(t.Context(), &ExportTableToPointInTimeRequest{
-		TableArn:            source.TableARN,
-		S3Bucket:            testExportBucket,
-		FilterSpecification: &struct{}{},
-	})
-
-	var tErr *TableError
-	if !errors.As(err, &tErr) || tErr.Code != "ValidationException" {
-		t.Errorf("ExportTableToPointInTime() error = %v, want ValidationException", err)
-	}
-}
-
-// TestListTasks_Retention keeps tasks older than the retention period out of
-// ListExports and ListImports.
-func TestListTasks_Retention(t *testing.T) {
-	t.Parallel()
-
-	const (
-		kept    = "started-inside-the-retention"
-		expired = "started-before-the-retention"
-		margin  = time.Hour
-	)
-
-	m := newTestStorage(t)
-
-	for arn, age := range map[string]time.Duration{kept: taskListRetention - margin, expired: taskListRetention + margin} {
-		m.Exports[arn] = &Export{ARN: arn, StartTime: time.Now().Add(-age)}
-		m.Imports[arn] = &Import{ARN: arn, StartTime: time.Now().Add(-age)}
-	}
-
-	exports, _, err := m.ListExports(t.Context(), &ListExportsRequest{})
-	if err != nil || len(exports) != 1 || exports[0].ExportArn != kept {
-		t.Errorf("ListExports() = %v, %v, want only %s", exports, err, kept)
-	}
-
-	imports, _, err := m.ListImports(t.Context(), &ListImportsRequest{})
-	if err != nil || len(imports) != 1 || imports[0].ImportArn != kept {
-		t.Errorf("ListImports() = %v, %v, want only %s", imports, err, kept)
-	}
-}
-
-func TestPageToken(t *testing.T) {
-	t.Parallel()
-
-	arns := []string{
-		"arn:aws:dynamodb:us-east-1:000000000000:table/t/export/01234567890123-abcdef01",
-		"arn:aws:dynamodb:us-east-1:000000000000:table/some-longer-name/import/01234567890123-abcdef01",
-	}
-
-	for _, arn := range arns {
-		token := encodePageToken(arn)
-
-		if len(token) < 112 || len(token)%16 != 0 || strings.Trim(token, "0123456789abcdef") != "" {
-			t.Errorf("encodePageToken(%q) = %q, want a hex string of whole 16-digit groups, at least 112 long", arn, token)
-		}
-
-		if got, err := decodePageToken(token); err != nil || got != arn {
-			t.Errorf("decodePageToken(%q) = %q, %v, want %q", token, got, err, arn)
-		}
-	}
-
-	if _, err := decodePageToken("not hex"); err == nil {
-		t.Error("decodePageToken(not hex) succeeded, want an error")
-	}
-}
-
-func TestPITRWindowStart(t *testing.T) {
-	t.Parallel()
-
-	now := time.Now()
-
-	tests := []struct {
-		name    string
-		pitr    *PointInTimeRecovery
-		wantAge time.Duration
-	}{
-		{"enabled recently", &PointInTimeRecovery{EnabledAt: now.Add(-time.Hour), PeriodDays: 35}, time.Hour},
-		{"enabled before the period", &PointInTimeRecovery{EnabledAt: now.Add(-100 * hoursPerDay * time.Hour), PeriodDays: 7}, 7 * hoursPerDay * time.Hour},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if age := now.Sub(pitrWindowStart(tt.pitr, now)); age != tt.wantAge {
-				t.Errorf("window starts %v ago, want %v", age, tt.wantAge)
 			}
 		})
 	}

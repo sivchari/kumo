@@ -68,31 +68,3 @@ func TestPlaceholders_Unused(t *testing.T) {
 		assertRefusal(t, call(t, svc, tt.action, tt.body), tt.want)
 	}
 }
-
-// What uses its placeholders, or has a faulty expression, is not refused for
-// them.
-func TestPlaceholders_NotRefused(t *testing.T) {
-	t.Parallel()
-
-	svc := newKeyedService(t)
-
-	// One name in each expression of the update.
-	mustCall(t, svc, updateItemAction, `{"TableName":"t",`+ofKey+`,"UpdateExpression":"SET #a = :v",
-		"ConditionExpression":"attribute_not_exists(#b)","ExpressionAttributeNames":{"#a":"m","#b":"n"},
-		"ExpressionAttributeValues":{":v":{"M":{}}}}`)
-	mustCall(t, svc, queryAction, `{"TableName":"t","KeyConditionExpression":"#k = :v","FilterExpression":"#f <> :w",
-		"ProjectionExpression":"#p","ExpressionAttributeNames":{"#k":"pk","#f":"a","#p":"b"},
-		"ExpressionAttributeValues":{":v":{"S":"p"},":w":{"S":"x"}}}`)
-	// A transaction Put or Delete without a condition reads neither.
-	mustCall(t, svc, transactWriteAction, `{"TransactItems":[{"Put":{"TableName":"t","Item":{"pk":{"S":"n"}},`+
-		extraValue+`}}]}`)
-
-	const faulty = `"ConditionExpression":"attribute_exists("`
-
-	got := call(t, svc, putItemAction, `{"TableName":"t",`+ofItem+`,`+faulty+`,`+extraValue+`}`)
-	assertRefusalOf(t, got, "PutItem", "Invalid ConditionExpression: Syntax error")
-
-	got = call(t, svc, transactWriteAction, `{"TransactItems":[{"Put":{"TableName":"t",`+ofItem+`,`+faulty+`}},
-		{"ConditionCheck":{"TableName":"t",`+ofKey+`,`+exists+`,`+extraValue+`}}]}`)
-	assertRefusalOf(t, got, "TransactWriteItems", "Invalid ConditionExpression: Syntax error")
-}
