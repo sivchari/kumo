@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 const (
@@ -62,8 +63,9 @@ func newUserWithChangedAddress(t *testing.T) (store *MemoryStorage, poolID, clie
 	return store, poolID, clientID, user
 }
 
-// The Username that is reported keeps working after the address it came from
-// has changed, until another user takes that address.
+// The Username that is reported keeps meaning its user after the address it
+// came from has changed, so nobody else can take that address until the user is
+// gone.
 func TestUsernameAttributes_ChangedAddress(t *testing.T) {
 	t.Parallel()
 
@@ -88,37 +90,52 @@ func TestUsernameAttributes_ChangedAddress(t *testing.T) {
 		}
 	}
 
-	// A user without the attribute is found by the stored name, and can take the
-	// address the first one left.
+	// A user without the attribute is found by the stored name.
 	second, err := store.AdminCreateUser(t.Context(), &AdminCreateUserRequest{UserPoolID: poolID, Username: secondUsername})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	err = store.ChangeUserAttributes(t.Context(), poolID, secondUsername,
-		[]UserAttributeInput{{Name: attrNameEmail, Value: testAddress}})
-	if err != nil {
-		t.Fatal(err)
+	email := []UserAttributeInput{{Name: attrNameEmail, Value: testAddress}}
+
+	var refused *ServiceError
+	if err := store.ChangeUserAttributes(t.Context(), poolID, secondUsername, email); !errors.As(err, &refused) ||
+		refused.Code != errAliasExists {
+		t.Fatalf("taking the address another user is stored under: error = %v", err)
 	}
-
-	for _, username := range []string{secondUsername, testAddress} {
-		if got := found(username); got != second.Sub {
-			t.Errorf("%s finds %q, want the second user", username, got)
-		}
-	}
-}
-
-func TestUsernameAttributes_DeleteByReportedUsername(t *testing.T) {
-	t.Parallel()
-
-	store, poolID, _, _ := newUserWithChangedAddress(t)
 
 	if err := store.AdminDeleteUser(t.Context(), poolID, testAddress); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := store.AdminGetUser(t.Context(), poolID, newAddress); err == nil {
-		t.Error("the user is still there")
+	if found(newAddress) != "" || found(secondUsername) != second.Sub {
+		t.Error("deleting by the reported Username removed the wrong user")
+	}
+
+	if err := store.ChangeUserAttributes(t.Context(), poolID, secondUsername, email); err != nil {
+		t.Fatalf("taking the address of a deleted user: %v", err)
+	}
+
+	if got := found(testAddress); got != second.Sub {
+		t.Errorf("%s finds %q, want the second user", testAddress, got)
+	}
+}
+
+// Data saved by earlier versions can hold several users with one address.
+func TestUsernameAttributes_OldestOfSeveral(t *testing.T) {
+	t.Parallel()
+
+	store, poolID, _ := newPoolTaking(t, attrNameEmail)
+	for username, age := range map[string]time.Duration{"newest": time.Hour, "oldest": 3 * time.Hour, "older": 2 * time.Hour} {
+		store.Users[poolID][username] = &User{
+			Username: username, UserPoolID: poolID, UserCreateDate: time.Unix(testNow, 0).Add(-age),
+			Attributes: []UserAttribute{{Name: attrNameEmail, Value: testAddress}},
+		}
+	}
+
+	user, err := store.AdminGetUser(t.Context(), poolID, testAddress)
+	if err != nil || user.Username != "oldest" {
+		t.Errorf("AdminGetUser(%s) = %v, %v", testAddress, user, err)
 	}
 }
 
@@ -177,9 +194,13 @@ func TestUsernameAttributes_SignIn(t *testing.T) {
 func TestUsernameAttributes_AddressInUse(t *testing.T) {
 	t.Parallel()
 
-	store, poolID, clientID, _ := newUserWithChangedAddress(t)
+	store, poolID, clientID, first := newUserWithChangedAddress(t)
 	email := []UserAttributeInput{{Name: attrNameEmail, Value: newAddress}}
 
+	_, subErr := store.SignUp(t.Context(), &SignUpRequest{
+		ClientID: clientID, Username: "dave@example.com", Password: testPassword,
+		UserAttributes: []UserAttributeInput{{Name: attrNameSub, Value: first.Sub}},
+	})
 	_, takenErr := store.SignUp(t.Context(), &SignUpRequest{ClientID: clientID, Username: newAddress, Password: testPassword})
 	_, storedErr := store.SignUp(t.Context(), &SignUpRequest{ClientID: clientID, Username: testAddress, Password: testPassword})
 	_, createdErr := store.AdminCreateUser(t.Context(), &AdminCreateUserRequest{
@@ -195,7 +216,7 @@ func TestUsernameAttributes_AddressInUse(t *testing.T) {
 
 	for operation, err := range map[string]error{
 		"SignUp with a value in use": takenErr, "SignUp with a stored name": storedErr,
-		"AdminCreateUser": createdErr, "a change of attributes": changedErr,
+		"AdminCreateUser": createdErr, "a change of attributes": changedErr, "SignUp with another user's sub": subErr,
 	} {
 		if err == nil {
 			t.Errorf("%s succeeded", operation)

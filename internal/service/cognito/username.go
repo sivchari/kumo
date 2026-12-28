@@ -1,6 +1,10 @@
 package cognito
 
-import "slices"
+import (
+	"cmp"
+	"slices"
+	"strings"
+)
 
 // usernameAttributeName returns the attribute that a username in this form is
 // the value of: email, phone_number, or "" for neither.
@@ -18,65 +22,72 @@ func usernameAttributeName(username string) string {
 // userLocked returns the user of the pool whom a request means by username, or
 // nil when there is none. The caller must hold s.mu.
 //
-// In a pool that signs users in by attributes, that is the user who now has
-// username as one of them, or has it as sub, or else is stored under it. The
-// last keeps the Username that is reported usable after the attribute it came
-// from has changed.
+// The Username that is reported always means its user, whatever their
+// attributes say by now. In a pool that signs users in by attributes, another
+// value means the user who holds it.
 func (s *MemoryStorage) userLocked(userPoolID, username string) *User {
-	users := s.Users[userPoolID]
-
-	pool := s.UserPools[userPoolID]
-	if pool == nil || len(pool.UsernameAttributes) == 0 {
-		return users[username]
-	}
-
-	if username == "" {
-		return nil
-	}
-
-	stored := users[username]
-	if stored != nil && stored.signsInWith(pool, username) {
-		return stored
-	}
-
-	var bySub *User
-
-	for _, user := range users {
-		if user.signsInWith(pool, username) {
-			return user
-		}
-
-		if user.Sub == username {
-			bySub = user
-		}
-	}
-
-	if bySub != nil {
-		return bySub
-	}
-
-	return stored
-}
-
-// signInUserLocked is userLocked for signing in, where an email address or phone
-// number that a user is stored under no longer counts once their attribute has
-// another value or has been deleted. The caller must hold s.mu.
-func (s *MemoryStorage) signInUserLocked(userPoolID, username string) *User {
-	user := s.userLocked(userPoolID, username)
-
-	pool := s.UserPools[userPoolID]
-	if user == nil || pool == nil || user.Username != username || user.Sub == username || user.signsInWith(pool, username) {
+	if user, ok := s.Users[userPoolID][username]; ok {
 		return user
 	}
 
+	return s.holderLocked(userPoolID, username)
+}
+
+// signInUserLocked is userLocked for signing in: whoever holds the value comes
+// first, and an email address or phone number that a user is stored under no
+// longer counts once their attribute has another value or has been deleted. The
+// caller must hold s.mu.
+func (s *MemoryStorage) signInUserLocked(userPoolID, username string) *User {
+	stored := s.Users[userPoolID][username]
+
+	pool := s.UserPools[userPoolID]
+	if pool == nil || len(pool.UsernameAttributes) == 0 || (stored != nil && stored.signsInWith(pool, username)) {
+		return stored
+	}
+
+	if holder := s.holderLocked(userPoolID, username); holder != nil || stored == nil {
+		return holder
+	}
+
 	own := usernameAttributeName(username)
-	replaced := user.UsernameReplaced || userAttributeValue(user.Attributes, own) != ""
+	replaced := stored.UsernameReplaced || userAttributeValue(stored.Attributes, own) != ""
 
 	if replaced && slices.Contains(pool.UsernameAttributes, own) {
 		return nil
 	}
 
-	return user
+	return stored
+}
+
+// holderLocked returns the user of a pool that signs users in by attributes who
+// has value as one of them, or else as sub, or nil. Of several holding it, as
+// data saved by earlier versions can, the oldest is returned. The caller must
+// hold s.mu.
+func (s *MemoryStorage) holderLocked(userPoolID, value string) *User {
+	pool := s.UserPools[userPoolID]
+	if pool == nil || len(pool.UsernameAttributes) == 0 || value == "" {
+		return nil
+	}
+
+	var byAttribute, bySub *User
+
+	for _, user := range s.Users[userPoolID] {
+		if user.signsInWith(pool, value) && (byAttribute == nil || user.olderThan(byAttribute)) {
+			byAttribute = user
+		}
+
+		if user.Sub == value {
+			bySub = user
+		}
+	}
+
+	return cmp.Or(byAttribute, bySub)
+}
+
+// olderThan reports whether u was created before other, going by Username when
+// both were created at once.
+func (u *User) olderThan(other *User) bool {
+	return cmp.Or(u.UserCreateDate.Compare(other.UserCreateDate), strings.Compare(u.Username, other.Username)) < 0
 }
 
 // signsInWith reports whether value is that of an attribute of u by which pool
@@ -87,17 +98,26 @@ func (u *User) signsInWith(pool *UserPool, value string) bool {
 	})
 }
 
-// usernameTakenLocked reports whether another user of the pool is already
-// stored under the username of a new user, or signs in with it or with one of
-// the attributes the new user would sign in with. The caller must hold s.mu.
+// takenLocked reports whether another user than self is stored under value or
+// holds it. An address a user has given up but is still stored under stays
+// theirs, so that no request naming it can mean someone else. The caller must
+// hold s.mu.
+func (s *MemoryStorage) takenLocked(userPoolID, value string, self *User) bool {
+	stored, holder := s.Users[userPoolID][value], s.holderLocked(userPoolID, value)
+
+	return (stored != nil && stored != self) || (holder != nil && holder != self)
+}
+
+// usernameTakenLocked reports whether the username of a new user, or one of the
+// attributes they would sign in with, is taken. The caller must hold s.mu.
 func (s *MemoryStorage) usernameTakenLocked(user *User) bool {
-	if _, ok := s.Users[user.UserPoolID][user.Username]; ok || s.signInUserLocked(user.UserPoolID, user.Username) != nil {
+	if s.takenLocked(user.UserPoolID, user.Username, user) {
 		return true
 	}
 
 	pool := s.UserPools[user.UserPoolID]
 
 	return pool != nil && slices.ContainsFunc(user.Attributes, func(a UserAttribute) bool {
-		return slices.Contains(pool.UsernameAttributes, a.Name) && s.signInUserLocked(user.UserPoolID, a.Value) != nil
+		return slices.Contains(pool.UsernameAttributes, a.Name) && s.takenLocked(user.UserPoolID, a.Value, user)
 	})
 }

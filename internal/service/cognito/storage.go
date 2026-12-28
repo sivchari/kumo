@@ -681,6 +681,13 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
 	}
 
+	// A request can find a user by sub, so a chosen one must not be another's.
+	for _, other := range s.Users[userPoolID] {
+		if other.Sub == user.Sub {
+			return nil, &ServiceError{Code: errInvalidParameter, Message: "The sub attribute is already in use"}
+		}
+	}
+
 	s.Users[userPoolID][req.Username] = user
 
 	s.ConfirmationCodes[req.Username] = "123456"
