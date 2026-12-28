@@ -145,7 +145,12 @@ func (s *Service) GetRecords(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	records, nextIterator, err := s.storage.GetRecords(req.ShardIterator, req.Limit)
+	limit, ok := recordLimit(w, req.Limit)
+	if !ok {
+		return
+	}
+
+	records, nextIterator, err := s.storage.GetRecords(req.ShardIterator, limit)
 	if err != nil {
 		writeFailure(w, err)
 
@@ -189,6 +194,26 @@ func decodeRequest(w http.ResponseWriter, r *http.Request, req any) bool {
 	}
 
 	return true
+}
+
+// recordLimit returns the record count GetRecords was asked for, the largest one
+// when none is, and refuses one out of range.
+func recordLimit(w http.ResponseWriter, limit *int32) (int32, bool) {
+	switch {
+	case limit == nil:
+		return defaultMaxRecords, true
+	case *limit < 1:
+		writeError(w, codeValidation,
+			"1 validation error detected: Value at 'limit' failed to satisfy constraint: Member must have value greater than or equal to 1")
+
+		return 0, false
+	case *limit > defaultMaxRecords:
+		writeError(w, codeLimitExceeded, fmt.Sprintf("Limit must not be greater than %d", defaultMaxRecords))
+
+		return 0, false
+	}
+
+	return *limit, true
 }
 
 // pageLimit returns the page size asked for, the largest one when none is, and

@@ -21,6 +21,18 @@ func withStreamStore(store *streams.Store) Option {
 	return func(m *MemoryStorage) { m.streamStore = store }
 }
 
+// onlyShard returns the ID of the one shard of the stream.
+func onlyShard(t *testing.T, store *streams.Store, arn string) string {
+	t.Helper()
+
+	_, shards, err := store.DescribeStream(arn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return shards[0].ShardID
+}
+
 // streamRecords returns what a consumer of the only shard reads with an
 // iterator of the type.
 func streamRecords(t *testing.T, store *streams.Store, arn, iteratorType, sequenceNumber string) []map[string]any {
@@ -48,7 +60,7 @@ func streamRecords(t *testing.T, store *streams.Store, arn, iteratorType, sequen
 	}
 
 	iterator := ask("GetShardIterator", map[string]string{
-		"StreamArn": arn, "ShardId": "shardId-000000000000",
+		"StreamArn": arn, "ShardId": onlyShard(t, store, arn),
 		"ShardIteratorType": iteratorType, "SequenceNumber": sequenceNumber,
 	})
 	next, _ := iterator["ShardIterator"].(string)
@@ -123,6 +135,7 @@ func TestRestart_StreamContinues(t *testing.T) {
 	seen := streamRecords(t, before, arn, "TRIM_HORIZON", "")
 	change, _ := seen[len(seen)-1]["dynamodb"].(map[string]any)
 	checkpoint, _ := change["SequenceNumber"].(string)
+	shard := onlyShard(t, before, arn)
 
 	if err := storage.Close(); err != nil {
 		t.Fatal(err)
@@ -137,6 +150,11 @@ func TestRestart_StreamContinues(t *testing.T) {
 	time.Sleep(time.Millisecond)
 
 	mustCall(t, New(storage), putItemAction, `{"TableName":"t","Item":{"pk":{"S":"c"}}}`)
+
+	// A consumer keys its checkpoint by the shard.
+	if got := onlyShard(t, after, arn); got != shard {
+		t.Errorf("shard after the restart = %s, want %s", got, shard)
+	}
 
 	if records := streamRecords(t, after, arn, "AFTER_SEQUENCE_NUMBER", checkpoint); len(records) != 1 {
 		t.Errorf("records after %q = %v, want the one written after the restart", checkpoint, records)

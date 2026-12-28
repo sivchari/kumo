@@ -455,16 +455,21 @@ func (m *MemoryStorage) setupTableStream(table *Table, req *CreateTableRequest) 
 
 	table.StreamEnabled = true
 	table.StreamViewType = req.StreamSpecification.StreamViewType
-	table.LatestStreamArn = fmt.Sprintf("%s/stream/%s", table.TableARN, time.Now().Format(streamLabelLayout))
+	table.LatestStreamArn = fmt.Sprintf("%s/stream/%s", table.TableARN, time.Now().UTC().Format(streamLabelLayout))
 
 	m.registerStream(table)
 }
 
+// streamLabel returns the label a stream ARN ends with, or "" for no ARN.
+func streamLabel(streamARN string) string {
+	return streamARN[strings.LastIndex(streamARN, "/")+1:]
+}
+
 // registerStream opens the stream of a table that has one to readers.
 func (m *MemoryStorage) registerStream(table *Table) {
-	label := table.LatestStreamArn[strings.LastIndex(table.LatestStreamArn, "/")+1:]
+	label := streamLabel(table.LatestStreamArn)
 
-	created, err := time.ParseInLocation(streamLabelLayout, label, time.Local)
+	created, err := time.Parse(streamLabelLayout, label)
 	if err != nil {
 		created = table.CreationDateTime
 	}
@@ -2427,7 +2432,6 @@ func (m *MemoryStorage) recordChange(table *Table, oldItem, newItem Item, identi
 		TableName:      table.Name,
 		StreamARN:      table.LatestStreamArn,
 		Keys:           convertItemToStreamAttrs(m.extractKey(table, item)),
-		SizeBytes:      100, // Approximate size.
 		UserIdentity:   identity,
 	}
 

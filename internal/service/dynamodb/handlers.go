@@ -509,6 +509,7 @@ func tableToDescription(table *Table) TableDescription {
 		TableSizeBytes:            table.TableSizeBytes,
 		DeletionProtectionEnabled: table.DeletionProtection,
 		LatestStreamArn:           table.LatestStreamArn,
+		LatestStreamLabel:         streamLabel(table.LatestStreamArn),
 	}
 
 	if table.StreamEnabled {

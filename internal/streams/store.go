@@ -5,6 +5,8 @@ package streams
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"maps"
 	"slices"
@@ -148,10 +150,20 @@ func (s *Store) RegisterStream(info *StreamInfo) {
 	s.streams[info.StreamARN] = &streamData{
 		info: *info,
 		shards: []*shardData{{info: ShardInfo{
-			ShardID:                  "shardId-000000000000",
+			ShardID:                  shardID(info.StreamARN),
 			SequenceNumberRangeStart: s.nextSequenceNumber(),
 		}}},
 	}
+}
+
+// shardID returns the ID of the only shard of a stream, in the shape of AWS
+// shard IDs, which SDKs require to be 28 to 65 characters long. It follows from
+// the ARN alone, so it survives a restart and no other stream has it: a consumer
+// that finished the shard of a deleted table does not skip that of its successor.
+func shardID(streamARN string) string {
+	sum := sha256.Sum256([]byte(streamARN))
+
+	return fmt.Sprintf("shardId-%020d-%08x", binary.BigEndian.Uint64(sum[:8]), sum[8:12])
 }
 
 // DisableStream closes the stream to new records. What it holds stays readable.
@@ -184,7 +196,8 @@ func (s *Store) ListStreams() []StreamInfo {
 	return listed
 }
 
-// PutRecord adds a stream record. Called by DynamoDB storage on item mutations.
+// PutRecord adds a stream record, numbering, dating and sizing it. Called by
+// DynamoDB storage on item mutations.
 func (s *Store) PutRecord(record *StreamRecord) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -198,6 +211,7 @@ func (s *Store) PutRecord(record *StreamRecord) {
 	record.CreatedAt = time.Now()
 	record.EventVersion = "1.1"
 	record.EventSource = "aws:dynamodb"
+	record.SizeBytes = itemSize(record.Keys) + itemSize(record.NewImage) + itemSize(record.OldImage)
 
 	activeShard := sd.shards[len(sd.shards)-1]
 	activeShard.records = append(activeShard.records, record)
@@ -223,8 +237,13 @@ func (s *Store) DescribeStream(streamARN string) (*StreamInfo, []ShardInfo, erro
 	return &info, shards, nil
 }
 
-// Records returns up to limit records of a shard from the position. closed
-// reports that the shard takes no more records and none are left after these.
+// maxReadBytes is the most record data that one call of Records returns.
+const maxReadBytes = 1 << 20
+
+// Records returns up to limit records of a shard from the position, and fewer
+// when their sizes would add up to more than 1 MB. A first record larger than
+// that is returned alone, so that a reader always moves on. closed reports that
+// the shard takes no more records and none are left after these.
 func (s *Store) Records(streamARN, shardID string, from Position, limit int) (records []*StreamRecord, closed bool, err error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -242,7 +261,14 @@ func (s *Store) Records(streamARN, shardID string, from Position, limit int) (re
 		start++
 	}
 
-	end := min(start+limit, len(sh.records))
+	end := start
+
+	for size := int64(0); end < len(sh.records) && end-start < limit; end++ {
+		size += sh.records[end].SizeBytes
+		if size > maxReadBytes && end > start {
+			break
+		}
+	}
 
 	return slices.Clone(sh.records[start:end]), sh.info.SequenceNumberRangeEnd != "" && end == len(sh.records), nil
 }

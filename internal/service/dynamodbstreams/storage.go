@@ -29,6 +29,7 @@ const (
 	codeValidation       = "ValidationException"
 	codeResourceNotFound = "ResourceNotFoundException"
 	codeExpiredIterator  = "ExpiredIteratorException"
+	codeLimitExceeded    = "LimitExceededException"
 
 	msgResourceNotFound = "Requested resource not found"
 )
