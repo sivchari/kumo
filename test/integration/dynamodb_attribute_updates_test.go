@@ -97,7 +97,7 @@ func TestDynamoDB_AttributeUpdates(t *testing.T) {
 		TableName: aws.String(table),
 		Item: map[string]types.AttributeValue{
 			"pk": dynamoDBString("p"), "ss": dynamoDBStringSet("a", "b", "c"), "ns": dynamoDBNumberSet("1", "2", "3"),
-			"bs": dynamoDBBinarySet([]byte{1}, []byte{2}), "n": dynamoDBNumber("5"), "s": dynamoDBString("v"),
+			"bs": dynamoDBBinarySet([]byte{1}, []byte{2}, []byte{4}), "n": dynamoDBNumber("5"), "s": dynamoDBString("v"),
 			"gone": dynamoDBString("x"),
 		},
 	})

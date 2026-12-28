@@ -939,6 +939,8 @@ func TestDynamoDB_ImportTable_ItemValidationErrors(t *testing.T) {
 		`{"Item":{"pk":{"S":"good-1"},"v":{"N":"1"}}}`,
 		`{"Item":{"v":{"S":"missing key"}}}`,
 		`{"Item":{"pk":{"N":"1"}}}`,
+		`{"Item":{"pk":{"S":""}}}`,
+		`{"Item":{"pk":{"S":"null-element"},"v":{"L":[null]}}}`,
 		`not json`,
 		`{"Item":{"pk":{"S":"good-2"}}}`,
 		`{"Item":{"pk":{"S":"good-1"},"v":{"N":"2"}}}`,

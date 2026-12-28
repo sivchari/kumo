@@ -1,4 +1,7 @@
 {
+  "ADD of a number": "ok",
+  "ADD of a number returned": "count=N 1; pk=S p; sk=S i",
+  "ADD of a number stored": "count=N 1; pk=S p; sk=S i",
   "ADD of an empty list only": "ok",
   "ADD of an empty list only returned": "",
   "ADD of an empty list only stored": "",

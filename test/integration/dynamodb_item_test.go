@@ -65,6 +65,16 @@ func TestDynamoDB_ItemLifecycle(t *testing.T) {
 
 	golden.New(t, opts).Assert(t.Name()+"_put_without_return_values", quiet)
 
+	replaced, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: aws.String(table), Item: dynamoDBItem{"pk": dynamoDBString("a"), "v": dynamoDBNumber("1")},
+		ReturnValues: types.ReturnValueAllOld,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, opts).Assert(t.Name()+"_put_replacing", replaced)
+
 	updated, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(table), Key: key, ReturnValues: types.ReturnValueAllOld,
 		UpdateExpression: aws.String("SET v = :v"), ExpressionAttributeValues: dynamoDBItem{":v": dynamoDBNumber("2")},
