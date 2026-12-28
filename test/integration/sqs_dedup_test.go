@@ -83,6 +83,9 @@ func TestSQS_FIFOQueue_DeduplicationAfterReceiveAndDelete(t *testing.T) {
 	requireSameMessage(t, "resend after delete", first, duplicate)
 	golden.New(t, ignore).Assert(t.Name()+"_duplicate", duplicate)
 
+	// At the default queue scope the ID is remembered across message groups.
+	requireSameMessage(t, "resend in another group", first, sendFIFO(t, client, queueURL, "group-2", "dedup-1"))
+
 	// The duplicate was acknowledged, not delivered.
 	golden.New(t, ignore).Assert(t.Name()+"_receive", receiveOne(t, client, queueURL))
 
