@@ -131,11 +131,14 @@ func parsePutCondition(h http.Header) (PutCondition, bool) {
 // checkPutCondition to its S3 HTTP status: PreconditionFailed is 412,
 // NoSuchKey (and anything else) is 404.
 func objectErrorStatus(code string) int {
-	if code == errCodePreconditionFailed {
+	switch code {
+	case errCodePreconditionFailed:
 		return http.StatusPreconditionFailed
+	case errCodeInvalidArgument, errCodeInvalidStorageClass, errCodeInvalidRedirectLocation:
+		return http.StatusBadRequest
+	default:
+		return http.StatusNotFound
 	}
-
-	return http.StatusNotFound
 }
 
 // checkPutCondition evaluates cond against bucket b's current object at

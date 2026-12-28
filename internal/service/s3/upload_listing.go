@@ -1,5 +1,7 @@
 package s3
 
+import "cmp"
+
 // uploadQuery is what ListMultipartUploads was asked to list.
 type uploadQuery struct {
 	prefix         string
@@ -65,9 +67,10 @@ func uploadPage(all []*MultipartUpload, query uploadQuery) ListMultipartUploadsR
 
 	for _, upload := range uploads[:listed] {
 		result.Uploads = append(result.Uploads, UploadInfo{
-			Key:       upload.Key,
-			UploadID:  upload.UploadID,
-			Initiated: upload.Initiated.UTC().Format(timeFormatISO),
+			Key:          upload.Key,
+			UploadID:     upload.UploadID,
+			Initiated:    upload.Initiated.UTC().Format(timeFormatISO),
+			StorageClass: cmp.Or(upload.Metadata[storageClassHeader], storageClassStandard),
 		})
 	}
 

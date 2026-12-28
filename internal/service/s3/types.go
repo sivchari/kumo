@@ -45,6 +45,9 @@ type Object struct {
 	IsDeleteMarker       bool
 	ServerSideEncryption string
 	SSEKMSKeyID          string
+	// SystemMetadata is absent from snapshots written before kumo stored it,
+	// which leaves it empty.
+	SystemMetadata
 
 	// bodyRef is the content-address of Body in the on-disk blob store. It is
 	// computed once when the object is created (or loaded) and is persistence
@@ -410,9 +413,10 @@ type ListMultipartUploadsResult struct {
 
 // UploadInfo represents a multipart upload in the list response.
 type UploadInfo struct {
-	Key       string `xml:"Key"`
-	UploadID  string `xml:"UploadId"`
-	Initiated string `xml:"Initiated"`
+	Key          string `xml:"Key"`
+	UploadID     string `xml:"UploadId"`
+	Initiated    string `xml:"Initiated"`
+	StorageClass string `xml:"StorageClass"`
 }
 
 // ListPartsResult is the response for ListParts.
