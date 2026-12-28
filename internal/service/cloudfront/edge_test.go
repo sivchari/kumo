@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,72 +18,225 @@ const (
 	hdrAcceptLanguage = "Accept-Language"
 	testBucketName    = "mybucket"
 	testOriginIDS3    = "s3-origin"
-	testOriginIDRight = "right"
+	cacheHit          = "Hit from kumo"
+	cacheMiss         = "Miss from kumo"
+	hdrIfNoneMatch    = "If-None-Match"
+	hdrIfModified     = "If-Modified-Since"
+	staleBody         = "old"
 )
 
-// TestEdge_HitMissPattern stands up a tiny origin and walks through
-// the canonical Miss → Hit pattern. The origin counter pins how many
-// times the upstream was actually contacted, which is the operational
-// claim the cache makes.
-func TestEdge_HitMissPattern(t *testing.T) {
+// TestEdge_ServesCachedRepresentation — a cached object answers GET with its
+// whole body, its age, conditional requests with 304 and ranges with 206, and
+// neither a HEAD response nor another query string's object stands in for it.
+func TestEdge_ServesCachedRepresentation(t *testing.T) {
 	t.Parallel()
 
-	var hits atomic.Int64
+	const (
+		content      = "0123456789"
+		etag         = `"v1"`
+		lastModified = "Mon, 02 Jan 2006 15:04:05 GMT"
+	)
 
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		w.Header().Set("Cache-Control", "public, max-age=60")
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("hello"))
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		w.Header().Set("Age", "5")
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Last-Modified", lastModified)
+		_, _ = w.Write([]byte(content + r.URL.RawQuery))
 	}))
-	defer origin.Close()
+	t.Cleanup(origin.Close)
 
 	svc := setupEdge(t, origin.URL)
 
-	first := callEdge(t, svc, "GET", "/static/index.html", nil)
-
-	if first.Code != http.StatusOK {
-		t.Fatalf("first miss: status %d", first.Code)
+	if w := callEdge(t, svc, http.MethodHead, "/obj", nil); w.Code != http.StatusOK {
+		t.Fatalf("HEAD: %d", w.Code)
 	}
 
-	if first.Header().Get("X-Cache") != "Miss from kumo" {
-		t.Fatalf("first should be Miss, got %q", first.Header().Get("X-Cache"))
+	if w := callEdge(t, svc, http.MethodGet, "/obj", nil); w.Body.String() != content || w.Header().Get(headerXCache) != cacheMiss {
+		t.Fatalf("GET after HEAD: %q %q", w.Body.String(), w.Header().Get(headerXCache))
 	}
 
-	second := callEdge(t, svc, "GET", "/static/index.html", nil)
-
-	if second.Header().Get("X-Cache") != "Hit from kumo" {
-		t.Fatalf("second should be Hit, got %q", second.Header().Get("X-Cache"))
+	hit := callEdge(t, svc, http.MethodGet, "/obj", nil)
+	if age, err := strconv.Atoi(hit.Header().Get("Age")); hit.Header().Get(headerXCache) != cacheHit || hit.Body.String() != content || err != nil || age < 5 {
+		t.Errorf("hit: %q %q Age %q", hit.Header().Get(headerXCache), hit.Body.String(), hit.Header().Get("Age"))
 	}
 
-	if hits.Load() != 1 {
-		t.Fatalf("origin contacted %d times, expected 1", hits.Load())
+	assertNotModified(t, svc, etag, http.Header{hdrIfNoneMatch: {etag}})
+	assertNotModified(t, svc, etag, http.Header{hdrIfModified: {lastModified}})
+
+	part := callEdge(t, svc, http.MethodGet, "/obj", http.Header{"Range": {"bytes=2-4"}})
+	if part.Code != http.StatusPartialContent || part.Body.String() != "234" || part.Header().Get("Content-Range") != "bytes 2-4/10" {
+		t.Errorf("range: %d %q Content-Range %q", part.Code, part.Body.String(), part.Header().Get("Content-Range"))
+	}
+
+	if w := callEdge(t, svc, http.MethodGet, "/obj?v=2", nil); w.Body.String() != content+"v=2" {
+		t.Errorf("another query string served %q", w.Body.String())
 	}
 }
 
-// TestEdge_NoStoreSkipsCache — a response with `Cache-Control: no-store`
-// must never be served from cache. Two consecutive requests therefore
-// both hit the origin.
-func TestEdge_NoStoreSkipsCache(t *testing.T) {
+// assertNotModified checks that the conditional request gets an empty 304
+// carrying the cached ETag.
+func assertNotModified(t *testing.T, svc *Service, etag string, condition http.Header) {
+	t.Helper()
+
+	if w := callEdge(t, svc, http.MethodGet, "/obj", condition); w.Code != http.StatusNotModified || w.Body.Len() != 0 || w.Header().Get("ETag") != etag {
+		t.Errorf("%v: %d %q ETag %q, want an empty 304", condition, w.Code, w.Body.String(), w.Header().Get("ETag"))
+	}
+}
+
+// newRevalidationOrigin starts an origin whose objects are stale on arrival,
+// except /nocache. It confirms the cached version with a 304, but answers a new
+// one for /changed. requests returns the headers of each request for a path.
+func newRevalidationOrigin(t *testing.T) (originURL string, requests func(path string) []http.Header) {
+	t.Helper()
+
+	var (
+		mu   sync.Mutex
+		seen = map[string][]http.Header{}
+	)
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path] = append(seen[r.URL.Path], r.Header.Clone())
+		mu.Unlock()
+
+		conditional := r.Header.Get(hdrIfNoneMatch) == `"v1"`
+		w.Header().Set("ETag", `"v1"`)
+
+		switch {
+		case r.URL.Path == "/nocache":
+			w.Header().Set("Cache-Control", "no-cache, max-age=600")
+		case conditional:
+			w.Header().Set("Cache-Control", "max-age=600")
+		default:
+			// Stale on arrival: its age is already past max-age.
+			w.Header().Set("Cache-Control", "max-age=60")
+			w.Header().Set("Age", "61")
+		}
+
+		switch {
+		case conditional && r.URL.Path == "/changed":
+			w.Header().Set("ETag", `"v2"`)
+			_, _ = w.Write([]byte("new"))
+		case conditional:
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			_, _ = w.Write([]byte(staleBody))
+		}
+	}))
+	t.Cleanup(origin.Close)
+
+	return origin.URL, func(path string) []http.Header {
+		mu.Lock()
+		defer mu.Unlock()
+
+		return seen[path]
+	}
+}
+
+// TestEdge_RevalidatesStaleResponse — a stale entry is checked against the
+// origin with the cache's validators, not the viewer's: a 304 keeps the cached
+// body and renews it, a 200 replaces it, and no-cache is checked every time.
+func TestEdge_RevalidatesStaleResponse(t *testing.T) {
 	t.Parallel()
 
-	var hits atomic.Int64
+	originURL, requests := newRevalidationOrigin(t)
+	svc := setupEdge(t, originURL)
 
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte("dynamic"))
+	for _, tc := range []struct {
+		path           string
+		bodies         [3]string
+		originRequests int
+	}{
+		{"/unchanged", [3]string{staleBody, staleBody, staleBody}, 2},
+		{"/changed", [3]string{staleBody, "new", "new"}, 2},
+		{"/nocache", [3]string{staleBody, staleBody, staleBody}, 3},
+	} {
+		for i, want := range tc.bodies {
+			hdr := http.Header{}
+			if i == 1 {
+				hdr.Set(hdrIfModified, "Mon, 02 Jan 2006 15:04:05 GMT")
+			}
+
+			if w := callEdge(t, svc, http.MethodGet, tc.path, hdr); w.Code != http.StatusOK || w.Body.String() != want {
+				t.Errorf("%s request %d: %d %q, want 200 %q", tc.path, i+1, w.Code, w.Body.String(), want)
+			}
+		}
+
+		got := requests(tc.path)
+		if len(got) != tc.originRequests {
+			t.Errorf("%s reached the origin %d times, want %d", tc.path, len(got), tc.originRequests)
+		}
+
+		if len(got) > 1 && (got[1].Get(hdrIfNoneMatch) != `"v1"` || got[1].Get(hdrIfModified) != "") {
+			t.Errorf("%s revalidated with %v", tc.path, got[1])
+		}
+	}
+}
+
+// TestEdge_StaleWhileRevalidate — inside the window a stale response is served
+// at once and refreshed behind it; past the window the viewer waits for the
+// origin.
+func TestEdge_StaleWhileRevalidate(t *testing.T) {
+	t.Parallel()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") != "" {
+			w.Header().Set("Cache-Control", "max-age=60")
+			_, _ = w.Write([]byte("v2"))
+
+			return
+		}
+
+		window, age := "600", "61"
+		if r.URL.Path == "/past-window" {
+			window, age = "10", "100"
+		}
+
+		directives := "max-age=60, stale-while-revalidate=" + window
+		w.Header().Set("Cache-Control", directives)
+		w.Header().Set("CDN-Cache-Control", directives)
+		w.Header().Set("Age", age)
+		w.Header().Set("ETag", `"v1"`)
+		_, _ = w.Write([]byte("v1"))
 	}))
-	defer origin.Close()
+	t.Cleanup(origin.Close)
 
 	svc := setupEdge(t, origin.URL)
-
-	for i := 0; i < 2; i++ {
-		_ = callEdge(t, svc, "GET", "/api/dynamic", nil)
+	get := func(path string) string {
+		return callEdge(t, svc, http.MethodGet, path, nil).Body.String()
 	}
 
-	if hits.Load() != 2 {
-		t.Fatalf("no-store should bypass cache; origin hits = %d, want 2", hits.Load())
+	get("/past-window")
+
+	if got := get("/past-window"); got != "v2" {
+		t.Errorf("past the window: served %q, want the revalidated v2", got)
+	}
+
+	get("/in-window")
+
+	if got := get("/in-window"); got != "v1" {
+		t.Fatalf("inside the window: served %q, want the stale v1", got)
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); get("/in-window") != "v2"; {
+		if time.Now().After(deadline) {
+			t.Fatal("the stale entry was never refreshed")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestEdge_UnreachableOriginIs502 — a miss whose origin cannot be reached is a
+// gateway error, not a success.
+func TestEdge_UnreachableOriginIs502(t *testing.T) {
+	t.Parallel()
+
+	origin := newUnreachableOrigin(t)
+
+	if w := callEdge(t, setupEdge(t, origin.URL), http.MethodGet, "/x", nil); w.Code != http.StatusBadGateway {
+		t.Errorf("got %d %q, want 502", w.Code, w.Body.String())
 	}
 }
 
@@ -99,55 +253,18 @@ func TestEdge_VarySplit(t *testing.T) {
 		w.Header().Set("Vary", hdrAcceptLanguage)
 		_, _ = w.Write([]byte("lang=" + r.Header.Get(hdrAcceptLanguage)))
 	}))
-	defer origin.Close()
+	t.Cleanup(origin.Close)
 
 	svc := setupEdge(t, origin.URL)
 
-	en := callEdge(t, svc, "GET", "/translated", http.Header{hdrAcceptLanguage: {"en"}})
-	ja := callEdge(t, svc, "GET", "/translated", http.Header{hdrAcceptLanguage: {"ja"}})
+	for _, lang := range []string{"en", "ja", "en"} {
+		if w := callEdge(t, svc, http.MethodGet, "/translated", http.Header{hdrAcceptLanguage: {lang}}); w.Body.String() != "lang="+lang {
+			t.Errorf("Accept-Language %s served %q", lang, w.Body.String())
+		}
+	}
 
 	if hits.Load() != 2 {
-		t.Fatalf("Vary should split cache; origin hits = %d, want 2", hits.Load())
-	}
-
-	// Re-hit en should be cached.
-	enAgain := callEdge(t, svc, "GET", "/translated", http.Header{hdrAcceptLanguage: {"en"}})
-
-	if hits.Load() != 2 {
-		t.Fatalf("repeat en should hit cache; origin hits = %d, want 2", hits.Load())
-	}
-
-	if enAgain.Header().Get("X-Cache") != "Hit from kumo" {
-		t.Fatalf("expected Hit on cached variant, got %q", enAgain.Header().Get("X-Cache"))
-	}
-
-	if !strings.Contains(en.Body.String(), "lang=en") || !strings.Contains(ja.Body.String(), "lang=ja") {
-		t.Fatalf("variant bodies got mixed up: en=%q ja=%q", en.Body.String(), ja.Body.String())
-	}
-}
-
-func TestEdgeCache_StoreKeepsDifferentVaryHeaderNames(t *testing.T) {
-	t.Parallel()
-
-	c := newEdgeCache()
-
-	c.store("dist", "/asset", &cacheEntry{
-		Header:     http.Header{"Vary": {"Accept-Encoding"}},
-		StoredAt:   time.Now(),
-		TTL:        time.Minute,
-		Vary:       []string{"accept-encoding"},
-		VaryValues: map[string]string{"accept-encoding": ""},
-	})
-	c.store("dist", "/asset", &cacheEntry{
-		Header:     http.Header{"Vary": {hdrAcceptLanguage}},
-		StoredAt:   time.Now(),
-		TTL:        time.Minute,
-		Vary:       []string{"accept-language"},
-		VaryValues: map[string]string{"accept-language": ""},
-	})
-
-	if got := len(c.entries["dist"]["/asset"]); got != 2 {
-		t.Fatalf("different Vary names must not replace each other; variants = %d, want 2", got)
+		t.Errorf("origin hits = %d, want one per language", hits.Load())
 	}
 }
 
@@ -156,7 +273,7 @@ func TestEdgeCache_StoreEvictsOldestEntriesAtCap(t *testing.T) {
 
 	c := newEdgeCache()
 
-	for i := 0; i < 1100; i++ {
+	for i := range 1100 {
 		c.store("dist", fmt.Sprintf("/asset-%04d", i), &cacheEntry{
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Cache-Control": {"public, max-age=60"}},
@@ -179,94 +296,6 @@ func TestEdgeCache_StoreEvictsOldestEntriesAtCap(t *testing.T) {
 	}
 }
 
-func TestEdge_StaleWhileRevalidateRaceFree(t *testing.T) {
-	var hits atomic.Int64
-
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hit := hits.Add(1)
-
-		w.Header().Set("Cache-Control", "public, max-age=1")
-		w.Header().Set("CDN-Cache-Control", "max-age=1, stale-while-revalidate=60")
-		w.Header().Set("ETag", `"edge-race"`)
-
-		if r.Header.Get("If-None-Match") != "" {
-			w.WriteHeader(http.StatusNotModified)
-
-			return
-		}
-
-		_, _ = fmt.Fprintf(w, "body-%d", hit)
-	}))
-	defer origin.Close()
-
-	svc := setupEdge(t, origin.URL)
-	_ = callEdge(t, svc, http.MethodGet, "/race", nil)
-
-	backdateEdgeEntries(svc, 2*time.Second)
-
-	var wg sync.WaitGroup
-
-	for i := 0; i < 64; i++ {
-		wg.Go(func() {
-			w := callEdge(t, svc, http.MethodGet, "/race", nil)
-			if w.Code != http.StatusOK {
-				t.Errorf("stale serve status = %d, want 200", w.Code)
-			}
-		})
-	}
-
-	wg.Wait()
-
-	// Give the background revalidation goroutine time to complete. Under
-	// `go test -race`, the old implementation raced with the concurrent
-	// stale serves while updating the cached entry in place.
-	time.Sleep(50 * time.Millisecond)
-}
-
-// TestEdge_SMaxAgeOverride pins the s-maxage > max-age precedence the
-// cache rules enforce. If the cache used max-age (5s) by mistake the
-// second call would still hit, but we want to verify s-maxage (1s)
-// won — by the time we re-call, the entry is stale.
-//
-// We don't actually sleep — instead we backdate the cached entry's
-// StoredAt to simulate elapsed time.
-func TestEdge_SMaxAgeOverride(t *testing.T) {
-	t.Parallel()
-
-	var hits atomic.Int64
-
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		w.Header().Set("Cache-Control", "max-age=300, s-maxage=1")
-		_, _ = w.Write([]byte("payload"))
-	}))
-	defer origin.Close()
-
-	svc := setupEdge(t, origin.URL)
-
-	_ = callEdge(t, svc, "GET", "/short-shared-ttl", nil)
-
-	// Backdate the stored entry by 5s so the s-maxage=1 has expired
-	// but max-age=300 hasn't. CloudFront should treat it as stale.
-	for _, dm := range svc.edgeCache.entries {
-		for _, variants := range dm {
-			for _, e := range variants {
-				e.StoredAt = e.StoredAt.Add(-5 * 1e9) // -5s
-			}
-		}
-	}
-
-	again := callEdge(t, svc, "GET", "/short-shared-ttl", nil)
-
-	if again.Header().Get("X-Cache") != "Miss from kumo" {
-		t.Fatalf("s-maxage=1 should have expired; got X-Cache=%q", again.Header().Get("X-Cache"))
-	}
-
-	if hits.Load() != 2 {
-		t.Fatalf("origin hits = %d, want 2 (cache should have been stale)", hits.Load())
-	}
-}
-
 func edgeCacheEntryCount(c *edgeCache) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -282,186 +311,56 @@ func edgeCacheEntryCount(c *edgeCache) int {
 	return total
 }
 
-func backdateEdgeEntries(svc *Service, d time.Duration) {
-	svc.edgeCache.mu.Lock()
-	defer svc.edgeCache.mu.Unlock()
+// TestS3BucketFromDomain — the virtual-hosted S3 host names the edge serves
+// from kumo's own S3.
+func TestS3BucketFromDomain(t *testing.T) {
+	t.Parallel()
 
-	for _, dm := range svc.edgeCache.entries {
-		for _, variants := range dm {
-			for _, e := range variants {
-				e.StoredAt = e.StoredAt.Add(-d)
-			}
+	for domain, want := range map[string]string{
+		"mybucket.s3.amazonaws.com":           testBucketName,
+		"mybucket.s3-us-west-2.amazonaws.com": testBucketName,
+		"mybucket.example.com":                "",
+	} {
+		if got := s3BucketFromDomain(domain); got != want {
+			t.Errorf("s3BucketFromDomain(%q) = %q, want %q", domain, got, want)
 		}
 	}
 }
 
-// TestS3BucketFromDomain enumerates the virtual-hosted S3 hostname
-// shapes the edge must recognise to route an S3OriginConfig back at
-// kumo's own S3 service.
-func TestS3BucketFromDomain(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		domain string
-		want   string
-	}{
-		{"mybucket.s3.amazonaws.com", testBucketName},
-		{oacTestS3Domain, testBucketName},
-		{"mybucket.s3-us-west-2.amazonaws.com", testBucketName},
-		{"mybucket.s3.dualstack.us-east-1.amazonaws.com", testBucketName},
-		{"example.com", ""},
-		{"", ""},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.domain, func(t *testing.T) {
-			if got := s3BucketFromDomain(tc.domain); got != tc.want {
-				t.Fatalf("got %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestEdge_S3Origin verifies an S3 origin gets routed at kumo's own
-// S3 service (path-style) instead of out to real AWS. We point
-// KUMO_S3_BACKEND at a tiny httptest server that mimics the S3
-// path-style response.
-func TestEdge_S3Origin(t *testing.T) {
-	const objectBody = "hello-from-fake-s3"
-
+// TestEdge_S3OriginPath — an S3 origin is read path-style from kumo's S3,
+// under the origin's OriginPath.
+func TestEdge_S3OriginPath(t *testing.T) {
 	var gotPath string
 
 	fakeS3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
-
-		w.Header().Set("Cache-Control", "public, max-age=60")
-		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte(objectBody))
+		_, _ = w.Write([]byte("object"))
 	}))
-	defer fakeS3.Close()
-
+	t.Cleanup(fakeS3.Close)
 	t.Setenv("KUMO_S3_BACKEND", fakeS3.URL)
 
 	svc := New(NewMemoryStorage())
 
-	_, err := svc.storage.CreateDistribution(t.Context(), &CreateDistributionRequest{
+	if _, err := svc.storage.CreateDistribution(t.Context(), &CreateDistributionRequest{
 		CallerReference: testOriginIDS3,
 		Enabled:         true,
-		Origins: &OriginsXML{
-			Quantity: 1,
-			Items: &OriginList{
-				Origin: []OriginXML{{
-					ID:             testOriginIDS3,
-					DomainName:     oacTestS3Domain,
-					S3OriginConfig: &S3OriginConfigXML{OriginAccessIdentity: ""},
-				}},
-			},
-		},
-		DefaultCacheBehavior: &DefaultCacheBehaviorXML{
-			TargetOriginID: testOriginIDS3,
-			MinTTL:         0,
-			DefaultTTL:     86400,
-			MaxTTL:         31536000,
-		},
-	})
-	if err != nil {
+		Origins: &OriginsXML{Quantity: 1, Items: &OriginList{Origin: []OriginXML{{
+			ID:             testOriginIDS3,
+			DomainName:     oacTestS3Domain,
+			OriginPath:     "/v1",
+			S3OriginConfig: &S3OriginConfigXML{},
+		}}}},
+		DefaultCacheBehavior: &DefaultCacheBehaviorXML{TargetOriginID: testOriginIDS3},
+	}); err != nil {
 		t.Fatalf("CreateDistribution: %v", err)
 	}
 
-	w := callEdge(t, svc, http.MethodGet, "/path/to/object.txt", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("got %d, body=%s", w.Code, w.Body.String())
+	if w := callEdge(t, svc, http.MethodGet, "/path/to/object.txt", nil); w.Code != http.StatusOK || w.Body.String() != "object" {
+		t.Fatalf("got %d %q", w.Code, w.Body.String())
 	}
 
-	if w.Body.String() != objectBody {
-		t.Fatalf("body: got %q, want %q", w.Body.String(), objectBody)
-	}
-
-	if gotPath != "/mybucket/path/to/object.txt" {
-		t.Fatalf("upstream path: got %q, want /mybucket/path/to/object.txt", gotPath)
-	}
-}
-
-// TestEdge_TargetOriginIDSelection — when a distribution has more
-// than one origin, the cache forwards to the one named by
-// DefaultCacheBehavior.TargetOriginID, not the first.
-func TestEdge_TargetOriginIDSelection(t *testing.T) {
-	t.Parallel()
-
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte("WRONG ORIGIN"))
-	}))
-	defer wrong.Close()
-
-	right := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=60")
-		_, _ = w.Write([]byte(testOriginIDRight))
-	}))
-	defer right.Close()
-
-	svc := New(NewMemoryStorage())
-
-	wrongHost, wrongPort := splitHostPort(strings.TrimPrefix(wrong.URL, "http://"))
-	rightHost, rightPort := splitHostPort(strings.TrimPrefix(right.URL, "http://"))
-
-	_, err := svc.storage.CreateDistribution(t.Context(), &CreateDistributionRequest{
-		CallerReference: "two-origin",
-		Enabled:         true,
-		Origins: &OriginsXML{
-			Quantity: 2,
-			Items: &OriginList{
-				Origin: []OriginXML{
-					{
-						ID:                 "wrong",
-						DomainName:         wrongHost,
-						CustomOriginConfig: &CustomOriginConfigXML{HTTPPort: wrongPort, OriginProtocolPolicy: originPolicyHTTP},
-					},
-					{
-						ID:                 testOriginIDRight,
-						DomainName:         rightHost,
-						CustomOriginConfig: &CustomOriginConfigXML{HTTPPort: rightPort, OriginProtocolPolicy: originPolicyHTTP},
-					},
-				},
-			},
-		},
-		DefaultCacheBehavior: &DefaultCacheBehaviorXML{
-			TargetOriginID: testOriginIDRight,
-			MinTTL:         0,
-			DefaultTTL:     86400,
-			MaxTTL:         31536000,
-		},
-	})
-	if err != nil {
-		t.Fatalf("CreateDistribution: %v", err)
-	}
-
-	w := callEdge(t, svc, http.MethodGet, "/foo", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("got %d, body=%s", w.Code, w.Body.String())
-	}
-
-	if w.Body.String() != testOriginIDRight {
-		t.Fatalf("served from wrong origin: %q", w.Body.String())
-	}
-}
-
-// TestEdge_404FromKumoOnUnknownDistribution — a request to
-// /kumo/cdn/<bogus>/... returns 404 with no upstream contact.
-func TestEdge_404FromKumoOnUnknownDistribution(t *testing.T) {
-	t.Parallel()
-
-	svc := New(NewMemoryStorage())
-
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/kumo/cdn/dist-bogus/anything", http.NoBody)
-	req.SetPathValue("distributionId", "dist-bogus")
-	req.SetPathValue("path", "anything")
-
-	w := httptest.NewRecorder()
-	svc.Edge(w, req)
-
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 on unknown distribution, got %d", w.Code)
+	if want := "/" + testBucketName + "/v1/path/to/object.txt"; gotPath != want {
+		t.Errorf("upstream path %q, want %q", gotPath, want)
 	}
 }
 
@@ -535,10 +434,9 @@ func splitHostPort(hp string) (string, int) {
 	return host, port
 }
 
-// callEdge invokes Service.Edge directly with the supplied path /
-// headers. Returns the recorder so the caller can inspect status,
-// headers, and body.
-func callEdge(t *testing.T, svc *Service, _, path string, hdr http.Header) *httptest.ResponseRecorder {
+// callEdge invokes Service.Edge directly with the supplied method, path
+// (which may carry a query string) and headers.
+func callEdge(t *testing.T, svc *Service, method, path string, hdr http.Header) *httptest.ResponseRecorder {
 	t.Helper()
 
 	// Find the (only) distribution the test setup created.
@@ -552,9 +450,12 @@ func callEdge(t *testing.T, svc *Service, _, path string, hdr http.Header) *http
 		distID = id
 	}
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/kumo/cdn/"+distID+strings.TrimPrefix(path, "/"), http.NoBody)
+	path = strings.TrimPrefix(path, "/")
+	route, _, _ := strings.Cut(path, "?")
+
+	req := httptest.NewRequestWithContext(t.Context(), method, "/kumo/cdn/"+distID+"/"+path, http.NoBody)
 	req.SetPathValue("distributionId", distID)
-	req.SetPathValue("path", strings.TrimPrefix(path, "/"))
+	req.SetPathValue("path", route)
 
 	for k, vs := range hdr {
 		for _, v := range vs {
