@@ -342,8 +342,8 @@ func parseDayOfMonth(field string) (func(time.Time) bool, error) {
 }
 
 // parseDayOfWeek returns a matcher for the day-of-week field. It
-// understands lists, ranges, steps, names, DAY#n (the nth DAY of the month) and
-// DAYL (the last DAY of the month).
+// understands lists, ranges, steps, names, DAY#n (the nth DAY of the month),
+// DAYL (the last DAY of the month) and a lone L (the last day of the week).
 func parseDayOfWeek(field string) (func(time.Time) bool, error) {
 	if field == cronNotSpecified {
 		return anyDay, nil
@@ -363,7 +363,11 @@ func parseDayOfWeek(field string) (func(time.Time) bool, error) {
 		return func(t time.Time) bool { return d[awsWeekday(t)] && (t.Day()-1)/daysPerWeek+1 == n }, nil
 	}
 
-	if strings.HasSuffix(field, cronLastMarker) && len(field) > 1 {
+	if field == cronLastMarker {
+		return func(t time.Time) bool { return t.Weekday() == time.Saturday }, nil
+	}
+
+	if strings.HasSuffix(field, cronLastMarker) {
 		d, err := parseCronList(strings.TrimSuffix(field, cronLastMarker), 1, daysPerWeek, dowNames)
 		if err != nil || len(d) != 1 {
 			return nil, fmt.Errorf("%q is not a single weekday", field)
