@@ -375,6 +375,7 @@ func (s *Service) Edge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w = s.applyResponseHeadersPolicy(w, r, dist)
 	// Responses serveEdge writes that match a custom error response are
 	// replaced by its error page.
 	w = s.applyCustomErrorResponses(w, r, dist)
