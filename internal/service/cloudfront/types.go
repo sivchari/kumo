@@ -36,6 +36,7 @@ type DistributionConfig struct {
 	IsIPV6Enabled        bool
 	Logging              *LoggingConfig
 	CustomErrorResponses *CustomErrorResponses
+	Extra                []rawElement
 }
 
 // CustomErrorResponses holds the distribution's custom error responses. The
@@ -78,6 +79,7 @@ type Origin struct {
 	ConnectionAttempts    int
 	ConnectionTimeout     int
 	OriginAccessControlID string
+	Extra                 []rawElement
 }
 
 // S3OriginConfig represents S3 origin configuration.
@@ -93,6 +95,7 @@ type CustomOriginConfig struct {
 	OriginSSLProtocols     *OriginSSLProtocols
 	OriginReadTimeout      int
 	OriginKeepaliveTimeout int
+	Extra                  []rawElement
 }
 
 // OriginSSLProtocols represents allowed SSL protocols for origin.
@@ -103,6 +106,10 @@ type OriginSSLProtocols struct {
 
 // DefaultCacheBehavior represents the default cache behavior.
 type DefaultCacheBehavior struct {
+	// Kept only to read back as sent.
+	LambdaFunctionAssociations *LambdaFunctionAssociationsXML
+	Extra                      []rawElement
+
 	TargetOriginID          string
 	ViewerProtocolPolicy    string
 	AllowedMethods          *AllowedMethods
@@ -293,6 +300,7 @@ type DistributionConfigXML struct {
 	ViewerCertificate    *ViewerCertificateXML    `xml:"ViewerCertificate,omitempty"`
 	HTTPVersion          string                   `xml:"HttpVersion,omitempty"`
 	IsIPV6Enabled        bool                     `xml:"IsIPV6Enabled,omitempty"`
+	Extra                []rawElement             `xml:",any"`
 }
 
 // LoggingConfigXML represents logging config in XML format.
@@ -341,6 +349,7 @@ type OriginXML struct {
 	ConnectionAttempts    int                    `xml:"ConnectionAttempts,omitempty"`
 	ConnectionTimeout     int                    `xml:"ConnectionTimeout,omitempty"`
 	OriginAccessControlID string                 `xml:"OriginAccessControlId,omitempty"`
+	Extra                 []rawElement           `xml:",any"`
 }
 
 // S3OriginConfigXML represents S3 origin config in XML format.
@@ -356,6 +365,7 @@ type CustomOriginConfigXML struct {
 	OriginSSLProtocols     *OriginSSLProtocolsXML `xml:"OriginSslProtocols,omitempty"`
 	OriginReadTimeout      int                    `xml:"OriginReadTimeout,omitempty"`
 	OriginKeepaliveTimeout int                    `xml:"OriginKeepaliveTimeout,omitempty"`
+	Extra                  []rawElement           `xml:",any"`
 }
 
 // OriginSSLProtocolsXML represents origin SSL protocols in XML format.
@@ -366,6 +376,8 @@ type OriginSSLProtocolsXML struct {
 
 // DefaultCacheBehaviorXML represents default cache behavior in XML format.
 type DefaultCacheBehaviorXML struct {
+	Extra []rawElement `xml:",any"`
+
 	TargetOriginID          string               `xml:"TargetOriginId"`
 	ViewerProtocolPolicy    string               `xml:"ViewerProtocolPolicy"`
 	AllowedMethods          *AllowedMethodsXML   `xml:"AllowedMethods,omitempty"`
@@ -388,9 +400,10 @@ type DefaultCacheBehaviorXML struct {
 }
 
 // LambdaFunctionAssociationsXML represents Lambda@Edge associations in XML
-// format. kumo does not implement them, so only the empty form is emitted.
+// format. kumo does not run them; it only gives them back.
 type LambdaFunctionAssociationsXML struct {
-	Quantity int `xml:"Quantity"`
+	Quantity int         `xml:"Quantity"`
+	Items    *rawElement `xml:"Items,omitempty"`
 }
 
 // FunctionAssociationsXML represents CloudFront Function associations in XML
@@ -537,6 +550,7 @@ type DistributionSummaryXML struct {
 	DomainName           string                   `xml:"DomainName"`
 	Aliases              *AliasesXML              `xml:"Aliases"`
 	Origins              *OriginsXML              `xml:"Origins"`
+	OriginGroups         *OriginGroupsXML         `xml:"OriginGroups,omitempty"`
 	DefaultCacheBehavior *DefaultCacheBehaviorXML `xml:"DefaultCacheBehavior"`
 	CacheBehaviors       *CacheBehaviorsXML       `xml:"CacheBehaviors"`
 	CustomErrorResponses *CustomErrorResponsesXML `xml:"CustomErrorResponses"`
@@ -544,11 +558,12 @@ type DistributionSummaryXML struct {
 	PriceClass           string                   `xml:"PriceClass"`
 	Enabled              bool                     `xml:"Enabled"`
 	ViewerCertificate    *ViewerCertificateXML    `xml:"ViewerCertificate"`
-	Restrictions         *RestrictionsXML         `xml:"Restrictions"`
-	WebACLId             string                   `xml:"WebACLId"`
+	Restrictions         *RestrictionsXML         `xml:"Restrictions,omitempty"`
+	WebACLId             *string                  `xml:"WebACLId,omitempty"`
 	HTTPVersion          string                   `xml:"HttpVersion"`
 	IsIPV6Enabled        bool                     `xml:"IsIPV6Enabled"`
-	Staging              bool                     `xml:"Staging"`
+	Staging              *bool                    `xml:"Staging,omitempty"`
+	Extra                []rawElement             `xml:",any"`
 }
 
 // GetDistributionResult is the response for GetDistribution.
@@ -582,6 +597,7 @@ type CreateDistributionRequest struct {
 	ViewerCertificate    *ViewerCertificateXML    `xml:"ViewerCertificate,omitempty"`
 	HTTPVersion          string                   `xml:"HttpVersion,omitempty"`
 	IsIPV6Enabled        bool                     `xml:"IsIPV6Enabled,omitempty"`
+	Extra                []rawElement             `xml:",any"`
 }
 
 // InvalidationXML represents an invalidation in XML format.

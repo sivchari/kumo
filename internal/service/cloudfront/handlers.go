@@ -1,11 +1,11 @@
 package cloudfront
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -91,14 +91,9 @@ func (s *Service) GetDistribution(w http.ResponseWriter, r *http.Request) {
 
 // ListDistributions handles the ListDistributions operation.
 func (s *Service) ListDistributions(w http.ResponseWriter, r *http.Request) {
-	marker := r.URL.Query().Get("Marker")
-	maxItemsStr := r.URL.Query().Get("MaxItems")
-	maxItems := 100
-
-	if maxItemsStr != "" {
-		if v, err := strconv.Atoi(maxItemsStr); err == nil && v > 0 {
-			maxItems = v
-		}
+	marker, maxItems, ok := listPage(w, r)
+	if !ok {
+		return
 	}
 
 	dists, nextMarker, err := s.storage.ListDistributions(r.Context(), marker, maxItems)
@@ -378,12 +373,16 @@ func buildDistributionConfigXML(config *DistributionConfig) *DistributionConfigX
 		DefaultRootObject: config.DefaultRootObject,
 		HTTPVersion:       config.HTTPVersion,
 		IsIPV6Enabled:     config.IsIPV6Enabled,
+		Extra:             config.Extra,
 	}
 
 	result.Origins = buildOriginsXML(config.Origins)
 	// Always emitted, as CloudFront does; the Terraform AWS provider
 	// dereferences OriginGroups.Quantity without a nil check.
-	result.OriginGroups = &OriginGroupsXML{}
+	if !hasElement(config.Extra, "OriginGroups") {
+		result.OriginGroups = &OriginGroupsXML{}
+	}
+
 	result.DefaultCacheBehavior = buildDefaultCacheBehaviorXML(config.DefaultCacheBehavior)
 	result.CacheBehaviors = buildCacheBehaviorsXML(config.CacheBehaviors)
 	result.Aliases = buildAliasesConfigXML(config.Aliases)
@@ -458,6 +457,7 @@ func buildOriginXML(o *Origin) OriginXML {
 		ConnectionAttempts:    o.ConnectionAttempts,
 		ConnectionTimeout:     o.ConnectionTimeout,
 		OriginAccessControlID: o.OriginAccessControlID,
+		Extra:                 o.Extra,
 	}
 
 	if o.S3OriginConfig != nil {
@@ -480,6 +480,7 @@ func buildCustomOriginConfigXML(coc *CustomOriginConfig) *CustomOriginConfigXML 
 		OriginProtocolPolicy:   coc.OriginProtocolPolicy,
 		OriginReadTimeout:      coc.OriginReadTimeout,
 		OriginKeepaliveTimeout: coc.OriginKeepaliveTimeout,
+		Extra:                  coc.Extra,
 	}
 
 	if coc.OriginSSLProtocols != nil {
@@ -522,8 +523,9 @@ func buildDefaultCacheBehaviorXML(dcb *DefaultCacheBehavior) *DefaultCacheBehavi
 	buildTrustedSignersXML(dcb.TrustedSigners, result)
 	buildTrustedKeyGroupsXML(dcb.TrustedKeyGroups, result)
 
-	result.LambdaFunctionAssociations = &LambdaFunctionAssociationsXML{}
+	result.LambdaFunctionAssociations = cmp.Or(dcb.LambdaFunctionAssociations, &LambdaFunctionAssociationsXML{})
 	result.FunctionAssociations = &FunctionAssociationsXML{}
+	result.Extra = dcb.Extra
 
 	return result
 }
@@ -706,91 +708,46 @@ func buildDistributionListXML(dists []*Distribution, marker string, maxItems int
 	return result
 }
 
+// buildDistributionSummaryXML summarizes the configuration that
+// GetDistributionConfig returns.
 func buildDistributionSummaryXML(d *Distribution) DistributionSummaryXML {
+	config := buildDistributionConfigXML(d.DistributionConfig)
+
 	summary := DistributionSummaryXML{
 		ID:                   d.ID,
 		ARN:                  d.ARN,
 		Status:               d.Status,
 		LastModifiedTime:     d.LastModifiedTime.Format(time.RFC3339),
 		DomainName:           d.DomainName,
-		Enabled:              d.DistributionConfig.Enabled,
-		Comment:              d.DistributionConfig.Comment,
-		PriceClass:           d.DistributionConfig.PriceClass,
-		HTTPVersion:          d.DistributionConfig.HTTPVersion,
-		IsIPV6Enabled:        d.DistributionConfig.IsIPV6Enabled,
-		CacheBehaviors:       buildCacheBehaviorsXML(d.DistributionConfig.CacheBehaviors),
-		CustomErrorResponses: buildCustomErrorResponsesXML(d.DistributionConfig.CustomErrorResponses),
-		Restrictions: &RestrictionsXML{
-			GeoRestriction: &GeoRestrictionXML{
-				RestrictionType: "none",
-				Quantity:        0,
-			},
-		},
-		WebACLId: "",
-		Staging:  false,
+		Enabled:              config.Enabled,
+		Comment:              config.Comment,
+		PriceClass:           config.PriceClass,
+		HTTPVersion:          config.HTTPVersion,
+		IsIPV6Enabled:        config.IsIPV6Enabled,
+		Aliases:              cmp.Or(config.Aliases, &AliasesXML{}),
+		Origins:              config.Origins,
+		OriginGroups:         config.OriginGroups,
+		DefaultCacheBehavior: config.DefaultCacheBehavior,
+		CacheBehaviors:       config.CacheBehaviors,
+		CustomErrorResponses: config.CustomErrorResponses,
+		ViewerCertificate:    config.ViewerCertificate,
+		Extra:                config.Extra,
 	}
 
-	summary.Aliases = buildSummaryAliasesXML(d.DistributionConfig.Aliases)
-	summary.Origins = buildSummaryOriginsXML(d.DistributionConfig.Origins)
-	summary.DefaultCacheBehavior = buildDefaultCacheBehaviorXML(d.DistributionConfig.DefaultCacheBehavior)
-	summary.ViewerCertificate = buildSummaryViewerCertificateXML(d.DistributionConfig.ViewerCertificate)
+	// What the configuration does not set is listed with its default.
+	if !hasElement(config.Extra, "Restrictions") {
+		summary.Restrictions = &RestrictionsXML{GeoRestriction: &GeoRestrictionXML{RestrictionType: "none"}}
+	}
+
+	if !hasElement(config.Extra, "WebACLId") {
+		summary.WebACLId = new("")
+	}
+
+	if !hasElement(config.Extra, "Staging") {
+		summary.Staging = new(false)
+	}
 
 	return summary
-}
-
-func buildSummaryAliasesXML(aliases *Aliases) *AliasesXML {
-	if aliases != nil {
-		return &AliasesXML{
-			Quantity: aliases.Quantity,
-		}
-	}
-
-	return &AliasesXML{Quantity: 0}
-}
-
-func buildSummaryOriginsXML(origins *Origins) *OriginsXML {
-	if origins == nil {
-		return nil
-	}
-
-	result := &OriginsXML{
-		Quantity: origins.Quantity,
-	}
-
-	if len(origins.Items) == 0 {
-		return result
-	}
-
-	result.Items = &OriginList{}
-
-	for _, o := range origins.Items {
-		origin := OriginXML{
-			ID:         o.ID,
-			DomainName: o.DomainName,
-			OriginPath: o.OriginPath,
-		}
-
-		if o.S3OriginConfig != nil {
-			origin.S3OriginConfig = &S3OriginConfigXML{
-				OriginAccessIdentity: o.S3OriginConfig.OriginAccessIdentity,
-			}
-		}
-
-		result.Items.Origin = append(result.Items.Origin, origin)
-	}
-
-	return result
-}
-
-func buildSummaryViewerCertificateXML(vc *ViewerCertificate) *ViewerCertificateXML {
-	if vc == nil {
-		return nil
-	}
-
-	return &ViewerCertificateXML{
-		CloudFrontDefaultCertificate: vc.CloudFrontDefaultCertificate,
-		MinimumProtocolVersion:       vc.MinimumProtocolVersion,
-	}
 }
 
 func buildInvalidationXML(inv *Invalidation) *InvalidationXML {
