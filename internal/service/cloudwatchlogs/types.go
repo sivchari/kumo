@@ -26,7 +26,6 @@ type LogStream struct {
 	LastIngestionTime   *int64
 	UploadSequenceToken string
 	LogStreamARN        string
-	StoredBytes         int64
 }
 
 // LogEvent represents a log event in CloudWatch Logs.

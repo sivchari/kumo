@@ -401,7 +401,6 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 
 		streamData.Stream.recordEventTime(event.Timestamp)
 		streamData.Stream.LastIngestionTime = &now
-		streamData.Stream.StoredBytes += int64(len(event.Message))
 	}
 
 	groupData.Group.StoredBytes += sumEventBytes(accepted)
@@ -812,7 +811,8 @@ func buildLogStreamResponse(stream *LogStream) LogStreamResponse {
 		LastIngestionTime:   stream.LastIngestionTime,
 		UploadSequenceToken: stream.UploadSequenceToken,
 		Arn:                 stream.LogStreamARN,
-		StoredBytes:         stream.StoredBytes,
+		// AWS no longer counts the bytes of a stream and always reports 0.
+		StoredBytes: 0,
 	}
 }
 
