@@ -122,11 +122,6 @@ func (s *Service) UpdateDistribution(w http.ResponseWriter, r *http.Request) {
 	}
 
 	etag := r.Header.Get("If-Match")
-	if etag == "" {
-		writeCloudFrontError(w, errPreconditionFailed, "The If-Match header is required", http.StatusPreconditionFailed)
-
-		return
-	}
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -163,14 +158,7 @@ func (s *Service) DeleteDistribution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	etag := r.Header.Get("If-Match")
-	if etag == "" {
-		writeCloudFrontError(w, errPreconditionFailed, "The If-Match header is required", http.StatusPreconditionFailed)
-
-		return
-	}
-
-	if err := s.storage.DeleteDistribution(r.Context(), id, etag); err != nil {
+	if err := s.storage.DeleteDistribution(r.Context(), id, r.Header.Get("If-Match")); err != nil {
 		handleStorageError(w, err)
 
 		return
@@ -299,11 +287,11 @@ func handleStorageError(w http.ResponseWriter, err error) {
 		switch cfErr.Code {
 		case errDistributionNotFound, errNoSuchInvalidation, errNoSuchOrigin, errNoSuchResource, errNoSuchCachePolicy, errNoSuchResponseHeadersPolicy:
 			status = http.StatusNotFound
-		case errPreconditionFailed, errInvalidIfMatchVersion:
+		case errPreconditionFailed:
 			status = http.StatusPreconditionFailed
 		case errAccessDenied:
 			status = http.StatusForbidden
-		case errDistributionAlreadyExists:
+		case errDistributionAlreadyExists, errDistributionNotDisabled:
 			status = http.StatusConflict
 		}
 

@@ -22,7 +22,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/acm"
 	"github.com/aws/aws-sdk-go-v2/service/acmpca"
-	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -1174,10 +1173,7 @@ func TestCLI_CloudFront_DistributionCreateAndGet(t *testing.T) {
 
 	client := newCloudFrontClient(t)
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{
-			Id:      aws.String(distID),
-			IfMatch: aws.String(etag),
-		})
+		_ = deleteDistribution(context.Background(), client, aws.String(distID))
 	})
 
 	getOut := runCLI(t, "cloudfront", "get-distribution", "--id", distID)

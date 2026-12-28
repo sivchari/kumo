@@ -170,7 +170,7 @@ func TestCloudFront_OriginAccessControlErrors(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: dist.Distribution.Id, IfMatch: dist.ETag})
+		_ = deleteDistribution(context.Background(), client, dist.Distribution.Id)
 	})
 
 	_, err = client.DeleteOriginAccessControl(ctx, &cloudfront.DeleteOriginAccessControlInput{Id: id, IfMatch: created.ETag})

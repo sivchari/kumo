@@ -661,6 +661,7 @@ const (
 const (
 	errDistributionNotFound      = "NoSuchDistribution"
 	errDistributionAlreadyExists = "DistributionAlreadyExists"
+	errDistributionNotDisabled   = "DistributionNotDisabled"
 	errInvalidArgument           = "InvalidArgument"
 	errMissingBody               = "MissingBody"
 	errAccessDenied              = "AccessDenied"

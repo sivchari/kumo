@@ -65,10 +65,7 @@ func TestCloudFront_CreateDistributionWithTags(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{
-			Id:      result.Distribution.Id,
-			IfMatch: result.ETag,
-		})
+		_ = deleteDistribution(context.Background(), client, result.Distribution.Id)
 	})
 
 	ignore := golden.WithIgnoreFields(
@@ -111,10 +108,7 @@ func TestCloudFront_TagAndUntagResource(t *testing.T) {
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{
-			Id:      created.Distribution.Id,
-			IfMatch: created.ETag,
-		})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	arn := created.Distribution.ARN

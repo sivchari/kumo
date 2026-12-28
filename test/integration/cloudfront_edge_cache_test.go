@@ -85,7 +85,7 @@ func createEdgeDistribution(t *testing.T, originURL, cachePolicyID string) strin
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	return aws.ToString(created.Distribution.Id)

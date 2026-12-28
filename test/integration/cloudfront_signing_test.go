@@ -143,10 +143,7 @@ func TestCloudFront_EdgeSignedCookie(t *testing.T) {
 	distID := *distResult.Distribution.Id
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cfapi.DeleteDistributionInput{
-			Id:      distResult.Distribution.Id,
-			IfMatch: distResult.ETag,
-		})
+		_ = deleteDistribution(context.Background(), client, distResult.Distribution.Id)
 	})
 
 	edgeURL := fmt.Sprintf("%s/kumo/cdn/%s/test.txt", testEndpoint(), distID)
@@ -377,7 +374,7 @@ func createRestrictedDistribution(t *testing.T, originURL string, behavior *type
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cfapi.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+		_ = deleteDistribution(context.Background(), client, created.Distribution.Id)
 	})
 
 	return aws.ToString(created.Distribution.Id), aws.ToString(created.Distribution.DomainName)

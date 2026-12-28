@@ -175,10 +175,7 @@ func createS3OriginDistribution(t *testing.T, name, bucket, cachePolicyID string
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{
-			Id:      out.Distribution.Id,
-			IfMatch: out.ETag,
-		})
+		_ = deleteDistribution(context.Background(), client, out.Distribution.Id)
 	})
 
 	return aws.ToString(out.Distribution.Id)
