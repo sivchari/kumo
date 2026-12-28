@@ -353,7 +353,9 @@ func sameVarySignature(a, b *cacheEntry) bool {
 //     - otherwise → 200 with `X-Cache: Hit from kumo` and `Age`
 //  5. If stale or MustRevalidate: revalidate with the origin using
 //     conditional headers built from the cached validators. 304 from
-//     origin extends the entry's freshness; 200 replaces it.
+//     origin extends the entry's freshness; 200 replaces it; a failing
+//     origin leaves the entry to be served stale. Within
+//     stale-while-revalidate the stale entry is served first.
 //  6. On a true miss: fetch, evaluate cacheability + TTL via `cache/`,
 //     store when allowed, and serve with `X-Cache: Miss from kumo`.
 func (s *Service) Edge(w http.ResponseWriter, r *http.Request) {
@@ -566,6 +568,14 @@ func (s *Service) askOrigin(r *http.Request, distID, base string, entry *cacheEn
 // requests (→ 206 Partial Content) before falling back to the full
 // 200 response.
 func serveFromCache(w http.ResponseWriter, r *http.Request, entry *cacheEntry, age time.Duration) {
+	// Preconditions and ranges only apply to a 200 (RFC 9110 Sections 13.2.1
+	// and 14.2).
+	if entry.StatusCode != http.StatusOK {
+		writeFullCached(w, entry, age)
+
+		return
+	}
+
 	// If-Modified-Since only counts without If-None-Match (RFC 9110 Section
 	// 13.2.2).
 	unmodified := r.Header.Get("If-None-Match") == "" && cache.IfModifiedSinceSatisfied(r.Header, entry.Header)
@@ -575,10 +585,20 @@ func serveFromCache(w http.ResponseWriter, r *http.Request, entry *cacheEntry, a
 		return
 	}
 
-	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
-		start, end, ok := cache.ParseRange(rangeHeader, int64(len(entry.Body)))
-		if ok {
+	// Range is defined for GET alone.
+	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" && r.Method == http.MethodGet {
+		size := int64(len(entry.Body))
+
+		if start, end, ok := cache.ParseRange(rangeHeader, size); ok {
 			writePartialContent(w, entry, start, end, age)
+
+			return
+		}
+
+		if cache.RangeUnsatisfiable(rangeHeader, size) {
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+			w.Header().Set(headerXCache, "Hit from kumo")
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
 
 			return
 		}

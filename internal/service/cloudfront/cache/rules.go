@@ -515,6 +515,31 @@ func ParseRange(header string, totalSize int64) (int64, int64, bool) {
 	}
 }
 
+// RangeUnsatisfiable reports whether a single-range header is well formed and
+// names no byte of a body of totalSize, which calls for a 416 (RFC 9110 Section
+// 15.5.17). A malformed range is ignored instead.
+func RangeUnsatisfiable(header string, totalSize int64) bool {
+	startRaw, endRaw, ok := splitByteRangeSpec(header)
+	if !ok {
+		return false
+	}
+
+	if startRaw == "" {
+		suffix, ok := parseNonNegativeInt(endRaw)
+
+		return ok && (suffix == 0 || totalSize == 0)
+	}
+
+	start, ok := parseNonNegativeInt(startRaw)
+	if !ok || start < totalSize {
+		return false
+	}
+
+	end, ok := parseNonNegativeInt(endRaw)
+
+	return endRaw == "" || ok && end >= start
+}
+
 // splitByteRangeSpec strips the "bytes=" prefix and splits on the
 // dash. Returns ok=false on multi-range or wrong unit.
 func splitByteRangeSpec(header string) (string, string, bool) {
