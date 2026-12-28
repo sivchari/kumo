@@ -197,10 +197,16 @@ func TestUsernameAttributes_AddressInUse(t *testing.T) {
 	store, poolID, clientID, first := newUserWithChangedAddress(t)
 	email := []UserAttributeInput{{Name: attrNameEmail, Value: newAddress}}
 
-	_, subErr := store.SignUp(t.Context(), &SignUpRequest{
-		ClientID: clientID, Username: "dave@example.com", Password: testPassword,
-		UserAttributes: []UserAttributeInput{{Name: attrNameSub, Value: first.Sub}},
-	})
+	signUpWithSub := func(sub string) error {
+		_, err := store.SignUp(t.Context(), &SignUpRequest{
+			ClientID: clientID, Username: "dave@example.com", Password: testPassword,
+			UserAttributes: []UserAttributeInput{{Name: attrNameSub, Value: sub}},
+		})
+
+		return err
+	}
+	// Signing in as the stored name would find the user with that sub first.
+	subErr, storedSubErr := signUpWithSub(first.Sub), signUpWithSub(testAddress)
 	_, takenErr := store.SignUp(t.Context(), &SignUpRequest{ClientID: clientID, Username: newAddress, Password: testPassword})
 	_, storedErr := store.SignUp(t.Context(), &SignUpRequest{ClientID: clientID, Username: testAddress, Password: testPassword})
 	_, createdErr := store.AdminCreateUser(t.Context(), &AdminCreateUserRequest{
@@ -217,6 +223,7 @@ func TestUsernameAttributes_AddressInUse(t *testing.T) {
 	for operation, err := range map[string]error{
 		"SignUp with a value in use": takenErr, "SignUp with a stored name": storedErr,
 		"AdminCreateUser": createdErr, "a change of attributes": changedErr, "SignUp with another user's sub": subErr,
+		"SignUp with another user's stored name as sub": storedSubErr,
 	} {
 		if err == nil {
 			t.Errorf("%s succeeded", operation)
