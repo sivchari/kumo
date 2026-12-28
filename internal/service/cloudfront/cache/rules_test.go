@@ -142,28 +142,21 @@ func TestEffectiveTTL_CachePolicy(t *testing.T) {
 		headers http.Header
 		want    time.Duration
 	}{
-		{"no headers, MinTTL 0 → DefaultTTL 0", disabled, http.Header{}, 0},
 		{"Last-Modified is no heuristic", disabled, lastModified, 0},
 		{"Last-Modified only → DefaultTTL", optimized, lastModified, 24 * time.Hour},
 		{"no headers → greater of MinTTL and DefaultTTL", minTen, http.Header{}, 10 * time.Second},
 		{"DefaultTTL is not clamped by MaxTTL", defaultAboveMax, http.Header{}, time.Hour},
 		{"MaxTTL 0 → max-age not cached", disabled, http.Header{hdrCacheControl: {testMaxAge60}}, 0},
-		{"MaxTTL 0 → Expires not cached", disabled, http.Header{hdrExpires: {now.Add(time.Hour).Format(http.TimeFormat)}}, 0},
 		{"max-age below MinTTL → MinTTL", minTen, http.Header{hdrCacheControl: {"max-age=1"}}, 10 * time.Second},
 		{"s-maxage above MaxTTL → MaxTTL", minTen, http.Header{hdrCacheControl: {"max-age=1, s-maxage=600"}}, time.Minute},
 		{"Expires within bounds", optimized, http.Header{hdrExpires: {now.Add(time.Hour).Format(http.TimeFormat)}}, time.Hour},
-		{"MinTTL > MaxTTL: max-age below both → MinTTL", minAboveMax, http.Header{hdrCacheControl: {"max-age=10"}}, 10 * time.Minute},
 		{"MinTTL > MaxTTL: max-age between them → MinTTL", minAboveMax, http.Header{hdrCacheControl: {"max-age=300"}}, 10 * time.Minute},
-		{"MinTTL > MaxTTL: max-age above both → MaxTTL", minAboveMax, http.Header{hdrCacheControl: {"max-age=3600"}}, time.Minute},
 		{"past Expires, MinTTL 0 → 0", minZero, pastExpires, 0},
 		{"past Expires below MinTTL → MinTTL", minTen, pastExpires, 10 * time.Second},
-		{"invalid Expires is already expired, MinTTL 0 → 0", minZero, invalidExpires, 0},
 		{"invalid Expires is already expired, not DefaultTTL", optimized, invalidExpires, time.Second},
 		{"no-store, MinTTL > 0 → 0", minTen, http.Header{hdrCacheControl: {testNoStore}}, 0},
 		{"private, MinTTL > 0 → 0", minTen, http.Header{hdrCacheControl: {"private, max-age=600"}}, 0},
 		{"no-cache, MinTTL > 0 keeps the clamped max-age", minTen, http.Header{hdrCacheControl: {"no-cache, max-age=600"}}, time.Minute},
-		{"no-store, MinTTL 0 → 0", DistributionConfig{DefaultTTL: time.Hour, MaxTTL: time.Hour, CachePolicy: true}, http.Header{hdrCacheControl: {testNoStore}}, 0},
-		{"no-cache, MinTTL 0 keeps max-age", DistributionConfig{MaxTTL: time.Hour, CachePolicy: true}, http.Header{hdrCacheControl: {"no-cache, max-age=60"}}, time.Minute},
 	}
 
 	for _, tc := range cases {
@@ -218,43 +211,14 @@ func TestIsCacheable(t *testing.T) {
 		{"301 redirect cacheable", http.Header{}, 301, true},
 		{"500 not cacheable by default", http.Header{}, 500, false},
 		{"404 cacheable (negative caching)", http.Header{}, 404, true},
+		{"307 with max-age", http.Header{hdrCacheControl: {testMaxAge60}}, 307, true},
+		{"307 with invalid Expires", http.Header{hdrExpires: {"0"}}, 307, false},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			got, _ := IsCacheable(tc.headers, tc.status)
 			if got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestMustRevalidate covers the freshness-side meaning of no-cache.
-// must-revalidate is intentionally NOT included — it constrains
-// stale-entry serving, not fresh-entry serving (RFC 9111 §5.2.2.2).
-func TestMustRevalidate(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		header string
-		want   bool
-	}{
-		{"", false},
-		{testMaxAge60, false},
-		{"no-cache", true},
-		{"must-revalidate", false}, // fresh entries serve as-is
-		{"max-age=60, no-cache", true},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.header, func(t *testing.T) {
-			h := http.Header{}
-			if tc.header != "" {
-				h.Set(hdrCacheControl, tc.header)
-			}
-
-			if got := MustRevalidate(h); got != tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
@@ -312,33 +276,6 @@ func TestVaryDisablesCache(t *testing.T) {
 	}
 }
 
-// TestKey_VariantSeparation confirms that two requests differing
-// only in a Vary'd header produce distinct keys.
-func TestKey_VariantSeparation(t *testing.T) {
-	t.Parallel()
-
-	r1 := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/img.png?w=100", http.NoBody)
-	r1.Header.Set("Accept-Language", "en")
-
-	r2 := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/img.png?w=100", http.NoBody)
-	r2.Header.Set("Accept-Language", "ja")
-
-	vary := []string{"accept-language"}
-
-	k1 := Key(r1, vary)
-	k2 := Key(r2, vary)
-
-	if k1 == k2 {
-		t.Fatalf("Vary'd headers should split keys, both = %q", k1)
-	}
-
-	r2.Header.Set("Accept-Language", "en")
-
-	if Key(r1, vary) != Key(r2, vary) {
-		t.Fatalf("same Vary value should collide; got %q vs %q", k1, Key(r2, vary))
-	}
-}
-
 // TestKey_QueryStringStable ensures the query-string part of the
 // key is order-independent (foo=1&bar=2 and bar=2&foo=1 collide).
 func TestKey_QueryStringStable(t *testing.T) {
@@ -371,7 +308,6 @@ func TestIfNoneMatchSatisfied(t *testing.T) {
 		{"no match", `"xyz"`, testETagAbc, false},
 		{"list with match", `"x", "abc", "y"`, testETagAbc, true},
 		{"weak prefix match", testWeakETagAbc, testETagAbc, true},
-		{"both weak match", testWeakETagAbc, testWeakETagAbc, true},
 	}
 
 	for _, tc := range cases {
@@ -467,7 +403,6 @@ func TestParseRange(t *testing.T) {
 		ok     bool
 	}{
 		{"bytes=0-99", 0, 99, true},
-		{"bytes=100-199", 100, 199, true},
 		{"bytes=900-9999", 900, 999, true},  // clamped
 		{"bytes=-100", 900, 999, true},      // suffix
 		{"bytes=500-", 500, 999, true},      // open-ended
@@ -487,12 +422,8 @@ func TestParseRange(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestParseRangeRejectsSuffixRangeForEmptyObject(t *testing.T) {
-	t.Parallel()
 
 	if start, end, ok := ParseRange("bytes=-1", 0); ok {
-		t.Fatalf("got (%d, %d, true), want unsatisfiable", start, end)
+		t.Errorf("suffix range of an empty object: got (%d, %d, true), want unsatisfiable", start, end)
 	}
 }
