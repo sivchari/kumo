@@ -340,9 +340,10 @@ type ChangeMessageVisibilityBatchRequest struct {
 
 // ChangeMessageVisibilityBatchRequestEntry is an individual entry.
 type ChangeMessageVisibilityBatchRequestEntry struct {
-	ID                string `json:"Id"`
-	ReceiptHandle     string `json:"ReceiptHandle"`
-	VisibilityTimeout int    `json:"VisibilityTimeout"`
+	ID            string `json:"Id"`
+	ReceiptHandle string `json:"ReceiptHandle"`
+	// VisibilityTimeout is optional: nil stands for the queue's.
+	VisibilityTimeout *int `json:"VisibilityTimeout,omitempty"`
 }
 
 // ChangeMessageVisibilityBatchResponse is the response for ChangeMessageVisibilityBatch.

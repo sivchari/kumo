@@ -515,14 +515,23 @@ func (s *Service) ChangeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if !s.requireQueue(r.Context(), w, req.QueueURL) {
+	queue, err := s.storage.GetQueue(r.Context(), req.QueueURL)
+	if err != nil {
+		writeStorageError(w, err)
+
 		return
 	}
 
 	var resp ChangeMessageVisibilityBatchResponse
 
 	for _, entry := range req.Entries {
-		if err := s.storage.ChangeMessageVisibility(r.Context(), req.QueueURL, entry.ReceiptHandle, entry.VisibilityTimeout); err != nil {
+		// An entry without a timeout takes the queue's, as in aws/aws-emulator.
+		timeout := queue.VisibilityTimeout
+		if entry.VisibilityTimeout != nil {
+			timeout = *entry.VisibilityTimeout
+		}
+
+		if err := s.storage.ChangeMessageVisibility(r.Context(), req.QueueURL, entry.ReceiptHandle, timeout); err != nil {
 			resp.Failed = append(resp.Failed, s.batchEntryError(entry.ID, err))
 
 			continue
