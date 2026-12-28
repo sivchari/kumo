@@ -614,6 +614,24 @@ func TestCLI_EC2_EgressOnlyInternetGateway(t *testing.T) {
 		"--egress-only-internet-gateway-id", id))
 }
 
+func TestCLI_EC2_VpcCidrBlockAssociation(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.172.0.0/16")
+	g := golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "ResultMetadata"))
+
+	associated := runCLI(t, "ec2", "associate-vpc-cidr-block", "--vpc-id", vpcID, "--cidr-block", "10.173.0.0/16")
+	g.Assert(t.Name()+"_associate", associated)
+
+	association, _ := decodeCLIJSON(t, associated)["CidrBlockAssociation"].(map[string]any)
+
+	id, _ := association["AssociationId"].(string)
+	if id == "" {
+		t.Fatalf("associate-vpc-cidr-block returned no AssociationId: %s", associated)
+	}
+
+	g.Assert(t.Name()+"_disassociate", runCLI(t, "ec2", "disassociate-vpc-cidr-block", "--association-id", id))
+}
+
 func TestCLI_EC2_VpcEndpoint(t *testing.T) {
 	client := newEC2Client(t)
 	vpcID := newTestVpc(t, client, "10.185.0.0/16")

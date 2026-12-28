@@ -83,6 +83,7 @@ func (v *Vpc) clone() *Vpc {
 	out := *v
 
 	out.Tags = slices.Clone(v.Tags)
+	out.CidrBlockAssociations = slices.Clone(v.CidrBlockAssociations)
 
 	return &out
 }

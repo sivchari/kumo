@@ -409,7 +409,7 @@ func newMainRouteTable(vpc *Vpc, routeTableID, associationID string) *RouteTable
 	return &RouteTable{
 		RouteTableID: routeTableID,
 		VpcID:        vpc.VpcID,
-		Routes:       []Route{localRoute(vpc.CidrBlock)},
+		Routes:       localRoutes(vpc),
 		Associations: []RouteTableAssociation{{
 			RouteTableAssociationID: associationID,
 			RouteTableID:            routeTableID,

@@ -113,6 +113,8 @@ type Storage interface {
 	// VPC operations
 	CreateVpc(ctx context.Context, req *CreateVpcRequest) (*Vpc, error)
 	DeleteVpc(ctx context.Context, vpcID string) error
+	AssociateVpcCidrBlock(ctx context.Context, vpcID, cidr string) (*VpcCidrBlockAssociation, error)
+	DisassociateVpcCidrBlock(ctx context.Context, associationID string) (string, *VpcCidrBlockAssociation, error)
 	DescribeVpcs(ctx context.Context, vpcIDs []string) ([]*Vpc, error)
 	ModifyVpcAttribute(ctx context.Context, vpcID string, updates VpcAttributeUpdates) error
 
@@ -346,6 +348,8 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// Before the main route tables, whose local routes follow the blocks.
+	m.ensureVpcAssociationsLocked()
 	m.releaseStaleAddressesLocked()
 	// Before the rule IDs, which the rules of an added group need.
 	m.ensureDefaultSecurityGroupsLocked()
@@ -1040,6 +1044,12 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 		vpc.InstanceTenancy = "default"
 	}
 
+	vpc.CidrBlockAssociations = []VpcCidrBlockAssociation{{
+		AssociationID: newResourceID(vpcAssociationIDPrefix),
+		CidrBlock:     vpc.CidrBlock,
+		State:         cidrBlockAssociated,
+	}}
+
 	m.Vpcs[vpc.VpcID] = vpc
 
 	main := newMainRouteTable(vpc, "rtb-"+generateID(), routeTableAssociationIDPrefix+generateID())
@@ -1414,7 +1424,7 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 	rt := &RouteTable{
 		RouteTableID: "rtb-" + generateID(),
 		VpcID:        req.VpcID,
-		Routes:       []Route{localRoute(vpc.CidrBlock)},
+		Routes:       localRoutes(vpc),
 		Associations: []RouteTableAssociation{},
 		Tags:         []Tag{},
 	}
