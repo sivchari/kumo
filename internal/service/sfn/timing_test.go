@@ -231,22 +231,29 @@ func TestExecutionTimeLimits(t *testing.T) {
 		timeout   string
 		wait      time.Duration
 		states    string // instead of the Wait
+		want      ExecutionStatus
 		wantError string
 		wantAfter time.Duration
 	}{
 		{
 			name: "a tolerated Map does not swallow TimeoutSeconds", timeout: `"TimeoutSeconds": 1,`, states: tolerated,
-			wantError: errorStatesTimeout, wantAfter: time.Second,
+			want: ExecutionStatusTimedOut, wantAfter: time.Second,
 		},
-		{name: "just under the cap", wait: executionTimeoutCap - time.Second, wantAfter: executionTimeoutCap - time.Second},
-		{name: "beyond the cap", wait: 10 * time.Minute, wantError: errorStatesRuntime, wantAfter: executionTimeoutCap},
+		{
+			name: "just under the cap", wait: executionTimeoutCap - time.Second,
+			want: ExecutionStatusSucceeded, wantAfter: executionTimeoutCap - time.Second,
+		},
+		{
+			name: "beyond the cap", wait: 10 * time.Minute,
+			want: ExecutionStatusFailed, wantError: errorStatesRuntime, wantAfter: executionTimeoutCap,
+		},
 		{
 			name: "TimeoutSeconds above the cap", timeout: `"TimeoutSeconds": 3600,`, wait: 10 * time.Minute,
-			wantError: errorStatesRuntime, wantAfter: executionTimeoutCap,
+			want: ExecutionStatusFailed, wantError: errorStatesRuntime, wantAfter: executionTimeoutCap,
 		},
 		{
 			name: "TimeoutSeconds below the cap", timeout: `"TimeoutSeconds": 60,`, wait: 10 * time.Minute,
-			wantError: errorStatesTimeout, wantAfter: time.Minute,
+			want: ExecutionStatusTimedOut, wantAfter: time.Minute,
 		},
 	}
 
@@ -261,9 +268,9 @@ func TestExecutionTimeLimits(t *testing.T) {
 				started := startBubbleExecution(t, store, "{"+tt.timeout+states+"}")
 
 				exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
-				if exec.Error != tt.wantError || executionElapsed(t, exec) != tt.wantAfter {
-					t.Errorf("got %q after %v, want %q after %v",
-						exec.Error, executionElapsed(t, exec), tt.wantError, tt.wantAfter)
+				if exec.Status != tt.want || exec.Error != tt.wantError || executionElapsed(t, exec) != tt.wantAfter {
+					t.Errorf("got %s %q after %v, want %s %q after %v",
+						exec.Status, exec.Error, executionElapsed(t, exec), tt.want, tt.wantError, tt.wantAfter)
 				}
 			})
 		})
