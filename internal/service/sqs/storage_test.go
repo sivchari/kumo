@@ -105,6 +105,33 @@ func TestMemoryStorage_StateSurvivesRestart(t *testing.T) {
 	}
 }
 
+// A producer that resends after kumo restarts must not queue the message twice.
+func TestMemoryStorage_DeduplicationSurvivesRestart(t *testing.T) {
+	t.Parallel()
+
+	const baseURL = "http://localhost:4566"
+
+	dir := t.TempDir()
+	before := NewMemoryStorage(baseURL, WithDataDir(dir))
+	fifo := mustCreateQueue(t, before, "kept.fifo", map[string]string{attrFifoQueue: attrValueTrue})
+
+	mustSendFIFO(t, before, fifo, "once")
+
+	if err := before.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	after := NewMemoryStorage(baseURL, WithDataDir(dir))
+
+	t.Cleanup(func() { _ = after.Close() })
+
+	mustSendFIFO(t, after, fifo, "once")
+
+	if got := strings.Join(messageBodies(mustReceiveBatch(t, after, fifo, 30)), ","); got != "once" {
+		t.Errorf("FIFO queue delivered %q after the resend, want one message", got)
+	}
+}
+
 func TestMemoryStorage_FIFOOrderSurvivesRestart(t *testing.T) {
 	t.Parallel()
 
