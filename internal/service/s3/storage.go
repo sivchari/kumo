@@ -220,6 +220,9 @@ type MemoryStorage struct {
 	mu      sync.RWMutex             `json:"-"`
 	Buckets map[string]*MemoryBucket `json:"buckets"`
 	dataDir string
+	// lastUploadNanos is when the newest multipart upload was initiated.
+	// Uploads are not persisted, so neither is this.
+	lastUploadNanos int64
 }
 
 // MemoryBucket holds the data for a single S3 bucket.
@@ -1331,12 +1334,19 @@ func (s *MemoryStorage) CreateMultipartUpload(_ context.Context, bucket, key str
 		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
 	}
 
-	uploadID := generateUploadID()
+	// No two uploads are initiated at one time, and none before an earlier one,
+	// also where the clock does not tell them apart or is set back. So the
+	// order of the upload IDs, which the listing and its markers go by, is the
+	// order of initiation.
+	s.lastUploadNanos = max(time.Now().UnixNano(), s.lastUploadNanos+1)
+	initiated := time.Unix(0, s.lastUploadNanos)
+
+	uploadID := generateUploadID(initiated)
 	upload := &MultipartUpload{
 		Bucket:    bucket,
 		Key:       key,
 		UploadID:  uploadID,
-		Initiated: time.Now(),
+		Initiated: initiated,
 		Parts:     make(map[int]*Part),
 		Metadata:  metadata,
 	}
@@ -1738,11 +1748,11 @@ func (s *MemoryStorage) ListParts(_ context.Context, bucket, key, uploadID strin
 
 // generateUploadID generates a unique upload ID.
 //
-// It starts with the time, so that the uploads of one key are listed in the
-// order they were started in, and a marker keeps its place once its upload is
-// gone.
-func generateUploadID() string {
-	return fmt.Sprintf("%016x", time.Now().UnixNano()) + randomHex(8)
+// It starts with the time the upload was initiated at, so that the uploads of
+// one key are listed in the order they were started in, as S3 sorts them, and a
+// marker keeps its place once its upload is gone.
+func generateUploadID(initiated time.Time) string {
+	return fmt.Sprintf("%016x", initiated.UnixNano()) + randomHex(8)
 }
 
 // randomHex returns n cryptographically random bytes encoded as 2n hex characters.
