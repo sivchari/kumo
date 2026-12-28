@@ -4,13 +4,12 @@ package integration
 
 import (
 	"context"
-	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
-	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -175,10 +174,5 @@ func TestCloudFront_TagResource_NoSuchResource(t *testing.T) {
 		Resource: aws.String("arn:aws:cloudfront::000000000000:distribution/EDOESNOTEXIST"),
 	})
 
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
-		t.Fatalf("expected an API error, got %v", err)
-	}
-
-	golden.New(t).Assert(t.Name(), apiErr.ErrorCode())
+	assertCloudFrontAPIError(t, err, "NoSuchResource", http.StatusNotFound)
 }
