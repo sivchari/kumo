@@ -2089,6 +2089,10 @@ func checkTransactExpressions(twi TransactWriteItem) error {
 		return newValidationException("Invalid ConditionExpression: " + err.Error())
 	}
 
+	if fault := twi.expressionUse().fault(); fault != "" {
+		return newValidationException(fault)
+	}
+
 	return nil
 }
 

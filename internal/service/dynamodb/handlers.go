@@ -157,7 +157,10 @@ func (s *Service) PutItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !acceptLegacyParameters(w, applyLegacyPut(&req)) {
+	// Read before the legacy parameters add their own placeholders.
+	use := req.expressionUse()
+
+	if !acceptLegacyParameters(w, applyLegacyPut(&req)) || !acceptPlaceholders(w, validationErrorPrefix, use) {
 		return
 	}
 
@@ -215,7 +218,7 @@ func (s *Service) GetItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	proj, ok := parseProjectionOrWriteError(w, req.ProjectionExpression, req.ExpressionAttributeNames)
-	if !ok {
+	if !ok || !acceptPlaceholders(w, "", readUse(req.ProjectionExpression, req.ExpressionAttributeNames)) {
 		return
 	}
 
@@ -260,7 +263,9 @@ func (s *Service) DeleteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !acceptLegacyParameters(w, applyLegacyDelete(&req)) {
+	use := req.expressionUse()
+
+	if !acceptLegacyParameters(w, applyLegacyDelete(&req)) || !acceptPlaceholders(w, validationErrorPrefix, use) {
 		return
 	}
 
@@ -317,7 +322,9 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !acceptLegacyParameters(w, applyLegacyUpdate(&req)) {
+	use := req.expressionUse()
+
+	if !acceptLegacyParameters(w, applyLegacyUpdate(&req)) || !acceptPlaceholders(w, validationErrorPrefix, use) {
 		return
 	}
 
@@ -368,12 +375,14 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	use := req.expressionUse()
+
 	if !acceptLegacyParameters(w, s.applyLegacyQuery(r.Context(), &req)) {
 		return
 	}
 
 	proj, ok := parseProjectionOrWriteError(w, req.ProjectionExpression, req.ExpressionAttributeNames)
-	if !ok {
+	if !ok || !acceptPlaceholders(w, "", use) {
 		return
 	}
 
@@ -382,10 +391,7 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scanForward := true
-	if req.ScanIndexForward != nil {
-		scanForward = *req.ScanIndexForward
-	}
+	scanForward := req.ScanIndexForward == nil || *req.ScanIndexForward
 
 	items, lastKey, scannedCount, err := s.storage.Query(
 		r.Context(),
@@ -431,12 +437,14 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	use := req.expressionUse()
+
 	if !acceptLegacyParameters(w, applyLegacyScan(&req)) {
 		return
 	}
 
 	proj, ok := parseProjectionOrWriteError(w, req.ProjectionExpression, req.ExpressionAttributeNames)
-	if !ok {
+	if !ok || !acceptPlaceholders(w, "", use) {
 		return
 	}
 
@@ -968,7 +976,7 @@ func (s *Service) TransactGetItems(w http.ResponseWriter, r *http.Request) {
 		}
 
 		proj, ok := parseProjectionOrWriteError(w, ti.Get.ProjectionExpression, ti.Get.ExpressionAttributeNames)
-		if !ok {
+		if !ok || !acceptPlaceholders(w, "", readUse(ti.Get.ProjectionExpression, ti.Get.ExpressionAttributeNames)) {
 			return
 		}
 
@@ -1124,7 +1132,7 @@ func (s *Service) BatchGetItem(w http.ResponseWriter, r *http.Request) {
 		}
 
 		proj, ok := parseProjectionOrWriteError(w, ka.ProjectionExpression, ka.ExpressionAttributeNames)
-		if !ok {
+		if !ok || !acceptPlaceholders(w, "", readUse(ka.ProjectionExpression, ka.ExpressionAttributeNames)) {
 			return
 		}
 

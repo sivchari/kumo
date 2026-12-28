@@ -31,9 +31,11 @@ func TestTransactWriteItems_UpdateOperandTypes(t *testing.T) {
 		{"second action", "SET a = :n, b = :n + :s", msgIncorrectOperandType},
 		{"list_append of a string value", "SET a = list_append(:s, :l)", listType},
 		{"list_append of a string value second", "SET a = list_append(missing, :s)", listType},
-		{"attribute that is not a number", "SET a = s + :n", cancelled},
-		{"attribute that is not a list", "SET a = list_append(s, :l)", cancelled},
-		{"if_not_exists of an attribute", "SET a = if_not_exists(s, :n) + :n", cancelled},
+		// The other actions use the values that the row does not need, because an
+		// unused one would refuse the request.
+		{"attribute that is not a number", "SET a = s + :n, b = :s, c = :l", cancelled},
+		{"attribute that is not a list", "SET a = list_append(s, :l), b = :s, c = :n", cancelled},
+		{"if_not_exists of an attribute", "SET a = if_not_exists(s, :n) + :n, b = :s, c = :l", cancelled},
 	} {
 		update := `{"TransactItems":[{"Update":{"TableName":"t","Key":{"pk":{"S":"p"}},
 			"ConditionExpression":"attribute_not_exists(pk)","UpdateExpression":"` + tt.update + `",
