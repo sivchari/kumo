@@ -3,9 +3,12 @@ package s3
 import (
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
-	"strings"
 )
+
+// listType selects ListObjectsV2.
+const listType = "list-type"
 
 // The methods the S3 API has an operation for, by sub-resource.
 var (
@@ -36,6 +39,7 @@ var subresourceMethods = map[string][]string{
 	"inventory":                  methodsManaged,
 	subresourceLegalHold:         methodsReadWrite,
 	subresourceLifecycle:         methodsManaged,
+	listType:                     methodsRead,
 	"location":                   methodsRead,
 	subresourceLogging:           methodsReadWrite,
 	"metadataAnnotationTable":    methodsUpdate,
@@ -66,60 +70,33 @@ var subresourceMethods = map[string][]string{
 	subresourceWebsite:           methodsManaged,
 }
 
-// signatureParams are the query parameters that sign a request and select
-// nothing: those of Signature Version 2 presigned URLs, where botocore and the
-// JavaScript SDK also put the content headers, and those of CloudFront signed
-// URLs, which kumo's edge forwards to the origin.
-var signatureParams = []string{
-	"AWSAccessKeyId", "Signature", headerExpires,
-	"content-type", "content-md5", "Content-Type", "Content-MD5",
-	"Policy", "Key-Pair-Id", "Hash-Algorithm",
-}
-
-// isRequestParam reports whether the query parameter describes the request
-// itself. S3 ignores every parameter that begins with "x-", which covers x-id
-// and the X-Amz-* ones of Signature Version 4.
-func isRequestParam(name string) bool {
-	return strings.HasPrefix(strings.ToLower(name), "x-") || slices.Contains(signatureParams, name)
-}
-
 // rejectUnserved answers a request that must not reach the handler of its path,
 // and reports whether it did. served lists the sub-resources the caller
-// dispatches, and plain the parameters its operation on the path itself reads.
+// dispatches. Any parameter that is no sub-resource is ignored, as S3 does.
 //
-// A read ignores parameters that are no sub-resource, as S3 does, so that
-// cache-busting URLs keep working. A write refuses them: a sub-resource kumo
-// does not know of would otherwise overwrite or delete the bucket or object.
-func rejectUnserved(w http.ResponseWriter, r *http.Request, served []string, plain ...string) bool {
-	query := r.URL.Query()
-	names := slices.Sorted(maps.Keys(query))
-	selected := false
+// A write whose query does not parse is refused: url.Values would drop the pair,
+// and with it the sub-resource it may name. A read destroys nothing and ignores
+// the pair.
+func rejectUnserved(w http.ResponseWriter, r *http.Request, served []string) bool {
+	isRead := r.Method == http.MethodGet || r.Method == http.MethodHead
 
-	for _, name := range names {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil && !isRead {
+		writeS3Error(w, r, "InvalidURI", "The specified URI couldn't be parsed.", http.StatusBadRequest)
+
+		return true
+	}
+
+	// list-type only names a form of listing, so a read without one ignores it.
+	for _, name := range slices.Sorted(maps.Keys(query)) {
 		methods, ok := subresourceMethods[name]
-		if !ok {
+		if !ok || slices.Contains(served, name) || (isRead && name == listType) {
 			continue
 		}
 
-		if !slices.Contains(served, name) {
-			writeUnservedError(w, r, name, methods)
+		writeUnservedError(w, r, name, methods)
 
-			return true
-		}
-
-		selected = true
-	}
-
-	if selected || r.Method == http.MethodGet || r.Method == http.MethodHead {
-		return false
-	}
-
-	for _, name := range names {
-		if !slices.Contains(plain, name) && !isRequestParam(name) {
-			writeS3Error(w, r, errCodeNotImplemented, "The "+name+" query parameter is not implemented", http.StatusNotImplemented)
-
-			return true
-		}
+		return true
 	}
 
 	return false
