@@ -52,8 +52,6 @@ func (s *Service) PostObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.applyCORSHeaders(w, r, bucket)
-
 	upload, ok := parsePostUpload(w, r, bucket)
 
 	if r.MultipartForm != nil {

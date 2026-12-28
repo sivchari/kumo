@@ -255,6 +255,8 @@ func TestS3_BucketConfiguration_Refused(t *testing.T) {
 		{http.MethodPut, bucket + "?notification", "<x", http.StatusBadRequest, "MalformedXML"},
 		{http.MethodPut, missing + "?notification", "<NotificationConfiguration/>", http.StatusNotFound, "NoSuchBucket"},
 		{http.MethodPut, bucket + "?cors", "<CORSConfiguration/>", http.StatusBadRequest, "MalformedXML"},
+		{http.MethodPut, bucket + "?cors", "<CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin></CORSRule></CORSConfiguration>", http.StatusBadRequest, "MalformedXML"},
+		{http.MethodPut, bucket + "?cors", "<CORSConfiguration><CORSRule><AllowedMethod>GET</AllowedMethod></CORSRule></CORSConfiguration>", http.StatusBadRequest, "MalformedXML"},
 		{http.MethodPut, missing + "?cors", rules, http.StatusNotFound, "NoSuchBucket"},
 		{http.MethodGet, missing + "?cors", "", http.StatusNotFound, "NoSuchBucket"},
 		{http.MethodPut, bucket + "?policy", "<x", http.StatusBadRequest, "MalformedPolicy"},
