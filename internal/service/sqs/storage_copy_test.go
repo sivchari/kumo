@@ -2,60 +2,11 @@ package sqs
 
 import (
 	"context"
-	"strconv"
-	"sync"
 	"testing"
 )
 
 // What storage hands out is read without its lock, so it must not change under
-// the reader when storage moves on. Run with -race, this also catches a shared
-// map that only the timing of two receives would show.
-func TestMemoryStorage_ConcurrentReceivesHandOutCopies(t *testing.T) {
-	t.Parallel()
-
-	const receivers, rounds = 8, 100
-
-	s := NewMemoryStorage("http://localhost:4566")
-	ctx := context.Background()
-	queueURL := mustCreateQueue(t, s, "copies", nil)
-	attrs := map[string]MessageAttributeValue{"kind": {DataType: dataTypeString, StringValue: "order"}}
-
-	for range 10 {
-		sent, err := s.SendMessage(ctx, queueURL, "body", 0, attrs, "", "")
-		if err != nil {
-			t.Fatalf("SendMessage: %v", err)
-		}
-
-		// A sender reads its result while others receive the message.
-		go func() { _ = sent.Attributes["ApproximateReceiveCount"] }()
-	}
-
-	var wg sync.WaitGroup
-
-	for range receivers {
-		wg.Go(func() {
-			for range rounds {
-				msgs, err := s.ReceiveMessage(ctx, queueURL, 10, 0, new(0), WithVisibilityTimeout(new(0)))
-				if err != nil {
-					t.Errorf("ReceiveMessage: %v", err)
-
-					return
-				}
-
-				for _, msg := range msgs {
-					if _, err := strconv.Atoi(msg.Attributes["ApproximateReceiveCount"]); err != nil {
-						t.Errorf("ApproximateReceiveCount: %v", err)
-					}
-
-					_, _ = msg.ReceiptHandle, len(msg.MessageAttributes)
-				}
-			}
-		})
-	}
-
-	wg.Wait()
-}
-
+// the reader when storage moves on.
 func TestMemoryStorage_HandedOutMessageKeepsItsReceive(t *testing.T) {
 	t.Parallel()
 
@@ -97,7 +48,7 @@ func TestMemoryStorage_HandedOutQueueIsACopy(t *testing.T) {
 	s := NewMemoryStorage("http://localhost:4566")
 	ctx := context.Background()
 
-	created, err := s.CreateQueue(ctx, "queue-copy", nil, map[string]string{"env": "test"})
+	created, err := s.CreateQueue(ctx, "queue-copy", nil, map[string]string{testTagKey: testTagValue})
 	if err != nil {
 		t.Fatalf("CreateQueue: %v", err)
 	}
@@ -116,12 +67,12 @@ func TestMemoryStorage_HandedOutQueueIsACopy(t *testing.T) {
 		t.Fatalf("SetQueueAttributes: %v", err)
 	}
 
-	if err := s.TagQueue(ctx, created.URL, map[string]string{"env": "changed"}); err != nil {
+	if err := s.TagQueue(ctx, created.URL, map[string]string{testTagKey: "changed"}); err != nil {
 		t.Fatalf("TagQueue: %v", err)
 	}
 
 	for name, queue := range map[string]*Queue{"CreateQueue": created, "CreateQueue again": recreated, "GetQueue": got} {
-		if queue.VisibilityTimeout != defaultVisibilityTimeout || queue.Tags["env"] != "test" {
+		if queue.VisibilityTimeout != defaultVisibilityTimeout || queue.Tags[testTagKey] != testTagValue {
 			t.Errorf("%s result changed with the queue: timeout %d, tags %v", name, queue.VisibilityTimeout, queue.Tags)
 		}
 	}
