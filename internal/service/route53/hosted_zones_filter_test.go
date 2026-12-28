@@ -100,6 +100,40 @@ func TestCreateHostedZone_VPCMakesPrivate(t *testing.T) {
 	}
 }
 
+// The Terraform AWS provider takes a private zone's name servers from its NS
+// record, and fails without one.
+func TestCreateHostedZone_PrivateApexRecords(t *testing.T) {
+	t.Parallel()
+
+	storage := NewMemoryStorage()
+
+	for id, private := range map[string]bool{"/hostedzone/ZP": true, "/hostedzone/ZQ": false} {
+		zone := &HostedZone{ID: id, Name: "apex.example.", Config: &HostedZoneConfig{PrivateZone: private}}
+		if err := storage.CreateHostedZone(zone); err != nil {
+			t.Fatal(err)
+		}
+
+		records, err := storage.GetRecordSets(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for i := range records {
+			got = append(got, records[i].Name+" "+records[i].Type)
+		}
+
+		var want []string
+		if private {
+			want = []string{"apex.example. NS", "apex.example. SOA"}
+		}
+
+		if !slices.Equal(got, want) || zone.ResourceRecordSetCount != int64(len(want)) {
+			t.Errorf("private=%t: records %v (count %d), want %v", private, got, zone.ResourceRecordSetCount, want)
+		}
+	}
+}
+
 func TestListHostedZones_Refused(t *testing.T) {
 	t.Parallel()
 

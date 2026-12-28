@@ -14,8 +14,9 @@ import (
 	"github.com/sivchari/golden"
 )
 
-// createFilterZone creates a hosted zone and deletes it when the test ends.
-func createFilterZone(t *testing.T, client *route53.Client, input *route53.CreateHostedZoneInput) {
+// createFilterZone creates a hosted zone, deletes it when the test ends and
+// returns its ID.
+func createFilterZone(t *testing.T, client *route53.Client, input *route53.CreateHostedZoneInput) *string {
 	t.Helper()
 
 	input.CallerReference = aws.String(t.Name() + aws.ToString(input.Name))
@@ -28,6 +29,8 @@ func createFilterZone(t *testing.T, client *route53.Client, input *route53.Creat
 	t.Cleanup(func() {
 		_, _ = client.DeleteHostedZone(context.Background(), &route53.DeleteHostedZoneInput{Id: out.HostedZone.Id})
 	})
+
+	return out.HostedZone.Id
 }
 
 // privateZonesUnder returns the names, among those of the domain, that the
@@ -73,16 +76,22 @@ func TestRoute53_ListHostedZones_Filters(t *testing.T) {
 		HostedZoneConfig: &types.HostedZoneConfig{PrivateZone: true},
 	})
 
-	createFilterZone(t, client, &route53.CreateHostedZoneInput{
+	vpcZone := createFilterZone(t, client, &route53.CreateHostedZoneInput{
 		Name: aws.String("vpc." + domain),
 		VPC:  &types.VPC{VPCId: aws.String("vpc-zz-type"), VPCRegion: types.VPCRegionUsEast1},
 	})
+
+	records, err := client.ListResourceRecordSets(ctx, &route53.ListResourceRecordSetsInput{HostedZoneId: vpcZone})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	_, typeErr := client.ListHostedZones(ctx, &route53.ListHostedZonesInput{HostedZoneType: "PublicHostedZone"})
 	_, setErr := client.ListHostedZones(ctx, &route53.ListHostedZonesInput{DelegationSetId: aws.String("N1PA6795SAMMPLE")})
 
 	golden.New(t).Assert(t.Name(), map[string]any{
 		"private":                privateZonesUnder(t, client, domain),
+		"vpc_zone_records":       records.ResourceRecordSets,
 		"refusal_type":           apiErrorOf(t, typeErr),
 		"refusal_delegation_set": apiErrorOf(t, setErr),
 	})

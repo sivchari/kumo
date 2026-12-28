@@ -159,7 +159,8 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-// CreateHostedZone creates a new hosted zone.
+// CreateHostedZone creates a new hosted zone. A private zone starts with its NS
+// and SOA records; a public zone starts empty.
 func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,8 +169,14 @@ func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 		return ErrHostedZoneAlreadyExists
 	}
 
+	records := []ResourceRecordSet{}
+	if zone.Config != nil && zone.Config.PrivateZone {
+		records = apexRecords(zone.Name)
+		zone.ResourceRecordSetCount = int64(len(records))
+	}
+
 	s.HostedZones[zone.ID] = zone
-	s.RecordSets[zone.ID] = []ResourceRecordSet{}
+	s.RecordSets[zone.ID] = records
 
 	s.saveLocked()
 
@@ -213,7 +220,7 @@ func (s *MemoryStorage) DeleteHostedZone(id string) error {
 
 	if records, ok := s.RecordSets[id]; ok {
 		for i := range records {
-			if records[i].Type != "NS" && records[i].Type != "SOA" {
+			if records[i].Type != typeNS && records[i].Type != typeSOA {
 				return ErrHostedZoneNotEmpty
 			}
 		}
