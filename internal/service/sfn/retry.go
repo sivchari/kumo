@@ -47,7 +47,7 @@ const (
 // ResultPath. nextOverride (second return) is non-empty only when a
 // Catcher matched.
 func (e *executionEngine) runRetryCatchResultPipeline(
-	ctx context.Context, name string, state *stateDefinition, rawInput, effectiveInput string,
+	ctx context.Context, name string, state *stateDefinition, rawInput string,
 	work func(context.Context) (string, error),
 ) (string, string, error) {
 	result, err := e.runWithRetry(ctx, state, work)
@@ -55,7 +55,7 @@ func (e *executionEngine) runRetryCatchResultPipeline(
 		return e.applyCatchResult(name, state, rawInput, err)
 	}
 
-	return e.applyResultPipeline(name, state, effectiveInput, result)
+	return e.applyResultPipeline(name, state, rawInput, result)
 }
 
 // applyCatchResult scans state's Catchers for a match against workErr,
@@ -81,13 +81,13 @@ func (e *executionEngine) applyCatchResult(name string, state *stateDefinition, 
 
 // applyResultPipeline turns a successful result into the state's effective
 // output via ResultSelector -> ResultPath -> OutputPath, in that order.
-func (e *executionEngine) applyResultPipeline(name string, state *stateDefinition, effectiveInput, result string) (string, string, error) {
+func (e *executionEngine) applyResultPipeline(name string, state *stateDefinition, rawInput, result string) (string, string, error) {
 	effectiveResult, err := applyResultSelector(state.ResultSelector, result)
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
 
-	merged, err := applyResultPath(state.ResultPath, effectiveInput, effectiveResult)
+	merged, err := applyResultPath(state.ResultPath, rawInput, effectiveResult)
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
@@ -146,6 +146,7 @@ func matchingRetrierIndex(retriers []retrier, errName string) int {
 // errorNameMatches reports whether errName matches an ErrorEquals list.
 // States.Runtime is never matched, even by an explicit entry or States.ALL
 // -- per AWS it "isn't retriable, and will always cause the execution to fail".
+// States.TaskFailed matches every other name than States.Timeout.
 func errorNameMatches(errorEquals []string, errName string) bool {
 	if errName == errorStatesRuntime {
 		return false
@@ -153,6 +154,10 @@ func errorNameMatches(errorEquals []string, errName string) bool {
 
 	for _, want := range errorEquals {
 		if want == errorStatesAll || want == errName {
+			return true
+		}
+
+		if want == errorStatesTaskFailed && errName != errorStatesTimeout {
 			return true
 		}
 	}

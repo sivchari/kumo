@@ -3,6 +3,7 @@ package sfn
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -270,17 +271,18 @@ func (v *definitionValidator) validateTaskState(name string, state *stateDefinit
 	}
 }
 
-// hasTaskTokenReference reports whether params contains a "$$.Task.Token"
-// JSONPath reference anywhere, including nested Payload Template objects.
-func hasTaskTokenReference(params map[string]any) bool {
-	for key, value := range params {
-		if strings.HasSuffix(key, ".$") && value == "$$.Task.Token" {
-			return true
+// hasTaskTokenReference reports whether value holds a "$$.Task.Token"
+// JSONPath reference anywhere in its Payload Template objects and arrays.
+func hasTaskTokenReference(value any) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, item := range v {
+			if strings.HasSuffix(key, ".$") && item == "$$.Task.Token" || hasTaskTokenReference(item) {
+				return true
+			}
 		}
-
-		if sub, ok := value.(map[string]any); ok && hasTaskTokenReference(sub) {
-			return true
-		}
+	case []any:
+		return slices.ContainsFunc(v, hasTaskTokenReference)
 	}
 
 	return false

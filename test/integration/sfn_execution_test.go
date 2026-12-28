@@ -179,6 +179,48 @@ var sfnStateCases = []struct{ name, definition, input string }{
 			"S": {"Type": "Succeed"}}}`,
 		`[1]`,
 	},
+	{
+		"ResultPath adds to the raw input, not to what InputPath selected",
+		`{"StartAt": "P", "States": {
+			"P": {"Type": "Pass", "InputPath": "$.a", "Result": 1, "ResultPath": "$.pass", "Next": "Q"},
+			"Q": {"Type": "Parallel", "InputPath": "$.a", "ResultPath": "$.parallel", "End": true, "Branches": [
+				{"StartAt": "B", "States": {"B": {"Type": "Pass", "End": true}}}]}}}`,
+		`{"a": {"b": 2}, "keep": 3}`,
+	},
+	{
+		"Map takes the older Parameters for its ItemSelector",
+		`{"StartAt": "M", "States": {"M": {"Type": "Map", "ItemsPath": "$.items", "End": true,
+			"Parameters": {"v.$": "$$.Map.Item.Value", "k.$": "$.key"},
+			"Iterator": {"StartAt": "P", "States": {"P": {"Type": "Pass", "End": true}}}}}}`,
+		`{"items": [1, 2], "key": "K"}`,
+	},
+	{
+		"Parameters are resolved inside arrays",
+		`{"StartAt": "P", "States": {"P": {"Type": "Pass", "End": true,
+			"Parameters": {"l": [{"a.$": "$.x"}, [{"b.$": "$.x"}], "s"]}}}}`,
+		`{"x": 1}`,
+	},
+	{
+		"States.Runtime inside a branch is not caught",
+		`{"StartAt": "P", "States": {
+			"P": {"Type": "Parallel", "End": true,
+				"Catch": [{"ErrorEquals": ["States.ALL"], "Next": "S"}], "Branches": [
+				{"StartAt": "B", "States": {"B": {"Type": "Pass", "InputPath": "$.nope", "End": true}}}]},
+			"S": {"Type": "Succeed"}}}`,
+		`{}`,
+	},
+	{
+		"Choice reads an input that is not an object",
+		`{"StartAt": "C", "States": {
+			"C": {"Type": "Choice", "Choices": [{"Variable": "$", "NumericEquals": 7, "Next": "S"}]},
+			"S": {"Type": "Succeed"}}}`,
+		`7`,
+	},
+	{
+		"Fail takes ErrorPath and CausePath from its input",
+		`{"StartAt": "F", "States": {"F": {"Type": "Fail", "ErrorPath": "$.name", "CausePath": "$.why"}}}`,
+		`{"name": "Order.Rejected", "why": "no stock"}`,
+	},
 }
 
 func TestSFN_States(t *testing.T) {
@@ -193,14 +235,19 @@ func TestSFN_States(t *testing.T) {
 }
 
 // sfnEchoFunction creates a Lambda function that answers {"got": <payload>}.
-// A payload with a task token completes that task first.
+// A payload with a task token completes that task first, and a payload with
+// Throw fails with that error document.
 func sfnEchoFunction(t *testing.T, client *sfn.Client) string {
 	t.Helper()
 
 	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 
-		var payload struct{ Token string }
+		var payload struct {
+			Token string
+			Throw json.RawMessage
+		}
+
 		if json.Unmarshal(body, &payload) == nil && payload.Token != "" {
 			_, err := client.SendTaskSuccess(context.Background(), &sfn.SendTaskSuccessInput{
 				TaskToken: aws.String(payload.Token), Output: aws.String(`{"called":"back"}`),
@@ -208,6 +255,13 @@ func sfnEchoFunction(t *testing.T, client *sfn.Client) string {
 			if err != nil {
 				t.Errorf("SendTaskSuccess: %v", err)
 			}
+		}
+
+		if payload.Throw != nil {
+			w.Header().Set("X-Amz-Function-Error", "Unhandled")
+			_, _ = w.Write(payload.Throw)
+
+			return
 		}
 
 		_, _ = fmt.Fprintf(w, `{"got":%s}`, body)
@@ -259,6 +313,12 @@ func TestSFN_ServiceTasks(t *testing.T) {
 			`"Resource": %q, "Parameters": {"only.$": "$.v"}`, functionArn)),
 		"a function ARN gets the InputPath":     sfnCaughtTask(fmt.Sprintf(`"Resource": %q, "InputPath": "$.in"`, functionArn)),
 		"a function ARN with a missing version": sfnCaughtTask(fmt.Sprintf(`"Resource": %q`, functionArn+":7")),
+		"lambda:invoke of a function that throws": fmt.Sprintf(`{"StartAt": "T", "States": {"T": {"Type": "Task",
+			"Resource": "arn:aws:states:::lambda:invoke", "End": true, "Parameters": {"FunctionName": %q,
+				"Payload": {"Throw": {"errorType": "Order.Rejected", "errorMessage": "no stock"}}}}}}`, function),
+		"a function ARN of a function that throws without an errorType": fmt.Sprintf(`{"StartAt": "T", "States": {
+			"T": {"Type": "Task", "Resource": %q, "End": true,
+				"Parameters": {"Throw": {"errorMessage": "no stock"}}}}}`, functionArn),
 	}
 
 	results := make(map[string]sfnResult, len(cases))

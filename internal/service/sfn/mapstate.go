@@ -31,7 +31,7 @@ func (e *executionEngine) executeMapStateWithPolicy(ctx context.Context, name st
 		return "", "", fmt.Errorf("map state %q: %w", name, err)
 	}
 
-	return e.runRetryCatchResultPipeline(ctx, name, state, input, effectiveInput, func(ctx context.Context) (string, error) {
+	return e.runRetryCatchResultPipeline(ctx, name, state, input, func(ctx context.Context) (string, error) {
 		return e.executeMapState(ctx, name, state, effectiveInput)
 	})
 }
@@ -56,7 +56,12 @@ func (e *executionEngine) executeMapState(ctx context.Context, name string, stat
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
 
-	items, err = applyItemSelector(state.ItemSelector, items, input)
+	selector, err := itemSelector(state)
+	if err != nil {
+		return "", fmt.Errorf("map state %q: %w", name, err)
+	}
+
+	items, err = applyItemSelector(selector, items, input)
 	if err != nil {
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
@@ -67,6 +72,21 @@ func (e *executionEngine) executeMapState(ctx context.Context, name string, stat
 	}
 
 	return e.runMapProcessorUnits(ctx, name, state, processor, units, len(items), input)
+}
+
+// itemSelector returns the Map state's ItemSelector, or the Parameters that
+// older definitions have in its place.
+func itemSelector(state *stateDefinition) (json.RawMessage, error) {
+	if len(state.ItemSelector) > 0 || state.Parameters == nil {
+		return state.ItemSelector, nil
+	}
+
+	raw, err := json.Marshal(state.Parameters)
+	if err != nil {
+		return nil, fmt.Errorf("marshal Parameters: %w", err)
+	}
+
+	return raw, nil
 }
 
 // runMapProcessorUnits runs every processor unit and shapes the Map

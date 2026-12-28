@@ -76,7 +76,7 @@ type choiceRule struct {
 
 // evaluateChoiceRule evaluates a single Choice Rule (Data-test Expression or
 // Boolean Expression) against the parsed effective input.
-func evaluateChoiceRule(rule *choiceRule, input map[string]any) (bool, error) {
+func evaluateChoiceRule(rule *choiceRule, input any) (bool, error) {
 	switch {
 	case len(rule.And) > 0:
 		return evaluateAnd(rule.And, input)
@@ -96,7 +96,7 @@ func evaluateChoiceRule(rule *choiceRule, input map[string]any) (bool, error) {
 
 // evaluateAnd evaluates an "And" Boolean Expression, short-circuiting on the
 // first rule that does not match.
-func evaluateAnd(rules []choiceRule, input map[string]any) (bool, error) {
+func evaluateAnd(rules []choiceRule, input any) (bool, error) {
 	for i := range rules {
 		matched, err := evaluateChoiceRule(&rules[i], input)
 		if err != nil {
@@ -113,7 +113,7 @@ func evaluateAnd(rules []choiceRule, input map[string]any) (bool, error) {
 
 // evaluateOr evaluates an "Or" Boolean Expression, short-circuiting on the
 // first rule that matches.
-func evaluateOr(rules []choiceRule, input map[string]any) (bool, error) {
+func evaluateOr(rules []choiceRule, input any) (bool, error) {
 	for i := range rules {
 		matched, err := evaluateChoiceRule(&rules[i], input)
 		if err != nil {
@@ -130,7 +130,7 @@ func evaluateOr(rules []choiceRule, input map[string]any) (bool, error) {
 
 // evaluateDataTest evaluates a Data-test Expression: a Variable path plus
 // exactly one comparison operator.
-func evaluateDataTest(rule *choiceRule, input map[string]any) (bool, error) {
+func evaluateDataTest(rule *choiceRule, input any) (bool, error) {
 	if rule.Variable == "" {
 		return false, fmt.Errorf("choice rule: Variable is required")
 	}
@@ -176,7 +176,7 @@ func evaluateDataTest(rule *choiceRule, input map[string]any) (bool, error) {
 // evaluateStringComparison evaluates the String* comparators, including
 // their "*Path" variants, and StringMatches (which has no "*Path" variant).
 // handled is false if rule sets none of them.
-func evaluateStringComparison(rule *choiceRule, value any, input map[string]any) (matched, handled bool, err error) {
+func evaluateStringComparison(rule *choiceRule, value, input any) (matched, handled bool, err error) {
 	switch {
 	case rule.StringEquals != nil || rule.StringEqualsPath != nil:
 		return compareStringWith(value, rule.StringEquals, rule.StringEqualsPath, input, func(cmp int) bool { return cmp == 0 })
@@ -317,7 +317,7 @@ func isTimestampValue(value any) bool {
 // compareStringWith resolves a String* comparator's operand -- from a
 // static value or, for the "*Path" variant, by resolving path against
 // input -- and reports whether value satisfies it per matches.
-func compareStringWith(value any, static, path *string, input map[string]any, matches func(cmp int) bool) (matched, handled bool, err error) {
+func compareStringWith(value any, static, path *string, input any, matches func(cmp int) bool) (matched, handled bool, err error) {
 	want, ok, err := resolveStringOperand(static, path, input)
 	if err != nil {
 		return false, true, err
@@ -335,7 +335,7 @@ func compareStringWith(value any, static, path *string, input map[string]any, ma
 // resolveStringOperand resolves a String*/Timestamp* comparator's operand
 // (static value, or the "*Path" variant resolved against input). ok is
 // false if path resolves to a non-string value.
-func resolveStringOperand(static, path *string, input map[string]any) (want string, ok bool, err error) {
+func resolveStringOperand(static, path *string, input any) (want string, ok bool, err error) {
 	if static != nil {
 		return *static, true, nil
 	}
@@ -352,7 +352,7 @@ func resolveStringOperand(static, path *string, input map[string]any) (want stri
 
 // evaluateNumericComparison evaluates the Numeric* comparators, including
 // their "*Path" variants. handled is false if rule sets none of them.
-func evaluateNumericComparison(rule *choiceRule, value any, input map[string]any) (matched, handled bool, err error) {
+func evaluateNumericComparison(rule *choiceRule, value, input any) (matched, handled bool, err error) {
 	switch {
 	case rule.NumericEquals != nil || rule.NumericEqualsPath != nil:
 		return compareNumericWith(value, rule.NumericEquals, rule.NumericEqualsPath, input, func(cmp int) bool { return cmp == 0 })
@@ -372,7 +372,7 @@ func evaluateNumericComparison(rule *choiceRule, value any, input map[string]any
 // compareNumericWith resolves a Numeric* comparator's operand -- from a
 // static value or, for the "*Path" variant, by resolving path against
 // input -- and reports whether value satisfies it per matches.
-func compareNumericWith(value any, static *float64, path *string, input map[string]any, matches func(cmp int) bool) (matched, handled bool, err error) {
+func compareNumericWith(value any, static *float64, path *string, input any, matches func(cmp int) bool) (matched, handled bool, err error) {
 	want, ok, err := resolveNumericOperand(static, path, input)
 	if err != nil {
 		return false, true, err
@@ -390,7 +390,7 @@ func compareNumericWith(value any, static *float64, path *string, input map[stri
 // resolveNumericOperand resolves a Numeric* comparator's operand: the
 // static value if set, else the "*Path" variant's Path resolved against
 // input. ok is false if path resolves to a non-number value.
-func resolveNumericOperand(static *float64, path *string, input map[string]any) (want float64, ok bool, err error) {
+func resolveNumericOperand(static *float64, path *string, input any) (want float64, ok bool, err error) {
 	if static != nil {
 		return *static, true, nil
 	}
@@ -407,7 +407,7 @@ func resolveNumericOperand(static *float64, path *string, input map[string]any) 
 
 // evaluateBooleanComparison evaluates BooleanEquals/BooleanEqualsPath.
 // handled is false if rule sets neither.
-func evaluateBooleanComparison(rule *choiceRule, value any, input map[string]any) (matched, handled bool, err error) {
+func evaluateBooleanComparison(rule *choiceRule, value, input any) (matched, handled bool, err error) {
 	if rule.BooleanEquals == nil && rule.BooleanEqualsPath == nil {
 		return false, false, nil
 	}
@@ -429,7 +429,7 @@ func evaluateBooleanComparison(rule *choiceRule, value any, input map[string]any
 // resolveBooleanOperand resolves BooleanEquals/BooleanEqualsPath's operand:
 // the static value if set, else BooleanEqualsPath's Path resolved against
 // input. ok is false if path resolves to a non-boolean value.
-func resolveBooleanOperand(static *bool, path *string, input map[string]any) (want, ok bool, err error) {
+func resolveBooleanOperand(static *bool, path *string, input any) (want, ok bool, err error) {
 	if static != nil {
 		return *static, true, nil
 	}
@@ -447,7 +447,7 @@ func resolveBooleanOperand(static *bool, path *string, input map[string]any) (wa
 // evaluateTimestampComparison evaluates the Timestamp* comparators,
 // including their "*Path" variants. handled is false if rule sets none of
 // them.
-func evaluateTimestampComparison(rule *choiceRule, value any, input map[string]any) (matched, handled bool, err error) {
+func evaluateTimestampComparison(rule *choiceRule, value, input any) (matched, handled bool, err error) {
 	switch {
 	case rule.TimestampEquals != nil || rule.TimestampEqualsPath != nil:
 		return compareTimestampWith(value, rule.TimestampEquals, rule.TimestampEqualsPath, input, func(cmp int) bool { return cmp == 0 })
@@ -467,7 +467,7 @@ func evaluateTimestampComparison(rule *choiceRule, value any, input map[string]a
 // compareTimestampWith resolves a Timestamp* comparator's operand and
 // reports whether value satisfies it per matches; reuses
 // resolveStringOperand since the operand is a string in both cases.
-func compareTimestampWith(value any, static, path *string, input map[string]any, matches func(cmp int) bool) (matched, handled bool, err error) {
+func compareTimestampWith(value any, static, path *string, input any, matches func(cmp int) bool) (matched, handled bool, err error) {
 	want, ok, err := resolveStringOperand(static, path, input)
 	if err != nil {
 		return false, true, err

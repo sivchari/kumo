@@ -17,11 +17,23 @@
     "Error": "",
     "Cause": ""
   },
+  "a function ARN of a function that throws without an errorType": {
+    "Status": "FAILED",
+    "Output": "",
+    "Error": "Lambda.Unknown",
+    "Cause": "{\"errorMessage\":\"no stock\"}"
+  },
   "a function ARN with a missing version": {
     "Status": "SUCCEEDED",
     "Output": "\"caught\"",
     "Error": "",
     "Cause": ""
+  },
+  "lambda:invoke of a function that throws": {
+    "Status": "FAILED",
+    "Output": "",
+    "Error": "Order.Rejected",
+    "Cause": "{\"errorMessage\":\"no stock\",\"errorType\":\"Order.Rejected\"}"
   },
   "lambda:invoke of a missing function": {
     "Status": "SUCCEEDED",

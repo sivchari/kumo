@@ -1,6 +1,7 @@
 package sfn
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -49,6 +50,12 @@ func TestTaskTimeouts(t *testing.T) {
 			beats: []time.Duration{8 * time.Second, 8 * time.Second}, wantFail: 26 * time.Second,
 		},
 		{name: "callback task", queued: true, fields: `"TimeoutSeconds": 5,`, wantFail: 5 * time.Second},
+		{name: "HeartbeatSecondsPath", fields: `"HeartbeatSecondsPath": "$.limit",`, wantFail: 7 * time.Second},
+		{
+			name:     "States.TaskFailed does not retry a timeout",
+			fields:   `"TimeoutSeconds": 5, "Retry": [{"ErrorEquals": ["States.TaskFailed"]}],`,
+			wantFail: 5 * time.Second,
+		},
 	}
 
 	for _, tt := range tests {
@@ -140,6 +147,10 @@ var retryCases = []retryCase{
 		errors: []string{"A", "B", "A"}, delays: []time.Duration{time.Second, 5 * time.Second},
 	},
 	{name: "ErrorEquals does not match", retry: `{"ErrorEquals": ["A"]}`, errors: []string{"B"}},
+	{
+		name: "States.TaskFailed matches any error name", retry: `{"ErrorEquals": ["States.TaskFailed"], "MaxAttempts": 1}`,
+		errors: []string{"Lambda.Unknown", "Lambda.Unknown"}, delays: []time.Duration{time.Second},
+	},
 }
 
 func TestRetrySchedule(t *testing.T) {
@@ -193,13 +204,25 @@ func runRetryCase(t *testing.T, tt *retryCase) {
 func TestExecutionTimeLimits(t *testing.T) {
 	t.Parallel()
 
+	// A Map that tolerates every item failing, around the Wait.
+	const tolerated = `"StartAt": "P", "States": {
+		"P": {"Type": "Pass", "Result": [1], "Next": "M"},
+		"M": {"Type": "Map", "ToleratedFailurePercentage": 100, "End": true, "ItemProcessor": {
+			"ProcessorConfig": {"Mode": "DISTRIBUTED"}, "StartAt": "I",
+			"States": {"I": {"Type": "Wait", "Seconds": 10, "End": true}}}}}`
+
 	tests := []struct {
 		name      string
 		timeout   string
 		wait      time.Duration
+		states    string // instead of the Wait
 		wantError string
 		wantAfter time.Duration
 	}{
+		{
+			name: "a tolerated Map does not swallow TimeoutSeconds", timeout: `"TimeoutSeconds": 1,`, states: tolerated,
+			wantError: errorStatesTimeout, wantAfter: time.Second,
+		},
 		{name: "just under the cap", wait: executionTimeoutCap - time.Second, wantAfter: executionTimeoutCap - time.Second},
 		{name: "beyond the cap", wait: 10 * time.Minute, wantError: errorStatesRuntime, wantAfter: executionTimeoutCap},
 		{
@@ -218,8 +241,9 @@ func TestExecutionTimeLimits(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				store := NewMemoryStorage()
-				started := startBubbleExecution(t, store, fmt.Sprintf(`{%s "StartAt": "W",
-					"States": {"W": {"Type": "Wait", "Seconds": %d, "End": true}}}`, tt.timeout, tt.wait/time.Second))
+				states := cmp.Or(tt.states, fmt.Sprintf(
+					`"StartAt": "W", "States": {"W": {"Type": "Wait", "Seconds": %d, "End": true}}`, tt.wait/time.Second))
+				started := startBubbleExecution(t, store, "{"+tt.timeout+states+"}")
 
 				exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
 				if exec.Error != tt.wantError || executionElapsed(t, exec) != tt.wantAfter {
