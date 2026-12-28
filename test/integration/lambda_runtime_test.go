@@ -154,9 +154,10 @@ func TestLambdaRuntime_Invoke(t *testing.T) {
 		t.Errorf("status %d, body %s: want the trace %q", urlResp.StatusCode, body, trace)
 	}
 
-	publishLambdaVersion(t, client, functionName)
+	// Version numbers go on where an earlier run of this function left them.
+	version := publishLambdaVersion(t, client, functionName)
 	createLambdaAlias(t, client, &lambda.CreateAliasInput{
-		FunctionName: aws.String(functionName), Name: aws.String(lambdaAliasName), FunctionVersion: aws.String("1"),
+		FunctionName: aws.String(functionName), Name: aws.String(lambdaAliasName), FunctionVersion: aws.String(version),
 	})
 
 	aliasURL, err := client.CreateFunctionUrlConfig(t.Context(), &lambda.CreateFunctionUrlConfigInput{
