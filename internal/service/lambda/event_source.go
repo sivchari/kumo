@@ -74,7 +74,7 @@ func (m *EventSourceMapping) updated(req *UpdateEventSourceMappingRequest) (*Eve
 	out := &copied
 	out.BatchSize = cmp.Or(req.BatchSize, m.BatchSize)
 
-	if window := req.MaximumBatchingWindowInSeconds; window != nil && *window >= 0 {
+	if window := req.MaximumBatchingWindowInSeconds; window != nil {
 		out.MaximumBatchingWindowInSeconds = *window
 	}
 
