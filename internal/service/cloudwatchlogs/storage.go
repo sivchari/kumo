@@ -148,28 +148,42 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 			group.Streams = make(map[string]*LogStreamData)
 		}
 
-		fillIngestionTimes(group)
+		upgradeSnapshot(group)
 	}
 
 	return nil
 }
 
-// fillIngestionTimes gives the events of a snapshot that did not record when
-// each one was ingested the last ingestion time of their stream.
-func fillIngestionTimes(group *LogGroupData) {
+// upgradeSnapshot completes the streams of a group that an older kumo saved.
+func upgradeSnapshot(group *LogGroupData) {
 	if group == nil {
 		return
 	}
 
 	for _, stream := range group.Streams {
-		if stream == nil || stream.Stream == nil || stream.Stream.LastIngestionTime == nil {
+		if stream != nil && stream.Stream != nil {
+			upgradeStream(stream)
+		}
+	}
+}
+
+// upgradeStream recomputes the earliest and latest event times, which an older
+// snapshot holds as those of the events put first and last, and gives an event
+// without an ingestion time the last one of the stream.
+func upgradeStream(data *LogStreamData) {
+	if len(data.Events) > 0 {
+		data.Stream.FirstEventTimestamp, data.Stream.LastEventTimestamp = nil, nil
+	}
+
+	for _, event := range data.Events {
+		if event == nil {
 			continue
 		}
 
-		for _, event := range stream.Events {
-			if event != nil && event.IngestionTime == 0 {
-				event.IngestionTime = *stream.Stream.LastIngestionTime
-			}
+		data.Stream.recordEventTime(event.Timestamp)
+
+		if event.IngestionTime == 0 && data.Stream.LastIngestionTime != nil {
+			event.IngestionTime = *data.Stream.LastIngestionTime
 		}
 	}
 }
