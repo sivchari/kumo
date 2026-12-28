@@ -539,7 +539,7 @@ func (p *conditionParser) parseIn(operand conditionOperand) (conditionClause, er
 	}
 
 	if len(list) > maxInOperands {
-		p.refusef("IN accepts at most %d operands, got %d", maxInOperands, len(list))
+		p.refusef("The IN operator is provided with too many operands; number of operands: %d", len(list))
 	}
 
 	return conditionClause{matches: func(item Item) bool {

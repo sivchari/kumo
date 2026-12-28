@@ -105,7 +105,6 @@ func TestApplyUpdateExpression_OperandErrors(t *testing.T) {
 	const (
 		missing  = "The provided expression refers to an attribute that does not exist in the item"
 		badType  = "An operand in the update expression has an incorrect data type"
-		badApp   = updatePrefix + "Incorrect operand type for operator or function; operator or function: list_append, operand type: S"
 		badFunc  = updatePrefix + "Invalid function name; function: size"
 		badArity = updatePrefix + "Incorrect number of operands for operator or function; operator or function: if_not_exists, number of operands: 1"
 		notPath  = updatePrefix + "Operator or function requires a document path; operator or function: if_not_exists"
@@ -131,7 +130,7 @@ func TestApplyUpdateExpression_OperandErrors(t *testing.T) {
 		{"undefined value placeholder in if_not_exists", "SET a = if_not_exists(absent, :nope)", undefinedValueMsg},
 		{"undefined value placeholder in ADD", "ADD b :nope", undefinedValueMsg},
 		{"undefined value placeholder in DELETE", "DELETE b :nope", undefinedValueMsg},
-		{"list_append of a string", "SET a = list_append(str, nums)", badApp},
+		{"list_append of a string", "SET a = list_append(str, nums)", badType},
 		{"unknown function", "SET a = size(str)", badFunc},
 		{"if_not_exists arity", "SET a = if_not_exists(b)", badArity},
 		{"if_not_exists of a value", "SET a = if_not_exists(:n, :n)", notPath},

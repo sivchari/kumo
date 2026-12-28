@@ -1131,12 +1131,14 @@ func TestEvaluateConditionInOperandLimit(t *testing.T) {
 		values[ph] = AttributeValue{S: new(fmt.Sprintf("state%d", i))}
 	}
 
+	const want = "The IN operator is provided with too many operands; number of operands: 101"
+
 	_, err := evaluateCondition(item, ConditionInput{
 		Expression: "status IN (" + strings.Join(operands, ", ") + ")",
 		ExprValues: values,
 	})
-	if err == nil {
-		t.Fatalf("expected error for IN list with %d operands", maxInOperands+1)
+	if err == nil || err.Error() != want {
+		t.Fatalf("IN list with %d operands: err = %v, want %q", maxInOperands+1, err, want)
 	}
 }
 

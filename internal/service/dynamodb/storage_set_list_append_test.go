@@ -108,12 +108,12 @@ func listAppendOperandTypeCases() []listAppendErrorCase {
 			name:    "first operand is a string attribute",
 			expr:    "SET tags = list_append(name, :v)",
 			values:  map[string]AttributeValue{":v": list},
-			wantMsg: prefix + "S",
+			wantMsg: msgIncorrectOperandType,
 		},
 		{
 			name:    "second operand is a number attribute",
 			expr:    "SET tags = list_append(tags, count)",
-			wantMsg: prefix + "N",
+			wantMsg: msgIncorrectOperandType,
 		},
 		{
 			name:    "placeholder is a string",
@@ -131,7 +131,7 @@ func listAppendOperandTypeCases() []listAppendErrorCase {
 			name:    "if_not_exists default is not a list",
 			expr:    "SET other = list_append(if_not_exists(other, :v), tags)",
 			values:  map[string]AttributeValue{":v": {BOOL: new(true)}},
-			wantMsg: prefix + "BOOL",
+			wantMsg: msgIncorrectOperandType,
 		},
 	}
 }
