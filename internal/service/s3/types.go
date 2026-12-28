@@ -185,6 +185,8 @@ type ListBucketResult struct {
 	Xmlns                 string         `xml:"xmlns,attr"`
 	Name                  string         `xml:"Name"`
 	Prefix                string         `xml:"Prefix"`
+	Delimiter             string         `xml:"Delimiter,omitempty"`
+	EncodingType          string         `xml:"EncodingType,omitempty"`
 	KeyCount              int            `xml:"KeyCount"`
 	MaxKeys               int            `xml:"MaxKeys"`
 	IsTruncated           bool           `xml:"IsTruncated"`
@@ -227,6 +229,7 @@ type ListBucketResultV1 struct {
 	NextMarker     string         `xml:"NextMarker,omitempty"`
 	MaxKeys        int            `xml:"MaxKeys"`
 	Delimiter      string         `xml:"Delimiter,omitempty"`
+	EncodingType   string         `xml:"EncodingType,omitempty"`
 	IsTruncated    bool           `xml:"IsTruncated"`
 	Contents       []ObjectInfo   `xml:"Contents"`
 	CommonPrefixes []CommonPrefix `xml:"CommonPrefixes,omitempty"`
@@ -274,6 +277,8 @@ type ListVersionsResult struct {
 	Xmlns               string              `xml:"xmlns,attr"`
 	Name                string              `xml:"Name"`
 	Prefix              string              `xml:"Prefix,omitempty"`
+	Delimiter           string              `xml:"Delimiter,omitempty"`
+	EncodingType        string              `xml:"EncodingType,omitempty"`
 	KeyMarker           string              `xml:"KeyMarker,omitempty"`
 	VersionIDMarker     string              `xml:"VersionIdMarker,omitempty"`
 	NextKeyMarker       string              `xml:"NextKeyMarker,omitempty"`
@@ -407,6 +412,7 @@ type ListMultipartUploadsResult struct {
 	Bucket             string         `xml:"Bucket"`
 	Prefix             string         `xml:"Prefix,omitempty"`
 	Delimiter          string         `xml:"Delimiter,omitempty"`
+	EncodingType       string         `xml:"EncodingType,omitempty"`
 	KeyMarker          string         `xml:"KeyMarker,omitempty"`
 	UploadIDMarker     string         `xml:"UploadIdMarker,omitempty"`
 	NextKeyMarker      string         `xml:"NextKeyMarker,omitempty"`

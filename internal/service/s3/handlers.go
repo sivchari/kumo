@@ -649,6 +649,11 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	encoding, ok := requestedEncoding(w, r)
+	if !ok {
+		return
+	}
+
 	objects, commonPrefixes, err := s.storage.ListObjects(r.Context(), bucket, prefix, delimiter, fetchAllEntries)
 	if err != nil {
 		var bucketErr *BucketError
@@ -698,6 +703,7 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 		Xmlns:                 s3Namespace,
 		Name:                  bucket,
 		Prefix:                prefix,
+		Delimiter:             delimiter,
 		KeyCount:              len(contents) + len(prefixes),
 		MaxKeys:               maxKeys,
 		IsTruncated:           truncated,
@@ -708,6 +714,7 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 		StartAfter:            startAfter,
 	}
 
+	result.encodeKeys(encoding)
 	writeXMLResponse(w, result)
 }
 
@@ -732,6 +739,11 @@ func (s *Service) ListObjectsV1(w http.ResponseWriter, r *http.Request) {
 
 	params.maxKeys = maxKeys
 
+	encoding, ok := requestedEncoding(w, r)
+	if !ok {
+		return
+	}
+
 	objects, commonPrefixes, err := s.storage.ListObjects(r.Context(), bucket, params.prefix, params.delimiter, fetchAllEntries)
 	if err != nil {
 		writeListObjectsV1Error(w, r, err)
@@ -741,7 +753,9 @@ func (s *Service) ListObjectsV1(w http.ResponseWriter, r *http.Request) {
 
 	objects, commonPrefixes, truncated, lastEntry := paginateListing(objects, commonPrefixes, params.marker, min(maxKeys, maxKeysPerPage))
 
-	writeXMLResponse(w, buildListBucketResultV1(bucket, params, objects, commonPrefixes, truncated, lastEntry))
+	result := buildListBucketResultV1(bucket, params, objects, commonPrefixes, truncated, lastEntry)
+	result.encodeKeys(encoding)
+	writeXMLResponse(w, result)
 }
 
 // listObjectsV1Params bundles the parsed query-string for a V1 list.
@@ -1845,6 +1859,11 @@ func (s *Service) ListObjectVersions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	encoding, ok := requestedEncoding(w, r)
+	if !ok {
+		return
+	}
+
 	objects, commonPrefixes, err := s.storage.ListObjectVersions(r.Context(), bucket, prefix, delimiter, fetchAllEntries)
 	if err != nil {
 		handleListVersionsError(w, r, err)
@@ -1856,7 +1875,9 @@ func (s *Service) ListObjectVersions(w http.ResponseWriter, r *http.Request) {
 	result.Xmlns = s3Namespace
 	result.Name = bucket
 	result.Prefix = prefix
+	result.Delimiter = delimiter
 	result.MaxKeys = maxKeys
+	result.encodeKeys(encoding)
 
 	writeXMLResponse(w, result)
 }
@@ -2742,6 +2763,11 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 		size:           min(maxUploads, maxUploadsPerPage),
 	}
 
+	encoding, ok := requestedEncoding(w, r)
+	if !ok {
+		return
+	}
+
 	all, err := s.storage.ListMultipartUploads(r.Context(), bucket, query.prefix, fetchAllEntries)
 	if err != nil {
 		var bucketErr *BucketError
@@ -2758,6 +2784,7 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 
 	result := uploadPage(all, query)
 	result.Bucket = bucket
+	result.encodeKeys(encoding)
 
 	writeXMLResponse(w, result)
 }

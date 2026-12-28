@@ -74,3 +74,59 @@ func TestS3_CreateBucket_AgainAndLocation(t *testing.T) {
 	_, err = client.GetBucketLocation(t.Context(), &s3.GetBucketLocationInput{Bucket: aws.String("test-again-missing")})
 	assertS3Error(t, err, "NoSuchBucket", http.StatusNotFound)
 }
+
+// Listings repeat their delimiter and, asked for encoding-type=url, encode the
+// key names in them.
+func TestS3_Listing_EncodingType(t *testing.T) {
+	client := newRequestBucket(t, "test-listing-encoding")
+	bucket := aws.String("test-listing-encoding")
+
+	for _, key := range []string{"a b+c(1).txt", "dir one/file"} {
+		if _, err := client.PutObject(t.Context(), &s3.PutObjectInput{Bucket: bucket, Key: aws.String(key), Body: strings.NewReader("x")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	v2, err := client.ListObjectsV2(t.Context(), &s3.ListObjectsV2Input{Bucket: bucket, Delimiter: aws.String("/"), EncodingType: types.EncodingTypeUrl})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(v2.Delimiter); got != "/" || v2.EncodingType != types.EncodingTypeUrl {
+		t.Errorf("ListObjectsV2 Delimiter = %q, EncodingType = %q", got, v2.EncodingType)
+	}
+
+	const wantKey, wantPrefix = "a+b%2Bc%281%29.txt", "dir+one/"
+
+	if len(v2.Contents) != 1 || aws.ToString(v2.Contents[0].Key) != wantKey ||
+		len(v2.CommonPrefixes) != 1 || aws.ToString(v2.CommonPrefixes[0].Prefix) != wantPrefix {
+		t.Errorf("ListObjectsV2 = %+v %+v, want %q and %q", v2.Contents, v2.CommonPrefixes, wantKey, wantPrefix)
+	}
+
+	v1, err := client.ListObjects(t.Context(), &s3.ListObjectsInput{Bucket: bucket, EncodingType: types.EncodingTypeUrl})
+	if err != nil || len(v1.Contents) != 2 || aws.ToString(v1.Contents[0].Key) != wantKey {
+		t.Errorf("ListObjects = %+v, %v, want %q first", v1, err, wantKey)
+	}
+
+	versions, err := client.ListObjectVersions(t.Context(), &s3.ListObjectVersionsInput{Bucket: bucket, Delimiter: aws.String("/"), EncodingType: types.EncodingTypeUrl})
+	if err != nil || aws.ToString(versions.Delimiter) != "/" || len(versions.Versions) != 1 || aws.ToString(versions.Versions[0].Key) != wantKey {
+		t.Errorf("ListObjectVersions = %+v, %v", versions, err)
+	}
+
+	if _, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: bucket, Key: aws.String("up load")}); err != nil {
+		t.Fatal(err)
+	}
+
+	uploads, err := client.ListMultipartUploads(t.Context(), &s3.ListMultipartUploadsInput{Bucket: bucket, EncodingType: types.EncodingTypeUrl})
+	if err != nil || len(uploads.Uploads) != 1 || aws.ToString(uploads.Uploads[0].Key) != "up+load" {
+		t.Errorf("ListMultipartUploads = %+v, %v", uploads, err)
+	}
+
+	if status, code := sendS3(t, http.MethodGet, "/test-listing-encoding?list-type=2&encoding-type=base64", ""); status != http.StatusBadRequest || code != "InvalidArgument" {
+		t.Errorf("encoding-type=base64 = %d %q, want 400 InvalidArgument", status, code)
+	}
+
+	for _, key := range []string{"a b+c(1).txt", "dir one/file"} {
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(key)})
+	}
+}
