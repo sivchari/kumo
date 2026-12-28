@@ -310,6 +310,11 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 		}
 	}
 
+	// The edge reads distributions without the lock, so a copy is changed and
+	// takes the stored one's place.
+	updated := *dist
+	dist = &updated
+
 	if err := requireIfMatch(etag); err != nil {
 		return nil, err
 	}
@@ -335,18 +340,15 @@ func (s *MemoryStorage) UpdateDistribution(_ context.Context, id string, config 
 		return nil, err
 	}
 
-	// The edge reads distributions without the lock, so the stored one is
-	// replaced, not written to.
-	updated := *dist
-	updated.ETag = generateETag()
-	updated.LastModifiedTime = time.Now()
-	updated.Status = distributionStatusDeployed
-	updated.DistributionConfig = distConfig
-	s.Distributions[id] = &updated
+	dist.ETag = generateETag()
+	dist.LastModifiedTime = time.Now()
+	dist.Status = distributionStatusDeployed
+	dist.DistributionConfig = distConfig
+	s.Distributions[id] = dist
 
 	s.saveLocked()
 
-	return &updated, nil
+	return dist, nil
 }
 
 // newDistributionConfig converts a Create/UpdateDistribution body into the
