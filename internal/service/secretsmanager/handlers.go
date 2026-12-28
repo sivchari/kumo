@@ -61,7 +61,7 @@ func requireSecretID(w http.ResponseWriter, id string) bool {
 		return false
 	}
 
-	if len(id) > maxSecretIDLength {
+	if longerThan(id, maxSecretIDLength) {
 		writeSecretsManagerError(w, errInvalidParameter, "SecretId must be at most 2048 characters.", http.StatusBadRequest)
 
 		return false
@@ -119,14 +119,20 @@ func (s *Service) CreateSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		writeSecretsManagerError(w, errInvalidParameter, "You must provide a value for the Name parameter.", http.StatusBadRequest)
+	if err := validateName(req.Name); err != nil {
+		writeStorageError(w, err)
 
 		return
 	}
 
 	if req.SecretString != "" && len(req.SecretBinary) > 0 {
 		writeSecretsManagerError(w, errInvalidParameter, "You can't specify both SecretString and SecretBinary.", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := validateSettings(req.Description, req.KmsKeyID, req.SecretString, req.SecretBinary); err != nil {
+		writeStorageError(w, err)
 
 		return
 	}
@@ -197,6 +203,12 @@ func (s *Service) PutSecretValue(w http.ResponseWriter, r *http.Request) {
 
 	if req.SecretString == "" && len(req.SecretBinary) == 0 {
 		writeSecretsManagerError(w, errInvalidParameter, "You must provide either SecretString or SecretBinary.", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := validateSecretValue(req.SecretString, req.SecretBinary); err != nil {
+		writeStorageError(w, err)
 
 		return
 	}
@@ -372,6 +384,12 @@ func (s *Service) UpdateSecret(w http.ResponseWriter, r *http.Request) {
 
 	if req.SecretString != "" && len(req.SecretBinary) > 0 {
 		writeSecretsManagerError(w, errInvalidParameter, "You can't specify both SecretString and SecretBinary.", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := validateSettings(req.Description, req.KmsKeyID, req.SecretString, req.SecretBinary); err != nil {
+		writeStorageError(w, err)
 
 		return
 	}

@@ -185,7 +185,7 @@ func (s *Secret) readVersion(versionID, versionStage string) (*SecretVersion, er
 // at a time, so it is taken from its previous holder; when that label is
 // AWSCURRENT, the previous holder receives AWSPREVIOUS in return.
 func (s *Secret) attachStage(versionID, stage string) error {
-	if stage == "" || len(stage) > maxStageLength {
+	if stage == "" || longerThan(stage, maxStageLength) {
 		return newError(errInvalidParameter, "VersionStage must be between 1 and %d characters.", maxStageLength)
 	}
 

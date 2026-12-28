@@ -2,6 +2,7 @@ package secretsmanager
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 const (
 	defaultPasswordLength = 32
 	maxPasswordLength     = 4096
+	maxExcludeLength      = 4096
 	punctuation           = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
 )
 
@@ -38,160 +40,117 @@ func (s *Service) GetRandomPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // generateRandomPassword generates a random password based on the request parameters.
+//
+// Unless RequireEachIncludedType is false, the password has a character of
+// every included type, as far as its length allows.
 func generateRandomPassword(req *GetRandomPasswordRequest) (string, error) {
-	length := req.PasswordLength
-	if length == 0 {
-		length = defaultPasswordLength
+	length := int64(defaultPasswordLength)
+	if req.PasswordLength != nil {
+		length = *req.PasswordLength
 	}
 
 	if length < 1 || length > maxPasswordLength {
 		return "", fmt.Errorf("password length must be between 1 and %d", maxPasswordLength)
 	}
 
-	charset := buildCharset(req)
-	if charset == "" {
-		return "", fmt.Errorf("no characters available to generate password")
+	if longerThan(req.ExcludeCharacters, maxExcludeLength) {
+		return "", fmt.Errorf("ExcludeCharacters must be at most %d characters", maxExcludeLength)
 	}
 
-	password, err := randomString(charset, int(length))
+	types := characterTypes(req)
+	charset := strings.Join(types, "")
+
+	if req.IncludeSpace && !strings.Contains(req.ExcludeCharacters, " ") {
+		charset += " "
+	}
+
+	if charset == "" {
+		return "", errors.New("no characters available to generate password")
+	}
+
+	var required []string
+	if req.RequireEachIncludedType == nil || *req.RequireEachIncludedType {
+		required = types[:min(len(types), int(length))]
+	}
+
+	password, err := randomPassword(charset, required, int(length))
 	if err != nil {
 		return "", fmt.Errorf("failed to generate password: %w", err)
-	}
-
-	if req.RequireEachIncludedType {
-		password, err = ensureAllTypes(password, req)
-		if err != nil {
-			return "", fmt.Errorf("failed to generate password: %w", err)
-		}
 	}
 
 	return password, nil
 }
 
-// buildCharset constructs the character set based on request parameters.
-func buildCharset(req *GetRandomPasswordRequest) string {
-	var charset string
-
-	if !req.ExcludeUppercase {
-		charset += "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+// characterTypes returns the characters of each included type that
+// ExcludeCharacters leaves, omitting the types it empties.
+func characterTypes(req *GetRandomPasswordRequest) []string {
+	all := []struct {
+		excluded bool
+		chars    string
+	}{
+		{req.ExcludeUppercase, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+		{req.ExcludeLowercase, "abcdefghijklmnopqrstuvwxyz"},
+		{req.ExcludeNumbers, "0123456789"},
+		{req.ExcludePunctuation, punctuation},
 	}
 
-	if !req.ExcludeLowercase {
-		charset += "abcdefghijklmnopqrstuvwxyz"
-	}
-
-	if !req.ExcludeNumbers {
-		charset += "0123456789"
-	}
-
-	if !req.ExcludePunctuation {
-		charset += punctuation
-	}
-
-	if req.IncludeSpace {
-		charset += " "
-	}
-
-	if req.ExcludeCharacters != "" {
-		var filtered []byte
-
-		for i := range len(charset) {
-			if !strings.ContainsRune(req.ExcludeCharacters, rune(charset[i])) {
-				filtered = append(filtered, charset[i])
-			}
+	keep := func(r rune) rune {
+		if strings.ContainsRune(req.ExcludeCharacters, r) {
+			return -1
 		}
 
-		charset = string(filtered)
+		return r
 	}
 
-	return charset
-}
-
-// randomString generates a cryptographically random string from the given charset.
-func randomString(charset string, length int) (string, error) {
-	result := make([]byte, length)
-	charsetLen := big.NewInt(int64(len(charset)))
-
-	for i := range length {
-		n, err := rand.Int(rand.Reader, charsetLen)
-		if err != nil {
-			return "", fmt.Errorf("failed to generate random number: %w", err)
-		}
-
-		result[i] = charset[n.Int64()]
-	}
-
-	return string(result), nil
-}
-
-// ensureAllTypes ensures the password contains at least one character from each included type.
-func ensureAllTypes(password string, req *GetRandomPasswordRequest) (string, error) {
-	types := collectRequiredTypes(req)
-	if len(types) == 0 {
-		return password, nil
-	}
-
-	buf := []byte(password)
-
-	for i, typ := range types {
-		if !containsAny(password, typ) {
-			if i >= len(buf) {
-				break
-			}
-
-			c, err := randomString(typ, 1)
-			if err != nil {
-				return "", err
-			}
-
-			buf[i] = c[0]
-		}
-	}
-
-	// Shuffle to avoid predictable positions.
-	for i := len(buf) - 1; i > 0; i-- {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
-		if err != nil {
-			return "", fmt.Errorf("failed to shuffle: %w", err)
-		}
-
-		j := n.Int64()
-		buf[i], buf[j] = buf[j], buf[i]
-	}
-
-	return string(buf), nil
-}
-
-// collectRequiredTypes returns the character sets for each required type.
-func collectRequiredTypes(req *GetRandomPasswordRequest) []string {
 	var types []string
 
-	if !req.ExcludeUppercase {
-		types = append(types, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-	}
-
-	if !req.ExcludeLowercase {
-		types = append(types, "abcdefghijklmnopqrstuvwxyz")
-	}
-
-	if !req.ExcludeNumbers {
-		types = append(types, "0123456789")
-	}
-
-	if !req.ExcludePunctuation {
-		types = append(types, punctuation)
+	for _, typ := range all {
+		if chars := strings.Map(keep, typ.chars); !typ.excluded && chars != "" {
+			types = append(types, chars)
+		}
 	}
 
 	return types
 }
 
-// containsAny checks if the string contains any character from the given set.
-func containsAny(s, chars string) bool {
-	for _, c := range chars {
-		if strings.ContainsRune(s, c) {
-			return true
+// randomPassword returns length random characters of charset, among them one
+// from each set in required, in random order.
+func randomPassword(charset string, required []string, length int) (string, error) {
+	result := make([]byte, length)
+
+	for i := range result {
+		from := charset
+		if i < len(required) {
+			from = required[i]
 		}
+
+		n, err := randomIndex(len(from))
+		if err != nil {
+			return "", err
+		}
+
+		result[i] = from[n]
 	}
 
-	return false
+	// The required characters must not sit at predictable positions.
+	for i := len(result) - 1; i > 0; i-- {
+		j, err := randomIndex(i + 1)
+		if err != nil {
+			return "", err
+		}
+
+		result[i], result[j] = result[j], result[i]
+	}
+
+	return string(result), nil
+}
+
+// randomIndex returns a cryptographically random number in [0, n).
+func randomIndex(n int) (int, error) {
+	v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		return 0, fmt.Errorf("failed to generate random number: %w", err)
+	}
+
+	return int(v.Int64()), nil
 }

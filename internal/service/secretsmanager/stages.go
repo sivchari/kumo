@@ -189,7 +189,7 @@ func (s *Service) UpdateSecretVersionStage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if req.VersionStage == "" || len(req.VersionStage) > maxStageLength {
+	if req.VersionStage == "" || longerThan(req.VersionStage, maxStageLength) {
 		writeSecretsManagerError(w, errInvalidParameter, "VersionStage must be between 1 and 256 characters.", http.StatusBadRequest)
 
 		return

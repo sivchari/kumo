@@ -235,7 +235,7 @@ func hasCondition(raw json.RawMessage) bool {
 // validPolicyLength answers with InvalidParameterException when a resource
 // policy is empty or longer than the documented limit.
 func validPolicyLength(w http.ResponseWriter, policy string) bool {
-	if policy == "" || len(policy) > maxPolicyLength {
+	if policy == "" || longerThan(policy, maxPolicyLength) {
 		writeSecretsManagerError(w, errInvalidParameter,
 			"ResourcePolicy must be between 1 and 20480 characters.", http.StatusBadRequest)
 
