@@ -114,7 +114,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/", s.ListBuckets)
 	r.Handle("PUT", "/{bucket}", s.handleBucketPut)
 	r.Handle("DELETE", "/{bucket}", s.handleBucketDelete)
-	r.Handle("HEAD", "/{bucket}", s.HeadBucket)
+	r.Handle("HEAD", "/{bucket}", s.handleBucketHead)
 
 	// Bucket-level GET handles ListObjects, ListMultipartUploads, versioning queries
 	r.Handle("GET", "/{bucket}", s.handleBucketGet)
@@ -124,7 +124,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("PUT", "/{bucket}/{key...}", s.handleObjectPut)
 	r.Handle("GET", "/{bucket}/{key...}", s.handleObjectGet)
 	r.Handle("DELETE", "/{bucket}/{key...}", s.handleObjectDelete)
-	r.Handle("HEAD", "/{bucket}/{key...}", s.HeadObject)
+	r.Handle("HEAD", "/{bucket}/{key...}", s.handleObjectHead)
 	r.Handle("POST", "/{bucket}/{key...}", s.handleObjectPost)
 
 	// CORS preflight
