@@ -35,7 +35,7 @@ func buildFlagView(f *FieldFlag, actionUse string, imports *importSet) (flagView
 		return intFlag(f, v, desc, "Int32Var", "aws.Int32"), nil
 	case FlagInt64:
 		return intFlag(f, v, desc, "Int64Var", "aws.Int64"), nil
-	case FlagBool, FlagBoolWhenSet:
+	case FlagBool:
 		return boolFlag(f, v, desc), nil
 	case FlagStringEnum:
 		imports.needTypes()
@@ -92,17 +92,19 @@ func flagVarName(fieldName string) string {
 	return v
 }
 
-func stringFlag(f *FieldFlag, v, desc string) flagView {
-	assign := fmt.Sprintf("if %s != \"\" {\n\tinput.%s = %s\n}", v, f.FieldName, pointerWrap(f, "aws.String", v))
-	if !f.Pointer {
-		assign = fmt.Sprintf("if %s != \"\" {\n\tinput.%s = %s\n}", v, f.FieldName, v)
-	}
+// whenSet guards the assignment of a scalar field so that it runs whenever the
+// user set the flag, as in the AWS CLI. Testing the value instead would drop
+// false, 0 and "", which do not mean "unset" to every server.
+func whenSet(flagName, body string) string {
+	return fmt.Sprintf("if cmd.Flags().Changed(%q) {\n\t%s\n}", flagName, body)
+}
 
+func stringFlag(f *FieldFlag, v, desc string) flagView {
 	return flagView{
 		VarName:  v,
 		VarDecl:  fmt.Sprintf("var %s string", v),
 		Register: fmt.Sprintf("cmd.Flags().StringVar(&%s, %q, \"\", %q)", v, f.FlagName, desc),
-		Assign:   assign,
+		Assign:   whenSet(f.FlagName, fmt.Sprintf("input.%s = %s", f.FieldName, pointerWrap(f, "aws.String", v))),
 	}
 }
 
@@ -112,77 +114,56 @@ func intFlag(f *FieldFlag, v, desc, registerFn, wrapFn string) flagView {
 		goType = "int64"
 	}
 
-	assign := fmt.Sprintf("if %s != 0 {\n\tinput.%s = %s\n}", v, f.FieldName, pointerWrap(f, wrapFn, v))
-	if !f.Pointer {
-		assign = fmt.Sprintf("if %s != 0 {\n\tinput.%s = %s\n}", v, f.FieldName, v)
-	}
-
 	return flagView{
 		VarName:  v,
 		VarDecl:  fmt.Sprintf("var %s %s", v, goType),
 		Register: fmt.Sprintf("cmd.Flags().%s(&%s, %q, 0, %q)", registerFn, v, f.FlagName, desc),
-		Assign:   assign,
+		Assign:   whenSet(f.FlagName, fmt.Sprintf("input.%s = %s", f.FieldName, pointerWrap(f, wrapFn, v))),
 	}
 }
 
+// boolFlag builds the two flags of a bool field. The second one sends the
+// negation of the value given to it and cannot be combined with the first. It
+// is named --no-x, as the AWS CLI names it, unless f.Negation says otherwise.
 func boolFlag(f *FieldFlag, v, desc string) flagView {
-	// A value field cannot tell an unset flag from false, so only true is sent.
-	condition := v
-	if f.Kind == FlagBoolWhenSet {
-		condition = fmt.Sprintf("cmd.Flags().Changed(%q)", f.FlagName)
+	words, name := "No"+f.FieldName, "no-"+f.FlagName
+	if f.Negation != "" {
+		words, name = f.Negation, toKebabCase(f.Negation)
 	}
 
-	assign := fmt.Sprintf("if %s {\n\tinput.%s = %s\n}", condition, f.FieldName, pointerWrap(f, "aws.Bool", v))
+	negation := flagVarName(words)
 
-	return withNegation(f, &flagView{
-		VarName:  v,
-		VarDecl:  fmt.Sprintf("var %s bool", v),
-		Register: fmt.Sprintf("cmd.Flags().BoolVar(&%s, %q, false, %q)", v, f.FlagName, desc),
-		Assign:   assign,
-	})
-}
-
-// withNegation adds to the flag of a bool field its second one, which sends the
-// negation of the value given to it and cannot be combined with the first. A
-// field without one keeps its flag as it is.
-func withNegation(f *FieldFlag, flag *flagView) flagView {
-	if f.Negation == "" {
-		return *flag
+	return flagView{
+		VarName: v,
+		VarDecl: fmt.Sprintf("var %s bool\nvar %s bool", v, negation),
+		Register: fmt.Sprintf("cmd.Flags().BoolVar(&%s, %q, false, %q)\ncmd.Flags().BoolVar(&%s, %q, false, %q)\ncmd.MarkFlagsMutuallyExclusive(%q, %q)",
+			v, f.FlagName, desc, negation, name, toWords(words), f.FlagName, name),
+		Assign: whenSet(f.FlagName, fmt.Sprintf("input.%s = %s", f.FieldName, pointerWrap(f, "aws.Bool", v))) + "\n\n" +
+			whenSet(name, fmt.Sprintf("input.%s = %s", f.FieldName, pointerWrap(f, "aws.Bool", "!"+negation))),
 	}
-
-	negation := flagVarName(f.Negation)
-	name := toKebabCase(f.Negation)
-
-	flag.VarDecl += fmt.Sprintf("\nvar %s bool", negation)
-	flag.Assign += fmt.Sprintf("\n\nif cmd.Flags().Changed(%q) {\n\tinput.%s = %s\n}",
-		name, f.FieldName, pointerWrap(f, "aws.Bool", "!"+negation))
-	flag.Register += fmt.Sprintf("\ncmd.Flags().BoolVar(&%s, %q, false, %q)\ncmd.MarkFlagsMutuallyExclusive(%q, %q)",
-		negation, name, toWords(f.Negation), f.FlagName, name)
-
-	return *flag
 }
 
 func stringEnumFlag(f *FieldFlag, v, desc string) flagView {
 	typeName := "types." + f.ElemType.Name()
 
-	assign := fmt.Sprintf("if %s != \"\" {\n\tinput.%s = %s(%s)\n}", v, f.FieldName, typeName, v)
+	body := fmt.Sprintf("input.%s = %s(%s)", f.FieldName, typeName, v)
 	if f.Pointer {
-		assign = fmt.Sprintf("if %s != \"\" {\n\tval := %s(%s)\n\tinput.%s = &val\n}", v, typeName, v, f.FieldName)
+		body = fmt.Sprintf("val := %s(%s)\n\tinput.%s = &val", typeName, v, f.FieldName)
 	}
 
 	return flagView{
 		VarName:  v,
 		VarDecl:  fmt.Sprintf("var %s string", v),
 		Register: fmt.Sprintf("cmd.Flags().StringVar(&%s, %q, \"\", %q)", v, f.FlagName, desc),
-		Assign:   assign,
+		Assign:   whenSet(f.FlagName, body),
 	}
 }
 
 func bytesBase64Flag(f *FieldFlag, v, desc, actionUse string) flagView {
-	assign := fmt.Sprintf(
-		"if %s != \"\" {\n\tdecoded, err := base64.StdEncoding.DecodeString(%s)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: decode --%s: %%w\", err)\n\t}\n\tinput.%s = decoded\n}",
-		v, v, actionUse, f.FlagName, f.FieldName,
-	)
+	assign := whenSet(f.FlagName, fmt.Sprintf(
+		"decoded, err := base64.StdEncoding.DecodeString(%s)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: decode --%s: %%w\", err)\n\t}\n\tinput.%s = decoded",
+		v, actionUse, f.FlagName, f.FieldName,
+	))
 
 	return flagView{
 		VarName:  v,
@@ -198,10 +179,10 @@ func timeFlag(f *FieldFlag, v, desc, actionUse string) flagView {
 		set = fmt.Sprintf("input.%s = &parsed", f.FieldName)
 	}
 
-	assign := fmt.Sprintf(
-		"if %s != \"\" {\n\tparsed, err := time.Parse(time.RFC3339, %s)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n\t%s\n}",
-		v, v, actionUse, f.FlagName, set,
-	)
+	assign := whenSet(f.FlagName, fmt.Sprintf(
+		"parsed, err := time.Parse(time.RFC3339, %s)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%s: parse --%s: %%w\", err)\n\t}\n\t%s",
+		v, actionUse, f.FlagName, set,
+	))
 
 	return flagView{
 		VarName:  v,

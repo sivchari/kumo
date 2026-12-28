@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
-	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 )
@@ -20,9 +18,9 @@ type FlagOverride struct {
 	// FlagCustomFunc override: func(raw string) (FieldType, error). Empty
 	// for every other Kind.
 	CustomFunc string
-	// Negation names, like a struct field, a second flag of a FlagBoolWhenSet
-	// field that sends false, as in the AWS CLI's "--egress | --ingress". The
-	// two flags exclude each other. Empty for a field with one flag.
+	// Negation names, like a struct field, the second flag of a FlagBool field,
+	// which sends false, where the AWS CLI does not call it --no-x, as in
+	// "--egress | --ingress".
 	Negation string
 }
 
@@ -44,30 +42,16 @@ const (
 	fieldKey                       = "Key"
 )
 
-// fieldShowFilterExpression is shown by default, so only an explicit false
-// hides the filter.
-const fieldShowFilterExpression = "ShowFilterExpression"
-
 // fieldEgress is required by the network ACL entry operations, and false names
-// the ingress rules, so it is sent whenever a flag gives it.
+// the ingress rules.
 const fieldEgress = "Egress"
 
 // egressFlags are the two flags of fieldEgress.
-var egressFlags = FlagOverride{Kind: FlagBoolWhenSet, Negation: "Ingress"}
+var egressFlags = FlagOverride{Kind: FlagBool, Negation: "Ingress"}
 
 // fieldOverrides overrides flag derivation for specific fields, keyed by the
 // SDK Input struct's reflect.Type and then by Go field name.
 var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
-	reflect.TypeOf(autoscaling.CancelInstanceRefreshInput{}): {
-		// The server waits unless told otherwise.
-		"WaitForTransitioningInstances": {Kind: FlagBoolWhenSet},
-	},
-	reflect.TypeOf(budgets.DescribeBudgetInput{}): {
-		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
-	},
-	reflect.TypeOf(budgets.DescribeBudgetsInput{}): {
-		fieldShowFilterExpression: {Kind: FlagBoolWhenSet},
-	},
 	reflect.TypeOf(ec2.CreateNetworkAclEntryInput{}): {
 		fieldEgress: egressFlags,
 	},
