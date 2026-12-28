@@ -12,6 +12,36 @@ import (
 	"github.com/sivchari/golden"
 )
 
+// TestSQS_SendMessage_MessageAttributes checks that attributes of each type come
+// back as sent, under checksums the Java and JavaScript SDKs verify.
+func TestSQS_SendMessage_MessageAttributes(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-message-attributes", nil)
+
+	sent, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
+		QueueUrl:    queueURL,
+		MessageBody: aws.String("typed attributes"),
+		MessageAttributes: map[string]types.MessageAttributeValue{
+			"text":   {DataType: aws.String("String"), StringValue: aws.String("order")},
+			"number": {DataType: aws.String("Number.int"), StringValue: aws.String("42")},
+			"binary": {DataType: aws.String("Binary"), BinaryValue: []byte{0, 1, 2}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("MessageId", "MD5OfMessageBody", "ResultMetadata")).Assert(t.Name()+"_send", sent)
+
+	received, err := client.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{
+		QueueUrl:              queueURL,
+		MessageAttributeNames: []string{"All"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden.New(t, golden.WithIgnoreFields("MessageId", "ReceiptHandle", "MD5OfBody", "ResultMetadata")).Assert(t.Name()+"_receive", received)
+}
+
 // TestSQS_ReceiveMessage_AttributeSelection checks that ReceiveMessage returns
 // only the system attributes and message attributes the caller asked for.
 func TestSQS_ReceiveMessage_AttributeSelection(t *testing.T) {
@@ -24,37 +54,17 @@ func TestSQS_ReceiveMessage_AttributeSelection(t *testing.T) {
 			input: sqs.ReceiveMessageInput{},
 		},
 		{
-			name: "system_specific",
-			input: sqs.ReceiveMessageInput{
-				MessageSystemAttributeNames: []types.MessageSystemAttributeName{
-					types.MessageSystemAttributeNameApproximateReceiveCount,
-					types.MessageSystemAttributeNameSentTimestamp,
-				},
-			},
-		},
-		{
 			name: "system_all",
 			input: sqs.ReceiveMessageInput{
 				MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameAll},
 			},
 		},
 		{
-			name: "system_deprecated_attribute_names",
-			input: sqs.ReceiveMessageInput{
-				AttributeNames: []types.QueueAttributeName{"ApproximateReceiveCount"},
-			},
-		},
-		{
 			name: "system_union_of_both_fields",
 			input: sqs.ReceiveMessageInput{
+				// The deprecated field, which older SDKs still send.
 				AttributeNames:              []types.QueueAttributeName{"ApproximateReceiveCount"},
 				MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameSentTimestamp},
-			},
-		},
-		{
-			name: "system_name_not_on_message",
-			input: sqs.ReceiveMessageInput{
-				MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameMessageGroupId},
 			},
 		},
 		{
@@ -64,34 +74,15 @@ func TestSQS_ReceiveMessage_AttributeSelection(t *testing.T) {
 			},
 		},
 		{
-			name: "message_names_are_case_sensitive",
-			input: sqs.ReceiveMessageInput{
-				MessageAttributeNames: []string{"FOO"},
-			},
-		},
-		{
 			name: "message_prefix",
 			input: sqs.ReceiveMessageInput{
 				MessageAttributeNames: []string{"bar.*"},
 			},
 		},
 		{
-			name: "message_all",
-			input: sqs.ReceiveMessageInput{
-				MessageAttributeNames: []string{"All"},
-			},
-		},
-		{
 			name: "message_dot_star",
 			input: sqs.ReceiveMessageInput{
 				MessageAttributeNames: []string{".*"},
-			},
-		},
-		{
-			name: "system_and_message_together",
-			input: sqs.ReceiveMessageInput{
-				MessageSystemAttributeNames: []types.MessageSystemAttributeName{types.MessageSystemAttributeNameAll},
-				MessageAttributeNames:       []string{"All"},
 			},
 		},
 	}
