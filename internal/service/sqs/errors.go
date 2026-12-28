@@ -37,6 +37,7 @@ const (
 	errCodeTooManyEntriesInBatch    = "TooManyEntriesInBatchRequest"
 	errCodeInvalidBatchEntryID      = "InvalidBatchEntryId"
 	errCodeInvalidMessageContents   = "InvalidMessageContents"
+	errCodeResourceNotFound         = "ResourceNotFoundException"
 	errCodeInternalError            = "InternalError"
 )
 

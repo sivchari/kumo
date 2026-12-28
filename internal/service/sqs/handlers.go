@@ -706,6 +706,10 @@ var sqsActions = map[string]func(*Service, http.ResponseWriter, *http.Request){
 	"SetQueueAttributes":           (*Service).SetQueueAttributes,
 	actionChangeMessageVisibility:  (*Service).ChangeMessageVisibility,
 	"ChangeMessageVisibilityBatch": (*Service).ChangeMessageVisibilityBatch,
+	"ListDeadLetterSourceQueues":   (*Service).ListDeadLetterSourceQueues,
+	"StartMessageMoveTask":         (*Service).StartMessageMoveTask,
+	"ListMessageMoveTasks":         (*Service).ListMessageMoveTasks,
+	"CancelMessageMoveTask":        (*Service).CancelMessageMoveTask,
 }
 
 // DispatchAction routes the request to the appropriate handler based on X-Amz-Target header.

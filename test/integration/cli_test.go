@@ -72,6 +72,20 @@ func TestCLI_SQS_QueueLifecycle(t *testing.T) {
 	)).Assert(t.Name()+"_receive", recvOut)
 }
 
+func TestCLI_SQS_MessageMoveTask(t *testing.T) {
+	client := newSQSClient(t)
+	deadURL := newSQSAttributeTestQueue(t, client, "test-cli-sqs-move-dead", nil)
+	deadARN := sqsQueueARN(t, client, deadURL)
+	newSQSAttributeTestQueue(t, client, "test-cli-sqs-move-source", map[string]string{
+		"RedrivePolicy": `{"deadLetterTargetArn":"` + deadARN + `","maxReceiveCount":1}`,
+	})
+
+	runCLI(t, "sqs", "start-message-move-task", "--source-arn", deadARN)
+
+	listOut := runCLI(t, "sqs", "list-message-move-tasks", "--source-arn", deadARN)
+	golden.New(t, golden.WithIgnoreFields("StartedTimestamp", "ResultMetadata")).Assert(t.Name(), listOut)
+}
+
 func TestCLI_Kinesis_StreamLifecycle(t *testing.T) {
 	streamName := "test-cli-kinesis-stream"
 
