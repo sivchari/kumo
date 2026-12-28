@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -21,11 +22,11 @@ func validateTags(tags []Tag) error {
 	seen := make(map[string]struct{}, len(tags))
 
 	for _, tag := range tags {
-		if tag.Key == "" || len(tag.Key) > maxTagKeyLength {
+		if tag.Key == "" || utf8.RuneCountInString(tag.Key) > maxTagKeyLength {
 			return newError(errInvalidParameter, "Tag keys must be between 1 and %d characters.", maxTagKeyLength)
 		}
 
-		if len(tag.Value) > maxTagValueLen {
+		if utf8.RuneCountInString(tag.Value) > maxTagValueLen {
 			return newError(errInvalidParameter, "Tag values must be at most %d characters.", maxTagValueLen)
 		}
 
@@ -149,7 +150,7 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, key := range req.TagKeys {
-		if key == "" || len(key) > maxTagKeyLength {
+		if key == "" || utf8.RuneCountInString(key) > maxTagKeyLength {
 			writeSecretsManagerError(w, errInvalidParameter, "Tag keys must be between 1 and 128 characters.", http.StatusBadRequest)
 
 			return

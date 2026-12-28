@@ -21,6 +21,8 @@ func TestValidateTags(t *testing.T) {
 		{name: "empty key", tags: []Tag{{Key: ""}}, wantErr: true},
 		{name: "key too long", tags: []Tag{{Key: strings.Repeat("k", 129)}}, wantErr: true},
 		{name: "value too long", tags: []Tag{{Key: "k", Value: strings.Repeat("v", 257)}}, wantErr: true},
+		{name: "multibyte at the limits", tags: []Tag{{Key: strings.Repeat("é", 128), Value: strings.Repeat("é", 256)}}},
+		{name: "multibyte key too long", tags: []Tag{{Key: strings.Repeat("é", 129)}}, wantErr: true},
 		{name: "reserved prefix", tags: []Tag{{Key: "AWS:created-by"}}, wantErr: true},
 		{name: "duplicate key", tags: []Tag{{Key: "a"}, {Key: "a"}}, wantErr: true},
 	}
