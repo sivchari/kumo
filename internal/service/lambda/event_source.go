@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
+	"github.com/google/uuid"
 )
 
 // The batch sizes a mapping starts with: SQS has a smaller one than every
@@ -37,7 +38,7 @@ func defaultBatchSizeOf(sourceARN string) int {
 // newEventSourceMapping returns the mapping req asks for, with defaults
 // applied, or an error if a setting is not valid.
 func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequest) (*EventSourceMapping, error) {
-	id := generateUUID()
+	id := uuid.NewString()
 	m := &EventSourceMapping{
 		UUID:                           id,
 		EventSourceMappingArn:          mappingARN(functionARN, id),
