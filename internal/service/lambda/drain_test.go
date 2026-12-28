@@ -19,6 +19,37 @@ func (d slowDeliverer) deliver(ctx context.Context, _ string, _ []byte) delivery
 	}
 }
 
+// The dispatcher of kumo lives as long as the process, so what a drain inside a
+// synctest bubble leaves in it has to work outside of that bubble too.
+func TestAwait_OutlivesABubble(t *testing.T) {
+	t.Parallel()
+
+	d := newAsyncDispatcher()
+	q := &asyncQueue{unsettled: 1, awaited: 1}
+	d.queues["fn"] = q
+
+	synctest.Test(t, func(t *testing.T) {
+		go func() {
+			time.Sleep(time.Second)
+			d.settle(q, &asyncEvent{})
+		}()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+
+		start := time.Now()
+
+		if err := d.await(ctx); err != nil || time.Since(start) != time.Second {
+			t.Errorf("await() = %v after %s, want none after 1s", err, time.Since(start))
+		}
+	})
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.wakeLocked()
+}
+
 func TestDrain_AsyncQueue(t *testing.T) {
 	t.Parallel()
 

@@ -93,9 +93,10 @@ type asyncDispatcher struct {
 	// queues holds the queues that have a drain goroutine.
 	queues map[string]*asyncQueue
 	gates  map[string]invokeGate
-	// settled, when await asked for it, is closed once the counts of a queue go
-	// down. It is made on demand: one made inside a testing/synctest bubble must
-	// not outlive it.
+	// settled, when await asked for it, is closed once the counts of a queue
+	// go down. It is made on demand, not kept: a channel made outside of a
+	// testing/synctest bubble stops the bubble's clock, and one made inside
+	// must not outlive it.
 	settled chan struct{}
 }
 
