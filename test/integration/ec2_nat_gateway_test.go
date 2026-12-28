@@ -19,14 +19,30 @@ func TestEC2_DeleteNatGateway(t *testing.T) {
 	alloc := allocateTestAddress(t, client, &ec2.AllocateAddressInput{})
 
 	nat, err := client.CreateNatGateway(ctx, &ec2.CreateNatGatewayInput{
-		SubnetId:     aws.String(subnetID),
-		AllocationId: alloc.AllocationId,
+		SubnetId:         aws.String(subnetID),
+		AllocationId:     alloc.AllocationId,
+		PrivateIpAddress: aws.String("10.34.1.20"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	natID := *nat.NatGateway.NatGatewayId
+
+	// The gateway holds the address through its network interface.
+	held := nat.NatGateway.NatGatewayAddresses[0]
+
+	bound, err := client.DescribeAddresses(ctx, &ec2.DescribeAddressesInput{AllocationIds: []string{*alloc.AllocationId}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(held.PublicIp) != *alloc.PublicIp || aws.ToString(held.PrivateIp) != "10.34.1.20" ||
+		aws.ToString(held.NetworkInterfaceId) == "" ||
+		aws.ToString(bound.Addresses[0].NetworkInterfaceId) != aws.ToString(held.NetworkInterfaceId) {
+		t.Errorf("gateway address = %+v, address = %+v, want %s and 10.34.1.20 on one interface",
+			held, bound.Addresses[0], *alloc.PublicIp)
+	}
 
 	// A public NAT gateway holds its Elastic IP address.
 	_, err = client.ReleaseAddress(ctx, &ec2.ReleaseAddressInput{AllocationId: alloc.AllocationId})

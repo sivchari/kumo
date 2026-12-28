@@ -204,6 +204,34 @@ func TestEC2_VpcEndpoint_Gateway(t *testing.T) {
 	orderedGolden(t, "VpcEndpointId", "VpcId", "CreationTimestamp").
 		Assert(t.Name()+"_modified", describeVpcEndpoint(t, client, id))
 
+	// The route leaves the table with the endpoint.
+	removed, err := client.DescribeRouteTables(ctx, &ec2.DescribeRouteTablesInput{RouteTableIds: []string{routeTableID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if slices.ContainsFunc(removed.RouteTables[0].Routes, func(r types.Route) bool { return r.DestinationPrefixListId != nil }) {
+		t.Errorf("routes after removing the table = %+v, want no prefix list route", removed.RouteTables[0].Routes)
+	}
+
+	// A reset restores the full access policy, and a deleted route table leaves
+	// the endpoint.
+	if _, err := client.ModifyVpcEndpoint(ctx, &ec2.ModifyVpcEndpointInput{
+		VpcEndpointId: aws.String(id), AddRouteTableIds: []string{routeTableID}, ResetPolicy: aws.Bool(true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteRouteTable(ctx, &ec2.DeleteRouteTableInput{RouteTableId: aws.String(routeTableID)}); err != nil {
+		t.Fatal(err)
+	}
+
+	reset := describeVpcEndpoint(t, client, id)
+	if len(reset.RouteTableIds) != 0 || aws.ToString(reset.PolicyDocument) != aws.ToString(created.VpcEndpoint.PolicyDocument) {
+		t.Errorf("route tables, policy = %v, %s, want none and the initial policy",
+			reset.RouteTableIds, aws.ToString(reset.PolicyDocument))
+	}
+
 	deleted, err := client.DeleteVpcEndpoints(ctx, &ec2.DeleteVpcEndpointsInput{
 		VpcEndpointIds: []string{id, unknownVpcEndpointID},
 	})
@@ -390,6 +418,17 @@ func TestEC2_VpcEndpoint_Interface(t *testing.T) {
 
 	orderedGolden(t, "GroupId").Assert(t.Name()+"_groups", describeVpcEndpoint(t, client, id).Groups)
 
+	moved, err := client.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{
+		NetworkInterfaceIds: []string{eniID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := moved.NetworkInterfaces[0].Groups; len(got) != 1 || aws.ToString(got[0].GroupId) != groupID {
+		t.Errorf("groups of the endpoint interface = %+v, want %s", got, groupID)
+	}
+
 	if got := describeVpcEndpoint(t, client, id).SubnetIds; len(got) != 1 {
 		t.Errorf("subnets after a refused modification = %v", got)
 	}
@@ -557,9 +596,26 @@ func TestEC2_VpcEndpoint_Errors(t *testing.T) {
 		},
 	}
 
+	routeTable := func(vpc string) string {
+		out, err := client.CreateRouteTable(t.Context(), &ec2.CreateRouteTableInput{VpcId: aws.String(vpc)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteRouteTable(context.Background(),
+				&ec2.DeleteRouteTableInput{RouteTableId: out.RouteTable.RouteTableId})
+		})
+
+		return aws.ToString(out.RouteTable.RouteTableId)
+	}
+	own := routeTable(vpcID)
+	foreign := routeTable(createEndpointTestVpc(t, client, "10.174.0.0/16"))
+
 	createTestVpcEndpoint(t, client, &ec2.CreateVpcEndpointInput{
-		VpcId:       aws.String(vpcID),
-		ServiceName: aws.String(gatewayEndpointService),
+		VpcId:         aws.String(vpcID),
+		ServiceName:   aws.String(gatewayEndpointService),
+		RouteTableIds: []string{own},
 	})
 
 	// One golden file for the table: a file per subtest would be named after
@@ -570,4 +626,13 @@ func TestEC2_VpcEndpoint_Errors(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), got)
+
+	// A route table takes only the route tables of its VPC, one gateway
+	// endpoint of each service.
+	for name, id := range map[string]string{"_foreign_route_table": foreign, "_second_gateway_route": own} {
+		_, err := client.CreateVpcEndpoint(t.Context(), &ec2.CreateVpcEndpointInput{
+			VpcId: aws.String(vpcID), ServiceName: aws.String(gatewayEndpointService), RouteTableIds: []string{id},
+		})
+		golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+name, asEC2APIError(t, err))
+	}
 }

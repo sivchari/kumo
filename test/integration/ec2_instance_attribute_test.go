@@ -136,6 +136,12 @@ func TestEC2_InstanceAttribute_RoundTrip(t *testing.T) {
 	// Changes a running instance accepts.
 	modify(&ec2.ModifyInstanceAttributeInput{InstanceInitiatedShutdownBehavior: &types.AttributeValue{Value: aws.String("terminate")}})
 	modify(&ec2.ModifyInstanceAttributeInput{DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
+
+	// The two protections are read apart.
+	if aws.ToBool(describeAttribute(t, client, id, types.InstanceAttributeNameDisableApiStop).DisableApiStop.Value) {
+		t.Error("disableApiStop is true while only termination is protected")
+	}
+
 	modify(&ec2.ModifyInstanceAttributeInput{DisableApiStop: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
 	modify(&ec2.ModifyInstanceAttributeInput{SourceDestCheck: &types.AttributeBooleanValue{Value: aws.Bool(false)}})
 	modify(&ec2.ModifyInstanceAttributeInput{BlockDeviceMappings: []types.InstanceBlockDeviceMappingSpecification{{

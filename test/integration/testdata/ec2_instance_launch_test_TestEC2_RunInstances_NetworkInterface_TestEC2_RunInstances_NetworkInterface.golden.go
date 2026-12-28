@@ -9,12 +9,12 @@
           "DeviceName": "/dev/xvda",
           "Ebs": {
             "AssociatedResource": null,
-            "AttachTime": "2026-12-21T05:51:59.421Z",
+            "AttachTime": "2026-12-28T21:56:48.986Z",
             "DeleteOnTermination": true,
             "EbsCardIndex": null,
             "Operator": null,
             "Status": "attached",
-            "VolumeId": "vol-e8ac576b05a55fcf7",
+            "VolumeId": "vol-58089eabb868159ad",
             "VolumeOwnerId": null
           }
         }
@@ -46,13 +46,13 @@
       "Hypervisor": "xen",
       "IamInstanceProfile": null,
       "ImageId": "ami-0a1b2c3d4e5f60001",
-      "InstanceId": "i-d9a9dd5606a3d8fac",
+      "InstanceId": "i-9cef0a243d16eaf50",
       "InstanceLifecycle": "",
       "InstanceType": "t3.micro",
       "Ipv6Address": null,
       "KernelId": null,
       "KeyName": null,
-      "LaunchTime": "2026-12-21T05:51:59.421Z",
+      "LaunchTime": "2026-12-28T21:56:48.986Z",
       "Licenses": null,
       "MaintenanceOptions": {
         "AutoRecovery": "default",
@@ -95,15 +95,15 @@
       },
       "PrivateIpAddress": "10.73.1.10",
       "ProductCodes": null,
-      "PublicDnsName": "ec2-52-224-198-112.compute-1.amazonaws.com",
-      "PublicIpAddress": "52.224.198.112",
+      "PublicDnsName": "ec2-52-248-164-216.compute-1.amazonaws.com",
+      "PublicIpAddress": "52.248.164.216",
       "RamdiskId": null,
       "RootDeviceName": "/dev/xvda",
       "RootDeviceType": "ebs",
       "SecurityGroups": [
         {
-          "GroupId": "sg-b7630a73-10ea-416",
-          "GroupName": "default"
+          "GroupId": "sg-2a668731-0bc9-453",
+          "GroupName": "it-interface"
         }
       ],
       "SourceDestCheck": true,
@@ -115,17 +115,17 @@
       },
       "StateReason": null,
       "StateTransitionReason": null,
-      "SubnetId": "subnet-4b4ddbf3-fa1b-465",
+      "SubnetId": "subnet-301baf90-12f3-478",
       "Tags": [],
       "TpmSupport": null,
       "UsageOperation": null,
       "UsageOperationUpdateTime": null,
       "VirtualizationType": "hvm",
-      "VpcId": "vpc-1d42b27d-9c49-493"
+      "VpcId": "vpc-ab00d823-c6fd-4ad"
     }
   ],
   "OwnerId": "000000000000",
   "RequesterId": null,
-  "ReservationId": "r-9b1b6a0cf81bbbada",
+  "ReservationId": "r-9f34a2f9e2ee6dd47",
   "ResultMetadata": {}
 }

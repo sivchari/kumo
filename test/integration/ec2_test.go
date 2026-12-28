@@ -709,13 +709,16 @@ func TestEC2_VpcAttributes(t *testing.T) {
 	ctx := t.Context()
 
 	created, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
-		CidrBlock: aws.String("10.60.0.0/16"), InstanceTenancy: types.TenancyDedicated,
+		CidrBlock: aws.String("10.60.7.9/16"), InstanceTenancy: types.TenancyDedicated,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	vpcID := created.Vpc.VpcId
+	if got := aws.ToString(created.Vpc.CidrBlock); got != "10.60.0.0/16" {
+		t.Errorf("CIDR block = %q, want it without the host bits", got)
+	}
 
 	t.Cleanup(func() {
 		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{VpcId: vpcID})
@@ -829,6 +832,14 @@ func TestEC2_SubnetLaunchAddresses(t *testing.T) {
 
 	if len(described.Reservations) != 1 || aws.ToString(described.Reservations[0].Instances[0].PublicIpAddress) == "" {
 		t.Errorf("launch index 1 = %+v, want the second instance with a public IP", described.Reservations)
+	}
+
+	// A subnet lies inside its VPC, apart from the other subnets.
+	for name, block := range map[string]string{"_outside": "10.62.0.0/24", "_overlap": "10.61.1.0/27"} {
+		_, err = client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+			VpcId: described.Reservations[0].Instances[0].VpcId, CidrBlock: aws.String(block),
+		})
+		golden.New(t).Assert(t.Name()+name, asEC2APIError(t, err))
 	}
 
 	// A launch that does not fit leaves nothing behind.
@@ -1874,6 +1885,8 @@ func TestEC2_SecurityGroupRules_PortRanges(t *testing.T) {
 			{IpProtocol: aws.String("tcp"), FromPort: aws.Int32(-1), ToPort: aws.Int32(-1), IpRanges: cidr},
 			{IpProtocol: aws.String("udp"), FromPort: aws.Int32(0), ToPort: aws.Int32(65535), IpRanges: cidr},
 			{IpProtocol: aws.String("47"), IpRanges: cidr},
+			// The number of TCP names TCP.
+			{IpProtocol: aws.String("6"), FromPort: aws.Int32(25), ToPort: aws.Int32(25), IpRanges: cidr},
 		},
 	})
 	if err != nil {

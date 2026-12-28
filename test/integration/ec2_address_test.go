@@ -178,6 +178,33 @@ func TestEC2_Address_AssociateWithInstance(t *testing.T) {
 	}
 	golden.New(t, golden.WithIgnoreFields(addressIgnore...)).Assert(t.Name()+"_describe_associated", desc)
 
+	// A second address takes the place of the first on the instance, and each
+	// is described by its allocation ID alone.
+	newer := allocateTestAddress(t, client, &ec2.AllocateAddressInput{})
+	if _, err := client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId: newer.AllocationId,
+		InstanceId:   aws.String(first),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	replaced, err := client.DescribeAddresses(ctx, &ec2.DescribeAddressesInput{AllocationIds: []string{*alloc.AllocationId}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(replaced.Addresses) != 1 || replaced.Addresses[0].AssociationId != nil {
+		t.Errorf("first address = %+v, want it alone and not associated", replaced.Addresses)
+	}
+
+	assoc, err = client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId: alloc.AllocationId,
+		InstanceId:   aws.String(first),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	inst, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{InstanceIds: []string{first}})
 	if err != nil {
 		t.Fatal(err)
@@ -379,6 +406,17 @@ func TestEC2_Address_Errors(t *testing.T) {
 		NetworkInterfaceId: aws.String("eni-00000000000000000"),
 	})
 	golden.New(t).Assert(t.Name()+"_associate_unknown_interface", asEC2APIError(t, err))
+
+	terminated := runTestInstance(t, client)
+	if _, err := client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{terminated}}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.AssociateAddress(ctx, &ec2.AssociateAddressInput{
+		AllocationId: alloc.AllocationId,
+		InstanceId:   aws.String(terminated),
+	})
+	golden.New(t).Assert(t.Name()+"_associate_terminated", asEC2APIErrorMasked(t, err, terminated))
 
 	_, err = client.DisassociateAddress(ctx, &ec2.DisassociateAddressInput{AssociationId: aws.String("eipassoc-0123456789abcdef0")})
 	golden.New(t).Assert(t.Name()+"_disassociate_unknown", asEC2APIError(t, err))

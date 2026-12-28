@@ -212,6 +212,21 @@ func TestEC2_Volume_AttachDetach(t *testing.T) {
 	})
 	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_attach_zone_mismatch", asEC2APIError(t, err))
 
+	second := runTestInstance(t, client)
+	_, err = client.AttachVolume(ctx, &ec2.AttachVolumeInput{
+		VolumeId: vol.VolumeId, InstanceId: aws.String(second), Device: aws.String("/dev/sdf"),
+	})
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_attach_second_instance", asEC2APIError(t, err))
+
+	if _, err := client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{second}}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.AttachVolume(ctx, &ec2.AttachVolumeInput{
+		VolumeId: other.VolumeId, InstanceId: aws.String(second), Device: aws.String("/dev/sdf"),
+	})
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_attach_terminated", asEC2APIError(t, err))
+
 	_, err = client.DetachVolume(ctx, &ec2.DetachVolumeInput{
 		VolumeId: vol.VolumeId, InstanceId: aws.String("i-00000000000000000"),
 	})

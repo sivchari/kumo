@@ -1,11 +1,18 @@
 {
   "LaunchTemplateVersions": [
     {
-      "CreateTime": "2026-12-23T07:54:31.321Z",
+      "CreateTime": "2026-12-28T21:55:20.266Z",
       "CreatedBy": "arn:aws:iam::000000000000:root",
       "DefaultVersion": true,
       "LaunchTemplateData": {
-        "BlockDeviceMappings": null,
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": null,
+            "NoDevice": null,
+            "VirtualName": null
+          }
+        ],
         "CapacityReservationSpecification": null,
         "CpuOptions": null,
         "CreditSpecification": null,
@@ -21,7 +28,7 @@
         "InstanceInitiatedShutdownBehavior": "",
         "InstanceMarketOptions": null,
         "InstanceRequirements": null,
-        "InstanceType": "t3.micro",
+        "InstanceType": "t3.medium",
         "KernelId": null,
         "KeyName": "key",
         "LicenseSpecifications": null,
@@ -39,14 +46,14 @@
         "TagSpecifications": null,
         "UserData": null
       },
-      "LaunchTemplateId": "lt-df3983e0e0b5ed3f6",
+      "LaunchTemplateId": "lt-2b5157e9f45436751",
       "LaunchTemplateName": "it-lt-lifecycle",
       "Operator": null,
       "VersionDescription": "second",
       "VersionNumber": 2
     },
     {
-      "CreateTime": "2026-12-23T07:54:31.322Z",
+      "CreateTime": "2026-12-28T21:55:20.269Z",
       "CreatedBy": "arn:aws:iam::000000000000:root",
       "DefaultVersion": false,
       "LaunchTemplateData": {
@@ -84,7 +91,7 @@
         "TagSpecifications": null,
         "UserData": null
       },
-      "LaunchTemplateId": "lt-df3983e0e0b5ed3f6",
+      "LaunchTemplateId": "lt-2b5157e9f45436751",
       "LaunchTemplateName": "it-lt-lifecycle",
       "Operator": null,
       "VersionDescription": null,

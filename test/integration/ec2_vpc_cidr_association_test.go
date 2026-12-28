@@ -79,6 +79,47 @@ func TestEC2_VpcCidrBlockAssociation(t *testing.T) {
 
 	after := describeVpcByFilter(t, client, "cidr-block-association.association-id", associationID)
 	golden.New(t, ignore).Assert(t.Name()+"_after", after.CidrBlockAssociationSet)
+
+	// The local route of the block goes with it.
+	tables, err := client.DescribeRouteTables(t.Context(), &ec2.DescribeRouteTablesInput{
+		Filters: []types.Filter{filter("vpc-id", vpcID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if routes := tables.RouteTables[0].Routes; len(routes) != 1 || aws.ToString(routes[0].DestinationCidrBlock) != "10.170.0.0/16" {
+		t.Errorf("routes after disassociation = %+v, want the local route of the VPC alone", routes)
+	}
+
+	// The disassociated block is free again, and with it the VPC holds five.
+	associate := func(block string) error {
+		_, err := client.AssociateVpcCidrBlock(t.Context(), &ec2.AssociateVpcCidrBlockInput{
+			VpcId: aws.String(vpcID), CidrBlock: aws.String(block),
+		})
+
+		return err
+	}
+
+	for _, block := range []string{"10.171.0.0/16", "10.172.0.0/16", "10.173.0.0/16", "10.174.0.0/16"} {
+		if err := associate(block); err != nil {
+			t.Fatalf("associate %s: %v", block, err)
+		}
+	}
+
+	golden.New(t).Assert(t.Name()+"_overlap", asEC2APIError(t, associate("10.171.1.0/24")).Code)
+	golden.New(t).Assert(t.Name()+"_quota", asEC2APIError(t, associate("10.175.0.0/16")).Code)
+
+	tables, err = client.DescribeRouteTables(t.Context(), &ec2.DescribeRouteTablesInput{
+		Filters: []types.Filter{filter("vpc-id", vpcID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := len(tables.RouteTables[0].Routes); got != 5 {
+		t.Errorf("local routes = %d, want one for each of the five blocks", got)
+	}
 }
 
 // describeVpcByFilter returns the one VPC the filter names.

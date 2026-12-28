@@ -234,6 +234,13 @@ func TestEC2_NetworkInterface_Errors(t *testing.T) {
 	})
 	golden.New(t).Assert(t.Name()+"_create_unknown_group", asEC2APIError(t, err))
 
+	foreign := aws.ToString(defaultSecurityGroup(t, client, newTestVpc(t, client, "10.175.0.0/16")).GroupId)
+	_, err = client.CreateNetworkInterface(ctx, &ec2.CreateNetworkInterfaceInput{
+		SubnetId: aws.String(subnetID),
+		Groups:   []string{foreign},
+	})
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_create_group_of_another_vpc", asEC2APIError(t, err))
+
 	_, err = client.DeleteNetworkInterface(ctx, &ec2.DeleteNetworkInterfaceInput{NetworkInterfaceId: aws.String("eni-00000000000000000")})
 	golden.New(t).Assert(t.Name()+"_delete_unknown", asEC2APIError(t, err))
 

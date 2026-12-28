@@ -98,6 +98,10 @@ func TestEC2_LaunchTemplate_Lifecycle(t *testing.T) {
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
 			ImageId:      aws.String("ami-lifecycle"),
 			InstanceType: types.InstanceTypeT3Micro,
+			BlockDeviceMappings: []types.LaunchTemplateBlockDeviceMappingRequest{{
+				DeviceName: aws.String("/dev/xvda"),
+				Ebs:        &types.LaunchTemplateEbsBlockDeviceRequest{SnapshotId: aws.String("snap-0a1b2c3d4e5f60001")},
+			}},
 		},
 		TagSpecifications: []types.TagSpecification{{
 			ResourceType: types.ResourceTypeLaunchTemplate,
@@ -113,7 +117,7 @@ func TestEC2_LaunchTemplate_Lifecycle(t *testing.T) {
 			LaunchTemplateId:   id,
 			SourceVersion:      aws.String("1"),
 			VersionDescription: aws.String("second"),
-			LaunchTemplateData: &types.RequestLaunchTemplateData{KeyName: aws.String("key")},
+			LaunchTemplateData: &types.RequestLaunchTemplateData{KeyName: aws.String("key"), InstanceType: types.InstanceTypeT3Medium},
 		}))
 
 	assertLaunchTemplate(t, "_create_version_without_source", createTestLaunchTemplateVersion(t, client,
@@ -807,6 +811,139 @@ func TestEC2_RunInstances_LaunchTemplate(t *testing.T) {
 		MaxCount:       aws.Int32(1),
 	})
 	assertLaunchTemplateError(t, "_not_found", err, id)
+}
+
+// Where an instance is launched comes from the request as well as from the
+// template.
+func TestEC2_RunInstances_LaunchTemplateNetwork(t *testing.T) {
+	client := newEC2Client(t)
+	subnetID := createTestSubnet(t, client, "10.176.0.0/16", "10.176.1.0/24")
+
+	group, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("it-lt-network"), Description: aws.String("launch template"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId})
+	})
+
+	for name, data := range map[string]*types.RequestLaunchTemplateData{
+		"it-lt-by-name": {SecurityGroups: []string{"it-lt-network"}},
+		"it-lt-by-id":   {SecurityGroupIds: []string{aws.ToString(group.GroupId)}},
+	} {
+		data.ImageId = aws.String("ami-12345678")
+		data.Placement = &types.LaunchTemplatePlacementRequest{AvailabilityZone: aws.String(testOtherZone)}
+		createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+			LaunchTemplateName: aws.String(name), LaunchTemplateData: data,
+		})
+
+		launched := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+			LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String(name)},
+		}).Instances[0]
+
+		if len(launched.SecurityGroups) != 1 || aws.ToString(launched.SecurityGroups[0].GroupId) != aws.ToString(group.GroupId) ||
+			aws.ToString(launched.Placement.AvailabilityZone) != testOtherZone {
+			t.Errorf("%s: groups, zone = %+v, %q, want the template's", name,
+				launched.SecurityGroups, aws.ToString(launched.Placement.AvailabilityZone))
+		}
+	}
+
+	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("it-lt-in-subnet"),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{ImageId: aws.String("ami-12345678")},
+	})
+
+	placed := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		LaunchTemplate:   &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-in-subnet")},
+		SubnetId:         aws.String(subnetID),
+		PrivateIpAddress: aws.String("10.176.1.20"),
+	}).Instances[0]
+
+	if aws.ToString(placed.SubnetId) != subnetID || aws.ToString(placed.PrivateIpAddress) != "10.176.1.20" {
+		t.Errorf("subnet, address = %q, %q, want the request's", aws.ToString(placed.SubnetId), aws.ToString(placed.PrivateIpAddress))
+	}
+
+	testLaunchTemplateOverrides(t, client, subnetID, aws.ToString(group.GroupId))
+}
+
+// testLaunchTemplateOverrides checks that a request replaces the groups and the
+// profile of a template, and adds to its interfaces and volumes.
+func testLaunchTemplateOverrides(t *testing.T, client *ec2.Client, subnetID, groupID string) {
+	t.Helper()
+
+	other, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("it-lt-override"), Description: aws.String("launch template"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: other.GroupId})
+	})
+
+	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("it-lt-override"),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{
+			ImageId:            aws.String("ami-12345678"),
+			SecurityGroupIds:   []string{groupID},
+			IamInstanceProfile: &types.LaunchTemplateIamInstanceProfileSpecificationRequest{Name: aws.String("template-profile")},
+			BlockDeviceMappings: []types.LaunchTemplateBlockDeviceMappingRequest{{
+				DeviceName: aws.String("/dev/xvda"),
+				Ebs:        &types.LaunchTemplateEbsBlockDeviceRequest{VolumeSize: aws.Int32(20)},
+			}},
+		},
+	})
+
+	replaced := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		LaunchTemplate:     &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-override")},
+		SecurityGroupIds:   []string{aws.ToString(other.GroupId)},
+		IamInstanceProfile: &types.IamInstanceProfileSpecification{Name: aws.String("request-profile")},
+		BlockDeviceMappings: []types.BlockDeviceMapping{{
+			DeviceName: aws.String("/dev/xvda"),
+			Ebs:        &types.EbsBlockDevice{DeleteOnTermination: aws.Bool(true)},
+		}},
+	}).Instances[0]
+
+	volumes, err := client.DescribeVolumes(t.Context(), &ec2.DescribeVolumesInput{
+		Filters: []types.Filter{filter("attachment.instance-id", aws.ToString(replaced.InstanceId))},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(replaced.SecurityGroups) != 1 || aws.ToString(replaced.SecurityGroups[0].GroupId) != aws.ToString(other.GroupId) ||
+		!strings.HasSuffix(aws.ToString(replaced.IamInstanceProfile.Arn), "/request-profile") ||
+		len(volumes.Volumes) != 1 || aws.ToInt32(volumes.Volumes[0].Size) != 20 {
+		t.Errorf("groups, profile, volumes = %+v, %+v, %+v, want the request's on the template's 20 GiB",
+			replaced.SecurityGroups, replaced.IamInstanceProfile, volumes.Volumes)
+	}
+
+	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
+		LaunchTemplateName: aws.String("it-lt-interface"),
+		LaunchTemplateData: &types.RequestLaunchTemplateData{
+			ImageId: aws.String("ami-12345678"),
+			// The first interface needs no device index.
+			NetworkInterfaces: []types.LaunchTemplateInstanceNetworkInterfaceSpecificationRequest{{
+				SubnetId: aws.String(subnetID),
+			}},
+		},
+	})
+
+	merged := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		LaunchTemplate: &types.LaunchTemplateSpecification{LaunchTemplateName: aws.String("it-lt-interface")},
+		NetworkInterfaces: []types.InstanceNetworkInterfaceSpecification{{
+			DeviceIndex: aws.Int32(0), PrivateIpAddress: aws.String("10.176.1.30"),
+		}},
+	}).Instances[0]
+
+	if aws.ToString(merged.SubnetId) != subnetID || aws.ToString(merged.PrivateIpAddress) != "10.176.1.30" {
+		t.Errorf("subnet, address = %q, %q, want the template's subnet and the request's address",
+			aws.ToString(merged.SubnetId), aws.ToString(merged.PrivateIpAddress))
+	}
 }
 
 func TestEC2_GetLaunchTemplateData(t *testing.T) {

@@ -55,6 +55,13 @@ func TestEC2_DefaultSecurityGroup(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).
 		Assert(t.Name()+"_rules", rules)
 
+	// Terraform revokes the default egress rule by its ID.
+	for _, rule := range rules.SecurityGroupRules {
+		if !strings.HasPrefix(aws.ToString(rule.SecurityGroupRuleId), "sgr-") {
+			t.Errorf("rule ID = %q, want sgr-...", aws.ToString(rule.SecurityGroupRuleId))
+		}
+	}
+
 	_, err = client.DeleteSecurityGroup(ctx, &ec2.DeleteSecurityGroupInput{GroupId: aws.String(groupID)})
 	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_delete", asEC2APIError(t, err))
 
@@ -123,8 +130,9 @@ func TestEC2_CreateSecurityGroup_TrailingSpaces(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_blank", asEC2APIError(t, err))
 }
 
-// A launch into a subnet takes security groups by ID only.
-func TestEC2_RunInstances_GroupNameWithSubnet(t *testing.T) {
+// A launch into a subnet takes security groups by ID only, one without a subnet
+// by name too.
+func TestEC2_RunInstances_GroupName(t *testing.T) {
 	client := newEC2Client(t)
 	subnetID := createTestSubnet(t, client, "10.146.0.0/16", "10.146.1.0/24")
 
@@ -133,7 +141,32 @@ func TestEC2_RunInstances_GroupNameWithSubnet(t *testing.T) {
 		SecurityGroups: []string{"default"},
 		MinCount:       aws.Int32(1), MaxCount: aws.Int32(1),
 	})
-	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+	golden.New(t).Assert(t.Name()+"_with_subnet", asEC2APIError(t, err))
+
+	group, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("kumo-launch-by-name"), Description: aws.String("launch"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Registered first, so the group is deleted after the instance is gone.
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId})
+	})
+
+	launched := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-12345678"), SecurityGroups: []string{"kumo-launch-by-name"},
+	})
+
+	if got := launched.Instances[0].SecurityGroups; len(got) != 1 || aws.ToString(got[0].GroupId) != aws.ToString(group.GroupId) {
+		t.Errorf("groups of the instance = %+v, want %s", got, aws.ToString(group.GroupId))
+	}
+
+	attribute := describeAttribute(t, client, aws.ToString(launched.Instances[0].InstanceId), types.InstanceAttributeNameGroupSet)
+	if got := attribute.Groups; len(got) != 1 || aws.ToString(got[0].GroupId) != aws.ToString(group.GroupId) {
+		t.Errorf("groupSet attribute = %+v, want %s", got, aws.ToString(group.GroupId))
+	}
 }
 
 // An instance and a network interface given no security group get the default

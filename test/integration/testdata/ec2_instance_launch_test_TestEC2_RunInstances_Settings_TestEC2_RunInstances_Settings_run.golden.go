@@ -9,12 +9,12 @@
           "DeviceName": "/dev/sdf",
           "Ebs": {
             "AssociatedResource": null,
-            "AttachTime": "2026-12-21T05:51:59.416Z",
+            "AttachTime": "2026-12-28T21:48:12.45Z",
             "DeleteOnTermination": false,
             "EbsCardIndex": null,
             "Operator": null,
             "Status": "attached",
-            "VolumeId": "vol-a4ac83a5a4db8ae96",
+            "VolumeId": "vol-93ccc153f2b8ca522",
             "VolumeOwnerId": null
           }
         },
@@ -22,12 +22,12 @@
           "DeviceName": "/dev/xvda",
           "Ebs": {
             "AssociatedResource": null,
-            "AttachTime": "2026-12-21T05:51:59.416Z",
+            "AttachTime": "2026-12-28T21:48:12.45Z",
             "DeleteOnTermination": true,
             "EbsCardIndex": null,
             "Operator": null,
             "Status": "attached",
-            "VolumeId": "vol-016a3ff3eb2af3b7b",
+            "VolumeId": "vol-52d62a096ebfb5408",
             "VolumeOwnerId": null
           }
         }
@@ -54,7 +54,7 @@
         "Enabled": false
       },
       "HibernationOptions": {
-        "Configured": false
+        "Configured": true
       },
       "Hypervisor": "xen",
       "IamInstanceProfile": {
@@ -62,13 +62,13 @@
         "Id": "AIPA3D75190657E5F8610"
       },
       "ImageId": "ami-0a1b2c3d4e5f60001",
-      "InstanceId": "i-871509781d21790bb",
+      "InstanceId": "i-f277c8aa16ffce7c4",
       "InstanceLifecycle": "",
       "InstanceType": "t3.micro",
       "Ipv6Address": null,
       "KernelId": null,
       "KeyName": null,
-      "LaunchTime": "2026-12-21T05:51:59.416Z",
+      "LaunchTime": "2026-12-28T21:48:12.45Z",
       "Licenses": null,
       "MaintenanceOptions": {
         "AutoRecovery": "default",
@@ -99,7 +99,7 @@
         "HostResourceGroupArn": null,
         "PartitionNumber": null,
         "SpreadDomain": null,
-        "Tenancy": "default"
+        "Tenancy": "dedicated"
       },
       "Platform": "",
       "PlatformDetails": null,
@@ -118,7 +118,7 @@
       "RootDeviceType": "ebs",
       "SecurityGroups": [
         {
-          "GroupId": "sg-4750da74-d7d0-4f1",
+          "GroupId": "sg-0379e10e-d433-47e",
           "GroupName": "default"
         }
       ],
@@ -131,7 +131,7 @@
       },
       "StateReason": null,
       "StateTransitionReason": null,
-      "SubnetId": "subnet-d0f1e986-2157-470",
+      "SubnetId": "subnet-4b49ccbc-1585-4ef",
       "Tags": [
         {
           "Key": "Name",
@@ -146,11 +146,11 @@
       "UsageOperation": null,
       "UsageOperationUpdateTime": null,
       "VirtualizationType": "hvm",
-      "VpcId": "vpc-623ffcd5-4908-4a8"
+      "VpcId": "vpc-37bec31b-3d44-472"
     }
   ],
   "OwnerId": "000000000000",
   "RequesterId": null,
-  "ReservationId": "r-9c4b3a6e144b32942",
+  "ReservationId": "r-39011afeb0a66cc68",
   "ResultMetadata": {}
 }

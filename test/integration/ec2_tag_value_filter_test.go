@@ -130,6 +130,7 @@ func TestEC2_DescribeNetworkInterfaces_Filters(t *testing.T) {
 	cases := map[string][]types.Filter{
 		"tag-value":                       {filter("tag-value", "dev")},
 		"availability-zone-id":            {filter("availability-zone-id", "use1-az2")},
+		"group-id":                        {filter("group-id", aws.ToString(web.Groups[0].GroupId))},
 		"private-dns-name":                {filter("private-dns-name", aws.ToString(web.PrivateDnsName))},
 		"source-dest-check":               {filter("source-dest-check", "true")},
 		"operator.managed":                {filter("operator.managed", "false")},
