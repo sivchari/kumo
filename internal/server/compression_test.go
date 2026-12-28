@@ -57,6 +57,8 @@ func TestDecompressRequest_Body(t *testing.T) {
 		{name: "plain", body: plain, want: plain},
 		{name: "compressed", encoding: encodingGzip, body: compressed, want: plain},
 		{name: "upper case encoding", encoding: "GZIP", body: compressed, want: plain},
+		{name: "gzip after another encoding", encoding: "identity, gzip", body: compressed, want: plain, wantEncoding: "identity"},
+		{name: "gzip before another encoding", encoding: "gzip, br", body: compressed, want: compressed, wantEncoding: "gzip, br"},
 		{name: "other encoding", encoding: "br", body: compressed, want: compressed, wantEncoding: "br"},
 		{name: "as large as the bound", encoding: encodingGzip, body: gzipped(t, largest), want: largest},
 		{name: "over the bound", encoding: encodingGzip, body: gzipped(t, largest+"a"), wantRefused: oversizedBody},
