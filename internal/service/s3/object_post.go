@@ -24,10 +24,9 @@ const (
 	maxPostObjectBodyBytes = 5 << 30 // 5 GiB
 
 	// maxTaggingXMLBytes bounds the "tagging" form field before it is decoded.
-	// AWS caps object tagging at 10 tags of <=128/<=256 char key/value pairs,
-	// so a well-formed document never approaches this size; it exists to stop
-	// a client from forcing unbounded XML decoding work.
-	maxTaggingXMLBytes = 8 << 10 // 8 KiB
+	// The largest tag set S3 allows, with every character escaped, stays under
+	// it; it exists to stop a client from forcing unbounded XML decoding work.
+	maxTaggingXMLBytes = 32 << 10 // 32 KiB
 
 	postFileField      = "file"
 	postKeyField       = "key"
@@ -67,6 +66,11 @@ func (s *Service) PostObject(w http.ResponseWriter, r *http.Request) {
 
 	defer func() { _ = upload.file.Close() }()
 
+	tags, ok := parsePostTagging(w, r)
+	if !ok {
+		return
+	}
+
 	obj, err := s.storage.PutObject(r.Context(), bucket, upload.key, upload.file, upload.metadata)
 	if err != nil {
 		var bucketErr *BucketError
@@ -81,7 +85,7 @@ func (s *Service) PostObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if tags := parsePostTagging(r.FormValue("tagging")); len(tags) > 0 {
+	if len(tags) > 0 {
 		_ = s.storage.PutObjectTagging(r.Context(), bucket, upload.key, obj.VersionID, tags)
 	}
 
@@ -240,31 +244,33 @@ func postObjectMetadata(r *http.Request, fileHeader *multipart.FileHeader) (map[
 	return metadata, nil
 }
 
-// parsePostTagging parses the optional "tagging" form field, an XML <Tagging>
-// document, into a tag map. Malformed input is ignored.
-func parsePostTagging(raw string) map[string]string {
-	if raw == "" || len(raw) > maxTaggingXMLBytes {
-		return nil
+// parsePostTagging returns the tags of the optional "tagging" form field, an XML
+// <Tagging> document. On a tag set S3 refuses it writes the error response and
+// returns ok=false.
+func parsePostTagging(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
+	raw := r.FormValue("tagging")
+	if raw == "" {
+		return nil, true
 	}
 
-	var doc struct {
-		TagSet []struct {
-			Key   string `xml:"Key"`
-			Value string `xml:"Value"`
-		} `xml:"TagSet>Tag"`
-	}
+	var doc Tagging
 
+	// A document past the limit is cut off and does not decode.
 	decoder := xml.NewDecoder(io.LimitReader(strings.NewReader(raw), maxTaggingXMLBytes))
-	if err := decoder.Decode(&doc); err != nil {
-		return nil
+	if decoder.Decode(&doc) != nil {
+		writeS3Error(w, r, errCodeMalformedXML, "Invalid XML in request body", http.StatusBadRequest)
+
+		return nil, false
 	}
 
-	tags := make(map[string]string, len(doc.TagSet))
-	for _, tag := range doc.TagSet {
-		tags[tag.Key] = tag.Value
+	tags, err := objectTagMap(doc.TagSet.Tags)
+	if err != nil {
+		writeTagError(w, r, err)
+
+		return nil, false
 	}
 
-	return tags
+	return tags, true
 }
 
 // writePostObjectResponse writes the POST Object response according to the

@@ -938,11 +938,10 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A malformed x-amz-tagging value is ignored, but repeated keys are
-	// rejected before the object is stored, as S3 does.
-	tags, err := parseTaggingHeader(r.Header.Get("X-Amz-Tagging"))
-	if errors.Is(err, errDuplicateTagKey) {
-		writeS3Error(w, r, errCodeInvalidTag, msgDuplicateTagKey, http.StatusBadRequest)
+	// Refused before the object is stored, so that a bad tag set changes nothing.
+	tags, err := parseTaggingHeader(r.Header.Get(taggingHeader))
+	if err != nil {
+		writeTagError(w, r, err)
 
 		return
 	}
@@ -1017,13 +1016,7 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	tags, err := copyObjectTags(r.Header, srcObj)
 	if err != nil {
-		if errors.Is(err, errDuplicateTagKey) {
-			writeS3Error(w, r, errCodeInvalidTag, msgDuplicateTagKey, http.StatusBadRequest)
-
-			return
-		}
-
-		writeS3Error(w, r, "InvalidArgument", err.Error(), http.StatusBadRequest)
+		writeTagError(w, r, err)
 
 		return
 	}
@@ -2850,42 +2843,6 @@ func handleMultipartError(w http.ResponseWriter, r *http.Request, err error) {
 	writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
 }
 
-// parseTaggingHeader parses the x-amz-tagging header value.
-// Format: URL-encoded query string, e.g. "key1=value1&key2=value2".
-// Percent-encoded keys / values are decoded via url.ParseQuery, so PutObject
-// and CopyObject (with REPLACE directive) treat tagging strings identically.
-func parseTaggingHeader(raw string) (map[string]string, error) {
-	values, err := url.ParseQuery(raw)
-	if err != nil {
-		return nil, errors.New("invalid tagging")
-	}
-
-	tags := make(map[string]string, len(values))
-
-	for key, value := range values {
-		if len(value) == 0 {
-			tags[key] = ""
-
-			continue
-		}
-
-		if len(value) > 1 {
-			return nil, errDuplicateTagKey
-		}
-
-		tags[key] = value[0]
-	}
-
-	return tags, nil
-}
-
-// errDuplicateTagKey reports a tag set that names the same key more than once,
-// which S3 rejects with InvalidTag instead of keeping one of the values.
-var errDuplicateTagKey = errors.New("duplicate tag key")
-
-// msgDuplicateTagKey is the InvalidTag message S3 returns for a repeated key.
-const msgDuplicateTagKey = "Cannot provide multiple Tags with the same key"
-
 // tagMap converts a decoded TagSet into a tag map, returning errDuplicateTagKey
 // when a key repeats.
 func tagMap(tagList []Tag) (map[string]string, error) {
@@ -3002,9 +2959,9 @@ func (s *Service) PutObjectTagging(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tags, err := tagMap(tagging.TagSet.Tags)
+	tags, err := objectTagMap(tagging.TagSet.Tags)
 	if err != nil {
-		writeS3Error(w, r, errCodeInvalidTag, msgDuplicateTagKey, http.StatusBadRequest)
+		writeTagError(w, r, err)
 
 		return
 	}
