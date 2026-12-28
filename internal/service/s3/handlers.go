@@ -2691,7 +2691,7 @@ func (s *Service) CompleteMultipartUpload(w http.ResponseWriter, r *http.Request
 
 	result := CompleteMultipartUploadResult{
 		Xmlns:    s3Namespace,
-		Location: "/" + bucket + "/" + key,
+		Location: objectLocation(r, bucket, key),
 		Bucket:   bucket,
 		Key:      key,
 		ETag:     obj.ETag,
@@ -2704,6 +2704,22 @@ func (s *Service) CompleteMultipartUpload(w http.ResponseWriter, r *http.Request
 	writeXMLResponse(w, result)
 
 	s.notifyObjectCreated(bucket, key, eventObjectCreatedCMU, obj)
+}
+
+// objectLocation returns the URL of an object, in the style r addresses its
+// bucket in.
+func objectLocation(r *http.Request, bucket, key string) string {
+	location := url.URL{Scheme: "http", Host: r.Host, Path: "/" + bucket + "/" + key}
+
+	if r.TLS != nil {
+		location.Scheme = "https"
+	}
+
+	if strings.HasPrefix(r.Host, bucket+".") {
+		location.Path = "/" + key
+	}
+
+	return location.String()
 }
 
 // AbortMultipartUpload handles DELETE /{bucket}/{key}?uploadId={uploadId} - abort a multipart upload.

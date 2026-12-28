@@ -130,3 +130,38 @@ func TestS3_Listing_EncodingType(t *testing.T) {
 		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: aws.String(key)})
 	}
 }
+
+// The Location of a completed upload is the URL of the object.
+func TestS3_CompleteMultipartUpload_Location(t *testing.T) {
+	client := newRequestBucket(t, "test-complete-location")
+	bucket, key := aws.String("test-complete-location"), aws.String("dir/a b")
+
+	upload, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: bucket, Key: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	part, err := client.UploadPart(t.Context(), &s3.UploadPartInput{
+		Bucket: bucket, Key: key, UploadId: upload.UploadId, PartNumber: aws.Int32(1), Body: strings.NewReader("data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := client.CompleteMultipartUpload(t.Context(), &s3.CompleteMultipartUploadInput{
+		Bucket: bucket, Key: key, UploadId: upload.UploadId,
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: []types.CompletedPart{{PartNumber: aws.Int32(1), ETag: part.ETag}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: bucket, Key: key})
+	})
+
+	want := testEndpoint() + "/test-complete-location/dir/a%20b"
+	if got := aws.ToString(out.Location); got != want {
+		t.Errorf("Location = %q, want %q", got, want)
+	}
+}
