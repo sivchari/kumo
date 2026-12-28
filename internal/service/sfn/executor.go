@@ -129,6 +129,7 @@ const (
 	errorStatesTaskFailed             = "States.TaskFailed"
 	errorStatesNoChoiceMatched        = "States.NoChoiceMatched"
 	errorStatesTimeout                = "States.Timeout"
+	errorStatesHeartbeatTimeout       = "States.HeartbeatTimeout"
 	errorStatesAll                    = "States.ALL"
 	errorStatesBranchFailed           = "States.BranchFailed"
 	errorStatesResultPathMatchFailure = "States.ResultPathMatchFailure"
@@ -212,7 +213,7 @@ func executionErrorCode(err error) string {
 
 	var timeoutErr *taskTimeoutError
 	if errors.As(err, &timeoutErr) {
-		return errorStatesTimeout
+		return timeoutErr.errorName()
 	}
 
 	var failErr *failStateError

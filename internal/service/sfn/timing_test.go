@@ -31,11 +31,12 @@ func (q queueStub) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // taskTimeoutCase is a task nobody completes.
 type taskTimeoutCase struct {
-	name     string
-	queued   bool
-	fields   string
-	beats    []time.Duration
-	wantFail time.Duration
+	name      string
+	queued    bool
+	fields    string
+	beats     []time.Duration
+	wantFail  time.Duration
+	wantError string // States.Timeout when empty
 }
 
 func TestTaskTimeouts(t *testing.T) {
@@ -44,13 +45,25 @@ func TestTaskTimeouts(t *testing.T) {
 	tests := []taskTimeoutCase{
 		{name: "TimeoutSeconds", fields: `"TimeoutSeconds": 5,`, wantFail: 5 * time.Second},
 		{name: "TimeoutSecondsPath", fields: `"TimeoutSecondsPath": "$.limit",`, wantFail: 7 * time.Second},
-		{name: "HeartbeatSeconds", fields: `"HeartbeatSeconds": 10,`, wantFail: 10 * time.Second},
+		{
+			name: "HeartbeatSeconds", fields: `"HeartbeatSeconds": 10,`,
+			wantFail: 10 * time.Second, wantError: errorStatesHeartbeatTimeout,
+		},
 		{
 			name: "each heartbeat restarts HeartbeatSeconds", fields: `"HeartbeatSeconds": 10,`,
-			beats: []time.Duration{8 * time.Second, 8 * time.Second}, wantFail: 26 * time.Second,
+			beats:    []time.Duration{8 * time.Second, 8 * time.Second},
+			wantFail: 26 * time.Second, wantError: errorStatesHeartbeatTimeout,
 		},
 		{name: "callback task", queued: true, fields: `"TimeoutSeconds": 5,`, wantFail: 5 * time.Second},
-		{name: "HeartbeatSecondsPath", fields: `"HeartbeatSecondsPath": "$.limit",`, wantFail: 7 * time.Second},
+		{
+			name: "HeartbeatSecondsPath", fields: `"HeartbeatSecondsPath": "$.limit",`,
+			wantFail: 7 * time.Second, wantError: errorStatesHeartbeatTimeout,
+		},
+		{
+			name:     "States.Timeout retries a missed heartbeat",
+			fields:   `"HeartbeatSeconds": 5, "Retry": [{"ErrorEquals": ["States.Timeout"], "MaxAttempts": 1}],`,
+			wantFail: 11 * time.Second, wantError: errorStatesHeartbeatTimeout,
+		},
 		{
 			name:     "States.TaskFailed does not retry a timeout",
 			fields:   `"TimeoutSeconds": 5, "Retry": [{"ErrorEquals": ["States.TaskFailed"]}],`,
@@ -63,14 +76,14 @@ func TestTaskTimeouts(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				runTaskTimeoutCase(t, tt)
+				runTaskTimeoutCase(t, &tt)
 			})
 		})
 	}
 }
 
 // runTaskTimeoutCase checks when the task fails and that its token is closed.
-func runTaskTimeoutCase(t *testing.T, tt taskTimeoutCase) {
+func runTaskTimeoutCase(t *testing.T, tt *taskTimeoutCase) {
 	t.Helper()
 
 	ctx := context.Background()
@@ -108,8 +121,10 @@ func runTaskTimeoutCase(t *testing.T, tt taskTimeoutCase) {
 	}
 
 	exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
-	if exec.Status != ExecutionStatusFailed || exec.Error != errorStatesTimeout {
-		t.Fatalf("got %s %q (%s), want FAILED %s", exec.Status, exec.Error, exec.Cause, errorStatesTimeout)
+	wantError := cmp.Or(tt.wantError, errorStatesTimeout)
+
+	if exec.Status != ExecutionStatusFailed || exec.Error != wantError {
+		t.Fatalf("got %s %q (%s), want FAILED %s", exec.Status, exec.Error, exec.Cause, wantError)
 	}
 
 	if got := executionElapsed(t, exec); got != tt.wantFail {

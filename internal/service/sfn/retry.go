@@ -146,18 +146,21 @@ func matchingRetrierIndex(retriers []retrier, errName string) int {
 // errorNameMatches reports whether errName matches an ErrorEquals list.
 // States.Runtime is never matched, even by an explicit entry or States.ALL
 // -- per AWS it "isn't retriable, and will always cause the execution to fail".
-// States.TaskFailed matches every other name than States.Timeout.
+// States.Timeout also matches States.HeartbeatTimeout, a missed heartbeat being
+// a timeout under either name, and States.TaskFailed matches every name but
+// those two.
 func errorNameMatches(errorEquals []string, errName string) bool {
 	if errName == errorStatesRuntime {
 		return false
 	}
 
-	for _, want := range errorEquals {
-		if want == errorStatesAll || want == errName {
-			return true
-		}
+	heartbeat := errName == errorStatesHeartbeatTimeout
+	timeout := heartbeat || errName == errorStatesTimeout
 
-		if want == errorStatesTaskFailed && errName != errorStatesTimeout {
+	for _, want := range errorEquals {
+		if want == errorStatesAll || want == errName ||
+			(want == errorStatesTimeout && heartbeat) ||
+			(want == errorStatesTaskFailed && !timeout) {
 			return true
 		}
 	}
