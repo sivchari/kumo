@@ -384,7 +384,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	invocationType, ok := invocationTypeOf(w, r)
-	if !ok {
+	if !ok || !checkLogType(w, r) {
 		return
 	}
 
@@ -437,7 +437,8 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	case s.broker.registered(fn.FunctionName):
 		s.invokeViaRuntime(w, r, fn, payload)
 	case fn.InvokeEndpoint != "":
-		s.invokeSync(r.Context(), w, fn, payload, r.Header.Get(headerTraceID), s.async.gate(fn.FunctionName))
+		s.invokeSync(r.Context(), w, fn, payload, r.Header.Get(headerTraceID), r.Header.Get(headerLogType) == logTypeTail,
+			s.async.gate(fn.FunctionName))
 	default:
 		s.invokeNoBackend(w, fn.FunctionName)
 	}
@@ -530,12 +531,19 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 		clientContext: clientContext, traceHeader: r.Header.Get(headerTraceID),
 	}
 
+	logTail := r.Header.Get(headerLogType) == logTypeTail
+
 	res, err := s.broker.handOver(r.Context(), fn, inv, runtimePickupTimeout)
 	if errors.Is(err, errRuntimeResponseTimeout) {
 		// As on AWS, a function timeout is a function error, not a service
 		// failure.
 		writeInvokeHeaders(w, target.Version, inv.id)
-		w.Header().Set("X-Amz-Function-Error", "Unhandled")
+
+		if logTail {
+			setLogTail(w, target, inv.id, timeout)
+		}
+
+		w.Header().Set(headerFunctionError, "Unhandled")
 		w.WriteHeader(http.StatusOK)
 		writeInvokePayload(w, timedOutPayload(timeout))
 
@@ -549,6 +557,10 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 	}
 
 	writeInvokeHeaders(w, target.Version, inv.id)
+
+	if logTail {
+		setLogTail(w, target, inv.id, res.duration)
+	}
 
 	if res.errored {
 		w.Header().Set(headerFunctionError, "Unhandled")
@@ -627,7 +639,10 @@ func writeInvokeHeaders(w http.ResponseWriter, executedVersion, requestID string
 // delivery attempt for the same function (issue #859). Acquiring is bounded
 // by ctx, so a client that disconnects while waiting for a peer to finish
 // gives up instead of leaking this goroutine.
-func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target *Function, payload []byte, traceHeader string, gate invokeGate) {
+func (s *Service) invokeSync(
+	ctx context.Context, w http.ResponseWriter, target *Function, payload []byte, traceHeader string, logTail bool,
+	gate invokeGate,
+) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.InvokeEndpoint, bytes.NewReader(payload))
 	if err != nil {
 		writeFunctionError(w, ErrServiceException,
@@ -644,6 +659,9 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target 
 
 		return
 	}
+
+	// The wait for the gate is not part of the invocation.
+	started := time.Now()
 
 	// Deferred so that a panic in the call releases the gate too.
 	resp, err := func() (*http.Response, error) {
@@ -669,7 +687,12 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target 
 	}
 
 	// The endpoint names its own request, if at all.
-	writeInvokeHeaders(w, target.Version, uuid.New().String())
+	requestID := uuid.New().String()
+	writeInvokeHeaders(w, target.Version, requestID)
+
+	if logTail {
+		setLogTail(w, target, requestID, time.Since(started))
+	}
 
 	// An endpoint that emulates a failing function reports it the way the
 	// Runtime API path does, so callers (SDK FunctionError, execute-api,
@@ -679,12 +702,7 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target 
 	}
 
 	w.WriteHeader(http.StatusOK)
-
-	if len(respBody) == 0 {
-		_, _ = w.Write([]byte("null"))
-	} else {
-		_, _ = w.Write(respBody)
-	}
+	writeInvokePayload(w, respBody)
 }
 
 // extractFunctionName extracts function name from URL paths like:

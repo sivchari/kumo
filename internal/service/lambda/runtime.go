@@ -122,9 +122,10 @@ type runtimeInvocation struct {
 	clientContext string
 
 	// results receives the handler's answer, which counts only once a handler
-	// has taken this attempt. taken is guarded by funcRuntime.mu.
+	// has taken this attempt. taken and takenAt are guarded by funcRuntime.mu.
 	results chan runtimeResult
 	taken   bool
+	takenAt time.Time
 }
 
 // errInvalidInvocationID is the error of an answer that names an attempt which
@@ -173,6 +174,8 @@ func newTraceHeader() string {
 type runtimeResult struct {
 	payload []byte
 	errored bool
+	// duration is how long the handler took from taking the invocation.
+	duration time.Duration
 }
 
 func newRuntimeBroker() *runtimeBroker {
@@ -452,6 +455,7 @@ func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation
 	case taken = <-fr.invocations:
 		fr.mu.Lock()
 		taken.taken = true
+		taken.takenAt = time.Now()
 		fr.mu.Unlock()
 
 		return taken, nil
@@ -490,16 +494,19 @@ func (b *runtimeBroker) respond(fn, id string, payload []byte, errored bool) {
 
 	b.answered(fr, id)
 
-	var ch chan runtimeResult
+	var (
+		ch       chan runtimeResult
+		duration time.Duration
+	)
 
 	fr.mu.Lock()
 	if inv := fr.pending[id]; inv != nil && inv.taken {
-		ch = inv.results
+		ch, duration = inv.results, time.Since(inv.takenAt)
 	}
 	fr.mu.Unlock()
 
 	if ch != nil {
-		ch <- runtimeResult{payload: payload, errored: errored}
+		ch <- runtimeResult{payload: payload, errored: errored, duration: duration}
 	}
 }
 
