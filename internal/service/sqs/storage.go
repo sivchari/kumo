@@ -1262,6 +1262,7 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 	timeout := o.timeout(qd.Queue)
 	now := time.Now()
 
+	qd.expireMessages(now)
 	s.requeueExpiredMessages(qd, now)
 
 	result := s.deliverPending(qd, now, timeout, maxMessages)
@@ -1416,8 +1417,8 @@ func (s *MemoryStorage) PurgeQueue(_ context.Context, queueURL string) error {
 
 // GetQueueAttributes gets queue attributes.
 func (s *MemoryStorage) GetQueueAttributes(_ context.Context, queueURL string, attributeNames []string) (map[string]string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	_, qd, err := s.resolveQueueData(queueURL)
 	if err != nil {
@@ -1428,7 +1429,14 @@ func (s *MemoryStorage) GetQueueAttributes(_ context.Context, queueURL string, a
 		return nil, err
 	}
 
-	visible, delayed, inflight := qd.messageCounts(time.Now())
+	now := time.Now()
+
+	// Expired messages are not counted.
+	if qd.expireMessages(now) {
+		s.saveLocked()
+	}
+
+	visible, delayed, inflight := qd.messageCounts(now)
 
 	allAttrs := qd.Queue.configuredAttributes()
 	allAttrs[queueAttrApproximateNumberOfMessages] = strconv.Itoa(visible)
