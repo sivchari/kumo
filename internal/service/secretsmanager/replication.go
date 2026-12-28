@@ -37,6 +37,10 @@ func validateReplicaRegions(replicas []ReplicaRegion, primaryRegion string) erro
 			return err
 		}
 
+		if err := validateKmsKeyID(replica.KmsKeyID); err != nil {
+			return err
+		}
+
 		if replica.Region == primaryRegion {
 			return newError(errInvalidParameter, "You can't replicate a secret to its primary Region %s.", primaryRegion)
 		}

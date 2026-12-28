@@ -127,7 +127,7 @@ func validateBatchRequest(req *BatchGetSecretValueRequest) string {
 	}
 
 	for _, id := range req.SecretIDList {
-		if id == "" || len(id) > maxSecretIDLength {
+		if id == "" || longerThan(id, maxSecretIDLength) {
 			return "Each SecretIdList item must be between 1 and 2048 characters."
 		}
 	}
