@@ -316,6 +316,14 @@ func TestCLI_DynamoDB_CreateTableAndListTables(t *testing.T) {
 	}
 }
 
+func TestCLI_DynamoDBStreams_ListStreams(t *testing.T) {
+	tableName := uniqueName("test-cli-streams")
+	createStreamTable(t, tableName, ddbtypes.StreamViewTypeKeysOnly)
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "StreamArn", "StreamLabel", "TableName")).
+		Assert(t.Name(), runCLI(t, "dynamodbstreams", "list-streams", "--table-name", tableName))
+}
+
 func TestCLI_DynamoDB_DescribeLimits(t *testing.T) {
 	out := runCLI(t, "dynamodb", "describe-limits")
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)
