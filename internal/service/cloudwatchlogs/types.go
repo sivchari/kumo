@@ -183,6 +183,7 @@ type FilterLogEventsRequest struct {
 	NextToken           string   `json:"nextToken,omitempty"`
 	Limit               *int32   `json:"limit,omitempty"`
 	Unmask              bool     `json:"unmask,omitempty"`
+	StartFromHead       *bool    `json:"startFromHead,omitempty"`
 }
 
 // FilteredLogEvent represents a filtered log event.
