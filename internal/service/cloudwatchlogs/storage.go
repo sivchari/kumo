@@ -561,7 +561,7 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		return nil, err
 	}
 
-	events, searchedStreams := m.filterEventsFromStreams(groupData, req)
+	events := m.filterEventsFromStreams(groupData, req)
 	sortEvents(events)
 
 	if cursor.direction != "" {
@@ -576,28 +576,21 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 	}
 
 	return &FilterLogEventsResponse{
-		Events:             filteredLogEvents(groupName, page),
-		SearchedLogStreams: searchedStreams,
+		Events: filteredLogEvents(groupName, page),
+		// AWS no longer says which streams it searched.
+		SearchedLogStreams: []SearchedLogStream{},
 		NextToken:          nextToken,
 	}, nil
 }
 
-// filterEventsFromStreams returns the events that match the request, and the
-// streams that were searched in name order.
-func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest) ([]keyedEvent, []SearchedLogStream) {
+// filterEventsFromStreams returns the events that match the request.
+func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest) []keyedEvent {
 	var allEvents []keyedEvent
-
-	var searchedStreams []SearchedLogStream
 
 	for _, streamName := range slices.Sorted(maps.Keys(groupData.Streams)) {
 		if !m.shouldIncludeStream(streamName, req.LogStreamNames, req.LogStreamNamePrefix) {
 			continue
 		}
-
-		searchedStreams = append(searchedStreams, SearchedLogStream{
-			LogStreamName:      streamName,
-			SearchedCompletely: true,
-		})
 
 		events := streamEvents(streamName, groupData.Streams[streamName].Events, func(event *LogEvent) bool {
 			return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) &&
@@ -606,7 +599,7 @@ func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *Fi
 		allEvents = append(allEvents, events...)
 	}
 
-	return allEvents, searchedStreams
+	return allEvents
 }
 
 // filteredLogEvents returns the events as FilterLogEvents reports them.
