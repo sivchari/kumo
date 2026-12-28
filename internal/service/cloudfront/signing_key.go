@@ -12,9 +12,8 @@ import (
 	"strconv"
 )
 
-// signingListMaxItems is the page size of ListPublicKeys and ListKeyGroups
-// without MaxItems.
-const signingListMaxItems = 100
+// listMaxItems is the page size of a list request without MaxItems.
+const listMaxItems = 100
 
 // parsePublicKey parses a PEM-encoded public key.
 func parsePublicKey(encoded string) (crypto.PublicKey, error) {
@@ -55,11 +54,11 @@ func validatePublicKey(encoded string) error {
 	return invalid
 }
 
-// signingPage reads Marker and MaxItems; on failure the error response has
-// been written.
-func signingPage(w http.ResponseWriter, r *http.Request) (marker string, maxItems int, ok bool) {
+// listPage reads Marker and MaxItems; on failure the error response has been
+// written.
+func listPage(w http.ResponseWriter, r *http.Request) (marker string, maxItems int, ok bool) {
 	query := r.URL.Query()
-	maxItems = signingListMaxItems
+	maxItems = listMaxItems
 
 	if raw := query.Get("MaxItems"); raw != "" {
 		n, err := strconv.Atoi(raw)

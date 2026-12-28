@@ -1,9 +1,12 @@
 package cloudfront
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -481,6 +484,26 @@ func (s *MemoryStorage) CreateInvalidation(_ context.Context, distributionID str
 		}
 	}
 
+	if err := validateInvalidationBatch(batch); err != nil {
+		return nil, err
+	}
+
+	// A batch sent again is the same invalidation, not a new one.
+	for _, inv := range s.Invalidations[distributionID] {
+		if inv.InvalidationBatch.CallerReference != batch.CallerReference {
+			continue
+		}
+
+		if inv.InvalidationBatch.Paths != nil && slices.Equal(inv.InvalidationBatch.Paths.Items, batch.Paths.Items) {
+			return inv, nil
+		}
+
+		return nil, &Error{
+			Code:    errInvalidationBatchAlreadyExists,
+			Message: fmt.Sprintf("An invalidation batch with caller reference %s already exists with other paths", batch.CallerReference),
+		}
+	}
+
 	id := generateInvalidationID()
 	now := time.Now()
 
@@ -503,6 +526,27 @@ func (s *MemoryStorage) CreateInvalidation(_ context.Context, distributionID str
 	s.saveLocked()
 
 	return inv, nil
+}
+
+// validateInvalidationBatch rejects a batch without a caller reference or
+// paths, and paths that do not begin with a slash
+// (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/invalidation-specifying-objects.html).
+func validateInvalidationBatch(batch *CreateInvalidationRequest) error {
+	if batch.CallerReference == "" || batch.Paths == nil || len(batch.Paths.Items) == 0 {
+		return &Error{Code: errInvalidArgument, Message: "An invalidation batch needs a caller reference and at least one path."}
+	}
+
+	if err := checkQuantity(&batch.Paths.Quantity, len(batch.Paths.Items)); err != nil {
+		return err
+	}
+
+	for _, path := range batch.Paths.Items {
+		if !strings.HasPrefix(path, "/") {
+			return &Error{Code: errInvalidArgument, Message: fmt.Sprintf("Invalidation path %q does not begin with a slash.", path)}
+		}
+	}
+
+	return nil
 }
 
 // GetInvalidation retrieves an invalidation.
@@ -536,7 +580,8 @@ func (s *MemoryStorage) GetInvalidation(_ context.Context, distributionID, inval
 	return inv, nil
 }
 
-// ListInvalidations lists invalidations for a distribution.
+// ListInvalidations lists one page of a distribution's invalidations, the most
+// recent first.
 func (s *MemoryStorage) ListInvalidations(_ context.Context, distributionID, marker string, maxItems int) ([]*Invalidation, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -562,7 +607,7 @@ func (s *MemoryStorage) ListInvalidations(_ context.Context, distributionID, mar
 		invs = append(invs, inv)
 	}
 
-	sortInvalidationsByID(invs)
+	slices.SortFunc(invs, newestInvalidationFirst)
 
 	startIdx := 0
 
@@ -610,14 +655,9 @@ func defaultString(s, def string) string {
 	return s
 }
 
-func sortInvalidationsByID(invs []*Invalidation) {
-	for i := range len(invs) {
-		for j := i + 1; j < len(invs); j++ {
-			if invs[i].ID > invs[j].ID {
-				invs[i], invs[j] = invs[j], invs[i]
-			}
-		}
-	}
+// newestInvalidationFirst orders invalidations by creation, latest first.
+func newestInvalidationFirst(a, b *Invalidation) int {
+	return cmp.Or(b.CreateTime.Compare(a.CreateTime), cmp.Compare(a.ID, b.ID))
 }
 
 func convertOriginsFromXML(origins *OriginsXML) *Origins {

@@ -60,6 +60,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 
 	// Invalidation operations.
 	r.Handle("POST", "/2020-05-31/distribution/{id}/invalidation", s.CreateInvalidation)
+	r.Handle("GET", "/2020-05-31/distribution/{id}/invalidation", s.ListInvalidations)
 	r.Handle("GET", "/2020-05-31/distribution/{id}/invalidation/{invalidationId}", s.GetInvalidation)
 
 	// Tagging: TagResource and UntagResource share POST and are told apart by ?Operation.
@@ -67,17 +68,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/2020-05-31/tagging", s.ListTagsForResource)
 
 	// PublicKey + KeyGroup — building blocks for signed URL / signed cookie verification.
-	r.Handle("POST", "/2020-05-31/public-key", s.CreatePublicKey)
-	r.Handle("GET", "/2020-05-31/public-key", s.ListPublicKeys)
-	r.Handle("GET", "/2020-05-31/public-key/{id}", s.GetPublicKey)
-	r.Handle("DELETE", "/2020-05-31/public-key/{id}", s.DeletePublicKey)
-	r.Handle("PUT", "/2020-05-31/public-key/{id}/config", s.UpdatePublicKey)
-
-	r.Handle("POST", "/2020-05-31/key-group", s.CreateKeyGroup)
-	r.Handle("GET", "/2020-05-31/key-group", s.ListKeyGroups)
-	r.Handle("GET", "/2020-05-31/key-group/{id}", s.GetKeyGroup)
-	r.Handle("DELETE", "/2020-05-31/key-group/{id}", s.DeleteKeyGroup)
-	r.Handle("PUT", "/2020-05-31/key-group/{id}", s.UpdateKeyGroup)
+	s.registerSigningRoutes(r)
 
 	// Origin access control — the signing policy of OAC-protected origins.
 	r.Handle("POST", "/2020-05-31/origin-access-control", s.CreateOriginAccessControl)
@@ -107,6 +98,20 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	for _, method := range []string{"GET", "HEAD", "PUT", "POST", "DELETE", "PATCH"} {
 		r.Handle(method, "/kumo/cdn/{distributionId}/{path...}", s.Edge)
 	}
+}
+
+func (s *Service) registerSigningRoutes(r service.Router) {
+	r.Handle("POST", "/2020-05-31/public-key", s.CreatePublicKey)
+	r.Handle("GET", "/2020-05-31/public-key", s.ListPublicKeys)
+	r.Handle("GET", "/2020-05-31/public-key/{id}", s.GetPublicKey)
+	r.Handle("DELETE", "/2020-05-31/public-key/{id}", s.DeletePublicKey)
+	r.Handle("PUT", "/2020-05-31/public-key/{id}/config", s.UpdatePublicKey)
+
+	r.Handle("POST", "/2020-05-31/key-group", s.CreateKeyGroup)
+	r.Handle("GET", "/2020-05-31/key-group", s.ListKeyGroups)
+	r.Handle("GET", "/2020-05-31/key-group/{id}", s.GetKeyGroup)
+	r.Handle("DELETE", "/2020-05-31/key-group/{id}", s.DeleteKeyGroup)
+	r.Handle("PUT", "/2020-05-31/key-group/{id}", s.UpdateKeyGroup)
 }
 
 // Close saves the storage state if persistence is enabled.
