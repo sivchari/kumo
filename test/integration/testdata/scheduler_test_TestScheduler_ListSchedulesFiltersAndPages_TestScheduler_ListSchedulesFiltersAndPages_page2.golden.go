@@ -2,9 +2,9 @@
   "Schedules": [
     {
       "Arn": "arn:aws:scheduler:us-east-1:000000000000:schedule/test-filter-group/filter-c",
-      "CreationDate": "2026-12-28T14:05:59Z",
+      "CreationDate": "2026-12-28T23:55:55Z",
       "GroupName": "test-filter-group",
-      "LastModificationDate": "2026-12-28T14:05:59Z",
+      "LastModificationDate": "2026-12-28T23:55:55Z",
       "Name": "filter-c",
       "State": "ENABLED",
       "Target": {

@@ -5,13 +5,16 @@ package integration
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -23,116 +26,134 @@ func newSchedulerClient(t *testing.T) *scheduler.Client {
 	})
 }
 
-func TestScheduler_CreateAndDeleteSchedule(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	scheduleName := "test-schedule"
-
-	// Create schedule.
-	createOutput, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
-		Name:               aws.String(scheduleName),
-		ScheduleExpression: aws.String("rate(1 hour)"),
-		FlexibleTimeWindow: &types.FlexibleTimeWindow{
-			Mode: types.FlexibleTimeWindowModeOff,
-		},
-		Target: &types.Target{
-			Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-			RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ScheduleArn", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-			Name: aws.String(scheduleName),
-		})
-	})
-
-	// Get schedule.
-	getOutput, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{
-		Name: aws.String(scheduleName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-
-	// Delete schedule.
-	_, err = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-		Name: aws.String(scheduleName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify schedule is deleted.
-	_, err = client.GetSchedule(ctx, &scheduler.GetScheduleInput{
-		Name: aws.String(scheduleName),
-	})
-	if err == nil {
-		t.Error("expected error")
+func schedulerTarget() *types.Target {
+	return &types.Target{
+		Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
+		RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
 	}
 }
 
-func TestScheduler_UpdateSchedule(t *testing.T) {
+// assertRecent fails the test unless every date is between since and now.
+func assertRecent(t *testing.T, since time.Time, dates ...*time.Time) {
+	t.Helper()
+
+	for _, date := range dates {
+		if at := aws.ToTime(date); at.Before(since) || at.After(time.Now()) {
+			t.Errorf("date = %s, want one since %s", at, since)
+		}
+	}
+}
+
+// TestScheduler_Schedule verifies what a schedule reads back as, and that
+// UpdateSchedule replaces it: what it leaves out goes back to the default.
+func TestScheduler_Schedule(t *testing.T) {
 	client := newSchedulerClient(t)
 	ctx := t.Context()
+	group := aws.String("test-read-back-group")
+	createSchedules(t, client, []string{*group}, nil)
 
-	scheduleName := "test-schedule-update"
+	// Every kind of character a name may have.
+	name := aws.String("Test_schedule.read-back")
+	window := &types.FlexibleTimeWindow{
+		Mode: types.FlexibleTimeWindowModeFlexible, MaximumWindowInMinutes: aws.Int32(15),
+	}
+	// The dates have second precision.
+	before := time.Now().Truncate(time.Second)
+	g := golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "ResultMetadata"))
+	get := func(assert string) {
+		t.Helper()
 
-	// Create schedule.
-	_, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
-		Name:               aws.String(scheduleName),
-		ScheduleExpression: aws.String("rate(1 hour)"),
-		FlexibleTimeWindow: &types.FlexibleTimeWindow{
-			Mode: types.FlexibleTimeWindowModeOff,
-		},
-		Target: &types.Target{
-			Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-			RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-		},
+		out, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name, GroupName: group})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		g.Assert(t.Name()+assert, out)
+		assertRecent(t, before, out.CreationDate, out.LastModificationDate)
+	}
+
+	input := &scheduler.CreateScheduleInput{
+		Name:                       name,
+		GroupName:                  group,
+		Description:                aws.String("orders"),
+		ScheduleExpression:         aws.String("rate(1 hour)"),
+		ScheduleExpressionTimezone: aws.String("Asia/Tokyo"),
+		State:                      types.ScheduleStateDisabled,
+		ActionAfterCompletion:      types.ActionAfterCompletionDelete,
+		KmsKeyArn:                  aws.String("arn:aws:kms:us-east-1:123456789012:key/orders"),
+		FlexibleTimeWindow:         window,
+		Target:                     schedulerTarget(),
+	}
+
+	created, err := client.CreateSchedule(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_create", created)
+	get("_get")
+
+	listed, err := client.ListSchedules(ctx, &scheduler.ListSchedulesInput{GroupName: group})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_list", listed)
+
+	for _, summary := range listed.Schedules {
+		assertRecent(t, before, summary.CreationDate, summary.LastModificationDate)
+	}
+
+	target := schedulerTarget()
+	target.Arn = aws.String("arn:aws:sqs:us-east-1:123456789012:other-queue")
+
+	updated, err := client.UpdateSchedule(ctx, &scheduler.UpdateScheduleInput{
+		Name:               name,
+		GroupName:          group,
+		ScheduleExpression: aws.String("rate(2 hours)"),
+		FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+		Target:             target,
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_update", updated)
+	get("_updated")
+
+	if _, err := client.DeleteSchedule(ctx, &scheduler.DeleteScheduleInput{Name: name, GroupName: group}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name, GroupName: group})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+}
+
+// TestScheduler_ScheduleDefaults verifies what a schedule gets for the settings
+// it is created without.
+func TestScheduler_ScheduleDefaults(t *testing.T) {
+	client := newSchedulerClient(t)
+	name := aws.String("test-schedule-defaults")
+
+	if _, err := client.CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
+		Name:               name,
+		ScheduleExpression: aws.String("rate(1 hour)"),
+		FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+		Target:             schedulerTarget(),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-			Name: aws.String(scheduleName),
-		})
+		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
 	})
 
-	// Update schedule.
-	_, err = client.UpdateSchedule(ctx, &scheduler.UpdateScheduleInput{
-		Name:               aws.String(scheduleName),
-		ScheduleExpression: aws.String("rate(2 hours)"),
-		FlexibleTimeWindow: &types.FlexibleTimeWindow{
-			Mode: types.FlexibleTimeWindowModeOff,
-		},
-		Target: &types.Target{
-			Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue-updated"),
-			RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-		},
-	})
+	out, err := client.GetSchedule(t.Context(), &scheduler.GetScheduleInput{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify update.
-	getOutput, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{
-		Name: aws.String(scheduleName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name(), getOutput)
+	golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name(), out)
 }
 
 // The API carries StartDate and EndDate as seconds since the epoch, both ways.
@@ -141,10 +162,7 @@ func TestScheduler_StartAndEndDate(t *testing.T) {
 	ctx := t.Context()
 	name := aws.String("test-schedule-dates-" + uniqueSuffix())
 	window := &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff}
-	target := &types.Target{
-		Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-		RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-	}
+	target := schedulerTarget()
 
 	get := func() *scheduler.GetScheduleOutput {
 		t.Helper()
@@ -199,96 +217,6 @@ func TestScheduler_StartAndEndDate(t *testing.T) {
 	}
 }
 
-func TestScheduler_ListSchedules(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	// Create multiple schedules.
-	scheduleNames := []string{"test-list-schedule-1", "test-list-schedule-2"}
-
-	for _, name := range scheduleNames {
-		_, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
-			Name:               aws.String(name),
-			ScheduleExpression: aws.String("rate(1 hour)"),
-			FlexibleTimeWindow: &types.FlexibleTimeWindow{
-				Mode: types.FlexibleTimeWindowModeOff,
-			},
-			Target: &types.Target{
-				Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-				RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-			},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	t.Cleanup(func() {
-		for _, name := range scheduleNames {
-			_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-				Name: aws.String(name),
-			})
-		}
-	})
-
-	// List schedules.
-	listOutput, err := client.ListSchedules(ctx, &scheduler.ListSchedulesInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(listOutput.Schedules) < 2 {
-		t.Errorf("expected at least 2 schedules, got %d", len(listOutput.Schedules))
-	}
-}
-
-// UpdateSchedule replaces the schedule: what it leaves out goes back to the
-// default.
-func TestScheduler_UpdateScheduleReplacesEverything(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-	name := aws.String("test-schedule-replace")
-	window := &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff}
-	target := &types.Target{
-		Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-		RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-	}
-
-	if _, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
-		Name:                       name,
-		ScheduleExpression:         aws.String("rate(1 hour)"),
-		ScheduleExpressionTimezone: aws.String("Asia/Tokyo"),
-		Description:                aws.String("before"),
-		KmsKeyArn:                  aws.String("arn:aws:kms:us-east-1:123456789012:key/before"),
-		State:                      types.ScheduleStateDisabled,
-		ActionAfterCompletion:      types.ActionAfterCompletionDelete,
-		FlexibleTimeWindow:         window,
-		Target:                     target,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
-	})
-
-	if _, err := client.UpdateSchedule(ctx, &scheduler.UpdateScheduleInput{
-		Name:               name,
-		ScheduleExpression: aws.String("rate(2 hours)"),
-		FlexibleTimeWindow: window,
-		Target:             target,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name(), out)
-}
-
 // createSchedules creates the groups and, in the first one, a schedule of each
 // name, disabled when its name says so.
 func createSchedules(t *testing.T, client *scheduler.Client, groups, names []string) {
@@ -310,24 +238,167 @@ func createSchedules(t *testing.T, client *scheduler.Client, groups, names []str
 			state = types.ScheduleStateDisabled
 		}
 
+		// Deleting the group deletes the schedule.
 		if _, err := client.CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
 			Name:               aws.String(name),
 			GroupName:          aws.String(groups[0]),
 			State:              state,
 			ScheduleExpression: aws.String("rate(1 hour)"),
 			FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
-			Target: &types.Target{
-				Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-				RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-			},
+			Target:             schedulerTarget(),
 		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
 
-		t.Cleanup(func() {
-			_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-				Name: aws.String(name), GroupName: aws.String(groups[0]),
+// TestScheduler_ScheduleGroup verifies what a schedule group reads back as, and
+// that a deleted group is gone.
+func TestScheduler_ScheduleGroup(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	name := aws.String("test-read-back-schedule-group")
+	before := time.Now().Truncate(time.Second)
+	g := golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "ResultMetadata"))
+
+	created, err := client.CreateScheduleGroup(ctx, &scheduler.CreateScheduleGroupInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{Name: name})
+	})
+
+	g.Assert(t.Name()+"_create", created)
+
+	out, err := client.GetScheduleGroup(ctx, &scheduler.GetScheduleGroupInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_get", out)
+	assertRecent(t, before, out.CreationDate, out.LastModificationDate)
+
+	listed, err := client.ListScheduleGroups(ctx, &scheduler.ListScheduleGroupsInput{NamePrefix: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_list", listed)
+
+	for _, summary := range listed.ScheduleGroups {
+		assertRecent(t, before, summary.CreationDate, summary.LastModificationDate)
+	}
+
+	if _, err := client.DeleteScheduleGroup(ctx, &scheduler.DeleteScheduleGroupInput{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.GetScheduleGroup(ctx, &scheduler.GetScheduleGroupInput{Name: name})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+}
+
+// TestScheduler_Errors verifies the error code and status of the requests that
+// kumo refuses.
+func TestScheduler_Errors(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	group := aws.String("test-errors-group")
+	createSchedules(t, client, []string{*group}, []string{"existing"})
+
+	missing := aws.String("test-errors-missing")
+	window := &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff}
+	createSchedule := func(name string, group *string) func() error {
+		return func() error {
+			_, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
+				Name: aws.String(name), GroupName: group, ScheduleExpression: aws.String("rate(1 hour)"),
+				FlexibleTimeWindow: window, Target: schedulerTarget(),
 			})
+
+			return err
+		}
+	}
+	createGroup := func(name string) func() error {
+		return func() error {
+			_, err := client.CreateScheduleGroup(ctx, &scheduler.CreateScheduleGroupInput{Name: aws.String(name)})
+
+			return err
+		}
+	}
+	list := func(input scheduler.ListSchedulesInput) func() error {
+		return func() error {
+			_, err := client.ListSchedules(ctx, &input)
+
+			return err
+		}
+	}
+
+	tests := []struct {
+		name   string
+		status int
+		code   string
+		call   func() error
+	}{
+		{"get_missing_schedule", http.StatusNotFound, "ResourceNotFoundException", func() error {
+			_, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: missing})
+
+			return err
+		}},
+		{"update_missing_schedule", http.StatusNotFound, "ResourceNotFoundException", func() error {
+			_, err := client.UpdateSchedule(ctx, &scheduler.UpdateScheduleInput{
+				Name: missing, ScheduleExpression: aws.String("rate(1 hour)"),
+				FlexibleTimeWindow: window, Target: schedulerTarget(),
+			})
+
+			return err
+		}},
+		{"delete_missing_schedule", http.StatusNotFound, "ResourceNotFoundException", func() error {
+			_, err := client.DeleteSchedule(ctx, &scheduler.DeleteScheduleInput{Name: missing})
+
+			return err
+		}},
+		{"create_existing_schedule", http.StatusConflict, "ConflictException", createSchedule("existing", group)},
+		{"create_in_missing_group", http.StatusNotFound, "ResourceNotFoundException", createSchedule("existing", missing)},
+		{"schedule_name_too_long", http.StatusBadRequest, "ValidationException", createSchedule(strings.Repeat("a", 65), group)},
+		{"schedule_name_with_space", http.StatusBadRequest, "ValidationException", createSchedule("a b", group)},
+		{"get_missing_group", http.StatusNotFound, "ResourceNotFoundException", func() error {
+			_, err := client.GetScheduleGroup(ctx, &scheduler.GetScheduleGroupInput{Name: missing})
+
+			return err
+		}},
+		{"delete_missing_group", http.StatusNotFound, "ResourceNotFoundException", func() error {
+			_, err := client.DeleteScheduleGroup(ctx, &scheduler.DeleteScheduleGroupInput{Name: missing})
+
+			return err
+		}},
+		{"create_existing_group", http.StatusConflict, "ConflictException", createGroup(*group)},
+		{"group_name_with_space", http.StatusBadRequest, "ValidationException", createGroup("a b")},
+		{"list_unknown_group", http.StatusNotFound, "ResourceNotFoundException", list(scheduler.ListSchedulesInput{GroupName: missing})},
+		{"list_of_0", http.StatusBadRequest, "ValidationException", list(scheduler.ListSchedulesInput{MaxResults: aws.Int32(0)})},
+		{"list_of_101", http.StatusBadRequest, "ValidationException", list(scheduler.ListSchedulesInput{MaxResults: aws.Int32(101)})},
+		{"list_empty_token", http.StatusBadRequest, "ValidationException", list(scheduler.ListSchedulesInput{NextToken: aws.String("")})},
+		{"list_invalid_prefix", http.StatusBadRequest, "ValidationException", list(scheduler.ListSchedulesInput{NamePrefix: aws.String("a b")})},
+		{"list_invalid_state", http.StatusBadRequest, "ValidationException", list(scheduler.ListSchedulesInput{State: "PAUSED"})},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+
+			var (
+				apiErr   smithy.APIError
+				response *awshttp.ResponseError
+			)
+
+			if !errors.As(err, &apiErr) || !errors.As(err, &response) {
+				t.Fatalf("error = %v, want an API error", err)
+			}
+
+			if apiErr.ErrorCode() != tt.code || response.HTTPStatusCode() != tt.status || apiErr.ErrorMessage() == "" {
+				t.Errorf("error = %d %s %q, want %d %s with a message",
+					response.HTTPStatusCode(), apiErr.ErrorCode(), apiErr.ErrorMessage(), tt.status, tt.code)
+			}
 		})
 	}
 }
@@ -361,10 +432,8 @@ func TestScheduler_ScheduleGroupTags(t *testing.T) {
 		g.Assert(t.Name()+assert, out)
 	}
 
-	if _, err := client.TagResource(ctx, &scheduler.TagResourceInput{
-		ResourceArn: created.ScheduleGroupArn,
-		Tags:        []types.Tag{{Key: aws.String("team"), Value: aws.String("b")}, {Key: aws.String("owner"), Value: aws.String("c")}},
-	}); err != nil {
+	tags := []types.Tag{{Key: aws.String("team"), Value: aws.String("b")}, {Key: aws.String("owner"), Value: aws.String("c")}}
+	if _, err := client.TagResource(ctx, &scheduler.TagResourceInput{ResourceArn: created.ScheduleGroupArn, Tags: tags}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -379,49 +448,78 @@ func TestScheduler_ScheduleGroupTags(t *testing.T) {
 
 	list("_untagged")
 
-	var notFound *types.ResourceNotFoundException
-
 	_, err = client.ListTagsForResource(ctx, &scheduler.ListTagsForResourceInput{
 		ResourceArn: aws.String(aws.ToString(created.ScheduleGroupArn) + "-absent"),
 	})
-	if !errors.As(err, &notFound) {
-		t.Errorf("tags of an unknown group = %v, want ResourceNotFoundException", err)
-	}
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	// Only schedule groups take tags.
+	_, err = client.TagResource(ctx, &scheduler.TagResourceInput{
+		ResourceArn: aws.String("arn:aws:scheduler:us-east-1:000000000000:schedule/test-tagged-group/any"),
+		Tags:        tags,
+	})
+	assertAPIErrorCode(t, err, "ValidationException")
 }
 
-// The parameters of an ECS target come back as they were sent.
-func TestScheduler_EcsTargetParameters(t *testing.T) {
+// TestScheduler_TargetParameters verifies that the parameters of each kind of
+// target come back as they were sent.
+func TestScheduler_TargetParameters(t *testing.T) {
 	client := newSchedulerClient(t)
-	ctx := t.Context()
-	name := aws.String("test-schedule-ecs")
-	target := &types.Target{
-		Arn:              aws.String("arn:aws:ecs:us-east-1:123456789012:cluster/my-cluster"),
-		RoleArn:          aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-		DeadLetterConfig: &types.DeadLetterConfig{Arn: aws.String("arn:aws:sqs:us-east-1:123456789012:dead")},
-		RetryPolicy:      &types.RetryPolicy{MaximumEventAgeInSeconds: aws.Int32(60), MaximumRetryAttempts: aws.Int32(0)},
-		EcsParameters:    fullEcsParameters(),
+
+	tests := []struct {
+		name   string
+		target types.Target
+	}{
+		{name: "ecs", target: types.Target{
+			DeadLetterConfig: &types.DeadLetterConfig{Arn: aws.String("arn:aws:sqs:us-east-1:123456789012:dead")},
+			RetryPolicy:      &types.RetryPolicy{MaximumEventAgeInSeconds: aws.Int32(60), MaximumRetryAttempts: aws.Int32(0)},
+			EcsParameters:    fullEcsParameters(),
+		}},
+		{name: "input_and_sqs", target: types.Target{
+			Input:         aws.String(`{"a":1}`),
+			SqsParameters: &types.SqsParameters{MessageGroupId: aws.String("orders")},
+		}},
+		{name: "eventbridge", target: types.Target{
+			EventBridgeParameters: &types.EventBridgeParameters{DetailType: aws.String("Order"), Source: aws.String("orders")},
+		}},
+		{name: "kinesis", target: types.Target{
+			KinesisParameters: &types.KinesisParameters{PartitionKey: aws.String("orders")},
+		}},
+		{name: "sagemaker", target: types.Target{
+			SageMakerPipelineParameters: &types.SageMakerPipelineParameters{
+				PipelineParameterList: []types.SageMakerPipelineParameter{{Name: aws.String("day"), Value: aws.String("1")}},
+			},
+		}},
 	}
 
-	if _, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
-		Name:               name,
-		ScheduleExpression: aws.String("rate(1 hour)"),
-		FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
-		Target:             target,
-	}); err != nil {
-		t.Fatal(err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			name := aws.String("test-schedule-target-" + strings.ReplaceAll(tt.name, "_", "-"))
+			target := tt.target
+			target.Arn = schedulerTarget().Arn
+			target.RoleArn = schedulerTarget().RoleArn
+
+			if _, err := client.CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
+				Name:               name,
+				ScheduleExpression: aws.String("rate(1 hour)"),
+				FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+				Target:             &target,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() {
+				_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
+			})
+
+			out, err := client.GetSchedule(t.Context(), &scheduler.GetScheduleInput{Name: name})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			golden.New(t).Assert(t.Name(), out.Target)
+		})
 	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
-	})
-
-	out, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "ResultMetadata")).
-		Assert(t.Name(), out.Target)
 }
 
 func fullEcsParameters() *types.EcsParameters {
@@ -463,24 +561,16 @@ func TestScheduler_DeleteScheduleGroupDeletesItsSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var notFound *types.ResourceNotFoundException
-
 	_, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: aws.String("gone-a"), GroupName: group})
-	if !errors.As(err, &notFound) {
-		t.Errorf("GetSchedule of a deleted group = %v, want ResourceNotFoundException", err)
-	}
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 
 	kept := &scheduler.GetScheduleInput{Name: aws.String("kept"), GroupName: aws.String("test-group-left-alone")}
 	if _, err := client.GetSchedule(ctx, kept); err != nil {
 		t.Errorf("GetSchedule of another group = %v, want it kept", err)
 	}
 
-	var invalid *types.ValidationException
-
 	_, err = client.DeleteScheduleGroup(ctx, &scheduler.DeleteScheduleGroupInput{Name: aws.String("default")})
-	if !errors.As(err, &invalid) {
-		t.Errorf("DeleteScheduleGroup of default = %v, want ValidationException", err)
-	}
+	assertAPIErrorCode(t, err, "ValidationException")
 }
 
 func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
@@ -488,8 +578,10 @@ func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
 	ctx := t.Context()
 	group := aws.String("test-filter-group")
 	createSchedules(t, client, []string{*group}, []string{"filter-a", "filter-b-disabled", "filter-c", "other"})
+	// A name that the two groups have.
+	createSchedules(t, client, []string{"test-filter-group-2"}, []string{"filter-a"})
 
-	g := golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
+	g := golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
 	list := func(assert string, input *scheduler.ListSchedulesInput) *string {
 		t.Helper()
 
@@ -504,32 +596,58 @@ func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
 	}
 
 	input := &scheduler.ListSchedulesInput{GroupName: group, NamePrefix: aws.String("filter-"), MaxResults: aws.Int32(2)}
-	input.NextToken = list("_page1", input)
+	token := list("_page1", input)
 
-	if input.NextToken == nil {
+	if token == nil {
 		t.Fatal("first page has no NextToken")
-	}
-
-	if next := list("_page2", input); next != nil {
-		t.Errorf("last page has NextToken %q", *next)
 	}
 
 	// 100 is the largest page there is.
 	list("_disabled", &scheduler.ListSchedulesInput{GroupName: group, State: types.ScheduleStateDisabled, MaxResults: aws.Int32(100)})
 
-	_, err := client.ListSchedules(ctx, &scheduler.ListSchedulesInput{GroupName: aws.String("no-such-group")})
-
-	var notFound *types.ResourceNotFoundException
-	if !errors.As(err, &notFound) {
-		t.Errorf("list of an unknown group = %v, want ResourceNotFoundException", err)
+	// A token is only good for the listing that returned it.
+	for _, other := range []scheduler.ListSchedulesInput{
+		{GroupName: group, NamePrefix: aws.String("filter-"), State: types.ScheduleStateEnabled},
+		{GroupName: group, NamePrefix: aws.String("other")},
+	} {
+		other.NextToken = token
+		_, err := client.ListSchedules(ctx, &other)
+		assertAPIErrorCode(t, err, "ValidationException")
 	}
 
-	_, err = client.ListSchedules(ctx, &scheduler.ListSchedulesInput{MaxResults: aws.Int32(0)})
-
-	var invalid *types.ValidationException
-	if !errors.As(err, &invalid) {
-		t.Errorf("list of 0 schedules = %v, want ValidationException", err)
+	// The next page does not depend on the schedule the token was issued at.
+	if _, err := client.DeleteSchedule(ctx, &scheduler.DeleteScheduleInput{
+		Name: aws.String("filter-b-disabled"), GroupName: group,
+	}); err != nil {
+		t.Fatal(err)
 	}
+
+	input.NextToken = token
+	if next := list("_page2", input); next != nil {
+		t.Errorf("last page has NextToken %q", *next)
+	}
+
+	// Without a group, schedules of the same name page one by one.
+	var arns []string
+
+	across := &scheduler.ListSchedulesInput{NamePrefix: aws.String("filter-a"), MaxResults: aws.Int32(1)}
+
+	for range 3 {
+		out, err := client.ListSchedules(ctx, across)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, summary := range out.Schedules {
+			arns = append(arns, aws.ToString(summary.Arn))
+		}
+
+		if across.NextToken = out.NextToken; across.NextToken == nil {
+			break
+		}
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_acrossGroups", arns)
 }
 
 func TestScheduler_ListScheduleGroupsFiltersAndPages(t *testing.T) {
@@ -537,7 +655,7 @@ func TestScheduler_ListScheduleGroupsFiltersAndPages(t *testing.T) {
 	ctx := t.Context()
 	createSchedules(t, client, []string{"test-page-group-1", "test-page-group-2"}, nil)
 
-	g := golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
+	g := golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
 	input := &scheduler.ListScheduleGroupsInput{NamePrefix: aws.String("test-page-group-"), MaxResults: aws.Int32(1)}
 
 	first, err := client.ListScheduleGroups(ctx, input)
@@ -563,179 +681,9 @@ func TestScheduler_ListScheduleGroupsFiltersAndPages(t *testing.T) {
 	if second.NextToken != nil {
 		t.Errorf("last page has NextToken %q", *second.NextToken)
 	}
-}
 
-func TestScheduler_CreateAndDeleteScheduleGroup(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	groupName := "test-schedule-group"
-
-	// Create schedule group.
-	createOutput, err := client.CreateScheduleGroup(ctx, &scheduler.CreateScheduleGroupInput{
-		Name: aws.String(groupName),
+	_, err = client.ListScheduleGroups(ctx, &scheduler.ListScheduleGroupsInput{
+		NamePrefix: aws.String("test-page-"), NextToken: first.NextToken,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ScheduleGroupArn", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{
-			Name: aws.String(groupName),
-		})
-	})
-
-	// Get schedule group.
-	getOutput, err := client.GetScheduleGroup(ctx, &scheduler.GetScheduleGroupInput{
-		Name: aws.String(groupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-
-	// Delete schedule group.
-	_, err = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{
-		Name: aws.String(groupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify schedule group is deleted.
-	_, err = client.GetScheduleGroup(ctx, &scheduler.GetScheduleGroupInput{
-		Name: aws.String(groupName),
-	})
-	if err == nil {
-		t.Error("expected error")
-	}
-}
-
-func TestScheduler_ListScheduleGroups(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	// List schedule groups (should include default group).
-	listOutput, err := client.ListScheduleGroups(ctx, &scheduler.ListScheduleGroupsInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(listOutput.ScheduleGroups) < 1 {
-		t.Errorf("expected at least 1 schedule group, got %d", len(listOutput.ScheduleGroups))
-	}
-
-	// Check that default group exists.
-	found := false
-
-	for _, group := range listOutput.ScheduleGroups {
-		if *group.Name == "default" {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Error("default schedule group should exist")
-	}
-}
-
-func TestScheduler_ScheduleWithGroup(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	groupName := "test-schedule-group-with-schedule"
-	scheduleName := "test-schedule-in-group"
-
-	// Create schedule group.
-	_, err := client.CreateScheduleGroup(ctx, &scheduler.CreateScheduleGroupInput{
-		Name: aws.String(groupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-			Name:      aws.String(scheduleName),
-			GroupName: aws.String(groupName),
-		})
-		_, _ = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{
-			Name: aws.String(groupName),
-		})
-	})
-
-	// Create schedule in the group.
-	_, err = client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
-		Name:               aws.String(scheduleName),
-		GroupName:          aws.String(groupName),
-		ScheduleExpression: aws.String("rate(1 hour)"),
-		FlexibleTimeWindow: &types.FlexibleTimeWindow{
-			Mode: types.FlexibleTimeWindowModeOff,
-		},
-		Target: &types.Target{
-			Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
-			RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get schedule with group name.
-	getOutput, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{
-		Name:      aws.String(scheduleName),
-		GroupName: aws.String(groupName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name(), getOutput)
-}
-
-func TestScheduler_ScheduleNotFound(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	// Get non-existent schedule.
-	_, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{
-		Name: aws.String("non-existent-schedule"),
-	})
-	if err == nil {
-		t.Error("expected error")
-	}
-
-	// Delete non-existent schedule.
-	_, err = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
-		Name: aws.String("non-existent-schedule"),
-	})
-	if err == nil {
-		t.Error("expected error")
-	}
-}
-
-func TestScheduler_ScheduleGroupNotFound(t *testing.T) {
-	client := newSchedulerClient(t)
-	ctx := t.Context()
-
-	// Get non-existent schedule group.
-	_, err := client.GetScheduleGroup(ctx, &scheduler.GetScheduleGroupInput{
-		Name: aws.String("non-existent-group"),
-	})
-	if err == nil {
-		t.Error("expected error")
-	}
-
-	// Delete non-existent schedule group.
-	_, err = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{
-		Name: aws.String("non-existent-group"),
-	})
-	if err == nil {
-		t.Error("expected error")
-	}
+	assertAPIErrorCode(t, err, "ValidationException")
 }
