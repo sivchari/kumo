@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -90,6 +91,12 @@ func createEdgeDistribution(t *testing.T, originURL, cachePolicyID string) strin
 	return aws.ToString(created.Distribution.Id)
 }
 
+// numbered answers every request with the number of requests for its path, so
+// a body tells which request filled the cache.
+func numbered(w http.ResponseWriter, _ *http.Request, hit int) {
+	_, _ = io.WriteString(w, strconv.Itoa(hit))
+}
+
 // edgeGet requests path from the distribution's edge with the given headers,
 // as name and value pairs.
 func edgeGet(t *testing.T, distID, path string, headers ...string) (*http.Response, string) {
@@ -146,6 +153,46 @@ func TestCloudFront_EdgeDoesNotCachePartialOrNotModified(t *testing.T) {
 
 		if resp, body := edgeGet(t, distID, tc.path); resp.StatusCode != http.StatusOK || body != object {
 			t.Errorf("%s after the %s request: got %d %q, want 200 %q", tc.path, tc.header, resp.StatusCode, body, object)
+		}
+	}
+}
+
+// TestCloudFront_EdgeCacheKeyFollowsBehavior — the query strings, headers and
+// cookies that the behavior's settings name split the cache, and no others.
+func TestCloudFront_EdgeCacheKeyFollowsBehavior(t *testing.T) {
+	t.Parallel()
+
+	// The policy names the query string v, the headers Origin and
+	// Accept-Language, every cookie but tracking, and Brotli.
+	policy := createCachePolicy(t, newCloudFrontClient(t), cachePolicyConfig(uniqueName("test-cf-edge-cache-key")))
+	origin := newEdgeOrigin(t, numbered)
+	custom := createEdgeDistribution(t, origin.url, aws.ToString(policy.CachePolicy.Id))
+	legacy := createEdgeDistribution(t, origin.url, "")
+
+	// Each case requests one object twice.
+	for name, tc := range map[string]struct {
+		distID        string
+		first, second []string
+		query         [2]string
+		shared        bool
+	}{
+		"ForwardedValues without query strings": {distID: legacy, query: [2]string{"?v=1", "?v=2"}, shared: true},
+		"unnamed query string":                  {distID: custom, query: [2]string{"?v=1&utm=a", "?v=1&utm=b"}, shared: true},
+		"named query string":                    {distID: custom, query: [2]string{"?v=1", "?v=2"}},
+		"named header":                          {distID: custom, first: []string{"Accept-Language", "ja"}, second: []string{"Accept-Language", "en"}},
+		"unnamed header":                        {distID: custom, first: []string{"X-Trace", "1"}, second: []string{"X-Trace", "2"}, shared: true},
+		"named cookie":                          {distID: custom, first: []string{"Cookie", "id=1"}, second: []string{"Cookie", "id=2"}},
+		"excluded cookie":                       {distID: custom, first: []string{"Cookie", "tracking=1"}, second: []string{"Cookie", "tracking=2"}, shared: true},
+		"enabled encoding":                      {distID: custom, first: []string{"Accept-Encoding", "br"}, second: []string{"Accept-Encoding", "identity"}},
+		"normalized encoding":                   {distID: custom, first: []string{"Accept-Encoding", "br"}, second: []string{"Accept-Encoding", "gzip, deflate, br"}, shared: true},
+	} {
+		path := "/" + strings.ReplaceAll(name, " ", "-")
+
+		_, first := edgeGet(t, tc.distID, path+tc.query[0], tc.first...)
+		_, second := edgeGet(t, tc.distID, path+tc.query[1], tc.second...)
+
+		if (first == second) != tc.shared {
+			t.Errorf("%s: answers %q and %q, shared = %v", name, first, second, tc.shared)
 		}
 	}
 }

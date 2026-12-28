@@ -471,7 +471,7 @@ func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePa
 
 	distID := dist.ID
 
-	cacheKey := "\x00custom-error-page:" + pageURL
+	cacheKey := edgeObject(path, "") + "\ncustom-error-page:" + pageURL
 
 	if entry, hit := s.edgeCache.lookup(distID, cacheKey, req); hit {
 		age := entry.age(time.Now())

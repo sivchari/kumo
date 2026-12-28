@@ -2,7 +2,6 @@ package cache
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -273,19 +272,6 @@ func TestVaryDisablesCache(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestKey_QueryStringStable ensures the query-string part of the
-// key is order-independent (foo=1&bar=2 and bar=2&foo=1 collide).
-func TestKey_QueryStringStable(t *testing.T) {
-	t.Parallel()
-
-	a := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/p?foo=1&bar=2", http.NoBody)
-	b := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/p?bar=2&foo=1", http.NoBody)
-
-	if Key(a, nil) != Key(b, nil) {
-		t.Fatalf("query order should not matter:\n  a=%q\n  b=%q", Key(a, nil), Key(b, nil))
 	}
 }
 

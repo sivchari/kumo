@@ -695,54 +695,6 @@ func parseClosedRange(startRaw, endRaw string, totalSize int64) (int64, int64, b
 	return start, end, true
 }
 
-// Key builds the deterministic cache key for a request. The base
-// is method+URL; adding the values of any Vary headers (lowercased,
-// in stable order) yields the per-variant key.
-//
-// Query string handling matches CloudFront's "all" forwarded mode —
-// the full sorted query string contributes to the key. Cookie /
-// header forwarding beyond Vary is out of scope for this PR.
-func Key(req *http.Request, vary []string) string {
-	var b strings.Builder
-
-	b.WriteString(req.Method)
-	b.WriteByte(' ')
-	b.WriteString(req.URL.Path)
-
-	if q := req.URL.Query(); len(q) > 0 {
-		keys := make([]string, 0, len(q))
-		for k := range q {
-			keys = append(keys, k)
-		}
-
-		sort.Strings(keys)
-
-		b.WriteByte('?')
-
-		for i, k := range keys {
-			if i > 0 {
-				b.WriteByte('&')
-			}
-
-			vals := append([]string(nil), q[k]...)
-			sort.Strings(vals)
-
-			b.WriteString(k)
-			b.WriteByte('=')
-			b.WriteString(strings.Join(vals, ","))
-		}
-	}
-
-	for _, name := range vary {
-		b.WriteByte('|')
-		b.WriteString(name)
-		b.WriteByte('=')
-		b.WriteString(req.Header.Get(name))
-	}
-
-	return b.String()
-}
-
 // clampTTL applies the CloudFront [MinTTL, MaxTTL] clamp.
 func clampTTL(ttl time.Duration, cfg DistributionConfig) time.Duration {
 	if ttl < cfg.MinTTL {
