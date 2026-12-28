@@ -56,31 +56,10 @@ type Storage interface {
 	RemovePermission(ctx context.Context, queueURL, label string) error
 }
 
-// QueueError represents an SQS queue error.
-type QueueError struct {
-	Code    string
-	Message string
-
-	// EntryMessage, when set, replaces Message where the fault is reported as the
-	// result of one entry of a batch.
-	EntryMessage string
-}
-
-func (e *QueueError) Error() string {
-	return fmt.Sprintf("%s: %s", e.Code, e.Message)
-}
-
 // Attribute values for booleans.
 const (
 	attrValueTrue  = "true"
 	attrValueFalse = "false"
-)
-
-// Common error codes shared across QueueError instances.
-const (
-	errCodeInvalidParameterValue = "InvalidParameterValue"
-	errCodeInvalidAttributeValue = "InvalidAttributeValue"
-	errCodeMissingParameter      = "MissingParameter"
 )
 
 // systemAttributeAWSTraceHeader is the only message system attribute SQS
@@ -118,14 +97,6 @@ const (
 // attrPolicy is the GetQueueAttributes/SetQueueAttributes attribute name for
 // a queue's access policy document.
 const attrPolicy = "Policy"
-
-// Common error codes.
-var (
-	ErrQueueAlreadyExists   = &QueueError{Code: "QueueAlreadyExists", Message: "A queue with this name already exists"}
-	ErrQueueDoesNotExist    = &QueueError{Code: "AWS.SimpleQueueService.NonExistentQueue", Message: "The specified queue does not exist"}
-	ErrReceiptHandleInvalid = &QueueError{Code: "ReceiptHandleIsInvalid", Message: "The receipt handle is not valid"}
-	ErrMessageNotInflight   = &QueueError{Code: "MessageNotInflight", Message: "The message is not in flight"}
-)
 
 // Option is a configuration option for MemoryStorage.
 type Option func(*MemoryStorage)
