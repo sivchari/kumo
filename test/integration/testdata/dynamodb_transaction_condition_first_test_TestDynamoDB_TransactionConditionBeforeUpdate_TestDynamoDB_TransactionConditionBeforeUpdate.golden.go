@@ -9,5 +9,5 @@
   "SET into a missing map": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [ConditionalCheckFailed]",
   "SET into a missing map reason": "ConditionalCheckFailed",
   "syntax error": "ValidationException: Invalid UpdateExpression: Syntax error; token: \"=\", near: \"= = :v\"",
-  "undefined value": "ValidationException: An expression attribute value used in expression is not defined; attribute value: :none"
+  "undefined value": "ValidationException: Invalid UpdateExpression: An expression attribute value used in expression is not defined; attribute value: :none"
 }
