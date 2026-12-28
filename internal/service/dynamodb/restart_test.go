@@ -49,7 +49,7 @@ func readsOfState(tableArn, backupArn string) map[string][2]string {
 		"item ff":       {getItemAction, `{"TableName":"t","Key":{"pk":{"B":"/w=="}}}`},
 		"its tags":      {"ListTagsOfResource", `{"ResourceArn":"` + tableArn + `"}`},
 		"ttl":           {"DescribeTimeToLive", namesTableBody},
-		"pitr":          {"DescribeContinuousBackups", namesTableBody},
+		"pitr":          {describeBackupsAction, namesTableBody},
 		"nightly taken": {"DescribeBackup", `{"BackupArn":"` + backupArn + `"}`},
 		"exports":       {"ListExports", `{}`},
 	}

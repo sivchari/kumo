@@ -118,10 +118,6 @@ func (m *MemoryStorage) ExportTableToPointInTime(ctx context.Context, req *Expor
 		return nil, err
 	}
 
-	if td.Table.TableID == "" {
-		td.Table.TableID = uuid.NewString()
-	}
-
 	export := newExport(params, td.Table, now, exportTime)
 
 	m.Exports[export.ARN] = export

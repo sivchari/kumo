@@ -18,6 +18,8 @@ const (
 	batchWriteAction    = "BatchWriteItem"
 	transactWriteAction = "TransactWriteItems"
 	getItemAction       = "GetItem"
+
+	describeBackupsAction = "DescribeContinuousBackups"
 )
 
 // answer is what an action answered.

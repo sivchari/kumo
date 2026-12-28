@@ -806,6 +806,9 @@ type UpdateTableRequest struct {
 	ProvisionedThroughput       *ProvisionedThroughput       `json:"ProvisionedThroughput,omitempty"`
 	AttributeDefinitions        []AttributeDefinition        `json:"AttributeDefinitions,omitempty"`
 	GlobalSecondaryIndexUpdates []GlobalSecondaryIndexUpdate `json:"GlobalSecondaryIndexUpdates,omitempty"`
+	// Nil leaves the protection of the table as it is.
+	DeletionProtectionEnabled *bool                `json:"DeletionProtectionEnabled,omitempty"`
+	StreamSpecification       *StreamSpecification `json:"StreamSpecification,omitempty"`
 }
 
 // GlobalSecondaryIndexUpdate is one change UpdateTable makes to the global

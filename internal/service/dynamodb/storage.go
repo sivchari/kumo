@@ -328,6 +328,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	m.failInterruptedJobs()
+	m.identifyLoadedTables()
 
 	// The record store starts empty, so the tables' streams have to be opened
 	// again. The records written before the restart are not kept.
@@ -339,6 +340,19 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// identifyLoadedTables gives an ID to the tables saved before they had one. It
+// follows from the table, so that every start gives the same ID.
+func (m *MemoryStorage) identifyLoadedTables() {
+	for _, td := range m.Tables {
+		if td.Table.TableID != "" {
+			continue
+		}
+
+		name := td.Table.TableARN + "@" + td.Table.CreationDateTime.UTC().Format(time.RFC3339Nano)
+		td.Table.TableID = uuid.NewSHA1(uuid.NameSpaceURL, []byte(name)).String()
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -382,12 +396,30 @@ func (m *MemoryStorage) CreateTable(_ context.Context, req *CreateTableRequest) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.createTableLocked(req)
+	if _, err := m.createTableLocked(req); err != nil {
+		return nil, err
+	}
+
+	return tableCopy(m.Tables[req.TableName]), nil
 }
 
-// createTableLocked creates a table while the caller holds the write lock.
+// tableCopy returns a copy of the table, with its item count, that a caller can
+// read after m.mu is released.
+func tableCopy(td *tableData) *Table {
+	table := cloneTable(td.Table)
+	table.ItemCount = int64(len(td.Items))
+
+	return table
+}
+
+// createTableLocked creates a table while the caller holds the write lock and
+// returns the stored table itself.
 func (m *MemoryStorage) createTableLocked(req *CreateTableRequest) (*Table, error) {
 	if err := checkIndexCounts(req); err != nil {
+		return nil, err
+	}
+
+	if err := checkKeyDefinitions(req); err != nil {
 		return nil, err
 	}
 
@@ -403,10 +435,7 @@ func (m *MemoryStorage) createTableLocked(req *CreateTableRequest) (*Table, erro
 		billingMode = "PROVISIONED"
 	}
 
-	tableClass := req.TableClass
-	if tableClass == "" {
-		tableClass = "STANDARD"
-	}
+	tableClass := cmp.Or(req.TableClass, defaultTableClass)
 
 	now := time.Now()
 
@@ -453,9 +482,23 @@ func (m *MemoryStorage) setupTableStream(table *Table, req *CreateTableRequest) 
 		return
 	}
 
+	m.enableStream(table, req.StreamSpecification.StreamViewType)
+}
+
+// enableStream opens a new stream on the table.
+func (m *MemoryStorage) enableStream(table *Table, viewType string) {
+	at := time.Now().UTC()
+
+	// A stream disabled within the same millisecond has this label already.
+	arn := table.TableARN + "/stream/" + at.Format(streamLabelLayout)
+	for arn == table.LatestStreamArn {
+		at = at.Add(time.Millisecond)
+		arn = table.TableARN + "/stream/" + at.Format(streamLabelLayout)
+	}
+
 	table.StreamEnabled = true
-	table.StreamViewType = req.StreamSpecification.StreamViewType
-	table.LatestStreamArn = fmt.Sprintf("%s/stream/%s", table.TableARN, time.Now().UTC().Format(streamLabelLayout))
+	table.StreamViewType = viewType
+	table.LatestStreamArn = arn
 
 	m.registerStream(table)
 }
@@ -463,6 +506,50 @@ func (m *MemoryStorage) setupTableStream(table *Table, req *CreateTableRequest) 
 // streamLabel returns the label a stream ARN ends with, or "" for no ARN.
 func streamLabel(streamARN string) string {
 	return streamARN[strings.LastIndex(streamARN, "/")+1:]
+}
+
+// checkStreamChange refuses a StreamSpecification that UpdateTable cannot apply
+// to the table.
+func checkStreamChange(table *Table, spec *StreamSpecification) error {
+	switch {
+	case spec == nil:
+		return nil
+	case !spec.StreamEnabled:
+		if !table.StreamEnabled {
+			return newValidationException("Table has no stream to disable: TableName: " + table.Name)
+		}
+
+		return nil
+	case table.StreamEnabled:
+		return newValidationException("Table already has an enabled stream: TableName: " + table.Name)
+	}
+
+	switch spec.StreamViewType {
+	case "KEYS_ONLY", "NEW_IMAGE", "OLD_IMAGE", "NEW_AND_OLD_IMAGES":
+		return nil
+	case "":
+		return newValidationException(invalidParametersPrefix + "If stream is being enabled then UpdateViewType is required")
+	default:
+		return newValidationException(fmt.Sprintf(validationErrorPrefix+
+			"Value '%s' at 'streamSpecification.streamViewType' failed to satisfy constraint: "+
+			"Member must satisfy enum value set: [NEW_IMAGE, OLD_IMAGE, NEW_AND_OLD_IMAGES, KEYS_ONLY]",
+			spec.StreamViewType))
+	}
+}
+
+// changeStream turns the table's stream on or off, as a spec that
+// checkStreamChange accepted asks.
+func (m *MemoryStorage) changeStream(table *Table, spec *StreamSpecification) {
+	switch {
+	case spec == nil:
+	case spec.StreamEnabled:
+		m.enableStream(table, spec.StreamViewType)
+	default:
+		// The table keeps the ARN: the disabled stream stays readable under it.
+		m.streamStore.DisableStream(table.LatestStreamArn)
+		table.StreamEnabled = false
+		table.StreamViewType = ""
+	}
 }
 
 // registerStream opens the stream of a table that has one to readers.
@@ -496,7 +583,8 @@ func (m *MemoryStorage) registerStream(table *Table) {
 // DeleteTable deletes a table and its tags.
 //
 // A table that is still being created, which in kumo means one an import is
-// filling, is refused with ResourceInUseException.
+// filling, is refused with ResourceInUseException, and one under deletion
+// protection with ValidationException.
 func (m *MemoryStorage) DeleteTable(_ context.Context, tableName string) (*Table, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -517,11 +605,18 @@ func (m *MemoryStorage) DeleteTable(_ context.Context, tableName string) (*Table
 		}
 	}
 
+	if table.DeletionProtection {
+		return nil, newValidationException("Resource cannot be deleted as it is currently protected against deletion. " +
+			"Disable deletion protection first.")
+	}
+
 	table.TableStatus = "DELETING"
 
 	if table.StreamEnabled {
 		m.streamStore.DisableStream(table.LatestStreamArn)
 	}
+
+	deleted := tableCopy(td)
 
 	delete(m.Tables, tableName)
 	// The ARN is derived from the name, so a later table of the same name would
@@ -530,7 +625,7 @@ func (m *MemoryStorage) DeleteTable(_ context.Context, tableName string) (*Table
 
 	m.saveLocked()
 
-	return table, nil
+	return deleted, nil
 }
 
 // ListTables lists all tables.
@@ -587,11 +682,7 @@ func (m *MemoryStorage) DescribeTable(_ context.Context, tableName string) (*Tab
 		}
 	}
 
-	td.Table.ItemCount = int64(len(td.Items))
-
-	// A copy, because an import changes the status of a CREATING table in
-	// the background.
-	return cloneTable(td.Table), nil
+	return tableCopy(td), nil
 }
 
 // UpdateTable applies UpdateTable request changes to a table.
@@ -605,6 +696,11 @@ func (m *MemoryStorage) UpdateTable(_ context.Context, req *UpdateTableRequest) 
 			Code:    errCodeResourceNotFound,
 			Message: fmt.Sprintf("Requested resource not found: Table: %s not found", req.TableName),
 		}
+	}
+
+	// Ahead of every change, so that a refused one leaves the table as it was.
+	if err := checkStreamChange(td.Table, req.StreamSpecification); err != nil {
+		return nil, err
 	}
 
 	if req.BillingMode != "" || req.ProvisionedThroughput != nil || len(req.GlobalSecondaryIndexUpdates) > 0 {
@@ -623,11 +719,17 @@ func (m *MemoryStorage) UpdateTable(_ context.Context, req *UpdateTableRequest) 
 		td.Table.TableClassUpdatedAt = time.Now()
 	}
 
+	if req.DeletionProtectionEnabled != nil {
+		td.Table.DeletionProtection = *req.DeletionProtectionEnabled
+	}
+
+	m.changeStream(td.Table, req.StreamSpecification)
+
 	td.Table.ItemCount = int64(len(td.Items))
 
 	m.saveLocked()
 
-	return td.Table, nil
+	return tableCopy(td), nil
 }
 
 // PutItem puts an item into a table.
@@ -2378,7 +2480,14 @@ func (m *MemoryStorage) UpdateTimeToLive(_ context.Context, tableName, attribute
 
 	td, exists := m.Tables[tableName]
 	if !exists {
-		return &TableError{Code: errCodeResourceNotFound, Message: "Requested resource not found"}
+		return &TableError{
+			Code:    errCodeResourceNotFound,
+			Message: fmt.Sprintf("Requested resource not found: Table: %s not found", tableName),
+		}
+	}
+
+	if err := checkTimeToLiveChange(td.Table, attributeName, enabled); err != nil {
+		return err
 	}
 
 	td.Table.TTLAttributeName = attributeName
@@ -2387,6 +2496,22 @@ func (m *MemoryStorage) UpdateTimeToLive(_ context.Context, tableName, attribute
 	m.saveLocked()
 
 	return nil
+}
+
+// checkTimeToLiveChange refuses a change that does not switch Time to Live on or
+// off, or that names another attribute while it is on.
+func checkTimeToLiveChange(table *Table, attributeName string, enabled bool) error {
+	switch {
+	case table.TTLEnabled && table.TTLAttributeName != attributeName:
+		return newValidationException("TimeToLive is active on a different AttributeName: current AttributeName is " +
+			table.TTLAttributeName)
+	case enabled && table.TTLEnabled:
+		return newValidationException("TimeToLive is already enabled")
+	case !enabled && !table.TTLEnabled:
+		return newValidationException("TimeToLive is already disabled")
+	default:
+		return nil
+	}
 }
 
 // DescribeTimeToLive returns the TTL configuration for a table.
@@ -2524,10 +2649,29 @@ func convertAttrToStreamAttr(av AttributeValue) streams.AttributeValue {
 	return result
 }
 
+// requireTableARNLocked refuses an ARN that names no table. Tables are the only
+// resources kumo tags. Must be called under m.mu.
+func (m *MemoryStorage) requireTableARNLocked(resourceArn string) error {
+	for _, td := range m.Tables {
+		if td.Table.TableARN == resourceArn {
+			return nil
+		}
+	}
+
+	return &TableError{
+		Code:    errCodeResourceNotFound,
+		Message: fmt.Sprintf("Requested resource not found: ResourceArn: %s not found", resourceArn),
+	}
+}
+
 // ListTagsOfResource returns the tags for a given resource ARN.
 func (m *MemoryStorage) ListTagsOfResource(_ context.Context, resourceArn string) ([]Tag, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if err := m.requireTableARNLocked(resourceArn); err != nil {
+		return nil, err
+	}
 
 	tags, ok := m.Tags[resourceArn]
 	if !ok {
@@ -2545,6 +2689,10 @@ func (m *MemoryStorage) ListTagsOfResource(_ context.Context, resourceArn string
 func (m *MemoryStorage) TagResource(_ context.Context, resourceArn string, tags []Tag) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.requireTableARNLocked(resourceArn); err != nil {
+		return err
+	}
 
 	existing := m.Tags[resourceArn]
 
@@ -2573,6 +2721,10 @@ func (m *MemoryStorage) TagResource(_ context.Context, resourceArn string, tags 
 func (m *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tagKeys []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.requireTableARNLocked(resourceArn); err != nil {
+		return err
+	}
 
 	existing := m.Tags[resourceArn]
 	if len(existing) == 0 {
