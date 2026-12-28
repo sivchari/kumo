@@ -6,7 +6,7 @@
   "05 read the removed index": "ValidationException: The table does not have the specified index: gsi",
   "06 remove it again": "ResourceNotFoundException: Requested resource not found: Index gsi for table TABLE: PAY_PER_REQUEST 0/0, defines pk S",
   "07 add it back": "ok: PAY_PER_REQUEST 0/0, defines gpk S, pk S; gsi on gpk, INCLUDE [a], ACTIVE, 0/0",
-  "08 provisioned without an index throughput": "ValidationException: One or more parameter values were invalid: Both ReadCapacityUnits and WriteCapacityUnits must be specified for index: gsi: PAY_PER_REQUEST 0/0, defines gpk S, pk S; gsi on gpk, INCLUDE [a], ACTIVE, 0/0",
+  "08 provisioned without an index throughput": "ValidationException: One or more parameter values were invalid: ProvisionedThroughput must be specified for index: gsi: PAY_PER_REQUEST 0/0, defines gpk S, pk S; gsi on gpk, INCLUDE [a], ACTIVE, 0/0",
   "09 provisioned": "ok: PROVISIONED 5/5, defines gpk S, pk S; gsi on gpk, INCLUDE [a], ACTIVE, 5/5",
   "10 a new index throughput": "ok: PROVISIONED 5/5, defines gpk S, pk S; gsi on gpk, INCLUDE [a], ACTIVE, 2/3",
   "11 a new table throughput": "ok: PROVISIONED 2/3, defines gpk S, pk S; gsi on gpk, INCLUDE [a], ACTIVE, 2/3",

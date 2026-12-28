@@ -90,7 +90,7 @@ func TestUpdateTable_RefusedBillingModes(t *testing.T) {
 				"when BillingMode is PROVISIONED"},
 		{"provisioned without an index throughput", createOnDemandIndexed,
 			`"BillingMode":"PROVISIONED",` + provisionedFive,
-			invalid + "Both ReadCapacityUnits and WriteCapacityUnits must be specified for index: g"},
+			invalid + "ProvisionedThroughput must be specified for index: g"},
 		{"no capacity", createProvisionedIndexed,
 			`"ProvisionedThroughput":{"ReadCapacityUnits":0,"WriteCapacityUnits":5}`,
 			invalid + "ReadCapacityUnits and WriteCapacityUnits must both be at least 1"},
@@ -127,8 +127,7 @@ func TestUpdateTable_ThroughputStoredOnDemand(t *testing.T) {
 	}
 	switching := &UpdateTableRequest{BillingMode: billingModeProvisioned, ProvisionedThroughput: &five}
 
-	const want = "One or more parameter values were invalid: " +
-		"Both ReadCapacityUnits and WriteCapacityUnits must be specified for index: g"
+	const want = "One or more parameter values were invalid: ProvisionedThroughput must be specified for index: g"
 
 	var refused *TableError
 	if _, err := updatedCapacityAndIndexes(stale, switching); !errors.As(err, &refused) || refused.Message != want {
