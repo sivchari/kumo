@@ -279,6 +279,33 @@ func TestGlobalSecondaryIndexLimit(t *testing.T) {
 	assertRefusal(t, create(21), tooMany)
 }
 
+// A table takes 5 local secondary indexes.
+func TestLocalSecondaryIndexLimit(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	create := func(count int) answer {
+		indexes := make([]string, count)
+		for i := range indexes {
+			indexes[i] = fmt.Sprintf(`{"IndexName":"l%d","KeySchema":[{"AttributeName":"pk","KeyType":"HASH"},`+
+				`{"AttributeName":"a","KeyType":"RANGE"}],"Projection":{"ProjectionType":"KEYS_ONLY"}}`, i)
+		}
+
+		return call(t, svc, "CreateTable", `{"TableName":"t","BillingMode":"PAY_PER_REQUEST",
+			"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"},{"AttributeName":"sk","KeyType":"RANGE"}],
+			"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"},{"AttributeName":"sk","AttributeType":"S"},
+				{"AttributeName":"a","AttributeType":"S"}],
+			"LocalSecondaryIndexes":[`+strings.Join(indexes, ",")+`]}`)
+	}
+
+	assertRefusal(t, create(6),
+		"One or more parameter values were invalid: Number of LocalSecondaryIndexes exceeds per-table limit of 5")
+
+	if got := create(5); got.status != http.StatusOK {
+		t.Fatalf("CreateTable with 5 indexes = %d %v", got.status, got.body)
+	}
+}
+
 // The billing mode that UpdateTable switches to decides whether a new index
 // takes a throughput, in the same request and in later ones.
 func TestUpdateTable_BillingModeOfAnIndex(t *testing.T) {
