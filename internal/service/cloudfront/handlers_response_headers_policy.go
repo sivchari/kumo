@@ -126,7 +126,7 @@ func (s *Service) ListResponseHeadersPolicies(w http.ResponseWriter, r *http.Req
 		list.Items = &ResponseHeadersPolicySummaryList{}
 
 		for _, policy := range items {
-			list.Items.ResponseHeadersPolicySummary = append(list.Items.ResponseHeadersPolicySummary, ResponseHeadersPolicySummaryXML{Type: responseHeadersPolicyTypeCustom, ResponseHeadersPolicy: buildResponseHeadersPolicyXML(policy, "")})
+			list.Items.ResponseHeadersPolicySummary = append(list.Items.ResponseHeadersPolicySummary, ResponseHeadersPolicySummaryXML{Type: listedPolicyType(policy.ID), ResponseHeadersPolicy: buildResponseHeadersPolicyXML(policy, "")})
 		}
 	}
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -47,8 +48,13 @@ func (s *MemoryStorage) CreateResponseHeadersPolicy(_ context.Context, cfg *Resp
 	return policy.clone(), nil
 }
 
-// GetResponseHeadersPolicy returns a copy of the response headers policy.
+// GetResponseHeadersPolicy returns a copy of the custom or managed response
+// headers policy.
 func (s *MemoryStorage) GetResponseHeadersPolicy(_ context.Context, id string) (*ResponseHeadersPolicy, error) {
+	if policy, ok := managedResponseHeadersPolicy(id); ok {
+		return policy, nil
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -60,10 +66,9 @@ func (s *MemoryStorage) GetResponseHeadersPolicy(_ context.Context, id string) (
 	return policy.clone(), nil
 }
 
-// ListResponseHeadersPolicies returns the custom response headers policies
-// sorted by id, starting after marker and limited to maxItems; nextMarker is
-// the last id returned when more remain. kumo has no AWS-managed policies,
-// so the managed filter yields nothing.
+// ListResponseHeadersPolicies returns the response headers policies of the
+// type, or of both types, sorted by id, starting after marker and limited to
+// maxItems; nextMarker is the last id returned when more remain.
 func (s *MemoryStorage) ListResponseHeadersPolicies(_ context.Context, policyType, marker string, maxItems int) ([]*ResponseHeadersPolicy, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -72,14 +77,12 @@ func (s *MemoryStorage) ListResponseHeadersPolicies(_ context.Context, policyTyp
 		maxItems = responseHeadersPolicyListMaxItems
 	}
 
-	if policyType == responseHeadersPolicyTypeManaged {
-		return nil, "", nil
-	}
+	all := listedPolicies(policyType, maps.Keys(managedResponseHeadersPolicies), managedResponseHeadersPolicy)
 
-	all := make([]*ResponseHeadersPolicy, 0, len(s.ResponseHeadersPolicies))
-
-	for _, policy := range s.ResponseHeadersPolicies {
-		all = append(all, policy.clone())
+	if policyType != responseHeadersPolicyTypeManaged {
+		for _, policy := range s.ResponseHeadersPolicies {
+			all = append(all, policy.clone())
+		}
 	}
 
 	page, nextMarker := pageByID(all, func(p *ResponseHeadersPolicy) string { return p.ID }, marker, maxItems)
@@ -90,6 +93,10 @@ func (s *MemoryStorage) ListResponseHeadersPolicies(_ context.Context, policyTyp
 // UpdateResponseHeadersPolicy replaces the configuration when ifMatch is the
 // current ETag and the new name is not taken by another policy.
 func (s *MemoryStorage) UpdateResponseHeadersPolicy(_ context.Context, id string, cfg *ResponseHeadersPolicyConfig, ifMatch string) (*ResponseHeadersPolicy, error) {
+	if _, ok := managedResponseHeadersPolicies[id]; ok {
+		return nil, errManagedPolicy(errIllegalUpdate)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -120,6 +127,10 @@ func (s *MemoryStorage) UpdateResponseHeadersPolicy(_ context.Context, id string
 // ETag and no cache behavior of any distribution, enabled or not, references
 // it.
 func (s *MemoryStorage) DeleteResponseHeadersPolicy(_ context.Context, id, ifMatch string) error {
+	if _, ok := managedResponseHeadersPolicies[id]; ok {
+		return errManagedPolicy(errIllegalDelete)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
