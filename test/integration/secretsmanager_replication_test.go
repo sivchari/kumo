@@ -92,6 +92,50 @@ func TestSecretsManager_Replication(t *testing.T) {
 	}
 }
 
+func TestSecretsManager_ListSecrets_PrimaryRegion(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-primary-region"
+
+	if _, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
+		Name:              aws.String(name),
+		SecretString:      aws.String("value"),
+		AddReplicaRegions: []types.ReplicaRegionType{{Region: aws.String("eu-west-1")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	smCleanup(t, client, name)
+	smReplicaCleanup(t, client, name, "eu-west-1")
+
+	tests := []struct {
+		name  string
+		value string
+	}{
+		{"primary", "us-east-1"},
+		{"prefix", "us-"},
+		{"replica_region", "eu-west-1"},
+		{"negated", "!us-east-1"},
+	}
+
+	for _, tt := range tests {
+		listed, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{
+			// The name filter leaves out the secrets of other tests.
+			Filters: []types.Filter{
+				{Key: types.FilterNameStringTypeName, Values: []string{name}},
+				{Key: types.FilterNameStringTypePrimaryRegion, Values: []string{tt.value}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields(
+			"ARN", "CreatedDate", "LastChangedDate", "SecretVersionsToStages", "ResultMetadata",
+		)).Assert(t.Name()+"_"+tt.name, listed)
+	}
+}
+
 func TestSecretsManager_Replication_Errors(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	ctx := t.Context()

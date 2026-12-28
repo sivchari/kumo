@@ -805,6 +805,25 @@ func TestCLI_SecretsManager_TagVersionAndRestoreLifecycle(t *testing.T) {
 	)).Assert(t.Name()+"_get", getOut)
 }
 
+func TestCLI_SecretsManager_Replication(t *testing.T) {
+	name := "test-cli-secretsmanager-replication"
+
+	runCLI(t, "secretsmanager", "create-secret", "--name", name, "--secret-string", "one")
+
+	client := newSecretsManagerClient(t)
+	smCleanup(t, client, name)
+	smReplicaCleanup(t, client, name, "eu-west-1", "ap-northeast-1")
+
+	replicateOut := runCLI(t, "secretsmanager", "replicate-secret-to-regions", "--secret-id", name,
+		"--add-replica-regions", "Region=eu-west-1",
+		"--add-replica-regions", "Region=ap-northeast-1,KmsKeyId=alias/replica")
+	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_replicate", replicateOut)
+
+	removeOut := runCLI(t, "secretsmanager", "remove-regions-from-replication", "--secret-id", name,
+		"--remove-replica-regions", "eu-west-1")
+	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_remove", removeOut)
+}
+
 func TestCLI_Lambda_FunctionLifecycle(t *testing.T) {
 	functionName := "test-cli-lambda-function"
 	code := `{"ZipFile":"` + base64.StdEncoding.EncodeToString([]byte("fake-zip-content")) + `"}`
