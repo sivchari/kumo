@@ -1655,14 +1655,24 @@ func (s *Service) HeadObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	status, length, ok := applyHeadConditions(w, r.Header, obj)
+	if !ok {
+		return
+	}
+
 	applyResponseHeaderOverrides(w, r.URL.Query())
 	setIfAbsent(w, "Content-Type", obj.ContentType)
 	obj.writeHeaders(w)
-	w.Header().Set("Content-Length", strconv.FormatInt(obj.Size, 10))
+	w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 	w.Header().Set("ETag", obj.ETag)
 	w.Header().Set("Last-Modified", obj.LastModified.UTC().Format(timeFormatHTTP))
 	w.Header().Set("Accept-Ranges", "bytes")
+	writeMetadataHeaders(w, obj)
+	w.WriteHeader(status)
+}
 
+// writeMetadataHeaders sets the user metadata and encryption headers of obj.
+func writeMetadataHeaders(w http.ResponseWriter, obj *Object) {
 	for k, v := range obj.Metadata {
 		if k != contentTypeHeader {
 			w.Header()["x-amz-meta-"+k] = []string{v}
@@ -1676,8 +1686,42 @@ func (s *Service) HeadObject(w http.ResponseWriter, r *http.Request) {
 	if obj.SSEKMSKeyID != "" {
 		w.Header().Set("x-amz-server-side-encryption-aws-kms-key-id", obj.SSEKMSKeyID)
 	}
+}
 
-	w.WriteHeader(http.StatusOK)
+// applyHeadConditions evaluates the conditions and the Range of a HeadObject as
+// GetObject does, and returns the status and Content-Length of the response.
+// Where the request is not to be answered with the object it writes the response
+// and returns ok=false.
+func applyHeadConditions(w http.ResponseWriter, header http.Header, obj *Object) (status int, length int64, ok bool) {
+	switch evalGetObjectPreconditions(header, obj.ETag, obj.LastModified) {
+	case preconditionPass:
+		// fall through to the range below
+	case preconditionFailed:
+		w.WriteHeader(http.StatusPreconditionFailed)
+
+		return 0, 0, false
+	case preconditionNotModified:
+		writeNotModifiedResponse(w, obj)
+
+		return 0, 0, false
+	}
+
+	rng, size := header.Get("Range"), obj.Size
+	if !strings.HasPrefix(rng, "bytes=") {
+		return http.StatusOK, size, true
+	}
+
+	start, end, ok := parseByteRange(rng, size)
+	if !ok {
+		w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(size, 10))
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+
+		return 0, 0, false
+	}
+
+	w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, size))
+
+	return http.StatusPartialContent, end - start + 1, true
 }
 
 // writeHeadObjectError writes the response of a failed HeadObject, which has no
