@@ -86,16 +86,8 @@ func (s *Service) GetSchedule(w http.ResponseWriter, r *http.Request) {
 		ScheduleExpressionTimezone: schedule.ScheduleExpressionTimezone,
 		State:                      schedule.State,
 		Target:                     schedule.Target,
-	}
-
-	if schedule.StartDate != nil {
-		startDate := schedule.StartDate.UTC().Format("2006-01-02T15:04:05Z")
-		resp.StartDate = &startDate
-	}
-
-	if schedule.EndDate != nil {
-		endDate := schedule.EndDate.UTC().Format("2006-01-02T15:04:05Z")
-		resp.EndDate = &endDate
+		StartDate:                  (*Timestamp)(schedule.StartDate),
+		EndDate:                    (*Timestamp)(schedule.EndDate),
 	}
 
 	writeResponse(w, resp)

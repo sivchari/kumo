@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/scheduler"
@@ -130,6 +131,70 @@ func TestScheduler_UpdateSchedule(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name(), getOutput)
+}
+
+// The API carries StartDate and EndDate as seconds since the epoch, both ways.
+func TestScheduler_StartAndEndDate(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	name := aws.String("test-schedule-dates-" + uniqueSuffix())
+	window := &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff}
+	target := &types.Target{
+		Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
+		RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
+	}
+
+	get := func() *scheduler.GetScheduleOutput {
+		t.Helper()
+
+		out, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	// Given in another zone and to the millisecond, as an SDK may send it.
+	start := time.Date(2030, 1, 2, 9, 30, 0, 250_000_000, time.FixedZone("test", 9*60*60))
+	end := start.Add(48 * time.Hour)
+
+	if _, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
+		Name:               name,
+		ScheduleExpression: aws.String("rate(1 hour)"),
+		FlexibleTimeWindow: window,
+		Target:             target,
+		StartDate:          &start,
+		EndDate:            &end,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
+	})
+
+	if out := get(); !aws.ToTime(out.StartDate).Equal(start) || !aws.ToTime(out.EndDate).Equal(end) {
+		t.Errorf("dates = %v, %v, want %v, %v", out.StartDate, out.EndDate, start, end)
+	}
+
+	later := end.Add(time.Hour)
+	update := &scheduler.UpdateScheduleInput{
+		Name:               name,
+		ScheduleExpression: aws.String("rate(2 hours)"),
+		FlexibleTimeWindow: window,
+		Target:             target,
+		EndDate:            &later,
+	}
+
+	if _, err := client.UpdateSchedule(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+
+	// An update replaces the schedule, so the start date it leaves out is gone.
+	if out := get(); out.StartDate != nil || !aws.ToTime(out.EndDate).Equal(later) {
+		t.Errorf("dates after the update = %v, %v, want none, %v", out.StartDate, out.EndDate, later)
+	}
 }
 
 func TestScheduler_ListSchedules(t *testing.T) {
