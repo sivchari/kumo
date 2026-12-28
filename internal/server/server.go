@@ -346,8 +346,10 @@ func (s *Server) stopRequests(ctx context.Context) {
 		return
 	}
 
-	cut := s.running.list()
-	s.logger.Warn("shutdown cut off requests that did not finish", "count", len(cut), "requests", cut, "error", err)
+	// Shutdown also waits for connections that have sent no request yet.
+	if cut := s.running.list(); len(cut) > 0 {
+		s.logger.Warn("shutdown cut off requests that did not finish", "count", len(cut), "requests", cut, "error", err)
+	}
 
 	if err := s.server.Close(); err != nil {
 		s.logger.Warn("failed to close the server", "error", err)
