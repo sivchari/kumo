@@ -68,7 +68,12 @@
     "DBInstanceIdentifier": "test-neptune-renamed-instance",
     "DBInstanceStatus": "available",
     "DBName": null,
-    "DBParameterGroups": null,
+    "DBParameterGroups": [
+      {
+        "DBParameterGroupName": "default.neptune1.3",
+        "ParameterApplyStatus": "in-sync"
+      }
+    ],
     "DBSecurityGroups": null,
     "DBSubnetGroup": null,
     "DbInstancePort": null,
