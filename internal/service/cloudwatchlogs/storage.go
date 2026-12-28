@@ -399,11 +399,7 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 		}
 		streamData.Events = append(streamData.Events, logEvent)
 
-		if streamData.Stream.FirstEventTimestamp == nil {
-			streamData.Stream.FirstEventTimestamp = &event.Timestamp
-		}
-
-		streamData.Stream.LastEventTimestamp = &event.Timestamp
+		streamData.Stream.recordEventTime(event.Timestamp)
 		streamData.Stream.LastIngestionTime = &now
 		streamData.Stream.StoredBytes += int64(len(event.Message))
 	}
@@ -419,6 +415,18 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 		NextSequenceToken:     newToken,
 		RejectedLogEventsInfo: rejected,
 	}, nil
+}
+
+// recordEventTime widens the event times of the stream to hold the timestamp,
+// which can be earlier than those of the batches before it.
+func (s *LogStream) recordEventTime(timestamp int64) {
+	if s.FirstEventTimestamp == nil || timestamp < *s.FirstEventTimestamp {
+		s.FirstEventTimestamp = &timestamp
+	}
+
+	if s.LastEventTimestamp == nil || timestamp > *s.LastEventTimestamp {
+		s.LastEventTimestamp = &timestamp
+	}
 }
 
 // GetLogEvents retrieves log events from a log stream.
