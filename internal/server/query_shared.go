@@ -39,6 +39,13 @@ var rdsGroupActions = map[string][]string{
 	"DescribeDBParameters":      {queryNeptune},
 	"ModifyDBParameterGroup":    {queryNeptune},
 	"ResetDBParameterGroup":     {queryNeptune},
+
+	"CreateDBClusterParameterGroup":    {queryDocumentDB, queryNeptune},
+	"DeleteDBClusterParameterGroup":    {queryDocumentDB, queryNeptune},
+	"DescribeDBClusterParameterGroups": {queryDocumentDB, queryNeptune},
+	"DescribeDBClusterParameters":      {queryDocumentDB, queryNeptune},
+	"ModifyDBClusterParameterGroup":    {queryDocumentDB, queryNeptune},
+	"ResetDBClusterParameterGroup":     {queryDocumentDB, queryNeptune},
 }
 
 // resolveShared returns the handler for a request that names no service, for an

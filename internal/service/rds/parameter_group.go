@@ -25,18 +25,19 @@ func normalizeParameterGroupName(name string) string {
 	return strings.ToLower(name)
 }
 
-// validateParameterGroupName checks name against the CreateDBParameterGroup
-// constraints: 1 to 255 letters, numbers or hyphens, starting with a letter,
-// with no trailing hyphen and no two consecutive hyphens. Names with a period,
-// such as the "default.<family>" groups AWS owns, fail the character check.
-func validateParameterGroupName(name string) error {
+// validateParameterGroupName checks name, the value of the request parameter
+// field, against the constraints on the names of parameter groups: 1 to 255
+// letters, numbers or hyphens, starting with a letter, with no trailing hyphen
+// and no two consecutive hyphens. Names with a period, such as the
+// "default.<family>" groups AWS owns, fail the character check.
+func validateParameterGroupName(field, name string) error {
 	if len(name) > maxParameterGroupNameLength ||
 		!parameterGroupNamePattern.MatchString(name) ||
 		strings.HasSuffix(name, "-") ||
 		strings.Contains(name, "--") {
 		return &Error{
 			Code: errInvalidParameterValue,
-			Message: "The parameter DBParameterGroupName is not a valid identifier. " +
+			Message: "The parameter " + field + " is not a valid identifier. " +
 				"Identifiers must begin with a letter; must contain only ASCII letters, digits, and hyphens; " +
 				"and must not end with a hyphen or contain two consecutive hyphens.",
 		}
@@ -149,7 +150,7 @@ func (s *Service) CreateDBParameterGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := validateParameterGroupName(req.DBParameterGroupName); err != nil {
+	if err := validateParameterGroupName("DBParameterGroupName", req.DBParameterGroupName); err != nil {
 		handleError(w, err)
 
 		return
@@ -303,15 +304,7 @@ func (s *Service) ResetDBParameterGroup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	resetAll := req.ResetAllParameters != nil && *req.ResetAllParameters
-	if req.ResetAllParameters == nil && len(params) == 0 {
-		resetAll = true
-	}
-
-	names := make([]string, 0, len(params))
-	for _, param := range params {
-		names = append(names, param.ParameterName)
-	}
+	names, resetAll := resetSelection(req.ResetAllParameters, params)
 
 	if err := s.storage.ResetDBParameterGroup(r.Context(), name, names, resetAll); err != nil {
 		handleError(w, err)
@@ -493,15 +486,7 @@ func (m *MemoryStorage) ModifyDBParameterGroup(_ context.Context, name string, p
 		return parameterGroupNotFoundError(name)
 	}
 
-	for _, param := range params {
-		if i := slices.IndexFunc(group.Parameters, func(p Parameter) bool { return p.ParameterName == param.ParameterName }); i >= 0 {
-			group.Parameters[i] = param
-
-			continue
-		}
-
-		group.Parameters = append(group.Parameters, param)
-	}
+	group.Parameters = setParameters(group.Parameters, params)
 
 	m.saveLocked()
 
@@ -519,17 +504,49 @@ func (m *MemoryStorage) ResetDBParameterGroup(_ context.Context, name string, na
 		return parameterGroupNotFoundError(name)
 	}
 
-	if resetAll {
-		group.Parameters = nil
-	} else {
-		group.Parameters = slices.DeleteFunc(group.Parameters, func(p Parameter) bool {
-			return slices.Contains(names, p.ParameterName)
-		})
-	}
+	group.Parameters = resetParameters(group.Parameters, names, resetAll)
 
 	m.saveLocked()
 
 	return nil
+}
+
+// setParameters returns current with params, which replace the value and apply
+// method of the parameters already set.
+func setParameters(current, params []Parameter) []Parameter {
+	for _, param := range params {
+		if i := slices.IndexFunc(current, func(p Parameter) bool { return p.ParameterName == param.ParameterName }); i >= 0 {
+			current[i] = param
+
+			continue
+		}
+
+		current = append(current, param)
+	}
+
+	return current
+}
+
+// resetParameters returns current without the parameters called names, or
+// without any when resetAll is true.
+func resetParameters(current []Parameter, names []string, resetAll bool) []Parameter {
+	if resetAll {
+		return nil
+	}
+
+	return slices.DeleteFunc(current, func(p Parameter) bool { return slices.Contains(names, p.ParameterName) })
+}
+
+// resetSelection returns what a Reset request listing params resets: all the
+// parameters when all says so, or when it is not given and none are listed, and
+// otherwise the listed ones.
+func resetSelection(all *bool, params []Parameter) (names []string, resetAll bool) {
+	names = make([]string, 0, len(params))
+	for _, param := range params {
+		names = append(names, param.ParameterName)
+	}
+
+	return names, (all != nil && *all) || (all == nil && len(params) == 0)
 }
 
 // DeleteDBParameterGroup deletes a parameter group that no DB instance of RDS,

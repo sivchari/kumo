@@ -68,6 +68,10 @@ type DBCluster struct {
 	Tags                []Tag
 	EngineMode          string
 	CopyTagsToSnapshot  bool
+
+	// DBClusterParameterGroupName is the group the cluster names, which is
+	// empty when it uses the default one of its engine.
+	DBClusterParameterGroupName string
 }
 
 // DBSnapshot represents an RDS database snapshot.
@@ -301,6 +305,8 @@ type CreateDBClusterInput struct {
 	Tags                []Tag    `json:"Tags,omitempty"`
 	EngineMode          string   `json:"EngineMode,omitempty"`
 	CopyTagsToSnapshot  bool     `json:"CopyTagsToSnapshot,omitempty"`
+
+	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName,omitempty"`
 }
 
 // CreateDBClusterOutput represents the output for CreateDBCluster.
@@ -345,6 +351,8 @@ type ModifyDBClusterInput struct {
 	VpcSecurityGroupIDs    []string `json:"VpcSecurityGroupIDs,omitempty"`
 	ApplyImmediately       bool     `json:"ApplyImmediately,omitempty"`
 	CopyTagsToSnapshot     *bool    `json:"CopyTagsToSnapshot,omitempty"`
+
+	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName,omitempty"`
 }
 
 // CreateDBSubnetGroupInput represents the input for CreateDBSubnetGroup.
@@ -400,6 +408,63 @@ type ResetDBParameterGroupInput struct {
 	DBParameterGroupName string           `json:"DBParameterGroupName"`
 	ResetAllParameters   *bool            `json:"ResetAllParameters,omitempty"`
 	Parameters           []ParameterInput `json:"Parameters,omitempty"`
+}
+
+// DBClusterParameterGroup represents a DB cluster parameter group.
+type DBClusterParameterGroup struct {
+	DBClusterParameterGroupName string      `json:"DBClusterParameterGroupName,omitempty"`
+	DBParameterGroupFamily      string      `json:"DBParameterGroupFamily,omitempty"`
+	Description                 string      `json:"Description,omitempty"`
+	DBClusterParameterGroupArn  string      `json:"DBClusterParameterGroupArn,omitempty"`
+	Parameters                  []Parameter `json:"Parameters,omitempty"`
+	Tags                        []Tag       `json:"Tags,omitempty"`
+}
+
+// CreateDBClusterParameterGroupInput represents the input for
+// CreateDBClusterParameterGroup.
+type CreateDBClusterParameterGroupInput struct {
+	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName"`
+	DBParameterGroupFamily      string `json:"DBParameterGroupFamily"`
+	Description                 string `json:"Description"`
+	Tags                        []Tag  `json:"Tags,omitempty"`
+}
+
+// DescribeDBClusterParameterGroupsInput represents the input for
+// DescribeDBClusterParameterGroups.
+type DescribeDBClusterParameterGroupsInput struct {
+	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName,omitempty"`
+	MaxRecords                  *int32 `json:"MaxRecords,omitempty"`
+	Marker                      string `json:"Marker,omitempty"`
+}
+
+// ModifyDBClusterParameterGroupInput represents the input for
+// ModifyDBClusterParameterGroup.
+type ModifyDBClusterParameterGroupInput struct {
+	DBClusterParameterGroupName string           `json:"DBClusterParameterGroupName"`
+	Parameters                  []ParameterInput `json:"Parameters"`
+}
+
+// ResetDBClusterParameterGroupInput represents the input for
+// ResetDBClusterParameterGroup.
+type ResetDBClusterParameterGroupInput struct {
+	DBClusterParameterGroupName string           `json:"DBClusterParameterGroupName"`
+	ResetAllParameters          *bool            `json:"ResetAllParameters,omitempty"`
+	Parameters                  []ParameterInput `json:"Parameters,omitempty"`
+}
+
+// DeleteDBClusterParameterGroupInput represents the input for
+// DeleteDBClusterParameterGroup.
+type DeleteDBClusterParameterGroupInput struct {
+	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName"`
+}
+
+// DescribeDBClusterParametersInput represents the input for
+// DescribeDBClusterParameters.
+type DescribeDBClusterParametersInput struct {
+	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName"`
+	Source                      string `json:"Source,omitempty"`
+	MaxRecords                  *int32 `json:"MaxRecords,omitempty"`
+	Marker                      string `json:"Marker,omitempty"`
 }
 
 // DeleteDBParameterGroupInput represents the input for DeleteDBParameterGroup.
@@ -591,6 +656,8 @@ const (
 	arnTypeClusterSnapshot = rdsapi.ARNTypeClusterSnapshot
 	arnTypeSubnetGroup     = "subgrp"
 	arnTypeParamGroup      = "pg"
+
+	arnTypeClusterParamGroup = "cluster-pg"
 )
 
 // DB snapshot states.

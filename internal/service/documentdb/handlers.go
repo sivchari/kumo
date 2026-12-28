@@ -404,7 +404,8 @@ func handleError(w http.ResponseWriter, err error) {
 		status := http.StatusBadRequest
 
 		switch docdbErr.Code {
-		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeClusterSnapshotNotFound, rdsapi.CodeGlobalClusterNotFound:
+		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeClusterSnapshotNotFound, rdsapi.CodeGlobalClusterNotFound,
+			rdsapi.CodeClusterParameterGroupNotFound:
 			status = http.StatusNotFound
 		}
 
@@ -428,6 +429,9 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		})
 	}
 
+	settings := cluster.XML()
+	settings.DefaultParameterGroup(cluster.Engine, cluster.EngineVersion)
+
 	return XMLDBCluster{
 		DBClusterIdentifier: cluster.DBClusterIdentifier,
 		DBClusterArn:        cluster.DBClusterArn,
@@ -442,7 +446,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		DBClusterMembers:    XMLDBClusterMembers{Items: members},
 		DeletionProtection:  cluster.DeletionProtection,
 		StorageEncrypted:    cluster.StorageEncrypted,
-		XMLClusterSettings:  cluster.XML(),
+		XMLClusterSettings:  settings,
 	}
 }
 

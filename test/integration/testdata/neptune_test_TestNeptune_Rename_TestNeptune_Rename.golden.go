@@ -21,7 +21,7 @@
       }
     ],
     "DBClusterOptionGroupMemberships": null,
-    "DBClusterParameterGroup": null,
+    "DBClusterParameterGroup": "default.neptune1.3",
     "DBSubnetGroup": null,
     "DatabaseName": null,
     "DbClusterResourceId": null,
