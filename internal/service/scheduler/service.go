@@ -55,6 +55,12 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.HandleFunc("GET", "/schedule-groups/{name}", s.GetScheduleGroup)
 	r.HandleFunc("DELETE", "/schedule-groups/{name}", s.DeleteScheduleGroup)
 	r.HandleFunc("GET", "/schedule-groups", s.ListScheduleGroups)
+
+	// Tag operations. Other services have the same paths; the signing name
+	// tells them apart.
+	r.HandleFunc("GET", "/tags/{arn...}", s.ListTagsForResource)
+	r.HandleFunc("POST", "/tags/{arn...}", s.TagResource)
+	r.HandleFunc("DELETE", "/tags/{arn...}", s.UntagResource)
 }
 
 // Ensure Service implements service.Service.

@@ -41,6 +41,11 @@ type Storage interface {
 	GetScheduleGroup(ctx context.Context, name string) (*ScheduleGroup, error)
 	DeleteScheduleGroup(ctx context.Context, name string) error
 	ListScheduleGroups(ctx context.Context, limit int32) ([]*ScheduleGroup, error)
+
+	// Tag operations, on the ARN of a schedule group
+	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
+	TagResource(ctx context.Context, arn string, tags []Tag) error
+	UntagResource(ctx context.Context, arn string, keys []string) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -91,11 +96,14 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		_ = storage.Load(ms.dataDir, "scheduler", ms)
 	}
 
-	ms.ScheduleGroups[defaultGroupName] = &ScheduleGroup{
-		Name:         defaultGroupName,
-		ARN:          generateScheduleGroupARN(ms.region, service.AccountID(), defaultGroupName),
-		State:        ScheduleGroupStateActive,
-		CreationDate: time.Now(),
+	// A loaded default group is kept, with its tags.
+	if _, ok := ms.ScheduleGroups[defaultGroupName]; !ok {
+		ms.ScheduleGroups[defaultGroupName] = &ScheduleGroup{
+			Name:         defaultGroupName,
+			ARN:          generateScheduleGroupARN(ms.region, service.AccountID(), defaultGroupName),
+			State:        ScheduleGroupStateActive,
+			CreationDate: time.Now(),
+		}
 	}
 
 	return ms
@@ -242,8 +250,7 @@ func (m *MemoryStorage) UpdateSchedule(_ context.Context, name string, req *Upda
 		return nil, &Error{Code: errResourceNotFound, Message: "Schedule not found: " + name}
 	}
 
-	// A stored schedule is replaced, not changed, so that one handed out before
-	// this update stays as it was.
+	// Changes go to a copy, so that a failure leaves the stored schedule as it was.
 	updated := *current
 	schedule := &updated
 
@@ -321,7 +328,7 @@ func (m *MemoryStorage) ListSchedules(_ context.Context, groupName string, limit
 }
 
 // CreateScheduleGroup creates a new schedule group.
-func (m *MemoryStorage) CreateScheduleGroup(_ context.Context, name string, _ *CreateScheduleGroupRequest) (*ScheduleGroup, error) {
+func (m *MemoryStorage) CreateScheduleGroup(_ context.Context, name string, req *CreateScheduleGroupRequest) (*ScheduleGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -337,6 +344,7 @@ func (m *MemoryStorage) CreateScheduleGroup(_ context.Context, name string, _ *C
 		ARN:          groupARN,
 		State:        ScheduleGroupStateActive,
 		CreationDate: now,
+		Tags:         tagMap(req.Tags),
 	}
 
 	stored, err := clone(group)
