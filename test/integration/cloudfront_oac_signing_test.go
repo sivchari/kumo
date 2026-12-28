@@ -51,6 +51,7 @@ func createSignedOriginDistribution(t *testing.T, client *cloudfront.Client, dom
 	behavior := &cloudfronttypes.DefaultCacheBehavior{
 		TargetOriginId:       aws.String("fn"),
 		ViewerProtocolPolicy: cloudfronttypes.ViewerProtocolPolicyAllowAll,
+		AllowedMethods:       allMethods(),
 		CachePolicyId:        aws.String(cachingDisabledID),
 	}
 
