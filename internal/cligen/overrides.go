@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/aws-sdk-go-v2/service/ecs"
 )
 
 // FlagOverride replaces the auto-derived flag kind for a specific Input
@@ -49,9 +50,22 @@ const fieldEgress = "Egress"
 // egressFlags are the two flags of fieldEgress.
 var egressFlags = FlagOverride{Kind: FlagBool, Negation: "Ingress"}
 
+// fieldEnableExecuteCommand is negated by the AWS CLI's
+// --disable-execute-command, not by --no-enable-execute-command.
+const fieldEnableExecuteCommand = "EnableExecuteCommand"
+
+// executeCommandFlags are the two flags of fieldEnableExecuteCommand.
+var executeCommandFlags = FlagOverride{Kind: FlagBool, Negation: "DisableExecuteCommand"}
+
 // fieldOverrides overrides flag derivation for specific fields, keyed by the
 // SDK Input struct's reflect.Type and then by Go field name.
 var fieldOverrides = map[reflect.Type]map[string]FlagOverride{
+	reflect.TypeOf(ecs.CreateServiceInput{}): {fieldEnableExecuteCommand: executeCommandFlags},
+	reflect.TypeOf(ecs.RunTaskInput{}):       {fieldEnableExecuteCommand: executeCommandFlags},
+	reflect.TypeOf(ecs.UpdateServiceInput{}): {fieldEnableExecuteCommand: executeCommandFlags},
+	reflect.TypeOf(ec2.RunInstancesInput{}): {
+		"DisableApiTermination": {Kind: FlagBool, Negation: "EnableApiTermination"},
+	},
 	reflect.TypeOf(ec2.CreateNetworkAclEntryInput{}): {
 		fieldEgress: egressFlags,
 	},

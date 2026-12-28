@@ -95,6 +95,9 @@ func flagVarName(fieldName string) string {
 // whenSet guards the assignment of a scalar field so that it runs whenever the
 // user set the flag, as in the AWS CLI. Testing the value instead would drop
 // false, 0 and "", which do not mean "unset" to every server.
+//
+// This reaches the server only for fields the SDK has as pointers: its
+// serializers leave a zero value of any other field out of the request.
 func whenSet(flagName, body string) string {
 	return fmt.Sprintf("if cmd.Flags().Changed(%q) {\n\t%s\n}", flagName, body)
 }
