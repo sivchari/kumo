@@ -126,7 +126,7 @@ func (s *Service) DeleteLogStream(w http.ResponseWriter, r *http.Request) {
 // PutLogEvents handles the PutLogEvents action.
 func (s *Service) PutLogEvents(w http.ResponseWriter, r *http.Request) {
 	var req PutLogEventsRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
+	if err := readCompressibleRequest(r, &req); err != nil {
 		writeLogsError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
 
 		return
