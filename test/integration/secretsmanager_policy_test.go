@@ -108,6 +108,8 @@ func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
 		{name: "not_json", secretID: name, policy: `{"Statement":`},
 		{name: "not_a_policy", secretID: name, policy: `{}`},
 		{name: "missing_principal", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`},
+		{name: "other_service_action", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"*"}]}`},
+		{name: "missing_resource", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue"}]}`},
 		{name: "empty_policy", secretID: name, policy: ``},
 		{name: "too_long", secretID: name, policy: `{"Id":"` + strings.Repeat("x", 20480) + `"}`},
 		{name: "public_policy_blocked", secretID: name, policy: smPublicPolicy, block: true},

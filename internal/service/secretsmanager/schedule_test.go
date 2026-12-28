@@ -215,6 +215,10 @@ func TestValidateRotationRules_Limits(t *testing.T) {
 		days               int64
 		want               string
 	}{
+		// CDK's default, and what the Terraform fixture sends.
+		{schedule: "rate(30 days)"},
+		{schedule: "cron(0 4 * * ? *)", duration: "2h"},
+		{days: 30},
 		{schedule: "rate(23 hours)"},
 		{schedule: "rate(3 hours)", want: rateInHours},
 		{schedule: "rate(24 hours)", want: rateInHours},

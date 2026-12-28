@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 const (
@@ -22,6 +23,12 @@ var (
 	policyStatementKeys = []string{
 		"Sid", "Effect", keyPrincipal, keyNotPrincipal, keyAction, keyNotAction, keyResource, keyNotResource, "Condition",
 	}
+)
+
+// The values of a statement's Effect.
+const (
+	effectAllow = "Allow"
+	effectDeny  = "Deny"
 )
 
 // Statement members that come in an allow/deny pair.
@@ -106,9 +113,12 @@ func checkPolicyStatement(stmt map[string]json.RawMessage) string {
 		}
 	}
 
-	var effect string
-	if err := json.Unmarshal(stmt["Effect"], &effect); err != nil || (effect != "Allow" && effect != "Deny") {
+	if !isEffect(stmt["Effect"]) {
 		return "The policy statement Effect must be Allow or Deny."
+	}
+
+	if stmt[keyResource] == nil && stmt[keyNotResource] == nil {
+		return "A required element is missing from the policy."
 	}
 
 	for _, group := range [][2]string{
@@ -127,6 +137,10 @@ func checkPolicyStatement(stmt map[string]json.RawMessage) string {
 		}
 	}
 
+	if raw, ok := stmt[keyAction]; ok && !onlySecretsManagerActions(raw) {
+		return "The Action element can contain only * or secretsmanager actions."
+	}
+
 	if raw, ok := stmt["Condition"]; ok {
 		var condition map[string]json.RawMessage
 		if err := json.Unmarshal(raw, &condition); err != nil {
@@ -135,6 +149,35 @@ func checkPolicyStatement(stmt map[string]json.RawMessage) string {
 	}
 
 	return ""
+}
+
+// isEffect reports whether raw is Allow or Deny in any case: AWS takes
+// "allow", though IAM documents Effect as case sensitive.
+func isEffect(raw json.RawMessage) bool {
+	var effect string
+
+	return json.Unmarshal(raw, &effect) == nil &&
+		(strings.EqualFold(effect, effectAllow) || strings.EqualFold(effect, effectDeny))
+}
+
+// onlySecretsManagerActions reports whether every action of an Action element,
+// a string or a list of strings, is * or one of Secrets Manager.
+func onlySecretsManagerActions(raw json.RawMessage) bool {
+	var actions []string
+	if err := json.Unmarshal(raw, &actions); err != nil {
+		var single string
+		if err := json.Unmarshal(raw, &single); err != nil {
+			return false
+		}
+
+		actions = []string{single}
+	}
+
+	return !slices.ContainsFunc(actions, func(action string) bool {
+		service, _, found := strings.Cut(action, ":")
+
+		return action != "*" && (!found || !strings.EqualFold(service, "secretsmanager"))
+	})
 }
 
 // hasExactlyOne reports whether exactly one of the two members is present.
@@ -186,7 +229,7 @@ func grantsBroadAccess(document string) bool {
 
 		wildcard := isWildcardPrincipal(stmt[keyPrincipal])
 
-		if effect == "Deny" {
+		if strings.EqualFold(effect, effectDeny) {
 			if wildcard || stmt["NotPrincipal"] != nil {
 				return false
 			}
