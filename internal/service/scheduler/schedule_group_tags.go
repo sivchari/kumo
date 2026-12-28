@@ -66,7 +66,14 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.UntagResource(r.Context(), arn, r.URL.Query()["TagKeys"]); err != nil {
+	query := r.URL.Query()
+	if !query.Has("TagKeys") {
+		writeError(w, errValidationException, "TagKeys is required", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := s.storage.UntagResource(r.Context(), arn, query["TagKeys"]); err != nil {
 		handleError(w, err)
 
 		return
