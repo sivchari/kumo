@@ -405,6 +405,68 @@ func TestScheduler_ScheduleGroupTags(t *testing.T) {
 	}
 }
 
+// The parameters of an ECS target come back as they were sent.
+func TestScheduler_EcsTargetParameters(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	name := aws.String("test-schedule-ecs")
+	target := &types.Target{
+		Arn:              aws.String("arn:aws:ecs:us-east-1:123456789012:cluster/my-cluster"),
+		RoleArn:          aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
+		DeadLetterConfig: &types.DeadLetterConfig{Arn: aws.String("arn:aws:sqs:us-east-1:123456789012:dead")},
+		RetryPolicy:      &types.RetryPolicy{MaximumEventAgeInSeconds: aws.Int32(60), MaximumRetryAttempts: aws.Int32(0)},
+		EcsParameters:    fullEcsParameters(),
+	}
+
+	if _, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
+		Name:               name,
+		ScheduleExpression: aws.String("rate(1 hour)"),
+		FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+		Target:             target,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
+	})
+
+	out, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "ResultMetadata")).
+		Assert(t.Name(), out.Target)
+}
+
+func fullEcsParameters() *types.EcsParameters {
+	return &types.EcsParameters{
+		TaskDefinitionArn: aws.String("arn:aws:ecs:us-east-1:123456789012:task-definition/job:1"),
+		TaskCount:         aws.Int32(2),
+		PlatformVersion:   aws.String("1.4.0"),
+		CapacityProviderStrategy: []types.CapacityProviderStrategyItem{
+			{CapacityProvider: aws.String("FARGATE_SPOT"), Base: 1, Weight: 3},
+		},
+		EnableECSManagedTags: aws.Bool(true),
+		EnableExecuteCommand: aws.Bool(false),
+		Group:                aws.String("family:job"),
+		LaunchType:           types.LaunchTypeFargate,
+		NetworkConfiguration: &types.NetworkConfiguration{AwsvpcConfiguration: &types.AwsVpcConfiguration{
+			Subnets:        []string{"subnet-1", "subnet-2"},
+			SecurityGroups: []string{"sg-1"},
+			AssignPublicIp: types.AssignPublicIpDisabled,
+		}},
+		PlacementConstraints: []types.PlacementConstraint{
+			{Type: types.PlacementConstraintTypeMemberOf, Expression: aws.String("attribute:a == b")},
+		},
+		PlacementStrategy: []types.PlacementStrategy{{Type: types.PlacementStrategyTypeSpread, Field: aws.String("host")}},
+		PropagateTags:     types.PropagateTagsTaskDefinition,
+		ReferenceId:       aws.String("ref-1"),
+		Tags:              []map[string]string{{"Key": "env", "Value": "test"}},
+	}
+}
+
 // Deleting a group deletes its schedules, and only those.
 func TestScheduler_DeleteScheduleGroupDeletesItsSchedules(t *testing.T) {
 	client := newSchedulerClient(t)
