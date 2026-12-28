@@ -18,8 +18,7 @@ func TestTransactWriteItems_UpdateOperandTypes(t *testing.T) {
 	const listType = "Invalid UpdateExpression: Incorrect operand type for operator or function; " +
 		"operator or function: list_append, operand type: S"
 
-	const cancelled = "Transaction cancelled, please refer cancellation reasons " +
-		"for specific reasons [CancellationReason]"
+	const cancelled = cancelledFor + "[ConditionalCheckFailed]"
 
 	values := `{":s":{"S":"x"},":n":{"N":"1"},":l":{"L":[]}}`
 

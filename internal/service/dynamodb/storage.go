@@ -46,6 +46,7 @@ const (
 
 	msgConditionalRequestFailed = "The conditional request failed"
 	msgMissingAttribute         = "The provided expression refers to an attribute that does not exist in the item"
+	msgKeySchemaMismatch        = "The provided key element does not match the schema"
 
 	// Cancellation reason codes reported in a TransactionCanceledException.
 	cancellationReasonNone                   = "None"
@@ -1388,7 +1389,7 @@ func matchesKeyAttributeType(av AttributeValue, attrType string) bool {
 }
 
 func newKeySchemaValidationException() *TableError {
-	return newValidationException("The provided key element does not match the schema")
+	return newValidationException(msgKeySchemaMismatch)
 }
 
 func newValidationException(message string) *TableError {
@@ -1825,12 +1826,7 @@ func (m *MemoryStorage) TransactWriteItems(_ context.Context, items []TransactWr
 	}
 
 	if hasFailure {
-		fillCancellationReasons(reasons)
-
-		return reasons, &TableError{
-			Code:    errCodeTransactionCanceled,
-			Message: "Transaction cancelled, please refer cancellation reasons for specific reasons [CancellationReason]",
-		}
+		return reasons, cancelTransaction(reasons)
 	}
 
 	// Phase 2: Apply all mutations atomically.
@@ -1843,19 +1839,6 @@ func (m *MemoryStorage) TransactWriteItems(_ context.Context, items []TransactWr
 	m.saveLocked()
 
 	return nil, nil // Success: nil CancellationReasons means no failures.
-}
-
-// fillCancellationReasons completes the reasons the way DynamoDB reports them:
-// an item without an error has the code "None" and no message.
-func fillCancellationReasons(reasons []CancellationReason) {
-	for i := range reasons {
-		switch reasons[i].Code {
-		case "":
-			reasons[i].Code = cancellationReasonNone
-		case cancellationReasonConditionalCheckFailed:
-			reasons[i].Message = msgConditionalRequestFailed
-		}
-	}
 }
 
 func countTransactWriteActions(twi TransactWriteItem) int {
@@ -1906,11 +1889,15 @@ func (m *MemoryStorage) validateTransactPut(put *TransactPut) (*CancellationReas
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", put.TableName)}
 	}
 
+	// A wrong type cancels the transaction; an empty value refuses the request.
+	if mismatch := tableKeyTypeMismatch(td.Table, put.Item); mismatch != "" {
+		return &CancellationReason{Code: cancellationReasonValidationError, Message: mismatch}, nil
+	}
+
 	if err := validateKeyAttributes(td.Table, put.Item, false); err != nil {
 		return nil, err
 	}
 
-	// A wrong type cancels the transaction; an empty value refuses the request.
 	if mismatch := indexKeyTypeMismatch(td.Table, put.Item); mismatch != "" {
 		return &CancellationReason{Code: cancellationReasonValidationError, Message: mismatch}, nil
 	}
@@ -1934,6 +1921,10 @@ func (m *MemoryStorage) validateTransactDelete(del *TransactDelete) (*Cancellati
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", del.TableName)}
 	}
 
+	if reason := wrongTypedKeyReason(td.Table, del.Key); reason != nil {
+		return reason, nil
+	}
+
 	if err := validateKey(td.Table, del.Key); err != nil {
 		return nil, err
 	}
@@ -1951,6 +1942,10 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 	td, exists := m.Tables[upd.TableName]
 	if !exists {
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", upd.TableName)}
+	}
+
+	if reason := wrongTypedKeyReason(td.Table, upd.Key); reason != nil {
+		return reason, nil
 	}
 
 	if err := validateKey(td.Table, upd.Key); err != nil {
@@ -2029,6 +2024,10 @@ func (m *MemoryStorage) validateTransactConditionCheck(cc *TransactConditionChec
 	td, exists := m.Tables[cc.TableName]
 	if !exists {
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", cc.TableName)}
+	}
+
+	if reason := wrongTypedKeyReason(td.Table, cc.Key); reason != nil {
+		return reason, nil
 	}
 
 	if err := validateKey(td.Table, cc.Key); err != nil {
@@ -2123,6 +2122,8 @@ func (m *MemoryStorage) TransactGetItems(_ context.Context, items []TransactGetI
 	defer m.mu.RUnlock()
 
 	results := make([]Item, len(items))
+	reasons := make([]CancellationReason, len(items))
+	cancelled := false
 
 	for i, tgi := range items {
 		if tgi.Get == nil {
@@ -2138,13 +2139,25 @@ func (m *MemoryStorage) TransactGetItems(_ context.Context, items []TransactGetI
 		}
 
 		if err := validateKey(td.Table, tgi.Get.Key); err != nil {
-			return nil, err
+			reason, refused := keySchemaReason(err)
+			if refused != nil {
+				return nil, refused
+			}
+
+			reasons[i] = *reason
+			cancelled = true
+
+			continue
 		}
 
 		key := m.serializeKey(td.Table, tgi.Get.Key)
 		if item, ok := td.Items[key]; ok {
 			results[i] = m.copyItem(item)
 		}
+	}
+
+	if cancelled {
+		return nil, &cancelledReadError{refusal: cancelTransaction(reasons), reasons: reasons}
 	}
 
 	return results, nil

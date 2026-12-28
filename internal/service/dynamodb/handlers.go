@@ -888,13 +888,7 @@ func (s *Service) TransactWriteItems(w http.ResponseWriter, r *http.Request) {
 		var tErr *TableError
 		if errors.As(err, &tErr) {
 			if tErr.Code == errCodeTransactionCanceled && reasons != nil {
-				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(TransactionCanceledResponse{
-					Type:                errCodeTransactionCanceled,
-					Message:             tErr.Message,
-					CancellationReasons: reasons,
-				})
+				writeTransactionCanceled(w, tErr.Message, reasons)
 
 				return
 			}
@@ -910,6 +904,18 @@ func (s *Service) TransactWriteItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSONResponse(w, TransactWriteItemsResponse{})
+}
+
+// writeTransactionCanceled answers a cancelled transaction, which carries the
+// reason of each action beside the message.
+func writeTransactionCanceled(w http.ResponseWriter, message string, reasons []CancellationReason) {
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.WriteHeader(http.StatusBadRequest)
+	_ = json.NewEncoder(w).Encode(TransactionCanceledResponse{
+		Type:                errCodeTransactionCanceled,
+		Message:             message,
+		CancellationReasons: reasons,
+	})
 }
 
 // TransactGetItems handles the TransactGetItems action.
@@ -946,6 +952,13 @@ func (s *Service) TransactGetItems(w http.ResponseWriter, r *http.Request) {
 
 	items, err := s.storage.TransactGetItems(r.Context(), req.TransactItems)
 	if err != nil {
+		var cancelled *cancelledReadError
+		if errors.As(err, &cancelled) {
+			writeTransactionCanceled(w, cancelled.refusal.Message, cancelled.reasons)
+
+			return
+		}
+
 		var tErr *TableError
 		if errors.As(err, &tErr) {
 			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
