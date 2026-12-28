@@ -714,6 +714,8 @@ type Vpc struct {
 	EnableDNSHostnames bool
 	EnableDNSSupport   bool
 	Tags               []Tag
+	// CidrBlockAssociations are the IPv4 blocks of the VPC, CidrBlock first.
+	CidrBlockAssociations []VpcCidrBlockAssociation
 }
 
 // VpcAttributeUpdates carries optional VPC attribute changes. nil pointers
@@ -922,6 +924,8 @@ type XMLVpc struct {
 	IsDefault       bool      `xml:"isDefault"`
 	InstanceTenancy string    `xml:"instanceTenancy"`
 	TagSet          XMLTagSet `xml:"tagSet"`
+
+	CidrBlockAssociationSet XMLVpcCidrBlockAssociationSet `xml:"cidrBlockAssociationSet"`
 }
 
 // XMLTagSet contains a list of tags.

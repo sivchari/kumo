@@ -26,6 +26,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2AllocateAddressCmd(),
 		newEC2AssociateAddressCmd(),
 		newEC2AssociateRouteTableCmd(),
+		newEC2AssociateVpcCidrBlockCmd(),
 		newEC2AttachInternetGatewayCmd(),
 		newEC2AttachVolumeCmd(),
 		newEC2AuthorizeSecurityGroupEgressCmd(),
@@ -99,6 +100,7 @@ func newEC2Cmd() *cobra.Command {
 		newEC2DetachVolumeCmd(),
 		newEC2DisassociateAddressCmd(),
 		newEC2DisassociateRouteTableCmd(),
+		newEC2DisassociateVpcCidrBlockCmd(),
 		newEC2GetLaunchTemplateDataCmd(),
 		newEC2ImportKeyPairCmd(),
 		newEC2ModifyInstanceAttributeCmd(),
@@ -378,6 +380,122 @@ func newEC2AssociateRouteTableCmd() *cobra.Command {
 
 	aliasFlags(cmd, map[string]string{
 		"public-ipv-4-pool": "public-ipv4-pool",
+	})
+
+	return cmd
+}
+
+func newEC2AssociateVpcCidrBlockCmd() *cobra.Command {
+	var vpcId string
+	var amazonProvidedIpv6CidrBlock bool
+	var cidrBlock string
+	var ipv4IpamPoolId string
+	var ipv4NetmaskLength int32
+	var ipv6CidrBlock string
+	var ipv6CidrBlockNetworkBorderGroup string
+	var ipv6IpamPoolId string
+	var ipv6NetmaskLength int32
+	var ipv6Pool string
+
+	cmd := &cobra.Command{
+		Use:   "associate-vpc-cidr-block",
+		Short: "AssociateVpcCidrBlock",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.AssociateVpcCidrBlockInput{}
+
+			if vpcId != "" {
+				input.VpcId = aws.String(vpcId)
+			}
+
+			if amazonProvidedIpv6CidrBlock {
+				input.AmazonProvidedIpv6CidrBlock = aws.Bool(amazonProvidedIpv6CidrBlock)
+			}
+
+			if cidrBlock != "" {
+				input.CidrBlock = aws.String(cidrBlock)
+			}
+
+			if ipv4IpamPoolId != "" {
+				input.Ipv4IpamPoolId = aws.String(ipv4IpamPoolId)
+			}
+
+			if ipv4NetmaskLength != 0 {
+				input.Ipv4NetmaskLength = aws.Int32(ipv4NetmaskLength)
+			}
+
+			if ipv6CidrBlock != "" {
+				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
+			}
+
+			if ipv6CidrBlockNetworkBorderGroup != "" {
+				input.Ipv6CidrBlockNetworkBorderGroup = aws.String(ipv6CidrBlockNetworkBorderGroup)
+			}
+
+			if ipv6IpamPoolId != "" {
+				input.Ipv6IpamPoolId = aws.String(ipv6IpamPoolId)
+			}
+
+			if ipv6NetmaskLength != 0 {
+				input.Ipv6NetmaskLength = aws.Int32(ipv6NetmaskLength)
+			}
+
+			if ipv6Pool != "" {
+				input.Ipv6Pool = aws.String(ipv6Pool)
+			}
+
+			out, err := client.AssociateVpcCidrBlock(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("associate-vpc-cidr-block failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
+
+	cmd.Flags().BoolVar(&amazonProvidedIpv6CidrBlock, "amazon-provided-ipv6-cidr-block", false, "Amazon provided ipv6 cidr block")
+
+	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
+
+	cmd.Flags().StringVar(&ipv4IpamPoolId, "ipv4-ipam-pool-id", "", "Ipv4 ipam pool id")
+
+	cmd.Flags().Int32Var(&ipv4NetmaskLength, "ipv4-netmask-length", 0, "Ipv4 netmask length")
+
+	cmd.Flags().StringVar(&ipv6CidrBlock, "ipv6-cidr-block", "", "Ipv6 cidr block")
+
+	cmd.Flags().StringVar(&ipv6CidrBlockNetworkBorderGroup, "ipv6-cidr-block-network-border-group", "", "Ipv6 cidr block network border group")
+
+	cmd.Flags().StringVar(&ipv6IpamPoolId, "ipv6-ipam-pool-id", "", "Ipv6 ipam pool id")
+
+	cmd.Flags().Int32Var(&ipv6NetmaskLength, "ipv6-netmask-length", 0, "Ipv6 netmask length")
+
+	cmd.Flags().StringVar(&ipv6Pool, "ipv6-pool", "", "Ipv6 pool")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	aliasFlags(cmd, map[string]string{
+		"amazon-provided-ipv-6-cidr-block":      "amazon-provided-ipv6-cidr-block",
+		"ipv-4-ipam-pool-id":                    "ipv4-ipam-pool-id",
+		"ipv-4-netmask-length":                  "ipv4-netmask-length",
+		"ipv-6-cidr-block":                      "ipv6-cidr-block",
+		"ipv-6-cidr-block-network-border-group": "ipv6-cidr-block-network-border-group",
+		"ipv-6-ipam-pool-id":                    "ipv6-ipam-pool-id",
+		"ipv-6-netmask-length":                  "ipv6-netmask-length",
+		"ipv-6-pool":                            "ipv6-pool",
 	})
 
 	return cmd
@@ -5963,6 +6081,48 @@ func newEC2DisassociateRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newEC2DisassociateVpcCidrBlockCmd() *cobra.Command {
+	var associationId string
+
+	cmd := &cobra.Command{
+		Use:   "disassociate-vpc-cidr-block",
+		Short: "DisassociateVpcCidrBlock",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ec2.NewFromConfig(cfg, func(o *ec2.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ec2.DisassociateVpcCidrBlockInput{}
+
+			if associationId != "" {
+				input.AssociationId = aws.String(associationId)
+			}
+
+			out, err := client.DisassociateVpcCidrBlock(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("disassociate-vpc-cidr-block failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

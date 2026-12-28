@@ -4,7 +4,16 @@
     {
       "BlockPublicAccessStates": null,
       "CidrBlock": "10.55.0.0/16",
-      "CidrBlockAssociationSet": null,
+      "CidrBlockAssociationSet": [
+        {
+          "AssociationId": "vpc-cidr-assoc-7bab6626e3a81f462",
+          "CidrBlock": "10.55.0.0/16",
+          "CidrBlockState": {
+            "State": "associated",
+            "StatusMessage": null
+          }
+        }
+      ],
       "DhcpOptionsId": null,
       "EncryptionControl": null,
       "InstanceTenancy": "default",
@@ -22,7 +31,7 @@
           "Value": "test"
         }
       ],
-      "VpcId": "vpc-f34a2881-2c22-4db"
+      "VpcId": "vpc-47c17034-cdbb-403"
     }
   ],
   "ResultMetadata": {}

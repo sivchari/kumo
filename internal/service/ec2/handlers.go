@@ -1444,6 +1444,9 @@ func (s *Service) getActionHandler(action string) func(http.ResponseWriter, *htt
 		"CreateVpc":    s.CreateVpc,
 		"DeleteVpc":    s.DeleteVpc,
 		"DescribeVpcs": s.DescribeVpcs,
+
+		"AssociateVpcCidrBlock":    s.AssociateVpcCidrBlock,
+		"DisassociateVpcCidrBlock": s.DisassociateVpcCidrBlock,
 		// Subnet operations
 		"CreateSubnet":    s.CreateSubnet,
 		"DeleteSubnet":    s.DeleteSubnet,
@@ -1715,6 +1718,11 @@ func convertToXMLVpc(vpc *Vpc) XMLVpc {
 		tags = append(tags, XMLTag(t))
 	}
 
+	associations := make([]XMLVpcCidrBlockAssociation, 0, len(vpc.CidrBlockAssociations))
+	for _, a := range vpc.CidrBlockAssociations {
+		associations = append(associations, convertToXMLVpcAssociation(a))
+	}
+
 	return XMLVpc{
 		VpcID:           vpc.VpcID,
 		CidrBlock:       vpc.CidrBlock,
@@ -1722,6 +1730,8 @@ func convertToXMLVpc(vpc *Vpc) XMLVpc {
 		IsDefault:       vpc.IsDefault,
 		InstanceTenancy: vpc.InstanceTenancy,
 		TagSet:          XMLTagSet{Items: tags},
+
+		CidrBlockAssociationSet: XMLVpcCidrBlockAssociationSet{Items: associations},
 	}
 }
 

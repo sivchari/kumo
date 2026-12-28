@@ -194,7 +194,7 @@ func vpcStateJSON(v *ec2.Vpc, defaults vpcDefaults) ([]byte, error) {
 		"InstanceTenancy":       v.InstanceTenancy,
 		"EnableDnsHostnames":    v.EnableDNSHostnames,
 		"EnableDnsSupport":      v.EnableDNSSupport,
-		"CidrBlockAssociations": []any{},
+		"CidrBlockAssociations": v.AssociationIDs(),
 		"DefaultNetworkAcl":     defaults.networkACLs[v.VpcID],
 		"DefaultSecurityGroup":  defaults.securityGroups[v.VpcID],
 		"Ipv6CidrBlocks":        []any{},

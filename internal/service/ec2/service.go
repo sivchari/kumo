@@ -93,6 +93,8 @@ func (s *Service) Actions() []string {
 		"CreateVpc",
 		"DeleteVpc",
 		"DescribeVpcs",
+		"AssociateVpcCidrBlock",
+		"DisassociateVpcCidrBlock",
 		// Subnet operations
 		"CreateSubnet",
 		"DeleteSubnet",

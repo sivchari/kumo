@@ -295,7 +295,8 @@ func TestEC2_CreateAndDeleteVpc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("VpcId", "OwnerId", "ResultMetadata")).Assert(t.Name()+"_create", createResult)
+	golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "OwnerId", "ResultMetadata")).
+		Assert(t.Name()+"_create", createResult)
 
 	vpcID := *createResult.Vpc.VpcId
 
@@ -335,7 +336,7 @@ func TestEC2_DescribeVpcs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("VpcId", "OwnerId", "ResultMetadata")).Assert(t.Name(), descResult)
+	golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "OwnerId", "ResultMetadata")).Assert(t.Name(), descResult)
 }
 
 func TestEC2_CreateAndDeleteSubnet(t *testing.T) {
@@ -675,7 +676,8 @@ func TestEC2_CreateAndDescribeTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to describe vpc: %v", err)
 	}
-	golden.New(t, golden.WithIgnoreFields("VpcId", "OwnerId", "ResultMetadata")).Assert(t.Name()+"_vpc", vpcDescResult)
+	golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "OwnerId", "ResultMetadata")).
+		Assert(t.Name()+"_vpc", vpcDescResult)
 }
 
 func TestEC2_DeleteTags(t *testing.T) {
@@ -766,7 +768,8 @@ func TestEC2_CreateVpc_WithTagSpecifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("VpcId", "OwnerId", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
+	golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "OwnerId", "ResultMetadata")).
+		Assert(t.Name()+"_describe", descResult)
 
 	tagsResult, err := client.DescribeTags(ctx, &ec2.DescribeTagsInput{
 		Filters: []types.Filter{

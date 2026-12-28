@@ -3,6 +3,7 @@ package ec2
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 )
 
 const errCodeInvalidSubnetConflict = "InvalidSubnet.Conflict"
@@ -17,12 +18,16 @@ func hostAddresses(block netip.Prefix) int {
 	return 1<<(32-block.Bits()) - reservedAddresses
 }
 
-// checkSubnetBlockLocked refuses a subnet block that does not lie inside the
-// VPC's or that overlaps another subnet of the VPC. A block saved by an earlier
-// version that does not parse restricts nothing. The caller must hold the lock.
+// checkSubnetBlockLocked refuses a subnet block that does not lie inside one of
+// the VPC's or that overlaps another subnet of the VPC. A block saved by an
+// earlier version that does not parse restricts nothing. The caller must hold
+// the lock.
 func (m *MemoryStorage) checkSubnetBlockLocked(vpc *Vpc, block netip.Prefix) error {
-	outer, err := netip.ParsePrefix(vpc.CidrBlock)
-	if err == nil && (block.Bits() < outer.Bits() || !outer.Contains(block.Addr())) {
+	holds := func(outer netip.Prefix) bool {
+		return outer.Bits() <= block.Bits() && outer.Contains(block.Addr())
+	}
+
+	if outers := vpc.blocks(); len(outers) > 0 && !slices.ContainsFunc(outers, holds) {
 		return &Error{Code: errCodeInvalidSubnetRange, Message: fmt.Sprintf("The CIDR '%s' is invalid.", block)}
 	}
 
