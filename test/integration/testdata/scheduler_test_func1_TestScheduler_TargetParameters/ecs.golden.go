@@ -1,5 +1,5 @@
 {
-  "Arn": "arn:aws:ecs:us-east-1:123456789012:cluster/my-cluster",
+  "Arn": "arn:aws:sqs:us-east-1:123456789012:my-queue",
   "RoleArn": "arn:aws:iam::123456789012:role/scheduler-role",
   "DeadLetterConfig": {
     "Arn": "arn:aws:sqs:us-east-1:123456789012:dead"

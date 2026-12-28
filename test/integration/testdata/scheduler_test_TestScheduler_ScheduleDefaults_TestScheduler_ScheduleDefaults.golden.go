@@ -1,7 +1,7 @@
 {
   "ActionAfterCompletion": "NONE",
-  "Arn": "arn:aws:scheduler:us-east-1:123456789012:schedule/default/test-schedule-update",
-  "CreationDate": "2026-03-23T07:45:28Z",
+  "Arn": "arn:aws:scheduler:us-east-1:000000000000:schedule/default/test-schedule-defaults",
+  "CreationDate": "2026-12-28T23:55:55Z",
   "Description": null,
   "EndDate": null,
   "FlexibleTimeWindow": {
@@ -10,14 +10,14 @@
   },
   "GroupName": "default",
   "KmsKeyArn": null,
-  "LastModificationDate": "2026-03-23T07:45:28Z",
-  "Name": "test-schedule-update",
-  "ScheduleExpression": "rate(2 hours)",
+  "LastModificationDate": "2026-12-28T23:55:55Z",
+  "Name": "test-schedule-defaults",
+  "ScheduleExpression": "rate(1 hour)",
   "ScheduleExpressionTimezone": "UTC",
   "StartDate": null,
   "State": "ENABLED",
   "Target": {
-    "Arn": "arn:aws:sqs:us-east-1:123456789012:my-queue-updated",
+    "Arn": "arn:aws:sqs:us-east-1:123456789012:my-queue",
     "RoleArn": "arn:aws:iam::123456789012:role/scheduler-role",
     "DeadLetterConfig": null,
     "EcsParameters": null,
