@@ -96,10 +96,51 @@ type RetryPolicy struct {
 
 // EcsParameters represents ECS target parameters.
 type EcsParameters struct {
-	TaskDefinitionArn string `json:"TaskDefinitionArn"`
-	TaskCount         *int32 `json:"TaskCount,omitempty"`
-	LaunchType        string `json:"LaunchType,omitempty"`
-	PlatformVersion   string `json:"PlatformVersion,omitempty"`
+	TaskDefinitionArn        string                         `json:"TaskDefinitionArn"`
+	TaskCount                *int32                         `json:"TaskCount,omitempty"`
+	LaunchType               string                         `json:"LaunchType,omitempty"`
+	PlatformVersion          string                         `json:"PlatformVersion,omitempty"`
+	CapacityProviderStrategy []CapacityProviderStrategyItem `json:"CapacityProviderStrategy,omitempty"`
+	EnableECSManagedTags     *bool                          `json:"EnableECSManagedTags,omitempty"`
+	EnableExecuteCommand     *bool                          `json:"EnableExecuteCommand,omitempty"`
+	Group                    string                         `json:"Group,omitempty"`
+	NetworkConfiguration     *NetworkConfiguration          `json:"NetworkConfiguration,omitempty"`
+	PlacementConstraints     []PlacementConstraint          `json:"PlacementConstraints,omitempty"`
+	PlacementStrategy        []PlacementStrategy            `json:"PlacementStrategy,omitempty"`
+	PropagateTags            string                         `json:"PropagateTags,omitempty"`
+	ReferenceID              string                         `json:"ReferenceId,omitempty"`
+	Tags                     []map[string]string            `json:"Tags,omitempty"`
+}
+
+// CapacityProviderStrategyItem represents a capacity provider of an ECS task.
+type CapacityProviderStrategyItem struct {
+	CapacityProvider string `json:"capacityProvider"`
+	Base             int32  `json:"base,omitempty"`
+	Weight           int32  `json:"weight,omitempty"`
+}
+
+// NetworkConfiguration represents the networking of an ECS task.
+type NetworkConfiguration struct {
+	AwsvpcConfiguration *AwsVpcConfiguration `json:"awsvpcConfiguration,omitempty"`
+}
+
+// AwsVpcConfiguration represents the VPC settings of an ECS task.
+type AwsVpcConfiguration struct {
+	Subnets        []string `json:"Subnets"`
+	SecurityGroups []string `json:"SecurityGroups,omitempty"`
+	AssignPublicIP string   `json:"AssignPublicIp,omitempty"`
+}
+
+// PlacementConstraint represents a placement constraint of an ECS task.
+type PlacementConstraint struct {
+	Type       string `json:"type,omitempty"`
+	Expression string `json:"expression,omitempty"`
+}
+
+// PlacementStrategy represents a placement strategy of an ECS task.
+type PlacementStrategy struct {
+	Type  string `json:"type,omitempty"`
+	Field string `json:"field,omitempty"`
 }
 
 // EventBridgeParameters represents EventBridge target parameters.
