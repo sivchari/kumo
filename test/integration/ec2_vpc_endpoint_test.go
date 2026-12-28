@@ -609,17 +609,12 @@ func TestEC2_VpcEndpoint_Errors(t *testing.T) {
 
 		return aws.ToString(out.RouteTable.RouteTableId)
 	}
-	own := routeTable(vpcID)
-	foreign := routeTable(createEndpointTestVpc(t, client, "10.174.0.0/16"))
-
-	createTestVpcEndpoint(t, client, &ec2.CreateVpcEndpointInput{
-		VpcId:         aws.String(vpcID),
-		ServiceName:   aws.String(gatewayEndpointService),
-		RouteTableIds: []string{own},
-	})
+	gateway := ec2.CreateVpcEndpointInput{VpcId: aws.String(vpcID), ServiceName: aws.String(gatewayEndpointService)}
+	createTestVpcEndpoint(t, client, &gateway)
 
 	// One golden file for the table: a file per subtest would be named after
-	// the closure.
+	// the closure. The endpoint is all the VPC holds, so it alone refuses the
+	// deletion.
 	got := make(map[string]ec2APIError, len(tests))
 	for name, call := range tests {
 		got[name] = asEC2APIErrorMasked(t, call(t.Context()), vpcID)
@@ -627,8 +622,13 @@ func TestEC2_VpcEndpoint_Errors(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), got)
 
-	// A route table takes only the route tables of its VPC, one gateway
-	// endpoint of each service.
+	// An endpoint takes only the route tables of its VPC, and a route table
+	// one gateway endpoint of each service.
+	own := routeTable(vpcID)
+	foreign := routeTable(createEndpointTestVpc(t, client, "10.174.0.0/16"))
+	gateway.RouteTableIds = []string{own}
+	createTestVpcEndpoint(t, client, &gateway)
+
 	for name, id := range map[string]string{"_foreign_route_table": foreign, "_second_gateway_route": own} {
 		_, err := client.CreateVpcEndpoint(t.Context(), &ec2.CreateVpcEndpointInput{
 			VpcId: aws.String(vpcID), ServiceName: aws.String(gatewayEndpointService), RouteTableIds: []string{id},

@@ -644,6 +644,22 @@ func TestEC2_Tags(t *testing.T) {
 
 	golden.New(t).Assert(t.Name()+"_on_create", createdVpc.Vpc.Tags)
 
+	createdSubnet, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+		VpcId: aws.String(vpcID), CidrBlock: aws.String("10.42.1.0/24"),
+		TagSpecifications: []types.TagSpecification{{ResourceType: types.ResourceTypeSubnet, Tags: tags("Name", "sub")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSubnet(context.Background(), &ec2.DeleteSubnetInput{SubnetId: createdSubnet.Subnet.SubnetId})
+	})
+
+	if got := createdSubnet.Subnet.Tags; len(got) != 1 || aws.ToString(got[0].Value) != "sub" {
+		t.Errorf("tags of the created subnet = %+v, want those of the request", got)
+	}
+
 	createdVolume, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{
 		AvailabilityZone: aws.String(testZone), Size: aws.Int32(1),
 	})
@@ -1370,6 +1386,10 @@ func TestEC2_SecurityGroupRules(t *testing.T) {
 	for _, r := range ingress.SecurityGroupRules {
 		if !strings.HasPrefix(aws.ToString(r.SecurityGroupRuleId), "sgr-") {
 			t.Errorf("rule ID %q does not start with sgr-", aws.ToString(r.SecurityGroupRuleId))
+		}
+
+		if !strings.HasSuffix(aws.ToString(r.SecurityGroupRuleArn), ":security-group-rule/"+aws.ToString(r.SecurityGroupRuleId)) {
+			t.Errorf("rule ARN %q does not name the rule", aws.ToString(r.SecurityGroupRuleArn))
 		}
 
 		if aws.ToString(r.GroupId) != web {

@@ -1,6 +1,6 @@
 {
   "LaunchTemplateVersion": {
-    "CreateTime": "2026-12-28T21:55:20.266Z",
+    "CreateTime": "2026-12-28T23:55:14.622Z",
     "CreatedBy": "arn:aws:iam::000000000000:root",
     "DefaultVersion": false,
     "LaunchTemplateData": {
@@ -37,7 +37,18 @@
       "NetworkInterfaces": null,
       "NetworkPerformanceOptions": null,
       "Operator": null,
-      "Placement": null,
+      "Placement": {
+        "Affinity": null,
+        "AvailabilityZone": null,
+        "AvailabilityZoneId": null,
+        "GroupId": null,
+        "GroupName": null,
+        "HostId": null,
+        "HostResourceGroupArn": null,
+        "PartitionNumber": null,
+        "SpreadDomain": null,
+        "Tenancy": "dedicated"
+      },
       "PrivateDnsNameOptions": null,
       "RamDiskId": null,
       "SecurityGroupIds": null,
@@ -45,7 +56,7 @@
       "TagSpecifications": null,
       "UserData": null
     },
-    "LaunchTemplateId": "lt-2b5157e9f45436751",
+    "LaunchTemplateId": "lt-0c40a896f035855ef",
     "LaunchTemplateName": "it-lt-lifecycle",
     "Operator": null,
     "VersionDescription": "second",

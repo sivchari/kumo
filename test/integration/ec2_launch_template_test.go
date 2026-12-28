@@ -98,6 +98,7 @@ func TestEC2_LaunchTemplate_Lifecycle(t *testing.T) {
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
 			ImageId:      aws.String("ami-lifecycle"),
 			InstanceType: types.InstanceTypeT3Micro,
+			Placement:    &types.LaunchTemplatePlacementRequest{AvailabilityZone: aws.String(testZone)},
 			BlockDeviceMappings: []types.LaunchTemplateBlockDeviceMappingRequest{{
 				DeviceName: aws.String("/dev/xvda"),
 				Ebs:        &types.LaunchTemplateEbsBlockDeviceRequest{SnapshotId: aws.String("snap-0a1b2c3d4e5f60001")},
@@ -117,7 +118,11 @@ func TestEC2_LaunchTemplate_Lifecycle(t *testing.T) {
 			LaunchTemplateId:   id,
 			SourceVersion:      aws.String("1"),
 			VersionDescription: aws.String("second"),
-			LaunchTemplateData: &types.RequestLaunchTemplateData{KeyName: aws.String("key"), InstanceType: types.InstanceTypeT3Medium},
+			// The placement given here replaces that of the source, zone and all.
+			LaunchTemplateData: &types.RequestLaunchTemplateData{
+				KeyName: aws.String("key"), InstanceType: types.InstanceTypeT3Medium,
+				Placement: &types.LaunchTemplatePlacementRequest{Tenancy: types.TenancyDedicated},
+			},
 		}))
 
 	assertLaunchTemplate(t, "_create_version_without_source", createTestLaunchTemplateVersion(t, client,
@@ -866,12 +871,12 @@ func TestEC2_RunInstances_LaunchTemplateNetwork(t *testing.T) {
 		t.Errorf("subnet, address = %q, %q, want the request's", aws.ToString(placed.SubnetId), aws.ToString(placed.PrivateIpAddress))
 	}
 
-	testLaunchTemplateOverrides(t, client, subnetID, aws.ToString(group.GroupId))
+	testLaunchTemplateOverrides(t, client, subnetID)
 }
 
 // testLaunchTemplateOverrides checks that a request replaces the groups and the
 // profile of a template, and adds to its interfaces and volumes.
-func testLaunchTemplateOverrides(t *testing.T, client *ec2.Client, subnetID, groupID string) {
+func testLaunchTemplateOverrides(t *testing.T, client *ec2.Client, subnetID string) {
 	t.Helper()
 
 	other, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
@@ -888,9 +893,13 @@ func testLaunchTemplateOverrides(t *testing.T, client *ec2.Client, subnetID, gro
 	createTestLaunchTemplate(t, client, &ec2.CreateLaunchTemplateInput{
 		LaunchTemplateName: aws.String("it-lt-override"),
 		LaunchTemplateData: &types.RequestLaunchTemplateData{
-			ImageId:            aws.String("ami-12345678"),
-			SecurityGroupIds:   []string{groupID},
-			IamInstanceProfile: &types.LaunchTemplateIamInstanceProfileSpecificationRequest{Name: aws.String("template-profile")},
+			ImageId: aws.String("ami-12345678"),
+			// The request names its group and profile the other way, and
+			// replaces these all the same.
+			SecurityGroups: []string{"it-lt-network"},
+			IamInstanceProfile: &types.LaunchTemplateIamInstanceProfileSpecificationRequest{
+				Arn: aws.String("arn:aws:iam::000000000000:instance-profile/template-profile"),
+			},
 			BlockDeviceMappings: []types.LaunchTemplateBlockDeviceMappingRequest{{
 				DeviceName: aws.String("/dev/xvda"),
 				Ebs:        &types.LaunchTemplateEbsBlockDeviceRequest{VolumeSize: aws.Int32(20)},

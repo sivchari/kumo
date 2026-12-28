@@ -138,8 +138,9 @@ func TestEC2_InstanceAttribute_RoundTrip(t *testing.T) {
 	modify(&ec2.ModifyInstanceAttributeInput{DisableApiTermination: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
 
 	// The two protections are read apart.
-	if aws.ToBool(describeAttribute(t, client, id, types.InstanceAttributeNameDisableApiStop).DisableApiStop.Value) {
-		t.Error("disableApiStop is true while only termination is protected")
+	if aws.ToBool(describeAttribute(t, client, id, types.InstanceAttributeNameDisableApiStop).DisableApiStop.Value) ||
+		!aws.ToBool(describeAttribute(t, client, id, types.InstanceAttributeNameDisableApiTermination).DisableApiTermination.Value) {
+		t.Error("the protections read wrong while only termination is protected")
 	}
 
 	modify(&ec2.ModifyInstanceAttributeInput{DisableApiStop: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
