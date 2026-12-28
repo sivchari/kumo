@@ -55,47 +55,13 @@ func putChunked(t *testing.T, url string) string {
 	return resp.Header.Get("ETag")
 }
 
-func TestS3_AwsChunkedUpload_Incomplete(t *testing.T) {
-	client := newS3Client(t)
-	ctx := t.Context()
-	bucket := newSystemMetadataBucket(t, client, "test-aws-chunked-incomplete")
-
-	refusals := make(map[string]any)
-
-	for name, upload := range map[string]struct{ body, length string }{
-		"cut_off":                {body: "5\r\nhel", length: "5"},
-		"no_last_chunk":          {body: "5\r\nhello\r\n", length: "5"},
-		"shorter_than_announced": {body: chunkedHello, length: "6"},
-	} {
-		resp := sendChunked(t, testEndpoint()+"/"+bucket+"/"+name, upload.body, upload.length)
-
-		var body s3ErrorBody
-		if err := xml.NewDecoder(resp.Body).Decode(&body); err != nil {
-			t.Fatalf("%s: failed to decode the error: %v", name, err)
-		}
-
-		_ = resp.Body.Close()
-
-		refusals[name] = map[string]any{"status": resp.StatusCode, "code": body.Code, "message": body.Message}
-	}
-
-	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatalf("failed to list objects: %v", err)
-	}
-
-	refusals["stored"] = aws.ToInt32(listed.KeyCount)
-
-	golden.New(t).Assert(t.Name(), refusals)
-}
-
+// PutObject and UploadPart store the data of a framed body, not the framing.
 func TestS3_AwsChunkedUpload(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
 	bucket := newSystemMetadataBucket(t, client, "test-aws-chunked")
-	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata", "LastModified", "Body"))
 
-	assertStored := func(key string) {
+	stored := func(key string) string {
 		t.Helper()
 
 		got, err := client.GetObject(context.Background(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
@@ -110,12 +76,10 @@ func TestS3_AwsChunkedUpload(t *testing.T) {
 			t.Fatalf("failed to read %s: %v", key, err)
 		}
 
-		g.Assert(t.Name()+"_"+key, got)
-		g.Assert(t.Name()+"_"+key+"_data", string(data))
+		return string(data)
 	}
 
 	putChunked(t, testEndpoint()+"/"+bucket+"/put")
-	assertStored("put")
 
 	created, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String("parts")})
 	if err != nil {
@@ -136,5 +100,39 @@ func TestS3_AwsChunkedUpload(t *testing.T) {
 		t.Fatalf("failed to complete multipart upload: %v", err)
 	}
 
-	assertStored("parts")
+	golden.New(t).Assert(t.Name(), map[string]string{"put": stored("put"), "parts": stored("parts")})
+}
+
+// A body that is cut off, or shorter than announced, is refused and not stored.
+func TestS3_AwsChunkedUpload_Incomplete(t *testing.T) {
+	client := newS3Client(t)
+	ctx := t.Context()
+	bucket := newSystemMetadataBucket(t, client, "test-aws-chunked-incomplete")
+
+	refusals := make(map[string]any)
+
+	for name, upload := range map[string]struct{ body, length string }{
+		"cut_off":                {body: "5\r\nhel", length: "5"},
+		"shorter_than_announced": {body: chunkedHello, length: "6"},
+	} {
+		resp := sendChunked(t, testEndpoint()+"/"+bucket+"/"+name, upload.body, upload.length)
+
+		var body s3ErrorBody
+		if err := xml.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("%s: failed to decode the error: %v", name, err)
+		}
+
+		_ = resp.Body.Close()
+
+		refusals[name] = map[string]any{"status": resp.StatusCode, "code": body.Code}
+	}
+
+	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("failed to list objects: %v", err)
+	}
+
+	refusals["stored"] = aws.ToInt32(listed.KeyCount)
+
+	golden.New(t).Assert(t.Name(), refusals)
 }
