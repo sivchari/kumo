@@ -145,9 +145,31 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if group != nil && group.Streams == nil {
 			group.Streams = make(map[string]*LogStreamData)
 		}
+
+		fillIngestionTimes(group)
 	}
 
 	return nil
+}
+
+// fillIngestionTimes gives the events of a snapshot that did not record when
+// each one was ingested the last ingestion time of their stream.
+func fillIngestionTimes(group *LogGroupData) {
+	if group == nil {
+		return
+	}
+
+	for _, stream := range group.Streams {
+		if stream == nil || stream.Stream == nil || stream.Stream.LastIngestionTime == nil {
+			continue
+		}
+
+		for _, event := range stream.Events {
+			if event != nil && event.IngestionTime == 0 {
+				event.IngestionTime = *stream.Stream.LastIngestionTime
+			}
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -394,8 +416,9 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 
 	for _, event := range accepted {
 		logEvent := &LogEvent{
-			Timestamp: event.Timestamp,
-			Message:   event.Message,
+			Timestamp:     event.Timestamp,
+			Message:       event.Message,
+			IngestionTime: now,
 		}
 		streamData.Events = append(streamData.Events, logEvent)
 
@@ -470,13 +493,12 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 
 	page := logEventsPage(events, cursor, req.StartFromHead != nil && *req.StartFromHead, limit)
 	outputEvents := make([]OutputLogEvent, 0, len(page))
-	now := time.Now().UnixMilli()
 
 	for _, event := range page {
 		outputEvents = append(outputEvents, OutputLogEvent{
 			Timestamp:     event.event.Timestamp,
 			Message:       event.event.Message,
-			IngestionTime: now,
+			IngestionTime: event.event.IngestionTime,
 		})
 	}
 
@@ -570,14 +592,13 @@ func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *Fi
 // filteredLogEvents returns the events as FilterLogEvents reports them.
 func filteredLogEvents(group string, events []keyedEvent) []FilteredLogEvent {
 	result := make([]FilteredLogEvent, 0, len(events))
-	now := time.Now().UnixMilli()
 
 	for _, event := range events {
 		result = append(result, FilteredLogEvent{
 			LogStreamName: event.key.stream,
 			Timestamp:     event.event.Timestamp,
 			Message:       event.event.Message,
-			IngestionTime: now,
+			IngestionTime: event.event.IngestionTime,
 			EventID:       eventID(group, event.key),
 		})
 	}
