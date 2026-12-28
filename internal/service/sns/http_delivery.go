@@ -61,6 +61,10 @@ const (
 	// endpoint fails quickly: one that takes long to fail may use up the drain
 	// before they have had one.
 	httpRetryReserve = 500 * time.Millisecond
+	// httpRedriveReserve is the end of a drain in which endpoints are no longer
+	// waited for where there is a dead-letter queue, so that there is time to
+	// move the messages to it.
+	httpRedriveReserve = 200 * time.Millisecond
 	// httpResponseLimit caps how much of a response body is read and dropped.
 	httpResponseLimit = 1 << 20
 )
@@ -70,6 +74,21 @@ type httpRequest struct {
 	url    string
 	header http.Header
 	body   []byte
+	// deadLetter moves the message to the dead-letter queue of its
+	// subscription; nil when there is none.
+	deadLetter func()
+}
+
+// redrive moves the message to the dead-letter queue, and reports whether there
+// is one.
+func (r httpRequest) redrive() bool {
+	if r.deadLetter == nil {
+		return false
+	}
+
+	r.deadLetter()
+
+	return true
 }
 
 // httpDeliverer POSTs messages to http and https endpoints off the request
@@ -98,6 +117,12 @@ type httpDeliverer struct {
 	ended chan struct{}
 	// retryUntil, once d drains, is when the last retry may be made.
 	retryUntil time.Time
+	// posts cancels, by subscription ARN, the posts under way whose message has
+	// a dead-letter queue to go to.
+	posts map[string]context.CancelFunc
+	// givingUp is set while a drain is near its end: such posts are not waited
+	// for any more.
+	givingUp bool
 }
 
 func newHTTPDeliverer() *httpDeliverer {
@@ -113,6 +138,7 @@ func newHTTPDeliverer() *httpDeliverer {
 		cancel:     cancel,
 		queues:     make(map[string][]httpRequest),
 		unsent:     make(map[string]int),
+		posts:      make(map[string]context.CancelFunc),
 	}
 }
 
@@ -191,16 +217,76 @@ func (d *httpDeliverer) settle(req httpRequest) {
 }
 
 // flush waits until every queued message was sent or given up. A retry that
-// would come less than httpRetryReserve before the deadline of ctx is not made.
-// It returns an error if ctx ends first.
+// would come less than httpRetryReserve before the deadline of ctx is not made,
+// and httpRedriveReserve before it the posts that have a dead-letter queue to
+// fall back on are ended. It returns an error if ctx ends first.
 func (d *httpDeliverer) flush(ctx context.Context) error {
-	if deadline, ok := ctx.Deadline(); ok {
-		d.mu.Lock()
-		d.retryUntil = deadline.Add(-httpRetryReserve)
-		d.mu.Unlock()
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return d.wait(ctx)
 	}
 
+	d.mu.Lock()
+	d.retryUntil = deadline.Add(-httpRetryReserve)
+	d.mu.Unlock()
+
+	patient, cancel := context.WithDeadline(ctx, deadline.Add(-httpRedriveReserve))
+	defer cancel()
+
+	if d.wait(patient) == nil {
+		return nil
+	}
+
+	d.giveUp(true)
+	defer d.giveUp(false)
+
 	return d.wait(ctx)
+}
+
+// giveUp sets whether posts that have a dead-letter queue are to end, ending
+// those under way.
+func (d *httpDeliverer) giveUp(on bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.givingUp = on
+
+	if !on {
+		return
+	}
+
+	for _, cancel := range d.posts {
+		cancel()
+	}
+}
+
+// postContext returns the context of a post of req, and what releases it.
+func (d *httpDeliverer) postContext(req httpRequest) (context.Context, func()) {
+	if req.deadLetter == nil {
+		return d.ctx, func() {}
+	}
+
+	ctx, cancel := context.WithCancel(d.ctx)
+	// Only a notification has a dead-letter queue, and it names its
+	// subscription, whose messages are posted one at a time.
+	key := req.header.Get(headerSubscriptionARN)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.givingUp {
+		cancel()
+	} else {
+		d.posts[key] = cancel
+	}
+
+	return ctx, func() {
+		d.mu.Lock()
+		delete(d.posts, key)
+		d.mu.Unlock()
+
+		cancel()
+	}
 }
 
 // watch returns the number of workers running and, if there are any, a channel
@@ -271,8 +357,9 @@ func (d *httpDeliverer) sendRecovered(req httpRequest) (stopped bool) {
 }
 
 // send POSTs req, retrying 5xx and 429 responses and connection failures. Any
-// other response is a permanent failure. It reports whether it gave req up
-// because kumo is stopping.
+// other response is a permanent failure. What cannot be delivered is moved to
+// the dead-letter queue, if there is one. It reports whether it gave req up
+// because kumo is stopping, which leaves it undelivered.
 func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
 	for attempt := 0; ; attempt++ {
 		retryable, err := d.post(req)
@@ -289,10 +376,13 @@ func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
 				"attempts", attempt+1,
 				"error", err,
 			)
+			req.redrive()
 
 			return false
 		case !d.pause(d.retryDelay << attempt):
-			return true
+			// No time is left to retry. Once d is closed there is none to move
+			// the message either.
+			return d.ctx.Err() != nil || !req.redrive()
 		}
 	}
 }
@@ -321,7 +411,10 @@ func (d *httpDeliverer) mayRetry(delay time.Duration) bool {
 
 // post makes one attempt. retryable reports whether a failure is worth another.
 func (d *httpDeliverer) post(req httpRequest) (retryable bool, err error) {
-	httpReq, err := http.NewRequestWithContext(d.ctx, http.MethodPost, req.url, bytes.NewReader(req.body))
+	ctx, release := d.postContext(req)
+	defer release()
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, req.url, bytes.NewReader(req.body))
 	if err != nil {
 		return false, fmt.Errorf("failed to build request: %w", err)
 	}
@@ -399,8 +492,9 @@ func (m *MemoryStorage) deliverConfirmationMessage(sub *Subscription, messageTyp
 
 // deliverToHTTP queues a notification for an http or https subscription. The
 // subscription's RawMessageDelivery attribute decides between the bare message
-// and the JSON envelope.
-func (m *MemoryStorage) deliverToHTTP(sub *Subscription, message, subject, messageID string, attributes map[string]MessageAttribute) error {
+// and the JSON envelope. redrive, when not nil, moves what could not be posted
+// to the dead-letter queue.
+func (m *MemoryStorage) deliverToHTTP(sub *Subscription, message, subject, messageID string, attributes map[string]MessageAttribute, redrive func(body string)) error {
 	header := httpMessageHeader(snsNotificationType, messageID, sub.TopicARN)
 	header.Set(headerSubscriptionARN, sub.ARN)
 	header.Set(headerContentType, httpContentType(sub))
@@ -418,7 +512,12 @@ func (m *MemoryStorage) deliverToHTTP(sub *Subscription, message, subject, messa
 		}
 	}
 
-	m.http.enqueue(sub.ARN, httpRequest{url: sub.Endpoint, header: header, body: body})
+	req := httpRequest{url: sub.Endpoint, header: header, body: body}
+	if redrive != nil {
+		req.deadLetter = func() { redrive(string(body)) }
+	}
+
+	m.http.enqueue(sub.ARN, req)
 
 	return nil
 }

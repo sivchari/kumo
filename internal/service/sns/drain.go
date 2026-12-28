@@ -28,8 +28,9 @@ func (s *Service) Drain(ctx context.Context) error {
 }
 
 // Drain waits for the messages queued for http and https endpoints, retrying
-// those that fail until shortly before the deadline of ctx. Close logs what was
-// not sent.
+// those that fail until shortly before the deadline of ctx. What it gives up is
+// moved to the dead-letter queue of the subscription, if it has one. Close logs
+// what was not sent and has none.
 func (m *MemoryStorage) Drain(ctx context.Context) error {
 	return m.http.flush(ctx)
 }
