@@ -101,13 +101,18 @@ func TestEC2_VpcCidrBlockAssociation(t *testing.T) {
 		return err
 	}
 
-	for _, block := range []string{"10.171.0.0/16", "10.172.0.0/16", "10.173.0.0/16", "10.174.0.0/16"} {
+	if err := associate("10.171.0.0/16"); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_overlap", asEC2APIError(t, associate("10.171.1.0/24")).Code)
+
+	for _, block := range []string{"10.172.0.0/16", "10.173.0.0/16", "10.174.0.0/16"} {
 		if err := associate(block); err != nil {
 			t.Fatalf("associate %s: %v", block, err)
 		}
 	}
 
-	golden.New(t).Assert(t.Name()+"_overlap", asEC2APIError(t, associate("10.171.1.0/24")).Code)
 	golden.New(t).Assert(t.Name()+"_quota", asEC2APIError(t, associate("10.175.0.0/16")).Code)
 
 	tables, err = client.DescribeRouteTables(t.Context(), &ec2.DescribeRouteTablesInput{

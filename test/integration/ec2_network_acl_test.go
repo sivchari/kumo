@@ -353,7 +353,7 @@ func TestEC2_NetworkAclEntry(t *testing.T) {
 
 	replace := &ec2.ReplaceNetworkAclEntryInput{
 		NetworkAclId: aws.String(aclID), RuleNumber: aws.Int32(120), Egress: aws.Bool(false),
-		Protocol: aws.String("-1"), RuleAction: types.RuleActionDeny, CidrBlock: aws.String("10.2.0.0/16"),
+		Protocol: aws.String("all"), RuleAction: types.RuleActionDeny, CidrBlock: aws.String("10.2.0.0/16"),
 	}
 	if _, err := client.ReplaceNetworkAclEntry(ctx, replace); err != nil {
 		t.Fatal(err)
@@ -369,6 +369,13 @@ func TestEC2_NetworkAclEntry(t *testing.T) {
 		NetworkAclId: aws.String(aclID), RuleNumber: aws.Int32(110), Egress: aws.Bool(false),
 	}
 	if _, err := client.DeleteNetworkAclEntry(ctx, remove); err != nil {
+		t.Fatal(err)
+	}
+
+	// The outbound rule goes, not the inbound one of the same number.
+	if _, err := client.DeleteNetworkAclEntry(ctx, &ec2.DeleteNetworkAclEntryInput{
+		NetworkAclId: aws.String(aclID), RuleNumber: aws.Int32(120), Egress: aws.Bool(true),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
