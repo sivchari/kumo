@@ -831,7 +831,7 @@ func (s *Service) TransactWriteItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reasons, err := s.storage.TransactWriteItems(r.Context(), req.TransactItems)
+	reasons, err := s.transactWrite(r.Context(), &req)
 	if err != nil {
 		if tErr, ok := errors.AsType[*TableError](err); ok && tErr.Code == errCodeTransactionCanceled && reasons != nil {
 			writeTransactionCanceled(w, tErr.Message, reasons)

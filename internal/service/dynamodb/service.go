@@ -23,6 +23,7 @@ func init() {
 // Service implements the DynamoDB service.
 type Service struct {
 	storage Storage
+	tokens  requestTokens
 }
 
 // New creates a new DynamoDB service.
