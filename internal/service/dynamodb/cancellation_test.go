@@ -143,7 +143,7 @@ func TestTransactWriteItems_ExpressionBeforeKeyType(t *testing.T) {
 		{"ADD a :nope", undefined},
 		{"DELETE a :n", "Incorrect operand type"},
 		{"SET a = a + :s", "incorrect data type"},
-		{"SET pk = :s", "Cannot update key attribute pk"},
+		{"SET pk = :s, a = :n", "Cannot update key attribute pk"},
 	} {
 		assertRefusalOf(t, write("Update", `"UpdateExpression":"`+tt.update+`"`+values), tt.update, tt.want)
 	}
