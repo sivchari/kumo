@@ -61,40 +61,32 @@ func TestEventBridge_PutEvents_ScheduleOnlyRule(t *testing.T) {
 	client := newEventBridgeClient(t)
 	ctx := t.Context()
 
-	const (
-		bus    = "eb-schedule-rules"
-		source = "test.schedule.rules"
-	)
-
-	if _, err := client.CreateEventBus(ctx, &eventbridge.CreateEventBusInput{Name: aws.String(bus)}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteEventBus(context.Background(), &eventbridge.DeleteEventBusInput{Name: aws.String(bus)})
-	})
+	const source = "test.schedule.rules"
 
 	pattern := aws.String(`{"source":["` + source + `"]}`)
 	schedule := aws.String("rate(1 hour)")
 
+	// Scheduled rules are only allowed on the default bus.
 	for _, rule := range []eventbridge.PutRuleInput{
-		{Name: aws.String("pattern_only"), EventPattern: pattern},
-		{Name: aws.String("schedule_and_pattern"), EventPattern: pattern, ScheduleExpression: schedule},
-		{Name: aws.String("schedule_only"), ScheduleExpression: schedule},
+		{Name: aws.String("eb-pattern-only"), EventPattern: pattern},
+		{Name: aws.String("eb-schedule-and-pattern"), EventPattern: pattern, ScheduleExpression: schedule},
+		{Name: aws.String("eb-schedule-only"), ScheduleExpression: schedule},
 	} {
-		rule.EventBusName = aws.String(bus)
-
 		if _, err := client.PutRule(ctx, &rule); err != nil {
 			t.Fatal(err)
 		}
 
+		t.Cleanup(func() {
+			_, _ = client.RemoveTargets(context.Background(), &eventbridge.RemoveTargetsInput{Rule: rule.Name, Ids: []string{"target"}})
+			_, _ = client.DeleteRule(context.Background(), &eventbridge.DeleteRuleInput{Name: rule.Name})
+		})
+
 		// Deliveries to a stream are only recorded.
 		if _, err := client.PutTargets(ctx, &eventbridge.PutTargetsInput{
-			Rule:         rule.Name,
-			EventBusName: aws.String(bus),
+			Rule: rule.Name,
 			Targets: []ebtypes.Target{{
 				Id:  aws.String("target"),
-				Arn: aws.String("arn:aws:kinesis:us-east-1:000000000000:stream/" + bus),
+				Arn: aws.String("arn:aws:kinesis:us-east-1:000000000000:stream/eb-schedule-rules"),
 			}},
 		}); err != nil {
 			t.Fatal(err)
@@ -102,10 +94,9 @@ func TestEventBridge_PutEvents_ScheduleOnlyRule(t *testing.T) {
 	}
 
 	out, err := client.PutEvents(ctx, &eventbridge.PutEventsInput{Entries: []ebtypes.PutEventsRequestEntry{{
-		EventBusName: aws.String(bus),
-		Source:       aws.String(source),
-		DetailType:   aws.String("Tick"),
-		Detail:       aws.String(`{}`),
+		Source:     aws.String(source),
+		DetailType: aws.String("Tick"),
+		Detail:     aws.String(`{}`),
 	}}})
 	if err != nil {
 		t.Fatal(err)
