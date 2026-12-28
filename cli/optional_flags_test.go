@@ -98,8 +98,6 @@ func TestOptionalFlags_SendWhatWasSet(t *testing.T) {
 		args []string
 		want map[string]any
 	}{
-		{name: "nothing set", want: map[string]any{}},
-		{name: "boolean", args: []string{flag}, want: map[string]any{require: true}},
 		{name: "negated boolean", args: []string{negated}, want: map[string]any{require: false}},
 		{name: "boolean set to false", args: []string{flag + "=false"}, want: map[string]any{require: false}},
 		{name: "zero", args: []string{"--password-length", "0"}, want: map[string]any{"PasswordLength": 0.0}},

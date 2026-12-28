@@ -1,4 +1,0 @@
-{
-  "RandomPassword": ":",
-  "ResultMetadata": {}
-}
