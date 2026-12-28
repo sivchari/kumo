@@ -14,7 +14,10 @@ import (
 // small body from growing without limit.
 const maxDecompressedRequestBytes = 32 << 20
 
-const encodingGzip = "gzip"
+const (
+	encodingGzip          = "gzip"
+	headerContentEncoding = "Content-Encoding"
+)
 
 // refusedBody is how the dispatchers answer a compressed body they cannot take.
 type refusedBody struct {
@@ -45,8 +48,18 @@ var (
 // service behind the JSON, Query and CBOR protocols has to know about
 // compression. REST services do not go through it: for them the encoding is part
 // of what is sent, as with an S3 object.
+//
+// Content-Encoding lists the encodings in the order they were applied, and the
+// SDKs append gzip to what a request already has, so only the last one is undone.
 func decompressRequest(r *http.Request) *refusedBody {
-	if !strings.EqualFold(r.Header.Get("Content-Encoding"), encodingGzip) {
+	encodings := strings.Join(r.Header.Values(headerContentEncoding), ",")
+	rest, last := "", encodings
+
+	if comma := strings.LastIndexByte(encodings, ','); comma >= 0 {
+		rest, last = encodings[:comma], encodings[comma+1:]
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(last), encodingGzip) {
 		return nil
 	}
 
@@ -66,7 +79,12 @@ func decompressRequest(r *http.Request) *refusedBody {
 
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
-	r.Header.Del("Content-Encoding")
+
+	if rest = strings.TrimSpace(rest); rest == "" {
+		r.Header.Del(headerContentEncoding)
+	} else {
+		r.Header.Set(headerContentEncoding, rest)
+	}
 
 	return nil
 }
