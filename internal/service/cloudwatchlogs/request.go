@@ -5,12 +5,38 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/sivchari/kumo/internal/service"
 )
 
 const encodingGzip = "gzip"
+
+// maxGroupFilterLength bounds logGroupNamePrefix and logGroupNamePattern.
+const maxGroupFilterLength = 512
+
+// groupNamePattern is what logGroupNamePattern can hold. The prefix is not held
+// to it, as CreateLogGroup is not either.
+var groupNamePattern = regexp.MustCompile(`^[.\-_/#A-Za-z0-9]*$`)
+
+// validateGroupNameFilter reports the name filters of a DescribeLogGroups
+// request that AWS refuses.
+func validateGroupNameFilter(prefix, pattern string) error {
+	if prefix != "" && pattern != "" {
+		return invalidParameter("LogGroup name prefix and LogGroup name pattern are mutually exclusive parameters.")
+	}
+
+	if len(prefix) > maxGroupFilterLength {
+		return invalidParameter("1 validation error detected: Value at 'logGroupNamePrefix' failed to satisfy constraint: Member must have length less than or equal to %d", maxGroupFilterLength)
+	}
+
+	if len(pattern) > maxGroupFilterLength || !groupNamePattern.MatchString(pattern) {
+		return invalidParameter("1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: Member must have length less than or equal to %d and satisfy regular expression pattern: [\\.\\-_/#A-Za-z0-9]*", maxGroupFilterLength)
+	}
+
+	return nil
+}
 
 // validateTimeRange reports a startTime or endTime before the epoch.
 func validateTimeRange(startTime, endTime *int64) error {
