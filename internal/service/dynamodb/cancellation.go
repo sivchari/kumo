@@ -10,8 +10,8 @@ import (
 // with the reason code of each action in order.
 const msgTransactionCanceled = "Transaction cancelled, please refer cancellation reasons for specific reasons [%s]"
 
-// msgTableKeyType refuses a Put of a transaction whose item has a table key of
-// another type than the table defines.
+// msgTableKeyType refuses a put, by PutItem or in a transaction, of an item
+// with a table key of another type than the table defines.
 const msgTableKeyType = "One or more parameter values were invalid: Type mismatch for key %s expected: %s actual: %s"
 
 // cancelTransaction completes reasons the way DynamoDB reports them, where an
