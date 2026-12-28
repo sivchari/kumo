@@ -566,16 +566,13 @@ func TestSFN_ChildExecutions(t *testing.T) {
 	for _, sync := range []string{"startExecution.sync", "startExecution.sync:2"} {
 		result := runSFN(t, client, call(sync, echo, ""), `{"a": 1}`)
 
-		// The names match whatever their case: AWS capitalizes them.
-		var child struct {
-			Status string
-			Output json.RawMessage
-		}
+		// A map keeps the case of the names, which a path has to match.
+		var child map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(result.Output), &child); err != nil {
 			t.Fatalf("output of %s: %+v", sync, result)
 		}
 
-		got[sync] = []string{child.Status, string(child.Output)}
+		got[sync] = []string{string(child["Status"]), string(child["Output"])}
 	}
 
 	// kumo bounds how deep executions nest, so that a machine that starts
@@ -598,15 +595,62 @@ func TestSFN_ChildExecutions(t *testing.T) {
 	started := runSFN(t, client, call("startExecution", echo, fmt.Sprintf(`, "Name": %q`, name)), `{"a": 2}`)
 	childArn := strings.Replace(echo, ":stateMachine:", ":execution:", 1) + ":" + name
 
-	var startedChild struct{ ExecutionArn string }
+	var startedChild map[string]any
 	if err := json.Unmarshal([]byte(started.Output), &startedChild); err != nil {
 		t.Fatalf("output without .sync: %+v", started)
 	}
 
-	got["without .sync the output names the child"] = []any{started.Status, startedChild.ExecutionArn == childArn}
+	got["without .sync the output names the child"] = []any{
+		started.Status, startedChild["ExecutionArn"] == childArn, startedChild["StartDate"] != nil,
+	}
 	got["the child has the Name and Input"] = awaitSFNResult(t, client, childArn)
+	got["a stopped parent stops its child"], got["a timed out parent stops its child"] = sfnAbandonedChildren(t, client)
 
 	golden.New(t).Assert(t.Name(), got)
+}
+
+// sfnAbandonedChildren runs two parents that end while their .sync child runs,
+// and returns how the children ended.
+func sfnAbandonedChildren(t *testing.T, client *sfn.Client) (stopped, timedOut sfnResult) {
+	t.Helper()
+
+	activity, err := client.CreateActivity(t.Context(), &sfn.CreateActivityInput{Name: aws.String(uniqueName("sfn-child"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteActivity(context.Background(), &sfn.DeleteActivityInput{ActivityArn: activity.ActivityArn})
+	})
+
+	child := createSFNStateMachine(t, client, fmt.Sprintf(
+		`{"StartAt": "W", "States": {"W": {"Type": "Task", "Resource": %q, "End": true}}}`,
+		aws.ToString(activity.ActivityArn)))
+
+	start := func(name, limit string) (parent, childArn string) {
+		machine := createSFNStateMachine(t, client, fmt.Sprintf(`{%s "StartAt": "T", "States": {"T": {
+			"Type": "Task", "Resource": "arn:aws:states:::states:startExecution.sync", "End": true,
+			"Parameters": {"StateMachineArn": %q, "Name": %q}}}}`, limit, child, name))
+
+		return startSFNExecution(t, client, machine, `{}`),
+			strings.Replace(child, ":stateMachine:", ":execution:", 1) + ":" + name
+	}
+
+	worker := sfnWorker{t: t, client: client, activity: aws.ToString(activity.ActivityArn)}
+
+	parent, childArn := start(uniqueName("stopped"), "")
+	worker.poll()
+
+	if _, err := client.StopExecution(t.Context(), &sfn.StopExecutionInput{ExecutionArn: &parent}); err != nil {
+		t.Fatal(err)
+	}
+
+	stopped = awaitSFNResult(t, client, childArn)
+
+	parent, childArn = start(uniqueName("timed-out"), `"TimeoutSeconds": 1,`)
+	awaitSFNResult(t, client, parent)
+
+	return stopped, awaitSFNResult(t, client, childArn)
 }
 
 // describeSFNMapRun returns what the execution's only Map Run tells.
