@@ -97,6 +97,13 @@ func numbered(w http.ResponseWriter, _ *http.Request, hit int) {
 	_, _ = io.WriteString(w, strconv.Itoa(hit))
 }
 
+func (o *edgeOrigin) requests(path string) int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.hits[path]
+}
+
 // edgeGet requests path from the distribution's edge with the given headers,
 // as name and value pairs.
 func edgeGet(t *testing.T, distID, path string, headers ...string) (*http.Response, string) {
@@ -154,6 +161,114 @@ func TestCloudFront_EdgeDoesNotCachePartialOrNotModified(t *testing.T) {
 		if resp, body := edgeGet(t, distID, tc.path); resp.StatusCode != http.StatusOK || body != object {
 			t.Errorf("%s after the %s request: got %d %q, want 200 %q", tc.path, tc.header, resp.StatusCode, body, object)
 		}
+	}
+}
+
+// TestCloudFront_EdgeKeepsStaleObjectWhenOriginFails — an expired object
+// outlives a failing origin, which is then left alone for the error caching
+// TTL, unless stale-if-error forbids it.
+func TestCloudFront_EdgeKeepsStaleObjectWhenOriginFails(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, r *http.Request, hit int) {
+		if hit > 1 {
+			if r.URL.Path == "/reset" {
+				panic(http.ErrAbortHandler)
+			}
+
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return
+		}
+
+		cacheControl := "max-age=60"
+
+		switch r.URL.Path {
+		case "/never-stale":
+			cacheControl += ", stale-if-error=0"
+		case "/window-passed":
+			cacheControl += ", stale-if-error=5"
+		}
+
+		if r.URL.Path != "/without-validator" {
+			w.Header().Set("ETag", `"v1"`)
+		}
+
+		// Already older than max-age, so the next request revalidates.
+		w.Header().Set("Cache-Control", cacheControl)
+		w.Header().Set("Age", "100")
+		_, _ = io.WriteString(w, "good")
+	})
+	distID := createEdgeDistribution(t, origin.url, "")
+
+	for _, path := range []string{"/with-validator", "/without-validator", "/reset"} {
+		edgeGet(t, distID, path)
+
+		if resp, body := edgeGet(t, distID, path); resp.StatusCode != http.StatusOK || body != "good" {
+			t.Errorf("%s with a failing origin: got %d %q, want the stale 200", path, resp.StatusCode, body)
+		}
+
+		asked := origin.requests(path)
+
+		if resp, body := edgeGet(t, distID, path); resp.StatusCode != http.StatusOK || body != "good" || origin.requests(path) != asked {
+			t.Errorf("%s right after the failure: got %d %q after %d more origin requests, want the stale 200 and none", path, resp.StatusCode, body, origin.requests(path)-asked)
+		}
+	}
+
+	for _, path := range []string{"/never-stale", "/window-passed"} {
+		edgeGet(t, distID, path)
+
+		if resp, body := edgeGet(t, distID, path); resp.StatusCode != http.StatusServiceUnavailable {
+			t.Errorf("%s with a failing origin: got %d %q, want 503", path, resp.StatusCode, body)
+		}
+	}
+}
+
+// TestCloudFront_EdgeStaleWhileRevalidateFromCacheControl — CloudFront reads
+// stale-while-revalidate from Cache-Control.
+func TestCloudFront_EdgeStaleWhileRevalidateFromCacheControl(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, r *http.Request, hit int) {
+		w.Header().Set("Cache-Control", "max-age=60, stale-while-revalidate=600")
+		w.Header().Set("Age", "100")
+		numbered(w, r, hit)
+	})
+	distID := createEdgeDistribution(t, origin.url, "")
+
+	edgeGet(t, distID, "/object")
+
+	if _, body := edgeGet(t, distID, "/object"); body != "1" {
+		t.Errorf("inside the window: got answer %q, want the stale %q", body, "1")
+	}
+}
+
+// TestCloudFront_EdgeNotModifiedRestartsAge — a 304 from the origin makes the
+// stored object fresh again, whatever Age it first arrived with.
+func TestCloudFront_EdgeNotModifiedRestartsAge(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		w.Header().Set("Cache-Control", "max-age=60")
+		w.Header().Set("ETag", `"v1"`)
+
+		if r.Header.Get("If-None-Match") != "" {
+			w.WriteHeader(http.StatusNotModified)
+
+			return
+		}
+
+		w.Header().Set("Age", "100")
+		_, _ = io.WriteString(w, "object")
+	})
+	distID := createEdgeDistribution(t, origin.url, "")
+
+	edgeGet(t, distID, "/object")
+	edgeGet(t, distID, "/object")
+
+	resp, body := edgeGet(t, distID, "/object")
+	if age, err := strconv.Atoi(resp.Header.Get("Age")); body != "object" || err != nil || age >= 60 || origin.requests("/object") != 2 {
+		t.Errorf("after the 304: got %q with Age %q after %d origin requests, want a fresh hit after 2", body, resp.Header.Get("Age"), origin.requests("/object"))
 	}
 }
 

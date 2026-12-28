@@ -194,32 +194,27 @@ func mergedCacheControl(respHeader http.Header) Control {
 	return parseControl(respHeader.Get(hdrCacheControl))
 }
 
-// CDNStaleDirectives is the (stale-while-revalidate, stale-if-error)
-// pair from a response. CloudFront only honours these when they come
-// from CDN-Cache-Control — the Cache-Control header is the
-// browser-targeted policy and intentionally has no influence on the
-// CDN's stale-serving behaviour. RFC 9213 §3.1 endorses the same
-// split.
-//
-// Returns zero durations when neither directive is set or
-// CDN-Cache-Control is absent.
-type CDNStaleDirectives struct {
+// StaleDirectives is the (stale-while-revalidate, stale-if-error) pair from a
+// response. HasStaleIfError tells "stale-if-error=0", which forbids serving
+// stale, from an absent directive, which does not.
+type StaleDirectives struct {
 	StaleWhileRevalidate time.Duration
 	StaleIfError         time.Duration
+	HasStaleIfError      bool
 }
 
-// ReadCDNStaleDirectives parses CDN-Cache-Control for swr / sie. It
-// intentionally ignores Cache-Control to match CloudFront's published
-// behaviour.
-func ReadCDNStaleDirectives(respHeader http.Header) CDNStaleDirectives {
-	cdn := respHeader.Get("CDN-Cache-Control")
-	if cdn == "" {
-		return CDNStaleDirectives{}
+// ReadStaleDirectives parses the stale directives of CDN-Cache-Control, or of
+// Cache-Control without it:
+// https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/Expiration.html
+func ReadStaleDirectives(respHeader http.Header) StaleDirectives {
+	value := respHeader.Get("CDN-Cache-Control")
+	if value == "" {
+		value = respHeader.Get(hdrCacheControl)
 	}
 
-	var out CDNStaleDirectives
+	var out StaleDirectives
 
-	for _, part := range strings.Split(cdn, ",") {
+	for _, part := range strings.Split(value, ",") {
 		key, value, _ := strings.Cut(strings.TrimSpace(part), "=")
 		key = strings.ToLower(strings.TrimSpace(key))
 		value = strings.TrimSpace(strings.Trim(value, `"`))
@@ -232,6 +227,7 @@ func ReadCDNStaleDirectives(respHeader http.Header) CDNStaleDirectives {
 		case "stale-if-error":
 			if v, ok := parseNonNegativeInt(value); ok {
 				out.StaleIfError = time.Duration(v) * time.Second
+				out.HasStaleIfError = true
 			}
 		}
 	}
