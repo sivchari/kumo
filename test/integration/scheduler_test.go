@@ -242,6 +242,57 @@ func TestScheduler_ListSchedules(t *testing.T) {
 	}
 }
 
+// UpdateSchedule replaces the schedule: what it leaves out goes back to the
+// default.
+func TestScheduler_UpdateScheduleReplacesEverything(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	name := aws.String("test-schedule-replace")
+	window := &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff}
+	target := &types.Target{
+		Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
+		RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
+	}
+
+	if _, err := client.CreateSchedule(ctx, &scheduler.CreateScheduleInput{
+		Name:                       name,
+		ScheduleExpression:         aws.String("rate(1 hour)"),
+		ScheduleExpressionTimezone: aws.String("Asia/Tokyo"),
+		Description:                aws.String("before"),
+		KmsKeyArn:                  aws.String("arn:aws:kms:us-east-1:123456789012:key/before"),
+		State:                      types.ScheduleStateDisabled,
+		ActionAfterCompletion:      types.ActionAfterCompletionDelete,
+		FlexibleTimeWindow:         window,
+		Target:                     target,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: name})
+	})
+
+	if _, err := client.UpdateSchedule(ctx, &scheduler.UpdateScheduleInput{
+		Name:               name,
+		ScheduleExpression: aws.String("rate(2 hours)"),
+		FlexibleTimeWindow: window,
+		Target:             target,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if out.State != types.ScheduleStateEnabled || out.ActionAfterCompletion != types.ActionAfterCompletionNone {
+		t.Errorf("state, action = %s, %s, want ENABLED, NONE", out.State, out.ActionAfterCompletion)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "ResultMetadata")).Assert(t.Name(), out)
+}
+
 // createSchedules creates the groups and, in the first one, a schedule of each
 // name, disabled when its name says so.
 func createSchedules(t *testing.T, client *scheduler.Client, groups, names []string) {
