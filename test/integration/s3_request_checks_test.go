@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -160,6 +161,47 @@ func TestS3_CompleteMultipartUpload_RefusesASmallPart(t *testing.T) {
 	first = part(1, bytes.NewReader(make([]byte, 5<<20)))
 	if err := complete(first, last); err != nil {
 		t.Errorf("complete with a part of 5 MiB: %v", err)
+	}
+}
+
+// An object is only copied onto itself if the copy changes it.
+func TestS3_CopyObject_OntoItself(t *testing.T) {
+	bucket := "test-self-copy"
+	client := newRequestBucket(t, bucket)
+	putRequestObject(t, client, bucket, "key", "body")
+
+	input := &s3.CopyObjectInput{Bucket: aws.String(bucket), Key: aws.String("key"), CopySource: aws.String(bucket + "/key")}
+	_, err := client.CopyObject(t.Context(), input)
+	assertS3Error(t, err, "InvalidRequest", http.StatusBadRequest)
+
+	input.MetadataDirective = types.MetadataDirectiveReplace
+	if _, err := client.CopyObject(t.Context(), input); err != nil {
+		t.Errorf("copy that replaces the metadata: %v", err)
+	}
+}
+
+// UploadPartCopy holds the source to the conditions CopyObject does. A matching
+// ETag passes a source that was modified since.
+func TestS3_UploadPartCopy_SourceConditions(t *testing.T) {
+	bucket := "test-copy-conditions"
+	client := newRequestBucket(t, bucket)
+	etag := putRequestObject(t, client, bucket, "key", "body")
+
+	created, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String("copy")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	input := &s3.UploadPartCopyInput{
+		Bucket: aws.String(bucket), Key: aws.String("copy"), UploadId: created.UploadId, PartNumber: aws.Int32(1),
+		CopySource: aws.String(bucket + "/key"), CopySourceIfMatch: aws.String(`"other"`),
+	}
+	_, err = client.UploadPartCopy(t.Context(), input)
+	assertS3Error(t, err, "PreconditionFailed", http.StatusPreconditionFailed)
+
+	input.CopySourceIfMatch, input.CopySourceIfUnmodifiedSince = etag, aws.Time(time.Unix(0, 0))
+	if _, err := client.UploadPartCopy(t.Context(), input); err != nil {
+		t.Errorf("copy of a source that matches: %v", err)
 	}
 }
 

@@ -1030,6 +1030,12 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	s.resolveEncryptionMetadata(r.Context(), r.Header, dstBucket, metadata)
 
+	if srcBucket == dstBucket && srcKey == dstKey && srcVersionID == "" && !copyChangesObject(r.Header, srcObj, metadata) {
+		writeS3Error(w, r, errCodeInvalidRequest, msgSelfCopy, http.StatusBadRequest)
+
+		return
+	}
+
 	tags, err := copyObjectTags(r.Header, srcObj)
 	if err != nil {
 		writeTagError(w, r, err)
@@ -1070,6 +1076,29 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	s.notifyObjectCreated(dstBucket, dstKey, eventObjectCreatedCopy, dstObj,
 		s.emitSQSNotifications, s.emitLambdaNotifications, s.emitSNSNotifications)
+}
+
+// msgSelfCopy refuses a copy of an object onto itself that would change nothing.
+const msgSelfCopy = "This copy request is illegal because it is trying to copy an object to itself without " +
+	"changing the object's metadata, storage class, website redirect location or encryption attributes."
+
+// copyChangesObject reports whether a copy changes one of the attributes
+// msgSelfCopy names: the request names one, or metadata holds an encryption src
+// does not have, which the bucket default brought.
+func copyChangesObject(header http.Header, src *Object, metadata map[string]string) bool {
+	if strings.EqualFold(header.Get(metadataDirectiveHeader), metadataDirectiveReplace) {
+		return true
+	}
+
+	for _, name := range []string{"X-Amz-Storage-Class", "X-Amz-Website-Redirect-Location", "X-Amz-Server-Side-Encryption", "X-Amz-Server-Side-Encryption-Customer-Algorithm"} {
+		if header.Get(name) != "" {
+			return true
+		}
+	}
+
+	sse := metadata["x-amz-server-side-encryption"]
+
+	return sse != "" && sse != src.ServerSideEncryption
 }
 
 // getCopySource retrieves the source object for a copy operation,
@@ -2530,6 +2559,10 @@ func (s *Service) UploadPartCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.copySourceConditionsHold(w, r, srcBucket, srcKey, srcVersionID) {
+		return
+	}
+
 	part, err := s.storage.UploadPartCopy(r.Context(), dstBucket, dstKey, uploadID, partNumber, srcBucket, srcKey, srcVersionID, copyRange)
 	if err != nil {
 		handleMultipartError(w, r, err)
@@ -2548,6 +2581,36 @@ func (s *Service) UploadPartCopy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeXMLResponse(w, result)
+}
+
+// copySourceConditionsHold reports whether the source of a copy meets the
+// x-amz-copy-source-if- headers of the request. Where it does not, or cannot be
+// read, it writes the error response. A request without them reads nothing.
+func (s *Service) copySourceConditionsHold(w http.ResponseWriter, r *http.Request, bucket, key, versionID string) bool {
+	conditional := false
+
+	for name := range r.Header {
+		conditional = conditional || strings.HasPrefix(name, "X-Amz-Copy-Source-If-")
+	}
+
+	if !conditional {
+		return true
+	}
+
+	src, err := s.getCopySource(r.Context(), bucket, key, versionID)
+	if err != nil {
+		handleGetObjectError(w, r, err)
+
+		return false
+	}
+
+	if !evalCopySourcePreconditions(r.Header, src.ETag, src.LastModified) {
+		writeS3Error(w, r, errCodePreconditionFailed, "At least one of the preconditions you specified did not hold.", http.StatusPreconditionFailed)
+
+		return false
+	}
+
+	return true
 }
 
 // parseCopySourceRange parses an `X-Amz-Copy-Source-Range: bytes=START-END`
