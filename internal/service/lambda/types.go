@@ -124,12 +124,13 @@ type ResourcePolicy struct {
 
 // PolicyStatement represents a single statement in a resource policy.
 type PolicyStatement struct {
-	Sid       string            `json:"Sid"`
-	Effect    string            `json:"Effect"`
-	Principal map[string]string `json:"Principal"`
-	Action    string            `json:"Action"`
-	Resource  string            `json:"Resource"`
-	Condition map[string]any    `json:"Condition,omitempty"`
+	Sid    string `json:"Sid"`
+	Effect string `json:"Effect"`
+	// Principal is "*" or an object with the key "Service" or "AWS".
+	Principal any            `json:"Principal"`
+	Action    string         `json:"Action"`
+	Resource  string         `json:"Resource"`
+	Condition map[string]any `json:"Condition,omitempty"`
 }
 
 // Environment represents the function's environment variables.
@@ -563,6 +564,8 @@ type addPermissionRequest struct {
 	RevisionID          string `json:"RevisionId,omitempty"`
 	PrincipalOrgID      string `json:"PrincipalOrgID,omitempty"`
 	FunctionURLAuthType string `json:"FunctionUrlAuthType,omitempty"`
+	// InvokedViaFunctionURL is nil when the request does not say.
+	InvokedViaFunctionURL *bool `json:"InvokedViaFunctionUrl,omitempty"`
 }
 
 // addPermissionResponse is the response for AddPermission.

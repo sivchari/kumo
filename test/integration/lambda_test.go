@@ -3,7 +3,9 @@
 package integration
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -691,6 +693,100 @@ func TestLambda_Permissions(t *testing.T) {
 		"removedTwice":    errorShape(t, removedTwiceErr),
 		"noStatements":    errorShape(t, noPolicyErr),
 	})
+}
+
+// Every principal form and every input that narrows a grant is in the policy
+// document, in the shape aws_lambda_permission reads back.
+func TestLambda_PermissionStatements(t *testing.T) {
+	client := newLambdaClient(t)
+	name := aws.String("test-function-permission-statements")
+	createMappingFunction(t, client, *name)
+
+	const role = "arn:aws:iam::123456789012:role/invoker"
+
+	tests := []struct {
+		sid       string
+		input     lambda.AddPermissionInput
+		principal string
+		condition string
+	}{
+		{
+			sid:       "everyone",
+			input:     lambda.AddPermissionInput{Principal: aws.String("*")},
+			principal: `"*"`,
+			condition: `null`,
+		},
+		{
+			sid:       "account",
+			input:     lambda.AddPermissionInput{Principal: aws.String("123456789012")},
+			principal: `{"AWS":"arn:aws:iam::123456789012:root"}`,
+			condition: `null`,
+		},
+		{
+			sid:       "role",
+			input:     lambda.AddPermissionInput{Principal: aws.String(role)},
+			principal: `{"AWS":"` + role + `"}`,
+			condition: `null`,
+		},
+		{
+			sid:       "organization",
+			input:     lambda.AddPermissionInput{Principal: aws.String("*"), PrincipalOrgID: aws.String("o-a1b2c3d4e5")},
+			principal: `"*"`,
+			condition: `{"StringEquals":{"aws:PrincipalOrgID":"o-a1b2c3d4e5"}}`,
+		},
+		{
+			sid: "alexa",
+			input: lambda.AddPermissionInput{
+				Principal:        aws.String("alexa-appkit.amazon.com"),
+				EventSourceToken: aws.String("amzn1.ask.skill.example"),
+			},
+			principal: `{"Service":"alexa-appkit.amazon.com"}`,
+			condition: `{"StringEquals":{"lambda:EventSourceToken":"amzn1.ask.skill.example"}}`,
+		},
+		{
+			sid:       "through-url",
+			input:     lambda.AddPermissionInput{Principal: aws.String("*"), InvokedViaFunctionUrl: aws.Bool(true)},
+			principal: `"*"`,
+			condition: `{"Bool":{"lambda:InvokedViaFunctionUrl":"true"}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		tt.input.FunctionName, tt.input.StatementId = name, aws.String(tt.sid)
+		tt.input.Action = aws.String("lambda:InvokeFunction")
+
+		if _, err := client.AddPermission(t.Context(), &tt.input); err != nil {
+			t.Fatalf("AddPermission %s: %v", tt.sid, err)
+		}
+	}
+
+	out, err := client.GetPolicy(t.Context(), &lambda.GetPolicyInput{FunctionName: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var policy struct {
+		Statement []struct {
+			Sid       string
+			Principal json.RawMessage
+			Condition json.RawMessage
+		}
+	}
+	if err := json.Unmarshal([]byte(aws.ToString(out.Policy)), &policy); err != nil {
+		t.Fatal(err)
+	}
+
+	got := make(map[string]string, len(policy.Statement))
+	for _, stmt := range policy.Statement {
+		condition := cmp.Or(string(stmt.Condition), "null")
+		got[stmt.Sid] = string(stmt.Principal) + " " + condition
+	}
+
+	for _, tt := range tests {
+		if want := tt.principal + " " + tt.condition; got[tt.sid] != want {
+			t.Errorf("%s: principal and condition = %s, want %s", tt.sid, got[tt.sid], want)
+		}
+	}
 }
 
 func TestLambda_TagOperations(t *testing.T) {
