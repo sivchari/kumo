@@ -32,7 +32,7 @@ var filterEscapes = strings.NewReplacer(`\"`, `"`, `\\`, `\`)
 // searchableAttributes are the attributes that ListUsers filters on. Custom
 // attributes are not among them.
 var searchableAttributes = []string{
-	filterUsername, attrNameEmail, "phone_number", attrNameFullName, "given_name", "family_name",
+	filterUsername, attrNameEmail, attrNamePhoneNumber, attrNameFullName, "given_name", "family_name",
 	"preferred_username", filterUserStatus, filterStatus, attrNameSub,
 }
 
