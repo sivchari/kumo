@@ -1,0 +1,14 @@
+{
+  "AttributeUpdates to a number": "ValidationException: The update expression attempted to update the secondary index key to unsupported type",
+  "BatchWriteItem of a list": "ValidationException: One or more parameter values were invalid: Type mismatch for Index Key gk Expected: S Actual: L IndexName: gsi",
+  "PutItem of a number": "ValidationException: One or more parameter values were invalid: Type mismatch for Index Key gk Expected: S Actual: N IndexName: gsi",
+  "PutItem of an empty string": "ValidationException: One or more parameter values are not valid. A value specified for a secondary index key is not supported. The AttributeValue for a key attribute cannot contain an empty string value. IndexName: gsi, IndexKey: gk",
+  "TransactGetItems with an empty key": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [None, ValidationError] | None  {} | ValidationError The provided key element does not match the schema {}",
+  "UpdateItem to a number": "ValidationException: The update expression attempted to update the secondary index key to unsupported type",
+  "the table after the refusals": "count 1 of 1 {gk=S x; pk=S p}",
+  "transaction Delete of a number table key": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError] | ValidationError The provided key element does not match the schema {}",
+  "transaction Put of a number index key": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError] | ValidationError One or more parameter values were invalid: Type mismatch for Index Key gk Expected: S Actual: N IndexName: gsi {}",
+  "transaction Put of a number table key": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError] | ValidationError One or more parameter values were invalid: Type mismatch for key pk expected: S actual: N {}",
+  "transaction Update to a number index key": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [ValidationError] | ValidationError One or more parameter values were invalid: Type mismatch for Index Key gk Expected: S Actual: N IndexName: gsi {}",
+  "transaction with a failed condition": "TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [ConditionalCheckFailed, None] | ConditionalCheckFailed The conditional request failed {gk=S x; pk=S p} | None  {}"
+}
