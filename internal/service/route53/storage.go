@@ -37,6 +37,7 @@ type Storage interface {
 	GetHostedZone(id string) (*HostedZone, error)
 	ListHostedZones() ([]*HostedZone, error)
 	DeleteHostedZone(id string) error
+	UpdateHostedZoneComment(id, comment string) (*HostedZone, error)
 	AssociateVPC(zoneID string, vpc VPC) error
 	DisassociateVPC(zoneID string, vpc VPC) error
 	GetRecordSets(hostedZoneID string) ([]ResourceRecordSet, error)

@@ -51,6 +51,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/2013-04-01/hostedzone", s.ListHostedZones)
 	r.Handle("GET", "/2013-04-01/hostedzonesbyname", s.ListHostedZonesByName)
 	r.Handle("GET", "/2013-04-01/hostedzone/{id}", s.GetHostedZone)
+	r.Handle("POST", "/2013-04-01/hostedzone/{id}", s.UpdateHostedZoneComment)
 	r.Handle("DELETE", "/2013-04-01/hostedzone/{id}", s.DeleteHostedZone)
 
 	// VPCs of private hosted zones
