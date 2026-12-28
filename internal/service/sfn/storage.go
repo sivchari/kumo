@@ -487,9 +487,8 @@ func (s *MemoryStorage) executionDone(executionArn string) (<-chan struct{}, err
 
 // executionTimeoutCap bounds how long a background execution goroutine may
 // run, independent of the definition's own TimeoutSeconds (real AWS has no
-// default execution timeout). This is purely an emulator resource cap and
-// must never be reported as a real States.Timeout -- see
-// executionTimeoutDiagnosis.
+// default execution timeout). This is purely an emulator resource cap, so
+// reaching it fails the execution instead of timing it out.
 const executionTimeoutCap = 5 * time.Minute
 
 // runExecution executes the state machine in a background goroutine, bounded
@@ -517,14 +516,19 @@ func (s *MemoryStorage) runExecution(ed *ExecutionData, definition, input string
 
 	output, err := s.engine.execute(ctx, def, input)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			code, cause := executionTimeoutDiagnosis(def, definitionTimeoutApplies)
-			s.failExecution(ed, lastEventID, code, cause)
-
-			return
+		switch {
+		case !errors.Is(ctx.Err(), context.DeadlineExceeded):
+			s.failExecution(ed, lastEventID, executionErrorCode(err), executionErrorCause(err))
+		case definitionTimeoutApplies:
+			s.timeOutExecution(ed, lastEventID, *def.TimeoutSeconds)
+		default:
+			// The cap is kumo's own, so it is not reported as a timeout of the
+			// state machine.
+			s.failExecution(ed, lastEventID, errorStatesRuntime, fmt.Sprintf(
+				"kumo enforced its internal %s execution cap; the state machine did not set a TimeoutSeconds within that bound",
+				executionTimeoutCap,
+			))
 		}
-
-		s.failExecution(ed, lastEventID, executionErrorCode(err), executionErrorCause(err))
 
 		return
 	}
@@ -550,21 +554,6 @@ func executionContext(def *stateMachineDefinition) (ctx context.Context, cancel 
 	ctx, cancel = context.WithTimeout(context.Background(), effective)
 
 	return ctx, cancel, definitionTimeoutApplies
-}
-
-// executionTimeoutDiagnosis reports the timeout error code/cause: a reached
-// definition TimeoutSeconds is a real States.Timeout, while kumo's own
-// executionTimeoutCap firing is an emulator-only detail reported as
-// States.Runtime instead, keeping the two distinguishable.
-func executionTimeoutDiagnosis(def *stateMachineDefinition, definitionTimeoutApplies bool) (code, cause string) {
-	if definitionTimeoutApplies {
-		return errorStatesTimeout, fmt.Sprintf("State machine execution exceeded its TimeoutSeconds (%d)", *def.TimeoutSeconds)
-	}
-
-	return errorStatesRuntime, fmt.Sprintf(
-		"kumo enforced its internal %s execution cap; the state machine did not set a TimeoutSeconds within that bound",
-		executionTimeoutCap,
-	)
 }
 
 // attachCancel records cancel on ed so StopExecution can stop the goroutine.
@@ -676,6 +665,27 @@ func (s *MemoryStorage) failExecution(ed *ExecutionData, lastEventID int64, erro
 		event: HistoryEvent{
 			Type:                        HistoryEventTypeExecutionFailed,
 			ExecutionFailedEventDetails: &ExecutionFailedEventDetails{Error: errorCode, Cause: cause},
+		},
+		previousEventID: lastEventID,
+	})
+}
+
+// timeOutExecution marks an execution that exceeded the TimeoutSeconds of its
+// definition as TIMED_OUT unless it already finished. Only the history names
+// the error: DescribeExecution has error and cause for failed executions.
+func (s *MemoryStorage) timeOutExecution(ed *ExecutionData, lastEventID int64, timeoutSeconds int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.finishExecutionLocked(ed, &terminalOutcome{
+		status: ExecutionStatusTimedOut,
+		apply:  func(*Execution) {},
+		event: HistoryEvent{
+			Type: HistoryEventTypeExecutionTimedOut,
+			ExecutionTimedOutEventDetails: &ExecutionTimedOutEventDetails{
+				Error: errorStatesTimeout,
+				Cause: fmt.Sprintf("State machine execution exceeded its TimeoutSeconds (%d)", timeoutSeconds),
+			},
 		},
 		previousEventID: lastEventID,
 	})
