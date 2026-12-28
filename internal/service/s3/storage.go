@@ -1138,12 +1138,13 @@ func (s *MemoryStorage) PutBucketVersioning(_ context.Context, bucket, status st
 		return &BucketError{Code: errCodeMalformedXML, Message: "Invalid versioning status", BucketName: bucket}
 	}
 
-	b.VersioningStatus = status
+	// A configuration without a Status, such as one that only sets MfaDelete,
+	// leaves the state as it is: S3 cannot make a bucket unversioned again.
 	if status != "" {
+		b.VersioningStatus = status
 		adoptNullVersions(b)
+		s.saveLocked()
 	}
-
-	s.saveLocked()
 
 	return nil
 }
