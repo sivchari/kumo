@@ -544,6 +544,12 @@ func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, 
 		}
 	}
 
+	if policy := attributes[subscriptionAttrRedrivePolicy]; policy != "" {
+		if err := validateRedrivePolicy(topicARN, policy); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	subscriptionARN := m.buildSubscriptionARN(topicARN)
 
 	subscription := &Subscription{
@@ -617,7 +623,19 @@ func (m *MemoryStorage) SetSubscriptionAttribute(_ context.Context, subscription
 		subscription.SubscriptionAttributes = make(map[string]string)
 	}
 
-	subscription.SubscriptionAttributes[name] = value
+	switch {
+	// An empty RedrivePolicy takes the dead-letter queue away.
+	case name == subscriptionAttrRedrivePolicy && value == "":
+		delete(subscription.SubscriptionAttributes, name)
+	case name == subscriptionAttrRedrivePolicy:
+		if err := validateRedrivePolicy(subscription.TopicARN, value); err != nil {
+			return err
+		}
+
+		subscription.SubscriptionAttributes[name] = value
+	default:
+		subscription.SubscriptionAttributes[name] = value
+	}
 
 	m.saveLocked()
 
@@ -912,18 +930,26 @@ func (m *MemoryStorage) deliverMessage(ctx context.Context, sub *Subscription, m
 	}
 
 	message := messages.forProtocol(sub.Protocol)
+	redrive := m.redriver(ctx, sub, subject, messageID, messageGroupID, messageDeduplicationID, attributes)
+
+	var err error
 
 	switch sub.Protocol {
 	case protocolSQS:
-		return m.deliverToSQS(ctx, sub, message, subject, messageID, messageGroupID, messageDeduplicationID, attributes)
+		err = m.deliverToSQS(ctx, sub, message, subject, messageID, messageGroupID, messageDeduplicationID, attributes)
 	case protocolLambda:
-		return m.deliverToLambda(ctx, sub, message, subject, messageID, attributes)
+		err = m.deliverToLambda(ctx, sub, message, subject, messageID, attributes)
 	case protocolHTTP, protocolHTTPS:
-		return m.deliverToHTTP(sub, message, subject, messageID, attributes)
-	default:
-		// Other protocols not implemented.
-		return nil
+		// The POSTs happen later, and the message is moved once they are given up.
+		return m.deliverToHTTP(sub, message, subject, messageID, attributes, redrive)
 	}
+
+	// Other protocols are not implemented.
+	if err != nil && redrive != nil {
+		redrive(queueBody(sub, message, subject, messageID, attributes))
+	}
+
+	return err
 }
 
 // deliverToSQS delivers a message to an sqs-protocol subscription. It
@@ -935,14 +961,8 @@ func (m *MemoryStorage) deliverToSQS(ctx context.Context, sub *Subscription, mes
 		return nil
 	}
 
-	raw := isRawMessageDelivery(sub)
-
-	body := message
-	if !raw {
-		body = buildSNSNotificationEnvelope(sub, message, subject, messageID, attributes)
-	}
-
-	attrs := sqsDeliveryAttributes(messageID, subject, attributes, raw)
+	body := queueBody(sub, message, subject, messageID, attributes)
+	attrs := sqsDeliveryAttributes(messageID, subject, attributes, isRawMessageDelivery(sub))
 
 	if err := m.SqsPublisher.PublishToSQS(ctx, sub.Endpoint, body, messageGroupID, messageDeduplicationID, attrs); err != nil {
 		return fmt.Errorf("failed to publish to SQS: %w", err)
