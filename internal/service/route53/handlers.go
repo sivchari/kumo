@@ -120,13 +120,16 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := normalizeDNSName(req.Name)
+	if req.DelegationSetID != "" {
+		refuseDelegationSet(w, req.DelegationSetID)
+
+		return
+	}
 
 	zone := &HostedZone{
-		Name:                   name,
-		CallerReference:        req.CallerReference,
-		Config:                 req.config(),
-		ResourceRecordSetCount: 0,
+		Name:            normalizeDNSName(req.Name),
+		CallerReference: req.CallerReference,
+		Config:          req.config(),
 	}
 
 	if req.VPC != nil {
