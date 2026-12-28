@@ -4,10 +4,10 @@
       "Attachments": [
         {
           "State": "available",
-          "VpcId": "vpc-26539855-4964-4a9"
+          "VpcId": "vpc-b0ffbbc6-dbc5-4b6"
         }
       ],
-      "InternetGatewayId": "igw-64683429-3eb2-44b",
+      "InternetGatewayId": "igw-53510947-f95a-41e",
       "OwnerId": null,
       "Tags": []
     }
