@@ -1,58 +1,30 @@
 package cli
 
 import (
-	"reflect"
-	"strconv"
 	"testing"
 
 	"github.com/spf13/cobra"
 )
 
-func TestRAMAllowExternalFlags_Forms(t *testing.T) {
+// The forms without a value are the ones that the CLI golden test does not run.
+func TestRAMAllowExternalFlags_BareForms(t *testing.T) {
 	t.Parallel()
 
-	yes, no := true, false
+	for arg, want := range map[string]bool{
+		"--allow-external-principals":    true,
+		"--no-allow-external-principals": false,
+	} {
+		var flags ramAllowExternalFlags
 
-	tests := []struct {
-		arg  string
-		want *bool
-	}{
-		{arg: "", want: nil},
-		{arg: "--allow-external-principals", want: &yes},
-		{arg: "--allow-external-principals=false", want: &no},
-		{arg: "--no-allow-external-principals", want: &no},
-		{arg: "--no-allow-external-principals=false", want: &yes},
+		cmd := &cobra.Command{}
+		flags.add(cmd)
+
+		if err := cmd.ParseFlags([]string{arg}); err != nil {
+			t.Fatalf("ParseFlags(%s): %v", arg, err)
+		}
+
+		if got := flags.value(cmd); got == nil || *got != want {
+			t.Errorf("value for %s is not %v", arg, want)
+		}
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.arg, func(t *testing.T) {
-			t.Parallel()
-
-			var flags ramAllowExternalFlags
-
-			cmd := &cobra.Command{}
-			flags.add(cmd)
-
-			var args []string
-			if tt.arg != "" {
-				args = []string{tt.arg}
-			}
-
-			if err := cmd.ParseFlags(args); err != nil {
-				t.Fatalf("ParseFlags: %v", err)
-			}
-
-			if got := flags.value(cmd); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("value = %s, want %s", formatOptionalBool(got), formatOptionalBool(tt.want))
-			}
-		})
-	}
-}
-
-func formatOptionalBool(value *bool) string {
-	if value == nil {
-		return "nil"
-	}
-
-	return strconv.FormatBool(*value)
 }

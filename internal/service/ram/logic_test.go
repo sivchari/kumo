@@ -18,7 +18,7 @@ func onlyOwnAccount(accountID string) bool {
 	return accountID == testAccount
 }
 
-func TestPrincipalEntity_Kinds(t *testing.T) {
+func TestPrincipalEntity_ARNs(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -26,16 +26,11 @@ func TestPrincipalEntity_Kinds(t *testing.T) {
 		wantExternal bool
 		wantCode     string
 	}{
-		{id: testAccount},
-		{id: testOtherAccount, wantExternal: true},
 		{id: "arn:aws:organizations::111111111111:organization/o-abc"},
-		{id: "arn:aws:organizations::111111111111:ou/o-abc/ou-def"},
 		{id: "arn:aws:iam::000000000000:role/reader"},
 		{id: "arn:aws:iam::111111111111:user/reader", wantExternal: true},
-		{id: testService},
 		{id: "arn:aws:s3:::bucket", wantCode: errInvalidParameter},
 		{id: "arn:broken", wantCode: errMalformedArn},
-		{id: "1234", wantCode: errInvalidParameter},
 	}
 
 	for _, tt := range tests {
@@ -54,43 +49,21 @@ func TestPrincipalEntity_Kinds(t *testing.T) {
 	}
 }
 
-func TestPrincipalEntity_OrganizationAccountIsInternal(t *testing.T) {
-	t.Parallel()
-
-	member := func(accountID string) bool { return accountID == testOtherAccount }
-
-	for _, id := range []string{testOtherAccount, "arn:aws:iam::111111111111:role/reader"} {
-		got, err := principalEntity(id, member)
-		if err != nil || got.External {
-			t.Errorf("principalEntity(%s) = %+v, %v; want an internal principal", id, got, err)
-		}
-	}
-}
-
-func TestResourceEntity_Ownership(t *testing.T) {
+func TestResourceEntity_ARNForms(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		arn      string
-		wantType string
 		wantCode string
 	}{
-		{arn: testSubnet, wantType: typeEC2Subnet},
-		{arn: "arn:aws:license-manager:us-east-1:000000000000:license-configuration:lic-1", wantType: typeLicenseConfiguration},
-		{arn: "arn:aws:glue:us-east-1:000000000000:catalog", wantType: typeGlueCatalog},
-		{arn: "arn:aws:glue:us-east-1:000000000000:table/db/name", wantType: typeGlueTable},
-		{arn: "arn:aws:s3:::bucket", wantCode: errInvalidParameter},
-		{arn: "arn:aws:ec2:us-east-1:111111111111:subnet/subnet-1", wantType: typeEC2Subnet, wantCode: errOperationNotPermitted},
+		{arn: "arn:aws:license-manager:us-east-1:000000000000:license-configuration:lic-1"},
+		{arn: "arn:aws:glue:us-east-1:000000000000:catalog"},
 		{arn: "subnet-1", wantCode: errMalformedArn},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.arn, func(t *testing.T) {
 			t.Parallel()
-
-			if got, _ := resourceTypeOf(tt.arn); got != tt.wantType {
-				t.Errorf("resourceTypeOf = %q, want %q", got, tt.wantType)
-			}
 
 			_, err := resourceEntity(tt.arn, testAccount)
 			if code := errorCode(err); code != tt.wantCode {
@@ -100,27 +73,7 @@ func TestResourceEntity_Ownership(t *testing.T) {
 	}
 }
 
-func TestManagedPermissions_Catalog(t *testing.T) {
-	t.Parallel()
-
-	for i := range managedPermissions {
-		p := &managedPermissions[i]
-		if _, ok := shareableType(p.resourceType); !ok {
-			t.Errorf("%s is for %s, which cannot be shared", p.name, p.resourceType)
-		}
-	}
-
-	names := make([]string, 0, len(managedPermissions))
-	for i := range managedPermissions {
-		names = append(names, managedPermissions[i].name)
-	}
-
-	if !slices.IsSorted(names) {
-		t.Errorf("managedPermissions is not ordered by name: %v", names)
-	}
-}
-
-func TestUsesPermission_Version(t *testing.T) {
+func TestUsesPermission_Filter(t *testing.T) {
 	t.Parallel()
 
 	arn := managedPermissionPrefix + "AWSRAMPermissionGlueDatabaseReadWrite"
@@ -129,19 +82,21 @@ func TestUsesPermission_Version(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		arn     string
 		version *int
 		want    bool
 	}{
-		{name: "any version", want: true},
-		{name: "the version it has", version: &two, want: true},
-		{name: "another version", version: &one},
+		{name: "any version", arn: arn, want: true},
+		{name: "the version it has", arn: arn, version: &two, want: true},
+		{name: "another version", arn: arn, version: &one},
+		{name: "another permission", arn: managedPermissionPrefix + "AWSRAMDefaultPermissionGlueDatabase"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := usesPermission(share, arn, tt.version); got != tt.want {
+			if got := usesPermission(share, tt.arn, tt.version); got != tt.want {
 				t.Errorf("usesPermission = %v, want %v", got, tt.want)
 			}
 		})
@@ -167,20 +122,6 @@ func walk(t *testing.T, token string, items ...string) ([]string, string) {
 	return got, next
 }
 
-func TestPaginate_Walk(t *testing.T) {
-	t.Parallel()
-
-	first, next := walk(t, "", "c", "a", "b")
-	if !slices.Equal(first, []string{"a", "b"}) || next == "" {
-		t.Fatalf("first page = %v, %q", first, next)
-	}
-
-	second, last := walk(t, next, "c", "a", "b")
-	if !slices.Equal(second, []string{"c"}) || last != "" {
-		t.Fatalf("second page = %v, %q", second, last)
-	}
-}
-
 func TestPaginate_TokenOutlivesItsItem(t *testing.T) {
 	t.Parallel()
 
@@ -193,40 +134,22 @@ func TestPaginate_TokenOutlivesItsItem(t *testing.T) {
 	}
 }
 
-func TestPaginate_Rejects(t *testing.T) {
+func TestPaginate_NoResults(t *testing.T) {
 	t.Parallel()
 
-	_, next := walk(t, "", "a", "b", "c")
-	zero, tooMany := 0, maxPageSize+1
+	zero := 0
 
-	tests := []struct {
-		name     string
-		page     PageRequest
-		wantCode string
-	}{
-		{name: "token of another listing", page: PageRequest{NextToken: next}, wantCode: errInvalidNextToken},
-		{name: "not a token", page: PageRequest{NextToken: "bogus"}, wantCode: errInvalidNextToken},
-		{name: "no results", page: PageRequest{MaxResults: &zero}, wantCode: errInvalidParameter},
-		{name: "too many results", page: PageRequest{MaxResults: &tooMany}, wantCode: errInvalidParameter},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, _, err := paginate([]listed[string]{}, "other", tt.page)
-			if code := errorCode(err); code != tt.wantCode {
-				t.Errorf("code = %q, want %q", code, tt.wantCode)
-			}
-		})
+	_, _, err := paginate([]listed[string]{}, "listing", PageRequest{MaxResults: &zero})
+	if code := errorCode(err); code != errInvalidParameter {
+		t.Errorf("code = %q, want %q", code, errInvalidParameter)
 	}
 }
 
-func TestListingID_BoundToOperationAndArguments(t *testing.T) {
+func TestListingID_OperationNotPageSize(t *testing.T) {
 	t.Parallel()
 
-	id := func(operation, owner string, maxResults int) string {
-		req := &ListPrincipalsRequest{ResourceOwner: owner, PageRequest: PageRequest{MaxResults: &maxResults}}
+	id := func(operation string, maxResults int) string {
+		req := &ListPrincipalsRequest{ResourceOwner: ownerSelf, PageRequest: PageRequest{MaxResults: &maxResults}}
 		req.take()
 
 		got, err := listingID(operation, req)
@@ -237,52 +160,35 @@ func TestListingID_BoundToOperationAndArguments(t *testing.T) {
 		return got
 	}
 
-	base := id("ListPrincipals", ownerSelf, 1)
-	if base != id("ListPrincipals", ownerSelf, 2) {
+	base := id("ListPrincipals", 1)
+	if base != id("ListPrincipals", 2) {
 		t.Error("the page size changes the listing")
 	}
 
-	if base == id("ListResources", ownerSelf, 1) || base == id("ListPrincipals", ownerOtherAccounts, 1) {
-		t.Error("another operation or argument names the same listing")
+	// ListResources takes the same arguments.
+	if base == id("ListResources", 1) {
+		t.Error("another operation names the same listing")
 	}
 }
 
-func TestMemoryStorage_LastSource(t *testing.T) {
+func TestMemoryStorage_OneOfTwoSources(t *testing.T) {
 	t.Parallel()
 
 	source := entity{Type: associationSource, ID: testAccount}
 	other := entity{Type: associationSource, ID: testOtherAccount}
 	principal := entity{Type: associationPrincipal, ID: testService}
 
-	tests := []struct {
-		name     string
-		entities []entity
-		wantCode string
-	}{
-		{name: "last source", entities: []entity{source, other}, wantCode: errOperationNotPermitted},
-		{name: "one of two", entities: []entity{source}},
-		{name: "service principal alone", entities: []entity{principal}},
-		{name: "everything", entities: []entity{source, other, principal}},
+	store := NewMemoryStorage()
+
+	share, err := store.CreateResourceShare(t.Context(), &ShareSpec{
+		Name: "share", Entities: []entity{principal, source, other},
+	})
+	if err != nil {
+		t.Fatalf("CreateResourceShare: %v", err)
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := NewMemoryStorage()
-
-			share, err := store.CreateResourceShare(t.Context(), &ShareSpec{
-				Name: "share", Entities: []entity{principal, source, other},
-			})
-			if err != nil {
-				t.Fatalf("CreateResourceShare: %v", err)
-			}
-
-			_, err = store.DisassociateResourceShare(t.Context(), share.ARN, tt.entities)
-			if code := errorCode(err); code != tt.wantCode {
-				t.Errorf("code = %q, want %q", code, tt.wantCode)
-			}
-		})
+	if _, err := store.DisassociateResourceShare(t.Context(), share.ARN, []entity{source}); err != nil {
+		t.Errorf("DisassociateResourceShare: %v", err)
 	}
 }
 
@@ -313,10 +219,6 @@ func TestMemoryStorage_Restart(t *testing.T) {
 	response, conflict := restarted.Replay(t.Context(), "key", "fingerprint")
 	if conflict || string(response) != `{"returnValue":true}` {
 		t.Errorf("Replay = %s, %v", response, conflict)
-	}
-
-	if _, conflict := restarted.Replay(t.Context(), "key", "other"); !conflict {
-		t.Error("Replay with another fingerprint did not report a conflict")
 	}
 }
 

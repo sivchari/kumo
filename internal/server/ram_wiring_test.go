@@ -34,7 +34,7 @@ func TestWireRAMToOrganizations_MemberAccountIsInternal(t *testing.T) {
 	registry := service.NewRegistry()
 	registry.Register(ramSvc)
 	registry.Register(organizations.New(storage))
-	wireRAMToOrganizations(registry)
+	wireServices(registry)
 
 	if _, err := storage.CreateOrganization(t.Context(), ""); err != nil {
 		t.Fatalf("CreateOrganization: %v", err)
