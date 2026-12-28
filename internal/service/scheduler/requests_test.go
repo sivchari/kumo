@@ -21,6 +21,21 @@ func send(t *testing.T, handler http.HandlerFunc, name, target, body string) int
 	return rec.Code
 }
 
+func TestUntagResource_WithoutTagKeys(t *testing.T) {
+	t.Parallel()
+
+	svc := New(NewMemoryStorage())
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/tags/arn", nil)
+	req.SetPathValue("arn", "arn:aws:scheduler:us-east-1:000000000000:schedule-group/default")
+
+	rec := httptest.NewRecorder()
+	svc.UntagResource(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
 func TestCreateScheduleGroup_Body(t *testing.T) {
 	t.Parallel()
 
