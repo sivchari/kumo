@@ -28,6 +28,8 @@ func TestGrantsBroadAccess(t *testing.T) {
 		{name: "wildcard Deny without Condition", document: `{"Statement":[` + allowAll + `,{"Effect":"Deny","Principal":{"AWS":"*"},"Action":"*","Resource":"*"}]}`},
 		{name: "Deny with NotPrincipal", document: `{"Statement":[` + allowAll + `,{"Effect":"Deny","NotPrincipal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"*","Resource":"*"}]}`},
 		{name: "Deny of a named principal", document: `{"Statement":[{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"*","Resource":"*"},` + allowAll + `]}`, want: true},
+		{name: "lower-case allow", document: `{"Statement":[{"Effect":"allow","Principal":"*","Action":"*","Resource":"*"}]}`, want: true},
+		{name: "lower-case deny", document: `{"Statement":[` + allowAll + `,{"Effect":"deny","Principal":"*","Action":"*","Resource":"*"}]}`},
 	}
 
 	for _, tt := range tests {
@@ -38,6 +40,58 @@ func TestGrantsBroadAccess(t *testing.T) {
 				t.Errorf("grantsBroadAccess(%s) = %v, want %v", tt.document, got, tt.want)
 			}
 		})
+	}
+}
+
+// The messages and the accepted lower-case Effect are what AWS answers.
+func TestCheckPolicySyntax_AsAWS(t *testing.T) {
+	t.Parallel()
+
+	const (
+		otherAction = "The Action element can contain only * or secretsmanager actions."
+		missing     = "A required element is missing from the policy."
+	)
+
+	statement := func(effect, action, resource string) string {
+		return `{"Statement":[{"Effect":"` + effect + `","Principal":"*","Action":` + action + resource + `}]}`
+	}
+
+	tests := []struct {
+		document, want string
+	}{
+		{statement("Allow", `"s3:GetObject"`, `,"Resource":"*"`), otherAction},
+		{statement("Allow", `["secretsmanager:GetSecretValue","kms:Decrypt"]`, `,"Resource":"*"`), otherAction},
+		{statement("Deny", `"secretsmanager"`, `,"Resource":"*"`), otherAction},
+		{statement("Allow", `["SecretsManager:GetSecretValue","secretsmanager:Describe*","*"]`, `,"Resource":"*"`), ""},
+		{statement("Allow", `"secretsmanager:GetSecretValue"`, ``), missing},
+		{statement("allow", `"secretsmanager:GetSecretValue"`, `,"Resource":"*"`), ""},
+		{statement("deny", `"*"`, `,"Resource":"*"`), ""},
+	}
+
+	for _, tt := range tests {
+		if got := checkPolicySyntax(tt.document); got != tt.want {
+			t.Errorf("checkPolicySyntax(%s) = %q, want %q", tt.document, got, tt.want)
+		}
+	}
+}
+
+// The statements CDK adds for denyAccountRootDelete and a cross-account
+// grantRead, and a document as Terraform's aws_iam_policy_document writes it.
+func TestCheckPolicySyntax_ToolDocuments(t *testing.T) {
+	t.Parallel()
+
+	for _, document := range []string{
+		`{"Version":"2012-10-17","Statement":[` +
+			`{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"secretsmanager:DeleteSecret","Resource":"*"},` +
+			`{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::210987654321:root"},` +
+			`"Action":["secretsmanager:GetSecretValue","secretsmanager:DescribeSecret"],"Resource":"*",` +
+			`"Condition":{"ForAnyValue:StringEquals":{"secretsmanager:VersionStage":"AWSCURRENT"}}}]}`,
+		`{"Version":"2012-10-17","Statement":[{"Sid":"","Effect":"Allow",` +
+			`"Action":"secretsmanager:*","Resource":"*","Principal":{"AWS":["arn:aws:iam::123456789012:role/app"]}}]}`,
+	} {
+		if got := checkPolicySyntax(document); got != "" {
+			t.Errorf("checkPolicySyntax(%s) = %q, want none", document, got)
+		}
 	}
 }
 
