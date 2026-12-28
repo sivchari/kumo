@@ -59,7 +59,13 @@ type cacheKeySettings struct {
 // only changes what is forwarded, not the key.
 func (s *Service) cacheKeySettings(ctx context.Context, behavior *DefaultCacheBehavior) cacheKeySettings {
 	settings, ok := s.policyKeySettings(ctx, behavior.CachePolicyID)
-	if !ok {
+
+	switch {
+	case ok:
+	case behavior.CachePolicyID != "":
+		// A policy kumo does not know forwards every query string.
+		settings.queryStrings = keySelection{behavior: cachePolicyBehaviorAll}
+	default:
 		settings = forwardedKeySettings(behavior.ForwardedValues)
 	}
 
@@ -131,10 +137,10 @@ func (n *CachePolicyNames) list() []string {
 
 // forwardedKeySettings converts a behavior's legacy ForwardedValues. A
 // behavior without them, which CloudFront would not accept without a cache
-// policy either, keys on every query string.
+// policy either, adds nothing to the key, as it forwards no query string.
 func forwardedKeySettings(fv *ForwardedValues) cacheKeySettings {
 	if fv == nil {
-		return cacheKeySettings{queryStrings: keySelection{behavior: cachePolicyBehaviorAll}}
+		return cacheKeySettings{}
 	}
 
 	var settings cacheKeySettings

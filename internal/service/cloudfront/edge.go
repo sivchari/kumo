@@ -888,7 +888,7 @@ func (s *Service) resolveUpstream(w http.ResponseWriter, r *http.Request, dist *
 		return upstreamTarget{}, false
 	}
 
-	originURL, ok := edgeOriginURL(&origin, r.PathValue("path"), s.originQuery(r, &origin, behavior))
+	originURL, ok := edgeOriginURL(&origin, r.PathValue("path"), s.originQuery(r, behavior))
 	if !ok {
 		http.Error(w, "distribution has no usable origin", http.StatusServiceUnavailable)
 
