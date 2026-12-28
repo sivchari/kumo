@@ -138,8 +138,12 @@ func TestCloudFront_EdgeSignsLambdaOACOrigin(t *testing.T) {
 		t.Fatalf("POST with x-amz-content-sha256: %d %s", resp.StatusCode, body)
 	}
 
-	if key, event := eventIAMAccessKey(t, body); key != edgeAccessKeyID || event["body"] != payload {
-		t.Errorf("POST: accessKey=%q body=%v", key, event["body"])
+	key, event = eventIAMAccessKey(t, body)
+	headers, _ = event["headers"].(map[string]any)
+
+	// The signature has to cover the payload the viewer declared.
+	if key != edgeAccessKeyID || event["body"] != payload || headers["x-amz-content-sha256"] != hex.EncodeToString(digest[:]) {
+		t.Errorf("POST: accessKey=%q body=%v x-amz-content-sha256=%v", key, event["body"], headers["x-amz-content-sha256"])
 	}
 }
 

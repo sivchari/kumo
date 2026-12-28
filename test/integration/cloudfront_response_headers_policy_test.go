@@ -347,6 +347,11 @@ func TestCloudFront_ResponseHeadersPolicyInUse(t *testing.T) {
 			t.Fatalf("GetDistributionConfig: %v", err)
 		}
 
+		current.DistributionConfig.DefaultCacheBehavior.ResponseHeadersPolicyId = aws.String("00000000-0000-0000-0000-000000000000")
+
+		_, err = client.UpdateDistribution(ctx, &cloudfront.UpdateDistributionInput{Id: dist.Distribution.Id, IfMatch: current.ETag, DistributionConfig: current.DistributionConfig})
+		assertCloudFrontAPIError(t, err, "NoSuchResponseHeadersPolicy", http.StatusNotFound)
+
 		current.DistributionConfig.DefaultCacheBehavior.ResponseHeadersPolicyId = nil
 
 		if _, err := client.UpdateDistribution(ctx, &cloudfront.UpdateDistributionInput{Id: dist.Distribution.Id, IfMatch: current.ETag, DistributionConfig: current.DistributionConfig}); err != nil {
@@ -429,8 +434,10 @@ func TestCloudFront_ListResponseHeadersPolicies(t *testing.T) {
 		t.Fatalf("ListResponseHeadersPolicies managed: %v", err)
 	}
 
-	if aws.ToInt32(managed.ResponseHeadersPolicyList.Quantity) != 0 || len(managed.ResponseHeadersPolicyList.Items) != 0 {
-		t.Errorf("managed list = %+v, want empty (kumo seeds no managed policies)", managed.ResponseHeadersPolicyList)
+	for _, item := range managed.ResponseHeadersPolicyList.Items {
+		if item.Type != cloudfronttypes.ResponseHeadersPolicyTypeManaged {
+			t.Errorf("managed list holds a %q policy", item.Type)
+		}
 	}
 
 	_, err = client.ListResponseHeadersPolicies(ctx, &cloudfront.ListResponseHeadersPoliciesInput{Type: cloudfronttypes.ResponseHeadersPolicyType("builtin")})

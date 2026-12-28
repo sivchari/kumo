@@ -167,6 +167,10 @@ func TestCloudFront_EdgeCustomErrorPageForOrigin404(t *testing.T) {
 				t.Errorf("got %d %q, want %d %q", resp.StatusCode, body, tc.want, customErrorPage404)
 			}
 
+			if got := resp.Header.Get(headerXCache); got != "Error from kumo" {
+				t.Errorf("X-Cache = %q, want the error page marked", got)
+			}
+
 			if resp, body := callEdgePath(t, http.MethodGet, distID, "/index.html", http.NoBody, ""); resp.StatusCode != http.StatusOK || string(body) != "<h1>home</h1>" {
 				t.Errorf("existing object: got %d %q", resp.StatusCode, body)
 			}
