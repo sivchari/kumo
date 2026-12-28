@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -483,7 +485,8 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, ok := s.UserPools[req.UserPoolID]; !ok {
+	pool, ok := s.UserPools[req.UserPoolID]
+	if !ok {
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
@@ -510,6 +513,8 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 			user.Attributes[i] = UserAttribute(attr)
 		}
 	}
+
+	user.storeUsernameAttribute(pool)
 
 	s.Users[req.UserPoolID][req.Username] = user
 
@@ -673,6 +678,8 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 			user.Attributes[i] = UserAttribute(attr)
 		}
 	}
+
+	user.storeUsernameAttribute(s.UserPools[userPoolID])
 
 	s.Users[userPoolID][req.Username] = user
 
@@ -858,6 +865,31 @@ func generateToken() string {
 	_, _ = rand.Read(b)
 
 	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// The forms of a username that is an email address or a phone number.
+var (
+	emailUsernamePattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+$`)
+	phoneUsernamePattern = regexp.MustCompile(`^\+\d+$`)
+)
+
+// storeUsernameAttribute stores a username that is an email address or a phone
+// number as the user's attribute of that kind, when the pool signs users in by
+// it. It replaces a value the request gave for the attribute.
+func (u *User) storeUsernameAttribute(pool *UserPool) {
+	var name string
+
+	switch {
+	case slices.Contains(pool.UsernameAttributes, attrNameEmail) && emailUsernamePattern.MatchString(u.Username):
+		name = attrNameEmail
+	case slices.Contains(pool.UsernameAttributes, attrNamePhoneNumber) && phoneUsernamePattern.MatchString(u.Username):
+		name = attrNamePhoneNumber
+	default:
+		return
+	}
+
+	u.Attributes = slices.DeleteFunc(u.Attributes, func(a UserAttribute) bool { return a.Name == name })
+	u.Attributes = append(u.Attributes, UserAttribute{Name: name, Value: u.Username})
 }
 
 // userSubFromAttributes returns the explicit "sub" attribute if present,

@@ -20,8 +20,9 @@ const attributeDataTypeString = "String"
 // Standard Cognito user attribute names. Cognito maps these attributes into
 // the ID token under the same names, so they double as JWT claim names.
 const (
-	attrNameSub   = "sub"
-	attrNameEmail = "email"
+	attrNameSub         = "sub"
+	attrNameEmail       = "email"
+	attrNamePhoneNumber = "phone_number"
 )
 
 // handlerFunc is a type alias for handler functions.
