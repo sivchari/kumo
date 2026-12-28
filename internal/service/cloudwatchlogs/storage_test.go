@@ -93,6 +93,46 @@ func TestMemoryStorage_IngestionTimeOfOlderSnapshot(t *testing.T) {
 	}
 }
 
+func TestDescribeLogGroups_Identifiers(t *testing.T) {
+	t.Parallel()
+
+	storage := newStorageWithStream(t)
+	if err := storage.CreateLogGroup(t.Context(), &CreateLogGroupRequest{LogGroupName: "other"}); err != nil {
+		t.Fatalf("failed to create log group: %v", err)
+	}
+
+	describe := func(req *DescribeLogGroupsRequest) ([]string, error) {
+		resp, err := storage.DescribeLogGroups(t.Context(), req)
+		if err != nil {
+			return nil, err
+		}
+
+		var names []string
+		for _, group := range resp.LogGroups {
+			names = append(names, group.LogGroupName)
+		}
+
+		return names, nil
+	}
+
+	identifiers := []string{storage.buildLogGroupARN(testLogGroup), "unknown"}
+
+	got, err := describe(&DescribeLogGroupsRequest{LogGroupIdentifiers: identifiers})
+	if want := []string{testLogGroup}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("DescribeLogGroups() = %v, %v, want %v", got, err, want)
+	}
+
+	for name, req := range map[string]*DescribeLogGroupsRequest{
+		"empty list":  {LogGroupIdentifiers: []string{}},
+		"too many":    {LogGroupIdentifiers: make([]string, maxGroupIdentifiers+1)},
+		"with prefix": {LogGroupIdentifiers: identifiers, LogGroupNamePrefix: testLogGroup},
+	} {
+		if _, err := describe(req); err == nil {
+			t.Errorf("DescribeLogGroups() with %s = nil error, want one", name)
+		}
+	}
+}
+
 func TestFilterLogEvents_NewestFirst(t *testing.T) {
 	t.Parallel()
 
