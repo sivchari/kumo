@@ -6,8 +6,22 @@ package dynamodbstreams
 //nolint:tagliatelle // AWS JSON protocol uses PascalCase field names.
 type DescribeStreamRequest struct {
 	StreamArn             string `json:"StreamArn"`
-	Limit                 int32  `json:"Limit,omitempty"`
+	Limit                 *int32 `json:"Limit,omitempty"`
 	ExclusiveStartShardID string `json:"ExclusiveStartShardId,omitempty"`
+}
+
+// ListStreamsRequest is the request for ListStreams.
+type ListStreamsRequest struct {
+	TableName               string
+	Limit                   *int32
+	ExclusiveStartStreamArn string
+}
+
+// StreamSummary names a stream in a ListStreams answer.
+type StreamSummary struct {
+	StreamArn   string
+	TableName   string
+	StreamLabel string
 }
 
 // DescribeStreamResponse is the response for DescribeStream.
@@ -65,6 +79,8 @@ type GetShardIteratorRequest struct {
 	ShardID           string `json:"ShardId"`
 	ShardIteratorType string `json:"ShardIteratorType"`
 	SequenceNumber    string `json:"SequenceNumber,omitempty"`
+	// Timestamp is in seconds since the Unix epoch, for AT_TIMESTAMP.
+	Timestamp *float64 `json:"Timestamp,omitempty"`
 }
 
 // GetShardIteratorResponse is the response for GetShardIterator.
@@ -100,6 +116,8 @@ type RecordOutput struct {
 	EventSource  string              `json:"eventSource"`
 	AwsRegion    string              `json:"awsRegion"`
 	Dynamodb     *StreamRecordOutput `json:"dynamodb"`
+	// UserIdentity holds PrincipalId and Type for a deletion by Time to Live.
+	UserIdentity map[string]string `json:"userIdentity,omitempty"`
 }
 
 // StreamRecordOutput represents the DynamoDB-specific portion of a stream record.

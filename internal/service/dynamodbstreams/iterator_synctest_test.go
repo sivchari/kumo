@@ -36,8 +36,11 @@ func TestGetRecords_IteratorLifetime(t *testing.T) {
 			t.Fatalf("GetShardIterator: %v", err)
 		}
 
+		// The lifetime DynamoDB documents.
+		const lifetime = 15 * time.Minute
+
 		for range 2 {
-			time.Sleep(shardIteratorExpiration)
+			time.Sleep(lifetime)
 
 			_, next, err := storage.GetRecords(iterator, 0)
 			if err != nil || next == nil {
@@ -47,7 +50,7 @@ func TestGetRecords_IteratorLifetime(t *testing.T) {
 			iterator = *next
 		}
 
-		time.Sleep(shardIteratorExpiration + time.Nanosecond)
+		time.Sleep(lifetime + time.Nanosecond)
 
 		if _, _, err := storage.GetRecords(iterator, 0); err == nil || !strings.Contains(err.Error(), "expired") {
 			t.Errorf("GetRecords after the lifetime = %v, want an expired iterator", err)

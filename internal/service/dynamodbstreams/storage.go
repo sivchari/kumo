@@ -2,8 +2,9 @@ package dynamodbstreams
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
-	"sync"
+	"slices"
 	"time"
 
 	"github.com/sivchari/kumo/internal/streams"
@@ -11,47 +12,88 @@ import (
 
 const (
 	defaultMaxRecords       = 1000
-	shardIteratorExpiration = 5 * time.Minute
+	shardIteratorExpiration = 15 * time.Minute
 )
+
+// Iterator types of GetShardIterator.
+const (
+	iteratorTrimHorizon         = "TRIM_HORIZON"
+	iteratorLatest              = "LATEST"
+	iteratorAtSequenceNumber    = "AT_SEQUENCE_NUMBER"
+	iteratorAfterSequenceNumber = "AFTER_SEQUENCE_NUMBER"
+	iteratorAtTimestamp         = "AT_TIMESTAMP"
+)
+
+// Error codes of the service.
+const (
+	codeValidation       = "ValidationException"
+	codeResourceNotFound = "ResourceNotFoundException"
+	codeExpiredIterator  = "ExpiredIteratorException"
+
+	msgResourceNotFound = "Requested resource not found"
+)
+
+// requestError is a refusal the client is answered with.
+type requestError struct {
+	code    string
+	message string
+}
+
+func (e *requestError) Error() string {
+	return e.code + ": " + e.message
+}
+
+func invalid(message string) error {
+	return &requestError{code: codeValidation, message: message}
+}
 
 // Storage defines the DynamoDB Streams storage interface.
 type Storage interface {
 	DescribeStream(streamARN string, limit int32, exclusiveStartShardID string) (*StreamDescription, error)
 	GetShardIterator(streamARN, shardID, iteratorType, sequenceNumber string) (string, error)
+	GetShardIteratorAtTimestamp(streamARN, shardID string, instant time.Time) (string, error)
 	GetRecords(shardIterator string, limit int32) ([]RecordOutput, *string, error)
+	ListStreams(tableName, exclusiveStartStreamARN string, limit int) ([]StreamSummary, string)
 }
 
 // Option is a configuration option for MemoryStorage.
 type Option func(*MemoryStorage)
 
-// shardIteratorData holds shard iterator state.
-type shardIteratorData struct {
-	streamARN string
-	shardID   string
-	position  int
-	expiresAt time.Time
+// shardIterator is what a shard iterator carries. Holding nothing in the server,
+// it can be read again until it expires and it outlives a restart.
+type shardIterator struct {
+	StreamARN string           `json:"streamArn"`
+	ShardID   string           `json:"shardId"`
+	From      streams.Position `json:"from"`
+	ExpiresAt time.Time        `json:"expiresAt"`
 }
 
 // MemoryStorage implements Storage backed by the shared streams.Store.
 type MemoryStorage struct {
-	mu             sync.Mutex
-	store          *streams.Store
-	shardIterators map[string]*shardIteratorData
+	store *streams.Store
 }
 
 // NewMemoryStorage creates a new MemoryStorage.
 func NewMemoryStorage(store *streams.Store, _ ...Option) *MemoryStorage {
-	return &MemoryStorage{
-		store:          store,
-		shardIterators: make(map[string]*shardIteratorData),
-	}
+	return &MemoryStorage{store: store}
 }
 
-// DescribeStream returns stream metadata from the shared store.
-func (m *MemoryStorage) DescribeStream(streamARN string, _ int32, _ string) (*StreamDescription, error) {
+// DescribeStream returns stream metadata from the shared store, with the shards
+// after exclusiveStartShardID when one is named. A stream has one shard, so no
+// limit the service accepts cuts the list short.
+func (m *MemoryStorage) DescribeStream(streamARN string, _ int32, exclusiveStartShardID string) (*StreamDescription, error) {
 	info, shards, err := m.store.DescribeStream(streamARN)
 	if err != nil {
-		return nil, fmt.Errorf("describe-stream failed: %w", err)
+		return nil, &requestError{code: codeResourceNotFound, message: msgResourceNotFound + ": " + streamARN}
+	}
+
+	if exclusiveStartShardID != "" {
+		start := slices.IndexFunc(shards, func(sh streams.ShardInfo) bool { return sh.ShardID == exclusiveStartShardID })
+		if start < 0 {
+			return nil, invalid("ExclusiveStartShardId is not a shard of the stream: " + exclusiveStartShardID)
+		}
+
+		shards = shards[start+1:]
 	}
 
 	outShards := make([]Shard, len(shards))
@@ -62,6 +104,10 @@ func (m *MemoryStorage) DescribeStream(streamARN string, _ int32, _ string) (*St
 			SequenceNumberRange: SequenceNumberRange{
 				StartingSequenceNumber: sh.SequenceNumberRangeStart,
 			},
+		}
+
+		if sh.SequenceNumberRangeEnd != "" {
+			outShards[i].SequenceNumberRange.EndingSequenceNumber = &sh.SequenceNumberRangeEnd
 		}
 	}
 
@@ -86,85 +132,58 @@ func (m *MemoryStorage) DescribeStream(streamARN string, _ int32, _ string) (*St
 }
 
 // GetShardIterator creates a shard iterator for reading stream records.
-func (m *MemoryStorage) GetShardIterator(streamARN, shardID, iteratorType, _ string) (string, error) {
-	_, shards, err := m.store.DescribeStream(streamARN)
+func (m *MemoryStorage) GetShardIterator(streamARN, shardID, iteratorType, sequenceNumber string) (string, error) {
+	// Whatever the type, the shard has to exist.
+	latest, err := m.store.LatestPosition(streamARN, shardID)
 	if err != nil {
-		return "", fmt.Errorf("get-shard-iterator failed: %w", err)
+		return "", &requestError{code: codeResourceNotFound, message: msgResourceNotFound}
 	}
 
-	found := false
-
-	for _, sh := range shards {
-		if sh.ShardID == shardID {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		return "", fmt.Errorf("shard not found: %s", shardID)
-	}
-
-	var position int
+	var from streams.Position
 
 	switch iteratorType {
-	case "TRIM_HORIZON":
-		position = 0
-	case "LATEST":
-		position = m.store.ShardRecordCount(streamARN, shardID)
+	case iteratorTrimHorizon:
+	case iteratorLatest:
+		from = latest
+	case iteratorAtSequenceNumber, iteratorAfterSequenceNumber:
+		from = streams.Position{SequenceNumber: sequenceNumber, Inclusive: iteratorType == iteratorAtSequenceNumber}
 	default:
-		position = 0
+		return "", invalid("Unknown ShardIteratorType: " + iteratorType)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	iteratorID := fmt.Sprintf("%s:%s:%d:%d", streamARN, shardID, position, time.Now().UnixNano())
-	encoded := base64.StdEncoding.EncodeToString([]byte(iteratorID))
-
-	m.shardIterators[encoded] = &shardIteratorData{
-		streamARN: streamARN,
-		shardID:   shardID,
-		position:  position,
-		expiresAt: time.Now().Add(shardIteratorExpiration),
-	}
-
-	return encoded, nil
+	return encodeIterator(streamARN, shardID, from)
 }
 
-// GetRecords reads stream records starting from the position encoded in the shard iterator.
-func (m *MemoryStorage) GetRecords(shardIterator string, limit int32) ([]RecordOutput, *string, error) {
-	m.mu.Lock()
-
-	iterData, exists := m.shardIterators[shardIterator]
-	if !exists {
-		m.mu.Unlock()
-
-		return nil, nil, fmt.Errorf("invalid shard iterator")
+// GetShardIteratorAtTimestamp creates a shard iterator that starts at the first
+// record written at or after the instant, which must not be in the future.
+func (m *MemoryStorage) GetShardIteratorAtTimestamp(streamARN, shardID string, instant time.Time) (string, error) {
+	if instant.After(time.Now()) {
+		return "", invalid("Timestamp must not be in the future")
 	}
 
-	if time.Now().After(iterData.expiresAt) {
-		delete(m.shardIterators, shardIterator)
-		m.mu.Unlock()
-
-		return nil, nil, fmt.Errorf("expired shard iterator")
+	from, err := m.store.PositionAt(streamARN, shardID, instant)
+	if err != nil {
+		return "", &requestError{code: codeResourceNotFound, message: msgResourceNotFound}
 	}
 
-	// Copy iterator data so we can release the lock.
-	streamARN := iterData.streamARN
-	shardID := iterData.shardID
-	position := iterData.position
+	return encodeIterator(streamARN, shardID, from)
+}
 
-	m.mu.Unlock()
+// GetRecords reads stream records from the position the shard iterator carries.
+// The next iterator is nil once a closed shard has been read to its end.
+func (m *MemoryStorage) GetRecords(token string, limit int32) ([]RecordOutput, *string, error) {
+	iterator, err := decodeIterator(token)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	if limit <= 0 || limit > int32(defaultMaxRecords) {
 		limit = int32(defaultMaxRecords)
 	}
 
-	records, nextPos, err := m.store.GetRecords(streamARN, shardID, position, int(limit))
+	records, closed, err := m.store.Records(iterator.StreamARN, iterator.ShardID, iterator.From, int(limit))
 	if err != nil {
-		return nil, nil, fmt.Errorf("get-records failed: %w", err)
+		return nil, nil, &requestError{code: codeResourceNotFound, message: msgResourceNotFound}
 	}
 
 	outputs := make([]RecordOutput, len(records))
@@ -172,27 +191,83 @@ func (m *MemoryStorage) GetRecords(shardIterator string, limit int32) ([]RecordO
 		outputs[i] = convertStreamRecord(rec)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.shardIterators, shardIterator)
-
-	nextIteratorID := fmt.Sprintf("%s:%s:%d:%d", streamARN, shardID, nextPos, time.Now().UnixNano())
-	nextEncoded := base64.StdEncoding.EncodeToString([]byte(nextIteratorID))
-
-	m.shardIterators[nextEncoded] = &shardIteratorData{
-		streamARN: streamARN,
-		shardID:   shardID,
-		position:  nextPos,
-		expiresAt: time.Now().Add(shardIteratorExpiration),
+	if closed {
+		return outputs, nil, nil
 	}
 
-	return outputs, &nextEncoded, nil
+	from := iterator.From
+	if len(records) > 0 {
+		from = streams.Position{SequenceNumber: records[len(records)-1].SequenceNumber}
+	}
+
+	next, err := encodeIterator(iterator.StreamARN, iterator.ShardID, from)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return outputs, &next, nil
+}
+
+// ListStreams returns up to limit streams after exclusiveStartStreamARN in ARN
+// order, of one table when tableName is given. The second result is the ARN to
+// resume after, or "" when no stream is left.
+func (m *MemoryStorage) ListStreams(tableName, exclusiveStartStreamARN string, limit int) ([]StreamSummary, string) {
+	listed := []StreamSummary{}
+
+	infos := m.store.ListStreams()
+	for i := range infos {
+		info := &infos[i]
+		if (tableName != "" && info.TableName != tableName) || info.StreamARN <= exclusiveStartStreamARN {
+			continue
+		}
+
+		if len(listed) == limit {
+			return listed, listed[limit-1].StreamArn
+		}
+
+		listed = append(listed, StreamSummary{
+			StreamArn:   info.StreamARN,
+			TableName:   info.TableName,
+			StreamLabel: info.StreamLabel,
+		})
+	}
+
+	return listed, ""
+}
+
+// encodeIterator returns the token of an iterator that lives from now.
+func encodeIterator(streamARN, shardID string, from streams.Position) (string, error) {
+	encoded, err := json.Marshal(shardIterator{
+		StreamARN: streamARN,
+		ShardID:   shardID,
+		From:      from,
+		ExpiresAt: time.Now().Add(shardIteratorExpiration),
+	})
+	if err != nil {
+		return "", fmt.Errorf("failed to encode the shard iterator: %w", err)
+	}
+
+	return base64.StdEncoding.EncodeToString(encoded), nil
+}
+
+func decodeIterator(token string) (*shardIterator, error) {
+	var iterator shardIterator
+
+	decoded, err := base64.StdEncoding.DecodeString(token)
+	if err != nil || json.Unmarshal(decoded, &iterator) != nil || iterator.StreamARN == "" {
+		return nil, invalid("Invalid ShardIterator")
+	}
+
+	if time.Now().After(iterator.ExpiresAt) {
+		return nil, &requestError{code: codeExpiredIterator, message: "The shard iterator has expired"}
+	}
+
+	return &iterator, nil
 }
 
 // convertStreamRecord converts an internal StreamRecord to the output format.
 func convertStreamRecord(rec *streams.StreamRecord) RecordOutput {
-	return RecordOutput{
+	output := RecordOutput{
 		EventID:      rec.EventID,
 		EventName:    string(rec.EventName),
 		EventVersion: rec.EventVersion,
@@ -208,6 +283,12 @@ func convertStreamRecord(rec *streams.StreamRecord) RecordOutput {
 			StreamViewType:              rec.StreamViewType,
 		},
 	}
+
+	if rec.UserIdentity != nil {
+		output.UserIdentity = map[string]string{"PrincipalId": rec.UserIdentity.PrincipalID, "Type": rec.UserIdentity.Type}
+	}
+
+	return output
 }
 
 // convertAttributes converts streams.AttributeValue map to AttributeOutput map.

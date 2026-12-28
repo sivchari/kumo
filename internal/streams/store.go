@@ -4,9 +4,12 @@
 package streams
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -18,6 +21,12 @@ const (
 	OperationTypeInsert OperationType = "INSERT"
 	OperationTypeModify OperationType = "MODIFY"
 	OperationTypeRemove OperationType = "REMOVE"
+)
+
+// Stream status constants.
+const (
+	StreamStatusEnabled  = "ENABLED"
+	StreamStatusDisabled = "DISABLED"
 )
 
 // AttributeValue mirrors DynamoDB's AttributeValue for stream records.
@@ -37,6 +46,12 @@ type AttributeValue struct {
 	BOOL *bool                      `json:"BOOL,omitempty"`
 }
 
+// Identity is who made a change that no request made.
+type Identity struct {
+	PrincipalID string
+	Type        string
+}
+
 // StreamRecord represents a single change event in a DynamoDB stream.
 type StreamRecord struct {
 	EventID        string
@@ -53,6 +68,8 @@ type StreamRecord struct {
 	SequenceNumber string
 	CreatedAt      time.Time
 	SizeBytes      int64
+	// UserIdentity is set for a deletion by Time to Live only.
+	UserIdentity *Identity
 }
 
 // StreamInfo holds metadata about a stream.
@@ -77,14 +94,24 @@ type ShardInfo struct {
 	ShardID                  string
 	ParentShardID            string
 	SequenceNumberRangeStart string
+	// SequenceNumberRangeEnd is empty while the shard takes records.
+	SequenceNumberRangeEnd string
+}
+
+// Position is where a reader stands in a shard: before the records whose
+// sequence number is greater than SequenceNumber, or equal to it when
+// Inclusive. The zero value stands before every record.
+type Position struct {
+	SequenceNumber string
+	Inclusive      bool
 }
 
 // Store is a global, concurrency-safe store for DynamoDB stream events.
 // DynamoDB storage writes events here; DynamoDB Streams reads them.
 type Store struct {
-	mu              sync.RWMutex
-	streams         map[string]*streamData // keyed by streamARN
-	sequenceCounter uint64
+	mu           sync.RWMutex
+	streams      map[string]*streamData // keyed by streamARN
+	lastSequence int64
 }
 
 type streamData struct {
@@ -108,31 +135,53 @@ func NewStore() *Store {
 	}
 }
 
-// RegisterStream registers a stream for a table. Called when a DynamoDB table
-// with StreamSpecification is created.
+// RegisterStream registers a stream for a table. It leaves a stream that is
+// enabled under the same ARN as it is.
 func (s *Store) RegisterStream(info *StreamInfo) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.streams[info.StreamARN]; exists {
+	if sd, exists := s.streams[info.StreamARN]; exists && sd.info.StreamStatus != StreamStatusDisabled {
 		return
 	}
 
-	seq := s.nextSequenceNumber()
-	sd := &streamData{
+	s.streams[info.StreamARN] = &streamData{
 		info: *info,
-		shards: []*shardData{
-			{
-				info: ShardInfo{
-					ShardID:                  "shardId-000000000000",
-					SequenceNumberRangeStart: seq,
-				},
-				records: make([]*StreamRecord, 0),
-			},
-		},
+		shards: []*shardData{{info: ShardInfo{
+			ShardID:                  "shardId-000000000000",
+			SequenceNumberRangeStart: s.nextSequenceNumber(),
+		}}},
+	}
+}
+
+// DisableStream closes the stream to new records. What it holds stays readable.
+func (s *Store) DisableStream(streamARN string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	sd, exists := s.streams[streamARN]
+	if !exists || sd.info.StreamStatus == StreamStatusDisabled {
+		return
 	}
 
-	s.streams[info.StreamARN] = sd
+	sd.info.StreamStatus = StreamStatusDisabled
+
+	for _, sh := range sd.shards {
+		sh.info.SequenceNumberRangeEnd = sh.latest()
+	}
+}
+
+// ListStreams returns every stream, ordered by ARN.
+func (s *Store) ListStreams() []StreamInfo {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	listed := make([]StreamInfo, 0, len(s.streams))
+	for _, arn := range slices.Sorted(maps.Keys(s.streams)) {
+		listed = append(listed, s.streams[arn].info)
+	}
+
+	return listed
 }
 
 // PutRecord adds a stream record. Called by DynamoDB storage on item mutations.
@@ -141,7 +190,7 @@ func (s *Store) PutRecord(record *StreamRecord) {
 	defer s.mu.Unlock()
 
 	sd, exists := s.streams[record.StreamARN]
-	if !exists {
+	if !exists || sd.info.StreamStatus == StreamStatusDisabled {
 		return
 	}
 
@@ -169,63 +218,104 @@ func (s *Store) DescribeStream(streamARN string) (*StreamInfo, []ShardInfo, erro
 		shards[i] = sh.info
 	}
 
-	return &sd.info, shards, nil
+	info := sd.info
+
+	return &info, shards, nil
 }
 
-// GetRecords returns records from a given shard starting at the specified position.
-func (s *Store) GetRecords(streamARN, shardID string, position, limit int) ([]*StreamRecord, int, error) {
+// Records returns up to limit records of a shard from the position. closed
+// reports that the shard takes no more records and none are left after these.
+func (s *Store) Records(streamARN, shardID string, from Position, limit int) (records []*StreamRecord, closed bool, err error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	sd, exists := s.streams[streamARN]
-	if !exists {
-		return nil, 0, fmt.Errorf("stream not found: %s", streamARN)
+	sh, err := s.shard(streamARN, shardID)
+	if err != nil {
+		return nil, false, err
 	}
 
-	for _, sh := range sd.shards {
-		if sh.info.ShardID != shardID {
-			continue
-		}
-
-		if position >= len(sh.records) {
-			return nil, position, nil
-		}
-
-		end := position + limit
-		if end > len(sh.records) {
-			end = len(sh.records)
-		}
-
-		result := make([]*StreamRecord, end-position)
-		copy(result, sh.records[position:end])
-
-		return result, end, nil
+	start, found := slices.BinarySearchFunc(sh.records, from.SequenceNumber,
+		func(record *StreamRecord, sequence string) int {
+			return compareSequenceNumbers(record.SequenceNumber, sequence)
+		})
+	if found && !from.Inclusive {
+		start++
 	}
 
-	return nil, 0, fmt.Errorf("shard not found: %s", shardID)
+	end := min(start+limit, len(sh.records))
+
+	return slices.Clone(sh.records[start:end]), sh.info.SequenceNumberRangeEnd != "" && end == len(sh.records), nil
 }
 
-// ShardRecordCount returns the number of records in a shard (used for iterator positioning).
-func (s *Store) ShardRecordCount(streamARN, shardID string) int {
+// LatestPosition returns the position after every record the shard holds.
+func (s *Store) LatestPosition(streamARN, shardID string) (Position, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	sh, err := s.shard(streamARN, shardID)
+	if err != nil {
+		return Position{}, err
+	}
+
+	return Position{SequenceNumber: sh.latest()}, nil
+}
+
+// PositionAt returns the position before the first record written at or after
+// the instant.
+func (s *Store) PositionAt(streamARN, shardID string, instant time.Time) (Position, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	sh, err := s.shard(streamARN, shardID)
+	if err != nil {
+		return Position{}, err
+	}
+
+	for _, record := range sh.records {
+		if !record.CreatedAt.Before(instant) {
+			return Position{SequenceNumber: record.SequenceNumber, Inclusive: true}, nil
+		}
+	}
+
+	return Position{SequenceNumber: sh.latest()}, nil
+}
+
+func (s *Store) shard(streamARN, shardID string) (*shardData, error) {
 	sd, exists := s.streams[streamARN]
 	if !exists {
-		return 0
+		return nil, fmt.Errorf("stream not found: %s", streamARN)
 	}
 
 	for _, sh := range sd.shards {
 		if sh.info.ShardID == shardID {
-			return len(sh.records)
+			return sh, nil
 		}
 	}
 
-	return 0
+	return nil, fmt.Errorf("shard not found: %s", shardID)
 }
 
-func (s *Store) nextSequenceNumber() string {
-	seq := atomic.AddUint64(&s.sequenceCounter, 1)
+// latest returns the sequence number of the newest record, or the one the shard
+// starts at.
+func (sh *shardData) latest() string {
+	if len(sh.records) == 0 {
+		return sh.info.SequenceNumberRangeStart
+	}
 
-	return fmt.Sprintf("%021d", seq)
+	return sh.records[len(sh.records)-1].SequenceNumber
+}
+
+// nextSequenceNumber follows the clock, so that numbers handed out after a
+// restart are greater than the ones a consumer saved before it.
+func (s *Store) nextSequenceNumber() string {
+	s.lastSequence = max(s.lastSequence+1, time.Now().UnixNano())
+
+	return fmt.Sprintf("%021d", s.lastSequence)
+}
+
+// compareSequenceNumbers orders two decimal numbers of any width.
+func compareSequenceNumbers(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
 }
