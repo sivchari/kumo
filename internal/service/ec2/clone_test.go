@@ -1,309 +1,165 @@
 package ec2
 
 import (
-	"context"
-	"fmt"
-	"sync"
+	"encoding/json"
+	"reflect"
 	"testing"
 )
 
-const (
-	raceRounds = 100
+// heldID is the ID of each resource of heldStorage.
+const heldID = "held"
 
-	cidrSubnet   = "10.0.1.0/24"
-	changedValue = "changed"
-)
+// fill gives every reference a value can reach something to hold.
+func fill(v reflect.Value, depth int) {
+	if !v.CanSet() || depth > 6 {
+		return
+	}
 
-// runConcurrently runs writer and reader against each other raceRounds times.
-// It is only meaningful under -race: the reader touches every field of what the
-// storage returned, as the handlers do once the storage lock is released.
-func runConcurrently(writer, reader func(i int)) {
-	var wg sync.WaitGroup
-
-	wg.Go(func() {
-		for i := range raceRounds {
-			writer(i)
+	switch kind := v.Kind(); {
+	case kind == reflect.Struct:
+		for i := range v.NumField() {
+			fill(v.Field(i), depth+1)
 		}
-	})
-
-	wg.Go(func() {
-		for i := range raceRounds {
-			reader(i)
-		}
-	})
-
-	wg.Wait()
+	case kind == reflect.Pointer && v.IsNil():
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(v.Elem(), depth+1)
+	case kind == reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fill(v.Index(0), depth+1)
+	case kind == reflect.Map:
+		key, value := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fill(key, depth+1)
+		fill(value, depth+1)
+		v.Set(reflect.MakeMap(v.Type()))
+		v.SetMapIndex(key, value)
+	case kind == reflect.String:
+		v.SetString(heldID)
+	}
 }
 
-// TestDescribeSecurityGroups_ConcurrentRuleChanges checks that a described
-// security group does not share its rules with the stored one, which Authorize
-// and Revoke mutate while the handler converts the result to XML.
-func TestDescribeSecurityGroups_ConcurrentRuleChanges(t *testing.T) {
-	t.Parallel()
+// scramble changes in place everything a value can reach.
+func scramble(v reflect.Value) {
+	switch kind := v.Kind(); {
+	case kind == reflect.Struct:
+		for i := range v.NumField() {
+			scramble(v.Field(i))
+		}
+	case kind == reflect.Pointer && !v.IsNil():
+		scramble(v.Elem())
+	case kind == reflect.Slice:
+		for i := range v.Len() {
+			scramble(v.Index(i))
+		}
+	case kind == reflect.Map:
+		for _, key := range v.MapKeys() {
+			value := reflect.New(v.Type().Elem()).Elem()
+			value.Set(v.MapIndex(key))
+			scramble(value)
+			v.SetMapIndex(key, value)
+		}
+	case kind == reflect.String && v.CanSet():
+		v.SetString("changed")
+	}
+}
+
+// hold puts a filled value into the resources.
+func hold[T any](resources map[string]*T) *T {
+	resource := new(T)
+	fill(reflect.ValueOf(resource).Elem(), 0)
+	resources[heldID] = resource
+
+	return resource
+}
+
+// heldStorage returns a storage with one resource of each kind, every field of
+// which holds something.
+func heldStorage() *MemoryStorage {
+	s := NewMemoryStorage()
+
+	instance := hold(s.Instances)
+	hold(s.Reservations).Instances = []*Instance{instance}
+
+	hold(s.SecurityGroups)
+	hold(s.KeyPairs)
+	hold(s.Vpcs)
+	hold(s.Subnets)
+	hold(s.InternetGateways)
+	hold(s.RouteTables)
+	hold(s.NatGateways)
+	hold(s.NetworkACLs)
+	hold(s.Addresses)
+	hold(s.NetworkInterfaces)
+	hold(s.Volumes)
+	hold(s.Snapshots)
+	// A version never changes once made, so copies may share them.
+	hold(s.LaunchTemplates).Versions = map[int64]*LaunchTemplateVersion{1: nil}
+	hold(s.VpcEndpoints)
+	hold(s.EgressOnlyInternetGateways)
+
+	return s
+}
+
+// describers returns the reads of the storage by name.
+func describers(t *testing.T, s *MemoryStorage) map[string]func() (any, error) {
+	t.Helper()
 
 	ctx := t.Context()
-	store := NewMemoryStorage()
 
-	sg, err := store.CreateSecurityGroup(ctx, &CreateSecurityGroupRequest{GroupName: "race", GroupDescription: "race"})
-	if err != nil {
-		t.Fatal(err)
+	return map[string]func() (any, error){
+		"instances":          func() (any, error) { return s.DescribeInstances(ctx, nil) },
+		"instances by ID":    func() (any, error) { return s.DescribeInstances(ctx, []string{heldID}) },
+		"instance attribute": func() (any, error) { return s.DescribeInstanceAttribute(ctx, heldID) },
+		"security groups":    func() (any, error) { return s.DescribeSecurityGroups(ctx, nil, nil) },
+		"rules":              func() (any, error) { return s.DescribeSecurityGroupRules(ctx) },
+		"key pairs":          func() (any, error) { return s.DescribeKeyPairs(ctx, nil, nil) },
+		"VPCs":               func() (any, error) { return s.DescribeVpcs(ctx, nil) },
+		"subnets":            func() (any, error) { return s.DescribeSubnets(ctx, nil) },
+		"internet gateways":  func() (any, error) { return s.DescribeInternetGateways(ctx, nil) },
+		"route tables":       func() (any, error) { return s.DescribeRouteTables(ctx, nil) },
+		"NAT gateways":       func() (any, error) { return s.DescribeNatGateways(ctx, nil) },
+		"network ACLs":       func() (any, error) { return s.DescribeNetworkACLs(ctx, nil) },
+		"addresses":          func() (any, error) { return s.DescribeAddresses(ctx, nil, nil) },
+		"network interfaces": func() (any, error) { return s.DescribeNetworkInterfaces(ctx, nil) },
+		"volumes":            func() (any, error) { return s.DescribeVolumes(ctx, nil) },
+		"snapshots":          func() (any, error) { return s.DescribeSnapshots(ctx, &DescribeSnapshotsRequest{}) },
+		"launch templates":   func() (any, error) { return s.DescribeLaunchTemplates(ctx, nil, nil) },
+		"VPC endpoints":      func() (any, error) { return s.DescribeVpcEndpoints(ctx, nil) },
+		"egress-only":        func() (any, error) { return s.DescribeEgressOnlyInternetGateways(ctx, nil) },
 	}
-
-	perm := func(i int) []IPPermission {
-		return []IPPermission{{
-			IPProtocol: protocolTCP, FromPort: 1024 + i, ToPort: 1024 + i,
-			IPRanges: []IPRange{{CidrIP: cidrTenSlash8}},
-		}}
-	}
-
-	runConcurrently(
-		func(i int) {
-			for _, egress := range []bool{false, true} {
-				_, _ = store.AuthorizeSecurityGroupRules(ctx, sg.GroupID, "", egress, perm(i), []Tag{{Key: "k", Value: "v"}})
-				_, _ = store.RevokeSecurityGroupRules(ctx, sg.GroupID, "", egress, perm(i), nil)
-			}
-		},
-		func(int) {
-			groups, err := store.DescribeSecurityGroups(ctx, nil, nil)
-			if err != nil {
-				t.Error(err)
-
-				return
-			}
-
-			for _, g := range groups {
-				_ = convertToXMLSecurityGroup(g)
-			}
-		},
-	)
 }
 
-// TestDescribeSecurityGroups_ResultIsACopy checks that changing a described
-// group changes nothing the storage holds.
-func TestDescribeSecurityGroups_ResultIsACopy(t *testing.T) {
+// TestDescribe_ReturnsCopies checks that nothing a Describe returns is shared
+// with the stored state, which later requests change in place while the
+// response is written.
+func TestDescribe_ReturnsCopies(t *testing.T) {
 	t.Parallel()
 
-	ctx := t.Context()
-	store := NewMemoryStorage()
+	describes := describers(t, heldStorage())
 
-	sg, err := store.CreateSecurityGroup(ctx, &CreateSecurityGroupRequest{GroupName: "copy", GroupDescription: "copy"})
-	if err != nil {
-		t.Fatal(err)
+	read := func(name string) (any, string) {
+		got, err := describes[name]()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		data, err := json.Marshal(got)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		return got, string(data)
 	}
 
-	if _, err := store.AuthorizeSecurityGroupRules(ctx, sg.GroupID, "", false, []IPPermission{{
-		IPProtocol: protocolTCP, FromPort: 22, ToPort: 22, IPRanges: []IPRange{{CidrIP: cidrTenSlash8}},
-	}}, []Tag{{Key: "k", Value: "v"}}); err != nil {
-		t.Fatal(err)
-	}
+	for name := range describes {
+		got, before := read(name)
+		if before == "[]" {
+			t.Errorf("%s: described nothing", name)
+		}
 
-	got, err := store.DescribeSecurityGroups(ctx, []string{sg.GroupID}, nil)
-	if err != nil || len(got) != 1 {
-		t.Fatalf("DescribeSecurityGroups = %v, %v", got, err)
-	}
+		scramble(reflect.ValueOf(got))
 
-	got[0].IngressRules[0].IPRanges[0].CidrIP = changedValue
-	got[0].IngressRules[0].IPRanges[0].Tags[0].Value = changedValue
-	got[0].IngressRules = nil
-	got[0].EgressRules[0].IPRanges[0].CidrIP = changedValue
-
-	rules, err := store.DescribeSecurityGroupRules(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, r := range rules {
-		if r.CidrIPv4 == changedValue || (len(r.Tags) > 0 && r.Tags[0].Value == changedValue) {
-			t.Errorf("a change to a described group reached the stored rule %+v", r)
+		if _, after := read(name); after != before {
+			t.Errorf("%s: a change to the result reached the stored state:\n%s\nwas\n%s", name, after, before)
 		}
 	}
-
-	if len(rules) != 2 {
-		t.Errorf("%d rules held, want the ingress rule and the default egress rule", len(rules))
-	}
-}
-
-// TestDescribe_ConcurrentWrites runs every Describe and Create of the storage
-// against the writes that mutate the stored value in place.
-func TestDescribe_ConcurrentWrites(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// setup returns the writer and the reader to run against each other.
-		setup func(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(i int))
-	}{
-		{name: "instances", setup: instanceRace},
-		{name: "vpcs", setup: vpcRace},
-		{name: "subnets", setup: subnetRace},
-		{name: "internet gateways", setup: igwRace},
-		{name: "route tables", setup: routeTableRace},
-		{name: "nat gateways", setup: natRace},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			ctx := t.Context()
-			writer, reader := tt.setup(ctx, t, NewMemoryStorage())
-
-			runConcurrently(writer, reader)
-		})
-	}
-}
-
-// touch reads every field of v, the way the XML conversion of a handler does.
-func touch(v any) {
-	_ = fmt.Sprintf("%+v", v)
-}
-
-func tagWith(i int) []Tag {
-	return []Tag{{Key: "k", Value: fmt.Sprint(i)}}
-}
-
-func mustCreateVpc(ctx context.Context, t *testing.T, s *MemoryStorage) *Vpc {
-	t.Helper()
-
-	vpc, err := s.CreateVpc(ctx, &CreateVpcRequest{CidrBlock: cidrTenSlash16})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return vpc
-}
-
-func instanceRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(int)) {
-	t.Helper()
-
-	instances, _, err := s.RunInstances(ctx, &RunInstancesRequest{ImageID: "ami-1", InstanceType: "t3.micro", MinCount: 1, MaxCount: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	id := instances[0].InstanceID
-
-	return func(i int) {
-			_ = s.CreateTags(ctx, []string{id}, tagWith(i))
-			_, _ = s.StopInstances(ctx, []string{id})
-			_, _ = s.StartInstances(ctx, []string{id})
-		}, func(int) {
-			reservations, _ := s.DescribeInstances(ctx, nil)
-			for _, r := range reservations {
-				for _, inst := range r.Instances {
-					touch(inst)
-				}
-			}
-		}
-}
-
-func vpcRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(int)) {
-	t.Helper()
-
-	id := mustCreateVpc(ctx, t, s).VpcID
-
-	return func(i int) {
-			_ = s.CreateTags(ctx, []string{id}, tagWith(i))
-			_ = s.ModifyVpcAttribute(ctx, id, VpcAttributeUpdates{EnableDNSHostnames: new(i%2 == 0)})
-		}, func(int) {
-			vpcs, _ := s.DescribeVpcs(ctx, nil)
-			for _, v := range vpcs {
-				touch(v)
-			}
-		}
-}
-
-func subnetRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(int)) {
-	t.Helper()
-
-	vpc := mustCreateVpc(ctx, t, s)
-
-	subnet, err := s.CreateSubnet(ctx, &CreateSubnetRequest{VpcID: vpc.VpcID, CidrBlock: cidrSubnet})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return func(i int) {
-			_ = s.CreateTags(ctx, []string{subnet.SubnetID}, tagWith(i))
-			_ = s.ModifySubnetAttribute(ctx, subnet.SubnetID, SubnetAttributeUpdates{MapPublicIPOnLaunch: new(i%2 == 0)})
-		}, func(int) {
-			subnets, _ := s.DescribeSubnets(ctx, nil)
-			for _, sn := range subnets {
-				touch(sn)
-			}
-		}
-}
-
-func igwRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(int)) {
-	t.Helper()
-
-	vpc := mustCreateVpc(ctx, t, s)
-
-	igw, err := s.CreateInternetGateway(ctx, &CreateInternetGatewayRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return func(i int) {
-			_ = s.CreateTags(ctx, []string{igw.InternetGatewayID}, tagWith(i))
-			_ = s.AttachInternetGateway(ctx, igw.InternetGatewayID, vpc.VpcID)
-			_ = s.DetachInternetGateway(ctx, igw.InternetGatewayID, vpc.VpcID)
-		}, func(int) {
-			igws, _ := s.DescribeInternetGateways(ctx, nil)
-			for _, g := range igws {
-				touch(g)
-			}
-		}
-}
-
-func routeTableRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(int)) {
-	t.Helper()
-
-	vpc := mustCreateVpc(ctx, t, s)
-
-	rt, err := s.CreateRouteTable(ctx, &CreateRouteTableRequest{VpcID: vpc.VpcID})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	subnet, err := s.CreateSubnet(ctx, &CreateSubnetRequest{VpcID: vpc.VpcID, CidrBlock: cidrSubnet})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return func(i int) {
-			_ = s.CreateRoute(ctx, &CreateRouteRequest{RouteTableID: rt.RouteTableID, DestinationCidrBlock: fmt.Sprintf("10.%d.0.0/16", i+1), RouteTargetParameters: RouteTargetParameters{RouteTarget: RouteTarget{GatewayID: "igw-1"}}})
-			_, _ = s.AssociateRouteTable(ctx, &AssociateRouteTableRequest{RouteTableID: rt.RouteTableID, SubnetID: subnet.SubnetID})
-			_ = s.CreateTags(ctx, []string{rt.RouteTableID}, tagWith(i))
-		}, func(int) {
-			tables, _ := s.DescribeRouteTables(ctx, nil)
-			for _, r := range tables {
-				touch(r)
-			}
-		}
-}
-
-func natRace(ctx context.Context, t *testing.T, s *MemoryStorage) (writer, reader func(int)) {
-	t.Helper()
-
-	vpc := mustCreateVpc(ctx, t, s)
-
-	subnet, err := s.CreateSubnet(ctx, &CreateSubnetRequest{VpcID: vpc.VpcID, CidrBlock: cidrSubnet})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	nat, err := s.CreateNatGateway(ctx, &CreateNatGatewayRequest{SubnetID: subnet.SubnetID, AllocationID: "eipalloc-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return func(i int) {
-			_ = s.CreateTags(ctx, []string{nat.NatGatewayID}, tagWith(i))
-		}, func(int) {
-			gateways, _ := s.DescribeNatGateways(ctx, nil)
-			for _, g := range gateways {
-				touch(g)
-			}
-		}
 }

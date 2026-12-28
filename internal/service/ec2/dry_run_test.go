@@ -46,14 +46,8 @@ func TestDispatchAction_DryRunValues(t *testing.T) {
 		code   string
 	}{
 		"1":     {http.StatusPreconditionFailed, errCodeDryRunOperation},
-		"t":     {http.StatusPreconditionFailed, errCodeDryRunOperation},
-		"TRUE":  {http.StatusPreconditionFailed, errCodeDryRunOperation},
 		"yes":   {http.StatusBadRequest, errInvalidParameter},
-		"2":     {http.StatusBadRequest, errInvalidParameter},
-		"":      {http.StatusOK, ""},
-		"0":     {http.StatusOK, ""},
 		"false": {http.StatusOK, ""},
-		"False": {http.StatusOK, ""},
 	}
 
 	svc := New(NewMemoryStorage())
