@@ -217,6 +217,25 @@ func TestS3_PresignedURL_NegativeExpiry(t *testing.T) {
 	}
 }
 
+// DeleteObjects takes 1,000 keys at most, and deletes none of more.
+func TestS3_DeleteObjects_TooManyKeys(t *testing.T) {
+	bucket := "test-too-many-keys"
+	client := newRequestBucket(t, bucket)
+	putRequestObject(t, client, bucket, "key-0", "body")
+
+	objects := make([]types.ObjectIdentifier, 1001)
+	for i := range objects {
+		objects[i] = types.ObjectIdentifier{Key: aws.String(fmt.Sprintf("key-%d", i))}
+	}
+
+	_, err := client.DeleteObjects(t.Context(), &s3.DeleteObjectsInput{Bucket: aws.String(bucket), Delete: &types.Delete{Objects: objects}})
+	assertS3Error(t, err, "MalformedXML", http.StatusBadRequest)
+
+	if _, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String("key-0")}); err != nil {
+		t.Errorf("the refused request deleted an object: %v", err)
+	}
+}
+
 // HeadObject answers its conditions and a range as GetObject does.
 func TestS3_HeadObject_ConditionsAndRange(t *testing.T) {
 	bucket := "test-head-conditions"
