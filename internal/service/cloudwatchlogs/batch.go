@@ -19,6 +19,8 @@ const (
 	maxBatchBytes  = 1048576
 	// eventOverheadBytes is what an event counts for beside its message.
 	eventOverheadBytes = 26
+	// maxBatchSpan is how far apart the accepted events of a batch can be.
+	maxBatchSpan = 24 * time.Hour
 )
 
 // validateBatch reports why PutLogEvents refuses a batch whole.
@@ -48,6 +50,16 @@ func validateBatch(events []InputLogEvent) error {
 
 	if size > maxBatchBytes {
 		return invalidParameter("Upload batch too large: %d bytes exceeds limit of %d", size, maxBatchBytes)
+	}
+
+	return nil
+}
+
+// validateSpan reports a chronological batch that spans more than PutLogEvents
+// allows. Only the events it accepts count, so validateBatch does not check it.
+func validateSpan(accepted []InputLogEvent) error {
+	if len(accepted) > 0 && accepted[len(accepted)-1].Timestamp-accepted[0].Timestamp > maxBatchSpan.Milliseconds() {
+		return invalidParameter("The batch of log events in a single PutLogEvents request cannot span more than 24 hours.")
 	}
 
 	return nil

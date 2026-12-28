@@ -58,6 +58,32 @@ func TestAcceptedEvents_RejectedIndexes(t *testing.T) {
 	}
 }
 
+func TestValidateSpan_Accepted(t *testing.T) {
+	t.Parallel()
+
+	day := maxBatchSpan.Milliseconds()
+
+	tests := []struct {
+		name    string
+		events  []InputLogEvent
+		wantErr bool
+	}{
+		{name: "nothing accepted"},
+		{name: "24 hours", events: []InputLogEvent{{Timestamp: 1}, {Timestamp: 1 + day}}},
+		{name: "more than 24 hours", events: []InputLogEvent{{Timestamp: 1}, {Timestamp: 2 + day}}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := validateSpan(tt.events); (err != nil) != tt.wantErr {
+				t.Errorf("validateSpan() = %v, wantErr %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 // rejectedJSON returns the info as a response holds it, or "" without one.
 func rejectedJSON(t *testing.T, info *RejectedLogEventsInfo) string {
 	t.Helper()

@@ -388,6 +388,10 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 	now := received.UnixMilli()
 	accepted, rejected := acceptedEvents(events, groupData.Group.RetentionInDays, received)
 
+	if err := validateSpan(accepted); err != nil {
+		return nil, err
+	}
+
 	for _, event := range accepted {
 		logEvent := &LogEvent{
 			Timestamp: event.Timestamp,
