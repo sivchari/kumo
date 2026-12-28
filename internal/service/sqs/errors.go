@@ -35,6 +35,7 @@ const (
 	errCodeBatchRequestTooLong      = "BatchRequestTooLong"
 	errCodeEmptyBatchRequest        = "EmptyBatchRequest"
 	errCodeTooManyEntriesInBatch    = "TooManyEntriesInBatchRequest"
+	errCodeInvalidBatchEntryID      = "InvalidBatchEntryId"
 	errCodeInternalError            = "InternalError"
 )
 
@@ -60,6 +61,7 @@ var queryErrorCodes = map[string]string{
 	errCodeBatchRequestTooLong:      queryErrorCodeNamespace + errCodeBatchRequestTooLong,
 	errCodeEmptyBatchRequest:        queryErrorCodeNamespace + errCodeEmptyBatchRequest,
 	errCodeTooManyEntriesInBatch:    queryErrorCodeNamespace + errCodeTooManyEntriesInBatch,
+	errCodeInvalidBatchEntryID:      queryErrorCodeNamespace + errCodeInvalidBatchEntryID,
 }
 
 // Common errors.
