@@ -15,6 +15,10 @@
   "availability-zone-id": [
     "batch"
   ],
+  "group-id": [
+    "batch",
+    "web"
+  ],
   "operator.managed": [
     "batch",
     "web"

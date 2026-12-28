@@ -294,6 +294,8 @@ func TestEC2_CreateRoute_Targets(t *testing.T) {
 		{CarrierGatewayId: aws.String("cagw-0123456789abcdef0")},
 		{CoreNetworkArn: aws.String("arn:aws:networkmanager::000000000000:core-network/core-network-0123456789abcdef0")},
 		{OdbNetworkArn: aws.String("arn:aws:odb:us-east-1:000000000000:odb-network/odbnet_0123456789")},
+		// An egress-only gateway may be named as the gateway.
+		{GatewayId: aws.String("eigw-0fedcba9876543210")},
 	}
 
 	for i := range inputs {

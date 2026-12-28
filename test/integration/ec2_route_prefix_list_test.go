@@ -145,4 +145,17 @@ func TestEC2_Route_PrefixListOfEndpoint(t *testing.T) {
 		RouteTableId: aws.String(table), DestinationPrefixListId: list, GatewayId: aws.String(n.internetGateway(t)),
 	})
 	golden.New(t).Assert(t.Name(), asEC2APIError(t, err))
+
+	// Deleting the endpoint takes its route out of the table.
+	if _, err := n.client.DeleteVpcEndpoints(ctx, &ec2.DeleteVpcEndpointsInput{
+		VpcEndpointIds: []string{aws.ToString(endpoint.VpcEndpoint.VpcEndpointId)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, route := range n.describeRouteTable(t, table).Routes {
+		if route.DestinationPrefixListId != nil {
+			t.Errorf("route to %s stays after its endpoint was deleted", aws.ToString(route.DestinationPrefixListId))
+		}
+	}
 }

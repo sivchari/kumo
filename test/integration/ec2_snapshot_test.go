@@ -34,6 +34,9 @@ func TestEC2_Snapshot_CreateDescribeDelete(t *testing.T) {
 
 	vol := createTestVolume(t, client, newTestVolumeInput(testZone, 12))
 
+	// A second snapshot, which no selector below may return.
+	createTestSnapshot(t, client, &ec2.CreateSnapshotInput{VolumeId: vol.VolumeId})
+
 	created := createTestSnapshot(t, client, &ec2.CreateSnapshotInput{
 		VolumeId:    vol.VolumeId,
 		Description: aws.String("tf-snapshot-data"),

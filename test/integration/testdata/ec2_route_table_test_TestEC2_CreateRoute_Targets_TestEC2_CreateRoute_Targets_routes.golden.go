@@ -218,5 +218,25 @@
     "State": "active",
     "TransitGatewayId": null,
     "VpcPeeringConnectionId": null
+  },
+  {
+    "CarrierGatewayId": null,
+    "CoreNetworkArn": null,
+    "DestinationCidrBlock": "172.16.10.0/24",
+    "DestinationIpv6CidrBlock": null,
+    "DestinationPrefixListId": null,
+    "EgressOnlyInternetGatewayId": "eigw-0fedcba9876543210",
+    "GatewayId": null,
+    "InstanceId": null,
+    "InstanceOwnerId": null,
+    "IpAddress": null,
+    "LocalGatewayId": null,
+    "NatGatewayId": null,
+    "NetworkInterfaceId": null,
+    "OdbNetworkArn": null,
+    "Origin": "CreateRoute",
+    "State": "active",
+    "TransitGatewayId": null,
+    "VpcPeeringConnectionId": null
   }
 ]

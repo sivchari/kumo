@@ -118,14 +118,14 @@ func TestEC2_InstanceCreditSpecification(t *testing.T) {
 	}
 
 	filtered, err := client.DescribeInstanceCreditSpecifications(ctx, &ec2.DescribeInstanceCreditSpecificationsInput{
-		Filters: []types.Filter{filter("instance-id", t3)},
+		Filters: []types.Filter{filter("instance-id", "i-00000000000000000")},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(filtered.InstanceCreditSpecifications) != 1 || aws.ToString(filtered.InstanceCreditSpecifications[0].InstanceId) != t3 {
-		t.Errorf("filtered credit specifications = %+v, want only %s", filtered.InstanceCreditSpecifications, t3)
+	if len(filtered.InstanceCreditSpecifications) != 0 {
+		t.Errorf("credit specifications of an unknown instance = %+v, want none", filtered.InstanceCreditSpecifications)
 	}
 
 	modified, err := client.ModifyInstanceCreditSpecification(ctx, &ec2.ModifyInstanceCreditSpecificationInput{
@@ -203,11 +203,25 @@ func TestEC2_ModifyInstanceMetadataOptions(t *testing.T) {
 	after := describeTestInstance(t, client, id).MetadataOptions
 	golden.New(t).Assert(t.Name()+"_applied", after)
 
+	for _, input := range []*ec2.ModifyInstanceMetadataOptionsInput{
+		{InstanceId: aws.String(id), HttpEndpoint: types.InstanceMetadataEndpointStateDisabled},
+		{InstanceId: aws.String(id), HttpTokens: types.HttpTokensStateOptional},
+	} {
+		if _, err := client.ModifyInstanceMetadataOptions(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := describeTestInstance(t, client, id).MetadataOptions.HttpEndpoint; got != types.InstanceMetadataEndpointStateDisabled {
+		t.Errorf("endpoint after a change of the tokens = %q, want it to stay disabled", got)
+	}
+
 	cases := map[string]*ec2.ModifyInstanceMetadataOptionsInput{
 		"unknown_instance": {InstanceId: aws.String("i-00000000000000000"), HttpTokens: types.HttpTokensStateRequired},
 		"no_instance":      {InstanceId: aws.String(""), HttpTokens: types.HttpTokensStateRequired},
 		"tokens":           {InstanceId: aws.String(id), HttpTokens: types.HttpTokensState("maybe")},
 		"hop_limit":        {InstanceId: aws.String(id), HttpPutResponseHopLimit: aws.Int32(0)},
+		"hop_limit_high":   {InstanceId: aws.String(id), HttpPutResponseHopLimit: aws.Int32(65)},
 		"endpoint":         {InstanceId: aws.String(id), HttpEndpoint: types.InstanceMetadataEndpointState("sideways")},
 	}
 

@@ -27,6 +27,19 @@
     "Egress": true,
     "IcmpTypeCode": null,
     "Ipv6CidrBlock": null,
+    "PortRange": {
+      "From": 443,
+      "To": 443
+    },
+    "Protocol": "6",
+    "RuleAction": "allow",
+    "RuleNumber": 120
+  },
+  {
+    "CidrBlock": "0.0.0.0/0",
+    "Egress": true,
+    "IcmpTypeCode": null,
+    "Ipv6CidrBlock": null,
     "PortRange": null,
     "Protocol": "-1",
     "RuleAction": "deny",

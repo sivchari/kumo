@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/base64"
 	"testing"
 
@@ -73,6 +74,8 @@ func TestEC2_RunInstances_Settings(t *testing.T) {
 			InstanceMetadataTags:    types.InstanceMetadataTagsStateEnabled,
 		},
 		IamInstanceProfile: &types.IamInstanceProfileSpecification{Name: aws.String("tf-launch-profile")},
+		HibernationOptions: &types.HibernationOptionsRequest{Configured: aws.Bool(true)},
+		Placement:          &types.Placement{Tenancy: types.TenancyDedicated},
 		BlockDeviceMappings: []types.BlockDeviceMapping{
 			{
 				DeviceName: aws.String("/dev/xvda"),
@@ -90,6 +93,7 @@ func TestEC2_RunInstances_Settings(t *testing.T) {
 					VolumeSize:          aws.Int32(10),
 					VolumeType:          types.VolumeTypeGp3,
 					DeleteOnTermination: aws.Bool(false),
+					Encrypted:           aws.Bool(true),
 				},
 			},
 			{DeviceName: aws.String("/dev/sdg"), VirtualName: aws.String("ephemeral0")},
@@ -136,6 +140,21 @@ func TestEC2_RunInstances_Settings(t *testing.T) {
 		t.Fatalf("volumes %+v do not hold the root and the data volume", vols.Volumes)
 	}
 
+	// The root volume comes from the snapshot of the image.
+	for _, v := range vols.Volumes {
+		if aws.ToString(v.VolumeId) == root && aws.ToString(v.SnapshotId) != "snap-0a1b2c3d4e5f60001" {
+			t.Errorf("root volume snapshot = %q, want the one of the image", aws.ToString(v.SnapshotId))
+		}
+	}
+
+	// EBS optimization is a choice on types that do not have it by default.
+	optimized := runLaunchInstance(t, client, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-12345678"), InstanceType: types.InstanceTypeM4Large, EbsOptimized: aws.Bool(true),
+	})
+	if !aws.ToBool(optimized.Instances[0].EbsOptimized) {
+		t.Error("an instance launched with EbsOptimized is not EBS optimized")
+	}
+
 	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}})
 	golden.New(t).Assert(t.Name()+"_terminate_protected", asEC2APIErrorFor(t, err, id))
 
@@ -180,6 +199,23 @@ func TestEC2_RunInstances_NetworkInterface(t *testing.T) {
 
 	subnetID := createTestSubnet(t, client, "10.73.0.0/16", "10.73.1.0/24")
 
+	described, err := client.DescribeSubnets(t.Context(), &ec2.DescribeSubnetsInput{SubnetIds: []string{subnetID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	group, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("it-interface"), Description: aws.String("interface"), VpcId: described.Subnets[0].VpcId,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Registered before the launch, so the group is deleted after the instance.
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId})
+	})
+
 	out := runLaunchInstance(t, client, &ec2.RunInstancesInput{
 		ImageId:      aws.String("ami-0a1b2c3d4e5f60001"),
 		InstanceType: types.InstanceTypeT3Micro,
@@ -188,9 +224,14 @@ func TestEC2_RunInstances_NetworkInterface(t *testing.T) {
 			SubnetId:                 aws.String(subnetID),
 			PrivateIpAddress:         aws.String("10.73.1.10"),
 			AssociatePublicIpAddress: aws.Bool(true),
+			Groups:                   []string{aws.ToString(group.GroupId)},
 		}},
 	})
 	golden.New(t, golden.WithIgnoreFields(launchIgnore...)).Assert(t.Name(), out)
+
+	if got := out.Instances[0].SecurityGroups; len(got) != 1 || aws.ToString(got[0].GroupId) != aws.ToString(group.GroupId) {
+		t.Errorf("groups = %+v, want the group of the interface", got)
+	}
 
 	inst := out.Instances[0]
 	if aws.ToString(inst.PrivateIpAddress) != "10.73.1.10" || aws.ToString(inst.PublicIpAddress) == "" {

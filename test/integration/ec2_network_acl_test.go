@@ -330,7 +330,11 @@ func TestEC2_NetworkAclEntry(t *testing.T) {
 	// Ports do not restrict all protocols.
 	ipv6.PortRange = &types.PortRange{From: aws.Int32(1), To: aws.Int32(2)}
 
-	for _, in := range []*ec2.CreateNetworkAclEntryInput{tcpEntry(aclID, 120, 80, "10.1.0.0/16"), udp, icmp, ipv6} {
+	// Inbound and outbound rules are numbered apart.
+	outbound := tcpEntry(aclID, 120, 443, "0.0.0.0/0")
+	outbound.Egress = aws.Bool(true)
+
+	for _, in := range []*ec2.CreateNetworkAclEntryInput{tcpEntry(aclID, 120, 80, "10.1.0.0/16"), udp, icmp, ipv6, outbound} {
 		mustCreateAclEntry(t, client, in)
 	}
 

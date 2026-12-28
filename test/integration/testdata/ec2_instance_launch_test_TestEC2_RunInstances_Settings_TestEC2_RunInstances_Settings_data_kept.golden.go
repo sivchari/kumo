@@ -5,11 +5,11 @@
       "Attachments": [],
       "AvailabilityZone": "us-east-1a",
       "AvailabilityZoneId": null,
-      "CreateTime": "2026-12-21T05:51:59.416Z",
-      "Encrypted": false,
+      "CreateTime": "2026-12-28T21:48:12.45Z",
+      "Encrypted": true,
       "FastRestored": null,
       "Iops": 3000,
-      "KmsKeyId": null,
+      "KmsKeyId": "arn:aws:kms:us-east-1:000000000000:alias/aws/ebs",
       "MultiAttachEnabled": false,
       "Operator": null,
       "OutpostArn": null,
@@ -25,7 +25,7 @@
         }
       ],
       "Throughput": 125,
-      "VolumeId": "vol-a4ac83a5a4db8ae96",
+      "VolumeId": "vol-93ccc153f2b8ca522",
       "VolumeInitializationRate": null,
       "VolumeType": "gp3"
     }
