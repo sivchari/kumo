@@ -109,5 +109,17 @@ func TestS3_HeadObject_Versions(t *testing.T) {
 	g.Assert(t.Name()+"_delete_marker", headRefusal(t, client, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: key, VersionId: deleted.VersionId}))
 	g.Assert(t.Name()+"_unknown", headRefusal(t, client, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: key, VersionId: aws.String("v99")}))
 
+	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: key, VersionId: deleted.VersionId})
+
+	var respErr *awshttp.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("GetObject of a delete marker error = %v, want a response error", err)
+	}
+
+	refusal := apiErrorOf(t, err)
+	refusal["Status"] = respErr.Response.Status
+	refusal["DeleteMarker"] = respErr.Response.Header.Get("X-Amz-Delete-Marker")
+	g.Assert(t.Name()+"_get_delete_marker", refusal)
+
 	head("older_after_delete", older)
 }
