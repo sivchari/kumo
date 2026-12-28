@@ -235,8 +235,11 @@ func (m *MemoryStorage) saveLocked() {
 	storage.ScheduleSave(m.dataDir, "sns", m.MarshalJSON)
 }
 
-// Close saves the storage state to disk if persistence is enabled.
+// Close stops the deliveries to http and https endpoints and saves the storage
+// state to disk if persistence is enabled.
 func (m *MemoryStorage) Close() error {
+	m.http.close()
+
 	if m.dataDir == "" {
 		return nil
 	}

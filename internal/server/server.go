@@ -339,8 +339,9 @@ const (
 
 // When the stages of the drain have to end, counted from its start: a stage that
 // ends early leaves its time to the next. Senders write to kumo's own memory, so
-// they need little; the two stages after them call out, to API destinations and
-// invoke endpoints, and share the rest, with no less than 1.5s each.
+// they need little; the two stages after them call out, to API destinations,
+// subscribed http endpoints and invoke endpoints, and share the rest, with no
+// less than 1.5s each.
 const (
 	sendersEnd = 2 * time.Second
 	routersEnd = 3500 * time.Millisecond

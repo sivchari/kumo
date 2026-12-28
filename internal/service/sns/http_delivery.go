@@ -56,6 +56,11 @@ const (
 	// httpRetryBaseDelay is the wait before the first retry; it doubles for
 	// each further one. SNS waits far longer, which would only slow a local test.
 	httpRetryBaseDelay = 100 * time.Millisecond
+	// httpRetryReserve is the end of a drain in which messages are not retried,
+	// so that those behind a failing one still get an attempt, as long as the
+	// endpoint fails quickly: one that takes long to fail may use up the drain
+	// before they have had one.
+	httpRetryReserve = 500 * time.Millisecond
 	// httpResponseLimit caps how much of a response body is read and dropped.
 	httpResponseLimit = 1 << 20
 )
@@ -70,28 +75,62 @@ type httpRequest struct {
 // httpDeliverer POSTs messages to http and https endpoints off the request
 // path. Messages for one subscription are sent one at a time in the order they
 // were queued, so an endpoint sees a subscription's messages in publish order.
+//
+// A deliverer lives as long as the process, which may use it inside a
+// testing/synctest bubble and outside of it. So it makes no channel in a bubble
+// that it keeps, and blocks on none made outside of one.
 type httpDeliverer struct {
 	client     *http.Client
 	retries    int
 	retryDelay time.Duration
 
+	// ctx ends when d closes, which ends the posts under way; nothing more is
+	// sent after that.
+	ctx    context.Context
+	cancel context.CancelFunc
+
 	mu     sync.Mutex
 	queues map[string][]httpRequest // keyed by subscription ARN; a key means a worker is running
+	// unsent counts, by topic ARN, the messages neither sent nor given up for
+	// good.
+	unsent map[string]int
+	// ended, when a wait asked for it, is closed once a worker ends.
+	ended chan struct{}
+	// retryUntil, once d drains, is when the last retry may be made.
+	retryUntil time.Time
 }
 
 func newHTTPDeliverer() *httpDeliverer {
+	ctx, cancel := context.WithCancel(context.Background())
+	// A context makes its channel on first use, which may be inside a bubble.
+	ctx.Done()
+
 	return &httpDeliverer{
 		client:     &http.Client{Timeout: httpDeliveryTimeout, Transport: httpclient.NewSwitchableTransport(httpclient.NewTransport())},
 		retries:    httpDeliveryRetries,
 		retryDelay: httpRetryBaseDelay,
+		ctx:        ctx,
+		cancel:     cancel,
 		queues:     make(map[string][]httpRequest),
+		unsent:     make(map[string]int),
 	}
 }
 
-// enqueue schedules req behind the messages already queued for key.
+// enqueue schedules req behind the messages already queued for key. Once d is
+// closed, req is lost.
 func (d *httpDeliverer) enqueue(key string, req httpRequest) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	topic := req.header.Get(headerTopicARN)
+
+	if d.ctx.Err() != nil {
+		logLost(topic, 1)
+
+		return
+	}
+
+	d.unsent[topic]++
 
 	queue, running := d.queues[key]
 	d.queues[key] = append(queue, req)
@@ -101,47 +140,149 @@ func (d *httpDeliverer) enqueue(key string, req httpRequest) {
 	}
 }
 
-// drain sends the queue of key until it is empty.
+// drain sends the queue of key until it is empty or d is closed.
 func (d *httpDeliverer) drain(key string) {
 	for {
-		d.mu.Lock()
-
-		queue := d.queues[key]
-		if len(queue) == 0 {
-			delete(d.queues, key)
-			d.mu.Unlock()
-
+		req, ok := d.next(key)
+		if !ok {
 			return
 		}
 
-		req := queue[0]
-		d.queues[key] = queue[1:]
-
-		d.mu.Unlock()
-
-		d.sendRecovered(req)
+		if !d.sendRecovered(req) {
+			d.settle(req)
+		}
 	}
 }
 
-// sendRecovered sends req. A panic loses this message only: were it to end the
-// worker, the key would stay in queues and nothing behind it would be sent.
-func (d *httpDeliverer) sendRecovered(req httpRequest) {
+// next takes the first message queued for key. When there is none, or nothing
+// more is to be sent, it ends the worker of key and reports false.
+func (d *httpDeliverer) next(key string) (httpRequest, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	queue := d.queues[key]
+	if len(queue) == 0 || d.ctx.Err() != nil {
+		delete(d.queues, key)
+
+		if d.ended != nil {
+			close(d.ended)
+			d.ended = nil
+		}
+
+		return httpRequest{}, false
+	}
+
+	d.queues[key] = queue[1:]
+
+	return queue[0], true
+}
+
+// settle records that req was sent or given up for good.
+func (d *httpDeliverer) settle(req httpRequest) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	topic := req.header.Get(headerTopicARN)
+
+	d.unsent[topic]--
+	if d.unsent[topic] == 0 {
+		delete(d.unsent, topic)
+	}
+}
+
+// flush waits until every queued message was sent or given up. A retry that
+// would come less than httpRetryReserve before the deadline of ctx is not made.
+// It returns an error if ctx ends first.
+func (d *httpDeliverer) flush(ctx context.Context) error {
+	if deadline, ok := ctx.Deadline(); ok {
+		d.mu.Lock()
+		d.retryUntil = deadline.Add(-httpRetryReserve)
+		d.mu.Unlock()
+	}
+
+	return d.wait(ctx)
+}
+
+// watch returns the number of workers running and, if there are any, a channel
+// that is closed once one of them ends.
+func (d *httpDeliverer) watch() (int, <-chan struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if len(d.queues) > 0 && d.ended == nil {
+		d.ended = make(chan struct{})
+	}
+
+	return len(d.queues), d.ended
+}
+
+// wait waits for the workers to end.
+func (d *httpDeliverer) wait(ctx context.Context) error {
+	for {
+		workers, ended := d.watch()
+		if workers == 0 {
+			return nil
+		}
+
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return fmt.Errorf("deliveries to %d subscriptions did not finish: %w", workers, ctx.Err())
+		}
+	}
+}
+
+// close stops sending, waiting no longer than service.CloseTimeout for the
+// posts under way to end, and logs how many messages of each topic were not
+// sent.
+func (d *httpDeliverer) close() {
+	d.cancel()
+
+	ctx, cancel := context.WithTimeout(context.Background(), service.CloseTimeout)
+	defer cancel()
+
+	if err := d.wait(ctx); err != nil {
+		slog.Warn("sns: deliveries to http endpoints did not stop in time", "error", err)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for topic, messages := range d.unsent {
+		logLost(topic, messages)
+	}
+
+	clear(d.unsent)
+}
+
+// logLost logs that messages of topic were not sent because kumo stops.
+func logLost(topic string, messages int) {
+	slog.Error("sns: deliveries to http endpoints lost at shutdown", "topicArn", topic, "messages", messages)
+}
+
+// sendRecovered sends req, and reports what send does. A panic loses this
+// message only: were it to end the worker, the key would stay in queues and
+// nothing behind it would be sent.
+func (d *httpDeliverer) sendRecovered(req httpRequest) (stopped bool) {
 	defer panics.Recover("sns: delivery to http endpoint panicked",
 		"endpoint", req.url, "messageType", req.header.Get(headerMessageType))
 
-	d.send(req)
+	return d.send(req)
 }
 
 // send POSTs req, retrying 5xx and 429 responses and connection failures. Any
-// other response is a permanent failure.
-func (d *httpDeliverer) send(req httpRequest) {
+// other response is a permanent failure. It reports whether it gave req up
+// because kumo is stopping.
+func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
 	for attempt := 0; ; attempt++ {
 		retryable, err := d.post(req)
-		if err == nil {
-			return
-		}
 
-		if !retryable || attempt >= d.retries {
+		switch {
+		case err == nil:
+			return false
+		case d.ctx.Err() != nil:
+			return true
+		case !retryable || attempt >= d.retries:
 			slog.Error("sns: failed to deliver to http endpoint",
 				"endpoint", req.url,
 				"messageType", req.header.Get(headerMessageType),
@@ -149,16 +290,38 @@ func (d *httpDeliverer) send(req httpRequest) {
 				"error", err,
 			)
 
-			return
+			return false
+		case !d.pause(d.retryDelay << attempt):
+			return true
 		}
-
-		time.Sleep(d.retryDelay << attempt)
 	}
+}
+
+// pause waits delay before a retry, and reports whether the retry is to be
+// made. It sleeps rather than selects, since a bubble's clock does not advance
+// while a goroutine waits for a channel made outside of it; the delays are
+// short.
+func (d *httpDeliverer) pause(delay time.Duration) bool {
+	if !d.mayRetry(delay) {
+		return false
+	}
+
+	time.Sleep(delay)
+
+	return d.mayRetry(0)
+}
+
+// mayRetry reports whether a retry may be made after delay.
+func (d *httpDeliverer) mayRetry(delay time.Duration) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.ctx.Err() == nil && (d.retryUntil.IsZero() || !time.Now().Add(delay).After(d.retryUntil))
 }
 
 // post makes one attempt. retryable reports whether a failure is worth another.
 func (d *httpDeliverer) post(req httpRequest) (retryable bool, err error) {
-	httpReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, req.url, bytes.NewReader(req.body))
+	httpReq, err := http.NewRequestWithContext(d.ctx, http.MethodPost, req.url, bytes.NewReader(req.body))
 	if err != nil {
 		return false, fmt.Errorf("failed to build request: %w", err)
 	}
