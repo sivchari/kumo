@@ -26,6 +26,8 @@ func TestUpdateHostedZoneComment(t *testing.T) {
 		{"replaced", commentBody("<Comment>after</Comment>"), "<Config><Comment>after</Comment><PrivateZone>true</PrivateZone></Config>"},
 		{"deleted when omitted", commentBody(""), "<Config><PrivateZone>true</PrivateZone></Config>"},
 		{"longest", commentBody("<Comment>" + strings.Repeat("é", 256) + "</Comment>"), strings.Repeat("é", 256)},
+		// The AWS CLI without --comment and boto3 without Comment send no body.
+		{"deleted without a body", "", "<Config><PrivateZone>true</PrivateZone></Config>"},
 	}
 
 	for _, step := range steps {
