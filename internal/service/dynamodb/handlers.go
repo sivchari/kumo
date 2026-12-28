@@ -130,8 +130,9 @@ func (s *Service) PutItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireValidReturnValuesOnConditionCheckFailure(
-		w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
+	if !requireValidReturnValues(w, req.ReturnValues, ReturnValuesAllOld) ||
+		!requireValidReturnValuesOnConditionCheckFailure(
+			w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
 		return
 	}
 
@@ -214,8 +215,9 @@ func (s *Service) DeleteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireValidReturnValuesOnConditionCheckFailure(
-		w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
+	if !requireValidReturnValues(w, req.ReturnValues, ReturnValuesAllOld) ||
+		!requireValidReturnValuesOnConditionCheckFailure(
+			w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
 		return
 	}
 
@@ -258,8 +260,10 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireValidReturnValuesOnConditionCheckFailure(
-		w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
+	if !requireValidReturnValues(
+		w, req.ReturnValues, ReturnValuesAllOld, ReturnValuesAllNew, ReturnValuesUpdatedOld, ReturnValuesUpdatedNew) ||
+		!requireValidReturnValuesOnConditionCheckFailure(
+			w, fieldReturnValuesOnConditionCheckFailure, req.ReturnValuesOnConditionCheckFailure) {
 		return
 	}
 
