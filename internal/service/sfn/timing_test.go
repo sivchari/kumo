@@ -1,0 +1,265 @@
+package sfn
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/sivchari/kumo/internal/service"
+)
+
+// queueStub stands in for SQS and reports the task token each message carries.
+type queueStub chan string
+
+func (q queueStub) RoundTrip(req *http.Request) (*http.Response, error) {
+	var message struct{ MessageBody string }
+	if err := json.NewDecoder(req.Body).Decode(&message); err != nil {
+		return nil, fmt.Errorf("decode message: %w", err)
+	}
+
+	q <- message.MessageBody
+
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+}
+
+// taskTimeoutCase is a task nobody completes.
+type taskTimeoutCase struct {
+	name     string
+	queued   bool
+	fields   string
+	beats    []time.Duration
+	wantFail time.Duration
+}
+
+func TestTaskTimeouts(t *testing.T) {
+	t.Parallel()
+
+	tests := []taskTimeoutCase{
+		{name: "TimeoutSeconds", fields: `"TimeoutSeconds": 5,`, wantFail: 5 * time.Second},
+		{name: "TimeoutSecondsPath", fields: `"TimeoutSecondsPath": "$.limit",`, wantFail: 7 * time.Second},
+		{name: "HeartbeatSeconds", fields: `"HeartbeatSeconds": 10,`, wantFail: 10 * time.Second},
+		{
+			name: "each heartbeat restarts HeartbeatSeconds", fields: `"HeartbeatSeconds": 10,`,
+			beats: []time.Duration{8 * time.Second, 8 * time.Second}, wantFail: 26 * time.Second,
+		},
+		{name: "callback task", queued: true, fields: `"TimeoutSeconds": 5,`, wantFail: 5 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				runTaskTimeoutCase(t, tt)
+			})
+		})
+	}
+}
+
+// runTaskTimeoutCase checks when the task fails and that its token is closed.
+func runTaskTimeoutCase(t *testing.T, tt taskTimeoutCase) {
+	t.Helper()
+
+	ctx := context.Background()
+	store, activityArn := newActivityTestStore(t)
+	queue := make(queueStub, 1)
+	definition := activityTaskDefinition(activityArn, tt.fields)
+
+	if tt.queued {
+		store.engine.client = &http.Client{Transport: queue}
+		definition = singleStateDefinition(fmt.Sprintf(`{"Type": "Task", %s "End": true,
+			"Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+			"Parameters": {"QueueUrl": "q", "MessageBody.$": "$$.Task.Token"}}`, tt.fields))
+	}
+
+	sm := createExecutionTestStateMachine(t, store, "timeout", definition)
+
+	started, err := store.StartExecution(ctx, sm.StateMachineArn, "", `{"limit": 7}`, "")
+	if err != nil {
+		t.Fatalf("StartExecution: %v", err)
+	}
+
+	var token string
+	if tt.queued {
+		token = <-queue
+	} else {
+		token = pollActivityToken(t, store, activityArn)
+	}
+
+	for _, after := range tt.beats {
+		time.Sleep(after)
+
+		if err := store.SendTaskHeartbeat(ctx, token); err != nil {
+			t.Fatalf("SendTaskHeartbeat: %v", err)
+		}
+	}
+
+	exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
+	if exec.Status != ExecutionStatusFailed || exec.Error != errorStatesTimeout {
+		t.Fatalf("got %s %q (%s), want FAILED %s", exec.Status, exec.Error, exec.Cause, errorStatesTimeout)
+	}
+
+	if got := executionElapsed(t, exec); got != tt.wantFail {
+		t.Errorf("failed after %v, want %v", got, tt.wantFail)
+	}
+
+	assertTokenClosed(t, store, token)
+}
+
+// retryCase is a task that fails with errors, one per attempt.
+type retryCase struct {
+	name   string
+	retry  string
+	errors []string
+	delays []time.Duration
+}
+
+// delays are the waits before each retry; the last failure is not retried.
+var retryCases = []retryCase{
+	{
+		name: "spec defaults", retry: `{"ErrorEquals": ["States.ALL"]}`,
+		errors: []string{"E", "E", "E", "E"}, delays: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
+	},
+	{
+		name: "IntervalSeconds, BackoffRate and MaxDelaySeconds",
+		retry: `{"ErrorEquals": ["E"], "IntervalSeconds": 2, "BackoffRate": 1.5,
+			"MaxAttempts": 4, "MaxDelaySeconds": 4}`,
+		errors: []string{"E", "E", "E", "E", "E"},
+		delays: []time.Duration{2 * time.Second, 3 * time.Second, 4 * time.Second, 4 * time.Second},
+	},
+	{
+		name: "each retrier counts its own attempts",
+		retry: `{"ErrorEquals": ["A"], "MaxAttempts": 1},
+			{"ErrorEquals": ["B"], "IntervalSeconds": 5, "MaxAttempts": 1}`,
+		errors: []string{"A", "B", "A"}, delays: []time.Duration{time.Second, 5 * time.Second},
+	},
+	{name: "ErrorEquals does not match", retry: `{"ErrorEquals": ["A"]}`, errors: []string{"B"}},
+}
+
+func TestRetrySchedule(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range retryCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				runRetryCase(t, &tt)
+			})
+		})
+	}
+}
+
+// runRetryCase checks when each attempt is scheduled.
+func runRetryCase(t *testing.T, tt *retryCase) {
+	t.Helper()
+
+	store, activityArn := newActivityTestStore(t)
+	started := startBubbleExecution(t, store, activityTaskDefinition(activityArn, fmt.Sprintf(`"Retry": [%s],`, tt.retry)))
+	start := time.Now()
+
+	var want time.Duration
+
+	for attempt, name := range tt.errors {
+		if attempt > 0 {
+			want += tt.delays[attempt-1]
+		}
+
+		token := pollActivityToken(t, store, activityArn)
+
+		if got := time.Since(start); got != want {
+			t.Fatalf("attempt %d scheduled at %v, want %v", attempt+1, got, want)
+		}
+
+		if err := store.SendTaskFailure(context.Background(), token, name, "boom"); err != nil {
+			t.Fatalf("SendTaskFailure: %v", err)
+		}
+	}
+
+	exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
+	last := tt.errors[len(tt.errors)-1]
+
+	if exec.Error != last || executionElapsed(t, exec) != want {
+		t.Errorf("got %q after %v, want %q after %v", exec.Error, executionElapsed(t, exec), last, want)
+	}
+}
+
+func TestExecutionTimeLimits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		timeout   string
+		wait      time.Duration
+		wantError string
+		wantAfter time.Duration
+	}{
+		{name: "just under the cap", wait: executionTimeoutCap - time.Second, wantAfter: executionTimeoutCap - time.Second},
+		{name: "beyond the cap", wait: 10 * time.Minute, wantError: errorStatesRuntime, wantAfter: executionTimeoutCap},
+		{
+			name: "TimeoutSeconds above the cap", timeout: `"TimeoutSeconds": 3600,`, wait: 10 * time.Minute,
+			wantError: errorStatesRuntime, wantAfter: executionTimeoutCap,
+		},
+		{
+			name: "TimeoutSeconds below the cap", timeout: `"TimeoutSeconds": 60,`, wait: 10 * time.Minute,
+			wantError: errorStatesTimeout, wantAfter: time.Minute,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store := NewMemoryStorage()
+				started := startBubbleExecution(t, store, fmt.Sprintf(`{%s "StartAt": "W",
+					"States": {"W": {"Type": "Wait", "Seconds": %d, "End": true}}}`, tt.timeout, tt.wait/time.Second))
+
+				exec := awaitExecutionTerminal(t, store, started.ExecutionArn)
+				if exec.Error != tt.wantError || executionElapsed(t, exec) != tt.wantAfter {
+					t.Errorf("got %q after %v, want %q after %v",
+						exec.Error, executionElapsed(t, exec), tt.wantError, tt.wantAfter)
+				}
+			})
+		})
+	}
+}
+
+// A poll with no task waits 60 seconds as on AWS, unless the server stops.
+func TestGetActivityTask_EmptyPoll(t *testing.T) {
+	t.Parallel()
+
+	for name, tt := range map[string]struct{ stopAfter, want time.Duration }{
+		"no task":      {stopAfter: time.Hour, want: time.Minute},
+		"server stops": {stopAfter: time.Second, want: time.Second},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store := NewMemoryStorage()
+
+				activity, err := store.CreateActivity(t.Context(), "idle", nil)
+				if err != nil {
+					t.Fatalf("CreateActivity: %v", err)
+				}
+
+				stop, cancel := context.WithTimeout(t.Context(), tt.stopAfter)
+				defer cancel()
+
+				start := time.Now()
+
+				token, _, err := store.GetActivityTask(service.WithStop(t.Context(), stop), activity.ActivityArn, "")
+				if err != nil || token != "" || time.Since(start) != tt.want {
+					t.Errorf("got %q, %v after %v, want no task after %v", token, err, time.Since(start), tt.want)
+				}
+			})
+		})
+	}
+}
