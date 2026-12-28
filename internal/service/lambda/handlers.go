@@ -391,7 +391,9 @@ func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload 
 		return fmt.Errorf("failed to invoke %s: %w", functionName, err)
 	}
 
-	s.enqueueAsync(fn, payload)
+	if !s.enqueueAsync(fn, payload) {
+		return fmt.Errorf("failed to invoke %s: %w", functionName, errDispatcherClosed)
+	}
 
 	return nil
 }
@@ -405,17 +407,23 @@ func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload 
 // (asyncDispatcher.gate) as synchronous calls, so that a single-concurrency
 // endpoint, such as the Lambda RIE, never sees two overlapping requests (issue
 // #859).
-func (s *Service) enqueueAsync(fn *Function, payload []byte) {
+//
+// It reports whether the dispatcher was still open: once it has closed, the
+// event is lost.
+func (s *Service) enqueueAsync(fn *Function, payload []byte) (open bool) {
 	name := fn.FunctionName
 
 	switch {
 	case s.broker.registered(name):
 		// The ARN of a resolved function ends in what the caller named.
 		qualifier := qualifierInName(fn.FunctionArn)
-		s.async.enqueue(name, &runtimeDeliverer{broker: s.broker, fn: name, qualifier: qualifier, timeout: functionTimeout(fn)}, payload)
+
+		return s.async.enqueue(name, &runtimeDeliverer{broker: s.broker, fn: name, qualifier: qualifier, timeout: functionTimeout(fn)}, payload)
 	case fn.InvokeEndpoint != "":
-		s.async.enqueue(name, &endpointDeliverer{client: s.async.client, endpoint: fn.InvokeEndpoint, gate: s.async.gate(name)}, payload)
+		return s.async.enqueue(name, &endpointDeliverer{client: s.async.client, endpoint: fn.InvokeEndpoint, gate: s.async.gate(name)}, payload)
 	}
+
+	return true
 }
 
 // invokeViaRuntime invokes target on a handler connected through the Runtime

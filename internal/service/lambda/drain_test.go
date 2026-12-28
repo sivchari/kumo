@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -48,6 +49,36 @@ func TestAwait_OutlivesABubble(t *testing.T) {
 	defer d.mu.Unlock()
 
 	d.wakeLocked()
+}
+
+// An event that comes once the dispatcher has closed is never delivered, so the
+// caller is told rather than left to report it as accepted.
+func TestInvokeAsync_AfterClose(t *testing.T) {
+	t.Parallel()
+
+	storage := NewMemoryStorage(defaultBaseURL)
+	svc := New(storage, defaultBaseURL)
+
+	if _, err := storage.CreateFunction(t.Context(), &CreateFunctionRequest{
+		FunctionName: testFunctionName, Role: testRoleARN, InvokeEndpoint: "http://never-called.test/invoke",
+	}); err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
+
+	if err := svc.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if err := svc.InvokeAsync(t.Context(), testFunctionName, []byte(`{}`)); !errors.Is(err, errDispatcherClosed) {
+		t.Errorf("InvokeAsync() = %v, want %v", err, errDispatcherClosed)
+	}
+
+	svc.async.mu.Lock()
+	defer svc.async.mu.Unlock()
+
+	if got := len(svc.async.queues); got != 0 {
+		t.Errorf("queues = %d, want none", got)
+	}
 }
 
 func TestDrain_AsyncQueue(t *testing.T) {

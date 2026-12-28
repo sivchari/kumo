@@ -3,6 +3,7 @@ package lambda
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -213,9 +214,14 @@ func (g *gateState) leave() {
 	}
 }
 
+// errDispatcherClosed reports an event that came after the dispatcher closed,
+// and so is lost.
+var errDispatcherClosed = errors.New("lambda: async dispatcher closed")
+
 // enqueue places an event on the function's FIFO queue without blocking the
-// caller. The drain goroutine for the function is started on first use.
-func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer, payload []byte) {
+// caller. The drain goroutine for the function is started on first use. It
+// reports whether d was still open: once it has closed, the event is lost.
+func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer, payload []byte) (open bool) {
 	payloadCopy := make([]byte, len(payload))
 	copy(payloadCopy, payload)
 
@@ -228,6 +234,14 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 	// Held until the event is sent, so that the queue is not retired meanwhile.
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
+	// close counts what is queued once it holds mu, so an event that comes after
+	// it ended d.ctx is logged here.
+	if d.ctx.Err() != nil {
+		slog.Error("async invoke events lost at shutdown", "function", functionName, "events", 1)
+
+		return false
+	}
 
 	q, ok := d.queues[functionName]
 	if !ok {
@@ -262,6 +276,8 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 	default:
 		slog.Error("async invoke queue full, event dropped", "function", functionName)
 	}
+
+	return true
 }
 
 // forget drops the events queued for a deleted function. An attempt that is
