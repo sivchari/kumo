@@ -361,6 +361,10 @@ func (m *MemoryStorage) DeleteLogStream(_ context.Context, groupName, streamName
 
 // PutLogEvents puts log events into a log stream.
 func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName string, events []InputLogEvent, _ string) (*PutLogEventsResponse, error) {
+	if err := validateBatch(events); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
