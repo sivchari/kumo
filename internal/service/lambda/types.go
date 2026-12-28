@@ -347,6 +347,86 @@ type EventSourceSettings struct {
 	Topics                            []string                           `json:"Topics,omitempty"`
 	StartingPosition                  string                             `json:"StartingPosition,omitempty"`
 	StartingPositionTimestamp         float64                            `json:"StartingPositionTimestamp,omitempty"`
+	Queues                            []string                           `json:"Queues,omitempty"`
+
+	AmazonManagedKafkaEventSourceConfig *AmazonManagedKafkaEventSourceConfig `json:"AmazonManagedKafkaEventSourceConfig,omitempty"`
+
+	ProcessingSettings
+}
+
+// ProcessingSettings are the settings of a mapping that an update can change. A
+// nil field keeps what the mapping has, and an empty one removes it.
+// https://docs.aws.amazon.com/lambda/latest/api/API_UpdateEventSourceMapping.html
+type ProcessingSettings struct {
+	BisectBatchOnFunctionError  *bool                            `json:"BisectBatchOnFunctionError,omitempty"`
+	DestinationConfig           *DestinationConfig               `json:"DestinationConfig,omitempty"`
+	DocumentDBEventSourceConfig *DocumentDBEventSourceConfig     `json:"DocumentDBEventSourceConfig,omitempty"`
+	FilterCriteria              *FilterCriteria                  `json:"FilterCriteria,omitempty"`
+	FunctionResponseTypes       []string                         `json:"FunctionResponseTypes,omitempty"`
+	KMSKeyArn                   *string                          `json:"KMSKeyArn,omitempty"`
+	LoggingConfig               json.RawMessage                  `json:"LoggingConfig,omitempty"`
+	MaximumRecordAgeInSeconds   *int                             `json:"MaximumRecordAgeInSeconds,omitempty"`
+	MaximumRetryAttempts        *int                             `json:"MaximumRetryAttempts,omitempty"`
+	MetricsConfig               *EventSourceMappingMetricsConfig `json:"MetricsConfig,omitempty"`
+	ParallelizationFactor       *int                             `json:"ParallelizationFactor,omitempty"`
+	ProvisionedPollerConfig     *ProvisionedPollerConfig         `json:"ProvisionedPollerConfig,omitempty"`
+	ScalingConfig               *ScalingConfig                   `json:"ScalingConfig,omitempty"`
+	TumblingWindowInSeconds     *int                             `json:"TumblingWindowInSeconds,omitempty"`
+}
+
+// DestinationConfig says where a mapping sends the records it gives up on.
+type DestinationConfig struct {
+	OnFailure *Destination `json:"OnFailure,omitempty"`
+	// OnSuccess is what mappings refuse.
+	OnSuccess *Destination `json:"OnSuccess,omitempty"`
+}
+
+// Destination is the resource records are sent to.
+type Destination struct {
+	Destination string `json:"Destination,omitempty"`
+}
+
+// DocumentDBEventSourceConfig says what a mapping reads from a DocumentDB
+// cluster.
+type DocumentDBEventSourceConfig struct {
+	CollectionName string `json:"CollectionName,omitempty"`
+	DatabaseName   string `json:"DatabaseName,omitempty"`
+	FullDocument   string `json:"FullDocument,omitempty"`
+}
+
+// FilterCriteria selects the records a mapping invokes the function with.
+type FilterCriteria struct {
+	Filters []Filter `json:"Filters,omitempty"`
+}
+
+// Filter is one event filtering pattern.
+type Filter struct {
+	Pattern string `json:"Pattern,omitempty"`
+}
+
+// EventSourceMappingMetricsConfig names the metrics a mapping produces.
+type EventSourceMappingMetricsConfig struct {
+	Metrics []string `json:"Metrics,omitempty"`
+}
+
+// ProvisionedPollerConfig bounds the event pollers of a mapping in provisioned
+// mode.
+type ProvisionedPollerConfig struct {
+	MaximumPollers  *int   `json:"MaximumPollers,omitempty"`
+	MinimumPollers  *int   `json:"MinimumPollers,omitempty"`
+	PollerGroupName string `json:"PollerGroupName,omitempty"`
+}
+
+// ScalingConfig limits how many instances an SQS mapping invokes at once.
+type ScalingConfig struct {
+	MaximumConcurrency *int `json:"MaximumConcurrency,omitempty"`
+}
+
+// AmazonManagedKafkaEventSourceConfig holds how a mapping consumes an Amazon MSK
+// cluster.
+type AmazonManagedKafkaEventSourceConfig struct {
+	ConsumerGroupID      string          `json:"ConsumerGroupId,omitempty"`
+	SchemaRegistryConfig json.RawMessage `json:"SchemaRegistryConfig,omitempty"`
 }
 
 // SelfManagedEventSource is a self-managed Apache Kafka cluster.
@@ -378,6 +458,10 @@ type UpdateEventSourceMappingRequest struct {
 
 	SelfManagedKafkaEventSourceConfig *SelfManagedKafkaEventSourceConfig `json:"SelfManagedKafkaEventSourceConfig,omitempty"`
 	SourceAccessConfigurations        []SourceAccessConfiguration        `json:"SourceAccessConfigurations,omitempty"` // nil keeps them
+
+	AmazonManagedKafkaEventSourceConfig *AmazonManagedKafkaEventSourceConfig `json:"AmazonManagedKafkaEventSourceConfig,omitempty"`
+
+	ProcessingSettings
 }
 
 // ListEventSourceMappingsResponse is the response for ListEventSourceMappings.

@@ -905,11 +905,15 @@ func (s *MemoryStorage) CreateEventSourceMapping(_ context.Context, req *CreateE
 		return nil, err
 	}
 
-	if err := s.consumerGroupConflictLocked(req.SelfManagedKafkaEventSourceConfig.consumerGroup()); err != nil {
+	if err := s.consumerGroupConflictLocked(req.consumerGroup()); err != nil {
 		return nil, err
 	}
 
-	mapping := newEventSourceMapping(fn.FunctionArn, req)
+	mapping, err := newEventSourceMapping(fn.FunctionArn, req)
+	if err != nil {
+		return nil, err
+	}
+
 	s.EventSourceMappings[mapping.UUID] = mapping
 
 	s.saveLocked()
@@ -1001,7 +1005,8 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 		}
 	}
 
-	if err := mapping.checkKafkaUpdate(req.SelfManagedKafkaEventSourceConfig); err != nil {
+	updated, err := mapping.updated(req)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1015,33 +1020,14 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 			return nil, err
 		}
 
-		mapping.FunctionArn = fn.FunctionArn
+		updated.FunctionArn = fn.FunctionArn
 	}
 
-	if req.BatchSize > 0 {
-		mapping.BatchSize = req.BatchSize
-	}
-
-	if window := req.MaximumBatchingWindowInSeconds; window != nil && *window >= 0 {
-		mapping.MaximumBatchingWindowInSeconds = *window
-	}
-
-	if req.Enabled != nil {
-		mapping.Enabled = req.Enabled
-
-		if *req.Enabled {
-			mapping.State = "Enabled"
-		} else {
-			mapping.State = "Disabled"
-		}
-	}
-
-	mapping.applyKafkaUpdate(req)
-	mapping.LastModified = toUnixTimestamp(time.Now().UTC())
+	s.EventSourceMappings[uuid] = updated
 
 	s.saveLocked()
 
-	return mapping.clone(), nil
+	return updated.clone(), nil
 }
 
 // generateUUID generates a UUID for event source mapping.
@@ -1105,7 +1091,7 @@ func functionARN(region, account, name string) string {
 func takesOneMapping(sourceARN string) bool {
 	source, err := arn.Parse(sourceARN)
 
-	return err == nil && slices.Contains([]string{"sqs", "kinesis", "dynamodb"}, source.Service)
+	return err == nil && slices.Contains([]string{sqsService, "kinesis", "dynamodb"}, source.Service)
 }
 
 // mappingConflictLocked reports whether the function already reads from the
