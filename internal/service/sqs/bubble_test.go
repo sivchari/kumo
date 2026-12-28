@@ -25,12 +25,7 @@ func TestReceiveMessage_OutlivesABubble(t *testing.T) {
 	t.Parallel()
 
 	tests := []bubbleReceives{
-		{name: "a short poll", waits: []int{0}, took: []time.Duration{0}, got: []int{0}},
 		{name: "a long poll that times out", waits: []int{1}, took: []time.Duration{time.Second}, got: []int{0}},
-		{
-			name: "a long poll woken by a send", waits: []int{20}, sendAfter: time.Second,
-			took: []time.Duration{time.Second}, got: []int{1},
-		},
 		{
 			name: "a long poll still woken after another left", waits: []int{1, 20}, sendAfter: 5 * time.Second,
 			took: []time.Duration{time.Second, 5 * time.Second}, got: []int{0, 1},

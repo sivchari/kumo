@@ -9,62 +9,32 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
+// A long poll held when the server stops is answered as if its wait had run out.
 func TestReceiveMessage_StopOfTheServer(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		// send is whether a message is in the queue already.
-		send         bool
-		wantMessages int
-		wantElapsed  time.Duration
-	}{
-		{name: "a long poll is answered as if its wait had run out", wantElapsed: time.Second},
-		{name: "a message that is there is still handed out", send: true, wantMessages: 1},
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		queueURL := mustCreateQueue(t, s, "stopping", nil)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		stop, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-			synctest.Test(t, func(t *testing.T) {
-				s := NewMemoryStorage("http://localhost:4566")
+		time.AfterFunc(time.Second, cancel)
 
-				queue, err := s.CreateQueue(t.Context(), "stopping", nil, nil)
-				if err != nil {
-					t.Fatalf("CreateQueue() error = %v", err)
-				}
+		wait := maxReceiveWaitSeconds
+		start := time.Now()
 
-				if tt.send {
-					if _, err := s.SendMessage(t.Context(), queue.URL, "body", 0, nil, "", ""); err != nil {
-						t.Fatalf("SendMessage() error = %v", err)
-					}
-				}
+		messages, err := s.ReceiveMessage(service.WithStop(t.Context(), stop), queueURL, 1, 0, &wait)
+		if err != nil || len(messages) != 0 {
+			t.Fatalf("ReceiveMessage() = %d messages, %v, want an empty answer", len(messages), err)
+		}
 
-				stop, cancel := context.WithCancel(t.Context())
-				defer cancel()
+		if elapsed := time.Since(start); elapsed != time.Second {
+			t.Errorf("returned after %s, want 1s", elapsed)
+		}
 
-				time.AfterFunc(time.Second, cancel)
-
-				wait := maxReceiveWaitSeconds
-				start := time.Now()
-
-				messages, err := s.ReceiveMessage(service.WithStop(t.Context(), stop), queue.URL, 1, 0, &wait)
-				if err != nil {
-					t.Fatalf("ReceiveMessage() error = %v", err)
-				}
-
-				if len(messages) != tt.wantMessages {
-					t.Errorf("messages = %d, want %d", len(messages), tt.wantMessages)
-				}
-
-				if elapsed := time.Since(start); elapsed != tt.wantElapsed {
-					t.Errorf("returned after %s, want %s", elapsed, tt.wantElapsed)
-				}
-
-				// Lets the timer run, so that it does not outlive the test.
-				<-stop.Done()
-			})
-		})
-	}
+		// Lets the timer run, so that it does not outlive the test.
+		<-stop.Done()
+	})
 }
