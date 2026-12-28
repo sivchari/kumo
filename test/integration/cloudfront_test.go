@@ -95,7 +95,8 @@ func lifecycleDistributionConfig(ref, oacID, keyGroupID string) *types.Distribut
 		OriginAccessControlId: aws.String(oacID),
 	}
 
-	cached := []types.Method{types.MethodGet, types.MethodHead}
+	// Not the default GET and HEAD, which kumo also answers for a lost list.
+	cached := []types.Method{types.MethodGet, types.MethodHead, types.MethodOptions}
 
 	return &types.DistributionConfig{
 		CallerReference:   aws.String(ref),
@@ -114,7 +115,7 @@ func lifecycleDistributionConfig(ref, oacID, keyGroupID string) *types.Distribut
 		DefaultCacheBehavior: &types.DefaultCacheBehavior{
 			TargetOriginId:         aws.String("web"),
 			ViewerProtocolPolicy:   types.ViewerProtocolPolicyRedirectToHttps,
-			AllowedMethods:         &types.AllowedMethods{Quantity: aws.Int32(3), Items: []types.Method{types.MethodGet, types.MethodHead, types.MethodOptions}, CachedMethods: &types.CachedMethods{Quantity: aws.Int32(2), Items: cached}},
+			AllowedMethods:         &types.AllowedMethods{Quantity: aws.Int32(3), Items: []types.Method{types.MethodGet, types.MethodHead, types.MethodOptions}, CachedMethods: &types.CachedMethods{Quantity: aws.Int32(3), Items: cached}},
 			Compress:               aws.Bool(true),
 			SmoothStreaming:        aws.Bool(true),
 			FieldLevelEncryptionId: aws.String("lifecycle-fle"),

@@ -70,7 +70,8 @@ func createErrorPageDistribution(t *testing.T, svc *Service, contentURL string, 
 			{ID: originContent, DomainName: contentHost, CustomOriginConfig: &CustomOriginConfigXML{HTTPPort: contentPort, OriginProtocolPolicy: originPolicyHTTP}},
 			*pagesOrigin,
 		}}},
-		DefaultCacheBehavior: &DefaultCacheBehaviorXML{TargetOriginID: originContent},
+		// A default TTL far above every error TTL: errors must not pick it up.
+		DefaultCacheBehavior: &DefaultCacheBehaviorXML{TargetOriginID: originContent, DefaultTTL: 86400},
 		CacheBehaviors: &CacheBehaviorsXML{Quantity: 1, Items: []CacheBehaviorXML{
 			{PathPattern: errorsPattern, DefaultCacheBehaviorXML: *pagesBehavior},
 		}},

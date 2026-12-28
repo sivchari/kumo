@@ -91,7 +91,7 @@ func TestListOriginAccessControls_Pagination(t *testing.T) {
 	}
 
 	first, next, err := store.ListOriginAccessControls(ctx, "", 2)
-	if err != nil || len(first) != 2 || next != first[1].ID {
+	if err != nil || len(first) != 2 || next != first[1].ID || first[0].ID >= first[1].ID {
 		t.Fatalf("first page = %d items, next %q, err %v", len(first), next, err)
 	}
 
