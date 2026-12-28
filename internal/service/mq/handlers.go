@@ -111,7 +111,7 @@ func (s *Service) DescribeBroker(w http.ResponseWriter, r *http.Request, brokerI
 		BrokerID:             broker.BrokerID,
 		BrokerName:           broker.BrokerName,
 		BrokerState:          broker.BrokerState,
-		Created:              broker.Created.Format("2006-01-02T15:04:05.000Z"),
+		Created:              broker.Created.UTC().Format("2006-01-02T15:04:05.000Z"),
 		DeploymentMode:       broker.DeploymentMode,
 		EngineType:           broker.EngineType,
 		EngineVersion:        broker.EngineVersion,
@@ -159,7 +159,7 @@ func (s *Service) ListBrokers(w http.ResponseWriter, r *http.Request) {
 			BrokerID:         b.BrokerID,
 			BrokerName:       b.BrokerName,
 			BrokerState:      b.BrokerState,
-			Created:          b.Created.Format("2006-01-02T15:04:05.000Z"),
+			Created:          b.Created.UTC().Format("2006-01-02T15:04:05.000Z"),
 			DeploymentMode:   b.DeploymentMode,
 			EngineType:       b.EngineType,
 			HostInstanceType: b.HostInstanceType,
@@ -251,11 +251,11 @@ func (s *Service) CreateConfiguration(w http.ResponseWriter, r *http.Request) {
 
 	resp := &CreateConfigurationResponse{
 		Arn:     config.Arn,
-		Created: config.Created.Format("2006-01-02T15:04:05.000Z"),
+		Created: config.Created.UTC().Format("2006-01-02T15:04:05.000Z"),
 		ID:      config.ID,
 		Name:    config.Name,
 		LatestRevision: &ConfigurationRevisionResp{
-			Created:     config.LatestRevision.Created.Format("2006-01-02T15:04:05.000Z"),
+			Created:     config.LatestRevision.Created.UTC().Format("2006-01-02T15:04:05.000Z"),
 			Description: config.LatestRevision.Description,
 			Revision:    config.LatestRevision.Revision,
 		},

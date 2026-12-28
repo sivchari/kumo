@@ -336,14 +336,14 @@ func functionURLConfigToResponse(cfg *FunctionURLConfig, withModified bool) func
 	resp := functionURLConfigResponse{
 		AuthType:     cfg.AuthType,
 		Cors:         cfg.Cors,
-		CreationTime: cfg.CreationTime.Format(functionURLTimeLayout),
+		CreationTime: cfg.CreationTime.UTC().Format(functionURLTimeLayout),
 		FunctionArn:  cfg.FunctionArn,
 		FunctionURL:  cfg.FunctionURL,
 		InvokeMode:   cfg.InvokeMode,
 	}
 
 	if withModified {
-		resp.LastModifiedTime = cfg.LastModifiedTime.Format(functionURLTimeLayout)
+		resp.LastModifiedTime = cfg.LastModifiedTime.UTC().Format(functionURLTimeLayout)
 	}
 
 	return resp
