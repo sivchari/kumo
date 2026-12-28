@@ -57,6 +57,10 @@ func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequ
 		return nil, err
 	}
 
+	if err := m.checkBatch(); err != nil {
+		return nil, err
+	}
+
 	m.applyStreamDefaults()
 
 	return m, nil
@@ -89,6 +93,14 @@ func (m *EventSourceMapping) updated(req *UpdateEventSourceMappingRequest) (*Eve
 
 	if err := out.checkSettings(); err != nil {
 		return nil, err
+	}
+
+	// A mapping saved by kumo v0.35.0 or earlier may break the batch rules, which
+	// must not stop an update that leaves its batching alone.
+	if req.setsBatching() {
+		if err := out.checkBatch(); err != nil {
+			return nil, err
+		}
 	}
 
 	return out, nil

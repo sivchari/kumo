@@ -1,10 +1,47 @@
 package lambda
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
 )
+
+// kumo v0.35.0 took any batch size, and saved this much of a mapping.
+func TestUpdateEventSourceMapping_SavedBeforeBatchRules(t *testing.T) {
+	t.Parallel()
+
+	const uuid = "0ad5aa5e-1f2b-4c3d-8e9f-000000000001"
+
+	snapshot := fmt.Sprintf(`{"functions": {%[1]q: {"FunctionName": %[1]q, "FunctionArn": "arn"}},
+		"eventSourceMappings": {%[2]q: {"UUID": %[2]q, "FunctionArn": "arn", "EventSourceArn": %[3]q,
+		"State": "Enabled", "Enabled": true, "BatchSize": 100}}}`, testFunctionName, uuid, sqsARN)
+
+	const noWindow = `{"MaximumBatchingWindowInSeconds": 0}`
+
+	for _, tt := range []struct {
+		request string
+		status  int
+	}{
+		{`{"Enabled": false}`, http.StatusOK},
+		{fmt.Sprintf(`{"FunctionName": %q}`, testFunctionName), http.StatusOK},
+		{`{"BatchSize": 100}`, refused},
+		{noWindow, refused},
+		{`{"MaximumBatchingWindowInSeconds": 1}`, http.StatusOK},
+	} {
+		t.Run(tt.request, func(t *testing.T) {
+			t.Parallel()
+
+			storage := NewMemoryStorage(defaultBaseURL)
+			if err := json.Unmarshal([]byte(snapshot), storage); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+
+			callMapping(t, newVersionedService(t, storage).UpdateEventSourceMapping,
+				http.MethodPut, mappingsPath+"/"+uuid, tt.request, tt.status)
+		})
+	}
+}
 
 const (
 	fifoARN = sqsARN + ".fifo"
