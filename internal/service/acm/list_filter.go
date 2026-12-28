@@ -72,6 +72,9 @@ func (q *listQuery) matches(cert *Certificate) bool {
 	return slices.Contains(q.keyTypes, cert.KeyAlgorithm) && q.matchesKeyUsage(cert) && q.matchesExtendedKeyUsage(cert)
 }
 
+// unrestricted reports whether a usage filter lets every certificate through:
+// it names no usage, or ANY.
+//
 // The API reference does not say what ANY selects. It is taken to lift the
 // restriction, rather than to name certificates with a usage called ANY.
 // https://docs.aws.amazon.com/acm/latest/APIReference/API_Filters.html
