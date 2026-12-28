@@ -2,6 +2,8 @@ package sns
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -732,6 +734,10 @@ func (m *MemoryStorage) Publish(ctx context.Context, topicARN, message, messageS
 	for _, sub := range topic.Subscriptions {
 		subscriptions = append(subscriptions, sub.snapshot())
 	}
+
+	if messageDeduplicationID == "" {
+		messageDeduplicationID = contentDeduplicationID(topic.Attributes, message)
+	}
 	m.mu.RUnlock()
 
 	messageID := uuid.New().String()
@@ -751,6 +757,21 @@ func (m *MemoryStorage) Publish(ctx context.Context, topicARN, message, messageS
 	}
 
 	return messageID, nil
+}
+
+// contentDeduplicationID returns the deduplication ID a FIFO topic with
+// ContentBasedDeduplication gives a message published without one, or "" for
+// any other topic. The subscribed queues get it, whether or not they make IDs
+// of their own.
+// See https://docs.aws.amazon.com/sns/latest/dg/fifo-message-dedup.html
+func contentDeduplicationID(topicAttributes map[string]string, message string) string {
+	if topicAttributes[attrFifoTopic] != attrValueTrue || topicAttributes[attrContentDedup] != attrValueTrue {
+		return ""
+	}
+
+	hash := sha256.Sum256([]byte(message))
+
+	return hex.EncodeToString(hash[:])
 }
 
 // matchesFilterPolicy checks whether the given message attributes satisfy the
