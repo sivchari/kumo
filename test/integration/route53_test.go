@@ -986,7 +986,7 @@ func TestRoute53_ListHostedZonesPagingAfterDeletion(t *testing.T) {
 }
 
 // The Terraform AWS provider calls UpdateHostedZoneComment when a comment
-// changes, with an empty one when it is removed.
+// changes, with an empty one when it is removed. A private zone stays private.
 func TestRoute53_UpdateHostedZoneComment(t *testing.T) {
 	client := newRoute53Client(t)
 	ctx := t.Context()
@@ -995,6 +995,7 @@ func TestRoute53_UpdateHostedZoneComment(t *testing.T) {
 		Name:             aws.String("zz-comment.example"),
 		CallerReference:  aws.String(uniqueName("comment")),
 		HostedZoneConfig: &types.HostedZoneConfig{Comment: aws.String("before")},
+		VPC:              testVPC("vpc-zz-comment"),
 	})
 	if err != nil {
 		t.Fatal(err)

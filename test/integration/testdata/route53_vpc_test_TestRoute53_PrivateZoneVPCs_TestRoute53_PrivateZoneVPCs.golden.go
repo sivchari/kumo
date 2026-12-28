@@ -108,6 +108,18 @@
       "Weight": null
     }
   ],
+  "refusal_associate_conflict": {
+    "Code": "ConflictingDomainExists",
+    "Message": "The VPC is already associated with another hosted zone that has the same name."
+  },
+  "refusal_associate_no_region": {
+    "Code": "InvalidInput",
+    "Message": "A VPC needs a VPCId and a VPCRegion."
+  },
+  "refusal_associate_public": {
+    "Code": "PublicZoneVPCAssociation",
+    "Message": "Amazon Route 53 doesn't support associating a VPC with a public hosted zone."
+  },
   "refusal_conflict": {
     "Code": "ConflictingDomainExists",
     "Message": "The VPC is already associated with another hosted zone that has the same name."
@@ -115,6 +127,10 @@
   "refusal_last": {
     "Code": "LastVPCAssociation",
     "Message": "Amazon Route 53 doesn't support disassociating the last VPC from a hosted zone."
+  },
+  "refusal_no_region": {
+    "Code": "InvalidInput",
+    "Message": "A VPC needs a VPCId and a VPCRegion."
   },
   "refusal_unknown": {
     "Code": "VPCAssociationNotFound",
