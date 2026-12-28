@@ -166,8 +166,10 @@ func TestRouteDestination_UnmaskedInStorage(t *testing.T) {
 
 	svc, store, tableID := newRouteTestService(t, "10.2.0.0/16")
 
-	// The local route of an old VPC names its block with the host bits.
-	store.RouteTables[tableID].Routes[0].DestinationCidrBlock = "10.2.0.18/16"
+	// An old VPC and its local route name the block with the host bits.
+	table := store.RouteTables[tableID]
+	store.Vpcs[table.VpcID].CidrBlock = "10.2.0.18/16"
+	table.Routes[0].DestinationCidrBlock = "10.2.0.18/16"
 
 	for _, destination := range []string{given, "2001:db8:1::/64"} {
 		// An IPv6 block could be given as the IPv4 destination then.

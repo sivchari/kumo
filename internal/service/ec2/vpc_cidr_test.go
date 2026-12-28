@@ -21,6 +21,7 @@ func cidrCases(rangeCode string) []struct {
 		{name: "no netmask", cidr: "100.70.0.0", code: errInvalidParameter},
 		{name: "netmask past the address", cidr: "100.70.0.0/33", code: errInvalidParameter},
 		{name: "IPv6", cidr: "2001:db8::/24", code: errInvalidParameter},
+		{name: "IPv4-mapped IPv6", cidr: "::ffff:100.70.0.0/24", code: errInvalidParameter},
 	}
 }
 
