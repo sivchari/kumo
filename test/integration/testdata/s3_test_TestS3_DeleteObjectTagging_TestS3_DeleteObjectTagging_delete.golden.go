@@ -1,4 +1,0 @@
-{
-  "VersionId": null,
-  "ResultMetadata": {}
-}

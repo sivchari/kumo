@@ -1,22 +1,16 @@
 {
   "Deleted": [
     {
-      "DeleteMarker": null,
-      "DeleteMarkerVersionId": null,
-      "Key": "obj1.txt",
-      "VersionId": null
+      "DeleteMarker": true,
+      "DeleteMarkerVersionId": "v4",
+      "Key": "marked",
+      "VersionId": "v4"
     },
     {
       "DeleteMarker": null,
       "DeleteMarkerVersionId": null,
-      "Key": "obj2.txt",
-      "VersionId": null
-    },
-    {
-      "DeleteMarker": null,
-      "DeleteMarkerVersionId": null,
-      "Key": "obj3.txt",
-      "VersionId": null
+      "Key": "removed",
+      "VersionId": "v2"
     }
   ],
   "Errors": null,

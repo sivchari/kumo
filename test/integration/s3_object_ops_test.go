@@ -448,6 +448,53 @@ func TestS3_PutObject_ConditionalWrites(t *testing.T) {
 	}
 
 	assertS3ErrorCode(t, err, "NotImplemented")
+
+	// CompleteMultipartUpload takes the same conditions, and keeps the upload
+	// that it refuses.
+	upload, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil {
+		t.Fatalf("failed to create multipart upload: %v", err)
+	}
+
+	part, err := client.UploadPart(ctx, &s3.UploadPartInput{
+		Bucket: aws.String(bucket), Key: aws.String(key), UploadId: upload.UploadId,
+		PartNumber: aws.Int32(1), Body: strings.NewReader("v4"),
+	})
+	if err != nil {
+		t.Fatalf("failed to upload part: %v", err)
+	}
+
+	complete := &s3.CompleteMultipartUploadInput{
+		Bucket: aws.String(bucket), Key: aws.String(key), UploadId: upload.UploadId, IfNoneMatch: aws.String("*"),
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: []types.CompletedPart{{PartNumber: aws.Int32(1), ETag: part.ETag}}},
+	}
+	_, err = client.CompleteMultipartUpload(ctx, complete)
+	assertS3ErrorCode(t, err, "PreconditionFailed")
+
+	complete.IfNoneMatch = nil
+	if _, err := client.CompleteMultipartUpload(ctx, complete); err != nil {
+		t.Fatalf("complete the refused upload: %v", err)
+	}
+
+	// A key whose current version is a delete marker is absent.
+	if _, err := client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket:                  aws.String(bucket),
+		VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
+	}); err != nil {
+		t.Fatalf("failed to enable versioning: %v", err)
+	}
+
+	t.Cleanup(func() { cleanupBucketVersions(t, client, bucket) })
+
+	if _, err := client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)}); err != nil {
+		t.Fatalf("failed to delete object: %v", err)
+	}
+
+	if _, err := client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(bucket), Key: aws.String(key), Body: strings.NewReader("v5"), IfNoneMatch: aws.String("*"),
+	}); err != nil {
+		t.Fatalf("If-None-Match:* over a delete marker: %v", err)
+	}
 }
 
 // postRestoreRequest issues a raw POST /{bucket}/{key}?restore request.
