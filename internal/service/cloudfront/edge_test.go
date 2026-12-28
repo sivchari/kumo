@@ -395,10 +395,11 @@ func setupEdge(t *testing.T, originURL string) *Service {
 			},
 		},
 		DefaultCacheBehavior: &DefaultCacheBehaviorXML{
-			TargetOriginID: "origin-1",
-			MinTTL:         0,
-			DefaultTTL:     86400,
-			MaxTTL:         31536000,
+			TargetOriginID:  "origin-1",
+			ForwardedValues: &ForwardedValuesXML{QueryString: true},
+			MinTTL:          0,
+			DefaultTTL:      86400,
+			MaxTTL:          31536000,
 		},
 	})
 	if err != nil {

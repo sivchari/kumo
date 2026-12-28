@@ -355,6 +355,26 @@ func TestCloudFront_EdgeIfNoneMatchOverridesIfModifiedSince(t *testing.T) {
 	}
 }
 
+// TestCloudFront_EdgeForwardsOnlyNamedQueryStrings — a custom origin gets the
+// query strings the behavior forwards and no others.
+func TestCloudFront_EdgeForwardsOnlyNamedQueryStrings(t *testing.T) {
+	t.Parallel()
+
+	// The policy names the query string v alone.
+	policy := createCachePolicy(t, newCloudFrontClient(t), cachePolicyConfig(uniqueName("test-cf-edge-forwarded-query")))
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		_, _ = io.WriteString(w, "query="+r.URL.RawQuery)
+	})
+
+	for policyID, want := range map[string]string{"": "query=", aws.ToString(policy.CachePolicy.Id): "query=v=1"} {
+		distID := createEdgeDistribution(t, origin.url, policyID)
+
+		if _, body := edgeGet(t, distID, "/object?v=1&utm=a"); body != want {
+			t.Errorf("cache policy %q: the origin got %q, want %q", policyID, body, want)
+		}
+	}
+}
+
 // TestCloudFront_InvalidationDropsCachedObjects — an invalidation path, with
 // or without a trailing wildcard, removes what it names and nothing else.
 func TestCloudFront_InvalidationDropsCachedObjects(t *testing.T) {

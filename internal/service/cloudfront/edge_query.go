@@ -22,12 +22,11 @@ var originRequestPoliciesWithoutQueryStrings = []string{
 // removes before it forwards a request.
 var signedURLParams = []string{"Expires", "Signature", "Key-Pair-Id", "Policy", "Hash-Algorithm"}
 
-// originQuery returns the query string of an origin request. An S3 origin gets
-// only what the cache behavior forwards, as from CloudFront; other origins
-// still get all of it. No origin gets the parameters of a signed URL.
-func (s *Service) originQuery(r *http.Request, origin *Origin, behavior *DefaultCacheBehavior) string {
+// originQuery returns the query string of an origin request: what the cache
+// behavior forwards, never the parameters of a signed URL.
+func (s *Service) originQuery(r *http.Request, behavior *DefaultCacheBehavior) string {
 	forwards := everyQueryString
-	if origin.S3OriginConfig != nil && behavior != nil {
+	if behavior != nil {
 		forwards = s.queryForwarding(r.Context(), behavior)
 	}
 
