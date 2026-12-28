@@ -885,10 +885,6 @@ func sliceObjectsAfterMarker(objects []Object, marker string) []Object {
 
 // PutObject handles PUT /{bucket}/{key...} - upload an object.
 func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
-	if !checkPresignedURL(w, r) {
-		return
-	}
-
 	bucket, key := r.PathValue("bucket"), r.PathValue("key")
 
 	if bucket == "" {
@@ -1227,10 +1223,6 @@ func parseCopySource(source string) (bucket, key, versionID string) {
 
 // GetObject handles GET /{bucket}/{key...} - download an object.
 func (s *Service) GetObject(w http.ResponseWriter, r *http.Request) {
-	if !checkPresignedURL(w, r) {
-		return
-	}
-
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 
@@ -2384,6 +2376,16 @@ func checkPresignedURL(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	return true
+}
+
+// withPresignedCheck refuses a presigned URL that has expired before handler
+// runs.
+func withPresignedCheck(handler http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if checkPresignedURL(w, r) {
+			handler(w, r)
+		}
+	}
 }
 
 // validatePresignedURL validates the presigned URL expiration.

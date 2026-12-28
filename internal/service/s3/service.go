@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -111,21 +112,25 @@ func (s *Service) Storage() Storage {
 // RegisterRoutes registers the S3 routes.
 func (s *Service) RegisterRoutes(r service.Router) {
 	// Bucket operations
-	r.Handle("GET", "/", s.ListBuckets)
-	r.Handle("PUT", "/{bucket}", s.withCORS(s.handleBucketPut))
-	r.Handle("DELETE", "/{bucket}", s.withCORS(s.handleBucketDelete))
-	r.Handle("HEAD", "/{bucket}", s.withCORS(s.handleBucketHead))
+	r.Handle("GET", "/", withPresignedCheck(s.ListBuckets))
+	// handle registers an operation on a bucket or an object.
+	handle := func(method, pattern string, handler http.HandlerFunc) {
+		r.Handle(method, pattern, s.withCORS(withPresignedCheck(handler)))
+	}
+	handle("PUT", "/{bucket}", s.handleBucketPut)
+	handle("DELETE", "/{bucket}", s.handleBucketDelete)
+	handle("HEAD", "/{bucket}", s.handleBucketHead)
 
 	// Bucket-level GET handles ListObjects, ListMultipartUploads, versioning queries
-	r.Handle("GET", "/{bucket}", s.withCORS(s.handleBucketGet))
-	r.Handle("POST", "/{bucket}", s.withCORS(s.handleBucketPost))
+	handle("GET", "/{bucket}", s.handleBucketGet)
+	handle("POST", "/{bucket}", s.handleBucketPost)
 
 	// Object operations with multipart upload support
-	r.Handle("PUT", "/{bucket}/{key...}", s.withCORS(s.handleObjectPut))
-	r.Handle("GET", "/{bucket}/{key...}", s.withCORS(s.handleObjectGet))
-	r.Handle("DELETE", "/{bucket}/{key...}", s.withCORS(s.handleObjectDelete))
-	r.Handle("HEAD", "/{bucket}/{key...}", s.withCORS(s.handleObjectHead))
-	r.Handle("POST", "/{bucket}/{key...}", s.withCORS(s.handleObjectPost))
+	handle("PUT", "/{bucket}/{key...}", s.handleObjectPut)
+	handle("GET", "/{bucket}/{key...}", s.handleObjectGet)
+	handle("DELETE", "/{bucket}/{key...}", s.handleObjectDelete)
+	handle("HEAD", "/{bucket}/{key...}", s.handleObjectHead)
+	handle("POST", "/{bucket}/{key...}", s.handleObjectPost)
 
 	// CORS preflight
 	r.Handle("OPTIONS", "/{bucket}", s.HandleCORSPreflight)
