@@ -46,25 +46,25 @@ func evalGetObjectPreconditions(h http.Header, etag string, lastModified time.Ti
 	return preconditionPass
 }
 
-// evalCopySourcePreconditions implements the AWS S3 CopyObject
-// `x-amz-copy-source-if-*` family (semantically the same as the
+// evalCopySourcePreconditions implements the AWS S3 CopyObject and
+// UploadPartCopy `x-amz-copy-source-if-*` family (semantically the same as the
 // HTTP-level conditionals above, just on the *source* object). All
 // failures collapse to 412 — there's no "304" path on copy.
+//
+// A matching If-Match decides without If-Unmodified-Since.
 func evalCopySourcePreconditions(h http.Header, etag string, lastModified time.Time) bool {
 	if v := h.Get("X-Amz-Copy-Source-If-Match"); v != "" {
 		if !matchesAnyETag(v, etag) {
+			return false
+		}
+	} else if v := h.Get("X-Amz-Copy-Source-If-Unmodified-Since"); v != "" {
+		if t, err := http.ParseTime(v); err == nil && lastModified.After(t) {
 			return false
 		}
 	}
 
 	if v := h.Get("X-Amz-Copy-Source-If-None-Match"); v != "" {
 		if matchesAnyETag(v, etag) {
-			return false
-		}
-	}
-
-	if v := h.Get("X-Amz-Copy-Source-If-Unmodified-Since"); v != "" {
-		if t, err := http.ParseTime(v); err == nil && lastModified.After(t) {
 			return false
 		}
 	}
