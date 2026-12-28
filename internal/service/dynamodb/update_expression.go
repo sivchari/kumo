@@ -14,7 +14,8 @@ const (
 	tokenOpenParen = "("
 	tokenCloseP    = ")"
 
-	updateExpressionPrefix = "Invalid UpdateExpression: "
+	updateExpressionPrefix    = "Invalid UpdateExpression: "
+	conditionExpressionPrefix = "Invalid ConditionExpression: "
 )
 
 // updateClause is one SET, ADD, DELETE or REMOVE section of an update

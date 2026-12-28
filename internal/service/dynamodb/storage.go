@@ -813,7 +813,7 @@ func checkWriteCondition(condItem Item, cond ConditionInput) error {
 	if err != nil {
 		return &TableError{
 			Code:    errCodeValidation,
-			Message: fmt.Sprintf("Invalid ConditionExpression: %s", err),
+			Message: conditionExpressionPrefix + err.Error(),
 		}
 	}
 
@@ -2091,7 +2091,7 @@ func checkTransactExpressions(twi TransactWriteItem) error {
 	}
 
 	if _, err := evaluateCondition(nil, cond); err != nil {
-		return newValidationException("Invalid ConditionExpression: " + err.Error())
+		return newValidationException(conditionExpressionPrefix + err.Error())
 	}
 
 	if fault := twi.expressionUse().fault(); fault != "" {
@@ -2120,7 +2120,7 @@ func (m *MemoryStorage) checkTransactCondition(tableName string, keyOrItem Item,
 	// cancels the transaction.
 	ok, err := evaluateCondition(existing, cond)
 	if err != nil {
-		return nil, newValidationException("Invalid ConditionExpression: " + err.Error())
+		return nil, newValidationException(conditionExpressionPrefix + err.Error())
 	}
 
 	if !ok {
