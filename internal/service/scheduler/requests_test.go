@@ -21,6 +21,37 @@ func send(t *testing.T, handler http.HandlerFunc, name, target, body string) int
 	return rec.Code
 }
 
+func TestCreate_Names(t *testing.T) {
+	t.Parallel()
+
+	const schedule = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{"Arn":"a"}}`
+
+	for _, tc := range []struct {
+		title string
+		name  string
+		want  int
+	}{
+		{"longest", strings.Repeat("a", 64), http.StatusOK},
+		{"every-kind", "Az09_.-", http.StatusOK},
+		{"too-long", strings.Repeat("a", 65), http.StatusBadRequest},
+		{"space", "a b", http.StatusBadRequest},
+		{"slash", "a/b", http.StatusBadRequest},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			t.Parallel()
+
+			svc := New(NewMemoryStorage())
+			if got := send(t, svc.CreateSchedule, tc.name, "/schedules/x", schedule); got != tc.want {
+				t.Errorf("CreateSchedule = %d, want %d", got, tc.want)
+			}
+
+			if got := send(t, svc.CreateScheduleGroup, tc.name, "/schedule-groups/x", ""); got != tc.want {
+				t.Errorf("CreateScheduleGroup = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestUntagResource_WithoutTagKeys(t *testing.T) {
 	t.Parallel()
 
