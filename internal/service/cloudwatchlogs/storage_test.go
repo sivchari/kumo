@@ -216,6 +216,25 @@ func TestFilterDirection_StartTime(t *testing.T) {
 	}
 }
 
+func TestMemoryStorage_EventTimesOfOlderSnapshot(t *testing.T) {
+	t.Parallel()
+
+	// The older kumo recorded the times of the events put first and last.
+	const snapshot = `{"logGroups":{"g":{"group":{},"streams":{"s":{"stream":{"FirstEventTimestamp":5,"LastEventTimestamp":1},` +
+		`"events":[{"Timestamp":5},{"Timestamp":9},{"Timestamp":1}]}}}}}`
+
+	storage := NewMemoryStorage("")
+	if err := storage.UnmarshalJSON([]byte(snapshot)); err != nil {
+		t.Fatalf("UnmarshalJSON() = %v", err)
+	}
+
+	stream := describeTestStream(t, storage)
+	if stream.FirstEventTimestamp == nil || *stream.FirstEventTimestamp != 1 ||
+		stream.LastEventTimestamp == nil || *stream.LastEventTimestamp != 9 {
+		t.Errorf("event times = %v and %v, want 1 and 9", stream.FirstEventTimestamp, stream.LastEventTimestamp)
+	}
+}
+
 func TestPutLogEvents_EventTimesAcrossBatches(t *testing.T) {
 	t.Parallel()
 
