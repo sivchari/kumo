@@ -94,6 +94,10 @@ type Storage interface {
 	DeleteBucket(ctx context.Context, name string) error
 	ListBuckets(ctx context.Context) ([]Bucket, error)
 	BucketExists(ctx context.Context, name string) (bool, error)
+	// A location is the location constraint of a bucket, empty for the default
+	// region.
+	SetBucketLocation(ctx context.Context, name, location string) error
+	GetBucketLocation(ctx context.Context, name string) (string, error)
 
 	// Object operations
 	PutObject(ctx context.Context, bucket, key string, body io.Reader, metadata map[string]string) (*Object, error)
@@ -237,6 +241,7 @@ type MemoryBucket struct {
 	Objects                 map[string]*Object            `json:"objects"`                           // current/latest version per key
 	Versions                map[string][]*Object          `json:"versions"`                          // all versions per key (newest first)
 	VersioningStatus        string                        `json:"versioningStatus"`                  // "", "Enabled", "Suspended"
+	Location                string                        `json:"location,omitempty"`                // location constraint, empty for us-east-1
 	VersionIDCounter        uint64                        `json:"versionIdcounter"`                  // counter for generating version IDs
 	MultipartUploads        map[string]*MultipartUpload   `json:"multipartUploads,omitempty"`        // uploadID -> MultipartUpload
 	EventBridgeEnabled      bool                          `json:"eventBridgeEnabled"`                // EventBridge notification
@@ -553,7 +558,7 @@ func (s *MemoryStorage) CreateBucket(_ context.Context, name string) error {
 	defer s.mu.Unlock()
 
 	if _, exists := s.Buckets[name]; exists {
-		return &BucketError{Code: "BucketAlreadyOwnedByYou", Message: "Your previous request to create the named bucket succeeded and you already own it.", BucketName: name}
+		return &BucketError{Code: errCodeBucketAlreadyOwned, Message: "Your previous request to create the named bucket succeeded and you already own it.", BucketName: name}
 	}
 
 	s.Buckets[name] = &MemoryBucket{
@@ -619,6 +624,36 @@ func (s *MemoryStorage) BucketExists(_ context.Context, name string) (bool, erro
 	_, exists := s.Buckets[name]
 
 	return exists, nil
+}
+
+// SetBucketLocation records the location constraint of a bucket.
+func (s *MemoryStorage) SetBucketLocation(_ context.Context, name, location string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	b, exists := s.Buckets[name]
+	if !exists {
+		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: name}
+	}
+
+	b.Location = location
+
+	s.saveLocked()
+
+	return nil
+}
+
+// GetBucketLocation returns the location constraint of a bucket.
+func (s *MemoryStorage) GetBucketLocation(_ context.Context, name string) (string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	b, exists := s.Buckets[name]
+	if !exists {
+		return "", &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: name}
+	}
+
+	return b.Location, nil
 }
 
 // PutObject stores an object.

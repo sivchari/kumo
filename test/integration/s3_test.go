@@ -1033,13 +1033,6 @@ func TestS3_BucketSubresourceStubs_DefaultResponses(t *testing.T) {
 		t.Errorf("GetBucketAcl: unexpected error: %v", err)
 	}
 
-	loc, err := client.GetBucketLocation(ctx, &s3.GetBucketLocationInput{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Errorf("GetBucketLocation: unexpected error: %v", err)
-	} else if string(loc.LocationConstraint) != "us-east-1" {
-		t.Errorf("LocationConstraint = %q, want %q", loc.LocationConstraint, "us-east-1")
-	}
-
 	if _, err := client.GetBucketLogging(ctx, &s3.GetBucketLoggingInput{Bucket: aws.String(bucket)}); err != nil {
 		t.Errorf("GetBucketLogging: unexpected error: %v", err)
 	}

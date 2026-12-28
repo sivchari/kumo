@@ -43,6 +43,7 @@ const (
 	// S3 error codes, shared across handlers.go/storage.go/conditional.go and
 	// the bucket_*.go/object_*.go handlers.
 	errCodeNoSuchBucket          = "NoSuchBucket"
+	errCodeBucketAlreadyOwned    = "BucketAlreadyOwnedByYou"
 	errCodeNoSuchKey             = "NoSuchKey"
 	errCodeNoSuchUpload          = "NoSuchUpload"
 	errCodeInvalidPart           = "InvalidPart"
@@ -92,6 +93,7 @@ const (
 	subresourceTagging           = "tagging"
 	subresourceObjectLock        = "object-lock"
 	subresourceACL               = "acl"
+	subresourceLocation          = "location"
 	subresourceRetention         = "retention"
 	subresourceLegalHold         = "legal-hold"
 	subresourceDelete            = "delete"
@@ -122,6 +124,7 @@ var bucketGetSubresources = []subresourceHandler{
 	{subresourceTagging, (*Service).GetBucketTagging},
 	{subresourceObjectLock, (*Service).GetObjectLockConfiguration},
 	{subresourceACL, (*Service).GetBucketACL},
+	{subresourceLocation, (*Service).GetBucketLocation},
 }
 
 // bucketPutSubresources maps a PUT query-parameter key to its handler, in the
@@ -174,7 +177,7 @@ func dispatchBucketSubresource(s *Service, w http.ResponseWriter, r *http.Reques
 func (s *Service) handleBucketGet(w http.ResponseWriter, r *http.Request) {
 	// The second list is what serveBucketSubresourceStub answers.
 	served := servedSubresources(bucketGetSubresources,
-		"location", "accelerate", "requestPayment", "replication", "ownershipControls")
+		"accelerate", "requestPayment", "replication", "ownershipControls")
 	if rejectUnserved(w, r, served) {
 		return
 	}
@@ -197,19 +200,13 @@ func (s *Service) handleBucketGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveBucketSubresourceStub handles GET requests for bucket sub-resources that
-// kumo does not model. Some sub-resources (acl, location, logging, accelerate,
-// requestPayment) always return a default response in real S3; others return a
-// specific NoSuch* error code. Returns true when the request was handled.
+// kumo does not model. Some sub-resources (accelerate, requestPayment) always
+// return a default response in real S3; others return a specific NoSuch* error
+// code. Returns true when the request was handled.
 func (s *Service) serveBucketSubresourceStub(w http.ResponseWriter, r *http.Request) bool {
 	q := r.URL.Query()
 
 	switch {
-	case q.Has("location"):
-		writeXMLResponse(w, struct {
-			XMLName xml.Name `xml:"LocationConstraint"`
-			Xmlns   string   `xml:"xmlns,attr,omitempty"`
-			Value   string   `xml:",chardata"`
-		}{Xmlns: s3Namespace, Value: "us-east-1"})
 	case q.Has("accelerate"):
 		writeXMLResponse(w, struct {
 			XMLName xml.Name `xml:"AccelerateConfiguration"`
@@ -451,7 +448,7 @@ func (s *Service) ListBuckets(w http.ResponseWriter, r *http.Request) {
 // CreateBucket handles PUT /{bucket} - create a bucket.
 func (s *Service) CreateBucket(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
-	if bucket == "" {
+	if !validBucketName(bucket) {
 		writeS3Error(w, r, "InvalidBucketName", "The specified bucket is not valid.", http.StatusBadRequest)
 
 		return
@@ -469,35 +466,68 @@ func (s *Service) CreateBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = s.storage.CreateBucket(r.Context(), bucket)
-	if err != nil {
-		var bucketErr *BucketError
-		if errors.As(err, &bucketErr) {
-			switch bucketErr.Code {
-			case "BucketAlreadyOwnedByYou":
-				writeS3Error(w, r, bucketErr.Code, bucketErr.Message, http.StatusConflict)
-			default:
-				writeS3Error(w, r, bucketErr.Code, bucketErr.Message, http.StatusBadRequest)
-			}
+	if err := s.storage.CreateBucket(r.Context(), bucket); err != nil {
+		if !s.repeatsDefaultRegionBucket(r.Context(), err, bucket, cfg.location()) {
+			writeCreateBucketError(w, r, err)
 
 			return
 		}
+	} else if err := s.setUpBucket(r.Context(), bucket, cfg.location(), tags); err != nil {
+		writeBucketErrorOrInternal(w, r, err)
 
+		return
+	}
+
+	w.Header().Set("Location", "/"+bucket)
+	w.WriteHeader(http.StatusOK)
+}
+
+// repeatsDefaultRegionBucket reports whether err refuses to create again a
+// bucket of the default region, which S3 answers as a success there and leaves
+// the bucket as it is.
+func (s *Service) repeatsDefaultRegionBucket(ctx context.Context, err error, bucket, location string) bool {
+	var bucketErr *BucketError
+	if !errors.As(err, &bucketErr) || bucketErr.Code != errCodeBucketAlreadyOwned || location != "" {
+		return false
+	}
+
+	stored, err := s.storage.GetBucketLocation(ctx, bucket)
+
+	return err == nil && stored == ""
+}
+
+// setUpBucket gives a bucket just created its location and tags.
+func (s *Service) setUpBucket(ctx context.Context, bucket, location string, tags map[string]string) error {
+	if location != "" {
+		if err := s.storage.SetBucketLocation(ctx, bucket, location); err != nil {
+			return fmt.Errorf("set bucket location: %w", err)
+		}
+	}
+
+	if len(tags) > 0 {
+		if err := s.storage.PutBucketTagging(ctx, bucket, tags); err != nil {
+			return fmt.Errorf("tag bucket: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// writeCreateBucketError writes the response of a bucket that was not created.
+func writeCreateBucketError(w http.ResponseWriter, r *http.Request, err error) {
+	var bucketErr *BucketError
+	if !errors.As(err, &bucketErr) {
 		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
 
 		return
 	}
 
-	if len(tags) > 0 {
-		if err := s.storage.PutBucketTagging(r.Context(), bucket, tags); err != nil {
-			writeBucketErrorOrInternal(w, r, err)
-
-			return
-		}
+	status := http.StatusBadRequest
+	if bucketErr.Code == errCodeBucketAlreadyOwned {
+		status = http.StatusConflict
 	}
 
-	w.Header().Set("Location", "/"+bucket)
-	w.WriteHeader(http.StatusOK)
+	writeS3Error(w, r, bucketErr.Code, bucketErr.Message, status)
 }
 
 // decodeCreateBucketConfiguration decodes the optional CreateBucket request
@@ -528,8 +558,7 @@ func decodeCreateBucketConfiguration(w http.ResponseWriter, r *http.Request) (*C
 
 // bucketTags returns the TagSet of a decoded CreateBucket request body as a tag
 // map, empty when no configuration or no tags were sent. It returns
-// errDuplicateTagKey when a key repeats. kumo ignores the body's
-// LocationConstraint, as it serves every region from one endpoint.
+// errDuplicateTagKey when a key repeats.
 func (c *CreateBucketConfiguration) bucketTags() (map[string]string, error) {
 	var tagList []Tag
 	if c != nil {
