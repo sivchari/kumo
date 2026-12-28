@@ -583,7 +583,7 @@ func newSFNGetExecutionHistoryCmd() *cobra.Command {
 				input.ReverseOrder = !noReverseOrder
 			}
 
-			out, err := client.GetExecutionHistory(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.GetExecutionHistory, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-execution-history failed: %w", err)
 			}
@@ -640,7 +640,7 @@ func newSFNListActivitiesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListActivities(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListActivities, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-activities failed: %w", err)
 			}
@@ -707,7 +707,7 @@ func newSFNListExecutionsCmd() *cobra.Command {
 				input.StatusFilter = types.ExecutionStatus(statusFilter)
 			}
 
-			out, err := client.ListExecutions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListExecutions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-executions failed: %w", err)
 			}
@@ -767,7 +767,7 @@ func newSFNListMapRunsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListMapRuns(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListMapRuns, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-map-runs failed: %w", err)
 			}
@@ -924,7 +924,7 @@ func newSFNListStateMachinesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListStateMachines(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListStateMachines, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-state-machines failed: %w", err)
 			}

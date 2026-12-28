@@ -688,7 +688,7 @@ func newECSListClustersCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListClusters(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListClusters, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-clusters failed: %w", err)
 			}

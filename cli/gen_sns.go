@@ -632,7 +632,7 @@ func newSNSListEndpointsByPlatformApplicationCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListEndpointsByPlatformApplication(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListEndpointsByPlatformApplication, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-endpoints-by-platform-application failed: %w", err)
 			}
@@ -674,7 +674,7 @@ func newSNSListPhoneNumbersOptedOutCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListPhoneNumbersOptedOut(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListPhoneNumbersOptedOut, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-phone-numbers-opted-out failed: %w", err)
 			}
@@ -714,7 +714,7 @@ func newSNSListPlatformApplicationsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListPlatformApplications(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListPlatformApplications, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-platform-applications failed: %w", err)
 			}
@@ -754,7 +754,7 @@ func newSNSListSubscriptionsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListSubscriptions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListSubscriptions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-subscriptions failed: %w", err)
 			}
@@ -799,7 +799,7 @@ func newSNSListSubscriptionsByTopicCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListSubscriptionsByTopic(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListSubscriptionsByTopic, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-subscriptions-by-topic failed: %w", err)
 			}
@@ -881,7 +881,7 @@ func newSNSListTopicsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListTopics(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListTopics, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-topics failed: %w", err)
 			}

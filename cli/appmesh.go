@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/appmesh"
 	appmeshTypes "github.com/aws/aws-sdk-go-v2/service/appmesh/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newAppMeshCmd() *cobra.Command {
@@ -139,7 +141,7 @@ func newAppMeshListMeshesCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.ListMeshes(cmd.Context(), &appmesh.ListMeshesInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.ListMeshes, &appmesh.ListMeshesInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-meshes failed: %w", err)
 			}
@@ -298,9 +300,9 @@ func newAppMeshListVirtualNodesCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.ListVirtualNodes(cmd.Context(), &appmesh.ListVirtualNodesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.ListVirtualNodes, &appmesh.ListVirtualNodesInput{
 				MeshName: aws.String(meshName),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-virtual-nodes failed: %w", err)
 			}
@@ -426,9 +428,9 @@ func newAppMeshListVirtualServicesCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.ListVirtualServices(cmd.Context(), &appmesh.ListVirtualServicesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.ListVirtualServices, &appmesh.ListVirtualServicesInput{
 				MeshName: aws.String(meshName),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-virtual-services failed: %w", err)
 			}
@@ -554,9 +556,9 @@ func newAppMeshListVirtualRoutersCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.ListVirtualRouters(cmd.Context(), &appmesh.ListVirtualRoutersInput{
+			out, err := cligen.Paginate(cmd.Context(), client.ListVirtualRouters, &appmesh.ListVirtualRoutersInput{
 				MeshName: aws.String(meshName),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-virtual-routers failed: %w", err)
 			}
@@ -686,10 +688,10 @@ func newAppMeshListRoutesCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.ListRoutes(cmd.Context(), &appmesh.ListRoutesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.ListRoutes, &appmesh.ListRoutesInput{
 				MeshName:          aws.String(meshName),
 				VirtualRouterName: aws.String(virtualRouterName),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-routes failed: %w", err)
 			}

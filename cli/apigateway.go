@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	apigatewayTypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newAPIGatewayCmd() *cobra.Command {
@@ -100,7 +102,7 @@ func newAPIGatewayGetRestAPIsCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.GetRestApis(cmd.Context(), &apigateway.GetRestApisInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.GetRestApis, &apigateway.GetRestApisInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-rest-apis failed: %w", err)
 			}
@@ -238,9 +240,9 @@ func newAPIGatewayGetResourcesCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.GetResources(cmd.Context(), &apigateway.GetResourcesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.GetResources, &apigateway.GetResourcesInput{
 				RestApiId: aws.String(restAPIID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-resources failed: %w", err)
 			}
@@ -560,9 +562,9 @@ func newAPIGatewayGetDeploymentsCmd() *cobra.Command {
 				o.BaseEndpoint = aws.String(endpointURL)
 			})
 
-			out, err := client.GetDeployments(cmd.Context(), &apigateway.GetDeploymentsInput{
+			out, err := cligen.Paginate(cmd.Context(), client.GetDeployments, &apigateway.GetDeploymentsInput{
 				RestApiId: aws.String(restAPIID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-deployments failed: %w", err)
 			}

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/sivchari/kumo/internal/awsauth"
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 // newLambdaCmd builds the Lambda command tree. Lambda uses kumo's REST
@@ -276,7 +277,7 @@ func newLambdaListFunctionsCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := client.ListFunctions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListFunctions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-functions failed: %w", err)
 			}

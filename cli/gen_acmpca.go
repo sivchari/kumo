@@ -850,7 +850,7 @@ func newACMPCAListCertificateAuthoritiesCmd() *cobra.Command {
 				input.ResourceOwner = types.ResourceOwner(resourceOwner)
 			}
 
-			out, err := client.ListCertificateAuthorities(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListCertificateAuthorities, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-certificate-authorities failed: %w", err)
 			}
@@ -904,7 +904,7 @@ func newACMPCAListPermissionsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListPermissions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListPermissions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-permissions failed: %w", err)
 			}
@@ -958,7 +958,7 @@ func newACMPCAListTagsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListTags(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListTags, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-tags failed: %w", err)
 			}

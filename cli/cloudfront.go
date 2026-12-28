@@ -8,6 +8,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	cloudfrontTypes "github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 func newCloudFrontCmd() *cobra.Command {
@@ -117,7 +119,7 @@ func newCloudFrontListDistributionsCmd() *cobra.Command {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			out, err := newCloudFrontClient(&cfg).ListDistributions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), newCloudFrontClient(&cfg).ListDistributions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-distributions failed: %w", err)
 			}

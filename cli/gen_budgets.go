@@ -737,7 +737,7 @@ func newBudgetsDescribeBudgetActionHistoriesCmd() *cobra.Command {
 				}
 			}
 
-			out, err := client.DescribeBudgetActionHistories(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetActionHistories, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-action-histories failed: %w", err)
 			}
@@ -802,7 +802,7 @@ func newBudgetsDescribeBudgetActionsForAccountCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeBudgetActionsForAccount(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetActionsForAccount, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-actions-for-account failed: %w", err)
 			}
@@ -863,7 +863,7 @@ func newBudgetsDescribeBudgetActionsForBudgetCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeBudgetActionsForBudget(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetActionsForBudget, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-actions-for-budget failed: %w", err)
 			}
@@ -924,7 +924,7 @@ func newBudgetsDescribeBudgetNotificationsForAccountCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeBudgetNotificationsForAccount(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetNotificationsForAccount, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-notifications-for-account failed: %w", err)
 			}
@@ -992,7 +992,7 @@ func newBudgetsDescribeBudgetPerformanceHistoryCmd() *cobra.Command {
 				}
 			}
 
-			out, err := client.DescribeBudgetPerformanceHistory(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetPerformanceHistory, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-performance-history failed: %w", err)
 			}
@@ -1071,7 +1071,7 @@ func newBudgetsDescribeBudgetSpendCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeBudgetSpend(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetSpend, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-spend failed: %w", err)
 			}
@@ -1140,7 +1140,7 @@ func newBudgetsDescribeBudgetSpendForPrincipalCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeBudgetSpendForPrincipal(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgetSpendForPrincipal, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budget-spend-for-principal failed: %w", err)
 			}
@@ -1211,7 +1211,7 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 				input.ShowFilterExpression = aws.Bool(!noShowFilterExpression)
 			}
 
-			out, err := client.DescribeBudgets(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeBudgets, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-budgets failed: %w", err)
 			}
@@ -1276,7 +1276,7 @@ func newBudgetsDescribeNotificationsForBudgetCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeNotificationsForBudget(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeNotificationsForBudget, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-notifications-for-budget failed: %w", err)
 			}
@@ -1344,7 +1344,7 @@ func newBudgetsDescribeSubscribersForNotificationCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeSubscribersForNotification(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeSubscribersForNotification, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-subscribers-for-notification failed: %w", err)
 			}

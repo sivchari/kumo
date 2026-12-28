@@ -206,7 +206,7 @@ func newRAMGetResourceSharesCmd() *cobra.Command {
 				}
 			}
 
-			return client.GetResourceShares(cmd.Context(), &input)
+			return cligen.Paginate(cmd.Context(), client.GetResourceShares, &input, noPaginate)
 		})
 
 	cmd.Flags().StringVar(&owner, "resource-owner", "", "SELF or OTHER-ACCOUNTS")
@@ -329,7 +329,7 @@ func newRAMGetResourceShareAssociationsCmd() *cobra.Command {
 			input.Principal, input.ResourceArn = ramString(principal), ramString(resource)
 			input.MaxResults, input.NextToken = ramInt(cmd, "max-results", paging.maxResults), ramString(paging.nextToken)
 
-			return client.GetResourceShareAssociations(cmd.Context(), &input)
+			return cligen.Paginate(cmd.Context(), client.GetResourceShareAssociations, &input, noPaginate)
 		})
 
 	cmd.Flags().StringVar(&kind, "association-type", "", "PRINCIPAL, RESOURCE or SOURCE")
@@ -356,7 +356,7 @@ func newRAMListResourcesCmd() *cobra.Command {
 			input.ResourceRegionScope = ramTypes.ResourceRegionScopeFilter(scope)
 			input.MaxResults, input.NextToken = ramInt(cmd, "max-results", paging.maxResults), ramString(paging.nextToken)
 
-			return client.ListResources(cmd.Context(), &input)
+			return cligen.Paginate(cmd.Context(), client.ListResources, &input, noPaginate)
 		})
 
 	cmd.Flags().StringVar(&owner, "resource-owner", "", "SELF or OTHER-ACCOUNTS")
@@ -383,7 +383,7 @@ func newRAMListPrincipalsCmd() *cobra.Command {
 			input.ResourceArn, input.ResourceType = ramString(resource), ramString(resourceType)
 			input.MaxResults, input.NextToken = ramInt(cmd, "max-results", paging.maxResults), ramString(paging.nextToken)
 
-			return client.ListPrincipals(cmd.Context(), &input)
+			return cligen.Paginate(cmd.Context(), client.ListPrincipals, &input, noPaginate)
 		})
 
 	cmd.Flags().StringVar(&owner, "resource-owner", "", "SELF or OTHER-ACCOUNTS")

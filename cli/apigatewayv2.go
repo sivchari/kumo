@@ -9,6 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	apigatewayv2Types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 	"github.com/spf13/cobra"
+
+	"github.com/sivchari/kumo/internal/cligen"
 )
 
 // cmdUseCreateRoute is the cobra Use string for the "create-route"
@@ -114,7 +116,7 @@ func newAPIGatewayV2GetAPIsCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.GetApis(cmd.Context(), &apigatewayv2.GetApisInput{})
+			out, err := cligen.Paginate(cmd.Context(), client.GetApis, &apigatewayv2.GetApisInput{}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-apis failed: %w", err)
 			}
@@ -229,9 +231,9 @@ func newAPIGatewayV2GetRoutesCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.GetRoutes(cmd.Context(), &apigatewayv2.GetRoutesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.GetRoutes, &apigatewayv2.GetRoutesInput{
 				ApiId: aws.String(apiID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-routes failed: %w", err)
 			}
@@ -334,9 +336,9 @@ func newAPIGatewayV2GetIntegrationsCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.GetIntegrations(cmd.Context(), &apigatewayv2.GetIntegrationsInput{
+			out, err := cligen.Paginate(cmd.Context(), client.GetIntegrations, &apigatewayv2.GetIntegrationsInput{
 				ApiId: aws.String(apiID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-integrations failed: %w", err)
 			}
@@ -433,9 +435,9 @@ func newAPIGatewayV2GetStagesCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.GetStages(cmd.Context(), &apigatewayv2.GetStagesInput{
+			out, err := cligen.Paginate(cmd.Context(), client.GetStages, &apigatewayv2.GetStagesInput{
 				ApiId: aws.String(apiID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-stages failed: %w", err)
 			}
@@ -531,9 +533,9 @@ func newAPIGatewayV2GetDeploymentsCmd() *cobra.Command {
 				return err
 			}
 
-			out, err := client.GetDeployments(cmd.Context(), &apigatewayv2.GetDeploymentsInput{
+			out, err := cligen.Paginate(cmd.Context(), client.GetDeployments, &apigatewayv2.GetDeploymentsInput{
 				ApiId: aws.String(apiID),
-			})
+			}, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-deployments failed: %w", err)
 			}

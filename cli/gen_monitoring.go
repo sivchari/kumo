@@ -136,7 +136,7 @@ func newCloudWatchDescribeAlarmsCmd() *cobra.Command {
 				input.StateValue = types.StateValue(stateValue)
 			}
 
-			out, err := client.DescribeAlarms(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeAlarms, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-alarms failed: %w", err)
 			}
@@ -236,7 +236,7 @@ func newCloudWatchGetMetricDataCmd() *cobra.Command {
 				input.ScanBy = types.ScanBy(scanBy)
 			}
 
-			out, err := client.GetMetricData(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.GetMetricData, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("get-metric-data failed: %w", err)
 			}
@@ -435,7 +435,7 @@ func newCloudWatchListMetricsCmd() *cobra.Command {
 				input.RecentlyActive = types.RecentlyActive(recentlyActive)
 			}
 
-			out, err := client.ListMetrics(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListMetrics, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-metrics failed: %w", err)
 			}

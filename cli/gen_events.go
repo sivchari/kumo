@@ -723,7 +723,7 @@ func newEventsListRulesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListRules(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListRules, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-rules failed: %w", err)
 			}
@@ -824,7 +824,7 @@ func newEventsListTargetsByRuleCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListTargetsByRule(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListTargetsByRule, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-targets-by-rule failed: %w", err)
 			}

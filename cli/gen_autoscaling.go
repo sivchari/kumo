@@ -1494,7 +1494,7 @@ func newAutoScalingDescribeAutoScalingGroupsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeAutoScalingGroups(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeAutoScalingGroups, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-auto-scaling-groups failed: %w", err)
 			}
@@ -1568,7 +1568,7 @@ func newAutoScalingDescribeAutoScalingInstancesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeAutoScalingInstances(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeAutoScalingInstances, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-auto-scaling-instances failed: %w", err)
 			}
@@ -1720,7 +1720,7 @@ func newAutoScalingDescribeLaunchConfigurationsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeLaunchConfigurations(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeLaunchConfigurations, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-launch-configurations failed: %w", err)
 			}
@@ -1854,7 +1854,7 @@ func newAutoScalingDescribeLoadBalancerTargetGroupsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeLoadBalancerTargetGroups(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeLoadBalancerTargetGroups, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-load-balancer-target-groups failed: %w", err)
 			}
@@ -1951,7 +1951,7 @@ func newAutoScalingDescribeNotificationConfigurationsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeNotificationConfigurations(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeNotificationConfigurations, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-notification-configurations failed: %w", err)
 			}
@@ -2029,7 +2029,7 @@ func newAutoScalingDescribePoliciesCmd() *cobra.Command {
 				input.PolicyTypes = policyTypes
 			}
 
-			out, err := client.DescribePolicies(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribePolicies, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-policies failed: %w", err)
 			}
@@ -2123,7 +2123,7 @@ func newAutoScalingDescribeScalingActivitiesCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeScalingActivities(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeScalingActivities, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-scaling-activities failed: %w", err)
 			}
@@ -2255,7 +2255,7 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 				input.StartTime = &parsed
 			}
 
-			out, err := client.DescribeScheduledActions(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeScheduledActions, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-scheduled-actions failed: %w", err)
 			}
@@ -2331,7 +2331,7 @@ func newAutoScalingDescribeTagsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeTags(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeTags, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-tags failed: %w", err)
 			}
@@ -2483,7 +2483,7 @@ func newAutoScalingDescribeWarmPoolCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.DescribeWarmPool(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeWarmPool, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("describe-warm-pool failed: %w", err)
 			}

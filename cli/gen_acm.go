@@ -333,7 +333,7 @@ func newACMListCertificatesCmd() *cobra.Command {
 				input.SortOrder = types.SortOrder(sortOrder)
 			}
 
-			out, err := client.ListCertificates(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListCertificates, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-certificates failed: %w", err)
 			}
