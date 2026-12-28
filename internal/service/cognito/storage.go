@@ -876,7 +876,8 @@ var (
 // email or phone_number attribute, according to its form, when the pool signs
 // users in by that attribute. Another value the request gave for the attribute
 // is replaced, along with what it said about that value being verified. In a pool
-// that signs users in by attributes, a username in neither form is an error.
+// that signs users in by attributes, a username in the form of none of them is an
+// error.
 func (u *User) storeUsernameAttribute(pool *UserPool) error {
 	if len(pool.UsernameAttributes) == 0 {
 		return nil
@@ -889,12 +890,13 @@ func (u *User) storeUsernameAttribute(pool *UserPool) error {
 		name = attrNameEmail
 	case phoneUsernamePattern.MatchString(u.Username):
 		name = attrNamePhoneNumber
-	default:
-		return &ServiceError{Code: errInvalidParameter, Message: "Username should be an email address or a phone number"}
 	}
 
 	if !slices.Contains(pool.UsernameAttributes, name) {
-		return nil
+		return &ServiceError{
+			Code:    errInvalidParameter,
+			Message: "Username should be in the form of " + strings.Join(pool.UsernameAttributes, " or "),
+		}
 	}
 
 	own := UserAttribute{Name: name, Value: u.Username}
