@@ -61,19 +61,7 @@ func (s *Service) CreateFunction(w http.ResponseWriter, r *http.Request) {
 
 	fn, err := s.storage.CreateFunction(r.Context(), &req)
 	if err != nil {
-		var lambdaErr *FunctionError
-		if errors.As(err, &lambdaErr) {
-			status := http.StatusBadRequest
-			if lambdaErr.Type == ErrResourceConflict {
-				status = http.StatusConflict
-			}
-
-			writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
-
-			return
-		}
-
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -98,19 +86,7 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 
 	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
-		var lambdaErr *FunctionError
-		if errors.As(err, &lambdaErr) {
-			status := http.StatusBadRequest
-			if lambdaErr.Type == ErrResourceNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
-
-			return
-		}
-
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -178,7 +154,7 @@ func (s *Service) GetFunctionConfiguration(w http.ResponseWriter, r *http.Reques
 
 	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
-		handleGetFunctionError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -202,7 +178,7 @@ func (s *Service) DeleteFunction(w http.ResponseWriter, r *http.Request) {
 	// FunctionName may be an ARN; what runs for the function is kept by name.
 	fn, err := s.storage.GetFunction(r.Context(), functionName)
 	if err != nil {
-		handleGetFunctionError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -278,7 +254,7 @@ func (s *Service) ListFunctions(w http.ResponseWriter, r *http.Request) {
 
 	functions, nextMarker, err := list(r.Context(), marker, maxItems)
 	if err != nil {
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -404,7 +380,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 
 	fn, err := s.storage.ResolveFunction(r.Context(), functionName, s.draw())
 	if err != nil {
-		handleGetFunctionError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -606,23 +582,6 @@ func writeInvokePayload(w http.ResponseWriter, payload []byte) {
 	}
 
 	_, _ = w.Write(payload)
-}
-
-// handleGetFunctionError writes error response for GetFunction errors.
-func handleGetFunctionError(w http.ResponseWriter, err error) {
-	var lambdaErr *FunctionError
-	if errors.As(err, &lambdaErr) {
-		status := http.StatusBadRequest
-		if lambdaErr.Type == ErrResourceNotFound {
-			status = http.StatusNotFound
-		}
-
-		writeFunctionError(w, lambdaErr.Type, lambdaErr.Message, status)
-
-		return
-	}
-
-	writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 }
 
 // writeInvokeHeaders writes common invoke response headers. requestID is the one
@@ -924,7 +883,7 @@ func (s *Service) ListEventSourceMappings(w http.ResponseWriter, r *http.Request
 
 	mappings, nextMarker, err := s.storage.ListEventSourceMappings(r.Context(), functionName, eventSourceArn, marker, maxItems)
 	if err != nil {
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -963,7 +922,9 @@ func (s *Service) UpdateEventSourceMapping(w http.ResponseWriter, r *http.Reques
 	writeJSONResponse(w, http.StatusOK, mapping)
 }
 
-// handleFunctionError handles FunctionError and writes appropriate response.
+// handleFunctionError writes the response for an error of the storage: a
+// FunctionError with the status of its type, anything else as a
+// ServiceException.
 func handleFunctionError(w http.ResponseWriter, err error) {
 	var lambdaErr *FunctionError
 	if errors.As(err, &lambdaErr) {
@@ -1041,7 +1002,7 @@ func (s *Service) GetPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if policy == nil || len(policy.Statements) == 0 {
-		writeFunctionError(w, "ResourceNotFoundException", "The resource you requested does not exist.", http.StatusNotFound)
+		writeFunctionError(w, ErrResourceNotFound, "The resource you requested does not exist.", http.StatusNotFound)
 
 		return
 	}
@@ -1096,7 +1057,7 @@ func (s *Service) AddPermission(w http.ResponseWriter, r *http.Request) {
 
 	fn, err := s.storage.GetFunction(r.Context(), name)
 	if err != nil {
-		handleGetFunctionError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -1219,7 +1180,7 @@ func (s *Service) ListTags(w http.ResponseWriter, r *http.Request) {
 
 	tags, err := s.storage.ListTags(r.Context(), arn)
 	if err != nil {
-		handleGetFunctionError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
