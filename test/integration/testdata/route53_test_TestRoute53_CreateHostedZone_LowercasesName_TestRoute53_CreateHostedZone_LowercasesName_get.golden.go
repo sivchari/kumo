@@ -3,7 +3,10 @@
     "CallerReference": "test-create-hosted-zone-lowercase-{token}",
     "Id": "/hostedzone/88a0c781-5731-48f8-b58c-065f1d4f1eee",
     "Name": "lowercase-test-{token}.example.com.",
-    "Config": null,
+    "Config": {
+      "Comment": null,
+      "PrivateZone": false
+    },
     "Features": null,
     "LinkedService": null,
     "ResourceRecordSetCount": 2
