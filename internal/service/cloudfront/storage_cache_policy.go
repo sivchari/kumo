@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -44,8 +45,12 @@ func (s *MemoryStorage) CreateCachePolicy(_ context.Context, cfg *CachePolicyCon
 	return policy.clone(), nil
 }
 
-// GetCachePolicy returns a copy of the cache policy.
+// GetCachePolicy returns a copy of the custom or managed cache policy.
 func (s *MemoryStorage) GetCachePolicy(_ context.Context, id string) (*CachePolicy, error) {
+	if policy, ok := managedCachePolicyByID(id); ok {
+		return policy, nil
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -57,10 +62,9 @@ func (s *MemoryStorage) GetCachePolicy(_ context.Context, id string) (*CachePoli
 	return policy.clone(), nil
 }
 
-// ListCachePolicies returns the custom cache policies sorted by id, starting
-// after marker and limited to maxItems; nextMarker is the last id returned
-// when more remain. kumo has no AWS-managed policies, so the managed filter
-// yields nothing.
+// ListCachePolicies returns the cache policies of the type, or of both types,
+// sorted by id, starting after marker and limited to maxItems; nextMarker is
+// the last id returned when more remain.
 func (s *MemoryStorage) ListCachePolicies(_ context.Context, policyType, marker string, maxItems int) ([]*CachePolicy, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -69,14 +73,12 @@ func (s *MemoryStorage) ListCachePolicies(_ context.Context, policyType, marker 
 		maxItems = cachePolicyListMaxItems
 	}
 
-	if policyType == cachePolicyTypeManaged {
-		return nil, "", nil
-	}
+	all := listedPolicies(policyType, maps.Keys(managedCachePolicies), managedCachePolicyByID)
 
-	all := make([]*CachePolicy, 0, len(s.CachePolicies))
-
-	for _, policy := range s.CachePolicies {
-		all = append(all, policy.clone())
+	if policyType != cachePolicyTypeManaged {
+		for _, policy := range s.CachePolicies {
+			all = append(all, policy.clone())
+		}
 	}
 
 	page, nextMarker := pageByID(all, func(p *CachePolicy) string { return p.ID }, marker, maxItems)
@@ -87,6 +89,10 @@ func (s *MemoryStorage) ListCachePolicies(_ context.Context, policyType, marker 
 // UpdateCachePolicy replaces the configuration when ifMatch is the current
 // ETag and the new name is not taken by another policy.
 func (s *MemoryStorage) UpdateCachePolicy(_ context.Context, id string, cfg *CachePolicyConfig, ifMatch string) (*CachePolicy, error) {
+	if _, ok := managedCachePolicies[id]; ok {
+		return nil, errManagedPolicy(errIllegalUpdate)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -117,6 +123,10 @@ func (s *MemoryStorage) UpdateCachePolicy(_ context.Context, id string, cfg *Cac
 // ETag and no cache behavior of any distribution, enabled or not,
 // references it.
 func (s *MemoryStorage) DeleteCachePolicy(_ context.Context, id, ifMatch string) error {
+	if _, ok := managedCachePolicies[id]; ok {
+		return errManagedPolicy(errIllegalDelete)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
