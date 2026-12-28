@@ -152,6 +152,14 @@ func (s *Service) checkEdgeSigning(w http.ResponseWriter, r *http.Request, dist 
 		return true
 	}
 
+	// kumo holds no key pairs of AWS accounts, so nothing verifies a
+	// TrustedSigners signature.
+	if behavior.TrustedKeyGroups == nil || !behavior.TrustedKeyGroups.Enabled {
+		http.Error(w, "access denied: kumo verifies signatures of trusted key groups only, so TrustedSigners admits no request", http.StatusForbidden)
+
+		return false
+	}
+
 	creds := extractSignedCredentials(r)
 	if creds == nil {
 		http.Error(w, "missing CloudFront signed credentials", http.StatusForbidden)
@@ -241,12 +249,6 @@ func verifyCustomPolicy(r *http.Request, dist *Distribution, pubKey *rsa.PublicK
 // resolvePublicKey finds the PEM-encoded public key matching keyPairID
 // through the behaviour's TrustedKeyGroups.
 func (s *Service) resolvePublicKey(r *http.Request, behavior *DefaultCacheBehavior, keyPairID string) (*rsa.PublicKey, error) {
-	// kumo holds no key pairs of AWS accounts, so nothing verifies a
-	// TrustedSigners signature.
-	if behavior.TrustedKeyGroups == nil || !behavior.TrustedKeyGroups.Enabled {
-		return nil, fmt.Errorf("kumo verifies signatures of trusted key groups only")
-	}
-
 	for _, kgID := range behavior.TrustedKeyGroups.Items {
 		kg, err := s.storage.GetKeyGroup(r.Context(), kgID)
 		if err != nil {

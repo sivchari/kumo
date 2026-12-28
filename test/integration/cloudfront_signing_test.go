@@ -365,7 +365,8 @@ func TestCloudFront_EdgeRestrictsTrustedSigners(t *testing.T) {
 		TrustedSigners: &types.TrustedSigners{Enabled: aws.Bool(true), Quantity: aws.Int32(1), Items: []string{"self"}},
 	})
 
-	if resp, body := edgeGet(t, distID, "/a"); resp.StatusCode != http.StatusForbidden {
-		t.Errorf("unsigned request: %d %q, want 403", resp.StatusCode, body)
+	// The answer says why no signature will open it.
+	if resp, body := edgeGet(t, distID, "/a"); resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "trusted key groups") {
+		t.Errorf("unsigned request: %d %q, want a 403 naming trusted key groups", resp.StatusCode, body)
 	}
 }
