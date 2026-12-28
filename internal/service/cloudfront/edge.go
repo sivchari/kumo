@@ -1114,6 +1114,12 @@ func storeIfCacheableWithMinimumTTL(c *edgeCache, distID, base string, r *http.R
 }
 
 func storeCacheEntry(c *edgeCache, distID, base string, r *http.Request, resp *originResponse, ttl time.Duration, now time.Time, errorResponse bool) {
+	// A 206 or 304 answers one viewer's Range or If-* headers, not a later
+	// request for the object.
+	if resp.StatusCode == http.StatusPartialContent || resp.StatusCode == http.StatusNotModified {
+		return
+	}
+
 	vary := cache.VaryHeaders(resp.Header)
 	values := make(map[string]string, len(vary))
 
