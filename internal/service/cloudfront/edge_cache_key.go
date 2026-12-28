@@ -13,10 +13,6 @@ import (
 // and, for the legacy ForwardedValues, the pages on caching based on query
 // strings, cookies and request headers.
 
-// signingQueryParameters are the query strings of a signed URL. A behavior
-// that requires signing removes them before it caches.
-var signingQueryParameters = []string{"Expires", "Key-Pair-Id", "Policy", "Signature", "Hash-Algorithm"}
-
 // keySelection is which of a request's query strings or cookies are in the
 // cache key.
 type keySelection struct {
@@ -39,6 +35,11 @@ func (s keySelection) includes(name string, match func(listed, name string) bool
 	return false
 }
 
+// has reports whether the selection takes the query string name.
+func (s keySelection) has(name string) bool {
+	return s.includes(name, func(listed, name string) bool { return listed == name })
+}
+
 // cacheKeySettings is what a cache behavior puts in the cache key besides the
 // method and the path.
 type cacheKeySettings struct {
@@ -54,7 +55,8 @@ type cacheKeySettings struct {
 }
 
 // cacheKeySettings returns what behavior puts in the cache key: its cache
-// policy's settings, or else its ForwardedValues.
+// policy's settings, or else its ForwardedValues. An origin request policy
+// only changes what is forwarded, not the key.
 func (s *Service) cacheKeySettings(ctx context.Context, behavior *DefaultCacheBehavior) cacheKeySettings {
 	settings, ok := s.policyKeySettings(ctx, behavior.CachePolicyID)
 	if !ok {
@@ -83,7 +85,7 @@ func (s *Service) policyKeySettings(ctx context.Context, id string) (cacheKeySet
 
 	// edgeCacheConfig already logs a policy that cannot be used.
 	policy, err := s.storage.GetCachePolicy(ctx, id)
-	if err != nil || policy.Config.Parameters == nil {
+	if err != nil {
 		return cacheKeySettings{}, false
 	}
 
@@ -91,8 +93,13 @@ func (s *Service) policyKeySettings(ctx context.Context, id string) (cacheKeySet
 }
 
 // parametersKeySettings converts a cache policy's
-// ParametersInCacheKeyAndForwardedToOrigin.
+// ParametersInCacheKeyAndForwardedToOrigin. A policy without them adds
+// nothing to the key.
 func parametersKeySettings(p *CachePolicyParameters) cacheKeySettings {
+	if p == nil {
+		return cacheKeySettings{}
+	}
+
 	settings := cacheKeySettings{
 		gzip:   p.EnableAcceptEncodingGzip != nil && *p.EnableAcceptEncodingGzip,
 		brotli: p.EnableAcceptEncodingBrotli != nil && *p.EnableAcceptEncodingBrotli,
@@ -186,22 +193,9 @@ func edgeCacheKey(r *http.Request, path string, settings *cacheKeySettings) stri
 // query returns the pairs of a raw query string that are in the key, in the
 // viewer's order, which CloudFront's key preserves.
 func (s *cacheKeySettings) query(raw string) string {
-	var kept []string
-
-	for _, pair := range strings.Split(raw, "&") {
-		name, _, _ := strings.Cut(pair, "=")
-		if decoded, err := url.QueryUnescape(name); err == nil {
-			name = decoded
-		}
-
-		signing := s.signed && slices.Contains(signingQueryParameters, name)
-
-		if pair != "" && !signing && s.queryStrings.includes(name, func(listed, name string) bool { return listed == name }) {
-			kept = append(kept, pair)
-		}
-	}
-
-	return strings.Join(kept, "&")
+	return filterQuery(raw, func(name string) bool {
+		return s.queryStrings.has(name) && (!s.signed || !slices.Contains(signedURLParams, name))
+	})
 }
 
 // headerLines returns the selected headers that r has. Header names are
