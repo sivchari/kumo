@@ -28,14 +28,14 @@ const maxDrainBytes = 64 * 1024
 
 // newDeliveryTransport returns a transport that keeps a connection open for
 // every attempt that can be in flight, so that attempts reuse connections
-// instead of each taking an ephemeral port.
-func newDeliveryTransport() *http.Transport {
+// instead of each taking an ephemeral port, unless connections are used once.
+func newDeliveryTransport() http.RoundTripper {
 	transport := httpclient.NewTransport()
 	transport.MaxIdleConns = maxConcurrentAttempts
 	transport.MaxIdleConnsPerHost = maxConcurrentAttempts
 	transport.MaxConnsPerHost = maxConcurrentAttempts
 
-	return transport
+	return httpclient.NewSwitchableTransport(transport)
 }
 
 // newDestinationClient returns the client for API destinations. It follows no
@@ -70,7 +70,12 @@ type throttle struct {
 
 // targetThrottle is the part of throttle that belongs to one target.
 type targetThrottle struct {
+	// slots is made for the first attempt that uses it and dropped with the
+	// last of users: the throttle outlives a testing/synctest bubble, and a
+	// channel made inside one cannot be used outside of it. Both are guarded
+	// by throttle.mu.
 	slots chan struct{}
+	users int
 	// next is the earliest time the rate limit lets another attempt start. It
 	// is guarded by throttle.mu.
 	next time.Time
@@ -89,13 +94,20 @@ func newThrottle() *throttle {
 // which may be nil and is asked whether the delivery is still wanted.
 func (t *throttle) acquire(ctx context.Context, target string, rate int32, check func() error) (func(), error) {
 	own := t.of(target)
-	if !take(ctx, own.slots) {
+	slots := t.join(own)
+
+	if !take(ctx, slots) {
+		t.leave(own)
+
 		return nil, waitError(ctx)
 	}
 
 	// The slots are given back unless the caller takes them over, also when
 	// check panics.
-	release := func() { <-own.slots }
+	release := func() {
+		<-slots
+		t.leave(own)
+	}
 	handedOver := false
 
 	defer func() {
@@ -117,7 +129,8 @@ func (t *throttle) acquire(ctx context.Context, target string, rate int32, check
 
 	release = func() {
 		<-t.total
-		<-own.slots
+		<-slots
+		t.leave(own)
 	}
 
 	// The configuration may have changed during the wait.
@@ -150,11 +163,35 @@ func (t *throttle) of(target string) *targetThrottle {
 
 	own, ok := t.targets[target]
 	if !ok {
-		own = &targetThrottle{slots: make(chan struct{}, maxConcurrentAttemptsPerTarget)}
+		own = &targetThrottle{}
 		t.targets[target] = own
 	}
 
 	return own
+}
+
+// join returns the slots of own, which the caller uses until it calls leave.
+func (t *throttle) join(own *targetThrottle) chan struct{} {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if own.users == 0 {
+		own.slots = make(chan struct{}, maxConcurrentAttemptsPerTarget)
+	}
+
+	own.users++
+
+	return own.slots
+}
+
+func (t *throttle) leave(own *targetThrottle) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	own.users--
+	if own.users == 0 {
+		own.slots = nil
+	}
 }
 
 // awaitTurn spaces the attempts to a target evenly at rate per second,
@@ -167,18 +204,29 @@ func (t *throttle) awaitTurn(ctx context.Context, own *targetThrottle, rate int3
 	t.mu.Lock()
 
 	now := time.Now()
+	interval := time.Second / time.Duration(rate)
 
+	// Only the holders of the slots take turns, so one further ahead than all of
+	// them can reach was taken on another clock: that outside of a
+	// testing/synctest bubble is decades ahead of the one inside.
 	turn := own.next
-	if turn.Before(now) {
+	if turn.Before(now) || turn.Sub(now) > maxConcurrentAttemptsPerTarget*interval {
 		turn = now
 	}
 
-	own.next = turn.Add(time.Second / time.Duration(rate))
+	own.next = turn.Add(interval)
 
 	t.mu.Unlock()
 
+	// No timer for a turn that has come: the race detector of Go 1.26 can crash
+	// when the goroutines of a testing/synctest bubble run expired ones at once.
+	wait := turn.Sub(now)
+	if wait <= 0 {
+		return ctx.Err() == nil
+	}
+
 	select {
-	case <-time.After(turn.Sub(now)):
+	case <-time.After(wait):
 		return true
 	case <-ctx.Done():
 		return false

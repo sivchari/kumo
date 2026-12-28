@@ -136,12 +136,12 @@ type MemoryStorage struct {
 	// of outliving the server.
 	deliveryCtx    context.Context //nolint:containedctx // intentional: scopes background goroutines to storage lifetime
 	deliveryCancel context.CancelFunc
-	// retries is done once deliveries are no longer to wait for a retry: on
+	// retryCtx is done once deliveries are no longer to wait for a retry: on
 	// Drain, and with deliveryCtx on Close.
-	retries     <-chan struct{}
+	retryCtx    context.Context
 	stopRetries context.CancelFunc
 	// deliveries counts the delivery goroutines still running.
-	deliveries sync.WaitGroup
+	deliveries service.Group
 	// snsPublisher and stateMachineStarter are the in-process hops to the
 	// SNS and Step Functions services, installed by the server wiring layer.
 	snsPublisher        SNSPublisher
@@ -161,6 +161,9 @@ func (s *MemoryStorage) selfURL() string {
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	ctx, cancel := context.WithCancel(context.Background())
 	retryCtx, stopRetries := context.WithCancel(ctx)
+	// A context makes its channel on first use, which may be inside a
+	// testing/synctest bubble.
+	retryCtx.Done()
 
 	region := os.Getenv("AWS_DEFAULT_REGION")
 	if region == "" {
@@ -183,7 +186,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		destinationThrottle: newThrottle(),
 		deliveryCtx:         ctx,
 		deliveryCancel:      cancel,
-		retries:             retryCtx.Done(),
+		retryCtx:            retryCtx,
 		stopRetries:         stopRetries,
 	}
 	for _, o := range opts {
