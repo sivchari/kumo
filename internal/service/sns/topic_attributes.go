@@ -268,8 +268,8 @@ func buildTopicAttributeView(topic *Topic, counts SubscriptionCounts) map[string
 	attrs := map[string]string{
 		"TopicArn":                topic.ARN,
 		"Owner":                   service.AccountID(),
-		"DisplayName":             topic.DisplayName,
-		"Policy":                  defaultTopicPolicy,
+		attrDisplayName:           topic.DisplayName,
+		attrPolicy:                defaultTopicPolicy,
 		"DeliveryPolicy":          "",
 		"EffectiveDeliveryPolicy": "",
 	}
@@ -288,7 +288,7 @@ func buildTopicAttributeView(topic *Topic, counts SubscriptionCounts) map[string
 	attrs["SubscriptionsDeleted"] = "0"
 
 	if topic.DisplayName != "" {
-		attrs["DisplayName"] = topic.DisplayName
+		attrs[attrDisplayName] = topic.DisplayName
 	}
 
 	return attrs
