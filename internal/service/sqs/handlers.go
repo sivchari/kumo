@@ -11,13 +11,9 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-const (
-	// maxBatchPayloadBytes is the most the messages of one batch may weigh together.
-	// SQS fixes it at the largest MaximumMessageSize a queue admits.
-	maxBatchPayloadBytes = maxMaximumMessageSize
-
-	errCodeBatchRequestTooLong = "BatchRequestTooLong"
-)
+// maxBatchPayloadBytes is the most the messages of one batch may weigh together.
+// SQS fixes it at the largest MaximumMessageSize a queue admits.
+const maxBatchPayloadBytes = maxMaximumMessageSize
 
 // CreateQueue handles the CreateQueue action.
 func (s *Service) CreateQueue(w http.ResponseWriter, r *http.Request) {
@@ -32,14 +28,7 @@ func (s *Service) CreateQueue(w http.ResponseWriter, r *http.Request) {
 
 	queue, err := s.storage.CreateQueue(r.Context(), req.QueueName, req.Attributes, req.Tags)
 	if err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -62,14 +51,7 @@ func (s *Service) ListQueueTags(w http.ResponseWriter, r *http.Request) {
 
 	tags, err := s.storage.ListQueueTags(r.Context(), req.QueueURL)
 	if err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -91,14 +73,7 @@ func (s *Service) TagQueue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.TagQueue(r.Context(), req.QueueURL, req.Tags); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -118,14 +93,7 @@ func (s *Service) UntagQueue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.UntagQueue(r.Context(), req.QueueURL, req.TagKeys); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -145,14 +113,7 @@ func (s *Service) DeleteQueue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.DeleteQueue(r.Context(), req.QueueURL); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -169,14 +130,14 @@ func (s *Service) ListQueues(w http.ResponseWriter, r *http.Request) {
 
 	urls, err := s.storage.ListQueues(r.Context(), req.QueueNamePrefix)
 	if err != nil {
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
 
 	urls, nextToken, pageErr := pageQueueURLs(urls, &req)
 	if pageErr != nil {
-		writeSQSError(w, pageErr.Code, pageErr.Message, http.StatusBadRequest)
+		writeStorageError(w, pageErr)
 
 		return
 	}
@@ -204,14 +165,7 @@ func (s *Service) GetQueueURL(w http.ResponseWriter, r *http.Request) {
 
 	url, err := s.storage.GetQueueURL(r.Context(), req.QueueName)
 	if err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -238,14 +192,7 @@ func (s *Service) SendMessage(w http.ResponseWriter, r *http.Request) {
 
 	msg, err := s.storage.SendMessage(r.Context(), req.QueueURL, req.MessageBody, 0, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID, WithMessageTimer(req.DelaySeconds), WithMessageSystemAttributes(req.MessageSystemAttributes))
 	if err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -271,13 +218,13 @@ func (s *Service) SendMessageBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.Entries) == 0 {
-		writeSQSError(w, "EmptyBatchRequest", "There should be at least one SendMessageBatchRequestEntry in the request", http.StatusBadRequest)
+		writeSQSError(w, errCodeEmptyBatchRequest, "There should be at least one SendMessageBatchRequestEntry in the request", http.StatusBadRequest)
 
 		return
 	}
 
 	if len(req.Entries) > 10 {
-		writeSQSError(w, "TooManyEntriesInBatchRequest", "Maximum number of entries per request are 10", http.StatusBadRequest)
+		writeSQSError(w, errCodeTooManyEntriesInBatch, "Maximum number of entries per request are 10", http.StatusBadRequest)
 
 		return
 	}
@@ -285,7 +232,7 @@ func (s *Service) SendMessageBatch(w http.ResponseWriter, r *http.Request) {
 	seen := make(map[string]struct{}, len(req.Entries))
 	for _, entry := range req.Entries {
 		if _, exists := seen[entry.ID]; exists {
-			writeSQSError(w, "BatchEntryIdsNotDistinct", "Two or more batch entries in the request have the same Id", http.StatusBadRequest)
+			writeSQSError(w, errCodeBatchEntryIDsNotDistinct, "Two or more batch entries in the request have the same Id", http.StatusBadRequest)
 
 			return
 		}
@@ -293,7 +240,8 @@ func (s *Service) SendMessageBatch(w http.ResponseWriter, r *http.Request) {
 		seen[entry.ID] = struct{}{}
 	}
 
-	if !s.checkBatchPayload(r.Context(), w, req) {
+	// A queue that does not exist is reported ahead of the size, as SQS does.
+	if !s.requireQueue(r.Context(), w, req.QueueURL) || !checkBatchPayload(w, req) {
 		return
 	}
 
@@ -302,11 +250,22 @@ func (s *Service) SendMessageBatch(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, resp)
 }
 
+// requireQueue writes the error of a queue that does not exist and returns false,
+// so a batch for it fails as a whole and not entry by entry.
+func (s *Service) requireQueue(ctx context.Context, w http.ResponseWriter, queueURL string) bool {
+	if _, err := s.storage.GetQueue(ctx, queueURL); err != nil {
+		writeStorageError(w, err)
+
+		return false
+	}
+
+	return true
+}
+
 // checkBatchPayload refuses a batch whose messages together are longer than SQS
 // takes in one request, writing the error and returning false. The limit is
-// fixed; the queue's own MaximumMessageSize bounds each entry, not the sum. A
-// queue that does not exist is reported ahead of the size, as SQS does.
-func (s *Service) checkBatchPayload(ctx context.Context, w http.ResponseWriter, req SendMessageBatchRequest) bool {
+// fixed; the queue's own MaximumMessageSize bounds each entry, not the sum.
+func checkBatchPayload(w http.ResponseWriter, req SendMessageBatchRequest) bool {
 	total := 0
 	for _, entry := range req.Entries {
 		total += messageSize(entry.MessageBody, entry.MessageAttributes)
@@ -314,17 +273,6 @@ func (s *Service) checkBatchPayload(ctx context.Context, w http.ResponseWriter, 
 
 	if total <= maxBatchPayloadBytes {
 		return true
-	}
-
-	if _, err := s.storage.GetQueue(ctx, req.QueueURL); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-		} else {
-			writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
-		}
-
-		return false
 	}
 
 	writeSQSError(w, errCodeBatchRequestTooLong,
@@ -385,8 +333,8 @@ func (s *Service) batchEntryError(id string, err error) BatchResultErrorEntry {
 	return BatchResultErrorEntry{
 		ID:          id,
 		SenderFault: false,
-		Code:        "InternalError",
-		Message:     "Internal server error",
+		Code:        errCodeInternalError,
+		Message:     messageInternalError,
 	}
 }
 
@@ -412,14 +360,7 @@ func (s *Service) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
 
 	messages, err := s.storage.ReceiveMessage(r.Context(), req.QueueURL, maxMessages, 0, req.WaitTimeSeconds, WithVisibilityTimeout(req.VisibilityTimeout))
 	if err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -469,14 +410,7 @@ func (s *Service) DeleteMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.DeleteMessage(r.Context(), req.QueueURL, req.ReceiptHandle); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -496,13 +430,13 @@ func (s *Service) DeleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.Entries) == 0 {
-		writeSQSError(w, "EmptyBatchRequest", "There should be at least one DeleteMessageBatchRequestEntry in the request", http.StatusBadRequest)
+		writeSQSError(w, errCodeEmptyBatchRequest, "There should be at least one DeleteMessageBatchRequestEntry in the request", http.StatusBadRequest)
 
 		return
 	}
 
 	if len(req.Entries) > 10 {
-		writeSQSError(w, "TooManyEntriesInBatchRequest", "Maximum number of entries per request are 10", http.StatusBadRequest)
+		writeSQSError(w, errCodeTooManyEntriesInBatch, "Maximum number of entries per request are 10", http.StatusBadRequest)
 
 		return
 	}
@@ -510,12 +444,16 @@ func (s *Service) DeleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 	seen := make(map[string]struct{}, len(req.Entries))
 	for _, entry := range req.Entries {
 		if _, exists := seen[entry.ID]; exists {
-			writeSQSError(w, "BatchEntryIdsNotDistinct", "Two or more batch entries in the request have the same Id", http.StatusBadRequest)
+			writeSQSError(w, errCodeBatchEntryIDsNotDistinct, "Two or more batch entries in the request have the same Id", http.StatusBadRequest)
 
 			return
 		}
 
 		seen[entry.ID] = struct{}{}
+	}
+
+	if !s.requireQueue(r.Context(), w, req.QueueURL) {
+		return
 	}
 
 	resp := s.processDeleteBatchEntries(r.Context(), req.QueueURL, req.Entries)
@@ -569,14 +507,7 @@ func (s *Service) ChangeMessageVisibility(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := s.storage.ChangeMessageVisibility(r.Context(), req.QueueURL, req.ReceiptHandle, req.VisibilityTimeout); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -596,8 +527,12 @@ func (s *Service) ChangeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 	}
 
 	if len(req.Entries) == 0 {
-		writeSQSError(w, "EmptyBatchRequest", "There should be at least one entry in the request", http.StatusBadRequest)
+		writeSQSError(w, errCodeEmptyBatchRequest, "There should be at least one entry in the request", http.StatusBadRequest)
 
+		return
+	}
+
+	if !s.requireQueue(r.Context(), w, req.QueueURL) {
 		return
 	}
 
@@ -630,14 +565,7 @@ func (s *Service) PurgeQueue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.PurgeQueue(r.Context(), req.QueueURL); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -658,14 +586,7 @@ func (s *Service) GetQueueAttributes(w http.ResponseWriter, r *http.Request) {
 
 	attrs, err := s.storage.GetQueueAttributes(r.Context(), req.QueueURL, req.AttributeNames)
 	if err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -687,14 +608,7 @@ func (s *Service) SetQueueAttributes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.SetQueueAttributes(r.Context(), req.QueueURL, req.Attributes); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -718,14 +632,7 @@ func (s *Service) AddPermission(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.AddPermission(r.Context(), req.QueueURL, req.Label, req.AWSAccountIDs, req.Actions); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -749,14 +656,7 @@ func (s *Service) RemovePermission(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.RemovePermission(r.Context(), req.QueueURL, req.Label); err != nil {
-		var qErr *QueueError
-		if errors.As(err, &qErr) {
-			writeSQSError(w, qErr.Code, qErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeSQSError(w, "InternalError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -767,11 +667,6 @@ func (s *Service) RemovePermission(w http.ResponseWriter, r *http.Request) {
 // writeJSONResponse writes a JSON response with HTTP 200 OK.
 func writeJSONResponse(w http.ResponseWriter, v any) {
 	service.WriteJSONResponse(w, service.ContentTypeAmzJSON10, v)
-}
-
-// writeSQSError writes an SQS error response in JSON format.
-func writeSQSError(w http.ResponseWriter, code, message string, status int) {
-	service.WriteJSONError(w, service.ContentTypeAmzJSON10, code, message, status)
 }
 
 // decodeSQSRequest decodes the JSON request body into req, writing the

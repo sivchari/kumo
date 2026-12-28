@@ -7,10 +7,6 @@ import (
 	"slices"
 )
 
-// errCodeQueueNameExists is the code CreateQueue answers with when the name is
-// taken and the request asks for something different about the queue.
-const errCodeQueueNameExists = "QueueNameExists"
-
 const (
 	messageRecreateAttribute = "A queue already exists with the same name and a different value for attribute %s"
 
