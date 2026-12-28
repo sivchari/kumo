@@ -807,6 +807,20 @@ func TestCustomErrorWriter_ResponseController(t *testing.T) {
 	}
 }
 
+// newUnreachableOrigin starts an origin that drops every request unanswered.
+// Unlike a closed server's port, its port cannot be taken over by the origin of
+// a test running in parallel.
+func newUnreachableOrigin(t *testing.T) *httptest.Server {
+	t.Helper()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(origin.Close)
+
+	return origin
+}
+
 // TestCustomErrorWriter_DoesNotHoldBackTheBody — the page is fetched as soon as
 // the error status is written, so the original body is never buffered: it is
 // passed straight on when the page origin can't be reached, and dropped when
@@ -814,8 +828,7 @@ func TestCustomErrorWriter_ResponseController(t *testing.T) {
 func TestCustomErrorWriter_DoesNotHoldBackTheBody(t *testing.T) {
 	t.Parallel()
 
-	down := httptest.NewServer(http.NotFoundHandler())
-	down.Close()
+	down := newUnreachableOrigin(t)
 
 	for _, tc := range []struct {
 		name     string
@@ -867,8 +880,7 @@ func TestEdge_CustomErrorResponsePageUnavailable(t *testing.T) {
 	t.Run("page origin unreachable", func(t *testing.T) {
 		t.Parallel()
 
-		down := httptest.NewServer(http.NotFoundHandler())
-		down.Close()
+		down := newUnreachableOrigin(t)
 
 		svc := newErrorPageDistribution(t, newContentOrigin(t).URL, down.URL, &DefaultCacheBehaviorXML{},
 			CustomErrorResponseXML{ErrorCode: http.StatusNotFound, ResponsePagePath: page404Path, ResponseCode: "200"})
