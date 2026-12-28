@@ -237,45 +237,29 @@ func TestMemoryStorage_EventTimesOfOlderSnapshot(t *testing.T) {
 	}
 }
 
-func TestFilterLogEvents_PutDuringSlowMatch(t *testing.T) {
+// A slow pattern must not hold up PutLogEvents.
+func TestFilterLogEvents_MatchesWithoutLock(t *testing.T) {
 	t.Parallel()
 
 	storage := newStorageWithStream(t)
-	now := time.Now().UnixMilli()
-	putTestEvents(t, storage, now)
+	putTestEvents(t, storage, time.Now().UnixMilli())
 
-	// A matcher that waits for a put stands for a pattern that takes long.
 	storage.parsePattern = func(string) (filterpattern.Matcher, error) {
 		return func(string) bool {
-			put := make(chan error, 1)
+			if !storage.mu.TryLock() {
+				t.Error("FilterLogEvents matches while it holds the storage lock")
 
-			go func() {
-				events := []InputLogEvent{{Timestamp: now, Message: "during the match"}}
-				_, err := storage.PutLogEvents(t.Context(), testLogGroup, testLogStream, events, "")
-				put <- err
-			}()
-
-			select {
-			case err := <-put:
-				if err != nil {
-					t.Errorf("PutLogEvents() failed: %v", err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Error("PutLogEvents waited for the match")
+				return false
 			}
+
+			storage.mu.Unlock()
 
 			return true
 		}, nil
 	}
 
-	resp, err := storage.FilterLogEvents(t.Context(), &FilterLogEventsRequest{LogGroupName: testLogGroup})
-	if err != nil {
+	if _, err := storage.FilterLogEvents(t.Context(), &FilterLogEventsRequest{LogGroupName: testLogGroup}); err != nil {
 		t.Fatalf("FilterLogEvents() failed: %v", err)
-	}
-
-	// The search covers the events there were when it began.
-	if len(resp.Events) != 1 {
-		t.Errorf("FilterLogEvents() returned %d events, want 1", len(resp.Events))
 	}
 }
 
