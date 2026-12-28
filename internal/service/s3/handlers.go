@@ -1567,6 +1567,10 @@ func (s *Service) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.requireBucket(w, r, bucket) {
+		return
+	}
+
 	var req DeleteRequest
 	if err := xml.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
@@ -1627,20 +1631,21 @@ func (s *Service) deleteOneObject(ctx context.Context, bucket string, obj Delete
 		return
 	}
 
-	deleted := DeletedObject{Key: obj.Key}
+	result.Deleted = append(result.Deleted, deletedObject(obj, deleteMarker))
+}
 
-	if deleteMarker != nil {
-		if deleteMarker.VersionID != "" {
-			deleted.VersionID = deleteMarker.VersionID
-		}
+// deletedObject is what DeleteObjects reports of the deletion of entry, of
+// which the storage returned removed. It names a version only where the request
+// did, a delete marker it wrote going by DeleteMarkerVersionId.
+func deletedObject(entry DeleteObjectEntry, removed *Object) DeletedObject {
+	deleted := DeletedObject{Key: entry.Key, VersionID: entry.VersionID}
 
-		if deleteMarker.IsDeleteMarker {
-			deleted.DeleteMarker = true
-			deleted.DeleteMarkerVersionID = deleteMarker.VersionID
-		}
+	if removed != nil && removed.IsDeleteMarker {
+		deleted.DeleteMarker = true
+		deleted.DeleteMarkerVersionID = removed.VersionID
 	}
 
-	result.Deleted = append(result.Deleted, deleted)
+	return deleted
 }
 
 // HeadObject handles HEAD /{bucket}/{key...} - get object metadata.

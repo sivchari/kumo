@@ -165,3 +165,54 @@ func TestS3_CompleteMultipartUpload_Location(t *testing.T) {
 		t.Errorf("Location = %q, want %q", got, want)
 	}
 }
+
+// DeleteObjects names a delete marker it wrote apart from the version it
+// deleted, and refuses a missing bucket as a whole.
+func TestS3_DeleteObjects_Results(t *testing.T) {
+	client := newRequestBucket(t, "test-delete-results")
+	bucket, key := aws.String("test-delete-results"), aws.String("key")
+
+	_, err := client.PutBucketVersioning(t.Context(), &s3.PutBucketVersioningInput{
+		Bucket: bucket, VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put, err := client.PutObject(t.Context(), &s3.PutObjectInput{Bucket: bucket, Key: key, Body: strings.NewReader("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deleteOne := func(version *string) types.DeletedObject {
+		out, err := client.DeleteObjects(t.Context(), &s3.DeleteObjectsInput{
+			Bucket: bucket, Delete: &types.Delete{Objects: []types.ObjectIdentifier{{Key: key, VersionId: version}}},
+		})
+		if err != nil || len(out.Deleted) != 1 {
+			t.Fatalf("DeleteObjects = %+v, %v", out, err)
+		}
+
+		return out.Deleted[0]
+	}
+
+	marker := deleteOne(nil)
+	if marker.VersionId != nil || !aws.ToBool(marker.DeleteMarker) || marker.DeleteMarkerVersionId == nil {
+		t.Errorf("deleting the key: VersionId = %q, DeleteMarker = %v, DeleteMarkerVersionId = %q",
+			aws.ToString(marker.VersionId), aws.ToBool(marker.DeleteMarker), aws.ToString(marker.DeleteMarkerVersionId))
+	}
+
+	removed := deleteOne(marker.DeleteMarkerVersionId)
+	if aws.ToString(removed.VersionId) != aws.ToString(marker.DeleteMarkerVersionId) || !aws.ToBool(removed.DeleteMarker) {
+		t.Errorf("deleting the marker: %q, %v", aws.ToString(removed.VersionId), aws.ToBool(removed.DeleteMarker))
+	}
+
+	version := deleteOne(put.VersionId)
+	if aws.ToString(version.VersionId) != aws.ToString(put.VersionId) || version.DeleteMarker != nil {
+		t.Errorf("deleting the version: %q, %v", aws.ToString(version.VersionId), aws.ToBool(version.DeleteMarker))
+	}
+
+	_, err = client.DeleteObjects(t.Context(), &s3.DeleteObjectsInput{
+		Bucket: aws.String("test-delete-missing"), Delete: &types.Delete{Objects: []types.ObjectIdentifier{{Key: key}}},
+	})
+	assertS3Error(t, err, "NoSuchBucket", http.StatusNotFound)
+}
