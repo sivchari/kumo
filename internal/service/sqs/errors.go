@@ -36,6 +36,7 @@ const (
 	errCodeEmptyBatchRequest        = "EmptyBatchRequest"
 	errCodeTooManyEntriesInBatch    = "TooManyEntriesInBatchRequest"
 	errCodeInvalidBatchEntryID      = "InvalidBatchEntryId"
+	errCodeInvalidMessageContents   = "InvalidMessageContents"
 	errCodeInternalError            = "InternalError"
 )
 

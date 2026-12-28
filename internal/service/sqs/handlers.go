@@ -190,6 +190,12 @@ func (s *Service) SendMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateMessage(req.MessageBody, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID); err != nil {
+		writeStorageError(w, err)
+
+		return
+	}
+
 	msg, err := s.storage.SendMessage(r.Context(), req.QueueURL, req.MessageBody, 0, req.MessageAttributes, req.MessageGroupID, req.MessageDeduplicationID, WithMessageTimer(req.DelaySeconds), WithMessageSystemAttributes(req.MessageSystemAttributes))
 	if err != nil {
 		writeStorageError(w, err)
@@ -277,6 +283,12 @@ func (s *Service) processBatchEntries(ctx context.Context, queueURL string, entr
 				Code:        errCodeMissingParameter,
 				Message:     "The request must contain the parameter MessageBody",
 			})
+
+			continue
+		}
+
+		if err := validateMessage(entry.MessageBody, entry.MessageAttributes, entry.MessageGroupID, entry.MessageDeduplicationID); err != nil {
+			resp.Failed = append(resp.Failed, s.batchEntryError(entry.ID, err))
 
 			continue
 		}

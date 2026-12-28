@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -167,4 +168,47 @@ func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), reply)
+}
+
+// TestSQS_SendMessage_RefusedContents checks the message rules of SQS.
+func TestSQS_SendMessage_RefusedContents(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-refused-contents", nil)
+	fifoURL := newSQSAttributeTestQueue(t, client, "test-queue-refused-contents.fifo", map[string]string{"FifoQueue": "true"})
+
+	attribute := func(name, dataType, value string) *sqs.SendMessageInput {
+		return &sqs.SendMessageInput{
+			QueueUrl:          queueURL,
+			MessageBody:       aws.String("body"),
+			MessageAttributes: map[string]types.MessageAttributeValue{name: {DataType: aws.String(dataType), StringValue: aws.String(value)}},
+		}
+	}
+	fifo := func(group, deduplicationID string) *sqs.SendMessageInput {
+		return &sqs.SendMessageInput{
+			QueueUrl:               fifoURL,
+			MessageBody:            aws.String("body"),
+			MessageGroupId:         aws.String(group),
+			MessageDeduplicationId: aws.String(deduplicationID),
+		}
+	}
+
+	tests := []struct {
+		name  string
+		input *sqs.SendMessageInput
+	}{
+		{name: "body_with_control_character", input: &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("a\x01b")}},
+		{name: "unknown_data_type", input: attribute("kind", "Nope", "order")},
+		{name: "empty_attribute_value", input: attribute("kind", "String", "")},
+		{name: "reserved_attribute_name", input: attribute("AWS.kind", "String", "order")},
+		{name: "group_id_with_space", input: fifo("group one", "dedup")},
+		{name: "deduplication_id_too_long", input: fifo("group", strings.Repeat("d", 129))},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := client.SendMessage(t.Context(), tt.input)
+
+			golden.New(t).Assert(t.Name(), sqsErrorFields(t, err))
+		})
+	}
 }
