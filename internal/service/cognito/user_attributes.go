@@ -100,7 +100,16 @@ func (s *MemoryStorage) ChangeUserAttributes(_ context.Context, userPoolID, user
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.changeAttributesLocked(userPoolID, username, changes)
+	if _, ok := s.Users[userPoolID]; !ok {
+		return &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
+	}
+
+	user := s.userLocked(userPoolID, username)
+	if user == nil {
+		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
+	}
+
+	return s.changeAttributesLocked(user, changes)
 }
 
 // ChangeOwnAttributes is ChangeUserAttributes for the user whom accessToken
@@ -116,30 +125,22 @@ func (s *MemoryStorage) ChangeOwnAttributes(_ context.Context, accessToken strin
 
 	poolID := claims.userPoolID()
 
-	// A user created again under the same name is someone else.
-	if user, ok := s.Users[poolID][claims.Username]; !ok || user.Sub != claims.Sub {
+	// The token carries the stored name, under which a user created again is
+	// someone else.
+	user, ok := s.Users[poolID][claims.Username]
+	if !ok || user.Sub != claims.Sub {
 		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
-	return s.changeAttributesLocked(poolID, claims.Username, changes)
+	return s.changeAttributesLocked(user, changes)
 }
 
 // changeAttributesLocked applies changes to a user, who is replaced rather than
 // written to because readers may still hold the old one. The caller must hold
 // s.mu.
-func (s *MemoryStorage) changeAttributesLocked(userPoolID, username string, changes []UserAttributeInput) error {
-	users, ok := s.Users[userPoolID]
-	if !ok {
-		return &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
-	}
-
-	user, ok := users[username]
-	if !ok {
-		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
-	}
-
+func (s *MemoryStorage) changeAttributesLocked(user *User, changes []UserAttributeInput) error {
 	for _, change := range changes {
-		if err := s.checkAttributeChangeLocked(userPoolID, username, change); err != nil {
+		if err := s.checkAttributeChangeLocked(user, change); err != nil {
 			return err
 		}
 	}
@@ -147,7 +148,13 @@ func (s *MemoryStorage) changeAttributesLocked(userPoolID, username string, chan
 	updated := *user
 	updated.Attributes = changedAttributes(user.Attributes, changes)
 	updated.UserLastModified = time.Now()
-	users[username] = &updated
+
+	own := usernameAttributeName(user.Username)
+	if value := userAttributeValue(updated.Attributes, own); value != userAttributeValue(user.Attributes, own) {
+		updated.UsernameReplaced = value != user.Username
+	}
+
+	s.Users[user.UserPoolID][user.Username] = &updated
 
 	s.saveLocked()
 
@@ -157,7 +164,7 @@ func (s *MemoryStorage) changeAttributesLocked(userPoolID, username string, chan
 // checkAttributeChangeLocked refuses a change to sub, which is immutable, and
 // an email address or phone number that another user of the pool signs in with.
 // The caller must hold s.mu.
-func (s *MemoryStorage) checkAttributeChangeLocked(userPoolID, username string, change UserAttributeInput) error {
+func (s *MemoryStorage) checkAttributeChangeLocked(user *User, change UserAttributeInput) error {
 	switch change.Name {
 	case "":
 		return &ServiceError{Code: errInvalidParameter, Message: "Attribute names cannot be empty"}
@@ -165,15 +172,14 @@ func (s *MemoryStorage) checkAttributeChangeLocked(userPoolID, username string, 
 		return &ServiceError{Code: errInvalidParameter, Message: "Cannot change the immutable attribute sub"}
 	}
 
-	pool := s.UserPools[userPoolID]
-	if pool == nil || change.Value == "" || !slices.Contains(pool.UsernameAttributes, change.Name) {
+	pool := s.UserPools[user.UserPoolID]
+	if pool == nil || !slices.Contains(pool.UsernameAttributes, change.Name) {
 		return nil
 	}
 
-	for other, user := range s.Users[userPoolID] {
-		if other != username && (other == change.Value || userAttributeValue(user.Attributes, change.Name) == change.Value) {
-			return &ServiceError{Code: errAliasExists, Message: "An account with the given " + change.Name + " already exists."}
-		}
+	// A replaced address is free again, although its user is still stored under it.
+	if other := s.signInUserLocked(user.UserPoolID, change.Value); other != nil && other != user {
+		return &ServiceError{Code: errAliasExists, Message: "An account with the given " + change.Name + " already exists."}
 	}
 
 	return nil

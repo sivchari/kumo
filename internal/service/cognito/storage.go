@@ -491,10 +491,6 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	if _, ok := s.Users[req.UserPoolID][req.Username]; ok {
-		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
-	}
-
 	now := time.Now()
 	user := &User{
 		Username:         req.Username,
@@ -515,6 +511,10 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		}
 	}
 
+	if s.usernameTakenLocked(user) {
+		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
+	}
+
 	s.Users[req.UserPoolID][req.Username] = user
 
 	s.saveLocked()
@@ -527,13 +527,12 @@ func (s *MemoryStorage) AdminGetUser(_ context.Context, userPoolID, username str
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	users, ok := s.Users[userPoolID]
-	if !ok {
+	if _, ok := s.Users[userPoolID]; !ok {
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	user, ok := users[username]
-	if !ok {
+	user := s.userLocked(userPoolID, username)
+	if user == nil {
 		return nil, &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
@@ -550,11 +549,12 @@ func (s *MemoryStorage) AdminDeleteUser(_ context.Context, userPoolID, username 
 		return &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	if _, ok := users[username]; !ok {
+	user := s.userLocked(userPoolID, username)
+	if user == nil {
 		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
-	delete(users, username)
+	delete(users, user.Username)
 
 	s.saveLocked()
 
@@ -570,13 +570,12 @@ func (s *MemoryStorage) AdminSetUserPassword(_ context.Context, req *AdminSetUse
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	users, ok := s.Users[req.UserPoolID]
-	if !ok {
+	if _, ok := s.Users[req.UserPoolID]; !ok {
 		return &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	user, ok := users[req.Username]
-	if !ok {
+	user := s.userLocked(req.UserPoolID, req.Username)
+	if user == nil {
 		return &ServiceError{Code: errUserNotFound, Message: "User not found"}
 	}
 
@@ -654,10 +653,6 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		return nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
 	}
 
-	if _, ok := s.Users[userPoolID][req.Username]; ok {
-		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
-	}
-
 	now := time.Now()
 	user := &User{
 		Username:         req.Username,
@@ -680,6 +675,10 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 
 	if err := user.storeUsernameAttribute(s.UserPools[userPoolID]); err != nil {
 		return nil, err
+	}
+
+	if s.usernameTakenLocked(user) {
+		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
 	}
 
 	s.Users[userPoolID][req.Username] = user
@@ -710,14 +709,14 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 		return &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
 	}
 
-	user, ok := s.Users[userPoolID][username]
-	if !ok {
+	user := s.userLocked(userPoolID, username)
+	if user == nil {
 		return &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
 	// In a real implementation, we would verify the code.
 	// For testing, we accept any code or the default "123456".
-	expectedCode := s.ConfirmationCodes[username]
+	expectedCode := s.ConfirmationCodes[user.Username]
 	if expectedCode != "" && code != expectedCode && code != "123456" {
 		return &ServiceError{Code: errInvalidParameter, Message: "Invalid confirmation code"}
 	}
@@ -725,7 +724,7 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 	user.UserStatus = UserStatusConfirmed
 	user.UserLastModified = time.Now()
 
-	delete(s.ConfirmationCodes, username)
+	delete(s.ConfirmationCodes, user.Username)
 
 	s.saveLocked()
 
@@ -758,8 +757,8 @@ func (s *MemoryStorage) Authenticate(_ context.Context, clientID, username, pass
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
-	user, ok := s.Users[client.UserPoolID][username]
-	if !ok {
+	user := s.signInUserLocked(client.UserPoolID, username)
+	if user == nil {
 		return nil, &ServiceError{Code: errUserNotFound, Message: msgUserNotFound}
 	}
 
@@ -885,15 +884,7 @@ func (u *User) storeUsernameAttribute(pool *UserPool) error {
 		return nil
 	}
 
-	var name string
-
-	switch {
-	case emailUsernamePattern.MatchString(u.Username):
-		name = attrNameEmail
-	case phoneUsernamePattern.MatchString(u.Username):
-		name = attrNamePhoneNumber
-	}
-
+	name := usernameAttributeName(u.Username)
 	if !slices.Contains(pool.UsernameAttributes, name) {
 		return &ServiceError{
 			Code:    errInvalidParameter,

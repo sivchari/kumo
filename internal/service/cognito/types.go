@@ -167,6 +167,9 @@ type User struct {
 	UserStatus       UserStatus
 	Password         string
 	MFAOptions       []MFAOption
+	// UsernameReplaced is set while the email address or phone number that
+	// Username is in the form of has been changed or deleted.
+	UsernameReplaced bool
 }
 
 // UserAttribute represents a user attribute.
