@@ -1,6 +1,8 @@
 package route53
 
 import (
+	"encoding/xml"
+	"io"
 	"net/http"
 	"unicode/utf8"
 )
@@ -10,9 +12,21 @@ const maxCommentLength = 256
 
 // UpdateHostedZoneComment handles the UpdateHostedZoneComment API.
 func (s *Service) UpdateHostedZoneComment(w http.ResponseWriter, r *http.Request) {
-	var req UpdateHostedZoneCommentRequest
-	if !readXMLBody(w, r, &req) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "Failed to read request body")
+
 		return
+	}
+
+	// The AWS CLI and boto3 send no body at all to delete the comment.
+	var req UpdateHostedZoneCommentRequest
+	if len(body) > 0 {
+		if err := xml.Unmarshal(body, &req); err != nil {
+			writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "Failed to parse request body")
+
+			return
+		}
 	}
 
 	if utf8.RuneCountInString(req.Comment) > maxCommentLength {
