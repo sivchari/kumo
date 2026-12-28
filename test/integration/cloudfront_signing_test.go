@@ -194,3 +194,99 @@ func TestCloudFront_EdgeSignedCookie(t *testing.T) {
 		}
 	})
 }
+
+// createRestrictedDistribution creates a distribution over originURL whose
+// behavior serves only the signers, and returns its id and domain name.
+func createRestrictedDistribution(t *testing.T, originURL string, behavior *types.DefaultCacheBehavior) (id, domain string) {
+	t.Helper()
+
+	behavior.TargetOriginId = aws.String("origin")
+	behavior.ViewerProtocolPolicy = types.ViewerProtocolPolicyAllowAll
+	behavior.CachePolicyId = aws.String(cachingDisabledID)
+
+	client := newCloudFrontClient(t)
+
+	created, err := client.CreateDistribution(t.Context(), &cfapi.CreateDistributionInput{DistributionConfig: &types.DistributionConfig{
+		CallerReference:      aws.String(uniqueName("test-cf-restricted")),
+		Comment:              aws.String("restricted viewer access"),
+		Enabled:              aws.Bool(true),
+		Origins:              &types.Origins{Quantity: aws.Int32(1), Items: []types.Origin{localOrigin(t, "origin", originURL)}},
+		DefaultCacheBehavior: behavior,
+	}})
+	if err != nil {
+		t.Fatalf("CreateDistribution: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDistribution(context.Background(), &cfapi.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
+	})
+
+	return aws.ToString(created.Distribution.Id), aws.ToString(created.Distribution.DomainName)
+}
+
+// TestCloudFront_EdgeHoldsViewersToWhatWasSigned — a custom policy opens what
+// its one statement says and no more, and a canned policy opens the URL that
+// was signed, whether it travels in the URL or in cookies.
+func TestCloudFront_EdgeHoldsViewersToWhatWasSigned(t *testing.T) {
+	t.Parallel()
+
+	priv, pubPEM := generateTestKeyPair(t)
+	key, group := createSigningKeys(t, newCloudFrontClient(t), pubPEM)
+	keyID := aws.ToString(key.PublicKey.Id)
+	origin := newEdgeOrigin(t, numbered)
+
+	distID, domain := createRestrictedDistribution(t, origin.url, &types.DefaultCacheBehavior{
+		TrustedKeyGroups: &types.TrustedKeyGroups{Enabled: aws.Bool(true), Quantity: aws.Int32(1), Items: []string{aws.ToString(group.KeyGroup.Id)}},
+	})
+	edge := kumoEndpoint + "/kumo/cdn/" + distID
+
+	const until = `"DateLessThan":{"AWS:EpochTime":9999999999}`
+
+	statement := func(resource, condition string) string {
+		return `{"Resource":"` + resource + `","Condition":{` + condition + `}}`
+	}
+	custom := func(path string, statements ...string) string {
+		policy := []byte(`{"Statement":[` + strings.Join(statements, ",") + `]}`)
+
+		return path + "?Policy=" + cfBase64(policy) + "&Signature=" + signPolicy(t, priv, policy) + "&Key-Pair-Id=" + keyID
+	}
+	canned := func(path string) []byte {
+		return []byte(`{"Statement":[{"Resource":"` + edge + path + `","Condition":{` + until + `}}]}`)
+	}
+
+	for name, tc := range map[string]struct {
+		path, cookie string
+		want         int
+	}{
+		"resource of another object":  {path: custom("/b", statement(edge+"/a", until)), want: http.StatusForbidden},
+		"wildcard resource":           {path: custom("/dir/x", statement(edge+"/dir/*", until)), want: http.StatusOK},
+		"resource on the domain name": {path: custom("/dir/x", statement("https://"+domain+"/dir/*", until)), want: http.StatusOK},
+		"resource elsewhere on it":    {path: custom("/b", statement("https://"+domain+"/a", until)), want: http.StatusForbidden},
+		"two statements":              {path: custom("/a", statement("*", until), statement("*", until)), want: http.StatusForbidden},
+		"no DateLessThan":             {path: custom("/a", statement("*", "")), want: http.StatusForbidden},
+		"canned URL, query as it was": {path: "/c?b=2&a=1&Expires=9999999999&Signature=" + signPolicy(t, priv, canned("/c?b=2&a=1")) + "&Key-Pair-Id=" + keyID, want: http.StatusOK},
+		"canned cookies": {
+			path:   "/d",
+			cookie: "CloudFront-Expires=9999999999; CloudFront-Signature=" + signPolicy(t, priv, canned("/d")) + "; CloudFront-Key-Pair-Id=" + keyID,
+			want:   http.StatusOK,
+		},
+	} {
+		if resp, body := edgeGet(t, distID, tc.path, "Cookie", tc.cookie); resp.StatusCode != tc.want {
+			t.Errorf("%s: %d %q, want %d", name, resp.StatusCode, body, tc.want)
+		}
+	}
+}
+
+// TestCloudFront_EdgeRestrictsTrustedSigners — a behavior that names AWS
+// account signers is closed to unsigned viewers, like one with key groups.
+func TestCloudFront_EdgeRestrictsTrustedSigners(t *testing.T) {
+	t.Parallel()
+
+	distID, _ := createRestrictedDistribution(t, newEdgeOrigin(t, numbered).url, &types.DefaultCacheBehavior{
+		TrustedSigners: &types.TrustedSigners{Enabled: aws.Bool(true), Quantity: aws.Int32(1), Items: []string{"self"}},
+	})
+
+	if resp, body := edgeGet(t, distID, "/a"); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("unsigned request: %d %q, want 403", resp.StatusCode, body)
+	}
+}
