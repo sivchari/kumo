@@ -44,10 +44,10 @@ func zoneService(t *testing.T) *Service {
 	storage := NewMemoryStorage()
 
 	for _, zone := range []*HostedZone{
-		{ID: "/hostedzone/ZT1", Name: "a.example.", Config: &HostedZoneConfig{PrivateZone: true}},
+		{ID: "/hostedzone/ZT1", Name: "a.example.", Config: HostedZoneConfig{PrivateZone: true}},
 		{ID: "/hostedzone/ZT2", Name: "b.example."},
-		{ID: "/hostedzone/ZT3", Name: "c.example.", Config: &HostedZoneConfig{PrivateZone: true}},
-		{ID: "/hostedzone/ZT4", Name: "d.example.", Config: &HostedZoneConfig{}},
+		{ID: "/hostedzone/ZT3", Name: "c.example.", Config: HostedZoneConfig{PrivateZone: true}},
+		{ID: "/hostedzone/ZT4", Name: "d.example.", Config: HostedZoneConfig{}},
 	} {
 		if err := storage.CreateHostedZone(zone); err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func TestCreateHostedZone_VPCMakesPrivate(t *testing.T) {
 		t.Fatalf("response = %d %s (%v)", rec.Code, rec.Body, err)
 	}
 
-	if config := created.HostedZone.Config; config == nil || !config.PrivateZone || config.Comment != "c" {
+	if config := created.HostedZone.Config; !config.PrivateZone || config.Comment != "c" {
 		t.Errorf("config = %+v, want a private zone with its comment", config)
 	}
 }

@@ -44,7 +44,7 @@ func requestedZones(w http.ResponseWriter, query url.Values) (func(*HostedZone) 
 	case "":
 		return func(*HostedZone) bool { return true }, true
 	case privateHostedZone:
-		return func(zone *HostedZone) bool { return zone.Config != nil && zone.Config.PrivateZone }, true
+		return (*HostedZone).isPrivate, true
 	default:
 		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "The hosted zone type must be PrivateHostedZone.")
 

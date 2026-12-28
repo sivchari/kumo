@@ -6,11 +6,13 @@ const xmlns = "https://route53.amazonaws.com/doc/2013-04-01/"
 
 // HostedZone represents a Route 53 hosted zone.
 type HostedZone struct {
-	ID                     string            `xml:"Id"`
-	Name                   string            `xml:"Name"`
-	CallerReference        string            `xml:"CallerReference"`
-	Config                 *HostedZoneConfig `xml:"Config,omitempty"`
-	ResourceRecordSetCount int64             `xml:"ResourceRecordSetCount"`
+	ID              string `xml:"Id"`
+	Name            string `xml:"Name"`
+	CallerReference string `xml:"CallerReference"`
+	// Config is always returned: the Terraform AWS provider's data source
+	// reads it without checking that it is there.
+	Config                 HostedZoneConfig `xml:"Config"`
+	ResourceRecordSetCount int64            `xml:"ResourceRecordSetCount"`
 	// VPCs are the VPCs of a private zone. Responses carry them outside the
 	// zone.
 	VPCs []VPC `xml:"-"`
@@ -92,17 +94,15 @@ type VPC struct {
 
 // config returns the configuration of the zone the request creates, which is
 // private when the request names a VPC.
-func (r *CreateHostedZoneRequest) config() *HostedZoneConfig {
-	if r.VPC == nil {
-		return r.HostedZoneConfig
-	}
-
-	config := HostedZoneConfig{PrivateZone: true}
+func (r *CreateHostedZoneRequest) config() HostedZoneConfig {
+	var config HostedZoneConfig
 	if r.HostedZoneConfig != nil {
-		config.Comment = r.HostedZoneConfig.Comment
+		config = *r.HostedZoneConfig
 	}
 
-	return &config
+	config.PrivateZone = config.PrivateZone || r.VPC != nil
+
+	return config
 }
 
 // CreateHostedZoneResponse represents a response to create hosted zone. A

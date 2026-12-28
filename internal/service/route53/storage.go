@@ -210,7 +210,7 @@ func (z *HostedZone) clone() *HostedZone {
 
 // isPrivate reports whether the zone is a private hosted zone.
 func (z *HostedZone) isPrivate() bool {
-	return z.Config != nil && z.Config.PrivateZone
+	return z.Config.PrivateZone
 }
 
 // vpcHasZoneLocked reports whether the VPC is associated with a zone, other
