@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,6 +118,49 @@ func (c *edgeCache) store(distID, base string, entry *cacheEntry) {
 
 	c.entries[distID][base] = append(variants, entry)
 	c.evictOldestLocked(maxEdgeCacheEntries)
+}
+
+// invalidate drops the distribution's objects that any invalidation path
+// names, every variant of them.
+func (c *edgeCache) invalidate(distID string, paths []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for base := range c.entries[distID] {
+		object, _, _ := strings.Cut(base, "\n")
+		named := func(path string) bool { return invalidationPathNames(path, object) }
+
+		if slices.ContainsFunc(paths, named) {
+			delete(c.entries[distID], base)
+		}
+	}
+}
+
+// invalidationPathNames reports whether an invalidation path names the
+// edgeObject. A trailing `*` stands for any characters, elsewhere it is
+// literal, and the query string counts when it is part of the cache key.
+// Both sides are compared decoded, so either spelling of a character matches.
+//
+// https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/invalidation-specifying-objects.html
+func invalidationPathNames(path, object string) bool {
+	path, object = unescapePath(path), unescapePath(object)
+
+	if prefix, ok := strings.CutSuffix(path, "*"); ok {
+		return strings.HasPrefix(object, prefix)
+	}
+
+	return object == path
+}
+
+// unescapePath percent-decodes s, keeping it as it is when it is not encoded
+// properly.
+func unescapePath(s string) string {
+	decoded, err := url.PathUnescape(s)
+	if err != nil {
+		return s
+	}
+
+	return decoded
 }
 
 func (c *edgeCache) evictOldestLocked(maxEntries int) {
