@@ -60,6 +60,7 @@ type ScheduleGroup struct {
 	ARN          string
 	State        string
 	CreationDate time.Time
+	Tags         map[string]string
 }
 
 // FlexibleTimeWindow represents the flexible time window for a schedule.
@@ -255,6 +256,16 @@ type CreateScheduleGroupRequest struct {
 	ClientToken string `json:"ClientToken,omitempty"`
 	Name        string `json:"Name"`
 	Tags        []Tag  `json:"Tags,omitempty"`
+}
+
+// TagResourceRequest represents the TagResource API request.
+type TagResourceRequest struct {
+	Tags []Tag `json:"Tags"`
+}
+
+// ListTagsForResourceResponse represents the ListTagsForResource API response.
+type ListTagsForResourceResponse struct {
+	Tags []Tag `json:"Tags"`
 }
 
 // CreateScheduleGroupResponse represents the CreateScheduleGroup API response.

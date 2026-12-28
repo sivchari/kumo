@@ -336,6 +336,75 @@ func createSchedules(t *testing.T, client *scheduler.Client, groups, names []str
 	}
 }
 
+func TestScheduler_ScheduleGroupTags(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	name := aws.String("test-tagged-group")
+
+	created, err := client.CreateScheduleGroup(ctx, &scheduler.CreateScheduleGroupInput{
+		Name: name,
+		Tags: []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}, {Key: aws.String("team"), Value: aws.String("a")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{Name: name})
+	})
+
+	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+	list := func(assert string) {
+		t.Helper()
+
+		out, err := client.ListTagsForResource(ctx, &scheduler.ListTagsForResourceInput{ResourceArn: created.ScheduleGroupArn})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		g.Assert(t.Name()+assert, out)
+	}
+
+	list("_created")
+
+	if _, err := client.TagResource(ctx, &scheduler.TagResourceInput{
+		ResourceArn: created.ScheduleGroupArn,
+		Tags:        []types.Tag{{Key: aws.String("team"), Value: aws.String("b")}, {Key: aws.String("owner"), Value: aws.String("c")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list("_tagged")
+
+	if _, err := client.UntagResource(ctx, &scheduler.UntagResourceInput{
+		ResourceArn: created.ScheduleGroupArn,
+		TagKeys:     []string{"env", "owner", "absent"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list("_untagged")
+
+	var notFound *types.ResourceNotFoundException
+
+	_, err = client.ListTagsForResource(ctx, &scheduler.ListTagsForResourceInput{
+		ResourceArn: aws.String(aws.ToString(created.ScheduleGroupArn) + "-absent"),
+	})
+	if !errors.As(err, &notFound) {
+		t.Errorf("tags of an unknown group = %v, want ResourceNotFoundException", err)
+	}
+
+	// Only schedule groups take tags.
+	var invalid *types.ValidationException
+
+	_, err = client.ListTagsForResource(ctx, &scheduler.ListTagsForResourceInput{
+		ResourceArn: aws.String("arn:aws:scheduler:us-east-1:000000000000:schedule/default/a"),
+	})
+	if !errors.As(err, &invalid) {
+		t.Errorf("tags of a schedule = %v, want ValidationException", err)
+	}
+}
+
 // Deleting a group deletes its schedules, and only those.
 func TestScheduler_DeleteScheduleGroupDeletesItsSchedules(t *testing.T) {
 	client := newSchedulerClient(t)
