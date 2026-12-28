@@ -929,7 +929,7 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 
 	s.resolveEncryptionMetadata(r.Context(), r.Header, bucket, metadata)
 
-	obj, err := s.storage.PutObjectIf(r.Context(), bucket, key, r.Body, metadata, cond)
+	obj, err := s.storage.PutObjectIf(r.Context(), bucket, key, uploadBody(r), metadata, cond)
 	if err != nil {
 		handlePutObjectError(w, r, err)
 
@@ -2363,7 +2363,7 @@ func (s *Service) UploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	part, err := s.storage.UploadPart(r.Context(), bucket, key, uploadID, partNumber, r.Body)
+	part, err := s.storage.UploadPart(r.Context(), bucket, key, uploadID, partNumber, uploadBody(r))
 	if err != nil {
 		handleMultipartError(w, r, err)
 
