@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
@@ -183,5 +185,52 @@ func TestS3_Versioning_ConfigurationWithoutStatusKeepsTheState(t *testing.T) {
 
 	if out.Status != types.BucketVersioningStatusEnabled {
 		t.Errorf("status = %q, want Enabled", out.Status)
+	}
+}
+
+// An empty version ID names no version: the request is refused, and nothing is
+// deleted.
+func TestS3_Versioning_RefusesAnEmptyVersionID(t *testing.T) {
+	o := newNullVersionObject(t, "test-empty-version-id")
+	o.put(t, "kept")
+
+	_, err := o.client.DeleteObject(t.Context(), &s3.DeleteObjectInput{
+		Bucket: aws.String(o.bucket), Key: aws.String("key"), VersionId: aws.String(""),
+	})
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidArgument" {
+		t.Errorf("DeleteObject with an empty version ID = %v, want InvalidArgument", err)
+	}
+
+	if got := o.read(t, nil); got != "kept" {
+		t.Errorf("object = %q, want %q", got, "kept")
+	}
+}
+
+// The objects of a bucket that never had versioning are listed as the null
+// version, which deletes them.
+func TestS3_ListObjectVersions_UnversionedObjectIsTheNullVersion(t *testing.T) {
+	o := newNullVersionObject(t, "test-list-null-version")
+	o.put(t, "body")
+
+	out, err := o.client.ListObjectVersions(t.Context(), &s3.ListObjectVersionsInput{Bucket: aws.String(o.bucket)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.Versions) != 1 || aws.ToString(out.Versions[0].VersionId) != "null" {
+		t.Fatalf("versions = %+v, want one with ID null", out.Versions)
+	}
+
+	o.delete(t, out.Versions[0].VersionId)
+
+	objects, err := o.client.ListObjectsV2(t.Context(), &s3.ListObjectsV2Input{Bucket: aws.String(o.bucket)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(objects.Contents) != 0 {
+		t.Errorf("%d objects left", len(objects.Contents))
 	}
 }

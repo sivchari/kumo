@@ -87,6 +87,13 @@ func rejectUnserved(w http.ResponseWriter, r *http.Request, served []string) boo
 		return true
 	}
 
+	// An empty versionId names no version, and must not pass for none given.
+	if r.PathValue("key") != "" && query.Has("versionId") && query.Get("versionId") == "" {
+		writeS3Error(w, r, errCodeInvalidArgument, "Version id cannot be the empty string", http.StatusBadRequest)
+
+		return true
+	}
+
 	// list-type only names a form of listing, so a read without one ignores it.
 	for _, name := range slices.Sorted(maps.Keys(query)) {
 		methods, ok := subresourceMethods[name]
