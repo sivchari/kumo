@@ -9,6 +9,36 @@ import (
 	"testing"
 )
 
+func TestDescribePageSize_Range(t *testing.T) {
+	t.Parallel()
+
+	limit := func(v int32) *int32 { return &v }
+
+	tests := []struct {
+		name    string
+		limit   *int32
+		want    int
+		wantErr bool
+	}{
+		{name: "absent", want: 50},
+		{name: "smallest", limit: limit(1), want: 1},
+		{name: "largest", limit: limit(50), want: 50},
+		{name: "zero", limit: limit(0), wantErr: true},
+		{name: "too large", limit: limit(51), wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := describePageSize(tt.limit)
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("describePageSize() = %d, %v, want %d, wantErr %t", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestValidateTimeRange_Bounds(t *testing.T) {
 	t.Parallel()
 
