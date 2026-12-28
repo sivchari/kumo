@@ -36,6 +36,111 @@ type Function struct {
 
 	// CapacityProviderConfig is set for a function of Lambda Managed Instances.
 	CapacityProviderConfig *CapacityProviderConfig
+
+	FunctionSettings
+}
+
+// FunctionSettings are the settings of a function that kumo keeps and returns
+// without acting on them. A nil one was never given. All are omitted from JSON
+// then, which keeps the fingerprint of an already published version.
+type FunctionSettings struct {
+	// Layers are the ARNs of layer versions.
+	Layers            []string           `json:"Layers,omitempty"`
+	VPCConfig         *VPCConfig         `json:"VpcConfig,omitempty"`
+	TracingConfig     *TracingConfig     `json:"TracingConfig,omitempty"`
+	DeadLetterConfig  *DeadLetterConfig  `json:"DeadLetterConfig,omitempty"`
+	EphemeralStorage  *EphemeralStorage  `json:"EphemeralStorage,omitempty"`
+	LoggingConfig     *LoggingConfig     `json:"LoggingConfig,omitempty"`
+	ImageConfig       *ImageConfig       `json:"ImageConfig,omitempty"`
+	KMSKeyARN         *string            `json:"KMSKeyArn,omitempty"`
+	SnapStart         *SnapStart         `json:"SnapStart,omitempty"`
+	FileSystemConfigs []FileSystemConfig `json:"FileSystemConfigs,omitempty"`
+}
+
+// FunctionSettingsResponse is how the FunctionSettings of a function are
+// returned, with Lambda's defaults for the ones never given.
+type FunctionSettingsResponse struct {
+	Layers              []Layer              `json:"Layers,omitempty"`
+	VPCConfig           *VPCConfigResponse   `json:"VpcConfig,omitempty"`
+	TracingConfig       TracingConfig        `json:"TracingConfig"`
+	DeadLetterConfig    *DeadLetterConfig    `json:"DeadLetterConfig,omitempty"`
+	EphemeralStorage    EphemeralStorage     `json:"EphemeralStorage"`
+	LoggingConfig       LoggingConfig        `json:"LoggingConfig"`
+	ImageConfigResponse *ImageConfigResponse `json:"ImageConfigResponse,omitempty"`
+	KMSKeyARN           string               `json:"KMSKeyArn,omitempty"`
+	SnapStart           SnapStartResponse    `json:"SnapStart"`
+	FileSystemConfigs   []FileSystemConfig   `json:"FileSystemConfigs,omitempty"`
+}
+
+// Layer is a layer version a function uses.
+type Layer struct {
+	Arn string `json:"Arn"`
+}
+
+// VPCConfig is the VPC a function is attached to.
+type VPCConfig struct {
+	SubnetIDs               []string `json:"SubnetIds,omitempty"`
+	SecurityGroupIDs        []string `json:"SecurityGroupIds,omitempty"`
+	IPv6AllowedForDualStack *bool    `json:"Ipv6AllowedForDualStack,omitempty"`
+}
+
+// VPCConfigResponse is how a VPCConfig is returned.
+type VPCConfigResponse struct {
+	SubnetIDs               []string `json:"SubnetIds"`
+	SecurityGroupIDs        []string `json:"SecurityGroupIds"`
+	IPv6AllowedForDualStack bool     `json:"Ipv6AllowedForDualStack"`
+}
+
+// TracingConfig is the X-Ray tracing setting of a function.
+type TracingConfig struct {
+	Mode string `json:"Mode"`
+}
+
+// DeadLetterConfig names where failed asynchronous events go.
+type DeadLetterConfig struct {
+	TargetARN string `json:"TargetArn"`
+}
+
+// EphemeralStorage is the size of /tmp in MB.
+type EphemeralStorage struct {
+	Size int `json:"Size"`
+}
+
+// LoggingConfig is where and how a function logs.
+type LoggingConfig struct {
+	LogFormat           string `json:"LogFormat,omitempty"`
+	ApplicationLogLevel string `json:"ApplicationLogLevel,omitempty"`
+	SystemLogLevel      string `json:"SystemLogLevel,omitempty"`
+	LogGroup            string `json:"LogGroup,omitempty"`
+}
+
+// ImageConfig overrides the settings of a container image.
+type ImageConfig struct {
+	EntryPoint       []string `json:"EntryPoint,omitempty"`
+	Command          []string `json:"Command,omitempty"`
+	WorkingDirectory string   `json:"WorkingDirectory,omitempty"`
+}
+
+// ImageConfigResponse is how an ImageConfig is returned.
+type ImageConfigResponse struct {
+	ImageConfig *ImageConfig `json:"ImageConfig"`
+}
+
+// SnapStart says when Lambda takes a snapshot of a function.
+type SnapStart struct {
+	ApplyOn string `json:"ApplyOn,omitempty"`
+}
+
+// SnapStartResponse is how a SnapStart is returned.
+type SnapStartResponse struct {
+	ApplyOn            string `json:"ApplyOn"`
+	OptimizationStatus string `json:"OptimizationStatus"`
+}
+
+// FileSystemConfig mounts a file system in a function.
+type FileSystemConfig struct {
+	Arn            string `json:"Arn"`
+	LocalMountPath string `json:"LocalMountPath"`
 }
 
 // FunctionURLConfig is a function URL. A function and each of its aliases have
@@ -166,6 +271,8 @@ type CreateFunctionRequest struct {
 	InvokeEndpoint string            `json:"InvokeEndpoint,omitempty"` // kumo extension
 
 	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
+
+	FunctionSettings
 }
 
 // CapacityProviderConfig makes a function one of Lambda Managed Instances.
@@ -206,6 +313,8 @@ type CreateFunctionResponse struct {
 	RevisionID       string       `json:"RevisionId,omitempty"`
 
 	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
+
+	FunctionSettingsResponse
 }
 
 // GetFunctionResponse is the response for GetFunction.
@@ -239,6 +348,8 @@ type FunctionConfiguration struct {
 	RevisionID       string       `json:"RevisionId,omitempty"`
 
 	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
+
+	FunctionSettingsResponse
 }
 
 // PublishVersionRequest is the request for PublishVersion.
@@ -305,6 +416,8 @@ type UpdateFunctionConfigurationRequest struct {
 	RevisionID     string       `json:"RevisionId,omitempty"`
 
 	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
+
+	FunctionSettings
 }
 
 // FunctionError represents a Lambda error.

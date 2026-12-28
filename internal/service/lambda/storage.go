@@ -398,6 +398,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 		InvokeEndpoint:   req.InvokeEndpoint,
 
 		CapacityProviderConfig: req.CapacityProviderConfig,
+		FunctionSettings:       req.FunctionSettings,
 		Code: &FunctionCode{
 			ZipFile:         req.Code.ZipFile,
 			S3Bucket:        req.Code.S3Bucket,
@@ -655,6 +656,7 @@ func (f *Function) applyConfiguration(req *UpdateFunctionConfigurationRequest) {
 	f.Runtime = cmp.Or(req.Runtime, f.Runtime)
 	f.InvokeEndpoint = cmp.Or(req.InvokeEndpoint, f.InvokeEndpoint)
 	f.Environment = cmp.Or(req.Environment, f.Environment)
+	f.update(&req.FunctionSettings)
 
 	if req.MemorySize != nil {
 		f.MemorySize = *req.MemorySize

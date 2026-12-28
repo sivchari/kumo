@@ -15,35 +15,47 @@
       "STAGE": "prod"
     }
   },
-  "EphemeralStorage": null,
+  "EphemeralStorage": {
+    "Size": 512
+  },
   "FileSystemConfigs": null,
   "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-function-lifecycle",
   "FunctionName": "test-function-lifecycle",
   "Handler": "main.handler",
   "ImageConfigResponse": null,
   "KMSKeyArn": null,
-  "LastModified": "2026-12-28T19:00:23.944+0000",
+  "LastModified": "2026-12-28T21:16:56.829+0000",
   "LastUpdateStatus": "Successful",
   "LastUpdateStatusReason": null,
   "LastUpdateStatusReasonCode": "",
   "Layers": null,
-  "LoggingConfig": null,
+  "LoggingConfig": {
+    "ApplicationLogLevel": "",
+    "LogFormat": "Text",
+    "LogGroup": "/aws/lambda/test-function-lifecycle",
+    "SystemLogLevel": ""
+  },
   "MasterArn": null,
   "MemorySize": 256,
   "PackageType": "Zip",
-  "RevisionId": "a8619538-ae37-414a-a877-86a287b890f0",
+  "RevisionId": "14227a11-304d-4573-b5bf-7ddf8f9c475e",
   "Role": "arn:aws:iam::000000000000:role/other-role",
   "Runtime": "python3.13",
   "RuntimeVersionConfig": null,
   "SigningJobArn": null,
   "SigningProfileVersionArn": null,
-  "SnapStart": null,
+  "SnapStart": {
+    "ApplyOn": "None",
+    "OptimizationStatus": "Off"
+  },
   "State": "Active",
   "StateReason": null,
   "StateReasonCode": "",
   "TenancyConfig": null,
   "Timeout": 60,
-  "TracingConfig": null,
+  "TracingConfig": {
+    "Mode": "PassThrough"
+  },
   "Version": "$LATEST",
   "VpcConfig": null,
   "ResultMetadata": {}
