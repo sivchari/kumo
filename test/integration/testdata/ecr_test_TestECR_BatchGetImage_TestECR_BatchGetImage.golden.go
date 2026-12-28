@@ -7,7 +7,7 @@
         "ImageTag": "v1"
       },
       "ImageManifest": "{\"schemaVersion\": 2, \"config\": {\"digest\": \"sha256:batch\"}}",
-      "ImageManifestMediaType": null,
+      "ImageManifestMediaType": "application/vnd.oci.image.manifest.v1+json",
       "RegistryId": "000000000000",
       "RepositoryName": "test-batch-get-repository"
     }

@@ -63,6 +63,13 @@ func (m *imageManifest) impliedMediaType() string {
 	return ""
 }
 
+// mediaType returns the media type of the image, whose manifest is the parsed
+// one: what the manifest names, else what was given with it, else what its
+// content implies.
+func (img *Image) mediaType(manifest *imageManifest) string {
+	return cmp.Or(manifest.MediaType, img.ManifestMediaType, manifest.impliedMediaType())
+}
+
 // artifactMediaType returns the artifactType of the manifest, or the media
 // type of its config.
 func (m *imageManifest) artifactMediaType() string {
@@ -110,8 +117,8 @@ func (rd *repositoryData) detail(img *Image) ImageDetail {
 		ImageDigest:            img.ImageDigest,
 		ImageTags:              slices.Clone(img.Tags),
 		ImageSizeInBytes:       rd.size(&manifest),
-		ImagePushedAt:          float64(img.PushedAt.Unix()),
-		ImageManifestMediaType: cmp.Or(manifest.MediaType, img.ManifestMediaType, manifest.impliedMediaType()),
+		ImagePushedAt:          epochSeconds(img.PushedAt),
+		ImageManifestMediaType: img.mediaType(&manifest),
 		ArtifactMediaType:      manifest.artifactMediaType(),
 		ImageStatus:            imageStatusActive,
 	}

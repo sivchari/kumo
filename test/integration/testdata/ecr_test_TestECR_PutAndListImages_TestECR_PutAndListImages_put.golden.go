@@ -5,7 +5,7 @@
       "ImageTag": "latest"
     },
     "ImageManifest": "{\"schemaVersion\": 2, \"config\": {\"digest\": \"sha256:test\"}}",
-    "ImageManifestMediaType": null,
+    "ImageManifestMediaType": "application/vnd.oci.image.manifest.v1+json",
     "RegistryId": "000000000000",
     "RepositoryName": "test-images-repository"
   },

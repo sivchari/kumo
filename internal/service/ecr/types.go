@@ -255,10 +255,11 @@ type PutImageResponse struct {
 
 // ImageOutput is the output representation of an image.
 type ImageOutput struct {
-	RegistryID     string           `json:"registryId"`
-	RepositoryName string           `json:"repositoryName"`
-	ImageID        *ImageIdentifier `json:"imageId"`
-	ImageManifest  string           `json:"imageManifest,omitempty"`
+	RegistryID             string           `json:"registryId"`
+	RepositoryName         string           `json:"repositoryName"`
+	ImageID                *ImageIdentifier `json:"imageId"`
+	ImageManifest          string           `json:"imageManifest,omitempty"`
+	ImageManifestMediaType string           `json:"imageManifestMediaType,omitempty"`
 }
 
 // BatchGetImageRequest is the request for BatchGetImage.
