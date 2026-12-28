@@ -14,9 +14,9 @@ const (
 	maxSecretValueLength = 65536
 )
 
-// namePattern holds the characters AWS accepts in a secret name, as listed by
-// its error message.
-var namePattern = regexp.MustCompile(`^[a-zA-Z0-9/_+=.@!-]+$`)
+// namePattern holds the characters of a new secret's name. "!" is not one of
+// them: it marks the names AWS services give the secrets they manage.
+var namePattern = regexp.MustCompile(`^[a-zA-Z0-9/_+=.@-]+$`)
 
 // longerThan reports whether s has more than limit characters.
 func longerThan(s string, limit int) bool {
@@ -31,8 +31,7 @@ func validateName(name string) error {
 	case longerThan(name, maxNameLength):
 		return newError(errInvalidParameter, "Name must be between 1 and %d characters.", maxNameLength)
 	case !namePattern.MatchString(name):
-		return newError(errInvalidParameter,
-			"Invalid name. Must be a valid name containing alphanumeric characters, or any of the following: -/_+=.@!")
+		return newError(errInvalidParameter, "You provided an invalid name for the secret.")
 	default:
 		return nil
 	}
