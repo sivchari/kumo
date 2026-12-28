@@ -1613,6 +1613,10 @@ func (s *MemoryStorage) combineParts(selectedParts []*Part, combinedBody []byte)
 	return nil, blob.ref, blob.size, nil
 }
 
+// minPartSize is what every part of a multipart upload but the last must hold.
+// See https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html
+const minPartSize = 5 << 20
+
 func validateMultipartParts(upload *MultipartUpload, parts []PartRequest, uploadID string) ([]*Part, error) {
 	if len(parts) == 0 {
 		return nil, &MultipartError{Code: errCodeMalformedXML, Message: "CompleteMultipartUpload requires at least one part", UploadID: uploadID}
@@ -1639,6 +1643,12 @@ func validateMultipartParts(upload *MultipartUpload, parts []PartRequest, upload
 		}
 
 		selectedParts = append(selectedParts, part)
+	}
+
+	for _, part := range selectedParts[:len(selectedParts)-1] {
+		if part.Size < minPartSize {
+			return nil, &MultipartError{Code: errCodeEntityTooSmall, Message: msgEntityTooSmall, UploadID: uploadID}
+		}
 	}
 
 	return selectedParts, nil

@@ -163,8 +163,8 @@ func TestS3_ListObjectsV1_MarkerPagination(t *testing.T) {
 }
 
 // TestS3_UploadPartCopy copies an existing object into a new multipart
-// upload (full source, then a byte-range source), completes the upload, and
-// verifies the assembled object matches the copied bytes.
+// upload (two byte ranges of one source), completes the upload, and verifies
+// the assembled object matches the copied bytes.
 func TestS3_UploadPartCopy(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
@@ -172,7 +172,8 @@ func TestS3_UploadPartCopy(t *testing.T) {
 	dstBucket := "test-upload-part-copy-dst"
 	srcKey := "blob.txt"
 	dstKey := "joined.txt"
-	srcContent := "ABCDEFGHIJ"
+	// The first part holds the 5 MiB every part but the last must.
+	srcContent := strings.Repeat("A", 5<<20) + "FGHIJ"
 
 	for _, b := range []string{srcBucket, dstBucket} {
 		if _, err := client.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(b)}); err != nil {
@@ -202,14 +203,14 @@ func TestS3_UploadPartCopy(t *testing.T) {
 	uploadID := createResult.UploadId
 	copySource := srcBucket + "/" + srcKey
 
-	// Part 1: full source (bytes 0-4, "ABCDE").
+	// Part 1: the first 5 MiB of the source.
 	part1, err := client.UploadPartCopy(ctx, &s3.UploadPartCopyInput{
 		Bucket:          aws.String(dstBucket),
 		Key:             aws.String(dstKey),
 		UploadId:        uploadID,
 		PartNumber:      aws.Int32(1),
 		CopySource:      aws.String(copySource),
-		CopySourceRange: aws.String("bytes=0-4"),
+		CopySourceRange: aws.String("bytes=0-5242879"),
 	})
 	if err != nil {
 		t.Fatalf("UploadPartCopy part 1: %v", err)
@@ -217,14 +218,14 @@ func TestS3_UploadPartCopy(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("LastModified", "ETag", "ResultMetadata")).Assert(t.Name()+"_part1", part1)
 
-	// Part 2: ranged copy (bytes 5-9, "FGHIJ").
+	// Part 2: the rest, "FGHIJ".
 	part2, err := client.UploadPartCopy(ctx, &s3.UploadPartCopyInput{
 		Bucket:          aws.String(dstBucket),
 		Key:             aws.String(dstKey),
 		UploadId:        uploadID,
 		PartNumber:      aws.Int32(2),
 		CopySource:      aws.String(copySource),
-		CopySourceRange: aws.String("bytes=5-9"),
+		CopySourceRange: aws.String("bytes=5242880-5242884"),
 	})
 	if err != nil {
 		t.Fatalf("UploadPartCopy part 2: %v", err)
@@ -240,7 +241,7 @@ func TestS3_UploadPartCopy(t *testing.T) {
 		UploadId:        uploadID,
 		PartNumber:      aws.Int32(3),
 		CopySource:      aws.String(copySource),
-		CopySourceRange: aws.String("bytes=20-30"),
+		CopySourceRange: aws.String("bytes=6000000-6000010"),
 	})
 	if err == nil {
 		t.Fatal("expected error for an out-of-bounds copy range, got nil")
@@ -288,7 +289,7 @@ func TestS3_UploadPartCopy(t *testing.T) {
 	}
 
 	if string(body) != srcContent {
-		t.Fatalf("assembled body: got %q, want %q", string(body), srcContent)
+		t.Fatalf("assembled body: got %d bytes, want the %d of the source", len(body), len(srcContent))
 	}
 }
 

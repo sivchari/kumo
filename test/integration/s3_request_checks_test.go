@@ -3,9 +3,11 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -116,6 +118,48 @@ func TestS3_Upload_ChecksTheTrailingChecksum(t *testing.T) {
 		if resp.StatusCode != tc.status {
 			t.Errorf("%s checksum: status = %d, want %d", tc.key, resp.StatusCode, tc.status)
 		}
+	}
+}
+
+// Every part of an upload but the last holds at least 5 MiB.
+func TestS3_CompleteMultipartUpload_RefusesASmallPart(t *testing.T) {
+	bucket := "test-small-part"
+	client := newRequestBucket(t, bucket)
+
+	created, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String("key")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	part := func(number int32, body io.Reader) types.CompletedPart {
+		t.Helper()
+
+		out, err := client.UploadPart(t.Context(), &s3.UploadPartInput{
+			Bucket: aws.String(bucket), Key: aws.String("key"), UploadId: created.UploadId, PartNumber: &number, Body: body,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return types.CompletedPart{ETag: out.ETag, PartNumber: &number}
+	}
+
+	complete := func(parts ...types.CompletedPart) error {
+		_, err := client.CompleteMultipartUpload(t.Context(), &s3.CompleteMultipartUploadInput{
+			Bucket: aws.String(bucket), Key: aws.String("key"), UploadId: created.UploadId,
+			MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
+		})
+
+		return err
+	}
+
+	first, last := part(1, strings.NewReader("small")), part(2, strings.NewReader("last"))
+	assertS3Error(t, complete(first, last), "EntityTooSmall", http.StatusBadRequest)
+
+	// The upload is kept, so that the part can be sent again.
+	first = part(1, bytes.NewReader(make([]byte, 5<<20)))
+	if err := complete(first, last); err != nil {
+		t.Errorf("complete with a part of 5 MiB: %v", err)
 	}
 }
 
