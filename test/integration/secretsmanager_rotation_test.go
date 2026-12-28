@@ -267,6 +267,16 @@ func TestSecretsManager_RotateSecret_Errors(t *testing.T) {
 		RotationRules:     &types.RotationRulesType{ScheduleExpression: aws.String("cron(30 4 * * ? *)")},
 	})))
 
+	golden.New(t).Assert(t.Name()+"_rate_in_hours", smErrorOf(t, rotate(&secretsmanager.RotateSecretInput{
+		RotationLambdaARN: aws.String(unservedFunction),
+		RotationRules:     &types.RotationRulesType{ScheduleExpression: aws.String("rate(24 hours)")},
+	})))
+
+	golden.New(t).Assert(t.Name()+"_window_too_long", smErrorOf(t, rotate(&secretsmanager.RotateSecretInput{
+		RotationLambdaARN: aws.String(unservedFunction),
+		RotationRules:     &types.RotationRulesType{ScheduleExpression: aws.String("rate(4 hours)"), Duration: aws.String("5h")},
+	})))
+
 	golden.New(t).Assert(t.Name()+"_bad_duration", smErrorOf(t, rotate(&secretsmanager.RotateSecretInput{
 		RotationLambdaARN: aws.String(unservedFunction),
 		RotationRules:     &types.RotationRulesType{ScheduleExpression: aws.String("rate(1 day)"), Duration: aws.String("3")},

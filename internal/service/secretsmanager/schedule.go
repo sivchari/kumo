@@ -2,7 +2,9 @@ package secretsmanager
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,10 @@ const (
 	cronLastMarker    = "L"
 	cronWildcard      = "*"
 	rateUnitHourToken = "hour"
+
+	// The messages AWS answers RotateSecret with.
+	rateInHoursMessage     = "Rate in hour should be least 4 and less than 24."
+	invalidScheduleMessage = "Invalid schedule expression."
 )
 
 var (
@@ -108,13 +114,87 @@ func validateRotationRules(rules *RotationRules) error {
 		return newError(errInvalidParameter, "Duration must be a number of hours such as 3h.")
 	}
 
+	var sched rotationSchedule
+
 	if rules.ScheduleExpression != "" {
-		if _, err := parseSchedule(rules.ScheduleExpression); err != nil {
+		var err error
+		if sched, err = parseSchedule(rules.ScheduleExpression); err != nil {
 			return err
 		}
 	}
 
+	if err := checkRotationFrequency(sched); err != nil {
+		return err
+	}
+
+	return checkRotationWindow(sched, rules.Duration)
+}
+
+// checkRotationFrequency refuses a schedule that rotates more often, or in
+// hours less often, than a new one may. It is not part of parsing, so that a
+// schedule stored before keeps running.
+func checkRotationFrequency(sched rotationSchedule) error {
+	switch s := sched.(type) {
+	case rateSchedule:
+		if !s.days && s.every >= hoursPerDay*time.Hour {
+			return newError(errInvalidParameter, rateInHoursMessage)
+		}
+	case cronSchedule:
+		if s.closestStarts() < minRateHours {
+			return newError(errInvalidParameter, invalidScheduleMessage)
+		}
+	}
+
 	return nil
+}
+
+// checkRotationWindow refuses a window that reaches into the next one or the
+// next UTC day. duration is empty or matches durationPattern.
+func checkRotationWindow(sched rotationSchedule, duration string) error {
+	if duration == "" {
+		return nil
+	}
+
+	hours, err := strconv.Atoi(strings.TrimSuffix(duration, "h"))
+	if err != nil || hours < 1 {
+		return newError(errInvalidParameter, "The rotation window can be as small as one hour.")
+	}
+
+	// A rate in days, and AutomaticallyAfterDays, start at midnight.
+	longest := hoursPerDay
+
+	switch s := sched.(type) {
+	case rateSchedule:
+		if !s.days {
+			longest = int(s.every / time.Hour)
+		}
+	case cronSchedule:
+		longest = s.closestStarts()
+
+		for start := range s.hours {
+			longest = min(longest, hoursPerDay-start)
+		}
+	}
+
+	if hours > longest {
+		return newError(errInvalidParameter,
+			"The rotation window must not extend into the next rotation window or the next UTC day.")
+	}
+
+	return nil
+}
+
+// closestStarts returns the fewest hours between two windows that start on the
+// same day, or a whole day when only one does.
+func (c cronSchedule) closestStarts() int {
+	closest := hoursPerDay
+	starts := slices.Sorted(maps.Keys(c.hours))
+
+	for i := 1; i < len(starts); i++ {
+		closest = min(closest, starts[i]-starts[i-1])
+	}
+
+	return closest
 }
 
 // nextRotation returns when the next automatic rotation starts, or nil when the
@@ -159,7 +239,7 @@ func parseSchedule(expr string) (rotationSchedule, error) {
 	if m := cronExpression.FindStringSubmatch(expr); m != nil {
 		sched, err := parseCron(m[1])
 		if err != nil {
-			return nil, newError(errInvalidParameter, "ScheduleExpression %q is not valid: %v", expr, err)
+			return nil, newError(errInvalidParameter, invalidScheduleMessage)
 		}
 
 		return sched, nil
@@ -181,7 +261,7 @@ func parseRate(value, unit string) (rotationSchedule, error) {
 
 	if strings.HasPrefix(unit, rateUnitHourToken) {
 		if n < minRateHours {
-			return nil, newError(errInvalidParameter, "A rate in hours must be at least %d hours.", minRateHours)
+			return nil, newError(errInvalidParameter, rateInHoursMessage)
 		}
 
 		return rateSchedule{every: time.Duration(n) * time.Hour}, nil

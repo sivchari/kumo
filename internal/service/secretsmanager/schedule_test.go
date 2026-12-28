@@ -1,22 +1,27 @@
 package secretsmanager
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
 
-const rateDaily = "rate(1 day)"
+const (
+	rateDaily     = "rate(1 day)"
+	rateFourHours = "rate(4 hours)"
+	cronEighth    = "cron(0 /8 * * ? *)"
+)
 
 func TestParseSchedule_Valid(t *testing.T) {
 	t.Parallel()
 
 	for _, expr := range []string{
-		"rate(4 hours)",
+		rateFourHours,
 		rateDaily,
 		"rate(10 days)",
 		"rate(999 days)",
 		"cron(0 4/12 * * ? *)",
-		"cron(0 /8 * * ? *)",
+		cronEighth,
 		"cron(0 16 1,15 * ? *)",
 		"cron(0 8 ? * MON-FRI *)",
 		"cron(0 1 ? 1/3 SUN#1 *)",
@@ -192,6 +197,67 @@ func TestPutSecretValue_RebasesNextRotation(t *testing.T) {
 				t.Errorf("NextRotationDate = %v, want %v", secret.NextRotationDate, tt.want)
 			}
 		})
+	}
+}
+
+func TestValidateRotationRules_Limits(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rateInHours = "Rate in hour should be least 4 and less than 24."
+		invalid     = "Invalid schedule expression."
+		window      = "The rotation window must not extend into the next rotation window or the next UTC day."
+		tooSmall    = "The rotation window can be as small as one hour."
+	)
+
+	tests := []struct {
+		schedule, duration string
+		days               int64
+		want               string
+	}{
+		{schedule: "rate(23 hours)"},
+		{schedule: "rate(3 hours)", want: rateInHours},
+		{schedule: "rate(24 hours)", want: rateInHours},
+		{schedule: "cron(30 1 ? * SUN *)", want: invalid},
+		{schedule: "cron(0 0 1 * ? 2030)", want: invalid},
+		{schedule: "cron(0 */1 * * ? *)", want: invalid},
+		{schedule: "cron(0 1,4 * * ? *)", want: invalid},
+		{schedule: "cron(0 1,5 * * ? *)"},
+		{schedule: "cron(0 0/7 * * ? *)"},
+		{schedule: rateFourHours, duration: "4h"},
+		{schedule: rateFourHours, duration: "5h", want: window},
+		{schedule: rateDaily, duration: "24h"},
+		{schedule: rateDaily, duration: "25h", want: window},
+		{days: 30, duration: "24h"},
+		{days: 30, duration: "25h", want: window},
+		{schedule: "cron(0 22 * * ? *)", duration: "2h"},
+		{schedule: "cron(0 22 * * ? *)", duration: "3h", want: window},
+		{schedule: cronEighth, duration: "8h"},
+		{schedule: cronEighth, duration: "9h", want: window},
+		{schedule: rateDaily, duration: "0h", want: tooSmall},
+	}
+
+	for _, tt := range tests {
+		rules := &RotationRules{ScheduleExpression: tt.schedule, Duration: tt.duration, AutomaticallyAfterDays: tt.days}
+		got := ""
+
+		var sErr *SecretError
+		if err := validateRotationRules(rules); errors.As(err, &sErr) {
+			got = sErr.Message
+		}
+
+		if got != tt.want {
+			t.Errorf("validateRotationRules(%+v) = %q, want %q", *rules, got, tt.want)
+		}
+	}
+}
+
+// Rules stored before the limits were checked keep their schedule.
+func TestNextRotation_StoredRateOutsideTheLimits(t *testing.T) {
+	t.Parallel()
+
+	if got := nextRotation(&RotationRules{ScheduleExpression: "rate(48 hours)"}, scheduleNow); got == nil {
+		t.Error("nextRotation() = nil, want the next window")
 	}
 }
 
