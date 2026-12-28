@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -104,9 +105,7 @@ func serve(t *testing.T, handler http.HandlerFunc, method, bucket, key, query, b
 	req.SetPathValue("bucket", bucket)
 	req.SetPathValue("key", key)
 
-	for name, values := range header {
-		req.Header[name] = values
-	}
+	maps.Copy(req.Header, header)
 
 	w := httptest.NewRecorder()
 	handler(w, req)
