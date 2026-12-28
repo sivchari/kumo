@@ -3,7 +3,7 @@
   "SecurityGroups": [
     {
       "Description": "kumo-test-sgr-web",
-      "GroupId": "sg-876fca5c-8f70-4c9",
+      "GroupId": "sg-6f113866-f737-4e6",
       "GroupName": "kumo-test-sgr-web",
       "IpPermissions": [
         {
@@ -35,7 +35,7 @@
           "UserIdGroupPairs": [
             {
               "Description": "PostgreSQL from db",
-              "GroupId": "sg-3a783e6c-7e84-4cf",
+              "GroupId": "sg-53ffcb88-b567-41f",
               "GroupName": null,
               "PeeringStatus": null,
               "UserId": "000000000000",
@@ -72,6 +72,20 @@
           "Ipv6Ranges": [],
           "PrefixListIds": [],
           "ToPort": null,
+          "UserIdGroupPairs": []
+        },
+        {
+          "FromPort": 443,
+          "IpProtocol": "tcp",
+          "IpRanges": [],
+          "Ipv6Ranges": [],
+          "PrefixListIds": [
+            {
+              "Description": null,
+              "PrefixListId": "pl-63a5400a"
+            }
+          ],
+          "ToPort": 443,
           "UserIdGroupPairs": []
         }
       ],

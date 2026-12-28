@@ -1,7 +1,7 @@
 {
   "InternetGateway": {
     "Attachments": [],
-    "InternetGatewayId": "igw-64683429-3eb2-44b",
+    "InternetGatewayId": "igw-53510947-f95a-41e",
     "OwnerId": null,
     "Tags": []
   },

@@ -226,62 +226,41 @@ func TestEC2_AuthorizeSecurityGroupIngress(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("SecurityGroupRuleId", "SecurityGroupRuleArn", "GroupId", "ResultMetadata")).Assert(t.Name(), ingressResult)
 }
 
-func TestEC2_CreateAndDeleteKeyPair(t *testing.T) {
+func TestEC2_KeyPair(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
-	keyName := "test-key-pair"
+	input := &ec2.CreateKeyPairInput{KeyName: aws.String("test-key-pair")}
+	byName := &ec2.DescribeKeyPairsInput{KeyNames: []string{"test-key-pair"}}
 
-	// Create key pair
-	createResult, err := client.CreateKeyPair(ctx, &ec2.CreateKeyPairInput{
-		KeyName: aws.String(keyName),
-	})
+	created, err := client.CreateKeyPair(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("KeyPairId", "KeyFingerprint", "KeyMaterial", "ResultMetadata")).Assert(t.Name()+"_create", createResult)
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteKeyPair(context.Background(), &ec2.DeleteKeyPairInput{
-			KeyName: aws.String(keyName),
-		})
+		_, _ = client.DeleteKeyPair(context.Background(), &ec2.DeleteKeyPairInput{KeyName: input.KeyName})
 	})
 
-	// Delete key pair
-	_, err = client.DeleteKeyPair(ctx, &ec2.DeleteKeyPairInput{
-		KeyName: aws.String(keyName),
-	})
-	if err != nil {
-		t.Fatalf("failed to delete key pair: %v", err)
-	}
-}
+	golden.New(t, golden.WithIgnoreFields("KeyPairId", "KeyFingerprint", "KeyMaterial", "ResultMetadata")).
+		Assert(t.Name()+"_create", created)
 
-func TestEC2_DescribeKeyPairs(t *testing.T) {
-	client := newEC2Client(t)
-	ctx := t.Context()
-	keyName := "test-describe-key-pair"
+	_, err = client.CreateKeyPair(ctx, input)
+	golden.New(t).Assert(t.Name()+"_duplicate", asEC2APIError(t, err))
 
-	// Create key pair
-	_, err := client.CreateKeyPair(ctx, &ec2.CreateKeyPairInput{
-		KeyName: aws.String(keyName),
-	})
-	if err != nil {
-		t.Fatalf("failed to create key pair: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteKeyPair(context.Background(), &ec2.DeleteKeyPairInput{
-			KeyName: aws.String(keyName),
-		})
-	})
-
-	// Describe key pairs
-	descResult, err := client.DescribeKeyPairs(ctx, &ec2.DescribeKeyPairsInput{
-		KeyNames: []string{keyName},
-	})
+	described, err := client.DescribeKeyPairs(ctx, byName)
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("KeyPairId", "KeyFingerprint", "CreateTime", "ResultMetadata")).Assert(t.Name(), descResult)
+
+	golden.New(t, golden.WithIgnoreFields("KeyPairId", "KeyFingerprint", "CreateTime", "ResultMetadata")).
+		Assert(t.Name()+"_describe", described)
+
+	if _, err := client.DeleteKeyPair(ctx, &ec2.DeleteKeyPairInput{KeyName: input.KeyName}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DescribeKeyPairs(ctx, byName)
+	golden.New(t).Assert(t.Name()+"_deleted", asEC2APIError(t, err))
 }
 
 func TestEC2_CreateAndDeleteVpc(t *testing.T) {
@@ -380,59 +359,71 @@ func TestEC2_CreateAndDeleteSubnet(t *testing.T) {
 	}
 }
 
-func TestEC2_CreateInternetGatewayAndAttach(t *testing.T) {
+func TestEC2_InternetGateway(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.0.0.0/16")
 
-	// Create VPC first
-	vpcResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
-		CidrBlock: aws.String("10.0.0.0/16"),
-	})
-	if err != nil {
-		t.Fatalf("failed to create VPC: %v", err)
-	}
-
-	vpcID := *vpcResult.Vpc.VpcId
-
-	// Create Internet Gateway
-	igwResult, err := client.CreateInternetGateway(ctx, &ec2.CreateInternetGatewayInput{})
+	created, err := client.CreateInternetGateway(ctx, &ec2.CreateInternetGatewayInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("InternetGatewayId", "OwnerId", "ResultMetadata")).Assert(t.Name()+"_create_igw", igwResult)
 
-	igwID := *igwResult.InternetGateway.InternetGatewayId
+	igwID := created.InternetGateway.InternetGatewayId
+	detach := &ec2.DetachInternetGatewayInput{InternetGatewayId: igwID, VpcId: aws.String(vpcID)}
+	remove := &ec2.DeleteInternetGatewayInput{InternetGatewayId: igwID}
 
 	t.Cleanup(func() {
-		_, _ = client.DetachInternetGateway(context.Background(), &ec2.DetachInternetGatewayInput{
-			InternetGatewayId: aws.String(igwID),
-			VpcId:             aws.String(vpcID),
-		})
-		_, _ = client.DeleteInternetGateway(context.Background(), &ec2.DeleteInternetGatewayInput{
-			InternetGatewayId: aws.String(igwID),
-		})
-		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{
-			VpcId: aws.String(vpcID),
-		})
+		_, _ = client.DetachInternetGateway(context.Background(), detach)
+		_, _ = client.DeleteInternetGateway(context.Background(), remove)
 	})
 
-	// Attach Internet Gateway to VPC
+	golden.New(t, golden.WithIgnoreFields("InternetGatewayId", "OwnerId", "ResultMetadata")).
+		Assert(t.Name()+"_create", created)
+
 	_, err = client.AttachInternetGateway(ctx, &ec2.AttachInternetGatewayInput{
-		InternetGatewayId: aws.String(igwID),
-		VpcId:             aws.String(vpcID),
+		InternetGatewayId: igwID, VpcId: aws.String("vpc-0123456789abcdef0"),
 	})
-	if err != nil {
-		t.Fatalf("failed to attach internet gateway: %v", err)
+	golden.New(t).Assert(t.Name()+"_attach_unknown_vpc", asEC2APIError(t, err))
+
+	attach := &ec2.AttachInternetGatewayInput{InternetGatewayId: igwID, VpcId: aws.String(vpcID)}
+	if _, err := client.AttachInternetGateway(ctx, attach); err != nil {
+		t.Fatal(err)
 	}
 
-	// Describe Internet Gateways
-	descResult, err := client.DescribeInternetGateways(ctx, &ec2.DescribeInternetGatewaysInput{
-		InternetGatewayIds: []string{igwID},
+	errorGolden := golden.New(t, golden.WithIgnoreFields("Message"))
+
+	_, err = client.AttachInternetGateway(ctx, attach)
+	errorGolden.Assert(t.Name()+"_attach_twice", asEC2APIError(t, err))
+
+	described, err := client.DescribeInternetGateways(ctx, &ec2.DescribeInternetGatewaysInput{
+		InternetGatewayIds: []string{aws.ToString(igwID)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("InternetGatewayId", "OwnerId", "VpcId", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
+
+	golden.New(t, golden.WithIgnoreFields("InternetGatewayId", "OwnerId", "VpcId", "ResultMetadata")).
+		Assert(t.Name()+"_describe", described)
+
+	_, err = client.DeleteVpc(ctx, &ec2.DeleteVpcInput{VpcId: aws.String(vpcID)})
+	errorGolden.Assert(t.Name()+"_delete_vpc", asEC2APIError(t, err))
+
+	_, err = client.DeleteInternetGateway(ctx, remove)
+	errorGolden.Assert(t.Name()+"_delete_attached", asEC2APIError(t, err))
+
+	if _, err := client.DetachInternetGateway(ctx, detach); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteInternetGateway(ctx, remove); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DescribeInternetGateways(ctx, &ec2.DescribeInternetGatewaysInput{
+		InternetGatewayIds: []string{aws.ToString(igwID)},
+	})
+	errorGolden.Assert(t.Name()+"_deleted", asEC2APIError(t, err))
 }
 
 func TestEC2_CreateRouteTableAndAssociate(t *testing.T) {
@@ -631,268 +622,227 @@ func TestEC2_CreateNatGateway(t *testing.T) {
 	golden.New(t, ignore).Assert(t.Name()+"_describe", descResult)
 }
 
-func TestEC2_CreateAndDescribeTags(t *testing.T) {
+func TestEC2_Tags(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
 
-	vpcResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
+	createdVpc, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
 		CidrBlock: aws.String("10.42.0.0/16"),
-	})
-	if err != nil {
-		t.Fatalf("failed to create vpc: %v", err)
-	}
-
-	vpcID := *vpcResult.Vpc.VpcId
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{
-			VpcId: aws.String(vpcID),
-		})
-	})
-
-	if _, err := client.CreateTags(ctx, &ec2.CreateTagsInput{
-		Resources: []string{vpcID},
-		Tags: []types.Tag{
-			{Key: aws.String("Name"), Value: aws.String("kumo-tag-test")},
-			{Key: aws.String("Env"), Value: aws.String("test")},
-		},
-	}); err != nil {
-		t.Fatalf("failed to create tags: %v", err)
-	}
-
-	descResult, err := client.DescribeTags(ctx, &ec2.DescribeTagsInput{
-		Filters: []types.Filter{
-			{Name: aws.String("resource-id"), Values: []string{vpcID}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to describe tags: %v", err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResourceId", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
-
-	vpcDescResult, err := client.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{
-		VpcIds: []string{vpcID},
-	})
-	if err != nil {
-		t.Fatalf("failed to describe vpc: %v", err)
-	}
-	golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "OwnerId", "ResultMetadata")).
-		Assert(t.Name()+"_vpc", vpcDescResult)
-}
-
-func TestEC2_DeleteTags(t *testing.T) {
-	client := newEC2Client(t)
-	ctx := t.Context()
-
-	vpcResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
-		CidrBlock: aws.String("10.43.0.0/16"),
-	})
-	if err != nil {
-		t.Fatalf("failed to create vpc: %v", err)
-	}
-
-	vpcID := *vpcResult.Vpc.VpcId
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{
-			VpcId: aws.String(vpcID),
-		})
-	})
-
-	if _, err := client.CreateTags(ctx, &ec2.CreateTagsInput{
-		Resources: []string{vpcID},
-		Tags: []types.Tag{
-			{Key: aws.String("Name"), Value: aws.String("to-delete")},
-			{Key: aws.String("Keep"), Value: aws.String("yes")},
-		},
-	}); err != nil {
-		t.Fatalf("failed to create tags: %v", err)
-	}
-
-	// Delete a single tag by key (Value omitted = remove regardless of value).
-	if _, err := client.DeleteTags(ctx, &ec2.DeleteTagsInput{
-		Resources: []string{vpcID},
-		Tags: []types.Tag{
-			{Key: aws.String("Name")},
-		},
-	}); err != nil {
-		t.Fatalf("failed to delete tags: %v", err)
-	}
-
-	descResult, err := client.DescribeTags(ctx, &ec2.DescribeTagsInput{
-		Filters: []types.Filter{
-			{Name: aws.String("resource-id"), Values: []string{vpcID}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("failed to describe tags: %v", err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResourceId", "ResultMetadata")).Assert(t.Name()+"_after_delete", descResult)
-}
-
-func TestEC2_CreateVpc_WithTagSpecifications(t *testing.T) {
-	client := newEC2Client(t)
-	ctx := t.Context()
-
-	createResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
-		CidrBlock: aws.String("10.55.0.0/16"),
 		TagSpecifications: []types.TagSpecification{
-			{
-				ResourceType: types.ResourceTypeVpc,
-				Tags: []types.Tag{
-					{Key: aws.String("Name"), Value: aws.String("tagspec-vpc")},
-					{Key: aws.String("Env"), Value: aws.String("test")},
-				},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatalf("CreateVpc with TagSpecifications failed: %v", err)
-	}
-
-	vpcID := *createResult.Vpc.VpcId
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{
-			VpcId: aws.String(vpcID),
-		})
-	})
-
-	if got := len(createResult.Vpc.Tags); got != 2 {
-		t.Errorf("create response Tags = %d entries, want 2", got)
-	}
-
-	descResult, err := client.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{
-		VpcIds: []string{vpcID},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("VpcId", "AssociationId", "OwnerId", "ResultMetadata")).
-		Assert(t.Name()+"_describe", descResult)
-
-	tagsResult, err := client.DescribeTags(ctx, &ec2.DescribeTagsInput{
-		Filters: []types.Filter{
-			{Name: aws.String("resource-id"), Values: []string{vpcID}},
+			{ResourceType: types.ResourceTypeVpc, Tags: tags("Name", "first", "Env", "test")},
 		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := len(tagsResult.Tags); got != 2 {
-		t.Errorf("DescribeTags = %d entries, want 2", got)
-	}
-}
 
-func TestEC2_ModifyAndDescribeVpcAttribute(t *testing.T) {
-	client := newEC2Client(t)
-	ctx := t.Context()
-
-	createResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
-		CidrBlock: aws.String("10.60.0.0/16"),
-	})
-	if err != nil {
-		t.Fatalf("CreateVpc failed: %v", err)
-	}
-
-	vpcID := *createResult.Vpc.VpcId
+	vpcID := aws.ToString(createdVpc.Vpc.VpcId)
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{
-			VpcId: aws.String(vpcID),
-		})
+		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{VpcId: aws.String(vpcID)})
 	})
 
-	supportRes, err := client.DescribeVpcAttribute(ctx, &ec2.DescribeVpcAttributeInput{
-		VpcId:     aws.String(vpcID),
-		Attribute: types.VpcAttributeNameEnableDnsSupport,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if supportRes.EnableDnsSupport == nil || !*supportRes.EnableDnsSupport.Value {
-		t.Errorf("default EnableDnsSupport = false, want true")
-	}
+	golden.New(t).Assert(t.Name()+"_on_create", createdVpc.Vpc.Tags)
 
-	hostRes, err := client.DescribeVpcAttribute(ctx, &ec2.DescribeVpcAttributeInput{
-		VpcId:     aws.String(vpcID),
-		Attribute: types.VpcAttributeNameEnableDnsHostnames,
+	createdVolume, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{
+		AvailabilityZone: aws.String(testZone), Size: aws.Int32(1),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hostRes.EnableDnsHostnames != nil && hostRes.EnableDnsHostnames.Value != nil && *hostRes.EnableDnsHostnames.Value {
-		t.Errorf("default EnableDnsHostnames = true, want false")
+
+	volumeID := aws.ToString(createdVolume.VolumeId)
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteVolume(context.Background(), &ec2.DeleteVolumeInput{VolumeId: aws.String(volumeID)})
+	})
+
+	_, err = client.CreateTags(ctx, &ec2.CreateTagsInput{
+		Resources: []string{"vpc-0123456789abcdef0"}, Tags: tags("Name", "nowhere"),
+	})
+	if err == nil {
+		t.Error("CreateTags on a resource that does not exist succeeded")
 	}
 
-	if _, err := client.ModifyVpcAttribute(ctx, &ec2.ModifyVpcAttributeInput{
-		VpcId:              aws.String(vpcID),
-		EnableDnsHostnames: &types.AttributeBooleanValue{Value: aws.Bool(true)},
+	if _, err := client.CreateTags(ctx, &ec2.CreateTagsInput{
+		Resources: []string{vpcID, volumeID}, Tags: tags("Name", "second", "Team", "net"),
 	}); err != nil {
-		t.Fatalf("ModifyVpcAttribute failed: %v", err)
+		t.Fatal(err)
 	}
 
-	hostRes2, err := client.DescribeVpcAttribute(ctx, &ec2.DescribeVpcAttributeInput{
-		VpcId:     aws.String(vpcID),
-		Attribute: types.VpcAttributeNameEnableDnsHostnames,
+	remove := func(input *ec2.DeleteTagsInput) {
+		t.Helper()
+
+		if _, err := client.DeleteTags(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A value deletes the tag only when it matches; no value deletes the key.
+	remove(&ec2.DeleteTagsInput{Resources: []string{vpcID}, Tags: []types.Tag{
+		{Key: aws.String("Env"), Value: aws.String("prod")},
+		{Key: aws.String("Team")},
+	}})
+
+	describe := &ec2.DescribeTagsInput{Filters: []types.Filter{filter("resource-id", vpcID, volumeID)}}
+
+	described, err := client.DescribeTags(ctx, describe)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResourceId", "ResultMetadata")).Assert(t.Name()+"_describe", described)
+
+	remove(&ec2.DeleteTagsInput{Resources: []string{vpcID, volumeID}})
+
+	described, err = client.DescribeTags(ctx, describe)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(described.Tags) != 0 {
+		t.Errorf("tags after DeleteTags without any = %d, want none", len(described.Tags))
+	}
+}
+
+func TestEC2_VpcAttributes(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := t.Context()
+
+	created, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
+		CidrBlock: aws.String("10.60.0.0/16"), InstanceTenancy: types.TenancyDedicated,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hostRes2.EnableDnsHostnames == nil || !*hostRes2.EnableDnsHostnames.Value {
-		t.Errorf("after Modify, EnableDnsHostnames = false, want true")
+
+	vpcID := created.Vpc.VpcId
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{VpcId: vpcID})
+	})
+
+	check := func(wantSupport, wantHostnames bool) {
+		t.Helper()
+
+		support, err := client.DescribeVpcAttribute(ctx, &ec2.DescribeVpcAttributeInput{
+			VpcId: vpcID, Attribute: types.VpcAttributeNameEnableDnsSupport,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		hostnames, err := client.DescribeVpcAttribute(ctx, &ec2.DescribeVpcAttributeInput{
+			VpcId: vpcID, Attribute: types.VpcAttributeNameEnableDnsHostnames,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		gotSupport := aws.ToBool(support.EnableDnsSupport.Value)
+		gotHostnames := aws.ToBool(hostnames.EnableDnsHostnames.Value)
+
+		if gotSupport != wantSupport || gotHostnames != wantHostnames {
+			t.Errorf("DNS support, hostnames = %v, %v, want %v, %v", gotSupport, gotHostnames, wantSupport, wantHostnames)
+		}
+	}
+	modify := func(input *ec2.ModifyVpcAttributeInput) {
+		t.Helper()
+
+		input.VpcId = vpcID
+		if _, err := client.ModifyVpcAttribute(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	check(true, false)
+	modify(&ec2.ModifyVpcAttributeInput{EnableDnsHostnames: &types.AttributeBooleanValue{Value: aws.Bool(true)}})
+	check(true, true)
+	modify(&ec2.ModifyVpcAttributeInput{EnableDnsSupport: &types.AttributeBooleanValue{Value: aws.Bool(false)}})
+	check(false, true)
+
+	described, err := client.DescribeVpcs(ctx, &ec2.DescribeVpcsInput{VpcIds: []string{aws.ToString(vpcID)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := described.Vpcs[0].InstanceTenancy; got != types.TenancyDedicated {
+		t.Errorf("tenancy = %q, want dedicated", got)
 	}
 }
 
-func TestEC2_ModifySubnetAttribute(t *testing.T) {
+func TestEC2_SubnetLaunchAddresses(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
-
-	vpcResult, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{
-		CidrBlock: aws.String("10.61.0.0/16"),
-	})
-	if err != nil {
-		t.Fatalf("CreateVpc failed: %v", err)
-	}
-
-	vpcID := *vpcResult.Vpc.VpcId
-
-	subnetResult, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
-		VpcId:     aws.String(vpcID),
-		CidrBlock: aws.String("10.61.1.0/24"),
-	})
-	if err != nil {
-		t.Fatalf("CreateSubnet failed: %v", err)
-	}
-
-	subnetID := *subnetResult.Subnet.SubnetId
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSubnet(context.Background(), &ec2.DeleteSubnetInput{
-			SubnetId: aws.String(subnetID),
-		})
-		_, _ = client.DeleteVpc(context.Background(), &ec2.DeleteVpcInput{
-			VpcId: aws.String(vpcID),
-		})
-	})
+	// A /28 holds 11 addresses besides the five AWS reserves.
+	subnetID := createTestSubnet(t, client, "10.61.0.0/16", "10.61.1.0/28")
 
 	if _, err := client.ModifySubnetAttribute(ctx, &ec2.ModifySubnetAttributeInput{
 		SubnetId:            aws.String(subnetID),
 		MapPublicIpOnLaunch: &types.AttributeBooleanValue{Value: aws.Bool(true)},
 	}); err != nil {
-		t.Fatalf("ModifySubnetAttribute failed: %v", err)
+		t.Fatal(err)
 	}
 
-	descResult, err := client.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{
-		SubnetIds: []string{subnetID},
+	free := func(want int32) {
+		t.Helper()
+
+		out, err := client.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: []string{subnetID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		subnet := out.Subnets[0]
+		if got := aws.ToInt32(subnet.AvailableIpAddressCount); got != want || !aws.ToBool(subnet.MapPublicIpOnLaunch) {
+			t.Errorf("free addresses = %d, MapPublicIpOnLaunch = %v, want %d and true",
+				got, aws.ToBool(subnet.MapPublicIpOnLaunch), want)
+		}
+	}
+	launch := func(count int32) (*ec2.RunInstancesOutput, error) {
+		return client.RunInstances(ctx, &ec2.RunInstancesInput{
+			ImageId: aws.String("ami-12345678"), InstanceType: types.InstanceTypeT3Micro,
+			SubnetId: aws.String(subnetID), MinCount: aws.Int32(count), MaxCount: aws.Int32(count),
+		})
+	}
+
+	launched, err := launch(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first := aws.ToString(launched.Instances[0].InstanceId)
+	second := aws.ToString(launched.Instances[1].InstanceId)
+
+	t.Cleanup(func() {
+		terminateProtectedInstance(client, first)
+		terminateProtectedInstance(client, second)
+	})
+
+	free(9)
+
+	// Described alone, the second instance keeps its place in the launch.
+	described, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+		InstanceIds: []string{second}, Filters: []types.Filter{filter("launch-index", "1")},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if got := descResult.Subnets[0].MapPublicIpOnLaunch; got == nil || !*got {
-		t.Errorf("after Modify, MapPublicIpOnLaunch = %v, want true", got)
+	if len(described.Reservations) != 1 || aws.ToString(described.Reservations[0].Instances[0].PublicIpAddress) == "" {
+		t.Errorf("launch index 1 = %+v, want the second instance with a public IP", described.Reservations)
 	}
+
+	// A launch that does not fit leaves nothing behind.
+	_, err = launch(10)
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_full", asEC2APIError(t, err))
+	free(9)
+
+	if _, err := client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
+		InstanceIds: []string{first, second},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	free(11)
 }
 
 // ec2APIError is the stable part of an EC2 API error, for golden comparison.
@@ -1432,8 +1382,17 @@ func TestEC2_SecurityGroupRules(t *testing.T) {
 				IpRanges:   []types.IpRange{{CidrIp: aws.String("10.0.0.0/16")}},
 			},
 			{
+				// Terraform states ports 0 for all protocols.
 				IpProtocol: aws.String("-1"),
+				FromPort:   aws.Int32(0),
+				ToPort:     aws.Int32(0),
 				IpRanges:   []types.IpRange{{CidrIp: aws.String("0.0.0.0/0"), Description: aws.String("everything")}},
+			},
+			{
+				IpProtocol:    aws.String("tcp"),
+				FromPort:      aws.Int32(443),
+				ToPort:        aws.Int32(443),
+				PrefixListIds: []types.PrefixListId{{PrefixListId: aws.String("pl-63a5400a")}},
 			},
 		},
 	})
@@ -1449,8 +1408,8 @@ func TestEC2_SecurityGroupRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(byGroup.SecurityGroupRules) != 5 {
-		t.Fatalf("group-id filter returned %d rules, want 5", len(byGroup.SecurityGroupRules))
+	if len(byGroup.SecurityGroupRules) != 6 {
+		t.Fatalf("group-id filter returned %d rules, want 6", len(byGroup.SecurityGroupRules))
 	}
 
 	// Rule IDs are stable: the same rules come back under the same IDs.
@@ -1576,8 +1535,8 @@ func TestEC2_SecurityGroupRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(left.SecurityGroupRules) != 3 {
-		t.Errorf("%d rules left after two revokes, want 3", len(left.SecurityGroupRules))
+	if len(left.SecurityGroupRules) != 4 {
+		t.Errorf("%d rules left after two revokes, want 4", len(left.SecurityGroupRules))
 	}
 
 	// A rule is gone for good once revoked.
