@@ -2898,7 +2898,7 @@ func handleMultipartError(w http.ResponseWriter, r *http.Request, err error) {
 		status := http.StatusNotFound
 
 		switch multipartErr.Code {
-		case errCodeInvalidPart, "InvalidPartOrder", "InvalidArgument", errCodeMalformedXML:
+		case errCodeInvalidPart, "InvalidPartOrder", "InvalidArgument", errCodeMalformedXML, errCodeEntityTooSmall:
 			status = http.StatusBadRequest
 		}
 

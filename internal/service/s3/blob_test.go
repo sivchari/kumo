@@ -297,7 +297,7 @@ func writeTraversalKeys(t *testing.T, s *MemoryStorage, keys []string) map[objec
 	want := make(map[objectRef]string, 3*len(keys))
 
 	for _, key := range keys {
-		body, firstPart := "put body of "+key, "first part of "+key
+		body, firstPart := "put body of "+key, "first part of "+key+strings.Repeat(".", minPartSize)
 
 		putBody(t, s, putBucket, key, body, nil)
 		completeUploadWithCopiedPart(t, s, objectRef{multipartBucket, key}, firstPart, objectRef{putBucket, key})
