@@ -65,7 +65,7 @@ func (s *Service) GetPublicKey(w http.ResponseWriter, r *http.Request) {
 
 // ListPublicKeys handles GET /2020-05-31/public-key.
 func (s *Service) ListPublicKeys(w http.ResponseWriter, r *http.Request) {
-	marker, maxItems, ok := signingPage(w, r)
+	marker, maxItems, ok := listPage(w, r)
 	if !ok {
 		return
 	}
@@ -165,7 +165,7 @@ func (s *Service) GetKeyGroup(w http.ResponseWriter, r *http.Request) {
 
 // ListKeyGroups handles GET /2020-05-31/key-group.
 func (s *Service) ListKeyGroups(w http.ResponseWriter, r *http.Request) {
-	marker, maxItems, ok := signingPage(w, r)
+	marker, maxItems, ok := listPage(w, r)
 	if !ok {
 		return
 	}

@@ -192,6 +192,8 @@ func (s *Service) CreateInvalidation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	received := time.Now()
+
 	inv, err := s.storage.CreateInvalidation(r.Context(), distributionID, &req)
 	if err != nil {
 		handleStorageError(w, err)
@@ -199,13 +201,53 @@ func (s *Service) CreateInvalidation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Paths != nil {
+	// An invalidation older than the request is a batch sent again, which
+	// invalidates nothing more.
+	if !inv.CreateTime.Before(received) {
 		s.edgeCache.invalidate(distributionID, req.Paths.Items)
 	}
 
 	resp := buildInvalidationXML(inv)
 	w.Header().Set("Location", "/2020-05-31/distribution/"+distributionID+"/invalidation/"+inv.ID)
 	writeXMLResponse(w, http.StatusCreated, resp)
+}
+
+// ListInvalidations handles the ListInvalidations operation.
+func (s *Service) ListInvalidations(w http.ResponseWriter, r *http.Request) {
+	marker, maxItems, ok := listPage(w, r)
+	if !ok {
+		return
+	}
+
+	invalidations, nextMarker, err := s.storage.ListInvalidations(r.Context(), r.PathValue("id"), marker, maxItems)
+	if err != nil {
+		handleStorageError(w, err)
+
+		return
+	}
+
+	list := &InvalidationListXML{
+		Xmlns:       cloudfrontXmlns,
+		Marker:      marker,
+		MaxItems:    maxItems,
+		IsTruncated: nextMarker != "",
+		Quantity:    len(invalidations),
+		NextMarker:  nextMarker,
+	}
+
+	if len(invalidations) > 0 {
+		list.Items = &InvalidationSummaryList{}
+
+		for _, inv := range invalidations {
+			list.Items.InvalidationSummary = append(list.Items.InvalidationSummary, InvalidationSummaryXML{
+				ID:         inv.ID,
+				CreateTime: inv.CreateTime.Format(time.RFC3339),
+				Status:     inv.Status,
+			})
+		}
+	}
+
+	writeXMLResponse(w, http.StatusOK, list)
 }
 
 // GetInvalidation handles the GetInvalidation operation.
@@ -291,7 +333,7 @@ func handleStorageError(w http.ResponseWriter, err error) {
 			status = http.StatusPreconditionFailed
 		case errAccessDenied:
 			status = http.StatusForbidden
-		case errDistributionAlreadyExists, errDistributionNotDisabled:
+		case errDistributionAlreadyExists, errDistributionNotDisabled, errInvalidationBatchAlreadyExists:
 			status = http.StatusConflict
 		}
 
