@@ -485,8 +485,7 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	pool, ok := s.UserPools[req.UserPoolID]
-	if !ok {
+	if _, ok := s.UserPools[req.UserPoolID]; !ok {
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
@@ -513,8 +512,6 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 			user.Attributes[i] = UserAttribute(attr)
 		}
 	}
-
-	user.storeUsernameAttribute(pool)
 
 	s.Users[req.UserPoolID][req.Username] = user
 
@@ -679,7 +676,9 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		}
 	}
 
-	user.storeUsernameAttribute(s.UserPools[userPoolID])
+	if err := user.storeUsernameAttribute(s.UserPools[userPoolID]); err != nil {
+		return nil, err
+	}
 
 	s.Users[userPoolID][req.Username] = user
 
@@ -873,23 +872,40 @@ var (
 	phoneUsernamePattern = regexp.MustCompile(`^\+\d+$`)
 )
 
-// storeUsernameAttribute stores a username that is an email address or a phone
-// number as the user's attribute of that kind, when the pool signs users in by
-// it. It replaces a value the request gave for the attribute.
-func (u *User) storeUsernameAttribute(pool *UserPool) {
+// storeUsernameAttribute stores the username a user signed up with as their
+// email or phone_number attribute, according to its form, when the pool signs
+// users in by that attribute. Another value the request gave for the attribute
+// is replaced, along with what it said about that value being verified. In a pool
+// that signs users in by attributes, a username in neither form is an error.
+func (u *User) storeUsernameAttribute(pool *UserPool) error {
+	if len(pool.UsernameAttributes) == 0 {
+		return nil
+	}
+
 	var name string
 
 	switch {
-	case slices.Contains(pool.UsernameAttributes, attrNameEmail) && emailUsernamePattern.MatchString(u.Username):
+	case emailUsernamePattern.MatchString(u.Username):
 		name = attrNameEmail
-	case slices.Contains(pool.UsernameAttributes, attrNamePhoneNumber) && phoneUsernamePattern.MatchString(u.Username):
+	case phoneUsernamePattern.MatchString(u.Username):
 		name = attrNamePhoneNumber
 	default:
-		return
+		return &ServiceError{Code: errInvalidParameter, Message: "Username should be an email address or a phone number"}
 	}
 
-	u.Attributes = slices.DeleteFunc(u.Attributes, func(a UserAttribute) bool { return a.Name == name })
-	u.Attributes = append(u.Attributes, UserAttribute{Name: name, Value: u.Username})
+	if !slices.Contains(pool.UsernameAttributes, name) {
+		return nil
+	}
+
+	own := UserAttribute{Name: name, Value: u.Username}
+	if !slices.Contains(u.Attributes, own) {
+		u.Attributes = slices.DeleteFunc(u.Attributes, func(a UserAttribute) bool {
+			return a.Name == name || a.Name == name+verifiedSuffix
+		})
+		u.Attributes = append(u.Attributes, own)
+	}
+
+	return nil
 }
 
 // userSubFromAttributes returns the explicit "sub" attribute if present,

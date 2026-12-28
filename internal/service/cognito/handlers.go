@@ -23,6 +23,9 @@ const (
 	attrNameSub         = "sub"
 	attrNameEmail       = "email"
 	attrNamePhoneNumber = "phone_number"
+	// verifiedSuffix follows the name of an attribute in the name of the one
+	// that says whether it has been verified.
+	verifiedSuffix = "_verified"
 )
 
 // handlerFunc is a type alias for handler functions.
