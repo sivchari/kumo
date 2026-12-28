@@ -97,9 +97,6 @@ const (
 	// dynamodb's map[string]types.AttributeValue, decoded by
 	// cli.decodeDynamoDBJSON).
 	FlagCustomFunc
-	// FlagBoolWhenSet is a bool flag sent whenever the user set it, for
-	// fields where leaving it out does not mean false.
-	FlagBoolWhenSet
 )
 
 // FieldFlag is a single Input struct field classified as a CLI flag.
@@ -115,8 +112,8 @@ type FieldFlag struct {
 	// CustomFunc is the cli package function name to call for FlagCustomFunc
 	// fields (see FlagOverride.CustomFunc). Empty for every other Kind.
 	CustomFunc string
-	// Negation is the second flag of a FlagBoolWhenSet field, which sends
-	// false (see FlagOverride.Negation). Empty for a field with one flag.
+	// Negation names the second flag of a FlagBool field, which sends false
+	// (see FlagOverride.Negation). Empty for the default --no-x.
 	Negation string
 	// Pointer reports whether the struct field's Go type is a pointer
 	// (e.g. *string vs string).
