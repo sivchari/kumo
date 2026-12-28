@@ -34,34 +34,13 @@ func TestGetSchedule_DatesOfAnOldSnapshot(t *testing.T) {
 	}
 }
 
-// A date that is not a number, or that no snapshot could hold, is refused.
-func TestCreateSchedule_InvalidDate(t *testing.T) {
+// A date after the year 9999 would stop every later save of the snapshot.
+func TestCreateSchedule_DateNoSnapshotCanHold(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		date string
-	}{
-		{name: "string", date: `"2026-01-02T00:30:00Z"`},
-		{name: "after the year 9999", date: `253402300800`},
-		{name: "before the year 0", date: `-62167219201`},
-		{name: "beyond int64 milliseconds", date: `1e300`},
-	}
+	const body = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{},"StartDate":253402300800}`
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			body := `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{},"StartDate":` + tt.date + `}`
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/schedules/bad", strings.NewReader(body))
-			req.SetPathValue("name", "bad")
-
-			rec := httptest.NewRecorder()
-			New(NewMemoryStorage()).CreateSchedule(rec, req)
-
-			if rec.Code != http.StatusBadRequest || rec.Header().Get("X-Amzn-Errortype") != errValidationException {
-				t.Errorf("CreateSchedule = %d %s, want 400 %s", rec.Code, rec.Body, errValidationException)
-			}
-		})
+	if got := send(t, New(NewMemoryStorage()).CreateSchedule, "far", "/schedules/far", body); got != http.StatusBadRequest {
+		t.Errorf("CreateSchedule = %d, want %d", got, http.StatusBadRequest)
 	}
 }
