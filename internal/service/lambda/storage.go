@@ -32,7 +32,6 @@ const latestVersion = "$LATEST"
 type Storage interface {
 	CreateFunction(ctx context.Context, req *CreateFunctionRequest) (*Function, error)
 	GetFunction(ctx context.Context, name string) (*Function, error)
-	GetFunctionByARN(ctx context.Context, arn string) (*Function, error)
 	DeleteFunction(ctx context.Context, name string) error
 	ListFunctions(ctx context.Context, marker string, maxItems int) ([]*Function, string, error)
 	ListFunctionVersions(ctx context.Context, marker string, maxItems int) ([]*Function, string, error)
@@ -731,23 +730,6 @@ func (f *Function) applyConfiguration(req *UpdateFunctionConfigurationRequest) {
 
 	if req.Timeout != nil {
 		f.Timeout = *req.Timeout
-	}
-}
-
-// GetFunctionByARN retrieves a Lambda function by its ARN.
-func (s *MemoryStorage) GetFunctionByARN(_ context.Context, arn string) (*Function, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	for _, fn := range s.Functions {
-		if fn.FunctionArn == arn {
-			return fn.clone(), nil
-		}
-	}
-
-	return nil, &FunctionError{
-		Type:    ErrResourceNotFound,
-		Message: fmt.Sprintf("Function not found: %s", arn),
 	}
 }
 
