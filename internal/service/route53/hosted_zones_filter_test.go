@@ -105,8 +105,6 @@ func TestListHostedZones_Refused(t *testing.T) {
 
 	svc := zoneService(t)
 
-	const invalidInput = "InvalidInput"
-
 	tests := []struct {
 		query, code string
 	}{

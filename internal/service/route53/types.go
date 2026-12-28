@@ -11,6 +11,9 @@ type HostedZone struct {
 	CallerReference        string            `xml:"CallerReference"`
 	Config                 *HostedZoneConfig `xml:"Config,omitempty"`
 	ResourceRecordSetCount int64             `xml:"ResourceRecordSetCount"`
+	// VPCs are the VPCs of a private zone. Responses carry them outside the
+	// zone.
+	VPCs []VPC `xml:"-"`
 }
 
 // HostedZoneConfig represents the configuration for a hosted zone.
@@ -102,22 +105,72 @@ func (r *CreateHostedZoneRequest) config() *HostedZoneConfig {
 	return &config
 }
 
-// CreateHostedZoneResponse represents a response to create hosted zone.
+// CreateHostedZoneResponse represents a response to create hosted zone. A
+// private zone has no delegation set.
 type CreateHostedZoneResponse struct {
-	XMLName       xml.Name      `xml:"CreateHostedZoneResponse"`
-	XMLNS         string        `xml:"xmlns,attr"`
-	HostedZone    HostedZone    `xml:"HostedZone"`
-	ChangeInfo    ChangeInfo    `xml:"ChangeInfo"`
-	DelegationSet DelegationSet `xml:"DelegationSet"`
-	Location      string        `xml:"Location,omitempty"`
+	XMLName       xml.Name       `xml:"CreateHostedZoneResponse"`
+	XMLNS         string         `xml:"xmlns,attr"`
+	HostedZone    HostedZone     `xml:"HostedZone"`
+	ChangeInfo    ChangeInfo     `xml:"ChangeInfo"`
+	DelegationSet *DelegationSet `xml:"DelegationSet,omitempty"`
+	VPC           *VPC           `xml:"VPC,omitempty"`
+	Location      string         `xml:"Location,omitempty"`
 }
 
 // GetHostedZoneResponse represents a response to get hosted zone.
 type GetHostedZoneResponse struct {
-	XMLName       xml.Name      `xml:"GetHostedZoneResponse"`
-	XMLNS         string        `xml:"xmlns,attr"`
-	HostedZone    HostedZone    `xml:"HostedZone"`
-	DelegationSet DelegationSet `xml:"DelegationSet"`
+	XMLName       xml.Name       `xml:"GetHostedZoneResponse"`
+	XMLNS         string         `xml:"xmlns,attr"`
+	HostedZone    HostedZone     `xml:"HostedZone"`
+	DelegationSet *DelegationSet `xml:"DelegationSet,omitempty"`
+	VPCs          *VPCList       `xml:"VPCs,omitempty"`
+}
+
+// VPCList is the VPCs element of GetHostedZone.
+type VPCList struct {
+	VPC []VPC `xml:"VPC"`
+}
+
+// HostedZoneVPCRequest is the body of AssociateVPCWithHostedZone and
+// DisassociateVPCFromHostedZone, whose elements differ only in name.
+type HostedZoneVPCRequest struct {
+	Comment string `xml:"Comment,omitempty"`
+	VPC     *VPC   `xml:"VPC"`
+}
+
+// AssociateVPCResponse is the response of AssociateVPCWithHostedZone.
+type AssociateVPCResponse struct {
+	XMLName    xml.Name   `xml:"AssociateVPCWithHostedZoneResponse"`
+	XMLNS      string     `xml:"xmlns,attr"`
+	ChangeInfo ChangeInfo `xml:"ChangeInfo"`
+}
+
+// DisassociateVPCResponse is the response of DisassociateVPCFromHostedZone.
+type DisassociateVPCResponse struct {
+	XMLName    xml.Name   `xml:"DisassociateVPCFromHostedZoneResponse"`
+	XMLNS      string     `xml:"xmlns,attr"`
+	ChangeInfo ChangeInfo `xml:"ChangeInfo"`
+}
+
+// ListHostedZonesByVPCResponse is the response of ListHostedZonesByVPC.
+type ListHostedZonesByVPCResponse struct {
+	XMLName             xml.Name            `xml:"ListHostedZonesByVPCResponse"`
+	XMLNS               string              `xml:"xmlns,attr"`
+	HostedZoneSummaries []HostedZoneSummary `xml:"HostedZoneSummaries>HostedZoneSummary"`
+	MaxItems            string              `xml:"MaxItems"`
+	NextToken           string              `xml:"NextToken,omitempty"`
+}
+
+// HostedZoneSummary is a zone as ListHostedZonesByVPC lists it.
+type HostedZoneSummary struct {
+	HostedZoneID string          `xml:"HostedZoneId"`
+	Name         string          `xml:"Name"`
+	Owner        HostedZoneOwner `xml:"Owner"`
+}
+
+// HostedZoneOwner names the account that owns a zone.
+type HostedZoneOwner struct {
+	OwningAccount string `xml:"OwningAccount"`
 }
 
 // ListHostedZonesResponse represents a response to list hosted zones.
