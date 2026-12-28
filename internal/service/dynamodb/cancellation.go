@@ -3,7 +3,6 @@ package dynamodb
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 )
 
@@ -74,16 +73,6 @@ func tableKeyTypeMismatch(table *Table, item Item) string {
 	}
 
 	return ""
-}
-
-// hasUntypedKey reports whether a table key of item has a value of no type,
-// which a type mismatch could not name.
-func hasUntypedKey(table *Table, item Item) bool {
-	return slices.ContainsFunc(table.KeySchema, func(ks KeySchemaElement) bool {
-		av, ok := item[ks.AttributeName]
-
-		return ok && attributeTypeDescriptor(&av) == ""
-	})
 }
 
 // wrongTypedKeyReason returns the reason that cancels a write whose Key names
