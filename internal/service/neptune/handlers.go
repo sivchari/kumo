@@ -405,7 +405,7 @@ func handleError(w http.ResponseWriter, err error) {
 
 		switch neptuneErr.Code {
 		case errDBClusterNotFound, errDBInstanceNotFound, rdsapi.CodeClusterSnapshotNotFound, rdsapi.CodeGlobalClusterNotFound,
-			rdsapi.CodeClusterParameterGroupNotFound:
+			rdsapi.CodeClusterParameterGroupNotFound, rdsapi.CodeParameterGroupNotFound:
 			status = http.StatusNotFound
 		}
 
@@ -458,6 +458,9 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		}
 	}
 
+	settings := inst.XML()
+	settings.DefaultParameterGroup(inst.Engine, inst.EngineVersion)
+
 	return XMLDBInstance{
 		DBInstanceIdentifier: inst.DBInstanceIdentifier,
 		DBInstanceArn:        inst.DBInstanceArn,
@@ -468,7 +471,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		Endpoint:             endpoint,
 		DBClusterIdentifier:  inst.DBClusterIdentifier,
 		InstanceCreateTime:   inst.InstanceCreateTime.Format("2006-01-02T15:04:05.000Z"),
-		XMLInstanceSettings:  inst.XML(),
+		XMLInstanceSettings:  settings,
 	}
 }
 

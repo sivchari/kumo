@@ -224,10 +224,8 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		}
 	}
 
-	if input.DBParameterGroupName != "" {
-		if _, exists := m.ParameterGroups[input.DBParameterGroupName]; !exists {
-			return nil, parameterGroupNotFoundError(input.DBParameterGroupName)
-		}
+	if err := m.checkInstanceParameterGroupLocked(input.DBParameterGroupName); err != nil {
+		return nil, err
 	}
 
 	cluster, inCluster := m.Clusters[input.DBClusterIdentifier]
@@ -256,6 +254,11 @@ func (m *MemoryStorage) instanceViewLocked(instance *DBInstance) *DBInstance {
 	view.DBParameterGroups = slices.Clone(instance.DBParameterGroups)
 
 	m.inheritClusterSettingsLocked(&view)
+
+	// Set after the cluster settings, as the family follows the engine version.
+	if len(view.DBParameterGroups) == 0 {
+		view.DBParameterGroups = parameterGroupStatuses(rdsapi.DefaultParameterGroup(view.Engine, view.EngineVersion))
+	}
 
 	if group, exists := m.SubnetGroups[view.DBSubnetGroupName]; exists {
 		view.DBSubnetGroup = cloneSubnetGroup(group)
@@ -413,10 +416,8 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 		}
 	}
 
-	if input.DBParameterGroupName != "" {
-		if _, exists := m.ParameterGroups[input.DBParameterGroupName]; !exists {
-			return nil, parameterGroupNotFoundError(input.DBParameterGroupName)
-		}
+	if err := m.checkInstanceParameterGroupLocked(input.DBParameterGroupName); err != nil {
+		return nil, err
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Instances, current, input.NewDBInstanceIdentifier)
