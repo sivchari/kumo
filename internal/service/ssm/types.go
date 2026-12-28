@@ -30,12 +30,15 @@ type Parameter struct {
 	DataType         string
 	Tier             string
 	Description      string
+	// KeyID is the KMS key the caller named for a SecureString.
+	KeyID string
 }
 
 // ParameterMetadata represents parameter metadata for DescribeParameters.
 type ParameterMetadata struct {
 	Name             string  `json:"Name"`
 	Type             string  `json:"Type"`
+	KeyID            string  `json:"KeyId,omitempty"`
 	Description      string  `json:"Description,omitempty"`
 	Version          int64   `json:"Version"`
 	LastModifiedDate float64 `json:"LastModifiedDate"`
@@ -49,6 +52,7 @@ type PutParameterRequest struct {
 	Value       string `json:"Value"`
 	Type        string `json:"Type,omitempty"`
 	Description string `json:"Description,omitempty"`
+	KeyID       string `json:"KeyId,omitempty"`
 	Overwrite   bool   `json:"Overwrite,omitempty"`
 	Tier        string `json:"Tier,omitempty"`
 	DataType    string `json:"DataType,omitempty"`
@@ -96,11 +100,12 @@ type GetParametersResponse struct {
 
 // GetParametersByPathRequest is the request for GetParametersByPath.
 type GetParametersByPathRequest struct {
-	Path           string `json:"Path"`
-	Recursive      bool   `json:"Recursive,omitempty"`
-	WithDecryption bool   `json:"WithDecryption,omitempty"`
-	MaxResults     *int   `json:"MaxResults,omitempty"`
-	NextToken      string `json:"NextToken,omitempty"`
+	Path             string            `json:"Path"`
+	Recursive        bool              `json:"Recursive,omitempty"`
+	WithDecryption   bool              `json:"WithDecryption,omitempty"`
+	ParameterFilters []ParameterFilter `json:"ParameterFilters,omitempty"`
+	MaxResults       *int              `json:"MaxResults,omitempty"`
+	NextToken        string            `json:"NextToken,omitempty"`
 }
 
 // GetParametersByPathResponse is the response for GetParametersByPath.
@@ -125,7 +130,7 @@ type DeleteParametersResponse struct {
 	InvalidParameters []string `json:"InvalidParameters,omitempty"`
 }
 
-// ParameterFilter is a filter for DescribeParameters.
+// ParameterFilter is a filter for DescribeParameters and GetParametersByPath.
 type ParameterFilter struct {
 	Key    string   `json:"Key"`
 	Values []string `json:"Values,omitempty"`
@@ -163,6 +168,9 @@ const (
 	ErrInvalidParameterValue  = "ValidationException"
 	ErrServiceException       = "InternalServerError"
 	ErrInvalidNextToken       = "InvalidNextToken"
+	ErrInvalidFilterKey       = "InvalidFilterKey"
+	ErrInvalidFilterOption    = "InvalidFilterOption"
+	ErrInvalidFilterValue     = "InvalidFilterValue"
 )
 
 // Tag represents an SSM resource tag.

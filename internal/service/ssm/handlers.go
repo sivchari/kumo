@@ -138,7 +138,7 @@ func (s *Service) GetParametersByPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params, nextToken, err := s.storage.GetParametersByPath(r.Context(), req.Path, req.Recursive, maxResults, req.NextToken)
+	params, nextToken, err := s.storage.GetParametersByPath(r.Context(), req.Path, req.Recursive, maxResults, req.NextToken, req.ParameterFilters...)
 	if err != nil {
 		handleSSMError(w, err)
 
@@ -294,6 +294,7 @@ func parameterToMetadata(p *Parameter) *ParameterMetadata {
 	return &ParameterMetadata{
 		Name:             p.Name,
 		Type:             p.Type,
+		KeyID:            p.keyID(),
 		Description:      p.Description,
 		Version:          p.Version,
 		LastModifiedDate: toUnixTimestamp(p.LastModifiedDate),
