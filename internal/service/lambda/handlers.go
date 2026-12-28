@@ -119,12 +119,46 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 		Configuration: functionToConfiguration(fn),
 		Code: &FunctionCodeLocation{
 			RepositoryType: "S3",
-			Location:       s.BaseURL() + "/lambda-code/" + fn.FunctionName,
+			Location:       s.codeLocation(fn),
 		},
 		Tags: fn.Tags,
 	}
 
 	writeJSONResponse(w, http.StatusOK, resp)
+}
+
+// codeLocation returns the URL that serves the deployment package of the
+// version of a function that fn holds.
+func (s *Service) codeLocation(fn *Function) string {
+	return s.BaseURL() + "/kumo/lambda/functions/" + url.PathEscape(fn.FunctionName) +
+		"/versions/" + url.PathEscape(fn.Version) + "/code"
+}
+
+// DownloadFunctionCode serves the deployment package GetFunction gives as
+// Code.Location. It is kumo's own endpoint and takes unsigned requests, like
+// the presigned URL it stands for.
+//
+// Only a package uploaded with the request is kept, so there is nothing to
+// serve for code from S3 or a container image.
+func (s *Service) DownloadFunctionCode(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("functionName") + ":" + r.PathValue("version")
+
+	fn, err := s.storage.GetFunction(r.Context(), name)
+	if err != nil {
+		handleFunctionError(w, err)
+
+		return
+	}
+
+	if fn.Code == nil || len(fn.Code.ZipFile) == 0 {
+		writeFunctionError(w, ErrResourceNotFound, "kumo holds no deployment package for "+name, http.StatusNotFound)
+
+		return
+	}
+
+	// As S3 does for a presigned URL, ServeContent answers range requests.
+	w.Header().Set("Content-Type", "application/zip")
+	http.ServeContent(w, r, "", fn.LastModified, bytes.NewReader(fn.Code.ZipFile))
 }
 
 // GetFunctionConfiguration handles GET /functions/{name}/configuration.
