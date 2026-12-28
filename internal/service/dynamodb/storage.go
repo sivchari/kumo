@@ -600,8 +600,8 @@ func (m *MemoryStorage) PutItem(_ context.Context, tableName string, item Item, 
 	}
 
 	// PutItem names a table key of another type; a batch and an import answer as
-	// for any key that does not fit the schema, as does a value without a type.
-	if mismatch := tableKeyTypeMismatch(td.Table, item); mismatch != "" && !hasUntypedKey(td.Table, item) {
+	// for any key that does not fit the schema.
+	if mismatch := tableKeyTypeMismatch(td.Table, item); mismatch != "" {
 		return nil, newValidationException(mismatch)
 	}
 
