@@ -4,7 +4,10 @@ import (
 	"testing"
 )
 
-const paramCidrBlock = "CidrBlock"
+const (
+	paramCidrBlock = "CidrBlock"
+	paramVpcID     = "VpcId"
+)
 
 // cidrCases are the blocks CreateVpc and CreateSubnet treat alike. rangeCode
 // is the code each of them answers for a block of a size AWS does not allow.
@@ -83,7 +86,7 @@ func TestCreateSubnet_CidrBlock(t *testing.T) {
 			}
 
 			w := queryEC2(t, New(store).CreateSubnet,
-				map[string]string{"VpcId": vpc.VpcID, paramCidrBlock: tt.cidr})
+				map[string]string{paramVpcID: vpc.VpcID, paramCidrBlock: tt.cidr})
 
 			subnets, err := store.DescribeSubnets(t.Context(), nil)
 			if err != nil {
