@@ -16,8 +16,12 @@ const (
 	ociIndexMediaType    = "application/vnd.oci.image.index.v1+json"
 )
 
-// maxImageIDs is the most imageIds that DescribeImages takes.
-const maxImageIDs = 100
+// maxImageIDs is the most imageIds that a request takes, and msgImageIDCount
+// refuses a count outside 1 to maxImageIDs.
+const (
+	maxImageIDs     = 100
+	msgImageIDCount = "imageIds must hold between 1 and %d identifiers"
+)
 
 // describeImagesListing scopes the tokens of DescribeImages.
 const describeImagesListing = "DescribeImages"
@@ -258,8 +262,7 @@ func (s *Service) DescribeImages(w http.ResponseWriter, r *http.Request) {
 
 	if req.ImageIDs != nil {
 		if len(req.ImageIDs) == 0 || len(req.ImageIDs) > maxImageIDs {
-			writeError(w, errInvalidParameter,
-				fmt.Sprintf("imageIds must hold between 1 and %d identifiers", maxImageIDs), http.StatusBadRequest)
+			writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
 
 			return
 		}
