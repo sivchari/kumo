@@ -1,8 +1,8 @@
 package sqs
 
 import (
-	"fmt"
 	"regexp"
+	"strconv"
 )
 
 // How many messages one ReceiveMessage returns.
@@ -102,8 +102,5 @@ func receiveCount(req *ReceiveMessageRequest) (int, error) {
 }
 
 func outOfRangeError(parameter string, value int, reason string) *QueueError {
-	return &QueueError{
-		Code:    errCodeInvalidParameterValue,
-		Message: fmt.Sprintf("Value %d for parameter %s is invalid. Reason: %s", value, parameter, reason),
-	}
+	return invalidParameterValueError(strconv.Itoa(value), parameter, reason)
 }

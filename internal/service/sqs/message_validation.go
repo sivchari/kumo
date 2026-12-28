@@ -71,7 +71,7 @@ func validateMessageToken(parameter, value string) error {
 		return nil
 	}
 
-	return invalidParameterError("Value %s for parameter %s is invalid. Reason: %s can only include alphanumeric and punctuation characters. 1 to 128 in length.", value, parameter, parameter)
+	return invalidParameterValueError(value, parameter, parameter+" can only include alphanumeric and punctuation characters. 1 to 128 in length.")
 }
 
 func validateMessageAttribute(name string, attr MessageAttributeValue) error {
