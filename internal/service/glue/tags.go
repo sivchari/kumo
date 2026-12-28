@@ -2,11 +2,10 @@ package glue
 
 import (
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/sivchari/kumo/internal/service"
 )
 
 // arnParts is the number of colon-separated parts of an ARN, the last one naming
@@ -45,15 +44,31 @@ func (s *MemoryStorage) tagKeyLocked(resourceArn string) string {
 }
 
 // arnCatalogLocked returns the catalog that an ARN of account means for the
-// database: the one of that name, except that kumo's own account stands for the
-// default catalog unless the database was created with the account as its
-// CatalogId. The caller must hold the lock.
+// database: the one of that name if it has the database, else the default one if
+// it does, else the only one that does, and else the one of that name. The
+// account of an ARN need not be the catalog the database was created in: clients
+// may write any, and Terraform writes its own whatever the catalog_id is. The
+// caller must hold the lock.
 func (s *MemoryStorage) arnCatalogLocked(account, database string) string {
-	if _, explicit := s.Databases[databaseKey(account, database)]; account == service.AccountID() && !explicit {
-		return ""
+	for _, catalog := range []string{account, ""} {
+		if _, exists := s.Databases[databaseKey(catalog, database)]; exists {
+			return catalog
+		}
 	}
 
-	return account
+	only, found := account, 0
+
+	for _, db := range s.Databases {
+		if db != nil && db.Name == database {
+			only, found = db.CatalogID, found+1
+		}
+	}
+
+	if found != 1 {
+		return account
+	}
+
+	return only
 }
 
 // existsLocked reports whether the database, table or job of a tag key exists.
@@ -98,7 +113,8 @@ func (s *MemoryStorage) dropOrphanedTagsLocked() {
 // rekeyTagsLocked moves the tags that a snapshot written before holds under an
 // ARN to the key they are looked up by. Several ARNs can name one resource; they
 // are merged in the order of the ARNs, so that the result does not depend on the
-// map. The caller must hold the lock.
+// map. The tags of what does not exist are dropped and logged, as the next save
+// loses them. The caller must hold the lock.
 func (s *MemoryStorage) rekeyTagsLocked() {
 	tags := make(map[string]map[string]string, len(s.Tags))
 
@@ -106,6 +122,12 @@ func (s *MemoryStorage) rekeyTagsLocked() {
 		key := stored
 		if strings.HasPrefix(stored, "arn:") {
 			key = s.tagKeyLocked(stored)
+		}
+
+		if !s.existsLocked(key) {
+			slog.Warn("glue: dropping the tags of a resource that does not exist", "resource", stored, "tags", s.Tags[stored])
+
+			continue
 		}
 
 		if tags[key] == nil {

@@ -146,7 +146,6 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	s.rekeyTagsLocked()
-	s.dropOrphanedTagsLocked()
 
 	return nil
 }
