@@ -8,12 +8,17 @@ import (
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-lambda-go/lambdacontext"
 )
 
 func handler(ctx context.Context, event map[string]any) (map[string]any, error) {
 	resp := map[string]any{
 		"handled": true,
 		"echo":    event,
+	}
+
+	if lc, ok := lambdacontext.FromContext(ctx); ok {
+		resp["requestId"] = lc.AwsRequestID
 	}
 
 	// lambda.Start derives ctx's deadline from Lambda-Runtime-Deadline-Ms.

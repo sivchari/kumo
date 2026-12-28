@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 )
@@ -116,6 +117,36 @@ func TestLambdaRuntime_Invoke(t *testing.T) {
 
 	if !strings.Contains(payload, `"key":"value"`) {
 		t.Errorf("handler did not receive the event payload: %s", payload)
+	}
+}
+
+// TestLambdaRuntime_RequestID verifies that the request ID an SDK reads from the
+// Invoke response is the one the function is given.
+func TestLambdaRuntime_RequestID(t *testing.T) {
+	client := newLambdaClient(t)
+	functionName := "runtime-api-request-id-fn"
+
+	startRuntimeFunction(t, client, functionName, 0)
+	invokeUntilServed(t, client, functionName)
+
+	out, err := client.Invoke(t.Context(), &lambda.InvokeInput{
+		FunctionName: aws.String(functionName),
+		Payload:      []byte(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var resp struct {
+		RequestID string `json:"requestId"`
+	}
+	if err := json.Unmarshal(out.Payload, &resp); err != nil {
+		t.Fatalf("decode handler response %s: %v", out.Payload, err)
+	}
+
+	got, ok := middleware.GetRequestIDMetadata(out.ResultMetadata)
+	if !ok || got == "" || got != resp.RequestID {
+		t.Errorf("request ID of the response = %q, want that of the function, %q", got, resp.RequestID)
 	}
 }
 

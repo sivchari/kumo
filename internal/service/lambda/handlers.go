@@ -26,6 +26,10 @@ const headerFunctionError = "X-Amz-Function-Error"
 // passes on to the function.
 const headerTraceID = "X-Amzn-Trace-Id"
 
+// headerRequestID is where Lambda, and so an SDK, puts the request ID of a
+// response.
+const headerRequestID = "X-Amzn-Requestid"
+
 const pathSegmentFunctions = "functions"
 
 // CreateFunction handles the CreateFunction API.
@@ -359,7 +363,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 
 	// DryRun validates access without executing the function.
 	if invocationType == invocationDryRun {
-		writeInvokeHeaders(w, fn.Version)
+		writeInvokeHeaders(w, fn.Version, uuid.New().String())
 		w.WriteHeader(http.StatusNoContent)
 
 		return
@@ -471,7 +475,7 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 	if errors.Is(err, errRuntimeResponseTimeout) {
 		// As on AWS, a function timeout is a function error, not a service
 		// failure.
-		writeInvokeHeaders(w, target.Version)
+		writeInvokeHeaders(w, target.Version, inv.id)
 		w.Header().Set("X-Amz-Function-Error", "Unhandled")
 		w.WriteHeader(http.StatusOK)
 		writeInvokePayload(w, timedOutPayload(timeout))
@@ -485,7 +489,7 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 		return
 	}
 
-	writeInvokeHeaders(w, target.Version)
+	writeInvokeHeaders(w, target.Version, inv.id)
 
 	if res.errored {
 		w.Header().Set(headerFunctionError, "Unhandled")
@@ -515,11 +519,9 @@ func timedOutPayload(timeout time.Duration) []byte {
 	return body
 }
 
-// writeInvokeAccepted writes the 202 response for an async invocation, whose
-// request ID is the one the function is given.
+// writeInvokeAccepted writes the 202 response for an async invocation.
 func writeInvokeAccepted(w http.ResponseWriter, executedVersion, requestID string) {
-	writeInvokeHeaders(w, executedVersion)
-	w.Header().Set("X-Amz-Request-Id", requestID)
+	writeInvokeHeaders(w, executedVersion, requestID)
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = w.Write([]byte("{}"))
 }
@@ -552,11 +554,12 @@ func handleGetFunctionError(w http.ResponseWriter, err error) {
 	writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
 }
 
-// writeInvokeHeaders writes common invoke response headers.
-func writeInvokeHeaders(w http.ResponseWriter, executedVersion string) {
+// writeInvokeHeaders writes common invoke response headers. requestID is the one
+// the function is given, where kumo gives it one.
+func writeInvokeHeaders(w http.ResponseWriter, executedVersion, requestID string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Amz-Executed-Version", executedVersion)
-	w.Header().Set("X-Amz-Request-Id", uuid.New().String())
+	w.Header().Set(headerRequestID, requestID)
 }
 
 // invokeSync invokes the function synchronously and writes the response.
@@ -605,7 +608,8 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target 
 		return
 	}
 
-	writeInvokeHeaders(w, target.Version)
+	// The endpoint names its own request, if at all.
+	writeInvokeHeaders(w, target.Version, uuid.New().String())
 
 	// An endpoint that emulates a failing function reports it the way the
 	// Runtime API path does, so callers (SDK FunctionError, execute-api,
