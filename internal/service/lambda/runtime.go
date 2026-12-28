@@ -20,8 +20,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/sivchari/kumo/internal/service"
 )
 
 // runtimePickupTimeout bounds how long an invocation waits to be picked up by
@@ -107,9 +105,9 @@ type runtimeInvocation struct {
 	// up the invocation is given a deadline this far in the future.
 	timeout time.Duration
 
-	// qualifier is the version or alias the caller named, empty for an
-	// unqualified invocation. It ends the ARN the handler is told.
-	qualifier string
+	// functionARN is the ARN the handler is told it was invoked as: it ends in
+	// the version or alias the caller named, if any.
+	functionARN string
 
 	// attemptID is new for every hand over. id and traceHeader are too unless
 	// the caller sets them, as it does for the attempts to deliver one event.
@@ -377,8 +375,8 @@ type runtimeDeliverer struct {
 	broker *runtimeBroker
 	fn     string
 
-	// qualifier is the version or alias the event was sent to, if any.
-	qualifier string
+	// functionARN is the ARN of what the event was sent to.
+	functionARN string
 
 	// requestID and traceHeader are those of the event: every attempt to
 	// deliver it has them.
@@ -419,7 +417,7 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 
 	inv := &runtimeInvocation{
 		id: r.requestID, traceHeader: r.traceHeader,
-		payload: payload, timeout: timeout, qualifier: r.qualifier, earlier: r.attemptIDs,
+		payload: payload, timeout: timeout, functionARN: r.functionARN, earlier: r.attemptIDs,
 	}
 
 	res, err := r.broker.handOver(ctx, r.fn, inv, pickupTimeout)
@@ -539,15 +537,10 @@ func (s *Service) RuntimeNext(w http.ResponseWriter, r *http.Request) {
 	// https://docs.aws.amazon.com/lambda/latest/dg/runtimes-api.html#runtimes-api-next
 	deadline := time.Now().Add(inv.timeout).UnixMilli()
 
-	arn := "arn:aws:lambda:local:" + service.AccountID() + ":function:" + fn
-	if inv.qualifier != "" {
-		arn += ":" + inv.qualifier
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Lambda-Runtime-Aws-Request-Id", inv.id)
 	w.Header().Set("Lambda-Runtime-Deadline-Ms", strconv.FormatInt(deadline, 10))
-	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", arn)
+	w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", inv.functionARN)
 	w.Header().Set("Lambda-Runtime-Invocation-Id", inv.attemptID)
 	w.Header().Set("Lambda-Runtime-Trace-Id", inv.traceHeader)
 

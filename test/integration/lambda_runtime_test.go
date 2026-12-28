@@ -170,8 +170,16 @@ func TestLambdaRuntime_Invoke(t *testing.T) {
 
 	aliasURLID, _, _ := strings.Cut(strings.TrimPrefix(aws.ToString(aliasURL.FunctionUrl), "https://"), ".")
 
+	fn, err := client.GetFunctionConfiguration(t.Context(), &lambda.GetFunctionConfigurationInput{
+		FunctionName: aws.String(functionName),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	urlResp, body = callFunctionURL(t, newFunctionURLRequest(t, http.MethodGet, aliasURLID, "/", http.NoBody))
-	want := `:function:` + functionName + ":" + lambdaAliasName + `"`
+	// The whole ARN, so that the region is the function's.
+	want := `"invokedFunctionArn":"` + aws.ToString(fn.FunctionArn) + ":" + lambdaAliasName + `"`
 
 	if urlResp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) {
 		t.Errorf("status %d, body %s: want the handler invoked as the alias", urlResp.StatusCode, body)
