@@ -12,7 +12,8 @@ import "net/http"
 // a retry sends it a second time.
 //
 // Each transport keeps its own connections, so create one per long-lived
-// client and never one per request.
+// client, and one per request only with keep-alives disabled, as
+// NewSwitchableTransport does.
 func NewTransport() *http.Transport {
 	if base, ok := http.DefaultTransport.(*http.Transport); ok {
 		return base.Clone()

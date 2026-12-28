@@ -5,6 +5,8 @@ package kumo
 import (
 	"net/http/httptest"
 	"testing"
+
+	"github.com/sivchari/kumo/internal/httpclient"
 )
 
 // NewTestServer creates a new in-process AWS emulator server that uses the
@@ -22,7 +24,14 @@ import (
 //	    o.BaseEndpoint = aws.String("http://example.com")
 //	    o.HTTPClient = srv.Client()
 //	})
+//
+// From the first call on, kumo uses a connection to an HTTP endpoint of its own
+// for one request only, in the whole process.
 func NewTestServer(t testing.TB) *httptest.Server {
 	t.Helper()
+	// A kept connection would keep a bubble from ending. Never restored, since
+	// servers of other tests may still be in use.
+	httpclient.UseConnectionsOnce()
+
 	return httptest.NewTestServer(t, handler())
 }
