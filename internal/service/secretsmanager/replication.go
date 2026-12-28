@@ -42,7 +42,7 @@ func validateReplicaRegions(replicas []ReplicaRegion, primaryRegion string) erro
 		}
 
 		if replica.Region == primaryRegion {
-			return newError(errInvalidParameter, "You can't replicate a secret to its primary Region %s.", primaryRegion)
+			return newError(errInvalidParameter, "Invalid replica region.")
 		}
 
 		if _, dup := seen[replica.Region]; dup {

@@ -1,6 +1,7 @@
 package secretsmanager
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -43,6 +44,22 @@ func TestValidateReplicaRegions(t *testing.T) {
 
 			assertSecretError(t, err, errInvalidParameter)
 		})
+	}
+}
+
+// The message is the one AWS answers CreateSecret with.
+func TestCreateSecret_ReplicaInOwnRegion(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewMemoryStorage("").CreateSecret(t.Context(), &CreateSecretRequest{
+		Name:              testName,
+		SecretString:      testValue,
+		AddReplicaRegions: []ReplicaRegion{{Region: primaryRegion()}},
+	})
+
+	var sErr *SecretError
+	if !errors.As(err, &sErr) || sErr.Code != errInvalidParameter || sErr.Message != "Invalid replica region." {
+		t.Fatalf("CreateSecret() error = %v, want %s: Invalid replica region.", err, errInvalidParameter)
 	}
 }
 
