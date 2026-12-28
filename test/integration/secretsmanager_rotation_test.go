@@ -277,6 +277,10 @@ func TestSecretsManager_RotateSecret_Errors(t *testing.T) {
 		RotationRules:     &types.RotationRulesType{ScheduleExpression: aws.String("rate(4 hours)"), Duration: aws.String("5h")},
 	})))
 
+	golden.New(t).Assert(t.Name()+"_function_in_another_region", smErrorOf(t, rotate(&secretsmanager.RotateSecretInput{
+		RotationLambdaARN: aws.String("arn:aws:lambda:eu-west-1:000000000000:function:sm-rotate-errors-fn"),
+	})))
+
 	golden.New(t).Assert(t.Name()+"_bad_duration", smErrorOf(t, rotate(&secretsmanager.RotateSecretInput{
 		RotationLambdaARN: aws.String(unservedFunction),
 		RotationRules:     &types.RotationRulesType{ScheduleExpression: aws.String("rate(1 day)"), Duration: aws.String("3")},

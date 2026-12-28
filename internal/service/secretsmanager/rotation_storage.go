@@ -4,9 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
 // RotationRun describes a rotation that RotateSecret has configured and that
@@ -28,6 +31,19 @@ type RotationRun struct {
 	Secret *Secret
 }
 
+// checkFunctionRegion refuses a Lambda function of another Region than the
+// secret's. An ARN of another kind, or none, passes.
+func checkFunctionRegion(functionARN, region string) error {
+	parts := strings.Split(functionARN, ":")
+	if len(parts) <= arnRegionIndex || parts[2] != "lambda" || parts[arnRegionIndex] == region {
+		return nil
+	}
+
+	return newError(errInvalidRequest,
+		"Invalid rotation Lambda ARN. Ensure the ARN matches format arn:aws:lambda:%s:%s:function:<functionName>.",
+		region, service.AccountID())
+}
+
 // RotateSecret configures rotation and creates the AWSPENDING version that the
 // rotation function fills in.
 //
@@ -45,6 +61,10 @@ func (m *MemoryStorage) RotateSecret(_ context.Context, req *RotateSecretRequest
 
 	if secret.DeletedDate != nil {
 		return nil, errScheduledForDeletion()
+	}
+
+	if err := checkFunctionRegion(req.RotationLambdaARN, secret.region()); err != nil {
+		return nil, err
 	}
 
 	lambdaARN := req.RotationLambdaARN

@@ -12,9 +12,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/sivchari/kumo/internal/service"
 )
 
-const lambdaARN = "arn:aws:lambda:us-east-1:000000000000:function:rotator"
+// lambdaARN is a function in the Region of the secrets the tests create.
+var lambdaARN = "arn:aws:lambda:" + primaryRegion() + ":000000000000:function:rotator"
 
 // recordingInvoker records every rotation event and fails the steps listed in
 // failSteps. onStep, when set, runs before each step is recorded.
@@ -269,6 +272,27 @@ func TestRotateSecret_Errors(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// The message is the one AWS answers with.
+func TestRotateSecret_FunctionInAnotherRegion(t *testing.T) {
+	t.Parallel()
+
+	svc, _ := newRotationService(t, &recordingInvoker{})
+
+	w := callRotate(t, svc, `{"SecretId":"unit","RotationLambdaARN":"arn:aws:lambda:ap-south-2:000000000000:function:rotator"}`)
+
+	want := "Invalid rotation Lambda ARN. Ensure the ARN matches format arn:aws:lambda:" +
+		primaryRegion() + ":" + service.AccountID() + ":function:<functionName>."
+
+	var resp ErrorResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Type != errInvalidRequest || resp.Message != want {
+		t.Errorf("response = %s (%v), want %s: %s", w.Body, err, errInvalidRequest, want)
+	}
+
+	if err := svc.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 
