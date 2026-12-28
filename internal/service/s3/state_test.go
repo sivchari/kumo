@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // closeAndReload restarts the storage of dir.
@@ -49,6 +50,49 @@ func TestMemoryStorage_CurrentObjectStaysItsVersionAfterRestart(t *testing.T) {
 
 	if version.Tags["team"] != "core" {
 		t.Errorf("tags of version %s = %v", obj.VersionID, version.Tags)
+	}
+}
+
+// A multipart upload is completed after a restart, and an upload started then
+// is still listed after it, also if the clock was set back in between.
+func TestMemoryStorage_MultipartUploadSurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	s := reload(t, dir)
+	ctx := t.Context()
+
+	if err := s.CreateBucket(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+
+	s.lastUploadNanos = time.Now().Add(time.Hour).UnixNano()
+
+	upload, err := s.CreateMultipartUpload(ctx, "b", "k", map[string]string{"Content-Type": "text/plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	part, err := s.UploadPart(ctx, "b", "k", upload.UploadID, 1, strings.NewReader("uploaded before the restart"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s = closeAndReload(t, s, dir)
+
+	later, err := s.CreateMultipartUpload(ctx, "b", "k", nil)
+	if err != nil || later.UploadID <= upload.UploadID {
+		t.Errorf("upload started after the restart = %v, %v", later, err)
+	}
+
+	obj, err := s.CompleteMultipartUpload(ctx, "b", "k", upload.UploadID, []PartRequest{{PartNumber: 1, ETag: part.ETag}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.GetObject(ctx, "b", "k")
+	assertBody(t, got, err, "uploaded before the restart")
+
+	if obj.ContentType != "text/plain" {
+		t.Errorf("Content-Type = %q", obj.ContentType)
 	}
 }
 

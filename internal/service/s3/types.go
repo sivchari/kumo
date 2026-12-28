@@ -363,8 +363,10 @@ type Part struct {
 	ETag         string
 	Size         int64
 	LastModified time.Time
-	Body         []byte
-	bodyRef      string
+	Body         []byte `json:"-"`
+	// BodyRef is the content-address of Body in the on-disk blob store, which
+	// is where a snapshot keeps the part.
+	BodyRef string
 }
 
 // InitiateMultipartUploadResult is the response for CreateMultipartUpload.
