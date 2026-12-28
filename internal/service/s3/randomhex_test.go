@@ -3,6 +3,7 @@ package s3
 import (
 	"regexp"
 	"testing"
+	"time"
 )
 
 var hexPattern = regexp.MustCompile(`^[0-9a-f]*$`)
@@ -29,12 +30,14 @@ func TestRandomHex_LengthAndUniqueness(t *testing.T) {
 func TestGenerateUploadID_Format(t *testing.T) {
 	t.Parallel()
 
-	id := generateUploadID()
+	now := time.Now()
+
+	id := generateUploadID(now)
 	if len(id) != 32 || !hexPattern.MatchString(id) {
 		t.Errorf("generateUploadID() = %q, want 32 hex characters", id)
 	}
 
-	if other := generateUploadID(); id == other {
+	if other := generateUploadID(now); id == other {
 		t.Errorf("consecutive generateUploadID() calls returned the same value %q", id)
 	}
 }
