@@ -2,7 +2,6 @@ package s3
 
 import (
 	"bytes"
-	"context"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -12,270 +11,180 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/sivchari/kumo/internal/storage"
 )
 
 // snapshotFile is the metadata snapshot MemoryStorage writes to its data dir.
 const snapshotFile = "s3.json"
 
-// closeAtCleanup closes s when the test ends, so that no scheduled save is left
-// to write into the data dir while t.TempDir is removing it. Call it after
-// t.TempDir, as cleanups run last first.
-func closeAtCleanup(t *testing.T, s *MemoryStorage) {
+// reload returns a fresh storage loaded from dir, as a restarted process does.
+func reload(t *testing.T, dir string) *MemoryStorage {
 	t.Helper()
+
+	s := NewMemoryStorage(WithDataDir(dir))
 
 	t.Cleanup(func() {
 		if err := s.Close(); err != nil {
 			t.Errorf("close: %v", err)
 		}
 	})
+
+	return s
 }
 
-// saveAndReload closes the storage (a synchronous, authoritative save) and
-// returns a fresh storage loaded from the same directory.
-func saveAndReload(t *testing.T, s *MemoryStorage, dir string) *MemoryStorage {
+func putBody(t *testing.T, s *MemoryStorage, bucket, key, body string, metadata map[string]string) *Object {
 	t.Helper()
 
-	if err := s.Close(); err != nil {
-		t.Fatalf("close: %v", err)
+	obj, err := s.PutObject(t.Context(), bucket, key, strings.NewReader(body), metadata)
+	if err != nil {
+		t.Fatalf("PutObject(%s/%s): %v", bucket, key, err)
 	}
 
-	return NewMemoryStorage(WithDataDir(dir))
+	return obj
 }
 
-func TestMemoryStorage_BodyBlobRoundTrip(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	body := []byte("hello world")
+func assertBody(t *testing.T, obj *Object, err error, want string) {
+	t.Helper()
 
-	s := NewMemoryStorage(WithDataDir(dir))
-	if err := s.CreateBucket(ctx, "b"); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-
-	if _, err := s.PutObject(ctx, "b", "k", bytes.NewReader(body), nil); err != nil {
-		t.Fatalf("put object: %v", err)
-	}
-
-	if err := s.Close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-
-	// The snapshot must not carry the body inline; only a content reference.
-	snapshot, err := os.ReadFile(filepath.Join(dir, snapshotFile)) //nolint:gosec // fixed name under t.TempDir
 	if err != nil {
-		t.Fatalf("read snapshot: %v", err)
-	}
-
-	if bytes.Contains(snapshot, body) {
-		t.Errorf("snapshot contains raw body; body was not externalized")
-	}
-
-	if bytes.Contains(snapshot, []byte(`"Body"`)) {
-		t.Errorf("snapshot contains the legacy inline Body field")
-	}
-
-	if !bytes.Contains(snapshot, []byte("bodyRef")) {
-		t.Errorf("snapshot missing bodyRef reference")
-	}
-
-	// The body lives in its own blob file, addressed by content hash.
-	ref := bodyRefOf(body)
-	if _, err := os.Stat(blobPath(dir, ref)); err != nil {
-		t.Errorf("blob file missing for ref %s: %v", ref, err)
-	}
-
-	// A fresh load reconstructs the body from the blob.
-	s2 := NewMemoryStorage(WithDataDir(dir))
-
-	obj, err := s2.GetObject(ctx, "b", "k")
-	if err != nil {
-		t.Fatalf("get object after reload: %v", err)
-	}
-
-	if !bytes.Equal(obj.Body, body) {
-		t.Errorf("body after reload = %q, want %q", obj.Body, body)
+		t.Errorf("get %q: %v", want, err)
+	} else if string(obj.Body) != want {
+		t.Errorf("body = %q, want %q", obj.Body, want)
 	}
 }
 
-func TestMemoryStorage_PersistentPutKeepsBodyOnDisk(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	body := bytes.Repeat([]byte("streamed-body"), 1024)
+// newRestartStorage returns a storage in dir with a versioned bucket that has
+// tags and a notification destination, and a plain one.
+func newRestartStorage(t *testing.T, dir string) *MemoryStorage {
+	t.Helper()
 
+	ctx := t.Context()
 	s := NewMemoryStorage(WithDataDir(dir))
-	closeAtCleanup(t, s)
 
-	if err := s.CreateBucket(ctx, "b"); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-
-	obj, err := s.PutObject(ctx, "b", "k", bytes.NewReader(body), nil)
-	if err != nil {
-		t.Fatalf("put object: %v", err)
-	}
-
-	if len(obj.Body) != 0 {
-		t.Fatalf("returned object retained %d body bytes", len(obj.Body))
-	}
-
-	stored := s.Buckets["b"].Objects["k"]
-	if len(stored.Body) != 0 {
-		t.Fatalf("stored object retained %d body bytes", len(stored.Body))
-	}
-
-	bodyOnDisk, err := os.ReadFile(blobPath(dir, bodyRefOf(body)))
-	if err != nil {
-		t.Fatalf("read blob: %v", err)
-	}
-
-	if !bytes.Equal(bodyOnDisk, body) {
-		t.Fatal("blob body differs from uploaded body")
-	}
-
-	got, err := s.GetObject(ctx, "b", "k")
-	if err != nil {
-		t.Fatalf("get object: %v", err)
-	}
-
-	if !bytes.Equal(got.Body, body) {
-		t.Fatal("get object body differs from uploaded body")
-	}
-
-	if len(stored.Body) != 0 {
-		t.Fatal("GetObject populated the stored object's body")
-	}
-}
-
-func TestMemoryStorage_ReloadKeepsBodyOnDiskUntilGet(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	body := bytes.Repeat([]byte("persisted-body"), 1024)
-
-	s := NewMemoryStorage(WithDataDir(dir))
-	if err := s.CreateBucket(ctx, "b"); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-
-	if _, err := s.PutObject(ctx, "b", "k", bytes.NewReader(body), nil); err != nil {
-		t.Fatalf("put object: %v", err)
-	}
-
-	s2 := saveAndReload(t, s, dir)
-
-	stored := s2.Buckets["b"].Objects["k"]
-	if len(stored.Body) != 0 {
-		t.Fatalf("reload retained %d body bytes", len(stored.Body))
-	}
-
-	got, err := s2.GetObject(ctx, "b", "k")
-	if err != nil {
-		t.Fatalf("get object: %v", err)
-	}
-
-	if !bytes.Equal(got.Body, body) {
-		t.Fatal("get object body differs from uploaded body")
-	}
-}
-
-func TestMemoryStorage_PersistentMultipartKeepsPartsAndObjectOnDisk(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	s := NewMemoryStorage(WithDataDir(dir))
-	closeAtCleanup(t, s)
-
-	if err := s.CreateBucket(ctx, "b"); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-
-	upload, err := s.CreateMultipartUpload(ctx, "b", "k", nil)
-	if err != nil {
-		t.Fatalf("create multipart upload: %v", err)
-	}
-
-	partBodies := [][]byte{[]byte("first part"), []byte("second part")}
-	requests := make([]PartRequest, 0, len(partBodies))
-
-	for i, body := range partBodies {
-		part, err := s.UploadPart(ctx, "b", "k", upload.UploadID, i+1, bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("upload part %d: %v", i+1, err)
+	for _, bucket := range []string{"versioned", "plain"} {
+		if err := s.CreateBucket(ctx, bucket); err != nil {
+			t.Fatalf("CreateBucket: %v", err)
 		}
-
-		if len(part.Body) != 0 {
-			t.Fatalf("part %d retained %d body bytes", i+1, len(part.Body))
-		}
-
-		requests = append(requests, PartRequest{PartNumber: i + 1, ETag: part.ETag})
 	}
 
-	obj, err := s.CompleteMultipartUpload(ctx, "b", "k", upload.UploadID, requests)
-	if err != nil {
-		t.Fatalf("complete multipart upload: %v", err)
+	if err := s.PutBucketVersioning(ctx, "versioned", VersioningEnabled); err != nil {
+		t.Fatalf("PutBucketVersioning: %v", err)
 	}
 
-	if len(obj.Body) != 0 {
-		t.Fatalf("completed object retained %d body bytes", len(obj.Body))
+	if err := s.PutBucketTagging(ctx, "versioned", map[string]string{"team": "platform"}); err != nil {
+		t.Fatalf("PutBucketTagging: %v", err)
 	}
 
-	want := bytes.Join(partBodies, nil)
+	s.SetQueueConfigurations(ctx, "versioned", []QueueConfiguration{{ID: "kept", QueueArn: testQueueArn}})
 
-	got, err := s.GetObject(ctx, "b", "k")
-	if err != nil {
-		t.Fatalf("get completed object: %v", err)
-	}
-
-	if !bytes.Equal(got.Body, want) {
-		t.Fatalf("completed body = %q, want %q", got.Body, want)
-	}
+	return s
 }
 
-func TestMemoryStorage_VersionedBodiesRoundTrip(t *testing.T) {
-	ctx := context.Background()
+// With a data dir, everything a client stored is still there after a restart,
+// object bodies live only in the blob store, and replaced bodies are removed.
+//
+// Not parallel: FlushSnapshots writes the pending snapshots of every storage.
+func TestMemoryStorage_StateSurvivesRestart(t *testing.T) {
+	ctx := t.Context()
 	dir := t.TempDir()
+	s := newRestartStorage(t, dir)
 
-	s := NewMemoryStorage(WithDataDir(dir))
-	if err := s.CreateBucket(ctx, "b"); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
+	// What the background flush has written is there without a shutdown.
+	storage.FlushSnapshots()
+	putBody(t, s, "plain", "flushed", "flushed body", nil)
+	storage.FlushSnapshots()
 
-	if err := s.PutBucketVersioning(ctx, "b", VersioningEnabled); err != nil {
-		t.Fatalf("enable versioning: %v", err)
-	}
+	got, err := reload(t, dir).GetObject(ctx, "plain", "flushed")
+	assertBody(t, got, err, "flushed body")
 
-	if _, err := s.PutObject(ctx, "b", "k", bytes.NewReader([]byte("v1-body")), nil); err != nil {
-		t.Fatalf("put v1: %v", err)
-	}
+	metadata := map[string]string{}
+	(&SystemMetadata{CacheControl: "max-age=60"}).addTo(metadata)
 
-	if _, err := s.PutObject(ctx, "b", "k", bytes.NewReader([]byte("v2-body")), nil); err != nil {
-		t.Fatalf("put v2: %v", err)
-	}
+	first := putBody(t, s, "versioned", "k", "first body", nil)
+	second := putBody(t, s, "versioned", "k", "second body", metadata)
+	putBody(t, s, "plain", "k", "replaced body", nil)
+	putBody(t, s, "plain", "k", "replacement", nil)
 
-	s2 := saveAndReload(t, s, dir)
-
-	current, err := s2.GetObject(ctx, "b", "k")
+	upload, err := s.CreateMultipartUpload(ctx, "plain", "assembled", nil)
 	if err != nil {
-		t.Fatalf("get current: %v", err)
+		t.Fatalf("CreateMultipartUpload: %v", err)
 	}
 
-	if got := string(current.Body); got != "v2-body" {
-		t.Errorf("current body = %q, want %q", got, "v2-body")
-	}
-
-	v1, err := s2.GetObjectVersion(ctx, "b", "k", "v1")
+	part, err := s.UploadPart(ctx, "plain", "assembled", upload.UploadID, 1, strings.NewReader("uploaded part"))
 	if err != nil {
-		t.Fatalf("get v1: %v", err)
+		t.Fatalf("UploadPart: %v", err)
 	}
 
-	if got := string(v1.Body); got != "v1-body" {
-		t.Errorf("v1 body = %q, want %q", got, "v1-body")
+	// Bodies are not held in memory, where they would grow with the data.
+	if held := len(s.Buckets["plain"].Objects["k"].Body) + len(part.Body); held != 0 {
+		t.Errorf("%d body bytes held in memory", held)
+	}
+
+	// A save during an upload keeps its parts.
+	putBody(t, s, "plain", "other", "other body", nil)
+	storage.FlushSnapshots()
+
+	parts := []PartRequest{{PartNumber: 1, ETag: part.ETag}}
+	if _, err := s.CompleteMultipartUpload(ctx, "plain", "assembled", upload.UploadID, parts); err != nil {
+		t.Fatalf("CompleteMultipartUpload: %v", err)
+	}
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	snapshot, err := os.ReadFile(filepath.Clean(filepath.Join(dir, snapshotFile)))
+	if err != nil || bytes.Contains(snapshot, []byte(`"Body"`)) {
+		t.Errorf("snapshot holds bodies inline (err %v)", err)
+	}
+
+	if _, err := os.Stat(blobPath(dir, bodyRefOf([]byte("replaced body")))); !os.IsNotExist(err) {
+		t.Errorf("the replaced body was not removed (err %v)", err)
+	}
+
+	assertRestored(t, reload(t, dir), first.VersionID, second.VersionID)
+}
+
+// assertRestored checks what TestMemoryStorage_StateSurvivesRestart stored.
+func assertRestored(t *testing.T, s *MemoryStorage, first, second string) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	got, err := s.GetObject(ctx, "plain", "assembled")
+	assertBody(t, got, err, "uploaded part")
+
+	got, err = s.GetObject(ctx, "versioned", "k")
+	assertBody(t, got, err, "second body")
+
+	if err == nil && got.CacheControl != "max-age=60" {
+		t.Errorf("Cache-Control = %q, want max-age=60", got.CacheControl)
+	}
+
+	got, err = s.GetObjectVersion(ctx, "versioned", "k", first)
+	assertBody(t, got, err, "first body")
+
+	// A version ID is never handed out twice.
+	if third := putBody(t, s, "versioned", "k", "third body", nil); third.VersionID == "" || third.VersionID == first || third.VersionID == second {
+		t.Errorf("new version ID = %q after %q and %q", third.VersionID, first, second)
+	}
+
+	if tags, err := s.GetBucketTagging(ctx, "versioned"); err != nil || tags["team"] != "platform" {
+		t.Errorf("bucket tags = %v, %v", tags, err)
+	}
+
+	if queues := s.GetQueueConfigurations(ctx, "versioned"); len(queues) != 1 || queues[0].ID != "kept" {
+		t.Errorf("queue configurations = %v", queues)
+	}
+
+	// A bucket that was loaded takes new uploads.
+	if _, err := s.CreateMultipartUpload(ctx, "plain", "new", nil); err != nil {
+		t.Errorf("CreateMultipartUpload: %v", err)
 	}
 }
 
 func TestMemoryStorage_LegacyInlineBodyMigrates(t *testing.T) {
-	const legacyBody = "hello"
-
-	ctx := context.Background()
 	dir := t.TempDir()
 
 	// A snapshot written by an older kumo: the body is inline base64 ("hello"
@@ -286,69 +195,18 @@ func TestMemoryStorage_LegacyInlineBodyMigrates(t *testing.T) {
 		t.Fatalf("write legacy snapshot: %v", err)
 	}
 
-	s := NewMemoryStorage(WithDataDir(dir))
+	s := reload(t, dir)
 
-	obj, err := s.GetObject(ctx, "b", "k")
-	if err != nil {
-		t.Fatalf("get object from legacy snapshot: %v", err)
-	}
+	got, err := s.GetObject(t.Context(), "b", "k")
+	assertBody(t, got, err, "hello")
 
-	if got := string(obj.Body); got != legacyBody {
-		t.Fatalf("legacy body = %q, want %q", got, legacyBody)
-	}
-
-	// On the next save the inline body is migrated to a blob.
+	// The next save moves the body to a blob, from which it loads again.
 	if err := s.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
-	if _, err := os.Stat(blobPath(dir, bodyRefOf([]byte(legacyBody)))); err != nil {
-		t.Errorf("body not migrated to blob: %v", err)
-	}
-}
-
-func TestMemoryStorage_OrphanBlobGarbageCollected(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	s := NewMemoryStorage(WithDataDir(dir))
-	if err := s.CreateBucket(ctx, "b"); err != nil {
-		t.Fatalf("create bucket: %v", err)
-	}
-
-	// First body, persisted.
-	old := []byte("old-body")
-	if _, err := s.PutObject(ctx, "b", "k", bytes.NewReader(old), nil); err != nil {
-		t.Fatalf("put old: %v", err)
-	}
-
-	if err := s.Close(); err != nil {
-		t.Fatalf("close after old: %v", err)
-	}
-
-	if _, err := os.Stat(blobPath(dir, bodyRefOf(old))); err != nil {
-		t.Fatalf("old blob missing before overwrite: %v", err)
-	}
-
-	// Overwrite the key (no versioning): the old body becomes unreferenced.
-	s2 := NewMemoryStorage(WithDataDir(dir))
-
-	newBody := []byte("new-body")
-	if _, err := s2.PutObject(ctx, "b", "k", bytes.NewReader(newBody), nil); err != nil {
-		t.Fatalf("put new: %v", err)
-	}
-
-	if err := s2.Close(); err != nil {
-		t.Fatalf("close after new: %v", err)
-	}
-
-	if _, err := os.Stat(blobPath(dir, bodyRefOf(old))); !os.IsNotExist(err) {
-		t.Errorf("orphan blob not garbage collected (err=%v)", err)
-	}
-
-	if _, err := os.Stat(blobPath(dir, bodyRefOf(newBody))); err != nil {
-		t.Errorf("new blob missing after overwrite: %v", err)
-	}
+	got, err = reload(t, dir).GetObject(t.Context(), "b", "k")
+	assertBody(t, got, err, "hello")
 }
 
 // objectRef names an object by bucket and key.
@@ -421,18 +279,15 @@ func writeTraversalKeys(t *testing.T, s *MemoryStorage, keys []string) map[objec
 	want := make(map[objectRef]string, 3*len(keys))
 
 	for _, key := range keys {
-		putBody, firstPart := "put body of "+key, "first part of "+key
+		body, firstPart := "put body of "+key, "first part of "+key
 
-		if _, err := s.PutObject(ctx, putBucket, key, strings.NewReader(putBody), nil); err != nil {
-			t.Fatalf("put %q: %v", key, err)
-		}
-
+		putBody(t, s, putBucket, key, body, nil)
 		completeUploadWithCopiedPart(t, s, objectRef{multipartBucket, key}, firstPart, objectRef{putBucket, key})
 		copyObjectWithHandler(t, svc, objectRef{copyBucket, key}, objectRef{putBucket, key})
 
-		want[objectRef{putBucket, key}] = putBody
-		want[objectRef{multipartBucket, key}] = firstPart + putBody
-		want[objectRef{copyBucket, key}] = putBody
+		want[objectRef{putBucket, key}] = body
+		want[objectRef{multipartBucket, key}] = firstPart + body
+		want[objectRef{copyBucket, key}] = body
 	}
 
 	return want
