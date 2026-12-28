@@ -122,6 +122,33 @@ func TestValidateTimeRange_Bounds(t *testing.T) {
 	}
 }
 
+func TestReadCompressibleRequest_DecompressedSize(t *testing.T) {
+	t.Parallel()
+
+	const prefix, suffix = `{"logGroupName":"`, `"}`
+
+	for size, wantErr := range map[int]bool{maxDecompressedBytes: false, maxDecompressedBytes + 1: true} {
+		var compressed bytes.Buffer
+
+		zw := gzip.NewWriter(&compressed)
+		if _, err := zw.Write([]byte(prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix)); err != nil {
+			t.Fatalf("failed to compress: %v", err)
+		}
+
+		if err := zw.Close(); err != nil {
+			t.Fatalf("failed to compress: %v", err)
+		}
+
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", &compressed)
+		r.Header.Set("Content-Encoding", encodingGzip)
+
+		var req PutLogEventsRequest
+		if err := readCompressibleRequest(r, &req); (err != nil) != wantErr {
+			t.Errorf("readCompressibleRequest() of %d bytes = %v, wantErr %t", size, err, wantErr)
+		}
+	}
+}
+
 func TestValidateStreamSelection_NamesAndPrefix(t *testing.T) {
 	t.Parallel()
 
