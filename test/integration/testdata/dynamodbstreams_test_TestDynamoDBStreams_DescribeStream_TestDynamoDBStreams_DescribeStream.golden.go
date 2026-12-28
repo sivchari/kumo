@@ -1,6 +1,6 @@
 {
   "StreamDescription": {
-    "CreationRequestDateTime": "2026-05-19T02:24:12Z",
+    "CreationRequestDateTime": "2026-12-28T20:58:53Z",
     "KeySchema": [
       {
         "AttributeName": "pk",
@@ -13,13 +13,13 @@
         "ParentShardId": null,
         "SequenceNumberRange": {
           "EndingSequenceNumber": null,
-          "StartingSequenceNumber": "000000000000000000001"
+          "StartingSequenceNumber": "001798491533474830000"
         },
-        "ShardId": "shardId-000000000000"
+        "ShardId": "shardId-00282390886976175104-3e4484b1"
       }
     ],
-    "StreamArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-streams-describe/stream/2026-05-19T11:24:12.960",
-    "StreamLabel": "2026-05-19T11:24:12.960",
+    "StreamArn": "arn:aws:dynamodb:us-east-1:000000000000:table/test-streams-describe/stream/2026-12-28T20:58:53.474",
+    "StreamLabel": "2026-12-28T20:58:53.474",
     "StreamStatus": "ENABLED",
     "StreamViewType": "NEW_AND_OLD_IMAGES",
     "TableName": "test-streams-describe"

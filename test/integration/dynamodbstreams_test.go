@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,8 +129,10 @@ func TestDynamoDBStreams_DescribeStream(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields(
 		"ResultMetadata", "StreamArn", "StreamLabel", "CreationRequestDateTime",
-		"StartingSequenceNumber",
+		"StartingSequenceNumber", "ShardId",
 	)).Assert(t.Name(), describeOutput)
+
+	assertStreamIdentifiers(t, "test-streams-describe", describeOutput.StreamDescription)
 
 	_, err = streamsClient.DescribeStream(ctx, &dynamodbstreams.DescribeStreamInput{
 		StreamArn: aws.String(streamArn + "-missing"),
@@ -153,6 +156,81 @@ func TestDynamoDBStreams_DescribeStream(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_paging", map[string]any{
 		"shards after the last": len(rest.StreamDescription.Shards),
 		"limit 101":             apiErrorOf(t, err)["Code"],
+	})
+}
+
+// assertStreamIdentifiers checks what differs from run to run in the
+// description of the table's stream.
+func assertStreamIdentifiers(t *testing.T, tableName string, stream *streamtypes.StreamDescription) {
+	t.Helper()
+
+	table, err := newDynamoDBClient(t).DescribeTable(t.Context(), &dynamodb.DescribeTableInput{
+		TableName: aws.String(tableName),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := newDynamoDBStreamsClient(t).DescribeStream(t.Context(), &dynamodbstreams.DescribeStreamInput{
+		StreamArn: aws.String(createStreamTable(t, tableName+"-other", dynamodbtypes.StreamViewTypeKeysOnly)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	label, err := time.Parse("2006-01-02T15:04:05.000", aws.ToString(stream.StreamLabel))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	shard := aws.ToString(stream.Shards[0].ShardId)
+
+	golden.New(t).Assert(t.Name()+"_identifiers", map[string]any{
+		// The API model bounds a shard ID, and botocore refuses to send one
+		// outside the bounds.
+		"shard ID of 28 to 65 characters": len(shard) >= 28 && len(shard) <= 65,
+		"another stream, another shard":   shard != aws.ToString(other.StreamDescription.Shards[0].ShardId),
+		"label in UTC":                    time.Since(label).Abs() < time.Minute,
+		"label of the table is the same":  aws.ToString(table.Table.LatestStreamLabel) == aws.ToString(stream.StreamLabel),
+	})
+}
+
+// TestDynamoDBStreams_GetRecordsLimits pages through records by the limits of
+// one answer: 1 MB, and the count of Limit.
+func TestDynamoDBStreams_GetRecordsLimits(t *testing.T) {
+	ddbClient := newDynamoDBClient(t)
+	streamsClient := newDynamoDBStreamsClient(t)
+	tableName := "test-streams-limits"
+	streamArn := createStreamTable(t, tableName, dynamodbtypes.StreamViewTypeNewImage)
+
+	for _, key := range []string{"a", "b", "c"} {
+		putStreamItem(t, ddbClient, tableName, key, dynamoDBString(strings.Repeat("x", 390_000)))
+	}
+
+	iterator := shardIterator(t, streamsClient, streamArn, streamtypes.ShardIteratorTypeTrimHorizon)
+	first := readRecords(t, streamsClient, iterator, 1)
+	// The records left may be none, so this read does not wait for any.
+	rest, err := streamsClient.GetRecords(t.Context(), &dynamodbstreams.GetRecordsInput{
+		ShardIterator: first.NextShardIterator,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refused := func(limit int32) map[string]string {
+		_, err := streamsClient.GetRecords(t.Context(), &dynamodbstreams.GetRecordsInput{
+			ShardIterator: iterator, Limit: aws.Int32(limit),
+		})
+
+		return apiErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"records within 1 MB": len(first.Records),
+		"records after them":  len(rest.Records),
+		"size of a record":    first.Records[0].Dynamodb.SizeBytes,
+		"limit 0":             refused(0),
+		"limit 1001":          refused(1001),
 	})
 }
 

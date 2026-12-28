@@ -1,10 +1,10 @@
 {
-  "NextShardIterator": "YXJuOmF3czpkeW5hbW9kYjp1cy1lYXN0LTE6MDAwMDAwMDAwMDAwOnRhYmxlL3Rlc3Qtc3RyZWFtcy1yZWNvcmRzL3N0cmVhbS8yMDI2LTEyLTI5VDAzOjU0OjIxLjkwOTpzaGFyZElkLTAwMDAwMDAwMDAwMDo0OjE3OTg0ODQwNjE5MTIwMzUwMDA=",
+  "NextShardIterator": "eyJzdHJlYW1Bcm4iOiJhcm46YXdzOmR5bmFtb2RiOnVzLWVhc3QtMTowMDAwMDAwMDAwMDA6dGFibGUvdGVzdC1zdHJlYW1zLXJlY29yZHMvc3RyZWFtLzIwMjYtMTItMjhUMjA6NTg6NTQuMDA0Iiwic2hhcmRJZCI6InNoYXJkSWQtMTQyMjYxNzI5Nzk2NjU3Njg2MjItOTliMmJmMjYiLCJmcm9tIjp7IlNlcXVlbmNlTnVtYmVyIjoiMDAxNzk4NDkxNTM0MDEwNDc1MDAwIiwiSW5jbHVzaXZlIjpmYWxzZX0sImV4cGlyZXNBdCI6IjIwMjYtMTItMjlUMDY6MTM6NTQuMDE0MTA1KzA5OjAwIn0=",
   "Records": [
     {
       "AwsRegion": "us-east-1",
       "Dynamodb": {
-        "ApproximateCreationDateTime": "2026-12-28T18:54:21Z",
+        "ApproximateCreationDateTime": "2026-12-28T20:58:54Z",
         "Keys": {
           "pk": {
             "Value": "a"
@@ -27,11 +27,11 @@
           }
         },
         "OldImage": null,
-        "SequenceNumber": "000000000000000000003",
-        "SizeBytes": 100,
+        "SequenceNumber": "001798491534006559000",
+        "SizeBytes": 24,
         "StreamViewType": "NEW_AND_OLD_IMAGES"
       },
-      "EventID": "fbf461c6-e5ff-4ff6-8a92-dd99b52a4f64",
+      "EventID": "1a44a325-308e-49f4-a7e1-9fe10c86924d",
       "EventName": "INSERT",
       "EventSource": "aws:dynamodb",
       "EventVersion": "1.1",
@@ -40,7 +40,7 @@
     {
       "AwsRegion": "us-east-1",
       "Dynamodb": {
-        "ApproximateCreationDateTime": "2026-12-28T18:54:21Z",
+        "ApproximateCreationDateTime": "2026-12-28T20:58:54Z",
         "Keys": {
           "pk": {
             "Value": "a"
@@ -70,11 +70,11 @@
             "Value": "a"
           }
         },
-        "SequenceNumber": "000000000000000000004",
-        "SizeBytes": 100,
+        "SequenceNumber": "001798491534008387000",
+        "SizeBytes": 39,
         "StreamViewType": "NEW_AND_OLD_IMAGES"
       },
-      "EventID": "ae62a13c-7587-4ea1-b139-52d2d0537024",
+      "EventID": "6b858807-cfc3-47b9-8534-309816e1ecb9",
       "EventName": "MODIFY",
       "EventSource": "aws:dynamodb",
       "EventVersion": "1.1",
@@ -83,7 +83,7 @@
     {
       "AwsRegion": "us-east-1",
       "Dynamodb": {
-        "ApproximateCreationDateTime": "2026-12-28T18:54:21Z",
+        "ApproximateCreationDateTime": "2026-12-28T20:58:54Z",
         "Keys": {
           "pk": {
             "Value": "a"
@@ -108,11 +108,11 @@
             "Value": "a"
           }
         },
-        "SequenceNumber": "000000000000000000005",
-        "SizeBytes": 100,
+        "SequenceNumber": "001798491534009425000",
+        "SizeBytes": 44,
         "StreamViewType": "NEW_AND_OLD_IMAGES"
       },
-      "EventID": "7edbd4fb-ca32-4b64-95f0-28e39dc0a381",
+      "EventID": "bcb5d682-2111-4eee-bd5a-17b6dc050df6",
       "EventName": "MODIFY",
       "EventSource": "aws:dynamodb",
       "EventVersion": "1.1",
@@ -121,7 +121,7 @@
     {
       "AwsRegion": "us-east-1",
       "Dynamodb": {
-        "ApproximateCreationDateTime": "2026-12-28T18:54:21Z",
+        "ApproximateCreationDateTime": "2026-12-28T20:58:54Z",
         "Keys": {
           "pk": {
             "Value": "a"
@@ -139,11 +139,11 @@
             "Value": "a"
           }
         },
-        "SequenceNumber": "000000000000000000006",
-        "SizeBytes": 100,
+        "SequenceNumber": "001798491534010475000",
+        "SizeBytes": 29,
         "StreamViewType": "NEW_AND_OLD_IMAGES"
       },
-      "EventID": "b7ba1a9c-46d3-42b9-bf07-0ba7db29f29d",
+      "EventID": "ca1802ea-eb18-4e93-9c72-767aac0f6b13",
       "EventName": "REMOVE",
       "EventSource": "aws:dynamodb",
       "EventVersion": "1.1",
