@@ -245,6 +245,8 @@ func warmPluginCache(t *testing.T, bin string) (lockFile []byte, cliConfig strin
 		env[pluginCacheEnv] = t.TempDir()
 	}
 
+	env[pluginCacheEnv] = pluginCacheDir(t, env[pluginCacheEnv])
+
 	if err := tf.SetEnv(env); err != nil {
 		t.Fatalf("terraform env: %v", err)
 	}
@@ -264,6 +266,24 @@ func warmPluginCache(t *testing.T, bin string) (lockFile []byte, cliConfig strin
 	}
 
 	return lockFile, cliConfig
+}
+
+// pluginCacheDir returns dir as an absolute path of an existing directory. The
+// CLIs run in directories of their own, where a relative path names another one,
+// and they cache nothing in a directory that does not exist.
+func pluginCacheDir(t *testing.T, dir string) string {
+	t.Helper()
+
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatalf("resolve plugin cache %q: %v", dir, err)
+	}
+
+	if err := os.MkdirAll(abs, 0o750); err != nil {
+		t.Fatalf("create plugin cache: %v", err)
+	}
+
+	return abs
 }
 
 // mirrorCLIConfig renders a CLI config that installs providers from dir alone.
@@ -332,7 +352,8 @@ func runFixture(t *testing.T, bin, srcDir string, lockFile []byte, cliConfig str
 		removeFiles(t, workDir, copied)
 		copied = copyFixtureFiles(t, configDir, workDir)
 
-		if err := initWithRetry(t, tf); err != nil {
+		// Not retried: this init installs from the mirror and asks no registry.
+		if err := tf.Init(t.Context()); err != nil {
 			t.Fatalf("terraform init: %v", err)
 		}
 
@@ -667,6 +688,20 @@ func TestMirrorEnv(t *testing.T) {
 	want := "provider_installation {\n  filesystem_mirror {\n    path = \"/cache\"\n  }\n}\n"
 	if got := mirrorCLIConfig("/cache"); got != want {
 		t.Errorf("mirrorCLIConfig = %q, want %q", got, want)
+	}
+}
+
+func TestPluginCacheDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	dir := pluginCacheDir(t, filepath.Join("cache", "plugins"))
+
+	if !filepath.IsAbs(dir) {
+		t.Errorf("pluginCacheDir = %q, want an absolute path", dir)
+	}
+
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Errorf("pluginCacheDir = %q, want an existing directory: %v", dir, err)
 	}
 }
 
