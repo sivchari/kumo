@@ -1681,11 +1681,12 @@ func validateUpdateExpressionDoesNotTouchKeys(updateExpr string, exprNames map[s
 	return nil
 }
 
-// lookupValuePlaceholder returns the expression attribute value for name.
+// lookupValuePlaceholder returns the expression attribute value for name, which
+// an update expression uses.
 func lookupValuePlaceholder(name string, exprValues map[string]AttributeValue) (AttributeValue, error) {
 	val, ok := exprValues[name]
 	if !ok {
-		return AttributeValue{}, newValidationException(
+		return AttributeValue{}, newValidationException(updateExpressionPrefix +
 			"An expression attribute value used in expression is not defined; attribute value: " + name)
 	}
 
