@@ -16,6 +16,8 @@ const (
 			{"IndexName":"a","Projection":{"ProjectionType":"ALL"},"KeySchema":[{"AttributeName":"gk","KeyType":"HASH"}]}]}`
 
 	unsupportedUpdatedKey = "The update expression attempted to update the secondary index key to unsupported type"
+	// listValue is a value of a type that no key takes.
+	listValue = `{"L":[{"S":"x"}]}`
 )
 
 // cancellationReason returns the code and message of the only action of a
@@ -52,7 +54,7 @@ func TestWrite_IndexKeyOfAnotherType(t *testing.T) {
 
 	for _, tt := range []struct{ typ, value string }{
 		{"N", `{"N":"5"}`},
-		{"L", `{"L":[{"S":"x"}]}`},
+		{"L", listValue},
 		{"NULL", `{"NULL":true}`},
 	} {
 		mismatch := "One or more parameter values were invalid: Type mismatch for Index Key gk Expected: S Actual: " +
@@ -79,6 +81,24 @@ func TestWrite_IndexKeyOfAnotherType(t *testing.T) {
 	got := readPage(t, svc, scanAction, `{"TableName":"t"}`)
 	if !slices.Equal(got.items, []string{"p"}) {
 		t.Errorf("Scan after the refused writes = %v, want [p]", got.items)
+	}
+}
+
+// AttributeUpdates is refused as the update expression it stands for is. No
+// measurement of the message DynamoDB answers to the legacy form is at hand.
+func TestUpdateItem_AttributeUpdatesIndexKeyOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createTwiceIndexedTable)
+	mustCall(t, svc, "PutItem", `{"TableName":"t","Item":{"pk":{"S":"p"},"gk":{"S":"x"}}}`)
+
+	assertRefusal(t, call(t, svc, "UpdateItem", `{"TableName":"t","Key":{"pk":{"S":"p"}},
+		"AttributeUpdates":{"gk":{"Action":"PUT","Value":{"N":"5"}}}}`), unsupportedUpdatedKey)
+
+	got := readPage(t, svc, scanAction, `{"TableName":"t","IndexName":"a"}`)
+	if !slices.Equal(got.items, []string{"p"}) {
+		t.Errorf("Scan of the index after the refused update = %v, want [p]", got.items)
 	}
 }
 
