@@ -44,11 +44,13 @@ type Storage interface {
 	GetPublicKey(ctx context.Context, id string) (*PublicKey, error)
 	ListPublicKeys(ctx context.Context) []*PublicKey
 	DeletePublicKey(ctx context.Context, id string) error
+	UpdatePublicKey(ctx context.Context, id string, cfg *PublicKeyConfig, ifMatch string) (*PublicKey, error)
 
 	CreateKeyGroup(ctx context.Context, cfg *KeyGroupConfig) (*KeyGroup, error)
 	GetKeyGroup(ctx context.Context, id string) (*KeyGroup, error)
 	ListKeyGroups(ctx context.Context) []*KeyGroup
 	DeleteKeyGroup(ctx context.Context, id string) error
+	UpdateKeyGroup(ctx context.Context, id string, cfg *KeyGroupConfig, ifMatch string) (*KeyGroup, error)
 
 	// Origin access control.
 	CreateOriginAccessControl(ctx context.Context, cfg *OriginAccessControlConfig) (*OriginAccessControl, error)

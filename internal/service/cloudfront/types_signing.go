@@ -13,6 +13,8 @@ const (
 	errKeyGroupAlreadyExists   = "KeyGroupAlreadyExists"
 	errPublicKeyInUse          = "PublicKeyInUse"
 	errKeyGroupReferencedError = "ResourceInUse"
+
+	errCannotChangeImmutablePublicKeyFields = "CannotChangeImmutablePublicKeyFields"
 )
 
 // PublicKey is a CloudFront-managed RSA public key. Used as a building
