@@ -1,5 +1,5 @@
 {
-  "ApproximateCreationDateTime": "2026-12-28T18:54:21Z",
+  "ApproximateCreationDateTime": "2026-12-28T20:58:54Z",
   "Keys": {
     "pk": {
       "Value": "a"
@@ -7,7 +7,7 @@
   },
   "NewImage": null,
   "OldImage": null,
-  "SequenceNumber": "000000000000000000009",
-  "SizeBytes": 100,
+  "SequenceNumber": "001798491534029362000",
+  "SizeBytes": 3,
   "StreamViewType": "KEYS_ONLY"
 }

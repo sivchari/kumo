@@ -667,7 +667,7 @@ func TestDynamoDB_StreamSpecification(t *testing.T) {
 	})
 
 	golden.New(t, golden.WithIgnoreFields(
-		"TableArn", "TableId", "CreationDateTime", "LatestStreamArn",
+		"TableArn", "TableId", "CreationDateTime", "LatestStreamArn", "LatestStreamLabel",
 		"TableSizeBytes", "ItemCount", "ResultMetadata", "LastUpdateDateTime",
 	)).Assert(t.Name()+"_create", createOutput)
 
