@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -70,32 +71,39 @@ func TestCognito_UsernameAttributes(t *testing.T) {
 	phonePool := createUsernameAttributePool(t, client, types.UsernameAttributeTypePhoneNumber)
 	plainPool := createUsernameAttributePool(t, client)
 
-	create := func(poolID, username string, attributes ...types.AttributeType) {
-		if _, err := client.AdminCreateUser(t.Context(), &cognitoidentityprovider.AdminCreateUserInput{
-			UserPoolId: aws.String(poolID), Username: aws.String(username), UserAttributes: attributes,
-		}); err != nil {
-			t.Fatal(err)
+	signUp := func(poolID, username string) error {
+		_, err := client.SignUp(t.Context(), &cognitoidentityprovider.SignUpInput{
+			ClientId: aws.String(createPagingPoolClient(t, client, poolID, "test-username-attribute-client")),
+			Username: aws.String(username), Password: aws.String("Passw0rd!"),
+		})
+
+		return err
+	}
+
+	for poolID, username := range map[string]string{
+		emailPool: "signed-up@example.com", phonePool: "+15550003333", plainPool: "plain@example.com",
+	} {
+		if err := signUp(poolID, username); err != nil {
+			t.Fatalf("SignUp %s: %v", username, err)
 		}
 	}
 
-	create(emailPool, "created@example.com", types.AttributeType{Name: aws.String("name"), Value: aws.String("Created")})
-	create(emailPool, "replaced@example.com",
-		types.AttributeType{Name: aws.String("email"), Value: aws.String("other@example.com")})
-	create(emailPool, "+15550002222")
-	create(phonePool, "+15550003333")
-	create(plainPool, "plain@example.com")
+	var invalid *types.InvalidParameterException
+	if err := signUp(emailPool, "no-address"); !errors.As(err, &invalid) {
+		t.Errorf("SignUp with a username in neither form: error = %v, want InvalidParameterException", err)
+	}
 
-	if _, err := client.SignUp(t.Context(), &cognitoidentityprovider.SignUpInput{
-		ClientId: aws.String(createPagingPoolClient(t, client, emailPool, "test-username-attribute-client")),
-		Username: aws.String("signed-up@example.com"), Password: aws.String("Passw0rd!"),
+	// AdminCreateUser stores only the attributes it is given.
+	if _, err := client.AdminCreateUser(t.Context(), &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(emailPool), Username: aws.String("created@example.com"),
+		UserAttributes: []types.AttributeType{{Name: aws.String("name"), Value: aws.String("Created")}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	golden.New(t).Assert(t.Name(), map[string]map[string]map[string]string{
 		"email pool":                 usersWithAttributes(t, client, emailPool, ""),
-		"email pool filtered":        usersWithAttributes(t, client, emailPool, `email = "created@example.com"`),
-		"email pool after SignUp":    usersWithAttributes(t, client, emailPool, `email ^= "signed-up@"`),
+		"email pool filtered":        usersWithAttributes(t, client, emailPool, `email = "signed-up@example.com"`),
 		"phone number pool filtered": usersWithAttributes(t, client, phonePool, `phone_number = "+15550003333"`),
 		"pool without them":          usersWithAttributes(t, client, plainPool, ""),
 	})
