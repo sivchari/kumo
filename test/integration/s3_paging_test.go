@@ -353,6 +353,9 @@ func TestS3_ListBucketsPaging(t *testing.T) {
 		createPagingBucket(t, client, prefix+name)
 	}
 
+	// A bucket the prefix leaves out.
+	createPagingBucket(t, client, "test-paging-zz-other")
+
 	readings := map[string][]string{}
 
 	for name, limit := range map[string]int32{"pagesOfOne": 1, "oneMoreThanPage": 2, "exactPage": 3, "noLimit": 0} {

@@ -106,6 +106,38 @@ func TestS3_CopyObject(t *testing.T) {
 
 	assertCopy("_older", "older", "old body")
 
+	// UploadPartCopy reads the version its source names too.
+	upload, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: bucket, Key: aws.String("older-part")})
+	if err != nil {
+		t.Fatalf("CreateMultipartUpload: %v", err)
+	}
+
+	part, err := client.UploadPartCopy(ctx, &s3.UploadPartCopyInput{
+		Bucket: bucket, Key: aws.String("older-part"), UploadId: upload.UploadId, PartNumber: aws.Int32(1),
+		CopySource: aws.String(*source + "?versionId=" + aws.ToString(old.VersionId)),
+	})
+	if err != nil {
+		t.Fatalf("UploadPartCopy of a version: %v", err)
+	}
+
+	if _, err := client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+		Bucket: bucket, Key: aws.String("older-part"), UploadId: upload.UploadId,
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: []types.CompletedPart{{PartNumber: aws.Int32(1), ETag: part.CopyPartResult.ETag}}},
+	}); err != nil {
+		t.Fatalf("CompleteMultipartUpload: %v", err)
+	}
+
+	got, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: aws.String("older-part")})
+	if err != nil {
+		t.Fatalf("GetObject: %v", err)
+	}
+
+	defer got.Body.Close()
+
+	if body, _ := io.ReadAll(got.Body); string(body) != "old body" {
+		t.Errorf("UploadPartCopy of a version copied %q, want %q", body, "old body")
+	}
+
 	for name, refused := range map[string]struct {
 		code  string
 		input s3.CopyObjectInput
