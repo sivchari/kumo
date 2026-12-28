@@ -566,13 +566,13 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 
 	var nextToken string
 
-	if len(events) > limit {
-		events = events[:limit]
-		nextToken = eventCursor{direction: cursorForward, listing: listing, key: events[limit-1].key}.String()
+	page := headPage(events, limit)
+	if len(page) < len(events) {
+		nextToken = eventCursor{direction: cursorForward, listing: listing, key: page[len(page)-1].key}.String()
 	}
 
 	return &FilterLogEventsResponse{
-		Events:             filteredLogEvents(groupName, events),
+		Events:             filteredLogEvents(groupName, page),
 		SearchedLogStreams: searchedStreams,
 		NextToken:          nextToken,
 	}, nil

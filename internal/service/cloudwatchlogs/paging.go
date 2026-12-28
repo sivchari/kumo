@@ -16,6 +16,10 @@ const (
 	cursorBackward = "b"
 
 	invalidNextTokenMessage = "The specified nextToken is invalid."
+
+	// maxPageBytes is how much a page of events holds, each event counted as
+	// in a PutLogEvents batch.
+	maxPageBytes = 1048576
 )
 
 // eventKey is the place of an event in the order events are listed in: by
@@ -154,10 +158,40 @@ func logEventsPage(events []keyedEvent, cursor eventCursor, fromHead bool, limit
 	}
 
 	if cursor.direction == cursorForward || (cursor.direction == "" && fromHead) {
-		return events[:min(limit, len(events))]
+		return headPage(events, limit)
 	}
 
-	return events[max(len(events)-limit, 0):]
+	return tailPage(events, limit)
+}
+
+// headPage returns the page that the events start with: at most limit of them
+// and at most maxPageBytes, but never none of them for its size.
+func headPage(events []keyedEvent, limit int) []keyedEvent {
+	size := 0
+
+	for i := range min(limit, len(events)) {
+		size += len(events[i].event.Message) + eventOverheadBytes
+		if i > 0 && size > maxPageBytes {
+			return events[:i]
+		}
+	}
+
+	return events[:min(limit, len(events))]
+}
+
+// tailPage is headPage for the page that the events end with.
+func tailPage(events []keyedEvent, limit int) []keyedEvent {
+	size := 0
+	first := max(len(events)-limit, 0)
+
+	for i := len(events) - 1; i >= first; i-- {
+		size += len(events[i].event.Message) + eventOverheadBytes
+		if i < len(events)-1 && size > maxPageBytes {
+			return events[i+1:]
+		}
+	}
+
+	return events[first:]
 }
 
 // logEventsTokens returns the forward and backward tokens of a page that cursor
