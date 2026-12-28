@@ -238,6 +238,38 @@ func TestUpdateTable_OnDemandIndexUpdates(t *testing.T) {
 	assertRefusal(t, update("", provisioned+","+provisioned), once)
 }
 
+// The index of a provisioned table takes no on-demand throughput.
+func TestUpdateTable_ProvisionedIndexOnDemandThroughput(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createProvisionedIndexed)
+
+	refusal := func(member string) string {
+		return "One or more parameter values were invalid: " + member +
+			" for OnDemandThroughput for index : g cannot be specified when table BillingMode is PROVISIONED"
+	}
+	update := func(members, throughput string) answer {
+		return call(t, svc, "UpdateTable", `{"TableName":"t",`+members+
+			`"GlobalSecondaryIndexUpdates":[{"Update":{"IndexName":"g","OnDemandThroughput":`+throughput+`}}]}`)
+	}
+
+	const (
+		both  = `{"MaxReadRequestUnits":100,"MaxWriteRequestUnits":100}`
+		write = `{"MaxWriteRequestUnits":100}`
+	)
+
+	for _, members := range []string{"", `"BillingMode":"PROVISIONED",`} {
+		assertRefusal(t, update(members, both), refusal("MaxReadRequestUnits"))
+		assertRefusal(t, update(members, write), refusal("MaxWriteRequestUnits"))
+	}
+
+	// An index of a table that switches to on demand takes it.
+	if got := update(`"BillingMode":"PAY_PER_REQUEST",`, both); got.status != http.StatusOK {
+		t.Fatalf("beside a switch to on demand = %d %v", got.status, got.body)
+	}
+}
+
 // A table takes 20 global secondary indexes, from CreateTable and UpdateTable
 // together.
 func TestGlobalSecondaryIndexLimit(t *testing.T) {

@@ -820,9 +820,9 @@ type GlobalSecondaryIndexUpdate struct {
 type GlobalSecondaryIndexChange struct {
 	IndexName             string                 `json:"IndexName"`
 	ProvisionedThroughput *ProvisionedThroughput `json:"ProvisionedThroughput,omitempty"`
-	// kumo keeps neither of these; only whether an Update states one matters.
-	OnDemandThroughput json.RawMessage `json:"OnDemandThroughput,omitempty"`
-	WarmThroughput     json.RawMessage `json:"WarmThroughput,omitempty"`
+	// kumo keeps neither of these; only what an Update states of them matters.
+	OnDemandThroughput *OnDemandThroughput `json:"OnDemandThroughput,omitempty"`
+	WarmThroughput     json.RawMessage     `json:"WarmThroughput,omitempty"`
 }
 
 // UpdateTableResponse is the response for UpdateTable.

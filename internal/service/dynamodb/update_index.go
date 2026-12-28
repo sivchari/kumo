@@ -49,8 +49,12 @@ func updatedCapacityAndIndexes(table *Table, req *UpdateTableRequest) (*Table, e
 		return nil, err
 	}
 
-	onDemand := sourceBillingMode(table) == billingModePayPerRequest && sourceBillingMode(next) == billingModePayPerRequest
-	if err := refuseIndexUpdates(table, onDemand, req.GlobalSecondaryIndexUpdates); err != nil {
+	stays := ""
+	if mode := sourceBillingMode(table); mode == sourceBillingMode(next) {
+		stays = mode
+	}
+
+	if err := refuseIndexUpdates(table, stays, req.GlobalSecondaryIndexUpdates); err != nil {
 		return nil, err
 	}
 
@@ -155,10 +159,10 @@ func requireIndexThroughput(table *Table) error {
 }
 
 // refuseIndexUpdates refuses the Update entries of updates that table cannot
-// take: two for one index, and, when onDemand, one that states something other
-// than an on-demand or warm throughput. An index that table does not have is
-// left to updateIndexes.
-func refuseIndexUpdates(table *Table, onDemand bool, updates []GlobalSecondaryIndexUpdate) error {
+// take: two for one index, and those that do not fit billingMode, the mode the
+// table stays in, or "" when the request switches it. An index that table does
+// not have is left to updateIndexes.
+func refuseIndexUpdates(table *Table, billingMode string, updates []GlobalSecondaryIndexUpdate) error {
 	updated := make(map[string]bool, len(updates))
 
 	for i := range updates {
@@ -178,11 +182,38 @@ func refuseIndexUpdates(table *Table, onDemand bool, updates []GlobalSecondaryIn
 
 		updated[change.IndexName] = true
 
-		if onDemand && (change.ProvisionedThroughput != nil ||
-			change.OnDemandThroughput == nil && change.WarmThroughput == nil) {
+		if err := refuseThroughputOfMode(billingMode, change); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// refuseThroughputOfMode refuses an index update whose throughput does not fit
+// billingMode. It refuses nothing for "".
+func refuseThroughputOfMode(billingMode string, change *GlobalSecondaryIndexChange) error {
+	onDemand := change.OnDemandThroughput
+
+	switch billingMode {
+	case billingModePayPerRequest:
+		if change.ProvisionedThroughput != nil || onDemand == nil && change.WarmThroughput == nil {
 			return newValidationException(invalidParametersPrefix + "The only Updates for index: " + change.IndexName +
 				" when TableThroughputMode is PAY_PER_REQUEST can be to OnDemandThroughput, WarmThroughput")
 		}
+	case billingModeProvisioned:
+		if onDemand == nil || onDemand.MaxReadRequestUnits == nil && onDemand.MaxWriteRequestUnits == nil {
+			return nil
+		}
+
+		// DynamoDB names the read ceiling when both are stated.
+		member := "MaxReadRequestUnits"
+		if onDemand.MaxReadRequestUnits == nil {
+			member = "MaxWriteRequestUnits"
+		}
+
+		return newValidationException(invalidParametersPrefix + member + " for OnDemandThroughput for index : " +
+			change.IndexName + " cannot be specified when table BillingMode is PROVISIONED")
 	}
 
 	return nil
