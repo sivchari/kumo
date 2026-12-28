@@ -1,6 +1,7 @@
 package rds
 
 import (
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -466,8 +467,11 @@ func (m *MemoryStorage) ModifyDBSubnetGroup(_ context.Context, name, description
 }
 
 // DeleteDBSubnetGroup deletes a subnet group that no DB instance or DB cluster
-// uses.
+// of RDS, Neptune or DocumentDB uses.
 func (m *MemoryStorage) DeleteDBSubnetGroup(_ context.Context, name string) error {
+	// Asked before m.mu is taken, as the namespace locks come first.
+	elsewhere := m.namespace.GroupUser(m, rdsapi.SubnetGroup, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -476,7 +480,7 @@ func (m *MemoryStorage) DeleteDBSubnetGroup(_ context.Context, name string) erro
 		return subnetGroupNotFoundError(name)
 	}
 
-	if user := m.subnetGroupUserLocked(name); user != "" {
+	if user := cmp.Or(m.subnetGroupUserLocked(name), elsewhere); user != "" {
 		return &Error{
 			Code:    errInvalidDBSubnetGroupState,
 			Message: fmt.Sprintf("Cannot delete the subnet group '%s' because at least one %s is still using it.", name, user),
