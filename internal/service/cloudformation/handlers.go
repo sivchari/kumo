@@ -336,16 +336,16 @@ func convertToXMLStack(stack *Stack) XMLStack {
 		StackName:         stack.StackName,
 		StackStatus:       stack.StackStatus,
 		StackStatusReason: stack.StackStatusReason,
-		CreationTime:      stack.CreationTime.Format("2006-01-02T15:04:05.000Z"),
+		CreationTime:      stack.CreationTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		Parameters:        XMLParameters{Members: params},
 	}
 
 	if !stack.LastUpdatedTime.IsZero() {
-		xmlStack.LastUpdatedTime = stack.LastUpdatedTime.Format("2006-01-02T15:04:05.000Z")
+		xmlStack.LastUpdatedTime = stack.LastUpdatedTime.UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 
 	if !stack.DeletionTime.IsZero() {
-		xmlStack.DeletionTime = stack.DeletionTime.Format("2006-01-02T15:04:05.000Z")
+		xmlStack.DeletionTime = stack.DeletionTime.UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 
 	return xmlStack
@@ -358,15 +358,15 @@ func convertToXMLStackSummary(stack *Stack) XMLStackSummary {
 		StackName:         stack.StackName,
 		StackStatus:       stack.StackStatus,
 		StackStatusReason: stack.StackStatusReason,
-		CreationTime:      stack.CreationTime.Format("2006-01-02T15:04:05.000Z"),
+		CreationTime:      stack.CreationTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 	}
 
 	if !stack.LastUpdatedTime.IsZero() {
-		summary.LastUpdatedTime = stack.LastUpdatedTime.Format("2006-01-02T15:04:05.000Z")
+		summary.LastUpdatedTime = stack.LastUpdatedTime.UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 
 	if !stack.DeletionTime.IsZero() {
-		summary.DeletionTime = stack.DeletionTime.Format("2006-01-02T15:04:05.000Z")
+		summary.DeletionTime = stack.DeletionTime.UTC().Format("2006-01-02T15:04:05.000Z")
 	}
 
 	return summary
@@ -379,7 +379,7 @@ func convertToXMLStackResource(resource *StackResource) XMLStackResource {
 		PhysicalResourceID: resource.PhysicalResourceID,
 		ResourceType:       resource.ResourceType,
 		ResourceStatus:     resource.ResourceStatus,
-		Timestamp:          resource.Timestamp.Format("2006-01-02T15:04:05.000Z"),
+		Timestamp:          resource.Timestamp.UTC().Format("2006-01-02T15:04:05.000Z"),
 		StackID:            resource.StackID,
 		StackName:          resource.StackName,
 	}
