@@ -198,12 +198,19 @@ func (s *Service) ListHostedZones(w http.ResponseWriter, r *http.Request) {
 
 	maxItems := min(requested, maxHostedZones)
 
+	keep, ok := requestedZones(w, r.URL.Query())
+	if !ok {
+		return
+	}
+
 	zones, err := s.storage.ListHostedZones()
 	if err != nil {
 		writeErrorResponse(w, http.StatusInternalServerError, "InternalError", err.Error())
 
 		return
 	}
+
+	zones = slices.DeleteFunc(zones, func(zone *HostedZone) bool { return !keep(zone) })
 
 	sort.Slice(zones, func(i, j int) bool {
 		return zones[i].ID < zones[j].ID
