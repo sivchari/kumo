@@ -3,6 +3,7 @@ package rds
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -56,6 +57,33 @@ func TestNewMemoryStorage_UpgradesSavedResources(t *testing.T) {
 
 	if _, err := storage.DeleteDBCluster(t.Context(), "aurora", true); err != nil {
 		t.Errorf("delete a saved cluster: %v", err)
+	}
+
+	assertClusterParametersSurviveRestart(t, storage, dir)
+}
+
+// assertClusterParametersSurviveRestart fails t unless a cluster parameter group
+// of storage and what was changed in it are there when dir is loaded again.
+func assertClusterParametersSurviveRestart(t *testing.T, storage *MemoryStorage, dir string) {
+	t.Helper()
+
+	group := &DBClusterParameterGroup{DBClusterParameterGroupName: "params"}
+	if _, err := storage.CreateDBClusterParameterGroup(t.Context(), group); err != nil {
+		t.Fatal(err)
+	}
+
+	changed := []Parameter{{ParameterName: "time_zone", ParameterValue: "UTC"}}
+	if err := storage.ModifyDBClusterParameterGroup(t.Context(), "params", changed); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := storage.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	kept, err := NewMemoryStorage(WithDataDir(dir)).DescribeDBClusterParameters(t.Context(), "params")
+	if err != nil || !slices.Equal(kept, changed) {
+		t.Errorf("parameters after a restart = %v, %v, want %v", kept, err, changed)
 	}
 }
 
