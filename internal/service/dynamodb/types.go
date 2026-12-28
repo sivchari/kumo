@@ -354,6 +354,7 @@ type TableDescription struct {
 	BillingModeSummary        *BillingModeSummary               `json:"BillingModeSummary,omitempty"`
 	StreamSpecification       *StreamSpecification              `json:"StreamSpecification,omitempty"`
 	LatestStreamArn           string                            `json:"LatestStreamArn,omitempty"`
+	LatestStreamLabel         string                            `json:"LatestStreamLabel,omitempty"`
 	DeletionProtectionEnabled bool                              `json:"DeletionProtectionEnabled"`
 	TableClassSummary         *TableClassSummary                `json:"TableClassSummary,omitempty"`
 	WarmThroughput            *WarmThroughputDescription        `json:"WarmThroughput,omitempty"`

@@ -95,7 +95,8 @@ type GetShardIteratorResponse struct {
 //nolint:tagliatelle // AWS JSON protocol uses PascalCase field names.
 type GetRecordsRequest struct {
 	ShardIterator string `json:"ShardIterator"`
-	Limit         int32  `json:"Limit,omitempty"`
+	// Limit is nil when the request names none.
+	Limit *int32 `json:"Limit,omitempty"`
 }
 
 // GetRecordsResponse is the response for GetRecords.

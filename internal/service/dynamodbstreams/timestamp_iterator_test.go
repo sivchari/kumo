@@ -48,8 +48,8 @@ func TestGetShardIterator_AtTimestamp(t *testing.T) {
 		time.Sleep(time.Minute)
 		store.PutRecord(&streams.StreamRecord{EventID: "late", StreamARN: arn})
 
-		iterator := ask("GetShardIterator", fmt.Sprintf(`{"StreamArn":%q,"ShardId":"shardId-000000000000",`+
-			`"ShardIteratorType":"AT_TIMESTAMP","Timestamp":%d}`, arn, since))
+		iterator := ask("GetShardIterator", fmt.Sprintf(`{"StreamArn":%q,"ShardId":%q,`+
+			`"ShardIteratorType":"AT_TIMESTAMP","Timestamp":%d}`, arn, onlyShard(t, store, arn), since))
 		records, _ := ask("GetRecords", fmt.Sprintf(`{"ShardIterator":%q}`, iterator["ShardIterator"]))["Records"].([]any)
 
 		if len(records) != 1 {
