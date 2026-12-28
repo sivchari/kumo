@@ -1,0 +1,51 @@
+{
+  "Architectures": [
+    "x86_64"
+  ],
+  "CapacityProviderConfig": {
+    "LambdaManagedInstancesCapacityProviderConfig": {
+      "CapacityProviderArn": "arn:aws:lambda:us-east-1:000000000000:capacity-provider:test",
+      "ExecutionEnvironmentMemoryGiBPerVCpu": 4,
+      "PerExecutionEnvironmentMaxConcurrency": 16
+    }
+  },
+  "CodeSha256": "ASaDtsVeBmvbo41SC+TCEm7FtIb/p1Qm9hFgPwnnjto=",
+  "CodeSize": 16,
+  "ConfigSha256": null,
+  "DeadLetterConfig": null,
+  "Description": null,
+  "DurableConfig": null,
+  "Environment": null,
+  "EphemeralStorage": null,
+  "FileSystemConfigs": null,
+  "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-capacity-provider",
+  "FunctionName": "test-capacity-provider",
+  "Handler": "index.handler",
+  "ImageConfigResponse": null,
+  "KMSKeyArn": null,
+  "LastModified": "2026-12-28T12:06:54.500+0000",
+  "LastUpdateStatus": "Successful",
+  "LastUpdateStatusReason": null,
+  "LastUpdateStatusReasonCode": "",
+  "Layers": null,
+  "LoggingConfig": null,
+  "MasterArn": null,
+  "MemorySize": 32768,
+  "PackageType": "Zip",
+  "RevisionId": "d660d9bf-b789-4e02-b24b-b4bd0f811165",
+  "Role": "arn:aws:iam::000000000000:role/test-role",
+  "Runtime": "python3.12",
+  "RuntimeVersionConfig": null,
+  "SigningJobArn": null,
+  "SigningProfileVersionArn": null,
+  "SnapStart": null,
+  "State": "Active",
+  "StateReason": null,
+  "StateReasonCode": "",
+  "TenancyConfig": null,
+  "Timeout": 3,
+  "TracingConfig": null,
+  "Version": "$LATEST",
+  "VpcConfig": null,
+  "ResultMetadata": {}
+}

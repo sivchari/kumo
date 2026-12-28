@@ -7,12 +7,17 @@ import (
 	"testing"
 )
 
+const (
+	capacityProvider = `"CapacityProviderArn":"arn:aws:lambda:us-east-1:000000000000:capacity-provider:p"`
+	managedProvider  = `"CapacityProviderConfig":{"LambdaManagedInstancesCapacityProviderConfig":{` + capacityProvider + `}}`
+)
+
 // CapacityProviderConfig makes a function one of Lambda Managed Instances,
 // which has higher limits. Later updates need not repeat it.
 func TestHandlers_ManagedInstancesLimits(t *testing.T) {
 	t.Parallel()
 
-	const provider = `"CapacityProviderConfig":{"LambdaManagedInstancesCapacityProviderConfig":{}}`
+	const provider = managedProvider
 
 	for _, tt := range []struct {
 		name, settings string
@@ -48,11 +53,85 @@ func TestHandlers_ManagedInstancesUpdate(t *testing.T) {
 
 	svc := newVersionedService(t, NewMemoryStorage(defaultBaseURL))
 
-	body := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,"CapacityProviderConfig":{}}`, testFunctionName, testRoleARN)
+	body := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,%s}`, testFunctionName, testRoleARN, managedProvider)
 	expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", body), http.StatusCreated)
 
 	rec := serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, `{"MemorySize":32768,"Timeout":5400}`)
 	expect(t, "update without CapacityProviderConfig", rec, http.StatusOK)
+}
+
+// expectProvider reports a response whose configuration is not want.
+func expectProvider(t *testing.T, step string, got map[string]any, want string) {
+	t.Helper()
+
+	expectSettings(t, step, got, "{"+want+"}")
+}
+
+func TestHandlers_CapacityProviderConfig(t *testing.T) {
+	t.Parallel()
+
+	const sized = `"CapacityProviderConfig":{"LambdaManagedInstancesCapacityProviderConfig":{` + capacityProvider +
+		`,"ExecutionEnvironmentMemoryGiBPerVCpu":8,"PerExecutionEnvironmentMaxConcurrency":1600}}`
+
+	svc := newVersionedService(t, NewMemoryStorage(defaultBaseURL))
+	call := func(handler http.HandlerFunc, method, path, body string, status int) map[string]any {
+		rec := serve(t, handler, method, path, body)
+		expect(t, method+" "+path, rec, status)
+
+		return jsonObject(t, rec.Body.Bytes())
+	}
+
+	body := fmt.Sprintf(`{"FunctionName":%q,"Role":%q,%s}`, testFunctionName, testRoleARN, managedProvider)
+	expectProvider(t, "create", call(svc.CreateFunction, http.MethodPost, "", body, http.StatusCreated), managedProvider)
+
+	first := call(svc.PublishVersion, http.MethodPost, testFunctionName+"/versions", "", http.StatusCreated)
+	expectProvider(t, "publish", first, managedProvider)
+
+	updated := call(svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, "{"+sized+"}", http.StatusOK)
+	expectProvider(t, "update", updated, sized)
+
+	got := call(svc.GetFunctionConfiguration, http.MethodGet, configurationPath, "", http.StatusOK)
+	expectProvider(t, "get", got, sized)
+
+	// A change of the capacity provider settings alone makes a new version, and
+	// the earlier one keeps its own.
+	second := call(svc.PublishVersion, http.MethodPost, testFunctionName+"/versions", "", http.StatusCreated)
+	expectSettings(t, "publish again", second, `{"Version": "2"}`)
+	expectProvider(t, "publish again", second, sized)
+
+	old := call(svc.GetFunctionConfiguration, http.MethodGet, configurationPath+"?Qualifier=1", "", http.StatusOK)
+	expectProvider(t, "version 1", old, managedProvider)
+}
+
+func TestHandlers_InvalidCapacityProviderConfig(t *testing.T) {
+	t.Parallel()
+
+	managed := func(settings string) string {
+		return `"CapacityProviderConfig":{"LambdaManagedInstancesCapacityProviderConfig":{` + settings + `}}`
+	}
+	long := `"CapacityProviderArn":"arn:aws:lambda:us-east-1:000000000000:capacity-provider:` + strings.Repeat("p", maxCapacityProviderARNLength) + `"`
+
+	for _, tt := range []struct{ name, config string }{
+		{"empty", `"CapacityProviderConfig":{}`},
+		{"no ARN", managed("")},
+		{"not a capacity provider", managed(`"CapacityProviderArn":"arn:aws:lambda:us-east-1:000000000000:function:f"`)},
+		{"ARN too long", managed(long)},
+		{"too little memory", managed(capacityProvider + `,"ExecutionEnvironmentMemoryGiBPerVCpu":1.9`)},
+		{"too much memory", managed(capacityProvider + `,"ExecutionEnvironmentMemoryGiBPerVCpu":8.1`)},
+		{"no concurrency", managed(capacityProvider + `,"PerExecutionEnvironmentMaxConcurrency":0`)},
+		{"too much concurrency", managed(capacityProvider + `,"PerExecutionEnvironmentMaxConcurrency":1601`)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := newVersionedService(t, newTestStorageWithFunctions(t, testFunctionName))
+			body := fmt.Sprintf(`{"FunctionName":"new","Role":%q,%s}`, testRoleARN, tt.config)
+			expect(t, "create", serve(t, svc.CreateFunction, http.MethodPost, "", body), http.StatusBadRequest)
+
+			rec := serve(t, svc.UpdateFunctionConfiguration, http.MethodPut, configurationPath, "{"+tt.config+"}")
+			expect(t, "update", rec, http.StatusBadRequest)
+		})
+	}
 }
 
 // The limits of a standard function:
