@@ -118,7 +118,7 @@ func invokeLambda(w http.ResponseWriter, r *http.Request, t Target, req *Request
 // function's response body. A function error still comes back as its JSON
 // error document, which is what the execute-api proxy path expects.
 func invoke(r *http.Request, baseURL, name string, event []byte) ([]byte, error) {
-	result, err := InvokeFunctionSync(r.Context(), baseURL, name, event)
+	result, err := InvokeFunctionSync(r.Context(), baseURL, name, event, WithTraceOf(r))
 	if err != nil {
 		return nil, err
 	}
@@ -135,13 +135,31 @@ type InvokeResult struct {
 	FunctionError string
 }
 
+// headerTraceID carries the X-Ray tracing header of a caller.
+const headerTraceID = "X-Amzn-Trace-Id"
+
+// InvokeOption sets an optional part of the request InvokeFunctionSync sends.
+type InvokeOption func(*http.Request)
+
+// WithTraceOf passes the X-Ray tracing header of caller, if it has one, on to
+// the function.
+func WithTraceOf(caller *http.Request) InvokeOption {
+	return func(req *http.Request) {
+		if trace := caller.Header.Get(headerTraceID); trace != "" {
+			req.Header.Set(headerTraceID, trace)
+		}
+	}
+}
+
 // InvokeFunctionSync POSTs the event to kumo's own Lambda invoke endpoint and
 // returns the function's response.
 //
 // Going through the HTTP endpoint rather than the lambda package keeps the
 // execute-api data plane free of a dependency on it, and means every execution
 // backend (Runtime API handler, InvokeEndpoint) is reached the same way.
-func InvokeFunctionSync(ctx context.Context, baseURL, name string, event []byte) (InvokeResult, error) {
+func InvokeFunctionSync(
+	ctx context.Context, baseURL, name string, event []byte, opts ...InvokeOption,
+) (InvokeResult, error) {
 	endpoint := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", baseURL, name)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(event))
@@ -152,6 +170,10 @@ func InvokeFunctionSync(ctx context.Context, baseURL, name string, event []byte)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Amz-Invocation-Type", "RequestResponse")
 	req.Header.Set("Authorization", awsauth.ScopeHeader("lambda"))
+
+	for _, opt := range opts {
+		opt(req)
+	}
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

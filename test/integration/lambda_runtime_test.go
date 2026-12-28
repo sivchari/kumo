@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -147,6 +148,28 @@ func TestLambdaRuntime_RequestID(t *testing.T) {
 	got, ok := middleware.GetRequestIDMetadata(out.ResultMetadata)
 	if !ok || got == "" || got != resp.RequestID {
 		t.Errorf("request ID of the response = %q, want that of the function, %q", got, resp.RequestID)
+	}
+}
+
+// TestLambdaRuntime_FunctionURLPassesTrace verifies that the X-Ray tracing
+// header of a function URL request reaches the function.
+func TestLambdaRuntime_FunctionURLPassesTrace(t *testing.T) {
+	client := newLambdaClient(t)
+	functionName := "runtime-api-url-trace-fn"
+
+	startRuntimeFunction(t, client, functionName, 0)
+	invokeUntilServed(t, client, functionName)
+
+	urlID := addFunctionURL(t, functionName, types.FunctionUrlAuthTypeNone, nil)
+
+	const trace = "Root=1-5759e988-bd862e3fe1be46a994272793;Sampled=1"
+
+	req := newFunctionURLRequest(t, http.MethodGet, urlID, "/", http.NoBody)
+	req.Header.Set("X-Amzn-Trace-Id", trace)
+
+	resp, body := callFunctionURL(t, req)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"traceId":"`+trace+`"`) {
+		t.Errorf("status %d, body %s: want the trace %q", resp.StatusCode, body, trace)
 	}
 }
 

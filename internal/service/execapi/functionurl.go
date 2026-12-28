@@ -116,7 +116,7 @@ func ServeFunctionURL(w http.ResponseWriter, r *http.Request, baseURL, functionN
 		return
 	}
 
-	result, err := InvokeFunctionSync(r.Context(), baseURL, functionName, event)
+	result, err := InvokeFunctionSync(r.Context(), baseURL, functionName, event, WithTraceOf(r))
 	if err != nil || result.FunctionError != "" {
 		slog.Error("function url: invocation failed", "function", functionName, "urlId", req.URLID, "error", err)
 		writeFunctionURLError(w)

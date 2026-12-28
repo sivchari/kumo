@@ -114,7 +114,7 @@ func (s *Service) authorizerPayload(
 		return nil, http.StatusInternalServerError
 	}
 
-	result, err := execapi.InvokeFunctionSync(r.Context(), s.baseURLOrDefault(), fn, body)
+	result, err := execapi.InvokeFunctionSync(r.Context(), s.baseURLOrDefault(), fn, body, execapi.WithTraceOf(r))
 	if err != nil {
 		slog.Error("execute-api: authorizer invoke failed", "function", fn, "error", err)
 

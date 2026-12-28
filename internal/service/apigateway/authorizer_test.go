@@ -57,6 +57,7 @@ type fakeLambda struct {
 
 	lastPath  string
 	lastEvent []byte
+	lastTrace string
 }
 
 // newFakeLambda starts a fake Lambda invoke endpoint returning response.
@@ -68,6 +69,7 @@ func newFakeLambda(t *testing.T, response string) *fakeLambda {
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.calls.Add(1)
 		f.lastPath = r.URL.Path
+		f.lastTrace = r.Header.Get("X-Amzn-Trace-Id")
 
 		f.lastEvent, _ = io.ReadAll(r.Body)
 
@@ -414,9 +416,14 @@ func TestAuthorize_BuildsEventAndResolvesFunction(t *testing.T) {
 
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testResourcePath+"?foo=bar", http.NoBody)
 	r.Header.Set("Authorization", "Bearer x")
+	r.Header.Set("X-Amzn-Trace-Id", "Root=1-abc")
 
 	if got := svc.authorize(r, apiID, testStage, target); got != 0 {
 		t.Fatalf("authorize = %d, want 0", got)
+	}
+
+	if lambda.lastTrace != "Root=1-abc" {
+		t.Errorf("trace header of the invocation = %q, want that of the request", lambda.lastTrace)
 	}
 
 	if !strings.HasSuffix(lambda.lastPath, "/functions/authz-fn/invocations") {

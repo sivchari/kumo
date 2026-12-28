@@ -89,6 +89,13 @@ func createFunctionURL(t *testing.T, name, invokeEndpoint string, authType types
 
 	createLambdaWithEndpoint(t, name, invokeEndpoint)
 
+	return addFunctionURL(t, name, authType, cors)
+}
+
+// addFunctionURL creates a function URL for name and returns the url id.
+func addFunctionURL(t *testing.T, name string, authType types.FunctionUrlAuthType, cors *types.Cors) string {
+	t.Helper()
+
 	created, err := newLambdaClient(t).CreateFunctionUrlConfig(t.Context(), &lambda.CreateFunctionUrlConfigInput{
 		FunctionName: aws.String(name),
 		AuthType:     authType,

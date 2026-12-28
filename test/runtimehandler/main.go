@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"github.com/aws/aws-lambda-go/lambda"
@@ -20,6 +21,9 @@ func handler(ctx context.Context, event map[string]any) (map[string]any, error) 
 	if lc, ok := lambdacontext.FromContext(ctx); ok {
 		resp["requestId"] = lc.AwsRequestID
 	}
+
+	// lambda.Start sets this from Lambda-Runtime-Trace-Id.
+	resp["traceId"] = os.Getenv("_X_AMZN_TRACE_ID")
 
 	// lambda.Start derives ctx's deadline from Lambda-Runtime-Deadline-Ms.
 	if deadline, ok := ctx.Deadline(); ok {
