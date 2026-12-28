@@ -22,6 +22,10 @@ import (
 // headerFunctionError marks a synchronous invocation whose function failed.
 const headerFunctionError = "X-Amz-Function-Error"
 
+// headerTraceID carries the X-Ray tracing header of a caller, which Lambda
+// passes on to the function.
+const headerTraceID = "X-Amzn-Trace-Id"
+
 const pathSegmentFunctions = "functions"
 
 // CreateFunction handles the CreateFunction API.
@@ -362,8 +366,9 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if invocationType == invocationEvent {
-		s.enqueueAsync(fn, payload)
-		writeInvokeAccepted(w, fn.Version)
+		requestID := uuid.New().String()
+		s.enqueueAsync(fn, payload, requestID, r.Header.Get(headerTraceID))
+		writeInvokeAccepted(w, fn.Version, requestID)
 
 		return
 	}
@@ -375,7 +380,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	case s.broker.registered(fn.FunctionName):
 		s.invokeViaRuntime(w, r, fn, payload)
 	case fn.InvokeEndpoint != "":
-		s.invokeSync(r.Context(), w, fn, payload, s.async.gate(fn.FunctionName))
+		s.invokeSync(r.Context(), w, fn, payload, r.Header.Get(headerTraceID), s.async.gate(fn.FunctionName))
 	default:
 		s.invokeNoBackend(w, fn.FunctionName)
 	}
@@ -391,7 +396,7 @@ func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload 
 		return fmt.Errorf("failed to invoke %s: %w", functionName, err)
 	}
 
-	if !s.enqueueAsync(fn, payload) {
+	if !s.enqueueAsync(fn, payload, uuid.New().String(), "") {
 		return fmt.Errorf("failed to invoke %s: %w", functionName, errDispatcherClosed)
 	}
 
@@ -408,19 +413,32 @@ func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload 
 // endpoint, such as the Lambda RIE, never sees two overlapping requests (issue
 // #859).
 //
+// Every attempt to deliver the event has requestID and traceHeader, the
+// X-Amzn-Trace-Id of the caller, which may be empty.
+//
 // It reports whether the dispatcher was still open: once it has closed, the
 // event is lost.
-func (s *Service) enqueueAsync(fn *Function, payload []byte) (open bool) {
+func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHeader string) (open bool) {
 	name := fn.FunctionName
 
 	switch {
 	case s.broker.registered(name):
-		// The ARN of a resolved function ends in what the caller named.
-		qualifier := qualifierInName(fn.FunctionArn)
-
-		return s.async.enqueue(name, &runtimeDeliverer{broker: s.broker, fn: name, qualifier: qualifier, timeout: functionTimeout(fn)}, payload)
+		return s.async.enqueue(name, &runtimeDeliverer{
+			broker: s.broker,
+			fn:     name,
+			// The ARN of a resolved function ends in what the caller named.
+			qualifier:   qualifierInName(fn.FunctionArn),
+			requestID:   requestID,
+			traceHeader: cmp.Or(traceHeader, newTraceHeader()),
+			timeout:     functionTimeout(fn),
+		}, payload)
 	case fn.InvokeEndpoint != "":
-		return s.async.enqueue(name, &endpointDeliverer{client: s.async.client, endpoint: fn.InvokeEndpoint, gate: s.async.gate(name)}, payload)
+		return s.async.enqueue(name, &endpointDeliverer{
+			client:      s.async.client,
+			endpoint:    fn.InvokeEndpoint,
+			traceHeader: traceHeader,
+			gate:        s.async.gate(name),
+		}, payload)
 	}
 
 	return true
@@ -444,7 +462,10 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 		return
 	}
 
-	inv := &runtimeInvocation{payload: payload, timeout: timeout, qualifier: qualifier, clientContext: clientContext}
+	inv := &runtimeInvocation{
+		payload: payload, timeout: timeout, qualifier: qualifier,
+		clientContext: clientContext, traceHeader: r.Header.Get(headerTraceID),
+	}
 
 	res, err := s.broker.handOver(r.Context(), fn, inv, runtimePickupTimeout)
 	if errors.Is(err, errRuntimeResponseTimeout) {
@@ -494,9 +515,11 @@ func timedOutPayload(timeout time.Duration) []byte {
 	return body
 }
 
-// writeInvokeAccepted writes the 202 response for an async invocation.
-func writeInvokeAccepted(w http.ResponseWriter, executedVersion string) {
+// writeInvokeAccepted writes the 202 response for an async invocation, whose
+// request ID is the one the function is given.
+func writeInvokeAccepted(w http.ResponseWriter, executedVersion, requestID string) {
 	writeInvokeHeaders(w, executedVersion)
+	w.Header().Set("X-Amz-Request-Id", requestID)
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = w.Write([]byte("{}"))
 }
@@ -541,7 +564,7 @@ func writeInvokeHeaders(w http.ResponseWriter, executedVersion string) {
 // delivery attempt for the same function (issue #859). Acquiring is bounded
 // by ctx, so a client that disconnects while waiting for a peer to finish
 // gives up instead of leaking this goroutine.
-func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target *Function, payload []byte, gate invokeGate) {
+func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target *Function, payload []byte, traceHeader string, gate invokeGate) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.InvokeEndpoint, bytes.NewReader(payload))
 	if err != nil {
 		writeFunctionError(w, ErrServiceException,
@@ -550,7 +573,7 @@ func (s *Service) invokeSync(ctx context.Context, w http.ResponseWriter, target 
 		return
 	}
 
-	req.Header.Set("Content-Type", "application/json")
+	setEndpointHeaders(req, traceHeader)
 
 	if !gate.acquire(ctx) {
 		writeFunctionError(w, ErrServiceException,

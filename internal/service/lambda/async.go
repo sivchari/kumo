@@ -498,6 +498,8 @@ func (d *asyncDispatcher) deliver(ctx context.Context, functionName string, ev *
 type endpointDeliverer struct {
 	client   *http.Client
 	endpoint string
+	// traceHeader is the X-Amzn-Trace-Id of the event's caller, or empty.
+	traceHeader string
 
 	// gate serializes this attempt's HTTP call against every other
 	// InvokeEndpoint call (sync or async) for the same function; see
@@ -505,6 +507,16 @@ type endpointDeliverer struct {
 	gate invokeGate
 	// dropped is closed when the function is deleted; nil never is.
 	dropped <-chan struct{}
+}
+
+// setEndpointHeaders sets the headers of a call to an InvokeEndpoint, which
+// takes the trace header where the Lambda RIE reads it.
+func setEndpointHeaders(req *http.Request, traceHeader string) {
+	req.Header.Set("Content-Type", "application/json")
+
+	if traceHeader != "" {
+		req.Header.Set(headerTraceID, traceHeader)
+	}
 }
 
 // deliver performs a single delivery attempt.
@@ -516,7 +528,7 @@ func (e *endpointDeliverer) deliver(ctx context.Context, functionName string, pa
 		return asyncPermanentFailure
 	}
 
-	req.Header.Set("Content-Type", "application/json")
+	setEndpointHeaders(req, e.traceHeader)
 
 	if !e.gate.acquire(ctx) {
 		// The dispatcher is shutting down (or the event's own context was
