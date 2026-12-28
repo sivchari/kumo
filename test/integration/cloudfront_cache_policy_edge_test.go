@@ -60,16 +60,21 @@ func createEdgeTestBucket(t *testing.T, prefix string, keys ...string) string {
 
 // TestCloudFront_EdgeHonoursCachePolicyTTLs — with an S3 origin (which sends
 // Last-Modified and no Cache-Control), the edge caches according to the
-// behaviour's managed cache policy: CachingDisabled never caches, while
-// CachingOptimized serves the second request from the cache.
+// behaviour's cache policy: CachingDisabled and a custom policy with zero TTLs
+// never cache, while CachingOptimized serves the second request from the cache.
 func TestCloudFront_EdgeHonoursCachePolicyTTLs(t *testing.T) {
 	bucket := createEdgeTestBucket(t, "test-cf-cache-policy-", "object.txt")
+
+	noCaching := cachePolicyConfig(uniqueName("test-cf-cache-policy-zero-ttl"))
+	noCaching.DefaultTTL, noCaching.MaxTTL = aws.Int64(0), aws.Int64(0)
+	custom := createCachePolicy(t, newCloudFrontClient(t), noCaching)
 
 	for _, tc := range []struct {
 		name, policyID, second string
 	}{
 		{"CachingDisabled", cachingDisabledID, edgeCacheMiss},
 		{"CachingOptimized", managedCachingOptimizedID, edgeCacheHit},
+		{"custom", aws.ToString(custom.CachePolicy.Id), edgeCacheMiss},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			distID := createS3OriginDistribution(t, "test-cf-"+tc.name, bucket, tc.policyID)

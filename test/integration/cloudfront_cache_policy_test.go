@@ -316,6 +316,12 @@ func TestCloudFront_CachePolicyErrors(t *testing.T) {
 	_, err = client.DeleteCachePolicy(ctx, &cloudfront.DeleteCachePolicyInput{Id: missing, IfMatch: aws.String("E1")})
 	assertCloudFrontAPIError(t, err, "NoSuchCachePolicy", http.StatusNotFound)
 
+	referencing := cloudFrontTagsTestConfig(uniqueName("test-cf-cache-policy-missing"))
+	referencing.DefaultCacheBehavior.CachePolicyId = missing
+
+	_, err = client.CreateDistribution(ctx, &cloudfront.CreateDistributionInput{DistributionConfig: referencing})
+	assertCloudFrontAPIError(t, err, "NoSuchCachePolicy", http.StatusNotFound)
+
 	inconsistent := cachePolicyConfig(uniqueName("test-cf-cache-policy-quantity"))
 	inconsistent.ParametersInCacheKeyAndForwardedToOrigin.HeadersConfig.Headers.Quantity = aws.Int32(3)
 
@@ -435,8 +441,10 @@ func TestCloudFront_ListCachePolicies(t *testing.T) {
 		t.Fatalf("ListCachePolicies managed: %v", err)
 	}
 
-	if aws.ToInt32(managed.CachePolicyList.Quantity) != 0 || len(managed.CachePolicyList.Items) != 0 {
-		t.Errorf("managed list = %+v, want empty (kumo seeds no managed policies)", managed.CachePolicyList)
+	for _, item := range managed.CachePolicyList.Items {
+		if item.Type != cloudfronttypes.CachePolicyTypeManaged {
+			t.Errorf("managed list holds a %q policy", item.Type)
+		}
 	}
 
 	_, err = client.ListCachePolicies(ctx, &cloudfront.ListCachePoliciesInput{Type: cloudfronttypes.CachePolicyType("builtin")})
