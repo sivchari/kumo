@@ -304,6 +304,13 @@ func (m *MemoryStorage) DescribeDBClusters(_ context.Context, identifier string)
 
 // CreateDBInstance creates a new Neptune DB instance.
 func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInstanceInput) (*DBInstance, error) {
+	releaseGroup, err := m.namespace.UseParameterGroup(m, input.DBParameterGroupName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to use the parameter group: %w", err)
+	}
+
+	defer releaseGroup()
+
 	release, holder := m.namespace.Reserve(m, rdsapi.InstanceName, input.DBInstanceIdentifier)
 	defer release()
 
@@ -506,6 +513,13 @@ func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion s
 
 // ModifyDBInstance modifies a Neptune DB instance, applying the changes at once.
 func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInstanceInput) (*DBInstance, error) {
+	releaseGroup, err := m.namespace.UseParameterGroup(m, input.DBParameterGroupName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to use the parameter group: %w", err)
+	}
+
+	defer releaseGroup()
+
 	release, holder := m.namespace.ReserveRename(m, rdsapi.InstanceName, input.DBInstanceIdentifier, input.NewDBInstanceIdentifier)
 	defer release()
 

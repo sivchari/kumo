@@ -451,16 +451,18 @@ func (m *MemoryStorage) DescribeDBClusterParameters(_ context.Context, name stri
 	return params, nil
 }
 
-// HoldsGroup reports whether RDS holds the DB cluster parameter group called
-// name, which the clusters of Neptune and DocumentDB can use. Default groups are
-// not held: every service has them.
+// HoldsGroup reports whether RDS holds the group of kind called name, which the
+// instances and clusters of Neptune and DocumentDB can use. Default parameter
+// groups are not held: every service has them.
 func (m *MemoryStorage) HoldsGroup(kind rdsapi.GroupKind, name string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	_, held := m.ClusterParameterGroups[normalizeParameterGroupName(name)]
+	if kind == rdsapi.ParameterGroup {
+		return rdsapi.HoldsIdentifier(m.ParameterGroups, name)
+	}
 
-	return kind == rdsapi.ClusterParameterGroup && held
+	return kind == rdsapi.ClusterParameterGroup && rdsapi.HoldsIdentifier(m.ClusterParameterGroups, name)
 }
 
 // clusterParameterGroupByNameLocked returns the group called name, making up

@@ -14,6 +14,10 @@ import (
 	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
+// defaultParameterGroupDescription is what AWS calls the default group of a
+// family.
+const defaultParameterGroupDescription = "Default parameter group for "
+
 // parameterGroupNamePattern is the character set AWS allows in a DB parameter
 // group name: it starts with a letter and continues with letters, numbers or
 // hyphens.
@@ -445,16 +449,16 @@ func (m *MemoryStorage) CreateDBParameterGroup(_ context.Context, group *DBParam
 	return cloneParameterGroup(stored), nil
 }
 
-// DescribeDBParameterGroups returns the named parameter group, or all groups
-// ordered by name when name is empty.
+// DescribeDBParameterGroups returns the named group, which may be a default
+// one, or all the groups callers created, ordered by name, when name is empty.
 func (m *MemoryStorage) DescribeDBParameterGroups(_ context.Context, name string) ([]DBParameterGroup, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	if name != "" {
-		group, exists := m.ParameterGroups[name]
-		if !exists {
-			return nil, parameterGroupNotFoundError(name)
+		group, err := m.parameterGroupByNameLocked(name)
+		if err != nil {
+			return nil, err
 		}
 
 		return []DBParameterGroup{*cloneParameterGroup(group)}, nil
@@ -552,7 +556,10 @@ func resetSelection(all *bool, params []Parameter) (names []string, resetAll boo
 // DeleteDBParameterGroup deletes a parameter group that no DB instance of RDS,
 // Neptune or DocumentDB uses.
 func (m *MemoryStorage) DeleteDBParameterGroup(_ context.Context, name string) error {
-	// Asked before m.mu is taken, as the namespace locks come first.
+	// The namespace locks come before m.mu.
+	release := m.namespace.LockGroups()
+	defer release()
+
 	elsewhere := m.namespace.GroupUser(m, rdsapi.ParameterGroup, name)
 
 	m.mu.Lock()
@@ -584,15 +591,46 @@ func (m *MemoryStorage) DescribeDBParameters(_ context.Context, name string) ([]
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	group, exists := m.ParameterGroups[name]
-	if !exists {
-		return nil, parameterGroupNotFoundError(name)
+	group, err := m.parameterGroupByNameLocked(name)
+	if err != nil {
+		return nil, err
 	}
 
 	params := slices.Clone(group.Parameters)
 	slices.SortFunc(params, func(a, b Parameter) int { return strings.Compare(a.ParameterName, b.ParameterName) })
 
 	return params, nil
+}
+
+// parameterGroupByNameLocked returns the group called name, making up the
+// default group of a family, which is not stored. The caller must hold m.mu.
+func (m *MemoryStorage) parameterGroupByNameLocked(name string) (*DBParameterGroup, error) {
+	if family, ok := rdsapi.DefaultParameterGroupFamily(name); ok {
+		return &DBParameterGroup{
+			DBParameterGroupName:   name,
+			DBParameterGroupFamily: family,
+			Description:            defaultParameterGroupDescription + family,
+			DBParameterGroupArn:    m.dbParameterGroupArn(name),
+		}, nil
+	}
+
+	if group, exists := m.ParameterGroups[name]; exists {
+		return group, nil
+	}
+
+	return nil, parameterGroupNotFoundError(name)
+}
+
+// checkInstanceParameterGroupLocked checks that the group a DB instance names,
+// if any, exists. The caller must hold m.mu.
+func (m *MemoryStorage) checkInstanceParameterGroupLocked(name string) error {
+	if name == "" {
+		return nil
+	}
+
+	_, err := m.parameterGroupByNameLocked(name)
+
+	return err
 }
 
 // parameterGroupStatuses returns the parameter group list of an instance that
