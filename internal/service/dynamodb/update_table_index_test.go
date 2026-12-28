@@ -1,6 +1,8 @@
 package dynamodb
 
 import (
+	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -234,6 +236,47 @@ func TestUpdateTable_OnDemandIndexUpdates(t *testing.T) {
 	mustCall(t, svc, "UpdateTable", `{"TableName":"t","BillingMode":"PROVISIONED",`+provisionedFive+`,`+
 		indexThroughput+`}`)
 	assertRefusal(t, update("", provisioned+","+provisioned), once)
+}
+
+// A table takes 20 global secondary indexes, from CreateTable and UpdateTable
+// together.
+func TestGlobalSecondaryIndexLimit(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	create := func(count int) answer {
+		indexes := make([]string, count)
+		for i := range indexes {
+			indexes[i] = fmt.Sprintf(`{"IndexName":"g%02d","KeySchema":[{"AttributeName":"gk","KeyType":"HASH"}],`+
+				`"Projection":{"ProjectionType":"KEYS_ONLY"}}`, i)
+		}
+
+		return call(t, svc, "CreateTable", `{"TableName":"t","BillingMode":"PAY_PER_REQUEST",
+			"KeySchema":[{"AttributeName":"pk","KeyType":"HASH"}],
+			"AttributeDefinitions":[{"AttributeName":"pk","AttributeType":"S"},{"AttributeName":"gk","AttributeType":"S"}],
+			"GlobalSecondaryIndexes":[`+strings.Join(indexes, ",")+`]}`)
+	}
+
+	const tooMany = "One or more parameter values were invalid: GlobalSecondaryIndex count exceeds the per-table limit of 20"
+
+	assertRefusal(t, create(21), tooMany)
+
+	if got := create(20); got.status != http.StatusOK {
+		t.Fatalf("CreateTable with 20 indexes = %d %v", got.status, got.body)
+	}
+
+	got := call(t, svc, "UpdateTable", `{"TableName":"t",
+		"AttributeDefinitions":[{"AttributeName":"gk","AttributeType":"S"}],
+		"GlobalSecondaryIndexUpdates":[`+indexCreation(`,"Projection":{"ProjectionType":"ALL"}`)+`]}`)
+
+	const full = "Subscriber limit exceeded: Number of global secondary indexes exceeds per-table limit of 20"
+
+	if kind, _ := got.body["__type"].(string); !strings.HasSuffix(kind, errCodeLimitExceeded) || got.message() != full {
+		t.Errorf("the 21st index = %d %v, want %s %q", got.status, got.body, errCodeLimitExceeded, full)
+	}
+
+	// The count of indexes refuses CreateTable ahead of the table it names.
+	assertRefusal(t, create(21), tooMany)
 }
 
 // The billing mode that UpdateTable switches to decides whether a new index

@@ -368,6 +368,11 @@ func (m *MemoryStorage) CreateTable(_ context.Context, req *CreateTableRequest) 
 
 // createTableLocked creates a table while the caller holds the write lock.
 func (m *MemoryStorage) createTableLocked(req *CreateTableRequest) (*Table, error) {
+	if len(req.GlobalSecondaryIndexes) > maxGlobalSecondaryIndexes {
+		return nil, newValidationException(fmt.Sprintf(invalidParametersPrefix+
+			"GlobalSecondaryIndex count exceeds the per-table limit of %d", maxGlobalSecondaryIndexes))
+	}
+
 	if _, exists := m.Tables[req.TableName]; exists {
 		return nil, &TableError{
 			Code:    "ResourceInUseException",
