@@ -81,7 +81,7 @@ type httpDeliverer struct {
 
 func newHTTPDeliverer() *httpDeliverer {
 	return &httpDeliverer{
-		client:     &http.Client{Timeout: httpDeliveryTimeout, Transport: httpclient.NewTransport()},
+		client:     &http.Client{Timeout: httpDeliveryTimeout, Transport: httpclient.NewSwitchableTransport(httpclient.NewTransport())},
 		retries:    httpDeliveryRetries,
 		retryDelay: httpRetryBaseDelay,
 		queues:     make(map[string][]httpRequest),

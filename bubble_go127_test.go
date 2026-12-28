@@ -3,16 +3,86 @@
 package kumo_test
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/sivchari/kumo"
 )
+
+// newEndpoint starts a loopback endpoint that reports the path of each request
+// it receives. It runs outside of any bubble, as the endpoint of a delivery
+// does: the in-memory network of NewTestServer reaches only the emulator.
+func newEndpoint(t *testing.T, status int) (string, <-chan string) {
+	t.Helper()
+
+	paths := make(chan string, 16)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+
+		paths <- r.URL.Path
+	}))
+	t.Cleanup(endpoint.Close)
+
+	return endpoint.URL, paths
+}
+
+// awaitPath fails the test unless the next request the endpoint received, or
+// receives within a few seconds, is for path.
+func awaitPath(t *testing.T, paths <-chan string, path string) {
+	t.Helper()
+
+	select {
+	case got := <-paths:
+		if got != path {
+			t.Fatalf("request for %q, want %q", got, path)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no request for %q", path)
+	}
+}
+
+// Not parallel: see TestNewTestServerHealth.
+func TestNewTestServerAfterSynctestSNS(t *testing.T) {
+	endpoint, paths := newEndpoint(t, http.StatusOK)
+
+	// Subscribing posts a confirmation to the endpoint.
+	subscribe := func(t *testing.T, path string) (*sns.Client, *string) {
+		t.Helper()
+
+		client := sns.NewFromConfig(bubbleConfig(kumo.NewTestServer(t)))
+
+		topic, err := client.CreateTopic(t.Context(), &sns.CreateTopicInput{Name: aws.String("kumo-bubble")})
+		if err != nil {
+			t.Fatalf("create topic: %v", err)
+		}
+
+		if _, err := client.Subscribe(t.Context(), &sns.SubscribeInput{
+			TopicArn: topic.TopicArn, Protocol: aws.String("http"), Endpoint: aws.String(endpoint + path),
+		}); err != nil {
+			t.Fatalf("subscribe: %v", err)
+		}
+
+		return client, topic.TopicArn
+	}
+
+	synctest.Test(t, func(t *testing.T) { subscribe(t, "/bubble") })
+	awaitPath(t, paths, "/bubble")
+
+	client, topicARN := subscribe(t, "/outside")
+	awaitPath(t, paths, "/outside")
+
+	if _, err := client.DeleteTopic(t.Context(), &sns.DeleteTopicInput{TopicArn: topicARN}); err != nil {
+		t.Fatalf("delete topic: %v", err)
+	}
+}
 
 // The services of NewTestServer live as long as the process, so what a test
 // inside a testing/synctest bubble leaves in them has to work outside of it.
