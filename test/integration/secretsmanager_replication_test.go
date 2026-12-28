@@ -164,10 +164,17 @@ func TestSecretsManager_Replication_Errors(t *testing.T) {
 		return err
 	}
 
+	_, createInOwnRegion := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
+		Name:              aws.String(uniqueName("sm-replica-own-region")),
+		SecretString:      aws.String("value"),
+		AddReplicaRegions: []types.ReplicaRegionType{{Region: aws.String("us-east-1")}},
+	})
+
 	tests := []struct {
 		name string
 		err  error
 	}{
+		{"create_primary_region", createInOwnRegion},
 		{"replicate_missing_secret", replicate("sm-no-such-secret", "eu-west-1")},
 		{"replicate_no_regions", replicate(name)},
 		{"replicate_invalid_region", replicate(name, "Ireland")},
