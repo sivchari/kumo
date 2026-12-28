@@ -288,6 +288,10 @@ func TestSFN_ServiceTasks(t *testing.T) {
 	queue := createSNSTestQueue(t, uniqueName("sfn-task"), nil)
 	queueURL, _ := json.Marshal(queue)
 	input := fmt.Sprintf(`{"queue": %s, "v": 1, "in": {"w": 2}}`, queueURL)
+	// An error of the call itself is named after the Lambda exception.
+	notFound := func(fields string) string {
+		return strings.Replace(sfnCaughtTask(fields), "States.TaskFailed", "Lambda.ResourceNotFoundException", 1)
+	}
 
 	cases := map[string]string{
 		"sqs:sendMessage sends the MessageBody object": sfnCaughtTask(`"Resource": "arn:aws:states:::sqs:sendMessage",
@@ -304,7 +308,7 @@ func TestSFN_ServiceTasks(t *testing.T) {
 			"ResultSelector": {"status.$": "$.StatusCode", "payload.$": "$.Payload"}`, function)),
 		"lambda:invoke of a missing version": sfnCaughtTask(fmt.Sprintf(`"Resource": "arn:aws:states:::lambda:invoke",
 			"Parameters": {"FunctionName": %q, "Qualifier": "7", "Payload": {}}`, function)),
-		"lambda:invoke of a missing function": sfnCaughtTask(`"Resource": "arn:aws:states:::lambda:invoke",
+		"lambda:invoke of a missing function": notFound(`"Resource": "arn:aws:states:::lambda:invoke",
 			"Parameters": {"FunctionName": "sfn-missing", "Payload": {}}`),
 		"lambda:invoke waits for the task token": sfnCaughtTask(fmt.Sprintf(
 			`"Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken", "TimeoutSeconds": 8,
@@ -312,7 +316,11 @@ func TestSFN_ServiceTasks(t *testing.T) {
 		"a function ARN gets the Parameters": sfnCaughtTask(fmt.Sprintf(
 			`"Resource": %q, "Parameters": {"only.$": "$.v"}`, functionArn)),
 		"a function ARN gets the InputPath":     sfnCaughtTask(fmt.Sprintf(`"Resource": %q, "InputPath": "$.in"`, functionArn)),
-		"a function ARN with a missing version": sfnCaughtTask(fmt.Sprintf(`"Resource": %q`, functionArn+":7")),
+		"a function ARN with a missing version": notFound(fmt.Sprintf(`"Resource": %q`, functionArn+":7")),
+		"a function that throws while the task waits for its token": fmt.Sprintf(`{"StartAt": "T", "States": {"T": {
+			"Type": "Task", "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken", "TimeoutSeconds": 8,
+			"End": true, "Parameters": {"FunctionName": %q, "Payload": {"unused.$": "$$.Task.Token",
+				"Throw": {"errorType": "Order.Rejected"}}}}}}`, function),
 		"lambda:invoke of a function that throws": fmt.Sprintf(`{"StartAt": "T", "States": {"T": {"Type": "Task",
 			"Resource": "arn:aws:states:::lambda:invoke", "End": true, "Parameters": {"FunctionName": %q,
 				"Payload": {"Throw": {"errorType": "Order.Rejected", "errorMessage": "no stock"}}}}}}`, function),
