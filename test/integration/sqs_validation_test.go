@@ -64,6 +64,26 @@ func TestSQS_DeleteMessage_EarlierReceiptHandle(t *testing.T) {
 	}
 }
 
+// TestSQS_BatchRefusals_Entries checks the rules the entries of a batch must
+// meet together.
+func TestSQS_BatchRefusals_Entries(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-batch-entries", nil)
+
+	_, err := client.SendMessageBatch(t.Context(), &sqs.SendMessageBatchInput{
+		QueueUrl: queueURL,
+		Entries:  []types.SendMessageBatchRequestEntry{{Id: aws.String("bad id!"), MessageBody: aws.String("body")}},
+	})
+	golden.New(t).Assert(t.Name()+"_invalid_id", sqsErrorFields(t, err))
+
+	same := types.ChangeMessageVisibilityBatchRequestEntry{Id: aws.String("same"), ReceiptHandle: aws.String("handle")}
+	_, err = client.ChangeMessageVisibilityBatch(t.Context(), &sqs.ChangeMessageVisibilityBatchInput{
+		QueueUrl: queueURL,
+		Entries:  []types.ChangeMessageVisibilityBatchRequestEntry{same, same},
+	})
+	golden.New(t).Assert(t.Name()+"_visibility_duplicate_ids", sqsErrorFields(t, err))
+}
+
 // TestSQS_OutOfRangeParameters checks values that would pass here and fail on
 // AWS.
 func TestSQS_OutOfRangeParameters(t *testing.T) {

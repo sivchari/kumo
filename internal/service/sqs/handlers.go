@@ -217,27 +217,10 @@ func (s *Service) SendMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.Entries) == 0 {
-		writeSQSError(w, errCodeEmptyBatchRequest, "There should be at least one SendMessageBatchRequestEntry in the request", http.StatusBadRequest)
+	if err := validateBatch(req.entryIDs(), "There should be at least one SendMessageBatchRequestEntry in the request"); err != nil {
+		writeStorageError(w, err)
 
 		return
-	}
-
-	if len(req.Entries) > 10 {
-		writeSQSError(w, errCodeTooManyEntriesInBatch, "Maximum number of entries per request are 10", http.StatusBadRequest)
-
-		return
-	}
-
-	seen := make(map[string]struct{}, len(req.Entries))
-	for _, entry := range req.Entries {
-		if _, exists := seen[entry.ID]; exists {
-			writeSQSError(w, errCodeBatchEntryIDsNotDistinct, "Two or more batch entries in the request have the same Id", http.StatusBadRequest)
-
-			return
-		}
-
-		seen[entry.ID] = struct{}{}
 	}
 
 	// A queue that does not exist is reported ahead of the size, as SQS does.
@@ -427,27 +410,10 @@ func (s *Service) DeleteMessageBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.Entries) == 0 {
-		writeSQSError(w, errCodeEmptyBatchRequest, "There should be at least one DeleteMessageBatchRequestEntry in the request", http.StatusBadRequest)
+	if err := validateBatch(req.entryIDs(), "There should be at least one DeleteMessageBatchRequestEntry in the request"); err != nil {
+		writeStorageError(w, err)
 
 		return
-	}
-
-	if len(req.Entries) > 10 {
-		writeSQSError(w, errCodeTooManyEntriesInBatch, "Maximum number of entries per request are 10", http.StatusBadRequest)
-
-		return
-	}
-
-	seen := make(map[string]struct{}, len(req.Entries))
-	for _, entry := range req.Entries {
-		if _, exists := seen[entry.ID]; exists {
-			writeSQSError(w, errCodeBatchEntryIDsNotDistinct, "Two or more batch entries in the request have the same Id", http.StatusBadRequest)
-
-			return
-		}
-
-		seen[entry.ID] = struct{}{}
 	}
 
 	if !s.requireQueue(r.Context(), w, req.QueueURL) {
@@ -531,8 +497,8 @@ func (s *Service) ChangeMessageVisibilityBatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if len(req.Entries) == 0 {
-		writeSQSError(w, errCodeEmptyBatchRequest, "There should be at least one entry in the request", http.StatusBadRequest)
+	if err := validateBatch(req.entryIDs(), "There should be at least one entry in the request"); err != nil {
+		writeStorageError(w, err)
 
 		return
 	}
