@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/base64"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"hash"
@@ -23,6 +24,7 @@ const (
 
 	contentMD5Header     = "Content-MD5"
 	checksumHeaderPrefix = "x-amz-checksum-"
+	msgMultipleChecksums = "Expecting a single x-amz-checksum- header. Multiple checksum Types are not allowed."
 
 	// crc64NVME is the polynomial of CRC-64/NVME, bit-reversed as hash/crc64
 	// takes it.
@@ -122,7 +124,7 @@ func declaredChecksum(header http.Header) (checksum digest, ok bool, err error) 
 
 	switch {
 	case len(names)+others > 1:
-		return digest{}, false, &ObjectError{Code: errCodeInvalidRequest, Message: "Expecting a single x-amz-checksum- header. Multiple checksum Types are not allowed."}
+		return digest{}, false, &ObjectError{Code: errCodeInvalidRequest, Message: msgMultipleChecksums}
 	case len(names) == 0:
 		return digest{}, false, nil
 	}
@@ -142,6 +144,21 @@ func isDigest(value string, size int) bool {
 	decoded, err := base64.StdEncoding.DecodeString(value)
 
 	return err == nil && len(decoded) == size
+}
+
+// decodeDocument reads body to its end, so that the digests declared over it
+// are checked, and decodes the XML document in it into v.
+func decodeDocument(body io.Reader, v any) error {
+	document, err := io.ReadAll(body)
+	if err != nil {
+		return fmt.Errorf("read request body: %w", err)
+	}
+
+	if err := xml.Unmarshal(document, v); err != nil {
+		return &ObjectError{Code: errCodeMalformedXML, Message: "The XML you provided was not well-formed"}
+	}
+
+	return nil
 }
 
 // digestedBody reads the data of an upload and checks its digests at the end.
