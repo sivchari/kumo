@@ -272,6 +272,33 @@ func TestCloudFront_EdgeNotModifiedRestartsAge(t *testing.T) {
 	}
 }
 
+// TestCloudFront_EdgeUnsatisfiableRange — a range that starts past the end of
+// a cached object is a 416, and a cached error is never cut into ranges.
+func TestCloudFront_EdgeUnsatisfiableRange(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		if r.URL.Path == "/missing" {
+			w.WriteHeader(http.StatusNotFound)
+		}
+
+		_, _ = io.WriteString(w, "0123456789")
+	})
+	distID := createEdgeDistribution(t, origin.url, "")
+
+	edgeGet(t, distID, "/object")
+
+	if resp, body := edgeGet(t, distID, "/object", "Range", "bytes=10-"); resp.StatusCode != http.StatusRequestedRangeNotSatisfiable || resp.Header.Get("Content-Range") != "bytes */10" {
+		t.Errorf("range past the end: got %d %q, Content-Range %q", resp.StatusCode, body, resp.Header.Get("Content-Range"))
+	}
+
+	edgeGet(t, distID, "/missing")
+
+	if resp, body := edgeGet(t, distID, "/missing", "Range", "bytes=0-3"); resp.StatusCode != http.StatusNotFound || body != "0123456789" {
+		t.Errorf("range of a cached 404: got %d %q, want the whole 404", resp.StatusCode, body)
+	}
+}
+
 // TestCloudFront_EdgeIgnoresViewerCacheControl — "CloudFront ignores those
 // header fields in viewer requests", so a viewer cannot reach past the cache.
 func TestCloudFront_EdgeIgnoresViewerCacheControl(t *testing.T) {
