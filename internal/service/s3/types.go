@@ -396,6 +396,8 @@ type ListMultipartUploadsResult struct {
 	XMLName            xml.Name       `xml:"ListMultipartUploadsResult"`
 	Xmlns              string         `xml:"xmlns,attr"`
 	Bucket             string         `xml:"Bucket"`
+	Prefix             string         `xml:"Prefix,omitempty"`
+	Delimiter          string         `xml:"Delimiter,omitempty"`
 	KeyMarker          string         `xml:"KeyMarker,omitempty"`
 	UploadIDMarker     string         `xml:"UploadIdMarker,omitempty"`
 	NextKeyMarker      string         `xml:"NextKeyMarker,omitempty"`
