@@ -219,12 +219,26 @@ func TestInvoke_PassesTraceToEndpoint(t *testing.T) {
 
 // lateAnswer is the answer to an attempt that arrives during its retry.
 type lateAnswer struct {
-	// named says whether it names its invocation ID, and taken whether a handler
-	// holds the retry when it arrives.
-	named, taken bool
-	// status is what the Runtime API answers it with.
+	// kind is where it is posted: response or error.
+	kind string
+	// names is the invocation ID it names, and taken says whether a handler holds
+	// the retry when it arrives.
+	names answeredID
+	taken bool
+	// status is what the Runtime API answers it with, and counts says whether it
+	// ends the retry.
 	status int
+	counts bool
 }
+
+// answeredID is what the invocation ID of a late answer is.
+type answeredID int
+
+const (
+	noID answeredID = iota
+	timedOutID
+	neverIssuedID
+)
 
 // takeInvocation takes the invocation a handler of testFunctionName is handed
 // next.
@@ -239,21 +253,20 @@ func takeInvocation(t *testing.T, svc *Service) *runtimeInvocation {
 	return inv
 }
 
-// answerDuringRetry lets an attempt time out, retries it and posts the answer of
-// the first attempt, which must not end the retry. It must run in a synctest
-// bubble.
+// answerDuringRetry lets an attempt to deliver an event time out, retries it and
+// posts a late answer of the first attempt. It must run in a synctest bubble.
 func answerDuringRetry(t *testing.T, late lateAnswer) {
 	t.Helper()
 
 	const requestID = "request"
 
 	svc := newRuntimeTestService(t, testFunctionName, 900)
-	results := make(chan error, 1)
-	attempt := func(ctx context.Context) {
-		_, err := svc.broker.handOver(ctx, testFunctionName,
-			&runtimeInvocation{id: requestID, timeout: time.Second}, time.Minute)
-		results <- err
+	event := &runtimeDeliverer{
+		broker: svc.broker, fn: testFunctionName, requestID: requestID,
+		timeout: time.Second, pickupTimeout: time.Minute,
 	}
+	results := make(chan deliveryResult, 1)
+	attempt := func(ctx context.Context) { results <- event.deliver(ctx, testFunctionName, []byte(`{}`)) }
 
 	go attempt(t.Context())
 
@@ -272,19 +285,20 @@ func answerDuringRetry(t *testing.T, late lateAnswer) {
 		second = takeInvocation(t, svc)
 	}
 
-	named := ""
-	if late.named {
-		named = first.attemptID
-	}
+	named := map[answeredID]string{timedOutID: first.attemptID, neverIssuedID: "never-issued"}[late.names]
 
-	if got := answerRuntime(t, svc, "response", requestID, named); got != late.status {
+	if got := answerRuntime(t, svc, late.kind, requestID, named); got != late.status {
 		t.Errorf("late answer: status = %d, want %d", got, late.status)
 	}
 
 	synctest.Wait()
 
-	if len(results) != 0 {
-		t.Fatal("the late answer ended the retry")
+	if ended := len(results) != 0; ended != late.counts {
+		t.Fatalf("the late answer ended the retry: %t, want %t", ended, late.counts)
+	}
+
+	if late.counts {
+		return
 	}
 
 	if !late.taken {
@@ -295,23 +309,35 @@ func answerDuringRetry(t *testing.T, late lateAnswer) {
 		t.Errorf("answer: status = %d, want %d", got, http.StatusAccepted)
 	}
 
-	if err := <-results; err != nil {
-		t.Errorf("retry: %v", err)
+	if result := <-results; result != asyncDelivered {
+		t.Errorf("retry: result = %d, want delivered", result)
 	}
 }
 
 // A retry has the request ID of the attempt before it, whose late answer must
-// not count as the retry's.
+// be accepted, and must not count as the retry's.
 func TestRuntimeResponse_EarlierAttempt(t *testing.T) {
 	t.Parallel()
+
+	const (
+		response = "response"
+		failure  = "error"
+		accepted = http.StatusAccepted
+		refused  = http.StatusBadRequest
+	)
 
 	for _, tt := range []struct {
 		name string
 		late lateAnswer
 	}{
-		{"before the retry is taken, unnamed", lateAnswer{status: http.StatusAccepted}},
-		{"before the retry is taken, named", lateAnswer{named: true, status: http.StatusBadRequest}},
-		{"after the retry is taken", lateAnswer{named: true, taken: true, status: http.StatusBadRequest}},
+		{"before the retry is taken, no ID", lateAnswer{response, noID, false, accepted, false}},
+		{"before the retry is taken", lateAnswer{response, timedOutID, false, accepted, false}},
+		{"before the retry is taken, unknown ID", lateAnswer{response, neverIssuedID, false, refused, false}},
+		{"after the retry is taken", lateAnswer{response, timedOutID, true, accepted, false}},
+		{"after the retry is taken, error", lateAnswer{failure, timedOutID, true, accepted, false}},
+		{"after the retry is taken, unknown ID", lateAnswer{response, neverIssuedID, true, refused, false}},
+		// Nothing tells it from the answer of the retry.
+		{"after the retry is taken, no ID", lateAnswer{response, noID, true, accepted, true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -114,6 +116,10 @@ type runtimeInvocation struct {
 	attemptID   string
 	traceHeader string
 
+	// earlier holds the attempt IDs of the attempts to deliver the event made
+	// before this one.
+	earlier []string
+
 	// clientContext is the JSON of the caller's client context, or empty.
 	clientContext string
 
@@ -123,8 +129,8 @@ type runtimeInvocation struct {
 	taken   bool
 }
 
-// errInvalidInvocationID is the error of an answer that names an attempt other
-// than the one in progress.
+// errInvalidInvocationID is the error of an answer that names an attempt which
+// was never one of the request.
 const errInvalidInvocationID = "InvalidInvocationId"
 
 // maxClientContextLength is the limit on the base64 text of a client context.
@@ -388,6 +394,9 @@ type runtimeDeliverer struct {
 	// short value so retry scenarios don't need to wait out the real 30s
 	// default.
 	pickupTimeout time.Duration
+
+	// attemptIDs are those of the attempts made so far, one at a time.
+	attemptIDs []string
 }
 
 // deliver hands the event to a polling handler and waits for its response.
@@ -410,10 +419,12 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 
 	inv := &runtimeInvocation{
 		id: r.requestID, traceHeader: r.traceHeader,
-		payload: payload, timeout: timeout, qualifier: r.qualifier,
+		payload: payload, timeout: timeout, qualifier: r.qualifier, earlier: r.attemptIDs,
 	}
 
 	res, err := r.broker.handOver(ctx, r.fn, inv, pickupTimeout)
+	r.attemptIDs = append(r.attemptIDs, inv.attemptID)
+
 	if err != nil {
 		if errors.Is(err, errRuntimeResponseTimeout) {
 			return asyncFunctionError
@@ -453,17 +464,24 @@ func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation
 	}
 }
 
-// stale reports whether attemptID, which a handler may leave empty, names an
-// attempt other than the one in progress of the request.
-func (b *runtimeBroker) stale(fn, id, attemptID string) bool {
+// otherAttempt reports whether attemptID names an attempt other than the one in
+// progress of the request, and if so whether it is an earlier one of the event.
+//
+// A handler may leave attemptID empty. Its answer then counts as that of the
+// attempt in progress, even if it comes late from an earlier one: the two can't
+// be told apart.
+func (b *runtimeBroker) otherAttempt(fn, id, attemptID string) (other, earlier bool) {
 	fr := b.get(fn)
 
 	fr.mu.Lock()
 	defer fr.mu.Unlock()
 
 	inv := fr.pending[id]
+	if inv == nil || attemptID == "" || inv.attemptID == attemptID {
+		return false, false
+	}
 
-	return inv != nil && attemptID != "" && inv.attemptID != attemptID
+	return true, slices.Contains(inv.earlier, attemptID)
 }
 
 // respond delivers a handler's result to the waiting invoker. A result that
@@ -563,14 +581,23 @@ func (s *Service) runtimeResult(w http.ResponseWriter, r *http.Request, errored 
 	}
 
 	// https://docs.aws.amazon.com/lambda/latest/dg/runtimes-api.html#runtimes-api-response
-	if s.broker.stale(fn, id, r.Header.Get("Lambda-Runtime-Invocation-Id")) {
+	other, earlier := s.broker.otherAttempt(fn, id, r.Header.Get("Lambda-Runtime-Invocation-Id"))
+
+	switch {
+	case !other:
+		s.broker.respond(fn, id, body, errored)
+	case earlier:
+		// Lambda documents InvalidInvocationId here, but it resets the
+		// environment of an attempt that timed out, so a late answer doesn't
+		// reach it. kumo leaves the process running, and runtime clients, Go's
+		// among them, exit on anything but 202: nothing would poll again.
+		slog.Warn("lambda: dropped the late answer of an earlier attempt", "function", fn, "requestId", id)
+	default:
 		writeFunctionError(w, errInvalidInvocationID,
 			"Invocation ID does not match the active invocation", http.StatusBadRequest)
 
 		return
 	}
-
-	s.broker.respond(fn, id, body, errored)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
