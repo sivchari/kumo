@@ -84,7 +84,8 @@ func TestUpdateTable_RefusedBillingModes(t *testing.T) {
 			`"BillingMode":"PAY_PER_REQUEST",` + provisionedFive, neither + onDeman},
 		{"a throughput on an on-demand table", createOnDemandIndexed, provisionedFive, neither + onDeman},
 		{"an index throughput on an on-demand table", createOnDemandIndexed, indexThroughput,
-			neither + "for index: g " + onDeman},
+			invalid + "The only Updates for index: g when TableThroughputMode is PAY_PER_REQUEST " +
+				"can be to OnDemandThroughput, WarmThroughput"},
 		{"provisioned without a throughput", createOnDemandIndexed, `"BillingMode":"PROVISIONED",` + indexThroughput,
 			invalid + "ReadCapacityUnits and WriteCapacityUnits must both be specified " +
 				"when BillingMode is PROVISIONED"},

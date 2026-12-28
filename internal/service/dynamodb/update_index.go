@@ -27,6 +27,11 @@ func updatedCapacityAndIndexes(table *Table, req *UpdateTableRequest) (*Table, e
 		return nil, err
 	}
 
+	onDemand := sourceBillingMode(table) == billingModePayPerRequest && sourceBillingMode(next) == billingModePayPerRequest
+	if err := refuseIndexUpdates(table, onDemand, req.GlobalSecondaryIndexUpdates); err != nil {
+		return nil, err
+	}
+
 	if len(req.GlobalSecondaryIndexUpdates) > 0 {
 		if err := updateIndexes(next, req.AttributeDefinitions, req.GlobalSecondaryIndexUpdates); err != nil {
 			return nil, err
@@ -121,6 +126,40 @@ func requireIndexThroughput(table *Table) error {
 		if index.ProvisionedThroughput == nil {
 			return newValidationException(invalidParametersPrefix +
 				"ProvisionedThroughput must be specified for index: " + index.IndexName)
+		}
+	}
+
+	return nil
+}
+
+// refuseIndexUpdates refuses the Update entries of updates that table cannot
+// take: two for one index, and, when onDemand, one that states something other
+// than an on-demand or warm throughput. An index that table does not have is
+// left to updateIndexes.
+func refuseIndexUpdates(table *Table, onDemand bool, updates []GlobalSecondaryIndexUpdate) error {
+	updated := make(map[string]bool, len(updates))
+
+	for i := range updates {
+		change := updates[i].Update
+		if change == nil {
+			continue
+		}
+
+		if _, err := findGlobalIndex(table, change.IndexName); err != nil {
+			continue
+		}
+
+		if updated[change.IndexName] {
+			return newValidationException(invalidParametersPrefix +
+				"Only one global secondary index update per index is allowed simultaneously. Index: " + change.IndexName)
+		}
+
+		updated[change.IndexName] = true
+
+		if onDemand && (change.ProvisionedThroughput != nil ||
+			change.OnDemandThroughput == nil && change.WarmThroughput == nil) {
+			return newValidationException(invalidParametersPrefix + "The only Updates for index: " + change.IndexName +
+				" when TableThroughputMode is PAY_PER_REQUEST can be to OnDemandThroughput, WarmThroughput")
 		}
 	}
 
