@@ -326,7 +326,7 @@ func convertToXMLCluster(cluster *Cluster) XMLCluster {
 			Port:    cluster.Endpoint.Port,
 		},
 		NumberOfNodes:     cluster.NumberOfNodes,
-		ClusterCreateTime: cluster.ClusterCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		ClusterCreateTime: cluster.ClusterCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		Tags:              XMLTagList{Tags: tags},
 	}
 }
@@ -345,7 +345,7 @@ func convertToXMLSnapshot(snapshot *ClusterSnapshot) XMLSnapshot {
 	return XMLSnapshot{
 		SnapshotIdentifier: snapshot.SnapshotIdentifier,
 		ClusterIdentifier:  snapshot.ClusterIdentifier,
-		SnapshotCreateTime: snapshot.SnapshotCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		SnapshotCreateTime: snapshot.SnapshotCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		Status:             snapshot.Status,
 		Port:               snapshot.Port,
 		NumberOfNodes:      snapshot.NumberOfNodes,
