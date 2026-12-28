@@ -857,6 +857,20 @@ func (e *executionEngine) executeLambdaFunctionTask(ctx context.Context, name, r
 	return string(respBody), nil
 }
 
+// lambdaCallError is the failure of a task whose Invoke call was refused,
+// named Lambda.<Exception> after the exception Lambda answered with. An answer
+// that names none is left to the task's own name for a failure.
+func lambdaCallError(resp *http.Response, body []byte) error {
+	cause := fmt.Sprintf("lambda invoke: unexpected status %d: %s", resp.StatusCode, body)
+
+	exception, _, _ := strings.Cut(resp.Header.Get("X-Amzn-Errortype"), ":")
+	if exception == "" {
+		return errors.New(cause)
+	}
+
+	return &failStateError{errorName: "Lambda." + exception, cause: cause}
+}
+
 // lambdaFunctionError is the failure of a task whose function failed: the
 // errorType of the function's error document names it, and the document is
 // its cause.
@@ -903,7 +917,7 @@ func (e *executionEngine) callLambda(ctx context.Context, functionName, qualifie
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("lambda invoke: unexpected status %d: %s", resp.StatusCode, string(respBody))
+		return nil, lambdaCallError(resp, respBody)
 	}
 
 	if resp.Header.Get("X-Amz-Function-Error") != "" {

@@ -29,6 +29,12 @@
     "Error": "",
     "Cause": ""
   },
+  "a function that throws while the task waits for its token": {
+    "Status": "FAILED",
+    "Output": "",
+    "Error": "Order.Rejected",
+    "Cause": "{\"errorType\":\"Order.Rejected\"}"
+  },
   "lambda:invoke of a function that throws": {
     "Status": "FAILED",
     "Output": "",
