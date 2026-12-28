@@ -1,6 +1,7 @@
 package sqs
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -57,6 +58,33 @@ var permissionActions = map[string]struct{}{
 	actionPurgeQueue:              {},
 	actionReceiveMessage:          {},
 	actionSendMessage:             {},
+}
+
+// policyStatements is the Statement member of a policy, which the policy
+// language lets be one object instead of a list.
+type policyStatements []map[string]any
+
+// UnmarshalJSON reads both forms.
+func (s *policyStatements) UnmarshalJSON(data []byte) error {
+	if bytes.HasPrefix(data, []byte("{")) {
+		var lone map[string]any
+		if err := json.Unmarshal(data, &lone); err != nil {
+			return fmt.Errorf("failed to parse policy statement: %w", err)
+		}
+
+		*s = policyStatements{lone}
+
+		return nil
+	}
+
+	var statements []map[string]any
+	if err := json.Unmarshal(data, &statements); err != nil {
+		return fmt.Errorf("failed to parse policy statements: %w", err)
+	}
+
+	*s = statements
+
+	return nil
 }
 
 // parsePolicy parses raw (a queue's stored Policy attribute) into a

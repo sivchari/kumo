@@ -384,5 +384,5 @@ type RemovePermissionRequest struct {
 type policyDocument struct {
 	Version   string           `json:"Version"`
 	ID        string           `json:"Id,omitempty"`
-	Statement []map[string]any `json:"Statement"`
+	Statement policyStatements `json:"Statement"`
 }
