@@ -2,10 +2,10 @@
   "CachePolicy": {
     "CachePolicyConfig": {
       "MinTTL": 0,
-      "Name": "test-cf-cache-policy-lifecycle-dlyymy0oubg7",
+      "Name": "test-cf-cache-policy-lifecycle-3131081842689696142",
       "Comment": "updated",
-      "DefaultTTL": 0,
-      "MaxTTL": 600,
+      "DefaultTTL": 40000000,
+      "MaxTTL": 40000000,
       "ParametersInCacheKeyAndForwardedToOrigin": {
         "CookiesConfig": {
           "CookieBehavior": "none",
@@ -33,9 +33,9 @@
         "EnableAcceptEncodingBrotli": null
       }
     },
-    "Id": "0531d6b3-21f6-4d1a-b9ac-e68aa12c9cbe",
-    "LastModifiedTime": "2026-10-07T22:30:31Z"
+    "Id": "fdde50c0-f660-4696-b3b0-90c285d13e5a",
+    "LastModifiedTime": "2026-12-28T21:29:20Z"
   },
-  "ETag": "E14bd122b-329c-45a9-91f1-197ca167",
+  "ETag": "E1084161f-f32f-4a18-b258-ea38e3e2",
   "ResultMetadata": {}
 }

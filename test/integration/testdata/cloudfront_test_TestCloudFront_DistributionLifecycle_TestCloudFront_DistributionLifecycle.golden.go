@@ -121,13 +121,19 @@
     "ConnectionMode": "",
     "ContinuousDeploymentPolicyId": null,
     "CustomErrorResponses": {
-      "Quantity": 1,
+      "Quantity": 2,
       "Items": [
         {
           "ErrorCode": 404,
           "ErrorCachingMinTTL": 30,
           "ResponseCode": "404",
           "ResponsePagePath": "/errors/404.html"
+        },
+        {
+          "ErrorCode": 503,
+          "ErrorCachingMinTTL": 5,
+          "ResponseCode": null,
+          "ResponsePagePath": null
         }
       ]
     },

@@ -44,9 +44,14 @@ func TestCloudFront_CreateDistributionWithTags(t *testing.T) {
 	client := newCloudFrontClient(t)
 	ctx := t.Context()
 
+	// This request body has its own root element: its logging settings,
+	// empty prefix included, must survive it too.
+	config := cloudFrontTagsTestConfig("test-create-distribution-with-tags")
+	config.Logging = loggingConfig(true, true, loggingBucket, "")
+
 	result, err := client.CreateDistributionWithTags(ctx, &cloudfront.CreateDistributionWithTagsInput{
 		DistributionConfigWithTags: &types.DistributionConfigWithTags{
-			DistributionConfig: cloudFrontTagsTestConfig("test-create-distribution-with-tags"),
+			DistributionConfig: config,
 			Tags: &types.Tags{
 				Items: []types.Tag{
 					{Key: aws.String("Environment"), Value: aws.String("test")},
@@ -77,6 +82,10 @@ func TestCloudFront_CreateDistributionWithTags(t *testing.T) {
 	)
 
 	golden.New(t, ignore).Assert(t.Name()+"_create", result)
+
+	if logging := result.Distribution.DistributionConfig.Logging; logging == nil || !aws.ToBool(logging.IncludeCookies) || logging.Prefix == nil {
+		t.Errorf("Logging = %+v", logging)
+	}
 
 	tags, err := client.ListTagsForResource(ctx, &cloudfront.ListTagsForResourceInput{
 		Resource: result.Distribution.ARN,

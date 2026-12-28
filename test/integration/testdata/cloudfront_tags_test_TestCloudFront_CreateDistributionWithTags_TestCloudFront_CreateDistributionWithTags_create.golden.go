@@ -1,6 +1,6 @@
 {
   "Distribution": {
-    "ARN": "arn:aws:cloudfront::000000000000:distribution/E6f72cf97-79ce",
+    "ARN": "arn:aws:cloudfront::000000000000:distribution/E55940387-ac20",
     "DistributionConfig": {
       "CallerReference": "test-create-distribution-with-tags",
       "Comment": "Tagged distribution",
@@ -92,9 +92,9 @@
       "HttpVersion": "http2",
       "IsIPV6Enabled": null,
       "Logging": {
-        "Bucket": "",
-        "Enabled": false,
-        "IncludeCookies": false,
+        "Bucket": "cf-logs.s3.amazonaws.com",
+        "Enabled": true,
+        "IncludeCookies": true,
         "Prefix": ""
       },
       "OriginGroups": {
@@ -117,10 +117,10 @@
       "ViewerMtlsConfig": null,
       "WebACLId": null
     },
-    "DomainName": "E6f72cf97-79ce.cloudfront.net",
-    "Id": "E6f72cf97-79ce",
+    "DomainName": "E55940387-ac20.cloudfront.net",
+    "Id": "E55940387-ac20",
     "InProgressInvalidationBatches": null,
-    "LastModifiedTime": "2026-10-25T00:09:29+09:00",
+    "LastModifiedTime": "2026-12-29T06:29:20+09:00",
     "Status": "Deployed",
     "ActiveTrustedKeyGroups": {
       "Enabled": false,
@@ -134,7 +134,7 @@
     },
     "AliasICPRecordals": null
   },
-  "ETag": "E1a89cf07-02c5-47b3-82ea-beab295a",
-  "Location": "/2020-05-31/distribution/E6f72cf97-79ce",
+  "ETag": "E99795191-79b3-4413-8e85-041bce31",
+  "Location": "/2020-05-31/distribution/E55940387-ac20",
   "ResultMetadata": {}
 }

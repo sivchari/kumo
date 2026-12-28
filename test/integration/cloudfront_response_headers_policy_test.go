@@ -420,6 +420,10 @@ func TestCloudFront_ListResponseHeadersPolicies(t *testing.T) {
 			break
 		}
 
+		if aws.ToString(list.NextMarker) == aws.ToString(marker) {
+			t.Fatalf("ListResponseHeadersPolicies repeats marker %q", aws.ToString(marker))
+		}
+
 		marker = list.NextMarker
 	}
 

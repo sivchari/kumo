@@ -109,28 +109,3 @@ func TestCloudFront_DistributionLoggingRoundTrip(t *testing.T) {
 
 	assertDistributionConfigGolden(t, client, id, "disabled_config")
 }
-
-func TestCloudFront_CreateDistributionWithTagsKeepsLogging(t *testing.T) {
-	client := newCloudFrontClient(t)
-	ref := uniqueName("test-cf-logging-tags")
-
-	created, err := client.CreateDistributionWithTags(t.Context(), &cloudfront.CreateDistributionWithTagsInput{
-		DistributionConfigWithTags: &cloudfronttypes.DistributionConfigWithTags{
-			DistributionConfig: loggingDistributionConfig(ref, loggingConfig(true, true, loggingBucket, "")),
-			Tags:               &cloudfronttypes.Tags{Items: []cloudfronttypes.Tag{{Key: aws.String("Environment"), Value: aws.String("test")}}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("CreateDistributionWithTags: %v", err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDistribution(context.Background(), &cloudfront.DeleteDistributionInput{Id: created.Distribution.Id, IfMatch: created.ETag})
-	})
-
-	logging := created.Distribution.DistributionConfig.Logging
-	if logging == nil || !aws.ToBool(logging.Enabled) || !aws.ToBool(logging.IncludeCookies) ||
-		aws.ToString(logging.Bucket) != loggingBucket || logging.Prefix == nil || *logging.Prefix != "" {
-		t.Errorf("Logging = %+v", logging)
-	}
-}

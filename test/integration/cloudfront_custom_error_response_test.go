@@ -116,35 +116,6 @@ func customErrorResponse(errorCode int32, pagePath, responseCode string) cloudfr
 	}
 }
 
-// TestCloudFront_CustomErrorResponseRoundTrip — the configured entries read
-// back from GetDistributionConfig.
-func TestCloudFront_CustomErrorResponseRoundTrip(t *testing.T) {
-	t.Parallel()
-
-	client, distID := createCustomErrorDistribution(t, "roundtrip.s3.us-east-1.amazonaws.com", &cloudfronttypes.DefaultCacheBehavior{},
-		customErrorResponse(404, "/errors/404.html", "200"),
-		cloudfronttypes.CustomErrorResponse{ErrorCode: aws.Int32(503), ErrorCachingMinTTL: aws.Int64(5)})
-
-	got, err := client.GetDistributionConfig(t.Context(), &cloudfront.GetDistributionConfigInput{Id: aws.String(distID)})
-	if err != nil {
-		t.Fatalf("GetDistributionConfig: %v", err)
-	}
-
-	responses := got.DistributionConfig.CustomErrorResponses
-	if responses == nil || aws.ToInt32(responses.Quantity) != 2 || len(responses.Items) != 2 {
-		t.Fatalf("CustomErrorResponses = %+v, want two entries", responses)
-	}
-
-	first, second := responses.Items[0], responses.Items[1]
-	if aws.ToInt32(first.ErrorCode) != 404 || aws.ToString(first.ResponsePagePath) != "/errors/404.html" || aws.ToString(first.ResponseCode) != "200" || aws.ToInt64(first.ErrorCachingMinTTL) != 0 {
-		t.Errorf("first entry = %+v", first)
-	}
-
-	if aws.ToInt32(second.ErrorCode) != 503 || aws.ToString(second.ResponsePagePath) != "" || aws.ToInt64(second.ErrorCachingMinTTL) != 5 {
-		t.Errorf("second entry = %+v", second)
-	}
-}
-
 // TestCloudFront_EdgeCustomErrorPageForOrigin404 — an S3 404 is replaced by
 // the bucket's error page with the configured response code.
 func TestCloudFront_EdgeCustomErrorPageForOrigin404(t *testing.T) {

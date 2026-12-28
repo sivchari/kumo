@@ -123,11 +123,15 @@ func lifecycleDistributionConfig(ref, oacID, keyGroupID string) *types.Distribut
 			TrustedKeyGroups:       &types.TrustedKeyGroups{Enabled: aws.Bool(true), Quantity: aws.Int32(1), Items: []string{keyGroupID}},
 			CachePolicyId:          aws.String(cachingDisabledID),
 		},
-		CustomErrorResponses: &types.CustomErrorResponses{Quantity: aws.Int32(1), Items: []types.CustomErrorResponse{{
+		// The second entry only sets a TTL, without a page or response code.
+		CustomErrorResponses: &types.CustomErrorResponses{Quantity: aws.Int32(2), Items: []types.CustomErrorResponse{{
 			ErrorCode:          aws.Int32(404),
 			ResponseCode:       aws.String("404"),
 			ResponsePagePath:   aws.String("/errors/404.html"),
 			ErrorCachingMinTTL: aws.Int64(30),
+		}, {
+			ErrorCode:          aws.Int32(503),
+			ErrorCachingMinTTL: aws.Int64(5),
 		}}},
 	}
 }
@@ -180,7 +184,7 @@ func TestCloudFront_DistributionLifecycle(t *testing.T) {
 		listed.Aliases == nil || aws.ToInt32(listed.Aliases.Quantity) != 1 || listed.Origins == nil || aws.ToInt32(listed.Origins.Quantity) != 2 ||
 		listed.ViewerCertificate == nil || listed.ViewerCertificate.MinimumProtocolVersion != types.MinimumProtocolVersionTLSv122021 ||
 		listed.Restrictions == nil || listed.Restrictions.GeoRestriction == nil ||
-		listed.CustomErrorResponses == nil || aws.ToInt32(listed.CustomErrorResponses.Quantity) != 1 {
+		listed.CustomErrorResponses == nil || aws.ToInt32(listed.CustomErrorResponses.Quantity) != 2 {
 		t.Errorf("summary = %+v", listed)
 	}
 
@@ -284,9 +288,16 @@ func findDistribution(t *testing.T, client *cloudfront.Client, id string) *types
 			}
 		}
 
-		if marker = out.DistributionList.NextMarker; marker == nil {
+		next := out.DistributionList.NextMarker
+		if next == nil {
 			return nil
 		}
+
+		if aws.ToString(next) == aws.ToString(marker) {
+			t.Fatalf("ListDistributions repeats marker %q", aws.ToString(next))
+		}
+
+		marker = next
 	}
 }
 
