@@ -1,6 +1,7 @@
 package cloudwatchlogs
 
 import (
+	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -89,6 +90,73 @@ func TestMemoryStorage_IngestionTimeOfOlderSnapshot(t *testing.T) {
 	got, err := storage.GetLogEvents(t.Context(), &GetLogEventsRequest{LogGroupName: testLogGroup, LogStreamName: testLogStream})
 	if err != nil || len(got.Events) != 1 || got.Events[0].IngestionTime != 7 {
 		t.Fatalf("GetLogEvents() = %+v, %v, want one event ingested at 7", got, err)
+	}
+}
+
+func TestFilterLogEvents_NewestFirst(t *testing.T) {
+	t.Parallel()
+
+	storage := newStorageWithStream(t)
+	now := time.Now().UnixMilli()
+	putTestEvents(t, storage, now-4, now-3, now-2, now-1, now)
+
+	start, limit, fromHead := now-time.Hour.Milliseconds(), int32(2), false
+	req := &FilterLogEventsRequest{LogGroupName: testLogGroup, StartTime: &start, Limit: &limit, StartFromHead: &fromHead}
+
+	var got []int64
+
+	for range 5 {
+		resp, err := storage.FilterLogEvents(t.Context(), req)
+		if err != nil {
+			t.Fatalf("FilterLogEvents() = %v", err)
+		}
+
+		for _, event := range resp.Events {
+			got = append(got, now-event.Timestamp)
+		}
+
+		if resp.NextToken == "" {
+			break
+		}
+
+		// The token keeps the direction without startFromHead.
+		req.NextToken, req.StartFromHead = resp.NextToken, nil
+	}
+
+	if want := []int64{0, 1, 2, 3, 4}; !slices.Equal(got, want) {
+		t.Errorf("ages of the events read = %v, want %v", got, want)
+	}
+}
+
+func TestFilterDirection_StartTime(t *testing.T) {
+	t.Parallel()
+
+	newestFirst, oldestFirst := false, true
+	old, since := int64(newestFirstSince-1), int64(newestFirstSince)
+
+	tests := []struct {
+		name          string
+		startFromHead *bool
+		startTime     *int64
+		want          string
+		wantErr       bool
+	}{
+		{name: "default", want: cursorForward},
+		{name: "oldest first", startFromHead: &oldestFirst, want: cursorForward},
+		{name: "newest first", startFromHead: &newestFirst, startTime: &since, want: cursorBackward},
+		{name: "newest first without a start", startFromHead: &newestFirst, wantErr: true},
+		{name: "newest first from before 2024", startFromHead: &newestFirst, startTime: &old, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := filterDirection(eventCursor{}, tt.startFromHead, tt.startTime)
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("filterDirection() = %q, %v, want %q, wantErr %t", got, err, tt.want, tt.wantErr)
+			}
+		})
 	}
 }
 

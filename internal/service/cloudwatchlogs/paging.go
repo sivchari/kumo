@@ -20,6 +20,9 @@ const (
 	// maxPageBytes is how much a page of events holds, each event counted as
 	// in a PutLogEvents batch.
 	maxPageBytes = 1048576
+
+	// newestFirstSince is 2024-01-01T00:00:00Z in milliseconds.
+	newestFirstSince = 1704067200000
 )
 
 // eventKey is the place of an event in the order events are listed in: by
@@ -192,6 +195,64 @@ func tailPage(events []keyedEvent, limit int) []keyedEvent {
 	}
 
 	return events[first:]
+}
+
+// filterDirection returns the direction a FilterLogEvents request reads in: that
+// of its token, or on the first request the one startFromHead asks for. AWS only
+// lists the newest events first from newestFirstSince on.
+func filterDirection(cursor eventCursor, startFromHead *bool, startTime *int64) (string, error) {
+	if cursor.direction != "" {
+		return cursor.direction, nil
+	}
+
+	if startFromHead == nil || *startFromHead {
+		return cursorForward, nil
+	}
+
+	if startTime == nil || *startTime < newestFirstSince {
+		return "", invalidParameter("startFromHead can be false only when startTime is on or after Jan 1, 2024.")
+	}
+
+	return cursorBackward, nil
+}
+
+// filterPage returns the page of a FilterLogEvents request, in the order it lists
+// them, and the token of the page after it, or "" for the last page. The events
+// must be sorted.
+func filterPage(events []keyedEvent, cursor eventCursor, direction, listing string, limit int) ([]keyedEvent, string) {
+	next := eventCursor{direction: direction, listing: listing}
+
+	if direction == cursorForward {
+		if cursor.direction != "" {
+			events = eventsAfter(events, cursor.key)
+		}
+
+		page := headPage(events, limit)
+		if len(page) == len(events) {
+			return page, ""
+		}
+
+		next.key = page[len(page)-1].key
+
+		return page, next.String()
+	}
+
+	if cursor.direction != "" {
+		end, _ := eventsFrom(events, cursor.key)
+		events = events[:end]
+	}
+
+	page := tailPage(events, limit)
+	more := len(page) < len(events)
+	slices.Reverse(page)
+
+	if !more {
+		return page, ""
+	}
+
+	next.key = page[len(page)-1].key
+
+	return page, next.String()
 }
 
 // logEventsTokens returns the forward and backward tokens of a page that cursor

@@ -561,19 +561,15 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		return nil, err
 	}
 
+	direction, err := filterDirection(cursor, req.StartFromHead, req.StartTime)
+	if err != nil {
+		return nil, err
+	}
+
 	events := m.filterEventsFromStreams(groupData, req)
 	sortEvents(events)
 
-	if cursor.direction != "" {
-		events = eventsAfter(events, cursor.key)
-	}
-
-	var nextToken string
-
-	page := headPage(events, limit)
-	if len(page) < len(events) {
-		nextToken = eventCursor{direction: cursorForward, listing: listing, key: page[len(page)-1].key}.String()
-	}
+	page, nextToken := filterPage(events, cursor, direction, listing, limit)
 
 	return &FilterLogEventsResponse{
 		Events: filteredLogEvents(groupName, page),
