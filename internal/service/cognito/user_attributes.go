@@ -173,12 +173,12 @@ func (s *MemoryStorage) checkAttributeChangeLocked(user *User, change UserAttrib
 	}
 
 	pool := s.UserPools[user.UserPoolID]
-	if pool == nil || !slices.Contains(pool.UsernameAttributes, change.Name) {
+	if pool == nil || !slices.Contains(pool.UsernameAttributes, change.Name) ||
+		userAttributeValue(user.Attributes, change.Name) == change.Value {
 		return nil
 	}
 
-	// A replaced address is free again, although its user is still stored under it.
-	if other := s.signInUserLocked(user.UserPoolID, change.Value); other != nil && other != user {
+	if s.takenLocked(user.UserPoolID, change.Value, user) {
 		return &ServiceError{Code: errAliasExists, Message: "An account with the given " + change.Name + " already exists."}
 	}
 
