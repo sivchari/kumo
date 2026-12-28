@@ -203,7 +203,7 @@ type SearchedLogStream struct {
 // FilterLogEventsResponse is the response for FilterLogEvents.
 type FilterLogEventsResponse struct {
 	Events             []FilteredLogEvent  `json:"events,omitempty"`
-	SearchedLogStreams []SearchedLogStream `json:"searchedLogStreams,omitempty"`
+	SearchedLogStreams []SearchedLogStream `json:"searchedLogStreams"`
 	NextToken          string              `json:"nextToken,omitempty"`
 }
 

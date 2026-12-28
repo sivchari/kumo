@@ -16,11 +16,6 @@
     }
   ],
   "NextToken": null,
-  "SearchedLogStreams": [
-    {
-      "LogStreamName": "test-filter-events-stream",
-      "SearchedCompletely": true
-    }
-  ],
+  "SearchedLogStreams": [],
   "ResultMetadata": {}
 }
