@@ -106,6 +106,9 @@ const (
 	integerField = "1 x"
 	otherField   = "2 x"
 	nullValue    = `{"a":null}`
+	arrayOfOne   = `{"a":[1]}`
+	arrayOfNull  = `{"a":[null]}`
+	twoWords     = "x y"
 )
 
 // The cases that the documentation leaves open, as TestMetricFilter of AWS was
@@ -119,7 +122,18 @@ func TestParse_MatchingRules(t *testing.T) {
 		want    []string
 	}{
 		{pattern: "", events: []string{"a", ""}, want: []string{"a", ""}},
-		{pattern: `" "`, events: []string{"x", "two words"}, want: []string{"two words"}},
+		// The documentation gives " " as the pattern that matches everything.
+		{pattern: `" "`, events: []string{"x", "two words", ""}, want: []string{"x", "two words", ""}},
+		{pattern: `x " "`, events: []string{"x", twoWords}, want: []string{twoWords}},
+		// A repetition can leave out its minimum.
+		{pattern: "%^a{,2}b$%", events: []string{"b", "aab", "aaab", "a{,2}b"}, want: []string{"b", "aab"}},
+		{pattern: `%a\{,2}%`, events: []string{"a", "a{,2}"}, want: []string{"a{,2}"}},
+		{pattern: "%^[{,2}]$%", events: []string{"0", "2", ","}, want: []string{"2", ","}},
+		{pattern: `%^[]{,2}]$%`, events: []string{"0", "]", "2"}, want: []string{"]", "2"}},
+		// A negative index names no element.
+		{pattern: `{ $.a.-1 = 1 }`, events: []string{arrayOfOne, `{"a":{"-1":1}}`}, want: []string{`{"a":{"-1":1}}`}},
+		{pattern: `{ $.a.-1 IS NULL }`, events: []string{arrayOfNull}},
+		{pattern: `{ $.a.-1 NOT EXISTS }`, events: []string{arrayOfOne}, want: []string{arrayOfOne}},
 		{pattern: "ERR", events: []string{"xERRORS", "err"}, want: []string{"xERRORS"}},
 		{pattern: "a-b", events: []string{"a", "a-b", "ab"}, want: []string{"a"}},
 		{pattern: "?ERROR -timeout", events: []string{"INFO", "ERROR timeout"}, want: []string{"INFO"}},
@@ -172,20 +186,24 @@ func TestParse_InvalidPatterns(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		"ERR*":                    "Invalid character(s) in term '*'",
-		"ERROR:":                  "Invalid character(s) in term ':'",
-		"a/b":                     "Invalid character(s) in term '/'",
-		`""`:                      `Invalid character(s) in term '""'`,
-		`"ERROR`:                  `Invalid character(s) in term '"ERROR'`,
-		`"ERROR"WARN`:             "",
-		"ERROR -":                 "Invalid character(s) in term '-'",
-		"ERROR %WARN%":            "Invalid character(s) in term '%'",
-		"%abc":                    "If a filter pattern starts with '%' it must end with '%'",
-		"%%":                      "Invalid character(s) in term '%%'",
-		"%(ab)+%":                 "Invalid character(s) in term '%('",
-		"%a++%":                   "Failed to compile regular expression.",
-		"{ $.a = 1":               "If a filter pattern starts with '{' it must end with '}'",
-		"{ $.a == 1 }":            "",
+		"ERR*":         "Invalid character(s) in term '*'",
+		"ERROR:":       "Invalid character(s) in term ':'",
+		"a/b":          "Invalid character(s) in term '/'",
+		`""`:           `Invalid character(s) in term '""'`,
+		`"ERROR`:       `Invalid character(s) in term '"ERROR'`,
+		`"ERROR"WARN`:  "",
+		"ERROR -":      "Invalid character(s) in term '-'",
+		"ERROR %WARN%": "Invalid character(s) in term '%'",
+		"%abc":         "If a filter pattern starts with '%' it must end with '%'",
+		"%%":           "Invalid character(s) in term '%%'",
+		"%(ab)+%":      "Invalid character(s) in term '%('",
+		"%a++%":        "Failed to compile regular expression.",
+		"{ $.a = 1":    "If a filter pattern starts with '{' it must end with '}'",
+		"{ $.a == 1 }": "",
+		// Found by FuzzParse: this panicked while compiling the wildcard.
+		"{ $.a = \"\x86*\" }":     "",
+		"{ $.a foo = 500 }":       "",
+		"{ $.a foo }":             "",
 		"{ $.a = 1 AND $.b = 2 }": "",
 		"{ $.a = null }":          "",
 		"{ $.a EXISTS }":          "",

@@ -28,6 +28,11 @@ const numberPrecision = 200
 
 var numberPattern = regexp.MustCompile(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
+// regexToken finds an escape, a character class or a repetition without a
+// minimum, so that only the last is rewritten and not what looks like it inside
+// the others.
+var regexToken = regexp.MustCompile(`\\.|\[\^?\]?(?:\\.|\[:\^?[a-z]+:\]|[^\\\]])*\]|\{,\d+\}`)
+
 // literal is the right side of a comparison.
 type literal struct {
 	text string
@@ -134,14 +139,20 @@ func compileRegex(expression string) (*regexp.Regexp, error) {
 	for i, r := range expression {
 		isAlphanumeric := r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r))
 		if !isAlphanumeric && !strings.ContainsRune(regexSymbols, r) {
-			// The size in the string: RuneLen is longer for an invalid byte.
-			_, size := utf8.DecodeRuneInString(expression[i:])
-
-			return nil, invalidTerm("%" + expression[:i+size])
+			return nil, invalidTerm("%" + expression[:i+utf8.RuneLen(r)])
 		}
 	}
 
-	compiled, err := regexp.Compile(expression)
+	// Go reads {,n} as text, where AWS lets a repetition leave out its minimum.
+	readable := regexToken.ReplaceAllStringFunc(expression, func(token string) string {
+		if repetition, found := strings.CutPrefix(token, "{,"); found {
+			return "{0," + repetition
+		}
+
+		return token
+	})
+
+	compiled, err := regexp.Compile(readable)
 	if err != nil {
 		return nil, &Error{Detail: "Failed to compile regular expression."}
 	}

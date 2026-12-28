@@ -4,6 +4,8 @@
     "[ERROR 419] MISSING ARGUMENTS",
     "[ERROR 500] INTERNAL SERVER ERROR",
     "[SUCCESS 200] AUTHORIZED REQUEST",
+    "{\"eventType\":\"UpdateTrail\",\"sourceIPAddress\":\"111.111.111.111\",\"arrayKey\":[\"value\"],\"SomeObject\":null}",
+    "{\"eventType\":\"CreateTrail\",\"latency\":75,\"cluster.name\":\"c\"}",
     "127.0.0.1 Prod frank [10/Oct/2000:13:25:15 -0700] \"GET /index.html HTTP/1.0\" 404 1534"
   ],
   "\"INTERNAL SERVER ERROR\"": [

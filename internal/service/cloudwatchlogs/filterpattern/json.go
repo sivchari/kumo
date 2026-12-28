@@ -103,6 +103,13 @@ func (p *jsonParser) primary() (condition, error) {
 	}
 
 	switch p.keyword() {
+	case "":
+		compare, err := p.comparison()
+		if err != nil {
+			return nil, err
+		}
+
+		return path.compare(compare), nil
 	case "IS":
 		return p.is(path)
 	case "NOT":
@@ -115,14 +122,9 @@ func (p *jsonParser) primary() (condition, error) {
 
 			return len(values) == 0
 		}, nil
+	default:
+		return nil, syntaxError()
 	}
-
-	compare, err := p.comparison()
-	if err != nil {
-		return nil, err
-	}
-
-	return path.compare(compare), nil
 }
 
 // keyword consumes a word such as IS, in any case, and returns it in upper case.
@@ -300,7 +302,7 @@ func (s step) of(value any) (any, bool) {
 		return child, ok
 	case []any:
 		i, err := strconv.Atoi(string(s))
-		if err != nil || i >= len(container) {
+		if err != nil || i < 0 || i >= len(container) {
 			return nil, false
 		}
 
