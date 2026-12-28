@@ -457,6 +457,7 @@ func TestScheduler_DeleteScheduleGroupDeletesItsSchedules(t *testing.T) {
 	ctx := t.Context()
 	group := aws.String("test-group-with-schedules")
 	createSchedules(t, client, []string{*group}, []string{"gone-a", "gone-b"})
+	createSchedules(t, client, []string{"test-group-left-alone"}, []string{"kept"})
 
 	if _, err := client.DeleteScheduleGroup(ctx, &scheduler.DeleteScheduleGroupInput{Name: group}); err != nil {
 		t.Fatal(err)
@@ -467,6 +468,11 @@ func TestScheduler_DeleteScheduleGroupDeletesItsSchedules(t *testing.T) {
 	_, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: aws.String("gone-a"), GroupName: group})
 	if !errors.As(err, &notFound) {
 		t.Errorf("GetSchedule of a deleted group = %v, want ResourceNotFoundException", err)
+	}
+
+	kept := &scheduler.GetScheduleInput{Name: aws.String("kept"), GroupName: aws.String("test-group-left-alone")}
+	if _, err := client.GetSchedule(ctx, kept); err != nil {
+		t.Errorf("GetSchedule of another group = %v, want it kept", err)
 	}
 
 	var invalid *types.ValidationException
