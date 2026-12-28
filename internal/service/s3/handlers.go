@@ -49,6 +49,7 @@ const (
 	errCodeInvalidTag            = "InvalidTag"
 	errCodePreconditionFailed    = "PreconditionFailed"
 	errCodeNotImplemented        = "NotImplemented"
+	errCodeMethodNotAllowed      = "MethodNotAllowed"
 	errCodeAuthQueryParamsError  = "AuthorizationQueryParametersError"
 	errCodeInvalidPolicyDocument = "InvalidPolicyDocument"
 	msgBucketNotExist            = "The specified bucket does not exist"
@@ -1592,23 +1593,30 @@ func (s *Service) HeadObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	obj, err := s.storage.HeadObject(r.Context(), bucket, key)
+	var obj *Object
+
+	var err error
+
+	if versionID := r.URL.Query().Get("versionId"); versionID != "" {
+		obj, err = s.storage.GetObjectVersion(r.Context(), bucket, key, versionID)
+	} else {
+		obj, err = s.storage.HeadObject(r.Context(), bucket, key)
+	}
+
 	if err != nil {
-		var bucketErr *BucketError
-		if errors.As(err, &bucketErr) {
-			w.WriteHeader(http.StatusNotFound)
+		writeHeadObjectError(w, err)
 
-			return
-		}
+		return
+	}
 
-		var objErr *ObjectError
-		if errors.As(err, &objErr) {
-			w.WriteHeader(http.StatusNotFound)
+	if obj.VersionID != "" {
+		w.Header().Set("x-amz-version-id", obj.VersionID)
+	}
 
-			return
-		}
-
-		w.WriteHeader(http.StatusInternalServerError)
+	// An object whose current version is a delete marker reads as deleted.
+	if obj.IsDeleteMarker {
+		w.Header().Set("x-amz-delete-marker", "true")
+		w.WriteHeader(http.StatusNotFound)
 
 		return
 	}
@@ -1636,6 +1644,26 @@ func (s *Service) HeadObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// writeHeadObjectError writes the response of a failed HeadObject, which has no
+// body.
+func writeHeadObjectError(w http.ResponseWriter, err error) {
+	var bucketErr *BucketError
+
+	var objErr *ObjectError
+
+	switch {
+	case errors.As(err, &objErr) && objErr.Code == errCodeMethodNotAllowed:
+		// The requested version is a delete marker.
+		w.Header().Set("x-amz-delete-marker", "true")
+		w.Header().Set("Last-Modified", objErr.LastModified.UTC().Format(timeFormatHTTP))
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	case objErr != nil || errors.As(err, &bucketErr):
+		w.WriteHeader(http.StatusNotFound)
+	default:
+		w.WriteHeader(http.StatusInternalServerError)
+	}
 }
 
 // PutBucketVersioning handles PUT /{bucket}?versioning - set bucket versioning.

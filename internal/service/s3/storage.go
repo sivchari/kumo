@@ -750,11 +750,17 @@ func (s *MemoryStorage) GetObjectVersion(_ context.Context, bucket, key, version
 	for _, obj := range versions {
 		if obj.VersionID == versionID {
 			if obj.IsDeleteMarker {
-				return nil, &ObjectError{Code: "MethodNotAllowed", Message: "The specified method is not allowed against this resource.", Key: key}
+				return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: "The specified method is not allowed against this resource.", Key: key, LastModified: obj.LastModified}
 			}
 
 			return s.objectWithBody(obj)
 		}
+	}
+
+	// An object stored while the bucket had no versioning is not listed in
+	// Versions, and is the null version of its key.
+	if current, ok := b.Objects[key]; ok && versionID == VersionIDNull && current.VersionID == "" {
+		return s.objectWithBody(current)
 	}
 
 	return nil, &ObjectError{Code: "NoSuchVersion", Message: "The specified version does not exist.", Key: key}
@@ -1055,6 +1061,7 @@ func (s *MemoryStorage) HeadObject(_ context.Context, bucket, key string) (*Obje
 		LastModified:         obj.LastModified,
 		Metadata:             obj.Metadata,
 		VersionID:            obj.VersionID,
+		IsDeleteMarker:       obj.IsDeleteMarker,
 		ServerSideEncryption: obj.ServerSideEncryption,
 		SSEKMSKeyID:          obj.SSEKMSKeyID,
 		SystemMetadata:       obj.SystemMetadata,
@@ -1311,6 +1318,9 @@ type ObjectError struct {
 	Code    string
 	Message string
 	Key     string
+	// LastModified is set when the error is that the requested version is a
+	// delete marker, which S3 dates in its response.
+	LastModified time.Time
 }
 
 func (e *ObjectError) Error() string {
@@ -1485,7 +1495,7 @@ func (s *MemoryStorage) objectForCopySourceLocked(bucket, key, versionID string)
 		}
 
 		if obj.IsDeleteMarker {
-			return nil, &ObjectError{Code: "MethodNotAllowed", Message: "The specified method is not allowed against this resource.", Key: key}
+			return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: "The specified method is not allowed against this resource.", Key: key}
 		}
 
 		return obj, nil
