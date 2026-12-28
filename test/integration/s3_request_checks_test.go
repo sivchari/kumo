@@ -236,6 +236,35 @@ func TestS3_DeleteObjects_TooManyKeys(t *testing.T) {
 	}
 }
 
+// A configuration that does not parse, or names a missing bucket, is not
+// answered as stored.
+func TestS3_BucketConfiguration_Refused(t *testing.T) {
+	newRequestBucket(t, "test-refused-config")
+
+	const (
+		bucket  = "/test-refused-config"
+		missing = "/test-refused-config-missing"
+		rules   = "<CORSConfiguration><CORSRule><AllowedMethod>GET</AllowedMethod><AllowedOrigin>*</AllowedOrigin></CORSRule></CORSConfiguration>"
+	)
+
+	for _, tc := range []struct {
+		method, target, body string
+		status               int
+		code                 string
+	}{
+		{http.MethodPut, bucket + "?notification", "<x", http.StatusBadRequest, "MalformedXML"},
+		{http.MethodPut, missing + "?notification", "<NotificationConfiguration/>", http.StatusNotFound, "NoSuchBucket"},
+		{http.MethodPut, bucket + "?cors", "<CORSConfiguration/>", http.StatusBadRequest, "MalformedXML"},
+		{http.MethodPut, missing + "?cors", rules, http.StatusNotFound, "NoSuchBucket"},
+		{http.MethodGet, missing + "?cors", "", http.StatusNotFound, "NoSuchBucket"},
+		{http.MethodPut, bucket + "?policy", "<x", http.StatusBadRequest, "MalformedPolicy"},
+	} {
+		if status, code := sendS3(t, tc.method, tc.target, tc.body); status != tc.status || code != tc.code {
+			t.Errorf("%s %s %q = %d %q, want %d %q", tc.method, tc.target, tc.body, status, code, tc.status, tc.code)
+		}
+	}
+}
+
 // HeadObject answers its conditions and a range as GetObject does.
 func TestS3_HeadObject_ConditionsAndRange(t *testing.T) {
 	bucket := "test-head-conditions"

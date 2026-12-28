@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -2262,6 +2263,12 @@ func (s *Service) PutBucketPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if document := bytes.TrimSpace(body); !bytes.HasPrefix(document, []byte("{")) || !json.Valid(document) {
+		writeS3Error(w, r, "MalformedPolicy", "Policies must be valid JSON and the first byte must be '{'", http.StatusBadRequest)
+
+		return
+	}
+
 	if err := s.storage.PutBucketPolicy(r.Context(), bucket, string(body)); err != nil {
 		writeBucketErrorOrInternal(w, r, err)
 
@@ -2857,20 +2864,29 @@ func (s *Service) ListParts(w http.ResponseWriter, r *http.Request) {
 	writeXMLResponse(w, result)
 }
 
-// GetBucketNotificationConfiguration handles GET /{bucket}?notification.
-func (s *Service) GetBucketNotificationConfiguration(w http.ResponseWriter, r *http.Request) {
-	bucket := r.PathValue("bucket")
-
+// requireBucket reports whether the bucket exists, and writes the error response
+// where it does not.
+func (s *Service) requireBucket(w http.ResponseWriter, r *http.Request, bucket string) bool {
 	exists, err := s.storage.BucketExists(r.Context(), bucket)
 	if err != nil {
 		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
 
-		return
+		return false
 	}
 
 	if !exists {
 		writeS3Error(w, r, errCodeNoSuchBucket, msgBucketNotExist, http.StatusNotFound)
 
+		return false
+	}
+
+	return true
+}
+
+// GetBucketNotificationConfiguration handles GET /{bucket}?notification.
+func (s *Service) GetBucketNotificationConfiguration(w http.ResponseWriter, r *http.Request) {
+	bucket := r.PathValue("bucket")
+	if !s.requireBucket(w, r, bucket) {
 		return
 	}
 
@@ -2889,11 +2905,13 @@ func (s *Service) GetBucketNotificationConfiguration(w http.ResponseWriter, r *h
 // PutBucketNotificationConfiguration handles PUT /{bucket}?notification.
 func (s *Service) PutBucketNotificationConfiguration(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
+	if !s.requireBucket(w, r, bucket) {
+		return
+	}
 
 	var config NotificationConfiguration
 	if err := xml.NewDecoder(r.Body).Decode(&config); err != nil {
-		// Accept even if body is empty or malformed (AWS is lenient).
-		w.WriteHeader(http.StatusOK)
+		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
 
 		return
 	}
@@ -2916,9 +2934,13 @@ func (s *Service) PutBucketNotificationConfiguration(w http.ResponseWriter, r *h
 // PutBucketCors handles PUT /{bucket}?cors.
 func (s *Service) PutBucketCors(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
+	if !s.requireBucket(w, r, bucket) {
+		return
+	}
 
 	var config CORSConfiguration
-	if err := xml.NewDecoder(r.Body).Decode(&config); err != nil {
+	// A configuration holds at least one rule.
+	if err := xml.NewDecoder(r.Body).Decode(&config); err != nil || len(config.CORSRules) == 0 {
 		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
 
 		return
@@ -2933,6 +2955,9 @@ func (s *Service) PutBucketCors(w http.ResponseWriter, r *http.Request) {
 // previously set by PutBucketCors, or NoSuchCORSConfiguration if none.
 func (s *Service) GetBucketCors(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
+	if !s.requireBucket(w, r, bucket) {
+		return
+	}
 
 	rules := s.storage.GetCORSRules(r.Context(), bucket)
 
