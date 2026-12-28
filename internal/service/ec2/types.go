@@ -812,6 +812,14 @@ type NatGateway struct {
 	Tags             []Tag
 	// DeleteTime is the zero time until the gateway is deleted.
 	DeleteTime time.Time
+	// NetworkInterfaceID and PrivateIPAddress are those of the gateway's
+	// interface in its subnet. A deleted gateway keeps them.
+	NetworkInterfaceID string
+	PrivateIPAddress   string
+	// PublicIP and AssociationID describe the Elastic IP address of a public
+	// gateway. Only a described gateway has them.
+	PublicIP      string `json:"-"`
+	AssociationID string `json:"-"`
 }
 
 // VPC Request Types
@@ -893,6 +901,7 @@ type CreateNatGatewayRequest struct {
 	SubnetID         string `json:"SubnetId"`
 	AllocationID     string `json:"AllocationId,omitempty"`
 	ConnectivityType string `json:"ConnectivityType,omitempty"`
+	PrivateIPAddress string `json:"PrivateIpAddress,omitempty"`
 }
 
 // VPC XML Response Types
@@ -1106,6 +1115,24 @@ type XMLNatGateway struct {
 	ConnectivityType string    `xml:"connectivityType"`
 	DeleteTime       string    `xml:"deleteTime,omitempty"`
 	TagSet           XMLTagSet `xml:"tagSet"`
+
+	NatGatewayAddressSet XMLNatGatewayAddressSet `xml:"natGatewayAddressSet"`
+}
+
+// XMLNatGatewayAddressSet is the list of addresses of a NAT gateway.
+type XMLNatGatewayAddressSet struct {
+	Items []XMLNatGatewayAddress `xml:"item"`
+}
+
+// XMLNatGatewayAddress represents an address of a NAT gateway in XML format.
+type XMLNatGatewayAddress struct {
+	AllocationID       string `xml:"allocationId,omitempty"`
+	AssociationID      string `xml:"associationId,omitempty"`
+	IsPrimary          bool   `xml:"isPrimary"`
+	NetworkInterfaceID string `xml:"networkInterfaceId"`
+	PrivateIP          string `xml:"privateIp"`
+	PublicIP           string `xml:"publicIp,omitempty"`
+	Status             string `xml:"status"`
 }
 
 // DescribeInternetGatewaysRequest represents a DescribeInternetGateways request.

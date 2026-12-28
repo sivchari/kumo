@@ -1862,5 +1862,17 @@ func convertToXMLNatGateway(natgw *NatGateway) XMLNatGateway {
 		out.DeleteTime = formatEC2Time(natgw.DeleteTime)
 	}
 
+	if natgw.NetworkInterfaceID != "" {
+		out.NatGatewayAddressSet.Items = []XMLNatGatewayAddress{{
+			AllocationID:       natgw.AllocationID,
+			AssociationID:      natgw.AssociationID,
+			IsPrimary:          true,
+			NetworkInterfaceID: natgw.NetworkInterfaceID,
+			PrivateIP:          natgw.PrivateIPAddress,
+			PublicIP:           natgw.PublicIP,
+			Status:             natGatewayAddressStatusSucceeded,
+		}}
+	}
+
 	return out
 }

@@ -86,8 +86,9 @@ func (m *MemoryStorage) checkSubnetUnusedLocked(subnetID string) error {
 }
 
 // natGatewayInSubnetLocked reports whether a NAT gateway that is not deleted is
-// in the subnet. kumo gives a NAT gateway no network interface, so it is not
-// among the address holders. The caller must hold the lock.
+// in the subnet. One loaded from an earlier snapshot whose subnet had no free
+// address has no network interface among the address holders. The caller must
+// hold the lock.
 func (m *MemoryStorage) natGatewayInSubnetLocked(subnetID string) bool {
 	for _, natgw := range m.NatGateways {
 		if natgw.SubnetID == subnetID && natgw.State != natGatewayStateDeleted {

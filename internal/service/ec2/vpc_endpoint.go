@@ -63,7 +63,7 @@ var regionLabel = regexp.MustCompile(`^[a-z]{2,4}(-[a-z]+)+-\d+$`)
 // requesterManaged reports whether a service created the interface for a
 // resource of its own, which restricts what users may do with it.
 func (n *NetworkInterface) requesterManaged() bool {
-	return n.VpcEndpointID != ""
+	return n.VpcEndpointID != "" || n.NatGatewayID != ""
 }
 
 // endpointPlan is a change to an endpoint that has passed every check.

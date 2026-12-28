@@ -610,7 +610,8 @@ func TestEC2_CreateNatGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("NatGatewayId", "SubnetId", "VpcId", "CreateTime", "ResultMetadata")).Assert(t.Name()+"_create", natgwResult)
+	ignore := golden.WithIgnoreFields("NatGatewayId", "NetworkInterfaceId", "SubnetId", "VpcId", "CreateTime", "ResultMetadata")
+	golden.New(t, ignore).Assert(t.Name()+"_create", natgwResult)
 
 	natgwID := *natgwResult.NatGateway.NatGatewayId
 
@@ -626,7 +627,7 @@ func TestEC2_CreateNatGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("NatGatewayId", "SubnetId", "VpcId", "CreateTime", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
+	golden.New(t, ignore).Assert(t.Name()+"_describe", descResult)
 }
 
 func TestEC2_CreateAndDescribeTags(t *testing.T) {

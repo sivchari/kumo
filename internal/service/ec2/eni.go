@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -296,10 +297,11 @@ func (m *MemoryStorage) DeleteNetworkInterface(_ context.Context, id string) err
 		return networkInterfaceNotFound(id)
 	}
 
-	if eni.VpcEndpointID != "" {
+	if eni.requesterManaged() {
 		return &Error{
-			Code:    errCodeInvalidNetworkInterfaceInUse,
-			Message: fmt.Sprintf("Network interface '%s' is in use by %s.", id, eni.VpcEndpointID),
+			Code: errCodeInvalidNetworkInterfaceInUse,
+			Message: fmt.Sprintf("Network interface '%s' is in use by %s.",
+				id, cmp.Or(eni.VpcEndpointID, eni.NatGatewayID)),
 		}
 	}
 
