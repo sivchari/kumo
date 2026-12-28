@@ -473,7 +473,7 @@ func (s *Service) ListBuckets(w http.ResponseWriter, r *http.Request) {
 	for i, b := range buckets {
 		bucketInfos[i] = BucketInfo{
 			Name:         b.Name,
-			CreationDate: b.CreationDate.Format(timeFormatISO),
+			CreationDate: b.CreationDate.UTC().Format(timeFormatISO),
 			BucketArn:    bucketARNPrefix + b.Name,
 		}
 	}
@@ -693,7 +693,7 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 	for i := range objects {
 		contents[i] = ObjectInfo{
 			Key:          objects[i].Key,
-			LastModified: objects[i].LastModified.Format(timeFormatISO),
+			LastModified: objects[i].LastModified.UTC().Format(timeFormatISO),
 			ETag:         objects[i].ETag,
 			Size:         objects[i].Size,
 			StorageClass: storageClassStandard,
@@ -792,7 +792,7 @@ func buildListBucketResultV1(bucket string, params listObjectsV1Params, objects 
 	for i := range objects {
 		contents[i] = ObjectInfo{
 			Key:          objects[i].Key,
-			LastModified: objects[i].LastModified.Format(timeFormatISO),
+			LastModified: objects[i].LastModified.UTC().Format(timeFormatISO),
 			ETag:         objects[i].ETag,
 			Size:         objects[i].Size,
 			StorageClass: storageClassStandard,
@@ -1017,7 +1017,7 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	result := CopyObjectResult{
 		ETag:         dstObj.ETag,
-		LastModified: dstObj.LastModified.Format(timeFormatISO),
+		LastModified: dstObj.LastModified.UTC().Format(timeFormatISO),
 	}
 
 	if srcVersionID != "" {
@@ -1788,7 +1788,7 @@ func toObjectVersionInfo(obj *Object, isLatest bool) ObjectVersionInfo {
 		Key:          obj.Key,
 		VersionID:    obj.VersionID,
 		IsLatest:     isLatest,
-		LastModified: obj.LastModified.Format(timeFormatISO),
+		LastModified: obj.LastModified.UTC().Format(timeFormatISO),
 		ETag:         obj.ETag,
 		Size:         obj.Size,
 		StorageClass: storageClassStandard,
@@ -1802,7 +1802,7 @@ func toDeleteMarkerInfo(obj *Object, isLatest bool) DeleteMarkerInfo {
 		Key:          obj.Key,
 		VersionID:    obj.VersionID,
 		IsLatest:     isLatest,
-		LastModified: obj.LastModified.Format(timeFormatISO),
+		LastModified: obj.LastModified.UTC().Format(timeFormatISO),
 		Owner:        Owner{ID: ownerID},
 	}
 }

@@ -67,7 +67,7 @@ func uploadPage(all []*MultipartUpload, query uploadQuery) ListMultipartUploadsR
 		result.Uploads = append(result.Uploads, UploadInfo{
 			Key:       upload.Key,
 			UploadID:  upload.UploadID,
-			Initiated: upload.Initiated.Format(timeFormatISO),
+			Initiated: upload.Initiated.UTC().Format(timeFormatISO),
 		})
 	}
 
