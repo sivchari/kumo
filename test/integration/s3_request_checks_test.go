@@ -30,6 +30,95 @@ func putRequestObject(t *testing.T, client *s3.Client, bucket, key, body string)
 	return out.ETag
 }
 
+// An upload whose data does not have the digest sent with it is not stored.
+func TestS3_Upload_RefusesAWrongDigest(t *testing.T) {
+	bucket := "test-wrong-digest"
+	client := newRequestBucket(t, bucket)
+
+	// The digests of no data, which "body" does not have.
+	for name, tc := range map[string]struct {
+		input s3.PutObjectInput
+		code  string
+	}{
+		"md5":        {s3.PutObjectInput{ContentMD5: aws.String("1B2M2Y8AsgTpgAmY7PhCfg==")}, "BadDigest"},
+		"bad md5":    {s3.PutObjectInput{ContentMD5: aws.String("not-a-digest")}, "InvalidDigest"},
+		"crc32":      {s3.PutObjectInput{ChecksumCRC32: aws.String("AAAAAA==")}, "BadDigest"},
+		"crc32c":     {s3.PutObjectInput{ChecksumCRC32C: aws.String("AAAAAA==")}, "BadDigest"},
+		"crc64nvme":  {s3.PutObjectInput{ChecksumCRC64NVME: aws.String("AAAAAAAAAAA=")}, "BadDigest"},
+		"sha1":       {s3.PutObjectInput{ChecksumSHA1: aws.String("2jmj7l5rSw0yVb/vlWAYkK/YBwk=")}, "BadDigest"},
+		"sha256":     {s3.PutObjectInput{ChecksumSHA256: aws.String("47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=")}, "BadDigest"},
+		"bad sha256": {s3.PutObjectInput{ChecksumSHA256: aws.String("AAAA")}, "InvalidRequest"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.input.Bucket, tc.input.Key = aws.String(bucket), aws.String(name)
+			tc.input.Body = strings.NewReader("body")
+			_, err := client.PutObject(t.Context(), &tc.input)
+			assertS3Error(t, err, tc.code, http.StatusBadRequest)
+			assertObjectAbsent(t, client, bucket, name)
+		})
+	}
+
+	created, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: aws.String(bucket), Key: aws.String("part")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.UploadPart(t.Context(), &s3.UploadPartInput{
+		Bucket: aws.String(bucket), Key: aws.String("part"), UploadId: created.UploadId, PartNumber: aws.Int32(1),
+		Body: strings.NewReader("body"), ContentMD5: aws.String("1B2M2Y8AsgTpgAmY7PhCfg=="),
+	})
+	assertS3Error(t, err, "BadDigest", http.StatusBadRequest)
+
+	// The digest an SDK computes is accepted for every algorithm kumo checks.
+	for _, algorithm := range []types.ChecksumAlgorithm{
+		types.ChecksumAlgorithmCrc32, types.ChecksumAlgorithmCrc32c, types.ChecksumAlgorithmCrc64nvme,
+		types.ChecksumAlgorithmSha1, types.ChecksumAlgorithmSha256,
+	} {
+		if _, err := client.PutObject(t.Context(), &s3.PutObjectInput{
+			Bucket: aws.String(bucket), Key: aws.String("right"), Body: strings.NewReader("body"), ChecksumAlgorithm: algorithm,
+		}); err != nil {
+			t.Errorf("%s: %v", algorithm, err)
+		}
+	}
+}
+
+// The checksum of a streamed upload arrives after its data, and is checked.
+func TestS3_Upload_ChecksTheTrailingChecksum(t *testing.T) {
+	bucket := "test-trailing-checksum"
+	newRequestBucket(t, bucket)
+
+	for _, tc := range []struct {
+		key, trailer string
+		status       int
+	}{
+		{"right", "x-amz-checksum-crc32:NhCmhg==\r\n", http.StatusOK},
+		{"wrong", "x-amz-checksum-crc32:AAAAAA==\r\n", http.StatusBadRequest},
+		{"missing", "", http.StatusBadRequest},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, testEndpoint()+"/"+bucket+"/"+tc.key,
+			strings.NewReader("5\r\nhello\r\n0\r\n"+tc.trailer+"\r\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Encoding", "aws-chunked")
+		req.Header.Set("X-Amz-Content-Sha256", "STREAMING-UNSIGNED-PAYLOAD-TRAILER")
+		req.Header.Set("X-Amz-Trailer", "x-amz-checksum-crc32")
+		req.Header.Set("X-Amz-Decoded-Content-Length", "5")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != tc.status {
+			t.Errorf("%s checksum: status = %d, want %d", tc.key, resp.StatusCode, tc.status)
+		}
+	}
+}
+
 // HeadObject answers its conditions and a range as GetObject does.
 func TestS3_HeadObject_ConditionsAndRange(t *testing.T) {
 	bucket := "test-head-conditions"
