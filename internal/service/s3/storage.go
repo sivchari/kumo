@@ -750,7 +750,7 @@ func (s *MemoryStorage) GetObjectVersion(_ context.Context, bucket, key, version
 	for _, obj := range versions {
 		if obj.VersionID == versionID {
 			if obj.IsDeleteMarker {
-				return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: "The specified method is not allowed against this resource.", Key: key, LastModified: obj.LastModified}
+				return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: msgMethodNotAllowed, Key: key, LastModified: obj.LastModified}
 			}
 
 			return s.objectWithBody(obj)
@@ -1495,7 +1495,7 @@ func (s *MemoryStorage) objectForCopySourceLocked(bucket, key, versionID string)
 		}
 
 		if obj.IsDeleteMarker {
-			return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: "The specified method is not allowed against this resource.", Key: key}
+			return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: msgMethodNotAllowed, Key: key}
 		}
 
 		return obj, nil

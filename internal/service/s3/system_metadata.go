@@ -78,7 +78,7 @@ func (m *SystemMetadata) fields() map[string]*string {
 		"Content-Disposition":             &m.ContentDisposition,
 		"Content-Encoding":                &m.ContentEncoding,
 		"Content-Language":                &m.ContentLanguage,
-		"Expires":                         &m.Expires,
+		headerExpires:                     &m.Expires,
 		"X-Amz-Website-Redirect-Location": &m.WebsiteRedirectLocation,
 		storageClassHeader:                &m.StorageClass,
 	}

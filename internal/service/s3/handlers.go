@@ -54,8 +54,10 @@ const (
 	errCodeInvalidPolicyDocument = "InvalidPolicyDocument"
 	msgBucketNotExist            = "The specified bucket does not exist"
 	msgKeyNotExist               = "The specified key does not exist."
+	msgMethodNotAllowed          = "The specified method is not allowed against this resource."
 	xsiNamespaceAttr             = "http://www.w3.org/2001/XMLSchema-instance"
 	ownerDisplayName             = "owner"
+	headerExpires                = "Expires"
 	ownerID                      = "owner-id"
 	storageClassStandard         = "STANDARD"
 	msgUploadNotExist            = "The specified upload does not exist"
@@ -161,27 +163,8 @@ const (
 	subresourceACL               = "acl"
 	subresourceRetention         = "retention"
 	subresourceLegalHold         = "legal-hold"
+	subresourceDelete            = "delete"
 )
-
-// bucketUnmodelledSubresources lists bucket sub-resources kumo has no storage
-// for. A mutating request carrying one must be refused: left alone it would
-// fall through to the plain bucket handler (DeleteBucket / CreateBucket).
-var bucketUnmodelledSubresources = []string{
-	"replication",
-	"ownershipControls",
-	"analytics",
-	"inventory",
-	"metrics",
-	"intelligent-tiering",
-}
-
-// objectUnmodelledSubresources lists object sub-resources kumo has no storage
-// for. A PUT carrying one must be refused: left alone its XML body would
-// overwrite the object content.
-var objectUnmodelledSubresources = []string{
-	subresourceRetention,
-	subresourceLegalHold,
-}
 
 // subresourceHandler pairs a bucket query-parameter key with the handler that
 // serves it. AWS treats sub-resource selectors as mutually exclusive, so the
@@ -258,6 +241,13 @@ func dispatchBucketSubresource(s *Service, w http.ResponseWriter, r *http.Reques
 
 // handleBucketGet dispatches GET /{bucket} requests based on query parameters.
 func (s *Service) handleBucketGet(w http.ResponseWriter, r *http.Request) {
+	// The second list is what serveBucketSubresourceStub answers.
+	served := servedSubresources(bucketGetSubresources,
+		"location", "accelerate", "requestPayment", "replication", "ownershipControls")
+	if rejectUnserved(w, r, served) {
+		return
+	}
+
 	if dispatchBucketSubresource(s, w, r, bucketGetSubresources) {
 		return
 	}
@@ -333,7 +323,11 @@ func bucketSubresourceErrorCode(q map[string][]string) (string, bool) {
 
 // handleBucketPost dispatches POST /{bucket} requests based on query parameters.
 func (s *Service) handleBucketPost(w http.ResponseWriter, r *http.Request) {
-	if _, ok := r.URL.Query()["delete"]; ok {
+	if rejectUnserved(w, r, []string{subresourceDelete}) {
+		return
+	}
+
+	if _, ok := r.URL.Query()[subresourceDelete]; ok {
 		s.DeleteObjects(w, r)
 
 		return
@@ -349,9 +343,31 @@ func (s *Service) handleBucketPost(w http.ResponseWriter, r *http.Request) {
 	writeS3Error(w, r, "InvalidRequest", "Invalid request", http.StatusBadRequest)
 }
 
+// handleBucketHead dispatches HEAD /{bucket} requests based on query parameters.
+func (s *Service) handleBucketHead(w http.ResponseWriter, r *http.Request) {
+	if rejectUnserved(w, r, nil) {
+		return
+	}
+
+	s.HeadBucket(w, r)
+}
+
+// handleObjectHead dispatches HEAD /{bucket}/{key} requests based on query parameters.
+func (s *Service) handleObjectHead(w http.ResponseWriter, r *http.Request) {
+	if rejectUnserved(w, r, nil) {
+		return
+	}
+
+	s.HeadObject(w, r)
+}
+
 // handleObjectPut dispatches PUT /{bucket}/{key} requests based on query parameters.
 func (s *Service) handleObjectPut(w http.ResponseWriter, r *http.Request) {
 	s.applyCORSHeaders(w, r, r.PathValue("bucket"))
+
+	if rejectUnserved(w, r, []string{subresourceACL, subresourceTagging}, "uploadId", "partNumber") {
+		return
+	}
 
 	if r.URL.Query().Has("acl") {
 		s.PutObjectACL(w, r)
@@ -365,11 +381,8 @@ func (s *Service) handleObjectPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rejectUnmodelledSubresource(w, r, objectUnmodelledSubresources) {
-		return
-	}
-
-	if r.URL.Query().Get("uploadId") != "" && r.URL.Query().Get("partNumber") != "" {
+	// Either parameter names a part; UploadPart refuses one without the other.
+	if r.URL.Query().Has("uploadId") || r.URL.Query().Has("partNumber") {
 		if r.Header.Get("X-Amz-Copy-Source") != "" {
 			s.UploadPartCopy(w, r)
 
@@ -394,6 +407,10 @@ func (s *Service) handleObjectPut(w http.ResponseWriter, r *http.Request) {
 func (s *Service) handleObjectGet(w http.ResponseWriter, r *http.Request) {
 	s.applyCORSHeaders(w, r, r.PathValue("bucket"))
 
+	if rejectUnserved(w, r, []string{subresourceACL, subresourceTagging}) {
+		return
+	}
+
 	if r.URL.Query().Has("acl") {
 		s.GetObjectACL(w, r)
 
@@ -417,13 +434,18 @@ func (s *Service) handleObjectGet(w http.ResponseWriter, r *http.Request) {
 
 // handleObjectDelete dispatches DELETE /{bucket}/{key} requests based on query parameters.
 func (s *Service) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
+	if rejectUnserved(w, r, []string{subresourceTagging}, "versionId", "uploadId") {
+		return
+	}
+
 	if r.URL.Query().Has(subresourceTagging) {
 		s.DeleteObjectTagging(w, r)
 
 		return
 	}
 
-	if r.URL.Query().Get("uploadId") != "" {
+	// An empty uploadId is still an abort, not a delete of the object.
+	if r.URL.Query().Has("uploadId") {
 		s.AbortMultipartUpload(w, r)
 
 		return
@@ -434,6 +456,10 @@ func (s *Service) handleObjectDelete(w http.ResponseWriter, r *http.Request) {
 
 // handleObjectPost dispatches POST /{bucket}/{key} requests based on query parameters.
 func (s *Service) handleObjectPost(w http.ResponseWriter, r *http.Request) {
+	if rejectUnserved(w, r, []string{subresourceUploads, "restore"}, "uploadId") {
+		return
+	}
+
 	if _, ok := r.URL.Query()["uploads"]; ok {
 		s.CreateMultipartUpload(w, r)
 
@@ -1325,7 +1351,7 @@ func applyResponseHeaderOverrides(w http.ResponseWriter, q map[string][]string) 
 		"response-cache-control":       "Cache-Control",
 		"response-content-encoding":    "Content-Encoding",
 		"response-content-language":    "Content-Language",
-		"response-expires":             "Expires",
+		"response-expires":             headerExpires,
 	}
 
 	for queryKey, headerName := range overrides {
@@ -1898,29 +1924,13 @@ func toCommonPrefixes(prefixes []string) []CommonPrefix {
 	return result
 }
 
-// rejectUnmodelledSubresource answers 501 NotImplemented and reports true when
-// the request carries one of the given sub-resource keys.
-func rejectUnmodelledSubresource(w http.ResponseWriter, r *http.Request, keys []string) bool {
-	query := r.URL.Query()
-
-	for _, key := range keys {
-		if query.Has(key) {
-			writeS3Error(w, r, errCodeNotImplemented, "The "+key+" sub-resource is not implemented", http.StatusNotImplemented)
-
-			return true
-		}
-	}
-
-	return false
-}
-
 // handleBucketPut routes PUT /{bucket} requests based on query parameters.
 func (s *Service) handleBucketPut(w http.ResponseWriter, r *http.Request) {
-	if dispatchBucketSubresource(s, w, r, bucketPutSubresources) {
+	if rejectUnserved(w, r, servedSubresources(bucketPutSubresources)) {
 		return
 	}
 
-	if rejectUnmodelledSubresource(w, r, bucketUnmodelledSubresources) {
+	if dispatchBucketSubresource(s, w, r, bucketPutSubresources) {
 		return
 	}
 
@@ -1929,11 +1939,11 @@ func (s *Service) handleBucketPut(w http.ResponseWriter, r *http.Request) {
 
 // handleBucketDelete dispatches DELETE /{bucket} requests based on query parameters.
 func (s *Service) handleBucketDelete(w http.ResponseWriter, r *http.Request) {
-	if dispatchBucketSubresource(s, w, r, bucketDeleteSubresources) {
+	if rejectUnserved(w, r, servedSubresources(bucketDeleteSubresources)) {
 		return
 	}
 
-	if rejectUnmodelledSubresource(w, r, bucketUnmodelledSubresources) {
+	if dispatchBucketSubresource(s, w, r, bucketDeleteSubresources) {
 		return
 	}
 
