@@ -371,6 +371,10 @@ func (s *Service) Edge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !applyDistributionSettings(w, r, dist.DistributionConfig) {
+		return
+	}
+
 	// Responses serveEdge writes that match a custom error response are
 	// replaced by its error page.
 	w = s.applyCustomErrorResponses(w, r, dist)
@@ -385,7 +389,7 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 	// alone selects the behaviour, so entries can never cross behaviours.
 	behavior := resolveBehavior(dist, r.PathValue("path"))
 
-	if !s.checkEdgeSigning(w, r, dist, behavior) {
+	if !allowViewer(w, r, behavior) || !s.checkEdgeSigning(w, r, dist, behavior) {
 		return
 	}
 

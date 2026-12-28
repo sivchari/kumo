@@ -51,6 +51,7 @@ func createCustomOriginDistribution(t *testing.T, name, domain, originPath strin
 			DefaultCacheBehavior: &cloudfronttypes.DefaultCacheBehavior{
 				TargetOriginId:       aws.String("origin"),
 				ViewerProtocolPolicy: cloudfronttypes.ViewerProtocolPolicyAllowAll,
+				AllowedMethods:       allMethods(),
 				CachePolicyId:        aws.String("4135ea2d-6df8-44a3-9df3-4b5a84be39ad"),
 				// The cache policy forwards nothing; a function or an API
 				// behind the edge needs the viewer's request.

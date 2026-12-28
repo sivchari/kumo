@@ -3,6 +3,7 @@ package cloudfront
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"sync"
 
@@ -95,7 +96,7 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("DELETE", "/2020-05-31/response-headers-policy/{id}", s.DeleteResponseHeadersPolicy)
 
 	// Edge — proxies real requests through the cache layer.
-	for _, method := range []string{"GET", "HEAD", "PUT", "POST", "DELETE", "PATCH"} {
+	for _, method := range []string{"GET", "HEAD", "PUT", "POST", "DELETE", "PATCH", http.MethodOptions} {
 		r.Handle(method, "/kumo/cdn/{distributionId}/{path...}", s.Edge)
 	}
 }
