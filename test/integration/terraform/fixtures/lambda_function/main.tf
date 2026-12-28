@@ -94,6 +94,20 @@ resource "aws_lambda_function" "snapstart" {
   }
 }
 
+# kumo asks no registry, so the image does not have to exist.
+resource "aws_lambda_function" "image" {
+  function_name = "tf-lambda-function-image"
+  role          = aws_iam_role.demo.arn
+  package_type  = "Image"
+  image_uri     = "000000000000.dkr.ecr.us-east-1.amazonaws.com/tf-lambda-function-image:latest"
+
+  image_config {
+    command           = ["app.handler"]
+    entry_point       = ["/entrypoint.sh"]
+    working_directory = "/var/task"
+  }
+}
+
 output "function_name" {
   value = aws_lambda_function.demo.function_name
 }
