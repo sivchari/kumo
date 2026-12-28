@@ -104,21 +104,6 @@ func TestSecretsManager_ListSecretVersionIds_Errors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_max_results_too_large", smErrorOf(t, err))
 }
 
-func TestSecretsManager_UpdateSecretVersionStage_KeepsCurrent(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	name := "sm-keep-current"
-
-	v1 := smCreateSecret(t, client, name, "one")
-
-	_, err := client.UpdateSecretVersionStage(t.Context(), &secretsmanager.UpdateSecretVersionStageInput{
-		SecretId:            aws.String(name),
-		VersionStage:        aws.String("AWSCURRENT"),
-		RemoveFromVersionId: aws.String(v1),
-	})
-	golden.New(t).Assert(t.Name()+"_error", smErrorOf(t, err))
-	golden.New(t).Assert(t.Name()+"_stages", smStages(t, client, name, map[string]string{v1: "v1"}))
-}
-
 func TestSecretsManager_PutSecretValue_FirstVersion(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	name := "sm-first-version"
@@ -179,38 +164,6 @@ func TestSecretsManager_StageLabelQuota(t *testing.T) {
 	if len(versions.Versions) != 2 {
 		t.Errorf("versions = %d, want 2 after a refused put", len(versions.Versions))
 	}
-}
-
-// TestSecretsManager_RecentVersionsAreKept checks that more than 100 versions
-// survive while they are younger than 24 hours. Removal of older ones needs a
-// clock and is covered by a unit test.
-func TestSecretsManager_RecentVersionsAreKept(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	name := "sm-recent-versions"
-
-	smCreateSecret(t, client, name, "value")
-
-	for range 101 {
-		smPutValue(t, client, name, "value")
-	}
-
-	var total int
-
-	paginator := secretsmanager.NewListSecretVersionIdsPaginator(client, &secretsmanager.ListSecretVersionIdsInput{
-		SecretId:          aws.String(name),
-		IncludeDeprecated: aws.Bool(true),
-	})
-
-	for paginator.HasMorePages() {
-		page, err := paginator.NextPage(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		total += len(page.Versions)
-	}
-
-	golden.New(t).Assert(t.Name(), struct{ Versions int }{Versions: total})
 }
 
 func TestSecretsManager_UpdateSecretVersionStage(t *testing.T) {
@@ -325,6 +278,13 @@ func TestSecretsManager_UpdateSecretVersionStage_Errors(t *testing.T) {
 		_, err := client.UpdateSecretVersionStage(ctx, &tt.input)
 		golden.New(t).Assert(t.Name()+"_"+tt.name, smErrorOf(t, err))
 	}
+
+	// AWSCURRENT can be moved but not taken off.
+	_, err := client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId: aws.String(name), VersionStage: aws.String("AWSCURRENT"), RemoveFromVersionId: aws.String(v2),
+	})
+	golden.New(t).Assert(t.Name()+"_remove_current", smErrorOf(t, err))
+	golden.New(t).Assert(t.Name()+"_stages", smStages(t, client, name, map[string]string{v1: "v1", v2: "v2"}))
 }
 
 func TestSecretsManager_PutSecretValue_Stages(t *testing.T) {

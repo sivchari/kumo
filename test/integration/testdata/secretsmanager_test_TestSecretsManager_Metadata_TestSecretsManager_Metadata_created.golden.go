@@ -1,0 +1,33 @@
+{
+  "ARN": "arn:aws:secretsmanager:us-east-1:000000000000:secret:sm-metadata-ae2399",
+  "CreatedDate": "2026-12-28T22:50:05.131Z",
+  "DeletedDate": null,
+  "Description": "first",
+  "ExternalSecretRotationMetadata": null,
+  "ExternalSecretRotationRoleArn": null,
+  "KmsKeyId": "alias/first",
+  "LastAccessedDate": null,
+  "LastChangedDate": "2026-12-28T22:50:05.131Z",
+  "LastRotatedDate": null,
+  "Name": "sm-metadata",
+  "NextRotationDate": null,
+  "OwningService": null,
+  "PrimaryRegion": null,
+  "ReplicationStatus": null,
+  "RotationEnabled": false,
+  "RotationLambdaARN": null,
+  "RotationRules": null,
+  "Tags": [
+    {
+      "Key": "env",
+      "Value": "dev"
+    }
+  ],
+  "Type": null,
+  "VersionIdsToStages": {
+    "093e17ba-2e64-420e-b171-ed3fcfbdd448": [
+      "AWSCURRENT"
+    ]
+  },
+  "ResultMetadata": {}
+}

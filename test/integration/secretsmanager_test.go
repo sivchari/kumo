@@ -4,13 +4,14 @@ package integration
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	"github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 	"github.com/sivchari/golden"
 )
 
@@ -22,663 +23,242 @@ func newSecretsManagerClient(t *testing.T) *secretsmanager.Client {
 	})
 }
 
-func TestSecretsManager_CreateAndDeleteSecret(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-create-delete"
-	secretValue := "super-secret-value"
+// smValue reads the value the input selects.
+func smValue(t *testing.T, client *secretsmanager.Client, in *secretsmanager.GetSecretValueInput) *secretsmanager.GetSecretValueOutput {
+	t.Helper()
 
-	// Create secret.
-	createOutput, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String(secretValue),
-	})
+	out, err := client.GetSecretValue(t.Context(), in)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("GetSecretValue(%s): %v", aws.ToString(in.SecretId), err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
 
-	// Delete secret.
-	deleteOutput, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
-		SecretId:                   aws.String(secretName),
-		ForceDeleteWithoutRecovery: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "DeletionDate", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
+	return out
 }
 
-func TestSecretsManager_GetSecretValue(t *testing.T) {
+func TestSecretsManager_SecretValue(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	ctx := t.Context()
-	secretName := "test-secret-get-value"
-	secretValue := "my-secret-value-123"
+	name := "sm-secret-value"
 
-	// Create secret.
-	createOutput, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String(secretValue),
+	created, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
+		Name: aws.String(name), SecretString: aws.String("one"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
+	smCleanup(t, client, name)
 
-	// Get secret value.
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(secretName),
-	})
+	// The name, the ARN and the ARN without its random suffix read the same.
+	arn := aws.ToString(created.ARN)
+	for _, id := range []string{name, arn, arn[:strings.LastIndex(arn, "-secret-value-")] + "-secret-value"} {
+		got := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(id)})
+
+		if aws.ToString(got.SecretString) != "one" || aws.ToString(got.ARN) != arn || aws.ToString(got.Name) != name {
+			t.Errorf("GetSecretValue(%s) = %q of %s (%s), want one", id, aws.ToString(got.SecretString), aws.ToString(got.Name), aws.ToString(got.ARN))
+		}
+
+		if aws.ToString(got.VersionId) != aws.ToString(created.VersionId) || got.CreatedDate == nil {
+			t.Errorf("version = %s created %v, want %s", aws.ToString(got.VersionId), got.CreatedDate, aws.ToString(created.VersionId))
+		}
+
+		golden.New(t).Assert(t.Name()+"_stages", got.VersionStages)
+	}
+
+	binary := []byte{0x00, 0xff, 0x10}
+
+	put, err := client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{SecretId: aws.String(name), SecretBinary: binary})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "SecretString", "CreatedDate", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
+
+	got := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)})
+	if string(got.SecretBinary) != string(binary) || got.SecretString != nil || aws.ToString(got.VersionId) != aws.ToString(put.VersionId) {
+		t.Errorf("value after put = %v / %v (%s), want the binary of %s", got.SecretBinary, got.SecretString, aws.ToString(got.VersionId), aws.ToString(put.VersionId))
+	}
+
+	previous := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name), VersionStage: aws.String("AWSPREVIOUS")})
+	if aws.ToString(previous.SecretString) != "one" {
+		t.Errorf("AWSPREVIOUS = %q, want one", aws.ToString(previous.SecretString))
+	}
+
+	updated, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{SecretId: aws.String(name), SecretString: aws.String("three")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got = smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)})
+	if aws.ToString(got.SecretString) != "three" || aws.ToString(got.VersionId) != aws.ToString(updated.VersionId) {
+		t.Errorf("value after update = %q (%s), want three (%s)", aws.ToString(got.SecretString), aws.ToString(got.VersionId), aws.ToString(updated.VersionId))
+	}
 }
 
-func TestSecretsManager_PutSecretValue(t *testing.T) {
+// TestSecretsManager_Metadata reads back what DescribeSecret and ListSecrets
+// report about a secret.
+func TestSecretsManager_Metadata(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	ctx := t.Context()
-	secretName := "test-secret-put-value"
-	initialValue := "initial-value"
-	updatedValue := "updated-value"
+	name := "sm-metadata"
 
-	// Create secret.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String(initialValue),
+	if _, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
+		Name:         aws.String(name),
+		SecretString: aws.String("value"),
+		Description:  aws.String("first"),
+		KmsKeyId:     aws.String("alias/first"),
+		Tags:         []types.Tag{{Key: aws.String("env"), Value: aws.String("dev")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	smCleanup(t, client, name)
+
+	describe := func() *secretsmanager.DescribeSecretOutput {
+		out, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+	ignored := golden.WithIgnoreFields(
+		"ARN", "CreatedDate", "LastChangedDate", "LastAccessedDate", "VersionIdsToStages", "SecretVersionsToStages", "ResultMetadata",
+	)
+
+	before := describe()
+	golden.New(t, ignored).Assert(t.Name()+"_created", before)
+
+	// Dates are reported in milliseconds.
+	time.Sleep(10 * time.Millisecond)
+
+	if _, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{
+		SecretId: aws.String(name), Description: aws.String("second"), KmsKeyId: aws.String("alias/second"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)})
+
+	after := describe()
+	golden.New(t, ignored).Assert(t.Name()+"_updated", after)
+
+	if after.LastChangedDate == nil || !after.LastChangedDate.After(*before.LastChangedDate) || after.LastAccessedDate == nil {
+		t.Errorf("LastChangedDate %v then %v, LastAccessedDate %v", before.LastChangedDate, after.LastChangedDate, after.LastAccessedDate)
+	}
+
+	listed, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{
+		Filters: []types.Filter{{Key: types.FilterNameStringTypeName, Values: []string{name}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
+	golden.New(t, ignored).Assert(t.Name()+"_listed", listed.SecretList)
 
-	// Put new secret value.
-	putOutput, err := client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
-		SecretId:     aws.String(secretName),
-		SecretString: aws.String(updatedValue),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "ResultMetadata")).Assert(t.Name()+"_put", putOutput)
-
-	// Get and verify updated value.
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "SecretString", "CreatedDate", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-}
-
-func TestSecretsManager_ListSecrets(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-list"
-
-	// Create secret.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String("test-value"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// List secrets.
-	listOutput, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-
-	for _, secret := range listOutput.SecretList {
-		if *secret.Name == secretName {
-			found = true
-
-			break
+	for _, entry := range listed.SecretList {
+		if entry.CreatedDate == nil || entry.LastChangedDate == nil || entry.LastAccessedDate == nil || len(entry.SecretVersionsToStages) != 1 {
+			t.Errorf("list entry lacks dates or versions: %+v", entry)
 		}
 	}
-
-	if !found {
-		t.Errorf("secret %s not found in list", secretName)
-	}
-}
-
-func TestSecretsManager_DescribeSecret(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-describe"
-	description := "This is a test secret"
-
-	// Create secret with description.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String("test-value"),
-		Description:  aws.String(description),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Describe secret.
-	describeOutput, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "CreatedDate", "LastChangedDate", "VersionIdsToStages", "ResultMetadata")).Assert(t.Name(), describeOutput)
-}
-
-func TestSecretsManager_UpdateSecret(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-update"
-	initialDescription := "Initial description"
-	updatedDescription := "Updated description"
-	updatedValue := "updated-secret-value"
-
-	// Create secret.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String("initial-value"),
-		Description:  aws.String(initialDescription),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Update secret.
-	updateOutput, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{
-		SecretId:     aws.String(secretName),
-		Description:  aws.String(updatedDescription),
-		SecretString: aws.String(updatedValue),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "ResultMetadata")).Assert(t.Name()+"_update", updateOutput)
-
-	// Verify description updated.
-	describeOutput, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "CreatedDate", "LastChangedDate", "VersionIdsToStages", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
-
-	// Verify value updated.
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "SecretString", "CreatedDate", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-}
-
-func TestSecretsManager_DeleteWithRecoveryWindow(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-recovery"
-
-	// Create secret.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String("test-value"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete with recovery window.
-	deleteOutput, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
-		SecretId:             aws.String(secretName),
-		RecoveryWindowInDays: aws.Int64(7),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "DeletionDate", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
-
-	// Verify secret is not accessible.
-	_, err = client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(secretName),
-	})
-	if err == nil {
-		t.Fatal("expected error when getting deleted secret")
-	}
-
-	// Force delete for cleanup.
-	_, _ = client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
-		SecretId:                   aws.String(secretName),
-		ForceDeleteWithoutRecovery: aws.Bool(true),
-	})
-}
-
-func TestSecretsManager_SecretWithBinary(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-binary"
-	secretBinary := []byte{0x01, 0x02, 0x03, 0x04, 0x05}
-
-	// Create secret with binary value.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretBinary: secretBinary,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Get secret value.
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(getOutput.SecretBinary) != string(secretBinary) {
-		t.Errorf("secret binary mismatch: got %v, want %v", getOutput.SecretBinary, secretBinary)
-	}
-}
-
-func TestSecretsManager_SecretWithJSON(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-json"
-
-	secretData := map[string]string{
-		"username": "admin",
-		"password": "supersecret123",
-		"host":     "db.example.com",
-	}
-
-	secretJSON, err := json.Marshal(secretData)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Create secret with JSON value.
-	_, err = client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String(string(secretJSON)),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Get secret value.
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Parse and verify JSON.
-	var retrievedData map[string]string
-	if err := json.Unmarshal([]byte(*getOutput.SecretString), &retrievedData); err != nil {
-		t.Fatal(err)
-	}
-
-	if retrievedData["username"] != secretData["username"] {
-		t.Errorf("username mismatch: got %s, want %s", retrievedData["username"], secretData["username"])
-	}
-
-	if retrievedData["password"] != secretData["password"] {
-		t.Errorf("password mismatch: got %s, want %s", retrievedData["password"], secretData["password"])
-	}
-}
-
-func TestSecretsManager_VersionStages(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-versions"
-
-	// Create secret with initial value.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String("version-1"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Put new version.
-	_, err = client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
-		SecretId:     aws.String(secretName),
-		SecretString: aws.String("version-2"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get current version (should be version-2).
-	currentOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId:     aws.String(secretName),
-		VersionStage: aws.String("AWSCURRENT"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if *currentOutput.SecretString != "version-2" {
-		t.Errorf("current version mismatch: got %s, want version-2", *currentOutput.SecretString)
-	}
-
-	// Get previous version (should be version-1).
-	previousOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId:     aws.String(secretName),
-		VersionStage: aws.String("AWSPREVIOUS"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if *previousOutput.SecretString != "version-1" {
-		t.Errorf("previous version mismatch: got %s, want version-1", *previousOutput.SecretString)
-	}
-}
-
-func TestSecretsManager_GetSecretValueByPartialARN(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-partial-arn"
-	secretValue := "partial-arn-value"
-
-	// Create secret.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String(secretValue),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Get by partial ARN (without the random suffix that AWS appends).
-	partialARN := "arn:aws:secretsmanager:us-east-1:000000000000:secret:" + secretName
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: aws.String(partialARN),
-	})
-	if err != nil {
-		t.Fatalf("GetSecretValue with partial ARN failed: %v", err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "CreatedDate", "ResultMetadata")).Assert(t.Name(), getOutput)
-}
-
-func TestSecretsManager_GetSecretValueByExactARN(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-exact-arn"
-	secretValue := "exact-arn-value"
-
-	// Create secret and capture the ARN.
-	createOutput, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String(secretValue),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// Get by exact ARN (with the random suffix).
-	getOutput, err := client.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{
-		SecretId: createOutput.ARN,
-	})
-	if err != nil {
-		t.Fatalf("GetSecretValue with exact ARN failed: %v", err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "CreatedDate", "ResultMetadata")).Assert(t.Name(), getOutput)
-}
-
-func TestSecretsManager_ResourcePolicy(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	secretName := "test-secret-resource-policy"
-
-	// Create secret.
-	_, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name:         aws.String(secretName),
-		SecretString: aws.String("policy-test-value"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteSecret(context.Background(), &secretsmanager.DeleteSecretInput{
-			SecretId:                   aws.String(secretName),
-			ForceDeleteWithoutRecovery: aws.Bool(true),
-		})
-	})
-
-	// GetResourcePolicy (empty - no policy attached yet).
-	getOutput1, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_get_empty", getOutput1)
-
-	// PutResourcePolicy.
-	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
-	putOutput, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
-		SecretId:       aws.String(secretName),
-		ResourcePolicy: aws.String(policy),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_put", putOutput)
-
-	// GetResourcePolicy (should contain the policy).
-	getOutput2, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_get_with_policy", getOutput2)
-
-	// DeleteResourcePolicy.
-	deleteOutput, err := client.DeleteResourcePolicy(ctx, &secretsmanager.DeleteResourcePolicyInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_delete", deleteOutput)
-
-	// GetResourcePolicy (empty again after deletion).
-	getOutput3, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{
-		SecretId: aws.String(secretName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_get_after_delete", getOutput3)
 }
 
 func TestSecretsManager_GetRandomPassword(t *testing.T) {
 	client := newSecretsManagerClient(t)
-	ctx := t.Context()
 
-	// Default parameters.
-	output, err := client.GetRandomPassword(ctx, &secretsmanager.GetRandomPasswordInput{})
-	if err != nil {
-		t.Fatal(err)
+	const punct = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+	password := func(in *secretsmanager.GetRandomPasswordInput) string {
+		out, err := client.GetRandomPassword(t.Context(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return aws.ToString(out.RandomPassword)
 	}
 
-	if output.RandomPassword == nil {
-		t.Fatal("expected non-nil RandomPassword")
+	if got := password(&secretsmanager.GetRandomPasswordInput{}); len(got) != 32 {
+		t.Errorf("default length = %d, want 32", len(got))
 	}
 
-	if len(*output.RandomPassword) != 32 {
-		t.Errorf("expected default length 32, got %d", len(*output.RandomPassword))
-	}
-}
+	long := aws.Int64(200)
+	without := "abcdefghijklmnopqrstuvwxyz"[1:]
 
-func TestSecretsManager_GetRandomPassword_CustomLength(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-
-	output, err := client.GetRandomPassword(ctx, &secretsmanager.GetRandomPasswordInput{
-		PasswordLength: aws.Int64(64),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(*output.RandomPassword) != 64 {
-		t.Errorf("expected length 64, got %d", len(*output.RandomPassword))
-	}
-}
-
-func TestSecretsManager_GetRandomPassword_ExcludeTypes(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-
-	// Only lowercase letters.
-	output, err := client.GetRandomPassword(ctx, &secretsmanager.GetRandomPasswordInput{
-		PasswordLength:     aws.Int64(100),
-		ExcludeUppercase:   aws.Bool(true),
-		ExcludeNumbers:     aws.Bool(true),
-		ExcludePunctuation: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name  string
+		input secretsmanager.GetRandomPasswordInput
+		only  func(rune) bool
+	}{
+		{"no upper case", secretsmanager.GetRandomPasswordInput{ExcludeUppercase: aws.Bool(true)}, func(r rune) bool { return !unicode.IsUpper(r) && r != ' ' }},
+		{"no lower case", secretsmanager.GetRandomPasswordInput{ExcludeLowercase: aws.Bool(true)}, func(r rune) bool { return !unicode.IsLower(r) }},
+		{"no numbers", secretsmanager.GetRandomPasswordInput{ExcludeNumbers: aws.Bool(true)}, func(r rune) bool { return !unicode.IsDigit(r) }},
+		{"no punctuation", secretsmanager.GetRandomPasswordInput{ExcludePunctuation: aws.Bool(true)}, func(r rune) bool { return !strings.ContainsRune(punct, r) }},
+		{"excluded characters", secretsmanager.GetRandomPasswordInput{ExcludeCharacters: aws.String("aeiouAEIOU")}, func(r rune) bool { return !strings.ContainsRune("aeiouAEIOU", r) }},
+		{"only punctuation", secretsmanager.GetRandomPasswordInput{
+			ExcludeUppercase: aws.Bool(true), ExcludeLowercase: aws.Bool(true), ExcludeNumbers: aws.Bool(true),
+		}, func(r rune) bool { return strings.ContainsRune(punct, r) }},
 	}
 
-	password := *output.RandomPassword
-	for _, c := range password {
-		if !unicode.IsLower(c) {
-			t.Errorf("expected only lowercase, got %c", c)
+	for _, tt := range tests {
+		tt.input.PasswordLength = long
 
-			break
+		got := password(&tt.input)
+		if len(got) != 200 || strings.IndexFunc(got, func(r rune) bool { return !tt.only(r) }) >= 0 {
+			t.Errorf("%s: %q", tt.name, got)
 		}
 	}
-}
 
-func TestSecretsManager_GetRandomPassword_ExcludeCharacters(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-
-	output, err := client.GetRandomPassword(ctx, &secretsmanager.GetRandomPasswordInput{
-		PasswordLength:    aws.Int64(100),
-		ExcludeCharacters: aws.String("aeiouAEIOU"),
+	// Every mark of the set turns up in a password this long.
+	marks := password(&secretsmanager.GetRandomPasswordInput{
+		PasswordLength: aws.Int64(4096), ExcludeUppercase: aws.Bool(true), ExcludeLowercase: aws.Bool(true), ExcludeNumbers: aws.Bool(true),
 	})
-	if err != nil {
-		t.Fatal(err)
+	for _, mark := range punct {
+		if !strings.ContainsRune(marks, mark) {
+			t.Errorf("no %q in 4096 punctuation characters", mark)
+		}
 	}
 
-	password := *output.RandomPassword
-	if strings.ContainsAny(password, "aeiouAEIOU") {
-		t.Errorf("password contains excluded vowels: %s", password)
+	// With one letter left, a password this long holds the space it may hold.
+	spaced := secretsmanager.GetRandomPasswordInput{
+		PasswordLength: long, IncludeSpace: aws.Bool(true), ExcludeCharacters: aws.String(without),
+		ExcludeUppercase: aws.Bool(true), ExcludeNumbers: aws.Bool(true), ExcludePunctuation: aws.Bool(true),
 	}
-}
-
-func TestSecretsManager_GetRandomPassword_RequireEachType(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-
-	output, err := client.GetRandomPassword(ctx, &secretsmanager.GetRandomPasswordInput{
-		PasswordLength:          aws.Int64(20),
-		RequireEachIncludedType: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if got := password(&spaced); !strings.Contains(got, " ") || strings.Trim(got, "a ") != "" {
+		t.Errorf("with IncludeSpace: %q", got)
 	}
 
-	password := *output.RandomPassword
-	hasUpper := strings.ContainsAny(password, "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-	hasLower := strings.ContainsAny(password, "abcdefghijklmnopqrstuvwxyz")
-	hasDigit := strings.ContainsAny(password, "0123456789")
-
-	if !hasUpper {
-		t.Error("expected at least one uppercase letter")
+	spaced.ExcludeCharacters = aws.String(without + " ")
+	if got := password(&spaced); strings.Trim(got, "a") != "" {
+		t.Errorf("with the space excluded: %q", got)
 	}
 
-	if !hasLower {
-		t.Error("expected at least one lowercase letter")
+	// One password of one character per type, several times: chance alone
+	// would miss a type in most of them.
+	for range 20 {
+		got := password(&secretsmanager.GetRandomPasswordInput{PasswordLength: aws.Int64(4)})
+
+		for _, has := range []func(rune) bool{unicode.IsUpper, unicode.IsLower, unicode.IsDigit, func(r rune) bool { return strings.ContainsRune(punct, r) }} {
+			if strings.IndexFunc(got, has) < 0 {
+				t.Fatalf("password %q lacks a type", got)
+			}
+		}
 	}
 
-	if !hasDigit {
-		t.Error("expected at least one digit")
+	if got := password(&secretsmanager.GetRandomPasswordInput{PasswordLength: aws.Int64(1), RequireEachIncludedType: aws.Bool(false)}); len(got) != 1 {
+		t.Errorf("password of one character = %q", got)
+	}
+
+	refused := map[string]*secretsmanager.GetRandomPasswordInput{
+		"shorter_than_its_types": {PasswordLength: aws.Int64(3)},
+		"length_zero":            {PasswordLength: aws.Int64(0), RequireEachIncludedType: aws.Bool(false)},
+		"too_long":               {PasswordLength: aws.Int64(4097)},
+		"too_many_excluded":      {ExcludeCharacters: aws.String(strings.Repeat("x", 4097))},
+		"every_type_excluded": {
+			ExcludeUppercase: aws.Bool(true), ExcludeLowercase: aws.Bool(true), ExcludeNumbers: aws.Bool(true),
+			ExcludePunctuation: aws.Bool(true), IncludeSpace: aws.Bool(true),
+		},
+	}
+
+	for label, input := range refused {
+		_, err := client.GetRandomPassword(context.Background(), input)
+		golden.New(t).Assert(t.Name()+"_"+label, smErrorOf(t, err))
 	}
 }

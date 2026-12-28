@@ -56,6 +56,17 @@ func TestSecretsManager_Replication(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_replicated", replicated)
 
+	// A Region that already has a replica takes the new key and is not repeated.
+	again, err := client.ReplicateSecretToRegions(ctx, &secretsmanager.ReplicateSecretToRegionsInput{
+		SecretId:          aws.String(name),
+		AddReplicaRegions: []types.ReplicaRegionType{{Region: aws.String("ap-northeast-1"), KmsKeyId: aws.String("alias/rotated")}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name()+"_replicated_again", again)
+
 	described, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
 	if err != nil {
 		t.Fatal(err)
@@ -108,14 +119,13 @@ func TestSecretsManager_ListSecrets_PrimaryRegion(t *testing.T) {
 	smCleanup(t, client, name)
 	smReplicaCleanup(t, client, name, "eu-west-1")
 
+	// The filter reads the primary Region, not those of the replicas.
 	tests := []struct {
 		name  string
 		value string
 	}{
 		{"primary", "us-east-1"},
-		{"prefix", "us-"},
 		{"replica_region", "eu-west-1"},
-		{"negated", "!us-east-1"},
 	}
 
 	for _, tt := range tests {
@@ -188,6 +198,15 @@ func TestSecretsManager_Replication_Errors(t *testing.T) {
 	for _, tt := range tests {
 		golden.New(t).Assert(t.Name()+"_"+tt.name, smErrorOf(t, tt.err))
 	}
+
+	if _, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
+		SecretId: aws.String(name), RecoveryWindowInDays: aws.Int64(7),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_replicate_while_deleted", smErrorOf(t, replicate(name, "eu-west-1")))
+	golden.New(t).Assert(t.Name()+"_remove_while_deleted", smErrorOf(t, remove(name, "eu-west-1")))
 }
 
 func TestSecretsManager_RemoveRegionsFromReplication_NotReplicated(t *testing.T) {

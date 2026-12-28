@@ -197,38 +197,22 @@ func TestSecretsManager_ListSecrets_Filters(t *testing.T) {
 		smCleanup(t, client, s.name)
 	}
 
-	// Every query also scopes itself to this test's secrets with a name prefix.
-	scope := types.Filter{Key: types.FilterNameStringTypeName, Values: []string{"sm-filter/"}}
-
-	tests := []struct {
-		name    string
-		filters []types.Filter
-	}{
-		{"name_prefix", []types.Filter{{Key: types.FilterNameStringTypeName, Values: []string{"sm-filter/prod"}}}},
-		{"name_negated", []types.Filter{scope, {Key: types.FilterNameStringTypeName, Values: []string{"!sm-filter/prod"}}}},
-		{"description_ignores_case", []types.Filter{scope, {Key: types.FilterNameStringTypeDescription, Values: []string{"primary"}}}},
-		{"tag_key", []types.Filter{scope, {Key: types.FilterNameStringTypeTagKey, Values: []string{"tea"}}}},
-		{"tag_value", []types.Filter{scope, {Key: types.FilterNameStringTypeTagValue, Values: []string{"payments"}}}},
-		{"alternatives", []types.Filter{scope, {Key: types.FilterNameStringTypeTagValue, Values: []string{"platform", "payments"}}}},
-		{"all_words", []types.Filter{scope, {Key: types.FilterNameStringTypeAll, Values: []string{"database payments"}}}},
-		{"filters_are_anded", []types.Filter{scope, {Key: types.FilterNameStringTypeTagValue, Values: []string{"payments"}}, {Key: types.FilterNameStringTypeDescription, Values: []string{"scratch"}}}},
+	// Every filter has to match. TestMatchesFilter covers what each one matches.
+	out, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{Filters: []types.Filter{
+		{Key: types.FilterNameStringTypeName, Values: []string{"sm-filter/"}},
+		{Key: types.FilterNameStringTypeTagValue, Values: []string{"payments"}},
+		{Key: types.FilterNameStringTypeDescription, Values: []string{"scratch"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	for _, tt := range tests {
-		out, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{Filters: tt.filters})
-		if err != nil {
-			t.Fatalf("%s: %v", tt.name, err)
-		}
-
-		var names []string
-		for _, s := range out.SecretList {
-			names = append(names, aws.ToString(s.Name))
-		}
-
-		slices.Sort(names)
-
-		golden.New(t).Assert(t.Name()+"_"+tt.name, names)
+	var names []string
+	for _, s := range out.SecretList {
+		names = append(names, aws.ToString(s.Name))
 	}
+
+	golden.New(t).Assert(t.Name()+"_filters_are_anded", names)
 }
 
 func TestSecretsManager_ListSecrets_SortAndPage(t *testing.T) {
@@ -270,9 +254,22 @@ func TestSecretsManager_ListSecrets_SortAndPage(t *testing.T) {
 		}
 	}
 
-	golden.New(t).Assert(t.Name()+"_name_asc", pageThrough(types.SortByTypeName, types.SortOrderTypeAsc))
-	golden.New(t).Assert(t.Name()+"_name_desc", pageThrough(types.SortByTypeName, types.SortOrderTypeDesc))
-	golden.New(t).Assert(t.Name()+"_created_date", pageThrough(types.SortByTypeCreatedDate, types.SortOrderTypeAsc))
+	// Changing b and reading c give each date an order of its own.
+	if _, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{
+		SecretId: aws.String("sm-sort/b"), Description: aws.String("changed"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String("sm-sort/c")})
+
+	// The order is what is asserted, so it is not ignored.
+	ordered := golden.New(t, golden.WithIgnoreOrder(false))
+	ordered.Assert(t.Name()+"_default", pageThrough("", ""))
+	ordered.Assert(t.Name()+"_name_asc", pageThrough(types.SortByTypeName, types.SortOrderTypeAsc))
+	ordered.Assert(t.Name()+"_name_desc", pageThrough(types.SortByTypeName, types.SortOrderTypeDesc))
+	ordered.Assert(t.Name()+"_last_changed_date", pageThrough(types.SortByTypeLastChangedDate, types.SortOrderTypeAsc))
+	ordered.Assert(t.Name()+"_last_accessed_date", pageThrough(types.SortByTypeLastAccessedDate, types.SortOrderTypeAsc))
 }
 
 func TestSecretsManager_ListSecrets_Errors(t *testing.T) {
@@ -289,4 +286,15 @@ func TestSecretsManager_ListSecrets_Errors(t *testing.T) {
 		Filters: []types.Filter{{Key: types.FilterNameStringTypeName, Values: []string{strings.Repeat("a", 513)}}},
 	})
 	golden.New(t).Assert(t.Name()+"_filter_value_too_long", smErrorOf(t, err))
+
+	for label, in := range map[string]*secretsmanager.ListSecretsInput{
+		"sort_by":    {SortBy: "size"},
+		"sort_order": {SortOrder: "up"},
+		"filter_key": {Filters: []types.Filter{{Key: "arn", Values: []string{"x"}}}},
+	} {
+		_, err = client.ListSecrets(ctx, in)
+		if got := smErrorOf(t, err); got.Code != "InvalidParameterException" {
+			t.Errorf("unknown %s: %s: %s", label, got.Code, got.Message)
+		}
+	}
 }
