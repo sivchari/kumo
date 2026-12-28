@@ -1571,16 +1571,9 @@ func (s *Service) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req DeleteRequest
-	if err := xml.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
-
-		return
-	}
-
-	// The whole request is refused, so that none of its keys is deleted.
-	if len(req.Objects) > maxDeleteObjects {
-		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
+	req, err := readDeleteRequest(r)
+	if err != nil {
+		handlePutObjectError(w, r, err)
 
 		return
 	}
@@ -1594,6 +1587,27 @@ func (s *Service) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeXMLResponse(w, result)
+}
+
+// readDeleteRequest reads a DeleteObjects request, held to the digests it
+// declares. One naming too many keys is refused as a whole, so that none of
+// them is deleted.
+func readDeleteRequest(r *http.Request) (*DeleteRequest, error) {
+	body, err := checkedBody(r)
+	if err != nil {
+		return nil, err
+	}
+
+	var req DeleteRequest
+	if err := decodeDocument(body, &req); err != nil {
+		return nil, err
+	}
+
+	if len(req.Objects) > maxDeleteObjects {
+		return nil, &ObjectError{Code: errCodeMalformedXML, Message: "The XML you provided was not well-formed"}
+	}
+
+	return &req, nil
 }
 
 // deleteOneObject processes a single object deletion for DeleteObjects.
@@ -2442,7 +2456,7 @@ func (s *Service) CreateMultipartUpload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	metadata, err := extractObjectMetadata(r.Header)
+	metadata, err := multipartMetadata(r.Header)
 	if err != nil {
 		handlePutObjectError(w, r, err)
 
@@ -2675,9 +2689,9 @@ func (s *Service) CompleteMultipartUpload(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var req CompleteMultipartUploadRequest
-	if err := xml.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
+	req, checksum, err := readCompleteRequest(r)
+	if err != nil {
+		handleMultipartError(w, r, err)
 
 		return
 	}
@@ -2686,6 +2700,8 @@ func (s *Service) CompleteMultipartUpload(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+
+	cond.Checksum = checksum
 
 	obj, err := s.storage.CompleteMultipartUploadIf(r.Context(), bucket, key, uploadID, req.Parts, cond)
 	if err != nil {

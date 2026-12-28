@@ -393,6 +393,14 @@ type CompleteMultipartUploadRequest struct {
 type PartRequest struct {
 	PartNumber int    `xml:"PartNumber"`
 	ETag       string `xml:"ETag"`
+	// Other holds the remaining elements of the part, its checksums among them.
+	Other []PartElement `xml:",any"`
+}
+
+// PartElement is an element of a part in the complete request.
+type PartElement struct {
+	XMLName xml.Name
+	Value   string `xml:",chardata"`
 }
 
 // CompleteMultipartUploadResult is the response for CompleteMultipartUpload.

@@ -4,6 +4,11 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/xml"
+	"hash/crc32"
 	"net/http"
 	"strings"
 	"testing"
@@ -215,4 +220,143 @@ func TestS3_DeleteObjects_Results(t *testing.T) {
 		Bucket: aws.String("test-delete-missing"), Delete: &types.Delete{Objects: []types.ObjectIdentifier{{Key: key}}},
 	})
 	assertS3Error(t, err, "NoSuchBucket", http.StatusNotFound)
+}
+
+// postS3 posts body to target with one header, and returns the status and the
+// error code of the answer.
+func postS3(t *testing.T, target, header, value, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, testEndpoint()+target, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set(header, value)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer resp.Body.Close()
+
+	var answer struct {
+		Code string `xml:"Code"`
+	}
+
+	_ = xml.NewDecoder(resp.Body).Decode(&answer)
+
+	return resp.StatusCode, answer.Code
+}
+
+// DeleteObjects deletes nothing where the request does not have the digest it
+// declares.
+func TestS3_DeleteObjects_Digests(t *testing.T) {
+	client := newRequestBucket(t, "test-delete-digests")
+	putRequestObject(t, client, "test-delete-digests", "key", "x")
+
+	const document = "<Delete><Object><Key>key</Key></Object></Delete>"
+
+	// The digests of no data.
+	for header, value := range map[string]string{"Content-MD5": "1B2M2Y8AsgTpgAmY7PhCfg==", "x-amz-checksum-crc32": "AAAAAA=="} {
+		if status, code := postS3(t, "/test-delete-digests?delete", header, value, document); status != http.StatusBadRequest || code != "BadDigest" {
+			t.Errorf("DeleteObjects with a wrong %s = %d %q, want 400 BadDigest", header, status, code)
+		}
+	}
+
+	if _, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String("test-delete-digests"), Key: aws.String("key")}); err != nil {
+		t.Errorf("a refused DeleteObjects deleted the object: %v", err)
+	}
+}
+
+// CompleteMultipartUpload holds the upload to the checksums the request
+// declares of its parts and of the object, and its body to Content-MD5.
+func TestS3_CompleteMultipartUpload_Checksums(t *testing.T) {
+	client := newRequestBucket(t, "test-complete-checksums")
+	bucket := aws.String("test-complete-checksums")
+
+	start := func(key string, algorithm types.ChecksumAlgorithm) *s3.CompleteMultipartUploadInput {
+		upload, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: bucket, Key: aws.String(key), ChecksumAlgorithm: algorithm})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		part, err := client.UploadPart(t.Context(), &s3.UploadPartInput{
+			Bucket: bucket, Key: aws.String(key), UploadId: upload.UploadId, PartNumber: aws.Int32(1), Body: strings.NewReader("data"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return &s3.CompleteMultipartUploadInput{
+			Bucket: bucket, Key: aws.String(key), UploadId: upload.UploadId,
+			MultipartUpload: &types.CompletedMultipartUpload{Parts: []types.CompletedPart{{PartNumber: aws.Int32(1), ETag: part.ETag}}},
+		}
+	}
+	complete := func(input *s3.CompleteMultipartUploadInput) error {
+		_, err := client.CompleteMultipartUpload(t.Context(), input)
+
+		return err
+	}
+
+	crc := func(data []byte) []byte { return binary.BigEndian.AppendUint32(nil, crc32.ChecksumIEEE(data)) }
+	sum := sha256.Sum256([]byte("data"))
+	composite := sha256.Sum256(sum[:])
+	encode := base64.StdEncoding.EncodeToString
+
+	input := start("composite", types.ChecksumAlgorithmCrc32)
+
+	input.ChecksumCRC32 = aws.String("AAAAAA==")
+	assertS3Error(t, complete(input), "BadDigest", http.StatusBadRequest)
+
+	input.ChecksumCRC32 = aws.String("AAAA")
+	assertS3Error(t, complete(input), "InvalidRequest", http.StatusBadRequest)
+
+	input.ChecksumCRC32 = nil
+	input.MultipartUpload.Parts[0].ChecksumCRC32 = aws.String("AAAAAA==")
+	assertS3Error(t, complete(input), "InvalidPart", http.StatusBadRequest)
+
+	target := "/test-complete-checksums/composite?uploadId=" + aws.ToString(input.UploadId)
+	if status, code := postS3(t, target, "Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==", "<CompleteMultipartUpload/>"); status != http.StatusBadRequest || code != "BadDigest" {
+		t.Errorf("a wrong Content-MD5 = %d %q, want 400 BadDigest", status, code)
+	}
+
+	input.ChecksumCRC32 = aws.String(encode(crc(crc([]byte("data")))) + "-1")
+	input.MultipartUpload.Parts[0].ChecksumCRC32 = aws.String(encode(crc([]byte("data"))))
+
+	if err := complete(input); err != nil {
+		t.Errorf("composite CRC32: %v", err)
+	}
+
+	full := start("full", types.ChecksumAlgorithmCrc32)
+	full.ChecksumCRC32 = aws.String(encode(crc([]byte("data"))))
+
+	if err := complete(full); err != nil {
+		t.Errorf("full object CRC32: %v", err)
+	}
+
+	sha := start("sha", types.ChecksumAlgorithmSha256)
+	sha.ChecksumSHA256 = aws.String(encode(composite[:]))
+
+	if err := complete(sha); err != nil {
+		t.Errorf("composite SHA256: %v", err)
+	}
+
+	// An upload that declared no algorithm takes a CRC32 unchecked, and refuses
+	// the algorithms that must be declared.
+	undeclared := start("undeclared", "")
+	target = "/test-complete-checksums/undeclared?uploadId=" + aws.ToString(undeclared.UploadId)
+	document := "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>" +
+		aws.ToString(undeclared.MultipartUpload.Parts[0].ETag) + "</ETag></Part></CompleteMultipartUpload>"
+
+	if status, code := postS3(t, target, "x-amz-checksum-sha512", encode(make([]byte, 64)), document); status != http.StatusBadRequest || code != "InvalidRequest" {
+		t.Errorf("an undeclared SHA512 = %d %q, want 400 InvalidRequest", status, code)
+	}
+
+	undeclared.ChecksumCRC32 = aws.String("AAAAAA==")
+
+	if err := complete(undeclared); err != nil {
+		t.Errorf("an undeclared CRC32: %v", err)
+	}
 }

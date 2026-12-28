@@ -206,6 +206,9 @@ type PutCondition struct {
 	// `If-None-Match: *`, the only If-None-Match form S3 supports on
 	// writes.
 	IfNoneMatchAny bool
+	// Checksum is the checksum the object of a completed multipart upload must
+	// have. Only CompleteMultipartUploadIf reads it.
+	Checksum ObjectChecksum
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -1592,6 +1595,10 @@ func (s *MemoryStorage) CompleteMultipartUploadIf(_ context.Context, bucket, key
 		return nil, err
 	}
 
+	if err := s.checkCompletion(upload, parts, selectedParts, cond.Checksum); err != nil {
+		return nil, err
+	}
+
 	var combinedBody []byte
 
 	combinedBody, bodyRef, size, err := s.combineParts(selectedParts, combinedBody)
@@ -1680,11 +1687,11 @@ func validateMultipartParts(upload *MultipartUpload, parts []PartRequest, upload
 
 		part, ok := upload.Parts[pr.PartNumber]
 		if !ok {
-			return nil, &MultipartError{Code: errCodeInvalidPart, Message: "One or more of the specified parts could not be found", UploadID: uploadID}
+			return nil, &MultipartError{Code: errCodeInvalidPart, Message: msgPartNotFound, UploadID: uploadID}
 		}
 
 		if part.ETag != pr.ETag && part.ETag != fmt.Sprintf("%q", strings.Trim(pr.ETag, "\"")) {
-			return nil, &MultipartError{Code: errCodeInvalidPart, Message: "One or more of the specified parts could not be found", UploadID: uploadID}
+			return nil, &MultipartError{Code: errCodeInvalidPart, Message: msgPartNotFound, UploadID: uploadID}
 		}
 
 		selectedParts = append(selectedParts, part)
@@ -1710,6 +1717,8 @@ func applyMultipartUploadMetadata(obj *Object, metadata map[string]string) {
 	}
 
 	m := cloneStringMap(metadata)
+	delete(m, uploadChecksumKey)
+
 	obj.Metadata = m
 
 	if ct, ok := m["Content-Type"]; ok {

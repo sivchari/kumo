@@ -2,6 +2,10 @@ package s3
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -144,6 +148,44 @@ func TestMemoryStorage_StateSurvivesRestart(t *testing.T) {
 	}
 
 	assertRestored(t, reload(t, dir), first.VersionID, second.VersionID)
+}
+
+// The data of persisted parts is on disk, where the checksums declared of a
+// completed upload are computed from.
+func TestCompleteMultipartUpload_ChecksumOfPersistedParts(t *testing.T) {
+	ctx := t.Context()
+	s := NewMemoryStorage(WithDataDir(t.TempDir()))
+
+	t.Cleanup(func() { _ = s.Close() })
+
+	if err := s.CreateBucket(ctx, "b"); err != nil {
+		t.Fatal(err)
+	}
+
+	upload, err := s.CreateMultipartUpload(ctx, "b", "k", map[string]string{uploadChecksumKey: "crc32"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	part, err := s.UploadPart(ctx, "b", "k", upload.UploadID, 1, strings.NewReader("data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parts := []PartRequest{{PartNumber: 1, ETag: part.ETag}}
+	cond := PutCondition{Checksum: ObjectChecksum{Algorithm: "crc32", Value: "AAAAAA=="}}
+
+	var refused *ObjectError
+	if _, err := s.CompleteMultipartUploadIf(ctx, "b", "k", upload.UploadID, parts, cond); !errors.As(err, &refused) || refused.Code != errCodeBadDigest {
+		t.Fatalf("a wrong checksum: %v, want BadDigest", err)
+	}
+
+	sum := crc32.ChecksumIEEE([]byte("data"))
+	cond.Checksum.Value = base64.StdEncoding.EncodeToString(binary.BigEndian.AppendUint32(nil, sum))
+
+	if _, err := s.CompleteMultipartUploadIf(ctx, "b", "k", upload.UploadID, parts, cond); err != nil {
+		t.Errorf("the checksum of the data: %v", err)
+	}
 }
 
 // assertRestored checks what TestMemoryStorage_StateSurvivesRestart stored.
