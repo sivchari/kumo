@@ -687,6 +687,10 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 		return nil, err
 	}
 
+	if err := validateGroupIdentifiers(req); err != nil {
+		return nil, err
+	}
+
 	groups := m.filterLogGroups(req)
 
 	sort.Slice(groups, func(i, j int) bool {
@@ -705,8 +709,14 @@ func (m *MemoryStorage) DescribeLogGroups(_ context.Context, req *DescribeLogGro
 func (m *MemoryStorage) filterLogGroups(req *DescribeLogGroupsRequest) []LogGroupResponse {
 	var groups []LogGroupResponse
 
+	identified := make([]string, len(req.LogGroupIdentifiers))
+	for i, identifier := range req.LogGroupIdentifiers {
+		identified[i] = logGroupNameOf(identifier)
+	}
+
 	for name, groupData := range m.LogGroups {
-		if !m.matchLogGroupFilters(name, groupData.Group, req) {
+		if !m.matchLogGroupFilters(name, groupData.Group, req) ||
+			(req.LogGroupIdentifiers != nil && !slices.Contains(identified, name)) {
 			continue
 		}
 

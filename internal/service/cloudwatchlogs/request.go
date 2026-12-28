@@ -38,6 +38,28 @@ func validateGroupNameFilter(prefix, pattern string) error {
 	return nil
 }
 
+// maxGroupIdentifiers is how many log groups DescribeLogGroups can be asked for.
+const maxGroupIdentifiers = 50
+
+// validateGroupIdentifiers reports a logGroupIdentifiers list that AWS refuses:
+// one of a length out of range, or beside another filter. A nil list is an
+// absent one.
+func validateGroupIdentifiers(req *DescribeLogGroupsRequest) error {
+	if req.LogGroupIdentifiers == nil {
+		return nil
+	}
+
+	if req.LogGroupNamePrefix != "" || req.LogGroupNamePattern != "" || req.LogGroupClass != "" {
+		return invalidParameter("logGroupIdentifiers cannot be specified with another filter than includeLinkedAccounts.")
+	}
+
+	if len(req.LogGroupIdentifiers) == 0 || len(req.LogGroupIdentifiers) > maxGroupIdentifiers {
+		return invalidParameter("1 validation error detected: Value at 'logGroupIdentifiers' failed to satisfy constraint: Member must have length between 1 and %d", maxGroupIdentifiers)
+	}
+
+	return nil
+}
+
 // validateTimeRange reports a startTime or endTime before the epoch.
 func validateTimeRange(startTime, endTime *int64) error {
 	if startTime != nil && *startTime < 0 {

@@ -217,6 +217,7 @@ type DescribeLogGroupsRequest struct {
 	Limit                 *int32   `json:"limit,omitempty"`
 	IncludeLinkedAccounts bool     `json:"includeLinkedAccounts,omitempty"`
 	LogGroupClass         string   `json:"logGroupClass,omitempty"`
+	LogGroupIdentifiers   []string `json:"logGroupIdentifiers,omitempty"`
 }
 
 // LogGroupResponse represents a log group in API responses.
