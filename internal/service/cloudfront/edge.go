@@ -36,6 +36,8 @@ const headerHost = "Host"
 const (
 	originPolicyHTTP  = "http-only"
 	originPolicyHTTPS = "https-only"
+
+	originPolicyMatchViewer = "match-viewer"
 )
 
 // cacheEntry is one cached response variant for a distribution.
@@ -895,7 +897,12 @@ func (s *Service) resolveUpstream(w http.ResponseWriter, r *http.Request, dist *
 	forwards := s.originForwarding(r.Context(), behavior)
 	query := originQuery(r.URL.RawQuery, forwards.queryStrings, requiresSigning(behavior))
 
-	originURL, ok := edgeOriginURL(&origin, r.PathValue("path"), query)
+	// The path reaches the origin encoded as the cache key has it, so that a %3F
+	// or %23 in it does not start a query or a fragment.
+	matchViewer(&origin, r, behavior)
+	path := (&url.URL{Path: r.PathValue("path")}).EscapedPath()
+
+	originURL, ok := edgeOriginURL(&origin, path, query)
 	if !ok {
 		http.Error(w, "distribution has no usable origin", http.StatusServiceUnavailable)
 
@@ -990,14 +997,16 @@ func customOriginURL(o *Origin, path string) string {
 
 	if o.CustomOriginConfig != nil {
 		switch o.CustomOriginConfig.OriginProtocolPolicy {
-		case originPolicyHTTP:
+		case originPolicyHTTP, originPolicyMatchViewer:
 			scheme = schemeHTTP
 
-			if o.CustomOriginConfig.HTTPPort > 0 && o.CustomOriginConfig.HTTPPort != 80 {
-				host = o.DomainName + ":" + strconv.Itoa(o.CustomOriginConfig.HTTPPort)
+			if port := o.CustomOriginConfig.HTTPPort; port > 0 && port != 80 {
+				host = o.DomainName + ":" + strconv.Itoa(port)
 			}
-		case originPolicyHTTPS, "match-viewer":
-			scheme = schemeHTTPS
+		case originPolicyHTTPS:
+			if port := o.CustomOriginConfig.HTTPSPort; port > 0 && port != 443 {
+				host = o.DomainName + ":" + strconv.Itoa(port)
+			}
 		}
 	}
 
@@ -1073,21 +1082,14 @@ func redirectToLocalBackend(req *http.Request, originHost string) error {
 // `<bucket>.s3-<region>.amazonaws.com`. Returns "" when the input
 // isn't recognisably an S3 host.
 func s3BucketFromDomain(domain string) string {
-	dot := strings.Index(domain, ".")
-	if dot <= 0 {
+	// A bucket name may hold dots, so the endpoint starts at its last label
+	// that begins an S3 host.
+	end := max(strings.LastIndex(domain, ".s3."), strings.LastIndex(domain, ".s3-"))
+	if end <= 0 {
 		return ""
 	}
 
-	bucket := domain[:dot]
-	rest := domain[dot+1:]
-
-	if !strings.HasPrefix(rest, "s3.") &&
-		!strings.HasPrefix(rest, "s3-") &&
-		rest != "s3.amazonaws.com" {
-		return ""
-	}
-
-	return bucket
+	return domain[:end]
 }
 
 // originResponse is the buffered subset of an http.Response that the
