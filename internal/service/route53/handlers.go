@@ -116,6 +116,10 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.VPC != nil && !validVPC(w, req.VPC) {
+		return
+	}
+
 	name := normalizeDNSName(req.Name)
 
 	zone := &HostedZone{
@@ -125,8 +129,12 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		ResourceRecordSetCount: 0,
 	}
 
+	if req.VPC != nil {
+		zone.VPCs = []VPC{*req.VPC}
+	}
+
 	if err := s.insertHostedZone(zone); err != nil {
-		writeErrorResponse(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeZoneError(w, err)
 
 		return
 	}
@@ -142,7 +150,8 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		XMLNS:         xmlns,
 		HostedZone:    *zone,
 		ChangeInfo:    ci,
-		DelegationSet: defaultDelegationSet(),
+		DelegationSet: delegationSetOf(zone),
+		VPC:           req.VPC,
 	}
 
 	w.Header().Set("Location", fmt.Sprintf("https://route53.amazonaws.com/2013-04-01%s", zone.ID))
@@ -176,7 +185,11 @@ func (s *Service) GetHostedZone(w http.ResponseWriter, r *http.Request) {
 	resp := GetHostedZoneResponse{
 		XMLNS:         xmlns,
 		HostedZone:    *zone,
-		DelegationSet: defaultDelegationSet(),
+		DelegationSet: delegationSetOf(zone),
+	}
+
+	if len(zone.VPCs) > 0 {
+		resp.VPCs = &VPCList{VPC: zone.VPCs}
 	}
 
 	writeXMLResponse(w, http.StatusOK, resp)

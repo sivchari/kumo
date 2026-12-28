@@ -37,6 +37,8 @@ type Storage interface {
 	GetHostedZone(id string) (*HostedZone, error)
 	ListHostedZones() ([]*HostedZone, error)
 	DeleteHostedZone(id string) error
+	AssociateVPC(zoneID string, vpc VPC) error
+	DisassociateVPC(zoneID string, vpc VPC) error
 	GetRecordSets(hostedZoneID string) ([]ResourceRecordSet, error)
 	ChangeRecordSets(hostedZoneID string, changes []Change) error
 	PutChange(change *ChangeInfo) error
@@ -161,13 +163,18 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-// CreateHostedZone creates a new hosted zone with its NS and SOA records.
+// CreateHostedZone creates a new hosted zone with its NS and SOA records. A
+// private zone cannot take a VPC that has a zone of its name.
 func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, exists := s.HostedZones[zone.ID]; exists {
 		return ErrHostedZoneAlreadyExists
+	}
+
+	if slices.ContainsFunc(zone.VPCs, func(vpc VPC) bool { return s.vpcHasZoneLocked(vpc, zone) }) {
+		return errConflictingDomain
 	}
 
 	records := apexRecords(zone.Name)
@@ -190,7 +197,82 @@ func (s *MemoryStorage) GetHostedZone(id string) (*HostedZone, error) {
 		return nil, ErrHostedZoneNotFound
 	}
 
-	return zone, nil
+	return zone.clone(), nil
+}
+
+// clone returns a copy of the zone that later changes do not reach. The VPCs
+// are replaced, never changed in place.
+func (z *HostedZone) clone() *HostedZone {
+	clone := *z
+
+	return &clone
+}
+
+// isPrivate reports whether the zone is a private hosted zone.
+func (z *HostedZone) isPrivate() bool {
+	return z.Config != nil && z.Config.PrivateZone
+}
+
+// vpcHasZoneLocked reports whether the VPC is associated with a zone, other
+// than the given one, of the same name. The caller must hold the lock.
+func (s *MemoryStorage) vpcHasZoneLocked(vpc VPC, zone *HostedZone) bool {
+	for id, other := range s.HostedZones {
+		if id != zone.ID && equalsNormalizedDNSName(other.Name, normalizeDNSName(zone.Name)) && slices.Contains(other.VPCs, vpc) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// AssociateVPC associates a VPC with a private hosted zone. Associating one it
+// already has changes nothing.
+func (s *MemoryStorage) AssociateVPC(zoneID string, vpc VPC) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	zone, exists := s.HostedZones[zoneID]
+
+	switch {
+	case !exists:
+		return ErrHostedZoneNotFound
+	case !zone.isPrivate():
+		return errPublicZoneVPC
+	case slices.Contains(zone.VPCs, vpc):
+		return nil
+	case s.vpcHasZoneLocked(vpc, zone):
+		return errConflictingDomain
+	}
+
+	zone.VPCs = append(slices.Clip(zone.VPCs), vpc)
+
+	s.saveLocked()
+
+	return nil
+}
+
+// DisassociateVPC removes a VPC from a private hosted zone, which keeps at
+// least one.
+func (s *MemoryStorage) DisassociateVPC(zoneID string, vpc VPC) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	zone, exists := s.HostedZones[zoneID]
+
+	switch {
+	case !exists:
+		return ErrHostedZoneNotFound
+	case !slices.Contains(zone.VPCs, vpc):
+		return errVPCNotAssociated
+	case len(zone.VPCs) == 1:
+		return errLastVPC
+	}
+
+	zone.VPCs = slices.DeleteFunc(slices.Clone(zone.VPCs), func(other VPC) bool { return other == vpc })
+
+	s.saveLocked()
+
+	return nil
 }
 
 // ListHostedZones lists all hosted zones.
@@ -200,7 +282,7 @@ func (s *MemoryStorage) ListHostedZones() ([]*HostedZone, error) {
 
 	zones := make([]*HostedZone, 0, len(s.HostedZones))
 	for _, zone := range s.HostedZones {
-		zones = append(zones, zone)
+		zones = append(zones, zone.clone())
 	}
 
 	return zones, nil
