@@ -1584,6 +1584,9 @@ func (s *Service) DeleteObject(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// maxDeleteObjects is the number of keys one DeleteObjects request may name.
+const maxDeleteObjects = 1000
+
 // DeleteObjects handles POST /{bucket}?delete - delete multiple objects.
 func (s *Service) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
@@ -1596,6 +1599,13 @@ func (s *Service) DeleteObjects(w http.ResponseWriter, r *http.Request) {
 
 	var req DeleteRequest
 	if err := xml.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
+
+		return
+	}
+
+	// The whole request is refused, so that none of its keys is deleted.
+	if len(req.Objects) > maxDeleteObjects {
 		writeS3Error(w, r, errCodeMalformedXML, "The XML you provided was not well-formed", http.StatusBadRequest)
 
 		return
