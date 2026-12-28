@@ -1,7 +1,6 @@
 package dynamodb
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 
@@ -153,16 +152,4 @@ func (s *Service) DescribeTableReplicaAutoScaling(w http.ResponseWriter, r *http
 
 	writeDynamoDBError(w, errCodeResourceNotFound,
 		"Global table with name: '"+resolveTableName(req.TableName)+"' does not exist.", http.StatusBadRequest)
-}
-
-// writeStorageError writes a storage failure: a coded DynamoDB error as a 400
-// and anything else as an internal server error.
-func writeStorageError(w http.ResponseWriter, err error) {
-	if tErr, ok := errors.AsType[*TableError](err); ok {
-		writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-		return
-	}
-
-	writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
 }

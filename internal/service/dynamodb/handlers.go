@@ -2,7 +2,6 @@ package dynamodb
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,8 +9,6 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -42,14 +39,7 @@ func (s *Service) CreateTable(w http.ResponseWriter, r *http.Request) {
 
 	table, err := s.storage.CreateTable(r.Context(), &req)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -72,14 +62,7 @@ func (s *Service) DeleteTable(w http.ResponseWriter, r *http.Request) {
 
 	table, err := s.storage.DeleteTable(r.Context(), req.TableName)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -98,7 +81,7 @@ func (s *Service) ListTables(w http.ResponseWriter, r *http.Request) {
 
 	names, lastEvaluated, err := s.storage.ListTables(r.Context(), req.ExclusiveStartTableName, req.Limit)
 	if err != nil {
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -122,14 +105,7 @@ func (s *Service) DescribeTable(w http.ResponseWriter, r *http.Request) {
 
 	table, err := s.storage.DescribeTable(r.Context(), req.TableName)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -174,22 +150,7 @@ func (s *Service) PutItem(w http.ResponseWriter, r *http.Request) {
 
 	oldItem, err := s.storage.PutItem(r.Context(), req.TableName, req.Item, returnOld, cond)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			if tErr.Code == ErrCodeConditionalCheckFailed && oldItem != nil {
-				writeConditionalCheckFailedError(w, tErr.Message, oldItem)
-
-				return
-			}
-
-			status := http.StatusBadRequest
-
-			writeDynamoDBError(w, tErr.Code, singleWriteMessage(tErr.Message), status)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeSingleWriteError(w, err, oldItem)
 
 		return
 	}
@@ -228,14 +189,7 @@ func (s *Service) GetItem(w http.ResponseWriter, r *http.Request) {
 
 	item, err := s.storage.GetItem(r.Context(), req.TableName, req.Key)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -279,22 +233,7 @@ func (s *Service) DeleteItem(w http.ResponseWriter, r *http.Request) {
 
 	oldItem, err := s.storage.DeleteItem(r.Context(), req.TableName, req.Key, returnOld, cond)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			if tErr.Code == ErrCodeConditionalCheckFailed && oldItem != nil {
-				writeConditionalCheckFailedError(w, tErr.Message, oldItem)
-
-				return
-			}
-
-			status := http.StatusBadRequest
-
-			writeDynamoDBError(w, tErr.Code, singleWriteMessage(tErr.Message), status)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeSingleWriteError(w, err, oldItem)
 
 		return
 	}
@@ -341,22 +280,7 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 		updateConditionInput(&req),
 	)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			if tErr.Code == ErrCodeConditionalCheckFailed && result != nil {
-				writeConditionalCheckFailedError(w, tErr.Message, result)
-
-				return
-			}
-
-			status := http.StatusBadRequest
-
-			writeDynamoDBError(w, tErr.Code, singleWriteMessage(tErr.Message), status)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeSingleWriteError(w, err, result)
 
 		return
 	}
@@ -408,14 +332,7 @@ func (s *Service) Query(w http.ResponseWriter, r *http.Request) {
 		scanForward,
 	)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -471,14 +388,7 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 		req.TotalSegments,
 	)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -633,11 +543,6 @@ func writeJSONResponse(w http.ResponseWriter, v any) {
 	service.WriteJSONResponse(w, service.ContentTypeAmzJSON10, v)
 }
 
-// writeDynamoDBError writes a DynamoDB error response in JSON format.
-func writeDynamoDBError(w http.ResponseWriter, code, message string, status int) {
-	service.WriteJSONError(w, service.ContentTypeAmzJSON10, code, message, status)
-}
-
 // fieldReturnValuesOnConditionCheckFailure is the parameter path DynamoDB
 // names in validation messages for a single-item write.
 const fieldReturnValuesOnConditionCheckFailure = "returnValuesOnConditionCheckFailure"
@@ -727,14 +632,7 @@ func singleWriteMessage(message string) string {
 func parseProjectionOrWriteError(w http.ResponseWriter, expression string, exprNames map[string]string) (projection, bool) {
 	proj, err := parseProjectionExpression(expression, exprNames)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return projection{}, false
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return projection{}, false
 	}
@@ -768,20 +666,6 @@ func requireValidReturnValuesOnConditionCheckFailure(w http.ResponseWriter, fiel
 	writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
 
 	return false
-}
-
-// writeConditionalCheckFailedError writes a ConditionalCheckFailedException
-// that carries the existing item, as DynamoDB does for a write that set
-// ReturnValuesOnConditionCheckFailure to ALL_OLD.
-func writeConditionalCheckFailedError(w http.ResponseWriter, message string, item Item) {
-	w.Header().Set("Content-Type", service.ContentTypeAmzJSON10)
-	w.Header().Set("X-Amzn-Requestid", uuid.New().String())
-	w.WriteHeader(http.StatusBadRequest)
-	_ = json.NewEncoder(w).Encode(ConditionalCheckFailedResponse{
-		Type:    ErrCodeConditionalCheckFailed,
-		Message: message,
-		Item:    item,
-	})
 }
 
 // decodeDynamoDBRequest decodes the JSON request body into req, writing the
@@ -879,14 +763,7 @@ func (s *Service) DescribeTimeToLive(w http.ResponseWriter, r *http.Request) {
 
 	attrName, enabled, err := s.storage.DescribeTimeToLive(r.Context(), req.TableName)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -937,37 +814,18 @@ func (s *Service) TransactWriteItems(w http.ResponseWriter, r *http.Request) {
 
 	reasons, err := s.storage.TransactWriteItems(r.Context(), req.TransactItems)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			if tErr.Code == errCodeTransactionCanceled && reasons != nil {
-				writeTransactionCanceled(w, tErr.Message, reasons)
-
-				return
-			}
-
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
+		if tErr, ok := errors.AsType[*TableError](err); ok && tErr.Code == errCodeTransactionCanceled && reasons != nil {
+			writeTransactionCanceled(w, tErr.Message, reasons)
 
 			return
 		}
 
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
 
 	writeJSONResponse(w, TransactWriteItemsResponse{})
-}
-
-// writeTransactionCanceled answers a cancelled transaction, which carries the
-// reason of each action beside the message.
-func writeTransactionCanceled(w http.ResponseWriter, message string, reasons []CancellationReason) {
-	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
-	w.WriteHeader(http.StatusBadRequest)
-	_ = json.NewEncoder(w).Encode(TransactionCanceledResponse{
-		Type:                errCodeTransactionCanceled,
-		Message:             message,
-		CancellationReasons: reasons,
-	})
 }
 
 // TransactGetItems handles the TransactGetItems action.
@@ -1011,14 +869,7 @@ func (s *Service) TransactGetItems(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1100,14 +951,7 @@ func (s *Service) BatchWriteItem(w http.ResponseWriter, r *http.Request) {
 
 	unprocessed, err := s.storage.BatchWriteItem(r.Context(), req.RequestItems)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1160,14 +1004,7 @@ func (s *Service) BatchGetItem(w http.ResponseWriter, r *http.Request) {
 
 	responses, err := s.storage.BatchGetItem(r.Context(), req.RequestItems)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1292,14 +1129,7 @@ func (s *Service) DescribeContinuousBackups(w http.ResponseWriter, r *http.Reque
 
 	desc, err := s.storage.DescribeContinuousBackups(r.Context(), req.TableName)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
