@@ -8,6 +8,9 @@ import (
 
 const errCodeLimitExceeded = "LimitExceededException"
 
+// maxGlobalSecondaryIndexes is DynamoDB's default quota for one table.
+const maxGlobalSecondaryIndexes = 20
+
 // msgThroughputUnchanged refuses the throughput that a table or an index
 // already has. The first two verbs name it, as the first sentence and the later
 // ones do.
@@ -287,6 +290,14 @@ func setIndexThroughput(table *Table, change *GlobalSecondaryIndexChange) error 
 func createIndex(table *Table, declared []AttributeDefinition, index *GlobalSecondaryIndex) error {
 	if slices.ContainsFunc(secondaryIndexes(table), func(i secondaryIndex) bool { return i.name == index.IndexName }) {
 		return newValidationException(invalidParametersPrefix + "Duplicate index name: " + index.IndexName)
+	}
+
+	if len(table.GlobalSecondaryIndexes) >= maxGlobalSecondaryIndexes {
+		return &TableError{
+			Code: errCodeLimitExceeded,
+			Message: fmt.Sprintf("Subscriber limit exceeded: "+
+				"Number of global secondary indexes exceeds per-table limit of %d", maxGlobalSecondaryIndexes),
+		}
 	}
 
 	if len(index.KeySchema) == 0 || index.KeySchema[0].KeyType != keyTypeHash {
