@@ -27,6 +27,8 @@ const maxEdgeCacheEntries = 1024
 // it served the response ("Hit from kumo", "Miss from kumo", ...).
 const headerXCache = "X-Cache"
 
+const headerHost = "Host"
+
 // originPolicyHTTP is the CustomOriginConfig.OriginProtocolPolicy value that
 // forces plain HTTP to the origin, regardless of the viewer's own scheme.
 const (
@@ -58,7 +60,7 @@ func (e *cacheEntry) age(now time.Time) time.Duration {
 }
 
 // edgeCache stores responses keyed by (distId, base) where base is
-// the path+query portion. Each base can hold multiple variants — one
+// an edgeCacheKey. Each base can hold multiple variants — one
 // per Vary'd header value combination. Concurrency-safe.
 //
 // The two-level layout matches RFC 7234's "secondary key": the base
@@ -295,9 +297,9 @@ func (s *Service) Edge(w http.ResponseWriter, r *http.Request) {
 // serveEdge serves a request for an existing distribution, steps 1 to 6 of
 // Edge.
 func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID string, dist *Distribution) {
-	// The matched cache behaviour drives signed-URL enforcement, the origin
-	// and the TTLs below. The cache key stays path-based: the path alone
-	// selects the behaviour, so entries can never cross behaviours.
+	// The matched cache behaviour drives signed-URL enforcement, the origin,
+	// the cache key and the TTLs below. The key starts with the path, which
+	// alone selects the behaviour, so entries can never cross behaviours.
 	behavior := resolveBehavior(dist, r.PathValue("path"))
 
 	if !s.checkEdgeSigning(w, r, behavior) {
@@ -322,8 +324,15 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 		return
 	}
 
+	settings := s.cacheKeySettings(r.Context(), behavior)
+	if settings.everyHeader {
+		s.passthrough(w, r, target)
+
+		return
+	}
+
 	clientCC := cache.ParseRequestCacheControl(r.Header)
-	base := cache.Key(r, nil)
+	base := edgeCacheKey(r, r.PathValue("path"), &settings)
 
 	// Request `no-store` bypasses the cache on both serve and store.
 	if !clientCC.NoStore && s.tryServeFromCache(w, r, distID, base, target, cfg, clientCC, dist) {
@@ -611,7 +620,7 @@ func isHopByHopHeader(name string) bool {
 		"Trailers",
 		"Transfer-Encoding",
 		"Upgrade",
-		"Host":
+		headerHost:
 		return true
 	}
 
