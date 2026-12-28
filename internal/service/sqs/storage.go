@@ -1323,7 +1323,7 @@ func (s *MemoryStorage) deliverPending(qd *QueueData, now time.Time, timeout, ma
 // deliverMessage makes a message invisible and adds it to inflight.
 // Returns true if delivered, false if moved to DLQ. Must be called under lock.
 func (s *MemoryStorage) deliverMessage(qd *QueueData, msg *Message, now time.Time, visibilityTimeout int) bool {
-	msg.ReceiptHandle = uuid.New().String()
+	msg.ReceiptHandle = newReceiptHandle(qd.Queue.Name, msg.MessageID)
 	msg.VisibleAt = now.Add(time.Duration(visibilityTimeout) * time.Second)
 	msg.ReceiveCount++
 	msg.Attributes["ApproximateReceiveCount"] = fmt.Sprintf("%d", msg.ReceiveCount)
@@ -1376,11 +1376,11 @@ func (s *MemoryStorage) DeleteMessage(_ context.Context, queueURL, receiptHandle
 		return err
 	}
 
-	if _, exists := qd.Inflight[receiptHandle]; !exists {
-		return ErrReceiptHandleInvalid
+	if _, exists := qd.Inflight[receiptHandle]; exists {
+		delete(qd.Inflight, receiptHandle)
+	} else if err := qd.deleteByEarlierHandle(receiptHandle); err != nil {
+		return err
 	}
-
-	delete(qd.Inflight, receiptHandle)
 
 	// Removing the in-flight message releases its FIFO message group lock.
 	if qd.Queue.FifoQueue {

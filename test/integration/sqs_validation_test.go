@@ -33,3 +33,29 @@ func TestSQS_MissingQueue_IsTheModeledError(t *testing.T) {
 		t.Errorf("SendMessageBatch error = %v, want the modeled QueueDoesNotExist", err)
 	}
 }
+
+// TestSQS_DeleteMessage_EarlierReceiptHandle checks a consumer that outlived its
+// visibility timeout: it deletes with the handle it has, and SQS takes it.
+func TestSQS_DeleteMessage_EarlierReceiptHandle(t *testing.T) {
+	client := newSQSClient(t)
+	// A receive hides the message for no time, so the test does not wait.
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-earlier-handle", map[string]string{"VisibilityTimeout": "0"})
+
+	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("slow")}); err != nil {
+		t.Fatal(err)
+	}
+
+	first := receiveOne(t, client, queueURL)
+	second := receiveOne(t, client, queueURL)
+
+	// The second delete repeats one that already took the message.
+	for _, handle := range []*string{first.Messages[0].ReceiptHandle, second.Messages[0].ReceiptHandle} {
+		if _, err := client.DeleteMessage(t.Context(), &sqs.DeleteMessageInput{QueueUrl: queueURL, ReceiptHandle: handle}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if left := receiveOne(t, client, queueURL).Messages; len(left) != 0 {
+		t.Errorf("received %d messages after the delete, want none", len(left))
+	}
+}
