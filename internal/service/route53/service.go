@@ -58,6 +58,9 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("POST", "/2013-04-01/hostedzone/{id}/disassociatevpc", s.DisassociateVPCFromHostedZone)
 	r.Handle("GET", "/2013-04-01/hostedzonesbyvpc", s.ListHostedZonesByVPC)
 
+	// DNSSEC
+	r.Handle("GET", "/2013-04-01/hostedzone/{id}/dnssec", s.GetDNSSEC)
+
 	// Resource Record Sets
 	r.Handle("POST", "/2013-04-01/hostedzone/{id}/rrset", s.ChangeResourceRecordSets)
 	r.Handle("GET", "/2013-04-01/hostedzone/{id}/rrset", s.ListResourceRecordSets)
