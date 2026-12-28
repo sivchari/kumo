@@ -36,6 +36,34 @@ func TestValidateTimeRange_Bounds(t *testing.T) {
 	}
 }
 
+func TestValidateStreamSelection_NamesAndPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		names   []string
+		prefix  string
+		wantErr bool
+	}{
+		{name: "neither"},
+		{name: "prefix", prefix: "a"},
+		{name: "names", names: make([]string, maxFilterStreams)},
+		{name: "both", names: []string{"a"}, prefix: "a", wantErr: true},
+		{name: "empty list", names: []string{}, wantErr: true},
+		{name: "too many", names: make([]string, maxFilterStreams+1), wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := validateStreamSelection(tt.names, tt.prefix); (err != nil) != tt.wantErr {
+				t.Errorf("validateStreamSelection() = %v, wantErr %t", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestRequestedLogGroup_NameOrIdentifier(t *testing.T) {
 	t.Parallel()
 

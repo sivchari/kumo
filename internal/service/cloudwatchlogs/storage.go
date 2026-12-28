@@ -545,6 +545,10 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		return nil, err
 	}
 
+	if err := validateStreamSelection(req.LogStreamNames, req.LogStreamNamePrefix); err != nil {
+		return nil, err
+	}
+
 	limit, err := eventPageSize(req.Limit)
 	if err != nil {
 		return nil, err
