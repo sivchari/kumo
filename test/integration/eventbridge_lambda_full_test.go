@@ -25,7 +25,13 @@ func TestEventBridge_LambdaTargetRefusesEvent(t *testing.T) {
 	const tooMany = 2000
 
 	release := make(chan struct{})
+	arrived := make(chan struct{}, 1)
 	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+
 		<-release
 	}))
 	t.Cleanup(endpoint.Close)
@@ -38,14 +44,27 @@ func TestEventBridge_LambdaTargetRefusesEvent(t *testing.T) {
 
 	functions := newLambdaClient(t)
 
-	var refused *lambdatypes.TooManyRequestsException
-
-	for i := 0; i < tooMany && refused == nil; i++ {
+	invoke := func() error {
 		_, err := functions.Invoke(ctx, &lambda.InvokeInput{
 			FunctionName:   aws.String(name),
 			InvocationType: lambdatypes.InvocationTypeEvent,
 		}, func(o *lambda.Options) { o.RetryMaxAttempts = 1 })
-		if err != nil && !errors.As(err, &refused) {
+
+		return err
+	}
+
+	// The first event is with the endpoint before the queue is filled, so that
+	// none leaves the queue once it is full.
+	if err := invoke(); err != nil {
+		t.Fatal(err)
+	}
+
+	<-arrived
+
+	var refused *lambdatypes.TooManyRequestsException
+
+	for i := 0; i < tooMany && refused == nil; i++ {
+		if err := invoke(); err != nil && !errors.As(err, &refused) {
 			t.Fatal(err)
 		}
 	}
