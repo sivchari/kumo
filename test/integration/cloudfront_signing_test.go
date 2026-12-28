@@ -195,6 +195,85 @@ func TestCloudFront_EdgeSignedCookie(t *testing.T) {
 	})
 }
 
+// TestCloudFront_CreatePublicKeyNeedsAKey — a value that is not a PEM public
+// key is refused.
+func TestCloudFront_CreatePublicKeyNeedsAKey(t *testing.T) {
+	t.Parallel()
+
+	_, err := newCloudFrontClient(t).CreatePublicKey(t.Context(), &cfapi.CreatePublicKeyInput{PublicKeyConfig: &types.PublicKeyConfig{
+		CallerReference: aws.String(uniqueName("test-cf-not-a-key")),
+		Name:            aws.String(uniqueName("test-cf-not-a-key")),
+		EncodedKey:      aws.String("x"),
+	}})
+	assertCloudFrontAPIError(t, err, "InvalidArgument", http.StatusBadRequest)
+}
+
+// TestCloudFront_SigningKeyDeletesNeedTheETag — public keys and key groups are
+// deleted only with their current ETag.
+func TestCloudFront_SigningKeyDeletesNeedTheETag(t *testing.T) {
+	t.Parallel()
+
+	client := newCloudFrontClient(t)
+	_, pubPEM := generateTestKeyPair(t)
+	key, group := createSigningKeys(t, client, pubPEM)
+
+	for ifMatch, want := range map[string]struct {
+		code   string
+		status int
+	}{
+		"":      {"InvalidIfMatchVersion", http.StatusBadRequest},
+		"STALE": {"PreconditionFailed", http.StatusPreconditionFailed},
+	} {
+		_, err := client.DeleteKeyGroup(t.Context(), &cfapi.DeleteKeyGroupInput{Id: group.KeyGroup.Id, IfMatch: aws.String(ifMatch)})
+		assertCloudFrontAPIError(t, err, want.code, want.status)
+
+		_, err = client.DeletePublicKey(t.Context(), &cfapi.DeletePublicKeyInput{Id: key.PublicKey.Id, IfMatch: aws.String(ifMatch)})
+		assertCloudFrontAPIError(t, err, want.code, want.status)
+	}
+}
+
+// TestCloudFront_SigningKeyListsArePaged — MaxItems and Marker page through the
+// public keys and the key groups.
+func TestCloudFront_SigningKeyListsArePaged(t *testing.T) {
+	t.Parallel()
+
+	client := newCloudFrontClient(t)
+	_, pubPEM := generateTestKeyPair(t)
+
+	// Two of each, so that there is a second page.
+	createSigningKeys(t, client, pubPEM)
+	createSigningKeys(t, client, pubPEM)
+
+	keys, err := client.ListPublicKeys(t.Context(), &cfapi.ListPublicKeysInput{MaxItems: aws.Int32(1)})
+	if err != nil {
+		t.Fatalf("ListPublicKeys: %v", err)
+	}
+
+	nextKeys, err := client.ListPublicKeys(t.Context(), &cfapi.ListPublicKeysInput{MaxItems: aws.Int32(1), Marker: keys.PublicKeyList.NextMarker})
+	if err != nil {
+		t.Fatalf("ListPublicKeys after the marker: %v", err)
+	}
+
+	if first, second := keys.PublicKeyList.Items, nextKeys.PublicKeyList.Items; len(first) != 1 || len(second) != 1 || aws.ToString(first[0].Id) >= aws.ToString(second[0].Id) {
+		t.Errorf("public key pages = %d and %d items, want one each in order", len(first), len(second))
+	}
+
+	groups, err := client.ListKeyGroups(t.Context(), &cfapi.ListKeyGroupsInput{MaxItems: aws.Int32(1)})
+	if err != nil {
+		t.Fatalf("ListKeyGroups: %v", err)
+	}
+
+	nextGroups, err := client.ListKeyGroups(t.Context(), &cfapi.ListKeyGroupsInput{MaxItems: aws.Int32(1), Marker: groups.KeyGroupList.NextMarker})
+	if err != nil {
+		t.Fatalf("ListKeyGroups after the marker: %v", err)
+	}
+
+	if first, second := groups.KeyGroupList.Items, nextGroups.KeyGroupList.Items; len(first) != 1 || len(second) != 1 ||
+		aws.ToString(first[0].KeyGroup.Id) >= aws.ToString(second[0].KeyGroup.Id) {
+		t.Errorf("key group pages = %d and %d items, want one each in order", len(first), len(second))
+	}
+}
+
 // createRestrictedDistribution creates a distribution over originURL whose
 // behavior serves only the signers, and returns its id and domain name.
 func createRestrictedDistribution(t *testing.T, originURL string, behavior *types.DefaultCacheBehavior) (id, domain string) {

@@ -75,11 +75,12 @@ type PublicKeyResultXML struct {
 
 // PublicKeyListXML is the body of ListPublicKeys.
 type PublicKeyListXML struct {
-	XMLName  xml.Name              `xml:"PublicKeyList"`
-	Xmlns    string                `xml:"xmlns,attr"`
-	MaxItems int                   `xml:"MaxItems"`
-	Quantity int                   `xml:"Quantity"`
-	Items    []PublicKeySummaryXML `xml:"Items>PublicKeySummary,omitempty"`
+	XMLName    xml.Name              `xml:"PublicKeyList"`
+	Xmlns      string                `xml:"xmlns,attr"`
+	NextMarker string                `xml:"NextMarker,omitempty"`
+	MaxItems   int                   `xml:"MaxItems"`
+	Quantity   int                   `xml:"Quantity"`
+	Items      []PublicKeySummaryXML `xml:"Items>PublicKeySummary,omitempty"`
 }
 
 // PublicKeySummaryXML is one item in PublicKeyList.
@@ -112,11 +113,12 @@ type KeyGroupResultXML struct {
 
 // KeyGroupListXML is the body of ListKeyGroups.
 type KeyGroupListXML struct {
-	XMLName  xml.Name             `xml:"KeyGroupList"`
-	Xmlns    string               `xml:"xmlns,attr"`
-	MaxItems int                  `xml:"MaxItems"`
-	Quantity int                  `xml:"Quantity"`
-	Items    []KeyGroupSummaryXML `xml:"Items>KeyGroupSummary,omitempty"`
+	XMLName    xml.Name             `xml:"KeyGroupList"`
+	Xmlns      string               `xml:"xmlns,attr"`
+	NextMarker string               `xml:"NextMarker,omitempty"`
+	MaxItems   int                  `xml:"MaxItems"`
+	Quantity   int                  `xml:"Quantity"`
+	Items      []KeyGroupSummaryXML `xml:"Items>KeyGroupSummary,omitempty"`
 }
 
 // KeyGroupSummaryXML is one item in KeyGroupList.
