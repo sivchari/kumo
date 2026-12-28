@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -275,6 +276,82 @@ func TestCloudFront_SigningKeyListsArePaged(t *testing.T) {
 		aws.ToString(first[0].KeyGroup.Id) >= aws.ToString(second[0].KeyGroup.Id) {
 		t.Errorf("key group pages = %d and %d items, want one each in order", len(first), len(second))
 	}
+}
+
+// TestCloudFront_UpdatePublicKeyChangesTheComment — a public key's comment is
+// all that changes, under a new ETag.
+func TestCloudFront_UpdatePublicKeyChangesTheComment(t *testing.T) {
+	t.Parallel()
+
+	client := newCloudFrontClient(t)
+	ctx := t.Context()
+	_, pubPEM := generateTestKeyPair(t)
+	key, _ := createSigningKeys(t, client, pubPEM)
+	config := *key.PublicKey.PublicKeyConfig
+	config.Comment = aws.String("rotated")
+
+	updated, err := client.UpdatePublicKey(ctx, &cfapi.UpdatePublicKeyInput{Id: key.PublicKey.Id, IfMatch: key.ETag, PublicKeyConfig: &config})
+	if err != nil {
+		t.Fatalf("UpdatePublicKey: %v", err)
+	}
+
+	got, err := client.GetPublicKey(ctx, &cfapi.GetPublicKeyInput{Id: key.PublicKey.Id})
+	if err != nil {
+		t.Fatalf("GetPublicKey: %v", err)
+	}
+
+	if aws.ToString(got.PublicKey.PublicKeyConfig.Comment) != "rotated" || aws.ToString(got.ETag) != aws.ToString(updated.ETag) || aws.ToString(updated.ETag) == aws.ToString(key.ETag) {
+		t.Errorf("after the update: comment %q, ETag %q (was %q)", aws.ToString(got.PublicKey.PublicKeyConfig.Comment), aws.ToString(got.ETag), aws.ToString(key.ETag))
+	}
+
+	_, err = client.UpdatePublicKey(ctx, &cfapi.UpdatePublicKeyInput{Id: key.PublicKey.Id, IfMatch: key.ETag, PublicKeyConfig: &config})
+	assertCloudFrontAPIError(t, err, "PreconditionFailed", http.StatusPreconditionFailed)
+
+	config.Name = aws.String("another-name")
+	_, err = client.UpdatePublicKey(ctx, &cfapi.UpdatePublicKeyInput{Id: key.PublicKey.Id, IfMatch: updated.ETag, PublicKeyConfig: &config})
+	assertCloudFrontAPIError(t, err, "CannotChangeImmutablePublicKeyFields", http.StatusBadRequest)
+
+	// Put the ETag back where the cleanup looks for it.
+	key.ETag = updated.ETag
+}
+
+// TestCloudFront_UpdateKeyGroupReplacesItsKeys — an update replaces the keys
+// of a group, which have to exist, under a new ETag.
+func TestCloudFront_UpdateKeyGroupReplacesItsKeys(t *testing.T) {
+	t.Parallel()
+
+	client := newCloudFrontClient(t)
+	ctx := t.Context()
+	_, pubPEM := generateTestKeyPair(t)
+
+	// The other key is created first, so that it outlives the group that the
+	// cleanup deletes.
+	other, _ := createSigningKeys(t, client, pubPEM)
+	_, group := createSigningKeys(t, client, pubPEM)
+
+	config := *group.KeyGroup.KeyGroupConfig
+	config.Items = []string{aws.ToString(other.PublicKey.Id)}
+
+	updated, err := client.UpdateKeyGroup(ctx, &cfapi.UpdateKeyGroupInput{Id: group.KeyGroup.Id, IfMatch: group.ETag, KeyGroupConfig: &config})
+	if err != nil {
+		t.Fatalf("UpdateKeyGroup: %v", err)
+	}
+
+	got, err := client.GetKeyGroup(ctx, &cfapi.GetKeyGroupInput{Id: group.KeyGroup.Id})
+	if err != nil {
+		t.Fatalf("GetKeyGroup: %v", err)
+	}
+
+	if !slices.Equal(got.KeyGroup.KeyGroupConfig.Items, config.Items) || aws.ToString(got.ETag) != aws.ToString(updated.ETag) || aws.ToString(updated.ETag) == aws.ToString(group.ETag) {
+		t.Errorf("after the update: keys %v, ETag %q (was %q)", got.KeyGroup.KeyGroupConfig.Items, aws.ToString(got.ETag), aws.ToString(group.ETag))
+	}
+
+	config.Items = []string{"KDOESNOTEXIST1"}
+	_, err = client.UpdateKeyGroup(ctx, &cfapi.UpdateKeyGroupInput{Id: group.KeyGroup.Id, IfMatch: updated.ETag, KeyGroupConfig: &config})
+	assertCloudFrontAPIError(t, err, "InvalidArgument", http.StatusBadRequest)
+
+	// Put the ETag back where the cleanup looks for it.
+	group.ETag = updated.ETag
 }
 
 // createRestrictedDistribution creates a distribution over originURL whose

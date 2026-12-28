@@ -29,6 +29,10 @@ type Service struct {
 	// loggedFallbacks holds the cachePolicyFallback keys the edge has
 	// already logged, so that each is logged once.
 	loggedFallbacks sync.Map
+
+	// keyWrites keeps an update of a public key or key group from landing
+	// between a delete's If-Match check and the delete.
+	keyWrites sync.Mutex
 }
 
 // New creates a new CloudFront service.
@@ -67,11 +71,13 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/2020-05-31/public-key", s.ListPublicKeys)
 	r.Handle("GET", "/2020-05-31/public-key/{id}", s.GetPublicKey)
 	r.Handle("DELETE", "/2020-05-31/public-key/{id}", s.DeletePublicKey)
+	r.Handle("PUT", "/2020-05-31/public-key/{id}/config", s.UpdatePublicKey)
 
 	r.Handle("POST", "/2020-05-31/key-group", s.CreateKeyGroup)
 	r.Handle("GET", "/2020-05-31/key-group", s.ListKeyGroups)
 	r.Handle("GET", "/2020-05-31/key-group/{id}", s.GetKeyGroup)
 	r.Handle("DELETE", "/2020-05-31/key-group/{id}", s.DeleteKeyGroup)
+	r.Handle("PUT", "/2020-05-31/key-group/{id}", s.UpdateKeyGroup)
 
 	// Origin access control — the signing policy of OAC-protected origins.
 	r.Handle("POST", "/2020-05-31/origin-access-control", s.CreateOriginAccessControl)

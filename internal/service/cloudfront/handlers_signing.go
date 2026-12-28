@@ -96,6 +96,9 @@ func (s *Service) ListPublicKeys(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeletePublicKey(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
+	s.keyWrites.Lock()
+	defer s.keyWrites.Unlock()
+
 	key, err := s.storage.GetPublicKey(r.Context(), id)
 	if err != nil {
 		handleSigningStorageError(w, err)
@@ -103,7 +106,6 @@ func (s *Service) DeletePublicKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A key is never updated, so its ETag cannot change before the delete.
 	if !requireCurrentETag(w, r, key.ETag) {
 		return
 	}
@@ -188,6 +190,9 @@ func (s *Service) ListKeyGroups(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeleteKeyGroup(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 
+	s.keyWrites.Lock()
+	defer s.keyWrites.Unlock()
+
 	group, err := s.storage.GetKeyGroup(r.Context(), id)
 	if err != nil {
 		handleSigningStorageError(w, err)
@@ -195,7 +200,6 @@ func (s *Service) DeleteKeyGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A group is never updated, so its ETag cannot change before the delete.
 	if !requireCurrentETag(w, r, group.ETag) {
 		return
 	}
@@ -207,6 +211,52 @@ func (s *Service) DeleteKeyGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// UpdatePublicKey handles PUT /2020-05-31/public-key/{id}/config.
+func (s *Service) UpdatePublicKey(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeXMLBody[PublicKeyConfigXML](w, r)
+	if !ok {
+		return
+	}
+
+	s.keyWrites.Lock()
+	defer s.keyWrites.Unlock()
+
+	cfg := &PublicKeyConfig{CallerReference: req.CallerReference, Name: req.Name, EncodedKey: req.EncodedKey, Comment: req.Comment}
+
+	key, err := s.storage.UpdatePublicKey(r.Context(), r.PathValue("id"), cfg, r.Header.Get("If-Match"))
+	if err != nil {
+		handleSigningStorageError(w, err)
+
+		return
+	}
+
+	w.Header().Set("ETag", key.ETag)
+	writeXMLResponse(w, http.StatusOK, buildPublicKeyResultXML(key))
+}
+
+// UpdateKeyGroup handles PUT /2020-05-31/key-group/{id}.
+func (s *Service) UpdateKeyGroup(w http.ResponseWriter, r *http.Request) {
+	req, ok := decodeXMLBody[KeyGroupConfigXML](w, r)
+	if !ok {
+		return
+	}
+
+	s.keyWrites.Lock()
+	defer s.keyWrites.Unlock()
+
+	cfg := &KeyGroupConfig{Name: req.Name, Items: req.Items, Comment: req.Comment}
+
+	group, err := s.storage.UpdateKeyGroup(r.Context(), r.PathValue("id"), cfg, r.Header.Get("If-Match"))
+	if err != nil {
+		handleSigningStorageError(w, err)
+
+		return
+	}
+
+	w.Header().Set("ETag", group.ETag)
+	writeXMLResponse(w, http.StatusOK, buildKeyGroupResultXML(group))
 }
 
 func buildPublicKeyResultXML(k *PublicKey) *PublicKeyResultXML {
