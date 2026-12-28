@@ -103,6 +103,9 @@ type Storage interface {
 	PutObjectIf(ctx context.Context, bucket, key string, body io.Reader, metadata map[string]string, cond PutCondition) (*Object, error)
 	GetObject(ctx context.Context, bucket, key string) (*Object, error)
 	GetObjectVersion(ctx context.Context, bucket, key, versionID string) (*Object, error)
+	// DeleteObject and DeleteObjectVersion return the delete marker they wrote
+	// or the object they removed. Its LastModified is zero when there was
+	// nothing to remove.
 	DeleteObject(ctx context.Context, bucket, key string) (*Object, error)
 	DeleteObjectVersion(ctx context.Context, bucket, key, versionID string) (*Object, error)
 	HeadObject(ctx context.Context, bucket, key string) (*Object, error)
@@ -945,8 +948,8 @@ func IsNoSuchBucket(err error) bool {
 	return errors.As(err, &bucketErr) && bucketErr.Code == errCodeNoSuchBucket
 }
 
-// DeleteObject deletes an object.
-// Returns the deleted object (or delete marker for versioned buckets), or nil if non-versioned delete.
+// DeleteObject deletes an object, or hides it behind a delete marker in a
+// bucket that has had versioning.
 func (s *MemoryStorage) DeleteObject(_ context.Context, bucket, key string) (*Object, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -973,12 +976,16 @@ func (s *MemoryStorage) DeleteObject(_ context.Context, bucket, key string) (*Ob
 		return deleteMarker, nil
 	}
 
+	removed, ok := b.Objects[key]
+	if !ok {
+		return &Object{Key: key}, nil
+	}
+
 	delete(b.Objects, key)
 
 	s.saveLocked()
 
-	// Return empty object for non-versioned delete (S3 returns 204 with no body)
-	return &Object{Key: key}, nil
+	return removed, nil
 }
 
 // DeleteObjectVersion deletes a specific version of an object.
@@ -997,7 +1004,10 @@ func (s *MemoryStorage) DeleteObjectVersion(_ context.Context, bucket, key, vers
 		delete(b.Objects, key)
 		s.saveLocked()
 
-		return &Object{Key: key, VersionID: versionID}, nil
+		removed := *current
+		removed.VersionID = versionID
+
+		return &removed, nil
 	}
 
 	versions := b.Versions[key]

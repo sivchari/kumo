@@ -67,6 +67,10 @@ const (
 	eventObjectCreatedPut  = "s3:ObjectCreated:Put"
 	eventObjectCreatedCopy = "s3:ObjectCreated:Copy"
 	eventObjectCreatedCMU  = "s3:ObjectCreated:CompleteMultipartUpload"
+	eventObjectCreatedPost = "s3:ObjectCreated:Post"
+
+	eventObjectRemovedDelete = "s3:ObjectRemoved:Delete"
+	eventObjectRemovedMarker = "s3:ObjectRemoved:DeleteMarkerCreated"
 )
 
 // Route Dispatchers - dispatch based on query parameters
@@ -895,8 +899,7 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 
-	s.notifyObjectCreated(bucket, key, eventObjectCreatedPut, obj,
-		s.emitSQSNotifications, s.emitLambdaNotifications, s.emitSNSNotifications)
+	s.notifyObjectCreated(bucket, key, eventObjectCreatedPut, obj)
 }
 
 // readUpload returns the metadata a PutObject into bucket sets, and its data,
@@ -997,8 +1000,7 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	writeXMLResponse(w, result)
 
-	s.notifyObjectCreated(dstBucket, dstKey, eventObjectCreatedCopy, dstObj,
-		s.emitSQSNotifications, s.emitLambdaNotifications, s.emitSNSNotifications)
+	s.notifyObjectCreated(dstBucket, dstKey, eventObjectCreatedCopy, dstObj)
 }
 
 // msgSelfCopy refuses a copy of an object onto itself that would change nothing.
@@ -1505,6 +1507,8 @@ func (s *Service) DeleteObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+
+	s.notifyObjectRemoved(bucket, key, versionID, deleteMarker)
 }
 
 // maxDeleteObjects is the number of keys one DeleteObjects request may name.
@@ -1573,6 +1577,8 @@ func (s *Service) deleteOneObject(ctx context.Context, bucket string, obj Delete
 
 		return
 	}
+
+	s.notifyObjectRemoved(bucket, obj.Key, obj.VersionID, deleteMarker)
 
 	if quiet {
 		return
@@ -2647,8 +2653,7 @@ func (s *Service) CompleteMultipartUpload(w http.ResponseWriter, r *http.Request
 
 	writeXMLResponse(w, result)
 
-	s.notifyObjectCreated(bucket, key, eventObjectCreatedCMU, obj,
-		s.emitSQSNotifications, s.emitLambdaNotifications, s.emitSNSNotifications)
+	s.notifyObjectCreated(bucket, key, eventObjectCreatedCMU, obj)
 }
 
 // AbortMultipartUpload handles DELETE /{bucket}/{key}?uploadId={uploadId} - abort a multipart upload.

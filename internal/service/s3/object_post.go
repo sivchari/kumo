@@ -93,8 +93,7 @@ func (s *Service) PostObject(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("x-amz-version-id", obj.VersionID)
 	}
 
-	s.notifyObjectCreated(bucket, upload.key, "s3:ObjectCreated:Post", obj,
-		s.emitSQSNotifications, s.emitLambdaNotifications)
+	s.notifyObjectCreated(bucket, upload.key, eventObjectCreatedPost, obj)
 
 	writePostObjectResponse(w, r, bucket, upload.key, obj)
 }
