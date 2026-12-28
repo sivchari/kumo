@@ -444,6 +444,9 @@ func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceI
 		instance.DBSubnetGroupName = input.DBSubnetGroupName
 	}
 
+	// Before the group the request names, so that it can name a default one.
+	upgradeInstance(instance, input.EngineVersion)
+
 	if input.DBParameterGroupName != "" {
 		instance.DBParameterGroups = parameterGroupStatuses(input.DBParameterGroupName)
 	}
@@ -470,10 +473,6 @@ func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceI
 
 	if input.MultiAZ != nil {
 		instance.MultiAZ = *input.MultiAZ
-	}
-
-	if input.EngineVersion != "" {
-		instance.EngineVersion = input.EngineVersion
 	}
 
 	if input.StorageType != "" {
@@ -727,11 +726,12 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		return nil, err
 	}
 
-	cluster.DBClusterParameterGroupName = cmp.Or(parameterGroup, cluster.DBClusterParameterGroupName)
-
-	if input.EngineVersion != "" {
-		cluster.EngineVersion = input.EngineVersion
+	// Before the group the request names, so that it can name a default one.
+	if input.EngineVersion != "" && input.EngineVersion != cluster.EngineVersion {
+		m.upgradeClusterLocked(cluster, input.EngineVersion)
 	}
+
+	cluster.DBClusterParameterGroupName = cmp.Or(parameterGroup, cluster.DBClusterParameterGroupName)
 
 	if input.Port != nil {
 		cluster.Port = *input.Port

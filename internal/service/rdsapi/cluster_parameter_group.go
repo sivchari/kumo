@@ -13,7 +13,7 @@ const CodeClusterParameterGroupNotFound = "DBClusterParameterGroupNotFound"
 // defaultClusterParameterGroupPattern matches the names of the default DB
 // cluster parameter groups, one for each family of an engine that has clusters.
 var defaultClusterParameterGroupPattern = regexp.MustCompile(
-	`^default\.((aurora(-mysql)?|mysql|docdb)\d+\.\d+|(aurora-postgresql|postgres)\d+|neptune\d+(\.\d+)?)$`)
+	`^default\.((aurora(-mysql)?|mysql|docdb)\d+\.\d+|(aurora-postgresql|postgres)(9\.\d+|[1-9]\d+)|neptune\d+(\.\d+)?)$`)
 
 // DefaultClusterParameterGroupFamily returns the family of the default DB
 // cluster parameter group called name, and whether name is one.
@@ -41,6 +41,15 @@ func (s *XMLClusterSettings) DefaultParameterGroup(engine, version string) {
 
 	if name := DefaultClusterParameterGroup(engine, version); name != "" {
 		s.DBClusterParameterGroup = &name
+	}
+}
+
+// ForgetDefaultParameterGroup drops a default DB cluster parameter group, which
+// belongs to the family of one engine version, so that the group of a new version
+// is reported.
+func (s *ClusterSettings) ForgetDefaultParameterGroup() {
+	if s.DBClusterParameterGroupName != nil && strings.HasPrefix(*s.DBClusterParameterGroupName, defaultGroupPrefix) {
+		s.DBClusterParameterGroupName = nil
 	}
 }
 

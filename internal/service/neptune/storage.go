@@ -502,10 +502,18 @@ func (m *MemoryStorage) setClusterPortLocked(cluster *DBCluster, port int32) {
 // upgradeClusterLocked sets the engine version of cluster and, as AWS upgrades
 // them with it, of its instances.
 func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion string) {
+	if engineVersion != cluster.EngineVersion {
+		cluster.ForgetDefaultParameterGroup()
+	}
+
 	cluster.EngineVersion = engineVersion
 
 	for _, member := range cluster.DBClusterMembers {
 		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists {
+			if engineVersion != instance.EngineVersion {
+				instance.ForgetDefaultParameterGroup()
+			}
+
 			instance.EngineVersion = engineVersion
 		}
 	}
