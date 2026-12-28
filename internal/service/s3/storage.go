@@ -1717,7 +1717,14 @@ func applyMultipartUploadMetadata(obj *Object, metadata map[string]string) {
 	}
 
 	m := cloneStringMap(metadata)
+
+	// CreateMultipartUpload refused the tags that do not parse.
+	if tags, err := parseTaggingHeader(m[uploadTaggingKey]); err == nil && len(tags) > 0 {
+		obj.Tags = tags
+	}
+
 	delete(m, uploadChecksumKey)
+	delete(m, uploadTaggingKey)
 
 	obj.Metadata = m
 

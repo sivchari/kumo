@@ -222,6 +222,46 @@ func TestS3_DeleteObjects_Results(t *testing.T) {
 	assertS3Error(t, err, "NoSuchBucket", http.StatusNotFound)
 }
 
+// The tags of CreateMultipartUpload are those of the completed object, and a
+// tag set S3 refuses starts no upload.
+func TestS3_CreateMultipartUpload_Tagging(t *testing.T) {
+	client := newRequestBucket(t, "test-multipart-tags")
+	bucket, key := aws.String("test-multipart-tags"), aws.String("key")
+
+	elevenTags, _ := manyTags(11)
+	_, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: bucket, Key: key, Tagging: aws.String(elevenTags)})
+	assertS3Error(t, err, "BadRequest", http.StatusBadRequest)
+
+	upload, err := client.CreateMultipartUpload(t.Context(), &s3.CreateMultipartUploadInput{Bucket: bucket, Key: key, Tagging: aws.String("team=storage")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	part, err := client.UploadPart(t.Context(), &s3.UploadPartInput{
+		Bucket: bucket, Key: key, UploadId: upload.UploadId, PartNumber: aws.Int32(1), Body: strings.NewReader("data"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.CompleteMultipartUpload(t.Context(), &s3.CompleteMultipartUploadInput{
+		Bucket: bucket, Key: key, UploadId: upload.UploadId,
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: []types.CompletedPart{{PartNumber: aws.Int32(1), ETag: part.ETag}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tagging, err := client.GetObjectTagging(t.Context(), &s3.GetObjectTaggingInput{Bucket: bucket, Key: key})
+	if err != nil || len(tagging.TagSet) != 1 || aws.ToString(tagging.TagSet[0].Key) != "team" || aws.ToString(tagging.TagSet[0].Value) != "storage" {
+		t.Errorf("GetObjectTagging = %+v, %v, want team=storage", tagging, err)
+	}
+
+	head, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: bucket, Key: key})
+	if err != nil || len(head.Metadata) != 0 {
+		t.Errorf("HeadObject Metadata = %v, %v, want none", head.Metadata, err)
+	}
+}
+
 // postS3 posts body to target with one header, and returns the status and the
 // error code of the answer.
 func postS3(t *testing.T, target, header, value, body string) (int, string) {

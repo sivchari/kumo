@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	// uploadChecksumKey holds in the metadata of an upload the checksum
-	// algorithm it declared. No request header names it as user metadata, as a
-	// header name cannot contain ':'.
+	// uploadChecksumKey and uploadTaggingKey hold in the metadata of an upload
+	// the checksum algorithm and the x-amz-tagging it declared. No request
+	// header names them as user metadata, as a header name cannot contain ':'.
 	uploadChecksumKey = ":checksum-algorithm"
+	uploadTaggingKey  = ":tagging"
 
 	checksumAlgorithmHeader = "X-Amz-Checksum-Algorithm"
 
@@ -99,6 +100,10 @@ func multipartMetadata(header http.Header) (map[string]string, error) {
 
 	if algorithm := header.Get(checksumAlgorithmHeader); algorithm != "" {
 		metadata[uploadChecksumKey] = strings.ToLower(algorithm)
+	}
+
+	if tags := header.Get(taggingHeader); tags != "" {
+		metadata[uploadTaggingKey] = tags
 	}
 
 	return metadata, nil
