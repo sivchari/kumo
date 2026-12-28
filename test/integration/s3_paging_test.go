@@ -197,6 +197,21 @@ func TestS3_ListObjectVersionsPaging(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), readings)
 
+	// A key marker alone resumes after every version of that key.
+	kept, err := client.PutObject(t.Context(), &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String("e"), Body: strings.NewReader("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String("e"), VersionId: kept.VersionId})
+	})
+
+	after, err := client.ListObjectVersions(t.Context(), &s3.ListObjectVersionsInput{Bucket: aws.String(bucket), KeyMarker: aws.String("e")})
+	if err != nil || len(after.Versions) != 0 {
+		t.Errorf("versions after key marker e = %v (err %v), want none", after, err)
+	}
+
 	for name, invalid := range map[string]*s3.ListObjectVersionsInput{
 		"negative max-keys": {Bucket: aws.String(bucket), MaxKeys: aws.Int32(-1)},
 		"version marker without key marker": {

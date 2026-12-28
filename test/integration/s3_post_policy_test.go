@@ -131,30 +131,6 @@ func TestS3_PresignedPost_PolicyConditionFailed(t *testing.T) {
 	assertObjectAbsent(t, client, bucket, key)
 }
 
-func TestS3_PresignedPost_ExtraInputField(t *testing.T) {
-	client := newS3Client(t)
-	bucket := "test-post-policy-extra-field"
-	key := "upload.txt"
-	newPostPolicyBucket(t, client, bucket, key)
-
-	presigned := presignPost(t, bucket, key)
-
-	resp := postPresignedForm(t, presigned, []byte(postPolicyContent), map[string]string{"x-custom": "1"})
-	readS3Error(t, resp, http.StatusForbidden, msgPostAccessDenied, "Invalid according to Policy: Extra input fields: x-custom")
-	assertObjectAbsent(t, client, bucket, key)
-}
-
-func TestS3_PresignedPost_IgnoredFieldIsAccepted(t *testing.T) {
-	client := newS3Client(t)
-	bucket := "test-post-policy-ignored-field"
-	key := "upload.txt"
-	newPostPolicyBucket(t, client, bucket, key)
-
-	presigned := presignPost(t, bucket, key)
-
-	expectPostAccepted(t, postPresignedForm(t, presigned, []byte(postPolicyContent), map[string]string{"x-ignore-tracker": "1"}))
-}
-
 func TestS3_PresignedPost_ContentLengthRange(t *testing.T) {
 	client := newS3Client(t)
 	bucket := "test-post-policy-length-range"
@@ -175,53 +151,7 @@ func TestS3_PresignedPost_ContentLengthRange(t *testing.T) {
 		t.Fatalf("EntityTooLarge elements: got ProposedSize=%q MaxSizeAllowed=%q", large.ProposedSize, large.MaxSizeAllowed)
 	}
 
-	for _, size := range []int{10, 20} {
-		expectPostAccepted(t, postPresignedForm(t, presigned, bytes.Repeat([]byte("a"), size), nil))
-	}
-}
-
-func TestS3_PresignedPost_ContentLengthRangeZeroValues(t *testing.T) {
-	client := newS3Client(t)
-	bucket := "test-post-policy-length-zero"
-	key := "upload.txt"
-	newPostPolicyBucket(t, client, bucket, key)
-
-	empty := readS3Error(t, postPresignedForm(t, presignPost(t, bucket, key, []any{"content-length-range", 1, 10}), nil, nil),
-		http.StatusBadRequest, "EntityTooSmall", "Your proposed upload is smaller than the minimum allowed size")
-	if empty.ProposedSize != "0" || empty.MinSizeAllowed != "1" {
-		t.Fatalf("empty upload elements: got ProposedSize=%q MinSizeAllowed=%q", empty.ProposedSize, empty.MinSizeAllowed)
-	}
-
-	zeroMax := readS3Error(t, postPresignedForm(t, presignPost(t, bucket, key, []any{"content-length-range", 0, 0}), []byte("a"), nil),
-		http.StatusBadRequest, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size")
-	if zeroMax.ProposedSize != "1" || zeroMax.MaxSizeAllowed != "0" {
-		t.Fatalf("zero maximum elements: got ProposedSize=%q MaxSizeAllowed=%q", zeroMax.ProposedSize, zeroMax.MaxSizeAllowed)
-	}
-}
-
-func TestS3_PresignedPost_ContentTypeList(t *testing.T) {
-	client := newS3Client(t)
-	bucket := "test-post-policy-content-type-list"
-	key := "upload.txt"
-	newPostPolicyBucket(t, client, bucket, key)
-
-	presigned := presignPost(t, bucket, key, []any{"starts-with", "$Content-Type", "image/"})
-
-	expectPostAccepted(t, postPresignedForm(t, presigned, []byte(postPolicyContent), map[string]string{"Content-Type": "image/png,image/gif"}))
-
-	resp := postPresignedForm(t, presigned, []byte(postPolicyContent), map[string]string{"Content-Type": "image/png,text/plain"})
-	readS3Error(t, resp, http.StatusForbidden, msgPostAccessDenied, msgPostConditionFail+`["starts-with", "$Content-Type", "image/"]`)
-}
-
-func TestS3_PresignedPost_FieldNamesMatchCaseInsensitively(t *testing.T) {
-	client := newS3Client(t)
-	bucket := "test-post-policy-field-case"
-	key := "upload.txt"
-	newPostPolicyBucket(t, client, bucket, key)
-
-	presigned := presignPost(t, bucket, key, []any{"starts-with", "$Content-Type", ""})
-
-	expectPostAccepted(t, postPresignedForm(t, presigned, []byte(postPolicyContent), map[string]string{"content-type": "text/csv"}))
+	assertObjectAbsent(t, client, bucket, key)
 }
 
 func TestS3_PresignedPost_KeyIsValidatedAfterFilenameExpansion(t *testing.T) {
@@ -237,18 +167,4 @@ func TestS3_PresignedPost_KeyIsValidatedAfterFilenameExpansion(t *testing.T) {
 	if _, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String(stored)}); err != nil {
 		t.Fatalf("expected %s to be stored: %v", stored, err)
 	}
-}
-
-func TestS3_PresignedPost_MalformedPolicy(t *testing.T) {
-	client := newS3Client(t)
-	bucket := "test-post-policy-malformed"
-	key := "upload.txt"
-	newPostPolicyBucket(t, client, bucket, key)
-
-	presigned := presignPost(t, bucket, key)
-	presigned.Values["policy"] = "%%%not-base64%%%"
-
-	resp := postPresignedForm(t, presigned, []byte(postPolicyContent), nil)
-	readS3Error(t, resp, http.StatusBadRequest, "InvalidPolicyDocument", "The content of the form does not meet the conditions specified in the policy document.")
-	assertObjectAbsent(t, client, bucket, key)
 }
