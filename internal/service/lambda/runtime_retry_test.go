@@ -99,7 +99,7 @@ func TestInvoke_AsyncRetriesKeepRequestIDAndTrace(t *testing.T) {
 			svc.Invoke(accepted, req)
 			expect(t, "invoke", accepted, http.StatusAccepted)
 
-			requestID := accepted.Header().Get("X-Amz-Request-Id")
+			requestID := accepted.Header().Get(headerRequestID)
 			headers := failAttempts(t, svc, next)
 			trace := headers[0].Get(runtimeTraceHeader)
 			attempts := map[string]bool{}
@@ -132,6 +132,49 @@ func TestInvoke_SyncPassesTraceToRuntime(t *testing.T) {
 	header := deliverNext(t, newRuntimeTestService(t, testFunctionName, 900), req)
 	if got := header.Get(runtimeTraceHeader); got != callerTrace {
 		t.Errorf("%s = %q, want %q", runtimeTraceHeader, got, callerTrace)
+	}
+}
+
+func TestInvoke_SyncResponseHasTheRequestID(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		// answer says whether the handler answers before the function times out.
+		answer bool
+	}{
+		{"answered", true},
+		{"timed out", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				svc := newRuntimeTestService(t, testFunctionName, 1)
+				next := pollNext(t, svc, testFunctionName)
+				response := httptest.NewRecorder()
+				invoked := make(chan struct{})
+
+				go func() {
+					defer close(invoked)
+
+					svc.Invoke(response, invokeRequest(t, testFunctionName, ""))
+				}()
+
+				header := (<-next).Header()
+				requestID := header.Get(runtimeRequestIDHeader)
+
+				if tt.answer {
+					answerRuntime(t, svc, "response", requestID, header.Get(runtimeInvocationIDHeader))
+				}
+
+				<-invoked
+
+				if got := response.Header().Get(headerRequestID); got != requestID {
+					t.Errorf("%s = %q, want that of the function, %q", headerRequestID, got, requestID)
+				}
+			})
+		})
 	}
 }
 
