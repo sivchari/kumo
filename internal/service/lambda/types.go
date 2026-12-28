@@ -250,6 +250,8 @@ type FunctionCode struct {
 	S3Key           string `json:"S3Key,omitempty"`
 	S3ObjectVersion string `json:"S3ObjectVersion,omitempty"`
 	ImageURI        string `json:"ImageURI,omitempty"`
+	// SourceKMSKeyArn encrypts the zip archive. kumo only returns it.
+	SourceKMSKeyArn string `json:"SourceKMSKeyArn,omitempty"`
 }
 
 // CreateFunctionRequest is the request for CreateFunction.
@@ -363,7 +365,12 @@ type PublishVersionRequest struct {
 // FunctionCodeLocation contains the location of the function code.
 type FunctionCodeLocation struct {
 	RepositoryType string `json:"RepositoryType,omitempty"`
-	Location       string `json:"Location,omitempty"`
+	// Location and SourceKMSKeyArn are those of a zip archive.
+	Location        string `json:"Location,omitempty"`
+	SourceKMSKeyArn string `json:"SourceKMSKeyArn,omitempty"`
+	// ImageURI and ResolvedImageURI are those of a container image.
+	ImageURI         string `json:"ImageUri,omitempty"`
+	ResolvedImageURI string `json:"ResolvedImageUri,omitempty"`
 }
 
 // ListFunctionsResponse is the response for ListFunctions.
@@ -379,6 +386,7 @@ type UpdateFunctionCodeRequest struct {
 	S3Key           string   `json:"S3Key,omitempty"`
 	S3ObjectVersion string   `json:"S3ObjectVersion,omitempty"`
 	ImageURI        string   `json:"ImageURI,omitempty"`
+	SourceKMSKeyArn string   `json:"SourceKMSKeyArn,omitempty"`
 	Publish         bool     `json:"Publish,omitempty"`
 	PublishTo       string   `json:"PublishTo,omitempty"` // refused, as by PublishVersion
 	Architectures   []string `json:"Architectures,omitempty"`

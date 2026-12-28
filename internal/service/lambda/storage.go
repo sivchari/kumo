@@ -254,6 +254,10 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 		return nil, err
 	}
 
+	if err := req.checkPackage(); err != nil {
+		return nil, err
+	}
+
 	if err := checkCapacityProvider(req.CapacityProviderConfig); err != nil {
 		return nil, err
 	}
@@ -367,8 +371,13 @@ func checkRange(field string, value *int, lowest, highest int) error {
 
 // buildFunction creates a Function from a CreateFunctionRequest with defaults applied.
 func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
+	// The CodeSha256 of an image is its digest, in hexadecimal.
 	codeHash := sha256.Sum256(req.Code.ZipFile)
 	codeSha256 := base64.StdEncoding.EncodeToString(codeHash[:])
+
+	if req.packageTypeOf() == packageTypeImage {
+		_, codeSha256 = resolveImage(req.Code.ImageURI)
+	}
 
 	timeout := defaultTimeout
 	if req.Timeout != nil {
@@ -378,11 +387,6 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 	memorySize := minMemorySize
 	if req.MemorySize != nil {
 		memorySize = *req.MemorySize
-	}
-
-	packageType := req.PackageType
-	if packageType == "" {
-		packageType = "Zip"
 	}
 
 	architectures := req.Architectures
@@ -410,7 +414,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 		// creation finishes. The terraform AWS provider polls this until
 		// it reaches Successful after every update.
 		LastUpdateStatus: "Successful",
-		PackageType:      packageType,
+		PackageType:      req.packageTypeOf(),
 		Architectures:    architectures,
 		Environment:      req.Environment,
 		Tags:             req.Tags,
@@ -424,6 +428,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 			S3Key:           req.Code.S3Key,
 			S3ObjectVersion: req.Code.S3ObjectVersion,
 			ImageURI:        req.Code.ImageURI,
+			SourceKMSKeyArn: req.Code.SourceKMSKeyArn,
 		},
 	}
 }
@@ -627,6 +632,14 @@ func (s *MemoryStorage) UpdateFunctionCode(_ context.Context, name string, req *
 		return nil, err
 	}
 
+	code := &FunctionCode{
+		ZipFile: req.ZipFile, S3Bucket: req.S3Bucket, S3Key: req.S3Key,
+		S3ObjectVersion: req.S3ObjectVersion, ImageURI: req.ImageURI,
+	}
+	if err := checkCodeOfPackage(fn.PackageType, code); err != nil {
+		return nil, err
+	}
+
 	fn.applyCode(req)
 	fn.RevisionID = uuid.NewString()
 	fn.LastModified = time.Now().UTC()
@@ -657,6 +670,15 @@ func (f *Function) applyCode(req *UpdateFunctionCodeRequest) {
 	f.Code.S3Key = cmp.Or(req.S3Key, f.Code.S3Key)
 	f.Code.S3ObjectVersion = cmp.Or(req.S3ObjectVersion, f.Code.S3ObjectVersion)
 	f.Code.ImageURI = cmp.Or(req.ImageURI, f.Code.ImageURI)
+
+	// A new archive has the key it is uploaded with, or none.
+	if len(req.ZipFile) > 0 || req.S3Key != "" {
+		f.Code.SourceKMSKeyArn = req.SourceKMSKeyArn
+	}
+
+	if f.PackageType == packageTypeImage && req.ImageURI != "" {
+		_, f.CodeSha256 = resolveImage(req.ImageURI)
+	}
 
 	// kumo does not fetch these, so it cannot tell unchanged content apart:
 	// each such update counts as new code.
@@ -693,6 +715,10 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 	}
 
 	if err := checkCapacityProvider(req.CapacityProviderConfig); err != nil {
+		return nil, err
+	}
+
+	if err := checkSettingsOfPackage(fn.PackageType, req.Runtime, req.Handler); err != nil {
 		return nil, err
 	}
 
