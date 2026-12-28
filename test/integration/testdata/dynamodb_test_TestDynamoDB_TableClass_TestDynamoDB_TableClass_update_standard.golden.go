@@ -29,7 +29,13 @@
     "LocalSecondaryIndexes": null,
     "MultiRegionConsistency": "",
     "OnDemandThroughput": null,
-    "ProvisionedThroughput": null,
+    "ProvisionedThroughput": {
+      "LastDecreaseDateTime": null,
+      "LastIncreaseDateTime": null,
+      "NumberOfDecreasesToday": 0,
+      "ReadCapacityUnits": 0,
+      "WriteCapacityUnits": 0
+    },
     "Replicas": null,
     "RestoreSummary": null,
     "SSEDescription": null,

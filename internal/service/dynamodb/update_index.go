@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 )
@@ -17,41 +18,74 @@ func updatedCapacityAndIndexes(table *Table, req *UpdateTableRequest) (*Table, e
 		return nil, err
 	}
 
-	if len(req.GlobalSecondaryIndexUpdates) == 0 {
-		return next, nil
+	if len(req.GlobalSecondaryIndexUpdates) > 0 {
+		if err := updateIndexes(next, req.AttributeDefinitions, req.GlobalSecondaryIndexUpdates); err != nil {
+			return nil, err
+		}
 	}
 
-	if err := updateIndexes(next, req.AttributeDefinitions, req.GlobalSecondaryIndexUpdates); err != nil {
-		return nil, err
+	// Last, because the same request states the throughput of the indexes.
+	if sourceBillingMode(table) == billingModePayPerRequest && sourceBillingMode(next) == billingModeProvisioned {
+		if err := requireIndexThroughput(next); err != nil {
+			return nil, err
+		}
 	}
 
 	return next, nil
 }
 
-// switchBillingMode puts table in mode, and leaves it alone when mode is empty.
-// An on-demand table keeps no throughput; throughput is what a table switched
-// to provisioned capacity gets.
+// switchBillingMode puts table in mode, or keeps its mode when mode is empty,
+// and gives it throughput. An on-demand table takes no throughput and keeps
+// none; a table switched to provisioned capacity needs one.
 func switchBillingMode(table *Table, mode string, throughput *ProvisionedThroughput) error {
-	switch mode {
-	case "":
-		return nil
+	switch cmp.Or(mode, sourceBillingMode(table)) {
 	case billingModePayPerRequest:
+		if throughput != nil {
+			return newValidationException(invalidParametersPrefix +
+				"Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST")
+		}
+
 		table.ProvisionedThroughput = nil
 
 		for i := range table.GlobalSecondaryIndexes {
 			table.GlobalSecondaryIndexes[i].ProvisionedThroughput = nil
 		}
 	case billingModeProvisioned:
-		if throughput != nil {
-			table.ProvisionedThroughput = clonePtr(throughput)
+		if throughput == nil {
+			if sourceBillingMode(table) != billingModeProvisioned {
+				return newValidationException(invalidParametersPrefix +
+					"ReadCapacityUnits and WriteCapacityUnits must both be specified when BillingMode is PROVISIONED")
+			}
+
+			break
 		}
+
+		if err := validateThroughput(throughput); err != nil {
+			return err
+		}
+
+		table.ProvisionedThroughput = clonePtr(throughput)
 	default:
 		return newValidationException(fmt.Sprintf(validationErrorPrefix+
 			"Value '%s' at 'billingMode' failed to satisfy constraint: "+
 			"Member must satisfy enum value set: [PROVISIONED, PAY_PER_REQUEST]", mode))
 	}
 
-	table.BillingMode = mode
+	if mode != "" {
+		table.BillingMode = mode
+	}
+
+	return nil
+}
+
+// requireIndexThroughput refuses a table that has a global index without a
+// throughput.
+func requireIndexThroughput(table *Table) error {
+	for i := range table.GlobalSecondaryIndexes {
+		if err := validateIndexThroughput(billingModeProvisioned, &table.GlobalSecondaryIndexes[i]); err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
@@ -133,12 +167,7 @@ func updateOneIndex(table *Table, declared []AttributeDefinition, update *Global
 	case update.Create != nil && update.Update == nil && update.Delete == nil:
 		return createIndex(table, declared, update.Create)
 	case update.Update != nil && update.Create == nil && update.Delete == nil:
-		at, err := findGlobalIndex(table, update.Update.IndexName)
-		if err == nil && update.Update.ProvisionedThroughput != nil {
-			table.GlobalSecondaryIndexes[at].ProvisionedThroughput = update.Update.ProvisionedThroughput
-		}
-
-		return err
+		return setIndexThroughput(table, update.Update)
 	case update.Delete != nil && update.Create == nil && update.Update == nil:
 		at, err := findGlobalIndex(table, update.Delete.IndexName)
 		if err == nil {
@@ -150,6 +179,26 @@ func updateOneIndex(table *Table, declared []AttributeDefinition, update *Global
 		return newValidationException(invalidParametersPrefix +
 			"A GlobalSecondaryIndexUpdate must have exactly one of Create, Update and Delete")
 	}
+}
+
+// setIndexThroughput gives a global index of table the throughput that change
+// states, if it states one.
+func setIndexThroughput(table *Table, change *GlobalSecondaryIndexChange) error {
+	at, err := findGlobalIndex(table, change.IndexName)
+	if err != nil || change.ProvisionedThroughput == nil {
+		return err
+	}
+
+	index := table.GlobalSecondaryIndexes[at]
+	index.ProvisionedThroughput = clonePtr(change.ProvisionedThroughput)
+
+	if err := validateIndexThroughput(sourceBillingMode(table), &index); err != nil {
+		return err
+	}
+
+	table.GlobalSecondaryIndexes[at] = index
+
+	return nil
 }
 
 // createIndex adds index to table. Its name has to be new, and the request has
