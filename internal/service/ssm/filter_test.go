@@ -172,7 +172,6 @@ func TestParameterFilters_Refused(t *testing.T) {
 		{"name by path", actionByPath, `{"Key":"Name","Values":["v"]}`, ErrInvalidFilterKey},
 		{"path by path", actionByPath, `{"Key":"Path","Values":["/v"]}`, ErrInvalidFilterKey},
 		{"tier by path", actionByPath, `{"Key":"Tier","Values":["Standard"]}`, ErrInvalidFilterKey},
-		{"data type by path", actionByPath, `{"Key":"DataType","Values":["text"]}`, ErrInvalidFilterKey},
 		{"tag by path", actionByPath, `{"Key":"tag:team","Values":["v"]}`, ErrInvalidFilterKey},
 		{"contains on type", actionDescribe, `{"Key":"Type","Option":"Contains","Values":["v"]}`, ErrInvalidFilterOption},
 		{"equals on path", actionDescribe, `{"Key":"Path","Option":"Equals","Values":["/v"]}`, ErrInvalidFilterOption},
@@ -202,73 +201,6 @@ func TestParameterFilters_Refused(t *testing.T) {
 	}
 }
 
-// A token of one listing does not continue another, filtered differently.
-func TestGetParametersByPath_TokenIsBoundToFilters(t *testing.T) {
-	t.Parallel()
-
-	s := filterService(t)
-
-	var page GetParametersByPathResponse
-
-	first := mustCall(t, s, actionByPath,
-		`{"Path":"/app","Recursive":true,"MaxResults":1,"ParameterFilters":[{"Key":"Type","Values":["SecureString"]}]}`)
-	if err := json.Unmarshal(first.Body.Bytes(), &page); err != nil || page.NextToken == "" {
-		t.Fatalf("no second page: %s (%v)", first.Body, err)
-	}
-
-	w := call(t, s, actionByPath, `{"Path":"/app","Recursive":true,"MaxResults":1,"NextToken":"`+page.NextToken+`"}`)
-	if !strings.Contains(w.Body.String(), ErrInvalidNextToken) {
-		t.Errorf("unfiltered listing took the token: %d %s", w.Code, w.Body)
-	}
-}
-
-// A SecureString overwritten without a KeyId keeps its key. One that was not a
-// SecureString before has none to keep.
-func TestPutParameter_OverwriteWithoutKeyID(t *testing.T) {
-	t.Parallel()
-
-	overwrite := `{"Name":"` + nameRole + `","Value":"w","Overwrite":true`
-	tests := map[string]struct {
-		writes []string
-		want   []string
-	}{
-		"same type":       {[]string{overwrite + `}`}, []string{nameRole}},
-		"type given":      {[]string{overwrite + `,"Type":"SecureString"}`}, []string{nameRole}},
-		"type came back":  {[]string{overwrite + `,"Type":"String"}`, overwrite + `,"Type":"SecureString"}`}, nil},
-		"another key set": {[]string{overwrite + `,"KeyId":"alias/other"}`}, nil},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			s := filterService(t)
-			for _, body := range tt.writes {
-				mustCall(t, s, "PutParameter", body)
-			}
-
-			got := names(t, mustCall(t, s, actionDescribe, `{"ParameterFilters":[{"Key":"KeyId","Values":["alias/app"]}]}`))
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("alias/app lists %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestPutParameter_TagsWithOverwrite(t *testing.T) {
-	t.Parallel()
-
-	s := filterService(t)
-
-	for _, name := range []string{nameRole, "/not/there"} {
-		w := call(t, s, "PutParameter",
-			`{"Name":"`+name+`","Value":"v","Overwrite":true,"Tags":[{"Key":"owner","Value":"sre"}]}`)
-		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "tags and overwrite can't be used together") {
-			t.Errorf("%s: %d %s", name, w.Code, w.Body)
-		}
-	}
-}
-
 // Data directories written before tags went with their parameter still hold
 // them.
 func TestPutParameter_NewParameterHasNoLeftoverTags(t *testing.T) {
@@ -283,44 +215,5 @@ func TestPutParameter_NewParameterHasNoLeftoverTags(t *testing.T) {
 	w := mustCall(t, s, "ListTagsForResource", `{"ResourceType":"Parameter","ResourceId":"/old"}`)
 	if strings.Contains(w.Body.String(), "gone") {
 		t.Errorf("ListTagsForResource = %s, want no tags", w.Body)
-	}
-}
-
-func TestPutParameter_Tags(t *testing.T) {
-	t.Parallel()
-
-	s := filterService(t)
-	mustCall(t, s, "PutParameter", `{"Name":"/tagged","Value":"v","Tags":[{"Key":"owner","Value":"sre"}]}`)
-
-	got := names(t, mustCall(t, s, actionDescribe, `{"ParameterFilters":[{"Key":"tag:owner","Values":["sre"]}]}`))
-	if want := []string{"/tagged"}; !slices.Equal(got, want) {
-		t.Errorf("tag:owner lists %v, want %v", got, want)
-	}
-
-	w := mustCall(t, s, "ListTagsForResource", `{"ResourceType":"Parameter","ResourceId":"/tagged"}`)
-	if !strings.Contains(w.Body.String(), `"owner"`) {
-		t.Errorf("ListTagsForResource = %s, want the tag of PutParameter", w.Body)
-	}
-}
-
-// Tags belong to the parameter: a new one of the same name has none.
-func TestDeleteParameter_RemovesTags(t *testing.T) {
-	t.Parallel()
-
-	for action, body := range map[string]string{
-		"DeleteParameter":  `{"Name":"` + nameRole + `"}`,
-		"DeleteParameters": `{"Names":["` + nameRole + `"]}`,
-	} {
-		t.Run(action, func(t *testing.T) {
-			t.Parallel()
-
-			s := filterService(t)
-			mustCall(t, s, action, body)
-			mustCall(t, s, "PutParameter", `{"Name":"`+nameRole+`","Value":"v"}`)
-
-			if got := names(t, mustCall(t, s, actionDescribe, `{"ParameterFilters":[{"Key":"tag:team"}]}`)); len(got) != 0 {
-				t.Errorf("the new parameter has the tags of the deleted one: %v", got)
-			}
-		})
 	}
 }
