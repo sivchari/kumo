@@ -576,15 +576,18 @@ func (e *endpointDeliverer) deliver(ctx context.Context, functionName string, pa
 	default:
 	}
 
-	status, err := e.post(req)
+	status, functionError, err := e.post(req)
 	if err != nil {
 		slog.Warn("async invoke attempt failed, will retry", "function", functionName, "error", err)
 
 		return asyncSystemError
 	}
 
-	if status >= http.StatusBadRequest {
-		slog.Warn("async invoke returned error status", "function", functionName, "status", status)
+	// As with Invoke, an endpoint may report a failed function with 200 and the
+	// header alone.
+	if status >= http.StatusBadRequest || functionError != "" {
+		slog.Warn("async invoke returned an error",
+			"function", functionName, "status", status, "functionError", functionError)
 
 		return asyncFunctionError
 	}
@@ -592,18 +595,18 @@ func (e *endpointDeliverer) deliver(ctx context.Context, functionName string, pa
 	return asyncDelivered
 }
 
-// post sends req and returns the status of the reply. It releases the gate the
-// caller acquired, also when the call panics: a gate that stays held stalls
-// every later invocation of the function.
-func (e *endpointDeliverer) post(req *http.Request) (int, error) {
+// post sends req and returns the status of the reply and its function error
+// header. It releases the gate the caller acquired, also when the call panics:
+// a gate that stays held stalls every later invocation of the function.
+func (e *endpointDeliverer) post(req *http.Request) (status int, functionError string, err error) {
 	defer e.gate.release()
 
 	resp, err := e.client.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("failed to call the invoke endpoint: %w", err)
+		return 0, "", fmt.Errorf("failed to call the invoke endpoint: %w", err)
 	}
 
 	_ = resp.Body.Close()
 
-	return resp.StatusCode, nil
+	return resp.StatusCode, resp.Header.Get(headerFunctionError), nil
 }

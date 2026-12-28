@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,40 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/sivchari/golden"
 )
+
+// An endpoint answers a failed function with 200 and X-Amz-Function-Error, and
+// an asynchronous event is then delivered again, twice as on AWS.
+func TestLambda_AsyncInvokeRetriesFunctionError(t *testing.T) {
+	calls := make(chan struct{}, 8)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls <- struct{}{}
+
+		w.Header().Set("X-Amz-Function-Error", "Unhandled")
+		_, _ = w.Write([]byte(`{"errorMessage":"boom"}`))
+	}))
+	t.Cleanup(endpoint.Close)
+
+	name := "test-function-async-function-error"
+	createLambdaWithEndpoint(t, name, endpoint.URL)
+
+	if _, err := newLambdaClient(t).Invoke(t.Context(), &lambda.InvokeInput{
+		FunctionName:   aws.String(name),
+		InvocationType: types.InvocationTypeEvent,
+		Payload:        []byte(`{}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	timeout := time.After(10 * time.Second)
+
+	for attempt := 1; attempt <= 3; attempt++ {
+		select {
+		case <-calls:
+		case <-timeout:
+			t.Fatalf("endpoint called %d times, want 3", attempt-1)
+		}
+	}
+}
 
 // TestLambda_AsyncInvokeRetriesUntilEndpointUp is the regression test for
 // issue #803: Invoke with InvocationType Event must queue the event and
