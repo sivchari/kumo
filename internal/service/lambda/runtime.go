@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -68,8 +69,9 @@ type runtimeBroker struct {
 type funcRuntime struct {
 	invocations chan *runtimeInvocation
 
-	mu      sync.Mutex
-	pending map[string]chan runtimeResult
+	mu sync.Mutex
+	// pending holds the attempt in progress of each request ID.
+	pending map[string]*runtimeInvocation
 
 	// The fields below are guarded by runtimeBroker.mu.
 
@@ -107,13 +109,23 @@ type runtimeInvocation struct {
 	// unqualified invocation. It ends the ARN the handler is told.
 	qualifier string
 
-	// attemptID and traceHeader are new for every hand over, like id.
+	// attemptID is new for every hand over. id and traceHeader are too unless
+	// the caller sets them, as it does for the attempts to deliver one event.
 	attemptID   string
 	traceHeader string
 
 	// clientContext is the JSON of the caller's client context, or empty.
 	clientContext string
+
+	// results receives the handler's answer, which counts only once a handler
+	// has taken this attempt. taken is guarded by funcRuntime.mu.
+	results chan runtimeResult
+	taken   bool
 }
+
+// errInvalidInvocationID is the error of an answer that names an attempt other
+// than the one in progress.
+const errInvalidInvocationID = "InvalidInvocationId"
 
 // maxClientContextLength is the limit on the base64 text of a client context.
 const maxClientContextLength = 3583
@@ -213,7 +225,7 @@ func (b *runtimeBroker) getLocked(fn string) *funcRuntime {
 	if !ok {
 		fr = &funcRuntime{
 			invocations: make(chan *runtimeInvocation),
-			pending:     make(map[string]chan runtimeResult),
+			pending:     make(map[string]*runtimeInvocation),
 			answerBy:    make(map[string]time.Time),
 			deleted:     make(chan struct{}),
 		}
@@ -292,18 +304,19 @@ func (b *runtimeBroker) invoke(ctx context.Context, fn string, payload []byte, p
 	return b.handOver(ctx, fn, &runtimeInvocation{payload: payload, timeout: timeout}, pickupTimeout)
 }
 
-// handOver is invoke for an invocation the caller has described. It assigns
-// the request ID.
+// handOver is invoke for an invocation the caller has described. It assigns the
+// attempt ID, and the request ID and the trace header if inv has none.
 func (b *runtimeBroker) handOver(ctx context.Context, fn string, inv *runtimeInvocation, pickupTimeout time.Duration) (runtimeResult, error) {
 	fr, deleted := b.target(fn)
-	inv.id = uuid.New().String()
+	inv.id = cmp.Or(inv.id, uuid.New().String())
 	inv.attemptID = uuid.New().String()
-	inv.traceHeader = newTraceHeader()
+	inv.traceHeader = cmp.Or(inv.traceHeader, newTraceHeader())
 
 	resCh := make(chan runtimeResult, 1)
+	inv.results = resCh
 
 	fr.mu.Lock()
-	fr.pending[inv.id] = resCh
+	fr.pending[inv.id] = inv
 	fr.mu.Unlock()
 
 	defer func() {
@@ -361,6 +374,10 @@ type runtimeDeliverer struct {
 	// qualifier is the version or alias the event was sent to, if any.
 	qualifier string
 
+	// requestID and traceHeader are those of the event: every attempt to
+	// deliver it has them.
+	requestID, traceHeader string
+
 	// timeout is the function's execution timeout: how long one delivery
 	// attempt waits for the handler's response once it has picked up the
 	// event. Zero means defaultFunctionTimeout.
@@ -391,7 +408,10 @@ func (r *runtimeDeliverer) deliver(ctx context.Context, _ string, payload []byte
 		timeout = defaultFunctionTimeout
 	}
 
-	inv := &runtimeInvocation{payload: payload, timeout: timeout, qualifier: r.qualifier}
+	inv := &runtimeInvocation{
+		id: r.requestID, traceHeader: r.traceHeader,
+		payload: payload, timeout: timeout, qualifier: r.qualifier,
+	}
 
 	res, err := r.broker.handOver(ctx, r.fn, inv, pickupTimeout)
 	if err != nil {
@@ -421,6 +441,10 @@ func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation
 
 	select {
 	case taken = <-fr.invocations:
+		fr.mu.Lock()
+		taken.taken = true
+		fr.mu.Unlock()
+
 		return taken, nil
 	case <-b.stopped:
 		return nil, errRuntimeStopped
@@ -429,14 +453,33 @@ func (b *runtimeBroker) next(ctx context.Context, fn string) (*runtimeInvocation
 	}
 }
 
-// respond delivers a handler's result to the waiting invoker.
+// stale reports whether attemptID, which a handler may leave empty, names an
+// attempt other than the one in progress of the request.
+func (b *runtimeBroker) stale(fn, id, attemptID string) bool {
+	fr := b.get(fn)
+
+	fr.mu.Lock()
+	defer fr.mu.Unlock()
+
+	inv := fr.pending[id]
+
+	return inv != nil && attemptID != "" && inv.attemptID != attemptID
+}
+
+// respond delivers a handler's result to the waiting invoker. A result that
+// arrives before a handler has taken the attempt in progress answers an earlier
+// one and is dropped.
 func (b *runtimeBroker) respond(fn, id string, payload []byte, errored bool) {
 	fr := b.get(fn)
 
 	b.answered(fr, id)
 
+	var ch chan runtimeResult
+
 	fr.mu.Lock()
-	ch := fr.pending[id]
+	if inv := fr.pending[id]; inv != nil && inv.taken {
+		ch = inv.results
+	}
 	fr.mu.Unlock()
 
 	if ch != nil {
@@ -515,6 +558,14 @@ func (s *Service) runtimeResult(w http.ResponseWriter, r *http.Request, errored 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		writeFunctionError(w, ErrInvalidParameterValue, "failed to read body", http.StatusBadRequest)
+
+		return
+	}
+
+	// https://docs.aws.amazon.com/lambda/latest/dg/runtimes-api.html#runtimes-api-response
+	if s.broker.stale(fn, id, r.Header.Get("Lambda-Runtime-Invocation-Id")) {
+		writeFunctionError(w, errInvalidInvocationID,
+			"Invocation ID does not match the active invocation", http.StatusBadRequest)
 
 		return
 	}
