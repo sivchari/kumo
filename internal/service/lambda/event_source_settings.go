@@ -41,6 +41,12 @@ const (
 	minRecordAge = 60
 	maxRecordAge = 604800
 
+	maxBatchSize      = 10000
+	maxBatchingWindow = 300
+	// maxUnwindowedBatchSize is the largest batch an SQS mapping may have without
+	// a batching window, and any mapping of a FIFO queue in on-demand mode.
+	maxUnwindowedBatchSize = 10
+
 	maxRetryAttempts       = 10000
 	maxParallelization     = 10
 	maxTumblingWindow      = 900
@@ -151,7 +157,7 @@ func (s *ProcessingSettings) dropEmpty() {
 // checkSettings refuses a setting that m's event source does not have, and a
 // value outside what is documented.
 func (m *EventSourceMapping) checkSettings() error {
-	for _, check := range []func() error{m.checkSources, m.checkRanges, m.checkValues} {
+	for _, check := range []func() error{m.checkSources, m.checkRanges, m.checkValues, m.checkBatch} {
 		if err := check(); err != nil {
 			return err
 		}
@@ -266,6 +272,34 @@ func (m *EventSourceMapping) checkValues() error {
 	}
 
 	return m.checkMetrics()
+}
+
+// checkBatch refuses a batch size or a batching window outside what m's event
+// source takes.
+//
+// The reference asks streams, as it does SQS, for a window with a batch of more
+// than 10. kumo does not: the CDK gives its stream mappings a batch of 100 and no
+// window.
+// https://docs.aws.amazon.com/lambda/latest/api/API_CreateEventSourceMapping.html
+func (m *EventSourceMapping) checkBatch() error {
+	size, window := m.BatchSize, m.MaximumBatchingWindowInSeconds
+
+	switch {
+	case size < 1 || size > maxBatchSize:
+		return invalidSetting("BatchSize must be between 1 and %d", maxBatchSize)
+	case window < 0 || window > maxBatchingWindow:
+		return invalidSetting("MaximumBatchingWindowInSeconds must be between 0 and %d", maxBatchingWindow)
+	case m.sourceKind() != sqsSource:
+		return nil
+	case strings.HasSuffix(m.EventSourceArn, ".fifo") && m.ProvisionedPollerConfig == nil &&
+		(size > maxUnwindowedBatchSize || window > 0):
+		return invalidSetting("A FIFO queue takes a BatchSize of at most %d and no batching window", maxUnwindowedBatchSize)
+	case size > maxUnwindowedBatchSize && window == 0:
+		return invalidSetting("MaximumBatchingWindowInSeconds must be at least 1 for a BatchSize over %d",
+			maxUnwindowedBatchSize)
+	}
+
+	return nil
 }
 
 // pollerLimits returns the fewest event pollers a mapping of the kind may have

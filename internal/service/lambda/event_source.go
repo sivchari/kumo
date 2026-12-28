@@ -72,7 +72,7 @@ func (m *EventSourceMapping) updated(req *UpdateEventSourceMappingRequest) (*Eve
 	// Not clone, which leaves out the tags.
 	copied := *m
 	out := &copied
-	out.BatchSize = cmp.Or(max(req.BatchSize, 0), m.BatchSize)
+	out.BatchSize = cmp.Or(req.BatchSize, m.BatchSize)
 
 	if window := req.MaximumBatchingWindowInSeconds; window != nil && *window >= 0 {
 		out.MaximumBatchingWindowInSeconds = *window

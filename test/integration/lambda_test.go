@@ -858,7 +858,9 @@ func TestLambda_EventSourceMapping_GetAndUpdate(t *testing.T) {
 	updateOutput, err := client.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{
 		UUID:      createOutput.UUID,
 		BatchSize: aws.Int32(50),
-		Enabled:   aws.Bool(false),
+		// SQS needs a window for a batch of more than 10.
+		MaximumBatchingWindowInSeconds: aws.Int32(1),
+		Enabled:                        aws.Bool(false),
 	})
 	if err != nil {
 		t.Fatal(err)
