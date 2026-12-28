@@ -22,18 +22,18 @@ const (
 // canonicalBlock returns the IPv4 block of a new VPC or subnet without its host
 // bits, which is how AWS stores it. rangeCode is the error code for a block of a
 // size AWS does not allow.
-func canonicalBlock(cidr, rangeCode string) (string, error) {
+func canonicalBlock(cidr, rangeCode string) (netip.Prefix, error) {
 	prefix, err := netip.ParsePrefix(cidr)
 	if err != nil || !prefix.Addr().Is4() {
-		return "", &Error{
+		return netip.Prefix{}, &Error{
 			Code:    errInvalidParameter,
 			Message: fmt.Sprintf("Value (%s) for parameter cidrBlock is invalid. This is not a valid CIDR block.", cidr),
 		}
 	}
 
 	if prefix.Bits() < minBlockNetmask || prefix.Bits() > maxBlockNetmask {
-		return "", &Error{Code: rangeCode, Message: fmt.Sprintf("The CIDR '%s' is invalid.", cidr)}
+		return netip.Prefix{}, &Error{Code: rangeCode, Message: fmt.Sprintf("The CIDR '%s' is invalid.", cidr)}
 	}
 
-	return prefix.Masked().String(), nil
+	return prefix.Masked(), nil
 }

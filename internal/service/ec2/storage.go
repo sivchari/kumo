@@ -355,6 +355,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	m.migrateAssociationsLocked()
 	m.ensureMainRouteTablesLocked()
 	m.ensureDefaultNetworkACLsLocked()
+	m.countSubnetAddressesLocked()
 
 	return nil
 }
@@ -1014,7 +1015,7 @@ func generateFingerprint(pubKey []byte) string {
 // CreateVpc creates a new VPC. It drops the host bits of the CIDR block, and
 // refuses a block that is not IPv4 or whose netmask is outside /16 to /28.
 func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vpc, error) {
-	cidrBlock, err := canonicalBlock(req.CidrBlock, errCodeInvalidVpcRange)
+	block, err := canonicalBlock(req.CidrBlock, errCodeInvalidVpcRange)
 	if err != nil {
 		return nil, err
 	}
@@ -1024,7 +1025,7 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 
 	vpc := &Vpc{
 		VpcID:              "vpc-" + generateID(),
-		CidrBlock:          cidrBlock,
+		CidrBlock:          block.String(),
 		State:              stateAvailable,
 		IsDefault:          false,
 		InstanceTenancy:    req.InstanceTenancy,
@@ -1148,9 +1149,10 @@ func (m *MemoryStorage) DescribeVpcs(_ context.Context, vpcIDs []string) ([]*Vpc
 }
 
 // CreateSubnet creates a new subnet. It treats the CIDR block as CreateVpc
-// does.
+// does, and also refuses one outside the VPC's block or overlapping another
+// subnet of the VPC.
 func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest) (*Subnet, error) {
-	cidrBlock, err := canonicalBlock(req.CidrBlock, errCodeInvalidSubnetRange)
+	block, err := canonicalBlock(req.CidrBlock, errCodeInvalidSubnetRange)
 	if err != nil {
 		return nil, err
 	}
@@ -1158,19 +1160,24 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.Vpcs[req.VpcID]; !exists {
+	vpc, exists := m.Vpcs[req.VpcID]
+	if !exists {
 		return nil, &Error{
 			Code:    errCodeInvalidVpcIDNotFound,
 			Message: fmt.Sprintf("The vpc ID '%s' does not exist", req.VpcID),
 		}
 	}
 
+	if err := m.checkSubnetBlockLocked(vpc, block); err != nil {
+		return nil, err
+	}
+
 	subnet := &Subnet{
 		SubnetID:                "subnet-" + generateID(),
 		VpcID:                   req.VpcID,
-		CidrBlock:               cidrBlock,
+		CidrBlock:               block.String(),
 		AvailabilityZone:        req.AvailabilityZone,
-		AvailableIPAddressCount: 251, // Default available IPs for /24
+		AvailableIPAddressCount: hostAddresses(block),
 		State:                   stateAvailable,
 		MapPublicIPOnLaunch:     false,
 		Tags:                    []Tag{},
