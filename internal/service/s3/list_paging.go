@@ -143,7 +143,7 @@ func toPartInfos(parts []*Part) []PartInfo {
 	for i, p := range parts {
 		infos[i] = PartInfo{
 			PartNumber:   p.PartNumber,
-			LastModified: p.LastModified.Format(timeFormatISO),
+			LastModified: p.LastModified.UTC().Format(timeFormatISO),
 			ETag:         p.ETag,
 			Size:         p.Size,
 		}
