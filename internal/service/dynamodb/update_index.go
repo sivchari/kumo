@@ -8,8 +8,12 @@ import (
 
 const errCodeLimitExceeded = "LimitExceededException"
 
-// maxGlobalSecondaryIndexes is DynamoDB's default quota for one table.
-const maxGlobalSecondaryIndexes = 20
+// DynamoDB's quotas for the indexes of one table. An account can raise only
+// the global one.
+const (
+	maxGlobalSecondaryIndexes = 20
+	maxLocalSecondaryIndexes  = 5
+)
 
 // msgThroughputUnchanged refuses the throughput that a table or an index
 // already has. The first two verbs name it, as the first sentence and the later
@@ -19,6 +23,21 @@ const msgThroughputUnchanged = "The provisioned throughput for %[1]s will not ch
 	"Current ReadCapacityUnits provisioned for %[2]s: %[3]d. Requested ReadCapacityUnits: %[3]d. " +
 	"Current WriteCapacityUnits provisioned for %[2]s: %[4]d. Requested WriteCapacityUnits: %[4]d. " +
 	"Refer to the Amazon DynamoDB Developer Guide for current limits and how to request higher limits."
+
+// checkIndexCounts refuses a table with more indexes than DynamoDB's quotas.
+func checkIndexCounts(req *CreateTableRequest) error {
+	if len(req.GlobalSecondaryIndexes) > maxGlobalSecondaryIndexes {
+		return newValidationException(fmt.Sprintf(invalidParametersPrefix+
+			"GlobalSecondaryIndex count exceeds the per-table limit of %d", maxGlobalSecondaryIndexes))
+	}
+
+	if len(req.LocalSecondaryIndexes) > maxLocalSecondaryIndexes {
+		return newValidationException(fmt.Sprintf(invalidParametersPrefix+
+			"Number of LocalSecondaryIndexes exceeds per-table limit of %d", maxLocalSecondaryIndexes))
+	}
+
+	return nil
+}
 
 // updatedCapacityAndIndexes returns a copy of table with the billing mode and
 // the global secondary index changes of req, or the refusal of the first that
