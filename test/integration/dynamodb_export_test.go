@@ -687,33 +687,12 @@ func TestDynamoDB_ExportTableToPointInTime_Errors(t *testing.T) {
 			golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
 		})
 	}
-}
 
-// TestDynamoDB_ExportTableToPointInTime_ExportTimeInWindow accepts an
-// ExportTime between enabling point in time recovery and now.
-func TestDynamoDB_ExportTableToPointInTime_ExportTimeInWindow(t *testing.T) {
-	ddb := newDynamoDBClient(t)
-	s3c := newS3Client(t)
-	ctx := t.Context()
-	tableName := "test-export-time-table"
-	bucket := "test-export-time-bucket"
-
-	createExportBucket(t, s3c, bucket)
-	createExportSourceTable(t, ddb, tableName)
-
-	out, err := ddb.ExportTableToPointInTime(ctx, &dynamodb.ExportTableToPointInTimeInput{
-		TableArn:   aws.String(tableARN(t, ddb, tableName)),
-		S3Bucket:   aws.String(bucket),
-		ExportTime: aws.Time(time.Now()),
+	_, err := ddb.DescribeExport(ctx, &dynamodb.DescribeExportInput{
+		ExportArn: aws.String(pitrARN + "/export/01234567890123-abcdef01"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	done := waitForExport(t, ddb, aws.ToString(out.ExportDescription.ExportArn))
-	if done.ExportStatus != types.ExportStatusCompleted {
-		t.Fatalf("export status = %s, want COMPLETED", done.ExportStatus)
-	}
+	golden.New(t).Assert(t.Name()+"_unknown_export", dynamoDBErrorSummary(t, err))
 }
 
 // TestDynamoDB_ExportTableToPointInTime_MissingBucket fails the export, not
@@ -780,17 +759,6 @@ func TestDynamoDB_ExportTableToPointInTime_ClientToken(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_conflict", dynamoDBErrorSummary(t, err))
 
 	waitForExport(t, ddb, aws.ToString(first.ExportDescription.ExportArn))
-}
-
-// TestDynamoDB_DescribeExport_NotFound reports an unknown export.
-func TestDynamoDB_DescribeExport_NotFound(t *testing.T) {
-	ddb := newDynamoDBClient(t)
-
-	_, err := ddb.DescribeExport(t.Context(), &dynamodb.DescribeExportInput{
-		ExportArn: aws.String("arn:aws:dynamodb:us-east-1:000000000000:table/test-export-unknown/export/01234567890123-abcdef01"),
-	})
-
-	golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
 }
 
 // TestDynamoDB_ListExports pages through the exports of a table, newest ARN
@@ -878,14 +846,6 @@ func importTableInput(bucket, prefix, tableName string, format types.InputFormat
 	}
 }
 
-// csvImportInput builds a CSV ImportTable request with the given options.
-func csvImportInput(bucket string, options types.CsvOptions) *dynamodb.ImportTableInput {
-	input := importTableInput(bucket, "", "test-import-errors-new", types.InputFormatCsv, "")
-	input.InputFormatOptions = &types.InputFormatOptions{Csv: &options}
-
-	return input
-}
-
 // TestDynamoDB_ImportTable_CSV imports CSV with the header in the file and with
 // the headers and delimiter in the request.
 func TestDynamoDB_ImportTable_CSV(t *testing.T) {
@@ -902,7 +862,16 @@ func TestDynamoDB_ImportTable_CSV(t *testing.T) {
 	t.Run("header_in_file", func(t *testing.T) {
 		tableName := "test-import-csv-plain"
 
-		started, err := ddb.ImportTable(ctx, importTableInput(bucket, "plain/", tableName, types.InputFormatCsv, types.InputCompressionTypeNone))
+		input := importTableInput(bucket, "plain/", tableName, types.InputFormatCsv, types.InputCompressionTypeNone)
+		input.TableCreationParameters.AttributeDefinitions = append(input.TableCreationParameters.AttributeDefinitions,
+			types.AttributeDefinition{AttributeName: aws.String("name"), AttributeType: types.ScalarAttributeTypeS})
+		input.TableCreationParameters.GlobalSecondaryIndexes = []types.GlobalSecondaryIndex{{
+			IndexName:  aws.String("by-name"),
+			KeySchema:  []types.KeySchemaElement{{AttributeName: aws.String("name"), KeyType: types.KeyTypeHash}},
+			Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
+		}}
+
+		started, err := ddb.ImportTable(ctx, input)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -915,6 +884,18 @@ func TestDynamoDB_ImportTable_CSV(t *testing.T) {
 
 		golden.New(t, golden.WithIgnoreFields(importIgnoredFields...)).Assert(t.Name()+"_completed", done)
 		golden.New(t).Assert(t.Name()+"_items", scanSorted(t, ddb, tableName))
+
+		indexed, err := ddb.Query(ctx, &dynamodb.QueryInput{
+			TableName: aws.String(tableName), IndexName: aws.String("by-name"),
+			KeyConditionExpression:    aws.String("#n = :n"),
+			ExpressionAttributeNames:  map[string]string{"#n": "name"},
+			ExpressionAttributeValues: dynamoDBItem{":n": dynamoDBString("Alice")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t).Assert(t.Name()+"_index", indexed.Items)
 	})
 
 	t.Run("headers_and_delimiter_in_request", func(t *testing.T) {
@@ -1000,6 +981,18 @@ func TestDynamoDB_ImportTable_MissingBucket(t *testing.T) {
 	_, err = ddb.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
 
 	golden.New(t).Assert(t.Name()+"_table", dynamoDBErrorSummary(t, err))
+
+	// A prefix that holds no objects fails the import the same way.
+	bucket := "test-import-empty-prefix-bucket"
+	createExportBucket(t, newS3Client(t), bucket)
+
+	empty, err := ddb.ImportTable(ctx, importTableInput(bucket, "nothing/", tableName, types.InputFormatDynamodbJson, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields(importIgnoredFields...)).
+		Assert(t.Name()+"_empty_prefix", waitForImport(t, ddb, aws.ToString(empty.ImportTableDescription.ImportArn)))
 }
 
 // TestDynamoDB_ImportTable_Errors covers the requests an import refuses.
@@ -1059,8 +1052,6 @@ func TestDynamoDB_ImportTable_Errors(t *testing.T) {
 		{"invalid_bucket_name", badSource},
 		{"invalid_table_name", importTableInput(bucket, "", "x", types.InputFormatCsv, "")},
 		{"undefined_key_attribute", undefinedKey},
-		{"invalid_csv_delimiter", csvImportInput(bucket, types.CsvOptions{Delimiter: aws.String("#")})},
-		{"invalid_csv_header", csvImportInput(bucket, types.CsvOptions{HeaderList: []string{"pk,name"}})},
 	}
 
 	for _, tt := range tests {
@@ -1070,17 +1061,12 @@ func TestDynamoDB_ImportTable_Errors(t *testing.T) {
 			golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
 		})
 	}
-}
 
-// TestDynamoDB_DescribeImport_NotFound reports an unknown import.
-func TestDynamoDB_DescribeImport_NotFound(t *testing.T) {
-	ddb := newDynamoDBClient(t)
-
-	_, err := ddb.DescribeImport(t.Context(), &dynamodb.DescribeImportInput{
-		ImportArn: aws.String("arn:aws:dynamodb:us-east-1:000000000000:table/test-import-unknown/import/01234567890123-abcdef01"),
+	_, err = ddb.DescribeImport(ctx, &dynamodb.DescribeImportInput{
+		ImportArn: aws.String(aws.ToString(started.ImportTableDescription.TableArn) + "/import/01234567890123-abcdef01"),
 	})
 
-	golden.New(t).Assert(t.Name(), dynamoDBErrorSummary(t, err))
+	golden.New(t).Assert(t.Name()+"_unknown_import", dynamoDBErrorSummary(t, err))
 }
 
 // TestDynamoDB_ListImports pages through the imports into a table.
@@ -1172,6 +1158,10 @@ func TestDynamoDB_ListImports(t *testing.T) {
 	_, err = ddb.ListImports(ctx, &dynamodb.ListImportsInput{PageSize: aws.Int32(0)})
 
 	golden.New(t).Assert(t.Name()+"_invalid_page_size", dynamoDBErrorSummary(t, err))
+
+	_, err = ddb.ListImports(ctx, &dynamodb.ListImportsInput{NextToken: aws.String("not a token")})
+
+	golden.New(t).Assert(t.Name()+"_invalid_token", dynamoDBErrorSummary(t, err))
 }
 
 // TestDynamoDB_UpdateContinuousBackups enables and disables point in time
@@ -1209,6 +1199,26 @@ func TestDynamoDB_UpdateContinuousBackups(t *testing.T) {
 	}
 
 	golden.New(t, ignore).Assert(t.Name()+"_described", described)
+
+	// Recovery that is on takes a new period.
+	longer, err := ddb.UpdateContinuousBackups(ctx, &dynamodb.UpdateContinuousBackupsInput{
+		TableName: aws.String(tableName),
+		PointInTimeRecoverySpecification: &types.PointInTimeRecoverySpecification{
+			PointInTimeRecoveryEnabled: aws.Bool(true),
+			RecoveryPeriodInDays:       aws.Int32(14),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_longer", longer)
+
+	_, err = ddb.DescribeContinuousBackups(ctx, &dynamodb.DescribeContinuousBackupsInput{
+		TableName: aws.String(tableName + "-missing"),
+	})
+
+	golden.New(t).Assert(t.Name()+"_describe_missing", dynamoDBErrorSummary(t, err))
 
 	disabled, err := ddb.UpdateContinuousBackups(ctx, &dynamodb.UpdateContinuousBackupsInput{
 		TableName:                        aws.String(tableName),

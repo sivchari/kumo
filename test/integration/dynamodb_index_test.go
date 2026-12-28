@@ -457,6 +457,22 @@ func TestDynamoDB_RefusedKeyTypes(t *testing.T) {
 	})
 	result["AttributeUpdates to a number"] = dynamoDBOutcome(t, err)
 
+	put("PutItem of an empty table key", dynamoDBItem{"pk": dynamoDBString("")})
+
+	for label, badKey := range map[string]dynamoDBItem{
+		"of an empty key":             {"pk": dynamoDBString("")},
+		"of a number key":             numberKey,
+		"of a key and more than that": {"pk": dynamoDBString("p"), "gk": dynamoDBString("x")},
+	} {
+		_, err = client.GetItem(t.Context(), &dynamodb.GetItemInput{TableName: name, Key: badKey})
+		result["GetItem "+label] = dynamoDBOutcome(t, err)
+
+		_, err = client.TransactGetItems(t.Context(), &dynamodb.TransactGetItemsInput{
+			TransactItems: []types.TransactGetItem{{Get: &types.Get{TableName: name, Key: badKey}}},
+		})
+		result["TransactGetItems "+label] = cancellationText(t, err)
+	}
+
 	write := func(label string, items ...types.TransactWriteItem) {
 		t.Helper()
 
