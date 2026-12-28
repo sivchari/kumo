@@ -88,6 +88,9 @@ type MemoryStorage struct {
 	baseURL   string
 	region    string
 	dataDir   string
+	// parsePattern parses the filterPattern of a request; a test replaces it to
+	// observe what a slow one holds up.
+	parsePattern func(pattern string) (filterpattern.Matcher, error)
 }
 
 // NewMemoryStorage creates a new in-memory CloudWatch Logs storage.
@@ -98,9 +101,10 @@ func NewMemoryStorage(baseURL string, opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		LogGroups: make(map[string]*LogGroupData),
-		baseURL:   baseURL,
-		region:    region,
+		LogGroups:    make(map[string]*LogGroupData),
+		baseURL:      baseURL,
+		region:       region,
+		parsePattern: filterpattern.Parse,
 	}
 	for _, o := range opts {
 		o(s)
@@ -551,19 +555,8 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 
 // FilterLogEvents filters log events across log streams.
 func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsRequest) (*FilterLogEventsResponse, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	groupName, groupData, err := m.requestedGroupLocked(req.LogGroupName, req.LogGroupIdentifier)
+	groupName, selected, err := m.selectEvents(req)
 	if err != nil {
-		return nil, err
-	}
-
-	if err := validateTimeRange(req.StartTime, req.EndTime); err != nil {
-		return nil, err
-	}
-
-	if err := validateStreamSelection(req.LogStreamNames, req.LogStreamNamePrefix); err != nil {
 		return nil, err
 	}
 
@@ -584,12 +577,14 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 		return nil, err
 	}
 
-	matches, err := filterMatcher(req.FilterPattern)
+	matches, err := m.filterMatcher(req.FilterPattern)
 	if err != nil {
 		return nil, err
 	}
 
-	events := m.filterEventsFromStreams(groupData, req, matches)
+	// Matching runs without the lock, so that a slow pattern holds up no other
+	// request.
+	events := slices.DeleteFunc(selected, func(e keyedEvent) bool { return !matches(e.event.Message) })
 	sortEvents(events)
 
 	page, nextToken := filterPage(events, cursor, direction, listing, limit)
@@ -606,12 +601,12 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 const maxFilterPatternLength = 1024
 
 // filterMatcher returns the matcher of the filterPattern of a request.
-func filterMatcher(pattern string) (filterpattern.Matcher, error) {
+func (m *MemoryStorage) filterMatcher(pattern string) (filterpattern.Matcher, error) {
 	if utf8.RuneCountInString(pattern) > maxFilterPatternLength {
 		return nil, invalidParameter("1 validation error detected: Value at 'filterPattern' failed to satisfy constraint: Member must have length less than or equal to %d", maxFilterPatternLength)
 	}
 
-	matches, err := filterpattern.Parse(pattern)
+	matches, err := m.parsePattern(pattern)
 	if err != nil {
 		return nil, invalidParameter("%s", err)
 	}
@@ -619,8 +614,31 @@ func filterMatcher(pattern string) (filterpattern.Matcher, error) {
 	return matches, nil
 }
 
-// filterEventsFromStreams returns the events that match the request.
-func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest, matches filterpattern.Matcher) []keyedEvent {
+// selectEvents returns the name of the log group of a request and the events of
+// the streams and time range it asks for. The list is the caller's own, and a
+// stored event does not change, so both can be read without the lock.
+func (m *MemoryStorage) selectEvents(req *FilterLogEventsRequest) (string, []keyedEvent, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	groupName, groupData, err := m.requestedGroupLocked(req.LogGroupName, req.LogGroupIdentifier)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if err := validateTimeRange(req.StartTime, req.EndTime); err != nil {
+		return "", nil, err
+	}
+
+	if err := validateStreamSelection(req.LogStreamNames, req.LogStreamNamePrefix); err != nil {
+		return "", nil, err
+	}
+
+	return groupName, m.filterEventsFromStreams(groupData, req), nil
+}
+
+// filterEventsFromStreams returns the events in the streams and time range of the request.
+func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *FilterLogEventsRequest) []keyedEvent {
 	var allEvents []keyedEvent
 
 	for _, streamName := range slices.Sorted(maps.Keys(groupData.Streams)) {
@@ -629,7 +647,7 @@ func (m *MemoryStorage) filterEventsFromStreams(groupData *LogGroupData, req *Fi
 		}
 
 		events := streamEvents(streamName, groupData.Streams[streamName].Events, func(event *LogEvent) bool {
-			return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime) && matches(event.Message)
+			return matchesTimeRange(event.Timestamp, req.StartTime, req.EndTime)
 		})
 		allEvents = append(allEvents, events...)
 	}

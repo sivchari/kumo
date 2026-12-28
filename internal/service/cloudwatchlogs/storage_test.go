@@ -5,6 +5,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/sivchari/kumo/internal/service/cloudwatchlogs/filterpattern"
 )
 
 const (
@@ -232,6 +234,48 @@ func TestMemoryStorage_EventTimesOfOlderSnapshot(t *testing.T) {
 	if stream.FirstEventTimestamp == nil || *stream.FirstEventTimestamp != 1 ||
 		stream.LastEventTimestamp == nil || *stream.LastEventTimestamp != 9 {
 		t.Errorf("event times = %v and %v, want 1 and 9", stream.FirstEventTimestamp, stream.LastEventTimestamp)
+	}
+}
+
+func TestFilterLogEvents_PutDuringSlowMatch(t *testing.T) {
+	t.Parallel()
+
+	storage := newStorageWithStream(t)
+	now := time.Now().UnixMilli()
+	putTestEvents(t, storage, now)
+
+	// A matcher that waits for a put stands for a pattern that takes long.
+	storage.parsePattern = func(string) (filterpattern.Matcher, error) {
+		return func(string) bool {
+			put := make(chan error, 1)
+
+			go func() {
+				events := []InputLogEvent{{Timestamp: now, Message: "during the match"}}
+				_, err := storage.PutLogEvents(t.Context(), testLogGroup, testLogStream, events, "")
+				put <- err
+			}()
+
+			select {
+			case err := <-put:
+				if err != nil {
+					t.Errorf("PutLogEvents() failed: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Error("PutLogEvents waited for the match")
+			}
+
+			return true
+		}, nil
+	}
+
+	resp, err := storage.FilterLogEvents(t.Context(), &FilterLogEventsRequest{LogGroupName: testLogGroup})
+	if err != nil {
+		t.Fatalf("FilterLogEvents() failed: %v", err)
+	}
+
+	// The search covers the events there were when it began.
+	if len(resp.Events) != 1 {
+		t.Errorf("FilterLogEvents() returned %d events, want 1", len(resp.Events))
 	}
 }
 

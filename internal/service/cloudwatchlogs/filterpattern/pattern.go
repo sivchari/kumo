@@ -9,10 +9,15 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
-// maxRegexes is how many regular expressions a pattern can hold.
-const maxRegexes = 2
+const (
+	// maxRegexes is how many regular expressions a pattern can hold.
+	maxRegexes = 2
+	// everything is the pattern the documentation gives to match all events.
+	everything = `" "`
+)
 
 // Matcher reports whether a log event message matches a filter pattern.
 type Matcher func(message string) bool
@@ -41,12 +46,17 @@ func invalidTerm(term string) error {
 }
 
 // Parse returns the matcher of a filter pattern, or an *Error. A blank pattern
-// matches every message.
+// and " " match every message.
 func Parse(pattern string) (Matcher, error) {
+	// The regular expressions that the pattern turns into need valid UTF-8.
+	if !utf8.ValidString(pattern) {
+		return nil, syntaxError()
+	}
+
 	text := strings.TrimSpace(pattern)
 
 	switch {
-	case text == "":
+	case text == "" || text == everything:
 		return func(string) bool { return true }, nil
 	case text[0] == '{':
 		return parseJSON(text)
