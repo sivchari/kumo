@@ -163,8 +163,8 @@ func (s *Service) GetLogEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.LogGroupName == "" || req.LogStreamName == "" {
-		writeLogsError(w, errInvalidParameter, "1 validation error detected: Value at 'logGroupName' or 'logStreamName' failed to satisfy constraint: Member must not be null", http.StatusBadRequest)
+	if req.LogStreamName == "" {
+		writeLogsError(w, errInvalidParameter, "1 validation error detected: Value at 'logStreamName' failed to satisfy constraint: Member must not be null", http.StatusBadRequest)
 
 		return
 	}
@@ -184,12 +184,6 @@ func (s *Service) FilterLogEvents(w http.ResponseWriter, r *http.Request) {
 	var req FilterLogEventsRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
 		writeLogsError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.LogGroupName == "" && req.LogGroupIdentifier == "" {
-		writeLogsError(w, errInvalidParameter, "1 validation error detected: Value at 'logGroupName' or 'logGroupIdentifier' failed to satisfy constraint: Member must not be null", http.StatusBadRequest)
 
 		return
 	}
@@ -228,12 +222,6 @@ func (s *Service) DescribeLogStreams(w http.ResponseWriter, r *http.Request) {
 	var req DescribeLogStreamsRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
 		writeLogsError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.LogGroupName == "" && req.LogGroupIdentifier == "" {
-		writeLogsError(w, errInvalidParameter, "1 validation error detected: Value at 'logGroupName' or 'logGroupIdentifier' failed to satisfy constraint: Member must not be null", http.StatusBadRequest)
 
 		return
 	}

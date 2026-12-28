@@ -9,6 +9,44 @@ import (
 	"testing"
 )
 
+func TestRequestedLogGroup_NameOrIdentifier(t *testing.T) {
+	t.Parallel()
+
+	const (
+		name = "/aws/lambda/fn"
+		arn  = "arn:aws:logs:us-east-1:000000000000:log-group:" + name
+	)
+
+	tests := []struct {
+		caseName   string
+		name       string
+		identifier string
+		wantErr    bool
+	}{
+		{caseName: "name", name: name},
+		{caseName: "name as identifier", identifier: name},
+		{caseName: "ARN", identifier: arn},
+		{caseName: "ARN with a wildcard", identifier: arn + ":*"},
+		{caseName: "both", name: name, identifier: arn, wantErr: true},
+		{caseName: "neither", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.caseName, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := requestedLogGroup(tt.name, tt.identifier)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("requestedLogGroup() error = %v, wantErr %t", err, tt.wantErr)
+			}
+
+			if !tt.wantErr && got != name {
+				t.Errorf("requestedLogGroup() = %q, want %q", got, name)
+			}
+		})
+	}
+}
+
 func TestReadCompressibleRequest_Body(t *testing.T) {
 	t.Parallel()
 
