@@ -8431,7 +8431,7 @@ func newEC2RunInstancesCmd() *cobra.Command {
 	var disableApiStop bool
 	var noDisableApiStop bool
 	var disableApiTermination bool
-	var noDisableApiTermination bool
+	var enableApiTermination bool
 	var dryRun bool
 	var noDryRun bool
 	var ebsOptimized bool
@@ -8541,8 +8541,8 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.DisableApiTermination = aws.Bool(disableApiTermination)
 			}
 
-			if cmd.Flags().Changed("no-disable-api-termination") {
-				input.DisableApiTermination = aws.Bool(!noDisableApiTermination)
+			if cmd.Flags().Changed("enable-api-termination") {
+				input.DisableApiTermination = aws.Bool(!enableApiTermination)
 			}
 
 			if cmd.Flags().Changed("dry-run") {
@@ -8795,8 +8795,8 @@ func newEC2RunInstancesCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("disable-api-stop", "no-disable-api-stop")
 
 	cmd.Flags().BoolVar(&disableApiTermination, "disable-api-termination", false, "Disable api termination")
-	cmd.Flags().BoolVar(&noDisableApiTermination, "no-disable-api-termination", false, "No disable api termination")
-	cmd.MarkFlagsMutuallyExclusive("disable-api-termination", "no-disable-api-termination")
+	cmd.Flags().BoolVar(&enableApiTermination, "enable-api-termination", false, "Enable api termination")
+	cmd.MarkFlagsMutuallyExclusive("disable-api-termination", "enable-api-termination")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
 	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")

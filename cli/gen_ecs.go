@@ -151,7 +151,7 @@ func newECSCreateServiceCmd() *cobra.Command {
 	var enableECSManagedTags bool
 	var noEnableECSManagedTags bool
 	var enableExecuteCommand bool
-	var noEnableExecuteCommand bool
+	var disableExecuteCommand bool
 	var healthCheckGracePeriodSeconds int32
 	var launchType string
 	var loadBalancers string
@@ -239,8 +239,8 @@ func newECSCreateServiceCmd() *cobra.Command {
 				input.EnableExecuteCommand = enableExecuteCommand
 			}
 
-			if cmd.Flags().Changed("no-enable-execute-command") {
-				input.EnableExecuteCommand = !noEnableExecuteCommand
+			if cmd.Flags().Changed("disable-execute-command") {
+				input.EnableExecuteCommand = !disableExecuteCommand
 			}
 
 			if cmd.Flags().Changed("health-check-grace-period-seconds") {
@@ -375,8 +375,8 @@ func newECSCreateServiceCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("enable-ecs-managed-tags", "no-enable-ecs-managed-tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
-	cmd.Flags().BoolVar(&noEnableExecuteCommand, "no-enable-execute-command", false, "No enable execute command")
-	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "no-enable-execute-command")
+	cmd.Flags().BoolVar(&disableExecuteCommand, "disable-execute-command", false, "Disable execute command")
+	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "disable-execute-command")
 
 	cmd.Flags().Int32Var(&healthCheckGracePeriodSeconds, "health-check-grace-period-seconds", 0, "Health check grace period seconds")
 
@@ -909,7 +909,7 @@ func newECSRunTaskCmd() *cobra.Command {
 	var enableECSManagedTags bool
 	var noEnableECSManagedTags bool
 	var enableExecuteCommand bool
-	var noEnableExecuteCommand bool
+	var disableExecuteCommand bool
 	var group string
 	var launchType string
 	var networkConfiguration string
@@ -974,8 +974,8 @@ func newECSRunTaskCmd() *cobra.Command {
 				input.EnableExecuteCommand = enableExecuteCommand
 			}
 
-			if cmd.Flags().Changed("no-enable-execute-command") {
-				input.EnableExecuteCommand = !noEnableExecuteCommand
+			if cmd.Flags().Changed("disable-execute-command") {
+				input.EnableExecuteCommand = !disableExecuteCommand
 			}
 
 			if cmd.Flags().Changed("group") {
@@ -1072,8 +1072,8 @@ func newECSRunTaskCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("enable-ecs-managed-tags", "no-enable-ecs-managed-tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
-	cmd.Flags().BoolVar(&noEnableExecuteCommand, "no-enable-execute-command", false, "No enable execute command")
-	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "no-enable-execute-command")
+	cmd.Flags().BoolVar(&disableExecuteCommand, "disable-execute-command", false, "Disable execute command")
+	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "disable-execute-command")
 
 	cmd.Flags().StringVar(&group, "group", "", "Group")
 
@@ -1171,7 +1171,7 @@ func newECSUpdateServiceCmd() *cobra.Command {
 	var enableECSManagedTags bool
 	var noEnableECSManagedTags bool
 	var enableExecuteCommand bool
-	var noEnableExecuteCommand bool
+	var disableExecuteCommand bool
 	var forceNewDeployment bool
 	var noForceNewDeployment bool
 	var healthCheckGracePeriodSeconds int32
@@ -1253,8 +1253,8 @@ func newECSUpdateServiceCmd() *cobra.Command {
 				input.EnableExecuteCommand = aws.Bool(enableExecuteCommand)
 			}
 
-			if cmd.Flags().Changed("no-enable-execute-command") {
-				input.EnableExecuteCommand = aws.Bool(!noEnableExecuteCommand)
+			if cmd.Flags().Changed("disable-execute-command") {
+				input.EnableExecuteCommand = aws.Bool(!disableExecuteCommand)
 			}
 
 			if cmd.Flags().Changed("force-new-deployment") {
@@ -1375,8 +1375,8 @@ func newECSUpdateServiceCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("enable-ecs-managed-tags", "no-enable-ecs-managed-tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
-	cmd.Flags().BoolVar(&noEnableExecuteCommand, "no-enable-execute-command", false, "No enable execute command")
-	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "no-enable-execute-command")
+	cmd.Flags().BoolVar(&disableExecuteCommand, "disable-execute-command", false, "Disable execute command")
+	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "disable-execute-command")
 
 	cmd.Flags().BoolVar(&forceNewDeployment, "force-new-deployment", false, "Force new deployment")
 	cmd.Flags().BoolVar(&noForceNewDeployment, "no-force-new-deployment", false, "No force new deployment")

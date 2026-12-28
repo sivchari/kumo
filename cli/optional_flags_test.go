@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,13 +41,51 @@ func sentMembers(t *testing.T, args []string) (map[string]any, error) {
 	return members, nil
 }
 
-// The test does not run in parallel: NewRootCmd binds its flags to package
-// variables.
-func TestOptionalFlags_SendWhatWasSet(t *testing.T) {
-	// The files of the user running the test must not take part.
+// ignoreUserAWSFiles keeps the files of the user running the test from taking
+// part.
+func ignoreUserAWSFiles(t *testing.T) {
+	t.Helper()
 	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "config"))
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "credentials"))
 	t.Setenv("AWS_PROFILE", "")
+}
+
+// The AWS CLI names these negations itself rather than --no-x. The test does
+// not run in parallel: NewRootCmd binds its flags to package variables.
+func TestNegatedFlags_NamedAsTheAWSCLI(t *testing.T) {
+	ignoreUserAWSFiles(t)
+
+	got, err := sentMembers(t, []string{"ecs", "update-service", "--service", "s", "--disable-execute-command"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := map[string]any{"service": "s", "enableExecuteCommand": false}; !maps.Equal(got, want) {
+		t.Errorf("sent %v, want %v", got, want)
+	}
+
+	// ecs create-service and run-task have no value to send for false, and ec2
+	// does not send JSON.
+	for command, negation := range map[string]string{
+		"ecs create-service": "disable-execute-command",
+		"ecs run-task":       "disable-execute-command",
+		"ec2 run-instances":  "enable-api-termination",
+	} {
+		found, _, err := NewRootCmd().Find(strings.Fields(command))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if found.Flags().Lookup(negation) == nil {
+			t.Errorf("%s has no --%s", command, negation)
+		}
+	}
+}
+
+// The test does not run in parallel: NewRootCmd binds its flags to package
+// variables.
+func TestOptionalFlags_SendWhatWasSet(t *testing.T) {
+	ignoreUserAWSFiles(t)
 
 	const (
 		require = "RequireEachIncludedType"
