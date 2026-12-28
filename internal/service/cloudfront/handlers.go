@@ -176,6 +176,8 @@ func (s *Service) DeleteDistribution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.edgeCache.invalidate(id, []string{"/*"})
+
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -207,6 +209,10 @@ func (s *Service) CreateInvalidation(w http.ResponseWriter, r *http.Request) {
 		handleStorageError(w, err)
 
 		return
+	}
+
+	if req.Paths != nil {
+		s.edgeCache.invalidate(distributionID, req.Paths.Items)
 	}
 
 	resp := buildInvalidationXML(inv)

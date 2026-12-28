@@ -157,6 +157,37 @@ func TestCloudFront_EdgeDoesNotCachePartialOrNotModified(t *testing.T) {
 	}
 }
 
+// TestCloudFront_InvalidationDropsCachedObjects — an invalidation path, with
+// or without a trailing wildcard, removes what it names and nothing else.
+func TestCloudFront_InvalidationDropsCachedObjects(t *testing.T) {
+	t.Parallel()
+
+	origin := newEdgeOrigin(t, numbered)
+	distID := createEdgeDistribution(t, origin.url, "")
+	paths := []string{"/a.txt", "/img/b.png", "/img/deep/c%20d.png", "/a.txt.bak", "/keep.txt"}
+
+	for _, path := range paths {
+		edgeGet(t, distID, path)
+	}
+
+	_, err := newCloudFrontClient(t).CreateInvalidation(t.Context(), &cloudfront.CreateInvalidationInput{
+		DistributionId: aws.String(distID),
+		InvalidationBatch: &cloudfronttypes.InvalidationBatch{
+			CallerReference: aws.String(uniqueName("invalidation")),
+			Paths:           &cloudfronttypes.Paths{Quantity: aws.Int32(2), Items: []string{"/a.txt", "/img/*"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateInvalidation: %v", err)
+	}
+
+	for i, want := range []string{"2", "2", "2", "1", "1"} {
+		if _, body := edgeGet(t, distID, paths[i]); body != want {
+			t.Errorf("%s after the invalidation: got answer %q, want %q", paths[i], body, want)
+		}
+	}
+}
+
 // TestCloudFront_EdgeCacheKeyFollowsBehavior — the query strings, headers and
 // cookies that the behavior's settings name split the cache, and no others.
 func TestCloudFront_EdgeCacheKeyFollowsBehavior(t *testing.T) {
