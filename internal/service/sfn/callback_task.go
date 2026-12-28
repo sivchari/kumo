@@ -39,7 +39,8 @@ func isCallbackResource(resource string) (baseResource string, ok bool) {
 // executeCallbackTask executes a .waitForTaskToken Task state: injects a
 // task token into Parameters via $$.Task.Token, fires the integration
 // once, then blocks until SendTaskSuccess/SendTaskFailure or a
-// TimeoutSeconds/HeartbeatSeconds timeout (both report States.Timeout).
+// TimeoutSeconds (States.Timeout) or HeartbeatSeconds (States.HeartbeatTimeout)
+// timeout.
 func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, state *stateDefinition, baseResource, input string) (string, error) {
 	if !callbackIntegrations[baseResource] {
 		return "", fmt.Errorf("unsupported %s resource %q", callbackResourceSuffix, baseResource)
@@ -120,17 +121,17 @@ func (e *executionEngine) awaitTaskToken(ctx context.Context, name, token string
 				heartbeatTimer.Reset(heartbeat)
 			}
 		case <-ctx.Done():
-			return e.timeoutOrLateResult(name, token, pending)
+			return e.timeoutOrLateResult(&taskTimeoutError{state: name}, token, pending)
 		case <-heartbeatC:
-			return e.timeoutOrLateResult(name, token, pending)
+			return e.timeoutOrLateResult(&taskTimeoutError{state: name, heartbeat: true}, token, pending)
 		}
 	}
 }
 
 // timeoutOrLateResult favors a callbackResult that arrived in the same
 // instant a timeout fired -- select does not prioritize ready cases -- over
-// reporting a spurious States.Timeout, then releases token.
-func (e *executionEngine) timeoutOrLateResult(name, token string, pending *pendingCallback) (string, error) {
+// reporting a spurious timeout, then releases token.
+func (e *executionEngine) timeoutOrLateResult(timeout *taskTimeoutError, token string, pending *pendingCallback) (string, error) {
 	select {
 	case result := <-pending.done:
 		return result.output, result.err
@@ -139,7 +140,7 @@ func (e *executionEngine) timeoutOrLateResult(name, token string, pending *pendi
 
 	e.tokens.release(token)
 
-	return "", &taskTimeoutError{state: name}
+	return "", timeout
 }
 
 // heartbeatInterval resolves a Task state's HeartbeatSecondsPath against

@@ -7,15 +7,29 @@ import (
 	"time"
 )
 
-// taskTimeoutError marks a Task invocation that exceeded its
-// TimeoutSeconds/TimeoutSecondsPath. Unlike States.Runtime, it reports as
-// States.Timeout, an ordinary named error Retry/Catch can match.
+// taskTimeoutError marks a Task invocation that exceeded its TimeoutSeconds, or
+// missed its heartbeat. Unlike States.Runtime, it reports as a named error
+// Retry/Catch can match.
 type taskTimeoutError struct {
-	state string
+	state     string
+	heartbeat bool
 }
 
 func (e *taskTimeoutError) Error() string {
+	if e.heartbeat {
+		return fmt.Sprintf("state %q: task sent no heartbeat within HeartbeatSeconds", e.state)
+	}
+
 	return fmt.Sprintf("state %q: task execution exceeded TimeoutSeconds", e.state)
+}
+
+// errorName returns the name the timeout is reported under.
+func (e *taskTimeoutError) errorName() string {
+	if e.heartbeat {
+		return errorStatesHeartbeatTimeout
+	}
+
+	return errorStatesTimeout
 }
 
 // executeTaskStateWithTimeout wraps one Task invocation attempt in a context
