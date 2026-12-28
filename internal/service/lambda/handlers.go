@@ -26,9 +26,13 @@ const headerFunctionError = "X-Amz-Function-Error"
 // passes on to the function.
 const headerTraceID = "X-Amzn-Trace-Id"
 
-// headerRequestID is where Lambda, and so an SDK, puts the request ID of a
-// response.
-const headerRequestID = "X-Amzn-Requestid"
+// The request ID of a response is in headerRequestID, where Lambda puts it and
+// SDKs look first. kumo's router sets headerAmzRequestID as well, so a handler
+// that names the request sets both.
+const (
+	headerRequestID    = "X-Amzn-Requestid"
+	headerAmzRequestID = "X-Amz-Request-Id"
+)
 
 const pathSegmentFunctions = "functions"
 
@@ -560,6 +564,7 @@ func writeInvokeHeaders(w http.ResponseWriter, executedVersion, requestID string
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Amz-Executed-Version", executedVersion)
 	w.Header().Set(headerRequestID, requestID)
+	w.Header().Set(headerAmzRequestID, requestID)
 }
 
 // invokeSync invokes the function synchronously and writes the response.
