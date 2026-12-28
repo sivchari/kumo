@@ -323,6 +323,7 @@ const (
 	ErrResourceConflict      = "ResourceConflictException"
 	ErrInvalidParameterValue = "InvalidParameterValueException"
 	ErrServiceException      = "ServiceException"
+	ErrTooManyRequests       = "TooManyRequestsException"
 	ErrPreconditionFailed    = "PreconditionFailedException"
 	ErrInvalidRequestContent = "InvalidRequestContentException"
 )

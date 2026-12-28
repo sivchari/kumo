@@ -375,7 +375,12 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 
 	if invocationType == invocationEvent {
 		requestID := uuid.New().String()
-		s.enqueueAsync(fn, payload, requestID, r.Header.Get(headerTraceID))
+		if errors.Is(s.enqueueAsync(fn, payload, requestID, r.Header.Get(headerTraceID)), ErrAsyncQueueFull) {
+			writeFunctionError(w, ErrTooManyRequests, "Rate Exceeded.", http.StatusTooManyRequests)
+
+			return
+		}
+
 		writeInvokeAccepted(w, fn.Version, requestID)
 
 		return
@@ -397,15 +402,16 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 // InvokeAsync queues an asynchronous invocation of the function, version or
 // alias functionName names, as Invoke with the invocation type Event does. The
 // other services of kumo invoke functions through it, without the server's
-// listener.
+// listener. It returns ErrAsyncQueueFull if the function has no room for
+// another event.
 func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload []byte) error {
 	fn, err := s.storage.ResolveFunction(ctx, functionName, s.draw())
 	if err != nil {
 		return fmt.Errorf("failed to invoke %s: %w", functionName, err)
 	}
 
-	if !s.enqueueAsync(fn, payload, uuid.New().String(), "") {
-		return fmt.Errorf("failed to invoke %s: %w", functionName, errDispatcherClosed)
+	if err := s.enqueueAsync(fn, payload, uuid.New().String(), ""); err != nil {
+		return fmt.Errorf("failed to invoke %s: %w", functionName, err)
 	}
 
 	return nil
@@ -424,9 +430,8 @@ func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload 
 // Every attempt to deliver the event has requestID and traceHeader, the
 // X-Amzn-Trace-Id of the caller, which may be empty.
 //
-// It reports whether the dispatcher was still open: once it has closed, the
-// event is lost.
-func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHeader string) (open bool) {
+// It returns the error of the dispatcher if it does not take the event.
+func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHeader string) error {
 	name := fn.FunctionName
 
 	switch {
@@ -439,17 +444,17 @@ func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHea
 			requestID:   requestID,
 			traceHeader: cmp.Or(traceHeader, newTraceHeader()),
 			timeout:     functionTimeout(fn),
-		}, payload)
+		}, payload).err()
 	case fn.InvokeEndpoint != "":
 		return s.async.enqueue(name, &endpointDeliverer{
 			client:      s.async.client,
 			endpoint:    fn.InvokeEndpoint,
 			traceHeader: traceHeader,
 			gate:        s.async.gate(name),
-		}, payload)
+		}, payload).err()
 	}
 
-	return true
+	return nil
 }
 
 // invokeViaRuntime invokes target on a handler connected through the Runtime

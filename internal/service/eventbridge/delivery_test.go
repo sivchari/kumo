@@ -180,7 +180,7 @@ func TestDeliveryFailureClassification(t *testing.T) {
 		{name: "destination 401", got: apiDestinationFailure(http.StatusUnauthorized, nil), code: errorCodeNoPermissions, retryable: true},
 		{name: "destination 403", got: apiDestinationFailure(http.StatusForbidden, nil), code: errorCodeNoPermissions},
 		{name: "destination 409", got: apiDestinationFailure(http.StatusConflict, nil), code: errorCodeErrorFromTarget, retryable: true},
-		{name: "destination 429", got: apiDestinationFailure(http.StatusTooManyRequests, nil), code: errorCodeThrottling, retryable: true},
+		{name: "destination 429", got: apiDestinationFailure(http.StatusTooManyRequests, nil), code: ErrorCodeThrottling, retryable: true},
 		{name: "destination 503", got: apiDestinationFailure(http.StatusServiceUnavailable, nil), code: errorCodeErrorFromTarget, retryable: true},
 		{name: "DNS failure", got: transportError(&net.DNSError{Err: "no such host"}), code: errorCodeConnectionFailure},
 		{name: "timeout", got: transportError(context.DeadlineExceeded), code: errorCodeTimeout, retryable: true},

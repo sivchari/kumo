@@ -204,6 +204,11 @@ type eventBridgeToLambdaInvoker struct {
 func (i *eventBridgeToLambdaInvoker) InvokeAsync(ctx context.Context, functionARN string, payload []byte) error {
 	err := i.lambdaAsyncInvoker.InvokeAsync(ctx, functionARN, payload)
 
+	// A throttled target is retried as the target's RetryPolicy allows.
+	if errors.Is(err, lambda.ErrAsyncQueueFull) {
+		return &eventbridge.DeliveryError{Code: eventbridge.ErrorCodeThrottling, Message: "Rate Exceeded.", Retryable: true}
+	}
+
 	var fnErr *lambda.FunctionError
 	if errors.As(err, &fnErr) && fnErr.Type == lambda.ErrResourceNotFound {
 		return &eventbridge.DeliveryError{Code: eventbridge.ErrorCodeNoResource, Message: fnErr.Message}

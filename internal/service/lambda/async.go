@@ -218,10 +218,39 @@ func (g *gateState) leave() {
 // and so is lost.
 var errDispatcherClosed = errors.New("lambda: async dispatcher closed")
 
+// ErrAsyncQueueFull reports an asynchronous invocation that was refused because
+// too many are waiting for the function. The event is the caller's to send
+// again or to give up.
+var ErrAsyncQueueFull = errors.New("lambda: async invoke queue full")
+
+// enqueueResult says whether the dispatcher took an event.
+type enqueueResult int
+
+const (
+	// enqueueTaken: the event is queued, or there is nothing to run for it.
+	enqueueTaken enqueueResult = iota
+	// enqueueFull: the queue of the function has no room.
+	enqueueFull
+	// enqueueClosed: the dispatcher has closed, so the event is lost.
+	enqueueClosed
+)
+
+// err returns the error that reports r, or nil.
+func (r enqueueResult) err() error {
+	switch r {
+	case enqueueFull:
+		return ErrAsyncQueueFull
+	case enqueueClosed:
+		return errDispatcherClosed
+	case enqueueTaken:
+	}
+
+	return nil
+}
+
 // enqueue places an event on the function's FIFO queue without blocking the
-// caller. The drain goroutine for the function is started on first use. It
-// reports whether d was still open: once it has closed, the event is lost.
-func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer, payload []byte) (open bool) {
+// caller. The drain goroutine for the function is started on first use.
+func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer, payload []byte) enqueueResult {
 	payloadCopy := make([]byte, len(payload))
 	copy(payloadCopy, payload)
 
@@ -240,7 +269,7 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 	if d.ctx.Err() != nil {
 		slog.Error("async invoke events lost at shutdown", "function", functionName, "events", 1)
 
-		return false
+		return enqueueClosed
 	}
 
 	q, ok := d.queues[functionName]
@@ -274,10 +303,11 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 			q.awaited++
 		}
 	default:
-		slog.Error("async invoke queue full, event dropped", "function", functionName)
+		// The caller is told, and reports what becomes of the event.
+		return enqueueFull
 	}
 
-	return true
+	return enqueueTaken
 }
 
 // forget drops the events queued for a deleted function. An attempt that is
