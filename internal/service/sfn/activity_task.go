@@ -76,7 +76,11 @@ func (e *executionEngine) executeActivityTask(ctx context.Context, name string, 
 
 	token, pending := e.tokens.register()
 
-	e.activityQueues.get(resource).enqueue(&activityTask{token: token, input: taskInput, pending: pending, started: events.startedBy})
+	task := &activityTask{token: token, input: taskInput, pending: pending, started: events.startedBy, ended: ctx.Err}
+	queue := e.activityQueues.get(resource)
+	queue.enqueue(task)
+
+	defer queue.remove(task)
 
 	return e.awaitTaskToken(ctx, name, token, heartbeat, pending)
 }

@@ -2,6 +2,7 @@ package sfn
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -14,6 +15,9 @@ type activityTask struct {
 	pending *pendingCallback
 	// started records that the worker of that name took the task.
 	started func(workerName string)
+	// ended reports why the task's state no longer waits, or nil while it does.
+	// A stopped execution reports it before its goroutine removes the task.
+	ended func() error
 }
 
 // activityQueueWaiter is a single GetActivityTask long poll blocked waiting
@@ -62,14 +66,26 @@ func (q *activityQueue) enqueue(task *activityTask) {
 	q.mu.Unlock()
 }
 
+// remove takes task off the queue if no poller has it.
+func (q *activityQueue) remove(task *activityTask) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	q.pending = slices.DeleteFunc(q.pending, func(t *activityTask) bool { return t == task })
+}
+
 // poll waits up to timeout (or until ctx is done, if sooner) for a task,
 // returning nil if none arrived in time.
 func (q *activityQueue) poll(ctx context.Context, timeout time.Duration) *activityTask {
 	q.mu.Lock()
 
-	if len(q.pending) > 0 {
+	for len(q.pending) > 0 {
 		task := q.pending[0]
 		q.pending = q.pending[1:]
+
+		if task.ended() != nil {
+			continue
+		}
 
 		q.mu.Unlock()
 
