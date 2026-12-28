@@ -136,13 +136,12 @@ func TestSQS_OutOfRangeParameters(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_batch_entry", output)
 }
 
-// The Go SDK always sends VisibilityTimeout, so only a request written by hand
-// can leave it out, which must not be read as "release the message".
-func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
-	client := newSQSClient(t)
-	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-without-timeout", nil)
+// sendSQSRequest sends a request written by hand, for what the SDK cannot
+// leave out, and returns the reply.
+func sendSQSRequest(t *testing.T, action string, input map[string]any) map[string]any {
+	t.Helper()
 
-	body, err := json.Marshal(map[string]string{"QueueUrl": *queueURL, "ReceiptHandle": "handle"})
+	body, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +152,7 @@ func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
 	}
 
 	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
-	req.Header.Set("X-Amz-Target", "AmazonSQS.ChangeMessageVisibility")
+	req.Header.Set("X-Amz-Target", "AmazonSQS."+action)
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -162,12 +161,50 @@ func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
 
 	defer func() { _ = resp.Body.Close() }()
 
-	var reply map[string]string
+	var reply map[string]any
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
 		t.Fatal(err)
 	}
 
+	return reply
+}
+
+// The Go SDK always sends VisibilityTimeout, so only a request written by hand
+// can leave it out, which must not be read as "release the message".
+func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-without-timeout", nil)
+
+	reply := sendSQSRequest(t, "ChangeMessageVisibility", map[string]any{"QueueUrl": *queueURL, "ReceiptHandle": "handle"})
 	golden.New(t).Assert(t.Name(), reply)
+}
+
+// A batch entry may leave VisibilityTimeout out, which hides the message for
+// the queue's timeout and does not release it.
+func TestSQS_ChangeMessageVisibilityBatch_WithoutTimeout(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-batch-without-timeout", nil)
+
+	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("kept")}); err != nil {
+		t.Fatal(err)
+	}
+
+	received := receiveOne(t, client, queueURL).Messages
+	if len(received) != 1 {
+		t.Fatalf("received %d messages, want 1", len(received))
+	}
+
+	reply := sendSQSRequest(t, "ChangeMessageVisibilityBatch", map[string]any{
+		"QueueUrl": *queueURL,
+		"Entries":  []map[string]string{{"Id": "one", "ReceiptHandle": *received[0].ReceiptHandle}},
+	})
+	if _, ok := reply["Successful"]; !ok {
+		t.Fatalf("ChangeMessageVisibilityBatch = %v, want the entry to succeed", reply)
+	}
+
+	if again := receiveOne(t, client, queueURL).Messages; len(again) != 0 {
+		t.Errorf("received %d messages, want the message still hidden", len(again))
+	}
 }
 
 // TestSQS_AddPermission_LoneStatement checks a policy whose Statement is one
