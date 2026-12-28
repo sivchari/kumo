@@ -69,6 +69,45 @@ func TestMemoryStorage_MessageRetention(t *testing.T) {
 	})
 }
 
+// Dropping an expired message in flight unlocks its FIFO group, which a waiting
+// receive has to hear of.
+func TestMemoryStorage_RetentionWakesLongPoll(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		queueURL := mustCreateQueue(t, s, "retention.fifo", map[string]string{attrFifoQueue: attrValueTrue, "MessageRetentionPeriod": "60"})
+
+		send := func(body string) {
+			if _, err := s.SendMessage(ctx, queueURL, body, 0, nil, "g", body); err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+		}
+
+		send("first")
+		time.Sleep(30 * time.Second)
+		send("second")
+		mustReceiveWithVisibility(t, s, queueURL, 3600)
+		time.Sleep(20 * time.Second)
+
+		poll := startLongPoller(s, queueURL, 20)
+
+		synctest.Wait()
+		time.Sleep(10 * time.Second)
+
+		// The first message is a minute old, and this look at the queue drops it.
+		if _, err := s.GetQueueAttributes(ctx, queueURL, nil); err != nil {
+			t.Fatalf("GetQueueAttributes: %v", err)
+		}
+
+		got := mustReceiveResult(t, poll)
+		if len(got.msgs) != 1 || got.msgs[0].Body != "second" || got.elapsed != 10*time.Second {
+			t.Fatalf("long poll: got %d messages after %v, want the second one after 10s", len(got.msgs), got.elapsed)
+		}
+	})
+}
+
 func TestMemoryStorage_FIFODeduplicationWindow(t *testing.T) {
 	t.Parallel()
 

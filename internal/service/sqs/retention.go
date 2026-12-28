@@ -23,10 +23,15 @@ func (qd *QueueData) expireMessages(now time.Time) bool {
 		return now.Sub(since) >= retention
 	}
 
-	before := len(qd.Messages) + len(qd.Inflight)
+	waiting, inflight := len(qd.Messages), len(qd.Inflight)
 
 	qd.Messages = slices.DeleteFunc(qd.Messages, expired)
 	maps.DeleteFunc(qd.Inflight, func(_ string, msg *Message) bool { return expired(msg) })
 
-	return len(qd.Messages)+len(qd.Inflight) != before
+	// Dropping a message in flight unlocks its FIFO message group.
+	if qd.Queue.FifoQueue && len(qd.Inflight) != inflight {
+		qd.broadcastLocked()
+	}
+
+	return len(qd.Messages) != waiting || len(qd.Inflight) != inflight
 }
