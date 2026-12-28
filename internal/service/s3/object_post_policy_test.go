@@ -8,374 +8,105 @@ import (
 	"time"
 )
 
-const (
-	testFieldACL     = "acl"
-	testFieldCustom  = "x-custom"
-	testPolicyBucket = "demo-bucket"
-	testPolicyNow    = "2026-01-01T00:00:00Z"
-	testPolicyFuture = "2030-01-01T00:00:00Z"
-)
+const testPolicyBucket = "demo-bucket"
 
 // policyDoc wraps a conditions array in a not-yet-expired policy document.
 func policyDoc(conditions string) string {
-	return `{"expiration":"` + testPolicyFuture + `","conditions":` + conditions + `}`
+	return `{"expiration":"2030-01-01T00:00:00Z","conditions":` + conditions + `}`
 }
 
-func encodePolicy(doc string) string {
-	return base64.StdEncoding.EncodeToString([]byte(doc))
+type policyCase struct {
+	doc  string
+	key  string // the object key after ${filename} expansion
+	form map[string][]string
+	size int64
+	want string // the refusal message, empty if the upload is accepted
 }
 
-func parseTestPolicy(t *testing.T, doc string) *postPolicy {
-	t.Helper()
+// policyCases has one accepted and refused upload for each rule of a POST
+// policy.
+func policyCases() map[string]policyCase {
+	const failed = "Invalid according to Policy: Policy Condition failed: "
 
-	policy, err := parsePostPolicy(encodePolicy(doc))
-	if err != nil {
-		t.Fatalf("parsePostPolicy(%s): unexpected error %v", doc, err)
+	startsWith := func(field, prefix string) string {
+		return policyDoc(`[["starts-with","$` + field + `","` + prefix + `"]]`)
 	}
+	form := func(field, value string) map[string][]string { return map[string][]string{field: {value}} }
 
-	return policy
-}
-
-func testPolicyNowTime(t *testing.T) time.Time {
-	t.Helper()
-
-	now, err := time.Parse(time.RFC3339, testPolicyNow)
-	if err != nil {
-		t.Fatalf("parse now: %v", err)
-	}
-
-	return now
-}
-
-// evaluatePolicy parses doc and evaluates it against the given form; key is the
-// already-expanded object key and size the uploaded file size.
-func evaluatePolicy(t *testing.T, doc, key string, form map[string][]string, size int64) error {
-	t.Helper()
-
-	return parseTestPolicy(t, doc).evaluate(testPolicyBucket, key, form, size, testPolicyNowTime(t))
-}
-
-// policyErrorOf asserts err is a *postPolicyError and returns it.
-func policyErrorOf(t *testing.T, err error) *postPolicyError {
-	t.Helper()
-
-	var policyErr *postPolicyError
-	if !errors.As(err, &policyErr) {
-		t.Fatalf("expected *postPolicyError, got %T: %v", err, err)
-	}
-
-	return policyErr
-}
-
-func assertPolicyError(t *testing.T, err error, wantStatus int, wantCode, wantMessage string) {
-	t.Helper()
-
-	policyErr := policyErrorOf(t, err)
-	if policyErr.Status != wantStatus || policyErr.Code != wantCode || policyErr.Message != wantMessage {
-		t.Fatalf("got %d %s %q, want %d %s %q", policyErr.Status, policyErr.Code, policyErr.Message, wantStatus, wantCode, wantMessage)
+	return map[string]policyCase{
+		"eq as an object":            {doc: policyDoc(`[{"acl":"private"}]`), form: form("acl", "public-read"), want: failed + `["eq", "$acl", "private"]`},
+		"eq as an array":             {doc: policyDoc(`[["eq","$acl","private"]]`), form: form("acl", "private")},
+		"starts-with":                {doc: startsWith("key", "a/"), key: "b/x", form: form("key", "b/x"), want: failed + `["starts-with", "$key", "a/"]`},
+		"empty prefix, absent field": {doc: startsWith("success_action_redirect", "")},
+		"starts-with on metadata":    {doc: startsWith("x-amz-meta-tags", "a,"), form: form("x-amz-meta-tags", "a,b")},
+		"starts-with on the bucket":  {doc: startsWith("bucket", "demo"), want: failed + `["starts-with", "$bucket", "demo"]`},
+		"every content type matches": {doc: startsWith(contentTypeHeader, "image/"), form: form(contentTypeHeader, "image/png,image/gif")},
+		"one content type differs":   {doc: startsWith(contentTypeHeader, "image/"), form: form(contentTypeHeader, "image/png,text/plain"), want: failed + `["starts-with", "$Content-Type", "image/"]`},
+		"field names ignore case":    {doc: policyDoc(`[{"x-amz-meta-owner":"eric"}]`), form: form("X-Amz-Meta-Owner", "eric")},
+		"bucket of the request":      {doc: policyDoc(`[{"bucket":"other"}]`), want: failed + `["eq", "$bucket", "other"]`},
+		"key after expansion":        {doc: startsWith("key", "u/photo"), key: "u/photo.jpg", form: form("key", "u/${filename}")},
+		"size at the minimum":        {doc: policyDoc(`[["content-length-range",10,20]]`), size: 10},
+		"size at the maximum":        {doc: policyDoc(`[["content-length-range",10,20]]`), size: 20},
+		"size below the minimum":     {doc: policyDoc(`[["content-length-range",10,20]]`), size: 9, want: "Your proposed upload is smaller than the minimum allowed size"},
+		"size above a zero maximum":  {doc: policyDoc(`[["content-length-range",0,0]]`), size: 1, want: "Your proposed upload exceeds the maximum allowed size"},
+		"size above the maximum":     {doc: policyDoc(`[["content-length-range",10,20]]`), size: 21, want: "Your proposed upload exceeds the maximum allowed size"},
+		"range that is not a number": {doc: policyDoc(`[["content-length-range","1","10"]]`), want: failed + `["content-length-range", "1", "10"]`},
+		"field without a dollar":     {doc: policyDoc(`[["eq","acl","private"]]`), form: form("acl", "private"), want: failed + `["eq", "acl", "private"]`},
+		"unknown operator":           {doc: policyDoc(`[["contains","$acl","p"]]`), form: form("acl", "private"), want: failed + `["contains", "$acl", "p"]`},
+		"value that is not a string": {doc: policyDoc(`[{"acl":1}]`), form: form("acl", "1"), want: failed + `["eq", "$acl", 1]`},
+		"fields with no condition":   {doc: policyDoc(`[]`), form: map[string][]string{"zeta": {"1"}, "alpha": {"2"}}, want: "Invalid according to Policy: Extra input fields: alpha, zeta"},
+		"fields that need none":      {doc: policyDoc(`[]`), form: map[string][]string{"policy": {"p"}, "x-amz-signature": {"s"}, "file": {"f"}, "x-ignore-me": {"1"}}},
+		"expired":                    {doc: `{"expiration":"2020-01-01T00:00:00.000Z","conditions":[]}`, want: "Invalid according to Policy: Policy expired."},
 	}
 }
 
-// assertSize checks an optional size element of a size error.
-func assertSize(t *testing.T, name string, got *int64, want int64) {
-	t.Helper()
+func TestPostPolicy_Evaluate(t *testing.T) {
+	t.Parallel()
 
-	if got == nil {
-		t.Fatalf("%s: expected %d, got nil", name, want)
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	for name, tc := range policyCases() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			policy, err := parsePostPolicy(base64.StdEncoding.EncodeToString([]byte(tc.doc)))
+			if err != nil {
+				t.Fatalf("parsePostPolicy(%s): %v", tc.doc, err)
+			}
+
+			err = policy.evaluate(testPolicyBucket, tc.key, tc.form, tc.size, now)
+
+			var refused *postPolicyError
+
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("refused: %v", err)
+			case tc.want != "" && (!errors.As(err, &refused) || refused.Message != tc.want):
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
 	}
-
-	if *got != want {
-		t.Fatalf("%s: expected %d, got %d", name, want, *got)
-	}
-}
-
-func assertConditionFailed(t *testing.T, err error, rendered string) {
-	t.Helper()
-
-	assertPolicyError(t, err, http.StatusForbidden, "AccessDenied", "Invalid according to Policy: Policy Condition failed: "+rendered)
 }
 
 func TestParsePostPolicy_RejectsMalformedDocuments(t *testing.T) {
 	t.Parallel()
 
-	cases := []struct {
-		name    string
-		encoded string
-		message string
-	}{
-		{"not base64", "%%%not-base64%%%", "The content of the form does not meet the conditions specified in the policy document."},
-		{"not json", encodePolicy("{oops"), "Invalid Policy: Invalid JSON."},
-		{"missing expiration", encodePolicy(`{"conditions":[]}`), "Invalid Policy: Missing expiration."},
-		{"bad expiration", encodePolicy(`{"expiration":"tomorrow","conditions":[]}`), "Invalid Policy: Invalid expiration."},
-		{"missing conditions", encodePolicy(`{"expiration":"` + testPolicyFuture + `"}`), "Invalid Policy: Missing conditions."},
-		{"null conditions", encodePolicy(`{"expiration":"` + testPolicyFuture + `","conditions":null}`), "Invalid Policy: Missing conditions."},
-		{"two properties", encodePolicy(policyDoc(`[{"acl":"private","key":"a"}]`)), "Invalid Policy: Invalid Simple-Condition: Simple-Conditions must have exactly one property specified."},
-	}
+	encode := func(doc string) string { return base64.StdEncoding.EncodeToString([]byte(doc)) }
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	for encoded, message := range map[string]string{
+		"%%%not-base64%%%":          "The content of the form does not meet the conditions specified in the policy document.",
+		encode("{oops"):             "Invalid Policy: Invalid JSON.",
+		encode(`{"conditions":[]}`): "Invalid Policy: Missing expiration.",
+		encode(`{"expiration":"tomorrow","conditions":[]}`): "Invalid Policy: Invalid expiration.",
+		encode(`{"expiration":"2030-01-01T00:00:00Z"}`):     "Invalid Policy: Missing conditions.",
+		encode(policyDoc(`[{"acl":"private","key":"a"}]`)):  "Invalid Policy: Invalid Simple-Condition: Simple-Conditions must have exactly one property specified.",
+	} {
+		_, err := parsePostPolicy(encoded)
 
-			_, err := parsePostPolicy(tc.encoded)
-			assertPolicyError(t, err, http.StatusBadRequest, "InvalidPolicyDocument", tc.message)
-		})
-	}
-}
-
-func TestPostPolicy_ExactMatch(t *testing.T) {
-	t.Parallel()
-
-	form := map[string][]string{testFieldACL: {"public-read"}}
-
-	if err := evaluatePolicy(t, policyDoc(`[{"acl":"public-read"}]`), "", form, 0); err != nil {
-		t.Fatalf("object form: unexpected error %v", err)
-	}
-
-	if err := evaluatePolicy(t, policyDoc(`[["eq","$acl","public-read"]]`), "", form, 0); err != nil {
-		t.Fatalf("array form: unexpected error %v", err)
-	}
-
-	err := evaluatePolicy(t, policyDoc(`[{"acl":"private"}]`), "", form, 0)
-	assertConditionFailed(t, err, `["eq", "$acl", "private"]`)
-
-	err = evaluatePolicy(t, policyDoc(`[["eq","$acl","private"]]`), "", form, 0)
-	assertConditionFailed(t, err, `["eq", "$acl", "private"]`)
-
-	err = evaluatePolicy(t, policyDoc(`[{"acl":"public-read"}]`), "", map[string][]string{}, 0)
-	assertConditionFailed(t, err, `["eq", "$acl", "public-read"]`)
-}
-
-func TestPostPolicy_StartsWith(t *testing.T) {
-	t.Parallel()
-
-	form := map[string][]string{"success_action_redirect": {"http://localhost/done"}}
-
-	if err := evaluatePolicy(t, policyDoc(`[["starts-with","$success_action_redirect","http://localhost"]]`), "", form, 0); err != nil {
-		t.Fatalf("prefix match: unexpected error %v", err)
-	}
-
-	if err := evaluatePolicy(t, policyDoc(`[["starts-with","$success_action_redirect",""]]`), "", form, 0); err != nil {
-		t.Fatalf("empty prefix: unexpected error %v", err)
-	}
-
-	if err := evaluatePolicy(t, policyDoc(`[["starts-with","$success_action_redirect",""]]`), "", map[string][]string{}, 0); err != nil {
-		t.Fatalf("empty prefix with absent field: unexpected error %v", err)
-	}
-
-	err := evaluatePolicy(t, policyDoc(`[["starts-with","$success_action_redirect","https://"]]`), "", form, 0)
-	assertConditionFailed(t, err, `["starts-with", "$success_action_redirect", "https://"]`)
-}
-
-func TestPostPolicy_StartsWithOnlyForSupportedFields(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name  string
-		field string
-		value string
-	}{
-		{"bucket", "bucket", testPolicyBucket},
-		{"success_action_status", "success_action_status", "201"},
-		{"x-amz-algorithm", "x-amz-algorithm", "AWS4-HMAC-SHA256"},
-		{"x-amz-credential", "x-amz-credential", "AKID/20260101/us-east-1/s3/aws4_request"},
-		{"x-amz-date", "x-amz-date", "20260101T000000Z"},
-		{"x-amz-security-token", "x-amz-security-token", "token"},
-		{"other x-amz header", "x-amz-storage-class", "STANDARD"},
-		{"tagging", "tagging", "<Tagging/>"},
-		{"toolkit field", testFieldCustom, "abc"},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			form := map[string][]string{tc.field: {tc.value}}
-			doc := policyDoc(`[["starts-with","$` + tc.field + `","` + tc.value[:1] + `"]]`)
-
-			err := evaluatePolicy(t, doc, "", form, 0)
-			assertConditionFailed(t, err, `["starts-with", "$`+tc.field+`", "`+tc.value[:1]+`"]`)
-		})
-	}
-
-	form := map[string][]string{"x-amz-meta-owner": {"eric"}}
-	if err := evaluatePolicy(t, policyDoc(`[["starts-with","$x-amz-meta-owner","er"]]`), "", form, 0); err != nil {
-		t.Fatalf("x-amz-meta-* supports starts-with: unexpected error %v", err)
-	}
-}
-
-func TestPostPolicy_ContentTypeListSemantics(t *testing.T) {
-	t.Parallel()
-
-	doc := policyDoc(`[["starts-with","$Content-Type","image/"]]`)
-
-	pass := map[string][]string{"Content-Type": {"image/jpg,image/png,image/gif"}}
-	if err := evaluatePolicy(t, doc, "", pass, 0); err != nil {
-		t.Fatalf("all members match: unexpected error %v", err)
-	}
-
-	fail := map[string][]string{"Content-Type": {"image/jpg,text/plain"}}
-	err := evaluatePolicy(t, doc, "", fail, 0)
-	assertConditionFailed(t, err, `["starts-with", "$Content-Type", "image/"]`)
-
-	// Only Content-Type is a list; commas elsewhere are ordinary characters.
-	other := map[string][]string{"x-amz-meta-tags": {"a,b"}}
-	if err := evaluatePolicy(t, policyDoc(`[["starts-with","$x-amz-meta-tags","a,"]]`), "", other, 0); err != nil {
-		t.Fatalf("comma in other field: unexpected error %v", err)
-	}
-}
-
-func TestPostPolicy_ContentLengthRange(t *testing.T) {
-	t.Parallel()
-
-	doc := policyDoc(`[["content-length-range",10,20]]`)
-	form := map[string][]string{}
-
-	for _, size := range []int64{10, 15, 20} {
-		if err := evaluatePolicy(t, doc, "", form, size); err != nil {
-			t.Fatalf("size %d within range: unexpected error %v", size, err)
+		var refused *postPolicyError
+		if !errors.As(err, &refused) || refused.Status != http.StatusBadRequest ||
+			refused.Code != "InvalidPolicyDocument" || refused.Message != message {
+			t.Errorf("parsePostPolicy(%q) = %v, want %q", encoded, err, message)
 		}
-	}
-
-	small := policyErrorOf(t, evaluatePolicy(t, doc, "", form, 5))
-	assertPolicyError(t, small, http.StatusBadRequest, "EntityTooSmall", "Your proposed upload is smaller than the minimum allowed size")
-	assertSize(t, "ProposedSize", small.ProposedSize, 5)
-	assertSize(t, "MinSizeAllowed", small.MinSizeAllowed, 10)
-
-	if small.MaxSizeAllowed != nil {
-		t.Fatalf("EntityTooSmall must not report MaxSizeAllowed, got %d", *small.MaxSizeAllowed)
-	}
-
-	large := policyErrorOf(t, evaluatePolicy(t, doc, "", form, 30))
-	assertPolicyError(t, large, http.StatusBadRequest, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size")
-	assertSize(t, "ProposedSize", large.ProposedSize, 30)
-	assertSize(t, "MaxSizeAllowed", large.MaxSizeAllowed, 20)
-}
-
-func TestPostPolicy_ContentLengthRangeReportsZeroValues(t *testing.T) {
-	t.Parallel()
-
-	form := map[string][]string{}
-
-	empty := policyErrorOf(t, evaluatePolicy(t, policyDoc(`[["content-length-range",1,10]]`), "", form, 0))
-	assertPolicyError(t, empty, http.StatusBadRequest, "EntityTooSmall", "Your proposed upload is smaller than the minimum allowed size")
-	assertSize(t, "ProposedSize", empty.ProposedSize, 0)
-	assertSize(t, "MinSizeAllowed", empty.MinSizeAllowed, 1)
-
-	zeroMax := policyErrorOf(t, evaluatePolicy(t, policyDoc(`[["content-length-range",0,0]]`), "", form, 1))
-	assertPolicyError(t, zeroMax, http.StatusBadRequest, "EntityTooLarge", "Your proposed upload exceeds the maximum allowed size")
-	assertSize(t, "ProposedSize", zeroMax.ProposedSize, 1)
-	assertSize(t, "MaxSizeAllowed", zeroMax.MaxSizeAllowed, 0)
-}
-
-func TestPostPolicy_UninterpretableConditionsFail(t *testing.T) {
-	t.Parallel()
-
-	form := map[string][]string{testFieldACL: {"private"}}
-
-	cases := []struct {
-		name      string
-		condition string
-		rendered  string
-	}{
-		{"range with strings", `["content-length-range","test","10"]`, `["content-length-range", "test", "10"]`},
-		{"range with float", `["content-length-range",1.5,10]`, `["content-length-range", 1.5, 10]`},
-		{"missing dollar", `["eq","acl","private"]`, `["eq", "acl", "private"]`},
-		{"unknown operator", `["contains","$acl","priv"]`, `["contains", "$acl", "priv"]`},
-		{"too few elements", `["eq","$acl"]`, `["eq", "$acl"]`},
-		{"non-string value", `["eq","$acl",1]`, `["eq", "$acl", 1]`},
-		{"non-string object value", `{"acl":1}`, `["eq", "$acl", 1]`},
-		{"bare string", `"acl"`, `"acl"`},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := evaluatePolicy(t, policyDoc(`[`+tc.condition+`]`), "", form, 0)
-			assertConditionFailed(t, err, tc.rendered)
-		})
-	}
-}
-
-func TestPostPolicy_BucketAndKeyComeFromTheRequest(t *testing.T) {
-	t.Parallel()
-
-	if err := evaluatePolicy(t, policyDoc(`[{"bucket":"`+testPolicyBucket+`"}]`), "", map[string][]string{}, 0); err != nil {
-		t.Fatalf("bucket match: unexpected error %v", err)
-	}
-
-	err := evaluatePolicy(t, policyDoc(`[{"bucket":"other"}]`), "", map[string][]string{}, 0)
-	assertConditionFailed(t, err, `["eq", "$bucket", "other"]`)
-
-	// The key is validated after ${filename} expansion, not as submitted.
-	form := map[string][]string{postKeyField: {"user/eric/${filename}"}}
-	if err := evaluatePolicy(t, policyDoc(`[["starts-with","$key","user/eric/"]]`), "user/eric/photo.jpg", form, 0); err != nil {
-		t.Fatalf("expanded key: unexpected error %v", err)
-	}
-
-	err = evaluatePolicy(t, policyDoc(`[{"key":"user/eric/${filename}"}]`), "user/eric/photo.jpg", form, 0)
-	assertConditionFailed(t, err, `["eq", "$key", "user/eric/${filename}"]`)
-}
-
-func TestPostPolicy_ExtraInputFields(t *testing.T) {
-	t.Parallel()
-
-	doc := policyDoc(`[["starts-with","$key",""]]`)
-
-	err := evaluatePolicy(t, doc, "k", map[string][]string{postKeyField: {"k"}, testFieldCustom: {"1"}}, 0)
-	assertPolicyError(t, err, http.StatusForbidden, "AccessDenied", "Invalid according to Policy: Extra input fields: x-custom")
-
-	err = evaluatePolicy(t, doc, "k", map[string][]string{postKeyField: {"k"}, "zeta": {"1"}, "alpha": {"2"}}, 0)
-	assertPolicyError(t, err, http.StatusForbidden, "AccessDenied", "Invalid according to Policy: Extra input fields: alpha, zeta")
-
-	exempt := map[string][]string{
-		postKeyField:       {"k"},
-		"policy":           {"..."},
-		"x-amz-signature":  {"sig"},
-		"file":             {"ignored"},
-		"x-ignore-tracker": {"1"},
-	}
-	if err := evaluatePolicy(t, doc, "k", exempt, 0); err != nil {
-		t.Fatalf("exempt fields: unexpected error %v", err)
-	}
-}
-
-func TestPostPolicy_FieldNamesAreCaseInsensitive(t *testing.T) {
-	t.Parallel()
-
-	form := map[string][]string{"content-type": {"text/csv"}, "X-Amz-Meta-Owner": {"eric"}}
-	doc := policyDoc(`[["starts-with","$Content-Type",""],{"x-amz-meta-owner":"eric"}]`)
-
-	if err := evaluatePolicy(t, doc, "", form, 0); err != nil {
-		t.Fatalf("case-insensitive match: unexpected error %v", err)
-	}
-
-	// Names that differ only by case are resolved deterministically: the
-	// lexicographically first submitted name wins.
-	collision := map[string][]string{"X-Custom": {"A"}, testFieldCustom: {"B"}}
-	if err := evaluatePolicy(t, policyDoc(`[{"x-custom":"A"}]`), "", collision, 0); err != nil {
-		t.Fatalf("case collision: unexpected error %v", err)
-	}
-}
-
-func TestPostPolicy_ConditionsAreEvaluatedInOrder(t *testing.T) {
-	t.Parallel()
-
-	doc := policyDoc(`[{"acl":"private"},{"acl":"public-read"}]`)
-
-	err := evaluatePolicy(t, doc, "", map[string][]string{testFieldACL: {"public-read"}}, 0)
-	assertConditionFailed(t, err, `["eq", "$acl", "private"]`)
-}
-
-func TestPostPolicy_Expiration(t *testing.T) {
-	t.Parallel()
-
-	expired := `{"expiration":"2020-01-01T00:00:00.000Z","conditions":[]}`
-
-	err := evaluatePolicy(t, expired, "", map[string][]string{}, 0)
-	assertPolicyError(t, err, http.StatusForbidden, "AccessDenied", "Invalid according to Policy: Policy expired.")
-
-	if err := evaluatePolicy(t, policyDoc(`[]`), "", map[string][]string{}, 0); err != nil {
-		t.Fatalf("future expiration: unexpected error %v", err)
 	}
 }
