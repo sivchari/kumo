@@ -248,7 +248,7 @@ type BatchResultErrorEntry struct {
 type ReceiveMessageRequest struct {
 	QueueURL                string   `json:"QueueUrl"`
 	AttributeNames          []string `json:"AttributeNames,omitempty"`
-	MaxNumberOfMessages     int      `json:"MaxNumberOfMessages,omitempty"`
+	MaxNumberOfMessages     *int     `json:"MaxNumberOfMessages,omitempty"`
 	MessageAttributeNames   []string `json:"MessageAttributeNames,omitempty"`
 	ReceiveRequestAttemptID string   `json:"ReceiveRequestAttemptId,omitempty"`
 	VisibilityTimeout       *int     `json:"VisibilityTimeout,omitempty"`
@@ -329,7 +329,7 @@ type SetQueueAttributesRequest struct {
 type ChangeMessageVisibilityRequest struct {
 	QueueURL          string `json:"QueueUrl"`
 	ReceiptHandle     string `json:"ReceiptHandle"`
-	VisibilityTimeout int    `json:"VisibilityTimeout"`
+	VisibilityTimeout *int   `json:"VisibilityTimeout"`
 }
 
 // ChangeMessageVisibilityBatchRequest is the request for ChangeMessageVisibilityBatch.

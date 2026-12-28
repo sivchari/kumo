@@ -349,13 +349,11 @@ func (s *Service) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	maxMessages := req.MaxNumberOfMessages
-	if maxMessages < 1 {
-		maxMessages = 1
-	}
+	maxMessages, err := receiveCount(&req)
+	if err != nil {
+		writeStorageError(w, err)
 
-	if maxMessages > 10 {
-		maxMessages = 10
+		return
 	}
 
 	messages, err := s.storage.ReceiveMessage(r.Context(), req.QueueURL, maxMessages, 0, req.WaitTimeSeconds, WithVisibilityTimeout(req.VisibilityTimeout))
@@ -506,7 +504,14 @@ func (s *Service) ChangeMessageVisibility(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := s.storage.ChangeMessageVisibility(r.Context(), req.QueueURL, req.ReceiptHandle, req.VisibilityTimeout); err != nil {
+	// Absent is refused: read as 0, it would release the message.
+	if req.VisibilityTimeout == nil {
+		writeSQSError(w, errCodeMissingParameter, "The request must contain the parameter VisibilityTimeout.", http.StatusBadRequest)
+
+		return
+	}
+
+	if err := s.storage.ChangeMessageVisibility(r.Context(), req.QueueURL, req.ReceiptHandle, *req.VisibilityTimeout); err != nil {
 		writeStorageError(w, err)
 
 		return
