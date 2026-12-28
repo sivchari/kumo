@@ -47,6 +47,10 @@
     "Code": "InvalidNextToken",
     "Message": "The specified token isn't valid."
   },
+  "tokenOfNoFilter": {
+    "Code": "InvalidNextToken",
+    "Message": "The specified token isn't valid."
+  },
   "tokenOfOtherFilter": {
     "Code": "InvalidNextToken",
     "Message": "The specified token isn't valid."

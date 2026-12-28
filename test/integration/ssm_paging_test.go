@@ -75,6 +75,12 @@ func TestSSM_NextToken(t *testing.T) {
 	_, otherFilters := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
 		NextToken: firstDescribed.NextToken,
 	})
+	_, otherByPathFilters := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
+		Path:             aws.String(path),
+		ParameterFilters: []types.ParameterStringFilter{ssmFilter("Type", "", "String")},
+		MaxResults:       aws.Int32(2),
+		NextToken:        firstByPath.NextToken,
+	})
 
 	byPathName := func(p types.Parameter) *string { return p.Name }
 	describedName := func(p types.ParameterMetadata) *string { return p.Name }
@@ -94,5 +100,6 @@ func TestSSM_NextToken(t *testing.T) {
 		"tokenOfDescribe":    pageSizeRefusalOf(t, fromDescribe),
 		"tokenOfByPath":      pageSizeRefusalOf(t, fromByPath),
 		"tokenOfOtherFilter": pageSizeRefusalOf(t, otherFilters),
+		"tokenOfNoFilter":    pageSizeRefusalOf(t, otherByPathFilters),
 	})
 }

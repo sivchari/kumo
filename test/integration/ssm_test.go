@@ -5,7 +5,9 @@ package integration
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
@@ -21,81 +23,168 @@ func newSSMClient(t *testing.T) *ssm.Client {
 	})
 }
 
-func TestSSM_PutAndGetParameter(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
-	paramName := "/test/param1"
-	paramValue := "test-value"
-
-	// Put parameter.
-	putOutput, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:  aws.String(paramName),
-		Value: aws.String(paramValue),
-		Type:  types.ParameterTypeString,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_put", putOutput)
+// ssmDelete deletes the parameters when the test ends.
+func ssmDelete(t *testing.T, client *ssm.Client, names ...string) {
+	t.Helper()
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{
-			Name: aws.String(paramName),
-		})
+		for _, name := range names {
+			_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{Name: aws.String(name)})
+		}
 	})
-
-	// Get parameter.
-	getOutput, err := client.GetParameter(ctx, &ssm.GetParameterInput{
-		Name: aws.String(paramName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_get", getOutput)
 }
 
-func TestSSM_PutParameter_Update(t *testing.T) {
+func TestSSM_ParameterLifecycle(t *testing.T) {
 	client := newSSMClient(t)
 	ctx := t.Context()
-	paramName := "/test/param-update"
+	name := aws.String("/zz-lifecycle/param")
+	byName := []types.ParameterStringFilter{ssmFilter("Name", "", *name)}
 
-	// Put initial parameter.
-	_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:  aws.String(paramName),
-		Value: aws.String("initial-value"),
-		Type:  types.ParameterTypeString,
+	ssmDelete(t, client, *name)
+
+	put := func(in *ssm.PutParameterInput) error {
+		in.Name = name
+		_, err := client.PutParameter(ctx, in)
+
+		return err
+	}
+	// read records what GetParameter and DescribeParameters report.
+	read := func(step string) {
+		t.Helper()
+
+		got, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: name})
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+
+		if modified := got.Parameter.LastModifiedDate; modified == nil || time.Since(*modified).Abs() > time.Minute {
+			t.Errorf("%s: LastModifiedDate = %v, want now", step, modified)
+		}
+
+		golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_"+step, got)
+
+		described, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{ParameterFilters: byName})
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_"+step+"_described", described)
+	}
+
+	if err := put(&ssm.PutParameterInput{
+		Value: aws.String("one"), Type: types.ParameterTypeString, Description: aws.String("first"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	read("created")
+
+	golden.New(t).Assert(t.Name()+"_put_again", apiErrorOf(t, put(&ssm.PutParameterInput{
+		Value: aws.String("two"), Type: types.ParameterTypeString,
+	})))
+
+	// An overwrite that names no type keeps it.
+	overwritten, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+		Name: name, Value: aws.String("two"), Overwrite: aws.Bool(true),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{
-			Name: aws.String(paramName),
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_overwritten", overwritten)
+
+	if err := put(&ssm.PutParameterInput{
+		Value: aws.String("a,b"), Type: types.ParameterTypeStringList, Overwrite: aws.Bool(true),
+		Description: aws.String("last"), Tier: types.ParameterTierAdvanced,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	read("changed")
+
+	if _, err := client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: name}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.GetParameter(ctx, &ssm.GetParameterInput{Name: name})
+	golden.New(t).Assert(t.Name()+"_get_deleted", apiErrorOf(t, err))
+
+	_, err = client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: name})
+	golden.New(t).Assert(t.Name()+"_delete_again", apiErrorOf(t, err))
+}
+
+func TestSSM_SecureString(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name := aws.String("/zz-secure/param")
+	value := "SECURE"
+
+	ssmDelete(t, client, *name)
+
+	put := func(in *ssm.PutParameterInput) {
+		t.Helper()
+
+		in.Name, in.Value = name, aws.String(value)
+		if _, err := client.PutParameter(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	put(&ssm.PutParameterInput{Type: types.ParameterTypeSecureString})
+
+	for _, decrypt := range []bool{false, true} {
+		one, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: name, WithDecryption: aws.Bool(decrypt)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		many, err := client.GetParameters(ctx, &ssm.GetParametersInput{Names: []string{*name}, WithDecryption: aws.Bool(decrypt)})
+		if err != nil || len(many.Parameters) != 1 {
+			t.Fatalf("GetParameters: %v", err)
+		}
+
+		byPath, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{Path: aws.String("/zz-secure"), WithDecryption: aws.Bool(decrypt)})
+		if err != nil || len(byPath.Parameters) != 1 {
+			t.Fatalf("GetParametersByPath: %v", err)
+		}
+
+		for read, got := range map[string]types.Parameter{
+			"GetParameter": *one.Parameter, "GetParameters": many.Parameters[0], "GetParametersByPath": byPath.Parameters[0],
+		} {
+			if decrypted := aws.ToString(got.Value) == value; decrypted != decrypt {
+				t.Errorf("%s with decryption %v: value %q", read, decrypt, aws.ToString(got.Value))
+			}
+		}
+	}
+
+	// keyID is the KMS key DescribeParameters reports.
+	keyID := func() string {
+		out, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
+			ParameterFilters: []types.ParameterStringFilter{ssmFilter("Name", "", *name)},
 		})
-	})
+		if err != nil || len(out.Parameters) != 1 {
+			t.Fatalf("DescribeParameters: %v", err)
+		}
 
-	// Update parameter without Overwrite - should fail.
-	_, err = client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:  aws.String(paramName),
-		Value: aws.String("new-value"),
-		Type:  types.ParameterTypeString,
-	})
-	if err == nil {
-		t.Fatal("expected error when updating without Overwrite")
+		return aws.ToString(out.Parameters[0].KeyId)
+	}
+	keys := []string{keyID()}
+
+	for _, in := range []*ssm.PutParameterInput{
+		{KeyId: aws.String("alias/zz-own")},
+		// The key stays when the overwrite names none.
+		{},
+		{Type: types.ParameterTypeString},
+		// A String has no key to hand on.
+		{Type: types.ParameterTypeSecureString},
+	} {
+		in.Overwrite = aws.Bool(true)
+		put(in)
+
+		keys = append(keys, keyID())
 	}
 
-	// Update parameter with Overwrite - should succeed.
-	putOutput, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:      aws.String(paramName),
-		Value:     aws.String("updated-value"),
-		Type:      types.ParameterTypeString,
-		Overwrite: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), putOutput)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_keys", keys)
 }
 
 func TestSSM_GetParameters(t *testing.T) {
@@ -121,18 +210,9 @@ func TestSSM_GetParameters(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		ssmDelete(t, client, p.name)
 	}
-
-	t.Cleanup(func() {
-		names := make([]string, len(params))
-		for i, p := range params {
-			names[i] = p.name
-		}
-
-		_, _ = client.DeleteParameters(context.Background(), &ssm.DeleteParametersInput{
-			Names: names,
-		})
-	})
 
 	// Get parameters including one invalid.
 	names := []string{"/test/multi/param1", "/test/multi/param2", "/test/multi/nonexistent"}
@@ -169,18 +249,9 @@ func TestSSM_GetParametersByPath(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		ssmDelete(t, client, p.name)
 	}
-
-	t.Cleanup(func() {
-		names := make([]string, len(params))
-		for i, p := range params {
-			names[i] = p.name
-		}
-
-		_, _ = client.DeleteParameters(context.Background(), &ssm.DeleteParametersInput{
-			Names: names,
-		})
-	})
 
 	// Get by path non-recursive.
 	getOutput, err := client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
@@ -201,47 +272,26 @@ func TestSSM_GetParametersByPath(t *testing.T) {
 	}
 	golden.New(t, golden.WithIgnoreFields("ARN", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_recursive", getOutput)
 
-	// Get by root path "/" should include parameter without leading slash.
-	getOutput, err = client.GetParametersByPath(ctx, &ssm.GetParametersByPathInput{
-		Path:      aws.String("/"),
-		Recursive: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ARN", "LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_root_recursive", getOutput)
-}
+	// The root holds the parameter without a leading slash too. Other tests
+	// store parameters of their own, so only this one is looked for.
+	paginator := ssm.NewGetParametersByPathPaginator(client, &ssm.GetParametersByPathInput{Path: aws.String("/")})
 
-func TestSSM_DeleteParameter(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
-	paramName := "/test/param-delete"
+	var atRoot []string
 
-	// Put parameter.
-	_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:  aws.String(paramName),
-		Value: aws.String("test-value"),
-		Type:  types.ParameterTypeString,
-	})
-	if err != nil {
-		t.Fatal(err)
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, p := range page.Parameters {
+			if !strings.HasPrefix(aws.ToString(p.Name), "/") {
+				atRoot = append(atRoot, aws.ToString(p.Name))
+			}
+		}
 	}
 
-	// Delete parameter.
-	_, err = client.DeleteParameter(ctx, &ssm.DeleteParameterInput{
-		Name: aws.String(paramName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Get parameter - should fail.
-	_, err = client.GetParameter(ctx, &ssm.GetParameterInput{
-		Name: aws.String(paramName),
-	})
-	if err == nil {
-		t.Fatal("expected error when getting deleted parameter")
-	}
+	golden.New(t).Assert(t.Name()+"_root", atRoot)
 }
 
 func TestSSM_DeleteParameters(t *testing.T) {
@@ -271,293 +321,119 @@ func TestSSM_DeleteParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), deleteOutput)
-}
 
-func TestSSM_DescribeParameters(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
-
-	params := []struct {
-		name        string
-		value       string
-		description string
-	}{
-		{"/test/describe/param1", "value1", "Test parameter 1"},
-		{"/test/describe/param2", "value2", "Test parameter 2"},
+	left, err := client.GetParameters(ctx, &ssm.GetParametersInput{Names: params})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	// Put parameters.
-	for _, p := range params {
-		_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-			Name:        aws.String(p.name),
-			Value:       aws.String(p.value),
-			Type:        types.ParameterTypeString,
-			Description: aws.String(p.description),
-		})
+	if len(left.Parameters) != 0 {
+		t.Errorf("%d parameters are left after DeleteParameters", len(left.Parameters))
+	}
+}
+
+func TestSSM_Tags(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name := aws.String("/zz-tags/param")
+	resource := types.ResourceTypeForTaggingParameter
+
+	ssmDelete(t, client, *name)
+
+	put := func(in *ssm.PutParameterInput) error {
+		in.Name, in.Value, in.Type = name, aws.String("v"), types.ParameterTypeString
+		_, err := client.PutParameter(ctx, in)
+
+		return err
+	}
+	tags := func(step string) {
+		t.Helper()
+
+		out, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{ResourceType: resource, ResourceId: name})
 		if err != nil {
 			t.Fatal(err)
 		}
+
+		golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_"+step, out)
+	}
+	tag := func(key, value string) types.Tag { return types.Tag{Key: aws.String(key), Value: aws.String(value)} }
+
+	if err := put(&ssm.PutParameterInput{Tags: []types.Tag{tag("env", "dev")}}); err != nil {
+		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		names := make([]string, len(params))
-		for i, p := range params {
-			names[i] = p.name
-		}
+	tags("created")
 
-		_, _ = client.DeleteParameters(context.Background(), &ssm.DeleteParametersInput{
-			Names: names,
-		})
+	// An existing key takes the new value.
+	if _, err := client.AddTagsToResource(ctx, &ssm.AddTagsToResourceInput{
+		ResourceType: resource, ResourceId: name, Tags: []types.Tag{tag("env", "prod"), tag("team", "platform")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tags("added")
+
+	listed, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
+		ParameterFilters: []types.ParameterStringFilter{ssmFilter("tag:team", "", "platform")},
 	})
-
-	// Describe parameters.
-	descOutput, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(descOutput.Parameters) < 2 {
-		t.Errorf("expected at least 2 parameters, got %d", len(descOutput.Parameters))
+	golden.New(t).Assert(t.Name()+"_filtered",
+		parameterNames(listed.Parameters, func(p types.ParameterMetadata) *string { return p.Name }, listed.NextToken))
+
+	if _, err := client.RemoveTagsFromResource(ctx, &ssm.RemoveTagsFromResourceInput{
+		ResourceType: resource, ResourceId: name, TagKeys: []string{"env"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 
-	// Check if our parameters are in the list.
-	found := 0
+	tags("removed")
 
-	for _, p := range descOutput.Parameters {
-		for _, expected := range params {
-			if *p.Name == expected.name {
-				found++
+	golden.New(t).Assert(t.Name()+"_overwrite_with_tags", apiErrorOf(t, put(&ssm.PutParameterInput{
+		Overwrite: aws.Bool(true), Tags: []types.Tag{tag("env", "test")},
+	})))
 
-				if p.Description != nil && *p.Description != expected.description {
-					t.Errorf("expected description %s, got %s", expected.description, *p.Description)
-				}
+	// An overwrite leaves the tags alone.
+	if err := put(&ssm.PutParameterInput{Overwrite: aws.Bool(true)}); err != nil {
+		t.Fatal(err)
+	}
 
-				break
-			}
+	tags("overwritten")
+
+	// Tags go with their parameter, however it is deleted.
+	for step, remove := range map[string]func() error{
+		"deleted_one": func() error {
+			_, err := client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: name})
+
+			return err
+		},
+		"deleted_many": func() error {
+			_, err := client.DeleteParameters(ctx, &ssm.DeleteParametersInput{Names: []string{*name}})
+
+			return err
+		},
+	} {
+		if _, err := client.AddTagsToResource(ctx, &ssm.AddTagsToResourceInput{
+			ResourceType: resource, ResourceId: name, Tags: []types.Tag{tag("stale", "yes")},
+		}); err != nil {
+			t.Fatal(err)
 		}
-	}
 
-	if found != 2 {
-		t.Errorf("expected to find 2 parameters, found %d", found)
-	}
-}
+		if err := remove(); err != nil {
+			t.Fatal(err)
+		}
 
-func TestSSM_DescribeParametersWithFilter(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
+		out, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{ResourceType: resource, ResourceId: name})
+		if err == nil && len(out.TagList) != 0 {
+			t.Errorf("%s: the tags of the deleted parameter are left: %d", step, len(out.TagList))
+		}
 
-	params := []struct {
-		name  string
-		value string
-	}{
-		{"/test/filter/alpha", "a"},
-		{"/test/filter/beta", "b"},
-	}
-
-	for _, p := range params {
-		_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-			Name:  aws.String(p.name),
-			Value: aws.String(p.value),
-			Type:  types.ParameterTypeString,
-		})
-		if err != nil {
+		if err := put(&ssm.PutParameterInput{}); err != nil {
 			t.Fatal(err)
 		}
 	}
-
-	t.Cleanup(func() {
-		names := make([]string, len(params))
-		for i, p := range params {
-			names[i] = p.name
-		}
-
-		_, _ = client.DeleteParameters(context.Background(), &ssm.DeleteParametersInput{
-			Names: names,
-		})
-	})
-
-	// Filter by exact name.
-	descOutput, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
-		ParameterFilters: []types.ParameterStringFilter{
-			{
-				Key:    aws.String("Name"),
-				Values: []string{"/test/filter/alpha"},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_exact", descOutput)
-
-	// Filter by prefix.
-	descOutput2, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
-		ParameterFilters: []types.ParameterStringFilter{
-			{
-				Key:    aws.String("Name"),
-				Option: aws.String("BeginsWith"),
-				Values: []string{"/test/filter/"},
-			},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_prefix", descOutput2)
-}
-
-func TestSSM_GetParameter_NotFound(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
-
-	_, err := client.GetParameter(ctx, &ssm.GetParameterInput{
-		Name: aws.String("/nonexistent/param"),
-	})
-	if err == nil {
-		t.Fatal("expected error when getting nonexistent parameter")
-	}
-}
-
-func TestSSM_SecureString_WithDecryptionFalse(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
-
-	paramName := "/test/secure-param"
-	paramValue := "SECURE"
-
-	_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:  aws.String(paramName),
-		Value: aws.String(paramValue),
-		Type:  types.ParameterTypeSecureString,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{
-			Name: aws.String(paramName),
-		})
-	})
-
-	// WithDecryption=false should NOT return the actual value.
-	getOutput, err := client.GetParameter(ctx, &ssm.GetParameterInput{
-		Name:           aws.String(paramName),
-		WithDecryption: aws.Bool(false),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if aws.ToString(getOutput.Parameter.Value) == paramValue {
-		t.Errorf("expected masked value when WithDecryption=false, got actual value %q", paramValue)
-	}
-
-	// WithDecryption=true should return the actual value.
-	getOutputDecrypted, err := client.GetParameter(ctx, &ssm.GetParameterInput{
-		Name:           aws.String(paramName),
-		WithDecryption: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if aws.ToString(getOutputDecrypted.Parameter.Value) != paramValue {
-		t.Errorf("expected actual value %q when WithDecryption=true, got %q",
-			paramValue, aws.ToString(getOutputDecrypted.Parameter.Value))
-	}
-}
-
-func TestSSM_ListTagsForResource(t *testing.T) {
-	client := newSSMClient(t)
-	ctx := t.Context()
-	paramName := "/test/tag-param"
-
-	// Put a parameter to tag.
-	_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:  aws.String(paramName),
-		Value: aws.String("tag-test-value"),
-		Type:  types.ParameterTypeString,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.RemoveTagsFromResource(context.Background(), &ssm.RemoveTagsFromResourceInput{
-			ResourceType: types.ResourceTypeForTaggingParameter,
-			ResourceId:   aws.String(paramName),
-			TagKeys:      []string{"env", "team"},
-		})
-		_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{
-			Name: aws.String(paramName),
-		})
-	})
-
-	// ListTagsForResource should succeed with empty tag list.
-	listOutput, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{
-		ResourceType: types.ResourceTypeForTaggingParameter,
-		ResourceId:   aws.String(paramName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_empty", listOutput)
-
-	// AddTagsToResource should persist tags.
-	_, err = client.AddTagsToResource(ctx, &ssm.AddTagsToResourceInput{
-		ResourceType: types.ResourceTypeForTaggingParameter,
-		ResourceId:   aws.String(paramName),
-		Tags: []types.Tag{
-			{Key: aws.String("env"), Value: aws.String("test")},
-			{Key: aws.String("team"), Value: aws.String("platform")},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify tags are persisted.
-	listAfterAdd, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{
-		ResourceType: types.ResourceTypeForTaggingParameter,
-		ResourceId:   aws.String(paramName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_add", listAfterAdd)
-
-	// RemoveTagsFromResource should remove the specified tag.
-	_, err = client.RemoveTagsFromResource(ctx, &ssm.RemoveTagsFromResourceInput{
-		ResourceType: types.ResourceTypeForTaggingParameter,
-		ResourceId:   aws.String(paramName),
-		TagKeys:      []string{"env"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify only the remaining tag is present.
-	listAfterRemove, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{
-		ResourceType: types.ResourceTypeForTaggingParameter,
-		ResourceId:   aws.String(paramName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_after_remove", listAfterRemove)
-
-	// PutParameter refuses tags together with Overwrite.
-	_, err = client.PutParameter(ctx, &ssm.PutParameterInput{
-		Name:      aws.String(paramName),
-		Value:     aws.String("tag-test-value"),
-		Overwrite: aws.Bool(true),
-		Tags:      []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
-	})
-	golden.New(t).Assert(t.Name()+"_overwrite_with_tags", apiErrorOf(t, err))
 }
 
 func TestSSM_PageSize(t *testing.T) {
