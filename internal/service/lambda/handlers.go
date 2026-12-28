@@ -440,7 +440,7 @@ func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHea
 			broker: s.broker,
 			fn:     name,
 			// The ARN of a resolved function ends in what the caller named.
-			qualifier:   qualifierInName(fn.FunctionArn),
+			functionARN: fn.FunctionArn,
 			requestID:   requestID,
 			traceHeader: cmp.Or(traceHeader, newTraceHeader()),
 			timeout:     functionTimeout(fn),
@@ -463,8 +463,6 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 	// FunctionName may be an ARN; handlers poll the Runtime API under the
 	// function's name, so route by the name the lookup resolved to.
 	fn, timeout := target.FunctionName, functionTimeout(target)
-	// The ARN of a resolved target ends in what the caller named.
-	qualifier := qualifierInName(target.FunctionArn)
 
 	// Lambda passes the client context of synchronous invocations only.
 	clientContext, ok := decodeClientContext(r.Header.Get("X-Amz-Client-Context"))
@@ -476,7 +474,8 @@ func (s *Service) invokeViaRuntime(w http.ResponseWriter, r *http.Request, targe
 	}
 
 	inv := &runtimeInvocation{
-		payload: payload, timeout: timeout, qualifier: qualifier,
+		// The ARN of a resolved target ends in what the caller named.
+		payload: payload, timeout: timeout, functionARN: target.FunctionArn,
 		clientContext: clientContext, traceHeader: r.Header.Get(headerTraceID),
 	}
 
