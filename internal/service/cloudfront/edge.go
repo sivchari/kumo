@@ -383,7 +383,7 @@ func (s *Service) serveEdge(w http.ResponseWriter, r *http.Request, distID strin
 	// alone selects the behaviour, so entries can never cross behaviours.
 	behavior := resolveBehavior(dist, r.PathValue("path"))
 
-	if !s.checkEdgeSigning(w, r, behavior) {
+	if !s.checkEdgeSigning(w, r, dist, behavior) {
 		return
 	}
 
