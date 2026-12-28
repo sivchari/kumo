@@ -60,6 +60,25 @@ func validateGroupIdentifiers(req *DescribeLogGroupsRequest) error {
 	return nil
 }
 
+// orderByLogStreamName is the default orderBy of DescribeLogStreams.
+const orderByLogStreamName = "LogStreamName"
+
+// validateStreamOrder reports an orderBy of DescribeLogStreams that AWS refuses.
+func validateStreamOrder(orderBy, prefix string) error {
+	switch orderBy {
+	case "", orderByLogStreamName:
+		return nil
+	case orderByLastEventTime:
+		if prefix != "" {
+			return invalidParameter("Cannot order by LastEventTime with a logStreamNamePrefix.")
+		}
+
+		return nil
+	default:
+		return invalidParameter("1 validation error detected: Value at 'orderBy' failed to satisfy constraint: Member must satisfy enum value set: [%s, %s]", orderByLogStreamName, orderByLastEventTime)
+	}
+}
+
 // validateTimeRange reports a startTime or endTime before the epoch.
 func validateTimeRange(startTime, endTime *int64) error {
 	if startTime != nil && *startTime < 0 {
