@@ -145,6 +145,13 @@ func (s *MemoryStorage) deliver(d *delivery) {
 		}
 
 		if !s.awaitRetry(delay) {
+			// Neither retried nor dead-lettered, so the event is lost.
+			s.logger.Error("gave up delivering event to target at shutdown",
+				"target", d.target.Arn,
+				"errorCode", failure.Code,
+				"retryAttempts", retries,
+			)
+
 			return
 		}
 	}

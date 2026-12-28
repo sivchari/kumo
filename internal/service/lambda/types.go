@@ -328,6 +328,9 @@ const (
 	ErrInvalidRequestContent = "InvalidRequestContentException"
 )
 
+// MessageRateExceeded is the message of a TooManyRequestsException.
+const MessageRateExceeded = "Rate Exceeded."
+
 // EventSourceMapping represents a Lambda event source mapping.
 type EventSourceMapping struct {
 	UUID                           string  `json:"UUID"`

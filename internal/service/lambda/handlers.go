@@ -376,7 +376,7 @@ func (s *Service) Invoke(w http.ResponseWriter, r *http.Request) {
 	if invocationType == invocationEvent {
 		requestID := uuid.New().String()
 		if errors.Is(s.enqueueAsync(fn, payload, requestID, r.Header.Get(headerTraceID)), ErrAsyncQueueFull) {
-			writeFunctionError(w, ErrTooManyRequests, "Rate Exceeded.", http.StatusTooManyRequests)
+			writeFunctionError(w, ErrTooManyRequests, MessageRateExceeded, http.StatusTooManyRequests)
 
 			return
 		}

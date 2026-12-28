@@ -206,7 +206,7 @@ func (i *eventBridgeToLambdaInvoker) InvokeAsync(ctx context.Context, functionAR
 
 	// A throttled target is retried as the target's RetryPolicy allows.
 	if errors.Is(err, lambda.ErrAsyncQueueFull) {
-		return &eventbridge.DeliveryError{Code: eventbridge.ErrorCodeThrottling, Message: "Rate Exceeded.", Retryable: true}
+		return &eventbridge.DeliveryError{Code: eventbridge.ErrorCodeThrottling, Message: lambda.MessageRateExceeded, Retryable: true}
 	}
 
 	var fnErr *lambda.FunctionError

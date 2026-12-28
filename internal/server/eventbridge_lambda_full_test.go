@@ -10,6 +10,28 @@ import (
 	"github.com/sivchari/kumo/internal/service/lambda"
 )
 
+// newHeldEndpoint returns the URL of a server that answers nothing until the
+// test ends, and a channel that tells that a request reached it.
+func newHeldEndpoint(t *testing.T) (string, <-chan struct{}) {
+	t.Helper()
+
+	release := make(chan struct{})
+	arrived := make(chan struct{}, 1)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+
+		<-release
+	}))
+
+	t.Cleanup(endpoint.Close)
+	t.Cleanup(func() { close(release) })
+
+	return endpoint.URL, arrived
+}
+
 // A function that takes no more events throttles the delivery: it is retried,
 // and then the event goes to the dead-letter queue.
 func TestWireEventBridge_DeadLettersEventsThatLambdaRefuses(t *testing.T) {
@@ -17,23 +39,25 @@ func TestWireEventBridge_DeadLettersEventsThatLambdaRefuses(t *testing.T) {
 
 	const arn = "arn:aws:lambda:us-east-1:000000000000:function:busy"
 
-	release := make(chan struct{})
-	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		<-release
-	}))
-	t.Cleanup(endpoint.Close)
-	t.Cleanup(func() { close(release) })
-
+	endpoint, arrived := newHeldEndpoint(t)
 	w := newWiredServices(t)
 	dlqURL := w.createQueue(t, "dlq")
 
 	if _, err := w.lambdas.CreateFunction(t.Context(), &lambda.CreateFunctionRequest{
 		FunctionName:   "busy",
 		Role:           "arn:aws:iam::000000000000:role/test",
-		InvokeEndpoint: endpoint.URL,
+		InvokeEndpoint: endpoint,
 	}); err != nil {
 		t.Fatalf("CreateFunction: %v", err)
 	}
+
+	// The first event is with the endpoint before the queue is filled, so that
+	// none leaves the queue once it is full.
+	if err := w.invoker.InvokeAsync(t.Context(), arn, []byte(`{}`)); err != nil {
+		t.Fatalf("InvokeAsync: %v", err)
+	}
+
+	<-arrived
 
 	var err error
 	for err == nil {
