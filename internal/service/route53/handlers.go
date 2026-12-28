@@ -121,7 +121,7 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 	zone := &HostedZone{
 		Name:                   name,
 		CallerReference:        req.CallerReference,
-		Config:                 req.HostedZoneConfig,
+		Config:                 req.config(),
 		ResourceRecordSetCount: 0,
 	}
 

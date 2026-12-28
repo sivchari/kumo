@@ -1,6 +1,7 @@
 {
   "private": [
-    "private.zz-type.example."
+    "private.zz-type.example.",
+    "vpc.zz-type.example."
   ],
   "refusal_delegation_set": {
     "Code": "NoSuchDelegationSet",

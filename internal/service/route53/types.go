@@ -77,6 +77,29 @@ type CreateHostedZoneRequest struct {
 	Name             string            `xml:"Name"`
 	CallerReference  string            `xml:"CallerReference"`
 	HostedZoneConfig *HostedZoneConfig `xml:"HostedZoneConfig,omitempty"`
+	// VPC is named only for a private hosted zone.
+	VPC *VPC `xml:"VPC,omitempty"`
+}
+
+// VPC names the VPC of a private hosted zone.
+type VPC struct {
+	VPCID     string `xml:"VPCId"`
+	VPCRegion string `xml:"VPCRegion"`
+}
+
+// config returns the configuration of the zone the request creates, which is
+// private when the request names a VPC.
+func (r *CreateHostedZoneRequest) config() *HostedZoneConfig {
+	if r.VPC == nil {
+		return r.HostedZoneConfig
+	}
+
+	config := HostedZoneConfig{PrivateZone: true}
+	if r.HostedZoneConfig != nil {
+		config.Comment = r.HostedZoneConfig.Comment
+	}
+
+	return &config
 }
 
 // CreateHostedZoneResponse represents a response to create hosted zone.
