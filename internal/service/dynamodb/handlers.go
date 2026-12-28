@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -492,16 +493,11 @@ func (s *Service) Scan(w http.ResponseWriter, r *http.Request) {
 
 // tableToDescription converts a Table to TableDescription.
 func tableToDescription(table *Table) TableDescription {
-	tableID := table.TableID
-	if tableID == "" {
-		tableID = uuid.New().String()
-	}
-
 	desc := TableDescription{
 		TableName:                 table.Name,
 		TableStatus:               table.TableStatus,
 		TableARN:                  table.TableARN,
-		TableID:                   tableID,
+		TableID:                   table.TableID,
 		CreationDateTime:          float64(table.CreationDateTime.Unix()),
 		KeySchema:                 table.KeySchema,
 		AttributeDefinitions:      table.AttributeDefinitions,
@@ -838,6 +834,9 @@ func requireDynamoDBField(w http.ResponseWriter, missing bool, message string) b
 	return true
 }
 
+// maxTimeToLiveAttributeName is the longest attribute name Time to Live takes.
+const maxTimeToLiveAttributeName = 255
+
 // UpdateTimeToLive handles the UpdateTimeToLive action.
 func (s *Service) UpdateTimeToLive(w http.ResponseWriter, r *http.Request) {
 	var req UpdateTimeToLiveRequest
@@ -849,15 +848,15 @@ func (s *Service) UpdateTimeToLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if length := utf8.RuneCountInString(req.TimeToLiveSpecification.AttributeName); !requireDynamoDBField(w,
+		length == 0 || length > maxTimeToLiveAttributeName,
+		"1 validation error detected: Value at 'timeToLiveSpecification.attributeName' failed to satisfy constraint: "+
+			"Member must have length between 1 and 255") {
+		return
+	}
+
 	if err := s.storage.UpdateTimeToLive(r.Context(), req.TableName, req.TimeToLiveSpecification.AttributeName, req.TimeToLiveSpecification.Enabled); err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1202,29 +1201,24 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateTable applies the requested changes of TableClass, of the billing mode,
-// of the provisioned throughput and of the global secondary indexes, and
-// returns the updated table description.
+// of the provisioned throughput, of the global secondary indexes, of deletion
+// protection and of the stream, and returns the updated table description.
 //
 // Other members of the request are accepted and not applied. A created index
 // is ACTIVE at once.
 func (s *Service) UpdateTable(w http.ResponseWriter, r *http.Request) {
 	var req UpdateTableRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil || req.TableName == "" {
-		writeDynamoDBError(w, errCodeValidation, "TableName is required", http.StatusBadRequest)
+	if !decodeDynamoDBRequest(w, r, &req) {
+		return
+	}
 
+	if !requireDynamoDBField(w, req.TableName == "", "TableName is required") {
 		return
 	}
 
 	table, err := s.storage.UpdateTable(r.Context(), &req)
 	if err != nil {
-		var tErr *TableError
-		if errors.As(err, &tErr) {
-			writeDynamoDBError(w, tErr.Code, tErr.Message, http.StatusBadRequest)
-
-			return
-		}
-
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1243,7 +1237,7 @@ func (s *Service) ListTagsOfResource(w http.ResponseWriter, r *http.Request) {
 
 	tags, err := s.storage.ListTagsOfResource(r.Context(), req.ResourceArn)
 	if err != nil {
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1259,7 +1253,7 @@ func (s *Service) TagResource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.TagResource(r.Context(), req.ResourceArn, req.Tags); err != nil {
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1275,7 +1269,7 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.storage.UntagResource(r.Context(), req.ResourceArn, req.TagKeys); err != nil {
-		writeDynamoDBError(w, "InternalServerError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -1288,9 +1282,11 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 // match AWS semantics that terraform refresh paths depend on.
 func (s *Service) DescribeContinuousBackups(w http.ResponseWriter, r *http.Request) {
 	var req DescribeContinuousBackupsRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil || req.TableName == "" {
-		writeDynamoDBError(w, errCodeValidation, "TableName is required", http.StatusBadRequest)
+	if !decodeDynamoDBRequest(w, r, &req) {
+		return
+	}
 
+	if !requireDynamoDBField(w, req.TableName == "", "TableName is required") {
 		return
 	}
 

@@ -72,10 +72,6 @@ func (m *MemoryStorage) CreateBackup(_ context.Context, tableName, backupName st
 		}
 	}
 
-	if td.Table.TableID == "" {
-		td.Table.TableID = uuid.NewString()
-	}
-
 	now := time.Now().Truncate(time.Millisecond)
 
 	source := cloneTable(td.Table)
@@ -225,11 +221,12 @@ func (m *MemoryStorage) RestoreTableFromBackup(_ context.Context, req *RestoreTa
 
 	table.ItemCount = int64(len(items))
 
-	m.Tables[table.Name] = &tableData{Table: table, Items: items}
+	restored := &tableData{Table: table, Items: items}
+	m.Tables[table.Name] = restored
 
 	m.saveLocked()
 
-	return table, nil
+	return tableCopy(restored), nil
 }
 
 // restoredTable builds the table a restore creates from the backup's source
