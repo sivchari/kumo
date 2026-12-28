@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -73,9 +74,9 @@ func TestSQS_MessageMoveTask_Cancel(t *testing.T) {
 	})
 	sourceARN := aws.String(sqsQueueARN(t, client, sourceURL))
 
-	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: deadURL, MessageBody: aws.String("waiting")}); err != nil {
-		t.Fatal(err)
-	}
+	// At one message a second these keep the task running well past the calls
+	// below.
+	sendSQSBodies(t, client, deadURL, 10)
 
 	start := func(from *string) (*sqs.StartMessageMoveTaskOutput, error) {
 		return client.StartMessageMoveTask(t.Context(), &sqs.StartMessageMoveTaskInput{
@@ -101,8 +102,6 @@ func TestSQS_MessageMoveTask_Cancel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_cancel", cancelled)
-
 	_, err = client.CancelMessageMoveTask(t.Context(), &sqs.CancelMessageMoveTaskInput{TaskHandle: task.TaskHandle})
 	golden.New(t).Assert(t.Name()+"_cancel_again", sqsErrorFields(t, err))
 
@@ -115,7 +114,126 @@ func TestSQS_MessageMoveTask_Cancel(t *testing.T) {
 		t.Errorf("ListMessageMoveTasks = %+v, want the cancelled task without a handle", listed.Results)
 	}
 
-	if got := getSQSAttributes(t, client, deadURL, types.QueueAttributeNameApproximateNumberOfMessages).Attributes; got["ApproximateNumberOfMessages"] != "1" {
-		t.Errorf("dead letter queue holds %v messages after the cancel, want 1", got)
+	// How many moved before the cancel depends on how long the calls took.
+	want := strconv.FormatInt(10-cancelled.ApproximateNumberOfMessagesMoved, 10)
+	if got := getSQSAttributes(t, client, deadURL, types.QueueAttributeNameApproximateNumberOfMessages).Attributes; got["ApproximateNumberOfMessages"] != want {
+		t.Errorf("dead letter queue holds %v messages after the cancel, want %s", got, want)
+	}
+}
+
+// sendSQSBodies sends count messages to the queue in one batch.
+func sendSQSBodies(t *testing.T, client *sqs.Client, queueURL *string, count int) {
+	t.Helper()
+
+	entries := make([]types.SendMessageBatchRequestEntry, count)
+	for i := range entries {
+		id := strconv.Itoa(i)
+		entries[i] = types.SendMessageBatchRequestEntry{Id: aws.String(id), MessageBody: aws.String(id)}
+	}
+
+	if _, err := client.SendMessageBatch(t.Context(), &sqs.SendMessageBatchInput{QueueUrl: queueURL, Entries: entries}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSQS_MessageMoveTask_FIFOGroupInOrder checks that a redrive does not move
+// the rest of a message group past a message of it that is in flight.
+func TestSQS_MessageMoveTask_FIFOGroupInOrder(t *testing.T) {
+	client := newSQSClient(t)
+	fifo := map[string]string{"FifoQueue": "true", "ContentBasedDeduplication": "true"}
+	deadURL := newSQSAttributeTestQueue(t, client, "test-move-order-dead.fifo", fifo)
+	deadARN := aws.String(sqsQueueARN(t, client, deadURL))
+	sourceURL := newSQSAttributeTestQueue(t, client, "test-move-order-source.fifo", map[string]string{
+		"FifoQueue":     "true",
+		"RedrivePolicy": `{"deadLetterTargetArn":"` + *deadARN + `","maxReceiveCount":1}`,
+	})
+
+	for _, body := range []string{"m0", "m1", "m2", "m3"} {
+		if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
+			QueueUrl: deadURL, MessageBody: aws.String(body), MessageGroupId: aws.String("group"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	head, err := client.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: deadURL, VisibilityTimeout: 600})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(head.Messages) != 1 {
+		t.Fatalf("received %d messages, want the head of the group", len(head.Messages))
+	}
+
+	if _, err := client.StartMessageMoveTask(t.Context(), &sqs.StartMessageMoveTaskInput{
+		SourceArn:      deadARN,
+		DestinationArn: aws.String(sqsQueueARN(t, client, sourceURL)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if moved := receiveOne(t, client, sourceURL).Messages; len(moved) != 0 {
+		t.Errorf("%q overtook the message in flight", aws.ToString(moved[0].Body))
+	}
+}
+
+// TestSQS_MessageMoveTask_QueueDeleted checks that a task ends with its queue,
+// and does not go on with a queue created under the same name.
+func TestSQS_MessageMoveTask_QueueDeleted(t *testing.T) {
+	client := newSQSClient(t)
+	deadURL := newSQSAttributeTestQueue(t, client, "test-move-deleted-dead", nil)
+	deadARN := aws.String(sqsQueueARN(t, client, deadURL))
+	newSQSAttributeTestQueue(t, client, "test-move-deleted-source", map[string]string{
+		"RedrivePolicy": `{"deadLetterTargetArn":"` + *deadARN + `","maxReceiveCount":1}`,
+	})
+	targetURL := newSQSAttributeTestQueue(t, client, "test-move-deleted-target", nil)
+	targetARN := aws.String(sqsQueueARN(t, client, targetURL))
+
+	sendSQSBodies(t, client, deadURL, 10)
+
+	start := func() {
+		t.Helper()
+
+		if _, err := client.StartMessageMoveTask(t.Context(), &sqs.StartMessageMoveTaskInput{
+			SourceArn: deadARN, DestinationArn: targetARN, MaxNumberOfMessagesPerSecond: aws.Int32(1),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	latest := func() []types.ListMessageMoveTasksResultEntry {
+		t.Helper()
+
+		output, err := client.ListMessageMoveTasks(t.Context(), &sqs.ListMessageMoveTasksInput{SourceArn: deadARN})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return output.Results
+	}
+
+	start()
+
+	if _, err := client.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: deadURL}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.CreateQueue(t.Context(), &sqs.CreateQueueInput{QueueName: aws.String("test-move-deleted-dead")}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := latest(); len(got) != 0 {
+		t.Errorf("tasks of the recreated queue = %+v, want none", got)
+	}
+
+	sendSQSBodies(t, client, deadURL, 10)
+	start()
+
+	if _, err := client.DeleteQueue(t.Context(), &sqs.DeleteQueueInput{QueueUrl: targetURL}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := latest(); len(got) != 1 || aws.ToString(got[0].Status) != "FAILED" {
+		t.Errorf("tasks after the destination was deleted = %+v, want one that failed", got)
 	}
 }

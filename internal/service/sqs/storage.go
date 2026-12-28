@@ -486,6 +486,7 @@ func (s *MemoryStorage) DeleteQueue(_ context.Context, queueURL string) error {
 	}
 
 	delete(s.Queues, storedURL)
+	s.dropMoveTasks(qd.Queue.ARN)
 
 	// Long polls wake to find their queue gone.
 	qd.broadcastLocked()
