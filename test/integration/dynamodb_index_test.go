@@ -281,7 +281,8 @@ func tableText(t *testing.T, client *dynamodb.Client, table string) string {
 		return fmt.Sprintf("%d/%d", aws.ToInt64(throughput.ReadCapacityUnits), aws.ToInt64(throughput.WriteCapacityUnits))
 	}
 
-	billing := types.BillingModeProvisioned
+	// Every state these tests reach has a summary, so that a lost one shows.
+	billing := types.BillingMode("none")
 	if out.Table.BillingModeSummary != nil {
 		billing = out.Table.BillingModeSummary.BillingMode
 	}
@@ -376,6 +377,8 @@ func TestDynamoDB_UpdateTableIndexes(t *testing.T) {
 	})
 	update("10 a new index throughput", dynamodb.UpdateTableInput{GlobalSecondaryIndexUpdates: throughputOf(two)})
 	update("11 a new table throughput", dynamodb.UpdateTableInput{ProvisionedThroughput: two})
+	update("11 the same index throughput", dynamodb.UpdateTableInput{GlobalSecondaryIndexUpdates: throughputOf(two)})
+	update("11 the same table throughput", dynamodb.UpdateTableInput{ProvisionedThroughput: two})
 	update("12 on demand with a throughput", dynamodb.UpdateTableInput{
 		BillingMode: types.BillingModePayPerRequest, ProvisionedThroughput: five,
 	})

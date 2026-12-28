@@ -8,6 +8,15 @@ import (
 
 const errCodeLimitExceeded = "LimitExceededException"
 
+// msgThroughputUnchanged refuses the throughput that a table or an index
+// already has. The first two verbs name it, as the first sentence and the later
+// ones do.
+const msgThroughputUnchanged = "The provisioned throughput for %[1]s will not change. " +
+	"The requested value equals the current value. " +
+	"Current ReadCapacityUnits provisioned for %[2]s: %[3]d. Requested ReadCapacityUnits: %[3]d. " +
+	"Current WriteCapacityUnits provisioned for %[2]s: %[4]d. Requested WriteCapacityUnits: %[4]d. " +
+	"Refer to the Amazon DynamoDB Developer Guide for current limits and how to request higher limits."
+
 // updatedCapacityAndIndexes returns a copy of table with the billing mode and
 // the global secondary index changes of req, or the refusal of the first that
 // cannot be made. table is not modified.
@@ -36,7 +45,8 @@ func updatedCapacityAndIndexes(table *Table, req *UpdateTableRequest) (*Table, e
 
 // switchBillingMode puts table in mode, or keeps its mode when mode is empty,
 // and gives it throughput. An on-demand table takes no throughput and keeps
-// none; a table switched to provisioned capacity needs one.
+// none; a table switched to provisioned capacity needs one, and a provisioned
+// table refuses the one it has.
 func switchBillingMode(table *Table, mode string, throughput *ProvisionedThroughput) error {
 	switch cmp.Or(mode, sourceBillingMode(table)) {
 	case billingModePayPerRequest:
@@ -45,22 +55,27 @@ func switchBillingMode(table *Table, mode string, throughput *ProvisionedThrough
 				"Neither ReadCapacityUnits nor WriteCapacityUnits can be specified when BillingMode is PAY_PER_REQUEST")
 		}
 
-		table.ProvisionedThroughput = nil
-
-		for i := range table.GlobalSecondaryIndexes {
-			table.GlobalSecondaryIndexes[i].ProvisionedThroughput = nil
-		}
+		dropThroughput(table)
 	case billingModeProvisioned:
-		if throughput == nil {
-			if sourceBillingMode(table) != billingModeProvisioned {
+		if sourceBillingMode(table) != billingModeProvisioned {
+			if throughput == nil {
 				return newValidationException(invalidParametersPrefix +
 					"ReadCapacityUnits and WriteCapacityUnits must both be specified when BillingMode is PROVISIONED")
 			}
 
+			// What an on-demand table may still store is not a throughput it has.
+			dropThroughput(table)
+		}
+
+		if throughput == nil {
 			break
 		}
 
 		if err := validateThroughput(throughput); err != nil {
+			return err
+		}
+
+		if err := refuseUnchanged(table.ProvisionedThroughput, throughput, "the table", "the table"); err != nil {
 			return err
 		}
 
@@ -76,6 +91,26 @@ func switchBillingMode(table *Table, mode string, throughput *ProvisionedThrough
 	}
 
 	return nil
+}
+
+// dropThroughput removes the throughput of table and of its global indexes.
+func dropThroughput(table *Table) {
+	table.ProvisionedThroughput = nil
+
+	for i := range table.GlobalSecondaryIndexes {
+		table.GlobalSecondaryIndexes[i].ProvisionedThroughput = nil
+	}
+}
+
+// refuseUnchanged refuses the throughput given when it is the current one.
+// subject and name are how msgThroughputUnchanged names the table or index.
+func refuseUnchanged(current, given *ProvisionedThroughput, subject, name string) error {
+	if current == nil || *current != *given {
+		return nil
+	}
+
+	return newValidationException(fmt.Sprintf(msgThroughputUnchanged,
+		subject, name, given.ReadCapacityUnits, given.WriteCapacityUnits))
 }
 
 // requireIndexThroughput refuses a table that has a global index without a
@@ -190,9 +225,14 @@ func setIndexThroughput(table *Table, change *GlobalSecondaryIndexChange) error 
 	}
 
 	index := table.GlobalSecondaryIndexes[at]
+	current := index.ProvisionedThroughput
 	index.ProvisionedThroughput = clonePtr(change.ProvisionedThroughput)
 
 	if err := validateIndexThroughput(sourceBillingMode(table), &index); err != nil {
+		return err
+	}
+
+	if err := refuseUnchanged(current, change.ProvisionedThroughput, "the index "+index.IndexName, "index "+index.IndexName); err != nil {
 		return err
 	}
 
