@@ -351,7 +351,7 @@ func (s *Service) ReceiveMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	messages, err := s.storage.ReceiveMessage(r.Context(), req.QueueURL, maxMessages, 0, req.WaitTimeSeconds, WithVisibilityTimeout(req.VisibilityTimeout))
+	messages, err := s.storage.ReceiveMessage(r.Context(), req.QueueURL, maxMessages, 0, req.WaitTimeSeconds, WithVisibilityTimeout(req.VisibilityTimeout), WithReceiveRequestAttemptID(req.ReceiveRequestAttemptID))
 	if err != nil {
 		writeStorageError(w, err)
 

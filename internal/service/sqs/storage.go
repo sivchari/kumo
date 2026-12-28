@@ -132,6 +132,7 @@ type QueueData struct {
 	OrderCounter       uint64                        `json:"orderCounter"`       // Last QueueOrder handed out
 	notify             chan struct{}                 // closed when a queue mutation may make a message receivable, see broadcastLocked and watchLocked
 	watchers           int                           // the receives waiting for notify
+	attempts           map[string]receiveAttempt     // ReceiveRequestAttemptId -> delivery (FIFO only)
 }
 
 // enqueueLocked adds a message that joins the queue, behind all it already holds.
@@ -1047,6 +1048,9 @@ type receiveOptions struct {
 	// visibilityTimeout is the one the receive asks for, nil when it asks for none.
 	visibilityTimeout *int
 
+	// attemptID is the ReceiveRequestAttemptId of the call.
+	attemptID string
+
 	// polled, when set, holds the queue the receive first found.
 	polled **QueueData
 
@@ -1265,7 +1269,11 @@ func (s *MemoryStorage) receiveMessagesLocked(queueURL string, maxMessages, visi
 	qd.expireMessages(now)
 	s.requeueExpiredMessages(qd, now)
 
-	result := s.deliverPending(qd, now, timeout, maxMessages)
+	result := qd.replayAttempt(o.attemptID, now, timeout)
+	if result == nil {
+		result = s.deliverPending(qd, now, timeout, maxMessages)
+		qd.rememberAttempt(o.attemptID, result, now)
+	}
 
 	s.saveLocked()
 
