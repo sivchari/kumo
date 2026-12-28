@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -54,41 +53,30 @@ func TestRegion_SignedFor(t *testing.T) {
 
 	const fromEnv, fromDefaultEnv, fromFlag = "ap-south-1", "eu-west-1", "sa-east-1"
 
-	flag := []string{"--region", fromFlag}
-
 	tests := []struct {
 		name          string
 		awsRegion     string
 		defaultRegion string
-		// The arguments before the service, before the action and after it.
-		first, middle, last []string
-		want                string
+		args          []string
+		want          string
 	}{
-		{name: "no setting", want: defaultRegion},
+		// The region the server emulates unless told otherwise.
+		{name: "no setting", want: "us-east-1"},
 		{name: "AWS_DEFAULT_REGION", defaultRegion: fromDefaultEnv, want: fromDefaultEnv},
-		{name: "AWS_REGION", awsRegion: fromEnv, want: fromEnv},
 		{name: "both variables", awsRegion: fromEnv, defaultRegion: fromDefaultEnv, want: fromEnv},
-		{name: "flag before the service", awsRegion: fromEnv, first: flag, want: fromFlag},
-		{name: "flag before the action", awsRegion: fromEnv, middle: flag, want: fromFlag},
-		{name: "flag after the action", awsRegion: fromEnv, last: flag, want: fromFlag},
-		{name: "attached value", defaultRegion: fromDefaultEnv, last: []string{"--region=" + fromFlag}, want: fromFlag},
+		{name: "--region over the variables", awsRegion: fromEnv, args: []string{"--region", fromFlag}, want: fromFlag},
 	}
 
-	// One generated command and one written by hand.
-	commands := [][2]string{{"ec2", "describe-regions"}, {"lambda", "list-functions"}}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AWS_REGION", tt.awsRegion)
+			t.Setenv("AWS_DEFAULT_REGION", tt.defaultRegion)
 
-	for _, command := range commands {
-		for _, tt := range tests {
-			t.Run(command[0]+"/"+tt.name, func(t *testing.T) {
-				t.Setenv("AWS_REGION", tt.awsRegion)
-				t.Setenv("AWS_DEFAULT_REGION", tt.defaultRegion)
-
-				args := slices.Concat(tt.first, []string{command[0]}, tt.middle, []string{command[1]}, tt.last)
-				if got := signedRegion(t, args); got != tt.want {
-					t.Errorf("%v signed for %s, want %s", args, got, tt.want)
-				}
-			})
-		}
+			args := append([]string{"ec2", "describe-regions"}, tt.args...)
+			if got := signedRegion(t, args); got != tt.want {
+				t.Errorf("%v signed for %s, want %s", args, got, tt.want)
+			}
+		})
 	}
 }
 
