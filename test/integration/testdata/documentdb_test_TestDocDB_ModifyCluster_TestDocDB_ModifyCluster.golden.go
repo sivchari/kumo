@@ -8,7 +8,7 @@
     "DBClusterArn": "arn:aws:rds:us-east-1:000000000000:cluster:test-docdb-modify-cluster",
     "DBClusterIdentifier": "test-docdb-modify-cluster",
     "DBClusterMembers": [],
-    "DBClusterParameterGroup": null,
+    "DBClusterParameterGroup": "default.docdb5.0",
     "DBSubnetGroup": null,
     "DbClusterResourceId": null,
     "DeletionProtection": true,

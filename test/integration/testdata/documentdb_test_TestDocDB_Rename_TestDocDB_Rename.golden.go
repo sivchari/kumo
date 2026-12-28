@@ -15,7 +15,7 @@
         "PromotionTier": null
       }
     ],
-    "DBClusterParameterGroup": null,
+    "DBClusterParameterGroup": "default.docdb5.0",
     "DBSubnetGroup": null,
     "DbClusterResourceId": null,
     "DeletionProtection": false,
