@@ -1,13 +1,13 @@
 {
-  "ARN": "arn:aws:secretsmanager:us-east-1:000000000000:secret:sm-replication-82da46",
-  "CreatedDate": "2026-12-28T06:01:04.521Z",
+  "ARN": "arn:aws:secretsmanager:us-east-1:000000000000:secret:sm-replication-480118",
+  "CreatedDate": "2026-12-28T22:51:47.28Z",
   "DeletedDate": null,
   "Description": null,
   "ExternalSecretRotationMetadata": null,
   "ExternalSecretRotationRoleArn": null,
   "KmsKeyId": null,
   "LastAccessedDate": null,
-  "LastChangedDate": "2026-12-28T06:01:04.521Z",
+  "LastChangedDate": "2026-12-28T22:51:47.28Z",
   "LastRotatedDate": null,
   "Name": "sm-replication",
   "NextRotationDate": null,
@@ -22,7 +22,7 @@
       "StatusMessage": null
     },
     {
-      "KmsKeyId": "alias/replica",
+      "KmsKeyId": "alias/rotated",
       "LastAccessedDate": null,
       "Region": "ap-northeast-1",
       "Status": "InSync",
@@ -35,7 +35,7 @@
   "Tags": null,
   "Type": null,
   "VersionIdsToStages": {
-    "ba001aba-e117-468c-9b67-f273df1650c5": [
+    "e204facb-e6ed-4be0-9e7a-b8d3d48f040f": [
       "AWSCURRENT"
     ]
   },

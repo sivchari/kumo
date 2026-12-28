@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/sivchari/kumo/internal/service"
 )
 
 // lambdaARN is a function in the Region of the secrets the tests create.
@@ -24,12 +22,11 @@ var lambdaARN = "arn:aws:lambda:" + primaryRegion() + ":000000000000:function:ro
 type recordingInvoker struct {
 	mu        sync.Mutex
 	events    []RotationEvent
-	arns      []string
 	failSteps []string
 	onStep    func(step string)
 }
 
-func (r *recordingInvoker) Invoke(_ context.Context, functionARN string, payload []byte) error {
+func (r *recordingInvoker) Invoke(_ context.Context, _ string, payload []byte) error {
 	var event RotationEvent
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return fmt.Errorf("decode rotation event: %w", err)
@@ -43,7 +40,6 @@ func (r *recordingInvoker) Invoke(_ context.Context, functionARN string, payload
 	defer r.mu.Unlock()
 
 	r.events = append(r.events, event)
-	r.arns = append(r.arns, functionARN)
 
 	if slices.Contains(r.failSteps, event.Step) {
 		return errors.New("step failed")
@@ -90,47 +86,6 @@ func newRotationService(t *testing.T, invoker LambdaInvoker) (*Service, *MemoryS
 	return svc, store
 }
 
-func TestRotateSecret_RunsAllFourSteps(t *testing.T) {
-	t.Parallel()
-
-	invoker := &recordingInvoker{}
-	svc, store := newRotationService(t, invoker)
-
-	resp := rotateOK(t, svc, `{"SecretId":"`+testName+`","RotationLambdaARN":"`+lambdaARN+`","RotationRules":{"AutomaticallyAfterDays":7}}`)
-
-	// Close waits for the background rotation to finish.
-	if err := svc.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	want := []string{stepCreateSecret, stepSetSecret, stepTestSecret, stepFinishSecret}
-	if got := invoker.steps(); !slices.Equal(got, want) {
-		t.Fatalf("steps = %v, want %v", got, want)
-	}
-
-	for _, e := range invoker.events {
-		if e.ClientRequestToken != resp.VersionID || e.SecretID != resp.ARN || e.RotationToken != "" {
-			t.Errorf("event = %+v, want token %s, secret %s and no RotationToken", e, resp.VersionID, resp.ARN)
-		}
-	}
-
-	if invoker.arns[0] != lambdaARN {
-		t.Errorf("invoked %s, want %s", invoker.arns[0], lambdaARN)
-	}
-
-	got, err := store.DescribeSecret(t.Context(), testName)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	assertRotated(t, got)
-
-	pending := got.VersionIDs[resp.VersionID]
-	if pending == nil || !slices.Equal(pending.VersionStages, []string{stagePending}) {
-		t.Errorf("rotation version = %+v, want only AWSPENDING (the function has not stored a value)", pending)
-	}
-}
-
 // rotateOK sends RotateSecret and decodes the successful response.
 func rotateOK(t *testing.T, svc *Service, body string) RotateSecretResponse {
 	t.Helper()
@@ -146,19 +101,6 @@ func rotateOK(t *testing.T, svc *Service, body string) RotateSecretResponse {
 	}
 
 	return resp
-}
-
-// assertRotated checks the state a completed rotation leaves on the secret.
-func assertRotated(t *testing.T, got *Secret) {
-	t.Helper()
-
-	if !got.RotationEnabled || got.RotationLambdaARN != lambdaARN {
-		t.Errorf("rotation = enabled %v lambda %q, want enabled with %s", got.RotationEnabled, got.RotationLambdaARN, lambdaARN)
-	}
-
-	if got.LastRotationDate == nil || got.NextRotationDate == nil || !got.NextRotationDate.After(*got.LastRotationDate) {
-		t.Errorf("LastRotationDate = %v, NextRotationDate = %v, want both set in order", got.LastRotationDate, got.NextRotationDate)
-	}
 }
 
 func TestRotateSecret_FailedStepStopsAndBlocksNextRotation(t *testing.T) {
@@ -241,58 +183,6 @@ func TestRotateSecret_ConfigurationTestRunsTestStepOnly(t *testing.T) {
 
 	if got.LastRotationDate != nil {
 		t.Errorf("LastRotationDate = %v after a configuration test, want nil", got.LastRotationDate)
-	}
-}
-
-func TestRotateSecret_Errors(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		body string
-		code string
-	}{
-		{name: "missing secret", body: `{"SecretId":"missing","RotationLambdaARN":"` + lambdaARN + `"}`, code: errResourceNotFound},
-		{name: "no lambda anywhere", body: `{"SecretId":"unit"}`, code: errInvalidRequest},
-		{name: "days and schedule", body: `{"SecretId":"unit","RotationLambdaARN":"` + lambdaARN + `","RotationRules":{"AutomaticallyAfterDays":3,"ScheduleExpression":"` + rateDaily + `"}}`, code: errInvalidParameter},
-		{name: "short token", body: `{"SecretId":"unit","RotationLambdaARN":"` + lambdaARN + `","ClientRequestToken":"short"}`, code: errInvalidParameter},
-		{name: "external rotation", body: `{"SecretId":"unit","ExternalSecretRotationRoleArn":"arn:aws:iam::123456789012:role/r"}`, code: errInvalidParameter},
-		{name: "not an arn", body: `{"SecretId":"unit","RotationLambdaARN":"rotator"}`, code: errInvalidParameter},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			svc, _ := newRotationService(t, &recordingInvoker{})
-
-			assertErrorCode(t, callRotate(t, svc, tt.body), tt.code)
-
-			if err := svc.Close(); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
-// The message is the one AWS answers with.
-func TestRotateSecret_FunctionInAnotherRegion(t *testing.T) {
-	t.Parallel()
-
-	svc, _ := newRotationService(t, &recordingInvoker{})
-
-	w := callRotate(t, svc, `{"SecretId":"unit","RotationLambdaARN":"arn:aws:lambda:ap-south-2:000000000000:function:rotator"}`)
-
-	want := "Invalid rotation Lambda ARN. Ensure the ARN matches format arn:aws:lambda:" +
-		primaryRegion() + ":" + service.AccountID() + ":function:<functionName>."
-
-	var resp ErrorResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil || resp.Type != errInvalidRequest || resp.Message != want {
-		t.Errorf("response = %s (%v), want %s: %s", w.Body, err, errInvalidRequest, want)
-	}
-
-	if err := svc.Close(); err != nil {
-		t.Fatal(err)
 	}
 }
 

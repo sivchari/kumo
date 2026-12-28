@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"net/http"
 	"regexp"
 	"slices"
 	"testing"
@@ -31,13 +32,19 @@ var (
 )
 
 // smErrorOf returns the code and normalized message of err, which must be a
-// Secrets Manager API error.
+// Secrets Manager API error sent with status 400.
 func smErrorOf(t *testing.T, err error) *smErrorOutcome {
 	t.Helper()
 
 	var apiErr smithy.APIError
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("expected an API error, got %v", err)
+	}
+
+	// The SDK retries a 5xx, so a refusal has to be a 400.
+	var response interface{ HTTPStatusCode() int }
+	if !errors.As(err, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
+		t.Errorf("%s was not answered with status 400: %v", apiErr.ErrorCode(), err)
 	}
 
 	message := smSecretARNPattern.ReplaceAllString(apiErr.ErrorMessage(), "<SECRET_ARN>")

@@ -1,3 +1,0 @@
-[
-  "sm-filter/prod/db"
-]

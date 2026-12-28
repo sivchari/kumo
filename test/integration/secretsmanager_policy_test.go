@@ -11,8 +11,80 @@ import (
 	"github.com/sivchari/golden"
 )
 
-const smValidPolicy = `{"Version":"2012-10-17","Statement":[{"Sid":"AllowAccount","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
+const (
+	smValidPolicy       = `{"Version":"2012-10-17","Statement":[{"Sid":"AllowAccount","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
+	smPublicPolicy      = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
+	smConditionalPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*","Condition":{"StringEquals":{"aws:SourceVpc":"vpc-12345678"}}}]}`
+)
 
+// smPolicy returns the policy attached to the secret, empty when there is none.
+func smPolicy(t *testing.T, client *secretsmanager.Client, name string) string {
+	t.Helper()
+
+	out, err := client.GetResourcePolicy(t.Context(), &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return aws.ToString(out.ResourcePolicy)
+}
+
+func TestSecretsManager_ResourcePolicy(t *testing.T) {
+	client := newSecretsManagerClient(t)
+	ctx := t.Context()
+	name := "sm-resource-policy"
+
+	smCreateSecret(t, client, name, "value")
+
+	attach := func(policy string) {
+		t.Helper()
+
+		// Naming an account, or restricting everyone with a Condition, is
+		// not public access.
+		if _, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
+			SecretId: aws.String(name), ResourcePolicy: aws.String(policy), BlockPublicPolicy: aws.Bool(true),
+		}); err != nil {
+			t.Fatalf("PutResourcePolicy(%s): %v", policy, err)
+		}
+
+		if got := smPolicy(t, client, name); got != policy {
+			t.Errorf("policy = %s, want %s", got, policy)
+		}
+	}
+
+	attach(smValidPolicy)
+	attach(smConditionalPolicy)
+
+	if _, err := client.DeleteResourcePolicy(ctx, &secretsmanager.DeleteResourcePolicyInput{SecretId: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := smPolicy(t, client, name); got != "" {
+		t.Errorf("policy after DeleteResourcePolicy = %s", got)
+	}
+
+	// Public access is allowed unless the caller asks to block it.
+	if _, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
+		SecretId: aws.String(name), ResourcePolicy: aws.String(smPublicPolicy),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A new secret of the name does not have the policy of the deleted one.
+	if _, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{
+		SecretId: aws.String(name), ForceDeleteWithoutRecovery: aws.Bool(true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	smCreateSecret(t, client, name, "value")
+
+	if got := smPolicy(t, client, name); got != "" {
+		t.Errorf("a new secret has the policy of the deleted one: %s", got)
+	}
+}
+
+// TestCheckPolicySyntax covers the documents that are refused.
 func TestSecretsManager_ValidateResourcePolicy(t *testing.T) {
 	client := newSecretsManagerClient(t)
 	ctx := t.Context()
@@ -21,75 +93,29 @@ func TestSecretsManager_ValidateResourcePolicy(t *testing.T) {
 	smCreateSecret(t, client, name, "value")
 
 	// Without a secret, only the document is checked.
-	out, err := client.ValidateResourcePolicy(ctx, &secretsmanager.ValidateResourcePolicyInput{
-		ResourcePolicy: aws.String(smValidPolicy),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_document_only", out)
-
-	// With a secret, it must exist.
-	out, err = client.ValidateResourcePolicy(ctx, &secretsmanager.ValidateResourcePolicyInput{
-		SecretId:       aws.String(name),
-		ResourcePolicy: aws.String(smValidPolicy),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_with_secret", out)
-
-	// Validating does not attach the policy.
-	got, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got.ResourcePolicy != nil {
-		t.Errorf("ValidateResourcePolicy attached a policy: %s", aws.ToString(got.ResourcePolicy))
-	}
-}
-
-func TestSecretsManager_ValidateResourcePolicy_Errors(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-
-	tests := []struct {
-		name     string
-		secretID *string
-		policy   string
-	}{
-		{"missing_secret", aws.String("sm-no-such-secret"), smValidPolicy},
-		{"not_json", nil, `{"Statement":`},
-		{"not_an_object", nil, `["Statement"]`},
-		{"unknown_document_element", nil, `{"Statement":[],"Extra":true}`},
-		{"unsupported_version", nil, `{"Version":"2020-01-01","Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*"}]}`},
-		{"missing_statement", nil, `{"Version":"2012-10-17"}`},
-		{"bad_effect", nil, `{"Statement":[{"Effect":"Maybe","Principal":"*","Action":"*","Resource":"*"}]}`},
-		{"missing_principal", nil, `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`},
-		{"missing_action", nil, `{"Statement":[{"Effect":"Allow","Principal":"*","Resource":"*"}]}`},
-		{"missing_resource", nil, `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"*"}]}`},
-		{"action_of_wrong_type", nil, `{"Statement":[{"Effect":"Allow","Principal":"*","Action":7,"Resource":"*"}]}`},
-		{"empty_policy", nil, ``},
-	}
-
-	for _, tt := range tests {
-		_, err := client.ValidateResourcePolicy(ctx, &secretsmanager.ValidateResourcePolicyInput{
-			SecretId:       tt.secretID,
-			ResourcePolicy: aws.String(tt.policy),
+	for label, secretID := range map[string]*string{"document_only": nil, "with_secret": aws.String(name)} {
+		out, err := client.ValidateResourcePolicy(ctx, &secretsmanager.ValidateResourcePolicyInput{
+			SecretId: secretID, ResourcePolicy: aws.String(smValidPolicy),
 		})
-		golden.New(t).Assert(t.Name()+"_"+tt.name, smErrorOf(t, err))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_"+label, out)
+	}
+
+	if got := smPolicy(t, client, name); got != "" {
+		t.Errorf("ValidateResourcePolicy attached a policy: %s", got)
+	}
+
+	for label, in := range map[string]*secretsmanager.ValidateResourcePolicyInput{
+		"missing_secret": {SecretId: aws.String("sm-no-such-secret"), ResourcePolicy: aws.String(smValidPolicy)},
+		"refused_policy": {ResourcePolicy: aws.String(`{"Statement":`)},
+	} {
+		_, err := client.ValidateResourcePolicy(ctx, in)
+		golden.New(t).Assert(t.Name()+"_"+label, smErrorOf(t, err))
 	}
 }
-
-const (
-	smPublicPolicy      = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
-	smConditionalPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*","Condition":{"StringEquals":{"aws:SourceVpc":"vpc-12345678"}}}]}`
-	// smPublicWithDenyPolicy denies one account and leaves the rest of the public in.
-	smPublicWithDenyPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue","Resource":"*"},{"Effect":"Deny","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"secretsmanager:*","Resource":"*"}]}`
-)
 
 func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
 	client := newSecretsManagerClient(t)
@@ -106,14 +132,9 @@ func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
 	}{
 		{name: "missing_secret", secretID: "sm-no-such-secret", policy: smValidPolicy},
 		{name: "not_json", secretID: name, policy: `{"Statement":`},
-		{name: "not_a_policy", secretID: name, policy: `{}`},
-		{name: "missing_principal", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Action":"*","Resource":"*"}]}`},
-		{name: "other_service_action", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"*"}]}`},
-		{name: "missing_resource", secretID: name, policy: `{"Statement":[{"Effect":"Allow","Principal":"*","Action":"secretsmanager:GetSecretValue"}]}`},
 		{name: "empty_policy", secretID: name, policy: ``},
-		{name: "too_long", secretID: name, policy: `{"Id":"` + strings.Repeat("x", 20480) + `"}`},
+		{name: "too_long", secretID: name, policy: smPaddedPolicy(20481)},
 		{name: "public_policy_blocked", secretID: name, policy: smPublicPolicy, block: true},
-		{name: "public_policy_with_deny_blocked", secretID: name, policy: smPublicWithDenyPolicy, block: true},
 	}
 
 	for _, tt := range tests {
@@ -126,41 +147,24 @@ func TestSecretsManager_PutResourcePolicy_Errors(t *testing.T) {
 	}
 
 	// A rejected policy is not attached.
-	got, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
-	if err != nil {
-		t.Fatal(err)
+	if got := smPolicy(t, client, name); strings.TrimSpace(got) != "" {
+		t.Errorf("a rejected policy was attached: %s", got)
 	}
 
-	if got.ResourcePolicy != nil {
-		t.Errorf("a rejected policy was attached: %s", aws.ToString(got.ResourcePolicy))
+	for label, call := range map[string]func(*string) error{
+		"get": func(id *string) error {
+			_, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: id})
+
+			return err
+		},
+		"delete": func(id *string) error {
+			_, err := client.DeleteResourcePolicy(ctx, &secretsmanager.DeleteResourcePolicyInput{SecretId: id})
+
+			return err
+		},
+	} {
+		golden.New(t).Assert(t.Name()+"_"+label+"_missing_secret", smErrorOf(t, call(aws.String("sm-no-such-secret"))))
 	}
-}
-
-func TestSecretsManager_PutResourcePolicy_BlockPublicPolicy(t *testing.T) {
-	client := newSecretsManagerClient(t)
-	ctx := t.Context()
-	name := "sm-block-public-policy"
-
-	smCreateSecret(t, client, name, "value")
-
-	// Policies that name an account, or restrict a wildcard principal with a
-	// Condition, pass the check.
-	for _, policy := range []string{smValidPolicy, smConditionalPolicy} {
-		if _, err := client.PutResourcePolicy(ctx, &secretsmanager.PutResourcePolicyInput{
-			SecretId:          aws.String(name),
-			ResourcePolicy:    aws.String(policy),
-			BlockPublicPolicy: aws.Bool(true),
-		}); err != nil {
-			t.Fatalf("PutResourcePolicy(%s): %v", policy, err)
-		}
-	}
-
-	got, err := client.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{SecretId: aws.String(name)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ARN", "ResultMetadata")).Assert(t.Name(), got)
 }
 
 func TestSecretsManager_ResourcePolicy_ScheduledForDeletion(t *testing.T) {

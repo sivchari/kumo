@@ -210,6 +210,9 @@ func TestValidateRotationRules_Limits(t *testing.T) {
 		invalid     = "Invalid schedule expression."
 		window      = "The rotation window must not extend into the next rotation window or the next UTC day."
 		tooSmall    = "The rotation window can be as small as one hour."
+		days        = "AutomaticallyAfterDays must be between 1 and 1000."
+		both        = "You can specify AutomaticallyAfterDays or ScheduleExpression, but not both."
+		hours       = "Duration must be a number of hours such as 3h."
 	)
 
 	tests := []struct {
@@ -220,7 +223,12 @@ func TestValidateRotationRules_Limits(t *testing.T) {
 		// CDK's default, and what the Terraform fixture sends.
 		{schedule: "rate(30 days)"},
 		{schedule: "cron(0 4 * * ? *)", duration: "2h"},
-		{days: 30},
+		{days: 1000},
+		{days: 1001, want: days},
+		{days: -1, want: days},
+		{days: 30, schedule: rateDaily, want: both},
+		{schedule: rateDaily, duration: "3", want: hours},
+		{schedule: rateDaily, duration: "100h", want: hours},
 		{schedule: "rate(23 hours)"},
 		{schedule: "rate(3 hours)", want: rateInHours},
 		{schedule: "rate(24 hours)", want: rateInHours},
@@ -264,35 +272,5 @@ func TestNextRotation_StoredRateOutsideTheLimits(t *testing.T) {
 
 	if got := nextRotation(&RotationRules{ScheduleExpression: "rate(48 hours)"}, scheduleNow); got == nil {
 		t.Error("nextRotation() = nil, want the next window")
-	}
-}
-
-func TestValidateRotationRules(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		rules   *RotationRules
-		wantErr bool
-	}{
-		{name: "nil", rules: nil},
-		{name: "days", rules: &RotationRules{AutomaticallyAfterDays: 30}},
-		{name: "schedule with duration", rules: &RotationRules{ScheduleExpression: rateDaily, Duration: "3h"}},
-		{name: "days and schedule together", rules: &RotationRules{AutomaticallyAfterDays: 30, ScheduleExpression: rateDaily}, wantErr: true},
-		{name: "days out of range", rules: &RotationRules{AutomaticallyAfterDays: 1001}, wantErr: true},
-		{name: "negative days", rules: &RotationRules{AutomaticallyAfterDays: -1}, wantErr: true},
-		{name: "duration without unit", rules: &RotationRules{ScheduleExpression: rateDaily, Duration: "3"}, wantErr: true},
-		{name: "duration too long", rules: &RotationRules{ScheduleExpression: rateDaily, Duration: "100h"}, wantErr: true},
-		{name: "bad schedule", rules: &RotationRules{ScheduleExpression: "soon"}, wantErr: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if err := validateRotationRules(tt.rules); (err != nil) != tt.wantErr {
-				t.Errorf("validateRotationRules() error = %v, wantErr %v", err, tt.wantErr)
-			}
-		})
 	}
 }
