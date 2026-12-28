@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -1070,45 +1072,66 @@ func (s *Service) AddPermission(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// buildPermissionStatement builds the resource-policy statement for AddPermission,
-// attaching SourceArn/SourceAccount conditions when present.
+// buildPermissionStatement builds the resource-policy statement for
+// AddPermission.
 func buildPermissionStatement(req *addPermissionRequest, resourceArn string) *PolicyStatement {
-	stmt := &PolicyStatement{
+	return &PolicyStatement{
 		Sid:       req.StatementID,
 		Effect:    "Allow",
-		Principal: map[string]string{"Service": req.Principal},
+		Principal: policyPrincipal(req.Principal),
 		Action:    req.Action,
 		Resource:  resourceArn,
+		Condition: permissionCondition(req),
 	}
+}
+
+// accountIDPattern is the form of a principal that names an account.
+var accountIDPattern = regexp.MustCompile(`^\d{12}$`)
+
+// policyPrincipal returns the Principal element for the principal of a request:
+// "*" as it is, an account ID as that account's root ARN, another ARN under
+// "AWS" and anything else as a service.
+func policyPrincipal(principal string) any {
+	switch {
+	case principal == "*":
+		return principal
+	case accountIDPattern.MatchString(principal):
+		return map[string]string{"AWS": "arn:aws:iam::" + principal + ":root"}
+	case strings.HasPrefix(principal, "arn:"):
+		return map[string]string{"AWS": principal}
+	default:
+		return map[string]string{"Service": principal}
+	}
+}
+
+// permissionCondition returns the conditions that narrow a grant, under the
+// operators and keys aws_lambda_permission reads back.
+func permissionCondition(req *addPermissionRequest) map[string]any {
+	condition := make(map[string]any)
 
 	if req.SourceArn != "" {
-		stmt.Condition = map[string]any{
-			"ArnLike": map[string]string{
-				"AWS:SourceArn": req.SourceArn,
-			},
-		}
+		condition["ArnLike"] = map[string]string{"AWS:SourceArn": req.SourceArn}
 	}
 
-	equals := make(map[string]string)
-
-	if req.SourceAccount != "" {
-		equals["AWS:SourceAccount"] = req.SourceAccount
+	equals := map[string]string{
+		"AWS:SourceAccount":          req.SourceAccount,
+		"aws:PrincipalOrgID":         req.PrincipalOrgID,
+		"lambda:EventSourceToken":    req.EventSourceToken,
+		"lambda:FunctionUrlAuthType": req.FunctionURLAuthType,
 	}
-
-	// aws_lambda_permission's function_url_auth_type reads this key back.
-	if req.FunctionURLAuthType != "" {
-		equals["lambda:FunctionUrlAuthType"] = req.FunctionURLAuthType
-	}
+	maps.DeleteFunc(equals, func(_, value string) bool { return value == "" })
 
 	if len(equals) > 0 {
-		if stmt.Condition == nil {
-			stmt.Condition = make(map[string]any)
-		}
-
-		stmt.Condition["StringEquals"] = equals
+		condition["StringEquals"] = equals
 	}
 
-	return stmt
+	if req.InvokedViaFunctionURL != nil {
+		condition["Bool"] = map[string]string{
+			"lambda:InvokedViaFunctionUrl": strconv.FormatBool(*req.InvokedViaFunctionURL),
+		}
+	}
+
+	return condition
 }
 
 // RemovePermission removes a permission from a Lambda function's resource policy.
