@@ -74,6 +74,33 @@ type Server struct {
 	running         runningRequests
 }
 
+// wiring connects the services to each other once. They live as long as the
+// process and every server shares them, so connecting them again for a later
+// server would write what the work of an earlier one may be reading.
+var wiring sync.Once
+
+// wireServices connects the services of registry that call each other.
+func wireServices(registry *service.Registry) {
+	wireSNStoSQS(registry)
+	wireS3toSQS(registry)
+	wireS3toLambda(registry)
+	wireSNStoLambda(registry)
+	wireS3toSNS(registry)
+	wireCloudWatchToSNS(registry)
+	wireRDStoEC2(registry)
+	wireEC2toSSM(registry)
+	wireS3ControlToS3(registry)
+	wireDynamoDBToS3(registry)
+	wireACMPCAToS3(registry)
+	wireEventBridgeToSNS(registry)
+	wireEventBridgeToSFN(registry)
+	wireEventBridgeToSQS(registry)
+	wireEventBridgeToLambda(registry)
+	wireS3toEventBridge(registry)
+	wireBudgetsActions(registry)
+	wireAutoScaling(registry)
+}
+
 // New creates a new server with the given configuration.
 // Services registered via init() are automatically loaded.
 func New(config Config) *Server {
@@ -102,24 +129,7 @@ func New(config Config) *Server {
 	}
 
 	// Cross-service wiring (must happen after all services are registered).
-	wireSNStoSQS(registry)
-	wireS3toSQS(registry)
-	wireS3toLambda(registry)
-	wireSNStoLambda(registry)
-	wireS3toSNS(registry)
-	wireCloudWatchToSNS(registry)
-	wireRDStoEC2(registry)
-	wireEC2toSSM(registry)
-	wireS3ControlToS3(registry)
-	wireDynamoDBToS3(registry)
-	wireACMPCAToS3(registry)
-	wireEventBridgeToSNS(registry)
-	wireEventBridgeToSFN(registry)
-	wireEventBridgeToSQS(registry)
-	wireEventBridgeToLambda(registry)
-	wireS3toEventBridge(registry)
-	wireBudgetsActions(registry)
-	wireAutoScaling(registry)
+	wiring.Do(func() { wireServices(registry) })
 
 	hasJSONServices := len(jsonDispatcher.handlers) > 0
 	hasQueryServices := len(queryDispatcher.handlers) > 0
