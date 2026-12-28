@@ -98,6 +98,8 @@ type executionStarter interface {
 	DescribeExecution(ctx context.Context, executionArn string) (*Execution, error)
 	// executionDone returns a channel closed once executionArn leaves RUNNING.
 	executionDone(executionArn string) (<-chan struct{}, error)
+	// stopAbandonedExecution stops an execution nothing waits for anymore.
+	stopAbandonedExecution(executionArn string)
 }
 
 // executeStartExecutionTask executes a Task state whose Resource is
@@ -176,7 +178,8 @@ func startExecutionSuffixFor(variant startExecutionVariant) string {
 
 // awaitChildExecution waits until executionArn leaves RUNNING, or ctx is
 // done -- the Task's TimeoutSeconds/Retry/Catch context applies here like any
-// other Task invocation.
+// other Task invocation. A child still running then is stopped, as Step
+// Functions does when it aborts a .sync task.
 func (e *executionEngine) awaitChildExecution(ctx context.Context, executionArn string) (*Execution, error) {
 	done, err := e.starter.executionDone(executionArn)
 	if err != nil {
@@ -191,6 +194,8 @@ func (e *executionEngine) awaitChildExecution(ctx context.Context, executionArn 
 		select {
 		case <-done:
 		default:
+			e.starter.stopAbandonedExecution(executionArn)
+
 			return nil, fmt.Errorf("wait for child execution %q: %w", executionArn, ctx.Err())
 		}
 	}
@@ -219,13 +224,20 @@ func marshalStartExecutionInput(v any) (string, error) {
 	return string(encoded), nil
 }
 
+// The names of a states:startExecution result are those of the API, which a
+// service integration capitalizes.
+const (
+	fieldExecutionArn = "ExecutionArn"
+	fieldStartDate    = "StartDate"
+	fieldOutput       = "Output"
+)
+
 // marshalStartExecutionAsyncOutput builds the plain (fire-and-forget)
-// startExecution Task's output: {executionArn, startDate}, matching AWS's
-// StartExecution API response shape.
+// startExecution Task's output: the StartExecution response.
 func marshalStartExecutionAsyncOutput(exec *Execution) (string, error) {
 	encoded, err := json.Marshal(map[string]any{
-		"executionArn": exec.ExecutionArn,
-		"startDate":    float64(exec.StartDate.Unix()),
+		fieldExecutionArn: exec.ExecutionArn,
+		fieldStartDate:    float64(exec.StartDate.Unix()),
 	})
 	if err != nil {
 		return "", fmt.Errorf("marshal states:startExecution output: %w", err)
@@ -235,32 +247,32 @@ func marshalStartExecutionAsyncOutput(exec *Execution) (string, error) {
 }
 
 // describeExecutionEnvelope builds the DescribeExecution-shaped fields
-// shared by both .sync and .sync:2 output (everything except "output",
+// shared by both .sync and .sync:2 output (everything except Output,
 // which differs between the two -- see marshalSyncExecutionOutput/
 // marshalSyncV2ExecutionOutput).
 func describeExecutionEnvelope(exec *Execution) map[string]any {
 	env := map[string]any{
-		"executionArn":    exec.ExecutionArn,
-		"stateMachineArn": exec.StateMachineArn,
-		"name":            exec.Name,
-		"status":          string(exec.Status),
-		"startDate":       float64(exec.StartDate.Unix()),
-		"input":           exec.Input,
+		fieldExecutionArn: exec.ExecutionArn,
+		"StateMachineArn": exec.StateMachineArn,
+		"Name":            exec.Name,
+		"Status":          string(exec.Status),
+		fieldStartDate:    float64(exec.StartDate.Unix()),
+		"Input":           exec.Input,
 	}
 
 	if exec.StopDate != nil {
-		env["stopDate"] = float64(exec.StopDate.Unix())
+		env["StopDate"] = float64(exec.StopDate.Unix())
 	}
 
 	return env
 }
 
 // marshalSyncExecutionOutput builds the .sync Task's output: the
-// DescribeExecution-style envelope with "output" left as a JSON string,
+// DescribeExecution-style envelope with Output left as a JSON string,
 // exactly as the child execution itself reports it.
 func marshalSyncExecutionOutput(exec *Execution) (string, error) {
 	env := describeExecutionEnvelope(exec)
-	env["output"] = exec.Output
+	env[fieldOutput] = exec.Output
 
 	encoded, err := json.Marshal(env)
 	if err != nil {
@@ -271,13 +283,13 @@ func marshalSyncExecutionOutput(exec *Execution) (string, error) {
 }
 
 // marshalSyncV2ExecutionOutput is marshalSyncExecutionOutput's .sync:2
-// counterpart: "output" holds the child execution's output as parsed JSON
+// counterpart: Output holds the child execution's output as parsed JSON
 // rather than a string.
 func marshalSyncV2ExecutionOutput(exec *Execution) (string, error) {
 	env := describeExecutionEnvelope(exec)
 
 	if exec.Output != "" {
-		env["output"] = json.RawMessage(exec.Output)
+		env[fieldOutput] = json.RawMessage(exec.Output)
 	}
 
 	encoded, err := json.Marshal(env)

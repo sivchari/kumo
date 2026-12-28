@@ -471,6 +471,17 @@ func repeatsStart(sm *StateMachine, exec *Execution, input string) bool {
 	return sm.Type == StateMachineTypeStandard && exec.Status == ExecutionStatusRunning && exec.Input == input
 }
 
+// stopAbandonedExecution implements executionStarter. A closing storage leaves
+// the execution as it is, like every other one it was running.
+func (s *MemoryStorage) stopAbandonedExecution(executionArn string) {
+	if s.closed.Load() {
+		return
+	}
+
+	// The only error is that the execution is gone.
+	_, _ = s.StopExecution(context.Background(), executionArn, "", "")
+}
+
 // executionDone implements executionStarter: it returns a channel that is
 // closed once executionArn leaves RUNNING.
 func (s *MemoryStorage) executionDone(executionArn string) (<-chan struct{}, error) {

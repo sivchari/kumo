@@ -5,13 +5,25 @@
     "Error": "",
     "Cause": ""
   },
+  "a stopped parent stops its child": {
+    "Status": "ABORTED",
+    "Output": "",
+    "Error": "",
+    "Cause": ""
+  },
+  "a timed out parent stops its child": {
+    "Status": "ABORTED",
+    "Output": "",
+    "Error": "",
+    "Cause": ""
+  },
   "executions of a machine that starts itself": 6,
   "startExecution.sync": [
-    "SUCCEEDED",
+    "\"SUCCEEDED\"",
     "\"{\\\"a\\\":1}\""
   ],
   "startExecution.sync:2": [
-    "SUCCEEDED",
+    "\"SUCCEEDED\"",
     "{\"a\":1}"
   ],
   "the child has the Name and Input": {
@@ -22,6 +34,7 @@
   },
   "without .sync the output names the child": [
     "SUCCEEDED",
+    true,
     true
   ]
 }
