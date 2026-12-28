@@ -122,7 +122,18 @@ func (s *MemoryStorage) deliver(d *delivery) {
 
 	for retries := 0; ; retries++ {
 		err := s.attempt(slots, key, rate, check, d.send)
-		if err == nil || errors.Is(err, errDeliveryAbandoned) || s.deliveryCtx.Err() != nil {
+		if err == nil || errors.Is(err, errDeliveryAbandoned) {
+			return
+		}
+
+		// The shutdown stopped waiting for this delivery, so the event is lost.
+		if s.deliveryCtx.Err() != nil {
+			s.logger.Error("gave up delivering event to target at shutdown",
+				"target", d.target.Arn,
+				"error", err,
+				"retryAttempts", retries,
+			)
+
 			return
 		}
 
