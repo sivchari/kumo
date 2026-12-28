@@ -91,6 +91,13 @@ func (d *QueryProtocolDispatcher) RegisterAction(action, servicePrefix, serviceI
 func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	svcID := parseServiceFromUserAgent(r.Header.Get("User-Agent"))
 
+	// The form is in the body, so it can only be parsed once that is plain.
+	if refused := decompressRequest(r); refused != nil {
+		writeQueryErrorStatus(w, isEC2Request(svcID, ""), refused.status, refused.queryCode, refused.message)
+
+		return
+	}
+
 	if err := r.ParseForm(); err != nil {
 		writeQueryError(w, isEC2Request(svcID, ""), "InvalidParameterValue", "Failed to parse form data")
 
@@ -739,11 +746,16 @@ func isEC2Request(svcID, version string) bool {
 // writeQueryError writes an AWS Query protocol error response, in EC2's
 // shape when ec2 is set.
 func writeQueryError(w http.ResponseWriter, ec2 bool, code, message string) {
+	writeQueryErrorStatus(w, ec2, http.StatusBadRequest, code, message)
+}
+
+// writeQueryErrorStatus is writeQueryError with a status other than 400.
+func writeQueryErrorStatus(w http.ResponseWriter, ec2 bool, status int, code, message string) {
 	requestID := uuid.New().String()
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
 	w.Header().Set("x-amzn-RequestId", requestID)
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(status)
 	_, _ = w.Write([]byte(xml.Header))
 
 	if ec2 {

@@ -1,21 +1,8 @@
 package cloudwatchlogs
 
 import (
-	"compress/gzip"
-	"fmt"
-	"io"
-	"net/http"
 	"regexp"
 	"strings"
-
-	"github.com/sivchari/kumo/internal/service"
-)
-
-const (
-	encodingGzip = "gzip"
-	// maxDecompressedBytes bounds what a compressed body can hold. A batch at
-	// the PutLogEvents limits is smaller even with every byte escaped.
-	maxDecompressedBytes = 10 << 20
 )
 
 // maxGroupFilterLength bounds logGroupNamePrefix and logGroupNamePattern.
@@ -145,23 +132,4 @@ func logGroupNameOf(identifier string) string {
 	}
 
 	return strings.TrimSuffix(name, ":*")
-}
-
-// readCompressibleRequest is service.ReadJSONRequest for a request whose body
-// may be gzip-compressed, as the CloudWatch agent sends PutLogEvents.
-func readCompressibleRequest(r *http.Request, v any) error {
-	if r.Header.Get("Content-Encoding") == encodingGzip {
-		zr, err := gzip.NewReader(r.Body)
-		if err != nil {
-			return fmt.Errorf("failed to read gzip body: %w", err)
-		}
-
-		r.Body = http.MaxBytesReader(nil, io.NopCloser(zr), maxDecompressedBytes)
-	}
-
-	if err := service.ReadJSONRequest(r, v); err != nil {
-		return fmt.Errorf("failed to read request: %w", err)
-	}
-
-	return nil
 }

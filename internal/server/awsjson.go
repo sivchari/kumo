@@ -67,6 +67,12 @@ func (d *JSONProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if refused := decompressRequest(r); refused != nil {
+		writeJSONError(w, refused.code, refused.message, refused.status)
+
+		return
+	}
+
 	handler(w, r)
 }
 
