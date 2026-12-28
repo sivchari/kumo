@@ -239,7 +239,7 @@ func TestS3_SystemMetadata_PostForm(t *testing.T) {
 	fields := map[string]string{
 		"Cache-Control":                   "max-age=60",
 		"content-disposition":             "inline",
-		"Content-Encoding":                "aws-chunked, gzip",
+		"Content-Encoding":                "gzip, aws-chunked",
 		"Content-Language":                "en",
 		"content-type":                    "text/csv",
 		"Expires":                         "Tue, 01 Jan 2030 00:00:00 GMT",
@@ -286,12 +286,18 @@ func TestS3_SystemMetadata_Refused(t *testing.T) {
 		g.Assert(t.Name()+"_"+name, refusal)
 	}
 
-	// CopyObject reads the storage class on a path of its own.
+	// CreateMultipartUpload and CopyObject read the storage class on paths of
+	// their own.
+	_, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
+		Bucket: aws.String(bucket), Key: aws.String("parts"), StorageClass: types.StorageClass("COLD"),
+	})
+	g.Assert(t.Name()+"_multipart_class", apiErrorOf(t, err))
+
 	if _, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String("source")}); err != nil {
 		t.Fatalf("failed to put object: %v", err)
 	}
 
-	_, err := client.CopyObject(ctx, &s3.CopyObjectInput{
+	_, err = client.CopyObject(ctx, &s3.CopyObjectInput{
 		Bucket:       aws.String(bucket),
 		Key:          aws.String("copy"),
 		CopySource:   aws.String(bucket + "/source"),

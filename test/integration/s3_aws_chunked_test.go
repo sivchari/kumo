@@ -55,7 +55,8 @@ func putChunked(t *testing.T, url string) string {
 	return resp.Header.Get("ETag")
 }
 
-// PutObject and UploadPart store the data of a framed body, not the framing.
+// PutObject and UploadPart store the data of a framed body, not the framing,
+// and the object does not report the framing as its Content-Encoding.
 func TestS3_AwsChunkedUpload(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
@@ -100,7 +101,14 @@ func TestS3_AwsChunkedUpload(t *testing.T) {
 		t.Fatalf("failed to complete multipart upload: %v", err)
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]string{"put": stored("put"), "parts": stored("parts")})
+	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(bucket), Key: aws.String("put")})
+	if err != nil {
+		t.Fatalf("failed to head object: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]string{
+		"put": stored("put"), "parts": stored("parts"), "put_encoding": aws.ToString(head.ContentEncoding),
+	})
 }
 
 // A body that is cut off, or shorter than announced, is refused and not stored.
