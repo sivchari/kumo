@@ -19,11 +19,14 @@ const (
 // streamMode is the ConsumptionMode of a Kafka mapping that names none.
 const streamMode = "Stream"
 
+// sqsService is the service of the ARN of an SQS queue.
+const sqsService = "sqs"
+
 // defaultBatchSizeOf returns the batch size of a new mapping that names none.
 // sourceARN is empty for self-managed Apache Kafka.
 func defaultBatchSizeOf(sourceARN string) int {
 	source, err := arn.Parse(sourceARN)
-	if err == nil && source.Service == "sqs" {
+	if err == nil && source.Service == sqsService {
 		return defaultSQSBatchSize
 	}
 
@@ -31,36 +34,81 @@ func defaultBatchSizeOf(sourceARN string) int {
 }
 
 // newEventSourceMapping returns the mapping req asks for, with defaults
-// applied.
-func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequest) *EventSourceMapping {
-	enabled := req.Enabled == nil || *req.Enabled
-
-	state := "Enabled"
-	if !enabled {
-		state = "Disabled"
-	}
-
-	return &EventSourceMapping{
+// applied, or an error if a setting is not valid.
+func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequest) (*EventSourceMapping, error) {
+	m := &EventSourceMapping{
 		UUID:                           generateUUID(),
 		FunctionArn:                    functionARN,
 		EventSourceArn:                 req.EventSourceArn,
-		State:                          state,
 		BatchSize:                      cmp.Or(req.BatchSize, defaultBatchSizeOf(req.EventSourceArn)),
 		MaximumBatchingWindowInSeconds: req.MaximumBatchingWindowInSeconds,
-		Enabled:                        &enabled,
 		LastModified:                   toUnixTimestamp(time.Now().UTC()),
 		LastProcessingResult:           "No records processed",
 		EventSourceSettings:            req.EventSourceSettings,
 	}
-}
+	m.setEnabled(req.Enabled == nil || *req.Enabled)
+	m.dropEmpty()
 
-// consumerGroup returns the consumer group ID c names, if any. c may be nil.
-func (c *SelfManagedKafkaEventSourceConfig) consumerGroup() string {
-	if c == nil {
-		return ""
+	if err := m.checkSettings(); err != nil {
+		return nil, err
 	}
 
-	return c.ConsumerGroupID
+	m.applyStreamDefaults()
+
+	return m, nil
+}
+
+// updated returns m with the changes req asks for, or an error if one is not
+// valid. m is not changed.
+func (m *EventSourceMapping) updated(req *UpdateEventSourceMappingRequest) (*EventSourceMapping, error) {
+	if err := m.checkKafkaUpdate(req); err != nil {
+		return nil, err
+	}
+
+	out := m.clone()
+	out.BatchSize = cmp.Or(max(req.BatchSize, 0), m.BatchSize)
+
+	if window := req.MaximumBatchingWindowInSeconds; window != nil && *window >= 0 {
+		out.MaximumBatchingWindowInSeconds = *window
+	}
+
+	if req.Enabled != nil {
+		out.setEnabled(*req.Enabled)
+	}
+
+	out.merge(&req.ProcessingSettings)
+	out.dropEmpty()
+	out.applyKafkaUpdate(req)
+	out.LastModified = toUnixTimestamp(time.Now().UTC())
+
+	if err := out.checkSettings(); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
+// setEnabled turns the mapping on or off.
+func (m *EventSourceMapping) setEnabled(enabled bool) {
+	m.Enabled = &enabled
+	m.State = "Disabled"
+
+	if enabled {
+		m.State = "Enabled"
+	}
+}
+
+// consumerGroup returns the consumer group ID of a mapping of either kind of
+// Kafka cluster, if it names one.
+func (s *EventSourceSettings) consumerGroup() string {
+	switch {
+	case s.SelfManagedKafkaEventSourceConfig != nil:
+		return s.SelfManagedKafkaEventSourceConfig.ConsumerGroupID
+	case s.AmazonManagedKafkaEventSourceConfig != nil:
+		return s.AmazonManagedKafkaEventSourceConfig.ConsumerGroupID
+	default:
+		return ""
+	}
 }
 
 // consumerGroupConflictLocked refuses a consumer group ID that another mapping
@@ -73,7 +121,7 @@ func (s *MemoryStorage) consumerGroupConflictLocked(group string) error {
 	}
 
 	for id, m := range s.EventSourceMappings {
-		if m.SelfManagedKafkaEventSourceConfig.consumerGroup() == group {
+		if m.consumerGroup() == group {
 			return &FunctionError{
 				Type: ErrResourceConflict,
 				Message: fmt.Sprintf("The consumer group ID %q is already used by the event source mapping with UUID %s",
@@ -87,7 +135,13 @@ func (s *MemoryStorage) consumerGroupConflictLocked(group string) error {
 
 // checkKafkaUpdate refuses to change the consumer group ID or the consumption
 // mode of m: a mapping keeps both for life.
-func (m *EventSourceMapping) checkKafkaUpdate(config *SelfManagedKafkaEventSourceConfig) error {
+func (m *EventSourceMapping) checkKafkaUpdate(req *UpdateEventSourceMappingRequest) error {
+	if msk := req.AmazonManagedKafkaEventSourceConfig; msk != nil &&
+		msk.ConsumerGroupID != "" && msk.ConsumerGroupID != m.consumerGroup() {
+		return invalidSetting("ConsumerGroupId cannot be updated")
+	}
+
+	config := req.SelfManagedKafkaEventSourceConfig
 	if config == nil {
 		return nil
 	}
@@ -108,7 +162,7 @@ func (m *EventSourceMapping) checkKafkaUpdate(config *SelfManagedKafkaEventSourc
 		return nil
 	}
 
-	return &FunctionError{Type: ErrInvalidParameterValue, Message: changed + " cannot be updated"}
+	return invalidSetting("%s cannot be updated", changed)
 }
 
 // applyKafkaUpdate replaces the source access configurations and the schema
@@ -118,12 +172,23 @@ func (m *EventSourceMapping) applyKafkaUpdate(req *UpdateEventSourceMappingReque
 		m.SourceAccessConfigurations = req.SourceAccessConfigurations
 	}
 
+	// Copies of the mapping share the old configs, so one is replaced, not
+	// changed.
+	if msk := req.AmazonManagedKafkaEventSourceConfig; msk != nil && msk.SchemaRegistryConfig != nil {
+		var updated AmazonManagedKafkaEventSourceConfig
+		if m.AmazonManagedKafkaEventSourceConfig != nil {
+			updated = *m.AmazonManagedKafkaEventSourceConfig
+		}
+
+		updated.SchemaRegistryConfig = msk.SchemaRegistryConfig
+		m.AmazonManagedKafkaEventSourceConfig = &updated
+	}
+
 	config := req.SelfManagedKafkaEventSourceConfig
 	if config == nil || config.SchemaRegistryConfig == nil {
 		return
 	}
 
-	// Copies of the mapping share the old config, so it is replaced, not changed.
 	var updated SelfManagedKafkaEventSourceConfig
 	if m.SelfManagedKafkaEventSourceConfig != nil {
 		updated = *m.SelfManagedKafkaEventSourceConfig
