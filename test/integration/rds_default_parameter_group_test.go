@@ -52,6 +52,14 @@ func TestRDS_DefaultDBParameterGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The instance named the default group of its old version.
+	upgraded, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: instance, EngineVersion: aws.String("8.4.3"), ApplyImmediately: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	_, err = client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
 		DBInstanceIdentifier: instance, DBParameterGroupName: aws.String("no-such-group"),
 	})
@@ -62,9 +70,64 @@ func TestRDS_DefaultDBParameterGroup(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), map[string]any{
 		"instance":   created.DBInstance.DBParameterGroups,
+		"upgraded":   upgraded.DBInstance.DBParameterGroups,
 		"group":      described.DBParameterGroups,
 		"parameters": parameters.Parameters,
 		"codes":      codes,
+	})
+}
+
+// Upgrading a cluster upgrades its instances, so neither keeps the default group
+// of the old version.
+func TestRDS_ClusterUpgradeDefaultParameterGroups(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+	cluster := aws.String("test-default-pg-upgrade")
+	instance := aws.String("test-default-pg-upgrade-instance")
+	group := aws.String("default.aurora-postgresql15")
+
+	if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: cluster, Engine: aws.String("aurora-postgresql"), EngineVersion: aws.String("15.4"),
+		MasterUsername: aws.String("admin"), MasterUserPassword: aws.String("password123"),
+		DBClusterParameterGroupName: group,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{
+			DBClusterIdentifier: cluster, SkipFinalSnapshot: aws.Bool(true),
+		})
+	})
+
+	if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: instance, DBClusterIdentifier: cluster, DBInstanceClass: aws.String("db.r5.large"),
+		Engine: aws.String("aurora-postgresql"), DBParameterGroupName: group,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
+			DBInstanceIdentifier: instance, SkipFinalSnapshot: aws.Bool(true),
+		})
+	})
+
+	upgraded, err := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+		DBClusterIdentifier: cluster, EngineVersion: aws.String("16.1"), ApplyImmediately: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: instance})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster":  upgraded.DBCluster.DBClusterParameterGroup,
+		"instance": described.DBInstances[0].DBParameterGroups,
 	})
 }
 
@@ -77,7 +140,8 @@ func TestNeptune_DefaultDBParameterGroup(t *testing.T) {
 	codes := map[string]string{}
 
 	if _, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
-		DBClusterIdentifier: cluster, Engine: aws.String("neptune"),
+		DBClusterIdentifier: cluster, Engine: aws.String("neptune"), EngineVersion: aws.String("1.2.1.0"),
+		DBClusterParameterGroupName: aws.String("default.neptune1.2"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -109,8 +173,29 @@ func TestNeptune_DefaultDBParameterGroup(t *testing.T) {
 		})
 	})
 
+	// Name the default group of the old version, then upgrade the cluster.
+	if _, err := client.ModifyDBInstance(ctx, &neptune.ModifyDBInstanceInput{
+		DBInstanceIdentifier: instance, DBParameterGroupName: aws.String("default.neptune1.2"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	upgraded, err := client.ModifyDBCluster(ctx, &neptune.ModifyDBClusterInput{
+		DBClusterIdentifier: cluster, EngineVersion: aws.String("1.3.0.0"), ApplyImmediately: aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: instance})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	golden.New(t).Assert(t.Name(), map[string]any{
-		"instance": created.DBInstance.DBParameterGroups,
-		"codes":    codes,
+		"instance":          created.DBInstance.DBParameterGroups,
+		"upgraded cluster":  upgraded.DBCluster.DBClusterParameterGroup,
+		"upgraded instance": described.DBInstances[0].DBParameterGroups,
+		"codes":             codes,
 	})
 }

@@ -633,6 +633,41 @@ func (m *MemoryStorage) checkInstanceParameterGroupLocked(name string) error {
 	return err
 }
 
+// upgradeClusterLocked sets the engine version of cluster, which its instances
+// share, and drops their default parameter groups: each belongs to the family of
+// one version. The caller must hold m.mu.
+func (m *MemoryStorage) upgradeClusterLocked(cluster *DBCluster, engineVersion string) {
+	cluster.EngineVersion = engineVersion
+
+	if isDefaultParameterGroup(cluster.DBClusterParameterGroupName) {
+		cluster.DBClusterParameterGroupName = ""
+	}
+
+	for _, member := range cluster.DBClusterMembers {
+		if instance, exists := m.Instances[member.DBInstanceIdentifier]; exists {
+			forgetDefaultParameterGroups(instance)
+		}
+	}
+}
+
+// upgradeInstance sets the engine version of instance to engineVersion, which
+// is empty when a request gives none.
+func upgradeInstance(instance *DBInstance, engineVersion string) {
+	if engineVersion != "" && engineVersion != instance.EngineVersion {
+		instance.EngineVersion = engineVersion
+
+		forgetDefaultParameterGroups(instance)
+	}
+}
+
+// forgetDefaultParameterGroups drops the default parameter groups of instance,
+// so that the one of its engine version is reported.
+func forgetDefaultParameterGroups(instance *DBInstance) {
+	instance.DBParameterGroups = slices.DeleteFunc(instance.DBParameterGroups, func(s DBParameterGroupStatus) bool {
+		return isDefaultParameterGroup(s.DBParameterGroupName)
+	})
+}
+
 // parameterGroupStatuses returns the parameter group list of an instance that
 // uses the group called name, or nil when name is empty.
 func parameterGroupStatuses(name string) []DBParameterGroupStatus {

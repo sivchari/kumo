@@ -17,5 +17,11 @@
       "ParameterApplyStatus": "in-sync"
     }
   ],
-  "parameters": []
+  "parameters": [],
+  "upgraded": [
+    {
+      "DBParameterGroupName": "default.mysql8.4",
+      "ParameterApplyStatus": "in-sync"
+    }
+  ]
 }
