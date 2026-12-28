@@ -606,7 +606,7 @@ func (p *conditionParser) parseBareOperand() (conditionOperand, error) {
 	if strings.HasPrefix(text, ":") {
 		value, defined := p.values[text]
 		if !defined {
-			p.refusef("An expression attribute value used in expression is not defined; attribute value: %s", text)
+			p.refusef("%s%s", msgUndefinedValue, text)
 		}
 
 		return conditionOperand{value: &value}, nil
