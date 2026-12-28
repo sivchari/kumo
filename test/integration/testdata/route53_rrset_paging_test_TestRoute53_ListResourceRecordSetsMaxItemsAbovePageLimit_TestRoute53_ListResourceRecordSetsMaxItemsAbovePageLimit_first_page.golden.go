@@ -1,5 +1,7 @@
 {
   "RecordSets": [
+    "paging-limit-test.example.com. NS",
+    "paging-limit-test.example.com. SOA",
     "r000.paging-limit-test.example.com. A",
     "r001.paging-limit-test.example.com. A",
     "r002.paging-limit-test.example.com. A",
@@ -297,13 +299,11 @@
     "r294.paging-limit-test.example.com. A",
     "r295.paging-limit-test.example.com. A",
     "r296.paging-limit-test.example.com. A",
-    "r297.paging-limit-test.example.com. A",
-    "r298.paging-limit-test.example.com. A",
-    "r299.paging-limit-test.example.com. A"
+    "r297.paging-limit-test.example.com. A"
   ],
   "IsTruncated": true,
   "MaxItems": 1000,
-  "NextRecordName": "r300.paging-limit-test.example.com.",
+  "NextRecordName": "r298.paging-limit-test.example.com.",
   "NextRecordType": "A",
   "NextRecordIdentifier": ""
 }

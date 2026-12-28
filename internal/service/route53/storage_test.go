@@ -28,7 +28,8 @@ func newTestRecordSet(name, value string) ResourceRecordSet {
 	}
 }
 
-// recordSummaries returns "name value" for every record set in the zone.
+// recordSummaries returns "name value" for every record set of the zone but its
+// own NS and SOA records.
 func recordSummaries(t *testing.T, s *MemoryStorage) []string {
 	t.Helper()
 
@@ -38,8 +39,11 @@ func recordSummaries(t *testing.T, s *MemoryStorage) []string {
 	}
 
 	summaries := make([]string, 0, len(records))
+
 	for i := range records {
-		summaries = append(summaries, records[i].Name+" "+records[i].ResourceRecords[0].Value)
+		if !isApexRecord(&records[i], testZoneName) {
+			summaries = append(summaries, records[i].Name+" "+records[i].ResourceRecords[0].Value)
+		}
 	}
 
 	return summaries

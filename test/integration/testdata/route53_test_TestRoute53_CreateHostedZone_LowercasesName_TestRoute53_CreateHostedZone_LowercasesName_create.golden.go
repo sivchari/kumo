@@ -19,10 +19,13 @@
     "CallerReference": "test-create-hosted-zone-lowercase-{token}",
     "Id": "/hostedzone/88a0c781-5731-48f8-b58c-065f1d4f1eee",
     "Name": "lowercase-test-{token}.example.com.",
-    "Config": null,
+    "Config": {
+      "Comment": null,
+      "PrivateZone": false
+    },
     "Features": null,
     "LinkedService": null,
-    "ResourceRecordSetCount": 0
+    "ResourceRecordSetCount": 2
   },
   "Location": "https://route53.amazonaws.com/2013-04-01/hostedzone/88a0c781-5731-48f8-b58c-065f1d4f1eee",
   "VPC": null,

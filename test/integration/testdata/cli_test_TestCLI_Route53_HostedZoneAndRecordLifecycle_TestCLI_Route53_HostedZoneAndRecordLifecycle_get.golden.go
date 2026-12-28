@@ -11,7 +11,10 @@
   },
   "HostedZone": {
     "CallerReference": "test-cli-route53-create-hosted-zone",
-    "Config": null,
+    "Config": {
+      "Comment": null,
+      "PrivateZone": false
+    },
     "Features": null,
     "Id": "/hostedzone/bf2e12fa-274f-456f-a078-cf2fbdd9c283",
     "LinkedService": null,

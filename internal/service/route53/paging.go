@@ -2,6 +2,7 @@ package route53
 
 import (
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 )
@@ -14,6 +15,48 @@ const maxHostedZones = 100
 // letters and digits that the 32 character limit of the API reference leaves,
 // and the UUIDs that older data directories hold.
 var hostedZoneIDPattern = regexp.MustCompile(`^([A-Z0-9]{1,32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$`)
+
+const (
+	// privateHostedZone is the only hostedzonetype of ListHostedZones.
+	privateHostedZone = "PrivateHostedZone"
+	// maxDelegationSetIDLength is the documented limit of a delegationsetid.
+	maxDelegationSetIDLength = 32
+)
+
+// refuseDelegationSet answers a request that names a reusable delegation set.
+//
+// kumo has none, so every ID names a set that does not exist.
+func refuseDelegationSet(w http.ResponseWriter, id string) {
+	if len(id) > maxDelegationSetIDLength {
+		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "The delegation set ID is longer than 32 characters.")
+
+		return
+	}
+
+	writeErrorResponse(w, http.StatusBadRequest, "NoSuchDelegationSet",
+		"A reusable delegation set with the specified ID does not exist.")
+}
+
+// requestedZones returns which zones the delegationsetid and hostedzonetype of
+// a ListHostedZones query ask for. A query it refuses is reported as false.
+func requestedZones(w http.ResponseWriter, query url.Values) (func(*HostedZone) bool, bool) {
+	if id := query.Get("delegationsetid"); id != "" {
+		refuseDelegationSet(w, id)
+
+		return nil, false
+	}
+
+	switch query.Get("hostedzonetype") {
+	case "":
+		return func(*HostedZone) bool { return true }, true
+	case privateHostedZone:
+		return (*HostedZone).isPrivate, true
+	default:
+		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "The hosted zone type must be PrivateHostedZone.")
+
+		return nil, false
+	}
+}
 
 // requestedMaxItems returns the maxitems of a listing, which is fallback when
 // the request names none. A value that is not a positive integer is refused and

@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -65,7 +66,8 @@ func TestRoute53_ChangeResourceRecordSetsRejectsUnlistedType(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(out.ResourceRecordSets) != 0 {
-		t.Errorf("record sets after the rejected batches: got %q, want none", recordSetKeys(out.ResourceRecordSets))
+	want := []string{zoneName + ". NS", zoneName + ". SOA"}
+	if got := recordSetKeys(out.ResourceRecordSets); !slices.Equal(got, want) {
+		t.Errorf("record sets after the rejected batches: got %q, want the zone's own %q", got, want)
 	}
 }

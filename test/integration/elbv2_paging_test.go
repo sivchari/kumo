@@ -31,21 +31,8 @@ func newELBv2PagingFixture(t *testing.T, client *elasticloadbalancingv2.Client, 
 	for i := range 3 {
 		name := prefix + "-" + strconv.Itoa(i)
 
-		lb, err := client.CreateLoadBalancer(t.Context(), &elasticloadbalancingv2.CreateLoadBalancerInput{
-			Name:    aws.String(name),
-			Subnets: []string{"subnet-aaaa1111", "subnet-bbbb2222"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		arn := lb.LoadBalancers[0].LoadBalancerArn
-		fixture.loadBalancers[name] = aws.ToString(arn)
-
-		t.Cleanup(func() {
-			_, _ = client.DeleteLoadBalancer(context.Background(), &elasticloadbalancingv2.DeleteLoadBalancerInput{LoadBalancerArn: arn})
-		})
-
+		// The target group comes first: cleanups run in reverse, and a group
+		// is only deleted once no listener forwards to it.
 		tg, err := client.CreateTargetGroup(t.Context(), &elasticloadbalancingv2.CreateTargetGroupInput{
 			Name:     aws.String(name),
 			Protocol: types.ProtocolEnumHttp,
@@ -61,6 +48,21 @@ func newELBv2PagingFixture(t *testing.T, client *elasticloadbalancingv2.Client, 
 
 		t.Cleanup(func() {
 			_, _ = client.DeleteTargetGroup(context.Background(), &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: tgArn})
+		})
+
+		lb, err := client.CreateLoadBalancer(t.Context(), &elasticloadbalancingv2.CreateLoadBalancerInput{
+			Name:    aws.String(name),
+			Subnets: []string{"subnet-aaaa1111", "subnet-bbbb2222"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		arn := lb.LoadBalancers[0].LoadBalancerArn
+		fixture.loadBalancers[name] = aws.ToString(arn)
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteLoadBalancer(context.Background(), &elasticloadbalancingv2.DeleteLoadBalancerInput{LoadBalancerArn: arn})
 		})
 	}
 

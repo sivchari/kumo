@@ -984,3 +984,65 @@ func TestRoute53_ListHostedZonesPagingAfterDeletion(t *testing.T) {
 
 	golden.New(t).Assert(t.Name(), outcome)
 }
+
+// The Terraform AWS provider calls UpdateHostedZoneComment when a comment
+// changes, with an empty one when it is removed. A private zone stays private.
+func TestRoute53_UpdateHostedZoneComment(t *testing.T) {
+	client := newRoute53Client(t)
+	ctx := t.Context()
+
+	created, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
+		Name:             aws.String("zz-comment.example"),
+		CallerReference:  aws.String(uniqueName("comment")),
+		HostedZoneConfig: &types.HostedZoneConfig{Comment: aws.String("before")},
+		VPC:              testVPC("vpc-zz-comment"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := aws.ToString(created.HostedZone.Id)
+	deleteZoneOnCleanup(t, client, id)
+
+	update := func(comment string) *types.HostedZoneConfig {
+		if _, err := client.UpdateHostedZoneComment(ctx, &route53.UpdateHostedZoneCommentInput{
+			Id: aws.String(id), Comment: aws.String(comment),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := client.GetHostedZone(ctx, &route53.GetHostedZoneInput{Id: aws.String(id)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return got.HostedZone.Config
+	}
+
+	replaced, removed := update("after"), update("")
+
+	_, tooLong := client.UpdateHostedZoneComment(ctx, &route53.UpdateHostedZoneCommentInput{
+		Id: aws.String(id), Comment: aws.String(strings.Repeat("c", 257)),
+	})
+	_, unknown := client.UpdateHostedZoneComment(ctx, &route53.UpdateHostedZoneCommentInput{Id: aws.String("ZZZMISSING")})
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"replaced":         replaced,
+		"removed":          removed,
+		"refusal_too_long": apiErrorOf(t, tooLong),
+		"refusal_unknown":  apiErrorOf(t, unknown),
+	})
+}
+
+// kumo has no reusable delegation sets, so naming one creates no zone.
+func TestRoute53_CreateHostedZone_DelegationSet(t *testing.T) {
+	client := newRoute53Client(t)
+
+	_, err := client.CreateHostedZone(t.Context(), &route53.CreateHostedZoneInput{
+		Name:            aws.String("zz-delegation-set.example"),
+		CallerReference: aws.String(uniqueName("delegation-set")),
+		DelegationSetId: aws.String("N1PA6795SAMPLE"),
+	})
+
+	golden.New(t).Assert(t.Name(), apiErrorOf(t, err))
+}

@@ -116,17 +116,28 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := normalizeDNSName(req.Name)
+	if req.VPC != nil && !validVPC(w, req.VPC) {
+		return
+	}
+
+	if req.DelegationSetID != "" {
+		refuseDelegationSet(w, req.DelegationSetID)
+
+		return
+	}
 
 	zone := &HostedZone{
-		Name:                   name,
-		CallerReference:        req.CallerReference,
-		Config:                 req.HostedZoneConfig,
-		ResourceRecordSetCount: 0,
+		Name:            normalizeDNSName(req.Name),
+		CallerReference: req.CallerReference,
+		Config:          req.config(),
+	}
+
+	if req.VPC != nil {
+		zone.VPCs = []VPC{*req.VPC}
 	}
 
 	if err := s.insertHostedZone(zone); err != nil {
-		writeErrorResponse(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeZoneError(w, err)
 
 		return
 	}
@@ -142,7 +153,8 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		XMLNS:         xmlns,
 		HostedZone:    *zone,
 		ChangeInfo:    ci,
-		DelegationSet: defaultDelegationSet(),
+		DelegationSet: delegationSetOf(zone),
+		VPC:           req.VPC,
 	}
 
 	w.Header().Set("Location", fmt.Sprintf("https://route53.amazonaws.com/2013-04-01%s", zone.ID))
@@ -176,7 +188,11 @@ func (s *Service) GetHostedZone(w http.ResponseWriter, r *http.Request) {
 	resp := GetHostedZoneResponse{
 		XMLNS:         xmlns,
 		HostedZone:    *zone,
-		DelegationSet: defaultDelegationSet(),
+		DelegationSet: delegationSetOf(zone),
+	}
+
+	if len(zone.VPCs) > 0 {
+		resp.VPCs = &VPCList{VPC: zone.VPCs}
 	}
 
 	writeXMLResponse(w, http.StatusOK, resp)
@@ -198,12 +214,19 @@ func (s *Service) ListHostedZones(w http.ResponseWriter, r *http.Request) {
 
 	maxItems := min(requested, maxHostedZones)
 
+	keep, ok := requestedZones(w, r.URL.Query())
+	if !ok {
+		return
+	}
+
 	zones, err := s.storage.ListHostedZones()
 	if err != nil {
 		writeErrorResponse(w, http.StatusInternalServerError, "InternalError", err.Error())
 
 		return
 	}
+
+	zones = slices.DeleteFunc(zones, func(zone *HostedZone) bool { return !keep(zone) })
 
 	sort.Slice(zones, func(i, j int) bool {
 		return zones[i].ID < zones[j].ID
@@ -418,6 +441,10 @@ var changeRecordSetsErrors = []struct {
 	{ErrRecordSetAlreadyExists, http.StatusBadRequest, errCodeInvalidChangeBatch, "Tried to create a resource record set that already exists"},
 	{ErrRecordSetNotFound, http.StatusBadRequest, errCodeInvalidChangeBatch, "Resource record not found"},
 	{ErrInvalidInput, http.StatusBadRequest, "InvalidInput", "Invalid change action"},
+	// The API reference does not give these two messages; they are the ones
+	// users of AWS report.
+	{ErrApexNSRequired, http.StatusBadRequest, errCodeInvalidChangeBatch, "A HostedZone must contain at least one NS record for the zone itself."},
+	{ErrApexSOARequired, http.StatusBadRequest, errCodeInvalidChangeBatch, "A HostedZone must contain exactly one SOA record."},
 }
 
 // writeChangeRecordSetsError maps a ChangeRecordSets error to its response,
