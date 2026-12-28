@@ -104,6 +104,12 @@ func (d *CBORProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if refused := decompressRequest(r); refused != nil {
+		WriteCBORError(w, refused.code, refused.message, refused.status)
+
+		return
+	}
+
 	handler(w, r, operationName)
 }
 
