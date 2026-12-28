@@ -12,6 +12,8 @@ type activityTask struct {
 	token   string
 	input   string
 	pending *pendingCallback
+	// started records that the worker of that name took the task.
+	started func(workerName string)
 }
 
 // activityQueueWaiter is a single GetActivityTask long poll blocked waiting

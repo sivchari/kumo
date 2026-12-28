@@ -33,8 +33,18 @@ func (e *executionEngine) executeParallelState(ctx context.Context, name string,
 	branchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	trail := historyTrailFrom(ctx)
+	trail.add(eventParallelStateStarted, nil)
+
 	outputs, err := runBranches(branchCtx, e, state.Branches, input, cancel)
+
+	trail.rejoin()
+
 	if err != nil {
+		if ctx.Err() == nil {
+			trail.add(eventParallelStateFailed, nil)
+		}
+
 		if executionErrorCode(err) == errorStatesRuntime {
 			return "", fmt.Errorf("parallel state %q: %w", name, err)
 		}
@@ -44,6 +54,8 @@ func (e *executionEngine) executeParallelState(ctx context.Context, name string,
 			cause:     fmt.Sprintf("parallel state %q: %s", name, err),
 		}
 	}
+
+	trail.add(eventParallelStateSucceeded, nil)
 
 	result, err := json.Marshal(outputs)
 	if err != nil {
@@ -65,11 +77,18 @@ func runBranches(ctx context.Context, e *executionEngine, branches []stateMachin
 		panics   panicRelay
 	)
 
+	// Forked before any branch runs, so that all follow the same event.
+	trails := make([]*historyTrail, len(branches))
+	for i := range trails {
+		trails[i] = historyTrailFrom(ctx).fork()
+	}
+
 	for i := range branches {
 		wg.Go(func() {
 			defer panics.capture(cancel)
+			defer trails[i].close()
 
-			out, err := e.execute(ctx, &branches[i], input)
+			out, err := e.execute(withHistoryTrail(ctx, trails[i]), &branches[i], input)
 			if err != nil {
 				once.Do(func() {
 					firstErr = fmt.Errorf("branch %d: %w", i, err)

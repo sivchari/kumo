@@ -314,17 +314,28 @@ func parseDefinition(definition string) (*stateMachineDefinition, error) {
 func (e *executionEngine) execute(ctx context.Context, def *stateMachineDefinition, input string) (string, error) {
 	currentState := def.StartAt
 	currentInput := input
+	trail := historyTrailFrom(ctx)
 
 	for {
+		// Without this a loop of states that never block would outlive its
+		// execution.
+		if err := ctx.Err(); err != nil {
+			return "", fmt.Errorf("enter state %q: %w", currentState, err)
+		}
+
 		state, ok := def.States[currentState]
 		if !ok {
 			return "", fmt.Errorf("state %q not found in definition", currentState)
 		}
 
+		trail.stateEntered(state.Type, currentState, currentInput)
+
 		output, nextOverride, err := e.executeState(ctx, currentState, &state, currentInput)
 		if err != nil {
 			return "", fmt.Errorf("execute state %q: %w", currentState, err)
 		}
+
+		trail.stateExited(state.Type, currentState, output)
 
 		// Succeed states are always terminal, regardless of End/Next.
 		if state.Type == stateTypeSucceed {
@@ -554,6 +565,8 @@ func (e *executionEngine) executeTaskState(ctx context.Context, name string, sta
 	if err != nil {
 		return "", fmt.Errorf("resolve parameters for state %q: %w", name, err)
 	}
+
+	taskEventsFrom(ctx).scheduledWith(params, input)
 
 	switch {
 	case resource == resourceSQSSendMessage:

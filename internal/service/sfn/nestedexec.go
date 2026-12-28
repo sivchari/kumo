@@ -143,6 +143,8 @@ func (e *executionEngine) executeStartExecutionTask(ctx context.Context, resourc
 		return marshalStartExecutionAsyncOutput(child)
 	}
 
+	taskEventsFrom(ctx).submitted()
+
 	completed, err := e.awaitChildExecution(ctx, child.ExecutionArn)
 	if err != nil {
 		return "", fmt.Errorf("states:startExecution%s: %w", startExecutionSuffixFor(variant), err)

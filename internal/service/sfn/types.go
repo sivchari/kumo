@@ -209,6 +209,8 @@ type HistoryEvent struct {
 	ExecutionFailedEventDetails    *ExecutionFailedEventDetails
 	ExecutionAbortedEventDetails   *ExecutionAbortedEventDetails
 	ExecutionTimedOutEventDetails  *ExecutionTimedOutEventDetails
+	// Details is set on the events of states, branches, iterations and tasks.
+	Details *EventDetails
 }
 
 // ExecutionStartedEventDetails contains details about an ExecutionStarted event.
@@ -404,7 +406,7 @@ type GetExecutionHistoryRequest struct {
 	MaxResults           int32  `json:"maxResults,omitempty"`
 	NextToken            string `json:"nextToken,omitempty"`
 	ReverseOrder         bool   `json:"reverseOrder,omitempty"`
-	IncludeExecutionData bool   `json:"includeExecutionData,omitempty"`
+	IncludeExecutionData *bool  `json:"includeExecutionData,omitempty"` // true when absent
 }
 
 // GetExecutionHistoryResponse is the response for GetExecutionHistory.
@@ -424,6 +426,8 @@ type HistoryEventOutput struct {
 	ExecutionFailedEventDetails    *ExecutionFailedEventDetails    `json:"executionFailedEventDetails,omitempty"`
 	ExecutionAbortedEventDetails   *ExecutionAbortedEventDetails   `json:"executionAbortedEventDetails,omitempty"`
 	ExecutionTimedOutEventDetails  *ExecutionTimedOutEventDetails  `json:"executionTimedOutEventDetails,omitempty"`
+	// Details is marshaled under the field the event's type names.
+	Details *EventDetails `json:"-"`
 }
 
 // ErrorResponse represents an error response.

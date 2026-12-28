@@ -8,12 +8,17 @@
       "type": "ExecutionStarted"
     },
     {
+      "id": 2,
+      "previous": 1,
+      "type": "FailStateEntered"
+    },
+    {
       "failed": [
         "Boom",
         "c"
       ],
-      "id": 2,
-      "previous": 1,
+      "id": 3,
+      "previous": 2,
       "type": "ExecutionFailed"
     }
   ],
@@ -32,12 +37,17 @@
       "type": "ExecutionStarted"
     },
     {
+      "id": 2,
+      "previous": 1,
+      "type": "WaitStateEntered"
+    },
+    {
       "aborted": [
         "Ops.Stop",
         "by hand"
       ],
-      "id": 2,
-      "previous": 1,
+      "id": 3,
+      "previous": 2,
       "type": "ExecutionAborted"
     }
   ],

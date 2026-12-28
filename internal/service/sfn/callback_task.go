@@ -61,9 +61,14 @@ func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, 
 		return "", fmt.Errorf("resolve parameters: %w", err)
 	}
 
+	events := taskEventsFrom(ctx)
+	events.scheduledWith(params, input)
+
 	if err := e.fireCallbackIntegration(ctx, baseResource, params); err != nil {
 		return "", err
 	}
+
+	events.submitted()
 
 	return e.awaitTaskToken(ctx, name, token, heartbeat, pending)
 }

@@ -92,7 +92,12 @@ func (r *mapUnitRunner) runOne(ctx context.Context, i int) {
 		}
 	}
 
-	out, err := r.e.execute(ctx, r.processor, r.units[i].input)
+	trail := historyTrailFrom(ctx).startIteration(i)
+
+	out, err := r.e.execute(withHistoryTrail(ctx, trail), r.processor, r.units[i].input)
+
+	trail.endIteration(i, err != nil, ctx.Err() != nil)
+
 	if err != nil {
 		r.results[i].err = fmt.Errorf("item %d: %w", i, err)
 

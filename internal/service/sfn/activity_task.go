@@ -71,9 +71,12 @@ func (e *executionEngine) executeActivityTask(ctx context.Context, name string, 
 		taskInput = string(marshaled)
 	}
 
+	events := taskEventsFrom(ctx)
+	events.scheduled(taskInput)
+
 	token, pending := e.tokens.register()
 
-	e.activityQueues.get(resource).enqueue(&activityTask{token: token, input: taskInput, pending: pending})
+	e.activityQueues.get(resource).enqueue(&activityTask{token: token, input: taskInput, pending: pending, started: events.startedBy})
 
 	return e.awaitTaskToken(ctx, name, token, heartbeat, pending)
 }
@@ -85,7 +88,7 @@ const activityPollTimeout = 60 * time.Second
 // GetActivityTask long-polls for a task scheduled against activityArn,
 // returning an empty taskToken if none arrives within the poll window,
 // matching AWS's documented null-string response on timeout.
-func (s *MemoryStorage) GetActivityTask(ctx context.Context, activityArn, _ string) (string, string, error) {
+func (s *MemoryStorage) GetActivityTask(ctx context.Context, activityArn, workerName string) (string, string, error) {
 	s.mu.RLock()
 	_, exists := s.Activities[activityArn]
 	s.mu.RUnlock()
@@ -101,6 +104,9 @@ func (s *MemoryStorage) GetActivityTask(ctx context.Context, activityArn, _ stri
 	if task == nil {
 		return "", "", nil
 	}
+
+	// Before the worker has the token, so that its answer comes after.
+	task.started(workerName)
 
 	return task.token, task.input, nil
 }
