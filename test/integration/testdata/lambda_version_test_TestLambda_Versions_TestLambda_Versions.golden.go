@@ -10,16 +10,21 @@
   ],
   "pagesAfterDeletingV2": [
     [
-      "$LATEST version 2",
+      "$LATEST draft",
       "1 version 1"
     ],
     [
-      "3 version 2"
+      "3 version 2",
+      "4 release"
     ]
   ],
   "publishedByUpdate": [
     "3",
     "3"
+  ],
+  "publishedWithDescription": [
+    "4",
+    "release"
   ],
   "republishedWithoutChange": "2",
   "version1": [

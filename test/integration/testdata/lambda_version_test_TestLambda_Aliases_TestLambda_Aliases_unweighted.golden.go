@@ -1,9 +1,9 @@
 {
-  "AliasArn": "arn:aws:lambda:us-east-1:000000000000:function:aliases-1462129444163713889:live",
-  "Description": "current",
+  "AliasArn": "arn:aws:lambda:us-east-1:000000000000:function:aliases-2533685321145805145:live",
+  "Description": "described",
   "FunctionVersion": "1",
   "Name": "live",
-  "RevisionId": "42af36e7-1f02-4fea-bf81-46ca0bec042b",
+  "RevisionId": "f5623f20-71c4-4168-b09f-f3bf9d091ab8",
   "RoutingConfig": null,
   "ResultMetadata": {}
 }

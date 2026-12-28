@@ -101,64 +101,46 @@ func invokeUntilServed(t *testing.T, client *lambda.Client, functionName string)
 }
 
 // TestLambdaRuntime_Invoke proves that an unmodified lambda.Start binary runs
-// against kumo via the Runtime API (no external RIE): the binary is started
-// with AWS_LAMBDA_RUNTIME_API pointing at kumo, and a normal client.Invoke is
-// served by that handler.
+// against kumo via the Runtime API: it gets the event, the request ID the
+// caller reads, a deadline from the function's Timeout, the trace of a
+// function URL request and the ARN of the alias whose URL was called.
 func TestLambdaRuntime_Invoke(t *testing.T) {
 	client := newLambdaClient(t)
 	functionName := "runtime-api-fn"
 
-	startRuntimeFunction(t, client, functionName, 0)
-
-	payload := invokeUntilServed(t, client, functionName)
-
-	if !strings.Contains(payload, `"handled":true`) {
-		t.Errorf("unexpected handler response: %s", payload)
-	}
-
-	if !strings.Contains(payload, `"key":"value"`) {
-		t.Errorf("handler did not receive the event payload: %s", payload)
-	}
-}
-
-// TestLambdaRuntime_RequestID verifies that the request ID an SDK reads from the
-// Invoke response is the one the function is given.
-func TestLambdaRuntime_RequestID(t *testing.T) {
-	client := newLambdaClient(t)
-	functionName := "runtime-api-request-id-fn"
-
-	startRuntimeFunction(t, client, functionName, 0)
+	startRuntimeFunction(t, client, functionName, 120)
 	invokeUntilServed(t, client, functionName)
 
 	out, err := client.Invoke(t.Context(), &lambda.InvokeInput{
 		FunctionName: aws.String(functionName),
-		Payload:      []byte(`{}`),
+		Payload:      []byte(`{"key":"value"}`),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var resp struct {
-		RequestID string `json:"requestId"`
+		Echo        map[string]string `json:"echo"`
+		RequestID   string            `json:"requestId"`
+		RemainingMs int64             `json:"remainingMs"`
 	}
 	if err := json.Unmarshal(out.Payload, &resp); err != nil {
 		t.Fatalf("decode handler response %s: %v", out.Payload, err)
+	}
+
+	if resp.Echo["key"] != "value" {
+		t.Errorf("handler did not receive the event payload: %s", out.Payload)
 	}
 
 	got, ok := middleware.GetRequestIDMetadata(out.ResultMetadata)
 	if !ok || got == "" || got != resp.RequestID {
 		t.Errorf("request ID of the response = %q, want that of the function, %q", got, resp.RequestID)
 	}
-}
 
-// TestLambdaRuntime_FunctionURLPassesTrace verifies that the X-Ray tracing
-// header of a function URL request reaches the function.
-func TestLambdaRuntime_FunctionURLPassesTrace(t *testing.T) {
-	client := newLambdaClient(t)
-	functionName := "runtime-api-url-trace-fn"
-
-	startRuntimeFunction(t, client, functionName, 0)
-	invokeUntilServed(t, client, functionName)
+	remaining := time.Duration(resp.RemainingMs) * time.Millisecond
+	if remaining < 110*time.Second || remaining > 120*time.Second {
+		t.Errorf("handler saw %v remaining, want ~120s (the function's Timeout)", remaining)
+	}
 
 	urlID := addFunctionURL(t, functionName, types.FunctionUrlAuthTypeNone, nil)
 
@@ -167,32 +149,31 @@ func TestLambdaRuntime_FunctionURLPassesTrace(t *testing.T) {
 	req := newFunctionURLRequest(t, http.MethodGet, urlID, "/", http.NoBody)
 	req.Header.Set("X-Amzn-Trace-Id", trace)
 
-	resp, body := callFunctionURL(t, req)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"traceId":"`+trace+`"`) {
-		t.Errorf("status %d, body %s: want the trace %q", resp.StatusCode, body, trace)
-	}
-}
-
-// TestLambdaRuntime_DeadlineFollowsFunctionTimeout verifies that the deadline
-// lambda.Start sees (ctx.Deadline, from Lambda-Runtime-Deadline-Ms) is the
-// function's configured Timeout rather than a fixed kumo-side value.
-func TestLambdaRuntime_DeadlineFollowsFunctionTimeout(t *testing.T) {
-	client := newLambdaClient(t)
-	functionName := "runtime-api-deadline-fn"
-
-	startRuntimeFunction(t, client, functionName, 120)
-
-	payload := invokeUntilServed(t, client, functionName)
-
-	var resp struct {
-		RemainingMs int64 `json:"remainingMs"`
-	}
-	if err := json.Unmarshal([]byte(payload), &resp); err != nil {
-		t.Fatalf("decode handler response %s: %v", payload, err)
+	urlResp, body := callFunctionURL(t, req)
+	if urlResp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"traceId":"`+trace+`"`) {
+		t.Errorf("status %d, body %s: want the trace %q", urlResp.StatusCode, body, trace)
 	}
 
-	remaining := time.Duration(resp.RemainingMs) * time.Millisecond
-	if remaining < 110*time.Second || remaining > 120*time.Second {
-		t.Errorf("handler saw %v remaining, want ~120s (the function's Timeout)", remaining)
+	publishLambdaVersion(t, client, functionName)
+	createLambdaAlias(t, client, &lambda.CreateAliasInput{
+		FunctionName: aws.String(functionName), Name: aws.String(lambdaAliasName), FunctionVersion: aws.String("1"),
+	})
+
+	aliasURL, err := client.CreateFunctionUrlConfig(t.Context(), &lambda.CreateFunctionUrlConfigInput{
+		FunctionName: aws.String(functionName),
+		Qualifier:    aws.String(lambdaAliasName),
+		AuthType:     types.FunctionUrlAuthTypeNone,
+	})
+	if err != nil {
+		t.Fatalf("CreateFunctionUrlConfig: %v", err)
+	}
+
+	aliasURLID, _, _ := strings.Cut(strings.TrimPrefix(aws.ToString(aliasURL.FunctionUrl), "https://"), ".")
+
+	urlResp, body = callFunctionURL(t, newFunctionURLRequest(t, http.MethodGet, aliasURLID, "/", http.NoBody))
+	want := `:function:` + functionName + ":" + lambdaAliasName + `"`
+
+	if urlResp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) {
+		t.Errorf("status %d, body %s: want the handler invoked as the alias", urlResp.StatusCode, body)
 	}
 }

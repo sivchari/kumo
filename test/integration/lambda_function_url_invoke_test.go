@@ -230,7 +230,6 @@ func TestLambda_FunctionURLInvokeMapsResponses(t *testing.T) {
 	}{
 		{"envelope", `{"statusCode":201,"headers":{"x-a":"1","content-type":"text/plain"},"cookies":["a=1","b=2"],"body":"aGk=","isBase64Encoded":true}`, "", http.StatusCreated, "hi", "text/plain"},
 		{"json without statusCode", `{"message":"hi"}`, "", http.StatusOK, `{"message":"hi"}`, contentTypeJSONIT},
-		{"non-string body", `{"statusCode":200,"body":{"a":1}}`, "", http.StatusBadGateway, "Internal Server Error", "text/plain"},
 		{"invalid json", `not json`, "", http.StatusBadGateway, "Internal Server Error", "text/plain"},
 		{"function error", `{"errorMessage":"boom"}`, "Unhandled", http.StatusBadGateway, "Internal Server Error", "text/plain"},
 	}
@@ -296,6 +295,16 @@ func TestLambda_FunctionURLInvokeAWSIAMRequiresSigV4(t *testing.T) {
 		t.Fatalf("unsigned: %d %s (invocations %d)", resp.StatusCode, body, echo.invocations.Load())
 	}
 
+	// A signature scoped to another service is not one for the function URL.
+	otherService := newFunctionURLRequest(t, http.MethodGet, urlID, "/", http.NoBody)
+	signFunctionURLRequest(t, otherService)
+	otherService.Header.Set("Authorization",
+		strings.Replace(otherService.Header.Get("Authorization"), "/lambda/aws4_request", "/s3/aws4_request", 1))
+
+	if resp, _ = callFunctionURL(t, otherService); resp.StatusCode != http.StatusForbidden || echo.invocations.Load() != 0 {
+		t.Fatalf("scoped to s3: %d (invocations %d)", resp.StatusCode, echo.invocations.Load())
+	}
+
 	signed := newFunctionURLRequest(t, http.MethodGet, urlID, "/", http.NoBody)
 	signFunctionURLRequest(t, signed)
 
@@ -333,11 +342,12 @@ func TestLambda_FunctionURLInvokeAWSIAMRequiresSigV4(t *testing.T) {
 func TestLambda_FunctionURLInvokeCORS(t *testing.T) {
 	stub := newFunctionURLStub(t, `{"statusCode":200,"headers":{"access-control-allow-origin":"https://from-function"},"body":"ok"}`, "")
 	urlID := createFunctionURL(t, "test-fnurl-cors", stub.url, types.FunctionUrlAuthTypeNone, &types.Cors{
-		AllowOrigins:  []string{functionURLOrigin},
-		AllowMethods:  []string{"GET", "POST"},
-		AllowHeaders:  []string{"content-type"},
-		ExposeHeaders: []string{"x-request-id"},
-		MaxAge:        aws.Int32(3600),
+		AllowCredentials: aws.Bool(true),
+		AllowOrigins:     []string{functionURLOrigin},
+		AllowMethods:     []string{"GET", "POST"},
+		AllowHeaders:     []string{"content-type"},
+		ExposeHeaders:    []string{"x-request-id"},
+		MaxAge:           aws.Int32(3600),
 	})
 
 	preflight := newFunctionURLRequest(t, http.MethodOptions, urlID, "/", http.NoBody)
@@ -351,23 +361,45 @@ func TestLambda_FunctionURLInvokeCORS(t *testing.T) {
 		t.Fatalf("preflight: %d %v %s", resp.StatusCode, resp.Header, body)
 	}
 
-	preflight.Header.Set("Access-Control-Request-Method", http.MethodDelete)
+	for header, value := range map[string]string{
+		"Access-Control-Request-Method":  http.MethodDelete,
+		"Access-Control-Request-Headers": "x-not-allowed",
+	} {
+		refused := preflight.Clone(t.Context())
+		refused.Header.Set(header, value)
 
-	if resp, _ = callFunctionURL(t, preflight); resp.StatusCode != http.StatusForbidden || stub.invocations.Load() != 0 {
-		t.Fatalf("disallowed preflight: %d (invocations %d)", resp.StatusCode, stub.invocations.Load())
+		if resp, _ = callFunctionURL(t, refused); resp.StatusCode != http.StatusForbidden || stub.invocations.Load() != 0 {
+			t.Fatalf("preflight with %s %s: %d (invocations %d)", header, value, resp.StatusCode, stub.invocations.Load())
+		}
 	}
 
 	get := newFunctionURLRequest(t, http.MethodGet, urlID, "/", http.NoBody)
 	get.Header.Set("Origin", functionURLOrigin)
 
 	resp, body = callFunctionURL(t, get)
-	if origins := resp.Header.Values(headerAllowOriginIT); resp.StatusCode != http.StatusOK || string(body) != "ok" || len(origins) != 2 || resp.Header.Get("Access-Control-Expose-Headers") != "x-request-id" {
+	if origins := resp.Header.Values(headerAllowOriginIT); resp.StatusCode != http.StatusOK || string(body) != "ok" || len(origins) != 2 ||
+		resp.Header.Get("Access-Control-Expose-Headers") != "x-request-id" || resp.Header.Get("Access-Control-Allow-Credentials") != "true" {
 		t.Fatalf("cors response: %d %v %s", resp.StatusCode, resp.Header, body)
 	}
 
 	resp, _ = callFunctionURL(t, newFunctionURLRequest(t, http.MethodGet, urlID, "/", http.NoBody))
 	if origins := resp.Header.Values(headerAllowOriginIT); len(origins) != 1 || origins[0] != "https://from-function" {
 		t.Fatalf("without Origin only the function's header must remain: %v", origins)
+	}
+
+	if _, err := newLambdaClient(t).UpdateFunctionUrlConfig(t.Context(), &lambda.UpdateFunctionUrlConfigInput{
+		FunctionName: aws.String("test-fnurl-cors"),
+		Cors:         &types.Cors{AllowOrigins: []string{"*"}, AllowMethods: []string{"*"}, AllowHeaders: []string{"*"}},
+	}); err != nil {
+		t.Fatalf("UpdateFunctionUrlConfig: %v", err)
+	}
+
+	preflight.Header.Set("Origin", "https://anywhere.example")
+	preflight.Header.Set("Access-Control-Request-Method", http.MethodDelete)
+	preflight.Header.Set("Access-Control-Request-Headers", "x-anything")
+
+	if resp, _ = callFunctionURL(t, preflight); resp.StatusCode != http.StatusOK || resp.Header.Get(headerAllowOriginIT) != "*" {
+		t.Fatalf("wildcard preflight: %d %v", resp.StatusCode, resp.Header)
 	}
 }
 

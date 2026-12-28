@@ -108,6 +108,11 @@ func lambdaVersionPages(t *testing.T, client *lambda.Client, functionName string
 		page := make([]string, 0, len(out.Versions))
 		for _, v := range out.Versions {
 			page = append(page, aws.ToString(v.Version)+" "+aws.ToString(v.Description))
+
+			// $LATEST too is listed under its qualified ARN.
+			if got := lambdaQualifierOfARN(v.FunctionArn); got != aws.ToString(v.Version) {
+				t.Errorf("version %s is listed as %s", aws.ToString(v.Version), aws.ToString(v.FunctionArn))
+			}
 		}
 
 		pages = append(pages, page)
@@ -155,7 +160,18 @@ func TestLambda_Versions(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	describeLambdaFunction(t, client, name, "draft")
+
+	// A description given to a publish is that of the version.
+	released, err := client.PublishVersion(t.Context(), &lambda.PublishVersionInput{
+		FunctionName: functionName, Description: aws.String("release"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	golden.New(t).Assert(t.Name(), map[string]any{
+		"publishedWithDescription": []string{aws.ToString(released.Version), aws.ToString(released.Description)},
 		"republishedWithoutChange": republished,
 		"pages":                    pages,
 		"version1": []string{
@@ -242,21 +258,39 @@ func TestLambda_Aliases(t *testing.T) {
 
 	golden.New(t, ignore).Assert(t.Name()+"_get", got)
 
+	// The routing alone keeps version 2 from being deleted.
+	deleteVersion2 := &lambda.DeleteFunctionInput{FunctionName: functionName, Qualifier: aws.String("2")}
+	_, referencedErr := client.DeleteFunction(t.Context(), deleteVersion2)
+
+	// The update gave the alias another revision, and a change of the
+	// description alone leaves the routing as it is.
+	describe := &lambda.UpdateAliasInput{
+		FunctionName: functionName, Name: alias, Description: aws.String("described"), RevisionId: created.RevisionId,
+	}
+	_, outdatedErr := client.UpdateAlias(t.Context(), describe)
+	describe.RevisionId = nil
+
+	described, err := client.UpdateAlias(t.Context(), describe)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_described", described)
+
 	createLambdaAlias(t, client, &lambda.CreateAliasInput{
 		FunctionName: functionName, Name: aws.String("next"), FunctionVersion: aws.String("2"),
 	})
 
-	deleteVersion2 := &lambda.DeleteFunctionInput{FunctionName: functionName, Qualifier: aws.String("2")}
-	_, referencedErr := client.DeleteFunction(t.Context(), deleteVersion2)
-
 	golden.New(t).Assert(t.Name()+"_refused", map[string]any{
 		"duplicate":         apiErrorOf(t, duplicateErr)["Code"],
 		"staleRevision":     apiErrorOf(t, staleErr)["Code"],
+		"outdatedRevision":  apiErrorOf(t, outdatedErr)["Code"],
 		"referencedVersion": apiErrorOf(t, referencedErr),
 	})
 
 	listed := map[string]any{
 		"oneAtATime": lambdaAliasPages(t, client, &lambda.ListAliasesInput{FunctionName: functionName, MaxItems: aws.Int32(1)}),
+		"ofVersion1": lambdaAliasPages(t, client, &lambda.ListAliasesInput{FunctionName: functionName, FunctionVersion: aws.String("1")}),
 		"ofVersion2": lambdaAliasPages(t, client, &lambda.ListAliasesInput{FunctionName: functionName, FunctionVersion: aws.String("2")}),
 	}
 
