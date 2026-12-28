@@ -33,7 +33,11 @@
     ]
   ],
   "AT_TIMESTAMP before stream": [
-    []
+    [
+      "shardId-000000000000",
+      "shardId-000000000001",
+      "shardId-000000000002"
+    ]
   ],
   "AT_TRIM_HORIZON": [
     [

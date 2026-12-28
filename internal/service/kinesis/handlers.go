@@ -304,28 +304,17 @@ func (s *Service) listShardsPage(ctx context.Context, req *ListShardsRequest) ([
 		return nil, "", err
 	}
 
-	// kumo does not reshard, so every shard is open from the creation of its
-	// stream, and the other filter types select all of them.
-	filter := req.ShardFilter
-	if filter != nil {
+	// kumo does not reshard, so every shard is open and only AFTER_SHARD_ID
+	// narrows the listing. That includes AT_TIMESTAMP with a time before the
+	// stream was created, which AWS does not specify: the Kinesis Client Library
+	// sends one for a new stream and fails on an empty list.
+	if filter := req.ShardFilter; filter != nil {
 		if err := filter.validate(); err != nil {
 			return nil, "", err
 		}
 
 		// Only AFTER_SHARD_ID carries a ShardId.
 		position.After = max(position.After, filter.ShardID)
-	}
-
-	if filter != nil && filter.Type == shardFilterAtTimestamp {
-		stream, _, _, err := s.storage.DescribeStream(ctx, position.Stream, 1, "")
-		if err != nil {
-			return nil, "", fmt.Errorf("failed to describe stream: %w", err)
-		}
-
-		// Clients see the creation time in whole seconds.
-		if *filter.Timestamp < float64(stream.StreamCreationTimestamp.Unix()) {
-			return nil, "", nil
-		}
 	}
 
 	shards, after, err := s.storage.ListShards(ctx, position.Stream, position.After, maxResults)
