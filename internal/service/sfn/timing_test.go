@@ -277,6 +277,54 @@ func TestExecutionTimeLimits(t *testing.T) {
 	}
 }
 
+// A worker is not handed the task of an execution that no longer waits for it.
+func TestGetActivityTask_AbandonedTask(t *testing.T) {
+	t.Parallel()
+
+	for name, abandon := range map[string]func(t *testing.T, store *MemoryStorage, executionArn string){
+		"stopped execution": func(t *testing.T, store *MemoryStorage, executionArn string) {
+			t.Helper()
+
+			if _, err := store.StopExecution(context.Background(), executionArn, "", ""); err != nil {
+				t.Fatalf("StopExecution: %v", err)
+			}
+		},
+		"missed heartbeat": func(t *testing.T, store *MemoryStorage, executionArn string) {
+			t.Helper()
+
+			awaitExecutionTerminal(t, store, executionArn)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store, activityArn := newActivityTestStore(t)
+				sm := createExecutionTestStateMachine(t, store, "abandoned",
+					activityTaskDefinition(activityArn, `"HeartbeatSeconds": 5,`))
+				start := func(input string) string {
+					started, err := store.StartExecution(context.Background(), sm.StateMachineArn, "", input, "")
+					if err != nil {
+						t.Fatalf("StartExecution: %v", err)
+					}
+
+					synctest.Wait()
+
+					return started.ExecutionArn
+				}
+
+				abandon(t, store, start(`{"n": 1}`))
+				start(`{"n": 2}`)
+
+				_, input, err := store.GetActivityTask(context.Background(), activityArn, "")
+				if err != nil || input != `{"n": 2}` {
+					t.Errorf("got the task %q, %v, want the second execution's", input, err)
+				}
+			})
+		})
+	}
+}
+
 // A poll with no task waits 60 seconds as on AWS, unless the server stops.
 func TestGetActivityTask_EmptyPoll(t *testing.T) {
 	t.Parallel()
