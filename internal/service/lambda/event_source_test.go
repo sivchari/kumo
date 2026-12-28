@@ -216,3 +216,18 @@ func TestUpdateEventSourceMapping_SelfManagedSettings(t *testing.T) {
 		})
 	}
 }
+
+// A mapping created without a consumer group ID cannot be given one.
+func TestUpdateEventSourceMapping_NewConsumerGroup(t *testing.T) {
+	t.Parallel()
+
+	svc := newVersionedService(t, newTestStorageWithFunctions(t, testFunctionName))
+	source := `{"SelfManagedEventSource": {"Endpoints": {"KAFKA_BOOTSTRAP_SERVERS": ["a:9092"]}}}`
+	path := fmt.Sprintf("%s/%s", mappingsPath, createMapping(t, svc, source, http.StatusCreated)["UUID"])
+
+	callMapping(t, svc.UpdateEventSourceMapping, http.MethodPut, path,
+		`{"SelfManagedKafkaEventSourceConfig": {"ConsumerGroupId": "new"}}`, http.StatusBadRequest)
+
+	got := callMapping(t, svc.GetEventSourceMapping, http.MethodGet, path, "", http.StatusOK)
+	expectSettings(t, "get", got, `{"SelfManagedKafkaEventSourceConfig": null}`)
+}

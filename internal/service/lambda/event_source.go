@@ -100,7 +100,7 @@ func (m *EventSourceMapping) checkKafkaUpdate(config *SelfManagedKafkaEventSourc
 	var changed string
 
 	switch {
-	case current.ConsumerGroupID != "" && config.ConsumerGroupID != "" && config.ConsumerGroupID != current.ConsumerGroupID:
+	case config.ConsumerGroupID != "" && config.ConsumerGroupID != current.ConsumerGroupID:
 		changed = "ConsumerGroupId"
 	case config.ConsumptionMode != "" && config.ConsumptionMode != cmp.Or(current.ConsumptionMode, streamMode):
 		changed = "ConsumptionMode"
