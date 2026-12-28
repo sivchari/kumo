@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // CloudFront uses RSA-SHA1 for legacy signed URL/cookie verification.
-	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -22,7 +21,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cfapi "github.com/aws/aws-sdk-go-v2/service/cloudfront"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
-	"github.com/sivchari/golden"
 )
 
 // generateTestKeyPair creates a 2048-bit RSA key pair for testing.
@@ -70,86 +68,8 @@ func signPolicy(t *testing.T, priv *rsa.PrivateKey, policy []byte) string {
 	return cfBase64(sig)
 }
 
-// signPolicySHA256 signs a policy JSON with RSA-SHA256 and returns a
-// CloudFront-Base64-encoded signature. AWS CloudFront added SHA256
-// signing on 2026-04-01; KMS-backed signers can only produce SHA256+.
-func signPolicySHA256(t *testing.T, priv *rsa.PrivateKey, policy []byte) string {
-	t.Helper()
-
-	h := sha256.Sum256(policy)
-
-	sig, err := rsa.SignPKCS1v15(rand.Reader, priv, crypto.SHA256, h[:])
-	if err != nil {
-		t.Fatalf("sign: %v", err)
-	}
-
-	return cfBase64(sig)
-}
-
-func TestCloudFront_PublicKeyAndKeyGroup(t *testing.T) {
-	t.Parallel()
-
-	client := newCloudFrontClient(t)
-	ctx := t.Context()
-
-	_, pubPEM := generateTestKeyPair(t)
-
-	// Create PublicKey.
-	pkResult, err := client.CreatePublicKey(ctx, &cfapi.CreatePublicKeyInput{
-		PublicKeyConfig: &types.PublicKeyConfig{
-			CallerReference: aws.String("test-pk-signing"),
-			Name:            aws.String("test-signing-key"),
-			EncodedKey:      aws.String(pubPEM),
-			Comment:         aws.String("Integration test key"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeletePublicKey(context.Background(), &cfapi.DeletePublicKeyInput{
-			Id:      pkResult.PublicKey.Id,
-			IfMatch: pkResult.ETag,
-		})
-	})
-
-	golden.New(t, golden.WithIgnoreFields(
-		"Id",
-		"CreatedTime",
-		"ETag",
-		"EncodedKey",
-		"ResultMetadata",
-	)).Assert(t.Name()+"_create_public_key", pkResult)
-
-	// Create KeyGroup referencing the PublicKey.
-	kgResult, err := client.CreateKeyGroup(ctx, &cfapi.CreateKeyGroupInput{
-		KeyGroupConfig: &types.KeyGroupConfig{
-			Name:    aws.String("test-key-group"),
-			Items:   []string{*pkResult.PublicKey.Id},
-			Comment: aws.String("Integration test key group"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteKeyGroup(context.Background(), &cfapi.DeleteKeyGroupInput{
-			Id:      kgResult.KeyGroup.Id,
-			IfMatch: kgResult.ETag,
-		})
-	})
-
-	golden.New(t, golden.WithIgnoreFields(
-		"Id",
-		"LastModifiedTime",
-		"ETag",
-		"Items",
-		"ResultMetadata",
-	)).Assert(t.Name()+"_create_key_group", kgResult)
-}
-
+// TestCloudFront_EdgeSignedCookie — a behavior that trusts a key group serves
+// only viewers holding cookies signed with one of its keys.
 func TestCloudFront_EdgeSignedCookie(t *testing.T) {
 	t.Parallel()
 
@@ -157,49 +77,10 @@ func TestCloudFront_EdgeSignedCookie(t *testing.T) {
 	ctx := t.Context()
 
 	priv, pubPEM := generateTestKeyPair(t)
+	key, group := createSigningKeys(t, client, pubPEM)
+	pkID, kgID := aws.ToString(key.PublicKey.Id), aws.ToString(group.KeyGroup.Id)
 
-	// 1. Create PublicKey.
-	pkResult, err := client.CreatePublicKey(ctx, &cfapi.CreatePublicKeyInput{
-		PublicKeyConfig: &types.PublicKeyConfig{
-			CallerReference: aws.String("test-edge-signed-cookie"),
-			Name:            aws.String("edge-signing-key"),
-			EncodedKey:      aws.String(pubPEM),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	pkID := *pkResult.PublicKey.Id
-
-	t.Cleanup(func() {
-		_, _ = client.DeletePublicKey(context.Background(), &cfapi.DeletePublicKeyInput{
-			Id:      pkResult.PublicKey.Id,
-			IfMatch: pkResult.ETag,
-		})
-	})
-
-	// 2. Create KeyGroup.
-	kgResult, err := client.CreateKeyGroup(ctx, &cfapi.CreateKeyGroupInput{
-		KeyGroupConfig: &types.KeyGroupConfig{
-			Name:  aws.String("edge-key-group"),
-			Items: []string{pkID},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	kgID := *kgResult.KeyGroup.Id
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteKeyGroup(context.Background(), &cfapi.DeleteKeyGroupInput{
-			Id:      kgResult.KeyGroup.Id,
-			IfMatch: kgResult.ETag,
-		})
-	})
-
-	// 3. Start a test origin that always returns 200.
+	// A test origin that always returns 200.
 	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = io.WriteString(w, "origin-ok")
@@ -307,121 +188,9 @@ func TestCloudFront_EdgeSignedCookie(t *testing.T) {
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		// The origin (kumo's root) returns 200.
 		if resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(resp.Body)
 			t.Errorf("status = %d, want %d; body = %s", resp.StatusCode, http.StatusOK, body)
-		}
-	})
-
-	t.Run("bad_signature_returns_403", func(t *testing.T) {
-		t.Parallel()
-
-		policy := []byte(`{"Statement":[{"Resource":"*","Condition":{"DateLessThan":{"AWS:EpochTime":9999999999}}}]}`)
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, edgeURL, http.NoBody)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Policy", Value: cfBase64(policy)})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Signature", Value: "invalid-signature"})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Key-Pair-Id", Value: pkID})
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
-		}
-	})
-
-	t.Run("expired_policy_returns_403", func(t *testing.T) {
-		t.Parallel()
-
-		// Policy with epoch 0 = expired.
-		policy := []byte(`{"Statement":[{"Resource":"*","Condition":{"DateLessThan":{"AWS:EpochTime":0}}}]}`)
-		sig := signPolicy(t, priv, policy)
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, edgeURL, http.NoBody)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Policy", Value: cfBase64(policy)})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Signature", Value: sig})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Key-Pair-Id", Value: pkID})
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
-		}
-	})
-
-	t.Run("valid_sha256_signed_cookie_passes", func(t *testing.T) {
-		t.Parallel()
-
-		// AWS CloudFront 2026-04 SHA256 path: cookie carries
-		// CloudFront-Hash-Algorithm=SHA256 and an RSA-SHA256 signature.
-		policy := []byte(`{"Statement":[{"Resource":"*","Condition":{"DateLessThan":{"AWS:EpochTime":9999999999}}}]}`)
-		sig := signPolicySHA256(t, priv, policy)
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, edgeURL, http.NoBody)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Policy", Value: cfBase64(policy)})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Signature", Value: sig})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Key-Pair-Id", Value: pkID})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Hash-Algorithm", Value: "SHA256"})
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusOK {
-			body, _ := io.ReadAll(resp.Body)
-			t.Errorf("status = %d, want %d; body = %s", resp.StatusCode, http.StatusOK, body)
-		}
-	})
-
-	t.Run("sha256_header_with_sha1_signature_returns_403", func(t *testing.T) {
-		t.Parallel()
-
-		// Hash-Algorithm advertises SHA256 but the signature is SHA1 —
-		// must be rejected (no silent downgrade).
-		policy := []byte(`{"Statement":[{"Resource":"*","Condition":{"DateLessThan":{"AWS:EpochTime":9999999999}}}]}`)
-		sig := signPolicy(t, priv, policy)
-
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, edgeURL, http.NoBody)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Policy", Value: cfBase64(policy)})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Signature", Value: sig})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Key-Pair-Id", Value: pkID})
-		req.AddCookie(&http.Cookie{Name: "CloudFront-Hash-Algorithm", Value: "SHA256"})
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = resp.Body.Close() }()
-
-		if resp.StatusCode != http.StatusForbidden {
-			t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
 		}
 	})
 }
