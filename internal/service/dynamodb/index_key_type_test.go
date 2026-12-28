@@ -18,6 +18,8 @@ const (
 	unsupportedUpdatedKey = "The update expression attempted to update the secondary index key to unsupported type"
 	// listValue is a value of a type that no key takes.
 	listValue = `{"L":[{"S":"x"}]}`
+	// numberValue is a value of another type than a string key.
+	numberValue = `{"N":"5"}`
 )
 
 // cancellationReason returns the code and message of the only action of a
@@ -53,7 +55,7 @@ func TestWrite_IndexKeyOfAnotherType(t *testing.T) {
 	mustCall(t, svc, "PutItem", `{"TableName":"t","Item":{"pk":{"S":"p"}}}`)
 
 	for _, tt := range []struct{ typ, value string }{
-		{"N", `{"N":"5"}`},
+		{"N", numberValue},
 		{"L", listValue},
 		{"NULL", `{"NULL":true}`},
 	} {

@@ -3,6 +3,7 @@ package dynamodb
 import (
 	"fmt"
 	"math/big"
+	"strings"
 )
 
 const msgIncorrectOperandType = "An operand in the update expression has an incorrect data type"
@@ -42,6 +43,26 @@ func checkValueOperandTypes(updateExpr string, exprNames map[string]string, expr
 	}
 
 	return nil
+}
+
+// checkUpdateExpression refuses an update expression that no item could make
+// apply: one that does not parse, changes a key attribute, uses a value the
+// request does not define, or gives an action a value of a type it cannot take.
+func checkUpdateExpression(updateExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, keySchema []KeySchemaElement) error {
+	if err := validateUpdateExpressionDoesNotTouchKeys(updateExpr, exprNames, keySchema); err != nil {
+		return err
+	}
+
+	// In an expression that parses, such a word is a value placeholder.
+	for _, token := range lexUpdateExpression(updateExpr) {
+		if strings.HasPrefix(token.text, ":") {
+			if _, err := lookupValuePlaceholder(token.text, exprValues); err != nil {
+				return err
+			}
+		}
+	}
+
+	return checkValueOperandTypes(updateExpr, exprNames, exprValues)
 }
 
 // checkActionOperandTypes checks the value operands of one SET, ADD or DELETE

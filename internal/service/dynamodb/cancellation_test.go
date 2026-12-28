@@ -3,6 +3,7 @@ package dynamodb
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -68,7 +69,7 @@ func TestTransactWriteItems_TableKeyOfAnotherType(t *testing.T) {
 	svc := newKeyedService(t)
 
 	for _, tt := range []struct{ typ, value string }{
-		{"N", `{"N":"5"}`},
+		{"N", numberValue},
 		{"L", listValue},
 	} {
 		put := call(t, svc, "TransactWriteItems", `{"TransactItems":[
@@ -95,6 +96,111 @@ func TestTransactWriteItems_TableKeyOfAnotherType(t *testing.T) {
 		`{"Delete":{"TableName":"t","Key":{"pk":{"S":""}}}}`,
 	} {
 		assertRefusal(t, call(t, svc, "TransactWriteItems", `{"TransactItems":[`+action+`]}`), empty)
+	}
+}
+
+// A fault of an expression that the request alone shows refuses the request
+// before the keys are looked at, so a key of another type cancels nothing then.
+func TestTransactWriteItems_ExpressionBeforeKeyType(t *testing.T) {
+	t.Parallel()
+
+	svc := newKeyedService(t)
+	wrongKey := `"TableName":"t","Key":{"pk":{"N":"5"}}`
+	wrongItem := `"TableName":"t","Item":{"pk":{"N":"5"}}`
+	actions := map[string]string{
+		"Put": wrongItem, "Delete": wrongKey, "ConditionCheck": wrongKey, "Update": wrongKey,
+	}
+	write := func(action, members string) answer {
+		return call(t, svc, "TransactWriteItems", `{"TransactItems":[{"`+action+`":{`+actions[action]+`,`+members+`}}]}`)
+	}
+
+	const (
+		values    = `,"ExpressionAttributeValues":{":s":{"S":"x"},":n":{"N":"1"}}`
+		undefined = "attribute value: :nope"
+	)
+
+	for action := range actions {
+		for _, tt := range []struct{ condition, want string }{
+			{"a = =", "Invalid ConditionExpression: Syntax error"},
+			{"a = :nope", undefined},
+			{"#nope = :s", "attribute name: #nope"},
+		} {
+			members := `"ConditionExpression":"` + tt.condition + `"` + values
+			if action == "Update" {
+				members += `,"UpdateExpression":"REMOVE a"`
+			}
+
+			assertRefusalOf(t, write(action, members), action+" "+tt.condition, tt.want)
+		}
+	}
+
+	for _, tt := range []struct{ update, want string }{
+		{"SET = =", "Invalid UpdateExpression: Syntax error"},
+		{"SET #nope = :s", "attribute name: #nope"},
+		{"SET a = :nope", undefined},
+		{"SET a = missing + :nope", undefined},
+		{"SET a = list_append(a, if_not_exists(b, :nope))", undefined},
+		{"ADD a :nope", undefined},
+		{"DELETE a :n", "Incorrect operand type"},
+		{"SET a = a + :s", "incorrect data type"},
+		{"SET pk = :s", "Cannot update key attribute pk"},
+	} {
+		assertRefusalOf(t, write("Update", `"UpdateExpression":"`+tt.update+`"`+values), tt.update, tt.want)
+	}
+
+	// An expression that is sound, or whose fault depends on the item, leaves
+	// the key to cancel the transaction.
+	for _, members := range []string{
+		`"UpdateExpression":"SET a = if_not_exists(a, :s), b = list_append(b, b)",` +
+			`"ConditionExpression":"attribute_not_exists(a)"` + `,"ExpressionAttributeValues":{":s":{"S":"x"}}`,
+		`"UpdateExpression":"SET a = a + :n","ExpressionAttributeValues":{":n":{"N":"1"}}`,
+	} {
+		assertReasons(t, write("Update", members), "[ValidationError]", `[`+schemaMismatchR+`]`)
+	}
+}
+
+// An index key of another type cancels a Put only when its expression is sound.
+func TestTransactWriteItems_ExpressionBeforeIndexKeyType(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createTwiceIndexedTable)
+
+	got := call(t, svc, "TransactWriteItems", `{"TransactItems":[{"Put":{"TableName":"t",
+		"Item":{"pk":{"S":"p"},"gk":{"N":"5"}},"ConditionExpression":"a = ="}}]}`)
+	assertRefusalOf(t, got, "Put", "Invalid ConditionExpression: Syntax error")
+}
+
+// assertRefusalOf fails the test unless got is a ValidationException whose
+// message holds want.
+func assertRefusalOf(t *testing.T, got answer, name, want string) {
+	t.Helper()
+
+	kind, _ := got.body["__type"].(string)
+	if got.status != http.StatusBadRequest || !strings.HasSuffix(kind, errCodeValidation) ||
+		!strings.Contains(got.message(), want) {
+		t.Errorf("%s: answer = %d %v, want %s with %q", name, got.status, got.body, errCodeValidation, want)
+	}
+}
+
+// PutItem names the table key of another type, where a batch answers as for any
+// key that does not fit the schema.
+func TestPutItem_TableKeyOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	svc := newKeyedService(t)
+
+	for _, tt := range []struct{ typ, value string }{
+		{"N", numberValue},
+		{"L", listValue},
+		{"NULL", `{"NULL":true}`},
+	} {
+		item := `{"pk":` + tt.value + `}`
+
+		assertRefusal(t, call(t, svc, "PutItem", `{"TableName":"t","Item":`+item+`}`),
+			"One or more parameter values were invalid: Type mismatch for key pk expected: S actual: "+tt.typ)
+		assertRefusal(t, call(t, svc, "BatchWriteItem",
+			`{"RequestItems":{"t":[{"PutRequest":{"Item":`+item+`}}]}}`), schemaMismatch)
 	}
 }
 

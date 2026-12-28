@@ -599,6 +599,12 @@ func (m *MemoryStorage) PutItem(_ context.Context, tableName string, item Item, 
 		}
 	}
 
+	// PutItem names a table key of another type; a batch and an import answer as
+	// for any key that does not fit the schema.
+	if mismatch := tableKeyTypeMismatch(td.Table, item); mismatch != "" {
+		return nil, newValidationException(mismatch)
+	}
+
 	if err := validateItemKey(td.Table, item); err != nil {
 		return nil, err
 	}
@@ -1896,6 +1902,18 @@ func (m *MemoryStorage) validateTransactPut(put *TransactPut) (*CancellationReas
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", put.TableName)}
 	}
 
+	cond := ConditionInput{
+		Expression:                          put.ConditionExpression,
+		ExprNames:                           put.ExpressionAttributeNames,
+		ExprValues:                          put.ExpressionAttributeValues,
+		ReturnValuesOnConditionCheckFailure: put.ReturnValuesOnConditionCheckFailure,
+	}
+
+	// A faulty expression refuses the request whatever the keys are.
+	if err := checkConditionExpression(cond); err != nil {
+		return nil, err
+	}
+
 	// A wrong type cancels the transaction; an empty value refuses the request.
 	if mismatch := tableKeyTypeMismatch(td.Table, put.Item); mismatch != "" {
 		return &CancellationReason{Code: cancellationReasonValidationError, Message: mismatch}, nil
@@ -1913,12 +1931,7 @@ func (m *MemoryStorage) validateTransactPut(put *TransactPut) (*CancellationReas
 		return nil, err
 	}
 
-	return m.checkTransactCondition(put.TableName, put.Item, ConditionInput{
-		Expression:                          put.ConditionExpression,
-		ExprNames:                           put.ExpressionAttributeNames,
-		ExprValues:                          put.ExpressionAttributeValues,
-		ReturnValuesOnConditionCheckFailure: put.ReturnValuesOnConditionCheckFailure,
-	})
+	return m.checkTransactCondition(put.TableName, put.Item, cond)
 }
 
 // validateTransactDelete validates a Delete action's key and condition.
@@ -1926,6 +1939,16 @@ func (m *MemoryStorage) validateTransactDelete(del *TransactDelete) (*Cancellati
 	td, exists := m.Tables[del.TableName]
 	if !exists {
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", del.TableName)}
+	}
+
+	cond := ConditionInput{
+		Expression:                          del.ConditionExpression,
+		ExprNames:                           del.ExpressionAttributeNames,
+		ExprValues:                          del.ExpressionAttributeValues,
+		ReturnValuesOnConditionCheckFailure: del.ReturnValuesOnConditionCheckFailure,
+	}
+	if err := checkConditionExpression(cond); err != nil {
+		return nil, err
 	}
 
 	if reason := wrongTypedKeyReason(td.Table, del.Key); reason != nil {
@@ -1936,12 +1959,7 @@ func (m *MemoryStorage) validateTransactDelete(del *TransactDelete) (*Cancellati
 		return nil, err
 	}
 
-	return m.checkTransactCondition(del.TableName, del.Key, ConditionInput{
-		Expression:                          del.ConditionExpression,
-		ExprNames:                           del.ExpressionAttributeNames,
-		ExprValues:                          del.ExpressionAttributeValues,
-		ReturnValuesOnConditionCheckFailure: del.ReturnValuesOnConditionCheckFailure,
-	})
+	return m.checkTransactCondition(del.TableName, del.Key, cond)
 }
 
 // validateTransactUpdate validates an Update action's key, update expression, and condition.
@@ -1949,6 +1967,22 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 	td, exists := m.Tables[upd.TableName]
 	if !exists {
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", upd.TableName)}
+	}
+
+	cond := ConditionInput{
+		Expression:                          upd.ConditionExpression,
+		ExprNames:                           upd.ExpressionAttributeNames,
+		ExprValues:                          upd.ExpressionAttributeValues,
+		ReturnValuesOnConditionCheckFailure: upd.ReturnValuesOnConditionCheckFailure,
+	}
+
+	// What the request alone decides refuses it, whatever the keys and the item.
+	if err := checkUpdateExpression(upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues, td.Table.KeySchema); err != nil {
+		return nil, err
+	}
+
+	if err := checkConditionExpression(cond); err != nil {
+		return nil, err
 	}
 
 	if reason := wrongTypedKeyReason(td.Table, upd.Key); reason != nil {
@@ -1959,10 +1993,6 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return nil, err
 	}
 
-	if err := validateUpdateExpressionDoesNotTouchKeys(upd.UpdateExpression, upd.ExpressionAttributeNames, td.Table.KeySchema); err != nil {
-		return nil, err
-	}
-
 	// An update that cannot be applied to the item it finds is refused only if
 	// the condition holds; a false condition cancels the transaction instead.
 	updateErr := m.checkUpdateExpressionEvaluates(td, upd)
@@ -1970,17 +2000,7 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return nil, updateErr
 	}
 
-	// A type that the request alone decides refuses it whatever the item holds.
-	if err := checkValueOperandTypes(upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues); err != nil {
-		return nil, err
-	}
-
-	reason, err := m.checkTransactCondition(upd.TableName, upd.Key, ConditionInput{
-		Expression:                          upd.ConditionExpression,
-		ExprNames:                           upd.ExpressionAttributeNames,
-		ExprValues:                          upd.ExpressionAttributeValues,
-		ReturnValuesOnConditionCheckFailure: upd.ReturnValuesOnConditionCheckFailure,
-	})
+	reason, err := m.checkTransactCondition(upd.TableName, upd.Key, cond)
 	if err != nil || reason != nil {
 		return reason, err
 	}
@@ -2033,6 +2053,16 @@ func (m *MemoryStorage) validateTransactConditionCheck(cc *TransactConditionChec
 		return nil, &TableError{Code: errCodeResourceNotFound, Message: fmt.Sprintf("Table: %s not found", cc.TableName)}
 	}
 
+	cond := ConditionInput{
+		Expression:                          cc.ConditionExpression,
+		ExprNames:                           cc.ExpressionAttributeNames,
+		ExprValues:                          cc.ExpressionAttributeValues,
+		ReturnValuesOnConditionCheckFailure: cc.ReturnValuesOnConditionCheckFailure,
+	}
+	if err := checkConditionExpression(cond); err != nil {
+		return nil, err
+	}
+
 	if reason := wrongTypedKeyReason(td.Table, cc.Key); reason != nil {
 		return reason, nil
 	}
@@ -2041,12 +2071,17 @@ func (m *MemoryStorage) validateTransactConditionCheck(cc *TransactConditionChec
 		return nil, err
 	}
 
-	return m.checkTransactCondition(cc.TableName, cc.Key, ConditionInput{
-		Expression:                          cc.ConditionExpression,
-		ExprNames:                           cc.ExpressionAttributeNames,
-		ExprValues:                          cc.ExpressionAttributeValues,
-		ReturnValuesOnConditionCheckFailure: cc.ReturnValuesOnConditionCheckFailure,
-	})
+	return m.checkTransactCondition(cc.TableName, cc.Key, cond)
+}
+
+// checkConditionExpression refuses a ConditionExpression that does not parse or
+// uses a placeholder the request does not define.
+func checkConditionExpression(cond ConditionInput) error {
+	if _, err := evaluateCondition(nil, cond); err != nil {
+		return newValidationException("Invalid ConditionExpression: " + err.Error())
+	}
+
+	return nil
 }
 
 // checkTransactCondition checks a condition against the existing item in a table.
