@@ -4,6 +4,8 @@ package integration
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -237,6 +239,130 @@ func TestScheduler_ListSchedules(t *testing.T) {
 
 	if len(listOutput.Schedules) < 2 {
 		t.Errorf("expected at least 2 schedules, got %d", len(listOutput.Schedules))
+	}
+}
+
+// createSchedules creates the groups and, in the first one, a schedule of each
+// name, disabled when its name says so.
+func createSchedules(t *testing.T, client *scheduler.Client, groups, names []string) {
+	t.Helper()
+
+	for _, group := range groups {
+		if _, err := client.CreateScheduleGroup(t.Context(), &scheduler.CreateScheduleGroupInput{Name: aws.String(group)}); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{Name: aws.String(group)})
+		})
+	}
+
+	for _, name := range names {
+		state := types.ScheduleStateEnabled
+		if strings.HasSuffix(name, "disabled") {
+			state = types.ScheduleStateDisabled
+		}
+
+		if _, err := client.CreateSchedule(t.Context(), &scheduler.CreateScheduleInput{
+			Name:               aws.String(name),
+			GroupName:          aws.String(groups[0]),
+			State:              state,
+			ScheduleExpression: aws.String("rate(1 hour)"),
+			FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+			Target: &types.Target{
+				Arn:     aws.String("arn:aws:sqs:us-east-1:123456789012:my-queue"),
+				RoleArn: aws.String("arn:aws:iam::123456789012:role/scheduler-role"),
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{
+				Name: aws.String(name), GroupName: aws.String(groups[0]),
+			})
+		})
+	}
+}
+
+func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	group := aws.String("test-filter-group")
+	createSchedules(t, client, []string{*group}, []string{"filter-a", "filter-b-disabled", "filter-c", "other"})
+
+	g := golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
+	list := func(assert string, input *scheduler.ListSchedulesInput) *string {
+		t.Helper()
+
+		out, err := client.ListSchedules(ctx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		g.Assert(t.Name()+assert, out)
+
+		return out.NextToken
+	}
+
+	input := &scheduler.ListSchedulesInput{GroupName: group, NamePrefix: aws.String("filter-"), MaxResults: aws.Int32(2)}
+	input.NextToken = list("_page1", input)
+
+	if input.NextToken == nil {
+		t.Fatal("first page has no NextToken")
+	}
+
+	if next := list("_page2", input); next != nil {
+		t.Errorf("last page has NextToken %q", *next)
+	}
+
+	list("_disabled", &scheduler.ListSchedulesInput{GroupName: group, State: types.ScheduleStateDisabled})
+
+	_, err := client.ListSchedules(ctx, &scheduler.ListSchedulesInput{GroupName: aws.String("no-such-group")})
+
+	var notFound *types.ResourceNotFoundException
+	if !errors.As(err, &notFound) {
+		t.Errorf("list of an unknown group = %v, want ResourceNotFoundException", err)
+	}
+
+	_, err = client.ListSchedules(ctx, &scheduler.ListSchedulesInput{MaxResults: aws.Int32(101)})
+
+	var invalid *types.ValidationException
+	if !errors.As(err, &invalid) {
+		t.Errorf("list of 101 schedules = %v, want ValidationException", err)
+	}
+}
+
+func TestScheduler_ListScheduleGroupsFiltersAndPages(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	createSchedules(t, client, []string{"test-page-group-1", "test-page-group-2"}, nil)
+
+	g := golden.New(t, golden.WithIgnoreFields("Arn", "CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
+	input := &scheduler.ListScheduleGroupsInput{NamePrefix: aws.String("test-page-group-"), MaxResults: aws.Int32(1)}
+
+	first, err := client.ListScheduleGroups(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_page1", first)
+
+	if first.NextToken == nil {
+		t.Fatal("first page has no NextToken")
+	}
+
+	input.NextToken = first.NextToken
+
+	second, err := client.ListScheduleGroups(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g.Assert(t.Name()+"_page2", second)
+
+	if second.NextToken != nil {
+		t.Errorf("last page has NextToken %q", *second.NextToken)
 	}
 }
 

@@ -1,9 +1,14 @@
 package scheduler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -161,9 +166,7 @@ func (s *Service) DeleteSchedule(w http.ResponseWriter, r *http.Request) {
 
 // ListSchedules handles the ListSchedules API.
 func (s *Service) ListSchedules(w http.ResponseWriter, r *http.Request) {
-	groupName := r.URL.Query().Get("GroupName")
-
-	schedules, err := s.storage.ListSchedules(r.Context(), groupName, 100)
+	schedules, next, err := s.listSchedules(r.Context(), r.URL.Query())
 	if err != nil {
 		handleError(w, err)
 
@@ -192,8 +195,47 @@ func (s *Service) ListSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, &ListSchedulesResponse{
+		NextToken: next,
 		Schedules: summaries,
 	})
+}
+
+// listSchedules returns the page of schedules that query selects, from every
+// group unless it names one, and the token of the page after it.
+func (s *Service) listSchedules(ctx context.Context, query url.Values) ([]*Schedule, string, error) {
+	params, err := parseListParams(query)
+	if err != nil {
+		return nil, "", err
+	}
+
+	group, err := nameParam(query, "ScheduleGroup")
+	if err != nil {
+		return nil, "", err
+	}
+
+	state := query.Get("State")
+	if query.Has("State") && state != StateEnabled && state != StateDisabled {
+		return nil, "", invalidParam("State", state)
+	}
+
+	if group != "" {
+		if _, err := s.storage.GetScheduleGroup(ctx, group); err != nil {
+			return nil, "", fmt.Errorf("failed to get schedule group: %w", err)
+		}
+	}
+
+	schedules, err := s.storage.ListSchedules(ctx, group, 0)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to list schedules: %w", err)
+	}
+
+	schedules = slices.DeleteFunc(schedules, func(schedule *Schedule) bool {
+		return !strings.HasPrefix(schedule.Name, params.namePrefix) || (state != "" && schedule.State != state)
+	})
+
+	return pageByKey(schedules, func(schedule *Schedule) string {
+		return scheduleKey(schedule.GroupName, schedule.Name)
+	}, params, "ListSchedules", group, params.namePrefix, state)
 }
 
 // CreateScheduleGroup handles the CreateScheduleGroup API.
@@ -268,7 +310,7 @@ func (s *Service) DeleteScheduleGroup(w http.ResponseWriter, r *http.Request) {
 
 // ListScheduleGroups handles the ListScheduleGroups API.
 func (s *Service) ListScheduleGroups(w http.ResponseWriter, r *http.Request) {
-	groups, err := s.storage.ListScheduleGroups(r.Context(), 100)
+	groups, next, err := s.listScheduleGroups(r.Context(), r.URL.Query())
 	if err != nil {
 		handleError(w, err)
 
@@ -288,8 +330,31 @@ func (s *Service) ListScheduleGroups(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, &ListScheduleGroupsResponse{
+		NextToken:      next,
 		ScheduleGroups: summaries,
 	})
+}
+
+// listScheduleGroups returns the page of groups that query selects, and the
+// token of the page after it.
+func (s *Service) listScheduleGroups(ctx context.Context, query url.Values) ([]*ScheduleGroup, string, error) {
+	params, err := parseListParams(query)
+	if err != nil {
+		return nil, "", err
+	}
+
+	groups, err := s.storage.ListScheduleGroups(ctx, 0)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to list schedule groups: %w", err)
+	}
+
+	groups = slices.DeleteFunc(groups, func(group *ScheduleGroup) bool {
+		return !strings.HasPrefix(group.Name, params.namePrefix)
+	})
+
+	return pageByKey(groups, func(group *ScheduleGroup) string {
+		return group.Name
+	}, params, "ListScheduleGroups", params.namePrefix)
 }
 
 // writeResponse writes a JSON response.
