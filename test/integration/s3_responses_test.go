@@ -10,8 +10,10 @@ import (
 	"encoding/xml"
 	"hash/crc32"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -259,6 +261,51 @@ func TestS3_CreateMultipartUpload_Tagging(t *testing.T) {
 	head, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: bucket, Key: key})
 	if err != nil || len(head.Metadata) != 0 {
 		t.Errorf("HeadObject Metadata = %v, %v, want none", head.Metadata, err)
+	}
+}
+
+// A presigned URL stops working when it expires, whatever it asks for.
+func TestS3_PresignedURL_ExpiresForEveryOperation(t *testing.T) {
+	client := newRequestBucket(t, "test-presigned-expiry")
+	putRequestObject(t, client, "test-presigned-expiry", "key", "x")
+
+	presigned := func(target string, signed time.Time) string {
+		separator := "?"
+		if strings.Contains(target, "?") {
+			separator = "&"
+		}
+
+		return target + separator + url.Values{
+			"X-Amz-Algorithm":     {"AWS4-HMAC-SHA256"},
+			"X-Amz-Credential":    {"test/" + signed.Format("20060102") + "/us-east-1/s3/aws4_request"},
+			"X-Amz-Date":          {signed.Format("20060102T150405Z")},
+			"X-Amz-Expires":       {"60"},
+			"X-Amz-SignedHeaders": {"host"},
+			"X-Amz-Signature":     {"0000"},
+		}.Encode()
+	}
+
+	expired := time.Now().UTC().Add(-time.Hour)
+
+	for _, request := range []struct{ method, target string }{
+		{http.MethodGet, "/"},
+		{http.MethodGet, "/test-presigned-expiry"},
+		{http.MethodPut, "/test-presigned-expiry?versioning"},
+		{http.MethodGet, "/test-presigned-expiry/key?tagging"},
+		{http.MethodDelete, "/test-presigned-expiry/key"},
+		{http.MethodPost, "/test-presigned-expiry/key?uploads"},
+	} {
+		if status, code := sendS3(t, request.method, presigned(request.target, expired), ""); status != http.StatusForbidden || code != "AccessDenied" {
+			t.Errorf("expired %s %s = %d %q, want 403 AccessDenied", request.method, request.target, status, code)
+		}
+	}
+
+	if status, _ := sendS3(t, http.MethodHead, presigned("/test-presigned-expiry/key", expired), ""); status != http.StatusForbidden {
+		t.Errorf("expired HEAD = %d, want 403", status)
+	}
+
+	if status, code := sendS3(t, http.MethodDelete, presigned("/test-presigned-expiry/key", time.Now().UTC()), ""); status != http.StatusNoContent {
+		t.Errorf("DELETE before the expiry = %d %q, want 204", status, code)
 	}
 }
 
