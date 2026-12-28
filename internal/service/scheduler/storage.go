@@ -249,11 +249,13 @@ func (m *MemoryStorage) UpdateSchedule(_ context.Context, name string, req *Upda
 	schedule.Description = req.Description
 	schedule.ScheduleExpression = req.ScheduleExpression
 	schedule.ScheduleExpressionTimezone = defaultString(req.ScheduleExpressionTimezone, defaultTimezone)
-	schedule.State = defaultString(req.State, schedule.State)
+	// The update replaces the schedule: what it leaves out goes back to the
+	// default, not to the previous value.
+	schedule.State = defaultString(req.State, StateEnabled)
 	schedule.FlexibleTimeWindow = req.FlexibleTimeWindow
 	schedule.Target = req.Target
 	schedule.KmsKeyArn = req.KmsKeyArn
-	schedule.ActionAfterCompletion = defaultString(req.ActionAfterCompletion, schedule.ActionAfterCompletion)
+	schedule.ActionAfterCompletion = defaultString(req.ActionAfterCompletion, ActionNone)
 	schedule.LastModificationDate = time.Now()
 
 	schedule.StartDate = (*time.Time)(req.StartDate)
