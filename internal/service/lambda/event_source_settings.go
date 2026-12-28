@@ -164,10 +164,16 @@ func (s *ProcessingSettings) dropEmptyValues() {
 	}
 }
 
+// setsBatching reports whether the request has a setting that checkBatch is
+// about.
+func (r *UpdateEventSourceMappingRequest) setsBatching() bool {
+	return r.BatchSize != 0 || r.MaximumBatchingWindowInSeconds != nil || r.ProvisionedPollerConfig != nil
+}
+
 // checkSettings refuses a setting that m's event source does not have, and a
-// value outside what is documented.
+// value outside what is documented. The batch settings are left to checkBatch.
 func (m *EventSourceMapping) checkSettings() error {
-	for _, check := range []func() error{m.checkSources, m.checkRanges, m.checkValues, m.checkBatch, m.checkQueueMode} {
+	for _, check := range []func() error{m.checkSources, m.checkRanges, m.checkValues, m.checkQueueMode} {
 		if err := check(); err != nil {
 			return err
 		}
