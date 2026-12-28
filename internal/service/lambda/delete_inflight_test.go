@@ -226,7 +226,7 @@ func TestDeleteFunction_DropsAnEventWaitingForTheEndpoint(t *testing.T) {
 			t.Errorf("event of a deleted function delivered to %v", got)
 		}
 
-		if len(gate) != 0 {
+		if gate.held() {
 			t.Error("gate is still held")
 		}
 	})

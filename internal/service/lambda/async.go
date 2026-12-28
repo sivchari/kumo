@@ -65,25 +65,40 @@ type asyncQueue struct {
 // FIFO order via each event's asyncDeliverer (InvokeEndpoint or Runtime API).
 // Delivery is retried with exponential backoff, so a 202 from Invoke means
 // "accepted for delivery" rather than "attempted once" (issue #803).
+//
+// A dispatcher lives as long as the process, which may use it inside a
+// testing/synctest bubble and outside of it. So it keeps no channel or goroutine
+// made in a bubble, and no goroutine blocks on a channel made outside of one.
 type asyncDispatcher struct {
 	// client calls InvokeEndpoints, for synchronous invocations too.
 	client *http.Client
-	done   chan struct{}
-	wg     sync.WaitGroup
+
+	// ctx ends when the dispatcher closes.
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	initialBackoff time.Duration
 	maxBackoff     time.Duration
 	maxEventAge    time.Duration
 
-	mu     sync.Mutex
+	// drains are the drain goroutines.
+	drains service.Group
+
+	mu sync.Mutex
+	// queues holds the queues that have a drain goroutine.
 	queues map[string]*asyncQueue
 	gates  map[string]invokeGate
 }
 
 func newAsyncDispatcher() *asyncDispatcher {
+	ctx, cancel := context.WithCancel(context.Background())
+	// A context makes its channel on first use, which may be inside a bubble.
+	ctx.Done()
+
 	return &asyncDispatcher{
-		client:         &http.Client{Transport: httpclient.NewTransport()},
-		done:           make(chan struct{}),
+		client:         &http.Client{Transport: httpclient.NewSwitchableTransport(httpclient.NewTransport())},
+		ctx:            ctx,
+		cancel:         cancel,
 		initialBackoff: asyncInitialBackoff,
 		maxBackoff:     asyncMaxBackoff,
 		maxEventAge:    asyncMaxEventAge,
@@ -111,33 +126,81 @@ func (d *asyncDispatcher) gate(functionName string) invokeGate {
 	return g
 }
 
-// invokeGate is a binary semaphore (a capacity-1 channel) that serializes
-// InvokeEndpoint HTTP calls for one function across the synchronous and
-// asynchronous invoke paths. Acquisition is context-aware: a caller gives up
-// waiting when its context is done instead of blocking forever on a peer
-// that never releases the gate. This matters most for the async drain
-// goroutine, whose delivery context is canceled when the dispatcher closes —
-// without that, a stuck synchronous invoke holding the gate would prevent
-// asyncDispatcher.close from ever returning.
-type invokeGate chan struct{}
+// invokeGate is a binary semaphore that serializes InvokeEndpoint HTTP calls
+// for one function across the synchronous and asynchronous invoke paths; its
+// copies share it. Acquisition is context-aware: a caller gives up waiting when
+// its context is done instead of blocking forever on a peer that never releases
+// the gate. This matters most for the async drain goroutine, whose delivery
+// context is canceled when the dispatcher closes — without that, a stuck
+// synchronous invoke holding the gate would prevent asyncDispatcher.close from
+// ever returning.
+type invokeGate struct{ *gateState }
+
+type gateState struct {
+	mu sync.Mutex
+	// slot has room for the holder of the gate. It is made for the first that
+	// holds or awaits the gate and dropped with the last of users: a channel
+	// made inside a testing/synctest bubble cannot be used outside of it.
+	slot  chan struct{}
+	users int
+}
 
 func newInvokeGate() invokeGate {
-	return make(invokeGate, 1)
+	return invokeGate{&gateState{}}
 }
 
 // acquire blocks until the gate is free or ctx is done, reporting which.
-func (g invokeGate) acquire(ctx context.Context) bool {
+func (g *gateState) acquire(ctx context.Context) bool {
 	select {
-	case g <- struct{}{}:
+	case g.join() <- struct{}{}:
 		return true
 	case <-ctx.Done():
+		g.leave()
+
 		return false
 	}
 }
 
 // release frees the gate for the next acquirer.
-func (g invokeGate) release() {
-	<-g
+func (g *gateState) release() {
+	g.mu.Lock()
+	slot := g.slot
+	g.mu.Unlock()
+
+	<-slot
+	g.leave()
+}
+
+// held reports whether the gate is held.
+func (g *gateState) held() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return len(g.slot) > 0
+}
+
+// join returns the slot, which the caller uses until it calls leave.
+func (g *gateState) join() chan struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if g.users == 0 {
+		g.slot = make(chan struct{}, 1)
+	}
+
+	g.users++
+
+	return g.slot
+}
+
+func (g *gateState) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.users--
+	if g.users == 0 {
+		g.slot = nil
+	}
 }
 
 // enqueue places an event on the function's FIFO queue without blocking the
@@ -152,7 +215,9 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 		deadline:  time.Now().Add(d.maxEventAge),
 	}
 
+	// Held until the event is sent, so that the queue is not retired meanwhile.
 	d.mu.Lock()
+	defer d.mu.Unlock()
 
 	q, ok := d.queues[functionName]
 	if !ok {
@@ -161,14 +226,12 @@ func (d *asyncDispatcher) enqueue(functionName string, deliverer asyncDeliverer,
 			removed: make(chan struct{}),
 		}
 		d.queues[functionName] = q
-
-		d.wg.Go(func() {
+		d.drains.Go(func() {
 			d.drain(functionName, q)
 		})
 	}
 
 	ev.dropped = q.removed
-	d.mu.Unlock()
 
 	// A copy: the caller may queue one deliverer for several events.
 	if e, ok := deliverer.(*endpointDeliverer); ok {
@@ -200,18 +263,18 @@ func (d *asyncDispatcher) forget(functionName string) {
 // than service.CloseTimeout. In-flight requests are aborted through each drain
 // goroutine's context.
 func (d *asyncDispatcher) close() {
-	close(d.done)
+	d.cancel()
 
 	ctx, cancel := context.WithTimeout(context.Background(), service.CloseTimeout)
 	defer cancel()
 
-	if err := service.WaitContext(ctx, &d.wg); err != nil {
+	if err := service.WaitContext(ctx, d.drains.Running()); err != nil {
 		slog.Warn("lambda: async deliveries did not stop in time", "error", err)
 	}
 }
 
-// drain delivers queued events one at a time. Head-of-line blocking is
-// deliberate: it preserves per-function delivery order.
+// drain delivers queued events one at a time until none is left. Head-of-line
+// blocking is deliberate: it preserves per-function delivery order.
 func (d *asyncDispatcher) drain(functionName string, q *asyncQueue) {
 	// Lifecycle context for this goroutine's deliveries, canceled when the
 	// dispatcher closes so in-flight requests are aborted. Created here and
@@ -219,24 +282,41 @@ func (d *asyncDispatcher) drain(functionName string, q *asyncQueue) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	go func() {
-		select {
-		case <-d.done:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
+	// Not a goroutine that waits for d.ctx: the clock of a bubble does not move
+	// while one of it waits for a channel made outside.
+	stop := context.AfterFunc(d.ctx, cancel)
+	defer stop()
 
-	for {
+	for d.ctx.Err() == nil {
 		select {
-		case <-d.done:
-			return
 		case <-q.removed:
 			return
 		case ev := <-q.events:
 			d.deliver(ctx, functionName, ev)
+		default:
+			if d.retire(functionName, q) {
+				return
+			}
 		}
 	}
+}
+
+// retire removes q if it is empty, so that no drain goroutine waits for a next
+// event: it would keep a bubble from ending.
+func (d *asyncDispatcher) retire(functionName string, q *asyncQueue) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if len(q.events) > 0 {
+		return false
+	}
+
+	// forget may have removed it, and a new one may be there by now.
+	if d.queues[functionName] == q {
+		delete(d.queues, functionName)
+	}
+
+	return true
 }
 
 // deliveryResult classifies one delivery attempt.
