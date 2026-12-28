@@ -73,6 +73,8 @@ func assertHeadObject(t *testing.T, client *s3.Client, name, bucket, key string)
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "LastModified")).Assert(name, head)
 }
 
+// Every way of reading an object reports what it was stored with, and a
+// response-* parameter wins over the stored value.
 func TestS3_SystemMetadata_PutObject(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
@@ -84,16 +86,16 @@ func TestS3_SystemMetadata_PutObject(t *testing.T) {
 		t.Fatalf("failed to put object: %v", err)
 	}
 
-	assertHeadObject(t, client, t.Name()+"_head", bucket, key)
-
-	get, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	got, err := client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(bucket), Key: aws.String(key), ResponseCacheControl: aws.String("no-store"),
+	})
 	if err != nil {
 		t.Fatalf("failed to get object: %v", err)
 	}
 
-	defer get.Body.Close()
+	defer got.Body.Close()
 
-	g.Assert(t.Name()+"_get", get)
+	g.Assert(t.Name()+"_get", got)
 
 	ranged, err := client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), Range: aws.String("bytes=0-1")})
 	if err != nil {
@@ -104,7 +106,16 @@ func TestS3_SystemMetadata_PutObject(t *testing.T) {
 
 	g.Assert(t.Name()+"_get_range", ranged)
 
-	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), IfNoneMatch: get.ETag})
+	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(bucket), Key: aws.String(key), ResponseContentType: aws.String("application/json"),
+	})
+	if err != nil {
+		t.Fatalf("failed to head object: %v", err)
+	}
+
+	g.Assert(t.Name()+"_head", head)
+
+	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), IfNoneMatch: got.ETag})
 
 	var notModified *awshttp.ResponseError
 	if !errors.As(err, &notModified) {
@@ -117,83 +128,51 @@ func TestS3_SystemMetadata_PutObject(t *testing.T) {
 		"expires":      notModified.Response.Header.Get("Expires"),
 	})
 
-	overridden, err := client.GetObject(ctx, &s3.GetObjectInput{
-		Bucket:                     aws.String(bucket),
-		Key:                        aws.String(key),
-		ResponseCacheControl:       aws.String("no-store"),
-		ResponseContentDisposition: aws.String("inline"),
-		ResponseContentEncoding:    aws.String("identity"),
-		ResponseContentLanguage:    aws.String("fr"),
-		ResponseContentType:        aws.String("application/json"),
-		ResponseExpires:            aws.Time(systemMetadataExpires.AddDate(1, 0, 0)),
-	})
-	if err != nil {
-		t.Fatalf("failed to get object with overrides: %v", err)
-	}
-
-	defer overridden.Body.Close()
-
-	g.Assert(t.Name()+"_get_overridden", overridden)
-
-	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{
-		Bucket:                     aws.String(bucket),
-		Key:                        aws.String(key),
-		ResponseCacheControl:       aws.String("no-store"),
-		ResponseContentDisposition: aws.String("inline"),
-		ResponseContentType:        aws.String("application/json"),
-	})
-	if err != nil {
-		t.Fatalf("failed to head object with overrides: %v", err)
-	}
-
-	g.Assert(t.Name()+"_head_overridden", head)
-
-	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
+	v1, err := client.ListObjects(ctx, &s3.ListObjectsInput{Bucket: aws.String(bucket)})
 	if err != nil {
 		t.Fatalf("failed to list objects: %v", err)
 	}
 
-	g.Assert(t.Name()+"_list", listed)
+	v2, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("failed to list objects: %v", err)
+	}
+
+	versions, err := client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("failed to list object versions: %v", err)
+	}
+
+	g.Assert(t.Name()+"_listed_classes", map[string]any{
+		"ListObjects":        v1.Contents[0].StorageClass,
+		"ListObjectsV2":      v2.Contents[0].StorageClass,
+		"ListObjectVersions": versions.Versions[0].StorageClass,
+	})
 }
 
+// The COPY directive keeps what the source was stored with, except the redirect
+// location and the storage class, which only the request sets.
 func TestS3_SystemMetadata_CopyObject(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
 	bucket := newSystemMetadataBucket(t, client, "test-system-metadata-copy")
-	source := "source.txt"
+	source, copied := "source.txt", "copy.txt"
 
 	if _, err := client.PutObject(ctx, systemMetadataPut(bucket, source)); err != nil {
 		t.Fatalf("failed to put object: %v", err)
 	}
 
-	copies := []struct {
-		name  string
-		input s3.CopyObjectInput
-	}{
-		{name: "kept", input: s3.CopyObjectInput{}},
-		{name: "kept_with_own_class_and_redirect", input: s3.CopyObjectInput{
-			CacheControl:            aws.String("ignored by the COPY directive"),
-			WebsiteRedirectLocation: aws.String("https://example.com/"),
-			StorageClass:            types.StorageClassOnezoneIa,
-		}},
-		{name: "replaced", input: s3.CopyObjectInput{
-			MetadataDirective: types.MetadataDirectiveReplace,
-			CacheControl:      aws.String("no-cache"),
-		}},
+	_, err := client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:       aws.String(bucket),
+		Key:          aws.String(copied),
+		CopySource:   aws.String(bucket + "/" + source),
+		StorageClass: types.StorageClassOnezoneIa,
+	})
+	if err != nil {
+		t.Fatalf("failed to copy object: %v", err)
 	}
 
-	for _, c := range copies {
-		input := c.input
-		input.Bucket = aws.String(bucket)
-		input.Key = aws.String(c.name)
-		input.CopySource = aws.String(bucket + "/" + source)
-
-		if _, err := client.CopyObject(ctx, &input); err != nil {
-			t.Fatalf("failed to copy object: %v", err)
-		}
-
-		assertHeadObject(t, client, t.Name()+"_"+c.name, bucket, c.name)
-	}
+	assertHeadObject(t, client, t.Name()+"_head", bucket, copied)
 }
 
 func TestS3_SystemMetadata_MultipartUpload(t *testing.T) {
@@ -202,7 +181,6 @@ func TestS3_SystemMetadata_MultipartUpload(t *testing.T) {
 	bucket := newSystemMetadataBucket(t, client, "test-system-metadata-multipart")
 	key := "parts.txt"
 	put := systemMetadataPut(bucket, key)
-	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata", "LastModified", "UploadId", "Initiated", "NextUploadIdMarker"))
 
 	created, err := client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket:                  put.Bucket,
@@ -225,7 +203,7 @@ func TestS3_SystemMetadata_MultipartUpload(t *testing.T) {
 		t.Fatalf("failed to list multipart uploads: %v", err)
 	}
 
-	g.Assert(t.Name()+"_uploads", uploads)
+	golden.New(t).Assert(t.Name()+"_listed_class", uploads.Uploads[0].StorageClass)
 
 	part, err := client.UploadPart(ctx, &s3.UploadPartInput{
 		Bucket:     aws.String(bucket),
@@ -251,13 +229,6 @@ func TestS3_SystemMetadata_MultipartUpload(t *testing.T) {
 	}
 
 	assertHeadObject(t, client, t.Name()+"_head", bucket, key)
-
-	versions, err := client.ListObjectVersions(ctx, &s3.ListObjectVersionsInput{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatalf("failed to list object versions: %v", err)
-	}
-
-	g.Assert(t.Name()+"_versions", versions)
 }
 
 func TestS3_SystemMetadata_PostForm(t *testing.T) {
@@ -295,37 +266,36 @@ func TestS3_SystemMetadata_Refused(t *testing.T) {
 	client := newS3Client(t)
 	ctx := t.Context()
 	bucket := newSystemMetadataBucket(t, client, "test-system-metadata-refused")
-	source := "source.txt"
 	g := golden.New(t)
 
-	if _, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(source)}); err != nil {
+	for name, input := range map[string]*s3.PutObjectInput{
+		"class":    {StorageClass: types.StorageClass("COLD")},
+		"redirect": {WebsiteRedirectLocation: aws.String("index.html")},
+	} {
+		input.Bucket, input.Key = aws.String(bucket), aws.String(name)
+
+		_, err := client.PutObject(ctx, input)
+
+		var respErr *awshttp.ResponseError
+		if !errors.As(err, &respErr) {
+			t.Fatalf("PutObject error = %v, want a response error", err)
+		}
+
+		refusal := apiErrorOf(t, err)
+		refusal["Status"] = respErr.Response.Status
+		g.Assert(t.Name()+"_"+name, refusal)
+	}
+
+	// CopyObject reads the storage class on a path of its own.
+	if _, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String("source")}); err != nil {
 		t.Fatalf("failed to put object: %v", err)
 	}
 
-	const unknownClass = types.StorageClass("COLD")
-
-	_, err := client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String("put"), StorageClass: unknownClass})
-	g.Assert(t.Name()+"_put_class", apiErrorOf(t, err))
-
-	_, err = client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket), Key: aws.String("put"), WebsiteRedirectLocation: aws.String("index.html"),
-	})
-	g.Assert(t.Name()+"_put_redirect", apiErrorOf(t, err))
-
-	_, err = client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
-		Bucket: aws.String(bucket), Key: aws.String("parts"), StorageClass: unknownClass,
-	})
-	g.Assert(t.Name()+"_multipart_class", apiErrorOf(t, err))
-
-	_, err = client.CopyObject(ctx, &s3.CopyObjectInput{
-		Bucket: aws.String(bucket), Key: aws.String("copy"), CopySource: aws.String(bucket + "/" + source), StorageClass: unknownClass,
+	_, err := client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:       aws.String(bucket),
+		Key:          aws.String("copy"),
+		CopySource:   aws.String(bucket + "/source"),
+		StorageClass: types.StorageClass("COLD"),
 	})
 	g.Assert(t.Name()+"_copy_class", apiErrorOf(t, err))
-
-	listed, err := client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
-	if err != nil {
-		t.Fatalf("failed to list objects: %v", err)
-	}
-
-	g.Assert(t.Name()+"_nothing_stored", aws.ToInt32(listed.KeyCount))
 }

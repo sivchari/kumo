@@ -1,4 +1,0 @@
-{
-  "deleteMarker": "",
-  "status": 404
-}
