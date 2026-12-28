@@ -478,6 +478,13 @@ func (s *Service) InvokeAsync(ctx context.Context, functionName string, payload 
 func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHeader string) error {
 	name := fn.FunctionName
 
+	// The ARN of a resolved function ends in what the caller named, whose
+	// settings apply. A function without any has the defaults.
+	var settings FunctionEventInvokeSettings
+	if config, err := s.storage.GetFunctionEventInvokeConfig(context.Background(), fn.FunctionArn); err == nil {
+		settings = config.FunctionEventInvokeSettings
+	}
+
 	switch {
 	case s.broker.registered(name):
 		return s.async.enqueue(name, &runtimeDeliverer{
@@ -488,14 +495,14 @@ func (s *Service) enqueueAsync(fn *Function, payload []byte, requestID, traceHea
 			requestID:   requestID,
 			traceHeader: cmp.Or(traceHeader, newTraceHeader()),
 			timeout:     functionTimeout(fn),
-		}, payload).err()
+		}, payload, withSettings(settings)).err()
 	case fn.InvokeEndpoint != "":
 		return s.async.enqueue(name, &endpointDeliverer{
 			client:      s.async.client,
 			endpoint:    fn.InvokeEndpoint,
 			traceHeader: traceHeader,
 			gate:        s.async.gate(name),
-		}, payload).err()
+		}, payload, withSettings(settings)).err()
 	}
 
 	return nil
@@ -997,26 +1004,6 @@ func (s *Service) GetFunctionCodeSigningConfig(w http.ResponseWriter, r *http.Re
 	}
 
 	writeJSONResponse(w, http.StatusOK, getFunctionCodeSigningConfigResponse{FunctionName: functionName})
-}
-
-// ListFunctionEventInvokeConfigs returns an empty list.
-func (s *Service) ListFunctionEventInvokeConfigs(w http.ResponseWriter, r *http.Request) {
-	name := extractFunctionNameForListChild(r.URL.Path, "event-invoke-config")
-	if name == "" {
-		writeFunctionError(w, ErrInvalidParameterValue, "FunctionName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.ListFunctionEventInvokeConfigs(r.Context(), name); err != nil {
-		handleFunctionError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, http.StatusOK, listFunctionEventInvokeConfigsResponse{
-		FunctionEventInvokeConfigs: []map[string]any{},
-	})
 }
 
 // GetPolicy returns the resource policy for a function. AWS returns 404

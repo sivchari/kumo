@@ -290,6 +290,7 @@ func (s *MemoryStorage) DeleteVersion(_ context.Context, functionName, version s
 
 	if rel, ok := s.Releases[fn.FunctionName]; ok {
 		delete(rel.Versions, version)
+		delete(s.EventInvokeConfigs, fn.FunctionName+":"+version)
 		s.saveLocked()
 	}
 
