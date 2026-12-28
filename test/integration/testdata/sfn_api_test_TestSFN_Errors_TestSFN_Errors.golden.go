@@ -1,4 +1,5 @@
 {
+  "CreateStateMachine with a definition that is not JSON": "InvalidDefinition",
   "CreateStateMachine with a taken name": "StateMachineAlreadyExists",
   "DescribeActivity of a missing one": "ActivityDoesNotExist",
   "DescribeExecution of a missing one": "ExecutionDoesNotExist",

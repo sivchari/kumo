@@ -123,6 +123,14 @@ func TestSFN_Errors(t *testing.T) {
 
 			return err
 		},
+		"CreateStateMachine with a definition that is not JSON": func() error {
+			_, err := client.CreateStateMachine(ctx, &sfn.CreateStateMachineInput{
+				Name: aws.String(uniqueName("sfn-broken")), RoleArn: aws.String(sfnPagingRole),
+				Definition: aws.String(`{nope`),
+			})
+
+			return err
+		},
 		"StartExecution with a taken name":    func() error { return start(machine, "taken", `{"other": 1}`) },
 		"StartExecution of a missing machine": func() error { return start(missing, "n", `{}`) },
 		"DescribeStateMachine of a missing one": func() error {

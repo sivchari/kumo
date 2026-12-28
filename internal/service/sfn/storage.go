@@ -289,6 +289,10 @@ func (s *MemoryStorage) stopExecutions() {
 
 // CreateStateMachine creates a new state machine.
 func (s *MemoryStorage) CreateStateMachine(_ context.Context, req *CreateStateMachineRequest) (*StateMachine, error) {
+	if err := checkDefinition(req.Definition); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
