@@ -153,14 +153,15 @@ type RejectedEntityInfo struct {
 
 // GetLogEventsRequest is the request for GetLogEvents.
 type GetLogEventsRequest struct {
-	LogGroupName  string `json:"logGroupName"`
-	LogStreamName string `json:"logStreamName"`
-	StartTime     *int64 `json:"startTime,omitempty"`
-	EndTime       *int64 `json:"endTime,omitempty"`
-	NextToken     string `json:"nextToken,omitempty"`
-	Limit         *int32 `json:"limit,omitempty"`
-	StartFromHead *bool  `json:"startFromHead,omitempty"`
-	Unmask        bool   `json:"unmask,omitempty"`
+	LogGroupName       string `json:"logGroupName"`
+	LogGroupIdentifier string `json:"logGroupIdentifier,omitempty"`
+	LogStreamName      string `json:"logStreamName"`
+	StartTime          *int64 `json:"startTime,omitempty"`
+	EndTime            *int64 `json:"endTime,omitempty"`
+	NextToken          string `json:"nextToken,omitempty"`
+	Limit              *int32 `json:"limit,omitempty"`
+	StartFromHead      *bool  `json:"startFromHead,omitempty"`
+	Unmask             bool   `json:"unmask,omitempty"`
 }
 
 // GetLogEventsResponse is the response for GetLogEvents.

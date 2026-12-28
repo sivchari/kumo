@@ -451,17 +451,33 @@ func (s *LogStream) recordEventTime(timestamp int64) {
 	}
 }
 
+// requestedGroupLocked returns the name and the data of the log group a request
+// names by name or identifier, while the caller holds the lock.
+func (m *MemoryStorage) requestedGroupLocked(name, identifier string) (string, *LogGroupData, error) {
+	groupName, err := requestedLogGroup(name, identifier)
+	if err != nil {
+		return "", nil, err
+	}
+
+	groupData, exists := m.LogGroups[groupName]
+	if !exists {
+		return "", nil, &LogsError{
+			Code:    errResourceNotFoundException,
+			Message: fmt.Sprintf("The specified log group does not exist: %s", groupName),
+		}
+	}
+
+	return groupName, groupData, nil
+}
+
 // GetLogEvents retrieves log events from a log stream.
 func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest) (*GetLogEventsResponse, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	groupData, exists := m.LogGroups[req.LogGroupName]
-	if !exists {
-		return nil, &LogsError{
-			Code:    errResourceNotFoundException,
-			Message: fmt.Sprintf("The specified log group does not exist: %s", req.LogGroupName),
-		}
+	groupName, groupData, err := m.requestedGroupLocked(req.LogGroupName, req.LogGroupIdentifier)
+	if err != nil {
+		return nil, err
 	}
 
 	streamData, exists := groupData.Streams[req.LogStreamName]
@@ -477,7 +493,7 @@ func (m *MemoryStorage) GetLogEvents(_ context.Context, req *GetLogEventsRequest
 		return nil, err
 	}
 
-	listing := namesHash("GetLogEvents", req.LogGroupName, req.LogStreamName)
+	listing := namesHash("GetLogEvents", groupName, req.LogStreamName)
 
 	cursor, err := parseEventCursor(req.NextToken, listing)
 	if err != nil {
@@ -516,17 +532,9 @@ func (m *MemoryStorage) FilterLogEvents(_ context.Context, req *FilterLogEventsR
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	groupName := req.LogGroupName
-	if groupName == "" {
-		groupName = req.LogGroupIdentifier
-	}
-
-	groupData, exists := m.LogGroups[groupName]
-	if !exists {
-		return nil, &LogsError{
-			Code:    errResourceNotFoundException,
-			Message: fmt.Sprintf("The specified log group does not exist: %s", groupName),
-		}
+	groupName, groupData, err := m.requestedGroupLocked(req.LogGroupName, req.LogGroupIdentifier)
+	if err != nil {
+		return nil, err
 	}
 
 	limit, err := eventPageSize(req.Limit)
@@ -782,17 +790,9 @@ func (m *MemoryStorage) DescribeLogStreams(_ context.Context, req *DescribeLogSt
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	groupName := req.LogGroupName
-	if groupName == "" {
-		groupName = req.LogGroupIdentifier
-	}
-
-	groupData, exists := m.LogGroups[groupName]
-	if !exists {
-		return nil, &LogsError{
-			Code:    errResourceNotFoundException,
-			Message: fmt.Sprintf("The specified log group does not exist: %s", groupName),
-		}
+	_, groupData, err := m.requestedGroupLocked(req.LogGroupName, req.LogGroupIdentifier)
+	if err != nil {
+		return nil, err
 	}
 
 	limit := getLimit(req.Limit)
