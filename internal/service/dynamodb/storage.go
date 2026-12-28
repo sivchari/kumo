@@ -633,11 +633,8 @@ func (m *MemoryStorage) ListTables(_ context.Context, exclusiveStartTableName st
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	// The documented maximum Limit, which is also the default.
-	const maxListTables = 100
-
-	if limit <= 0 || limit > maxListTables {
-		limit = maxListTables
+	if limit <= 0 || limit > maxListTablesLimit {
+		limit = maxListTablesLimit
 	}
 
 	names := make([]string, 0, len(m.Tables))
