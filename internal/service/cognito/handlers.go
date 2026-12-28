@@ -380,7 +380,7 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	users, paginationToken, err := s.storage.ListUsers(r.Context(), req.UserPoolID, limit, req.PaginationToken)
+	users, paginationToken, err := s.storage.ListUsers(r.Context(), req.UserPoolID, limit, req.PaginationToken, req.Filter)
 	if err != nil {
 		handleError(w, err)
 
