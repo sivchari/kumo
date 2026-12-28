@@ -359,6 +359,11 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if b.Versions == nil {
 			b.Versions = make(map[string][]*Object)
 		}
+
+		// Snapshots written before kumo listed these objects in Versions.
+		if b.VersioningStatus != "" {
+			adoptNullVersions(b)
+		}
 	}
 
 	if s.dataDir != "" {
@@ -692,16 +697,27 @@ func putObjectVersion(b *MemoryBucket, key string, obj *Object) {
 		// For suspended versioning, use "null" version ID
 		obj.VersionID = VersionIDNull
 
-		versions := b.Versions[key]
-		newVersions := make([]*Object, 0, len(versions))
+		_, others := filterOutVersion(b.Versions[key], VersionIDNull)
+		b.Versions[key] = append([]*Object{obj}, others...)
+	}
+}
 
-		for _, v := range versions {
-			if v.VersionID != VersionIDNull {
-				newVersions = append(newVersions, v)
-			}
+// adoptNullVersions lists the objects stored while the bucket had no versioning
+// state as the null version of their keys, so that a later write or delete
+// keeps them. b must have a versioning state.
+func adoptNullVersions(b *MemoryBucket) {
+	for key, obj := range b.Objects {
+		if obj.VersionID != "" {
+			continue
 		}
 
-		b.Versions[key] = append([]*Object{obj}, newVersions...)
+		// A copy: readers may still hold the stored object.
+		null := *obj
+		null.VersionID = VersionIDNull
+
+		_, others := filterOutVersion(b.Versions[key], VersionIDNull)
+		b.Objects[key] = &null
+		b.Versions[key] = append([]*Object{&null}, others...)
 	}
 }
 
@@ -945,16 +961,16 @@ func (s *MemoryStorage) DeleteObject(_ context.Context, bucket, key string) (*Ob
 		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
 	}
 
-	if b.VersioningStatus == VersioningEnabled {
-		b.VersionIDCounter++
+	// A versioned bucket, suspended or not, hides the key behind a delete
+	// marker; a suspended one replaces the null version with it.
+	if b.VersioningStatus != "" {
 		deleteMarker := &Object{
 			Key:            key,
-			VersionID:      fmt.Sprintf("v%d", b.VersionIDCounter),
 			IsDeleteMarker: true,
 			LastModified:   time.Now(),
 		}
 
-		b.Versions[key] = append([]*Object{deleteMarker}, b.Versions[key]...)
+		putObjectVersion(b, key, deleteMarker)
 		b.Objects[key] = deleteMarker
 
 		s.saveLocked()
@@ -962,26 +978,7 @@ func (s *MemoryStorage) DeleteObject(_ context.Context, bucket, key string) (*Ob
 		return deleteMarker, nil
 	}
 
-	// For non-versioned or suspended buckets, just delete
 	delete(b.Objects, key)
-
-	// For suspended buckets, also remove "null" version
-	if b.VersioningStatus == VersioningSuspended {
-		versions := b.Versions[key]
-		newVersions := make([]*Object, 0, len(versions))
-
-		for _, v := range versions {
-			if v.VersionID != VersionIDNull {
-				newVersions = append(newVersions, v)
-			}
-		}
-
-		if len(newVersions) == 0 {
-			delete(b.Versions, key)
-		} else {
-			b.Versions[key] = newVersions
-		}
-	}
 
 	s.saveLocked()
 
@@ -997,6 +994,15 @@ func (s *MemoryStorage) DeleteObjectVersion(_ context.Context, bucket, key, vers
 	b, exists := s.Buckets[bucket]
 	if !exists {
 		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
+	}
+
+	// While the bucket has never had versioning, the object is the null
+	// version of its key and is not listed in Versions.
+	if current, ok := b.Objects[key]; ok && versionID == VersionIDNull && current.VersionID == "" {
+		delete(b.Objects, key)
+		s.saveLocked()
+
+		return &Object{Key: key, VersionID: versionID}, nil
 	}
 
 	versions := b.Versions[key]
@@ -1148,6 +1154,9 @@ func (s *MemoryStorage) PutBucketVersioning(_ context.Context, bucket, status st
 	}
 
 	b.VersioningStatus = status
+	if status != "" {
+		adoptNullVersions(b)
+	}
 
 	s.saveLocked()
 
