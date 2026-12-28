@@ -1431,7 +1431,7 @@ func convertToXMLLoadBalancer(lb *LoadBalancer) XMLLoadBalancer {
 		LoadBalancerArn:       lb.LoadBalancerArn,
 		DNSName:               lb.DNSName,
 		CanonicalHostedZoneID: lb.CanonicalHostedZoneID,
-		CreatedTime:           lb.CreatedTime.Format("2006-01-02T15:04:05.000Z"),
+		CreatedTime:           lb.CreatedTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		LoadBalancerName:      lb.LoadBalancerName,
 		Scheme:                lb.Scheme,
 		VpcID:                 lb.VpcID,
