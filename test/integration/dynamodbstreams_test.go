@@ -136,6 +136,171 @@ func TestDynamoDBStreams_DescribeStream(t *testing.T) {
 	})
 
 	golden.New(t).Assert(t.Name()+"_missing", apiErrorOf(t, err)["Code"])
+
+	// Asking for the shards after the last one ends a paging loop.
+	rest, err := streamsClient.DescribeStream(ctx, &dynamodbstreams.DescribeStreamInput{
+		StreamArn:             aws.String(streamArn),
+		ExclusiveStartShardId: describeOutput.StreamDescription.Shards[0].ShardId,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = streamsClient.DescribeStream(ctx, &dynamodbstreams.DescribeStreamInput{
+		StreamArn: aws.String(streamArn), Limit: aws.Int32(101),
+	})
+
+	golden.New(t).Assert(t.Name()+"_paging", map[string]any{
+		"shards after the last": len(rest.StreamDescription.Shards),
+		"limit 101":             apiErrorOf(t, err)["Code"],
+	})
+}
+
+// TestDynamoDBStreams_TransactAndBatchWrites reads what transactions and batches
+// changed. A write that changes nothing leaves no record.
+func TestDynamoDBStreams_TransactAndBatchWrites(t *testing.T) {
+	ddbClient := newDynamoDBClient(t)
+	streamsClient := newDynamoDBStreamsClient(t)
+	ctx := t.Context()
+	tableName := "test-streams-transactions"
+	streamArn := createStreamTable(t, tableName, dynamodbtypes.StreamViewTypeNewAndOldImages)
+	table := aws.String(tableName)
+	key := func(pk string) dynamoDBItem { return dynamoDBItem{"pk": dynamoDBString(pk)} }
+
+	putStreamItem(t, ddbClient, tableName, "kept", dynamoDBString("x"))
+	putStreamItem(t, ddbClient, tableName, "kept", dynamoDBString("x"))
+
+	if _, err := ddbClient.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []dynamodbtypes.TransactWriteItem{
+			{Put: &dynamodbtypes.Put{TableName: table, Item: key("transacted")}},
+			{Update: &dynamodbtypes.Update{
+				TableName: table, Key: key("kept"),
+				UpdateExpression:          aws.String("SET #d = :v"),
+				ExpressionAttributeNames:  map[string]string{"#d": "data"},
+				ExpressionAttributeValues: dynamoDBItem{":v": dynamoDBString("y")},
+			}},
+			{Delete: &dynamodbtypes.Delete{TableName: table, Key: key("never written")}},
+			{ConditionCheck: &dynamodbtypes.ConditionCheck{
+				TableName: table, Key: key("only checked"),
+				ConditionExpression: aws.String("attribute_not_exists(pk)"),
+			}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ddbClient.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
+		RequestItems: map[string][]dynamodbtypes.WriteRequest{tableName: {
+			{PutRequest: &dynamodbtypes.PutRequest{Item: key("batched")}},
+			{DeleteRequest: &dynamodbtypes.DeleteRequest{Key: key("transacted")}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	iterator := shardIterator(t, streamsClient, streamArn, streamtypes.ShardIteratorTypeTrimHorizon)
+
+	golden.New(t, streamIgnored).Assert(t.Name(), readRecords(t, streamsClient, iterator, 5))
+}
+
+// TestDynamoDBStreams_DeleteTable reads the stream of a deleted table to its
+// end, beside the stream of the table that took its name.
+func TestDynamoDBStreams_DeleteTable(t *testing.T) {
+	ddbClient := newDynamoDBClient(t)
+	streamsClient := newDynamoDBStreamsClient(t)
+	ctx := t.Context()
+	tableName := uniqueName("test-streams-deleted")
+	deletedArn := createStreamTable(t, tableName, dynamodbtypes.StreamViewTypeKeysOnly)
+
+	putStreamItem(t, ddbClient, tableName, "a", dynamoDBString("x"))
+
+	iterator := shardIterator(t, streamsClient, deletedArn, streamtypes.ShardIteratorTypeTrimHorizon)
+
+	if _, err := ddbClient.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String(tableName)}); err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := streamsClient.DescribeStream(ctx, &dynamodbstreams.DescribeStreamInput{
+		StreamArn: aws.String(deletedArn),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	last, err := streamsClient.GetRecords(ctx, &dynamodbstreams.GetRecordsInput{ShardIterator: iterator})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	liveArn := createStreamTable(t, tableName, dynamodbtypes.StreamViewTypeKeysOnly)
+
+	// listed names the streams of a page, and whether more follow.
+	listed := func(start *string) ([]string, *string) {
+		out, err := streamsClient.ListStreams(ctx, &dynamodbstreams.ListStreamsInput{
+			TableName: aws.String(tableName), Limit: aws.Int32(1), ExclusiveStartStreamArn: start,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		found := []string{}
+
+		for _, stream := range out.Streams {
+			switch aws.ToString(stream.StreamArn) {
+			case deletedArn:
+				found = append(found, "deleted")
+			case liveArn:
+				found = append(found, "live")
+			default:
+				found = append(found, "another: "+aws.ToString(stream.StreamArn))
+			}
+		}
+
+		return found, out.LastEvaluatedStreamArn
+	}
+
+	first, next := listed(nil)
+	second, end := listed(next)
+	status := described.StreamDescription
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"status":                 status.StreamStatus,
+		"shard closed":           status.Shards[0].SequenceNumberRange.EndingSequenceNumber != nil,
+		"records left":           len(last.Records),
+		"nothing follows them":   last.NextShardIterator == nil,
+		"first page":             first,
+		"second page":            second,
+		"second page is the end": end == nil,
+	})
+}
+
+// TestDynamoDBStreams_IteratorRefusals refuses what names no position.
+func TestDynamoDBStreams_IteratorRefusals(t *testing.T) {
+	client := newDynamoDBStreamsClient(t)
+	ctx := t.Context()
+	streamArn := createStreamTable(t, "test-streams-refusals", dynamodbtypes.StreamViewTypeKeysOnly)
+
+	described, err := client.DescribeStream(ctx, &dynamodbstreams.DescribeStreamInput{StreamArn: aws.String(streamArn)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refused := func(typ streamtypes.ShardIteratorType) string {
+		_, err := client.GetShardIterator(ctx, &dynamodbstreams.GetShardIteratorInput{
+			StreamArn: aws.String(streamArn), ShardId: described.StreamDescription.Shards[0].ShardId,
+			ShardIteratorType: typ,
+		})
+
+		return apiErrorOf(t, err)["Code"]
+	}
+
+	_, err = client.GetRecords(ctx, &dynamodbstreams.GetRecordsInput{ShardIterator: aws.String("not-an-iterator")})
+
+	golden.New(t).Assert(t.Name(), map[string]string{
+		"unknown type":                    refused("NEWEST"),
+		"AT without a sequence number":    refused(streamtypes.ShardIteratorTypeAtSequenceNumber),
+		"a value that is not an iterator": apiErrorOf(t, err)["Code"],
+	})
 }
 
 // TestDynamoDBStreams_Records records an insert, both ways of changing an item
@@ -236,6 +401,36 @@ func TestDynamoDBStreams_Iterators(t *testing.T) {
 
 		result[page] = keys(out)
 		iterator = out.NextShardIterator
+	}
+
+	// A consumer resumes at, or after, a record it has seen.
+	all, err := streamsClient.GetRecords(ctx, &dynamodbstreams.GetRecordsInput{
+		ShardIterator: shardIterator(t, streamsClient, streamArn, streamtypes.ShardIteratorTypeTrimHorizon),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	described, err := streamsClient.DescribeStream(ctx, &dynamodbstreams.DescribeStreamInput{
+		StreamArn: aws.String(streamArn),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, typ := range map[string]streamtypes.ShardIteratorType{
+		"at the second":    streamtypes.ShardIteratorTypeAtSequenceNumber,
+		"after the second": streamtypes.ShardIteratorTypeAfterSequenceNumber,
+	} {
+		from, err := streamsClient.GetShardIterator(ctx, &dynamodbstreams.GetShardIteratorInput{
+			StreamArn: aws.String(streamArn), ShardId: described.StreamDescription.Shards[0].ShardId,
+			ShardIteratorType: typ, SequenceNumber: all.Records[1].Dynamodb.SequenceNumber,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		result[name] = keys(readRecords(t, streamsClient, from.ShardIterator, 1))
 	}
 
 	golden.New(t).Assert(t.Name(), result)

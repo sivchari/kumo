@@ -1,4 +1,11 @@
 {
+  "after the second": [
+    "third"
+  ],
+  "at the second": [
+    "second",
+    "third"
+  ],
   "first page": [
     "first"
   ],
