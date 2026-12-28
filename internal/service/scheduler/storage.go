@@ -199,7 +199,13 @@ func (m *MemoryStorage) CreateSchedule(_ context.Context, name string, req *Crea
 	schedule.StartDate = (*time.Time)(req.StartDate)
 	schedule.EndDate = (*time.Time)(req.EndDate)
 
-	m.Schedules[key] = schedule
+	// A copy: req stays the caller's.
+	stored, err := clone(schedule)
+	if err != nil {
+		return nil, err
+	}
+
+	m.Schedules[key] = stored
 
 	m.saveLocked()
 
@@ -219,7 +225,7 @@ func (m *MemoryStorage) GetSchedule(_ context.Context, name, groupName string) (
 		return nil, &Error{Code: errResourceNotFound, Message: "Schedule not found: " + name}
 	}
 
-	return schedule, nil
+	return clone(schedule)
 }
 
 // UpdateSchedule updates a schedule.
@@ -230,10 +236,15 @@ func (m *MemoryStorage) UpdateSchedule(_ context.Context, name string, req *Upda
 	groupName := defaultString(req.GroupName, defaultGroupName)
 	key := scheduleKey(groupName, name)
 
-	schedule, exists := m.Schedules[key]
+	current, exists := m.Schedules[key]
 	if !exists {
 		return nil, &Error{Code: errResourceNotFound, Message: "Schedule not found: " + name}
 	}
+
+	// A stored schedule is replaced, not changed, so that one handed out before
+	// this update stays as it was.
+	updated := *current
+	schedule := &updated
 
 	schedule.Description = req.Description
 	schedule.ScheduleExpression = req.ScheduleExpression
@@ -247,6 +258,13 @@ func (m *MemoryStorage) UpdateSchedule(_ context.Context, name string, req *Upda
 
 	schedule.StartDate = (*time.Time)(req.StartDate)
 	schedule.EndDate = (*time.Time)(req.EndDate)
+
+	stored, err := clone(schedule)
+	if err != nil {
+		return nil, err
+	}
+
+	m.Schedules[key] = stored
 
 	m.saveLocked()
 
@@ -291,7 +309,12 @@ func (m *MemoryStorage) ListSchedules(_ context.Context, groupName string, limit
 		}
 	}
 
-	return result, nil
+	copied, err := clone(&result)
+	if err != nil {
+		return nil, err
+	}
+
+	return *copied, nil
 }
 
 // CreateScheduleGroup creates a new schedule group.
@@ -313,7 +336,12 @@ func (m *MemoryStorage) CreateScheduleGroup(_ context.Context, name string, _ *C
 		CreationDate: now,
 	}
 
-	m.ScheduleGroups[name] = group
+	stored, err := clone(group)
+	if err != nil {
+		return nil, err
+	}
+
+	m.ScheduleGroups[name] = stored
 
 	m.saveLocked()
 
@@ -330,7 +358,7 @@ func (m *MemoryStorage) GetScheduleGroup(_ context.Context, name string) (*Sched
 		return nil, &Error{Code: errResourceNotFound, Message: "ScheduleGroup not found: " + name}
 	}
 
-	return group, nil
+	return clone(group)
 }
 
 // DeleteScheduleGroup deletes a schedule group.
@@ -374,10 +402,31 @@ func (m *MemoryStorage) ListScheduleGroups(_ context.Context, limit int32) ([]*S
 		}
 	}
 
-	return result, nil
+	copied, err := clone(&result)
+	if err != nil {
+		return nil, err
+	}
+
+	return *copied, nil
 }
 
 // Helper functions.
+
+// clone returns what a snapshot of v would load: a copy that shares no memory
+// with v, whatever fields its type has.
+func clone[T any](v *T) (*T, error) {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("failed to copy: %w", err)
+	}
+
+	copied := new(T)
+	if err := json.Unmarshal(data, copied); err != nil {
+		return nil, fmt.Errorf("failed to copy: %w", err)
+	}
+
+	return copied, nil
+}
 
 func generateScheduleARN(region, accountID, groupName, scheduleName string) string {
 	return fmt.Sprintf("arn:aws:scheduler:%s:%s:schedule/%s/%s", region, accountID, groupName, scheduleName)
