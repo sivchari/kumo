@@ -33,7 +33,9 @@ type Function struct {
 	InvokeEndpoint   string // kumo extension: HTTP endpoint to proxy invocations
 	RevisionID       string // changes with every update
 	CodeGeneration   int    // counts the code updates CodeSha256 cannot show
-	ManagedInstances bool   // given a CapacityProviderConfig
+
+	// CapacityProviderConfig is set for a function of Lambda Managed Instances.
+	CapacityProviderConfig *CapacityProviderConfig
 }
 
 // FunctionURLConfig is a function URL. A function and each of its aliases have
@@ -166,8 +168,18 @@ type CreateFunctionRequest struct {
 }
 
 // CapacityProviderConfig makes a function one of Lambda Managed Instances.
-// kumo has no capacity providers, so it reads nothing inside.
-type CapacityProviderConfig struct{}
+// kumo has no capacity providers, so it does not look up the one named.
+type CapacityProviderConfig struct {
+	LambdaManagedInstancesCapacityProviderConfig *ManagedInstancesCapacityProviderConfig `json:"LambdaManagedInstancesCapacityProviderConfig,omitempty"`
+}
+
+// ManagedInstancesCapacityProviderConfig names the capacity provider of a
+// function and sizes its execution environments.
+type ManagedInstancesCapacityProviderConfig struct {
+	CapacityProviderArn                   string   `json:"CapacityProviderArn,omitempty"`
+	ExecutionEnvironmentMemoryGiBPerVCpu  *float64 `json:"ExecutionEnvironmentMemoryGiBPerVCpu,omitempty"`
+	PerExecutionEnvironmentMaxConcurrency *int     `json:"PerExecutionEnvironmentMaxConcurrency,omitempty"`
+}
 
 // CreateFunctionResponse is the response for CreateFunction.
 type CreateFunctionResponse struct {
@@ -191,6 +203,8 @@ type CreateFunctionResponse struct {
 	Architectures    []string     `json:"Architectures,omitempty"`
 	Environment      *Environment `json:"Environment,omitempty"`
 	RevisionID       string       `json:"RevisionId,omitempty"`
+
+	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
 }
 
 // GetFunctionResponse is the response for GetFunction.
@@ -222,6 +236,8 @@ type FunctionConfiguration struct {
 	Architectures    []string     `json:"Architectures,omitempty"`
 	Environment      *Environment `json:"Environment,omitempty"`
 	RevisionID       string       `json:"RevisionId,omitempty"`
+
+	CapacityProviderConfig *CapacityProviderConfig `json:"CapacityProviderConfig,omitempty"`
 }
 
 // PublishVersionRequest is the request for PublishVersion.

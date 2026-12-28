@@ -230,6 +230,10 @@ func (s *MemoryStorage) CreateFunction(_ context.Context, req *CreateFunctionReq
 		return nil, err
 	}
 
+	if err := checkCapacityProvider(req.CapacityProviderConfig); err != nil {
+		return nil, err
+	}
+
 	if err := checkLimits(req.MemorySize, req.Timeout, req.CapacityProviderConfig != nil); err != nil {
 		return nil, err
 	}
@@ -385,7 +389,8 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 		Environment:      req.Environment,
 		Tags:             req.Tags,
 		InvokeEndpoint:   req.InvokeEndpoint,
-		ManagedInstances: req.CapacityProviderConfig != nil,
+
+		CapacityProviderConfig: req.CapacityProviderConfig,
 		Code: &FunctionCode{
 			ZipFile:         req.Code.ZipFile,
 			S3Bucket:        req.Code.S3Bucket,
@@ -613,12 +618,16 @@ func (s *MemoryStorage) UpdateFunctionConfiguration(_ context.Context, name stri
 		}
 	}
 
-	managed := fn.ManagedInstances || req.CapacityProviderConfig != nil
-	if err := checkLimits(req.MemorySize, req.Timeout, managed); err != nil {
+	if err := checkCapacityProvider(req.CapacityProviderConfig); err != nil {
 		return nil, err
 	}
 
-	fn.ManagedInstances = managed
+	config := cmp.Or(req.CapacityProviderConfig, fn.CapacityProviderConfig)
+	if err := checkLimits(req.MemorySize, req.Timeout, config != nil); err != nil {
+		return nil, err
+	}
+
+	fn.CapacityProviderConfig = config
 	fn.applyConfiguration(req)
 	fn.RevisionID = uuid.NewString()
 	fn.LastModified = time.Now().UTC()
