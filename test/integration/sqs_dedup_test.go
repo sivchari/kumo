@@ -113,6 +113,34 @@ func TestSQS_FIFOQueue_DeduplicationAfterReceiveAndDelete(t *testing.T) {
 	golden.New(t, ignore).Assert(t.Name()+"_batch", batch)
 }
 
+// TestSQS_FIFOQueue_ReceiveRequestAttemptID checks a consumer that lost the
+// response of a receive: retrying it hands over the same delivery, although the
+// message is still hidden.
+func TestSQS_FIFOQueue_ReceiveRequestAttemptID(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-receive-attempt.fifo", map[string]string{"FifoQueue": "true"})
+
+	sendFIFO(t, client, queueURL, "group-1", "one")
+
+	receive := func() []types.Message {
+		output, err := client.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: queueURL, ReceiveRequestAttemptId: aws.String("attempt-1")})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return output.Messages
+	}
+
+	first, retried := receive(), receive()
+	if len(first) != 1 || len(retried) != 1 {
+		t.Fatalf("received %d messages and %d on the retry, want 1 and 1", len(first), len(retried))
+	}
+
+	if got, want := aws.ToString(retried[0].ReceiptHandle), aws.ToString(first[0].ReceiptHandle); got != want {
+		t.Errorf("retry returned receipt handle %s, want %s", got, want)
+	}
+}
+
 // TestSQS_FIFOQueue_DeduplicationAfterDelete_MessageGroupScope checks that a
 // resend after delete is judged per group when DeduplicationScope is messageGroup.
 func TestSQS_FIFOQueue_DeduplicationAfterDelete_MessageGroupScope(t *testing.T) {
