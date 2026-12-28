@@ -73,6 +73,11 @@ func TestRoute53_ListHostedZones_Filters(t *testing.T) {
 		HostedZoneConfig: &types.HostedZoneConfig{PrivateZone: true},
 	})
 
+	createFilterZone(t, client, &route53.CreateHostedZoneInput{
+		Name: aws.String("vpc." + domain),
+		VPC:  &types.VPC{VPCId: aws.String("vpc-zz-type"), VPCRegion: types.VPCRegionUsEast1},
+	})
+
 	_, typeErr := client.ListHostedZones(ctx, &route53.ListHostedZonesInput{HostedZoneType: "PublicHostedZone"})
 	_, setErr := client.ListHostedZones(ctx, &route53.ListHostedZonesInput{DelegationSetId: aws.String("N1PA6795SAMMPLE")})
 
