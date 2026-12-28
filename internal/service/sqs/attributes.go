@@ -279,7 +279,7 @@ func attributeValueFault(spec *attributeSpec, value string) *attributeFault {
 			return invalidAttributeValueFault(faultUnsupportedValue, spec.name, reasonValueNotSupported)
 		}
 	case attributeJSON:
-		if value != "" && !json.Valid([]byte(value)) {
+		if value != "" && !readableDocument(spec.name, value) {
 			return documentFault(spec.name)
 		}
 	case attributeDesignator:
@@ -307,7 +307,20 @@ func integerFault(spec *attributeSpec, value string) *attributeFault {
 	return nil
 }
 
-// documentFault is the refusal of a document attribute whose value is no JSON.
+// readableDocument reports whether value can be read as the document of the
+// attribute: a policy for Policy, and JSON for the redrive attributes, whose
+// content is judged separately.
+func readableDocument(name, value string) bool {
+	if name != attrPolicy {
+		return json.Valid([]byte(value))
+	}
+
+	_, err := parsePolicy(value, "")
+
+	return err == nil
+}
+
+// documentFault is the refusal of a document attribute that cannot be read.
 // The two redrive attributes state the form their document takes; Policy names
 // the attribute alone.
 func documentFault(name string) *attributeFault {

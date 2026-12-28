@@ -170,6 +170,41 @@ func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
 	golden.New(t).Assert(t.Name(), reply)
 }
 
+// TestSQS_AddPermission_LoneStatement checks a policy whose Statement is one
+// object, which the policy language allows.
+func TestSQS_AddPermission_LoneStatement(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-lone-statement", map[string]string{
+		"Policy": `{"Version":"2012-10-17","Id":"mine","Statement":{"Sid":"Existing","Effect":"Allow","Principal":"*","Action":"sqs:SendMessage","Resource":"*"}}`,
+	})
+
+	if _, err := client.AddPermission(t.Context(), &sqs.AddPermissionInput{
+		QueueUrl:      queueURL,
+		Label:         aws.String("Added"),
+		AWSAccountIds: []string{"111111111111"},
+		Actions:       []string{"ReceiveMessage"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).
+		Assert(t.Name(), getSQSAttributes(t, client, queueURL, types.QueueAttributeNamePolicy))
+}
+
+// TestSQS_SetQueueAttributes_PolicyNotAnObject checks a Policy that is JSON and
+// no policy document.
+func TestSQS_SetQueueAttributes_PolicyNotAnObject(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-policy-not-object", nil)
+
+	_, err := client.SetQueueAttributes(t.Context(), &sqs.SetQueueAttributesInput{
+		QueueUrl:   queueURL,
+		Attributes: map[string]string{"Policy": "[1]"},
+	})
+
+	golden.New(t).Assert(t.Name(), sqsErrorFields(t, err))
+}
+
 // TestSQS_SendMessage_RefusedContents checks the message rules of SQS.
 func TestSQS_SendMessage_RefusedContents(t *testing.T) {
 	client := newSQSClient(t)
