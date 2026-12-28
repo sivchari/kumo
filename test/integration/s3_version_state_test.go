@@ -169,3 +169,19 @@ func TestS3_Versioning_RestoreBelongsToTheVersion(t *testing.T) {
 		t.Errorf("first restore of the new version = %d, want 202", got)
 	}
 }
+
+// A versioning configuration without a Status leaves the bucket's state.
+func TestS3_Versioning_ConfigurationWithoutStatusKeepsTheState(t *testing.T) {
+	o := newNullVersionObject(t, "test-versioning-without-status")
+	setVersioning(t, o.client, o.bucket, types.BucketVersioningStatusEnabled)
+	setVersioning(t, o.client, o.bucket, "")
+
+	out, err := o.client.GetBucketVersioning(t.Context(), &s3.GetBucketVersioningInput{Bucket: aws.String(o.bucket)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if out.Status != types.BucketVersioningStatusEnabled {
+		t.Errorf("status = %q, want Enabled", out.Status)
+	}
+}
