@@ -2456,6 +2456,12 @@ func (s *Service) CreateMultipartUpload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if _, err := parseTaggingHeader(r.Header.Get(taggingHeader)); err != nil {
+		writeTagError(w, r, err)
+
+		return
+	}
+
 	metadata, err := multipartMetadata(r.Header)
 	if err != nil {
 		handlePutObjectError(w, r, err)
