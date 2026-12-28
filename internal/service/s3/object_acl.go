@@ -133,8 +133,9 @@ func (s *Service) PutObjectACL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.PutObjectACL(r.Context(), bucket, key, acl); err != nil {
-		handleObjectACLError(w, r, err)
+	versionID := r.URL.Query().Get("versionId")
+	if err := s.storage.PutObjectACL(r.Context(), bucket, key, versionID, acl); err != nil {
+		handleGetObjectError(w, r, err)
 
 		return
 	}
@@ -147,9 +148,9 @@ func (s *Service) GetObjectACL(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 
-	acl, err := s.storage.GetObjectACL(r.Context(), bucket, key)
+	acl, err := s.storage.GetObjectACL(r.Context(), bucket, key, r.URL.Query().Get("versionId"))
 	if err != nil {
-		handleObjectACLError(w, r, err)
+		handleGetObjectError(w, r, err)
 
 		return
 	}
@@ -257,48 +258,36 @@ func handleObjectACLError(w http.ResponseWriter, r *http.Request, err error) {
 
 // MemoryStorage hooks for object ACLs.
 
-// PutObjectACL stores an ACL alongside the object.
-func (s *MemoryStorage) PutObjectACL(_ context.Context, bucket, key string, acl *ObjectACL) error {
+// PutObjectACL stores the ACL of an object version.
+func (s *MemoryStorage) PutObjectACL(_ context.Context, bucket, key, versionID string, acl *ObjectACL) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	b, ok := s.Buckets[bucket]
-	if !ok {
-		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return err
 	}
 
-	if _, ok := b.Objects[key]; !ok {
-		return &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
-	}
-
-	if b.ObjectACLs == nil {
-		b.ObjectACLs = make(map[string]*ObjectACL)
-	}
-
-	b.ObjectACLs[key] = acl
+	obj.ACL = acl.clone()
 
 	s.saveLocked()
 
 	return nil
 }
 
-// GetObjectACL returns the stored ACL for an object, or a default
+// GetObjectACL returns the ACL of an object version, or a default
 // owner-FULL_CONTROL ACL when none was set.
-func (s *MemoryStorage) GetObjectACL(_ context.Context, bucket, key string) (*ObjectACL, error) {
+func (s *MemoryStorage) GetObjectACL(_ context.Context, bucket, key, versionID string) (*ObjectACL, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	b, ok := s.Buckets[bucket]
-	if !ok {
-		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return nil, err
 	}
 
-	if _, ok := b.Objects[key]; !ok {
-		return nil, &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
-	}
-
-	if acl, ok := b.ObjectACLs[key]; ok {
-		return acl, nil
+	if obj.ACL != nil {
+		return obj.ACL.clone(), nil
 	}
 
 	return defaultACL(), nil

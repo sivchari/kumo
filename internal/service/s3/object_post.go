@@ -82,7 +82,7 @@ func (s *Service) PostObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if tags := parsePostTagging(r.FormValue("tagging")); len(tags) > 0 {
-		_ = s.storage.PutObjectTagging(r.Context(), bucket, upload.key, tags)
+		_ = s.storage.PutObjectTagging(r.Context(), bucket, upload.key, obj.VersionID, tags)
 	}
 
 	w.Header().Set("ETag", obj.ETag)

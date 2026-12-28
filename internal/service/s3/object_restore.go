@@ -84,9 +84,9 @@ func (s *Service) RestoreObject(w http.ResponseWriter, r *http.Request) {
 		Tier:           tier,
 	}
 
-	alreadyExisted, err := s.storage.PutObjectRestore(r.Context(), bucket, key, state)
+	alreadyExisted, err := s.storage.PutObjectRestore(r.Context(), bucket, key, r.URL.Query().Get("versionId"), state)
 	if err != nil {
-		handleBucketLevelError(w, r, err)
+		handleGetObjectError(w, r, err)
 
 		return
 	}
@@ -104,28 +104,21 @@ func (s *Service) RestoreObject(w http.ResponseWriter, r *http.Request) {
 
 // MemoryStorage hooks for object restore.
 
-// PutObjectRestore stores the restore state. Returns alreadyExisted=true
-// when the object already had restore state — caller uses that to
-// distinguish initial 202 vs. extending-existing 200.
-func (s *MemoryStorage) PutObjectRestore(_ context.Context, bucket, key string, state *RestoreState) (bool, error) {
+// PutObjectRestore stores the restore state of an object version. Returns
+// alreadyExisted=true when the version already had restore state — caller uses
+// that to distinguish initial 202 vs. extending-existing 200.
+func (s *MemoryStorage) PutObjectRestore(_ context.Context, bucket, key, versionID string, state *RestoreState) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	b, ok := s.Buckets[bucket]
-	if !ok {
-		return false, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return false, err
 	}
 
-	if _, ok := b.Objects[key]; !ok {
-		return false, &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
-	}
-
-	if b.ObjectRestores == nil {
-		b.ObjectRestores = make(map[string]*RestoreState)
-	}
-
-	_, alreadyExisted := b.ObjectRestores[key]
-	b.ObjectRestores[key] = state
+	alreadyExisted := obj.Restore != nil
+	restore := *state
+	obj.Restore = &restore
 
 	s.saveLocked()
 

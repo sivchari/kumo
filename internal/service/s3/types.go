@@ -45,6 +45,10 @@ type Object struct {
 	IsDeleteMarker       bool
 	ServerSideEncryption string
 	SSEKMSKeyID          string
+	// ACL and Restore belong to this version. Nil stands for the default ACL
+	// and for an object that was not restored.
+	ACL     *ObjectACL    `json:"acl,omitempty"`
+	Restore *RestoreState `json:"restore,omitempty"`
 	// SystemMetadata is absent from snapshots written before kumo stored it,
 	// which leaves it empty.
 	SystemMetadata

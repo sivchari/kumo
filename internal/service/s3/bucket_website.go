@@ -156,7 +156,7 @@ func (s *MemoryStorage) GetBucketWebsite(_ context.Context, bucket string) (*Web
 		return nil, &BucketError{Code: "NoSuchWebsiteConfiguration", Message: "The specified bucket does not have a website configuration", BucketName: bucket}
 	}
 
-	return b.Website, nil
+	return deepCopy(b.Website), nil
 }
 
 // DeleteBucketWebsite removes the website configuration from the

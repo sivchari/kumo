@@ -964,7 +964,7 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(tags) > 0 {
-		_ = s.storage.PutObjectTagging(r.Context(), bucket, key, tags)
+		_ = s.storage.PutObjectTagging(r.Context(), bucket, key, obj.VersionID, tags)
 	}
 
 	w.Header().Set("ETag", obj.ETag)
@@ -1015,7 +1015,7 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 
 	s.resolveEncryptionMetadata(r.Context(), r.Header, dstBucket, metadata)
 
-	tags, err := s.copyObjectTags(r.Context(), r.Header, srcBucket, srcKey)
+	tags, err := copyObjectTags(r.Header, srcObj)
 	if err != nil {
 		if errors.Is(err, errDuplicateTagKey) {
 			writeS3Error(w, r, errCodeInvalidTag, msgDuplicateTagKey, http.StatusBadRequest)
@@ -1042,7 +1042,7 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.PutObjectTagging(r.Context(), dstBucket, dstKey, tags); err != nil {
+	if err := s.storage.PutObjectTagging(r.Context(), dstBucket, dstKey, dstObj.VersionID, tags); err != nil {
 		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
 
 		return
@@ -1172,15 +1172,10 @@ func (s *Service) resolveEncryptionMetadata(ctx context.Context, header http.Hea
 	}
 }
 
-func (s *Service) copyObjectTags(ctx context.Context, header http.Header, srcBucket, srcKey string) (map[string]string, error) {
+func copyObjectTags(header http.Header, src *Object) (map[string]string, error) {
 	switch strings.ToUpper(header.Get(taggingDirectiveHeader)) {
 	case "", taggingDirectiveCopy:
-		tags, err := s.storage.GetObjectTagging(ctx, srcBucket, srcKey)
-		if err != nil {
-			return nil, fmt.Errorf("get source object tagging: %w", err)
-		}
-
-		return cloneStringMap(tags), nil
+		return cloneStringMap(src.Tags), nil
 	case taggingDirectiveReplace:
 		return parseTaggingHeader(header.Get(taggingHeader))
 	default:
@@ -3014,20 +3009,22 @@ func (s *Service) PutObjectTagging(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.PutObjectTagging(r.Context(), bucket, key, tags); err != nil {
-		var bErr *BucketError
-		if errors.As(err, &bErr) {
-			writeS3Error(w, r, bErr.Code, bErr.Message, http.StatusNotFound)
-
-			return
-		}
-
-		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
+	versionID := r.URL.Query().Get("versionId")
+	if err := s.storage.PutObjectTagging(r.Context(), bucket, key, versionID, tags); err != nil {
+		handleGetObjectError(w, r, err)
 
 		return
 	}
 
+	setRequestedVersionID(w, versionID)
 	w.WriteHeader(http.StatusOK)
+}
+
+// setRequestedVersionID names the version a request addressed in its response.
+func setRequestedVersionID(w http.ResponseWriter, versionID string) {
+	if versionID != "" {
+		w.Header().Set("x-amz-version-id", versionID)
+	}
 }
 
 // DeleteObjectTagging handles DELETE /{bucket}/{key}?tagging. It removes the tag
@@ -3036,19 +3033,14 @@ func (s *Service) DeleteObjectTagging(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 
-	if err := s.storage.DeleteObjectTagging(r.Context(), bucket, key); err != nil {
-		var bErr *BucketError
-		if errors.As(err, &bErr) {
-			writeS3Error(w, r, bErr.Code, bErr.Message, http.StatusNotFound)
-
-			return
-		}
-
-		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
+	versionID := r.URL.Query().Get("versionId")
+	if err := s.storage.DeleteObjectTagging(r.Context(), bucket, key, versionID); err != nil {
+		handleGetObjectError(w, r, err)
 
 		return
 	}
 
+	setRequestedVersionID(w, versionID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -3057,19 +3049,16 @@ func (s *Service) GetObjectTagging(w http.ResponseWriter, r *http.Request) {
 	bucket := r.PathValue("bucket")
 	key := r.PathValue("key")
 
-	tags, err := s.storage.GetObjectTagging(r.Context(), bucket, key)
+	versionID := r.URL.Query().Get("versionId")
+
+	tags, err := s.storage.GetObjectTagging(r.Context(), bucket, key, versionID)
 	if err != nil {
-		var bErr *BucketError
-		if errors.As(err, &bErr) {
-			writeS3Error(w, r, bErr.Code, bErr.Message, http.StatusNotFound)
-
-			return
-		}
-
-		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
+		handleGetObjectError(w, r, err)
 
 		return
 	}
+
+	setRequestedVersionID(w, versionID)
 
 	tagging := Tagging{TagSet: TagSet{Tags: make([]Tag, 0, len(tags))}}
 
