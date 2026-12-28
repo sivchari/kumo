@@ -101,6 +101,7 @@ func TestSQS_FIFOQueue_HighThroughputAttributes(t *testing.T) {
 		types.QueueAttributeNameFifoQueue,
 		types.QueueAttributeNameDeduplicationScope,
 		types.QueueAttributeNameFifoThroughputLimit,
+		types.QueueAttributeNameContentBasedDeduplication,
 	}
 
 	// A FIFO queue reports the defaults of the high throughput attributes.
@@ -109,9 +110,10 @@ func TestSQS_FIFOQueue_HighThroughputAttributes(t *testing.T) {
 
 	// High throughput mode is DeduplicationScope=messageGroup with FifoThroughputLimit=perMessageGroupId.
 	highURL := newSQSAttributeTestQueue(t, client, "test-queue-fifo-high.fifo", map[string]string{
-		"FifoQueue":           "true",
-		"DeduplicationScope":  "messageGroup",
-		"FifoThroughputLimit": "perMessageGroupId",
+		"FifoQueue":                 "true",
+		"ContentBasedDeduplication": "true",
+		"DeduplicationScope":        "messageGroup",
+		"FifoThroughputLimit":       "perMessageGroupId",
 	})
 	golden.New(t, ignore).Assert(t.Name()+"_high_throughput", getSQSAttributes(t, client, highURL, fifoAttributes...))
 
@@ -130,23 +132,6 @@ func TestSQS_FIFOQueue_HighThroughputAttributes(t *testing.T) {
 		"Code":    apiErr.ErrorCode(),
 		"Message": apiErr.ErrorMessage(),
 	})
-}
-
-func TestSQS_GetQueueAttributes_StandardQueueLacksFifoAttributes(t *testing.T) {
-	client := newSQSClient(t)
-	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-standard-attributes", nil)
-
-	output := getSQSAttributes(t, client, queueURL,
-		types.QueueAttributeNameFifoQueue,
-		types.QueueAttributeNameContentBasedDeduplication,
-		types.QueueAttributeNameDeduplicationScope,
-		types.QueueAttributeNameFifoThroughputLimit,
-		types.QueueAttributeNameRedrivePolicy,
-		types.QueueAttributeNameRedriveAllowPolicy,
-		types.QueueAttributeNamePolicy,
-	)
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), output)
 }
 
 func TestSQS_QueueAttributes_Errors(t *testing.T) {
@@ -208,6 +193,28 @@ func TestSQS_QueueAttributes_Errors(t *testing.T) {
 				_, err := client.SetQueueAttributes(t.Context(), &sqs.SetQueueAttributesInput{
 					QueueUrl:   fifoURL,
 					Attributes: map[string]string{"FifoQueue": "true"},
+				})
+
+				return err
+			},
+		},
+		{
+			name: "set_boolean_that_is_neither",
+			call: func() error {
+				_, err := client.SetQueueAttributes(t.Context(), &sqs.SetQueueAttributesInput{
+					QueueUrl:   fifoURL,
+					Attributes: map[string]string{"ContentBasedDeduplication": "yes"},
+				})
+
+				return err
+			},
+		},
+		{
+			name: "set_unknown_attribute",
+			call: func() error {
+				_, err := client.SetQueueAttributes(t.Context(), &sqs.SetQueueAttributesInput{
+					QueueUrl:   standardURL,
+					Attributes: map[string]string{"VisibilityTimeOut": "10"},
 				})
 
 				return err

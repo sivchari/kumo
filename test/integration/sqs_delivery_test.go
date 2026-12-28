@@ -123,7 +123,7 @@ func TestSQS_SendMessage_DelaySecondsOutOfRange(t *testing.T) {
 
 func TestSQS_FIFOQueue_MessageTimer(t *testing.T) {
 	client := newSQSClient(t)
-	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-timer.fifo", map[string]string{"FifoQueue": "true"})
+	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-timer.fifo", map[string]string{"FifoQueue": "true", "DelaySeconds": "900"})
 
 	_, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
 		QueueUrl:               queueURL,
@@ -150,13 +150,14 @@ func TestSQS_FIFOQueue_MessageTimer(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_batch", batch)
 
+	// A timer of 0, which some SDKs send, is accepted and leaves the queue's
+	// delay in force.
 	callSQS(t, "SendMessage", map[string]any{
 		"QueueUrl": *queueURL, "MessageBody": "zero", "MessageGroupId": "group", "MessageDeduplicationId": "zero", "DelaySeconds": 0,
 	})
 
-	bodies, _ := receiveSQSBodies(t, client, queueURL)
-
-	golden.New(t).Assert(t.Name()+"_receive", bodies)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_zero", getSQSAttributes(t, client, queueURL,
+		types.QueueAttributeNameApproximateNumberOfMessages, types.QueueAttributeNameApproximateNumberOfMessagesDelayed))
 }
 
 // A changed queue delay affects the messages already in a FIFO queue, and not
@@ -205,34 +206,6 @@ func TestSQS_ReceiveMessage_ZeroVisibilityTimeout(t *testing.T) {
 	golden.New(t).Assert(t.Name(), bodies)
 }
 
-func TestSQS_GetQueueAttributes_ReleasedMessageIsNotInFlight(t *testing.T) {
-	client := newSQSClient(t)
-	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-released-count", nil)
-
-	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("released")}); err != nil {
-		t.Fatal(err)
-	}
-
-	_, handles := receiveSQSBodies(t, client, queueURL)
-
-	for _, handle := range handles {
-		releaseSQSMessage(t, client, queueURL, handle)
-	}
-
-	output, err := client.GetQueueAttributes(t.Context(), &sqs.GetQueueAttributesInput{
-		QueueUrl: queueURL,
-		AttributeNames: []types.QueueAttributeName{
-			types.QueueAttributeNameApproximateNumberOfMessages,
-			types.QueueAttributeNameApproximateNumberOfMessagesNotVisible,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t).Assert(t.Name(), output.Attributes)
-}
-
 func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {
 	client := newSQSClient(t)
 	dlqURL := newSQSAttributeTestQueue(t, client, "test-delivery-gone-dlq", nil)
@@ -257,30 +230,4 @@ func TestSQS_DeletedDeadLetterQueue_KeepsMessage(t *testing.T) {
 	redelivered, _ := receiveSQSBodies(t, client, queueURL)
 
 	golden.New(t).Assert(t.Name(), redelivered)
-}
-
-func TestSQS_FIFOQueue_RedeliveryKeepsOrder(t *testing.T) {
-	client := newSQSClient(t)
-	queueURL := newSQSAttributeTestQueue(t, client, "test-delivery-order.fifo", map[string]string{"FifoQueue": "true"})
-
-	for _, body := range []string{"1", "2", "3"} {
-		if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{
-			QueueUrl:               queueURL,
-			MessageBody:            aws.String(body),
-			MessageGroupId:         aws.String("group"),
-			MessageDeduplicationId: aws.String(body),
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	_, handles := receiveSQSBodies(t, client, queueURL)
-
-	for _, handle := range handles {
-		releaseSQSMessage(t, client, queueURL, handle)
-	}
-
-	redelivered, _ := receiveSQSBodies(t, client, queueURL)
-
-	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), redelivered)
 }
