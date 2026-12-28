@@ -149,15 +149,25 @@ func (s *ProcessingSettings) dropEmpty() {
 		s.ScalingConfig = nil
 	}
 
+	s.dropEmptyValues()
+}
+
+// dropEmptyValues is dropEmpty for the settings that have no type of their own.
+func (s *ProcessingSettings) dropEmptyValues() {
 	if s.KMSKeyArn != nil && *s.KMSKeyArn == "" {
 		s.KMSKeyArn = nil
+	}
+
+	var logging map[string]any
+	if json.Unmarshal(s.LoggingConfig, &logging) == nil && logging != nil && len(logging) == 0 {
+		s.LoggingConfig = nil
 	}
 }
 
 // checkSettings refuses a setting that m's event source does not have, and a
 // value outside what is documented.
 func (m *EventSourceMapping) checkSettings() error {
-	for _, check := range []func() error{m.checkSources, m.checkRanges, m.checkValues, m.checkBatch} {
+	for _, check := range []func() error{m.checkSources, m.checkRanges, m.checkValues, m.checkBatch, m.checkQueueMode} {
 		if err := check(); err != nil {
 			return err
 		}
@@ -189,6 +199,7 @@ func (m *EventSourceMapping) checkSources() error {
 		{"FilterCriteria", m.FilterCriteria != nil, failedBatchSources | sqsSource | mqSource},
 		{"ScalingConfig", m.ScalingConfig != nil, sqsSource},
 		{"ProvisionedPollerConfig", m.ProvisionedPollerConfig != nil, kafkaSources | sqsSource},
+		{"PollerGroupName", m.ProvisionedPollerConfig != nil && m.ProvisionedPollerConfig.PollerGroupName != "", kafkaSources},
 		{"LoggingConfig", m.LoggingConfig != nil, kafkaSources},
 		{"DocumentDBEventSourceConfig", m.DocumentDBEventSourceConfig != nil, documentDBSource},
 		{"AmazonManagedKafkaEventSourceConfig", m.AmazonManagedKafkaEventSourceConfig != nil, mskSource},
@@ -297,6 +308,25 @@ func (m *EventSourceMapping) checkBatch() error {
 	case size > maxUnwindowedBatchSize && window == 0:
 		return invalidSetting("MaximumBatchingWindowInSeconds must be at least 1 for a BatchSize over %d",
 			maxUnwindowedBatchSize)
+	}
+
+	return nil
+}
+
+// checkQueueMode refuses what a Kafka mapping that consumes as a share group does
+// not have.
+func (m *EventSourceMapping) checkQueueMode() error {
+	config := m.SelfManagedKafkaEventSourceConfig
+	if config == nil || config.ConsumptionMode != "Queue" {
+		return nil
+	}
+
+	if m.MaximumBatchingWindowInSeconds > 0 {
+		return invalidSetting("MaximumBatchingWindowInSeconds is not supported in Queue consumption mode")
+	}
+
+	if retries := m.MaximumRetryAttempts; retries != nil && *retries == infinite {
+		return invalidSetting("MaximumRetryAttempts %d is not supported in Queue consumption mode", infinite)
 	}
 
 	return nil
