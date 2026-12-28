@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -376,11 +377,10 @@ func (m *MemoryStorage) DeleteScheduleGroup(_ context.Context, name string) erro
 		return &Error{Code: errResourceNotFound, Message: "ScheduleGroup not found: " + name}
 	}
 
-	for _, schedule := range m.Schedules {
-		if schedule.GroupName == name {
-			return &Error{Code: errConflictException, Message: "ScheduleGroup has schedules: " + name}
-		}
-	}
+	// The service deletes them behind a DELETING state; kumo does it at once.
+	maps.DeleteFunc(m.Schedules, func(_ string, schedule *Schedule) bool {
+		return schedule.GroupName == name
+	})
 
 	delete(m.ScheduleGroups, name)
 
