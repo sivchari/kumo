@@ -6,13 +6,19 @@ import (
 	"slices"
 )
 
-// msgSeveralDatatypes is the text DynamoDB was measured to answer for a value
-// that states more than one datatype.
-const msgSeveralDatatypes = "Supplied AttributeValue has more than one datatypes set, " +
-	"must contain exactly one of the supported datatypes"
+// The texts DynamoDB was measured to answer for a value that does not state
+// exactly one datatype.
+const (
+	msgNoDatatype = "Supplied AttributeValue is empty, " +
+		"must contain exactly one of the supported datatypes"
+	msgSeveralDatatypes = "Supplied AttributeValue has more than one datatypes set, " +
+		"must contain exactly one of the supported datatypes"
+	msgNullValue = "The supplied Item contains a null AttributeValue"
+)
 
 // valueHolder is a request that carries attribute values. datatypeFault returns
-// the refusal of a value with more than one datatype, or "" if there is none.
+// the refusal of a value that does not state exactly one datatype, or "" if
+// there is none.
 //
 // The check belongs to requests and not to AttributeValue.UnmarshalJSON, which
 // also loads snapshots that may hold such values.
@@ -20,72 +26,97 @@ type valueHolder interface {
 	datatypeFault() string
 }
 
+// valueFaults holds the refusals that some values earn. A JSON null comes ahead
+// of a wrong count of datatypes, as DynamoDB answers a list that holds both.
+type valueFaults struct {
+	null, count string
+}
+
+func (f valueFaults) join(other valueFaults) valueFaults {
+	return valueFaults{cmp.Or(f.null, other.null), cmp.Or(f.count, other.count)}
+}
+
+func (f valueFaults) text() string {
+	return cmp.Or(f.null, f.count)
+}
+
 func (r *PutItemRequest) datatypeFault() string {
-	return cmp.Or(itemsFault(r.Item), expectedFault(r.Expected), placeholdersFault(r.ExpressionAttributeValues))
+	return cmp.Or(itemFaults(r.Item).join(expectedFaults(r.Expected)).text(),
+		placeholdersFault(r.ExpressionAttributeValues))
 }
 
 func (r *GetItemRequest) datatypeFault() string {
-	return itemsFault(r.Key)
+	return itemFaults(r.Key).text()
 }
 
 func (r *DeleteItemRequest) datatypeFault() string {
-	return cmp.Or(itemsFault(r.Key), expectedFault(r.Expected), placeholdersFault(r.ExpressionAttributeValues))
+	return cmp.Or(itemFaults(r.Key).join(expectedFaults(r.Expected)).text(),
+		placeholdersFault(r.ExpressionAttributeValues))
 }
 
 func (r *UpdateItemRequest) datatypeFault() string {
-	for name := range r.AttributeUpdates {
-		if update := r.AttributeUpdates[name]; hasSeveralDatatypes(&update.Value) {
-			return msgSeveralDatatypes
+	faults := itemFaults(r.Key).join(expectedFaults(r.Expected))
+
+	for _, name := range slices.Sorted(maps.Keys(r.AttributeUpdates)) {
+		// An action may leave its value out, or send null for it.
+		update := r.AttributeUpdates[name]
+		if value := &update.Value; value.sentUntyped || value.statedTypes() > 0 {
+			faults = faults.join(faultsOf("", value))
 		}
 	}
 
-	return cmp.Or(itemsFault(r.Key), expectedFault(r.Expected), placeholdersFault(r.ExpressionAttributeValues))
+	return cmp.Or(faults.text(), placeholdersFault(r.ExpressionAttributeValues))
 }
 
 func (r *QueryRequest) datatypeFault() string {
-	return cmp.Or(itemsFault(r.ExclusiveStartKey), conditionsFault(r.KeyConditions), conditionsFault(r.QueryFilter),
+	return cmp.Or(startKeyFault(r.ExclusiveStartKey),
+		conditionFaults(r.KeyConditions).join(conditionFaults(r.QueryFilter)).text(),
 		placeholdersFault(r.ExpressionAttributeValues))
 }
 
 func (r *ScanRequest) datatypeFault() string {
-	return cmp.Or(itemsFault(r.ExclusiveStartKey), conditionsFault(r.ScanFilter),
+	return cmp.Or(startKeyFault(r.ExclusiveStartKey), conditionFaults(r.ScanFilter).text(),
 		placeholdersFault(r.ExpressionAttributeValues))
 }
 
 func (r *BatchGetItemRequest) datatypeFault() string {
-	for _, table := range r.RequestItems {
-		if fault := itemsFault(table.Keys...); fault != "" {
-			return fault
-		}
+	var faults valueFaults
+
+	for _, table := range slices.Sorted(maps.Keys(r.RequestItems)) {
+		faults = faults.join(itemFaults(r.RequestItems[table].Keys...))
 	}
 
-	return ""
+	return faults.text()
 }
 
 func (r *BatchWriteItemRequest) datatypeFault() string {
-	for _, writes := range r.RequestItems {
-		for _, write := range writes {
-			if put := write.PutRequest; put != nil && itemsFault(put.Item) != "" {
-				return msgSeveralDatatypes
+	var faults valueFaults
+
+	for _, table := range slices.Sorted(maps.Keys(r.RequestItems)) {
+		for _, write := range r.RequestItems[table] {
+			if put := write.PutRequest; put != nil {
+				faults = faults.join(itemFaults(put.Item))
 			}
 
-			if del := write.DeleteRequest; del != nil && itemsFault(del.Key) != "" {
-				return msgSeveralDatatypes
+			if del := write.DeleteRequest; del != nil {
+				faults = faults.join(itemFaults(del.Key))
 			}
 		}
 	}
 
-	return ""
+	return faults.text()
 }
 
 func (r *TransactGetItemsRequest) datatypeFault() string {
+	var faults valueFaults
+
 	for _, item := range r.TransactItems {
-		if item.Get != nil && itemsFault(item.Get.Key) != "" {
-			return msgSeveralDatatypes
+		if item.Get != nil {
+			faults = faults.join(itemFaults(item.Get.Key))
 		}
 	}
 
-	return ""
+	return faults.text()
 }
 
 func (r *TransactWriteItemsRequest) datatypeFault() string {
@@ -103,15 +134,16 @@ func (r *TransactWriteItemsRequest) datatypeFault() string {
 func (w *TransactWriteItem) datatypeFault() string {
 	switch {
 	case w.Put != nil:
-		return cmp.Or(itemsFault(w.Put.Item),
+		return cmp.Or(itemFaults(w.Put.Item).text(),
 			conditionValuesFault(w.Put.ConditionExpression, w.Put.ExpressionAttributeValues))
 	case w.Delete != nil:
-		return cmp.Or(itemsFault(w.Delete.Key),
+		return cmp.Or(itemFaults(w.Delete.Key).text(),
 			conditionValuesFault(w.Delete.ConditionExpression, w.Delete.ExpressionAttributeValues))
 	case w.Update != nil:
-		return cmp.Or(itemsFault(w.Update.Key), placeholdersFault(w.Update.ExpressionAttributeValues))
+		return cmp.Or(itemFaults(w.Update.Key).text(), placeholdersFault(w.Update.ExpressionAttributeValues))
 	case w.ConditionCheck != nil:
-		return cmp.Or(itemsFault(w.ConditionCheck.Key), placeholdersFault(w.ConditionCheck.ExpressionAttributeValues))
+		return cmp.Or(itemFaults(w.ConditionCheck.Key).text(),
+			placeholdersFault(w.ConditionCheck.ExpressionAttributeValues))
 	}
 
 	return ""
@@ -125,83 +157,108 @@ func conditionValuesFault(condition string, values map[string]AttributeValue) st
 	return placeholdersFault(values)
 }
 
-func itemsFault(items ...Item) string {
-	for _, item := range items {
-		for name := range item {
-			if value := item[name]; hasSeveralDatatypes(&value) {
-				return msgSeveralDatatypes
-			}
-		}
-	}
-
-	return ""
-}
-
 // placeholdersFault names the first faulty expression attribute value.
 func placeholdersFault(values map[string]AttributeValue) string {
 	for _, name := range slices.Sorted(maps.Keys(values)) {
-		if value := values[name]; hasSeveralDatatypes(&value) {
-			return "ExpressionAttributeValues contains invalid value: " + msgSeveralDatatypes + " for key " + name
+		value := values[name]
+		if fault := faultsOf("", &value).text(); fault != "" {
+			return "ExpressionAttributeValues contains invalid value: " + fault + " for key " + name
 		}
 	}
 
 	return ""
 }
 
-// expectedFault leaves an AttributeValueList without a ComparisonOperator alone:
-// DynamoDB refuses the missing operator first.
-func expectedFault(expected map[string]ExpectedAttributeValue) string {
-	for _, condition := range expected {
-		if hasSeveralDatatypes(condition.Value) ||
-			condition.ComparisonOperator != "" && listFault(condition.AttributeValueList) {
-			return msgSeveralDatatypes
-		}
+func startKeyFault(key Item) string {
+	fault := itemFaults(key).text()
+	if fault == "" {
+		return ""
 	}
 
-	return ""
+	return "The provided starting key is invalid: " + fault
 }
 
-func conditionsFault(conditions map[string]KeyCondition) string {
-	for _, condition := range conditions {
-		if listFault(condition.AttributeValueList) {
-			return msgSeveralDatatypes
+// expectedFaults leaves an AttributeValueList without a ComparisonOperator
+// alone: DynamoDB refuses the missing operator first.
+func expectedFaults(expected map[string]ExpectedAttributeValue) valueFaults {
+	var faults valueFaults
+
+	for _, name := range slices.Sorted(maps.Keys(expected)) {
+		condition := expected[name]
+		if condition.Value != nil {
+			faults = faults.join(faultsOf("", condition.Value))
+		}
+
+		if condition.ComparisonOperator != "" {
+			faults = faults.join(listFaults(condition.AttributeValueList))
 		}
 	}
 
-	return ""
+	return faults
 }
 
-func listFault(values []AttributeValue) bool {
-	return slices.ContainsFunc(values, func(value AttributeValue) bool { return hasSeveralDatatypes(&value) })
+func conditionFaults(conditions map[string]KeyCondition) valueFaults {
+	var faults valueFaults
+
+	for _, name := range slices.Sorted(maps.Keys(conditions)) {
+		faults = faults.join(listFaults(conditions[name].AttributeValueList))
+	}
+
+	return faults
 }
 
-// hasSeveralDatatypes reports whether value, or one inside it, states more than
-// one datatype. A null payload states none.
-func hasSeveralDatatypes(value *AttributeValue) bool {
-	if value == nil {
-		return false
+func listFaults(values []AttributeValue) valueFaults {
+	var faults valueFaults
+
+	for i := range values {
+		faults = faults.join(faultsOf("", &values[i]))
 	}
 
-	stated := 0
+	return faults
+}
 
-	for _, present := range [...]bool{
-		value.S != nil, value.N != nil, value.B != nil, value.SS != nil, value.NS != nil,
-		value.BS != nil, value.M != nil, value.L != nil, value.NULL != nil, value.BOOL != nil,
-	} {
-		if present {
-			stated++
+// itemFaults returns the faults of the attributes of items, those of one item
+// in the order of their names.
+func itemFaults(items ...Item) valueFaults {
+	var faults valueFaults
+
+	for _, item := range items {
+		for _, name := range slices.Sorted(maps.Keys(item)) {
+			value := item[name]
+			faults = faults.join(faultsOf(name, &value))
 		}
 	}
 
-	if stated > 1 {
-		return true
-	}
+	return faults
+}
 
-	for _, member := range value.M {
-		if hasSeveralDatatypes(member) {
-			return true
+// faultsOf returns the faults of value and of the values inside it. name is the
+// attribute or map member that holds value, or "" for any other place.
+func faultsOf(name string, value *AttributeValue) valueFaults {
+	if value == nil || value.sentNull {
+		if name != "" {
+			return valueFaults{null: msgNullValue + ": " + name + " is null"}
 		}
+
+		return valueFaults{null: msgNullValue}
 	}
 
-	return slices.ContainsFunc(value.L, hasSeveralDatatypes)
+	var faults valueFaults
+
+	switch stated := value.statedTypes(); {
+	case stated == 0:
+		faults.count = msgNoDatatype
+	case stated > 1:
+		faults.count = msgSeveralDatatypes
+	}
+
+	for _, member := range slices.Sorted(maps.Keys(value.M)) {
+		faults = faults.join(faultsOf(member, value.M[member]))
+	}
+
+	for _, element := range value.L {
+		faults = faults.join(faultsOf("", element))
+	}
+
+	return faults
 }

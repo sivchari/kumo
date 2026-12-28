@@ -17,6 +17,7 @@ const (
 	deleteItemAction    = "DeleteItem"
 	batchWriteAction    = "BatchWriteItem"
 	transactWriteAction = "TransactWriteItems"
+	getItemAction       = "GetItem"
 )
 
 // answer is what an action answered.

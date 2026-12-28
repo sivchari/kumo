@@ -106,6 +106,10 @@ func parseDynamoDBJSONItem(line []byte) (Item, error) {
 		return nil, fmt.Errorf("item refused: %w", &TableError{Code: errCodeValidation, Message: msgRepeatedNumber})
 	}
 
+	if fault := itemFaults(item).text(); fault != "" {
+		return nil, fmt.Errorf("item refused: %w", &TableError{Code: errCodeValidation, Message: fault})
+	}
+
 	return item, nil
 }
 
