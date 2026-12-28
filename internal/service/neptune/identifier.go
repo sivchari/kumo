@@ -2,7 +2,19 @@ package neptune
 
 import "github.com/sivchari/kumo/internal/service/rdsapi"
 
-var _ rdsapi.NamespaceMember = (*MemoryStorage)(nil)
+var (
+	_ rdsapi.NamespaceMember = (*MemoryStorage)(nil)
+	_ rdsapi.GroupUser       = (*MemoryStorage)(nil)
+)
+
+// GroupUser describes a DB instance or DB cluster that uses the group name, or
+// returns "".
+func (m *MemoryStorage) GroupUser(kind rdsapi.GroupKind, name string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return rdsapi.DescribeGroupUser(m.Instances, m.Clusters, kind, name)
+}
 
 // HoldsName reports whether a DB instance or DB cluster, as kind says, has the
 // identifier id in any case.

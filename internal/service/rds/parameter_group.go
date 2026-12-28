@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
 // parameterGroupNamePattern is the character set AWS allows in a DB parameter
@@ -530,13 +532,21 @@ func (m *MemoryStorage) ResetDBParameterGroup(_ context.Context, name string, na
 	return nil
 }
 
-// DeleteDBParameterGroup deletes a parameter group that no DB instance uses.
+// DeleteDBParameterGroup deletes a parameter group that no DB instance of RDS,
+// Neptune or DocumentDB uses.
 func (m *MemoryStorage) DeleteDBParameterGroup(_ context.Context, name string) error {
+	// Asked before m.mu is taken, as the namespace locks come first.
+	elsewhere := m.namespace.GroupUser(m, rdsapi.ParameterGroup, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if _, exists := m.ParameterGroups[name]; !exists {
 		return parameterGroupNotFoundError(name)
+	}
+
+	if elsewhere != "" {
+		return parameterGroupInUseError(name)
 	}
 
 	for _, instance := range m.Instances {
