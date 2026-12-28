@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // MD5 is required for S3 ETag calculation per AWS specification
 	"crypto/rand"
@@ -1276,7 +1277,7 @@ func addKeyVersions(b *MemoryBucket, key string, objects *[]Object, limit int) i
 func objectToVersionInfo(obj *Object) Object {
 	return Object{
 		Key:            obj.Key,
-		VersionID:      obj.VersionID,
+		VersionID:      cmp.Or(obj.VersionID, VersionIDNull),
 		ETag:           obj.ETag,
 		Size:           obj.Size,
 		LastModified:   obj.LastModified,
