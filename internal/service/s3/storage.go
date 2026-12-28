@@ -221,8 +221,8 @@ type MemoryStorage struct {
 	mu      sync.RWMutex             `json:"-"`
 	Buckets map[string]*MemoryBucket `json:"buckets"`
 	dataDir string
-	// lastUploadNanos is when the newest multipart upload was initiated.
-	// Uploads are not persisted, so neither is this.
+	// lastUploadNanos is when the newest multipart upload was initiated. It is
+	// restored from the uploads of a snapshot.
 	lastUploadNanos int64
 }
 
@@ -234,7 +234,7 @@ type MemoryBucket struct {
 	Versions                map[string][]*Object          `json:"versions"`                          // all versions per key (newest first)
 	VersioningStatus        string                        `json:"versioningStatus"`                  // "", "Enabled", "Suspended"
 	VersionIDCounter        uint64                        `json:"versionIdcounter"`                  // counter for generating version IDs
-	MultipartUploads        map[string]*MultipartUpload   `json:"-"`                                 // uploadID -> MultipartUpload
+	MultipartUploads        map[string]*MultipartUpload   `json:"multipartUploads,omitempty"`        // uploadID -> MultipartUpload
 	EventBridgeEnabled      bool                          `json:"eventBridgeEnabled"`                // EventBridge notification
 	QueueConfigurations     []QueueConfiguration          `json:"queueConfigurations,omitempty"`     // SQS queue notification destinations
 	LambdaConfigurations    []LambdaFunctionConfiguration `json:"lambdaConfigurations,omitempty"`    // Lambda notification destinations
@@ -371,11 +371,7 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Buckets = make(map[string]*MemoryBucket)
 	}
 
-	// MultipartUploads is tagged json:"-", so it is never present in the
-	// snapshot and comes back nil for every restored bucket. Re-initialize it
-	// here; otherwise the first CreateMultipartUpload against a restored bucket
-	// panics with "assignment to entry in nil map". The other two may be null
-	// or absent in a snapshot.
+	// The maps may be null or absent in a snapshot.
 	for _, b := range s.Buckets {
 		if b.MultipartUploads == nil {
 			b.MultipartUploads = make(map[string]*MultipartUpload)
@@ -387,6 +383,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 		if b.Versions == nil {
 			b.Versions = make(map[string][]*Object)
+		}
+
+		for _, upload := range b.MultipartUploads {
+			s.lastUploadNanos = max(s.lastUploadNanos, upload.Initiated.UnixNano())
 		}
 
 		relinkCurrentVersions(b)
@@ -429,8 +429,8 @@ func (s *MemoryStorage) persistBodiesLocked() error {
 
 		for _, upload := range b.MultipartUploads {
 			for _, part := range upload.Parts {
-				if part.bodyRef != "" {
-					referenced[part.bodyRef] = struct{}{}
+				if part.BodyRef != "" {
+					referenced[part.BodyRef] = struct{}{}
 				}
 			}
 		}
@@ -1398,7 +1398,7 @@ func (s *MemoryStorage) UploadPart(_ context.Context, bucket, key, uploadID stri
 		Size:         size,
 		LastModified: time.Now(),
 		Body:         data,
-		bodyRef:      bodyRef,
+		BodyRef:      bodyRef,
 	}
 
 	upload.Parts[partNumber] = part
@@ -1458,7 +1458,7 @@ func (s *MemoryStorage) UploadPartCopy(_ context.Context, dstBucket, dstKey, upl
 		Size:         size,
 		LastModified: time.Now(),
 		Body:         partBody,
-		bodyRef:      bodyRef,
+		BodyRef:      bodyRef,
 	}
 
 	upload.Parts[partNumber] = part
@@ -1591,7 +1591,7 @@ func (s *MemoryStorage) combineParts(selectedParts []*Part, combinedBody []byte)
 
 	refs := make([]string, 0, len(selectedParts))
 	for _, part := range selectedParts {
-		refs = append(refs, part.bodyRef)
+		refs = append(refs, part.BodyRef)
 	}
 
 	reader := &blobSequenceReader{dataDir: s.dataDir, refs: refs}
