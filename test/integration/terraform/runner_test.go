@@ -41,6 +41,9 @@ func awsEndpointURL() string {
 // fixturesDir holds one directory per fixture, discovered at test time.
 const fixturesDir = "fixtures"
 
+// pluginCacheEnv names the env var of the CLIs' provider plugin cache.
+const pluginCacheEnv = "TF_PLUGIN_CACHE_DIR"
+
 // expectedOutputsFile is the optional per-fixture file mapping terraform
 // output names to their expected string values.
 const expectedOutputsFile = "expected_outputs.json"
@@ -72,10 +75,8 @@ const defaultAWSProviderVersion = "~> 5.0"
 // providerTFTemplate is the provider.tf body generated for every fixture,
 // with the AWS provider version constraint left to providerTF. It carries
 // no per-service endpoints — see awsEndpointURL. Every provider any fixture
-// uses must be listed here: warmPluginCache's dependency lock file only
-// covers providers recorded in this template, and an unlisted provider is
-// re-installed into the shared plugin cache by each fixture's init, which
-// races with other fixtures executing that binary (ETXTBSY).
+// uses must be listed here: the fixtures can only install what
+// warmPluginCache downloaded for this template.
 const providerTFTemplate = `
 terraform {
   required_providers {
@@ -151,12 +152,6 @@ func skipUnsupportedProvider(t *testing.T, srcDir string) {
 	}
 }
 
-// initMu serializes `terraform init`. terraform's plugin cache directory
-// (see terraformEnvWithPluginCache) is documented as unsafe for concurrent
-// installer access, so every fixture's init is serialized even though the
-// fixtures otherwise apply/plan/destroy in parallel.
-var initMu sync.Mutex
-
 // distributionApplyMu serializes the apply of fixtures that declare an
 // aws_cloudfront_distribution. The provider's CallerReference is unique across
 // processes only by a 0.1ms timestamp (its counter restarts at 1 in every
@@ -175,7 +170,7 @@ func TestTerraformFixtures(t *testing.T) {
 		t.Skip("no tofu or terraform binary on PATH (set KUMO_TF_BIN to override)")
 	}
 
-	lockFile := warmPluginCache(t, bin)
+	lockFile, cliConfig := warmPluginCache(t, bin)
 
 	entries, err := os.ReadDir(fixturesDir)
 	if err != nil {
@@ -193,7 +188,7 @@ func TestTerraformFixtures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			skipUnsupportedProvider(t, srcDir)
-			runFixture(t, bin, srcDir, lockFile)
+			runFixture(t, bin, srcDir, lockFile, cliConfig)
 		})
 	}
 }
@@ -226,14 +221,12 @@ func resolveTFBinary(t *testing.T) string {
 	return ""
 }
 
-// warmPluginCache runs a throwaway `terraform init` before the fixtures run
-// in parallel and returns the generated dependency lock file. Terraform only
-// trusts the plugin cache for providers already recorded in
-// .terraform.lock.hcl; without a lock entry every init re-installs the
-// provider into the cache, which fails with ETXTBSY while another fixture's
-// provider process is executing that binary. Seeding each fixture with this
-// lock file makes init link straight from the warmed cache.
-func warmPluginCache(t *testing.T, bin string) []byte {
+// warmPluginCache downloads the providers into the plugin cache with one
+// `terraform init`, before the fixtures run in parallel, and returns the
+// generated dependency lock file and a CLI config that makes the cache the only
+// provider source. The fixtures' inits therefore depend on no registry: with a
+// cache alone, every init still asks the registry which versions exist.
+func warmPluginCache(t *testing.T, bin string) (lockFile []byte, cliConfig string) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -247,27 +240,56 @@ func warmPluginCache(t *testing.T, bin string) []byte {
 		t.Fatalf("tfexec.NewTerraform: %v", err)
 	}
 
-	if err := tf.SetEnv(fixtureEnv(t)); err != nil {
+	env := fixtureEnv(t)
+	if env[pluginCacheEnv] == "" {
+		env[pluginCacheEnv] = t.TempDir()
+	}
+
+	if err := tf.SetEnv(env); err != nil {
 		t.Fatalf("terraform env: %v", err)
 	}
 
-	if err := tf.Init(t.Context()); err != nil {
+	if err := initWithRetry(t, tf); err != nil {
 		t.Fatalf("warm up terraform init: %v", err)
 	}
 
-	lockFile, err := os.ReadFile(filepath.Join(dir, ".terraform.lock.hcl"))
+	lockFile, err = os.ReadFile(filepath.Join(dir, ".terraform.lock.hcl"))
 	if err != nil {
 		t.Fatalf("read warmed dependency lock file: %v", err)
 	}
 
-	return lockFile
+	cliConfig = filepath.Join(t.TempDir(), "mirror.tfrc")
+	if err := os.WriteFile(cliConfig, []byte(mirrorCLIConfig(env[pluginCacheEnv])), 0o600); err != nil {
+		t.Fatalf("write CLI config: %v", err)
+	}
+
+	return lockFile, cliConfig
+}
+
+// mirrorCLIConfig renders a CLI config that installs providers from dir alone.
+// A plugin cache directory has the layout of a filesystem mirror.
+func mirrorCLIConfig(dir string) string {
+	return fmt.Sprintf("provider_installation {\n  filesystem_mirror {\n    path = %q\n  }\n}\n", dir)
+}
+
+// mirrorEnv is fixtureEnv with cliConfig in place of the plugin cache, since one
+// directory must not serve as both cache and mirror. Inits only read the mirror,
+// so they can run in parallel.
+func mirrorEnv(t *testing.T, cliConfig string) map[string]string {
+	t.Helper()
+
+	env := fixtureEnv(t)
+	delete(env, pluginCacheEnv)
+	env["TF_CLI_CONFIG_FILE"] = cliConfig
+
+	return env
 }
 
 // runFixture writes provider.tf and the warmed dependency lock file into a
 // scratch dir, then drives the fixture (or each of its steps) through
 // init -> apply -> plan (idempotency check), and destroys what is left in
 // the state on cleanup.
-func runFixture(t *testing.T, bin, srcDir string, lockFile []byte) {
+func runFixture(t *testing.T, bin, srcDir string, lockFile []byte, cliConfig string) {
 	t.Helper()
 
 	steps := readSteps(t, srcDir)
@@ -286,7 +308,7 @@ func runFixture(t *testing.T, bin, srcDir string, lockFile []byte) {
 		t.Fatalf("tfexec.NewTerraform: %v", err)
 	}
 
-	if err := tf.SetEnv(fixtureEnv(t)); err != nil {
+	if err := tf.SetEnv(mirrorEnv(t, cliConfig)); err != nil {
 		t.Fatalf("terraform env: %v", err)
 	}
 
@@ -310,11 +332,7 @@ func runFixture(t *testing.T, bin, srcDir string, lockFile []byte) {
 		removeFiles(t, workDir, copied)
 		copied = copyFixtureFiles(t, configDir, workDir)
 
-		initMu.Lock()
-		err := tf.Init(t.Context())
-		initMu.Unlock()
-
-		if err != nil {
+		if err := initWithRetry(t, tf); err != nil {
 			t.Fatalf("terraform init: %v", err)
 		}
 
@@ -620,17 +638,36 @@ func terraformEnvWithPluginCache(t *testing.T) map[string]string {
 		env[key] = value
 	}
 
-	if env["TF_PLUGIN_CACHE_DIR"] == "" {
+	if env[pluginCacheEnv] == "" {
 		cache, err := os.UserCacheDir()
 		if err == nil {
 			cache = filepath.Join(cache, "kumo-tofu-plugins")
 			if err := os.MkdirAll(cache, 0o750); err == nil {
-				env["TF_PLUGIN_CACHE_DIR"] = cache
+				env[pluginCacheEnv] = cache
 			}
 		}
 	}
 
 	return tfexec.CleanEnv(env)
+}
+
+func TestMirrorEnv(t *testing.T) {
+	t.Setenv(pluginCacheEnv, "/cache")
+
+	env := mirrorEnv(t, "/config.tfrc")
+
+	if got, ok := env[pluginCacheEnv]; ok {
+		t.Errorf("%s = %q, want unset", pluginCacheEnv, got)
+	}
+
+	if got := env["TF_CLI_CONFIG_FILE"]; got != "/config.tfrc" {
+		t.Errorf("TF_CLI_CONFIG_FILE = %q, want /config.tfrc", got)
+	}
+
+	want := "provider_installation {\n  filesystem_mirror {\n    path = \"/cache\"\n  }\n}\n"
+	if got := mirrorCLIConfig("/cache"); got != want {
+		t.Errorf("mirrorCLIConfig = %q, want %q", got, want)
+	}
 }
 
 func TestTerraformEnvWithPluginCacheDoesNotMutateProcessEnv(t *testing.T) {
