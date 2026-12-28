@@ -93,7 +93,12 @@ func (s *Service) GetUser(w http.ResponseWriter, r *http.Request) {
 
 // ListUsers handles the ListUsers action.
 func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
-	users, err := s.storage.ListUsers(r.Context(), getFormValue(r, "PathPrefix"), 0)
+	pathPrefix := getFormValue(r, "PathPrefix")
+	if !checkParams(w, validatePathPrefix(pathPrefix)) {
+		return
+	}
+
+	users, err := s.storage.ListUsers(r.Context(), pathPrefix, 0)
 	if err != nil {
 		handleIAMError(w, err)
 
@@ -282,7 +287,12 @@ func (s *Service) GetRole(w http.ResponseWriter, r *http.Request) {
 
 // ListRoles handles the ListRoles action.
 func (s *Service) ListRoles(w http.ResponseWriter, r *http.Request) {
-	roles, err := s.storage.ListRoles(r.Context(), getFormValue(r, "PathPrefix"), 0)
+	pathPrefix := getFormValue(r, "PathPrefix")
+	if !checkParams(w, validatePathPrefix(pathPrefix)) {
+		return
+	}
+
+	roles, err := s.storage.ListRoles(r.Context(), pathPrefix, 0)
 	if err != nil {
 		handleIAMError(w, err)
 
@@ -384,9 +394,24 @@ func (s *Service) ListPolicies(w http.ResponseWriter, r *http.Request) {
 	pathPrefix := getFormValue(r, "PathPrefix")
 	onlyAttached := getFormValue(r, "OnlyAttached") == "true"
 
+	if !checkParams(w, validatePathPrefix(pathPrefix)) {
+		return
+	}
+
 	policies, err := s.storage.ListPolicies(r.Context(), pathPrefix, 0, onlyAttached)
 	if err != nil {
 		handleIAMError(w, err)
+
+		return
+	}
+
+	switch scope := getFormValue(r, "Scope"); scope {
+	case "", "All", "Local":
+	case "AWS":
+		// kumo holds no AWS managed policies.
+		policies = []Policy{}
+	default:
+		handleIAMError(w, validationFailure("Scope", scope, "Member must satisfy enum value set: [All, AWS, Local]"))
 
 		return
 	}
@@ -691,7 +716,12 @@ func (s *Service) GetInstanceProfile(w http.ResponseWriter, r *http.Request) {
 
 // ListInstanceProfiles handles the ListInstanceProfiles action.
 func (s *Service) ListInstanceProfiles(w http.ResponseWriter, r *http.Request) {
-	profiles, err := s.storage.ListInstanceProfiles(r.Context(), getFormValue(r, "PathPrefix"), 0)
+	pathPrefix := getFormValue(r, "PathPrefix")
+	if !checkParams(w, validatePathPrefix(pathPrefix)) {
+		return
+	}
+
+	profiles, err := s.storage.ListInstanceProfiles(r.Context(), pathPrefix, 0)
 	if err != nil {
 		handleIAMError(w, err)
 
