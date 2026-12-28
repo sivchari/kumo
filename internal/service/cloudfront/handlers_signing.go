@@ -31,6 +31,12 @@ func (s *Service) CreatePublicKey(w http.ResponseWriter, r *http.Request) {
 		Comment:         req.Comment,
 	}
 
+	if err := validatePublicKey(cfg.EncodedKey); err != nil {
+		handleSigningStorageError(w, err)
+
+		return
+	}
+
 	key, err := s.storage.CreatePublicKey(r.Context(), cfg)
 	if err != nil {
 		handleSigningStorageError(w, err)
@@ -59,7 +65,12 @@ func (s *Service) GetPublicKey(w http.ResponseWriter, r *http.Request) {
 
 // ListPublicKeys handles GET /2020-05-31/public-key.
 func (s *Service) ListPublicKeys(w http.ResponseWriter, r *http.Request) {
-	keys := s.storage.ListPublicKeys(r.Context())
+	marker, maxItems, ok := signingPage(w, r)
+	if !ok {
+		return
+	}
+
+	keys, nextMarker := pageByID(s.storage.ListPublicKeys(r.Context()), func(k *PublicKey) string { return k.ID }, marker, maxItems)
 
 	items := make([]PublicKeySummaryXML, len(keys))
 	for i, k := range keys {
@@ -73,16 +84,29 @@ func (s *Service) ListPublicKeys(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeXMLResponse(w, http.StatusOK, &PublicKeyListXML{
-		Xmlns:    cloudfrontXmlns,
-		MaxItems: 100,
-		Quantity: len(items),
-		Items:    items,
+		Xmlns:      cloudfrontXmlns,
+		NextMarker: nextMarker,
+		MaxItems:   maxItems,
+		Quantity:   len(items),
+		Items:      items,
 	})
 }
 
 // DeletePublicKey handles DELETE /2020-05-31/public-key/{id}.
 func (s *Service) DeletePublicKey(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
+	key, err := s.storage.GetPublicKey(r.Context(), id)
+	if err != nil {
+		handleSigningStorageError(w, err)
+
+		return
+	}
+
+	// A key is never updated, so its ETag cannot change before the delete.
+	if !requireCurrentETag(w, r, key.ETag) {
+		return
+	}
 
 	if err := s.storage.DeletePublicKey(r.Context(), id); err != nil {
 		handleSigningStorageError(w, err)
@@ -139,7 +163,12 @@ func (s *Service) GetKeyGroup(w http.ResponseWriter, r *http.Request) {
 
 // ListKeyGroups handles GET /2020-05-31/key-group.
 func (s *Service) ListKeyGroups(w http.ResponseWriter, r *http.Request) {
-	groups := s.storage.ListKeyGroups(r.Context())
+	marker, maxItems, ok := signingPage(w, r)
+	if !ok {
+		return
+	}
+
+	groups, nextMarker := pageByID(s.storage.ListKeyGroups(r.Context()), func(g *KeyGroup) string { return g.ID }, marker, maxItems)
 
 	items := make([]KeyGroupSummaryXML, len(groups))
 	for i, g := range groups {
@@ -147,16 +176,29 @@ func (s *Service) ListKeyGroups(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeXMLResponse(w, http.StatusOK, &KeyGroupListXML{
-		Xmlns:    cloudfrontXmlns,
-		MaxItems: 100,
-		Quantity: len(items),
-		Items:    items,
+		Xmlns:      cloudfrontXmlns,
+		NextMarker: nextMarker,
+		MaxItems:   maxItems,
+		Quantity:   len(items),
+		Items:      items,
 	})
 }
 
 // DeleteKeyGroup handles DELETE /2020-05-31/key-group/{id}.
 func (s *Service) DeleteKeyGroup(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+
+	group, err := s.storage.GetKeyGroup(r.Context(), id)
+	if err != nil {
+		handleSigningStorageError(w, err)
+
+		return
+	}
+
+	// A group is never updated, so its ETag cannot change before the delete.
+	if !requireCurrentETag(w, r, group.ETag) {
+		return
+	}
 
 	if err := s.storage.DeleteKeyGroup(r.Context(), id); err != nil {
 		handleSigningStorageError(w, err)
@@ -209,6 +251,8 @@ func handleSigningStorageError(w http.ResponseWriter, err error) {
 			status = http.StatusConflict
 		case errPublicKeyInUse, errKeyGroupReferencedError:
 			status = http.StatusConflict
+		case errPreconditionFailed:
+			status = http.StatusPreconditionFailed
 		}
 
 		writeCloudFrontError(w, cfErr.Code, cfErr.Message, status)
