@@ -208,9 +208,9 @@ type ListShardsRequest struct {
 
 // ShardFilter contains filtering options for listing shards.
 type ShardFilter struct {
-	Type      string  `json:"Type"`
-	ShardID   string  `json:"ShardId,omitempty"`
-	Timestamp float64 `json:"Timestamp,omitempty"`
+	Type      string   `json:"Type"`
+	ShardID   string   `json:"ShardId,omitempty"`
+	Timestamp *float64 `json:"Timestamp,omitempty"`
 }
 
 // ListShardsResponse is the response for ListShards.
