@@ -1,10 +1,63 @@
-package streams
+package dynamodb
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
+
+// The size limits of DynamoDB.
+const (
+	// maxItemSize is the largest item a table stores.
+	maxItemSize = 400 << 10
+	// maxPageSize is the size of read items at which Query and Scan end a page.
+	maxPageSize = 1 << 20
+	// maxBatchGetSize is the most item data one BatchGetItem returns.
+	maxBatchGetSize = 16 << 20
+)
+
+// The refusals of an item larger than maxItemSize.
+const (
+	msgItemTooLarge        = "Item size has exceeded the maximum allowed size"
+	msgUpdatedItemTooLarge = "Item size to update has exceeded the maximum allowed size"
+)
+
+// checkItemSize refuses a put of an item larger than maxItemSize.
+func checkItemSize(item Item) error {
+	if itemSize(item) > maxItemSize {
+		return newValidationException(msgItemTooLarge)
+	}
+
+	return nil
+}
+
+// readSize returns how much of an item a Query of the index reads, which is what
+// the index holds of it, or of the table when indexName is empty.
+func readSize(table *Table, indexName string) func(Item) int64 {
+	indexes := secondaryIndexes(table)
+
+	at := slices.IndexFunc(indexes, func(index secondaryIndex) bool { return index.name == indexName })
+	if at < 0 || indexes[at].projection.projectsAll() {
+		return itemSize
+	}
+
+	held := indexes[at].heldAttributes(table.KeySchema)
+
+	return func(item Item) int64 {
+		var size int64
+
+		for _, name := range held {
+			if value, ok := item[name]; ok {
+				size += int64(len(name)) + valueSize(&value)
+			}
+		}
+
+		return size
+	}
+}
 
 // itemSize returns the bytes DynamoDB counts for the attributes of an item: the
 // name and the value of each.
-func itemSize(item map[string]AttributeValue) int64 {
+func itemSize(item Item) int64 {
 	var size int64
 
 	for name := range item {

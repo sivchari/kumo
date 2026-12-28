@@ -1006,7 +1006,7 @@ func (s *Service) BatchGetItem(w http.ResponseWriter, r *http.Request) {
 		projections[tableName] = selectAttributes(proj, ka.AttributesToGet)
 	}
 
-	responses, err := s.storage.BatchGetItem(r.Context(), req.RequestItems)
+	responses, unprocessed, err := s.batchGet(r.Context(), req.RequestItems)
 	if err != nil {
 		writeStorageError(w, err)
 
@@ -1021,7 +1021,7 @@ func (s *Service) BatchGetItem(w http.ResponseWriter, r *http.Request) {
 
 	writeJSONResponse(w, BatchGetItemResponse{
 		Responses:       responses,
-		UnprocessedKeys: map[string]KeysAndAttributes{},
+		UnprocessedKeys: unprocessed,
 	})
 }
 
