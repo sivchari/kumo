@@ -90,7 +90,11 @@ func TestRoute53_ListResourceRecordSetsPaging(t *testing.T) {
 		input.StartRecordIdentifier = page.NextRecordIdentifier
 	}
 
-	want := []string{"api.paging-test.example.com.", "b.paging-test.example.com.", "www.paging-test.example.com."}
+	// The zone's NS and SOA records come first.
+	want := []string{
+		"paging-test.example.com.", "paging-test.example.com.",
+		"api.paging-test.example.com.", "b.paging-test.example.com.", "www.paging-test.example.com.",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("paged names: got %q, want %q", got, want)
 	}

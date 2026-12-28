@@ -425,6 +425,10 @@ var changeRecordSetsErrors = []struct {
 	{ErrRecordSetAlreadyExists, http.StatusBadRequest, errCodeInvalidChangeBatch, "Tried to create a resource record set that already exists"},
 	{ErrRecordSetNotFound, http.StatusBadRequest, errCodeInvalidChangeBatch, "Resource record not found"},
 	{ErrInvalidInput, http.StatusBadRequest, "InvalidInput", "Invalid change action"},
+	// The API reference does not give these two messages; they are the ones
+	// users of AWS report.
+	{ErrApexNSRequired, http.StatusBadRequest, errCodeInvalidChangeBatch, "A HostedZone must contain at least one NS record for the zone itself."},
+	{ErrApexSOARequired, http.StatusBadRequest, errCodeInvalidChangeBatch, "A HostedZone must contain exactly one SOA record."},
 }
 
 // writeChangeRecordSetsError maps a ChangeRecordSets error to its response,

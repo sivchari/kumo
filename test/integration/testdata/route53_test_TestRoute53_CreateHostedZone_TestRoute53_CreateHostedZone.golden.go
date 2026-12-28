@@ -25,7 +25,7 @@
     },
     "Features": null,
     "LinkedService": null,
-    "ResourceRecordSetCount": 0
+    "ResourceRecordSetCount": 2
   },
   "Location": "https://route53.amazonaws.com/2013-04-01/hostedzone/89acb02e-21f4-4598-b803-6342ad4cce1c",
   "VPC": null,
