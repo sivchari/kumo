@@ -236,6 +236,23 @@ func TestPutParameter_OverwriteWithoutKeyID(t *testing.T) {
 	}
 }
 
+func TestPutParameter_Tags(t *testing.T) {
+	t.Parallel()
+
+	s := filterService(t)
+	mustCall(t, s, "PutParameter", `{"Name":"/tagged","Value":"v","Tags":[{"Key":"owner","Value":"sre"}]}`)
+
+	got := names(t, mustCall(t, s, actionDescribe, `{"ParameterFilters":[{"Key":"tag:owner","Values":["sre"]}]}`))
+	if want := []string{"/tagged"}; !slices.Equal(got, want) {
+		t.Errorf("tag:owner lists %v, want %v", got, want)
+	}
+
+	w := mustCall(t, s, "ListTagsForResource", `{"ResourceType":"Parameter","ResourceId":"/tagged"}`)
+	if !strings.Contains(w.Body.String(), `"owner"`) {
+		t.Errorf("ListTagsForResource = %s, want the tag of PutParameter", w.Body)
+	}
+}
+
 // Tags belong to the parameter: a new one of the same name has none.
 func TestDeleteParameter_RemovesTags(t *testing.T) {
 	t.Parallel()

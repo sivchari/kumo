@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -199,6 +200,10 @@ func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest
 	}
 
 	s.Parameters[req.Name] = param
+
+	if !exists && len(req.Tags) > 0 {
+		s.Tags[tagKey(resourceTypeParameter, req.Name)] = slices.Clone(req.Tags)
+	}
 
 	s.saveLocked()
 

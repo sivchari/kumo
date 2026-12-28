@@ -56,6 +56,8 @@ type PutParameterRequest struct {
 	Overwrite   bool   `json:"Overwrite,omitempty"`
 	Tier        string `json:"Tier,omitempty"`
 	DataType    string `json:"DataType,omitempty"`
+	// Tags apply to a new parameter only; AddTagsToResource tags an existing one.
+	Tags []Tag `json:"Tags,omitempty"`
 }
 
 // PutParameterResponse is the response for PutParameter.

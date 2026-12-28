@@ -49,6 +49,45 @@ func createFilterParameters(t *testing.T, client *ssm.Client) {
 	}
 }
 
+func TestSSM_PutParameter_Tags(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name := aws.String("/zz-put-tags")
+
+	if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+		Name:  name,
+		Value: aws.String("v"),
+		Type:  types.ParameterTypeString,
+		Tags:  []types.Tag{{Key: aws.String("zz-owner"), Value: aws.String("sre")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteParameter(context.Background(), &ssm.DeleteParameterInput{Name: name})
+	})
+
+	tags, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{
+		ResourceType: types.ResourceTypeForTaggingParameter,
+		ResourceId:   name,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
+		ParameterFilters: []types.ParameterStringFilter{ssmFilter("tag:zz-owner", "", "sre")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), map[string]any{
+		"tags":   tags.TagList,
+		"listed": parameterNames(out.Parameters, func(p types.ParameterMetadata) *string { return p.Name }, out.NextToken),
+	})
+}
+
 // ssmFilter builds a filter, without an option when option is empty.
 func ssmFilter(key, option string, values ...string) types.ParameterStringFilter {
 	filter := types.ParameterStringFilter{Key: aws.String(key), Values: values}
