@@ -16,6 +16,7 @@
   "ListTagsForResource of a missing resource": "ResourceNotFound",
   "StartExecution of a missing machine": "StateMachineDoesNotExist",
   "StartExecution with a taken name": "ExecutionAlreadyExists",
+  "StartExecution with an input that is not JSON": "InvalidExecutionInput",
   "TagResource of a missing resource": "ResourceNotFound",
   "UntagResource of a missing resource": "ResourceNotFound"
 }

@@ -21,5 +21,6 @@
   },
   "success for a completed task": "TaskTimedOut",
   "success for an unknown token": "TaskDoesNotExist",
+  "success with an output that is not JSON": "InvalidOutput",
   "task input": "{\"job\":1}"
 }

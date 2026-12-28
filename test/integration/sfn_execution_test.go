@@ -418,6 +418,9 @@ func TestSFN_ActivityTasks(t *testing.T) {
 	worker.fail(token, "Flaky", "once")
 	token, _ = worker.poll()
 
+	// The task stays open after an output that is refused.
+	got["success with an output that is not JSON"] = apiErrorOf(t, worker.succeed(token, `{nope`))["Code"]
+
 	if err := worker.succeed(token, `{"done":true}`); err != nil {
 		t.Fatal(err)
 	}

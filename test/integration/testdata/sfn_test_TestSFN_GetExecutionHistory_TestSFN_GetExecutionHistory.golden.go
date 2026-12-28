@@ -2,7 +2,7 @@
   "Events": [
     {
       "Id": 1,
-      "Timestamp": "2026-12-21T08:52:43Z",
+      "Timestamp": "2026-12-28T23:27:23Z",
       "Type": "ExecutionStarted",
       "ActivityFailedEventDetails": null,
       "ActivityScheduleFailedEventDetails": null,
@@ -15,7 +15,7 @@
       "ExecutionFailedEventDetails": null,
       "ExecutionRedrivenEventDetails": null,
       "ExecutionStartedEventDetails": {
-        "Input": null,
+        "Input": "{}",
         "InputDetails": {
           "Truncated": false
         },
@@ -53,7 +53,7 @@
     },
     {
       "Id": 2,
-      "Timestamp": "2026-12-21T08:52:43Z",
+      "Timestamp": "2026-12-28T23:27:23Z",
       "Type": "ExecutionSucceeded",
       "ActivityFailedEventDetails": null,
       "ActivityScheduleFailedEventDetails": null,
@@ -67,7 +67,7 @@
       "ExecutionRedrivenEventDetails": null,
       "ExecutionStartedEventDetails": null,
       "ExecutionSucceededEventDetails": {
-        "Output": null,
+        "Output": "{}",
         "OutputDetails": {
           "Truncated": false
         }

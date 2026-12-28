@@ -154,8 +154,9 @@ func TestSFN_Errors(t *testing.T) {
 
 			return err
 		},
-		"StartExecution with a taken name":    func() error { return start(machine, "taken", `{"other": 1}`) },
-		"StartExecution of a missing machine": func() error { return start(missing, "n", `{}`) },
+		"StartExecution with an input that is not JSON": func() error { return start(machine, "broken", `{nope`) },
+		"StartExecution with a taken name":              func() error { return start(machine, "taken", `{"other": 1}`) },
+		"StartExecution of a missing machine":           func() error { return start(missing, "n", `{}`) },
 		"DescribeStateMachine of a missing one": func() error {
 			_, err := client.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{StateMachineArn: &missing})
 
@@ -307,7 +308,9 @@ func TestSFN_StateMachineConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got["trace header"] = aws.ToString(waitForSFNExecutionTerminal(t, client, aws.ToString(execution.ExecutionArn)).TraceHeader)
+	finished := waitForSFNExecutionTerminal(t, client, aws.ToString(execution.ExecutionArn))
+	got["trace header"] = aws.ToString(finished.TraceHeader)
+	got["input of a start without one"] = aws.ToString(finished.Input)
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
