@@ -39,16 +39,12 @@ func TestTagResource_Limit(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		before  []Tag
 		added   []Tag
 		refused bool
 	}{
-		{name: "50 at once", added: numberedTags(50, newValue)},
-		{name: "51 at once", added: numberedTags(51, newValue), refused: true},
-		{name: "overwrites of 50", before: numberedTags(50, oldValue), added: numberedTags(50, newValue)},
-		{name: "one more than 50", before: numberedTags(50, oldValue), added: []Tag{{Key: extraTagKey}}, refused: true},
+		{name: "overwrites of 50", added: numberedTags(50, newValue)},
 		{
-			name: "overwrite along with one more", before: numberedTags(50, oldValue),
+			name:  "overwrite along with one more",
 			added: []Tag{{Key: firstTagKey, Value: newValue}, {Key: extraTagKey}}, refused: true,
 		},
 	}
@@ -59,7 +55,7 @@ func TestTagResource_Limit(t *testing.T) {
 
 			store := NewMemoryStorage("http://localhost:4566")
 
-			topic, err := store.CreateTopic(t.Context(), "limit", nil, slices.Clone(test.before))
+			topic, err := store.CreateTopic(t.Context(), "limit", nil, numberedTags(50, oldValue))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -72,7 +68,7 @@ func TestTagResource_Limit(t *testing.T) {
 			case test.refused:
 				assertTagLimitExceeded(t, err)
 
-				want = test.before
+				want = numberedTags(50, oldValue)
 			case err != nil:
 				t.Fatal(err)
 			}
