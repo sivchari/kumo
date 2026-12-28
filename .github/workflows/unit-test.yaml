@@ -19,6 +19,9 @@ jobs:
             go-version-file: 'go.mod'
           - name: '1.27'
             go-version: '1.27'
+            # Without this, the GOTOOLCHAIN of the Makefile replaces the Go
+            # installed here.
+            make-args: GOTOOLCHAIN=local
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -31,4 +34,4 @@ jobs:
             go.sum
             test/go.sum
       - name: Run tests
-        run: make test
+        run: make test ${{ matrix.make-args }}
