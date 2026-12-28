@@ -231,9 +231,6 @@ func TestPutItem_TableKeyOfAnotherType(t *testing.T) {
 		assertRefusal(t, call(t, svc, "BatchWriteItem",
 			`{"RequestItems":{"t":[{"PutRequest":{"Item":`+item+`}}]}}`), schemaMismatch)
 	}
-
-	// A value without a type has none to name.
-	assertRefusal(t, call(t, svc, "PutItem", `{"TableName":"t","Item":{"pk":{}}}`), schemaMismatch)
 }
 
 // A value that an update uses and the request does not define is refused with

@@ -42,6 +42,11 @@ type AttributeValue struct {
 	L    []*AttributeValue
 	NULL *bool
 	BOOL *bool
+
+	// What UnmarshalJSON saw where it set none of the above: an object without
+	// a datatype, or a JSON null. Both are false in a value that was never sent.
+	sentUntyped bool
+	sentNull    bool
 }
 
 // MarshalJSON serializes AttributeValue, preserving empty slices/maps.
@@ -133,8 +138,26 @@ func (av *AttributeValue) UnmarshalJSON(data []byte) error {
 	av.L = raw.L
 	av.NULL = raw.NULL
 	av.BOOL = raw.BOOL
+	av.sentNull = string(data) == "null"
+	av.sentUntyped = !av.sentNull && av.statedTypes() == 0
 
 	return nil
+}
+
+// statedTypes returns how many datatypes av states.
+func (av *AttributeValue) statedTypes() int {
+	stated := 0
+
+	for _, present := range [...]bool{
+		av.S != nil, av.N != nil, av.B != nil, av.SS != nil, av.NS != nil,
+		av.BS != nil, av.M != nil, av.L != nil, av.NULL != nil, av.BOOL != nil,
+	} {
+		if present {
+			stated++
+		}
+	}
+
+	return stated
 }
 
 // validateNumbers rejects the first of a number attribute's values that

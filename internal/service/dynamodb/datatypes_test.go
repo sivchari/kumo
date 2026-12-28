@@ -30,7 +30,7 @@ func TestAttributeValue_SeveralDatatypes(t *testing.T) {
 		{putItemAction, item(`{"S":"x","SS":["a"]}`), severalTypes},
 		{putItemAction, item(`{"L":[` + stringAndNumber + `]}`), severalTypes},
 		{putItemAction, item(`{"M":{"k":` + stringAndNumber + `}}`), severalTypes},
-		{"GetItem", `{` + twoTypedKey + `}`, severalTypes},
+		{getItemAction, `{` + twoTypedKey + `}`, severalTypes},
 		{deleteItemAction, `{` + twoTypedKey + `}`, severalTypes},
 		{updateItemAction, `{` + twoTypedKey + `}`, severalTypes},
 		{"BatchGetItem", `{"RequestItems":{"t":{"Keys":[{"pk":` + stringAndNumber + `}]}}}`, severalTypes},
@@ -39,7 +39,7 @@ func TestAttributeValue_SeveralDatatypes(t *testing.T) {
 		{"TransactGetItems", `{"TransactItems":[{"Get":{` + twoTypedKey + `}}]}`, severalTypes},
 		{transactWriteAction, `{"TransactItems":[{"Put":{"TableName":"t","Item":{"pk":` + stringAndNumber + `}}}]}`,
 			severalTypes},
-		{scanAction, `{"TableName":"t","ExclusiveStartKey":{"pk":` + stringAndNumber + `}}`, severalTypes},
+		{scanAction, `{"TableName":"t","ExclusiveStartKey":{"pk":` + stringAndNumber + `}}`, atStartKey + severalTypes},
 		{scanAction, `{"TableName":"t","ScanFilter":{"a":{"ComparisonOperator":"EQ",
 			"AttributeValueList":[` + stringAndNumber + `]}}}`, severalTypes},
 		{updateItemAction, `{"TableName":"t","Key":{"pk":{"S":"p"}},
@@ -53,6 +53,75 @@ func TestAttributeValue_SeveralDatatypes(t *testing.T) {
 		got := call(t, svc, tt.action, tt.body)
 		if got.message() != tt.want {
 			t.Errorf("%s %s: answer = %d %v, want %q", tt.action, tt.body, got.status, got.body, tt.want)
+		}
+	}
+}
+
+const (
+	// The texts DynamoDB was measured to answer for a value that states no
+	// datatype and for a JSON null in the place of one.
+	noType     = "Supplied AttributeValue is empty, must contain exactly one of the supported datatypes"
+	nullValue  = "The supplied Item contains a null AttributeValue"
+	ofV        = "ExpressionAttributeValues contains invalid value: "
+	atStartKey = "The provided starting key is invalid: "
+)
+
+// An attribute value without a datatype is refused wherever a request holds
+// one, as is a JSON null in its place.
+func TestAttributeValue_NoDatatype(t *testing.T) {
+	t.Parallel()
+
+	svc := newKeyedService(t)
+	item := func(value string) string { return `{"TableName":"t","Item":{"pk":{"S":"q"},"a":` + value + `}}` }
+	update := func(value string) string {
+		return `{"TableName":"t","Key":{"pk":{"S":"p"}},"UpdateExpression":"SET a = :v",` +
+			`"ExpressionAttributeValues":{":v":` + value + `}}`
+	}
+
+	for _, tt := range []struct{ action, body, want string }{
+		{putItemAction, item(`{}`), noType},
+		{putItemAction, item(`{"X":"1"}`), noType},
+		{putItemAction, item(`{"S":null}`), noType},
+		{putItemAction, item(`{"B":null}`), noType},
+		{putItemAction, item(`{"L":[{}]}`), noType},
+		{putItemAction, item(`{"M":{"k":{}}}`), noType},
+		{putItemAction, item(`null`), nullValue + ": a is null"},
+		{putItemAction, item(`{"L":[null]}`), nullValue},
+		{putItemAction, item(`{"M":{"k":null}}`), nullValue + ": k is null"},
+		{putItemAction, item(`{"L":[null,{"S":"x","N":"1"}]}`), nullValue},
+		{putItemAction, `{"TableName":"t","Item":{"pk":{}}}`, noType},
+		{transactWriteAction, `{"TransactItems":[{"Put":{"TableName":"t","Item":{"pk":{}}}}]}`, noType},
+		{getItemAction, `{"TableName":"t","Key":{"pk":null}}`, nullValue + ": pk is null"},
+		{deleteItemAction, `{"TableName":"t","Key":{"pk":{}}}`, noType},
+		{queryAction, `{` + ofPartition + `"ExpressionAttributeValues":{":v":{}}}`, ofV + noType + " for key :v"},
+		{updateItemAction, update(`null`), ofV + nullValue + " for key :v"},
+		{updateItemAction, update(`{"M":{"k":null}}`), ofV + nullValue + ": k is null for key :v"},
+		{updateItemAction, `{"TableName":"t","Key":{"pk":{"S":"p"}},
+			"AttributeUpdates":{"a":{"Action":"PUT","Value":{}}}}`, noType},
+		{scanAction, `{"TableName":"t","ScanFilter":{"a":{"ComparisonOperator":"EQ","AttributeValueList":[{}]}}}`, noType},
+		{scanAction, `{"TableName":"t","ExclusiveStartKey":{"pk":{}}}`, atStartKey + noType},
+		{scanAction, `{"TableName":"t","ExclusiveStartKey":{"pk":null}}`, atStartKey + nullValue + ": pk is null"},
+	} {
+		assertRefusal(t, call(t, svc, tt.action, tt.body), tt.want)
+	}
+
+	// An action that states no value, and a value that is absent, are served.
+	mustCall(t, svc, updateItemAction,
+		`{"TableName":"t","Key":{"pk":{"S":"p"}},"AttributeUpdates":{"a":{"Action":"DELETE"}}}`)
+	mustCall(t, svc, updateItemAction,
+		`{"TableName":"t","Key":{"pk":{"S":"p"}},"AttributeUpdates":{"a":{"Action":"DELETE","Value":null}}}`)
+
+	// Empty values of a type are values.
+	mustCall(t, svc, putItemAction, item(`{"M":{"s":{"S":""},"b":{"B":""},"l":{"L":[]},"m":{"M":{}}}}`))
+}
+
+// An imported item whose value does not state exactly one datatype is an error.
+func TestParseDynamoDBJSONItem_Datatypes(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{`{}`, `null`, `{"L":[null]}`, stringAndNumber} {
+		if item, err := parseDynamoDBJSONItem([]byte(`{"Item":{"pk":{"S":"a"},"a":` + value + `}}`)); err == nil {
+			t.Errorf("parseDynamoDBJSONItem(%s) = %v, want an error", value, item)
 		}
 	}
 }
