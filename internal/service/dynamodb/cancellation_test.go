@@ -233,20 +233,31 @@ func TestPutItem_TableKeyOfAnotherType(t *testing.T) {
 	}
 }
 
-// A value that an update uses and the request does not define is refused with
-// the name of the expression, alone and in a transaction.
-func TestUpdate_UndefinedValueNamesTheExpression(t *testing.T) {
+// A value that an expression uses and the request does not define is refused
+// with the name of the expression. A write of one item puts DynamoDB's envelope
+// around it; a transaction does not.
+func TestWrite_UndefinedValueNamesTheExpression(t *testing.T) {
 	t.Parallel()
 
 	const (
-		want   = "Invalid UpdateExpression: An expression attribute value used in expression is not defined; attribute value: :v"
-		update = `"TableName":"t","Key":{"pk":{"S":"p"}},"UpdateExpression":"SET a = :v"`
+		undefined = "An expression attribute value used in expression is not defined; attribute value: :v"
+		inUpdate  = "Invalid UpdateExpression: " + undefined
+		inCheck   = "Invalid ConditionExpression: " + undefined
+		envelope  = "1 validation error detected: "
+
+		key     = `"TableName":"t","Key":{"pk":{"S":"p"}}`
+		update  = key + `,"UpdateExpression":"SET a = :v"`
+		checked = `,"ConditionExpression":"a = :v"`
 	)
 
 	svc := newKeyedService(t)
 
-	assertRefusal(t, call(t, svc, "UpdateItem", `{`+update+`}`), want)
-	assertRefusal(t, call(t, svc, "TransactWriteItems", `{"TransactItems":[{"Update":{`+update+`}}]}`), want)
+	assertRefusal(t, call(t, svc, updateItemAction, `{`+update+`}`), envelope+inUpdate)
+	assertRefusal(t, call(t, svc, updateItemAction, `{`+key+checked+`}`), envelope+inCheck)
+	assertRefusal(t, call(t, svc, deleteItemAction, `{`+key+checked+`}`), envelope+inCheck)
+	assertRefusal(t, call(t, svc, putItemAction, `{"TableName":"t","Item":{"pk":{"S":"p"}}`+checked+`}`), envelope+inCheck)
+	assertRefusal(t, call(t, svc, transactWriteAction, `{"TransactItems":[{"Update":{`+update+`}}]}`), inUpdate)
+	assertRefusal(t, call(t, svc, transactWriteAction, `{"TransactItems":[{"Delete":{`+key+checked+`}}]}`), inCheck)
 }
 
 // TransactGetItems reports a Key that does not fit the schema as a cancellation.

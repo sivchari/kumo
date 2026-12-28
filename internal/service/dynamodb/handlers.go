@@ -179,7 +179,7 @@ func (s *Service) PutItem(w http.ResponseWriter, r *http.Request) {
 
 			status := http.StatusBadRequest
 
-			writeDynamoDBError(w, tErr.Code, tErr.Message, status)
+			writeDynamoDBError(w, tErr.Code, singleWriteMessage(tErr.Message), status)
 
 			return
 		}
@@ -282,7 +282,7 @@ func (s *Service) DeleteItem(w http.ResponseWriter, r *http.Request) {
 
 			status := http.StatusBadRequest
 
-			writeDynamoDBError(w, tErr.Code, tErr.Message, status)
+			writeDynamoDBError(w, tErr.Code, singleWriteMessage(tErr.Message), status)
 
 			return
 		}
@@ -342,7 +342,7 @@ func (s *Service) UpdateItem(w http.ResponseWriter, r *http.Request) {
 
 			status := http.StatusBadRequest
 
-			writeDynamoDBError(w, tErr.Code, tErr.Message, status)
+			writeDynamoDBError(w, tErr.Code, singleWriteMessage(tErr.Message), status)
 
 			return
 		}
@@ -685,6 +685,17 @@ func updateConditionInput(req *UpdateItemRequest) ConditionInput {
 	cond.KeepMissing = storesNothing(req.AttributeUpdates)
 
 	return cond
+}
+
+// singleWriteMessage returns message as PutItem, UpdateItem and DeleteItem
+// answer it: DynamoDB puts its envelope around an undefined value there, and not
+// in a transaction.
+func singleWriteMessage(message string) string {
+	if strings.Contains(message, msgUndefinedValue) {
+		return validationErrorPrefix + message
+	}
+
+	return message
 }
 
 // parseProjectionOrWriteError parses a ProjectionExpression, writing the
