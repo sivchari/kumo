@@ -35,14 +35,14 @@ func WithKeyTypes(keyTypes []string) ListOption {
 }
 
 // WithKeyUsages lists the certificates with any of these key usages, or all when
-// the list is empty.
+// the list is empty or names ANY.
 func WithKeyUsages(usages []string) ListOption {
 	return func(q *listQuery) { q.keyUsages = usages }
 }
 
 // WithExtendedKeyUsages lists the certificates with any of these extended key
 // usages, NONE standing for a certificate without one, or all when the list is
-// empty.
+// empty or names ANY.
 func WithExtendedKeyUsages(usages []string) ListOption {
 	return func(q *listQuery) { q.extendedKeyUsages = usages }
 }
@@ -72,15 +72,22 @@ func (q *listQuery) matches(cert *Certificate) bool {
 	return slices.Contains(q.keyTypes, cert.KeyAlgorithm) && q.matchesKeyUsage(cert) && q.matchesExtendedKeyUsage(cert)
 }
 
+// The API reference does not say what ANY selects. It is taken to lift the
+// restriction, rather than to name certificates with a usage called ANY.
+// https://docs.aws.amazon.com/acm/latest/APIReference/API_Filters.html
+func unrestricted(usages []string) bool {
+	return len(usages) == 0 || slices.Contains(usages, usageAny)
+}
+
 func (q *listQuery) matchesKeyUsage(cert *Certificate) bool {
-	return len(q.keyUsages) == 0 || slices.ContainsFunc(cert.KeyUsages, func(usage KeyUsage) bool {
+	return unrestricted(q.keyUsages) || slices.ContainsFunc(cert.KeyUsages, func(usage KeyUsage) bool {
 		return slices.Contains(q.keyUsages, usage.Name)
 	})
 }
 
 func (q *listQuery) matchesExtendedKeyUsage(cert *Certificate) bool {
 	switch {
-	case len(q.extendedKeyUsages) == 0:
+	case unrestricted(q.extendedKeyUsages):
 		return true
 	case len(cert.ExtendedKeyUsages) == 0:
 		return slices.Contains(q.extendedKeyUsages, usageNone)
