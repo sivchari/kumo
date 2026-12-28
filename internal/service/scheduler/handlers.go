@@ -17,8 +17,8 @@ import (
 // CreateSchedule handles the CreateSchedule API.
 func (s *Service) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if name == "" {
-		writeError(w, errValidationException, "Schedule name is required", http.StatusBadRequest)
+	if !namePattern.MatchString(name) {
+		handleError(w, invalidParam("Name", name))
 
 		return
 	}
@@ -242,8 +242,8 @@ func (s *Service) listSchedules(ctx context.Context, query url.Values) ([]*Sched
 // CreateScheduleGroup handles the CreateScheduleGroup API.
 func (s *Service) CreateScheduleGroup(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if name == "" {
-		writeError(w, errValidationException, "Schedule group name is required", http.StatusBadRequest)
+	if !namePattern.MatchString(name) {
+		handleError(w, invalidParam("Name", name))
 
 		return
 	}
