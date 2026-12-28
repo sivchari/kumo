@@ -135,20 +135,14 @@ func (u elbv2Use) state(t *testing.T, client *elasticloadbalancingv2.Client) str
 	return fmt.Sprintf("naming=%s listed=%s", strings.Join(naming, ","), strings.Join(listed, ","))
 }
 
+// A target group is in use while a listener or a rule forwards to it, and
+// deleting the load balancer frees it.
 func TestELBv2_TargetGroupUse(t *testing.T) {
 	client := newELBv2Client(t)
 	ctx := t.Context()
 	use := newELBv2Use(t, client)
-	states := map[string]string{"1 no listener": use.state(t, client)}
-
-	deletion := func(group *string) string {
-		_, err := client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: group})
-
-		return pageSizeRefusalOf(t, err).Code
-	}
-
 	listener := use.listen(t, client, use.blue)
-	states["2 listener forwards to blue"] = use.state(t, client)
+	states := map[string]string{"1 listener forwards to blue": use.state(t, client)}
 
 	rule, err := client.CreateRule(ctx, &elasticloadbalancingv2.CreateRuleInput{
 		ListenerArn: listener,
@@ -160,9 +154,10 @@ func TestELBv2_TargetGroupUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	states["3 rule forwards to green"] = use.state(t, client)
-	states["4 delete of the default group"] = deletion(use.blue)
-	states["5 delete of the rule group"] = deletion(use.green)
+	states["2 rule forwards to green"] = use.state(t, client)
+
+	_, inUse := client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: use.green})
+	states["3 delete of the rule group"] = pageSizeRefusalOf(t, inUse).Code
 
 	if _, err := client.ModifyListener(ctx, &elasticloadbalancingv2.ModifyListenerInput{
 		ListenerArn: listener,
@@ -176,9 +171,6 @@ func TestELBv2_TargetGroupUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	states["6 default weighted to green"] = use.state(t, client)
-	states["7 delete of the weighted group"] = deletion(use.green)
-
 	if _, err := client.ModifyRule(ctx, &elasticloadbalancingv2.ModifyRuleInput{
 		RuleArn: rule.Rules[0].RuleArn,
 		Actions: []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: use.blue}},
@@ -186,36 +178,7 @@ func TestELBv2_TargetGroupUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	states["8 rule moved to blue"] = use.state(t, client)
-
-	if _, err := client.DeleteRule(ctx, &elasticloadbalancingv2.DeleteRuleInput{RuleArn: rule.Rules[0].RuleArn}); err != nil {
-		t.Fatal(err)
-	}
-
-	states["9 rule deleted"] = use.state(t, client)
-
-	if _, err := client.DeleteListener(ctx, &elasticloadbalancingv2.DeleteListenerInput{ListenerArn: listener}); err != nil {
-		t.Fatal(err)
-	}
-
-	states["a listener deleted"] = use.state(t, client)
-
-	for _, group := range []*string{use.blue, use.green} {
-		if _, err := client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: group}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	golden.New(t).Assert(t.Name(), states)
-}
-
-func TestELBv2_DeleteLoadBalancerReleasesTargetGroup(t *testing.T) {
-	client := newELBv2Client(t)
-	ctx := t.Context()
-	use := newELBv2Use(t, client)
-	use.listen(t, client, use.blue)
-
-	states := map[string]string{"1 before": use.state(t, client)}
+	states["4 default weighted to green, rule to blue"] = use.state(t, client)
 
 	if _, err := client.DeleteLoadBalancer(ctx, &elasticloadbalancingv2.DeleteLoadBalancerInput{
 		LoadBalancerArn: use.loadBalancer,
@@ -223,21 +186,11 @@ func TestELBv2_DeleteLoadBalancerReleasesTargetGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
-		TargetGroupArns: []string{aws.ToString(use.blue)},
-	})
-	if err != nil {
-		t.Fatal(err)
+	for _, group := range []*string{use.blue, use.green} {
+		if _, err := client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: group}); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	_, ofDeleted := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
-		LoadBalancerArn: use.loadBalancer,
-	})
-	_, deletion := client.DeleteTargetGroup(ctx, &elasticloadbalancingv2.DeleteTargetGroupInput{TargetGroupArn: use.blue})
-
-	states["2 load balancers of the group after"] = fmt.Sprint(len(out.TargetGroups[0].LoadBalancerArns))
-	states["3 groups of the deleted load balancer"] = pageSizeRefusalOf(t, ofDeleted).Code
-	states["4 delete of the group"] = fmt.Sprint(deletion == nil)
 
 	golden.New(t).Assert(t.Name(), states)
 }

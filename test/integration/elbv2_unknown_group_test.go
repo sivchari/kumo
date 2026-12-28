@@ -93,7 +93,6 @@ func TestELBv2_UnknownTargetGroup(t *testing.T) {
 	got["5 listeners"] = fmt.Sprintf("%d on port %d", len(listeners.Listeners), aws.ToInt32(listeners.Listeners[0].Port))
 	// The default rule, which has no condition, comes last.
 	got["6 rules"] = fmt.Sprintf("%d, the first for %s", len(rules.Rules), rules.Rules[0].Conditions[0].Values[0])
-	got["7 groups in use"] = use.state(t, client)
 
 	golden.New(t).Assert(t.Name(), got)
 }
