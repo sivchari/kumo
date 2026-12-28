@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -136,9 +135,8 @@ func (s *Service) ListFunctionURLConfigs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := validateMaxItems(r.URL.Query().Get("MaxItems")); err != nil {
-		writeFunctionError(w, ErrInvalidParameterValue, err.Error(), http.StatusBadRequest)
-
+	maxItems, ok := parseListMaxItems(w, r, maxListFunctionURLConfigs)
+	if !ok {
 		return
 	}
 
@@ -149,8 +147,6 @@ func (s *Service) ListFunctionURLConfigs(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// MaxItems is valid or absent, and absent selects the largest page.
-	maxItems, _ := strconv.Atoi(r.URL.Query().Get("MaxItems"))
 	page, nextMarker := pageAfter(configs, func(c *FunctionURLConfig) string { return c.FunctionArn },
 		r.URL.Query().Get("Marker"), maxItems, maxListFunctionURLConfigs)
 
@@ -311,20 +307,6 @@ func validateInvokeMode(invokeMode string) error {
 func validateCORS(cors *FunctionURLCORS) error {
 	if cors != nil && (cors.MaxAge < 0 || cors.MaxAge > functionURLCORSMaxAgeLimit) {
 		return fmt.Errorf("Cors.MaxAge must be between 0 and %d", functionURLCORSMaxAgeLimit)
-	}
-
-	return nil
-}
-
-// validateMaxItems checks the optional MaxItems query parameter (1-50).
-func validateMaxItems(raw string) error {
-	if raw == "" {
-		return nil
-	}
-
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 1 || n > maxListFunctionURLConfigs {
-		return fmt.Errorf("MaxItems must be between 1 and %d", maxListFunctionURLConfigs)
 	}
 
 	return nil
