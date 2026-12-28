@@ -11,7 +11,12 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-const encodingGzip = "gzip"
+const (
+	encodingGzip = "gzip"
+	// maxDecompressedBytes bounds what a compressed body can hold. A batch at
+	// the PutLogEvents limits is smaller even with every byte escaped.
+	maxDecompressedBytes = 10 << 20
+)
 
 // maxGroupFilterLength bounds logGroupNamePrefix and logGroupNamePattern.
 const maxGroupFilterLength = 512
@@ -151,7 +156,7 @@ func readCompressibleRequest(r *http.Request, v any) error {
 			return fmt.Errorf("failed to read gzip body: %w", err)
 		}
 
-		r.Body = io.NopCloser(zr)
+		r.Body = http.MaxBytesReader(nil, io.NopCloser(zr), maxDecompressedBytes)
 	}
 
 	if err := service.ReadJSONRequest(r, v); err != nil {
