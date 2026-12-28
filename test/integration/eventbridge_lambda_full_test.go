@@ -145,7 +145,11 @@ func TestEventBridge_LambdaTargetRefusesEvent(t *testing.T) {
 		t.Fatalf("dead letters = %d, want 1", len(received.Messages))
 	}
 
-	if code := aws.ToString(received.Messages[0].MessageAttributes["ERROR_CODE"].StringValue); code != "THROTTLING" {
-		t.Errorf("ERROR_CODE = %q, want THROTTLING", code)
+	attribute := func(name string) string {
+		return aws.ToString(received.Messages[0].MessageAttributes[name].StringValue)
+	}
+
+	if code, retries := attribute("ERROR_CODE"), attribute("RETRY_ATTEMPTS"); code != "THROTTLING" || retries != "2" {
+		t.Errorf("ERROR_CODE, RETRY_ATTEMPTS = %q, %q, want THROTTLING after 2 retries", code, retries)
 	}
 }

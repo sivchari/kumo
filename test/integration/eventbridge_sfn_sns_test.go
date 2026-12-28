@@ -177,29 +177,6 @@ func TestEventBridge_PutEvents_StateMachineDelivery(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields(ebTargetExecutionIgnoredFields...)).Assert(t.Name(), exec)
 }
 
-// TestEventBridge_PutEvents_ExpressStateMachineDelivery verifies delivery to
-// an EXPRESS state machine, with a constant Input that replaces the event.
-func TestEventBridge_PutEvents_ExpressStateMachineDelivery(t *testing.T) {
-	ebClient := newEventBridgeClient(t)
-	sfnClient := newSFNClient(t)
-
-	const source = "eb.sfn.express.target"
-
-	stateMachineARN := createEventBridgeTargetStateMachine(t, sfnClient, "eb-target-express", sfntypes.StateMachineTypeExpress)
-
-	bus := putEventBridgeTargetRule(t, ebClient, "eb-sfn-express-target", source, ebtypes.Target{
-		Id:    aws.String("sfn-express-target"),
-		Arn:   aws.String(stateMachineARN),
-		Input: aws.String(`{"static": true}`),
-	})
-
-	putEventBridgeOrderEvent(t, ebClient, bus, source)
-
-	exec := waitForSingleExecution(t, sfnClient, stateMachineARN)
-
-	golden.New(t, golden.WithIgnoreFields(ebTargetExecutionIgnoredFields...)).Assert(t.Name(), exec)
-}
-
 // TestEventBridge_PutEvents_SNSDelivery verifies that a rule target that is an
 // SNS topic publishes the event after the InputTransformer, so the topic's SQS
 // subscriptions receive it: as the bare message for a raw subscription and

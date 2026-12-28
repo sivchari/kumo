@@ -16,6 +16,45 @@ import (
 	"github.com/sivchari/golden"
 )
 
+// TestEventBridge_PutEvents_FailedEntries verifies that the entries that cannot
+// be sent fail on their own.
+func TestEventBridge_PutEvents_FailedEntries(t *testing.T) {
+	client := newEventBridgeClient(t)
+
+	entry := func(source, detailType, detail string) ebtypes.PutEventsRequestEntry {
+		return ebtypes.PutEventsRequestEntry{
+			Source:     aws.String(source),
+			DetailType: aws.String(detailType),
+			Detail:     aws.String(detail),
+		}
+	}
+
+	out, err := client.PutEvents(t.Context(), &eventbridge.PutEventsInput{Entries: []ebtypes.PutEventsRequestEntry{
+		entry("test.failed.entries", "Sent", `{}`),
+		entry("", "NoSource", `{}`),
+		entry("test.failed.entries", "", `{}`),
+		entry("test.failed.entries", "NoDetail", ""),
+		entry("test.failed.entries", "Malformed", `{"a":`),
+		entry("test.failed.entries", "NotAnObject", `[1]`),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("EventId", "ResultMetadata")).Assert(t.Name(), out)
+
+	for i, result := range out.Entries {
+		if (result.EventId == nil) == (result.ErrorCode == nil) {
+			t.Errorf("entry %d has EventId %q and ErrorCode %q, want one of them", i, aws.ToString(result.EventId), aws.ToString(result.ErrorCode))
+		}
+	}
+
+	_, err = client.PutEvents(t.Context(), &eventbridge.PutEventsInput{Entries: []ebtypes.PutEventsRequestEntry{
+		entry("test.failed.entries", "NoDetail", ""),
+	}})
+	assertAPIErrorCode(t, err, "ValidationException")
+}
+
 // TestEventBridge_PutEvents_RequestLimits verifies the number of entries and
 // the total size a PutEvents request can have.
 func TestEventBridge_PutEvents_RequestLimits(t *testing.T) {

@@ -1,0 +1,13 @@
+{
+  "Arn": "arn:aws:events:us-east-1:000000000000:rule/eb-read-back-rule",
+  "CreatedBy": null,
+  "Description": null,
+  "EventBusName": "default",
+  "EventPattern": "{\"source\":[\"eb.rule\"]}",
+  "ManagedBy": null,
+  "Name": "eb-read-back-rule",
+  "RoleArn": null,
+  "ScheduleExpression": null,
+  "State": "ENABLED",
+  "ResultMetadata": {}
+}
