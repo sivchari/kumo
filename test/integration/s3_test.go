@@ -75,11 +75,6 @@ func TestS3_MissingAndNonEmpty(t *testing.T) {
 		t.Fatalf("PutObject: %v", err)
 	}
 
-	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: bucket, Key: key})
-	if err != nil || aws.ToString(head.ContentType) != "application/octet-stream" {
-		t.Errorf("ContentType without one stored = %v (err %v)", head, err)
-	}
-
 	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key, VersionId: aws.String("v999")})
 	assertS3Error(t, err, "NoSuchVersion", http.StatusNotFound)
 
@@ -227,8 +222,10 @@ func TestS3_PresignedURL_PutAndGet(t *testing.T) {
 		t.Errorf("presigned GET = %d %q", status, body)
 	}
 
-	if _, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: bucket, Key: key}); err != nil {
-		t.Errorf("the object is not under the key presigned: %v", err)
+	// The upload named no content type.
+	head, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: bucket, Key: key})
+	if err != nil || aws.ToString(head.ContentType) != "application/octet-stream" {
+		t.Errorf("HeadObject of the key presigned = %+v (err %v), want application/octet-stream", head, err)
 	}
 }
 

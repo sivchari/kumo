@@ -187,6 +187,7 @@ var notificationUploads = []struct {
 	{opCopy, "uploads/copy.jpg", toQueue},
 	{opMultipart, "uploads/big.jpg", toQueue},
 	{opPost, "uploads/form.jpg", toQueue},
+	{opPut, "copies/put", ""},
 	{opPut, "topic/put", toTopic},
 	{opCopy, "topic/copy", ""},
 	{opMultipart, "topic/big", toTopic},
@@ -201,6 +202,7 @@ func deliveryConfiguration() string {
 		`<EventBridgeConfiguration></EventBridgeConfiguration>` +
 		queueConfigXML("to-queue", []string{eventObjectCreatedAll},
 			keyFilterXML(filterRuleXML("prefix", "uploads/"), filterRuleXML("suffix", ".jpg"))) +
+		queueConfigXML("to-queue-copies", []string{eventObjectCreatedCopy}, keyFilterXML(filterRuleXML("prefix", "copies/"))) +
 		topicConfigXML("to-topic", []string{eventObjectCreatedPut, eventObjectCreatedCMU},
 			keyFilterXML(filterRuleXML("prefix", "topic/"))) +
 		// "+" stands for a space and "%2B" for a plus in a filter value.
