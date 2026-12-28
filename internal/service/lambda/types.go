@@ -373,7 +373,7 @@ type SourceAccessConfiguration struct {
 type UpdateEventSourceMappingRequest struct {
 	FunctionName                   string `json:"FunctionName,omitempty"`
 	BatchSize                      int    `json:"BatchSize,omitempty"`
-	MaximumBatchingWindowInSeconds int    `json:"MaximumBatchingWindowInSeconds,omitempty"`
+	MaximumBatchingWindowInSeconds *int   `json:"MaximumBatchingWindowInSeconds,omitempty"` // 0 removes it
 	Enabled                        *bool  `json:"Enabled,omitempty"`
 
 	SelfManagedKafkaEventSourceConfig *SelfManagedKafkaEventSourceConfig `json:"SelfManagedKafkaEventSourceConfig,omitempty"`

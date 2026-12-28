@@ -1022,8 +1022,8 @@ func (s *MemoryStorage) UpdateEventSourceMapping(_ context.Context, uuid string,
 		mapping.BatchSize = req.BatchSize
 	}
 
-	if req.MaximumBatchingWindowInSeconds > 0 {
-		mapping.MaximumBatchingWindowInSeconds = req.MaximumBatchingWindowInSeconds
+	if window := req.MaximumBatchingWindowInSeconds; window != nil && *window >= 0 {
+		mapping.MaximumBatchingWindowInSeconds = *window
 	}
 
 	if req.Enabled != nil {
