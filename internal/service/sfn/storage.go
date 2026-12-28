@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"sync"
@@ -25,7 +26,6 @@ const (
 	errStateMachineAlreadyExists = "StateMachineAlreadyExists"
 	errExecutionDoesNotExist     = "ExecutionDoesNotExist"
 	errExecutionAlreadyExists    = "ExecutionAlreadyExists"
-	errInvalidArn                = "InvalidArn"
 	errInvalidDefinition         = "InvalidDefinition"
 	// errResourceNotFound is DescribeMapRun's documented error for a
 	// mapRunArn kumo has never recorded.
@@ -298,13 +298,17 @@ func (s *MemoryStorage) CreateStateMachine(_ context.Context, req *CreateStateMa
 
 	arn := fmt.Sprintf("arn:aws:states:%s:%s:stateMachine:%s", s.region, s.accountID, req.Name)
 
-	if _, exists := s.StateMachines[arn]; exists {
-		return nil, &ServiceError{Code: errStateMachineAlreadyExists, Message: "State machine already exists"}
+	smType := StateMachineTypeStandard
+	if req.Type == string(StateMachineTypeExpress) {
+		smType = StateMachineTypeExpress
 	}
 
-	smType := StateMachineTypeStandard
-	if req.Type == "EXPRESS" {
-		smType = StateMachineTypeExpress
+	if existing, exists := s.StateMachines[arn]; exists {
+		if !sameStateMachine(existing, req, smType) {
+			return nil, &ServiceError{Code: errStateMachineAlreadyExists, Message: "State machine already exists"}
+		}
+
+		return existing, nil
 	}
 
 	now := time.Now()
@@ -332,14 +336,19 @@ func (s *MemoryStorage) CreateStateMachine(_ context.Context, req *CreateStateMa
 	return sm, nil
 }
 
-// DeleteStateMachine deletes a state machine.
+// sameStateMachine reports whether req repeats the request that created sm.
+// As AWS does, it ignores roleArn and tags.
+func sameStateMachine(sm *StateMachine, req *CreateStateMachineRequest, smType StateMachineType) bool {
+	return sm.Definition == req.Definition && sm.Type == smType &&
+		reflect.DeepEqual(sm.LoggingConfiguration, req.LoggingConfiguration) &&
+		reflect.DeepEqual(sm.TracingConfiguration, req.TracingConfiguration)
+}
+
+// DeleteStateMachine deletes a state machine. Deleting one that does not exist
+// succeeds, as it does on AWS.
 func (s *MemoryStorage) DeleteStateMachine(_ context.Context, arn string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	if _, exists := s.StateMachines[arn]; !exists {
-		return &ServiceError{Code: errStateMachineDoesNotExist, Message: msgStateMachineDoesNotExist}
-	}
 
 	delete(s.StateMachines, arn)
 	delete(s.Tags, arn)
@@ -410,8 +419,12 @@ func (s *MemoryStorage) startExecutionAtDepth(_ context.Context, stateMachineArn
 
 	executionArn := fmt.Sprintf("arn:aws:states:%s:%s:execution:%s:%s", s.region, s.accountID, sm.Name, execName)
 
-	if _, exists := s.Executions[executionArn]; exists {
-		return nil, &ServiceError{Code: errExecutionAlreadyExists, Message: "Execution already exists"}
+	if ed, exists := s.Executions[executionArn]; exists {
+		if !repeatsStart(sm, ed.Execution, input) {
+			return nil, &ServiceError{Code: errExecutionAlreadyExists, Message: "Execution already exists"}
+		}
+
+		return copyExecution(ed.Execution), nil
 	}
 
 	now := time.Now()
@@ -441,6 +454,13 @@ func (s *MemoryStorage) startExecutionAtDepth(_ context.Context, stateMachineArn
 	}
 
 	return copyExecution(exec), nil
+}
+
+// repeatsStart reports whether a StartExecution with input under the name of
+// exec repeats the request that started it: AWS answers such a request again
+// while a STANDARD execution runs.
+func repeatsStart(sm *StateMachine, exec *Execution, input string) bool {
+	return sm.Type == StateMachineTypeStandard && exec.Status == ExecutionStatusRunning && exec.Input == input
 }
 
 // executionDone implements executionStarter: it returns a channel that is
@@ -730,6 +750,10 @@ func (s *MemoryStorage) ListExecutions(_ context.Context, stateMachineArn, statu
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if _, exists := s.StateMachines[stateMachineArn]; !exists {
+		return nil, "", &ServiceError{Code: errStateMachineDoesNotExist, Message: msgStateMachineDoesNotExist}
+	}
+
 	var executions []*Execution
 
 	for _, ed := range s.Executions {
@@ -817,46 +841,17 @@ func (s *MemoryStorage) TagResource(_ context.Context, resourceArn string, tags 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	existingTags := s.Tags[resourceArn]
-	tagMap := make(map[string]string)
-
-	for _, tag := range existingTags {
-		tagMap[tag.Key] = tag.Value
+	if err := s.checkTaggableLocked(resourceArn); err != nil {
+		return err
 	}
+
+	// A copy, so that a list handed out earlier does not change.
+	newTags := slices.Clone(s.Tags[resourceArn])
 
 	for _, tag := range tags {
-		tagMap[tag.Key] = tag.Value
-	}
-
-	newTags := make([]Tag, 0, len(tagMap))
-
-	for k, v := range tagMap {
-		newTags = append(newTags, Tag{Key: k, Value: v})
-	}
-
-	s.Tags[resourceArn] = newTags
-
-	s.saveLocked()
-
-	return nil
-}
-
-// UntagResource removes tags from a resource.
-func (s *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tagKeys []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	existingTags := s.Tags[resourceArn]
-	keySet := make(map[string]bool)
-
-	for _, key := range tagKeys {
-		keySet[key] = true
-	}
-
-	newTags := make([]Tag, 0)
-
-	for _, tag := range existingTags {
-		if !keySet[tag.Key] {
+		if i := slices.IndexFunc(newTags, func(t Tag) bool { return t.Key == tag.Key }); i >= 0 {
+			newTags[i] = tag
+		} else {
 			newTags = append(newTags, tag)
 		}
 	}
@@ -868,17 +863,48 @@ func (s *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tag
 	return nil
 }
 
+// checkTaggableLocked returns ResourceNotFound unless resourceArn is a state
+// machine or an activity. The caller holds s.mu.
+func (s *MemoryStorage) checkTaggableLocked(resourceArn string) error {
+	if _, ok := s.StateMachines[resourceArn]; ok {
+		return nil
+	}
+
+	if _, ok := s.Activities[resourceArn]; ok {
+		return nil
+	}
+
+	return &ServiceError{Code: errResourceNotFound, Message: "Resource does not exist"}
+}
+
+// UntagResource removes tags from a resource.
+func (s *MemoryStorage) UntagResource(_ context.Context, resourceArn string, tagKeys []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err := s.checkTaggableLocked(resourceArn); err != nil {
+		return err
+	}
+
+	s.Tags[resourceArn] = slices.DeleteFunc(slices.Clone(s.Tags[resourceArn]), func(t Tag) bool {
+		return slices.Contains(tagKeys, t.Key)
+	})
+
+	s.saveLocked()
+
+	return nil
+}
+
 // ListTagsForResource lists tags for a resource.
 func (s *MemoryStorage) ListTagsForResource(_ context.Context, resourceArn string) ([]Tag, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	tags := s.Tags[resourceArn]
-	if tags == nil {
-		tags = make([]Tag, 0)
+	if err := s.checkTaggableLocked(resourceArn); err != nil {
+		return nil, err
 	}
 
-	return tags, nil
+	return append([]Tag{}, s.Tags[resourceArn]...), nil
 }
 
 // ListStateMachineVersions lists versions for a state machine.

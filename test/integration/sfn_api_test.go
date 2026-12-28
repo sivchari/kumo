@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -131,6 +132,28 @@ func TestSFN_Errors(t *testing.T) {
 
 			return err
 		},
+		"ListExecutions of a missing machine": func() error {
+			_, err := client.ListExecutions(ctx, &sfn.ListExecutionsInput{StateMachineArn: &missing})
+
+			return err
+		},
+		"ListTagsForResource of a missing resource": func() error {
+			_, err := client.ListTagsForResource(ctx, &sfn.ListTagsForResourceInput{ResourceArn: &missing})
+
+			return err
+		},
+		"TagResource of a missing resource": func() error {
+			_, err := client.TagResource(ctx, &sfn.TagResourceInput{
+				ResourceArn: &missing, Tags: []sfntypes.Tag{{Key: aws.String("k"), Value: aws.String("v")}},
+			})
+
+			return err
+		},
+		"UntagResource of a missing resource": func() error {
+			_, err := client.UntagResource(ctx, &sfn.UntagResourceInput{ResourceArn: &missing, TagKeys: []string{"k"}})
+
+			return err
+		},
 		"StartExecution with a taken name":    func() error { return start(machine, "taken", `{"other": 1}`) },
 		"StartExecution of a missing machine": func() error { return start(missing, "n", `{}`) },
 		"DescribeStateMachine of a missing one": func() error {
@@ -197,10 +220,10 @@ func TestSFN_Errors(t *testing.T) {
 		err := do()
 		codes[call] = apiErrorOf(t, err)["Code"]
 
-		// A client error: the SDK must not take it for a failure to retry.
+		// Step Functions answers every client error with 400.
 		var response *awshttp.ResponseError
-		if !errors.As(err, &response) || response.HTTPStatusCode() < 400 || response.HTTPStatusCode() >= 500 {
-			t.Errorf("%s: got %v, want a 4xx status", call, err)
+		if !errors.As(err, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
+			t.Errorf("%s: got %v, want a 400 status", call, err)
 		}
 	}
 
@@ -241,7 +264,10 @@ func TestSFN_StateMachineConfiguration(t *testing.T) {
 	}
 
 	_, err = client.TagResource(ctx, &sfn.TagResourceInput{
-		ResourceArn: created.StateMachineArn, Tags: []sfntypes.Tag{{Key: aws.String("env"), Value: aws.String("b")}},
+		ResourceArn: created.StateMachineArn, Tags: []sfntypes.Tag{
+			{Key: aws.String("env"), Value: aws.String("b")}, {Key: aws.String("app"), Value: aws.String("c")},
+			{Key: aws.String("team"), Value: aws.String("d")},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +309,58 @@ func TestSFN_StateMachineConfiguration(t *testing.T) {
 
 	got["trace header"] = aws.ToString(waitForSFNExecutionTerminal(t, client, aws.ToString(execution.ExecutionArn)).TraceHeader)
 
-	golden.New(t).Assert(t.Name(), got)
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
+// A client that sends a request again, having lost the answer, gets the first
+// one back and changes nothing.
+func TestSFN_RepeatedRequests(t *testing.T) {
+	client := newSFNClient(t)
+	ctx := t.Context()
+	machine := &sfn.CreateStateMachineInput{
+		Name: aws.String(uniqueName("sfn-repeated")), RoleArn: aws.String(sfnPagingRole),
+		Definition: aws.String(`{"StartAt": "W", "States": {"W": {"Type": "Wait", "Seconds": 300, "End": true}}}`),
+	}
+
+	created, err := client.CreateStateMachine(ctx, machine)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := client.CreateStateMachine(ctx, machine)
+	if err != nil || aws.ToString(again.StateMachineArn) != aws.ToString(created.StateMachineArn) ||
+		!aws.ToTime(again.CreationDate).Equal(aws.ToTime(created.CreationDate)) {
+		t.Errorf("CreateStateMachine again: %v, want the first answer", err)
+	}
+
+	execution := &sfn.StartExecutionInput{
+		StateMachineArn: created.StateMachineArn, Name: aws.String("once"), Input: aws.String(`{}`),
+	}
+
+	started, err := client.StartExecution(ctx, execution)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restarted, err := client.StartExecution(ctx, execution)
+	if err != nil || aws.ToString(restarted.ExecutionArn) != aws.ToString(started.ExecutionArn) ||
+		!aws.ToTime(restarted.StartDate).Equal(aws.ToTime(started.StartDate)) {
+		t.Errorf("StartExecution again: %v, want the first answer", err)
+	}
+
+	if _, err := client.StopExecution(ctx, &sfn.StopExecutionInput{ExecutionArn: started.ExecutionArn}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.StartExecution(ctx, execution)
+	assertAPIErrorCode(t, err, "ExecutionAlreadyExists")
+
+	for range 2 {
+		_, err := client.DeleteStateMachine(ctx, &sfn.DeleteStateMachineInput{StateMachineArn: created.StateMachineArn})
+		if err != nil {
+			t.Errorf("DeleteStateMachine: %v", err)
+		}
+	}
 }
 
 func TestSFN_ValidateStateMachineDefinition(t *testing.T) {

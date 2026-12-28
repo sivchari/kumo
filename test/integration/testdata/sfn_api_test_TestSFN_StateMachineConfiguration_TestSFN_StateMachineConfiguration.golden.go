@@ -7,12 +7,16 @@
   },
   "tags after another TagResource": [
     {
+      "Key": "team",
+      "Value": "d"
+    },
+    {
       "Key": "env",
       "Value": "b"
     },
     {
-      "Key": "team",
-      "Value": "a"
+      "Key": "app",
+      "Value": "c"
     }
   ],
   "tags of the new one": 0,
