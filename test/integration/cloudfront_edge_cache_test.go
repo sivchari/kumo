@@ -176,6 +176,13 @@ func TestCloudFront_EdgeKeepsStaleObjectWhenOriginFails(t *testing.T) {
 				panic(http.ErrAbortHandler)
 			}
 
+			if r.URL.Path == "/ranged" && hit == 2 {
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = io.WriteString(w, "go")
+
+				return
+			}
+
 			w.WriteHeader(http.StatusServiceUnavailable)
 
 			return
@@ -213,6 +220,14 @@ func TestCloudFront_EdgeKeepsStaleObjectWhenOriginFails(t *testing.T) {
 		if resp, body := edgeGet(t, distID, path); resp.StatusCode != http.StatusOK || body != "good" || origin.requests(path) != asked {
 			t.Errorf("%s right after the failure: got %d %q after %d more origin requests, want the stale 200 and none", path, resp.StatusCode, body, origin.requests(path)-asked)
 		}
+	}
+
+	// A 206 on revalidation does not take the object's place.
+	edgeGet(t, distID, "/ranged")
+	edgeGet(t, distID, "/ranged", "Range", "bytes=0-1")
+
+	if resp, body := edgeGet(t, distID, "/ranged"); resp.StatusCode != http.StatusOK || body != "good" {
+		t.Errorf("/ranged after a partial answer and a failure: got %d %q, want the stale 200", resp.StatusCode, body)
 	}
 
 	for _, path := range []string{"/never-stale", "/window-passed"} {

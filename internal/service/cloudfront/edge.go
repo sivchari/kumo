@@ -556,9 +556,14 @@ func (s *Service) askOrigin(r *http.Request, distID, base string, entry *cacheEn
 		return nil, nil, err
 	}
 
-	// The answer replaces the object, even when it cannot be cached itself.
-	s.edgeCache.remove(distID, base, entry)
-	storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
+	// The answer replaces the object, even when it cannot be cached itself,
+	// unless it only answers the viewer's Range or If-* headers.
+	switch upstream.StatusCode {
+	case http.StatusPartialContent, http.StatusPreconditionFailed, http.StatusRequestedRangeNotSatisfiable:
+	default:
+		s.edgeCache.remove(distID, base, entry)
+		storeEdgeResponse(s.edgeCache, distID, base, r, upstream, cfg, dist)
+	}
 
 	return nil, upstream, nil
 }
