@@ -1,0 +1,5 @@
+{
+  "Policy": "{\"Version\":\"2012-10-17\",\"Id\":\"test-function-permissions-policy\",\"Statement\":[{\"Sid\":\"from-bucket\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"s3.amazonaws.com\"},\"Action\":\"lambda:InvokeFunction\",\"Resource\":\"arn:aws:lambda:us-east-1:000000000000:function:test-function-permissions\",\"Condition\":{\"ArnLike\":{\"AWS:SourceArn\":\"arn:aws:s3:::source-bucket\"},\"StringEquals\":{\"AWS:SourceAccount\":\"000000000000\"}}},{\"Sid\":\"public-url\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"*\"},\"Action\":\"lambda:InvokeFunctionUrl\",\"Resource\":\"arn:aws:lambda:us-east-1:000000000000:function:test-function-permissions\",\"Condition\":{\"StringEquals\":{\"lambda:FunctionUrlAuthType\":\"NONE\"}}}]}",
+  "RevisionId": "38db93fe-0e75-4554-a657-860fb59c0583",
+  "ResultMetadata": {}
+}

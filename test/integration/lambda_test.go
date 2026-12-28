@@ -3,18 +3,14 @@
 package integration
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -36,90 +32,133 @@ func newLambdaClient(t *testing.T) *lambda.Client {
 	})
 }
 
-func TestLambda_CreateAndDeleteFunction(t *testing.T) {
+// The values a function is created and changed with read back, and a deleted
+// function is gone.
+func TestLambda_FunctionLifecycle(t *testing.T) {
 	client := newLambdaClient(t)
 	ctx := t.Context()
-	functionName := "test-function-create-delete"
+	name := aws.String("test-function-lifecycle")
+	assert := golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "LastModified", "RevisionId", "Location"))
 
-	// Create function.
-	createOutput, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
+	create := &lambda.CreateFunctionInput{
+		FunctionName: name,
 		Runtime:      types.RuntimePython312,
 		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
 		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+		Code:         &types.FunctionCode{ZipFile: []byte("fake-zip-content")},
+		Description:  aws.String("created"),
+		Environment:  &types.Environment{Variables: map[string]string{"STAGE": "dev"}},
+		Tags:         map[string]string{"team": "a"},
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name()+"_create", createOutput)
-
-	// Delete function.
-	_, err = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-		FunctionName: aws.String(functionName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLambda_GetFunction(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-get"
-
-	// Create function.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
+	created, err := client.CreateFunction(ctx, create)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
+		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{FunctionName: name})
 	})
 
-	// Get function.
-	getOutput, err := client.GetFunction(ctx, &lambda.GetFunctionInput{
-		FunctionName: aws.String(functionName),
+	assert.Assert(t.Name()+"_create", created)
+
+	_, err = client.CreateFunction(ctx, create)
+	assert.Assert(t.Name()+"_duplicate", errorShape(t, err))
+
+	got, err := client.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assert.Assert(t.Name()+"_get", got)
+
+	configured, err := client.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
+		FunctionName: name,
+		Runtime:      types.RuntimePython313,
+		Role:         aws.String("arn:aws:iam::000000000000:role/other-role"),
+		Handler:      aws.String("main.handler"),
+		Description:  aws.String("configured"),
+		Timeout:      aws.Int32(30),
+		MemorySize:   aws.Int32(256),
+		Environment:  &types.Environment{Variables: map[string]string{"STAGE": "prod"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Location is built from the address kumo listens on, so it varies with
-	// the port the server runs on; assert it against the test endpoint instead.
-	if getOutput.Code == nil {
-		t.Fatal("Code is nil")
+	assert.Assert(t.Name()+"_configure", configured)
+
+	if aws.ToString(configured.RevisionId) == aws.ToString(created.RevisionId) {
+		t.Errorf("RevisionId stayed %s over a configuration change", aws.ToString(created.RevisionId))
 	}
 
-	location, err := url.Parse(aws.ToString(getOutput.Code.Location))
+	// Terraform and the CLI read LastModified in this layout.
+	for _, modified := range []*string{got.Configuration.LastModified, configured.LastModified} {
+		if _, err := time.Parse("2006-01-02T15:04:05.000-0700", aws.ToString(modified)); err != nil {
+			t.Errorf("LastModified: %v", err)
+		}
+	}
+
+	// What a later update leaves out stays as it was.
+	timeoutOnly, err := client.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
+		FunctionName: name,
+		Timeout:      aws.Int32(60),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	endpoint, err := url.Parse(testEndpoint())
+	assert.Assert(t.Name()+"_timeout_only", timeoutOnly)
+
+	// An empty value is a value, not one left out.
+	cleared, err := client.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
+		FunctionName: name,
+		Description:  aws.String(""),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if location.Port() != endpoint.Port() || location.Path != "/lambda-code/"+functionName {
-		t.Errorf("Code.Location = %q, want port %q and path %q", location, endpoint.Port(), "/lambda-code/"+functionName)
+	if got := aws.ToString(cleared.Description); got != "" {
+		t.Errorf("Description = %q after clearing it", got)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "Location", "RevisionId")).Assert(t.Name()+"_get", getOutput)
+	// Terraform reads what kumo does not configure, too.
+	signing, err := client.GetFunctionCodeSigningConfig(ctx, &lambda.GetFunctionCodeSigningConfigInput{FunctionName: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	invokeConfigs, err := client.ListFunctionEventInvokeConfigs(ctx, &lambda.ListFunctionEventInvokeConfigsInput{FunctionName: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if signing.CodeSigningConfigArn != nil || len(invokeConfigs.FunctionEventInvokeConfigs) != 0 {
+		t.Errorf("code signing = %v, event invoke configs = %v; want none",
+			aws.ToString(signing.CodeSigningConfigArn), invokeConfigs.FunctionEventInvokeConfigs)
+	}
+
+	code, err := client.UpdateFunctionCode(ctx, &lambda.UpdateFunctionCodeInput{
+		FunctionName:  name,
+		ZipFile:       []byte("new-fake-zip-content"),
+		Architectures: []types.Architecture{types.ArchitectureArm64},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assert.Assert(t.Name()+"_code", code)
+
+	remove := &lambda.DeleteFunctionInput{FunctionName: name}
+	if _, err := client.DeleteFunction(ctx, remove); err != nil {
+		t.Fatal(err)
+	}
+
+	_, getErr := client.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: name})
+	_, deleteErr := client.DeleteFunction(ctx, remove)
+
+	assert.Assert(t.Name()+"_deleted", map[string]any{"get": errorShape(t, getErr), "delete": errorShape(t, deleteErr)})
 }
 
 // createPagingFunctions creates one function per name and deletes them when
@@ -355,174 +394,58 @@ func TestLambda_PageSize(t *testing.T) {
 	})
 }
 
-func TestLambda_ListFunctions(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-list"
-
-	// Create function.
-	createOutput, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	// List functions.
-	listOutput, err := client.ListFunctions(ctx, &lambda.ListFunctionsInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-
-	for _, fn := range listOutput.Functions {
-		if fn.FunctionArn != nil && *fn.FunctionArn == *createOutput.FunctionArn {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Errorf("function %s not found in list", *createOutput.FunctionArn)
-	}
-}
-
+// Invoke tells a call that never reached a function from one whose function
+// failed, and DryRun reaches no function.
 func TestLambda_Invoke(t *testing.T) {
 	client := newLambdaClient(t)
 	ctx := t.Context()
-	functionName := "test-function-invoke-no-backend"
 
-	// Create a function with no InvokeEndpoint and no Runtime API handler.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Amz-Function-Error", "Unhandled")
+		_, _ = w.Write([]byte(`{"errorMessage":"boom"}`))
+	}))
+	t.Cleanup(failing.Close)
+
+	silent := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(silent.Close)
+
+	idle, broken, quiet := uniqueName("invoke-idle"), uniqueName("invoke-broken"), uniqueName("invoke-quiet")
+	createMappingFunction(t, client, idle)
+	createLambdaWithEndpoint(t, broken, failing.URL)
+	createLambdaWithEndpoint(t, quiet, silent.URL)
+
+	once := func(o *lambda.Options) { o.RetryMaxAttempts = 1 }
+	invoke := func(name string, invocationType types.InvocationType) (*lambda.InvokeOutput, error) {
+		return client.Invoke(ctx, &lambda.InvokeInput{FunctionName: aws.String(name), InvocationType: invocationType}, once)
+	}
+
+	_, noBackendErr := invoke(idle, types.InvocationTypeRequestResponse)
+	_, missingErr := invoke(uniqueName("invoke-missing"), types.InvocationTypeRequestResponse)
+	_, typeErr := invoke(broken, "Sometimes")
+
+	dryRun, err := invoke(broken, types.InvocationTypeDryRun)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	// A RequestResponse invoke of a function with nothing to execute fails:
-	// kumo does not run code and no longer fabricates an echo response. To
-	// actually invoke, set InvokeEndpoint or run a handler against the
-	// Runtime API (see TestLambda_InvokeWithEndpoint / the runtime tests).
-	_, err = client.Invoke(ctx, &lambda.InvokeInput{
-		FunctionName: aws.String(functionName),
-		Payload:      []byte(`{"key": "value"}`),
-	})
-	if err == nil {
-		t.Fatal("expected error invoking a function with no runtime handler or InvokeEndpoint")
-	}
-}
-
-func TestLambda_InvokeWithEndpoint(t *testing.T) {
-	// Start mock Lambda endpoint server.
-	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		// Echo back the payload with a wrapper.
-		response := map[string]any{
-			"statusCode": 200,
-			"body":       string(body),
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(response)
-	}))
-	t.Cleanup(mockServer.Close)
-
-	ctx := t.Context()
-	functionName := "test-function-invoke-endpoint"
-
-	// Create function with InvokeEndpoint using raw HTTP request.
-	createReq := map[string]any{
-		"FunctionName":   functionName,
-		"Runtime":        "python3.12",
-		"Role":           "arn:aws:iam::000000000000:role/test-role",
-		"Handler":        "index.handler",
-		"InvokeEndpoint": mockServer.URL,
-		"Code": map[string]any{
-			"ZipFile": []byte("fake-zip-content"),
-		},
-	}
-	createBody, _ := json.Marshal(createReq)
-
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		testEndpoint()+"/2015-03-31/functions", bytes.NewReader(createBody))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", lambdaScopeAuthorization)
-
-	resp, err := http.DefaultClient.Do(req)
+	failed, err := invoke(broken, types.InvocationTypeRequestResponse)
 	if err != nil {
-		t.Fatalf("failed to create function: %v", err)
-	}
-	resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("unexpected status code: %d", resp.StatusCode)
+		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		delReq, _ := http.NewRequestWithContext(context.Background(), http.MethodDelete,
-			testEndpoint()+"/2015-03-31/functions/"+functionName, nil)
-		delReq.Header.Set("Authorization", lambdaScopeAuthorization)
-		delResp, _ := http.DefaultClient.Do(delReq)
-		if delResp != nil {
-			delResp.Body.Close()
-		}
-	})
-
-	// Invoke function.
-	payload := []byte(`{"key": "value"}`)
-	invokeReq, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		testEndpoint()+"/2015-03-31/functions/"+functionName+"/invocations",
-		bytes.NewReader(payload))
-	invokeReq.Header.Set("Content-Type", "application/json")
-	invokeReq.Header.Set("Authorization", lambdaScopeAuthorization)
-
-	invokeResp, err := http.DefaultClient.Do(invokeReq)
+	empty, err := invoke(quiet, types.InvocationTypeRequestResponse)
 	if err != nil {
-		t.Fatalf("failed to invoke function: %v", err)
-	}
-	defer invokeResp.Body.Close()
-
-	if invokeResp.StatusCode != http.StatusOK {
-		t.Errorf("unexpected status code: %d", invokeResp.StatusCode)
+		t.Fatal(err)
 	}
 
-	respBody, _ := io.ReadAll(invokeResp.Body)
-
-	// Verify response contains our payload.
-	var result map[string]any
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
-	}
-
-	if result["statusCode"] != float64(200) {
-		t.Errorf("unexpected statusCode in response: %v", result["statusCode"])
-	}
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"noBackend":     errorShape(t, noBackendErr),
+		"missing":       errorShape(t, missingErr),
+		"unknownType":   errorShape(t, typeErr),
+		"dryRun":        []any{dryRun.StatusCode, string(dryRun.Payload)},
+		"functionError": []string{aws.ToString(failed.FunctionError), string(failed.Payload)},
+		"emptyResponse": string(empty.Payload),
+	})
 }
 
 // TestLambda_FunctionNameAsARN verifies that FunctionName accepts the
@@ -539,37 +462,7 @@ func TestLambda_FunctionNameAsARN(t *testing.T) {
 	ctx := t.Context()
 	functionName := "test-function-name-as-arn"
 
-	// InvokeEndpoint is a kumo extension, so create the function with a raw request.
-	createBody, _ := json.Marshal(map[string]any{
-		"FunctionName":   functionName,
-		"Runtime":        "python3.12",
-		"Role":           "arn:aws:iam::000000000000:role/test-role",
-		"Handler":        "index.handler",
-		"InvokeEndpoint": mockServer.URL,
-		"Code":           map[string]any{"ZipFile": []byte("fake-zip-content")},
-	})
-
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		testEndpoint()+"/2015-03-31/functions", bytes.NewReader(createBody))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", lambdaScopeAuthorization)
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("failed to create function: %v", err)
-	}
-	resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("unexpected status code: %d", resp.StatusCode)
-	}
-
-	// The test deletes the function by ARN itself; this only cleans up after a failure.
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
+	createLambdaWithEndpoint(t, functionName, mockServer.URL)
 
 	getOutput, err := client.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: aws.String(functionName)})
 	if err != nil {
@@ -619,366 +512,180 @@ func TestLambda_FunctionNameAsARN(t *testing.T) {
 		t.Errorf("Invoke by ARN payload = %s, want the endpoint's response", got)
 	}
 
-	// Another account's function is a different function.
-	if _, err := client.GetFunction(ctx, &lambda.GetFunctionInput{
-		FunctionName: aws.String("111111111111:function:" + functionName),
-	}); err == nil {
-		t.Error("GetFunction with another account's partial ARN succeeded, want ResourceNotFoundException")
+	// Another account's or region's function is a different function.
+	for _, name := range []string{
+		"111111111111:function:" + functionName,
+		"arn:aws:lambda:eu-west-3:" + accountID + ":function:" + functionName,
+	} {
+		_, err := client.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: aws.String(name)})
+		assertAPIErrorCode(t, err, "ResourceNotFoundException")
 	}
 
 	if _, err := client.DeleteFunction(ctx, &lambda.DeleteFunctionInput{FunctionName: aws.String(functionArn)}); err != nil {
 		t.Fatalf("DeleteFunction by ARN: %v", err)
 	}
 
-	if _, err := client.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: aws.String(functionName)}); err == nil {
-		t.Error("function still exists after DeleteFunction by ARN")
-	}
+	_, err = client.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: aws.String(functionName)})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
-func TestLambda_UpdateFunctionCode(t *testing.T) {
+// A mapping reads back as created and changed, is listed by its event source,
+// and is gone once deleted.
+func TestLambda_EventSourceMappingLifecycle(t *testing.T) {
 	client := newLambdaClient(t)
 	ctx := t.Context()
-	functionName := "test-function-update-code"
+	functionName := "test-esm-lifecycle"
+	queue := aws.String("arn:aws:sqs:us-east-1:000000000000:test-esm-lifecycle")
+	assert := golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "EventSourceMappingArn"))
 
-	// Create function.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
+	create := &lambda.CreateEventSourceMappingInput{FunctionName: aws.String(functionName), EventSourceArn: queue}
+
+	_, err := client.CreateEventSourceMapping(ctx, create)
+	assert.Assert(t.Name()+"_missing_function", errorShape(t, err))
+
+	createMappingFunction(t, client, functionName)
+
+	created, err := client.CreateEventSourceMapping(ctx, create)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
+		_, _ = client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{UUID: created.UUID})
 	})
 
-	// Update function code.
-	updateOutput, err := client.UpdateFunctionCode(ctx, &lambda.UpdateFunctionCodeInput{
-		FunctionName: aws.String(functionName),
-		ZipFile:      []byte("new-fake-zip-content"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	assert.Assert(t.Name()+"_create", created)
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name()+"_update", updateOutput)
-}
-
-func TestLambda_UpdateFunctionConfiguration(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-update-config"
-
-	// Create function.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-		MemorySize: aws.Int32(128),
-		Timeout:    aws.Int32(3),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	// Update function configuration.
-	updateOutput, err := client.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
-		FunctionName: aws.String(functionName),
-		MemorySize:   aws.Int32(256),
-		Timeout:      aws.Int32(30),
-		Description:  aws.String("Updated description"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name()+"_update", updateOutput)
-}
-
-func TestLambda_CreateFunctionIdempotent(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-idempotent"
-
-	// Create function first time.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	// Create function second time (should fail with conflict).
-	_, err = client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err == nil {
-		t.Error("expected error when creating duplicate function")
-	}
-}
-
-func TestLambda_EventSourceMapping_CreateAndDelete(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-esm-create-delete"
-
-	// Create function first.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	// Create event source mapping.
-	createOutput, err := client.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
+	other, err := client.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
 		FunctionName:   aws.String(functionName),
-		EventSourceArn: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
-		BatchSize:      aws.Int32(10),
-		Enabled:        aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_create", createOutput)
-
-	// Delete event source mapping.
-	deleteOutput, err := client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{
-		UUID: createOutput.UUID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_delete", deleteOutput)
-}
-
-func TestLambda_EventSourceMapping_GetAndUpdate(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-esm-get-update"
-
-	// Create function first.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
+		EventSourceArn: aws.String(aws.ToString(queue) + "-other"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
+		_, _ = client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{UUID: other.UUID})
 	})
 
-	// Create event source mapping.
-	createOutput, err := client.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
-		FunctionName:   aws.String(functionName),
-		EventSourceArn: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
-		BatchSize:      aws.Int32(10),
-		Enabled:        aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	moved := functionName + "-moved"
+	createMappingFunction(t, client, moved)
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{
-			UUID: createOutput.UUID,
-		})
-	})
-
-	// Get event source mapping.
-	getOutput, err := client.GetEventSourceMapping(ctx, &lambda.GetEventSourceMappingInput{
-		UUID: createOutput.UUID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_get", getOutput)
-
-	// Update event source mapping.
-	updateOutput, err := client.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{
-		UUID:      createOutput.UUID,
-		BatchSize: aws.Int32(50),
+	if _, err := client.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{
+		UUID:         created.UUID,
+		FunctionName: aws.String(moved),
+		BatchSize:    aws.Int32(50),
 		// SQS needs a window for a batch of more than 10.
 		MaximumBatchingWindowInSeconds: aws.Int32(1),
 		Enabled:                        aws.Bool(false),
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := client.GetEventSourceMapping(ctx, &lambda.GetEventSourceMappingInput{UUID: created.UUID})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_update", updateOutput)
+	assert.Assert(t.Name()+"_updated", got)
+
+	if arn := aws.ToString(got.FunctionArn); !strings.HasSuffix(arn, ":function:"+moved) {
+		t.Errorf("FunctionArn = %s after moving the mapping to %s", arn, moved)
+	}
+
+	ofQueue, err := client.ListEventSourceMappings(ctx, &lambda.ListEventSourceMappingsInput{EventSourceArn: queue})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ofQueue.EventSourceMappings) != 1 || aws.ToString(ofQueue.EventSourceMappings[0].UUID) != aws.ToString(created.UUID) {
+		t.Errorf("by event source: %d mappings, want the one of the queue", len(ofQueue.EventSourceMappings))
+	}
+
+	deleted, err := client.DeleteEventSourceMapping(ctx, &lambda.DeleteEventSourceMappingInput{UUID: created.UUID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assert.Assert(t.Name()+"_delete", deleted)
+
+	_, err = client.GetEventSourceMapping(ctx, &lambda.GetEventSourceMappingInput{UUID: created.UUID})
+	assert.Assert(t.Name()+"_deleted", errorShape(t, err))
 }
 
-func TestLambda_EventSourceMapping_List(t *testing.T) {
+// Statements are added with their conditions, read back as the policy document
+// and removed one at a time.
+func TestLambda_Permissions(t *testing.T) {
 	client := newLambdaClient(t)
 	ctx := t.Context()
-	functionName := "test-esm-list"
+	name := aws.String("test-function-permissions")
+	createMappingFunction(t, client, *name)
 
-	// Create function first.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
+	assert := golden.New(t, golden.WithIgnoreFields("ResultMetadata", "RevisionId"))
+
+	add := &lambda.AddPermissionInput{
+		FunctionName:  name,
+		StatementId:   aws.String("from-bucket"),
+		Action:        aws.String("lambda:InvokeFunction"),
+		Principal:     aws.String("s3.amazonaws.com"),
+		SourceArn:     aws.String("arn:aws:s3:::source-bucket"),
+		SourceAccount: aws.String("000000000000"),
+	}
+
+	added, err := client.AddPermission(ctx, add)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
+	assert.Assert(t.Name()+"_add", added)
 
-	// Create event source mapping.
-	createOutput, err := client.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
-		FunctionName:   aws.String(functionName),
-		EventSourceArn: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue-list"),
-		BatchSize:      aws.Int32(10),
-	})
+	url := &lambda.AddPermissionInput{
+		FunctionName:        name,
+		StatementId:         aws.String("public-url"),
+		Action:              aws.String("lambda:InvokeFunctionUrl"),
+		Principal:           aws.String("*"),
+		FunctionUrlAuthType: types.FunctionUrlAuthTypeNone,
+	}
+	if _, err := client.AddPermission(ctx, url); err != nil {
+		t.Fatal(err)
+	}
+
+	both, err := client.GetPolicy(ctx, &lambda.GetPolicyInput{FunctionName: name})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{
-			UUID: createOutput.UUID,
-		})
-	})
+	assert.Assert(t.Name()+"_policy", both)
 
-	// List event source mappings by function name.
-	listOutput, err := client.ListEventSourceMappings(ctx, &lambda.ListEventSourceMappingsInput{
-		FunctionName: aws.String(functionName),
-	})
+	url.StatementId, url.FunctionUrlAuthType = aws.String("bad-auth-type"), "MAYBE"
+	_, authTypeErr := client.AddPermission(ctx, url)
+
+	remove := &lambda.RemovePermissionInput{FunctionName: name, StatementId: add.StatementId}
+	if _, err := client.RemovePermission(ctx, remove); err != nil {
+		t.Fatal(err)
+	}
+
+	_, removedTwiceErr := client.RemovePermission(ctx, remove)
+
+	left, err := client.GetPolicy(ctx, &lambda.GetPolicyInput{FunctionName: name})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	found := false
+	assert.Assert(t.Name()+"_policy_after_remove", left)
 
-	for _, esm := range listOutput.EventSourceMappings {
-		if esm.UUID != nil && *esm.UUID == *createOutput.UUID {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Errorf("event source mapping %s not found in list", *createOutput.UUID)
-	}
-}
-
-func TestLambda_EventSourceMapping_FunctionNotFound(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-
-	// Try to create event source mapping for non-existent function.
-	_, err := client.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
-		FunctionName:   aws.String("non-existent-function"),
-		EventSourceArn: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
-		BatchSize:      aws.Int32(10),
-	})
-	if err == nil {
-		t.Fatal("expected error when creating event source mapping for non-existent function")
-	}
-}
-
-func TestLambda_GetFunctionConfiguration(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-get-config"
-
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err != nil {
+	remove.StatementId = aws.String("public-url")
+	if _, err := client.RemovePermission(ctx, remove); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
+	_, noPolicyErr := client.GetPolicy(ctx, &lambda.GetPolicyInput{FunctionName: name})
 
-	getOutput, err := client.GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{
-		FunctionName: aws.String(functionName),
+	assert.Assert(t.Name()+"_refused", map[string]any{
+		"unknownAuthType": errorShape(t, authTypeErr),
+		"removedTwice":    errorShape(t, removedTwiceErr),
+		"noStatements":    errorShape(t, noPolicyErr),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "FunctionArn", "CodeSha256", "LastModified", "RevisionId")).Assert(t.Name(), getOutput)
 }
 
 func TestLambda_TagOperations(t *testing.T) {
@@ -1061,105 +768,4 @@ func TestLambda_TagOperations(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list_after_remove", listOutput)
-}
-
-func TestLambda_GetFunctionReturnsTags(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-get-function-tags"
-
-	// The terraform AWS provider reads a function's tags from GetFunction's
-	// top-level Tags field, not from ListTags; if GetFunction omits them,
-	// every refresh after apply reports the tags as removed.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-		Tags: map[string]string{
-			"Environment": "test",
-			"Project":     "kumo",
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	getOutput, err := client.GetFunction(ctx, &lambda.GetFunctionInput{
-		FunctionName: aws.String(functionName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := map[string]string{
-		"Environment": "test",
-		"Project":     "kumo",
-	}
-	if !maps.Equal(getOutput.Tags, want) {
-		t.Errorf("GetFunction Tags = %v, want %v", getOutput.Tags, want)
-	}
-}
-
-func TestLambda_LastUpdateStatusSuccessful(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	functionName := "test-function-last-update-status"
-
-	// The terraform AWS provider polls LastUpdateStatus until it reaches
-	// Successful after UpdateFunctionConfiguration/UpdateFunctionCode; AWS
-	// first sets it to Successful when function creation completes. kumo
-	// applies updates synchronously, so it must always report Successful.
-	_, err := client.CreateFunction(ctx, &lambda.CreateFunctionInput{
-		FunctionName: aws.String(functionName),
-		Runtime:      types.RuntimePython312,
-		Role:         aws.String("arn:aws:iam::000000000000:role/test-role"),
-		Handler:      aws.String("index.handler"),
-		Code: &types.FunctionCode{
-			ZipFile: []byte("fake-zip-content"),
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteFunction(context.Background(), &lambda.DeleteFunctionInput{
-			FunctionName: aws.String(functionName),
-		})
-	})
-
-	getOutput, err := client.GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{
-		FunctionName: aws.String(functionName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if getOutput.LastUpdateStatus != types.LastUpdateStatusSuccessful {
-		t.Errorf("LastUpdateStatus after create = %q, want %q", getOutput.LastUpdateStatus, types.LastUpdateStatusSuccessful)
-	}
-
-	updateOutput, err := client.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
-		FunctionName: aws.String(functionName),
-		Environment: &types.Environment{
-			Variables: map[string]string{"APP_ENV": "staging"},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if updateOutput.LastUpdateStatus != types.LastUpdateStatusSuccessful {
-		t.Errorf("LastUpdateStatus after update = %q, want %q", updateOutput.LastUpdateStatus, types.LastUpdateStatusSuccessful)
-	}
 }

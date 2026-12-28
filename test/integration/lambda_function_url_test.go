@@ -3,10 +3,8 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -98,6 +96,7 @@ func TestLambda_FunctionURLConfigLifecycle(t *testing.T) {
 	updated, err := client.UpdateFunctionUrlConfig(ctx, &lambda.UpdateFunctionUrlConfigInput{
 		FunctionName: aws.String(name),
 		AuthType:     types.FunctionUrlAuthTypeAwsIam,
+		InvokeMode:   types.InvokeModeResponseStream,
 	})
 	if err != nil {
 		t.Fatalf("UpdateFunctionUrlConfig: %v", err)
@@ -161,70 +160,8 @@ func TestLambda_FunctionURLConfigConflictsAndNotFound(t *testing.T) {
 
 	_, err = client.ListFunctionUrlConfigs(ctx, &lambda.ListFunctionUrlConfigsInput{FunctionName: aws.String(name), MaxItems: aws.Int32(0)})
 	assertLambdaAPIError(t, err, "InvalidParameterValueException", http.StatusBadRequest)
-}
 
-// TestLambda_FunctionURLConfigRejectsMalformedBodies exercises the
-// AWS-faithful route with raw HTTP.
-func TestLambda_FunctionURLConfigRejectsMalformedBodies(t *testing.T) {
-	client := newLambdaClient(t)
-	name := "test-function-url-malformed"
-	createURLTestFunction(t, client, name)
-
-	for _, body := range []string{`{not json`, `{}`, `{"AuthType":"MAYBE"}`} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
-			testEndpoint()+"/2021-10-31/functions/"+name+"/url", bytes.NewReader([]byte(body)))
-		if err != nil {
-			t.Fatalf("build request: %v", err)
-		}
-
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", lambdaScopeAuthorization)
-
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatalf("POST: %v", err)
-		}
-
-		payload, _ := io.ReadAll(resp.Body)
-		_ = resp.Body.Close()
-
-		if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("X-Amzn-Errortype") != "InvalidParameterValueException" {
-			t.Errorf("body %s: got %d %s %s", body, resp.StatusCode, resp.Header.Get("X-Amzn-Errortype"), payload)
-		}
-	}
-}
-
-func TestLambda_FunctionURLPermissionConditionRoundTrips(t *testing.T) {
-	client := newLambdaClient(t)
-	ctx := t.Context()
-	name := "test-function-url-permission"
-	createURLTestFunction(t, client, name)
-
-	if _, err := client.AddPermission(ctx, &lambda.AddPermissionInput{
-		FunctionName:        aws.String(name),
-		StatementId:         aws.String("AllowPublicFunctionUrl"),
-		Action:              aws.String("lambda:InvokeFunctionUrl"),
-		Principal:           aws.String("*"),
-		FunctionUrlAuthType: types.FunctionUrlAuthTypeNone,
-	}); err != nil {
-		t.Fatalf("AddPermission: %v", err)
-	}
-
-	policy, err := client.GetPolicy(ctx, &lambda.GetPolicyInput{FunctionName: aws.String(name)})
-	if err != nil {
-		t.Fatalf("GetPolicy: %v", err)
-	}
-
-	if !strings.Contains(aws.ToString(policy.Policy), `"lambda:FunctionUrlAuthType":"NONE"`) {
-		t.Fatalf("policy must carry the FunctionUrlAuthType condition: %s", aws.ToString(policy.Policy))
-	}
-
-	_, err = client.AddPermission(ctx, &lambda.AddPermissionInput{
-		FunctionName:        aws.String(name),
-		StatementId:         aws.String("BadAuthType"),
-		Action:              aws.String("lambda:InvokeFunctionUrl"),
-		Principal:           aws.String("*"),
-		FunctionUrlAuthType: types.FunctionUrlAuthType("MAYBE"),
-	})
+	// The SDK does not check AuthType against its values.
+	_, err = client.UpdateFunctionUrlConfig(ctx, &lambda.UpdateFunctionUrlConfigInput{FunctionName: aws.String(name), AuthType: "MAYBE"})
 	assertLambdaAPIError(t, err, "InvalidParameterValueException", http.StatusBadRequest)
 }

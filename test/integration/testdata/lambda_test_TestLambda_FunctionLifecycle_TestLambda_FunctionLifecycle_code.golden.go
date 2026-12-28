@@ -1,6 +1,6 @@
 {
   "Architectures": [
-    "x86_64"
+    "arm64"
   ],
   "CapacityProviderConfig": null,
   "CodeSha256": "arUYtnFC/9Uf5ruOfKrWqCnVxevk3X8zF/tSwFZKx4w=",
@@ -9,26 +9,31 @@
   "DeadLetterConfig": null,
   "Description": null,
   "DurableConfig": null,
-  "Environment": null,
+  "Environment": {
+    "Error": null,
+    "Variables": {
+      "STAGE": "prod"
+    }
+  },
   "EphemeralStorage": null,
   "FileSystemConfigs": null,
-  "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-function-update-code",
-  "FunctionName": "test-function-update-code",
-  "Handler": "index.handler",
+  "FunctionArn": "arn:aws:lambda:us-east-1:000000000000:function:test-function-lifecycle",
+  "FunctionName": "test-function-lifecycle",
+  "Handler": "main.handler",
   "ImageConfigResponse": null,
   "KMSKeyArn": null,
-  "LastModified": "2026-08-28T15:25:55.487+0000",
+  "LastModified": "2026-12-28T19:00:23.946+0000",
   "LastUpdateStatus": "Successful",
   "LastUpdateStatusReason": null,
   "LastUpdateStatusReasonCode": "",
   "Layers": null,
   "LoggingConfig": null,
   "MasterArn": null,
-  "MemorySize": 128,
+  "MemorySize": 256,
   "PackageType": "Zip",
-  "RevisionId": null,
-  "Role": "arn:aws:iam::000000000000:role/test-role",
-  "Runtime": "python3.12",
+  "RevisionId": "331cd2d3-acd7-4b1e-8f1d-8f7f7da531ca",
+  "Role": "arn:aws:iam::000000000000:role/other-role",
+  "Runtime": "python3.13",
   "RuntimeVersionConfig": null,
   "SigningJobArn": null,
   "SigningProfileVersionArn": null,
@@ -37,7 +42,7 @@
   "StateReason": null,
   "StateReasonCode": "",
   "TenancyConfig": null,
-  "Timeout": 3,
+  "Timeout": 60,
   "TracingConfig": null,
   "Version": "$LATEST",
   "VpcConfig": null,

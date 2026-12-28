@@ -20,6 +20,7 @@ func handler(ctx context.Context, event map[string]any) (map[string]any, error) 
 
 	if lc, ok := lambdacontext.FromContext(ctx); ok {
 		resp["requestId"] = lc.AwsRequestID
+		resp["invokedFunctionArn"] = lc.InvokedFunctionArn
 	}
 
 	// lambda.Start sets this from Lambda-Runtime-Trace-Id.
