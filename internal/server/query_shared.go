@@ -24,6 +24,23 @@ const resourceNameParam = "ResourceName"
 // actionDescribeClusterSnapshots is the describe call whose list is paged.
 const actionDescribeClusterSnapshots = "DescribeDBClusterSnapshots"
 
+// rdsGroupActions maps the actions on DB subnet groups and DB parameter groups
+// to the other services that have them. AWS keeps one set of these groups for
+// the three, so RDS, which holds them, answers for the others. DocumentDB has no
+// DB parameter groups.
+var rdsGroupActions = map[string][]string{
+	"CreateDBSubnetGroup":       {queryDocumentDB, queryNeptune},
+	"DeleteDBSubnetGroup":       {queryDocumentDB, queryNeptune},
+	"DescribeDBSubnetGroups":    {queryDocumentDB, queryNeptune},
+	"ModifyDBSubnetGroup":       {queryDocumentDB, queryNeptune},
+	"CreateDBParameterGroup":    {queryNeptune},
+	"DeleteDBParameterGroup":    {queryNeptune},
+	"DescribeDBParameterGroups": {queryNeptune},
+	"DescribeDBParameters":      {queryNeptune},
+	"ModifyDBParameterGroup":    {queryNeptune},
+	"ResetDBParameterGroup":     {queryNeptune},
+}
+
 // resolveShared returns the handler for a request that names no service, for an
 // action that several services signing with the same name have. unresolved is
 // returned when they do not tell which of them holds what.

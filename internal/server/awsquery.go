@@ -159,6 +159,10 @@ func (d *QueryProtocolDispatcher) resolveByService(svcID, action string) (queryH
 	}
 
 	entry, ok := actions[action]
+	if !ok && slices.Contains(rdsGroupActions[action], svcID) {
+		entry, ok = d.actionHandlers[queryRDS][action]
+	}
+
 	if !ok {
 		return queryHandlerEntry{}, &queryResolveError{"UnknownAction", "Action " + action + " is not supported for service " + svcID}
 	}
