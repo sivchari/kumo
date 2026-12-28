@@ -437,7 +437,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		Endpoint:            cluster.Endpoint,
 		ReaderEndpoint:      cluster.ReaderEndpoint,
 		Port:                cluster.Port,
-		ClusterCreateTime:   cluster.ClusterCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		ClusterCreateTime:   cluster.ClusterCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		DBClusterMembers:    XMLDBClusterMembers{Items: members},
 		DeletionProtection:  cluster.DeletionProtection,
 		StorageEncrypted:    cluster.StorageEncrypted,
@@ -463,7 +463,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		DBInstanceStatus:     inst.DBInstanceStatus,
 		Endpoint:             endpoint,
 		DBClusterIdentifier:  inst.DBClusterIdentifier,
-		InstanceCreateTime:   inst.InstanceCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		InstanceCreateTime:   inst.InstanceCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		XMLInstanceSettings:  inst.XML(),
 	}
 }
