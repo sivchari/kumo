@@ -139,7 +139,8 @@ func listAppendOperandTypeCases() []listAppendErrorCase {
 func listAppendMissingOperandCases() []listAppendErrorCase {
 	const (
 		msgMissing   = "The provided expression refers to an attribute that does not exist in the item"
-		msgUndefined = "An expression attribute value used in expression is not defined; attribute value: :undefined"
+		msgUndefined = updateExpressionPrefix +
+			"An expression attribute value used in expression is not defined; attribute value: :undefined"
 	)
 
 	list := AttributeValue{L: []*AttributeValue{{S: new("y")}}}

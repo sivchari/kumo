@@ -6,9 +6,10 @@ import (
 )
 
 const (
-	undefinedValueMsg = "An expression attribute value used in expression is not defined; attribute value: :nope"
-	updatePrefix      = updateExpressionPrefix
-	txnTable          = "txn-missing-operand"
+	undefinedValueMsg = updateExpressionPrefix +
+		"An expression attribute value used in expression is not defined; attribute value: :nope"
+	updatePrefix = updateExpressionPrefix
+	txnTable     = "txn-missing-operand"
 )
 
 func operandTestItem() Item {

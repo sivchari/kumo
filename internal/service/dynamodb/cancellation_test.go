@@ -204,6 +204,22 @@ func TestPutItem_TableKeyOfAnotherType(t *testing.T) {
 	}
 }
 
+// A value that an update uses and the request does not define is refused with
+// the name of the expression, alone and in a transaction.
+func TestUpdate_UndefinedValueNamesTheExpression(t *testing.T) {
+	t.Parallel()
+
+	const (
+		want   = "Invalid UpdateExpression: An expression attribute value used in expression is not defined; attribute value: :v"
+		update = `"TableName":"t","Key":{"pk":{"S":"p"}},"UpdateExpression":"SET a = :v"`
+	)
+
+	svc := newKeyedService(t)
+
+	assertRefusal(t, call(t, svc, "UpdateItem", `{`+update+`}`), want)
+	assertRefusal(t, call(t, svc, "TransactWriteItems", `{"TransactItems":[{"Update":{`+update+`}}]}`), want)
+}
+
 // TransactGetItems reports a Key that does not fit the schema as a cancellation.
 func TestTransactGetItems_KeyNotMatchingSchema(t *testing.T) {
 	t.Parallel()
