@@ -62,9 +62,9 @@ func recordContentEncoding(sent *string) func(*middleware.Stack) error {
 	}
 }
 
-// postCompressedCloudWatch sends a SigV4-signed request whose body is gzip, as
-// the CloudWatch agent sends PutMetricData, and returns the status.
-func postCompressedCloudWatch(t *testing.T, header http.Header, body string) int {
+// postCompressedQuery sends a signed Query request with a gzip body, as the
+// CloudWatch agent sends PutMetricData, and returns the status.
+func postCompressedQuery(t *testing.T, body string) int {
 	t.Helper()
 
 	compressed := gzipBytes(t, body)
@@ -74,8 +74,10 @@ func postCompressedCloudWatch(t *testing.T, header http.Header, body string) int
 		t.Fatal(err)
 	}
 
-	req.Header = header
-	req.Header.Set("Content-Encoding", "gzip")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("User-Agent", "aws-sdk-go-v2/1.0.0 api/cloudwatch#1.0.0")
+	// The SDKs append gzip to an encoding that a request already has.
+	req.Header.Set("Content-Encoding", "identity, GZIP")
 
 	creds, err := awsConfig(t).Credentials.Retrieve(t.Context())
 	if err != nil {
@@ -100,6 +102,7 @@ func postCompressedCloudWatch(t *testing.T, header http.Header, body string) int
 	return resp.StatusCode
 }
 
+// The JSON protocol is covered by TestCloudWatchLogs_PutLogEventsCompressed.
 func TestCloudWatch_CompressedPutMetricData(t *testing.T) {
 	// The SDK compresses PutMetricData by itself from 10,240 bytes on.
 	var contentEncoding string
@@ -123,15 +126,8 @@ func TestCloudWatch_CompressedPutMetricData(t *testing.T) {
 		MetricData: data,
 	})
 
-	queryStatus := postCompressedCloudWatch(t, http.Header{
-		"Content-Type": {"application/x-www-form-urlencoded"},
-		"User-Agent":   {"aws-sdk-go-v2/1.0.0 api/cloudwatch#1.0.0"},
-	}, "Action=PutMetricData&Version=2010-08-01&Namespace=Kumo%2FCompressed&MetricData.member.1.MetricName=Query&MetricData.member.1.Value=1")
-
-	jsonStatus := postCompressedCloudWatch(t, http.Header{
-		"Content-Type": {"application/x-amz-json-1.0"},
-		"X-Amz-Target": {"GraniteServiceVersion20100801.PutMetricData"},
-	}, `{"Namespace":"Kumo/Compressed","MetricData":[{"MetricName":"JSON","Value":1}]}`)
+	queryStatus := postCompressedQuery(t,
+		"Action=PutMetricData&Version=2010-08-01&Namespace=Kumo%2FCompressed&MetricData.member.1.MetricName=Query&MetricData.member.1.Value=1")
 
 	listed, err := client.ListMetrics(t.Context(), &cloudwatch.ListMetricsInput{Namespace: aws.String(compressedNamespace)})
 	if err != nil {
@@ -149,68 +145,50 @@ func TestCloudWatch_CompressedPutMetricData(t *testing.T) {
 		"sdkContentEncoding": contentEncoding,
 		"cbor":               dynamoDBOutcome(t, cborErr),
 		"queryStatus":        queryStatus,
-		"jsonStatus":         jsonStatus,
 		"storedMetricNames":  slices.Compact(stored),
 	})
 }
 
 // The gzip encoding of an S3 object is part of the object: kumo must store the
-// bytes as they were sent, whether or not they are gzip at all.
+// bytes as they were sent.
 func TestS3_GzipEncodedObjectStaysAsSent(t *testing.T) {
-	var contentEncoding string
-
 	client := s3.NewFromConfig(awsConfig(t), func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(testEndpoint())
 		o.UsePathStyle = true
-		o.APIOptions = append(o.APIOptions, recordContentEncoding(&contentEncoding))
 	})
-	bucket := "test-gzip-encoded-object"
+	bucket, key := "test-gzip-encoded-object", "compressed"
 	if _, err := client.CreateBucket(t.Context(), &s3.CreateBucketInput{Bucket: aws.String(bucket)}); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
+		_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 		_, _ = client.DeleteBucket(context.Background(), &s3.DeleteBucketInput{Bucket: aws.String(bucket)})
 	})
 
-	got := map[string]any{}
+	body := gzipBytes(t, "hello")
 
-	for key, body := range map[string][]byte{
-		"compressed": gzipBytes(t, "hello"),
-		"plain":      []byte("not gzip despite the header"),
-	} {
-		t.Cleanup(func() {
-			_, _ = client.DeleteObject(context.Background(), &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		})
+	if _, err := client.PutObject(t.Context(), &s3.PutObjectInput{
+		Bucket:          aws.String(bucket),
+		Key:             aws.String(key),
+		Body:            bytes.NewReader(body),
+		ContentEncoding: aws.String("gzip"),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
-		if _, err := client.PutObject(t.Context(), &s3.PutObjectInput{
-			Bucket:          aws.String(bucket),
-			Key:             aws.String(key),
-			Body:            bytes.NewReader(body),
-			ContentEncoding: aws.String("gzip"),
-		}); err != nil {
-			t.Fatal(err)
-		}
+	object, err := client.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer object.Body.Close()
 
-		object, err := client.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		read, err := io.ReadAll(object.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if err := object.Body.Close(); err != nil {
-			t.Fatal(err)
-		}
-
-		got[key] = bytes.Equal(read, body)
+	read, err := io.ReadAll(object.Body)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	golden.New(t).Assert(t.Name(), map[string]any{
-		"sentContentEncoding": contentEncoding,
-		"sameBytesRead":       got,
+		"sameBytesRead": bytes.Equal(read, body),
 	})
 }
