@@ -69,7 +69,17 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/2020-05-31/tagging", s.ListTagsForResource)
 
 	// PublicKey + KeyGroup — building blocks for signed URL / signed cookie verification.
-	s.registerSigningRoutes(r)
+	r.Handle("POST", "/2020-05-31/public-key", s.CreatePublicKey)
+	r.Handle("GET", "/2020-05-31/public-key", s.ListPublicKeys)
+	r.Handle("GET", "/2020-05-31/public-key/{id}", s.GetPublicKey)
+	r.Handle("DELETE", "/2020-05-31/public-key/{id}", s.DeletePublicKey)
+	r.Handle("PUT", "/2020-05-31/public-key/{id}/config", s.UpdatePublicKey)
+
+	r.Handle("POST", "/2020-05-31/key-group", s.CreateKeyGroup)
+	r.Handle("GET", "/2020-05-31/key-group", s.ListKeyGroups)
+	r.Handle("GET", "/2020-05-31/key-group/{id}", s.GetKeyGroup)
+	r.Handle("DELETE", "/2020-05-31/key-group/{id}", s.DeleteKeyGroup)
+	r.Handle("PUT", "/2020-05-31/key-group/{id}", s.UpdateKeyGroup)
 
 	// Origin access control — the signing policy of OAC-protected origins.
 	r.Handle("POST", "/2020-05-31/origin-access-control", s.CreateOriginAccessControl)
@@ -79,6 +89,17 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("PUT", "/2020-05-31/origin-access-control/{id}/config", s.UpdateOriginAccessControl)
 	r.Handle("DELETE", "/2020-05-31/origin-access-control/{id}", s.DeleteOriginAccessControl)
 
+	s.registerPolicyRoutes(r)
+
+	// Edge — proxies real requests through the cache layer.
+	for _, method := range []string{"GET", "HEAD", "PUT", "POST", "DELETE", "PATCH", http.MethodOptions} {
+		r.Handle(method, "/kumo/cdn/{distributionId}/{path...}", s.Edge)
+	}
+}
+
+// registerPolicyRoutes registers the routes of the policies that cache
+// behaviors reference.
+func (s *Service) registerPolicyRoutes(r service.Router) {
 	// Cache policy — custom cache key and TTL settings referenced by cache behaviors.
 	r.Handle("POST", "/2020-05-31/cache-policy", s.CreateCachePolicy)
 	r.Handle("GET", "/2020-05-31/cache-policy", s.ListCachePolicies)
@@ -94,25 +115,6 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("GET", "/2020-05-31/response-headers-policy/{id}/config", s.GetResponseHeadersPolicyConfig)
 	r.Handle("PUT", "/2020-05-31/response-headers-policy/{id}", s.UpdateResponseHeadersPolicy)
 	r.Handle("DELETE", "/2020-05-31/response-headers-policy/{id}", s.DeleteResponseHeadersPolicy)
-
-	// Edge — proxies real requests through the cache layer.
-	for _, method := range []string{"GET", "HEAD", "PUT", "POST", "DELETE", "PATCH", http.MethodOptions} {
-		r.Handle(method, "/kumo/cdn/{distributionId}/{path...}", s.Edge)
-	}
-}
-
-func (s *Service) registerSigningRoutes(r service.Router) {
-	r.Handle("POST", "/2020-05-31/public-key", s.CreatePublicKey)
-	r.Handle("GET", "/2020-05-31/public-key", s.ListPublicKeys)
-	r.Handle("GET", "/2020-05-31/public-key/{id}", s.GetPublicKey)
-	r.Handle("DELETE", "/2020-05-31/public-key/{id}", s.DeletePublicKey)
-	r.Handle("PUT", "/2020-05-31/public-key/{id}/config", s.UpdatePublicKey)
-
-	r.Handle("POST", "/2020-05-31/key-group", s.CreateKeyGroup)
-	r.Handle("GET", "/2020-05-31/key-group", s.ListKeyGroups)
-	r.Handle("GET", "/2020-05-31/key-group/{id}", s.GetKeyGroup)
-	r.Handle("DELETE", "/2020-05-31/key-group/{id}", s.DeleteKeyGroup)
-	r.Handle("PUT", "/2020-05-31/key-group/{id}", s.UpdateKeyGroup)
 }
 
 // Close saves the storage state if persistence is enabled.
