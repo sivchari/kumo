@@ -340,7 +340,7 @@ func convertToXMLCacheCluster(cluster *CacheCluster) XMLCacheCluster {
 		EngineVersion:              cluster.EngineVersion,
 		NumCacheNodes:              cluster.NumCacheNodes,
 		PreferredAvailabilityZone:  cluster.PreferredAvailabilityZone,
-		CacheClusterCreateTime:     cluster.CacheClusterCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		CacheClusterCreateTime:     cluster.CacheClusterCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		PreferredMaintenanceWindow: cluster.PreferredMaintenanceWindow,
 		CacheSubnetGroupName:       cluster.CacheSubnetGroupName,
 		AutoMinorVersionUpgrade:    cluster.AutoMinorVersionUpgrade,
@@ -365,7 +365,7 @@ func convertToXMLCacheNode(node *CacheNode) XMLCacheNode {
 	return XMLCacheNode{
 		CacheNodeID:              node.CacheNodeID,
 		CacheNodeStatus:          node.CacheNodeStatus,
-		CacheNodeCreateTime:      node.CacheNodeCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		CacheNodeCreateTime:      node.CacheNodeCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		Endpoint:                 endpoint,
 		ParameterGroupStatus:     node.ParameterGroupStatus,
 		CustomerAvailabilityZone: node.CustomerAvailabilityZone,
@@ -403,7 +403,7 @@ func convertToXMLReplicationGroup(group *ReplicationGroup) XMLReplicationGroup {
 		AtRestEncryptionEnabled:    group.AtRestEncryptionEnabled,
 		ARN:                        group.ARN,
 		ConfigurationEndpoint:      configEndpoint,
-		ReplicationGroupCreateTime: group.ReplicationGroupCreateTime.Format("2006-01-02T15:04:05.000Z"),
+		ReplicationGroupCreateTime: group.ReplicationGroupCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		AutoMinorVersionUpgrade:    group.AutoMinorVersionUpgrade,
 		PreferredMaintenanceWindow: group.PreferredMaintenanceWindow,
 	}
