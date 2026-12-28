@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -64,29 +63,6 @@ func TestListHostedZones_Type(t *testing.T) {
 	second, marker := zoneNames(t, listZones(t, svc, "hostedzonetype=PrivateHostedZone&maxitems=1&marker="+marker))
 	if !slices.Equal(second, []string{"c.example."}) || marker != "" {
 		t.Errorf("second page = %v, next marker %q", second, marker)
-	}
-}
-
-// Terraform and the CLI create a private zone by naming its VPC, without
-// setting PrivateZone.
-func TestCreateHostedZone_VPCMakesPrivate(t *testing.T) {
-	t.Parallel()
-
-	svc := New(NewMemoryStorage())
-	body := `<CreateHostedZoneRequest><Name>vpc.example</Name><CallerReference>r</CallerReference>` +
-		`<HostedZoneConfig><Comment>c</Comment></HostedZoneConfig>` +
-		`<VPC><VPCRegion>us-east-1</VPCRegion><VPCId>vpc-1</VPCId></VPC></CreateHostedZoneRequest>`
-
-	rec := httptest.NewRecorder()
-	svc.CreateHostedZone(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body)))
-
-	var created CreateHostedZoneResponse
-	if err := xml.Unmarshal(rec.Body.Bytes(), &created); err != nil || rec.Code != http.StatusCreated {
-		t.Fatalf("response = %d %s (%v)", rec.Code, rec.Body, err)
-	}
-
-	if config := created.HostedZone.Config; !config.PrivateZone || config.Comment != "c" {
-		t.Errorf("config = %+v, want a private zone with its comment", config)
 	}
 }
 

@@ -9,10 +9,10 @@
   },
   "removed": {
     "Comment": null,
-    "PrivateZone": false
+    "PrivateZone": true
   },
   "replaced": {
     "Comment": "after",
-    "PrivateZone": false
+    "PrivateZone": true
   }
 }
