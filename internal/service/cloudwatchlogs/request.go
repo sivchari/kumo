@@ -25,6 +25,27 @@ func validateTimeRange(startTime, endTime *int64) error {
 	return nil
 }
 
+// maxFilterStreams is how many streams FilterLogEvents can be given by name.
+const maxFilterStreams = 100
+
+// validateStreamSelection reports a FilterLogEvents request that names streams
+// both ways, or by a list of a length AWS refuses. A nil list is an absent one.
+func validateStreamSelection(names []string, prefix string) error {
+	if names == nil {
+		return nil
+	}
+
+	if prefix != "" {
+		return invalidParameter("You cannot specify both logStreamNames and logStreamNamePrefix.")
+	}
+
+	if len(names) == 0 || len(names) > maxFilterStreams {
+		return invalidParameter("1 validation error detected: Value at 'logStreamNames' failed to satisfy constraint: Member must have length between 1 and %d", maxFilterStreams)
+	}
+
+	return nil
+}
+
 // requestedLogGroup returns the name of the log group of a request, which gives
 // it by name or by identifier but not both. An identifier is a name or an ARN.
 func requestedLogGroup(name, identifier string) (string, error) {
