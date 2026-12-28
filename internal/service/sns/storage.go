@@ -276,7 +276,12 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 
 	arn := m.buildTopicARN(name)
 
+	// Creating a topic that exists returns it, unless it is asked to differ.
 	if topic, exists := m.Topics[arn]; exists {
+		if err := checkExistingTopic(topic, m.Tags[arn], attributes, tags); err != nil {
+			return nil, err
+		}
+
 		return topic, nil
 	}
 
@@ -293,7 +298,7 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 	}
 
 	if attributes != nil {
-		if displayName, ok := attributes["DisplayName"]; ok {
+		if displayName, ok := attributes[attrDisplayName]; ok {
 			topic.DisplayName = displayName
 		}
 	}
@@ -341,7 +346,7 @@ func (m *MemoryStorage) SetTopicAttribute(_ context.Context, topicARN, name, val
 
 	topic.Attributes[name] = value
 
-	if name == "DisplayName" {
+	if name == attrDisplayName {
 		topic.DisplayName = value
 	}
 
