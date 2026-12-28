@@ -755,6 +755,10 @@ func (m *MemoryStorage) PutItem(_ context.Context, tableName string, item Item, 
 		return nil, err
 	}
 
+	if err := checkItemSize(item); err != nil {
+		return nil, err
+	}
+
 	key := m.serializeKey(td.Table, item)
 
 	var existingItem Item
@@ -900,6 +904,10 @@ func (m *MemoryStorage) UpdateItem(_ context.Context, tableName string, key Item
 		item = updated
 	}
 
+	if itemSize(item) > maxItemSize {
+		return nil, newValidationException(msgUpdatedItemTooLarge)
+	}
+
 	td.Items[keyStr] = item
 	m.recordChange(td.Table, oldItem, item, nil)
 	m.saveLocked()
@@ -1042,7 +1050,7 @@ func (m *MemoryStorage) Query(_ context.Context, tableName, indexName, keyCondEx
 
 	page := orderAfterStartKey(candidates, pageKeyNames, exclusiveStartKey, scanForward)
 
-	items, lastKey, scannedCount, err := m.evaluatePage(pageKeyNames, page, filterExpr, exprNames, exprValues, limit)
+	items, lastKey, scannedCount, err := m.evaluatePage(pageKeyNames, page, filterExpr, exprNames, exprValues, limit, readSize(td.Table, indexName))
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -1288,8 +1296,11 @@ func keyTypeRank(av *AttributeValue) int {
 // reached while candidates remained, and is nil once candidates are
 // exhausted (even if that happens to coincide with Limit). lastEvaluatedKey
 // holds the attributes named in pageKeyNames.
-func (m *MemoryStorage) evaluatePage(pageKeyNames []string, candidates []Item, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int) ([]Item, Item, int, error) {
+func (m *MemoryStorage) evaluatePage(pageKeyNames []string, candidates []Item, filterExpr string, exprNames map[string]string, exprValues map[string]AttributeValue, limit int, readSize func(Item) int64) ([]Item, Item, int, error) {
 	items := []Item{}
+
+	// What the page has read, filtered out or not.
+	var read int64
 
 	for i, item := range candidates {
 		match, err := m.filterItem(item, filterExpr, exprNames, exprValues)
@@ -1302,7 +1313,10 @@ func (m *MemoryStorage) evaluatePage(pageKeyNames []string, candidates []Item, f
 		}
 
 		scannedCount := i + 1
-		if limit > 0 && scannedCount >= limit {
+		read += readSize(item)
+
+		// The item that takes the page over 1 MB is the last of it.
+		if (limit > 0 && scannedCount >= limit) || read > maxPageSize {
 			var lastEvaluatedKey Item
 
 			if i+1 < len(candidates) {
@@ -1381,7 +1395,7 @@ func (m *MemoryStorage) sortByKeyAndEvaluate(table *Table, keySchema []KeySchema
 
 	page := orderAfterStartKey(candidates, pageKeyNames, exclusiveStartKey, true)
 
-	return m.evaluatePage(pageKeyNames, page, filterExpr, exprNames, exprValues, limit)
+	return m.evaluatePage(pageKeyNames, page, filterExpr, exprNames, exprValues, limit, itemSize)
 }
 
 // scanCandidateItems walks every item and applies parallel-scan segment
@@ -2042,6 +2056,10 @@ func (m *MemoryStorage) validateTransactPut(put *TransactPut) (*CancellationReas
 		return nil, err
 	}
 
+	if err := checkItemSize(put.Item); err != nil {
+		return nil, err
+	}
+
 	return m.checkTransactCondition(put.TableName, put.Item, ConditionInput{
 		Expression:                          put.ConditionExpression,
 		ExprNames:                           put.ExpressionAttributeNames,
@@ -2116,6 +2134,11 @@ func (m *MemoryStorage) validateTransactUpdate(upd *TransactUpdate) (*Cancellati
 		return &CancellationReason{Code: cancellationReasonValidationError, Message: wrongType.mismatch}, nil
 	}
 
+	// An item that grows too large cancels the transaction.
+	if tooLarge, ok := errors.AsType[*TableError](updateErr); ok && tooLarge.Message == msgUpdatedItemTooLarge {
+		return &CancellationReason{Code: cancellationReasonValidationError, Message: msgUpdatedItemTooLarge}, nil
+	}
+
 	return nil, updateErr
 }
 
@@ -2131,6 +2154,7 @@ func dependsOnItem(err error) bool {
 	return slices.Contains([]string{
 		msgIncorrectOperandType, msgMissingAttribute, msgInvalidDocumentPath,
 		msgNumberOverflow, msgNumberUnderflow, msgNumberPrecision, msgUpdatedIndexKeyType,
+		msgUpdatedItemTooLarge,
 	}, refused.Message)
 }
 
@@ -2147,7 +2171,10 @@ func (m *MemoryStorage) checkUpdateExpressionEvaluates(td *tableData, upd *Trans
 		item = upd.Key
 	}
 
-	_, err := m.applyValidatedUpdateExpression(td.Table, item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
+	updated, err := m.applyValidatedUpdateExpression(td.Table, item, upd.UpdateExpression, upd.ExpressionAttributeNames, upd.ExpressionAttributeValues)
+	if err == nil && itemSize(updated) > maxItemSize {
+		return newValidationException(msgUpdatedItemTooLarge)
+	}
 
 	return err
 }
@@ -2385,7 +2412,11 @@ func validateWriteRequest(table *Table, req WriteRequest) error {
 	}
 
 	if req.PutRequest != nil {
-		return validateItemKey(table, req.PutRequest.Item)
+		if err := validateItemKey(table, req.PutRequest.Item); err != nil {
+			return err
+		}
+
+		return checkItemSize(req.PutRequest.Item)
 	}
 
 	return validateKey(table, req.DeleteRequest.Key)
@@ -2536,6 +2567,7 @@ func (m *MemoryStorage) recordChange(table *Table, oldItem, newItem Item, identi
 		return
 	}
 
+	key := m.extractKey(table, item)
 	record := &streams.StreamRecord{
 		EventID:        uuid.New().String(),
 		EventName:      eventName,
@@ -2543,7 +2575,8 @@ func (m *MemoryStorage) recordChange(table *Table, oldItem, newItem Item, identi
 		StreamViewType: table.StreamViewType,
 		TableName:      table.Name,
 		StreamARN:      table.LatestStreamArn,
-		Keys:           convertItemToStreamAttrs(m.extractKey(table, item)),
+		Keys:           convertItemToStreamAttrs(key),
+		SizeBytes:      itemSize(key),
 		UserIdentity:   identity,
 	}
 
@@ -2552,10 +2585,13 @@ func (m *MemoryStorage) recordChange(table *Table, oldItem, newItem Item, identi
 	case "NEW_AND_OLD_IMAGES":
 		record.OldImage = convertItemToStreamAttrs(oldItem)
 		record.NewImage = convertItemToStreamAttrs(newItem)
+		record.SizeBytes += itemSize(oldItem) + itemSize(newItem)
 	case "NEW_IMAGE":
 		record.NewImage = convertItemToStreamAttrs(newItem)
+		record.SizeBytes += itemSize(newItem)
 	case "OLD_IMAGE":
 		record.OldImage = convertItemToStreamAttrs(oldItem)
+		record.SizeBytes += itemSize(oldItem)
 	case "KEYS_ONLY":
 		// Only keys are included; already set above.
 	} //nolint:wsl // Intentional empty case with comment.

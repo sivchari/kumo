@@ -196,8 +196,8 @@ func (s *Store) ListStreams() []StreamInfo {
 	return listed
 }
 
-// PutRecord adds a stream record, numbering, dating and sizing it. Called by
-// DynamoDB storage on item mutations.
+// PutRecord adds a stream record, numbering and dating it. Called by DynamoDB
+// storage on item mutations.
 func (s *Store) PutRecord(record *StreamRecord) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -211,7 +211,6 @@ func (s *Store) PutRecord(record *StreamRecord) {
 	record.CreatedAt = time.Now()
 	record.EventVersion = "1.1"
 	record.EventSource = "aws:dynamodb"
-	record.SizeBytes = itemSize(record.Keys) + itemSize(record.NewImage) + itemSize(record.OldImage)
 
 	activeShard := sd.shards[len(sd.shards)-1]
 	activeShard.records = append(activeShard.records, record)
