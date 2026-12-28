@@ -2,15 +2,21 @@ package ecr
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 )
 
 // Failure codes of BatchGetImage and BatchDeleteImage.
 const (
 	failureImageNotFound       = "ImageNotFound"
+	failureInvalidImageDigest  = "InvalidImageDigest"
 	failureMissingDigestAndTag = "MissingDigestAndTag"
 	failureTagMismatch         = "ImageTagDoesNotMatchDigest"
 )
+
+// imageDigestPattern is the form of an image digest: an algorithm, a colon and
+// hexadecimal digits.
+var imageDigestPattern = regexp.MustCompile(`^[a-zA-Z0-9\-_+.]+:[a-fA-F0-9]+$`)
 
 // addTag gives the image a tag, keeping Tags sorted.
 func (img *Image) addTag(tag string) {
@@ -80,6 +86,11 @@ func (rd *repositoryData) lookupImage(id ImageIdentifier) (*Image, *ImageFailure
 
 	if id.ImageDigest == "" && id.ImageTag == "" {
 		return fail(failureMissingDigestAndTag, "Invalid request parameters: both tag and digest cannot be null")
+	}
+
+	if id.ImageDigest != "" && !imageDigestPattern.MatchString(id.ImageDigest) {
+		return fail(failureInvalidImageDigest,
+			"Invalid request parameters: image digest should satisfy the regex '[a-zA-Z0-9-_+.]+:[a-fA-F0-9]+'")
 	}
 
 	tagged := rd.imageByTag(id.ImageTag)

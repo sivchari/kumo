@@ -13,6 +13,9 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
+// maxAcceptedMediaTypes is the most acceptedMediaTypes that BatchGetImage takes.
+const maxAcceptedMediaTypes = 100
+
 // handlerFunc is a type alias for handler functions.
 type handlerFunc func(http.ResponseWriter, *http.Request)
 
@@ -256,6 +259,23 @@ func (s *Service) BatchGetImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(req.ImageIDs) == 0 || len(req.ImageIDs) > maxImageIDs {
+		writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
+
+		return
+	}
+
+	// The accepted types only have a count to check: kumo returns each manifest
+	// as it was pushed and converts none.
+	if req.AcceptedMediaTypes != nil &&
+		(len(req.AcceptedMediaTypes) == 0 || len(req.AcceptedMediaTypes) > maxAcceptedMediaTypes) {
+		writeError(w, errInvalidParameter,
+			fmt.Sprintf("acceptedMediaTypes must hold between 1 and %d media types", maxAcceptedMediaTypes),
+			http.StatusBadRequest)
+
+		return
+	}
+
 	images, failures, err := s.storage.BatchGetImage(r.Context(), req.RepositoryName, req.ImageIDs)
 	if err != nil {
 		handleError(w, err)
@@ -282,6 +302,12 @@ func (s *Service) BatchDeleteImage(w http.ResponseWriter, r *http.Request) {
 	var req BatchDeleteImageRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+
+		return
+	}
+
+	if len(req.ImageIDs) == 0 || len(req.ImageIDs) > maxImageIDs {
+		writeError(w, errInvalidParameter, fmt.Sprintf(msgImageIDCount, maxImageIDs), http.StatusBadRequest)
 
 		return
 	}
