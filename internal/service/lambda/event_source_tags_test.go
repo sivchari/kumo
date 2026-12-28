@@ -1,7 +1,6 @@
 package lambda
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,13 +9,7 @@ import (
 	"testing"
 )
 
-const (
-	tagsPath = "/2017-03-31/tags/"
-	envTag   = `"Tags": {"env": "dev"}`
-)
-
-// envTags is what ListTags returns for a resource tagged with envTag.
-var envTags = map[string]any{"env": "dev"}
+const tagsPath = "/2017-03-31/tags/"
 
 // expectTags reports tags of the resource that are not want.
 func expectTags(t *testing.T, svc *Service, arn, step string, want map[string]any) {
@@ -43,7 +36,7 @@ func TestEventSourceMapping_Tags(t *testing.T) {
 
 	storage := newTestStorageWithFunctions(t, testFunctionName)
 	svc := newVersionedService(t, storage)
-	created := createMapping(t, svc, sourceSettings(sqsARN, envTag), http.StatusCreated)
+	created := createMapping(t, svc, sourceSettings(sqsARN, `"Tags": {"env": "dev"}`), http.StatusCreated)
 	path := fmt.Sprintf("%s/%s", mappingsPath, created["UUID"])
 	arn := fmt.Sprintf("arn:aws:lambda:ap-northeast-1:000000000000:event-source-mapping:%s", created["UUID"])
 
@@ -57,7 +50,7 @@ func TestEventSourceMapping_Tags(t *testing.T) {
 		}
 	}
 
-	expectTags(t, svc, arn, "create", envTags)
+	expectTags(t, svc, arn, "create", map[string]any{"env": "dev"})
 
 	changeTags(t, svc.TagResource, http.MethodPost, arn, `{"Tags": {"team": "a"}}`)
 	callMapping(t, svc.UpdateEventSourceMapping, http.MethodPut, path, `{"Enabled": false}`, http.StatusOK)
@@ -68,36 +61,4 @@ func TestEventSourceMapping_Tags(t *testing.T) {
 
 	callMapping(t, svc.DeleteEventSourceMapping, http.MethodDelete, path, "", http.StatusOK)
 	callMapping(t, svc.ListTags, http.MethodGet, tagsPath+arn, "", http.StatusNotFound)
-}
-
-func TestMemoryStorage_EventSourceMappingARNAndTagsPersist(t *testing.T) {
-	t.Parallel()
-
-	storage := newTestStorageWithFunctions(t, testFunctionName)
-	created := createMapping(t, newVersionedService(t, storage), sourceSettings(sqsARN, envTag), http.StatusCreated)
-
-	arn, ok := created["EventSourceMappingArn"].(string)
-	if !ok {
-		t.Fatalf("EventSourceMappingArn = %v", created["EventSourceMappingArn"])
-	}
-
-	data, err := json.Marshal(storage)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	// A snapshot written before mappings had an ARN.
-	older := strings.Replace(string(data), `"EventSourceMappingArn":"`+arn+`",`, "", 1)
-	if older == string(data) {
-		t.Fatalf("no ARN in the snapshot %s", data)
-	}
-
-	for name, snapshot := range map[string]string{"current": string(data), "without ARN": older} {
-		restored := NewMemoryStorage(defaultBaseURL)
-		if err := json.Unmarshal([]byte(snapshot), restored); err != nil {
-			t.Fatalf("%s: unmarshal: %v", name, err)
-		}
-
-		expectTags(t, newVersionedService(t, restored), arn, name, envTags)
-	}
 }

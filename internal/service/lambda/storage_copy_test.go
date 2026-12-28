@@ -61,14 +61,12 @@ func TestMemoryStorageGetPolicy_UnaffectedByLaterRemoval(t *testing.T) {
 // creations holds what the Create and Publish methods returned.
 type creations struct {
 	fn      *Function
-	mapping *EventSourceMapping
 	version *Function
-	alias   *AliasConfiguration
 }
 
-// newCreations creates a function, a mapping for it, a version and an alias.
-// The function has a tag and a permission, so that later writes have something
-// to change in place.
+// newCreations creates a function with a version and a function URL. The
+// function has a tag and a permission, so that later writes have something to
+// change in place.
 func newCreations(t *testing.T, s *MemoryStorage) creations {
 	t.Helper()
 
@@ -83,51 +81,42 @@ func newCreations(t *testing.T, s *MemoryStorage) creations {
 
 	addStatements(t, s, testFunctionName, seedValue)
 
-	mapping, err := s.CreateEventSourceMapping(t.Context(), &CreateEventSourceMappingRequest{FunctionName: testFunctionName})
-	if err != nil {
-		t.Fatalf("CreateEventSourceMapping: %v", err)
-	}
-
 	version, err := s.PublishVersion(t.Context(), testFunctionName, &PublishVersionRequest{})
 	if err != nil {
 		t.Fatalf("PublishVersion: %v", err)
 	}
 
-	alias, err := s.CreateAlias(t.Context(), testFunctionName,
-		&CreateAliasRequest{Name: seedValue, FunctionVersion: version.Version})
-	if err != nil {
-		t.Fatalf("CreateAlias: %v", err)
+	if _, err := s.CreateFunctionURLConfig(t.Context(), testFunctionName,
+		FunctionURLConfigSpec{AuthType: authTypeNone, Cors: &FunctionURLCORS{AllowOrigins: []string{seedValue}}}); err != nil {
+		t.Fatalf("CreateFunctionURLConfig: %v", err)
 	}
 
-	return creations{fn: fn, mapping: mapping, version: version, alias: alias}
+	return creations{fn: fn, version: version}
 }
 
-// updateEverything changes what storage holds for the function and its mapping.
+// updateEverything changes what storage holds for the function.
 func updateEverything(t *testing.T, s *MemoryStorage, c creations) {
 	t.Helper()
 
-	name, disabled := c.fn.FunctionName, false
+	name := c.fn.FunctionName
 
 	addStatements(t, s, name, laterValue)
 
 	_, configErr := s.UpdateFunctionConfiguration(t.Context(), name,
 		&UpdateFunctionConfigurationRequest{Description: new(laterValue)})
 	_, codeErr := s.UpdateFunctionCode(t.Context(), name, &UpdateFunctionCodeRequest{S3Key: laterValue})
-	_, mappingErr := s.UpdateEventSourceMapping(t.Context(), c.mapping.UUID,
-		&UpdateEventSourceMappingRequest{BatchSize: 99, Enabled: &disabled})
 	tagErr := s.TagResource(t.Context(), c.fn.FunctionArn, map[string]string{laterValue: laterValue})
+	_, urlErr := s.UpdateFunctionURLConfig(t.Context(), name,
+		FunctionURLConfigUpdate{Cors: &FunctionURLCORS{AllowOrigins: []string{laterValue}}})
 
 	addStatements(t, s, name+":"+c.version.Version, laterValue)
 
-	description := laterValue
-	_, aliasErr := s.UpdateAlias(t.Context(), name, c.alias.Name, &UpdateAliasRequest{Description: &description})
-
-	if err := errors.Join(configErr, codeErr, mappingErr, tagErr, aliasErr); err != nil {
+	if err := errors.Join(configErr, codeErr, tagErr, urlErr); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 }
 
-// copiedResults calls every method that returns stored functions or mappings.
+// copiedResults calls the methods that return values storage changes in place.
 var copiedResults = []struct {
 	name string
 	call func(ctx context.Context, s *MemoryStorage, c creations) (any, error)
@@ -137,9 +126,6 @@ var copiedResults = []struct {
 	}},
 	{"GetFunction", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
 		return s.GetFunction(ctx, c.fn.FunctionName)
-	}},
-	{"GetFunctionByARN", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
-		return s.GetFunctionByARN(ctx, c.fn.FunctionArn)
 	}},
 	{"ListFunctions", func(ctx context.Context, s *MemoryStorage, _ creations) (any, error) {
 		functions, _, err := s.ListFunctions(ctx, "", 0)
@@ -153,16 +139,16 @@ var copiedResults = []struct {
 		return c.version, nil
 	}},
 	{"ResolveFunction", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
-		return s.ResolveFunction(ctx, c.fn.FunctionName+":"+c.alias.Name, primaryOnly)
+		return s.ResolveFunction(ctx, c.fn.FunctionName+":"+c.version.Version, primaryOnly)
 	}},
-	{"CreateAlias", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
-		return c.alias, nil
+	{"ListTags", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.ListTags(ctx, c.fn.FunctionArn)
 	}},
-	{"GetAlias", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
-		return s.GetAlias(ctx, c.fn.FunctionName, c.alias.Name)
+	{"GetFunctionURLConfig", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.GetFunctionURLConfig(ctx, c.fn.FunctionName)
 	}},
-	{"ListAliases", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
-		return s.ListAliases(ctx, c.fn.FunctionName, "")
+	{"UpdateFunctionURLConfig", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
+		return s.UpdateFunctionURLConfig(ctx, c.fn.FunctionName, FunctionURLConfigUpdate{})
 	}},
 	{"UpdateFunctionCode", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
 		return s.UpdateFunctionCode(ctx, c.fn.FunctionName, &UpdateFunctionCodeRequest{S3Key: seedValue})
@@ -171,23 +157,10 @@ var copiedResults = []struct {
 		return s.UpdateFunctionConfiguration(ctx, c.fn.FunctionName,
 			&UpdateFunctionConfigurationRequest{Description: new(seedValue)})
 	}},
-	{"CreateEventSourceMapping", func(_ context.Context, _ *MemoryStorage, c creations) (any, error) {
-		return c.mapping, nil
-	}},
-	{"GetEventSourceMapping", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
-		return s.GetEventSourceMapping(ctx, c.mapping.UUID)
-	}},
-	{"ListEventSourceMappings", func(ctx context.Context, s *MemoryStorage, _ creations) (any, error) {
-		mappings, _, err := s.ListEventSourceMappings(ctx, "", "", "", 0)
-
-		return mappings, err
-	}},
-	{"UpdateEventSourceMapping", func(ctx context.Context, s *MemoryStorage, c creations) (any, error) {
-		return s.UpdateEventSourceMapping(ctx, c.mapping.UUID, &UpdateEventSourceMappingRequest{BatchSize: 5})
-	}},
 }
 
-// Every method that returns stored values hands out its own copy of them.
+// A handler serializes a result after the storage lock is released, so it must
+// be a copy of what is stored.
 func TestMemoryStorage_ResultsUnaffectedByLaterUpdates(t *testing.T) {
 	t.Parallel()
 

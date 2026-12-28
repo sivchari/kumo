@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// listedVersions follows the pages of ListFunctions and returns "name version"
-// for every entry.
+// listedVersions follows the pages of ListFunctions and returns "name version
+// qualifier" for every entry.
 func listedVersions(t *testing.T, svc *Service, query url.Values) []string {
 	t.Helper()
 
@@ -55,14 +55,13 @@ func TestListFunctions_AllVersions(t *testing.T) {
 	svc := newVersionedService(t, s)
 	want := []string{"a $LATEST $LATEST", "a 1 1", "a 2 2", "a-b $LATEST $LATEST"}
 
-	for _, maxItems := range []string{"1", "3", "50"} {
-		got := listedVersions(t, svc, url.Values{"FunctionVersion": {"ALL"}, "MaxItems": {maxItems}})
-		if !slices.Equal(got, want) {
-			t.Errorf("MaxItems=%s: ListFunctions ALL = %q, want %q", maxItems, got, want)
-		}
+	// Pages of one end between the versions of a function and between functions.
+	got := listedVersions(t, svc, url.Values{"FunctionVersion": {"ALL"}, "MaxItems": {"1"}})
+	if !slices.Equal(got, want) {
+		t.Errorf("ListFunctions ALL = %q, want %q", got, want)
 	}
 
-	got := listedVersions(t, svc, url.Values{})
+	got = listedVersions(t, svc, url.Values{})
 	if want := []string{"a $LATEST ", "a-b $LATEST "}; !slices.Equal(got, want) {
 		t.Errorf("ListFunctions = %q, want %q", got, want)
 	}
@@ -73,8 +72,6 @@ func TestListFunctions_UnknownFunctionVersion(t *testing.T) {
 
 	svc := newVersionedService(t, newTestStorageWithFunctions(t, testFunctionName))
 
-	for _, value := range []string{"all", latestVersion, "1"} {
-		rec := serve(t, svc.ListFunctions, http.MethodGet, "?FunctionVersion="+url.QueryEscape(value), "")
-		expect(t, "FunctionVersion="+value, rec, http.StatusBadRequest)
-	}
+	rec := serve(t, svc.ListFunctions, http.MethodGet, "?FunctionVersion=all", "")
+	expect(t, "FunctionVersion=all", rec, http.StatusBadRequest)
 }

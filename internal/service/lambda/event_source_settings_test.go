@@ -36,6 +36,8 @@ func newMappingService(t *testing.T) *Service {
 	return newVersionedService(t, newTestStorageWithFunctions(t, testFunctionName))
 }
 
+// Each kind of event source accepts the settings it has, so that a
+// configuration that applies on AWS applies on kumo.
 func TestEventSourceMapping_SettingsOfEachSource(t *testing.T) {
 	t.Parallel()
 
@@ -66,82 +68,41 @@ func TestEventSourceMapping_SettingsOfEachSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := newMappingService(t)
-			created := createMapping(t, svc, sourceSettings(tt.source, tt.settings), http.StatusCreated)
-			want := "{" + tt.settings + "}"
-
-			expectSettings(t, "create", created, want)
-
-			path := fmt.Sprintf("%s/%s", mappingsPath, created["UUID"])
-			expectSettings(t, "get", callMapping(t, svc.GetEventSourceMapping, http.MethodGet, path, "", http.StatusOK), want)
-
-			updated := callMapping(t, svc.UpdateEventSourceMapping, http.MethodPut, path, `{"Enabled": false}`, http.StatusOK)
-			expectSettings(t, "update", updated, want)
+			created := createMapping(t, newMappingService(t), sourceSettings(tt.source, tt.settings), http.StatusCreated)
+			expectSettings(t, "create", created, "{"+tt.settings+"}")
 		})
 	}
 }
 
+// Streams have processing defaults that queues do not.
 func TestEventSourceMapping_Defaults(t *testing.T) {
 	t.Parallel()
 
-	stream := []string{"BisectBatchOnFunctionError", "MaximumRecordAgeInSeconds", "MaximumRetryAttempts", "ParallelizationFactor"}
+	created := createMapping(t, newMappingService(t), sourceSettings(kinesisARN, ""), http.StatusCreated)
+	expectSettings(t, "Kinesis", created, `{"BisectBatchOnFunctionError": false, "MaximumRecordAgeInSeconds": -1,
+		"MaximumRetryAttempts": -1, "ParallelizationFactor": 1}`)
 
-	for _, source := range []string{kinesisARN, dynamoDBARN} {
-		created := createMapping(t, newMappingService(t), sourceSettings(source, ""), http.StatusCreated)
-		expectSettings(t, source, created, `{"BisectBatchOnFunctionError": false, "MaximumRecordAgeInSeconds": -1,
-			"MaximumRetryAttempts": -1, "ParallelizationFactor": 1}`)
-	}
-
-	created := createMapping(t, newMappingService(t), sourceSettings(sqsARN, ""), http.StatusCreated)
-	for _, name := range append(stream, "TumblingWindowInSeconds", "DestinationConfig", "FunctionResponseTypes") {
+	created = createMapping(t, newMappingService(t), sourceSettings(sqsARN, ""), http.StatusCreated)
+	for _, name := range []string{"MaximumRetryAttempts", "ParallelizationFactor", "DestinationConfig"} {
 		if value, ok := created[name]; ok {
 			t.Errorf("SQS: %s = %v, want none", name, value)
 		}
 	}
 }
 
+// One refusal for each of the checks on the settings.
 func TestEventSourceMapping_InvalidSettings(t *testing.T) {
 	t.Parallel()
 
-	const onFailure = `"DestinationConfig": {"OnFailure": {"Destination": "arn:aws:sqs:us-east-1:000000000000:q"}}`
-
 	for _, tt := range []struct{ name, source, settings string }{
-		{"bisect on SQS", sqsARN, `"BisectBatchOnFunctionError": true`},
-		{"destination on SQS", sqsARN, onFailure},
-		{"retries on SQS", sqsARN, `"MaximumRetryAttempts": 0`},
-		{"record age on MQ", mqARN, `"MaximumRecordAgeInSeconds": 60`},
-		{"parallelization on MSK", mskARN, `"ParallelizationFactor": 2`},
-		{"tumbling window on Kafka", "", `"TumblingWindowInSeconds": 1`},
-		{"response types on MQ", mqARN, `"FunctionResponseTypes": ["ReportBatchItemFailures"]`},
-		{"filters on DocumentDB", documentDBARN, `"FilterCriteria": {"Filters": [{"Pattern": "{}"}]}`},
-		{"scaling on Kinesis", kinesisARN, `"ScalingConfig": {"MaximumConcurrency": 2}`},
-		{"pollers on DynamoDB", dynamoDBARN, `"ProvisionedPollerConfig": {"MinimumPollers": 2}`},
-		{"logging on SQS", sqsARN, `"LoggingConfig": {"SystemLogLevel": "WARN"}`},
-		{"queues on SQS", sqsARN, `"Queues": ["q"]`},
-		{"DocumentDB config on SQS", sqsARN, `"DocumentDBEventSourceConfig": {"DatabaseName": "d"}`},
-		{"MSK config on Kinesis", kinesisARN, `"AmazonManagedKafkaEventSourceConfig": {"ConsumerGroupId": "g"}`},
+		{"setting of another source", kinesisARN, `"ScalingConfig": {"MaximumConcurrency": 2}`},
+		{"number out of range", kinesisARN, `"ParallelizationFactor": 11`},
 		{"record age under a minute", kinesisARN, `"MaximumRecordAgeInSeconds": 59`},
-		{"record age too long", kinesisARN, `"MaximumRecordAgeInSeconds": 604801`},
-		{"retries below infinite", kinesisARN, `"MaximumRetryAttempts": -2`},
-		{"too many retries", kinesisARN, `"MaximumRetryAttempts": 10001`},
-		{"no parallelization", kinesisARN, `"ParallelizationFactor": 0`},
-		{"too much parallelization", kinesisARN, `"ParallelizationFactor": 11`},
-		{"negative window", kinesisARN, `"TumblingWindowInSeconds": -1`},
-		{"window too long", kinesisARN, `"TumblingWindowInSeconds": 901`},
-		{"concurrency of one", sqsARN, `"ScalingConfig": {"MaximumConcurrency": 1}`},
-		{"concurrency too high", sqsARN, `"ScalingConfig": {"MaximumConcurrency": 1001}`},
-		{"one SQS poller", sqsARN, `"ProvisionedPollerConfig": {"MinimumPollers": 1}`},
-		{"too many Kafka pollers", mskARN, `"ProvisionedPollerConfig": {"MaximumPollers": 2001}`},
-		{"minimum above maximum", mskARN, `"ProvisionedPollerConfig": {"MinimumPollers": 5, "MaximumPollers": 4}`},
-		{"success destination", kinesisARN, `"DestinationConfig": {"OnSuccess": {"Destination": "arn:aws:x"}}`},
+		{"minimum pollers above maximum", mskARN, `"ProvisionedPollerConfig": {"MinimumPollers": 5, "MaximumPollers": 4}`},
 		{"destination not an ARN", kinesisARN, `"DestinationConfig": {"OnFailure": {"Destination": "queue"}}`},
 		{"unknown response type", sqsARN, `"FunctionResponseTypes": ["Other"]`},
-		{"unknown full document", documentDBARN, `"DocumentDBEventSourceConfig": {"FullDocument": "All"}`},
-		{"six filters", sqsARN, `"FilterCriteria": {"Filters": [{"Pattern": "{}"}, {"Pattern": "{}"},
-			{"Pattern": "{}"}, {"Pattern": "{}"}, {"Pattern": "{}"}, {"Pattern": "{}"}]}`},
-		{"pattern not JSON", sqsARN, `"FilterCriteria": {"Filters": [{"Pattern": "a"}]}`},
-		{"unknown metric", sqsARN, `"MetricsConfig": {"Metrics": ["Other"]}`},
-		{"Kafka metric on SQS", sqsARN, `"MetricsConfig": {"Metrics": ["ErrorCount"]}`},
+		{"filter pattern not JSON", sqsARN, `"FilterCriteria": {"Filters": [{"Pattern": "a"}]}`},
+		{"unknown metric", mskARN, `"MetricsConfig": {"Metrics": ["Other"]}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

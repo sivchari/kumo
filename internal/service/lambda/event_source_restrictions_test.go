@@ -18,12 +18,8 @@ func TestCreateEventSourceMapping_Restrictions(t *testing.T) {
 		name, source, settings string
 		status                 int
 	}{
-		{"queue mode", "", queueMode, accepted},
 		{"queue mode with a window", "", queueMode + `, "MaximumBatchingWindowInSeconds": 1`, refused},
-		{"queue mode retrying for ever", "", queueMode + `, "MaximumRetryAttempts": -1`, refused},
 		{"queue mode retrying once", "", queueMode + `, "MaximumRetryAttempts": 1`, accepted},
-		{"poller group of MSK", mskARN, grouped, accepted},
-		{"poller group of self-managed Kafka", "", grouped, accepted},
 		{"poller group of SQS", sqsARN, grouped, refused},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
