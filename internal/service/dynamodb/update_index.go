@@ -114,11 +114,13 @@ func refuseUnchanged(current, given *ProvisionedThroughput, subject, name string
 }
 
 // requireIndexThroughput refuses a table that has a global index without a
-// throughput.
+// throughput, as a switch to provisioned capacity does. A stated one has been
+// validated where it was applied.
 func requireIndexThroughput(table *Table) error {
-	for i := range table.GlobalSecondaryIndexes {
-		if err := validateIndexThroughput(billingModeProvisioned, &table.GlobalSecondaryIndexes[i]); err != nil {
-			return err
+	for _, index := range table.GlobalSecondaryIndexes {
+		if index.ProvisionedThroughput == nil {
+			return newValidationException(invalidParametersPrefix +
+				"ProvisionedThroughput must be specified for index: " + index.IndexName)
 		}
 	}
 
