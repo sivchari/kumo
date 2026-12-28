@@ -68,11 +68,3 @@ resource "aws_docdb_cluster" "demo" {
   apply_immediately               = true
   skip_final_snapshot             = true
 }
-
-resource "aws_docdb_cluster_instance" "demo" {
-  identifier                   = "tf-docdb-cluster-parameter-group-node"
-  cluster_identifier           = aws_docdb_cluster.demo.id
-  instance_class               = "db.r5.large"
-  preferred_maintenance_window = "mon:08:00-mon:09:00"
-  apply_immediately            = true
-}
