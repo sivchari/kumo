@@ -209,6 +209,24 @@ func TestMemoryStorage_LegacyInlineBodyMigrates(t *testing.T) {
 	assertBody(t, got, err, "hello")
 }
 
+// A snapshot written by an older kumo does not list the objects stored before
+// versioning was enabled; loading it keeps them as the null version.
+func TestMemoryStorage_LegacyUnlistedObjectBecomesNullVersion(t *testing.T) {
+	dir := t.TempDir()
+	legacy := `{"buckets":{"b":{"name":"b","versioningStatus":"Enabled",` +
+		`"objects":{"k":{"Key":"k","Body":"aGVsbG8=","ETag":"\"x\"","Size":5}},"versions":{}}}}`
+
+	if err := os.WriteFile(filepath.Join(dir, snapshotFile), []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write legacy snapshot: %v", err)
+	}
+
+	s := reload(t, dir)
+	putBody(t, s, "b", "k", "after", nil)
+
+	got, err := s.GetObjectVersion(t.Context(), "b", "k", VersionIDNull)
+	assertBody(t, got, err, "hello")
+}
+
 // objectRef names an object by bucket and key.
 type objectRef struct {
 	bucket string
