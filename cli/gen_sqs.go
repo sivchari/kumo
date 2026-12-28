@@ -23,6 +23,7 @@ func newSQSCmd() *cobra.Command {
 
 	cmd.AddCommand(
 		newSQSAddPermissionCmd(),
+		newSQSCancelMessageMoveTaskCmd(),
 		newSQSChangeMessageVisibilityCmd(),
 		newSQSChangeMessageVisibilityBatchCmd(),
 		newSQSCreateQueueCmd(),
@@ -31,6 +32,8 @@ func newSQSCmd() *cobra.Command {
 		newSQSDeleteQueueCmd(),
 		newSQSGetQueueAttributesCmd(),
 		newSQSGetQueueUrlCmd(),
+		newSQSListDeadLetterSourceQueuesCmd(),
+		newSQSListMessageMoveTasksCmd(),
 		newSQSListQueueTagsCmd(),
 		newSQSListQueuesCmd(),
 		newSQSPurgeQueueCmd(),
@@ -39,6 +42,7 @@ func newSQSCmd() *cobra.Command {
 		newSQSSendMessageCmd(),
 		newSQSSendMessageBatchCmd(),
 		newSQSSetQueueAttributesCmd(),
+		newSQSStartMessageMoveTaskCmd(),
 		newSQSTagQueueCmd(),
 		newSQSUntagQueueCmd(),
 	)
@@ -99,6 +103,46 @@ func newSQSAddPermissionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&label, "label", "", "Label")
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
+
+	return cmd
+}
+
+func newSQSCancelMessageMoveTaskCmd() *cobra.Command {
+	var taskHandle string
+
+	cmd := &cobra.Command{
+		Use:   "cancel-message-move-task",
+		Short: "CancelMessageMoveTask",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sqs.NewFromConfig(cfg, func(o *sqs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sqs.CancelMessageMoveTaskInput{}
+
+			if cmd.Flags().Changed("task-handle") {
+				input.TaskHandle = aws.String(taskHandle)
+			}
+
+			out, err := client.CancelMessageMoveTask(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("cancel-message-move-task failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&taskHandle, "task-handle", "", "Task handle")
 
 	return cmd
 }
@@ -482,6 +526,107 @@ func newSQSGetQueueUrlCmd() *cobra.Command {
 	cmd.Flags().StringVar(&queueName, "queue-name", "", "Queue name")
 
 	cmd.Flags().StringVar(&queueOwnerAWSAccountId, "queue-owner-aws-account-id", "", "Queue owner aws account id")
+
+	return cmd
+}
+
+func newSQSListDeadLetterSourceQueuesCmd() *cobra.Command {
+	var queueUrl string
+	var maxResults int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-dead-letter-source-queues",
+		Short: "ListDeadLetterSourceQueues",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sqs.NewFromConfig(cfg, func(o *sqs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sqs.ListDeadLetterSourceQueuesInput{}
+
+			if cmd.Flags().Changed("queue-url") {
+				input.QueueUrl = aws.String(queueUrl)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListDeadLetterSourceQueues(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-dead-letter-source-queues failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newSQSListMessageMoveTasksCmd() *cobra.Command {
+	var sourceArn string
+	var maxResults int32
+
+	cmd := &cobra.Command{
+		Use:   "list-message-move-tasks",
+		Short: "ListMessageMoveTasks",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sqs.NewFromConfig(cfg, func(o *sqs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sqs.ListMessageMoveTasksInput{}
+
+			if cmd.Flags().Changed("source-arn") {
+				input.SourceArn = aws.String(sourceArn)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			out, err := client.ListMessageMoveTasks(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-message-move-tasks failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sourceArn, "source-arn", "", "Source arn")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	return cmd
 }
@@ -924,6 +1069,60 @@ func newSQSSetQueueAttributesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&attributes, "attributes", "", "Attributes (JSON)")
 
 	cmd.Flags().StringVar(&queueUrl, "queue-url", "", "Queue url")
+
+	return cmd
+}
+
+func newSQSStartMessageMoveTaskCmd() *cobra.Command {
+	var sourceArn string
+	var destinationArn string
+	var maxNumberOfMessagesPerSecond int32
+
+	cmd := &cobra.Command{
+		Use:   "start-message-move-task",
+		Short: "StartMessageMoveTask",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := sqs.NewFromConfig(cfg, func(o *sqs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &sqs.StartMessageMoveTaskInput{}
+
+			if cmd.Flags().Changed("source-arn") {
+				input.SourceArn = aws.String(sourceArn)
+			}
+
+			if cmd.Flags().Changed("destination-arn") {
+				input.DestinationArn = aws.String(destinationArn)
+			}
+
+			if cmd.Flags().Changed("max-number-of-messages-per-second") {
+				input.MaxNumberOfMessagesPerSecond = aws.Int32(maxNumberOfMessagesPerSecond)
+			}
+
+			out, err := client.StartMessageMoveTask(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("start-message-move-task failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&sourceArn, "source-arn", "", "Source arn")
+
+	cmd.Flags().StringVar(&destinationArn, "destination-arn", "", "Destination arn")
+
+	cmd.Flags().Int32Var(&maxNumberOfMessagesPerSecond, "max-number-of-messages-per-second", 0, "Max number of messages per second")
 
 	return cmd
 }

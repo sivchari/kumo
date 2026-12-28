@@ -47,6 +47,9 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 		"kms.stopExpiries",
 		"sfn.attachCancel",
 		"sfn.executionDone",
+		// Message move tasks are not persisted.
+		"sqs.CancelMessageMoveTask",
+		"sqs.stopMoveTasks",
 		"sqs.unwatch",
 	}
 

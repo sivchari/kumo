@@ -108,6 +108,46 @@ func TestMemoryStorage_RetentionWakesLongPoll(t *testing.T) {
 	})
 }
 
+func TestMemoryStorage_MessageMoveTaskRate(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage("http://localhost:4566")
+		ctx := context.Background()
+		deadURL := mustCreateQueue(t, s, "dead", nil)
+		deadARN := queueARN("dead")
+		mustCreateQueue(t, s, "source", map[string]string{"RedrivePolicy": `{"deadLetterTargetArn":"` + deadARN + `","maxReceiveCount":1}`})
+
+		for range 3 {
+			if _, err := s.SendMessage(ctx, deadURL, "body", 0, nil, "", ""); err != nil {
+				t.Fatalf("SendMessage: %v", err)
+			}
+		}
+
+		if _, err := s.StartMessageMoveTask(ctx, deadARN, queueARN("source"), new(2)); err != nil {
+			t.Fatalf("StartMessageMoveTask: %v", err)
+		}
+
+		// Two messages a second: one is left after the first second.
+		for _, want := range []struct {
+			moved  int
+			status string
+		}{{2, moveTaskRunning}, {3, moveTaskCompleted}} {
+			time.Sleep(time.Second)
+			synctest.Wait()
+
+			tasks, err := s.ListMessageMoveTasks(ctx, deadARN, 1)
+			if err != nil {
+				t.Fatalf("ListMessageMoveTasks: %v", err)
+			}
+
+			if tasks[0].Moved != want.moved || tasks[0].Status != want.status {
+				t.Fatalf("task moved %d messages and is %s, want %d and %s", tasks[0].Moved, tasks[0].Status, want.moved, want.status)
+			}
+		}
+	})
+}
+
 func TestMemoryStorage_FIFODeduplicationWindow(t *testing.T) {
 	t.Parallel()
 

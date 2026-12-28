@@ -377,6 +377,67 @@ type RemovePermissionRequest struct {
 	Label    string `json:"Label"`
 }
 
+// ListDeadLetterSourceQueuesRequest is the request for ListDeadLetterSourceQueues.
+type ListDeadLetterSourceQueuesRequest struct {
+	QueueURL   string `json:"QueueUrl"`
+	MaxResults *int   `json:"MaxResults,omitempty"`
+	NextToken  string `json:"NextToken,omitempty"`
+}
+
+// ListDeadLetterSourceQueuesResponse is the response for ListDeadLetterSourceQueues.
+type ListDeadLetterSourceQueuesResponse struct {
+	// QueueURLs starts with a lower case letter in the SQS model.
+	QueueURLs []string `json:"queueUrls"`
+	NextToken string   `json:"NextToken,omitempty"`
+}
+
+// StartMessageMoveTaskRequest is the request for StartMessageMoveTask.
+type StartMessageMoveTaskRequest struct {
+	SourceARN                    string `json:"SourceArn"`
+	DestinationARN               string `json:"DestinationArn,omitempty"`
+	MaxNumberOfMessagesPerSecond *int   `json:"MaxNumberOfMessagesPerSecond,omitempty"`
+}
+
+// StartMessageMoveTaskResponse is the response for StartMessageMoveTask.
+type StartMessageMoveTaskResponse struct {
+	TaskHandle string `json:"TaskHandle"`
+}
+
+// ListMessageMoveTasksRequest is the request for ListMessageMoveTasks.
+type ListMessageMoveTasksRequest struct {
+	SourceARN  string `json:"SourceArn"`
+	MaxResults *int   `json:"MaxResults,omitempty"`
+}
+
+// ListMessageMoveTasksResponse is the response for ListMessageMoveTasks.
+type ListMessageMoveTasksResponse struct {
+	Results []ListMessageMoveTasksResultEntry `json:"Results"`
+}
+
+// ListMessageMoveTasksResultEntry describes one message move task.
+type ListMessageMoveTasksResultEntry struct {
+	// TaskHandle is set on a running task only.
+	TaskHandle                        string `json:"TaskHandle,omitempty"`
+	Status                            string `json:"Status"`
+	SourceARN                         string `json:"SourceArn"`
+	DestinationARN                    string `json:"DestinationArn,omitempty"`
+	MaxNumberOfMessagesPerSecond      *int   `json:"MaxNumberOfMessagesPerSecond,omitempty"`
+	ApproximateNumberOfMessagesMoved  int    `json:"ApproximateNumberOfMessagesMoved"`
+	ApproximateNumberOfMessagesToMove int    `json:"ApproximateNumberOfMessagesToMove"`
+	FailureReason                     string `json:"FailureReason,omitempty"`
+	StartedTimestamp                  int64  `json:"StartedTimestamp"`
+}
+
+// CancelMessageMoveTaskRequest is the request for CancelMessageMoveTask.
+type CancelMessageMoveTaskRequest struct {
+	TaskHandle string `json:"TaskHandle"`
+}
+
+// CancelMessageMoveTaskResponse is the response for CancelMessageMoveTask.
+type CancelMessageMoveTaskResponse struct {
+	ApproximateNumberOfMessagesMoved int `json:"ApproximateNumberOfMessagesMoved"`
+}
+
 // policyDocument is a minimal representation of an SQS access policy.
 // Statement entries are kept as generic maps so that fields kumo doesn't
 // model (e.g. Condition, NotPrincipal) written via a raw SetQueueAttributes

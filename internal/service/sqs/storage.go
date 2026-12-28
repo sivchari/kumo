@@ -54,6 +54,10 @@ type Storage interface {
 	SetQueueAttributes(ctx context.Context, queueURL string, attributes map[string]string) error
 	AddPermission(ctx context.Context, queueURL, label string, awsAccountIDs, actions []string) error
 	RemovePermission(ctx context.Context, queueURL, label string) error
+	ListDeadLetterSourceQueues(ctx context.Context, queueURL string) ([]string, error)
+	StartMessageMoveTask(ctx context.Context, sourceARN, destinationARN string, rate *int) (string, error)
+	ListMessageMoveTasks(ctx context.Context, sourceARN string, limit int) ([]MoveTask, error)
+	CancelMessageMoveTask(ctx context.Context, handle string) (int, error)
 }
 
 // Attribute values for booleans.
@@ -120,6 +124,11 @@ type MemoryStorage struct {
 	Queues  map[string]*QueueData `json:"queues"`
 	baseURL string
 	dataDir string
+
+	// moveTasks are the message move tasks, oldest first; movers runs the ones
+	// that have a rate.
+	moveTasks []*MoveTask
+	movers    service.Group
 }
 
 // QueueData holds all data associated with a single SQS queue.
@@ -313,6 +322,8 @@ func (s *MemoryStorage) saveLocked() {
 
 // Close saves the storage state to disk if persistence is enabled.
 func (s *MemoryStorage) Close() error {
+	s.stopMoveTasks()
+
 	if s.dataDir == "" {
 		return nil
 	}
