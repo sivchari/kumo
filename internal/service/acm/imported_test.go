@@ -261,6 +261,15 @@ func TestListCertificates_Usages(t *testing.T) {
 			"both fields", ec + `,"keyUsage":["DIGITAL_SIGNATURE"],"extendedKeyUsage":["CODE_SIGNING"]`,
 			[]string{signingDomain},
 		},
+		{"any key usage", ec + `,"keyUsage":["ANY"]`, []string{signingDomain, bareDomain, requestedDomain}},
+		{
+			"any extended key usage", ec + `,"extendedKeyUsage":["CODE_SIGNING","ANY"]`,
+			[]string{signingDomain, bareDomain, requestedDomain},
+		},
+		{
+			"any of one field only", ec + `,"keyUsage":["ANY"],"extendedKeyUsage":["CODE_SIGNING"]`,
+			[]string{signingDomain},
+		},
 	}
 
 	for _, test := range tests {
