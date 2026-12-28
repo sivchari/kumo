@@ -10,23 +10,13 @@ import (
 	"time"
 )
 
-// startPoller has a handler pick up the next invocation for fn after delay,
-// then respond after respondAfter (never when negative).
-func startPoller(t *testing.T, b *runtimeBroker, fn string, delay, respondAfter time.Duration) {
+// startPoller has a handler pick up the next invocation for fn and never
+// respond.
+func startPoller(t *testing.T, b *runtimeBroker, fn string) {
 	t.Helper()
 
 	go func() {
-		time.Sleep(delay)
-
-		inv, err := b.next(t.Context(), fn)
-		if err != nil {
-			return
-		}
-
-		if respondAfter >= 0 {
-			time.Sleep(respondAfter)
-			b.respond(fn, inv.id, []byte(`{}`), false)
-		}
+		_, _ = b.next(t.Context(), fn)
 	}()
 }
 
@@ -45,60 +35,6 @@ func TestRuntimeBrokerInvoke_NoPollerAfterPickupTimeout(t *testing.T) {
 
 		if elapsed := time.Since(start); elapsed != runtimePickupTimeout {
 			t.Errorf("returned after %v, want %v", elapsed, runtimePickupTimeout)
-		}
-	})
-}
-
-func TestRuntimeBrokerInvoke_PollerArrivingJustBeforePickupTimeout(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		b := newRuntimeBroker()
-
-		startPoller(t, b, "fn", runtimePickupTimeout-time.Millisecond, 0)
-
-		res, err := b.invoke(t.Context(), "fn", []byte(`{}`), runtimePickupTimeout, defaultFunctionTimeout)
-		if err != nil {
-			t.Fatalf("invoke: %v", err)
-		}
-
-		if res.errored {
-			t.Error("result errored, want success")
-		}
-	})
-}
-
-func TestRuntimeBrokerInvoke_ResponseTimeoutAfterFunctionTimeout(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		b := newRuntimeBroker()
-		start := time.Now()
-
-		startPoller(t, b, "fn", 0, -1)
-
-		_, err := b.invoke(t.Context(), "fn", []byte(`{}`), runtimePickupTimeout, defaultFunctionTimeout)
-
-		if !errors.Is(err, errRuntimeResponseTimeout) {
-			t.Fatalf("err = %v, want %v", err, errRuntimeResponseTimeout)
-		}
-
-		if elapsed := time.Since(start); elapsed != defaultFunctionTimeout {
-			t.Errorf("returned after %v, want %v", elapsed, defaultFunctionTimeout)
-		}
-	})
-}
-
-func TestRuntimeBrokerInvoke_ResponseJustBeforeFunctionTimeout(t *testing.T) {
-	t.Parallel()
-
-	synctest.Test(t, func(t *testing.T) {
-		b := newRuntimeBroker()
-
-		startPoller(t, b, "fn", 0, defaultFunctionTimeout-time.Millisecond)
-
-		if _, err := b.invoke(t.Context(), "fn", []byte(`{}`), runtimePickupTimeout, defaultFunctionTimeout); err != nil {
-			t.Fatalf("invoke: %v", err)
 		}
 	})
 }

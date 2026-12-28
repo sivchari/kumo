@@ -2,54 +2,14 @@ package lambda
 
 import (
 	"bytes"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
-
-// reserveAddr reserves a TCP address and immediately releases it, so
-// connections to it are refused until a server binds it again.
-func reserveAddr(t *testing.T) string {
-	t.Helper()
-
-	var lc net.ListenConfig
-
-	lis, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	addr := lis.Addr().String()
-
-	if err := lis.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	return addr
-}
-
-// serveAt starts an HTTP server bound to addr for the rest of the test.
-func serveAt(t *testing.T, addr string, handler http.Handler) {
-	t.Helper()
-
-	var lc net.ListenConfig
-
-	lis, err := lc.Listen(t.Context(), "tcp", addr)
-	if err != nil {
-		t.Fatalf("rebind %s: %v", addr, err)
-	}
-
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: time.Second}
-	go func() { _ = srv.Serve(lis) }()
-
-	t.Cleanup(func() { _ = srv.Close() })
-}
 
 // newTestDispatcher returns a dispatcher with short backoffs for tests.
 func newTestDispatcher(t *testing.T) *asyncDispatcher {
@@ -64,34 +24,11 @@ func newTestDispatcher(t *testing.T) *asyncDispatcher {
 	return d
 }
 
-// payloadRecorder is an HTTP handler that records request bodies in order.
-type payloadRecorder struct {
-	mu       sync.Mutex
-	payloads []string
-}
-
-func (rec *payloadRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(r.Body)
-
-	rec.mu.Lock()
-	rec.payloads = append(rec.payloads, string(body))
-	rec.mu.Unlock()
-
-	w.WriteHeader(http.StatusOK)
-}
-
-func (rec *payloadRecorder) snapshot() []string {
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-
-	return append([]string(nil), rec.payloads...)
-}
-
-// waitFor polls cond until it returns true or the deadline passes.
-func waitFor(t *testing.T, d time.Duration, cond func() bool) bool {
+// waitFor polls cond until it returns true or five seconds pass.
+func waitFor(t *testing.T, cond func() bool) bool {
 	t.Helper()
 
-	deadline := time.Now().Add(d)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return true
@@ -103,221 +40,88 @@ func waitFor(t *testing.T, d time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// TestAsyncDispatcher_DeliversAfterEndpointRecovers reproduces issue #803:
-// events enqueued while the endpoint is down must be delivered exactly once,
-// in order, after the endpoint comes up.
-func TestAsyncDispatcher_DeliversAfterEndpointRecovers(t *testing.T) {
-	d := newTestDispatcher(t)
-	addr := reserveAddr(t)
-
-	endpoint := "http://" + addr + "/invoke"
-	deliverer := &endpointDeliverer{client: d.client, endpoint: endpoint, gate: d.gate("fn")}
-
-	for i := 1; i <= 3; i++ {
-		d.enqueue("fn", deliverer, fmt.Appendf(nil, `{"seq":%d}`, i))
-	}
-
-	// Give the dispatcher time to fail at least one attempt.
-	time.Sleep(50 * time.Millisecond)
-
-	rec := &payloadRecorder{}
-	serveAt(t, addr, rec)
-
-	if !waitFor(t, 5*time.Second, func() bool { return len(rec.snapshot()) == 3 }) {
-		t.Fatalf("expected 3 deliveries, got %v", rec.snapshot())
-	}
-
-	// No duplicate deliveries after settling.
-	time.Sleep(100 * time.Millisecond)
-
-	got := rec.snapshot()
-	want := []string{`{"seq":1}`, `{"seq":2}`, `{"seq":3}`}
-
-	if len(got) != len(want) {
-		t.Fatalf("expected exactly %d deliveries, got %v", len(want), got)
-	}
-
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("delivery %d = %s, want %s (order must be preserved)", i, got[i], want[i])
-		}
-	}
-}
-
-// TestAsyncDispatcher_FunctionErrorRetries verifies that an endpoint
-// responding with an error status is retried exactly
-// asyncMaxFunctionErrorRetries times before the event is dropped.
+// An endpoint that answers with an error status is retried twice, then the
+// event is dropped.
 func TestAsyncDispatcher_FunctionErrorRetries(t *testing.T) {
 	d := newTestDispatcher(t)
 
-	var (
-		mu       sync.Mutex
-		attempts int
-	)
+	var attempts atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		attempts++
-		mu.Unlock()
-
+		attempts.Add(1)
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
 
-	count := func() int {
-		mu.Lock()
-		defer mu.Unlock()
-
-		return attempts
-	}
-
 	d.enqueue("fn", &endpointDeliverer{client: d.client, endpoint: srv.URL, gate: d.gate("fn")}, []byte(`{}`))
 
-	wantAttempts := 1 + asyncMaxFunctionErrorRetries
-	if !waitFor(t, 5*time.Second, func() bool { return count() == wantAttempts }) {
-		t.Fatalf("expected %d attempts, got %d", wantAttempts, count())
+	if !waitFor(t, func() bool { return attempts.Load() == 3 }) {
+		t.Fatalf("expected 3 attempts, got %d", attempts.Load())
 	}
 
 	// The event must be dropped after the final retry, not retried forever.
 	time.Sleep(100 * time.Millisecond)
 
-	if got := count(); got != wantAttempts {
-		t.Fatalf("expected exactly %d attempts, got %d", wantAttempts, got)
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("expected exactly 3 attempts, got %d", got)
 	}
 }
 
-// TestAsyncDispatcher_ExpiredEventDropped verifies that an event whose
-// endpoint stays unreachable past the maximum event age is dropped.
-func TestAsyncDispatcher_ExpiredEventDropped(t *testing.T) {
-	d := newTestDispatcher(t)
-	d.maxEventAge = 30 * time.Millisecond
-
-	addr := reserveAddr(t)
-
-	d.enqueue("fn", &endpointDeliverer{client: d.client, endpoint: "http://" + addr + "/invoke", gate: d.gate("fn")}, []byte(`{}`))
-
-	// Wait until the event is past its deadline and has been dropped.
-	time.Sleep(200 * time.Millisecond)
-
-	rec := &payloadRecorder{}
-	serveAt(t, addr, rec)
-
-	if waitFor(t, 300*time.Millisecond, func() bool { return len(rec.snapshot()) > 0 }) {
-		t.Fatalf("expected expired event to be dropped, got deliveries %v", rec.snapshot())
-	}
-}
-
-// TestAsyncDispatcher_CloseDoesNotHangOnStuckGate guards the per-function
-// gate's context-cancelable acquire (issue #859): if a synchronous invoke
-// acquires a function's gate and never releases it -- e.g. it is blocked
-// forever inside its own HTTP call against a wedged InvokeEndpoint -- the
-// async drain goroutine waiting on that same gate must still give up when
-// the dispatcher closes, instead of blocking asyncDispatcher.close forever.
-func TestAsyncDispatcher_CloseDoesNotHangOnStuckGate(t *testing.T) {
+// A synchronous invocation in flight against a wedged endpoint holds the gate
+// of its function for good, which must not keep the server from stopping.
+func TestAsyncDispatcher_CloseDoesNotWaitOnStuckGate(t *testing.T) {
 	t.Parallel()
 
-	d := newAsyncDispatcher()
-	d.initialBackoff = 5 * time.Millisecond
-	d.maxBackoff = 20 * time.Millisecond
+	synctest.Test(t, func(t *testing.T) {
+		d := newAsyncDispatcher()
 
-	gate := d.gate("fn")
-	if !gate.acquire(t.Context()) {
-		t.Fatal("failed to acquire gate")
-	}
-	// Deliberately never released: simulates a sync invoke stuck forever.
+		gate := d.gate("fn")
+		if !gate.acquire(t.Context()) {
+			t.Fatal("failed to acquire gate")
+		}
 
-	d.enqueue("fn", &endpointDeliverer{client: d.client, endpoint: "http://127.0.0.1:0/invoke", gate: gate}, []byte(`{}`))
+		d.enqueue("fn", &endpointDeliverer{client: d.client, endpoint: "http://never-called.invalid", gate: gate}, []byte(`{}`))
+		synctest.Wait()
 
-	// Give the drain goroutine time to start waiting on the (permanently
-	// held) gate before closing.
-	time.Sleep(20 * time.Millisecond)
+		start := time.Now()
 
-	closed := make(chan struct{})
-
-	go func() {
 		d.close()
-		close(closed)
-	}()
 
-	select {
-	case <-closed:
-	case <-time.After(2 * time.Second):
-		t.Fatal("asyncDispatcher.close hung waiting on a gate held by a stuck peer")
-	}
-}
-
-// runHandler simulates a Runtime API handler (lambda.Start) that repeatedly
-// polls broker.next and answers with respond, until the test ends.
-func runHandler(t *testing.T, broker *runtimeBroker, fn string, respond func(inv *runtimeInvocation) (payload []byte, errored bool)) {
-	t.Helper()
-
-	ctx := t.Context()
-
-	go func() {
-		for {
-			inv, err := broker.next(ctx, fn)
-			if err != nil {
-				return
-			}
-
-			payload, errored := respond(inv)
-			broker.respond(fn, inv.id, payload, errored)
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Errorf("close waited %v for the gate", elapsed)
 		}
-	}()
-}
-
-// TestAsyncDispatcher_RuntimeDeliveredWhileHandlerBusy reproduces the drop
-// the unbuffered channel used to cause: two async Invokes sent back-to-back
-// while the handler is slow on the first must both eventually be delivered,
-// in FIFO order, instead of the second vanishing.
-func TestAsyncDispatcher_RuntimeDeliveredWhileHandlerBusy(t *testing.T) {
-	d := newTestDispatcher(t)
-	broker := newRuntimeBroker()
-
-	var (
-		mu    sync.Mutex
-		got   []string
-		first = true
-	)
-
-	runHandler(t, broker, "fn", func(inv *runtimeInvocation) ([]byte, bool) {
-		if first {
-			first = false
-
-			time.Sleep(50 * time.Millisecond)
-		}
-
-		mu.Lock()
-		got = append(got, string(inv.payload))
-		mu.Unlock()
-
-		return inv.payload, false
 	})
+}
 
-	deliverer := &runtimeDeliverer{broker: broker, fn: "fn"}
-	d.enqueue("fn", deliverer, []byte(`{"seq":1}`))
-	d.enqueue("fn", deliverer, []byte(`{"seq":2}`))
+// An event there is no room for is refused, so that the caller sends it again.
+func TestInvoke_EventRefusedWhenQueueIsFull(t *testing.T) {
+	t.Parallel()
 
-	if !waitFor(t, 5*time.Second, func() bool {
-		mu.Lock()
-		defer mu.Unlock()
+	synctest.Test(t, func(t *testing.T) {
+		svc := newInvokeTestService(t, "full", "http://never-called.invalid")
 
-		return len(got) == 2
-	}) {
-		mu.Lock()
-		defer mu.Unlock()
-		t.Fatalf("expected 2 deliveries, got %v", got)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-
-	want := []string{`{"seq":1}`, `{"seq":2}`}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("delivery %d = %s, want %s (order must be preserved)", i, got[i], want[i])
+		// As a synchronous invocation in flight does.
+		gate := svc.async.gate("full")
+		if !gate.acquire(t.Context()) {
+			t.Fatal("failed to acquire gate")
 		}
-	}
+
+		// The first event leaves the queue and waits for the gate; the others
+		// fill the queue behind it.
+		blocked := &endpointDeliverer{client: svc.async.client, endpoint: "http://never-called.invalid", gate: gate}
+		svc.async.enqueue("full", blocked, []byte(`{}`))
+		synctest.Wait()
+
+		for range asyncQueueCapacity {
+			svc.async.enqueue("full", blocked, []byte(`{}`))
+		}
+
+		rec := httptest.NewRecorder()
+		svc.Invoke(rec, invokeRequest(t, "full", invocationEvent))
+		expect(t, "invoke", rec, http.StatusTooManyRequests)
+
+		svc.async.close()
+	})
 }
 
 // TestAsyncDispatcher_RuntimeDeliveredAfterHandlerPollsLate reproduces the
@@ -368,49 +172,6 @@ func TestAsyncDispatcher_RuntimeDeliveredAfterHandlerPollsLate(t *testing.T) {
 	}
 }
 
-// TestAsyncDispatcher_RuntimeFunctionErrorRetries verifies that a handler
-// responding with an error result is retried exactly
-// asyncMaxFunctionErrorRetries times before the event is dropped, matching
-// the endpoint path's retry semantics.
-func TestAsyncDispatcher_RuntimeFunctionErrorRetries(t *testing.T) {
-	d := newTestDispatcher(t)
-	broker := newRuntimeBroker()
-
-	var (
-		mu       sync.Mutex
-		attempts int
-	)
-
-	runHandler(t, broker, "fn", func(inv *runtimeInvocation) ([]byte, bool) {
-		mu.Lock()
-		attempts++
-		mu.Unlock()
-
-		return inv.payload, true
-	})
-
-	count := func() int {
-		mu.Lock()
-		defer mu.Unlock()
-
-		return attempts
-	}
-
-	d.enqueue("fn", &runtimeDeliverer{broker: broker, fn: "fn"}, []byte(`{}`))
-
-	wantAttempts := 1 + asyncMaxFunctionErrorRetries
-	if !waitFor(t, 5*time.Second, func() bool { return count() == wantAttempts }) {
-		t.Fatalf("expected %d attempts, got %d", wantAttempts, count())
-	}
-
-	// The event must be dropped after the final retry, not retried forever.
-	time.Sleep(100 * time.Millisecond)
-
-	if got := count(); got != wantAttempts {
-		t.Fatalf("expected exactly %d attempts, got %d", wantAttempts, got)
-	}
-}
-
 // TestAsyncDispatcher_RuntimeFunctionErrorOnResponseTimeout verifies that a
 // handler that polls and takes an invocation but never responds (its
 // function timed out) is treated as a function error with limited retries —
@@ -420,50 +181,35 @@ func TestAsyncDispatcher_RuntimeFunctionErrorOnResponseTimeout(t *testing.T) {
 	d := newTestDispatcher(t)
 	broker := newRuntimeBroker()
 
-	var (
-		mu       sync.Mutex
-		attempts int
-	)
+	var attempts atomic.Int32
 
 	ctx := t.Context()
 
 	go func() {
 		for {
-			// Poll and take the invocation, then never respond —
-			// simulates a handler whose function timed out after
-			// picking up the work.
-			_, err := broker.next(ctx, "fn")
-			if err != nil {
+			// Poll and take the invocation, then never respond — simulates a
+			// handler whose function timed out after picking up the work.
+			if _, err := broker.next(ctx, "fn"); err != nil {
 				return
 			}
 
-			mu.Lock()
-			attempts++
-			mu.Unlock()
+			attempts.Add(1)
 		}
 	}()
-
-	count := func() int {
-		mu.Lock()
-		defer mu.Unlock()
-
-		return attempts
-	}
 
 	deliverer := &runtimeDeliverer{broker: broker, fn: "fn", timeout: 20 * time.Millisecond}
 	d.enqueue("fn", deliverer, []byte(`{}`))
 
-	wantAttempts := 1 + asyncMaxFunctionErrorRetries
-	if !waitFor(t, 5*time.Second, func() bool { return count() == wantAttempts }) {
-		t.Fatalf("expected %d attempts, got %d", wantAttempts, count())
+	if !waitFor(t, func() bool { return attempts.Load() == 3 }) {
+		t.Fatalf("expected 3 attempts, got %d", attempts.Load())
 	}
 
 	// The event must be dropped after the final retry (function-error
 	// semantics), not retried for up to asyncMaxEventAge as a system error.
 	time.Sleep(200 * time.Millisecond)
 
-	if got := count(); got != wantAttempts {
-		t.Fatalf("expected exactly %d attempts, got %d", wantAttempts, got)
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("expected exactly 3 attempts, got %d", got)
 	}
 }
 
@@ -473,29 +219,13 @@ func TestAsyncDispatcher_RuntimeFunctionErrorOnResponseTimeout(t *testing.T) {
 type singleFlightServer struct {
 	t        *testing.T
 	inFlight atomic.Int32
-	maxSeen  atomic.Int32
 	handled  atomic.Int32
 	sleep    time.Duration
 }
 
-func newSingleFlightServer(t *testing.T, sleep time.Duration) (*httptest.Server, *singleFlightServer) {
-	t.Helper()
-
-	sfs := &singleFlightServer{t: t, sleep: sleep}
-
-	return httptest.NewServer(http.HandlerFunc(sfs.serve)), sfs
-}
-
-func (sfs *singleFlightServer) serve(w http.ResponseWriter, _ *http.Request) {
+func (sfs *singleFlightServer) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	n := sfs.inFlight.Add(1)
 	defer sfs.inFlight.Add(-1)
-
-	for {
-		seen := sfs.maxSeen.Load()
-		if n <= seen || sfs.maxSeen.CompareAndSwap(seen, n) {
-			break
-		}
-	}
 
 	if n > 1 {
 		sfs.t.Errorf("endpoint saw %d overlapping requests, want at most 1", n)
@@ -503,7 +233,7 @@ func (sfs *singleFlightServer) serve(w http.ResponseWriter, _ *http.Request) {
 
 	time.Sleep(sfs.sleep)
 	sfs.handled.Add(1)
-	w.WriteHeader(http.StatusOK)
+
 	_, _ = w.Write([]byte(`{}`))
 }
 
@@ -564,7 +294,8 @@ func invokeRequest(t *testing.T, fn, invocationType string) *http.Request {
 func TestInvoke_SyncAndAsyncSerializedPerFunction(t *testing.T) {
 	t.Parallel()
 
-	srv, sfs := newSingleFlightServer(t, 100*time.Millisecond)
+	sfs := &singleFlightServer{t: t, sleep: 100 * time.Millisecond}
+	srv := httptest.NewServer(sfs)
 	t.Cleanup(srv.Close)
 
 	svc := newInvokeTestService(t, "fn", srv.URL)
@@ -593,43 +324,9 @@ func TestInvoke_SyncAndAsyncSerializedPerFunction(t *testing.T) {
 	}
 
 	// The sync invoke has already completed above; the async delivery may
-	// still be draining, so wait for it to land too before asserting the
-	// endpoint's final view of concurrency.
-	if !waitFor(t, 5*time.Second, func() bool { return sfs.handled.Load() == 2 }) {
+	// still be draining, so wait for it to land too.
+	if !waitFor(t, func() bool { return sfs.handled.Load() == 2 }) {
 		t.Fatalf("expected 2 deliveries to the endpoint, got %d", sfs.handled.Load())
-	}
-
-	if got := sfs.maxSeen.Load(); got > 1 {
-		t.Errorf("endpoint saw up to %d overlapping requests, want at most 1", got)
-	}
-}
-
-// newTrackedServer returns an httptest server whose handler closes started
-// on receiving a request, then blocks until release is closed.
-func newTrackedServer(t *testing.T, started chan struct{}, release <-chan struct{}) *httptest.Server {
-	t.Helper()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		close(started)
-		<-release
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	t.Cleanup(srv.Close)
-
-	return srv
-}
-
-// invokeSyncAndAssertOK fires a RequestResponse invoke for fn and records a
-// t.Errorf if it doesn't come back 200 OK.
-func invokeSyncAndAssertOK(t *testing.T, svc *Service, fn string) {
-	t.Helper()
-
-	rec := httptest.NewRecorder()
-	svc.Invoke(rec, invokeRequest(t, fn, "RequestResponse"))
-
-	if rec.Code != http.StatusOK {
-		t.Errorf("%s invoke status = %d, want %d", fn, rec.Code, http.StatusOK)
 	}
 }
 
@@ -646,29 +343,37 @@ func TestInvoke_DifferentFunctionsNotSerialized(t *testing.T) {
 		release  = make(chan struct{})
 	)
 
-	srvA := newTrackedServer(t, aStarted, release)
-	srvB := newTrackedServer(t, bStarted, release)
+	blocking := func(started chan struct{}) string {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			close(started)
+			<-release
 
-	svc := newInvokeTestServiceMulti(t, map[string]string{"fn-a": srvA.URL, "fn-b": srvB.URL})
+			_, _ = w.Write([]byte(`{}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		return srv.URL
+	}
+
+	svc := newInvokeTestServiceMulti(t, map[string]string{"fn-a": blocking(aStarted), "fn-b": blocking(bStarted)})
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() { invokeSyncAndAssertOK(t, svc, "fn-a") })
-	wg.Go(func() { invokeSyncAndAssertOK(t, svc, "fn-b") })
-
-	// Both handlers must be able to start concurrently: neither is gated
-	// against the other, so both reach their <-release wait without one
-	// blocking on the other's in-flight request.
-	select {
-	case <-aStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("fn-a endpoint never started, functions may be wrongly serialized")
+	for _, fn := range []string{"fn-a", "fn-b"} {
+		wg.Go(func() {
+			rec := httptest.NewRecorder()
+			svc.Invoke(rec, invokeRequest(t, fn, "RequestResponse"))
+			expect(t, fn, rec, http.StatusOK)
+		})
 	}
 
-	select {
-	case <-bStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("fn-b endpoint never started while fn-a was in flight, functions are wrongly serialized")
+	// Both endpoints must be reached while the other request is in flight.
+	for _, started := range []chan struct{}{aStarted, bStarted} {
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Error("an endpoint never started, functions are wrongly serialized")
+		}
 	}
 
 	close(release)

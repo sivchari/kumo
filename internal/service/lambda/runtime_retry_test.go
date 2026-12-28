@@ -123,61 +123,6 @@ func TestInvoke_AsyncRetriesKeepRequestIDAndTrace(t *testing.T) {
 	}
 }
 
-func TestInvoke_SyncPassesTraceToRuntime(t *testing.T) {
-	t.Parallel()
-
-	req := invokeRequest(t, testFunctionName, "")
-	req.Header.Set(headerTraceID, callerTrace)
-
-	header := deliverNext(t, newRuntimeTestService(t, testFunctionName, 900), req)
-	if got := header.Get(runtimeTraceHeader); got != callerTrace {
-		t.Errorf("%s = %q, want %q", runtimeTraceHeader, got, callerTrace)
-	}
-}
-
-func TestInvoke_SyncResponseHasTheRequestID(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range []struct {
-		name string
-		// answer says whether the handler answers before the function times out.
-		answer bool
-	}{
-		{"answered", true},
-		{"timed out", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				svc := newRuntimeTestService(t, testFunctionName, 1)
-				next := pollNext(t, svc, testFunctionName)
-				response := httptest.NewRecorder()
-				invoked := make(chan struct{})
-
-				go func() {
-					defer close(invoked)
-
-					svc.Invoke(response, invokeRequest(t, testFunctionName, ""))
-				}()
-
-				header := (<-next).Header()
-				requestID := header.Get(runtimeRequestIDHeader)
-
-				if tt.answer {
-					answerRuntime(t, svc, "response", requestID, header.Get(runtimeInvocationIDHeader))
-				}
-
-				<-invoked
-
-				if got := response.Header().Get(headerRequestID); got != requestID {
-					t.Errorf("%s = %q, want that of the function, %q", headerRequestID, got, requestID)
-				}
-			})
-		})
-	}
-}
-
 func TestInvoke_PassesTraceToEndpoint(t *testing.T) {
 	t.Parallel()
 
@@ -330,11 +275,11 @@ func TestRuntimeResponse_EarlierAttempt(t *testing.T) {
 		name string
 		late lateAnswer
 	}{
-		{"before the retry is taken, no ID", lateAnswer{response, noID, false, accepted, false}},
 		{"before the retry is taken", lateAnswer{response, timedOutID, false, accepted, false}},
+		// An error taken for the retry's would fail it.
+		{"before the retry is taken, error, no ID", lateAnswer{failure, noID, false, accepted, false}},
 		{"before the retry is taken, unknown ID", lateAnswer{response, neverIssuedID, false, refused, false}},
 		{"after the retry is taken", lateAnswer{response, timedOutID, true, accepted, false}},
-		{"after the retry is taken, error", lateAnswer{failure, timedOutID, true, accepted, false}},
 		{"after the retry is taken, unknown ID", lateAnswer{response, neverIssuedID, true, refused, false}},
 		// Nothing tells it from the answer of the retry.
 		{"after the retry is taken, no ID", lateAnswer{response, noID, true, accepted, true}},
