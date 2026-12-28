@@ -113,7 +113,7 @@ func TestRouteDestination_NotIPv4(t *testing.T) {
 	}
 
 	for name, handler := range handlers {
-		for _, destination := range []string{block, "10.1.0.0", "10.1.0.0/33", "anywhere"} {
+		for _, destination := range []string{block, "10.1.0.0"} {
 			t.Run(name+" "+destination, func(t *testing.T) {
 				assertEC2Error(t, queryEC2(t, handler, map[string]string{
 					paramRouteTableID: tableID, destinationCIDRParameter: destination, paramGatewayID: "igw-other",

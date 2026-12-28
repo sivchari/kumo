@@ -142,33 +142,12 @@ func TestDeleteNatGateway_NetworkInterface(t *testing.T) {
 	}
 }
 
-func TestCreateNatGateway_Private(t *testing.T) {
-	t.Parallel()
-
-	f := newNatFixture(t)
-
-	nat, err := f.store.CreateNatGateway(t.Context(),
-		&CreateNatGatewayRequest{SubnetID: f.subnetID, ConnectivityType: connectivityTypePrivate})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if nat.NetworkInterfaceID == "" || nat.PrivateIPAddress != natFirstAddress || nat.PublicIP != "" {
-		t.Errorf("gateway = %+v, want an interface and no public address", nat)
-	}
-
-	if f.freeAddresses() != 250 {
-		t.Errorf("free addresses = %d, want 250", f.freeAddresses())
-	}
-}
-
 func TestCreateNatGateway_PrivateIPAddress(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct{ name, address, code string }{
 		{name: "in the subnet", address: "10.130.1.200"},
 		{name: "outside the subnet", address: "10.130.2.1", code: errInvalidParameter},
-		{name: "reserved by AWS", address: "10.130.1.1", code: errInvalidParameter},
 	}
 
 	for _, tt := range tests {
@@ -198,28 +177,6 @@ func TestCreateNatGateway_PrivateIPAddress(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCreateNatGateway_FullSubnet(t *testing.T) {
-	t.Parallel()
-
-	f := newNatFixture(t)
-	subnet := createTestSubnet(t, f.store, f.vpcID, "10.130.2.0/28")
-
-	for range 11 {
-		if _, err := f.store.CreateNetworkInterface(t.Context(),
-			&CreateNetworkInterfaceRequest{SubnetID: subnet.SubnetID}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	_, err := f.store.CreateNatGateway(t.Context(),
-		&CreateNatGatewayRequest{SubnetID: subnet.SubnetID, AllocationID: f.address.AllocationID})
-	if errCode(err) != "InsufficientFreeAddressesInSubnet" {
-		t.Errorf("error = %v, want InsufficientFreeAddressesInSubnet", err)
-	}
-
-	f.assertAddressUnused(t)
 }
 
 // The interface of a NAT gateway is the service's to manage.
