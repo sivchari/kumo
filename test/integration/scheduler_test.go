@@ -336,6 +336,44 @@ func createSchedules(t *testing.T, client *scheduler.Client, groups, names []str
 	}
 }
 
+// Deleting a group deletes its schedules, and only those.
+func TestScheduler_DeleteScheduleGroupDeletesItsSchedules(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	group := aws.String("test-group-with-schedules")
+	createSchedules(t, client, []string{*group}, []string{"gone-a", "gone-b"})
+
+	if _, err := client.DeleteScheduleGroup(ctx, &scheduler.DeleteScheduleGroupInput{Name: group}); err != nil {
+		t.Fatal(err)
+	}
+
+	var notFound *types.ResourceNotFoundException
+
+	_, err := client.GetSchedule(ctx, &scheduler.GetScheduleInput{Name: aws.String("gone-a"), GroupName: group})
+	if !errors.As(err, &notFound) {
+		t.Errorf("GetSchedule of a deleted group = %v, want ResourceNotFoundException", err)
+	}
+
+	// A new group of the same name starts empty.
+	createSchedules(t, client, []string{*group}, nil)
+
+	out, err := client.ListSchedules(ctx, &scheduler.ListSchedulesInput{GroupName: group})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.Schedules) != 0 {
+		t.Errorf("schedules of the new group = %d, want none", len(out.Schedules))
+	}
+
+	var invalid *types.ValidationException
+
+	_, err = client.DeleteScheduleGroup(ctx, &scheduler.DeleteScheduleGroupInput{Name: aws.String("default")})
+	if !errors.As(err, &invalid) {
+		t.Errorf("DeleteScheduleGroup of default = %v, want ValidationException", err)
+	}
+}
+
 func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
 	client := newSchedulerClient(t)
 	ctx := t.Context()
