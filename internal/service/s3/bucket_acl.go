@@ -80,7 +80,7 @@ func (s *MemoryStorage) GetBucketACL(_ context.Context, bucket string) (*ObjectA
 	}
 
 	if b.BucketACL != nil {
-		return b.BucketACL, nil
+		return b.BucketACL.clone(), nil
 	}
 
 	return defaultACL(), nil

@@ -177,7 +177,7 @@ func (s *MemoryStorage) GetBucketLifecycle(_ context.Context, bucket string) (*L
 		return nil, &BucketError{Code: "NoSuchLifecycleConfiguration", Message: "The lifecycle configuration does not exist", BucketName: bucket}
 	}
 
-	return b.Lifecycle, nil
+	return deepCopy(b.Lifecycle), nil
 }
 
 // DeleteBucketLifecycle removes the lifecycle configuration from the

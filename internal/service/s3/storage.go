@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"sort"
 	"strings"
@@ -123,10 +124,10 @@ type Storage interface {
 	ListParts(ctx context.Context, bucket, key, uploadID string, maxParts int) ([]*Part, error)
 	UploadPartCopy(ctx context.Context, dstBucket, dstKey, uploadID string, partNumber int, srcBucket, srcKey, srcVersionID string, copyRange *CopyRange) (*Part, error)
 
-	// Object tagging
-	PutObjectTagging(ctx context.Context, bucket, key string, tags map[string]string) error
-	GetObjectTagging(ctx context.Context, bucket, key string) (map[string]string, error)
-	DeleteObjectTagging(ctx context.Context, bucket, key string) error
+	// Object tagging. An empty versionID addresses the current version.
+	PutObjectTagging(ctx context.Context, bucket, key, versionID string, tags map[string]string) error
+	GetObjectTagging(ctx context.Context, bucket, key, versionID string) (map[string]string, error)
+	DeleteObjectTagging(ctx context.Context, bucket, key, versionID string) error
 
 	// Bucket tagging
 	PutBucketTagging(ctx context.Context, bucket string, tags map[string]string) error
@@ -136,9 +137,9 @@ type Storage interface {
 	// receives a private copy of the current tags and returns the new set.
 	UpdateBucketTagging(ctx context.Context, bucket string, update func(current map[string]string) (map[string]string, error)) error
 
-	// Object ACL
-	PutObjectACL(ctx context.Context, bucket, key string, acl *ObjectACL) error
-	GetObjectACL(ctx context.Context, bucket, key string) (*ObjectACL, error)
+	// Object ACL. An empty versionID addresses the current version.
+	PutObjectACL(ctx context.Context, bucket, key, versionID string, acl *ObjectACL) error
+	GetObjectACL(ctx context.Context, bucket, key, versionID string) (*ObjectACL, error)
 
 	// Bucket ACL
 	PutBucketACL(ctx context.Context, bucket string, acl *ObjectACL) error
@@ -183,7 +184,7 @@ type Storage interface {
 	PutBucketObjectLockConfiguration(ctx context.Context, bucket string, cfg *ObjectLockConfiguration) error
 	GetBucketObjectLockConfiguration(ctx context.Context, bucket string) (*ObjectLockConfiguration, error)
 
-	PutObjectRestore(ctx context.Context, bucket, key string, state *RestoreState) (bool, error)
+	PutObjectRestore(ctx context.Context, bucket, key, versionID string, state *RestoreState) (bool, error)
 }
 
 // PutCondition expresses S3 conditional-write preconditions for
@@ -243,13 +244,41 @@ type MemoryBucket struct {
 	Encryption              *ServerSideEncryptionConfig   `json:"encryption,omitempty"`              // server-side encryption configuration
 	Policy                  string                        `json:"policy,omitempty"`                  // bucket policy JSON document (empty == not configured)
 	Logging                 *BucketLoggingConfig          `json:"logging,omitempty"`                 // server access logging target (nil == disabled)
-	ObjectACLs              map[string]*ObjectACL         `json:"objectAcls,omitempty"`              // per-object ACL (key -> ACL)
 	BucketACL               *ObjectACL                    `json:"bucketAcl,omitempty"`               // bucket ACL (nil == default owner FULL_CONTROL)
 	Website                 *WebsiteConfiguration         `json:"website,omitempty"`                 // static-site-hosting configuration
 	Lifecycle               *LifecycleConfiguration       `json:"lifecycle,omitempty"`               // expiration / transition rules
-	ObjectRestores          map[string]*RestoreState      `json:"objectRestores,omitempty"`          // per-object restore state (key -> state)
 	Tags                    map[string]string             `json:"tags,omitempty"`                    // bucket tags (nil == no tag set configured)
 	ObjectLockConfiguration *ObjectLockConfiguration      `json:"objectLockConfiguration,omitempty"` // bucket default-retention configuration
+}
+
+// UnmarshalJSON restores a bucket from a snapshot. Older versions of kumo kept
+// ACLs and restore states by key; they become those of the current objects.
+func (b *MemoryBucket) UnmarshalJSON(data []byte) error {
+	type alias MemoryBucket
+
+	aux := &struct {
+		*alias
+		ObjectACLs     map[string]*ObjectACL    `json:"objectAcls"`
+		ObjectRestores map[string]*RestoreState `json:"objectRestores"`
+	}{alias: (*alias)(b)}
+
+	if err := json.Unmarshal(data, aux); err != nil {
+		return fmt.Errorf("failed to unmarshal bucket: %w", err)
+	}
+
+	for key, acl := range aux.ObjectACLs {
+		if obj := b.Objects[key]; obj != nil && !obj.IsDeleteMarker {
+			obj.ACL = acl
+		}
+	}
+
+	for key, restore := range aux.ObjectRestores {
+		if obj := b.Objects[key]; obj != nil && !obj.IsDeleteMarker {
+			obj.Restore = restore
+		}
+	}
+
+	return nil
 }
 
 // BucketLoggingConfig stores the destination for server access logs.
@@ -359,6 +388,8 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		if b.Versions == nil {
 			b.Versions = make(map[string][]*Object)
 		}
+
+		relinkCurrentVersions(b)
 
 		// Snapshots written before kumo listed these objects in Versions.
 		if b.VersioningStatus != "" {
@@ -471,12 +502,13 @@ func (s *MemoryStorage) loadObjectBody(obj *Object) error {
 	return nil
 }
 
-// objectWithBody returns a shallow copy whose body is loaded from the blob
-// store. The stored object remains metadata-only so a GET does not permanently
-// increase the resident set.
+// objectWithBody returns a copy of the object with its body, loading it from
+// the blob store if need be. The stored object remains metadata-only so a GET
+// does not permanently increase the resident set.
 func (s *MemoryStorage) objectWithBody(obj *Object) (*Object, error) {
+	c := obj.clone()
 	if s.dataDir == "" || obj.bodyRef == "" || len(obj.Body) > 0 {
-		return obj, nil
+		return c, nil
 	}
 
 	body, err := readBlob(s.dataDir, obj.bodyRef)
@@ -484,10 +516,9 @@ func (s *MemoryStorage) objectWithBody(obj *Object) (*Object, error) {
 		return nil, err
 	}
 
-	clone := *obj
-	clone.Body = body
+	c.Body = body
 
-	return &clone, nil
+	return c, nil
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -681,7 +712,7 @@ func (s *MemoryStorage) PutObjectIf(_ context.Context, bucket, key string, body 
 
 	s.saveLocked()
 
-	return obj, nil
+	return obj.clone(), nil
 }
 
 // putObjectVersion handles versioning for a newly stored object.
@@ -699,6 +730,18 @@ func putObjectVersion(b *MemoryBucket, key string, obj *Object) {
 
 		_, others := filterOutVersion(b.Versions[key], VersionIDNull)
 		b.Versions[key] = append([]*Object{obj}, others...)
+	}
+}
+
+// relinkCurrentVersions makes the current object and the newest version of a
+// key one value again, as they are before a snapshot writes them out apart.
+// The current object wins: older versions of kumo changed only that one.
+func relinkCurrentVersions(b *MemoryBucket) {
+	for key, versions := range b.Versions {
+		current := b.Objects[key]
+		if current != nil && len(versions) > 0 && current.VersionID == versions[0].VersionID {
+			versions[0] = current
+		}
 	}
 }
 
@@ -731,74 +774,35 @@ func applySSEMetadata(obj *Object, metadata map[string]string) {
 }
 
 // GetObject retrieves an object.
-func (s *MemoryStorage) GetObject(_ context.Context, bucket, key string) (*Object, error) {
+func (s *MemoryStorage) GetObject(ctx context.Context, bucket, key string) (*Object, error) {
+	return s.GetObjectVersion(ctx, bucket, key, "")
+}
+
+// GetObjectVersion retrieves a specific version of an object, or the current
+// one if versionID is empty.
+func (s *MemoryStorage) GetObjectVersion(_ context.Context, bucket, key, versionID string) (*Object, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	b, exists := s.Buckets[bucket]
-	if !exists {
-		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
-	}
-
-	obj, exists := b.Objects[key]
-	if !exists {
-		return nil, &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
-	}
-
-	if obj.IsDeleteMarker {
-		return nil, &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return nil, err
 	}
 
 	return s.objectWithBody(obj)
 }
 
-// GetObjectVersion retrieves a specific version of an object.
-func (s *MemoryStorage) GetObjectVersion(_ context.Context, bucket, key, versionID string) (*Object, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	b, exists := s.Buckets[bucket]
-	if !exists {
-		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
-	}
-
-	versions := b.Versions[key]
-	for _, obj := range versions {
-		if obj.VersionID == versionID {
-			if obj.IsDeleteMarker {
-				return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: msgMethodNotAllowed, Key: key, LastModified: obj.LastModified}
-			}
-
-			return s.objectWithBody(obj)
-		}
-	}
-
-	// An object stored while the bucket had no versioning is not listed in
-	// Versions, and is the null version of its key.
-	if current, ok := b.Objects[key]; ok && versionID == VersionIDNull && current.VersionID == "" {
-		return s.objectWithBody(current)
-	}
-
-	return nil, &ObjectError{Code: "NoSuchVersion", Message: "The specified version does not exist.", Key: key}
-}
-
 // PutObjectTagging sets tags on an object.
-func (s *MemoryStorage) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
+func (s *MemoryStorage) PutObjectTagging(_ context.Context, bucket, key, versionID string, tags map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	bd, exists := s.Buckets[bucket]
-	if !exists {
-		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return err
 	}
 
-	obj, exists := bd.Objects[key]
-	if !exists {
-		return &BucketError{Code: errCodeNoSuchKey, Message: msgKeyNotExist}
-	}
-
-	obj.Tags = tags
-	bd.Objects[key] = obj
+	obj.Tags = maps.Clone(tags)
 
 	s.saveLocked()
 
@@ -806,41 +810,31 @@ func (s *MemoryStorage) PutObjectTagging(_ context.Context, bucket, key string, 
 }
 
 // GetObjectTagging retrieves tags from an object.
-func (s *MemoryStorage) GetObjectTagging(_ context.Context, bucket, key string) (map[string]string, error) {
+func (s *MemoryStorage) GetObjectTagging(_ context.Context, bucket, key, versionID string) (map[string]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	bd, exists := s.Buckets[bucket]
-	if !exists {
-		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist}
-	}
-
-	obj, exists := bd.Objects[key]
-	if !exists {
-		return nil, &BucketError{Code: errCodeNoSuchKey, Message: msgKeyNotExist}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return nil, err
 	}
 
 	if obj.Tags == nil {
 		return map[string]string{}, nil
 	}
 
-	return obj.Tags, nil
+	return maps.Clone(obj.Tags), nil
 }
 
 // DeleteObjectTagging removes an object's tag set. Real S3 answers 204 whether or
 // not the object had tags, so this is idempotent.
-func (s *MemoryStorage) DeleteObjectTagging(_ context.Context, bucket, key string) error {
+func (s *MemoryStorage) DeleteObjectTagging(_ context.Context, bucket, key, versionID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	bd, exists := s.Buckets[bucket]
-	if !exists {
-		return &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist}
-	}
-
-	obj, exists := bd.Objects[key]
-	if !exists {
-		return &BucketError{Code: errCodeNoSuchKey, Message: msgKeyNotExist}
+	obj, err := s.objectVersionLocked(bucket, key, versionID)
+	if err != nil {
+		return err
 	}
 
 	obj.Tags = nil
@@ -888,7 +882,7 @@ func (s *MemoryStorage) GetBucketTagging(_ context.Context, bucket string) (map[
 		return map[string]string{}, nil
 	}
 
-	return b.Tags, nil
+	return maps.Clone(b.Tags), nil
 }
 
 // DeleteBucketTagging removes a bucket's tag set. Real S3 answers 204 whether or
@@ -1059,19 +1053,10 @@ func (s *MemoryStorage) HeadObject(_ context.Context, bucket, key string) (*Obje
 		return nil, &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
 	}
 
-	return &Object{
-		Key:                  obj.Key,
-		ContentType:          obj.ContentType,
-		ETag:                 obj.ETag,
-		Size:                 obj.Size,
-		LastModified:         obj.LastModified,
-		Metadata:             obj.Metadata,
-		VersionID:            obj.VersionID,
-		IsDeleteMarker:       obj.IsDeleteMarker,
-		ServerSideEncryption: obj.ServerSideEncryption,
-		SSEKMSKeyID:          obj.SSEKMSKeyID,
-		SystemMetadata:       obj.SystemMetadata,
-	}, nil
+	c := obj.clone()
+	c.Body = nil
+
+	return c, nil
 }
 
 // ListObjects lists objects in a bucket.
@@ -1378,7 +1363,7 @@ func (s *MemoryStorage) CreateMultipartUpload(_ context.Context, bucket, key str
 
 	s.saveLocked()
 
-	return upload, nil
+	return upload.clone(), nil
 }
 
 // UploadPart uploads a part of a multipart upload.
@@ -1420,7 +1405,7 @@ func (s *MemoryStorage) UploadPart(_ context.Context, bucket, key, uploadID stri
 
 	s.saveLocked()
 
-	return part, nil
+	return part.clone(), nil
 }
 
 // UploadPartCopy copies bytes from an existing object into a part of an
@@ -1430,7 +1415,7 @@ func (s *MemoryStorage) UploadPartCopy(_ context.Context, dstBucket, dstKey, upl
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	srcObj, err := s.objectForCopySourceLocked(srcBucket, srcKey, srcVersionID)
+	srcObj, err := s.objectVersionLocked(srcBucket, srcKey, srcVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -1480,34 +1465,44 @@ func (s *MemoryStorage) UploadPartCopy(_ context.Context, dstBucket, dstKey, upl
 
 	s.saveLocked()
 
-	return part, nil
+	return part.clone(), nil
 }
 
-func (s *MemoryStorage) objectForCopySourceLocked(bucket, key, versionID string) (*Object, error) {
-	srcB, exists := s.Buckets[bucket]
+// objectVersionLocked returns the stored version of an object, or its current
+// one if versionID is empty. A delete marker is NoSuchKey as the current
+// version and MethodNotAllowed by its ID. The caller must hold s.mu.
+func (s *MemoryStorage) objectVersionLocked(bucket, key, versionID string) (*Object, error) {
+	b, exists := s.Buckets[bucket]
 	if !exists {
 		return nil, &BucketError{Code: errCodeNoSuchBucket, Message: msgBucketNotExist, BucketName: bucket}
 	}
 
+	current, ok := b.Objects[key]
+
 	if versionID == "" {
-		srcObj, exists := srcB.Objects[key]
-		if !exists || srcObj.IsDeleteMarker {
+		if !ok || current.IsDeleteMarker {
 			return nil, &ObjectError{Code: errCodeNoSuchKey, Message: msgKeyNotExist, Key: key}
 		}
 
-		return srcObj, nil
+		return current, nil
 	}
 
-	for _, obj := range srcB.Versions[key] {
+	for _, obj := range b.Versions[key] {
 		if obj.VersionID != versionID {
 			continue
 		}
 
 		if obj.IsDeleteMarker {
-			return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: msgMethodNotAllowed, Key: key}
+			return nil, &ObjectError{Code: errCodeMethodNotAllowed, Message: msgMethodNotAllowed, Key: key, LastModified: obj.LastModified}
 		}
 
 		return obj, nil
+	}
+
+	// An object stored while the bucket had no versioning is not listed in
+	// Versions, and is the null version of its key.
+	if ok && versionID == VersionIDNull && current.VersionID == "" {
+		return current, nil
 	}
 
 	return nil, &ObjectError{Code: "NoSuchVersion", Message: "The specified version does not exist.", Key: key}
@@ -1578,7 +1573,7 @@ func (s *MemoryStorage) CompleteMultipartUploadIf(_ context.Context, bucket, key
 
 	s.saveLocked()
 
-	return obj, nil
+	return obj.clone(), nil
 }
 
 // combineParts produces the completed object's body. With a data dir the part
@@ -1712,7 +1707,7 @@ func (s *MemoryStorage) ListMultipartUploads(_ context.Context, bucket, prefix s
 
 	for _, upload := range b.MultipartUploads {
 		if prefix == "" || strings.HasPrefix(upload.Key, prefix) {
-			uploads = append(uploads, upload)
+			uploads = append(uploads, upload.clone())
 		}
 
 		if len(uploads) >= maxUploads {
@@ -1756,7 +1751,7 @@ func (s *MemoryStorage) ListParts(_ context.Context, bucket, key, uploadID strin
 
 	parts := make([]*Part, 0, len(upload.Parts))
 	for _, part := range upload.Parts {
-		parts = append(parts, part)
+		parts = append(parts, part.clone())
 	}
 
 	sort.Slice(parts, func(i, j int) bool {
@@ -1849,7 +1844,7 @@ func (s *MemoryStorage) GetQueueConfigurations(_ context.Context, bucket string)
 	defer s.mu.RUnlock()
 
 	if b, exists := s.Buckets[bucket]; exists {
-		return b.QueueConfigurations
+		return deepCopy(b.QueueConfigurations)
 	}
 
 	return nil
@@ -1873,7 +1868,7 @@ func (s *MemoryStorage) GetLambdaConfigurations(_ context.Context, bucket string
 	defer s.mu.RUnlock()
 
 	if b, exists := s.Buckets[bucket]; exists {
-		return append([]LambdaFunctionConfiguration(nil), b.LambdaConfigurations...)
+		return deepCopy(b.LambdaConfigurations)
 	}
 
 	return nil
@@ -1897,7 +1892,7 @@ func (s *MemoryStorage) GetTopicConfigurations(_ context.Context, bucket string)
 	defer s.mu.RUnlock()
 
 	if b, exists := s.Buckets[bucket]; exists {
-		return append([]TopicConfiguration(nil), b.TopicConfigurations...)
+		return deepCopy(b.TopicConfigurations)
 	}
 
 	return nil
@@ -1921,7 +1916,7 @@ func (s *MemoryStorage) GetCORSRules(_ context.Context, bucket string) []CORSRul
 	defer s.mu.RUnlock()
 
 	if b, exists := s.Buckets[bucket]; exists {
-		return b.CORSRules
+		return deepCopy(b.CORSRules)
 	}
 
 	return nil

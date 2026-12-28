@@ -118,5 +118,5 @@ func (s *MemoryStorage) GetBucketObjectLockConfiguration(_ context.Context, buck
 		return nil, &BucketError{Code: "ObjectLockConfigurationNotFoundError", Message: "Object Lock configuration does not exist for this bucket", BucketName: bucket}
 	}
 
-	return b.ObjectLockConfiguration, nil
+	return deepCopy(b.ObjectLockConfiguration), nil
 }
