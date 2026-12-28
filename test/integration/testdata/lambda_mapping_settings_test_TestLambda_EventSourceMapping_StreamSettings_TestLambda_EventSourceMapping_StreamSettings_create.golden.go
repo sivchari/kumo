@@ -10,7 +10,7 @@
   },
   "DocumentDBEventSourceConfig": null,
   "EventSourceArn": "arn:aws:kinesis:us-east-1:000000000000:stream/test-esm-settings",
-  "EventSourceMappingArn": null,
+  "EventSourceMappingArn": "arn:aws:lambda:us-east-1:000000000000:event-source-mapping:f368dd90-69cc-48f5-8001-69ccf368dd90",
   "FilterCriteria": {
     "Filters": [
       {
@@ -24,7 +24,7 @@
     "ReportBatchItemFailures"
   ],
   "KMSKeyArn": null,
-  "LastModified": "2026-12-28T12:02:33.628Z",
+  "LastModified": "2026-12-28T12:12:35.182Z",
   "LastProcessingResult": "No records processed",
   "LoggingConfig": null,
   "MaximumBatchingWindowInSeconds": null,
@@ -44,6 +44,6 @@
   "StateTransitionReason": null,
   "Topics": null,
   "TumblingWindowInSeconds": 30,
-  "UUID": "e3fb7098-6940-48f5-8001-6940e3fb7098",
+  "UUID": "f368dd90-69cc-48f5-8001-69ccf368dd90",
   "ResultMetadata": {}
 }

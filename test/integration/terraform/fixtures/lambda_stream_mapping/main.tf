@@ -68,4 +68,9 @@ resource "aws_lambda_event_source_mapping" "queue" {
   scaling_config {
     maximum_concurrency = 5
   }
+
+  # Read back through ListTags of the mapping's ARN.
+  tags = {
+    Environment = "demo"
+  }
 }

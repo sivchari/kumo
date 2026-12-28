@@ -339,17 +339,21 @@ type EventSourceMapping struct {
 	Enabled                        *bool   `json:"Enabled,omitempty"`
 	LastModified                   float64 `json:"LastModified,omitempty"`
 	LastProcessingResult           string  `json:"LastProcessingResult,omitempty"`
+	EventSourceMappingArn          string  `json:"EventSourceMappingArn,omitempty"`
+	// Tags are saved with the mapping and returned by ListTags only.
+	Tags map[string]string `json:"Tags,omitempty"`
 
 	EventSourceSettings
 }
 
 // CreateEventSourceMappingRequest is the request for CreateEventSourceMapping.
 type CreateEventSourceMappingRequest struct {
-	FunctionName                   string `json:"FunctionName"`
-	EventSourceArn                 string `json:"EventSourceArn,omitempty"`
-	BatchSize                      int    `json:"BatchSize,omitempty"`
-	MaximumBatchingWindowInSeconds int    `json:"MaximumBatchingWindowInSeconds,omitempty"`
-	Enabled                        *bool  `json:"Enabled,omitempty"`
+	FunctionName                   string            `json:"FunctionName"`
+	EventSourceArn                 string            `json:"EventSourceArn,omitempty"`
+	BatchSize                      int               `json:"BatchSize,omitempty"`
+	MaximumBatchingWindowInSeconds int               `json:"MaximumBatchingWindowInSeconds,omitempty"`
+	Enabled                        *bool             `json:"Enabled,omitempty"`
+	Tags                           map[string]string `json:"Tags,omitempty"`
 
 	EventSourceSettings
 }

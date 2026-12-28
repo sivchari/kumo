@@ -3,6 +3,7 @@ package lambda
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -36,8 +37,11 @@ func defaultBatchSizeOf(sourceARN string) int {
 // newEventSourceMapping returns the mapping req asks for, with defaults
 // applied, or an error if a setting is not valid.
 func newEventSourceMapping(functionARN string, req *CreateEventSourceMappingRequest) (*EventSourceMapping, error) {
+	id := generateUUID()
 	m := &EventSourceMapping{
-		UUID:                           generateUUID(),
+		UUID:                           id,
+		EventSourceMappingArn:          mappingARN(functionARN, id),
+		Tags:                           maps.Clone(req.Tags),
 		FunctionArn:                    functionARN,
 		EventSourceArn:                 req.EventSourceArn,
 		BatchSize:                      cmp.Or(req.BatchSize, defaultBatchSizeOf(req.EventSourceArn)),
@@ -65,7 +69,9 @@ func (m *EventSourceMapping) updated(req *UpdateEventSourceMappingRequest) (*Eve
 		return nil, err
 	}
 
-	out := m.clone()
+	// Not clone, which leaves out the tags.
+	copied := *m
+	out := &copied
 	out.BatchSize = cmp.Or(max(req.BatchSize, 0), m.BatchSize)
 
 	if window := req.MaximumBatchingWindowInSeconds; window != nil && *window >= 0 {
@@ -86,6 +92,19 @@ func (m *EventSourceMapping) updated(req *UpdateEventSourceMappingRequest) (*Eve
 	}
 
 	return out, nil
+}
+
+// mappingARN returns the ARN of the mapping with the UUID, which is in the
+// partition, region and account of the function it invokes.
+func mappingARN(functionARN, uuid string) string {
+	parsed, err := arn.Parse(functionARN)
+	if err != nil {
+		return ""
+	}
+
+	parsed.Resource = "event-source-mapping:" + uuid
+
+	return parsed.String()
 }
 
 // setEnabled turns the mapping on or off.

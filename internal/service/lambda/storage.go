@@ -191,6 +191,11 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.EventSourceMappings = make(map[string]*EventSourceMapping)
 	}
 
+	// Snapshots written before mappings had an ARN restore them without one.
+	for id, m := range s.EventSourceMappings {
+		m.EventSourceMappingArn = cmp.Or(m.EventSourceMappingArn, mappingARN(m.FunctionArn, id))
+	}
+
 	if s.FunctionURLs == nil {
 		s.FunctionURLs = make(map[string]*FunctionURLConfig)
 	}
@@ -287,8 +292,10 @@ func (p *ResourcePolicy) clone() *ResourcePolicy {
 	return &out
 }
 
+// clone returns a copy of m as the API returns it, without its tags.
 func (m *EventSourceMapping) clone() *EventSourceMapping {
 	out := *m
+	out.Tags = nil
 
 	return &out
 }
@@ -791,81 +798,83 @@ func (s *MemoryStorage) GetPolicy(_ context.Context, functionName string) (*Reso
 	return out, nil
 }
 
-// ListTags returns the tags for a function identified by its ARN.
+// ListTags returns the tags of the function or event source mapping arn names.
 func (s *MemoryStorage) ListTags(_ context.Context, arn string) (map[string]string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	for _, fn := range s.Functions {
-		if fn.FunctionArn == arn {
-			// Clone under the read lock: callers serialize the result
-			// after the lock is released.
-			tags := maps.Clone(fn.Tags)
-			if tags == nil {
-				tags = make(map[string]string)
-			}
-
-			return tags, nil
-		}
+	tags, _, err := s.tagsLocked(arn)
+	if err != nil {
+		return nil, err
 	}
 
-	return nil, &FunctionError{
-		Type:    ErrResourceNotFound,
-		Message: fmt.Sprintf("Function not found: %s", arn),
-	}
+	// A copy: callers serialize the result after the lock is released.
+	out := make(map[string]string, len(tags))
+	maps.Copy(out, tags)
+
+	return out, nil
 }
 
-// TagResource adds or overwrites tags on a function identified by its ARN.
+// TagResource adds or overwrites tags of the function or event source mapping
+// arn names.
 func (s *MemoryStorage) TagResource(_ context.Context, arn string, tags map[string]string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, fn := range s.Functions {
-		if fn.FunctionArn == arn {
-			if fn.Tags == nil {
-				fn.Tags = make(map[string]string)
-			}
-
-			for k, v := range tags {
-				fn.Tags[k] = v
-			}
-
-			s.saveLocked()
-
-			return nil
-		}
+	current, replace, err := s.tagsLocked(arn)
+	if err != nil {
+		return err
 	}
 
-	return &FunctionError{
-		Type:    ErrResourceNotFound,
-		Message: fmt.Sprintf("Function not found: %s", arn),
+	if current == nil {
+		current = make(map[string]string, len(tags))
+		replace(current)
 	}
+
+	maps.Copy(current, tags)
+	s.saveLocked()
+
+	return nil
 }
 
-// UntagResource removes tags from a function identified by its ARN.
+// UntagResource removes tags of the function or event source mapping arn names.
 func (s *MemoryStorage) UntagResource(_ context.Context, arn string, tagKeys []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	tags, _, err := s.tagsLocked(arn)
+	if err != nil {
+		return err
+	}
+
+	for _, key := range tagKeys {
+		delete(tags, key)
+	}
+
+	s.saveLocked()
+
+	return nil
+}
+
+// tagsLocked returns the tags of the resource arn names, which may be nil, and
+// a function that gives the resource another map. The caller must hold s.mu,
+// for writing to change either.
+func (s *MemoryStorage) tagsLocked(arn string) (map[string]string, func(map[string]string), error) {
 	for _, fn := range s.Functions {
 		if fn.FunctionArn == arn {
-			if fn.Tags == nil {
-				return nil
-			}
-
-			for _, key := range tagKeys {
-				delete(fn.Tags, key)
-			}
-
-			s.saveLocked()
-
-			return nil
+			return fn.Tags, func(tags map[string]string) { fn.Tags = tags }, nil
 		}
 	}
 
-	return &FunctionError{
+	for _, m := range s.EventSourceMappings {
+		if m.EventSourceMappingArn == arn {
+			return m.Tags, func(tags map[string]string) { m.Tags = tags }, nil
+		}
+	}
+
+	return nil, nil, &FunctionError{
 		Type:    ErrResourceNotFound,
-		Message: fmt.Sprintf("Function not found: %s", arn),
+		Message: fmt.Sprintf("Resource not found: %s", arn),
 	}
 }
 

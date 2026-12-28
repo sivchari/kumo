@@ -789,7 +789,7 @@ func TestLambda_EventSourceMapping_CreateAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult")).Assert(t.Name()+"_create", createOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_create", createOutput)
 
 	// Delete event source mapping.
 	deleteOutput, err := client.DeleteEventSourceMapping(context.Background(), &lambda.DeleteEventSourceMappingInput{
@@ -799,7 +799,7 @@ func TestLambda_EventSourceMapping_CreateAndDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult")).Assert(t.Name()+"_delete", deleteOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_delete", deleteOutput)
 }
 
 func TestLambda_EventSourceMapping_GetAndUpdate(t *testing.T) {
@@ -852,7 +852,7 @@ func TestLambda_EventSourceMapping_GetAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult")).Assert(t.Name()+"_get", getOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_get", getOutput)
 
 	// Update event source mapping.
 	updateOutput, err := client.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{
@@ -864,7 +864,7 @@ func TestLambda_EventSourceMapping_GetAndUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult")).Assert(t.Name()+"_update", updateOutput)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "UUID", "FunctionArn", "LastModified", "LastProcessingResult", "EventSourceMappingArn")).Assert(t.Name()+"_update", updateOutput)
 }
 
 func TestLambda_EventSourceMapping_List(t *testing.T) {
