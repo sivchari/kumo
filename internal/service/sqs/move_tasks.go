@@ -224,11 +224,36 @@ func (s *MemoryStorage) moveDestination(task *MoveTask, source *QueueData, msg *
 	return destination
 }
 
+// movePicker returns a function telling where a message of the source moves to,
+// or nil when it stays for now. It is to be asked about the messages in their
+// order: in a FIFO group nothing passes a message that is in flight or delayed.
+func (s *MemoryStorage) movePicker(task *MoveTask, source *QueueData, now time.Time) func(*Message) *QueueData {
+	held := source.lockedMessageGroups()
+
+	return func(msg *Message) *QueueData {
+		if _, ok := held[msg.MessageGroupID]; ok {
+			return nil
+		}
+
+		if msg.VisibleAt.After(now) {
+			// held is nil on a standard queue, which has no order to keep.
+			if held != nil {
+				held[msg.MessageGroupID] = struct{}{}
+			}
+
+			return nil
+		}
+
+		return s.moveDestination(task, source, msg)
+	}
+}
+
 func (s *MemoryStorage) countMovable(task *MoveTask, source *QueueData, now time.Time) int {
+	pick := s.movePicker(task, source, now)
 	count := 0
 
 	for _, msg := range source.Messages {
-		if !msg.VisibleAt.After(now) && s.moveDestination(task, source, msg) != nil {
+		if pick(msg) != nil {
 			count++
 		}
 	}
@@ -236,31 +261,44 @@ func (s *MemoryStorage) countMovable(task *MoveTask, source *QueueData, now time
 	return count
 }
 
+// dropMoveTasks ends what the deletion of the queue at arn leaves without a
+// queue: its own tasks are forgotten, and a task moving into it fails. A queue
+// created later under the same name inherits neither. Must be called under
+// lock.
+func (s *MemoryStorage) dropMoveTasks(arn string) {
+	s.moveTasks = slices.DeleteFunc(s.moveTasks, func(task *MoveTask) bool {
+		own := task.SourceARN == arn
+
+		if task.Status == moveTaskRunning && (own || task.DestinationARN == arn) {
+			task.Status = moveTaskFailed
+			task.FailureReason = queryErrorCodes[errCodeQueueDoesNotExist]
+			task.stop()
+		}
+
+		return own
+	})
+}
+
 // moveMessages moves up to limit of the task's remaining messages, oldest
 // first, and ends the task when none is left to move. In-flight messages stay.
 // Must be called under lock.
 func (s *MemoryStorage) moveMessages(task *MoveTask, limit int) {
+	// A running task has its source: deleting the queue ends the task.
 	source := s.queueByARN(task.SourceARN)
-	if source == nil || (task.DestinationARN != "" && s.queueByARN(task.DestinationARN) == nil) {
-		task.Status = moveTaskFailed
-		task.FailureReason = queryErrorCodes[errCodeQueueDoesNotExist]
-
-		return
-	}
-
 	now := time.Now()
 	source.expireMessages(now)
 	s.requeueExpiredMessages(source, now)
 
 	limit = min(limit, task.ToMove-task.Moved)
+	pick := s.movePicker(task, source, now)
 	moved := 0
 
 	source.Messages = slices.DeleteFunc(source.Messages, func(msg *Message) bool {
-		if moved >= limit || msg.VisibleAt.After(now) {
+		if moved >= limit {
 			return false
 		}
 
-		destination := s.moveDestination(task, source, msg)
+		destination := pick(msg)
 		if destination == nil {
 			return false
 		}
