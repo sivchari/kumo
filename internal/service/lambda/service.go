@@ -85,6 +85,9 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.Handle("POST", "/_runtime/{functionName}/2018-06-01/runtime/invocation/{requestId}/response", s.RuntimeResponse)
 	r.Handle("POST", "/_runtime/{functionName}/2018-06-01/runtime/invocation/{requestId}/error", s.RuntimeError)
 	r.Handle("POST", "/_runtime/{functionName}/2018-06-01/runtime/init/error", s.RuntimeInitError)
+
+	// kumo-native: what GetFunction gives as Code.Location.
+	r.Handle("GET", "/kumo/lambda/functions/{functionName}/versions/{version}/code", s.DownloadFunctionCode)
 }
 
 // SigningName returns the SigV4 credential scope service name for Lambda.
