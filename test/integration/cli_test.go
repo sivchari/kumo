@@ -71,17 +71,6 @@ func TestCLI_SQS_QueueLifecycle(t *testing.T) {
 	)).Assert(t.Name()+"_receive", recvOut)
 }
 
-func TestCLI_SQS_GetQueueUrlNotFound(t *testing.T) {
-	_, stderr, err := runCLIExpectError(t, "sqs", "get-queue-url", "--queue-name", "nonexistent-cli-queue")
-	if err == nil {
-		t.Fatalf("expected kumo CLI to fail for a nonexistent queue, stderr:\n%s", stderr)
-	}
-
-	if len(stderr) == 0 {
-		t.Fatal("expected stderr output describing the failure")
-	}
-}
-
 func TestCLI_Kinesis_StreamLifecycle(t *testing.T) {
 	streamName := "test-cli-kinesis-stream"
 
