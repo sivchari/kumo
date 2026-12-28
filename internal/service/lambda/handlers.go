@@ -93,19 +93,16 @@ func (s *Service) GetFunction(w http.ResponseWriter, r *http.Request) {
 
 	resp := &GetFunctionResponse{
 		Configuration: functionToConfiguration(fn),
-		Code: &FunctionCodeLocation{
-			RepositoryType: "S3",
-			Location:       s.codeLocation(fn),
-		},
-		Tags: fn.Tags,
+		Code:          fn.location(s.downloadURL(fn)),
+		Tags:          fn.Tags,
 	}
 
 	writeJSONResponse(w, http.StatusOK, resp)
 }
 
-// codeLocation returns the URL that serves the deployment package of the
+// downloadURL returns the URL that serves the deployment package of the
 // version of a function that fn holds.
-func (s *Service) codeLocation(fn *Function) string {
+func (s *Service) downloadURL(fn *Function) string {
 	return s.BaseURL() + "/kumo/lambda/functions/" + url.PathEscape(fn.FunctionName) +
 		"/versions/" + url.PathEscape(fn.Version) + "/code"
 }
