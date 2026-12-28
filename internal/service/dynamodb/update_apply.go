@@ -224,7 +224,9 @@ func evalOperand(item Item, op updateOperand, exprValues map[string]AttributeVal
 
 // evalListAppend evaluates list_append(a, b). Like DynamoDB it rejects, with a
 // ValidationException, an operand that does not exist in the item and an
-// operand that is not a list.
+// operand that is not a list. checkValueOperandTypes has refused a value that
+// is stated as an operand and is not a list, so what is left to reject here
+// depends on the item.
 func evalListAppend(item Item, fn updateOperand, exprValues map[string]AttributeValue) (AttributeValue, error) {
 	list := []*AttributeValue{}
 
@@ -235,7 +237,7 @@ func evalListAppend(item Item, fn updateOperand, exprValues map[string]Attribute
 		}
 
 		if val.L == nil {
-			return AttributeValue{}, newValidationException(msgListAppendOperandType + attributeTypeDescriptor(&val))
+			return AttributeValue{}, newValidationException(msgIncorrectOperandType)
 		}
 
 		list = append(list, val.L...)

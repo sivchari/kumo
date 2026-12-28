@@ -2020,7 +2020,7 @@ func dependsOnItem(err error) bool {
 		return false
 	}
 
-	return strings.HasPrefix(refused.Message, msgListAppendOperandType) || slices.Contains([]string{
+	return slices.Contains([]string{
 		msgIncorrectOperandType, msgMissingAttribute, msgInvalidDocumentPath,
 		msgNumberOverflow, msgNumberUnderflow, msgNumberPrecision, msgUpdatedIndexKeyType,
 	}, refused.Message)
