@@ -197,6 +197,45 @@ func TestUpdateTable_RefusedIndexUpdates(t *testing.T) {
 	}
 }
 
+// The index of an on-demand table takes only its on-demand and warm
+// throughput, and one request updates an index once.
+func TestUpdateTable_OnDemandIndexUpdates(t *testing.T) {
+	t.Parallel()
+
+	svc := newHandlerService(t)
+	mustCall(t, svc, "CreateTable", createOnDemandIndexed)
+
+	const (
+		only = "One or more parameter values were invalid: The only Updates for index: g " +
+			"when TableThroughputMode is PAY_PER_REQUEST can be to OnDemandThroughput, WarmThroughput"
+		once = "One or more parameter values were invalid: " +
+			"Only one global secondary index update per index is allowed simultaneously. Index: g"
+
+		onDemand = `{"Update":{"IndexName":"g","OnDemandThroughput":{"MaxReadRequestUnits":100}}}`
+		warm     = `{"Update":{"IndexName":"g","WarmThroughput":{"ReadUnitsPerSecond":13000}}}`
+		bare     = `{"Update":{"IndexName":"g"}}`
+	)
+
+	update := func(members, updates string) answer {
+		return call(t, svc, "UpdateTable", `{"TableName":"t",`+members+`"GlobalSecondaryIndexUpdates":[`+updates+`]}`)
+	}
+	provisioned := `{"Update":{"IndexName":"g",` + provisionedFive + `}}`
+
+	for _, members := range []string{"", `"BillingMode":"PAY_PER_REQUEST",`} {
+		assertRefusal(t, update(members, provisioned), only)
+		assertRefusal(t, update(members, bare), only)
+		assertRefusal(t, update(members, onDemand+","+warm), once)
+	}
+
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t","GlobalSecondaryIndexUpdates":[`+onDemand+`]}`)
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t","GlobalSecondaryIndexUpdates":[`+warm+`]}`)
+
+	// Switching to provisioned capacity takes the throughput of the index.
+	mustCall(t, svc, "UpdateTable", `{"TableName":"t","BillingMode":"PROVISIONED",`+provisionedFive+`,`+
+		indexThroughput+`}`)
+	assertRefusal(t, update("", provisioned+","+provisioned), once)
+}
+
 // The billing mode that UpdateTable switches to decides whether a new index
 // takes a throughput, in the same request and in later ones.
 func TestUpdateTable_BillingModeOfAnIndex(t *testing.T) {
