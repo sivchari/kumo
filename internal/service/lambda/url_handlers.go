@@ -55,7 +55,7 @@ func (s *Service) CreateFunctionURLConfig(w http.ResponseWriter, r *http.Request
 
 	cfg, err := s.storage.CreateFunctionURLConfig(r.Context(), name, spec)
 	if err != nil {
-		writeFunctionURLError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -72,7 +72,7 @@ func (s *Service) GetFunctionURLConfig(w http.ResponseWriter, r *http.Request) {
 
 	cfg, err := s.storage.GetFunctionURLConfig(r.Context(), name)
 	if err != nil {
-		writeFunctionURLError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -103,7 +103,7 @@ func (s *Service) UpdateFunctionURLConfig(w http.ResponseWriter, r *http.Request
 
 	cfg, err := s.storage.UpdateFunctionURLConfig(r.Context(), name, update)
 	if err != nil {
-		writeFunctionURLError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -119,7 +119,7 @@ func (s *Service) DeleteFunctionURLConfig(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := s.storage.DeleteFunctionURLConfig(r.Context(), name); err != nil {
-		writeFunctionURLError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -142,7 +142,7 @@ func (s *Service) ListFunctionURLConfigs(w http.ResponseWriter, r *http.Request)
 
 	configs, err := s.storage.ListFunctionURLConfigs(r.Context(), name)
 	if err != nil {
-		writeFunctionURLError(w, err)
+		handleFunctionError(w, err)
 
 		return
 	}
@@ -204,27 +204,6 @@ func resolveFunctionName(identifier string) (string, string) {
 	name, qualifier, _ := strings.Cut(rest, ":")
 
 	return name, qualifier
-}
-
-// writeFunctionURLError maps a storage error to the Lambda error response.
-func writeFunctionURLError(w http.ResponseWriter, err error) {
-	var fnErr *FunctionError
-	if !errors.As(err, &fnErr) {
-		writeFunctionError(w, ErrServiceException, "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	status := http.StatusBadRequest
-
-	switch fnErr.Type {
-	case ErrResourceNotFound:
-		status = http.StatusNotFound
-	case ErrResourceConflict:
-		status = http.StatusConflict
-	}
-
-	writeFunctionError(w, fnErr.Type, fnErr.Message, status)
 }
 
 func (req *createFunctionURLConfigRequest) spec() (FunctionURLConfigSpec, error) {
