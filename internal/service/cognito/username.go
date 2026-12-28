@@ -108,6 +108,23 @@ func (s *MemoryStorage) takenLocked(userPoolID, value string, self *User) bool {
 	return (stored != nil && stored != self) || (holder != nil && holder != self)
 }
 
+// subInUseLocked reports whether a user of the pool has sub as sub or as stored
+// name. A request can find a user by sub, so a chosen one must be neither. The
+// caller must hold s.mu.
+func (s *MemoryStorage) subInUseLocked(userPoolID, sub string) bool {
+	if _, ok := s.Users[userPoolID][sub]; ok {
+		return true
+	}
+
+	for _, user := range s.Users[userPoolID] {
+		if user.Sub == sub {
+			return true
+		}
+	}
+
+	return false
+}
+
 // usernameTakenLocked reports whether the username of a new user, or one of the
 // attributes they would sign in with, is taken. The caller must hold s.mu.
 func (s *MemoryStorage) usernameTakenLocked(user *User) bool {
