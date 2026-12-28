@@ -67,7 +67,7 @@ func newECSCreateClusterCmd() *cobra.Command {
 				input.CapacityProviders = capacityProviders
 			}
 
-			if clusterName != "" {
+			if cmd.Flags().Changed("cluster-name") {
 				input.ClusterName = aws.String(clusterName)
 			}
 
@@ -149,7 +149,9 @@ func newECSCreateServiceCmd() *cobra.Command {
 	var deploymentController string
 	var desiredCount int32
 	var enableECSManagedTags bool
+	var noEnableECSManagedTags bool
 	var enableExecuteCommand bool
+	var noEnableExecuteCommand bool
 	var healthCheckGracePeriodSeconds int32
 	var launchType string
 	var loadBalancers string
@@ -183,11 +185,11 @@ func newECSCreateServiceCmd() *cobra.Command {
 
 			input := &ecs.CreateServiceInput{}
 
-			if serviceName != "" {
+			if cmd.Flags().Changed("service-name") {
 				input.ServiceName = aws.String(serviceName)
 			}
 
-			if availabilityZoneRebalancing != "" {
+			if cmd.Flags().Changed("availability-zone-rebalancing") {
 				input.AvailabilityZoneRebalancing = types.AvailabilityZoneRebalancing(availabilityZoneRebalancing)
 			}
 
@@ -199,11 +201,11 @@ func newECSCreateServiceCmd() *cobra.Command {
 				input.CapacityProviderStrategy = append(input.CapacityProviderStrategy, val)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
@@ -221,23 +223,31 @@ func newECSCreateServiceCmd() *cobra.Command {
 				input.DeploymentController = &val
 			}
 
-			if desiredCount != 0 {
+			if cmd.Flags().Changed("desired-count") {
 				input.DesiredCount = aws.Int32(desiredCount)
 			}
 
-			if enableECSManagedTags {
+			if cmd.Flags().Changed("enable-ecs-managed-tags") {
 				input.EnableECSManagedTags = enableECSManagedTags
 			}
 
-			if enableExecuteCommand {
+			if cmd.Flags().Changed("no-enable-ecs-managed-tags") {
+				input.EnableECSManagedTags = !noEnableECSManagedTags
+			}
+
+			if cmd.Flags().Changed("enable-execute-command") {
 				input.EnableExecuteCommand = enableExecuteCommand
 			}
 
-			if healthCheckGracePeriodSeconds != 0 {
+			if cmd.Flags().Changed("no-enable-execute-command") {
+				input.EnableExecuteCommand = !noEnableExecuteCommand
+			}
+
+			if cmd.Flags().Changed("health-check-grace-period-seconds") {
 				input.HealthCheckGracePeriodSeconds = aws.Int32(healthCheckGracePeriodSeconds)
 			}
 
-			if launchType != "" {
+			if cmd.Flags().Changed("launch-type") {
 				input.LaunchType = types.LaunchType(launchType)
 			}
 
@@ -275,19 +285,19 @@ func newECSCreateServiceCmd() *cobra.Command {
 				input.PlacementStrategy = append(input.PlacementStrategy, val)
 			}
 
-			if platformVersion != "" {
+			if cmd.Flags().Changed("platform-version") {
 				input.PlatformVersion = aws.String(platformVersion)
 			}
 
-			if propagateTags != "" {
+			if cmd.Flags().Changed("propagate-tags") {
 				input.PropagateTags = types.PropagateTags(propagateTags)
 			}
 
-			if role != "" {
+			if cmd.Flags().Changed("role") {
 				input.Role = aws.String(role)
 			}
 
-			if schedulingStrategy != "" {
+			if cmd.Flags().Changed("scheduling-strategy") {
 				input.SchedulingStrategy = types.SchedulingStrategy(schedulingStrategy)
 			}
 
@@ -313,7 +323,7 @@ func newECSCreateServiceCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if taskDefinition != "" {
+			if cmd.Flags().Changed("task-definition") {
 				input.TaskDefinition = aws.String(taskDefinition)
 			}
 
@@ -361,8 +371,12 @@ func newECSCreateServiceCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&desiredCount, "desired-count", 0, "Desired count")
 
 	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-ecs-managed-tags", false, "Enable ecs managed tags")
+	cmd.Flags().BoolVar(&noEnableECSManagedTags, "no-enable-ecs-managed-tags", false, "No enable ecs managed tags")
+	cmd.MarkFlagsMutuallyExclusive("enable-ecs-managed-tags", "no-enable-ecs-managed-tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
+	cmd.Flags().BoolVar(&noEnableExecuteCommand, "no-enable-execute-command", false, "No enable execute command")
+	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "no-enable-execute-command")
 
 	cmd.Flags().Int32Var(&healthCheckGracePeriodSeconds, "health-check-grace-period-seconds", 0, "Health check grace period seconds")
 
@@ -423,7 +437,7 @@ func newECSDeleteClusterCmd() *cobra.Command {
 
 			input := &ecs.DeleteClusterInput{}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
@@ -449,6 +463,7 @@ func newECSDeleteServiceCmd() *cobra.Command {
 	var service string
 	var cluster string
 	var force bool
+	var noForce bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-service",
@@ -465,16 +480,20 @@ func newECSDeleteServiceCmd() *cobra.Command {
 
 			input := &ecs.DeleteServiceInput{}
 
-			if service != "" {
+			if cmd.Flags().Changed("service") {
 				input.Service = aws.String(service)
 			}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
-			if force {
+			if cmd.Flags().Changed("force") {
 				input.Force = aws.Bool(force)
+			}
+
+			if cmd.Flags().Changed("no-force") {
+				input.Force = aws.Bool(!noForce)
 			}
 
 			out, err := client.DeleteService(cmd.Context(), input)
@@ -495,6 +514,8 @@ func newECSDeleteServiceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	return cmd
 }
@@ -517,7 +538,7 @@ func newECSDeregisterTaskDefinitionCmd() *cobra.Command {
 
 			input := &ecs.DeregisterTaskDefinitionInput{}
 
-			if taskDefinition != "" {
+			if cmd.Flags().Changed("task-definition") {
 				input.TaskDefinition = aws.String(taskDefinition)
 			}
 
@@ -610,7 +631,7 @@ func newECSDescribeTasksCmd() *cobra.Command {
 				input.Tasks = tasks
 			}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
@@ -659,11 +680,11 @@ func newECSListClustersCmd() *cobra.Command {
 
 			input := &ecs.ListClustersInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -692,6 +713,7 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 	var family string
 	var cpu string
 	var enableFaultInjection bool
+	var noEnableFaultInjection bool
 	var ephemeralStorage string
 	var executionRoleArn string
 	var inferenceAccelerators []string
@@ -728,16 +750,20 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 				}
 			}
 
-			if family != "" {
+			if cmd.Flags().Changed("family") {
 				input.Family = aws.String(family)
 			}
 
-			if cpu != "" {
+			if cmd.Flags().Changed("cpu") {
 				input.Cpu = aws.String(cpu)
 			}
 
-			if enableFaultInjection {
+			if cmd.Flags().Changed("enable-fault-injection") {
 				input.EnableFaultInjection = aws.Bool(enableFaultInjection)
+			}
+
+			if cmd.Flags().Changed("no-enable-fault-injection") {
+				input.EnableFaultInjection = aws.Bool(!noEnableFaultInjection)
 			}
 
 			if ephemeralStorage != "" {
@@ -748,7 +774,7 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 				input.EphemeralStorage = &val
 			}
 
-			if executionRoleArn != "" {
+			if cmd.Flags().Changed("execution-role-arn") {
 				input.ExecutionRoleArn = aws.String(executionRoleArn)
 			}
 
@@ -760,19 +786,19 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 				input.InferenceAccelerators = append(input.InferenceAccelerators, val)
 			}
 
-			if ipcMode != "" {
+			if cmd.Flags().Changed("ipc-mode") {
 				input.IpcMode = types.IpcMode(ipcMode)
 			}
 
-			if memory != "" {
+			if cmd.Flags().Changed("memory") {
 				input.Memory = aws.String(memory)
 			}
 
-			if networkMode != "" {
+			if cmd.Flags().Changed("network-mode") {
 				input.NetworkMode = types.NetworkMode(networkMode)
 			}
 
-			if pidMode != "" {
+			if cmd.Flags().Changed("pid-mode") {
 				input.PidMode = types.PidMode(pidMode)
 			}
 
@@ -810,7 +836,7 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if taskRoleArn != "" {
+			if cmd.Flags().Changed("task-role-arn") {
 				input.TaskRoleArn = aws.String(taskRoleArn)
 			}
 
@@ -840,6 +866,8 @@ func newECSRegisterTaskDefinitionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cpu, "cpu", "", "Cpu")
 
 	cmd.Flags().BoolVar(&enableFaultInjection, "enable-fault-injection", false, "Enable fault injection")
+	cmd.Flags().BoolVar(&noEnableFaultInjection, "no-enable-fault-injection", false, "No enable fault injection")
+	cmd.MarkFlagsMutuallyExclusive("enable-fault-injection", "no-enable-fault-injection")
 
 	cmd.Flags().StringVar(&ephemeralStorage, "ephemeral-storage", "", "Ephemeral storage (key=value,key2=value2)")
 
@@ -879,7 +907,9 @@ func newECSRunTaskCmd() *cobra.Command {
 	var cluster string
 	var count int32
 	var enableECSManagedTags bool
+	var noEnableECSManagedTags bool
 	var enableExecuteCommand bool
+	var noEnableExecuteCommand bool
 	var group string
 	var launchType string
 	var networkConfiguration string
@@ -908,7 +938,7 @@ func newECSRunTaskCmd() *cobra.Command {
 
 			input := &ecs.RunTaskInput{}
 
-			if taskDefinition != "" {
+			if cmd.Flags().Changed("task-definition") {
 				input.TaskDefinition = aws.String(taskDefinition)
 			}
 
@@ -920,31 +950,39 @@ func newECSRunTaskCmd() *cobra.Command {
 				input.CapacityProviderStrategy = append(input.CapacityProviderStrategy, val)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
-			if count != 0 {
+			if cmd.Flags().Changed("count") {
 				input.Count = aws.Int32(count)
 			}
 
-			if enableECSManagedTags {
+			if cmd.Flags().Changed("enable-ecs-managed-tags") {
 				input.EnableECSManagedTags = enableECSManagedTags
 			}
 
-			if enableExecuteCommand {
+			if cmd.Flags().Changed("no-enable-ecs-managed-tags") {
+				input.EnableECSManagedTags = !noEnableECSManagedTags
+			}
+
+			if cmd.Flags().Changed("enable-execute-command") {
 				input.EnableExecuteCommand = enableExecuteCommand
 			}
 
-			if group != "" {
+			if cmd.Flags().Changed("no-enable-execute-command") {
+				input.EnableExecuteCommand = !noEnableExecuteCommand
+			}
+
+			if cmd.Flags().Changed("group") {
 				input.Group = aws.String(group)
 			}
 
-			if launchType != "" {
+			if cmd.Flags().Changed("launch-type") {
 				input.LaunchType = types.LaunchType(launchType)
 			}
 
@@ -976,19 +1014,19 @@ func newECSRunTaskCmd() *cobra.Command {
 				input.PlacementStrategy = append(input.PlacementStrategy, val)
 			}
 
-			if platformVersion != "" {
+			if cmd.Flags().Changed("platform-version") {
 				input.PlatformVersion = aws.String(platformVersion)
 			}
 
-			if propagateTags != "" {
+			if cmd.Flags().Changed("propagate-tags") {
 				input.PropagateTags = types.PropagateTags(propagateTags)
 			}
 
-			if referenceId != "" {
+			if cmd.Flags().Changed("reference-id") {
 				input.ReferenceId = aws.String(referenceId)
 			}
 
-			if startedBy != "" {
+			if cmd.Flags().Changed("started-by") {
 				input.StartedBy = aws.String(startedBy)
 			}
 
@@ -1030,8 +1068,12 @@ func newECSRunTaskCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&count, "count", 0, "Count")
 
 	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-ecs-managed-tags", false, "Enable ecs managed tags")
+	cmd.Flags().BoolVar(&noEnableECSManagedTags, "no-enable-ecs-managed-tags", false, "No enable ecs managed tags")
+	cmd.MarkFlagsMutuallyExclusive("enable-ecs-managed-tags", "no-enable-ecs-managed-tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
+	cmd.Flags().BoolVar(&noEnableExecuteCommand, "no-enable-execute-command", false, "No enable execute command")
+	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "no-enable-execute-command")
 
 	cmd.Flags().StringVar(&group, "group", "", "Group")
 
@@ -1084,15 +1126,15 @@ func newECSStopTaskCmd() *cobra.Command {
 
 			input := &ecs.StopTaskInput{}
 
-			if task != "" {
+			if cmd.Flags().Changed("task") {
 				input.Task = aws.String(task)
 			}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
-			if reason != "" {
+			if cmd.Flags().Changed("reason") {
 				input.Reason = aws.String(reason)
 			}
 
@@ -1127,8 +1169,11 @@ func newECSUpdateServiceCmd() *cobra.Command {
 	var deploymentController string
 	var desiredCount int32
 	var enableECSManagedTags bool
+	var noEnableECSManagedTags bool
 	var enableExecuteCommand bool
+	var noEnableExecuteCommand bool
 	var forceNewDeployment bool
+	var noForceNewDeployment bool
 	var healthCheckGracePeriodSeconds int32
 	var loadBalancers string
 	var monitoring string
@@ -1158,11 +1203,11 @@ func newECSUpdateServiceCmd() *cobra.Command {
 
 			input := &ecs.UpdateServiceInput{}
 
-			if service != "" {
+			if cmd.Flags().Changed("service") {
 				input.Service = aws.String(service)
 			}
 
-			if availabilityZoneRebalancing != "" {
+			if cmd.Flags().Changed("availability-zone-rebalancing") {
 				input.AvailabilityZoneRebalancing = types.AvailabilityZoneRebalancing(availabilityZoneRebalancing)
 			}
 
@@ -1174,7 +1219,7 @@ func newECSUpdateServiceCmd() *cobra.Command {
 				input.CapacityProviderStrategy = append(input.CapacityProviderStrategy, val)
 			}
 
-			if cluster != "" {
+			if cmd.Flags().Changed("cluster") {
 				input.Cluster = aws.String(cluster)
 			}
 
@@ -1192,23 +1237,35 @@ func newECSUpdateServiceCmd() *cobra.Command {
 				input.DeploymentController = &val
 			}
 
-			if desiredCount != 0 {
+			if cmd.Flags().Changed("desired-count") {
 				input.DesiredCount = aws.Int32(desiredCount)
 			}
 
-			if enableECSManagedTags {
+			if cmd.Flags().Changed("enable-ecs-managed-tags") {
 				input.EnableECSManagedTags = aws.Bool(enableECSManagedTags)
 			}
 
-			if enableExecuteCommand {
+			if cmd.Flags().Changed("no-enable-ecs-managed-tags") {
+				input.EnableECSManagedTags = aws.Bool(!noEnableECSManagedTags)
+			}
+
+			if cmd.Flags().Changed("enable-execute-command") {
 				input.EnableExecuteCommand = aws.Bool(enableExecuteCommand)
 			}
 
-			if forceNewDeployment {
+			if cmd.Flags().Changed("no-enable-execute-command") {
+				input.EnableExecuteCommand = aws.Bool(!noEnableExecuteCommand)
+			}
+
+			if cmd.Flags().Changed("force-new-deployment") {
 				input.ForceNewDeployment = forceNewDeployment
 			}
 
-			if healthCheckGracePeriodSeconds != 0 {
+			if cmd.Flags().Changed("no-force-new-deployment") {
+				input.ForceNewDeployment = !noForceNewDeployment
+			}
+
+			if cmd.Flags().Changed("health-check-grace-period-seconds") {
 				input.HealthCheckGracePeriodSeconds = aws.Int32(healthCheckGracePeriodSeconds)
 			}
 
@@ -1246,11 +1303,11 @@ func newECSUpdateServiceCmd() *cobra.Command {
 				input.PlacementStrategy = append(input.PlacementStrategy, val)
 			}
 
-			if platformVersion != "" {
+			if cmd.Flags().Changed("platform-version") {
 				input.PlatformVersion = aws.String(platformVersion)
 			}
 
-			if propagateTags != "" {
+			if cmd.Flags().Changed("propagate-tags") {
 				input.PropagateTags = types.PropagateTags(propagateTags)
 			}
 
@@ -1268,7 +1325,7 @@ func newECSUpdateServiceCmd() *cobra.Command {
 				input.ServiceRegistries = append(input.ServiceRegistries, val)
 			}
 
-			if taskDefinition != "" {
+			if cmd.Flags().Changed("task-definition") {
 				input.TaskDefinition = aws.String(taskDefinition)
 			}
 
@@ -1314,10 +1371,16 @@ func newECSUpdateServiceCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&desiredCount, "desired-count", 0, "Desired count")
 
 	cmd.Flags().BoolVar(&enableECSManagedTags, "enable-ecs-managed-tags", false, "Enable ecs managed tags")
+	cmd.Flags().BoolVar(&noEnableECSManagedTags, "no-enable-ecs-managed-tags", false, "No enable ecs managed tags")
+	cmd.MarkFlagsMutuallyExclusive("enable-ecs-managed-tags", "no-enable-ecs-managed-tags")
 
 	cmd.Flags().BoolVar(&enableExecuteCommand, "enable-execute-command", false, "Enable execute command")
+	cmd.Flags().BoolVar(&noEnableExecuteCommand, "no-enable-execute-command", false, "No enable execute command")
+	cmd.MarkFlagsMutuallyExclusive("enable-execute-command", "no-enable-execute-command")
 
 	cmd.Flags().BoolVar(&forceNewDeployment, "force-new-deployment", false, "Force new deployment")
+	cmd.Flags().BoolVar(&noForceNewDeployment, "no-force-new-deployment", false, "No force new deployment")
+	cmd.MarkFlagsMutuallyExclusive("force-new-deployment", "no-force-new-deployment")
 
 	cmd.Flags().Int32Var(&healthCheckGracePeriodSeconds, "health-check-grace-period-seconds", 0, "Health check grace period seconds")
 

@@ -87,11 +87,11 @@ func newKMSCreateAliasCmd() *cobra.Command {
 
 			input := &kms.CreateAliasInput{}
 
-			if aliasName != "" {
+			if cmd.Flags().Changed("alias-name") {
 				input.AliasName = aws.String(aliasName)
 			}
 
-			if targetKeyId != "" {
+			if cmd.Flags().Changed("target-key-id") {
 				input.TargetKeyId = aws.String(targetKeyId)
 			}
 
@@ -117,6 +117,7 @@ func newKMSCreateGrantCmd() *cobra.Command {
 	var operations []string
 	var constraints string
 	var dryRun bool
+	var noDryRun bool
 	var grantTokens []string
 	var name string
 	var retiringPrincipal string
@@ -136,11 +137,11 @@ func newKMSCreateGrantCmd() *cobra.Command {
 
 			input := &kms.CreateGrantInput{}
 
-			if granteePrincipal != "" {
+			if cmd.Flags().Changed("grantee-principal") {
 				input.GranteePrincipal = aws.String(granteePrincipal)
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -154,19 +155,23 @@ func newKMSCreateGrantCmd() *cobra.Command {
 				}
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if len(grantTokens) > 0 {
 				input.GrantTokens = grantTokens
 			}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if retiringPrincipal != "" {
+			if cmd.Flags().Changed("retiring-principal") {
 				input.RetiringPrincipal = aws.String(retiringPrincipal)
 			}
 
@@ -192,6 +197,8 @@ func newKMSCreateGrantCmd() *cobra.Command {
 	cmd.Flags().StringVar(&constraints, "constraints", "", "Constraints (JSON)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringArrayVar(&grantTokens, "grant-tokens", nil, "Grant tokens")
 
@@ -204,12 +211,14 @@ func newKMSCreateGrantCmd() *cobra.Command {
 
 func newKMSCreateKeyCmd() *cobra.Command {
 	var bypassPolicyLockoutSafetyCheck bool
+	var noBypassPolicyLockoutSafetyCheck bool
 	var customKeyStoreId string
 	var customerMasterKeySpec string
 	var description string
 	var keySpec string
 	var keyUsage string
 	var multiRegion bool
+	var noMultiRegion bool
 	var origin string
 	var policy string
 	var tags []string
@@ -230,39 +239,47 @@ func newKMSCreateKeyCmd() *cobra.Command {
 
 			input := &kms.CreateKeyInput{}
 
-			if bypassPolicyLockoutSafetyCheck {
+			if cmd.Flags().Changed("bypass-policy-lockout-safety-check") {
 				input.BypassPolicyLockoutSafetyCheck = bypassPolicyLockoutSafetyCheck
 			}
 
-			if customKeyStoreId != "" {
+			if cmd.Flags().Changed("no-bypass-policy-lockout-safety-check") {
+				input.BypassPolicyLockoutSafetyCheck = !noBypassPolicyLockoutSafetyCheck
+			}
+
+			if cmd.Flags().Changed("custom-key-store-id") {
 				input.CustomKeyStoreId = aws.String(customKeyStoreId)
 			}
 
-			if customerMasterKeySpec != "" {
+			if cmd.Flags().Changed("customer-master-key-spec") {
 				input.CustomerMasterKeySpec = types.CustomerMasterKeySpec(customerMasterKeySpec)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if keySpec != "" {
+			if cmd.Flags().Changed("key-spec") {
 				input.KeySpec = types.KeySpec(keySpec)
 			}
 
-			if keyUsage != "" {
+			if cmd.Flags().Changed("key-usage") {
 				input.KeyUsage = types.KeyUsageType(keyUsage)
 			}
 
-			if multiRegion {
+			if cmd.Flags().Changed("multi-region") {
 				input.MultiRegion = aws.Bool(multiRegion)
 			}
 
-			if origin != "" {
+			if cmd.Flags().Changed("no-multi-region") {
+				input.MultiRegion = aws.Bool(!noMultiRegion)
+			}
+
+			if cmd.Flags().Changed("origin") {
 				input.Origin = types.OriginType(origin)
 			}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
@@ -274,7 +291,7 @@ func newKMSCreateKeyCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if xksKeyId != "" {
+			if cmd.Flags().Changed("xks-key-id") {
 				input.XksKeyId = aws.String(xksKeyId)
 			}
 
@@ -292,6 +309,8 @@ func newKMSCreateKeyCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&bypassPolicyLockoutSafetyCheck, "bypass-policy-lockout-safety-check", false, "Bypass policy lockout safety check")
+	cmd.Flags().BoolVar(&noBypassPolicyLockoutSafetyCheck, "no-bypass-policy-lockout-safety-check", false, "No bypass policy lockout safety check")
+	cmd.MarkFlagsMutuallyExclusive("bypass-policy-lockout-safety-check", "no-bypass-policy-lockout-safety-check")
 
 	cmd.Flags().StringVar(&customKeyStoreId, "custom-key-store-id", "", "Custom key store id")
 
@@ -304,6 +323,8 @@ func newKMSCreateKeyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyUsage, "key-usage", "", "Key usage")
 
 	cmd.Flags().BoolVar(&multiRegion, "multi-region", false, "Multi region")
+	cmd.Flags().BoolVar(&noMultiRegion, "no-multi-region", false, "No multi region")
+	cmd.MarkFlagsMutuallyExclusive("multi-region", "no-multi-region")
 
 	cmd.Flags().StringVar(&origin, "origin", "", "Origin")
 
@@ -319,6 +340,7 @@ func newKMSCreateKeyCmd() *cobra.Command {
 func newKMSDecryptCmd() *cobra.Command {
 	var ciphertextBlob string
 	var dryRun bool
+	var noDryRun bool
 	var dryRunModifiers []string
 	var encryptionAlgorithm string
 	var encryptionContext string
@@ -341,7 +363,7 @@ func newKMSDecryptCmd() *cobra.Command {
 
 			input := &kms.DecryptInput{}
 
-			if ciphertextBlob != "" {
+			if cmd.Flags().Changed("ciphertext-blob") {
 				decoded, err := base64.StdEncoding.DecodeString(ciphertextBlob)
 				if err != nil {
 					return fmt.Errorf("decrypt: decode --ciphertext-blob: %w", err)
@@ -349,15 +371,19 @@ func newKMSDecryptCmd() *cobra.Command {
 				input.CiphertextBlob = decoded
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			for _, s := range dryRunModifiers {
 				input.DryRunModifiers = append(input.DryRunModifiers, types.DryRunModifierType(s))
 			}
 
-			if encryptionAlgorithm != "" {
+			if cmd.Flags().Changed("encryption-algorithm") {
 				input.EncryptionAlgorithm = types.EncryptionAlgorithmSpec(encryptionAlgorithm)
 			}
 
@@ -371,7 +397,7 @@ func newKMSDecryptCmd() *cobra.Command {
 				input.GrantTokens = grantTokens
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -399,6 +425,8 @@ func newKMSDecryptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ciphertextBlob, "ciphertext-blob", "", "Ciphertext blob (base64-encoded)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringArrayVar(&dryRunModifiers, "dry-run-modifiers", nil, "Dry run modifiers")
 
@@ -433,7 +461,7 @@ func newKMSDeleteAliasCmd() *cobra.Command {
 
 			input := &kms.DeleteAliasInput{}
 
-			if aliasName != "" {
+			if cmd.Flags().Changed("alias-name") {
 				input.AliasName = aws.String(aliasName)
 			}
 
@@ -470,11 +498,11 @@ func newKMSDeleteImportedKeyMaterialCmd() *cobra.Command {
 
 			input := &kms.DeleteImportedKeyMaterialInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if keyMaterialId != "" {
+			if cmd.Flags().Changed("key-material-id") {
 				input.KeyMaterialId = aws.String(keyMaterialId)
 			}
 
@@ -517,7 +545,7 @@ func newKMSDescribeKeyCmd() *cobra.Command {
 
 			input := &kms.DescribeKeyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -563,7 +591,7 @@ func newKMSDisableKeyCmd() *cobra.Command {
 
 			input := &kms.DisableKeyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -599,7 +627,7 @@ func newKMSDisableKeyRotationCmd() *cobra.Command {
 
 			input := &kms.DisableKeyRotationInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -635,7 +663,7 @@ func newKMSEnableKeyCmd() *cobra.Command {
 
 			input := &kms.EnableKeyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -672,11 +700,11 @@ func newKMSEnableKeyRotationCmd() *cobra.Command {
 
 			input := &kms.EnableKeyRotationInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if rotationPeriodInDays != 0 {
+			if cmd.Flags().Changed("rotation-period-in-days") {
 				input.RotationPeriodInDays = aws.Int32(rotationPeriodInDays)
 			}
 
@@ -700,6 +728,7 @@ func newKMSEncryptCmd() *cobra.Command {
 	var keyId string
 	var plaintext string
 	var dryRun bool
+	var noDryRun bool
 	var encryptionAlgorithm string
 	var encryptionContext string
 	var grantTokens []string
@@ -719,11 +748,11 @@ func newKMSEncryptCmd() *cobra.Command {
 
 			input := &kms.EncryptInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if plaintext != "" {
+			if cmd.Flags().Changed("plaintext") {
 				decoded, err := base64.StdEncoding.DecodeString(plaintext)
 				if err != nil {
 					return fmt.Errorf("encrypt: decode --plaintext: %w", err)
@@ -731,11 +760,15 @@ func newKMSEncryptCmd() *cobra.Command {
 				input.Plaintext = decoded
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if encryptionAlgorithm != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("encryption-algorithm") {
 				input.EncryptionAlgorithm = types.EncryptionAlgorithmSpec(encryptionAlgorithm)
 			}
 
@@ -767,6 +800,8 @@ func newKMSEncryptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&plaintext, "plaintext", "", "Plaintext (base64-encoded)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&encryptionAlgorithm, "encryption-algorithm", "", "Encryption algorithm")
 
@@ -780,6 +815,7 @@ func newKMSEncryptCmd() *cobra.Command {
 func newKMSGenerateDataKeyCmd() *cobra.Command {
 	var keyId string
 	var dryRun bool
+	var noDryRun bool
 	var encryptionContext string
 	var grantTokens []string
 	var keySpec string
@@ -801,12 +837,16 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 
 			input := &kms.GenerateDataKeyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if encryptionContext != "" {
@@ -819,11 +859,11 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 				input.GrantTokens = grantTokens
 			}
 
-			if keySpec != "" {
+			if cmd.Flags().Changed("key-spec") {
 				input.KeySpec = types.DataKeySpec(keySpec)
 			}
 
-			if numberOfBytes != 0 {
+			if cmd.Flags().Changed("number-of-bytes") {
 				input.NumberOfBytes = aws.Int32(numberOfBytes)
 			}
 
@@ -851,6 +891,8 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&encryptionContext, "encryption-context", "", "Encryption context (JSON)")
 
@@ -868,6 +910,7 @@ func newKMSGenerateDataKeyCmd() *cobra.Command {
 func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
 	var keyId string
 	var dryRun bool
+	var noDryRun bool
 	var encryptionContext string
 	var grantTokens []string
 	var keySpec string
@@ -888,12 +931,16 @@ func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
 
 			input := &kms.GenerateDataKeyWithoutPlaintextInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if encryptionContext != "" {
@@ -906,11 +953,11 @@ func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
 				input.GrantTokens = grantTokens
 			}
 
-			if keySpec != "" {
+			if cmd.Flags().Changed("key-spec") {
 				input.KeySpec = types.DataKeySpec(keySpec)
 			}
 
-			if numberOfBytes != 0 {
+			if cmd.Flags().Changed("number-of-bytes") {
 				input.NumberOfBytes = aws.Int32(numberOfBytes)
 			}
 
@@ -930,6 +977,8 @@ func newKMSGenerateDataKeyWithoutPlaintextCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&encryptionContext, "encryption-context", "", "Encryption context (JSON)")
 
@@ -962,11 +1011,11 @@ func newKMSGenerateRandomCmd() *cobra.Command {
 
 			input := &kms.GenerateRandomInput{}
 
-			if customKeyStoreId != "" {
+			if cmd.Flags().Changed("custom-key-store-id") {
 				input.CustomKeyStoreId = aws.String(customKeyStoreId)
 			}
 
-			if numberOfBytes != 0 {
+			if cmd.Flags().Changed("number-of-bytes") {
 				input.NumberOfBytes = aws.Int32(numberOfBytes)
 			}
 
@@ -1019,11 +1068,11 @@ func newKMSGetKeyPolicyCmd() *cobra.Command {
 
 			input := &kms.GetKeyPolicyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
@@ -1065,7 +1114,7 @@ func newKMSGetKeyRotationStatusCmd() *cobra.Command {
 
 			input := &kms.GetKeyRotationStatusInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -1107,15 +1156,15 @@ func newKMSGetParametersForImportCmd() *cobra.Command {
 
 			input := &kms.GetParametersForImportInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if wrappingAlgorithm != "" {
+			if cmd.Flags().Changed("wrapping-algorithm") {
 				input.WrappingAlgorithm = types.AlgorithmSpec(wrappingAlgorithm)
 			}
 
-			if wrappingKeySpec != "" {
+			if cmd.Flags().Changed("wrapping-key-spec") {
 				input.WrappingKeySpec = types.WrappingKeySpec(wrappingKeySpec)
 			}
 
@@ -1160,7 +1209,7 @@ func newKMSGetPublicKeyCmd() *cobra.Command {
 
 			input := &kms.GetPublicKeyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -1213,7 +1262,7 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 
 			input := &kms.ImportKeyMaterialInput{}
 
-			if encryptedKeyMaterial != "" {
+			if cmd.Flags().Changed("encrypted-key-material") {
 				decoded, err := base64.StdEncoding.DecodeString(encryptedKeyMaterial)
 				if err != nil {
 					return fmt.Errorf("import-key-material: decode --encrypted-key-material: %w", err)
@@ -1221,7 +1270,7 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 				input.EncryptedKeyMaterial = decoded
 			}
 
-			if importToken != "" {
+			if cmd.Flags().Changed("import-token") {
 				decoded, err := base64.StdEncoding.DecodeString(importToken)
 				if err != nil {
 					return fmt.Errorf("import-key-material: decode --import-token: %w", err)
@@ -1229,27 +1278,27 @@ func newKMSImportKeyMaterialCmd() *cobra.Command {
 				input.ImportToken = decoded
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if expirationModel != "" {
+			if cmd.Flags().Changed("expiration-model") {
 				input.ExpirationModel = types.ExpirationModelType(expirationModel)
 			}
 
-			if importType != "" {
+			if cmd.Flags().Changed("import-type") {
 				input.ImportType = types.ImportType(importType)
 			}
 
-			if keyMaterialDescription != "" {
+			if cmd.Flags().Changed("key-material-description") {
 				input.KeyMaterialDescription = aws.String(keyMaterialDescription)
 			}
 
-			if keyMaterialId != "" {
+			if cmd.Flags().Changed("key-material-id") {
 				input.KeyMaterialId = aws.String(keyMaterialId)
 			}
 
-			if validTo != "" {
+			if cmd.Flags().Changed("valid-to") {
 				parsed, err := time.Parse(time.RFC3339, validTo)
 				if err != nil {
 					return fmt.Errorf("import-key-material: parse --valid-to: %w", err)
@@ -1309,15 +1358,15 @@ func newKMSListAliasesCmd() *cobra.Command {
 
 			input := &kms.ListAliasesInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1365,23 +1414,23 @@ func newKMSListGrantsCmd() *cobra.Command {
 
 			input := &kms.ListGrantsInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if grantId != "" {
+			if cmd.Flags().Changed("grant-id") {
 				input.GrantId = aws.String(grantId)
 			}
 
-			if granteePrincipal != "" {
+			if cmd.Flags().Changed("grantee-principal") {
 				input.GranteePrincipal = aws.String(granteePrincipal)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1431,15 +1480,15 @@ func newKMSListKeyPoliciesCmd() *cobra.Command {
 
 			input := &kms.ListKeyPoliciesInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1486,19 +1535,19 @@ func newKMSListKeyRotationsCmd() *cobra.Command {
 
 			input := &kms.ListKeyRotationsInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if includeKeyMaterial != "" {
+			if cmd.Flags().Changed("include-key-material") {
 				input.IncludeKeyMaterial = types.IncludeKeyMaterial(includeKeyMaterial)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1545,11 +1594,11 @@ func newKMSListKeysCmd() *cobra.Command {
 
 			input := &kms.ListKeysInput{}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1593,15 +1642,15 @@ func newKMSListResourceTagsCmd() *cobra.Command {
 
 			input := &kms.ListResourceTagsInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1647,15 +1696,15 @@ func newKMSListRetirableGrantsCmd() *cobra.Command {
 
 			input := &kms.ListRetirableGrantsInput{}
 
-			if retiringPrincipal != "" {
+			if cmd.Flags().Changed("retiring-principal") {
 				input.RetiringPrincipal = aws.String(retiringPrincipal)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
@@ -1685,6 +1734,7 @@ func newKMSPutKeyPolicyCmd() *cobra.Command {
 	var keyId string
 	var policy string
 	var bypassPolicyLockoutSafetyCheck bool
+	var noBypassPolicyLockoutSafetyCheck bool
 	var policyName string
 
 	cmd := &cobra.Command{
@@ -1702,19 +1752,23 @@ func newKMSPutKeyPolicyCmd() *cobra.Command {
 
 			input := &kms.PutKeyPolicyInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
-			if bypassPolicyLockoutSafetyCheck {
+			if cmd.Flags().Changed("bypass-policy-lockout-safety-check") {
 				input.BypassPolicyLockoutSafetyCheck = bypassPolicyLockoutSafetyCheck
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("no-bypass-policy-lockout-safety-check") {
+				input.BypassPolicyLockoutSafetyCheck = !noBypassPolicyLockoutSafetyCheck
+			}
+
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
@@ -1732,6 +1786,8 @@ func newKMSPutKeyPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policy, "policy", "", "Policy")
 
 	cmd.Flags().BoolVar(&bypassPolicyLockoutSafetyCheck, "bypass-policy-lockout-safety-check", false, "Bypass policy lockout safety check")
+	cmd.Flags().BoolVar(&noBypassPolicyLockoutSafetyCheck, "no-bypass-policy-lockout-safety-check", false, "No bypass policy lockout safety check")
+	cmd.MarkFlagsMutuallyExclusive("bypass-policy-lockout-safety-check", "no-bypass-policy-lockout-safety-check")
 
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
@@ -1744,6 +1800,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 	var destinationEncryptionAlgorithm string
 	var destinationEncryptionContext string
 	var dryRun bool
+	var noDryRun bool
 	var dryRunModifiers []string
 	var grantTokens []string
 	var sourceEncryptionAlgorithm string
@@ -1765,11 +1822,11 @@ func newKMSReEncryptCmd() *cobra.Command {
 
 			input := &kms.ReEncryptInput{}
 
-			if destinationKeyId != "" {
+			if cmd.Flags().Changed("destination-key-id") {
 				input.DestinationKeyId = aws.String(destinationKeyId)
 			}
 
-			if ciphertextBlob != "" {
+			if cmd.Flags().Changed("ciphertext-blob") {
 				decoded, err := base64.StdEncoding.DecodeString(ciphertextBlob)
 				if err != nil {
 					return fmt.Errorf("re-encrypt: decode --ciphertext-blob: %w", err)
@@ -1777,7 +1834,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 				input.CiphertextBlob = decoded
 			}
 
-			if destinationEncryptionAlgorithm != "" {
+			if cmd.Flags().Changed("destination-encryption-algorithm") {
 				input.DestinationEncryptionAlgorithm = types.EncryptionAlgorithmSpec(destinationEncryptionAlgorithm)
 			}
 
@@ -1787,8 +1844,12 @@ func newKMSReEncryptCmd() *cobra.Command {
 				}
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			for _, s := range dryRunModifiers {
@@ -1799,7 +1860,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 				input.GrantTokens = grantTokens
 			}
 
-			if sourceEncryptionAlgorithm != "" {
+			if cmd.Flags().Changed("source-encryption-algorithm") {
 				input.SourceEncryptionAlgorithm = types.EncryptionAlgorithmSpec(sourceEncryptionAlgorithm)
 			}
 
@@ -1809,7 +1870,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 				}
 			}
 
-			if sourceKeyId != "" {
+			if cmd.Flags().Changed("source-key-id") {
 				input.SourceKeyId = aws.String(sourceKeyId)
 			}
 
@@ -1835,6 +1896,8 @@ func newKMSReEncryptCmd() *cobra.Command {
 	cmd.Flags().StringVar(&destinationEncryptionContext, "destination-encryption-context", "", "Destination encryption context (JSON)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringArrayVar(&dryRunModifiers, "dry-run-modifiers", nil, "Dry run modifiers")
 
@@ -1851,6 +1914,7 @@ func newKMSReEncryptCmd() *cobra.Command {
 
 func newKMSRetireGrantCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var grantId string
 	var grantToken string
 	var keyId string
@@ -1870,19 +1934,23 @@ func newKMSRetireGrantCmd() *cobra.Command {
 
 			input := &kms.RetireGrantInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if grantId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("grant-id") {
 				input.GrantId = aws.String(grantId)
 			}
 
-			if grantToken != "" {
+			if cmd.Flags().Changed("grant-token") {
 				input.GrantToken = aws.String(grantToken)
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -1896,6 +1964,8 @@ func newKMSRetireGrantCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&grantId, "grant-id", "", "Grant id")
 
@@ -1910,6 +1980,7 @@ func newKMSRevokeGrantCmd() *cobra.Command {
 	var grantId string
 	var keyId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "revoke-grant",
@@ -1926,16 +1997,20 @@ func newKMSRevokeGrantCmd() *cobra.Command {
 
 			input := &kms.RevokeGrantInput{}
 
-			if grantId != "" {
+			if cmd.Flags().Changed("grant-id") {
 				input.GrantId = aws.String(grantId)
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.RevokeGrant(cmd.Context(), input)
@@ -1952,6 +2027,8 @@ func newKMSRevokeGrantCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -1974,7 +2051,7 @@ func newKMSRotateKeyOnDemandCmd() *cobra.Command {
 
 			input := &kms.RotateKeyOnDemandInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -2015,11 +2092,11 @@ func newKMSScheduleKeyDeletionCmd() *cobra.Command {
 
 			input := &kms.ScheduleKeyDeletionInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if pendingWindowInDays != 0 {
+			if cmd.Flags().Changed("pending-window-in-days") {
 				input.PendingWindowInDays = aws.Int32(pendingWindowInDays)
 			}
 
@@ -2062,7 +2139,7 @@ func newKMSTagResourceCmd() *cobra.Command {
 
 			input := &kms.TagResourceInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -2109,7 +2186,7 @@ func newKMSUntagResourceCmd() *cobra.Command {
 
 			input := &kms.UntagResourceInput{}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
@@ -2152,11 +2229,11 @@ func newKMSUpdateAliasCmd() *cobra.Command {
 
 			input := &kms.UpdateAliasInput{}
 
-			if aliasName != "" {
+			if cmd.Flags().Changed("alias-name") {
 				input.AliasName = aws.String(aliasName)
 			}
 
-			if targetKeyId != "" {
+			if cmd.Flags().Changed("target-key-id") {
 				input.TargetKeyId = aws.String(targetKeyId)
 			}
 
@@ -2195,11 +2272,11 @@ func newKMSUpdateKeyDescriptionCmd() *cobra.Command {
 
 			input := &kms.UpdateKeyDescriptionInput{}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 

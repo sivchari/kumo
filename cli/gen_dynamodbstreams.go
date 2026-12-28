@@ -50,15 +50,15 @@ func newDynamoDBStreamsDescribeStreamCmd() *cobra.Command {
 
 			input := &dynamodbstreams.DescribeStreamInput{}
 
-			if streamArn != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamArn = aws.String(streamArn)
 			}
 
-			if exclusiveStartShardId != "" {
+			if cmd.Flags().Changed("exclusive-start-shard-id") {
 				input.ExclusiveStartShardId = aws.String(exclusiveStartShardId)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
@@ -113,11 +113,11 @@ func newDynamoDBStreamsGetRecordsCmd() *cobra.Command {
 
 			input := &dynamodbstreams.GetRecordsInput{}
 
-			if shardIterator != "" {
+			if cmd.Flags().Changed("shard-iterator") {
 				input.ShardIterator = aws.String(shardIterator)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
@@ -162,19 +162,19 @@ func newDynamoDBStreamsGetShardIteratorCmd() *cobra.Command {
 
 			input := &dynamodbstreams.GetShardIteratorInput{}
 
-			if shardId != "" {
+			if cmd.Flags().Changed("shard-id") {
 				input.ShardId = aws.String(shardId)
 			}
 
-			if shardIteratorType != "" {
+			if cmd.Flags().Changed("shard-iterator-type") {
 				input.ShardIteratorType = types.ShardIteratorType(shardIteratorType)
 			}
 
-			if streamArn != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamArn = aws.String(streamArn)
 			}
 
-			if sequenceNumber != "" {
+			if cmd.Flags().Changed("sequence-number") {
 				input.SequenceNumber = aws.String(sequenceNumber)
 			}
 

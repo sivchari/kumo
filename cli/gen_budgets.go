@@ -76,7 +76,7 @@ func newBudgetsCreateBudgetCmd() *cobra.Command {
 
 			input := &budgets.CreateBudgetInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
@@ -147,7 +147,7 @@ func newBudgetsCreateBudgetActionCmd() *cobra.Command {
 
 			input := &budgets.CreateBudgetActionInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
@@ -157,15 +157,15 @@ func newBudgetsCreateBudgetActionCmd() *cobra.Command {
 				}
 			}
 
-			if actionType != "" {
+			if cmd.Flags().Changed("action-type") {
 				input.ActionType = types.ActionType(actionType)
 			}
 
-			if approvalModel != "" {
+			if cmd.Flags().Changed("approval-model") {
 				input.ApprovalModel = types.ApprovalModel(approvalModel)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -175,11 +175,11 @@ func newBudgetsCreateBudgetActionCmd() *cobra.Command {
 				}
 			}
 
-			if executionRoleArn != "" {
+			if cmd.Flags().Changed("execution-role-arn") {
 				input.ExecutionRoleArn = aws.String(executionRoleArn)
 			}
 
-			if notificationType != "" {
+			if cmd.Flags().Changed("notification-type") {
 				input.NotificationType = types.NotificationType(notificationType)
 			}
 
@@ -256,11 +256,11 @@ func newBudgetsCreateNotificationCmd() *cobra.Command {
 
 			input := &budgets.CreateNotificationInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -319,11 +319,11 @@ func newBudgetsCreateSubscriberCmd() *cobra.Command {
 
 			input := &budgets.CreateSubscriberInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -380,11 +380,11 @@ func newBudgetsDeleteBudgetCmd() *cobra.Command {
 
 			input := &budgets.DeleteBudgetInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -424,15 +424,15 @@ func newBudgetsDeleteBudgetActionCmd() *cobra.Command {
 
 			input := &budgets.DeleteBudgetActionInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if actionId != "" {
+			if cmd.Flags().Changed("action-id") {
 				input.ActionId = aws.String(actionId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -478,11 +478,11 @@ func newBudgetsDeleteNotificationCmd() *cobra.Command {
 
 			input := &budgets.DeleteNotificationInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -531,11 +531,11 @@ func newBudgetsDeleteSubscriberCmd() *cobra.Command {
 
 			input := &budgets.DeleteSubscriberInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -577,6 +577,7 @@ func newBudgetsDescribeBudgetCmd() *cobra.Command {
 	var accountId string
 	var budgetName string
 	var showFilterExpression bool
+	var noShowFilterExpression bool
 
 	cmd := &cobra.Command{
 		Use:   "describe-budget",
@@ -593,16 +594,20 @@ func newBudgetsDescribeBudgetCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
 			if cmd.Flags().Changed("show-filter-expression") {
 				input.ShowFilterExpression = aws.Bool(showFilterExpression)
+			}
+
+			if cmd.Flags().Changed("no-show-filter-expression") {
+				input.ShowFilterExpression = aws.Bool(!noShowFilterExpression)
 			}
 
 			out, err := client.DescribeBudget(cmd.Context(), input)
@@ -623,6 +628,8 @@ func newBudgetsDescribeBudgetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&budgetName, "budget-name", "", "Budget name")
 
 	cmd.Flags().BoolVar(&showFilterExpression, "show-filter-expression", false, "Show filter expression")
+	cmd.Flags().BoolVar(&noShowFilterExpression, "no-show-filter-expression", false, "No show filter expression")
+	cmd.MarkFlagsMutuallyExclusive("show-filter-expression", "no-show-filter-expression")
 
 	return cmd
 }
@@ -647,15 +654,15 @@ func newBudgetsDescribeBudgetActionCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetActionInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if actionId != "" {
+			if cmd.Flags().Changed("action-id") {
 				input.ActionId = aws.String(actionId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -704,23 +711,23 @@ func newBudgetsDescribeBudgetActionHistoriesCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetActionHistoriesInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if actionId != "" {
+			if cmd.Flags().Changed("action-id") {
 				input.ActionId = aws.String(actionId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -779,11 +786,11 @@ func newBudgetsDescribeBudgetActionsForAccountCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetActionsForAccountInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
@@ -791,7 +798,7 @@ func newBudgetsDescribeBudgetActionsForAccountCmd() *cobra.Command {
 				input.Metrics = append(input.Metrics, types.Metric(s))
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -840,19 +847,19 @@ func newBudgetsDescribeBudgetActionsForBudgetCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetActionsForBudgetInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -901,11 +908,11 @@ func newBudgetsDescribeBudgetNotificationsForAccountCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetNotificationsForAccountInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
@@ -913,7 +920,7 @@ func newBudgetsDescribeBudgetNotificationsForAccountCmd() *cobra.Command {
 				input.Metrics = append(input.Metrics, types.Metric(s))
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -963,19 +970,19 @@ func newBudgetsDescribeBudgetPerformanceHistoryCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetPerformanceHistoryInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1034,11 +1041,11 @@ func newBudgetsDescribeBudgetSpendCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetSpendInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -1056,11 +1063,11 @@ func newBudgetsDescribeBudgetSpendCmd() *cobra.Command {
 				input.GroupBy = append(input.GroupBy, val)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1113,7 +1120,7 @@ func newBudgetsDescribeBudgetSpendForPrincipalCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetSpendForPrincipalInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
@@ -1125,11 +1132,11 @@ func newBudgetsDescribeBudgetSpendForPrincipalCmd() *cobra.Command {
 				input.Principal = &val
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1163,6 +1170,7 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 	var metrics []string
 	var nextToken string
 	var showFilterExpression bool
+	var noShowFilterExpression bool
 
 	cmd := &cobra.Command{
 		Use:   "describe-budgets",
@@ -1179,11 +1187,11 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 
 			input := &budgets.DescribeBudgetsInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
@@ -1191,12 +1199,16 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 				input.Metrics = append(input.Metrics, types.Metric(s))
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
 			if cmd.Flags().Changed("show-filter-expression") {
 				input.ShowFilterExpression = aws.Bool(showFilterExpression)
+			}
+
+			if cmd.Flags().Changed("no-show-filter-expression") {
+				input.ShowFilterExpression = aws.Bool(!noShowFilterExpression)
 			}
 
 			out, err := client.DescribeBudgets(cmd.Context(), input)
@@ -1221,6 +1233,8 @@ func newBudgetsDescribeBudgetsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().BoolVar(&showFilterExpression, "show-filter-expression", false, "Show filter expression")
+	cmd.Flags().BoolVar(&noShowFilterExpression, "no-show-filter-expression", false, "No show filter expression")
+	cmd.MarkFlagsMutuallyExclusive("show-filter-expression", "no-show-filter-expression")
 
 	return cmd
 }
@@ -1246,19 +1260,19 @@ func newBudgetsDescribeNotificationsForBudgetCmd() *cobra.Command {
 
 			input := &budgets.DescribeNotificationsForBudgetInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1308,11 +1322,11 @@ func newBudgetsDescribeSubscribersForNotificationCmd() *cobra.Command {
 
 			input := &budgets.DescribeSubscribersForNotificationInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -1322,11 +1336,11 @@ func newBudgetsDescribeSubscribersForNotificationCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1377,19 +1391,19 @@ func newBudgetsExecuteBudgetActionCmd() *cobra.Command {
 
 			input := &budgets.ExecuteBudgetActionInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if actionId != "" {
+			if cmd.Flags().Changed("action-id") {
 				input.ActionId = aws.String(actionId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
-			if executionType != "" {
+			if cmd.Flags().Changed("execution-type") {
 				input.ExecutionType = types.ExecutionType(executionType)
 			}
 
@@ -1435,7 +1449,7 @@ func newBudgetsListTagsForResourceCmd() *cobra.Command {
 
 			input := &budgets.ListTagsForResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -1476,7 +1490,7 @@ func newBudgetsTagResourceCmd() *cobra.Command {
 
 			input := &budgets.TagResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -1523,7 +1537,7 @@ func newBudgetsUntagResourceCmd() *cobra.Command {
 
 			input := &budgets.UntagResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -1566,7 +1580,7 @@ func newBudgetsUpdateBudgetCmd() *cobra.Command {
 
 			input := &budgets.UpdateBudgetInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
@@ -1618,15 +1632,15 @@ func newBudgetsUpdateBudgetActionCmd() *cobra.Command {
 
 			input := &budgets.UpdateBudgetActionInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if actionId != "" {
+			if cmd.Flags().Changed("action-id") {
 				input.ActionId = aws.String(actionId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -1636,7 +1650,7 @@ func newBudgetsUpdateBudgetActionCmd() *cobra.Command {
 				}
 			}
 
-			if approvalModel != "" {
+			if cmd.Flags().Changed("approval-model") {
 				input.ApprovalModel = types.ApprovalModel(approvalModel)
 			}
 
@@ -1646,11 +1660,11 @@ func newBudgetsUpdateBudgetActionCmd() *cobra.Command {
 				}
 			}
 
-			if executionRoleArn != "" {
+			if cmd.Flags().Changed("execution-role-arn") {
 				input.ExecutionRoleArn = aws.String(executionRoleArn)
 			}
 
-			if notificationType != "" {
+			if cmd.Flags().Changed("notification-type") {
 				input.NotificationType = types.NotificationType(notificationType)
 			}
 
@@ -1717,11 +1731,11 @@ func newBudgetsUpdateNotificationCmd() *cobra.Command {
 
 			input := &budgets.UpdateNotificationInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 
@@ -1779,11 +1793,11 @@ func newBudgetsUpdateSubscriberCmd() *cobra.Command {
 
 			input := &budgets.UpdateSubscriberInput{}
 
-			if accountId != "" {
+			if cmd.Flags().Changed("account-id") {
 				input.AccountId = aws.String(accountId)
 			}
 
-			if budgetName != "" {
+			if cmd.Flags().Changed("budget-name") {
 				input.BudgetName = aws.String(budgetName)
 			}
 

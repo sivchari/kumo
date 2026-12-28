@@ -89,7 +89,7 @@ func newDynamoDBBatchGetItemCmd() *cobra.Command {
 				}
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
@@ -139,11 +139,11 @@ func newDynamoDBBatchWriteItemCmd() *cobra.Command {
 				}
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
-			if returnItemCollectionMetrics != "" {
+			if cmd.Flags().Changed("return-item-collection-metrics") {
 				input.ReturnItemCollectionMetrics = types.ReturnItemCollectionMetrics(returnItemCollectionMetrics)
 			}
 
@@ -188,11 +188,11 @@ func newDynamoDBCreateBackupCmd() *cobra.Command {
 
 			input := &dynamodb.CreateBackupInput{}
 
-			if backupName != "" {
+			if cmd.Flags().Changed("backup-name") {
 				input.BackupName = aws.String(backupName)
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -221,6 +221,7 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 	var attributeDefinitions []string
 	var billingMode string
 	var deletionProtectionEnabled bool
+	var noDeletionProtectionEnabled bool
 	var globalSecondaryIndexes string
 	var globalTableSettingsReplicationMode string
 	var globalTableSourceArn string
@@ -250,7 +251,7 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 
 			input := &dynamodb.CreateTableInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -262,12 +263,16 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 				input.AttributeDefinitions = append(input.AttributeDefinitions, val)
 			}
 
-			if billingMode != "" {
+			if cmd.Flags().Changed("billing-mode") {
 				input.BillingMode = types.BillingMode(billingMode)
 			}
 
-			if deletionProtectionEnabled {
+			if cmd.Flags().Changed("deletion-protection-enabled") {
 				input.DeletionProtectionEnabled = aws.Bool(deletionProtectionEnabled)
+			}
+
+			if cmd.Flags().Changed("no-deletion-protection-enabled") {
+				input.DeletionProtectionEnabled = aws.Bool(!noDeletionProtectionEnabled)
 			}
 
 			if globalSecondaryIndexes != "" {
@@ -276,11 +281,11 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 				}
 			}
 
-			if globalTableSettingsReplicationMode != "" {
+			if cmd.Flags().Changed("global-table-settings-replication-mode") {
 				input.GlobalTableSettingsReplicationMode = types.GlobalTableSettingsReplicationMode(globalTableSettingsReplicationMode)
 			}
 
-			if globalTableSourceArn != "" {
+			if cmd.Flags().Changed("global-table-source-arn") {
 				input.GlobalTableSourceArn = aws.String(globalTableSourceArn)
 			}
 
@@ -314,7 +319,7 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 				input.ProvisionedThroughput = &val
 			}
 
-			if resourcePolicy != "" {
+			if cmd.Flags().Changed("resource-policy") {
 				input.ResourcePolicy = aws.String(resourcePolicy)
 			}
 
@@ -334,7 +339,7 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 				input.StreamSpecification = &val
 			}
 
-			if tableClass != "" {
+			if cmd.Flags().Changed("table-class") {
 				input.TableClass = types.TableClass(tableClass)
 			}
 
@@ -374,6 +379,8 @@ func newDynamoDBCreateTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&billingMode, "billing-mode", "", "Billing mode")
 
 	cmd.Flags().BoolVar(&deletionProtectionEnabled, "deletion-protection-enabled", false, "Deletion protection enabled")
+	cmd.Flags().BoolVar(&noDeletionProtectionEnabled, "no-deletion-protection-enabled", false, "No deletion protection enabled")
+	cmd.MarkFlagsMutuallyExclusive("deletion-protection-enabled", "no-deletion-protection-enabled")
 
 	cmd.Flags().StringVar(&globalSecondaryIndexes, "global-secondary-indexes", "", "Global secondary indexes (JSON)")
 
@@ -422,7 +429,7 @@ func newDynamoDBDeleteBackupCmd() *cobra.Command {
 
 			input := &dynamodb.DeleteBackupInput{}
 
-			if backupArn != "" {
+			if cmd.Flags().Changed("backup-arn") {
 				input.BackupArn = aws.String(backupArn)
 			}
 
@@ -480,15 +487,15 @@ func newDynamoDBDeleteItemCmd() *cobra.Command {
 				input.Key = decoded
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
-			if conditionExpression != "" {
+			if cmd.Flags().Changed("condition-expression") {
 				input.ConditionExpression = aws.String(conditionExpression)
 			}
 
-			if conditionalOperator != "" {
+			if cmd.Flags().Changed("conditional-operator") {
 				input.ConditionalOperator = types.ConditionalOperator(conditionalOperator)
 			}
 
@@ -512,19 +519,19 @@ func newDynamoDBDeleteItemCmd() *cobra.Command {
 				input.ExpressionAttributeValues = decoded
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
-			if returnItemCollectionMetrics != "" {
+			if cmd.Flags().Changed("return-item-collection-metrics") {
 				input.ReturnItemCollectionMetrics = types.ReturnItemCollectionMetrics(returnItemCollectionMetrics)
 			}
 
-			if returnValues != "" {
+			if cmd.Flags().Changed("return-values") {
 				input.ReturnValues = types.ReturnValue(returnValues)
 			}
 
-			if returnValuesOnConditionCheckFailure != "" {
+			if cmd.Flags().Changed("return-values-on-condition-check-failure") {
 				input.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailure(returnValuesOnConditionCheckFailure)
 			}
 
@@ -584,7 +591,7 @@ func newDynamoDBDeleteTableCmd() *cobra.Command {
 
 			input := &dynamodb.DeleteTableInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -624,7 +631,7 @@ func newDynamoDBDescribeBackupCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeBackupInput{}
 
-			if backupArn != "" {
+			if cmd.Flags().Changed("backup-arn") {
 				input.BackupArn = aws.String(backupArn)
 			}
 
@@ -664,7 +671,7 @@ func newDynamoDBDescribeContinuousBackupsCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeContinuousBackupsInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -737,7 +744,7 @@ func newDynamoDBDescribeExportCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeExportInput{}
 
-			if exportArn != "" {
+			if cmd.Flags().Changed("export-arn") {
 				input.ExportArn = aws.String(exportArn)
 			}
 
@@ -777,7 +784,7 @@ func newDynamoDBDescribeImportCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeImportInput{}
 
-			if importArn != "" {
+			if cmd.Flags().Changed("import-arn") {
 				input.ImportArn = aws.String(importArn)
 			}
 
@@ -850,7 +857,7 @@ func newDynamoDBDescribeTableCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeTableInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -890,7 +897,7 @@ func newDynamoDBDescribeTableReplicaAutoScalingCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeTableReplicaAutoScalingInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -930,7 +937,7 @@ func newDynamoDBDescribeTimeToLiveCmd() *cobra.Command {
 
 			input := &dynamodb.DescribeTimeToLiveInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -980,23 +987,23 @@ func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
 
 			input := &dynamodb.ExportTableToPointInTimeInput{}
 
-			if s3Bucket != "" {
+			if cmd.Flags().Changed("s3-bucket") {
 				input.S3Bucket = aws.String(s3Bucket)
 			}
 
-			if tableArn != "" {
+			if cmd.Flags().Changed("table-arn") {
 				input.TableArn = aws.String(tableArn)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if exportFormat != "" {
+			if cmd.Flags().Changed("export-format") {
 				input.ExportFormat = types.ExportFormat(exportFormat)
 			}
 
-			if exportTime != "" {
+			if cmd.Flags().Changed("export-time") {
 				parsed, err := time.Parse(time.RFC3339, exportTime)
 				if err != nil {
 					return fmt.Errorf("export-table-to-point-in-time: parse --export-time: %w", err)
@@ -1004,7 +1011,7 @@ func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
 				input.ExportTime = &parsed
 			}
 
-			if exportType != "" {
+			if cmd.Flags().Changed("export-type") {
 				input.ExportType = types.ExportType(exportType)
 			}
 
@@ -1014,19 +1021,19 @@ func newDynamoDBExportTableToPointInTimeCmd() *cobra.Command {
 				}
 			}
 
-			if s3BucketOwner != "" {
+			if cmd.Flags().Changed("s3-bucket-owner") {
 				input.S3BucketOwner = aws.String(s3BucketOwner)
 			}
 
-			if s3Prefix != "" {
+			if cmd.Flags().Changed("s3-prefix") {
 				input.S3Prefix = aws.String(s3Prefix)
 			}
 
-			if s3SseAlgorithm != "" {
+			if cmd.Flags().Changed("s3-sse-algorithm") {
 				input.S3SseAlgorithm = types.S3SseAlgorithm(s3SseAlgorithm)
 			}
 
-			if s3SseKmsKeyId != "" {
+			if cmd.Flags().Changed("s3-sse-kms-key-id") {
 				input.S3SseKmsKeyId = aws.String(s3SseKmsKeyId)
 			}
 
@@ -1081,6 +1088,7 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 	var tableName string
 	var attributesToGet []string
 	var consistentRead bool
+	var noConsistentRead bool
 	var expressionAttributeNames string
 	var projectionExpression string
 	var returnConsumedCapacity string
@@ -1108,7 +1116,7 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 				input.Key = decoded
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -1116,8 +1124,12 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 				input.AttributesToGet = attributesToGet
 			}
 
-			if consistentRead {
+			if cmd.Flags().Changed("consistent-read") {
 				input.ConsistentRead = aws.Bool(consistentRead)
+			}
+
+			if cmd.Flags().Changed("no-consistent-read") {
+				input.ConsistentRead = aws.Bool(!noConsistentRead)
 			}
 
 			if expressionAttributeNames != "" {
@@ -1126,11 +1138,11 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 				}
 			}
 
-			if projectionExpression != "" {
+			if cmd.Flags().Changed("projection-expression") {
 				input.ProjectionExpression = aws.String(projectionExpression)
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
@@ -1154,6 +1166,8 @@ func newDynamoDBGetItemCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&attributesToGet, "attributes-to-get", nil, "Attributes to get")
 
 	cmd.Flags().BoolVar(&consistentRead, "consistent-read", false, "Consistent read")
+	cmd.Flags().BoolVar(&noConsistentRead, "no-consistent-read", false, "No consistent read")
+	cmd.MarkFlagsMutuallyExclusive("consistent-read", "no-consistent-read")
 
 	cmd.Flags().StringVar(&expressionAttributeNames, "expression-attribute-names", "", "Expression attribute names (JSON)")
 
@@ -1187,7 +1201,7 @@ func newDynamoDBImportTableCmd() *cobra.Command {
 
 			input := &dynamodb.ImportTableInput{}
 
-			if inputFormat != "" {
+			if cmd.Flags().Changed("input-format") {
 				input.InputFormat = types.InputFormat(inputFormat)
 			}
 
@@ -1205,11 +1219,11 @@ func newDynamoDBImportTableCmd() *cobra.Command {
 				}
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if inputCompressionType != "" {
+			if cmd.Flags().Changed("input-compression-type") {
 				input.InputCompressionType = types.InputCompressionType(inputCompressionType)
 			}
 
@@ -1274,23 +1288,23 @@ func newDynamoDBListBackupsCmd() *cobra.Command {
 
 			input := &dynamodb.ListBackupsInput{}
 
-			if backupType != "" {
+			if cmd.Flags().Changed("backup-type") {
 				input.BackupType = types.BackupTypeFilter(backupType)
 			}
 
-			if exclusiveStartBackupArn != "" {
+			if cmd.Flags().Changed("exclusive-start-backup-arn") {
 				input.ExclusiveStartBackupArn = aws.String(exclusiveStartBackupArn)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
-			if timeRangeLowerBound != "" {
+			if cmd.Flags().Changed("time-range-lower-bound") {
 				parsed, err := time.Parse(time.RFC3339, timeRangeLowerBound)
 				if err != nil {
 					return fmt.Errorf("list-backups: parse --time-range-lower-bound: %w", err)
@@ -1298,7 +1312,7 @@ func newDynamoDBListBackupsCmd() *cobra.Command {
 				input.TimeRangeLowerBound = &parsed
 			}
 
-			if timeRangeUpperBound != "" {
+			if cmd.Flags().Changed("time-range-upper-bound") {
 				parsed, err := time.Parse(time.RFC3339, timeRangeUpperBound)
 				if err != nil {
 					return fmt.Errorf("list-backups: parse --time-range-upper-bound: %w", err)
@@ -1354,15 +1368,15 @@ func newDynamoDBListExportsCmd() *cobra.Command {
 
 			input := &dynamodb.ListExportsInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if tableArn != "" {
+			if cmd.Flags().Changed("table-arn") {
 				input.TableArn = aws.String(tableArn)
 			}
 
@@ -1408,15 +1422,15 @@ func newDynamoDBListImportsCmd() *cobra.Command {
 
 			input := &dynamodb.ListImportsInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if pageSize != 0 {
+			if cmd.Flags().Changed("page-size") {
 				input.PageSize = aws.Int32(pageSize)
 			}
 
-			if tableArn != "" {
+			if cmd.Flags().Changed("table-arn") {
 				input.TableArn = aws.String(tableArn)
 			}
 
@@ -1461,11 +1475,11 @@ func newDynamoDBListTablesCmd() *cobra.Command {
 
 			input := &dynamodb.ListTablesInput{}
 
-			if exclusiveStartTableName != "" {
+			if cmd.Flags().Changed("exclusive-start-table-name") {
 				input.ExclusiveStartTableName = aws.String(exclusiveStartTableName)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
@@ -1508,11 +1522,11 @@ func newDynamoDBListTagsOfResourceCmd() *cobra.Command {
 
 			input := &dynamodb.ListTagsOfResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1572,15 +1586,15 @@ func newDynamoDBPutItemCmd() *cobra.Command {
 				input.Item = decoded
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
-			if conditionExpression != "" {
+			if cmd.Flags().Changed("condition-expression") {
 				input.ConditionExpression = aws.String(conditionExpression)
 			}
 
-			if conditionalOperator != "" {
+			if cmd.Flags().Changed("conditional-operator") {
 				input.ConditionalOperator = types.ConditionalOperator(conditionalOperator)
 			}
 
@@ -1604,19 +1618,19 @@ func newDynamoDBPutItemCmd() *cobra.Command {
 				input.ExpressionAttributeValues = decoded
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
-			if returnItemCollectionMetrics != "" {
+			if cmd.Flags().Changed("return-item-collection-metrics") {
 				input.ReturnItemCollectionMetrics = types.ReturnItemCollectionMetrics(returnItemCollectionMetrics)
 			}
 
-			if returnValues != "" {
+			if cmd.Flags().Changed("return-values") {
 				input.ReturnValues = types.ReturnValue(returnValues)
 			}
 
-			if returnValuesOnConditionCheckFailure != "" {
+			if cmd.Flags().Changed("return-values-on-condition-check-failure") {
 				input.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailure(returnValuesOnConditionCheckFailure)
 			}
 
@@ -1663,6 +1677,7 @@ func newDynamoDBQueryCmd() *cobra.Command {
 	var attributesToGet []string
 	var conditionalOperator string
 	var consistentRead bool
+	var noConsistentRead bool
 	var exclusiveStartKey string
 	var expressionAttributeNames string
 	var expressionAttributeValues string
@@ -1675,6 +1690,7 @@ func newDynamoDBQueryCmd() *cobra.Command {
 	var queryFilter string
 	var returnConsumedCapacity string
 	var scanIndexForward bool
+	var noScanIndexForward bool
 	var selectValue string
 
 	cmd := &cobra.Command{
@@ -1692,7 +1708,7 @@ func newDynamoDBQueryCmd() *cobra.Command {
 
 			input := &dynamodb.QueryInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -1700,12 +1716,16 @@ func newDynamoDBQueryCmd() *cobra.Command {
 				input.AttributesToGet = attributesToGet
 			}
 
-			if conditionalOperator != "" {
+			if cmd.Flags().Changed("conditional-operator") {
 				input.ConditionalOperator = types.ConditionalOperator(conditionalOperator)
 			}
 
-			if consistentRead {
+			if cmd.Flags().Changed("consistent-read") {
 				input.ConsistentRead = aws.Bool(consistentRead)
+			}
+
+			if cmd.Flags().Changed("no-consistent-read") {
+				input.ConsistentRead = aws.Bool(!noConsistentRead)
 			}
 
 			if exclusiveStartKey != "" {
@@ -1730,15 +1750,15 @@ func newDynamoDBQueryCmd() *cobra.Command {
 				input.ExpressionAttributeValues = decoded
 			}
 
-			if filterExpression != "" {
+			if cmd.Flags().Changed("filter-expression") {
 				input.FilterExpression = aws.String(filterExpression)
 			}
 
-			if indexName != "" {
+			if cmd.Flags().Changed("index-name") {
 				input.IndexName = aws.String(indexName)
 			}
 
-			if keyConditionExpression != "" {
+			if cmd.Flags().Changed("key-condition-expression") {
 				input.KeyConditionExpression = aws.String(keyConditionExpression)
 			}
 
@@ -1748,11 +1768,11 @@ func newDynamoDBQueryCmd() *cobra.Command {
 				}
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if projectionExpression != "" {
+			if cmd.Flags().Changed("projection-expression") {
 				input.ProjectionExpression = aws.String(projectionExpression)
 			}
 
@@ -1762,15 +1782,19 @@ func newDynamoDBQueryCmd() *cobra.Command {
 				}
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
-			if scanIndexForward {
+			if cmd.Flags().Changed("scan-index-forward") {
 				input.ScanIndexForward = aws.Bool(scanIndexForward)
 			}
 
-			if selectValue != "" {
+			if cmd.Flags().Changed("no-scan-index-forward") {
+				input.ScanIndexForward = aws.Bool(!noScanIndexForward)
+			}
+
+			if cmd.Flags().Changed("select") {
 				input.Select = types.Select(selectValue)
 			}
 
@@ -1794,6 +1818,8 @@ func newDynamoDBQueryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&conditionalOperator, "conditional-operator", "", "Conditional operator")
 
 	cmd.Flags().BoolVar(&consistentRead, "consistent-read", false, "Consistent read")
+	cmd.Flags().BoolVar(&noConsistentRead, "no-consistent-read", false, "No consistent read")
+	cmd.MarkFlagsMutuallyExclusive("consistent-read", "no-consistent-read")
 
 	cmd.Flags().StringVar(&exclusiveStartKey, "exclusive-start-key", "", "Exclusive start key (JSON)")
 
@@ -1818,6 +1844,8 @@ func newDynamoDBQueryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&returnConsumedCapacity, "return-consumed-capacity", "", "Return consumed capacity")
 
 	cmd.Flags().BoolVar(&scanIndexForward, "scan-index-forward", false, "Scan index forward")
+	cmd.Flags().BoolVar(&noScanIndexForward, "no-scan-index-forward", false, "No scan index forward")
+	cmd.MarkFlagsMutuallyExclusive("scan-index-forward", "no-scan-index-forward")
 
 	cmd.Flags().StringVar(&selectValue, "select", "", "Select")
 
@@ -1849,15 +1877,15 @@ func newDynamoDBRestoreTableFromBackupCmd() *cobra.Command {
 
 			input := &dynamodb.RestoreTableFromBackupInput{}
 
-			if backupArn != "" {
+			if cmd.Flags().Changed("backup-arn") {
 				input.BackupArn = aws.String(backupArn)
 			}
 
-			if targetTableName != "" {
+			if cmd.Flags().Changed("target-table-name") {
 				input.TargetTableName = aws.String(targetTableName)
 			}
 
-			if billingModeOverride != "" {
+			if cmd.Flags().Changed("billing-mode-override") {
 				input.BillingModeOverride = types.BillingMode(billingModeOverride)
 			}
 
@@ -1934,6 +1962,7 @@ func newDynamoDBScanCmd() *cobra.Command {
 	var attributesToGet []string
 	var conditionalOperator string
 	var consistentRead bool
+	var noConsistentRead bool
 	var exclusiveStartKey string
 	var expressionAttributeNames string
 	var expressionAttributeValues string
@@ -1962,7 +1991,7 @@ func newDynamoDBScanCmd() *cobra.Command {
 
 			input := &dynamodb.ScanInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -1970,12 +1999,16 @@ func newDynamoDBScanCmd() *cobra.Command {
 				input.AttributesToGet = attributesToGet
 			}
 
-			if conditionalOperator != "" {
+			if cmd.Flags().Changed("conditional-operator") {
 				input.ConditionalOperator = types.ConditionalOperator(conditionalOperator)
 			}
 
-			if consistentRead {
+			if cmd.Flags().Changed("consistent-read") {
 				input.ConsistentRead = aws.Bool(consistentRead)
+			}
+
+			if cmd.Flags().Changed("no-consistent-read") {
+				input.ConsistentRead = aws.Bool(!noConsistentRead)
 			}
 
 			if exclusiveStartKey != "" {
@@ -2000,23 +2033,23 @@ func newDynamoDBScanCmd() *cobra.Command {
 				input.ExpressionAttributeValues = decoded
 			}
 
-			if filterExpression != "" {
+			if cmd.Flags().Changed("filter-expression") {
 				input.FilterExpression = aws.String(filterExpression)
 			}
 
-			if indexName != "" {
+			if cmd.Flags().Changed("index-name") {
 				input.IndexName = aws.String(indexName)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if projectionExpression != "" {
+			if cmd.Flags().Changed("projection-expression") {
 				input.ProjectionExpression = aws.String(projectionExpression)
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
@@ -2026,15 +2059,15 @@ func newDynamoDBScanCmd() *cobra.Command {
 				}
 			}
 
-			if segment != 0 {
+			if cmd.Flags().Changed("segment") {
 				input.Segment = aws.Int32(segment)
 			}
 
-			if selectValue != "" {
+			if cmd.Flags().Changed("select") {
 				input.Select = types.Select(selectValue)
 			}
 
-			if totalSegments != 0 {
+			if cmd.Flags().Changed("total-segments") {
 				input.TotalSegments = aws.Int32(totalSegments)
 			}
 
@@ -2058,6 +2091,8 @@ func newDynamoDBScanCmd() *cobra.Command {
 	cmd.Flags().StringVar(&conditionalOperator, "conditional-operator", "", "Conditional operator")
 
 	cmd.Flags().BoolVar(&consistentRead, "consistent-read", false, "Consistent read")
+	cmd.Flags().BoolVar(&noConsistentRead, "no-consistent-read", false, "No consistent read")
+	cmd.MarkFlagsMutuallyExclusive("consistent-read", "no-consistent-read")
 
 	cmd.Flags().StringVar(&exclusiveStartKey, "exclusive-start-key", "", "Exclusive start key (JSON)")
 
@@ -2105,7 +2140,7 @@ func newDynamoDBTagResourceCmd() *cobra.Command {
 
 			input := &dynamodb.TagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -2158,7 +2193,7 @@ func newDynamoDBTransactGetItemsCmd() *cobra.Command {
 				}
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
@@ -2209,15 +2244,15 @@ func newDynamoDBTransactWriteItemsCmd() *cobra.Command {
 				}
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
-			if returnItemCollectionMetrics != "" {
+			if cmd.Flags().Changed("return-item-collection-metrics") {
 				input.ReturnItemCollectionMetrics = types.ReturnItemCollectionMetrics(returnItemCollectionMetrics)
 			}
 
@@ -2264,7 +2299,7 @@ func newDynamoDBUntagResourceCmd() *cobra.Command {
 
 			input := &dynamodb.UntagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -2315,7 +2350,7 @@ func newDynamoDBUpdateContinuousBackupsCmd() *cobra.Command {
 				input.PointInTimeRecoverySpecification = &val
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -2377,7 +2412,7 @@ func newDynamoDBUpdateItemCmd() *cobra.Command {
 				input.Key = decoded
 			}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -2387,11 +2422,11 @@ func newDynamoDBUpdateItemCmd() *cobra.Command {
 				}
 			}
 
-			if conditionExpression != "" {
+			if cmd.Flags().Changed("condition-expression") {
 				input.ConditionExpression = aws.String(conditionExpression)
 			}
 
-			if conditionalOperator != "" {
+			if cmd.Flags().Changed("conditional-operator") {
 				input.ConditionalOperator = types.ConditionalOperator(conditionalOperator)
 			}
 
@@ -2415,23 +2450,23 @@ func newDynamoDBUpdateItemCmd() *cobra.Command {
 				input.ExpressionAttributeValues = decoded
 			}
 
-			if returnConsumedCapacity != "" {
+			if cmd.Flags().Changed("return-consumed-capacity") {
 				input.ReturnConsumedCapacity = types.ReturnConsumedCapacity(returnConsumedCapacity)
 			}
 
-			if returnItemCollectionMetrics != "" {
+			if cmd.Flags().Changed("return-item-collection-metrics") {
 				input.ReturnItemCollectionMetrics = types.ReturnItemCollectionMetrics(returnItemCollectionMetrics)
 			}
 
-			if returnValues != "" {
+			if cmd.Flags().Changed("return-values") {
 				input.ReturnValues = types.ReturnValue(returnValues)
 			}
 
-			if returnValuesOnConditionCheckFailure != "" {
+			if cmd.Flags().Changed("return-values-on-condition-check-failure") {
 				input.ReturnValuesOnConditionCheckFailure = types.ReturnValuesOnConditionCheckFailure(returnValuesOnConditionCheckFailure)
 			}
 
-			if updateExpression != "" {
+			if cmd.Flags().Changed("update-expression") {
 				input.UpdateExpression = aws.String(updateExpression)
 			}
 
@@ -2482,6 +2517,7 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 	var attributeDefinitions []string
 	var billingMode string
 	var deletionProtectionEnabled bool
+	var noDeletionProtectionEnabled bool
 	var globalSecondaryIndexUpdates string
 	var globalTableSettingsReplicationMode string
 	var globalTableWitnessUpdates string
@@ -2509,7 +2545,7 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 
 			input := &dynamodb.UpdateTableInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 
@@ -2521,12 +2557,16 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 				input.AttributeDefinitions = append(input.AttributeDefinitions, val)
 			}
 
-			if billingMode != "" {
+			if cmd.Flags().Changed("billing-mode") {
 				input.BillingMode = types.BillingMode(billingMode)
 			}
 
-			if deletionProtectionEnabled {
+			if cmd.Flags().Changed("deletion-protection-enabled") {
 				input.DeletionProtectionEnabled = aws.Bool(deletionProtectionEnabled)
+			}
+
+			if cmd.Flags().Changed("no-deletion-protection-enabled") {
+				input.DeletionProtectionEnabled = aws.Bool(!noDeletionProtectionEnabled)
 			}
 
 			if globalSecondaryIndexUpdates != "" {
@@ -2535,7 +2575,7 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 				}
 			}
 
-			if globalTableSettingsReplicationMode != "" {
+			if cmd.Flags().Changed("global-table-settings-replication-mode") {
 				input.GlobalTableSettingsReplicationMode = types.GlobalTableSettingsReplicationMode(globalTableSettingsReplicationMode)
 			}
 
@@ -2545,7 +2585,7 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 				}
 			}
 
-			if multiRegionConsistency != "" {
+			if cmd.Flags().Changed("multi-region-consistency") {
 				input.MultiRegionConsistency = types.MultiRegionConsistency(multiRegionConsistency)
 			}
 
@@ -2587,7 +2627,7 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 				input.StreamSpecification = &val
 			}
 
-			if tableClass != "" {
+			if cmd.Flags().Changed("table-class") {
 				input.TableClass = types.TableClass(tableClass)
 			}
 
@@ -2619,6 +2659,8 @@ func newDynamoDBUpdateTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&billingMode, "billing-mode", "", "Billing mode")
 
 	cmd.Flags().BoolVar(&deletionProtectionEnabled, "deletion-protection-enabled", false, "Deletion protection enabled")
+	cmd.Flags().BoolVar(&noDeletionProtectionEnabled, "no-deletion-protection-enabled", false, "No deletion protection enabled")
+	cmd.MarkFlagsMutuallyExclusive("deletion-protection-enabled", "no-deletion-protection-enabled")
 
 	cmd.Flags().StringVar(&globalSecondaryIndexUpdates, "global-secondary-index-updates", "", "Global secondary index updates (JSON)")
 
@@ -2664,7 +2706,7 @@ func newDynamoDBUpdateTimeToLiveCmd() *cobra.Command {
 
 			input := &dynamodb.UpdateTimeToLiveInput{}
 
-			if tableName != "" {
+			if cmd.Flags().Changed("table-name") {
 				input.TableName = aws.String(tableName)
 			}
 

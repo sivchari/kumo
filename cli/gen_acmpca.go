@@ -82,15 +82,15 @@ func newACMPCACreateCertificateAuthorityCmd() *cobra.Command {
 				}
 			}
 
-			if certificateAuthorityType != "" {
+			if cmd.Flags().Changed("certificate-authority-type") {
 				input.CertificateAuthorityType = types.CertificateAuthorityType(certificateAuthorityType)
 			}
 
-			if idempotencyToken != "" {
+			if cmd.Flags().Changed("idempotency-token") {
 				input.IdempotencyToken = aws.String(idempotencyToken)
 			}
 
-			if keyStorageSecurityStandard != "" {
+			if cmd.Flags().Changed("key-storage-security-standard") {
 				input.KeyStorageSecurityStandard = types.KeyStorageSecurityStandard(keyStorageSecurityStandard)
 			}
 
@@ -116,7 +116,7 @@ func newACMPCACreateCertificateAuthorityCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if usageMode != "" {
+			if cmd.Flags().Changed("usage-mode") {
 				input.UsageMode = types.CertificateAuthorityUsageMode(usageMode)
 			}
 
@@ -172,15 +172,15 @@ func newACMPCACreateCertificateAuthorityAuditReportCmd() *cobra.Command {
 
 			input := &acmpca.CreateCertificateAuthorityAuditReportInput{}
 
-			if auditReportResponseFormat != "" {
+			if cmd.Flags().Changed("audit-report-response-format") {
 				input.AuditReportResponseFormat = types.AuditReportResponseFormat(auditReportResponseFormat)
 			}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if s3BucketName != "" {
+			if cmd.Flags().Changed("s3-bucket-name") {
 				input.S3BucketName = aws.String(s3BucketName)
 			}
 
@@ -235,15 +235,15 @@ func newACMPCACreatePermissionCmd() *cobra.Command {
 				input.Actions = append(input.Actions, types.ActionType(s))
 			}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if principal != "" {
+			if cmd.Flags().Changed("principal") {
 				input.Principal = aws.String(principal)
 			}
 
-			if sourceAccount != "" {
+			if cmd.Flags().Changed("source-account") {
 				input.SourceAccount = aws.String(sourceAccount)
 			}
 
@@ -286,11 +286,11 @@ func newACMPCADeleteCertificateAuthorityCmd() *cobra.Command {
 
 			input := &acmpca.DeleteCertificateAuthorityInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if permanentDeletionTimeInDays != 0 {
+			if cmd.Flags().Changed("permanent-deletion-time-in-days") {
 				input.PermanentDeletionTimeInDays = aws.Int32(permanentDeletionTimeInDays)
 			}
 
@@ -330,15 +330,15 @@ func newACMPCADeletePermissionCmd() *cobra.Command {
 
 			input := &acmpca.DeletePermissionInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if principal != "" {
+			if cmd.Flags().Changed("principal") {
 				input.Principal = aws.String(principal)
 			}
 
-			if sourceAccount != "" {
+			if cmd.Flags().Changed("source-account") {
 				input.SourceAccount = aws.String(sourceAccount)
 			}
 
@@ -378,7 +378,7 @@ func newACMPCADeletePolicyCmd() *cobra.Command {
 
 			input := &acmpca.DeletePolicyInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -414,7 +414,7 @@ func newACMPCADescribeCertificateAuthorityCmd() *cobra.Command {
 
 			input := &acmpca.DescribeCertificateAuthorityInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -455,11 +455,11 @@ func newACMPCADescribeCertificateAuthorityAuditReportCmd() *cobra.Command {
 
 			input := &acmpca.DescribeCertificateAuthorityAuditReportInput{}
 
-			if auditReportId != "" {
+			if cmd.Flags().Changed("audit-report-id") {
 				input.AuditReportId = aws.String(auditReportId)
 			}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -502,11 +502,11 @@ func newACMPCAGetCertificateCmd() *cobra.Command {
 
 			input := &acmpca.GetCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -548,7 +548,7 @@ func newACMPCAGetCertificateAuthorityCertificateCmd() *cobra.Command {
 
 			input := &acmpca.GetCertificateAuthorityCertificateInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -588,7 +588,7 @@ func newACMPCAGetCertificateAuthorityCsrCmd() *cobra.Command {
 
 			input := &acmpca.GetCertificateAuthorityCsrInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -628,7 +628,7 @@ func newACMPCAGetPolicyCmd() *cobra.Command {
 
 			input := &acmpca.GetPolicyInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -670,7 +670,7 @@ func newACMPCAImportCertificateAuthorityCertificateCmd() *cobra.Command {
 
 			input := &acmpca.ImportCertificateAuthorityCertificateInput{}
 
-			if certificate != "" {
+			if cmd.Flags().Changed("certificate") {
 				decoded, err := base64.StdEncoding.DecodeString(certificate)
 				if err != nil {
 					return fmt.Errorf("import-certificate-authority-certificate: decode --certificate: %w", err)
@@ -678,11 +678,11 @@ func newACMPCAImportCertificateAuthorityCertificateCmd() *cobra.Command {
 				input.Certificate = decoded
 			}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if certificateChain != "" {
+			if cmd.Flags().Changed("certificate-chain") {
 				decoded, err := base64.StdEncoding.DecodeString(certificateChain)
 				if err != nil {
 					return fmt.Errorf("import-certificate-authority-certificate: decode --certificate-chain: %w", err)
@@ -734,11 +734,11 @@ func newACMPCAIssueCertificateCmd() *cobra.Command {
 
 			input := &acmpca.IssueCertificateInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if csr != "" {
+			if cmd.Flags().Changed("csr") {
 				decoded, err := base64.StdEncoding.DecodeString(csr)
 				if err != nil {
 					return fmt.Errorf("issue-certificate: decode --csr: %w", err)
@@ -746,7 +746,7 @@ func newACMPCAIssueCertificateCmd() *cobra.Command {
 				input.Csr = decoded
 			}
 
-			if signingAlgorithm != "" {
+			if cmd.Flags().Changed("signing-algorithm") {
 				input.SigningAlgorithm = types.SigningAlgorithm(signingAlgorithm)
 			}
 
@@ -764,15 +764,15 @@ func newACMPCAIssueCertificateCmd() *cobra.Command {
 				}
 			}
 
-			if idempotencyToken != "" {
+			if cmd.Flags().Changed("idempotency-token") {
 				input.IdempotencyToken = aws.String(idempotencyToken)
 			}
 
-			if returnValues != "" {
+			if cmd.Flags().Changed("return-values") {
 				input.ReturnValues = types.IssueCertificateReturnValue(returnValues)
 			}
 
-			if templateArn != "" {
+			if cmd.Flags().Changed("template-arn") {
 				input.TemplateArn = aws.String(templateArn)
 			}
 
@@ -838,15 +838,15 @@ func newACMPCAListCertificateAuthoritiesCmd() *cobra.Command {
 
 			input := &acmpca.ListCertificateAuthoritiesInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if resourceOwner != "" {
+			if cmd.Flags().Changed("resource-owner") {
 				input.ResourceOwner = types.ResourceOwner(resourceOwner)
 			}
 
@@ -892,15 +892,15 @@ func newACMPCAListPermissionsCmd() *cobra.Command {
 
 			input := &acmpca.ListPermissionsInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -946,15 +946,15 @@ func newACMPCAListTagsCmd() *cobra.Command {
 
 			input := &acmpca.ListTagsInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -999,11 +999,11 @@ func newACMPCAPutPolicyCmd() *cobra.Command {
 
 			input := &acmpca.PutPolicyInput{}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -1041,7 +1041,7 @@ func newACMPCARestoreCertificateAuthorityCmd() *cobra.Command {
 
 			input := &acmpca.RestoreCertificateAuthorityInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -1079,15 +1079,15 @@ func newACMPCARevokeCertificateCmd() *cobra.Command {
 
 			input := &acmpca.RevokeCertificateInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
-			if certificateSerial != "" {
+			if cmd.Flags().Changed("certificate-serial") {
 				input.CertificateSerial = aws.String(certificateSerial)
 			}
 
-			if revocationReason != "" {
+			if cmd.Flags().Changed("revocation-reason") {
 				input.RevocationReason = types.RevocationReason(revocationReason)
 			}
 
@@ -1128,7 +1128,7 @@ func newACMPCATagCertificateAuthorityCmd() *cobra.Command {
 
 			input := &acmpca.TagCertificateAuthorityInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -1175,7 +1175,7 @@ func newACMPCAUntagCertificateAuthorityCmd() *cobra.Command {
 
 			input := &acmpca.UntagCertificateAuthorityInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -1223,7 +1223,7 @@ func newACMPCAUpdateCertificateAuthorityCmd() *cobra.Command {
 
 			input := &acmpca.UpdateCertificateAuthorityInput{}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -1233,7 +1233,7 @@ func newACMPCAUpdateCertificateAuthorityCmd() *cobra.Command {
 				}
 			}
 
-			if status != "" {
+			if cmd.Flags().Changed("status") {
 				input.Status = types.CertificateAuthorityStatus(status)
 			}
 

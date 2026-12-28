@@ -75,11 +75,11 @@ func newSQSAddPermissionCmd() *cobra.Command {
 				input.Actions = actions
 			}
 
-			if label != "" {
+			if cmd.Flags().Changed("label") {
 				input.Label = aws.String(label)
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -123,15 +123,15 @@ func newSQSChangeMessageVisibilityCmd() *cobra.Command {
 
 			input := &sqs.ChangeMessageVisibilityInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
-			if receiptHandle != "" {
+			if cmd.Flags().Changed("receipt-handle") {
 				input.ReceiptHandle = aws.String(receiptHandle)
 			}
 
-			if visibilityTimeout != 0 {
+			if cmd.Flags().Changed("visibility-timeout") {
 				input.VisibilityTimeout = visibilityTimeout
 			}
 
@@ -180,7 +180,7 @@ func newSQSChangeMessageVisibilityBatchCmd() *cobra.Command {
 				input.Entries = append(input.Entries, val)
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -224,7 +224,7 @@ func newSQSCreateQueueCmd() *cobra.Command {
 
 			input := &sqs.CreateQueueInput{}
 
-			if queueName != "" {
+			if cmd.Flags().Changed("queue-name") {
 				input.QueueName = aws.String(queueName)
 			}
 
@@ -281,11 +281,11 @@ func newSQSDeleteMessageCmd() *cobra.Command {
 
 			input := &sqs.DeleteMessageInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
-			if receiptHandle != "" {
+			if cmd.Flags().Changed("receipt-handle") {
 				input.ReceiptHandle = aws.String(receiptHandle)
 			}
 
@@ -332,7 +332,7 @@ func newSQSDeleteMessageBatchCmd() *cobra.Command {
 				input.Entries = append(input.Entries, val)
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -374,7 +374,7 @@ func newSQSDeleteQueueCmd() *cobra.Command {
 
 			input := &sqs.DeleteQueueInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -411,7 +411,7 @@ func newSQSGetQueueAttributesCmd() *cobra.Command {
 
 			input := &sqs.GetQueueAttributesInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -458,11 +458,11 @@ func newSQSGetQueueUrlCmd() *cobra.Command {
 
 			input := &sqs.GetQueueUrlInput{}
 
-			if queueName != "" {
+			if cmd.Flags().Changed("queue-name") {
 				input.QueueName = aws.String(queueName)
 			}
 
-			if queueOwnerAWSAccountId != "" {
+			if cmd.Flags().Changed("queue-owner-aws-account-id") {
 				input.QueueOwnerAWSAccountId = aws.String(queueOwnerAWSAccountId)
 			}
 
@@ -504,7 +504,7 @@ func newSQSListQueueTagsCmd() *cobra.Command {
 
 			input := &sqs.ListQueueTagsInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -546,15 +546,15 @@ func newSQSListQueuesCmd() *cobra.Command {
 
 			input := &sqs.ListQueuesInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if queueNamePrefix != "" {
+			if cmd.Flags().Changed("queue-name-prefix") {
 				input.QueueNamePrefix = aws.String(queueNamePrefix)
 			}
 
@@ -598,7 +598,7 @@ func newSQSPurgeQueueCmd() *cobra.Command {
 
 			input := &sqs.PurgeQueueInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -641,7 +641,7 @@ func newSQSReceiveMessageCmd() *cobra.Command {
 
 			input := &sqs.ReceiveMessageInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -649,7 +649,7 @@ func newSQSReceiveMessageCmd() *cobra.Command {
 				input.AttributeNames = append(input.AttributeNames, types.QueueAttributeName(s))
 			}
 
-			if maxNumberOfMessages != 0 {
+			if cmd.Flags().Changed("max-number-of-messages") {
 				input.MaxNumberOfMessages = maxNumberOfMessages
 			}
 
@@ -661,15 +661,15 @@ func newSQSReceiveMessageCmd() *cobra.Command {
 				input.MessageSystemAttributeNames = append(input.MessageSystemAttributeNames, types.MessageSystemAttributeName(s))
 			}
 
-			if receiveRequestAttemptId != "" {
+			if cmd.Flags().Changed("receive-request-attempt-id") {
 				input.ReceiveRequestAttemptId = aws.String(receiveRequestAttemptId)
 			}
 
-			if visibilityTimeout != 0 {
+			if cmd.Flags().Changed("visibility-timeout") {
 				input.VisibilityTimeout = visibilityTimeout
 			}
 
-			if waitTimeSeconds != 0 {
+			if cmd.Flags().Changed("wait-time-seconds") {
 				input.WaitTimeSeconds = waitTimeSeconds
 			}
 
@@ -724,11 +724,11 @@ func newSQSRemovePermissionCmd() *cobra.Command {
 
 			input := &sqs.RemovePermissionInput{}
 
-			if label != "" {
+			if cmd.Flags().Changed("label") {
 				input.Label = aws.String(label)
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -772,15 +772,15 @@ func newSQSSendMessageCmd() *cobra.Command {
 
 			input := &sqs.SendMessageInput{}
 
-			if messageBody != "" {
+			if cmd.Flags().Changed("message-body") {
 				input.MessageBody = aws.String(messageBody)
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
-			if delaySeconds != 0 {
+			if cmd.Flags().Changed("delay-seconds") {
 				input.DelaySeconds = delaySeconds
 			}
 
@@ -790,11 +790,11 @@ func newSQSSendMessageCmd() *cobra.Command {
 				}
 			}
 
-			if messageDeduplicationId != "" {
+			if cmd.Flags().Changed("message-deduplication-id") {
 				input.MessageDeduplicationId = aws.String(messageDeduplicationId)
 			}
 
-			if messageGroupId != "" {
+			if cmd.Flags().Changed("message-group-id") {
 				input.MessageGroupId = aws.String(messageGroupId)
 			}
 
@@ -859,7 +859,7 @@ func newSQSSendMessageBatchCmd() *cobra.Command {
 				}
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -908,7 +908,7 @@ func newSQSSetQueueAttributesCmd() *cobra.Command {
 				}
 			}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -947,7 +947,7 @@ func newSQSTagQueueCmd() *cobra.Command {
 
 			input := &sqs.TagQueueInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 
@@ -992,7 +992,7 @@ func newSQSUntagQueueCmd() *cobra.Command {
 
 			input := &sqs.UntagQueueInput{}
 
-			if queueUrl != "" {
+			if cmd.Flags().Changed("queue-url") {
 				input.QueueUrl = aws.String(queueUrl)
 			}
 

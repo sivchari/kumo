@@ -71,27 +71,27 @@ func newEventsCreateApiDestinationCmd() *cobra.Command {
 
 			input := &eventbridge.CreateApiDestinationInput{}
 
-			if connectionArn != "" {
+			if cmd.Flags().Changed("connection-arn") {
 				input.ConnectionArn = aws.String(connectionArn)
 			}
 
-			if httpMethod != "" {
+			if cmd.Flags().Changed("http-method") {
 				input.HttpMethod = types.ApiDestinationHttpMethod(httpMethod)
 			}
 
-			if invocationEndpoint != "" {
+			if cmd.Flags().Changed("invocation-endpoint") {
 				input.InvocationEndpoint = aws.String(invocationEndpoint)
 			}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if invocationRateLimitPerSecond != 0 {
+			if cmd.Flags().Changed("invocation-rate-limit-per-second") {
 				input.InvocationRateLimitPerSecond = aws.Int32(invocationRateLimitPerSecond)
 			}
 
@@ -152,15 +152,15 @@ func newEventsCreateConnectionCmd() *cobra.Command {
 				}
 			}
 
-			if authorizationType != "" {
+			if cmd.Flags().Changed("authorization-type") {
 				input.AuthorizationType = types.ConnectionAuthorizationType(authorizationType)
 			}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
@@ -170,7 +170,7 @@ func newEventsCreateConnectionCmd() *cobra.Command {
 				}
 			}
 
-			if kmsKeyIdentifier != "" {
+			if cmd.Flags().Changed("kms-key-identifier") {
 				input.KmsKeyIdentifier = aws.String(kmsKeyIdentifier)
 			}
 
@@ -226,7 +226,7 @@ func newEventsCreateEventBusCmd() *cobra.Command {
 
 			input := &eventbridge.CreateEventBusInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -238,15 +238,15 @@ func newEventsCreateEventBusCmd() *cobra.Command {
 				input.DeadLetterConfig = &val
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if eventSourceName != "" {
+			if cmd.Flags().Changed("event-source-name") {
 				input.EventSourceName = aws.String(eventSourceName)
 			}
 
-			if kmsKeyIdentifier != "" {
+			if cmd.Flags().Changed("kms-key-identifier") {
 				input.KmsKeyIdentifier = aws.String(kmsKeyIdentifier)
 			}
 
@@ -314,7 +314,7 @@ func newEventsDeleteApiDestinationCmd() *cobra.Command {
 
 			input := &eventbridge.DeleteApiDestinationInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -350,7 +350,7 @@ func newEventsDeleteConnectionCmd() *cobra.Command {
 
 			input := &eventbridge.DeleteConnectionInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -390,7 +390,7 @@ func newEventsDeleteEventBusCmd() *cobra.Command {
 
 			input := &eventbridge.DeleteEventBusInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -412,6 +412,7 @@ func newEventsDeleteRuleCmd() *cobra.Command {
 	var name string
 	var eventBusName string
 	var force bool
+	var noForce bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-rule",
@@ -428,16 +429,20 @@ func newEventsDeleteRuleCmd() *cobra.Command {
 
 			input := &eventbridge.DeleteRuleInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
-			if force {
+			if cmd.Flags().Changed("force") {
 				input.Force = force
+			}
+
+			if cmd.Flags().Changed("no-force") {
+				input.Force = !noForce
 			}
 
 			_, err = client.DeleteRule(cmd.Context(), input)
@@ -454,6 +459,8 @@ func newEventsDeleteRuleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	return cmd
 }
@@ -476,7 +483,7 @@ func newEventsDescribeApiDestinationCmd() *cobra.Command {
 
 			input := &eventbridge.DescribeApiDestinationInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -516,7 +523,7 @@ func newEventsDescribeConnectionCmd() *cobra.Command {
 
 			input := &eventbridge.DescribeConnectionInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -556,7 +563,7 @@ func newEventsDescribeEventBusCmd() *cobra.Command {
 
 			input := &eventbridge.DescribeEventBusInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -597,11 +604,11 @@ func newEventsDescribeRuleCmd() *cobra.Command {
 
 			input := &eventbridge.DescribeRuleInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
@@ -645,15 +652,15 @@ func newEventsListEventBusesCmd() *cobra.Command {
 
 			input := &eventbridge.ListEventBusesInput{}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if namePrefix != "" {
+			if cmd.Flags().Changed("name-prefix") {
 				input.NamePrefix = aws.String(namePrefix)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -700,19 +707,19 @@ func newEventsListRulesCmd() *cobra.Command {
 
 			input := &eventbridge.ListRulesInput{}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if namePrefix != "" {
+			if cmd.Flags().Changed("name-prefix") {
 				input.NamePrefix = aws.String(namePrefix)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -758,7 +765,7 @@ func newEventsListTagsForResourceCmd() *cobra.Command {
 
 			input := &eventbridge.ListTagsForResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -801,19 +808,19 @@ func newEventsListTargetsByRuleCmd() *cobra.Command {
 
 			input := &eventbridge.ListTargetsByRuleInput{}
 
-			if rule != "" {
+			if cmd.Flags().Changed("rule") {
 				input.Rule = aws.String(rule)
 			}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -866,7 +873,7 @@ func newEventsPutEventsCmd() *cobra.Command {
 				}
 			}
 
-			if endpointId != "" {
+			if cmd.Flags().Changed("endpoint-id") {
 				input.EndpointId = aws.String(endpointId)
 			}
 
@@ -915,31 +922,31 @@ func newEventsPutRuleCmd() *cobra.Command {
 
 			input := &eventbridge.PutRuleInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
-			if eventPattern != "" {
+			if cmd.Flags().Changed("event-pattern") {
 				input.EventPattern = aws.String(eventPattern)
 			}
 
-			if roleArn != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleArn = aws.String(roleArn)
 			}
 
-			if scheduleExpression != "" {
+			if cmd.Flags().Changed("schedule-expression") {
 				input.ScheduleExpression = aws.String(scheduleExpression)
 			}
 
-			if state != "" {
+			if cmd.Flags().Changed("state") {
 				input.State = types.RuleState(state)
 			}
 
@@ -1003,7 +1010,7 @@ func newEventsPutTargetsCmd() *cobra.Command {
 
 			input := &eventbridge.PutTargetsInput{}
 
-			if rule != "" {
+			if cmd.Flags().Changed("rule") {
 				input.Rule = aws.String(rule)
 			}
 
@@ -1013,7 +1020,7 @@ func newEventsPutTargetsCmd() *cobra.Command {
 				}
 			}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
@@ -1044,6 +1051,7 @@ func newEventsRemoveTargetsCmd() *cobra.Command {
 	var rule string
 	var eventBusName string
 	var force bool
+	var noForce bool
 
 	cmd := &cobra.Command{
 		Use:   "remove-targets",
@@ -1064,16 +1072,20 @@ func newEventsRemoveTargetsCmd() *cobra.Command {
 				input.Ids = ids
 			}
 
-			if rule != "" {
+			if cmd.Flags().Changed("rule") {
 				input.Rule = aws.String(rule)
 			}
 
-			if eventBusName != "" {
+			if cmd.Flags().Changed("event-bus-name") {
 				input.EventBusName = aws.String(eventBusName)
 			}
 
-			if force {
+			if cmd.Flags().Changed("force") {
 				input.Force = force
+			}
+
+			if cmd.Flags().Changed("no-force") {
+				input.Force = !noForce
 			}
 
 			out, err := client.RemoveTargets(cmd.Context(), input)
@@ -1096,6 +1108,8 @@ func newEventsRemoveTargetsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	return cmd
 }
@@ -1119,7 +1133,7 @@ func newEventsTagResourceCmd() *cobra.Command {
 
 			input := &eventbridge.TagResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -1166,7 +1180,7 @@ func newEventsUntagResourceCmd() *cobra.Command {
 
 			input := &eventbridge.UntagResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 

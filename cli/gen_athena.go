@@ -55,7 +55,7 @@ func newAthenaCreateWorkGroupCmd() *cobra.Command {
 
 			input := &athena.CreateWorkGroupInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -65,7 +65,7 @@ func newAthenaCreateWorkGroupCmd() *cobra.Command {
 				}
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
@@ -100,6 +100,7 @@ func newAthenaCreateWorkGroupCmd() *cobra.Command {
 func newAthenaDeleteWorkGroupCmd() *cobra.Command {
 	var workGroup string
 	var recursiveDeleteOption bool
+	var noRecursiveDeleteOption bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-work-group",
@@ -116,12 +117,16 @@ func newAthenaDeleteWorkGroupCmd() *cobra.Command {
 
 			input := &athena.DeleteWorkGroupInput{}
 
-			if workGroup != "" {
+			if cmd.Flags().Changed("work-group") {
 				input.WorkGroup = aws.String(workGroup)
 			}
 
-			if recursiveDeleteOption {
+			if cmd.Flags().Changed("recursive-delete-option") {
 				input.RecursiveDeleteOption = aws.Bool(recursiveDeleteOption)
+			}
+
+			if cmd.Flags().Changed("no-recursive-delete-option") {
+				input.RecursiveDeleteOption = aws.Bool(!noRecursiveDeleteOption)
 			}
 
 			_, err = client.DeleteWorkGroup(cmd.Context(), input)
@@ -136,6 +141,8 @@ func newAthenaDeleteWorkGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&workGroup, "work-group", "", "Work group")
 
 	cmd.Flags().BoolVar(&recursiveDeleteOption, "recursive-delete-option", false, "Recursive delete option")
+	cmd.Flags().BoolVar(&noRecursiveDeleteOption, "no-recursive-delete-option", false, "No recursive delete option")
+	cmd.MarkFlagsMutuallyExclusive("recursive-delete-option", "no-recursive-delete-option")
 
 	return cmd
 }
@@ -158,7 +165,7 @@ func newAthenaGetQueryExecutionCmd() *cobra.Command {
 
 			input := &athena.GetQueryExecutionInput{}
 
-			if queryExecutionId != "" {
+			if cmd.Flags().Changed("query-execution-id") {
 				input.QueryExecutionId = aws.String(queryExecutionId)
 			}
 
@@ -201,19 +208,19 @@ func newAthenaGetQueryResultsCmd() *cobra.Command {
 
 			input := &athena.GetQueryResultsInput{}
 
-			if queryExecutionId != "" {
+			if cmd.Flags().Changed("query-execution-id") {
 				input.QueryExecutionId = aws.String(queryExecutionId)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if queryResultType != "" {
+			if cmd.Flags().Changed("query-result-type") {
 				input.QueryResultType = types.QueryResultType(queryResultType)
 			}
 
@@ -261,15 +268,15 @@ func newAthenaListQueryExecutionsCmd() *cobra.Command {
 
 			input := &athena.ListQueryExecutionsInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if workGroup != "" {
+			if cmd.Flags().Changed("work-group") {
 				input.WorkGroup = aws.String(workGroup)
 			}
 
@@ -320,11 +327,11 @@ func newAthenaStartQueryExecutionCmd() *cobra.Command {
 
 			input := &athena.StartQueryExecutionInput{}
 
-			if queryString != "" {
+			if cmd.Flags().Changed("query-string") {
 				input.QueryString = aws.String(queryString)
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
@@ -358,7 +365,7 @@ func newAthenaStartQueryExecutionCmd() *cobra.Command {
 				}
 			}
 
-			if workGroup != "" {
+			if cmd.Flags().Changed("work-group") {
 				input.WorkGroup = aws.String(workGroup)
 			}
 
@@ -412,7 +419,7 @@ func newAthenaStopQueryExecutionCmd() *cobra.Command {
 
 			input := &athena.StopQueryExecutionInput{}
 
-			if queryExecutionId != "" {
+			if cmd.Flags().Changed("query-execution-id") {
 				input.QueryExecutionId = aws.String(queryExecutionId)
 			}
 

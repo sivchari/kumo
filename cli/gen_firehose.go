@@ -72,7 +72,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 
 			input := &firehose.CreateDeliveryStreamInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
@@ -102,7 +102,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 				input.DeliveryStreamEncryptionConfigurationInput = &val
 			}
 
-			if deliveryStreamType != "" {
+			if cmd.Flags().Changed("delivery-stream-type") {
 				input.DeliveryStreamType = types.DeliveryStreamType(deliveryStreamType)
 			}
 
@@ -245,6 +245,7 @@ func newFirehoseCreateDeliveryStreamCmd() *cobra.Command {
 func newFirehoseDeleteDeliveryStreamCmd() *cobra.Command {
 	var deliveryStreamName string
 	var allowForceDelete bool
+	var noAllowForceDelete bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-delivery-stream",
@@ -261,12 +262,16 @@ func newFirehoseDeleteDeliveryStreamCmd() *cobra.Command {
 
 			input := &firehose.DeleteDeliveryStreamInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
-			if allowForceDelete {
+			if cmd.Flags().Changed("allow-force-delete") {
 				input.AllowForceDelete = aws.Bool(allowForceDelete)
+			}
+
+			if cmd.Flags().Changed("no-allow-force-delete") {
+				input.AllowForceDelete = aws.Bool(!noAllowForceDelete)
 			}
 
 			_, err = client.DeleteDeliveryStream(cmd.Context(), input)
@@ -281,6 +286,8 @@ func newFirehoseDeleteDeliveryStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deliveryStreamName, "delivery-stream-name", "", "Delivery stream name")
 
 	cmd.Flags().BoolVar(&allowForceDelete, "allow-force-delete", false, "Allow force delete")
+	cmd.Flags().BoolVar(&noAllowForceDelete, "no-allow-force-delete", false, "No allow force delete")
+	cmd.MarkFlagsMutuallyExclusive("allow-force-delete", "no-allow-force-delete")
 
 	return cmd
 }
@@ -305,15 +312,15 @@ func newFirehoseDescribeDeliveryStreamCmd() *cobra.Command {
 
 			input := &firehose.DescribeDeliveryStreamInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
-			if exclusiveStartDestinationId != "" {
+			if cmd.Flags().Changed("exclusive-start-destination-id") {
 				input.ExclusiveStartDestinationId = aws.String(exclusiveStartDestinationId)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
@@ -359,15 +366,15 @@ func newFirehoseListDeliveryStreamsCmd() *cobra.Command {
 
 			input := &firehose.ListDeliveryStreamsInput{}
 
-			if deliveryStreamType != "" {
+			if cmd.Flags().Changed("delivery-stream-type") {
 				input.DeliveryStreamType = types.DeliveryStreamType(deliveryStreamType)
 			}
 
-			if exclusiveStartDeliveryStreamName != "" {
+			if cmd.Flags().Changed("exclusive-start-delivery-stream-name") {
 				input.ExclusiveStartDeliveryStreamName = aws.String(exclusiveStartDeliveryStreamName)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
@@ -413,15 +420,15 @@ func newFirehoseListTagsForDeliveryStreamCmd() *cobra.Command {
 
 			input := &firehose.ListTagsForDeliveryStreamInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
-			if exclusiveStartTagKey != "" {
+			if cmd.Flags().Changed("exclusive-start-tag-key") {
 				input.ExclusiveStartTagKey = aws.String(exclusiveStartTagKey)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
@@ -466,7 +473,7 @@ func newFirehosePutRecordCmd() *cobra.Command {
 
 			input := &firehose.PutRecordInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
@@ -517,7 +524,7 @@ func newFirehosePutRecordBatchCmd() *cobra.Command {
 
 			input := &firehose.PutRecordBatchInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
@@ -568,7 +575,7 @@ func newFirehoseTagDeliveryStreamCmd() *cobra.Command {
 
 			input := &firehose.TagDeliveryStreamInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
@@ -615,7 +622,7 @@ func newFirehoseUntagDeliveryStreamCmd() *cobra.Command {
 
 			input := &firehose.UntagDeliveryStreamInput{}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
@@ -669,15 +676,15 @@ func newFirehoseUpdateDestinationCmd() *cobra.Command {
 
 			input := &firehose.UpdateDestinationInput{}
 
-			if currentDeliveryStreamVersionId != "" {
+			if cmd.Flags().Changed("current-delivery-stream-version-id") {
 				input.CurrentDeliveryStreamVersionId = aws.String(currentDeliveryStreamVersionId)
 			}
 
-			if deliveryStreamName != "" {
+			if cmd.Flags().Changed("delivery-stream-name") {
 				input.DeliveryStreamName = aws.String(deliveryStreamName)
 			}
 
-			if destinationId != "" {
+			if cmd.Flags().Changed("destination-id") {
 				input.DestinationId = aws.String(destinationId)
 			}
 

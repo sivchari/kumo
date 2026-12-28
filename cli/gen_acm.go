@@ -56,7 +56,7 @@ func newACMAddTagsToCertificateCmd() *cobra.Command {
 
 			input := &acm.AddTagsToCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
@@ -102,7 +102,7 @@ func newACMDeleteCertificateCmd() *cobra.Command {
 
 			input := &acm.DeleteCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
@@ -138,7 +138,7 @@ func newACMDescribeCertificateCmd() *cobra.Command {
 
 			input := &acm.DescribeCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
@@ -178,7 +178,7 @@ func newACMGetCertificateCmd() *cobra.Command {
 
 			input := &acm.GetCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
@@ -222,7 +222,7 @@ func newACMImportCertificateCmd() *cobra.Command {
 
 			input := &acm.ImportCertificateInput{}
 
-			if certificate != "" {
+			if cmd.Flags().Changed("certificate") {
 				decoded, err := base64.StdEncoding.DecodeString(certificate)
 				if err != nil {
 					return fmt.Errorf("import-certificate: decode --certificate: %w", err)
@@ -230,7 +230,7 @@ func newACMImportCertificateCmd() *cobra.Command {
 				input.Certificate = decoded
 			}
 
-			if privateKey != "" {
+			if cmd.Flags().Changed("private-key") {
 				decoded, err := base64.StdEncoding.DecodeString(privateKey)
 				if err != nil {
 					return fmt.Errorf("import-certificate: decode --private-key: %w", err)
@@ -238,11 +238,11 @@ func newACMImportCertificateCmd() *cobra.Command {
 				input.PrivateKey = decoded
 			}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
-			if certificateChain != "" {
+			if cmd.Flags().Changed("certificate-chain") {
 				decoded, err := base64.StdEncoding.DecodeString(certificateChain)
 				if err != nil {
 					return fmt.Errorf("import-certificate: decode --certificate-chain: %w", err)
@@ -317,19 +317,19 @@ func newACMListCertificatesCmd() *cobra.Command {
 				}
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if sortBy != "" {
+			if cmd.Flags().Changed("sort-by") {
 				input.SortBy = types.SortBy(sortBy)
 			}
 
-			if sortOrder != "" {
+			if cmd.Flags().Changed("sort-order") {
 				input.SortOrder = types.SortOrder(sortOrder)
 			}
 
@@ -379,7 +379,7 @@ func newACMListTagsForCertificateCmd() *cobra.Command {
 
 			input := &acm.ListTagsForCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
@@ -420,7 +420,7 @@ func newACMRemoveTagsFromCertificateCmd() *cobra.Command {
 
 			input := &acm.RemoveTagsFromCertificateInput{}
 
-			if certificateArn != "" {
+			if cmd.Flags().Changed("certificate-arn") {
 				input.CertificateArn = aws.String(certificateArn)
 			}
 
@@ -475,11 +475,11 @@ func newACMRequestCertificateCmd() *cobra.Command {
 
 			input := &acm.RequestCertificateInput{}
 
-			if domainName != "" {
+			if cmd.Flags().Changed("domain-name") {
 				input.DomainName = aws.String(domainName)
 			}
 
-			if certificateAuthorityArn != "" {
+			if cmd.Flags().Changed("certificate-authority-arn") {
 				input.CertificateAuthorityArn = aws.String(certificateAuthorityArn)
 			}
 
@@ -491,15 +491,15 @@ func newACMRequestCertificateCmd() *cobra.Command {
 				input.DomainValidationOptions = append(input.DomainValidationOptions, val)
 			}
 
-			if idempotencyToken != "" {
+			if cmd.Flags().Changed("idempotency-token") {
 				input.IdempotencyToken = aws.String(idempotencyToken)
 			}
 
-			if keyAlgorithm != "" {
+			if cmd.Flags().Changed("key-algorithm") {
 				input.KeyAlgorithm = types.KeyAlgorithm(keyAlgorithm)
 			}
 
-			if managedBy != "" {
+			if cmd.Flags().Changed("managed-by") {
 				input.ManagedBy = types.CertificateManagedBy(managedBy)
 			}
 
@@ -523,7 +523,7 @@ func newACMRequestCertificateCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if validationMethod != "" {
+			if cmd.Flags().Changed("validation-method") {
 				input.ValidationMethod = types.ValidationMethod(validationMethod)
 			}
 
