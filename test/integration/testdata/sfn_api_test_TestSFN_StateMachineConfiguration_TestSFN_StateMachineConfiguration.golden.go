@@ -1,5 +1,6 @@
 {
   "after DeleteStateMachine": "StateMachineDoesNotExist",
+  "input of a start without one": "{}",
   "logging": {
     "Destinations": null,
     "IncludeExecutionData": false,

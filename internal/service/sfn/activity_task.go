@@ -108,6 +108,10 @@ func (s *MemoryStorage) GetActivityTask(ctx context.Context, activityArn, _ stri
 // SendTaskSuccess resolves taskToken with output, resuming the callback or
 // activity Task state waiting on it.
 func (s *MemoryStorage) SendTaskSuccess(_ context.Context, taskToken, output string) error {
+	if !json.Valid([]byte(output)) {
+		return &ServiceError{Code: errInvalidOutput, Message: "Invalid output: not valid JSON"}
+	}
+
 	return tokenServiceError(s.engine.tokens.resolve(taskToken, callbackResult{output: output}))
 }
 

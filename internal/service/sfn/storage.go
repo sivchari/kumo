@@ -1,6 +1,7 @@
 package sfn
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,6 +28,8 @@ const (
 	errExecutionDoesNotExist     = "ExecutionDoesNotExist"
 	errExecutionAlreadyExists    = "ExecutionAlreadyExists"
 	errInvalidDefinition         = "InvalidDefinition"
+	errInvalidExecutionInput     = "InvalidExecutionInput"
+	errInvalidOutput             = "InvalidOutput"
 	// errResourceNotFound is DescribeMapRun's documented error for a
 	// mapRunArn kumo has never recorded.
 	errResourceNotFound = "ResourceNotFound"
@@ -404,6 +407,11 @@ func (s *MemoryStorage) startNestedExecution(ctx context.Context, stateMachineAr
 // startExecutionAtDepth is StartExecution/startNestedExecution's shared
 // implementation.
 func (s *MemoryStorage) startExecutionAtDepth(_ context.Context, stateMachineArn, name, input, traceHeader string, depth int) (*Execution, error) {
+	input = cmp.Or(input, "{}")
+	if !json.Valid([]byte(input)) {
+		return nil, &ServiceError{Code: errInvalidExecutionInput, Message: "Invalid State Machine Execution Input: not valid JSON"}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
