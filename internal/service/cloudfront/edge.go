@@ -1,6 +1,7 @@
 package cloudfront
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -867,6 +868,9 @@ type upstreamTarget struct {
 	signing *originSigning
 	// client sends the request; nil means originClient.
 	client *http.Client
+	// forwards limits what of the viewer's request the origin gets; nil sends
+	// no cookie or Authorization.
+	forwards *originForwarding
 }
 
 // originTransport holds the connections to origins.
@@ -888,14 +892,17 @@ func (s *Service) resolveUpstream(w http.ResponseWriter, r *http.Request, dist *
 		return upstreamTarget{}, false
 	}
 
-	originURL, ok := edgeOriginURL(&origin, r.PathValue("path"), s.originQuery(r, behavior))
+	forwards := s.originForwarding(r.Context(), behavior)
+	query := originQuery(r.URL.RawQuery, forwards.queryStrings, requiresSigning(behavior))
+
+	originURL, ok := edgeOriginURL(&origin, r.PathValue("path"), query)
 	if !ok {
 		http.Error(w, "distribution has no usable origin", http.StatusServiceUnavailable)
 
 		return upstreamTarget{}, false
 	}
 
-	signing, err := s.resolveSigning(r.Context(), &origin, behavior)
+	signing, err := s.resolveSigning(r.Context(), &origin, forwards.authorization)
 	if err != nil && !errors.Is(err, errNotSigned) {
 		http.Error(w, "origin signing failed: "+err.Error(), http.StatusBadGateway)
 
@@ -908,7 +915,7 @@ func (s *Service) resolveUpstream(w http.ResponseWriter, r *http.Request, dist *
 		return upstreamTarget{}, false
 	}
 
-	return upstreamTarget{url: originURL, signing: signing}, true
+	return upstreamTarget{url: originURL, signing: signing, forwards: &forwards}, true
 }
 
 // edgeOriginURL builds the upstream URL for the request on the origin the
@@ -1147,10 +1154,11 @@ func originRequest(target upstreamTarget, r *http.Request, reqBody io.Reader) (*
 		}
 	}
 
-	// Forward all request headers except hop-by-hop. CloudFront's
-	// real forwarding policy is configurable — we keep it permissive
-	// so the test surface (Test-ID / Req-Num / If-Modified-Since /
-	// Cache-Control / etc) reaches the origin verbatim.
+	// Apart from the hop-by-hop ones, and cookies and Authorization that the
+	// behavior leaves out, all request headers are forwarded. CloudFront
+	// forwards fewer; kumo stays permissive so that the test surface (Test-ID /
+	// Req-Num / If-Modified-Since / Cache-Control / etc) reaches the origin
+	// verbatim.
 	for k, vs := range r.Header {
 		if isHopByHopHeader(k) {
 			continue
@@ -1160,6 +1168,9 @@ func originRequest(target upstreamTarget, r *http.Request, reqBody io.Reader) (*
 			req.Header.Add(k, v)
 		}
 	}
+
+	forwards := cmp.Or(target.forwards, &originForwarding{})
+	forwards.filterRequest(req.Method, req.Header)
 
 	if target.signing != nil {
 		if err := target.signing.sign(req, r, reqBody != http.NoBody && r.ContentLength != 0); err != nil {
@@ -1184,7 +1195,12 @@ func originRequest(target upstreamTarget, r *http.Request, reqBody io.Reader) (*
 		return nil, fmt.Errorf("read origin body: %w", err)
 	}
 
-	return &originResponse{StatusCode: resp.StatusCode, Header: resp.Header.Clone(), Body: body}, nil
+	header := resp.Header.Clone()
+	if !forwards.forwardsCookies() {
+		header.Del("Set-Cookie")
+	}
+
+	return &originResponse{StatusCode: resp.StatusCode, Header: header, Body: body}, nil
 }
 
 // storeIfCacheable evaluates the response against the cache rules and

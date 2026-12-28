@@ -459,7 +459,8 @@ func (s *Service) fetchErrorPage(ctx context.Context, dist *Distribution, pagePa
 		return nil, errNoErrorPageOrigin
 	}
 
-	signing, err := s.resolveSigning(ctx, &origin, behavior)
+	// The page request carries none of the viewer's headers.
+	signing, err := s.resolveSigning(ctx, &origin, false)
 	if err != nil && !errors.Is(err, errNotSigned) {
 		return nil, err
 	}

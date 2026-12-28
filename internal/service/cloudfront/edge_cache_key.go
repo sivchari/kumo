@@ -63,8 +63,8 @@ func (s *Service) cacheKeySettings(ctx context.Context, behavior *DefaultCacheBe
 	switch {
 	case ok:
 	case behavior.CachePolicyID != "":
-		// A policy kumo does not know forwards every query string.
-		settings.queryStrings = keySelection{behavior: cachePolicyBehaviorAll}
+		// A policy kumo does not know forwards every query string and cookie.
+		settings.queryStrings, settings.cookies = everyName, everyName
 	default:
 		settings = forwardedKeySettings(behavior.ForwardedValues)
 	}

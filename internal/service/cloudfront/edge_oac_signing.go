@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -111,7 +110,7 @@ func (o *originSigning) sign(req, viewer *http.Request, hasBody bool) error {
 // when the control is not of type lambda (kumo's S3 verifies no signatures, so
 // signing s3 origins would change nothing) or when its SigningBehavior is never.
 // Storage failures other than not-found are returned as is.
-func (s *Service) resolveSigning(ctx context.Context, o *Origin, behavior *DefaultCacheBehavior) (*originSigning, error) {
+func (s *Service) resolveSigning(ctx context.Context, o *Origin, forwardsAuthorization bool) (*originSigning, error) {
 	if o.OriginAccessControlID == "" {
 		return nil, errNotSigned
 	}
@@ -134,24 +133,10 @@ func (s *Service) resolveSigning(ctx context.Context, o *Origin, behavior *Defau
 	case oacSigningAlways:
 		return &originSigning{region: lambdaURLRegion(o.DomainName), alwaysOverride: true}, nil
 	case oacSigningNoOverride:
-		return &originSigning{region: lambdaURLRegion(o.DomainName), forwardsAuthorization: behaviorForwardsAuthorization(behavior)}, nil
+		return &originSigning{region: lambdaURLRegion(o.DomainName), forwardsAuthorization: forwardsAuthorization}, nil
 	}
 
 	return nil, errNotSigned
-}
-
-// behaviorForwardsAuthorization reports whether the behavior's legacy header
-// whitelist forwards Authorization (or every header). kumo does not store
-// origin request policies, so an Authorization forwarded through one is not
-// seen and no-override signs over it.
-func behaviorForwardsAuthorization(behavior *DefaultCacheBehavior) bool {
-	if behavior == nil || behavior.ForwardedValues == nil || behavior.ForwardedValues.Headers == nil {
-		return false
-	}
-
-	return slices.ContainsFunc(behavior.ForwardedValues.Headers.Items, func(name string) bool {
-		return name == "*" || strings.EqualFold(name, headerAuthorization)
-	})
 }
 
 // lambdaURLRegion takes the signing region from <id>.lambda-url.<region>.on.aws;

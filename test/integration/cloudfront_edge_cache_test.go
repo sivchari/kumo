@@ -375,6 +375,39 @@ func TestCloudFront_EdgeForwardsOnlyNamedQueryStrings(t *testing.T) {
 	}
 }
 
+// TestCloudFront_EdgeKeepsUnforwardedCredentials — cookies and Authorization
+// that a behavior does not forward stay at the edge, and an origin that gets no
+// cookies cannot set one that the cache would hand to the next viewer.
+func TestCloudFront_EdgeKeepsUnforwardedCredentials(t *testing.T) {
+	t.Parallel()
+
+	// The policy takes every cookie but tracking.
+	policy := createCachePolicy(t, newCloudFrontClient(t), cachePolicyConfig(uniqueName("test-cf-edge-credentials")))
+	origin := newEdgeOrigin(t, func(w http.ResponseWriter, r *http.Request, hit int) {
+		w.Header().Set("Set-Cookie", "issued="+strconv.Itoa(hit))
+		_, _ = io.WriteString(w, "cookie="+r.Header.Get("Cookie")+" authorization="+r.Header.Get("Authorization"))
+	})
+
+	for name, tc := range map[string]struct {
+		policyID, want string
+		setsCookie     bool
+	}{
+		"no cookies":   {policyID: managedCachingOptimizedID, want: "cookie= authorization="},
+		"some cookies": {policyID: aws.ToString(policy.CachePolicy.Id), want: "cookie=session=a authorization=", setsCookie: true},
+	} {
+		distID := createEdgeDistribution(t, origin.url, tc.policyID)
+		path := "/" + strings.ReplaceAll(name, " ", "-")
+
+		// The second request is answered from the cache.
+		for range 2 {
+			resp, body := edgeGet(t, distID, path, "Cookie", "session=a; tracking=1", "Authorization", "Bearer a")
+			if body != tc.want || (resp.Header.Get("Set-Cookie") != "") != tc.setsCookie {
+				t.Errorf("%s: %q with Set-Cookie %q, want %q", name, body, resp.Header.Get("Set-Cookie"), tc.want)
+			}
+		}
+	}
+}
+
 // TestCloudFront_InvalidationDropsCachedObjects — an invalidation path, with
 // or without a trailing wildcard, removes what it names and nothing else.
 func TestCloudFront_InvalidationDropsCachedObjects(t *testing.T) {
