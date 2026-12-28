@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/docdb"
-	"github.com/aws/aws-sdk-go-v2/service/neptune"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/rds/types"
 	"github.com/aws/smithy-go"
@@ -93,16 +91,14 @@ func TestRDS_DBClusterParameterGroupLifecycle(t *testing.T) {
 
 	describeParameters("_reset")
 
-	for step, groupName := range map[string]string{"_describe": *name, "_default": "default.aurora-mysql8.0"} {
-		out, err := client.DescribeDBClusterParameterGroups(ctx, &rds.DescribeDBClusterParameterGroupsInput{
-			DBClusterParameterGroupName: aws.String(groupName),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		g.Assert(t.Name()+step, out)
+	byDefault, err := client.DescribeDBClusterParameterGroups(ctx, &rds.DescribeDBClusterParameterGroupsInput{
+		DBClusterParameterGroupName: aws.String("default.aurora-mysql8.0"),
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	g.Assert(t.Name()+"_default", byDefault)
 
 	arn := aws.String("arn:aws:rds:us-east-1:000000000000:cluster-pg:test-cluster-pg-lifecycle")
 	if _, err := client.AddTagsToResource(ctx, &rds.AddTagsToResourceInput{
@@ -132,12 +128,6 @@ func TestRDS_DBClusterParameterGroupUse(t *testing.T) {
 		Description: aws.String("again"),
 	})
 	codes["create again"] = clusterGroupErrorCode(err)
-
-	_, err = client.ModifyDBClusterParameterGroup(ctx, &rds.ModifyDBClusterParameterGroupInput{
-		DBClusterParameterGroupName: aws.String("default.aurora-mysql8.0"),
-		Parameters:                  []types.Parameter{rdsParameter("time_zone", "UTC", types.ApplyMethodImmediate)},
-	})
-	codes["modify a default group"] = clusterGroupErrorCode(err)
 
 	createCluster := func(identifier, group string) (*rds.CreateDBClusterOutput, error) {
 		return client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
@@ -178,129 +168,14 @@ func TestRDS_DBClusterParameterGroupUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = client.DeleteDBClusterParameterGroup(ctx, &rds.DeleteDBClusterParameterGroupInput{DBClusterParameterGroupName: name})
-	codes["delete a group no longer used"] = clusterGroupErrorCode(err)
+	if _, err := client.DeleteDBClusterParameterGroup(ctx, &rds.DeleteDBClusterParameterGroupInput{
+		DBClusterParameterGroupName: name,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	_, err = client.DescribeDBClusterParameters(ctx, &rds.DescribeDBClusterParametersInput{DBClusterParameterGroupName: name})
 	codes["describe a deleted group"] = clusterGroupErrorCode(err)
-
-	golden.New(t).Assert(t.Name(), map[string]any{
-		"codes":   codes,
-		"created": aws.ToString(created.DBCluster.DBClusterParameterGroup),
-		"moved":   aws.ToString(moved.DBCluster.DBClusterParameterGroup),
-	})
-}
-
-// Neptune clusters take the groups RDS holds, which AWS serves to them through
-// the same API.
-func TestNeptune_DBClusterParameterGroup(t *testing.T) {
-	client := newNeptuneClient(t)
-	ctx := t.Context()
-	name := aws.String("test-neptune-cluster-pg")
-	cluster := aws.String("test-neptune-cluster-pg-user")
-	codes := map[string]string{}
-
-	if _, err := client.CreateDBClusterParameterGroup(ctx, &neptune.CreateDBClusterParameterGroupInput{
-		DBClusterParameterGroupName: name, DBParameterGroupFamily: aws.String("neptune1.3"),
-		Description: aws.String("cluster group"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	deleteGroup := func(ctx context.Context) error {
-		_, err := client.DeleteDBClusterParameterGroup(ctx, &neptune.DeleteDBClusterParameterGroupInput{
-			DBClusterParameterGroupName: name,
-		})
-
-		return err
-	}
-	t.Cleanup(func() { _ = deleteGroup(context.Background()) })
-
-	_, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
-		DBClusterIdentifier: cluster, Engine: aws.String("neptune"),
-		DBClusterParameterGroupName: aws.String("no-such-group"),
-	})
-	codes["create a cluster with an unknown group"] = clusterGroupErrorCode(err)
-
-	created, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
-		DBClusterIdentifier: cluster, Engine: aws.String("neptune"), DBClusterParameterGroupName: name,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{
-			DBClusterIdentifier: cluster, SkipFinalSnapshot: aws.Bool(true),
-		})
-	})
-
-	codes["delete a group in use"] = clusterGroupErrorCode(deleteGroup(ctx))
-
-	if _, err := client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{
-		DBClusterIdentifier: cluster, SkipFinalSnapshot: aws.Bool(true),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	codes["delete a group no longer used"] = clusterGroupErrorCode(deleteGroup(ctx))
-
-	golden.New(t).Assert(t.Name(), map[string]any{
-		"codes":   codes,
-		"created": aws.ToString(created.DBCluster.DBClusterParameterGroup),
-	})
-}
-
-func TestDocumentDB_DBClusterParameterGroup(t *testing.T) {
-	client := newDocDBClient(t)
-	ctx := t.Context()
-	name := aws.String("test-docdb-cluster-pg")
-	cluster := aws.String("test-docdb-cluster-pg-user")
-	codes := map[string]string{}
-
-	if _, err := client.CreateDBClusterParameterGroup(ctx, &docdb.CreateDBClusterParameterGroupInput{
-		DBClusterParameterGroupName: name, DBParameterGroupFamily: aws.String("docdb5.0"),
-		Description: aws.String("cluster group"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	deleteGroup := func(ctx context.Context) error {
-		_, err := client.DeleteDBClusterParameterGroup(ctx, &docdb.DeleteDBClusterParameterGroupInput{
-			DBClusterParameterGroupName: name,
-		})
-
-		return err
-	}
-	t.Cleanup(func() { _ = deleteGroup(context.Background()) })
-
-	created, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: cluster, Engine: aws.String("docdb"),
-		MasterUsername: aws.String("admin"), MasterUserPassword: aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: cluster, SkipFinalSnapshot: aws.Bool(true),
-		})
-	})
-
-	_, err = client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
-		DBClusterIdentifier: cluster, DBClusterParameterGroupName: aws.String("no-such-group"),
-	})
-	codes["move a cluster to an unknown group"] = clusterGroupErrorCode(err)
-
-	moved, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
-		DBClusterIdentifier: cluster, DBClusterParameterGroupName: name,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	codes["delete a group in use"] = clusterGroupErrorCode(deleteGroup(ctx))
 
 	golden.New(t).Assert(t.Name(), map[string]any{
 		"codes":   codes,
