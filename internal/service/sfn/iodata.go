@@ -10,12 +10,14 @@ import (
 // field pipeline (InputPath, Parameters, ResultSelector, ResultPath,
 // OutputPath), shared by every state type: raw input -> effective input
 // (via InputPath/Parameters) -> result (the state's own work) -> effective
-// result (via ResultSelector) -> effective output (result merged into
-// effective input per ResultPath, then narrowed by OutputPath).
+// result (via ResultSelector) -> effective output (result merged into the
+// raw input per ResultPath, then narrowed by OutputPath).
 //
-// A state that fails to apply one of these fields reports a plain error,
-// which executionErrorCode surfaces as States.Runtime: not retriable, and
-// never matched by Retry/Catch (including the States.ALL wildcard).
+// A ResultPath that does not fit the input is
+// States.ResultPathMatchFailure. A state that fails to apply one of the
+// other fields reports a plain error, which executionErrorCode surfaces as
+// States.Runtime: not retriable, and never matched by Retry/Catch (including
+// the States.ALL wildcard).
 
 // parsePathField interprets a JSONPath-valued field decoded as raw JSON so
 // an explicit "null" (discards data) can be told apart from the field
@@ -149,25 +151,25 @@ func applyResultSelector(selector map[string]any, result string) (string, error)
 	return string(out), nil
 }
 
-// applyResultPath merges result into effectiveInput per ResultPath:
+// applyResultPath merges result into a state's raw input per ResultPath:
 // default "$" replaces input with result; null discards result; any other
 // Reference Path injects result at that location, creating intermediate
 // objects as needed.
-func applyResultPath(raw json.RawMessage, effectiveInput, result string) (string, error) {
+func applyResultPath(raw json.RawMessage, rawInput, result string) (string, error) {
 	path, isNull, err := parsePathField(raw)
 	if err != nil {
 		return "", fmt.Errorf("resultPath: %w", err)
 	}
 
 	if isNull {
-		return effectiveInput, nil
+		return rawInput, nil
 	}
 
 	if path == "$" {
 		return result, nil
 	}
 
-	out, err := injectResultPath(path, effectiveInput, result)
+	out, err := injectResultPath(path, rawInput, result)
 	if err != nil {
 		return "", fmt.Errorf("resultPath: %w", err)
 	}
@@ -177,19 +179,30 @@ func applyResultPath(raw json.RawMessage, effectiveInput, result string) (string
 
 // injectResultPath injects result into base at an arbitrary-depth
 // "$.a.b.c" Reference Path, creating intermediate objects as needed and
-// overwriting whatever was already there.
+// overwriting the field itself. A base or an intermediate value that is not
+// an object is States.ResultPathMatchFailure.
 func injectResultPath(path, base, result string) (string, error) {
 	field, ok := strings.CutPrefix(path, "$.")
 	if !ok || field == "" {
 		return "", fmt.Errorf("unsupported path %q: must be \"$\" or \"$.field[.field...]\"", path)
 	}
 
-	var root map[string]any
-	if err := json.Unmarshal([]byte(base), &root); err != nil {
-		return "", fmt.Errorf("path %q requires an object base: %w", path, err)
+	var baseValue any
+	if err := json.Unmarshal([]byte(base), &baseValue); err != nil {
+		return "", fmt.Errorf("path %q: parse input: %w", path, err)
 	}
 
-	if root == nil {
+	mismatch := &failStateError{
+		errorName: errorStatesResultPathMatchFailure,
+		cause:     fmt.Sprintf("unable to apply ResultPath %q to the state's input", path),
+	}
+
+	root, ok := baseValue.(map[string]any)
+	if !ok {
+		if baseValue != nil {
+			return "", mismatch
+		}
+
 		root = map[string]any{}
 	}
 
@@ -204,6 +217,10 @@ func injectResultPath(path, base, result string) (string, error) {
 	for _, part := range parts[:len(parts)-1] {
 		next, ok := current[part].(map[string]any)
 		if !ok {
+			if current[part] != nil {
+				return "", mismatch
+			}
+
 			next = map[string]any{}
 			current[part] = next
 		}

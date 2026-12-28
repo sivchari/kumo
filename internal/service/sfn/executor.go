@@ -69,9 +69,11 @@ type stateDefinition struct {
 	Timestamp     string `json:"Timestamp"`
 	TimestampPath string `json:"TimestampPath"`
 
-	// Fail state fields.
-	Error string `json:"Error"`
-	Cause string `json:"Cause"`
+	// Fail state fields. The "*Path" variants are resolved against the input.
+	Error     string `json:"Error"`
+	Cause     string `json:"Cause"`
+	ErrorPath string `json:"ErrorPath"`
+	CausePath string `json:"CausePath"`
 
 	// Retry/Catch fields, valid on Task, Parallel, and Map states.
 	Retry []retrier `json:"Retry"`
@@ -108,30 +110,37 @@ type stateDefinition struct {
 	TimeoutSeconds     *int   `json:"TimeoutSeconds"`
 	TimeoutSecondsPath string `json:"TimeoutSecondsPath"`
 
-	// HeartbeatSeconds is enforced only for callback/activity Task states --
-	// the only ones that can ever receive a SendTaskHeartbeat. Ordinary Task
-	// states decode but never enforce it, since they can never send one.
-	// HeartbeatSecondsPath is decoded but not implemented.
+	// HeartbeatSeconds/HeartbeatSecondsPath are enforced only for
+	// callback/activity Task states -- the only ones that can ever receive a
+	// SendTaskHeartbeat.
 	HeartbeatSeconds     *int   `json:"HeartbeatSeconds"`
 	HeartbeatSecondsPath string `json:"HeartbeatSecondsPath"`
 }
 
-// Execution error codes surfaced via DescribeExecution: States.TaskFailed
-// for Task work failures, States.NoChoiceMatched for an unmatched Choice
-// with no Default, States.Timeout for a Task/execution deadline, States.ALL
-// is the Retry/Catch wildcard, everything else is States.Runtime.
+// Execution error codes surfaced via DescribeExecution: a failure that names
+// itself (a Fail state, SendTaskFailure, a failed Lambda function) keeps that
+// name, States.TaskFailed is for other Task work failures,
+// States.NoChoiceMatched for an unmatched Choice with no Default,
+// States.Timeout for a Task/execution deadline, and everything without a name
+// is States.Runtime. States.ALL and States.TaskFailed are also Retry/Catch
+// wildcards.
 const (
-	errorStatesRuntime         = "States.Runtime"
-	errorStatesTaskFailed      = "States.TaskFailed"
-	errorStatesNoChoiceMatched = "States.NoChoiceMatched"
-	errorStatesTimeout         = "States.Timeout"
-	errorStatesAll             = "States.ALL"
-	errorStatesBranchFailed    = "States.BranchFailed"
+	errorStatesRuntime                = "States.Runtime"
+	errorStatesTaskFailed             = "States.TaskFailed"
+	errorStatesNoChoiceMatched        = "States.NoChoiceMatched"
+	errorStatesTimeout                = "States.Timeout"
+	errorStatesAll                    = "States.ALL"
+	errorStatesBranchFailed           = "States.BranchFailed"
+	errorStatesResultPathMatchFailure = "States.ResultPathMatchFailure"
 
 	// errorStatesExceedToleratedFailureThreshold is reported when a
 	// distributed-mode Map state's ToleratedFailurePercentage/
 	// ToleratedFailureCount is exceeded (see mapstate.go).
 	errorStatesExceedToleratedFailureThreshold = "States.ExceedToleratedFailureThreshold"
+
+	// errorLambdaUnknown names the failure of a Lambda function whose error
+	// document has no errorType.
+	errorLambdaUnknown = "Lambda.Unknown"
 )
 
 // Amazon States Language state Type values.
@@ -173,8 +182,8 @@ func (e *noChoiceMatchedError) Error() string {
 	return fmt.Sprintf("state %q: no Choice Rule matched and no Default was specified", e.state)
 }
 
-// failStateError carries the Error and Cause declared on a Fail state so the
-// execution reports those exact values instead of a generic engine failure.
+// failStateError carries the Error and Cause of a failure that names itself, so
+// the execution reports those exact values instead of a generic engine failure.
 type failStateError struct {
 	errorName string
 	cause     string
@@ -365,7 +374,7 @@ func (e *executionEngine) executeState(ctx context.Context, name string, state *
 
 		return output, "", err
 	case "Fail":
-		return "", "", e.executeFailState(state)
+		return "", "", e.executeFailState(state, input)
 	case stateTypeParallel:
 		return e.executeParallelStateWithPolicy(ctx, name, state, input)
 	case stateTypeMap:
@@ -386,7 +395,7 @@ func (e *executionEngine) executeTaskStateWithPolicy(ctx context.Context, name s
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
 
-	return e.runRetryCatchResultPipeline(ctx, name, state, input, effectiveInput, func(ctx context.Context) (string, error) {
+	return e.runRetryCatchResultPipeline(ctx, name, state, input, func(ctx context.Context) (string, error) {
 		return e.executeTaskStateWithTimeout(ctx, name, state, effectiveInput)
 	})
 }
@@ -411,7 +420,7 @@ func (e *executionEngine) executePassState(name string, state *stateDefinition, 
 		result = string(marshaled)
 	}
 
-	merged, err := applyResultPath(state.ResultPath, effectiveInput, result)
+	merged, err := applyResultPath(state.ResultPath, input, result)
 	if err != nil {
 		return "", fmt.Errorf("pass state %q: %w", name, err)
 	}
@@ -434,7 +443,7 @@ func (e *executionEngine) executeChoiceState(name string, state *stateDefinition
 		return "", "", fmt.Errorf("choice state %q: %w", name, err)
 	}
 
-	var inputData map[string]any
+	var inputData any
 	if err := json.Unmarshal([]byte(effectiveInput), &inputData); err != nil {
 		return "", "", fmt.Errorf("choice state %q: parse input: %w", name, err)
 	}
@@ -455,7 +464,7 @@ func (e *executionEngine) executeChoiceState(name string, state *stateDefinition
 // chooseNextState scans a Choice state's Choices in order for the first
 // matching rule's Next, falling back to Default, or reporting
 // noChoiceMatchedError if neither exists.
-func chooseNextState(name string, state *stateDefinition, inputData map[string]any) (string, error) {
+func chooseNextState(name string, state *stateDefinition, inputData any) (string, error) {
 	for i := range state.Choices {
 		matched, err := evaluateChoiceRule(&state.Choices[i], inputData)
 		if err != nil {
@@ -495,18 +504,35 @@ func (e *executionEngine) executeSucceedState(state *stateDefinition, input stri
 	return output, nil
 }
 
-// executeFailState executes a Fail state, always returning a failStateError
-// carrying the state's declared Error and Cause. Fail has neither
-// InputPath, OutputPath, nor any other data-flow field.
-func (e *executionEngine) executeFailState(state *stateDefinition) error {
-	return &failStateError{errorName: state.Error, cause: state.Cause}
+// executeFailState executes a Fail state, returning a failStateError carrying
+// its Error and Cause, each declared or read from the input by its "*Path"
+// variant. A path that does not select a string is a States.Runtime error.
+// Fail has neither InputPath, OutputPath, nor any other data-flow field.
+func (e *executionEngine) executeFailState(state *stateDefinition, input string) error {
+	failure := &failStateError{errorName: state.Error, cause: state.Cause}
+
+	var err error
+
+	if state.ErrorPath != "" {
+		if failure.errorName, err = resolveStringPath(state.ErrorPath, input); err != nil {
+			return fmt.Errorf("resolve ErrorPath: %w", err)
+		}
+	}
+
+	if state.CausePath != "" {
+		if failure.cause, err = resolveStringPath(state.CausePath, input); err != nil {
+			return fmt.Errorf("resolve CausePath: %w", err)
+		}
+	}
+
+	return failure
 }
 
 // executeTaskState executes a Task state by calling the appropriate
 // service. Callback and activity resources are dispatched first since
 // they pause on a task token rather than the integration's own response;
-// wrapCallbackTaskResult (not wrapTaskResult) wraps their result so a
-// timeout reaches executionErrorCode unwrapped.
+// wrapNamedTaskResult (not wrapTaskResult) wraps the result of work that can
+// name its own error or time out.
 func (e *executionEngine) executeTaskState(ctx context.Context, name string, state *stateDefinition, input string) (string, error) {
 	resource := state.Resource
 	if resource == "" {
@@ -514,11 +540,11 @@ func (e *executionEngine) executeTaskState(ctx context.Context, name string, sta
 	}
 
 	if isActivityResource(resource) {
-		return wrapCallbackTaskResult(e.executeActivityTask(ctx, name, state, resource, input))
+		return wrapNamedTaskResult(e.executeActivityTask(ctx, name, state, resource, input))
 	}
 
 	if baseResource, ok := isCallbackResource(resource); ok {
-		return wrapCallbackTaskResult(e.executeCallbackTask(ctx, name, state, baseResource, input))
+		return wrapNamedTaskResult(e.executeCallbackTask(ctx, name, state, baseResource, input))
 	}
 
 	// Resolve parameters with JSONPath references from input.
@@ -531,9 +557,9 @@ func (e *executionEngine) executeTaskState(ctx context.Context, name string, sta
 	case resource == resourceSQSSendMessage:
 		return wrapTaskResult(e.executeSQSSendMessage(ctx, params))
 	case resource == resourceLambdaInvoke:
-		return wrapTaskResult(e.executeLambdaInvoke(ctx, params))
+		return wrapNamedTaskResult(e.executeLambdaInvoke(ctx, params))
 	case strings.HasPrefix(resource, "arn:aws:lambda:"):
-		return wrapTaskResult(e.executeLambdaFunctionTask(ctx, name, resource, params, input))
+		return wrapNamedTaskResult(e.executeLambdaFunctionTask(ctx, name, resource, params, input))
 	case strings.HasPrefix(resource, resourceStartExecutionBase):
 		return wrapTaskResult(e.executeStartExecutionTask(ctx, resource, params))
 	default:
@@ -551,11 +577,11 @@ func wrapTaskResult(output string, err error) (string, error) {
 	return output, nil
 }
 
-// wrapCallbackTaskResult is wrapTaskResult's counterpart for callback and
-// activity Task states: taskTimeoutError/failStateError must reach
+// wrapNamedTaskResult is wrapTaskResult's counterpart for work that can name
+// its own error or time out: taskTimeoutError/failStateError must reach
 // executionErrorCode unwrapped, since it checks *taskFailedError first --
 // wrapping either here would misreport them as States.TaskFailed.
-func wrapCallbackTaskResult(output string, err error) (string, error) {
+func wrapNamedTaskResult(output string, err error) (string, error) {
 	if err == nil {
 		return output, nil
 	}
@@ -657,14 +683,26 @@ func resolveJSONPathRef(key string, value any, input string, inputData any, cont
 }
 
 // resolveStaticValue returns a non-reference parameter value, recursing into
-// nested maps and leaving scalars unchanged.
+// nested objects and arrays and leaving scalars unchanged.
 func resolveStaticValue(value any, input string, contextData map[string]any) (any, error) {
-	subMap, ok := value.(map[string]any)
-	if !ok {
+	switch v := value.(type) {
+	case map[string]any:
+		return resolveParametersWithContext(v, input, contextData)
+	case []any:
+		resolved := make([]any, len(v))
+
+		for i, item := range v {
+			var err error
+
+			if resolved[i], err = resolveStaticValue(item, input, contextData); err != nil {
+				return nil, err
+			}
+		}
+
+		return resolved, nil
+	default:
 		return value, nil
 	}
-
-	return resolveParametersWithContext(subMap, input, contextData)
 }
 
 // executeSQSSendMessage sends a message to SQS via HTTP.
@@ -818,8 +856,25 @@ func (e *executionEngine) executeLambdaFunctionTask(ctx context.Context, name, r
 	return string(respBody), nil
 }
 
+// lambdaFunctionError is the failure of a task whose function failed: the
+// errorType of the function's error document names it, and the document is
+// its cause.
+func lambdaFunctionError(document []byte) error {
+	var fields struct {
+		ErrorType string `json:"errorType"`
+	}
+
+	name := errorLambdaUnknown
+	if err := json.Unmarshal(document, &fields); err == nil && fields.ErrorType != "" {
+		name = fields.ErrorType
+	}
+
+	return &failStateError{errorName: name, cause: string(document)}
+}
+
 // callLambda performs the HTTP call to invoke a Lambda function and returns
 // the raw response body. qualifier is the Qualifier parameter, "" for none.
+// A function that ran and failed is a lambdaFunctionError.
 func (e *executionEngine) callLambda(ctx context.Context, functionName, qualifier string, payload []byte) ([]byte, error) {
 	invokeURL := fmt.Sprintf("%s/2015-03-31/functions/%s/invocations", e.selfURL(), functionName)
 	if qualifier != "" {
@@ -848,6 +903,10 @@ func (e *executionEngine) callLambda(ctx context.Context, functionName, qualifie
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("lambda invoke: unexpected status %d: %s", resp.StatusCode, string(respBody))
+	}
+
+	if resp.Header.Get("X-Amz-Function-Error") != "" {
+		return nil, lambdaFunctionError(respBody)
 	}
 
 	return respBody, nil

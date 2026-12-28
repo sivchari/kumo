@@ -50,6 +50,11 @@ func (r *activityQueueRegistry) get(arn string) *activityQueue {
 // for SendTaskSuccess/SendTaskFailure like a callback Task state, honoring
 // the same TimeoutSeconds/HeartbeatSeconds semantics.
 func (e *executionEngine) executeActivityTask(ctx context.Context, name string, state *stateDefinition, resource, input string) (string, error) {
+	heartbeat, err := heartbeatInterval(state, input)
+	if err != nil {
+		return "", err
+	}
+
 	taskInput := input
 
 	if len(state.Parameters) > 0 {
@@ -70,7 +75,7 @@ func (e *executionEngine) executeActivityTask(ctx context.Context, name string, 
 
 	e.activityQueues.get(resource).enqueue(&activityTask{token: token, input: taskInput, pending: pending})
 
-	return e.awaitTaskToken(ctx, name, token, state, pending)
+	return e.awaitTaskToken(ctx, name, token, heartbeat, pending)
 }
 
 // activityPollTimeout bounds GetActivityTask's long poll; AWS documents 60

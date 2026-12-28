@@ -16,14 +16,15 @@ func (e *executionEngine) executeParallelStateWithPolicy(ctx context.Context, na
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
 
-	return e.runRetryCatchResultPipeline(ctx, name, state, input, effectiveInput, func(ctx context.Context) (string, error) {
+	return e.runRetryCatchResultPipeline(ctx, name, state, input, func(ctx context.Context) (string, error) {
 		return e.executeParallelState(ctx, name, state, effectiveInput)
 	})
 }
 
 // executeParallelState runs each Branch concurrently and collects outputs in
 // branch order as a JSON array. The first branch to fail cancels the rest
-// and fails the state with States.BranchFailed, matching real Step Functions.
+// and fails the state with States.BranchFailed, except that a States.Runtime
+// error stays one, so that no Retry or Catch handles it.
 func (e *executionEngine) executeParallelState(ctx context.Context, name string, state *stateDefinition, input string) (string, error) {
 	if len(state.Branches) == 0 {
 		return "", fmt.Errorf("parallel state %q: Branches is required", name)
@@ -34,6 +35,10 @@ func (e *executionEngine) executeParallelState(ctx context.Context, name string,
 
 	outputs, err := runBranches(branchCtx, e, state.Branches, input, cancel)
 	if err != nil {
+		if executionErrorCode(err) == errorStatesRuntime {
+			return "", fmt.Errorf("parallel state %q: %w", name, err)
+		}
+
 		return "", &failStateError{
 			errorName: errorStatesBranchFailed,
 			cause:     fmt.Sprintf("parallel state %q: %s", name, err),

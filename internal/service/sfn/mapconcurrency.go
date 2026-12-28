@@ -66,6 +66,13 @@ func runMapUnits(ctx context.Context, e *executionEngine, processor *stateMachin
 		return nil, r.firstErr
 	}
 
+	// A caller that gave up, as an execution past its TimeoutSeconds does,
+	// leaves units failed or never started, which no tolerance turns into
+	// results.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("map items: %w", err)
+	}
+
 	return r.results, nil
 }
 
@@ -78,9 +85,9 @@ func (r *mapUnitRunner) runOne(ctx context.Context, i int) {
 		case r.sem <- struct{}{}:
 			defer func() { <-r.sem }()
 		case <-ctx.Done():
-			// Another unit already failed and canceled ctx before this
-			// queued unit got a slot; skip it rather than starting work
-			// whose result will be discarded.
+			// The run was canceled before this queued unit got a slot;
+			// skip it rather than starting work whose result will be
+			// discarded.
 			return
 		}
 	}

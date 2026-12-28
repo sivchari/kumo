@@ -45,6 +45,11 @@ func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, 
 		return "", fmt.Errorf("unsupported %s resource %q", callbackResourceSuffix, baseResource)
 	}
 
+	heartbeat, err := heartbeatInterval(state, input)
+	if err != nil {
+		return "", err
+	}
+
 	token, pending := e.tokens.register()
 	// Closes the token on every way out, a panic included; it is a no-op for a
 	// token that was resolved.
@@ -59,7 +64,7 @@ func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, 
 		return "", err
 	}
 
-	return e.awaitTaskToken(ctx, name, token, state, pending)
+	return e.awaitTaskToken(ctx, name, token, heartbeat, pending)
 }
 
 // taskTokenContext builds the $$.Task.Token Context object subset a
@@ -89,13 +94,11 @@ func (e *executionEngine) fireCallbackIntegration(ctx context.Context, baseResou
 	}
 }
 
-// awaitTaskToken blocks until token is resolved, a HeartbeatSeconds
-// interval elapses with no heartbeat, or ctx is done. All timeout paths
+// awaitTaskToken blocks until token is resolved, the heartbeat interval (zero
+// for none) elapses with no heartbeat, or ctx is done. All timeout paths
 // release token, so a late SendTaskSuccess/Failure correctly reports
 // TaskTimedOut instead of resolving an already-failed state.
-func (e *executionEngine) awaitTaskToken(ctx context.Context, name, token string, state *stateDefinition, pending *pendingCallback) (string, error) {
-	heartbeat := heartbeatInterval(state)
-
+func (e *executionEngine) awaitTaskToken(ctx context.Context, name, token string, heartbeat time.Duration, pending *pendingCallback) (string, error) {
 	var heartbeatTimer *time.Timer
 
 	var heartbeatC <-chan time.Time
@@ -139,12 +142,25 @@ func (e *executionEngine) timeoutOrLateResult(name, token string, pending *pendi
 	return "", &taskTimeoutError{state: name}
 }
 
-// heartbeatInterval resolves a Task state's HeartbeatSeconds, returning
-// zero if unset. HeartbeatSecondsPath is decoded but not implemented.
-func heartbeatInterval(state *stateDefinition) time.Duration {
-	if state.HeartbeatSeconds == nil {
-		return 0
+// heartbeatInterval resolves a Task state's HeartbeatSecondsPath against
+// input, or its HeartbeatSeconds, returning zero if neither is set.
+func heartbeatInterval(state *stateDefinition, input string) (time.Duration, error) {
+	if state.HeartbeatSecondsPath == "" {
+		if state.HeartbeatSeconds == nil {
+			return 0, nil
+		}
+
+		return time.Duration(*state.HeartbeatSeconds) * time.Second, nil
 	}
 
-	return time.Duration(*state.HeartbeatSeconds) * time.Second
+	seconds, err := resolveNumberPath(state.HeartbeatSecondsPath, input)
+	if err != nil {
+		return 0, fmt.Errorf("resolve HeartbeatSecondsPath: %w", err)
+	}
+
+	if seconds <= 0 {
+		return 0, fmt.Errorf("resolve HeartbeatSecondsPath: %v is not a positive number of seconds", seconds)
+	}
+
+	return time.Duration(seconds * float64(time.Second)), nil
 }

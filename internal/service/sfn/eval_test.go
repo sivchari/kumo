@@ -146,12 +146,14 @@ func TestResolveEffectiveInput_RejectsPaths(t *testing.T) {
 	}
 }
 
-func TestApplyResultPath_NeedsAnObjectInput(t *testing.T) {
+func TestApplyResultPath_DoesNotFit(t *testing.T) {
 	t.Parallel()
 
-	got, err := applyResultPath(json.RawMessage(`"$.a"`), `[1]`, `2`)
-	if err == nil {
-		t.Errorf("got %s, want an error", got)
+	for path, input := range map[string]string{`"$.a"`: `[1]`, `"$.a.b"`: `{"a": 1}`} {
+		got, err := applyResultPath(json.RawMessage(path), input, `2`)
+		if err == nil || executionErrorCode(err) != "States.ResultPathMatchFailure" {
+			t.Errorf("%s on %s: got %s, %v, want States.ResultPathMatchFailure", path, input, got, err)
+		}
 	}
 }
 
