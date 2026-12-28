@@ -2,6 +2,7 @@ package secretsmanager
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,7 @@ const (
 	memberPolicy       = "ResourcePolicy"
 	memberLength       = "PasswordLength"
 	memberExclude      = "ExcludeCharacters"
+	memberRequireEach  = "RequireEachIncludedType"
 
 	// wide is a character of two bytes.
 	wide      = "é"
@@ -107,9 +109,61 @@ func TestLimits_AcceptedAtTheLimit(t *testing.T) {
 		{"description", actionCreateSecret, body{memberName: nameNoValue, memberDescription: strings.Repeat(wide, 2048)}},
 		{"string value", actionCreateSecret, body{memberName: nameNoValue, memberSecretString: strings.Repeat(wide, 65536)}},
 		{"name", actionCreateSecret, body{memberName: strings.Repeat("n", 512)}},
-		{"name of every kind of character", actionCreateSecret, body{memberName: "Az09/_+=.@!-"}},
-		{"one-character password", actionGetRandomPassword, body{memberLength: 1}},
+		{"name of every kind of character", actionCreateSecret, body{memberName: "Az09/_+=.@-"}},
+		{"one-character password", actionGetRandomPassword, body{memberLength: 1, memberRequireEach: false}},
+		{"password of one character per type", actionGetRandomPassword, body{memberLength: 4, "IncludeSpace": true}},
 	})
+}
+
+// The messages AWS answers with, which clients may match on.
+func TestRefusals_Messages(t *testing.T) {
+	t.Parallel()
+
+	const (
+		badName  = "You provided an invalid name for the secret."
+		tooShort = "Password length is too short based on the required types."
+		noneLeft = "All characters have been excluded from selection."
+	)
+
+	everyType := body{
+		"ExcludeUppercase": true, "ExcludeLowercase": true, "ExcludeNumbers": true, "ExcludePunctuation": true,
+	}
+	withSpace := maps.Clone(everyType)
+	withSpace["IncludeSpace"] = true
+
+	tests := []struct {
+		name          string
+		action        string
+		req           body
+		code, message string
+	}{
+		{"exclamation mark in a name", actionCreateSecret, body{memberName: "repro!a"}, errInvalidParameter, badName},
+		{"password shorter than its types", actionGetRandomPassword, body{memberLength: 3}, errInvalidParameter, tooShort},
+		{"every type excluded", actionGetRandomPassword, everyType, errInvalidRequest, noneLeft},
+		{"every type excluded but a space", actionGetRandomPassword, withSpace, errInvalidRequest, noneLeft},
+		{
+			"every character excluded", actionGetRandomPassword,
+			body{memberExclude: "abc", "ExcludeUppercase": true, "ExcludeNumbers": true, "ExcludePunctuation": true, "ExcludeLowercase": true},
+			errInvalidRequest, noneLeft,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := call(t, New(NewMemoryStorage(""), ""), tt.action, tt.req)
+
+			var resp ErrorResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("response %q: %v", w.Body.String(), err)
+			}
+
+			if w.Code != http.StatusBadRequest || resp.Type != tt.code || resp.Message != tt.message {
+				t.Errorf("response = %d %s %q, want 400 %s %q", w.Code, resp.Type, resp.Message, tt.code, tt.message)
+			}
+		})
+	}
 }
 
 func TestLimits_Refused(t *testing.T) {

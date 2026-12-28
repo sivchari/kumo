@@ -2,7 +2,6 @@ package secretsmanager
 
 import (
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -29,7 +28,7 @@ func (s *Service) GetRandomPassword(w http.ResponseWriter, r *http.Request) {
 
 	password, err := generateRandomPassword(&req)
 	if err != nil {
-		writeSecretsManagerError(w, errInvalidParameter, err.Error(), http.StatusBadRequest)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -42,7 +41,8 @@ func (s *Service) GetRandomPassword(w http.ResponseWriter, r *http.Request) {
 // generateRandomPassword generates a random password based on the request parameters.
 //
 // Unless RequireEachIncludedType is false, the password has a character of
-// every included type, as far as its length allows.
+// every included type; a space is not one of them. A request that leaves only
+// the space, or nothing, is refused.
 func generateRandomPassword(req *GetRandomPasswordRequest) (string, error) {
 	length := int64(defaultPasswordLength)
 	if req.PasswordLength != nil {
@@ -50,27 +50,31 @@ func generateRandomPassword(req *GetRandomPasswordRequest) (string, error) {
 	}
 
 	if length < 1 || length > maxPasswordLength {
-		return "", fmt.Errorf("password length must be between 1 and %d", maxPasswordLength)
+		return "", newError(errInvalidParameter, "password length must be between 1 and %d", maxPasswordLength)
 	}
 
 	if longerThan(req.ExcludeCharacters, maxExcludeLength) {
-		return "", fmt.Errorf("ExcludeCharacters must be at most %d characters", maxExcludeLength)
+		return "", newError(errInvalidParameter, "ExcludeCharacters must be at most %d characters", maxExcludeLength)
 	}
 
 	types := characterTypes(req)
+	if len(types) == 0 {
+		return "", newError(errInvalidRequest, "All characters have been excluded from selection.")
+	}
+
 	charset := strings.Join(types, "")
 
 	if req.IncludeSpace && !strings.Contains(req.ExcludeCharacters, " ") {
 		charset += " "
 	}
 
-	if charset == "" {
-		return "", errors.New("no characters available to generate password")
-	}
-
 	var required []string
 	if req.RequireEachIncludedType == nil || *req.RequireEachIncludedType {
-		required = types[:min(len(types), int(length))]
+		required = types
+	}
+
+	if int(length) < len(required) {
+		return "", newError(errInvalidParameter, "Password length is too short based on the required types.")
 	}
 
 	password, err := randomPassword(charset, required, int(length))
