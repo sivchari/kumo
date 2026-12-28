@@ -1355,7 +1355,17 @@ func setIfAbsent(w http.ResponseWriter, name, value string) {
 // writeNotModifiedResponse writes a 304 with the ETag and
 // Last-Modified of the object so the cache can re-pin its entry per
 // RFC 9111 §4.3.4. No body, no Content-Length.
+//
+// Cache-Control and Expires are those of the 200, as RFC 9110 §15.4.5 requires.
 func writeNotModifiedResponse(w http.ResponseWriter, obj *Object) {
+	if obj.CacheControl != "" {
+		w.Header().Set("Cache-Control", obj.CacheControl)
+	}
+
+	if obj.Expires != "" {
+		w.Header().Set("Expires", obj.Expires)
+	}
+
 	w.Header().Set("ETag", obj.ETag)
 	w.Header().Set("Last-Modified", obj.LastModified.UTC().Format(timeFormatHTTP))
 	w.WriteHeader(http.StatusNotModified)

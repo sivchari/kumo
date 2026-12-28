@@ -4,11 +4,13 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/sivchari/golden"
@@ -101,6 +103,19 @@ func TestS3_SystemMetadata_PutObject(t *testing.T) {
 	defer ranged.Body.Close()
 
 	g.Assert(t.Name()+"_get_range", ranged)
+
+	_, err = client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key), IfNoneMatch: get.ETag})
+
+	var notModified *awshttp.ResponseError
+	if !errors.As(err, &notModified) {
+		t.Fatalf("conditional GetObject error = %v, want a response error", err)
+	}
+
+	g.Assert(t.Name()+"_not_modified", map[string]any{
+		"status":       notModified.HTTPStatusCode(),
+		"cacheControl": notModified.Response.Header.Get("Cache-Control"),
+		"expires":      notModified.Response.Header.Get("Expires"),
+	})
 
 	overridden, err := client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket:                     aws.String(bucket),
