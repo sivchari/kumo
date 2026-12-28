@@ -556,7 +556,7 @@ func (m *MemoryStorage) UpdateTable(_ context.Context, req *UpdateTableRequest) 
 		}
 	}
 
-	if req.BillingMode != "" || len(req.GlobalSecondaryIndexUpdates) > 0 {
+	if req.BillingMode != "" || req.ProvisionedThroughput != nil || len(req.GlobalSecondaryIndexUpdates) > 0 {
 		// A new Table, so that a reader holding the old one is not raced. It
 		// comes first: a refused change leaves the whole table as it was.
 		updated, err := updatedCapacityAndIndexes(td.Table, req)

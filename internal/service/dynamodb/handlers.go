@@ -509,12 +509,7 @@ func tableToDescription(table *Table) TableDescription {
 		}
 	}
 
-	if table.ProvisionedThroughput != nil {
-		desc.ProvisionedThroughput = &ProvisionedThroughputDescription{
-			ReadCapacityUnits:  table.ProvisionedThroughput.ReadCapacityUnits,
-			WriteCapacityUnits: table.ProvisionedThroughput.WriteCapacityUnits,
-		}
-	}
+	desc.ProvisionedThroughput = throughputDescription(table.BillingMode, table.ProvisionedThroughput)
 
 	if table.BillingMode != "" {
 		desc.BillingModeSummary = &BillingModeSummary{
@@ -556,16 +551,27 @@ func gsiToDescription(table *Table, gsi *GlobalSecondaryIndex) GlobalSecondaryIn
 		IndexSizeBytes: table.TableSizeBytes,
 	}
 
-	if gsi.ProvisionedThroughput != nil {
-		desc.ProvisionedThroughput = &ProvisionedThroughputDescription{
-			ReadCapacityUnits:  gsi.ProvisionedThroughput.ReadCapacityUnits,
-			WriteCapacityUnits: gsi.ProvisionedThroughput.WriteCapacityUnits,
-		}
-	}
+	desc.ProvisionedThroughput = throughputDescription(table.BillingMode, gsi.ProvisionedThroughput)
 
 	desc.WarmThroughput = warmThroughputDescription(nil)
 
 	return desc
+}
+
+// throughputDescription describes the throughput of a table or of one of its
+// global indexes. Billed on demand, both read 0 whatever is stored.
+func throughputDescription(billingMode string, throughput *ProvisionedThroughput) *ProvisionedThroughputDescription {
+	switch {
+	case billingMode == billingModePayPerRequest:
+		return &ProvisionedThroughputDescription{}
+	case throughput == nil:
+		return nil
+	default:
+		return &ProvisionedThroughputDescription{
+			ReadCapacityUnits:  throughput.ReadCapacityUnits,
+			WriteCapacityUnits: throughput.WriteCapacityUnits,
+		}
+	}
 }
 
 // warmThroughputForCreate resolves the warm throughput stored for a new
@@ -1148,13 +1154,12 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	handler(w, r)
 }
 
-// UpdateTable applies the requested changes of TableClass, of the billing mode
-// and of the global secondary indexes, and returns the updated table
-// description.
+// UpdateTable applies the requested changes of TableClass, of the billing mode,
+// of the provisioned throughput and of the global secondary indexes, and
+// returns the updated table description.
 //
-// ProvisionedThroughput is applied only with a switch to PROVISIONED. Other
-// members of the request are accepted and not applied. A created index is
-// ACTIVE at once.
+// Other members of the request are accepted and not applied. A created index
+// is ACTIVE at once.
 func (s *Service) UpdateTable(w http.ResponseWriter, r *http.Request) {
 	var req UpdateTableRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil || req.TableName == "" {
