@@ -47,13 +47,18 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminGetUser":           s.AdminGetUser,
 		"AdminDeleteUser":        s.AdminDeleteUser,
 		"AdminSetUserPassword":   s.AdminSetUserPassword,
-		"ListUsers":              s.ListUsers,
-		"SignUp":                 s.SignUp,
-		"ConfirmSignUp":          s.ConfirmSignUp,
-		"InitiateAuth":           s.InitiateAuth,
-		"AdminInitiateAuth":      s.AdminInitiateAuth,
-		"GetUserPoolMfaConfig":   s.GetUserPoolMfaConfig,
-		"SetUserPoolMfaConfig":   s.SetUserPoolMfaConfig,
+		// Attribute operations.
+		"AdminUpdateUserAttributes": s.AdminUpdateUserAttributes,
+		"AdminDeleteUserAttributes": s.AdminDeleteUserAttributes,
+		"UpdateUserAttributes":      s.UpdateUserAttributes,
+		"DeleteUserAttributes":      s.DeleteUserAttributes,
+		"ListUsers":                 s.ListUsers,
+		"SignUp":                    s.SignUp,
+		"ConfirmSignUp":             s.ConfirmSignUp,
+		"InitiateAuth":              s.InitiateAuth,
+		"AdminInitiateAuth":         s.AdminInitiateAuth,
+		"GetUserPoolMfaConfig":      s.GetUserPoolMfaConfig,
+		"SetUserPoolMfaConfig":      s.SetUserPoolMfaConfig,
 	}
 }
 

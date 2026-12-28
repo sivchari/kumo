@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -121,18 +123,23 @@ func issueTokens(
 
 	iat := now.Unix()
 
-	idClaims, err := json.Marshal(map[string]any{
+	claims := map[string]any{
 		attrNameSub:        user.Sub,
 		"aud":              client.ClientID,
 		"iss":              issuer,
 		"token_use":        idTokenUse,
 		"cognito:username": user.Username,
-		attrNameEmail:      userEmail(user),
+		attrNameEmail:      userAttributeValue(user.Attributes, attrNameEmail),
 		"auth_time":        iat,
 		"iat":              iat,
 		"exp":              iat + int64(client.IDTokenValidity)*tokenValidityUnitSeconds,
 		"jti":              uuid.New().String(),
-	})
+	}
+	if phoneNumber := userAttributeValue(user.Attributes, attrNamePhoneNumber); phoneNumber != "" {
+		claims[attrNamePhoneNumber] = phoneNumber
+	}
+
+	idClaims, err := json.Marshal(claims)
 	if err != nil {
 		return "", "", 0, fmt.Errorf("marshal id claims: %w", err)
 	}
@@ -165,15 +172,45 @@ func issueTokens(
 	return idToken, accessToken, client.AccessTokenValidity * tokenValidityUnitSeconds, nil
 }
 
-// userEmail returns the user's email attribute, or empty if unset.
-func userEmail(user *User) string {
-	for _, attr := range user.Attributes {
-		if attr.Name == attrNameEmail {
-			return attr.Value
-		}
+// userPoolID returns the ID of the pool that issued the token, which ends the
+// issuer that buildIssuer makes.
+func (c accessTokenClaims) userPoolID() string {
+	return path.Base(c.Issuer)
+}
+
+// verifyAccessToken returns the claims of token and whether it is an access
+// token, not expired at now, signed with the key of the pool that it names.
+func verifyAccessToken(token string, pools map[string]*UserPool, now time.Time) (accessTokenClaims, bool) {
+	var claims accessTokenClaims
+
+	signed, signature, _ := cutLast(token, ".")
+	_, payload, _ := strings.Cut(signed, ".")
+
+	claimsJSON, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil || json.Unmarshal(claimsJSON, &claims) != nil {
+		return claims, false
 	}
 
-	return ""
+	pool := pools[claims.userPoolID()]
+	if pool == nil || pool.SigningKey == nil || claims.TokenUse != accessTokenUse || now.Unix() >= claims.Expires {
+		return claims, false
+	}
+
+	sig, err := base64.RawURLEncoding.DecodeString(signature)
+	sum := sha256.Sum256([]byte(signed))
+
+	return claims, err == nil &&
+		rsa.VerifyPKCS1v15(&pool.SigningKey.PrivateKey.PublicKey, crypto.SHA256, sum[:], sig) == nil
+}
+
+// cutLast is strings.Cut around the last sep in s.
+func cutLast(s, sep string) (before, after string, found bool) {
+	i := strings.LastIndex(s, sep)
+	if i < 0 {
+		return s, "", false
+	}
+
+	return s[:i], s[i+len(sep):], true
 }
 
 // buildJWKS derives the JWK Set for a public key and its key id. n is the

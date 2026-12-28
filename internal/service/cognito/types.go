@@ -544,6 +544,41 @@ type UserAttributeInput struct {
 	Value string `json:"Value"`
 }
 
+// AdminUpdateUserAttributesRequest is the request for AdminUpdateUserAttributes.
+type AdminUpdateUserAttributesRequest struct {
+	UserPoolID     string               `json:"UserPoolId"`
+	Username       string               `json:"Username"`
+	UserAttributes []UserAttributeInput `json:"UserAttributes"`
+}
+
+// AdminDeleteUserAttributesRequest is the request for AdminDeleteUserAttributes.
+type AdminDeleteUserAttributesRequest struct {
+	UserPoolID         string   `json:"UserPoolId"`
+	Username           string   `json:"Username"`
+	UserAttributeNames []string `json:"UserAttributeNames"`
+}
+
+// UpdateUserAttributesRequest is the request for UpdateUserAttributes.
+type UpdateUserAttributesRequest struct {
+	AccessToken    string               `json:"AccessToken"`
+	UserAttributes []UserAttributeInput `json:"UserAttributes"`
+}
+
+// DeleteUserAttributesRequest is the request for DeleteUserAttributes.
+type DeleteUserAttributesRequest struct {
+	AccessToken        string   `json:"AccessToken"`
+	UserAttributeNames []string `json:"UserAttributeNames"`
+}
+
+// accessTokenClaims are the claims of an access token that say whose it is.
+type accessTokenClaims struct {
+	Sub      string `json:"sub"`
+	Issuer   string `json:"iss"`
+	TokenUse string `json:"token_use"`
+	Username string `json:"username"`
+	Expires  int64  `json:"exp"`
+}
+
 // AdminCreateUserResponse is the response for AdminCreateUser.
 type AdminCreateUserResponse struct {
 	User *UserOutput `json:"User"`
