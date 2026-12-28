@@ -105,7 +105,7 @@ func newAutoScalingAttachInstancesCmd() *cobra.Command {
 
 			input := &autoscaling.AttachInstancesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -148,7 +148,7 @@ func newAutoScalingAttachLoadBalancerTargetGroupsCmd() *cobra.Command {
 
 			input := &autoscaling.AttachLoadBalancerTargetGroupsInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -180,6 +180,7 @@ func newAutoScalingAttachTrafficSourcesCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var trafficSources []string
 	var skipZonalShiftValidation bool
+	var noSkipZonalShiftValidation bool
 
 	cmd := &cobra.Command{
 		Use:   "attach-traffic-sources",
@@ -196,7 +197,7 @@ func newAutoScalingAttachTrafficSourcesCmd() *cobra.Command {
 
 			input := &autoscaling.AttachTrafficSourcesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -208,8 +209,12 @@ func newAutoScalingAttachTrafficSourcesCmd() *cobra.Command {
 				input.TrafficSources = append(input.TrafficSources, val)
 			}
 
-			if skipZonalShiftValidation {
+			if cmd.Flags().Changed("skip-zonal-shift-validation") {
 				input.SkipZonalShiftValidation = aws.Bool(skipZonalShiftValidation)
+			}
+
+			if cmd.Flags().Changed("no-skip-zonal-shift-validation") {
+				input.SkipZonalShiftValidation = aws.Bool(!noSkipZonalShiftValidation)
 			}
 
 			_, err = client.AttachTrafficSources(cmd.Context(), input)
@@ -226,6 +231,8 @@ func newAutoScalingAttachTrafficSourcesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&trafficSources, "traffic-sources", nil, "Traffic sources (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().BoolVar(&skipZonalShiftValidation, "skip-zonal-shift-validation", false, "Skip zonal shift validation")
+	cmd.Flags().BoolVar(&noSkipZonalShiftValidation, "no-skip-zonal-shift-validation", false, "No skip zonal shift validation")
+	cmd.MarkFlagsMutuallyExclusive("skip-zonal-shift-validation", "no-skip-zonal-shift-validation")
 
 	return cmd
 }
@@ -249,7 +256,7 @@ func newAutoScalingBatchDeleteScheduledActionCmd() *cobra.Command {
 
 			input := &autoscaling.BatchDeleteScheduledActionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -296,7 +303,7 @@ func newAutoScalingBatchPutScheduledUpdateGroupActionCmd() *cobra.Command {
 
 			input := &autoscaling.BatchPutScheduledUpdateGroupActionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -329,6 +336,7 @@ func newAutoScalingBatchPutScheduledUpdateGroupActionCmd() *cobra.Command {
 func newAutoScalingCancelInstanceRefreshCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var waitForTransitioningInstances bool
+	var noWaitForTransitioningInstances bool
 
 	cmd := &cobra.Command{
 		Use:   "cancel-instance-refresh",
@@ -345,12 +353,16 @@ func newAutoScalingCancelInstanceRefreshCmd() *cobra.Command {
 
 			input := &autoscaling.CancelInstanceRefreshInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
 			if cmd.Flags().Changed("wait-for-transitioning-instances") {
 				input.WaitForTransitioningInstances = aws.Bool(waitForTransitioningInstances)
+			}
+
+			if cmd.Flags().Changed("no-wait-for-transitioning-instances") {
+				input.WaitForTransitioningInstances = aws.Bool(!noWaitForTransitioningInstances)
 			}
 
 			out, err := client.CancelInstanceRefresh(cmd.Context(), input)
@@ -369,6 +381,8 @@ func newAutoScalingCancelInstanceRefreshCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().BoolVar(&waitForTransitioningInstances, "wait-for-transitioning-instances", false, "Wait for transitioning instances")
+	cmd.Flags().BoolVar(&noWaitForTransitioningInstances, "no-wait-for-transitioning-instances", false, "No wait for transitioning instances")
+	cmd.MarkFlagsMutuallyExclusive("wait-for-transitioning-instances", "no-wait-for-transitioning-instances")
 
 	return cmd
 }
@@ -395,23 +409,23 @@ func newAutoScalingCompleteLifecycleActionCmd() *cobra.Command {
 
 			input := &autoscaling.CompleteLifecycleActionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if lifecycleActionResult != "" {
+			if cmd.Flags().Changed("lifecycle-action-result") {
 				input.LifecycleActionResult = aws.String(lifecycleActionResult)
 			}
 
-			if lifecycleHookName != "" {
+			if cmd.Flags().Changed("lifecycle-hook-name") {
 				input.LifecycleHookName = aws.String(lifecycleHookName)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if lifecycleActionToken != "" {
+			if cmd.Flags().Changed("lifecycle-action-token") {
 				input.LifecycleActionToken = aws.String(lifecycleActionToken)
 			}
 
@@ -446,6 +460,7 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 	var availabilityZoneImpairmentPolicy string
 	var availabilityZones []string
 	var capacityRebalance bool
+	var noCapacityRebalance bool
 	var capacityReservationSpecification string
 	var context string
 	var defaultCooldown int32
@@ -465,10 +480,12 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 	var maxInstanceLifetime int32
 	var mixedInstancesPolicy string
 	var newInstancesProtectedFromScaleIn bool
+	var noNewInstancesProtectedFromScaleIn bool
 	var operator string
 	var placementGroup string
 	var serviceLinkedRoleARN string
 	var skipZonalShiftValidation bool
+	var noSkipZonalShiftValidation bool
 	var tags []string
 	var targetGroupARNs []string
 	var terminationPolicies []string
@@ -490,15 +507,15 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 
 			input := &autoscaling.CreateAutoScalingGroupInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if maxSize != 0 {
+			if cmd.Flags().Changed("max-size") {
 				input.MaxSize = aws.Int32(maxSize)
 			}
 
-			if minSize != 0 {
+			if cmd.Flags().Changed("min-size") {
 				input.MinSize = aws.Int32(minSize)
 			}
 
@@ -526,8 +543,12 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				input.AvailabilityZones = availabilityZones
 			}
 
-			if capacityRebalance {
+			if cmd.Flags().Changed("capacity-rebalance") {
 				input.CapacityRebalance = aws.Bool(capacityRebalance)
+			}
+
+			if cmd.Flags().Changed("no-capacity-rebalance") {
+				input.CapacityRebalance = aws.Bool(!noCapacityRebalance)
 			}
 
 			if capacityReservationSpecification != "" {
@@ -536,39 +557,39 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				}
 			}
 
-			if context != "" {
+			if cmd.Flags().Changed("context") {
 				input.Context = aws.String(context)
 			}
 
-			if defaultCooldown != 0 {
+			if cmd.Flags().Changed("default-cooldown") {
 				input.DefaultCooldown = aws.Int32(defaultCooldown)
 			}
 
-			if defaultInstanceWarmup != 0 {
+			if cmd.Flags().Changed("default-instance-warmup") {
 				input.DefaultInstanceWarmup = aws.Int32(defaultInstanceWarmup)
 			}
 
-			if deletionProtection != "" {
+			if cmd.Flags().Changed("deletion-protection") {
 				input.DeletionProtection = types.DeletionProtection(deletionProtection)
 			}
 
-			if desiredCapacity != 0 {
+			if cmd.Flags().Changed("desired-capacity") {
 				input.DesiredCapacity = aws.Int32(desiredCapacity)
 			}
 
-			if desiredCapacityType != "" {
+			if cmd.Flags().Changed("desired-capacity-type") {
 				input.DesiredCapacityType = aws.String(desiredCapacityType)
 			}
 
-			if healthCheckGracePeriod != 0 {
+			if cmd.Flags().Changed("health-check-grace-period") {
 				input.HealthCheckGracePeriod = aws.Int32(healthCheckGracePeriod)
 			}
 
-			if healthCheckType != "" {
+			if cmd.Flags().Changed("health-check-type") {
 				input.HealthCheckType = aws.String(healthCheckType)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
@@ -586,7 +607,7 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				input.InstanceMaintenancePolicy = &val
 			}
 
-			if launchConfigurationName != "" {
+			if cmd.Flags().Changed("launch-configuration-name") {
 				input.LaunchConfigurationName = aws.String(launchConfigurationName)
 			}
 
@@ -610,7 +631,7 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				input.LoadBalancerNames = loadBalancerNames
 			}
 
-			if maxInstanceLifetime != 0 {
+			if cmd.Flags().Changed("max-instance-lifetime") {
 				input.MaxInstanceLifetime = aws.Int32(maxInstanceLifetime)
 			}
 
@@ -620,8 +641,12 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				}
 			}
 
-			if newInstancesProtectedFromScaleIn {
+			if cmd.Flags().Changed("new-instances-protected-from-scale-in") {
 				input.NewInstancesProtectedFromScaleIn = aws.Bool(newInstancesProtectedFromScaleIn)
+			}
+
+			if cmd.Flags().Changed("no-new-instances-protected-from-scale-in") {
+				input.NewInstancesProtectedFromScaleIn = aws.Bool(!noNewInstancesProtectedFromScaleIn)
 			}
 
 			if operator != "" {
@@ -632,16 +657,20 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				input.Operator = &val
 			}
 
-			if placementGroup != "" {
+			if cmd.Flags().Changed("placement-group") {
 				input.PlacementGroup = aws.String(placementGroup)
 			}
 
-			if serviceLinkedRoleARN != "" {
+			if cmd.Flags().Changed("service-linked-role-arn") {
 				input.ServiceLinkedRoleARN = aws.String(serviceLinkedRoleARN)
 			}
 
-			if skipZonalShiftValidation {
+			if cmd.Flags().Changed("skip-zonal-shift-validation") {
 				input.SkipZonalShiftValidation = aws.Bool(skipZonalShiftValidation)
+			}
+
+			if cmd.Flags().Changed("no-skip-zonal-shift-validation") {
+				input.SkipZonalShiftValidation = aws.Bool(!noSkipZonalShiftValidation)
 			}
 
 			for _, raw := range tags {
@@ -668,7 +697,7 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 				input.TrafficSources = append(input.TrafficSources, val)
 			}
 
-			if vPCZoneIdentifier != "" {
+			if cmd.Flags().Changed("vpc-zone-identifier") {
 				input.VPCZoneIdentifier = aws.String(vPCZoneIdentifier)
 			}
 
@@ -696,6 +725,8 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&availabilityZones, "availability-zones", nil, "Availability zones")
 
 	cmd.Flags().BoolVar(&capacityRebalance, "capacity-rebalance", false, "Capacity rebalance")
+	cmd.Flags().BoolVar(&noCapacityRebalance, "no-capacity-rebalance", false, "No capacity rebalance")
+	cmd.MarkFlagsMutuallyExclusive("capacity-rebalance", "no-capacity-rebalance")
 
 	cmd.Flags().StringVar(&capacityReservationSpecification, "capacity-reservation-specification", "", "Capacity reservation specification (JSON)")
 
@@ -734,6 +765,8 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&mixedInstancesPolicy, "mixed-instances-policy", "", "Mixed instances policy (JSON)")
 
 	cmd.Flags().BoolVar(&newInstancesProtectedFromScaleIn, "new-instances-protected-from-scale-in", false, "New instances protected from scale in")
+	cmd.Flags().BoolVar(&noNewInstancesProtectedFromScaleIn, "no-new-instances-protected-from-scale-in", false, "No new instances protected from scale in")
+	cmd.MarkFlagsMutuallyExclusive("new-instances-protected-from-scale-in", "no-new-instances-protected-from-scale-in")
 
 	cmd.Flags().StringVar(&operator, "operator", "", "Operator (key=value,key2=value2)")
 
@@ -742,6 +775,8 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&serviceLinkedRoleARN, "service-linked-role-arn", "", "Service linked role arn")
 
 	cmd.Flags().BoolVar(&skipZonalShiftValidation, "skip-zonal-shift-validation", false, "Skip zonal shift validation")
+	cmd.Flags().BoolVar(&noSkipZonalShiftValidation, "no-skip-zonal-shift-validation", false, "No skip zonal shift validation")
+	cmd.MarkFlagsMutuallyExclusive("skip-zonal-shift-validation", "no-skip-zonal-shift-validation")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
@@ -763,10 +798,12 @@ func newAutoScalingCreateAutoScalingGroupCmd() *cobra.Command {
 func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 	var launchConfigurationName string
 	var associatePublicIpAddress bool
+	var noAssociatePublicIpAddress bool
 	var blockDeviceMappings string
 	var classicLinkVPCId string
 	var classicLinkVPCSecurityGroups []string
 	var ebsOptimized bool
+	var noEbsOptimized bool
 	var iamInstanceProfile string
 	var imageId string
 	var instanceId string
@@ -796,12 +833,16 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 
 			input := &autoscaling.CreateLaunchConfigurationInput{}
 
-			if launchConfigurationName != "" {
+			if cmd.Flags().Changed("launch-configuration-name") {
 				input.LaunchConfigurationName = aws.String(launchConfigurationName)
 			}
 
-			if associatePublicIpAddress {
+			if cmd.Flags().Changed("associate-public-ip-address") {
 				input.AssociatePublicIpAddress = aws.Bool(associatePublicIpAddress)
+			}
+
+			if cmd.Flags().Changed("no-associate-public-ip-address") {
+				input.AssociatePublicIpAddress = aws.Bool(!noAssociatePublicIpAddress)
 			}
 
 			if blockDeviceMappings != "" {
@@ -810,7 +851,7 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 				}
 			}
 
-			if classicLinkVPCId != "" {
+			if cmd.Flags().Changed("classic-link-vpc-id") {
 				input.ClassicLinkVPCId = aws.String(classicLinkVPCId)
 			}
 
@@ -818,19 +859,23 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 				input.ClassicLinkVPCSecurityGroups = classicLinkVPCSecurityGroups
 			}
 
-			if ebsOptimized {
+			if cmd.Flags().Changed("ebs-optimized") {
 				input.EbsOptimized = aws.Bool(ebsOptimized)
 			}
 
-			if iamInstanceProfile != "" {
+			if cmd.Flags().Changed("no-ebs-optimized") {
+				input.EbsOptimized = aws.Bool(!noEbsOptimized)
+			}
+
+			if cmd.Flags().Changed("iam-instance-profile") {
 				input.IamInstanceProfile = aws.String(iamInstanceProfile)
 			}
 
-			if imageId != "" {
+			if cmd.Flags().Changed("image-id") {
 				input.ImageId = aws.String(imageId)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
@@ -842,15 +887,15 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 				input.InstanceMonitoring = &val
 			}
 
-			if instanceType != "" {
+			if cmd.Flags().Changed("instance-type") {
 				input.InstanceType = aws.String(instanceType)
 			}
 
-			if kernelId != "" {
+			if cmd.Flags().Changed("kernel-id") {
 				input.KernelId = aws.String(kernelId)
 			}
 
-			if keyName != "" {
+			if cmd.Flags().Changed("key-name") {
 				input.KeyName = aws.String(keyName)
 			}
 
@@ -862,11 +907,11 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 				input.MetadataOptions = &val
 			}
 
-			if placementTenancy != "" {
+			if cmd.Flags().Changed("placement-tenancy") {
 				input.PlacementTenancy = aws.String(placementTenancy)
 			}
 
-			if ramdiskId != "" {
+			if cmd.Flags().Changed("ramdisk-id") {
 				input.RamdiskId = aws.String(ramdiskId)
 			}
 
@@ -874,11 +919,11 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 				input.SecurityGroups = securityGroups
 			}
 
-			if spotPrice != "" {
+			if cmd.Flags().Changed("spot-price") {
 				input.SpotPrice = aws.String(spotPrice)
 			}
 
-			if userData != "" {
+			if cmd.Flags().Changed("user-data") {
 				input.UserData = aws.String(userData)
 			}
 
@@ -894,6 +939,8 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&launchConfigurationName, "launch-configuration-name", "", "Launch configuration name")
 
 	cmd.Flags().BoolVar(&associatePublicIpAddress, "associate-public-ip-address", false, "Associate public ip address")
+	cmd.Flags().BoolVar(&noAssociatePublicIpAddress, "no-associate-public-ip-address", false, "No associate public ip address")
+	cmd.MarkFlagsMutuallyExclusive("associate-public-ip-address", "no-associate-public-ip-address")
 
 	cmd.Flags().StringVar(&blockDeviceMappings, "block-device-mappings", "", "Block device mappings (JSON)")
 
@@ -902,6 +949,8 @@ func newAutoScalingCreateLaunchConfigurationCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&classicLinkVPCSecurityGroups, "classic-link-vpc-security-groups", nil, "Classic link vpc security groups")
 
 	cmd.Flags().BoolVar(&ebsOptimized, "ebs-optimized", false, "Ebs optimized")
+	cmd.Flags().BoolVar(&noEbsOptimized, "no-ebs-optimized", false, "No ebs optimized")
+	cmd.MarkFlagsMutuallyExclusive("ebs-optimized", "no-ebs-optimized")
 
 	cmd.Flags().StringVar(&iamInstanceProfile, "iam-instance-profile", "", "Iam instance profile")
 
@@ -975,6 +1024,7 @@ func newAutoScalingCreateOrUpdateTagsCmd() *cobra.Command {
 func newAutoScalingDeleteAutoScalingGroupCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var forceDelete bool
+	var noForceDelete bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-auto-scaling-group",
@@ -991,12 +1041,16 @@ func newAutoScalingDeleteAutoScalingGroupCmd() *cobra.Command {
 
 			input := &autoscaling.DeleteAutoScalingGroupInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if forceDelete {
+			if cmd.Flags().Changed("force-delete") {
 				input.ForceDelete = aws.Bool(forceDelete)
+			}
+
+			if cmd.Flags().Changed("no-force-delete") {
+				input.ForceDelete = aws.Bool(!noForceDelete)
 			}
 
 			_, err = client.DeleteAutoScalingGroup(cmd.Context(), input)
@@ -1011,6 +1065,8 @@ func newAutoScalingDeleteAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().BoolVar(&forceDelete, "force-delete", false, "Force delete")
+	cmd.Flags().BoolVar(&noForceDelete, "no-force-delete", false, "No force delete")
+	cmd.MarkFlagsMutuallyExclusive("force-delete", "no-force-delete")
 
 	return cmd
 }
@@ -1033,7 +1089,7 @@ func newAutoScalingDeleteLaunchConfigurationCmd() *cobra.Command {
 
 			input := &autoscaling.DeleteLaunchConfigurationInput{}
 
-			if launchConfigurationName != "" {
+			if cmd.Flags().Changed("launch-configuration-name") {
 				input.LaunchConfigurationName = aws.String(launchConfigurationName)
 			}
 
@@ -1070,11 +1126,11 @@ func newAutoScalingDeleteLifecycleHookCmd() *cobra.Command {
 
 			input := &autoscaling.DeleteLifecycleHookInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if lifecycleHookName != "" {
+			if cmd.Flags().Changed("lifecycle-hook-name") {
 				input.LifecycleHookName = aws.String(lifecycleHookName)
 			}
 
@@ -1113,11 +1169,11 @@ func newAutoScalingDeleteNotificationConfigurationCmd() *cobra.Command {
 
 			input := &autoscaling.DeleteNotificationConfigurationInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if topicARN != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicARN = aws.String(topicARN)
 			}
 
@@ -1156,11 +1212,11 @@ func newAutoScalingDeletePolicyCmd() *cobra.Command {
 
 			input := &autoscaling.DeletePolicyInput{}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -1199,11 +1255,11 @@ func newAutoScalingDeleteScheduledActionCmd() *cobra.Command {
 
 			input := &autoscaling.DeleteScheduledActionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if scheduledActionName != "" {
+			if cmd.Flags().Changed("scheduled-action-name") {
 				input.ScheduledActionName = aws.String(scheduledActionName)
 			}
 
@@ -1266,6 +1322,7 @@ func newAutoScalingDeleteTagsCmd() *cobra.Command {
 func newAutoScalingDeleteWarmPoolCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var forceDelete bool
+	var noForceDelete bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-warm-pool",
@@ -1282,12 +1339,16 @@ func newAutoScalingDeleteWarmPoolCmd() *cobra.Command {
 
 			input := &autoscaling.DeleteWarmPoolInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if forceDelete {
+			if cmd.Flags().Changed("force-delete") {
 				input.ForceDelete = aws.Bool(forceDelete)
+			}
+
+			if cmd.Flags().Changed("no-force-delete") {
+				input.ForceDelete = aws.Bool(!noForceDelete)
 			}
 
 			_, err = client.DeleteWarmPool(cmd.Context(), input)
@@ -1302,6 +1363,8 @@ func newAutoScalingDeleteWarmPoolCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().BoolVar(&forceDelete, "force-delete", false, "Force delete")
+	cmd.Flags().BoolVar(&noForceDelete, "no-force-delete", false, "No force delete")
+	cmd.MarkFlagsMutuallyExclusive("force-delete", "no-force-delete")
 
 	return cmd
 }
@@ -1376,7 +1439,9 @@ func newAutoScalingDescribeAutoScalingGroupsCmd() *cobra.Command {
 	var autoScalingGroupNames []string
 	var filters string
 	var includeInstances bool
+	var noIncludeInstances bool
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxRecords int32
 	var nextToken string
 
@@ -1405,19 +1470,27 @@ func newAutoScalingDescribeAutoScalingGroupsCmd() *cobra.Command {
 				}
 			}
 
-			if includeInstances {
+			if cmd.Flags().Changed("include-instances") {
 				input.IncludeInstances = aws.Bool(includeInstances)
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("no-include-instances") {
+				input.IncludeInstances = aws.Bool(!noIncludeInstances)
+			}
+
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1439,8 +1512,12 @@ func newAutoScalingDescribeAutoScalingGroupsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeInstances, "include-instances", false, "Include instances")
+	cmd.Flags().BoolVar(&noIncludeInstances, "no-include-instances", false, "No include instances")
+	cmd.MarkFlagsMutuallyExclusive("include-instances", "no-include-instances")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
@@ -1451,6 +1528,7 @@ func newAutoScalingDescribeAutoScalingGroupsCmd() *cobra.Command {
 
 func newAutoScalingDescribeAutoScalingInstancesCmd() *cobra.Command {
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var instanceIds []string
 	var maxRecords int32
 	var nextToken string
@@ -1470,19 +1548,23 @@ func newAutoScalingDescribeAutoScalingInstancesCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeAutoScalingInstancesInput{}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
+			}
+
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
 			}
 
 			if len(instanceIds) > 0 {
 				input.InstanceIds = instanceIds
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1500,6 +1582,8 @@ func newAutoScalingDescribeAutoScalingInstancesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
@@ -1564,7 +1648,7 @@ func newAutoScalingDescribeInstanceRefreshesCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeInstanceRefreshesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -1572,11 +1656,11 @@ func newAutoScalingDescribeInstanceRefreshesCmd() *cobra.Command {
 				input.InstanceRefreshIds = instanceRefreshIds
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1628,11 +1712,11 @@ func newAutoScalingDescribeLaunchConfigurationsCmd() *cobra.Command {
 				input.LaunchConfigurationNames = launchConfigurationNames
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1710,7 +1794,7 @@ func newAutoScalingDescribeLifecycleHooksCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeLifecycleHooksInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -1758,15 +1842,15 @@ func newAutoScalingDescribeLoadBalancerTargetGroupsCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeLoadBalancerTargetGroupsInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1828,6 +1912,7 @@ func newAutoScalingDescribeMetricCollectionTypesCmd() *cobra.Command {
 func newAutoScalingDescribeNotificationConfigurationsCmd() *cobra.Command {
 	var autoScalingGroupNames []string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxRecords int32
 	var nextToken string
 
@@ -1850,15 +1935,19 @@ func newAutoScalingDescribeNotificationConfigurationsCmd() *cobra.Command {
 				input.AutoScalingGroupNames = autoScalingGroupNames
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1878,6 +1967,8 @@ func newAutoScalingDescribeNotificationConfigurationsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&autoScalingGroupNames, "auto-scaling-group-names", nil, "Auto scaling group names")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
@@ -1889,6 +1980,7 @@ func newAutoScalingDescribeNotificationConfigurationsCmd() *cobra.Command {
 func newAutoScalingDescribePoliciesCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxRecords int32
 	var nextToken string
 	var policyNames []string
@@ -1909,19 +2001,23 @@ func newAutoScalingDescribePoliciesCmd() *cobra.Command {
 
 			input := &autoscaling.DescribePoliciesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -1949,6 +2045,8 @@ func newAutoScalingDescribePoliciesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
@@ -1966,7 +2064,9 @@ func newAutoScalingDescribeScalingActivitiesCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var filters string
 	var includeDeletedGroups bool
+	var noIncludeDeletedGroups bool
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxRecords int32
 	var nextToken string
 
@@ -1989,7 +2089,7 @@ func newAutoScalingDescribeScalingActivitiesCmd() *cobra.Command {
 				input.ActivityIds = activityIds
 			}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -1999,19 +2099,27 @@ func newAutoScalingDescribeScalingActivitiesCmd() *cobra.Command {
 				}
 			}
 
-			if includeDeletedGroups {
+			if cmd.Flags().Changed("include-deleted-groups") {
 				input.IncludeDeletedGroups = aws.Bool(includeDeletedGroups)
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("no-include-deleted-groups") {
+				input.IncludeDeletedGroups = aws.Bool(!noIncludeDeletedGroups)
+			}
+
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -2035,8 +2143,12 @@ func newAutoScalingDescribeScalingActivitiesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeDeletedGroups, "include-deleted-groups", false, "Include deleted groups")
+	cmd.Flags().BoolVar(&noIncludeDeletedGroups, "no-include-deleted-groups", false, "No include deleted groups")
+	cmd.MarkFlagsMutuallyExclusive("include-deleted-groups", "no-include-deleted-groups")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
@@ -2082,6 +2194,7 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var endTime string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxRecords int32
 	var nextToken string
 	var scheduledActionNames []string
@@ -2102,11 +2215,11 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeScheduledActionsInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if endTime != "" {
+			if cmd.Flags().Changed("end-time") {
 				parsed, err := time.Parse(time.RFC3339, endTime)
 				if err != nil {
 					return fmt.Errorf("describe-scheduled-actions: parse --end-time: %w", err)
@@ -2114,15 +2227,19 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 				input.EndTime = &parsed
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -2130,7 +2247,7 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 				input.ScheduledActionNames = scheduledActionNames
 			}
 
-			if startTime != "" {
+			if cmd.Flags().Changed("start-time") {
 				parsed, err := time.Parse(time.RFC3339, startTime)
 				if err != nil {
 					return fmt.Errorf("describe-scheduled-actions: parse --start-time: %w", err)
@@ -2156,6 +2273,8 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&endTime, "end-time", "", "End time (RFC3339)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
@@ -2171,6 +2290,7 @@ func newAutoScalingDescribeScheduledActionsCmd() *cobra.Command {
 func newAutoScalingDescribeTagsCmd() *cobra.Command {
 	var filters string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxRecords int32
 	var nextToken string
 
@@ -2195,15 +2315,19 @@ func newAutoScalingDescribeTagsCmd() *cobra.Command {
 				}
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -2223,6 +2347,8 @@ func newAutoScalingDescribeTagsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxRecords, "max-records", 0, "Max records")
 
@@ -2285,19 +2411,19 @@ func newAutoScalingDescribeTrafficSourcesCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeTrafficSourcesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if trafficSourceType != "" {
+			if cmd.Flags().Changed("traffic-source-type") {
 				input.TrafficSourceType = aws.String(trafficSourceType)
 			}
 
@@ -2345,15 +2471,15 @@ func newAutoScalingDescribeWarmPoolCmd() *cobra.Command {
 
 			input := &autoscaling.DescribeWarmPoolInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -2382,6 +2508,7 @@ func newAutoScalingDescribeWarmPoolCmd() *cobra.Command {
 func newAutoScalingDetachInstancesCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var shouldDecrementDesiredCapacity bool
+	var noShouldDecrementDesiredCapacity bool
 	var instanceIds []string
 
 	cmd := &cobra.Command{
@@ -2399,12 +2526,16 @@ func newAutoScalingDetachInstancesCmd() *cobra.Command {
 
 			input := &autoscaling.DetachInstancesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if shouldDecrementDesiredCapacity {
+			if cmd.Flags().Changed("should-decrement-desired-capacity") {
 				input.ShouldDecrementDesiredCapacity = aws.Bool(shouldDecrementDesiredCapacity)
+			}
+
+			if cmd.Flags().Changed("no-should-decrement-desired-capacity") {
+				input.ShouldDecrementDesiredCapacity = aws.Bool(!noShouldDecrementDesiredCapacity)
 			}
 
 			if len(instanceIds) > 0 {
@@ -2427,6 +2558,8 @@ func newAutoScalingDetachInstancesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().BoolVar(&shouldDecrementDesiredCapacity, "should-decrement-desired-capacity", false, "Should decrement desired capacity")
+	cmd.Flags().BoolVar(&noShouldDecrementDesiredCapacity, "no-should-decrement-desired-capacity", false, "No should decrement desired capacity")
+	cmd.MarkFlagsMutuallyExclusive("should-decrement-desired-capacity", "no-should-decrement-desired-capacity")
 
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
@@ -2452,7 +2585,7 @@ func newAutoScalingDetachLoadBalancerTargetGroupsCmd() *cobra.Command {
 
 			input := &autoscaling.DetachLoadBalancerTargetGroupsInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -2499,7 +2632,7 @@ func newAutoScalingDetachTrafficSourcesCmd() *cobra.Command {
 
 			input := &autoscaling.DetachTrafficSourcesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -2546,7 +2679,7 @@ func newAutoScalingDisableMetricsCollectionCmd() *cobra.Command {
 
 			input := &autoscaling.DisableMetricsCollectionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -2590,11 +2723,11 @@ func newAutoScalingEnableMetricsCollectionCmd() *cobra.Command {
 
 			input := &autoscaling.EnableMetricsCollectionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if granularity != "" {
+			if cmd.Flags().Changed("granularity") {
 				input.Granularity = aws.String(granularity)
 			}
 
@@ -2625,6 +2758,7 @@ func newAutoScalingExecutePolicyCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var breachThreshold string
 	var honorCooldown bool
+	var noHonorCooldown bool
 	var metricValue string
 
 	cmd := &cobra.Command{
@@ -2642,11 +2776,11 @@ func newAutoScalingExecutePolicyCmd() *cobra.Command {
 
 			input := &autoscaling.ExecutePolicyInput{}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -2656,8 +2790,12 @@ func newAutoScalingExecutePolicyCmd() *cobra.Command {
 				}
 			}
 
-			if honorCooldown {
+			if cmd.Flags().Changed("honor-cooldown") {
 				input.HonorCooldown = aws.Bool(honorCooldown)
+			}
+
+			if cmd.Flags().Changed("no-honor-cooldown") {
+				input.HonorCooldown = aws.Bool(!noHonorCooldown)
 			}
 
 			if metricValue != "" {
@@ -2682,6 +2820,8 @@ func newAutoScalingExecutePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&breachThreshold, "breach-threshold", "", "Breach threshold (JSON)")
 
 	cmd.Flags().BoolVar(&honorCooldown, "honor-cooldown", false, "Honor cooldown")
+	cmd.Flags().BoolVar(&noHonorCooldown, "no-honor-cooldown", false, "No honor cooldown")
+	cmd.MarkFlagsMutuallyExclusive("honor-cooldown", "no-honor-cooldown")
 
 	cmd.Flags().StringVar(&metricValue, "metric-value", "", "Metric value (JSON)")
 
@@ -2713,35 +2853,35 @@ func newAutoScalingPutLifecycleHookCmd() *cobra.Command {
 
 			input := &autoscaling.PutLifecycleHookInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if lifecycleHookName != "" {
+			if cmd.Flags().Changed("lifecycle-hook-name") {
 				input.LifecycleHookName = aws.String(lifecycleHookName)
 			}
 
-			if defaultResult != "" {
+			if cmd.Flags().Changed("default-result") {
 				input.DefaultResult = aws.String(defaultResult)
 			}
 
-			if heartbeatTimeout != 0 {
+			if cmd.Flags().Changed("heartbeat-timeout") {
 				input.HeartbeatTimeout = aws.Int32(heartbeatTimeout)
 			}
 
-			if lifecycleTransition != "" {
+			if cmd.Flags().Changed("lifecycle-transition") {
 				input.LifecycleTransition = aws.String(lifecycleTransition)
 			}
 
-			if notificationMetadata != "" {
+			if cmd.Flags().Changed("notification-metadata") {
 				input.NotificationMetadata = aws.String(notificationMetadata)
 			}
 
-			if notificationTargetARN != "" {
+			if cmd.Flags().Changed("notification-target-arn") {
 				input.NotificationTargetARN = aws.String(notificationTargetARN)
 			}
 
-			if roleARN != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleARN = aws.String(roleARN)
 			}
 
@@ -2793,7 +2933,7 @@ func newAutoScalingPutNotificationConfigurationCmd() *cobra.Command {
 
 			input := &autoscaling.PutNotificationConfigurationInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -2801,7 +2941,7 @@ func newAutoScalingPutNotificationConfigurationCmd() *cobra.Command {
 				input.NotificationTypes = notificationTypes
 			}
 
-			if topicARN != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicARN = aws.String(topicARN)
 			}
 
@@ -2829,6 +2969,7 @@ func newAutoScalingPutScalingPolicyCmd() *cobra.Command {
 	var adjustmentType string
 	var cooldown int32
 	var enabled bool
+	var noEnabled bool
 	var estimatedInstanceWarmup int32
 	var metricAggregationType string
 	var minAdjustmentMagnitude int32
@@ -2854,43 +2995,47 @@ func newAutoScalingPutScalingPolicyCmd() *cobra.Command {
 
 			input := &autoscaling.PutScalingPolicyInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if adjustmentType != "" {
+			if cmd.Flags().Changed("adjustment-type") {
 				input.AdjustmentType = aws.String(adjustmentType)
 			}
 
-			if cooldown != 0 {
+			if cmd.Flags().Changed("cooldown") {
 				input.Cooldown = aws.Int32(cooldown)
 			}
 
-			if enabled {
+			if cmd.Flags().Changed("enabled") {
 				input.Enabled = aws.Bool(enabled)
 			}
 
-			if estimatedInstanceWarmup != 0 {
+			if cmd.Flags().Changed("no-enabled") {
+				input.Enabled = aws.Bool(!noEnabled)
+			}
+
+			if cmd.Flags().Changed("estimated-instance-warmup") {
 				input.EstimatedInstanceWarmup = aws.Int32(estimatedInstanceWarmup)
 			}
 
-			if metricAggregationType != "" {
+			if cmd.Flags().Changed("metric-aggregation-type") {
 				input.MetricAggregationType = aws.String(metricAggregationType)
 			}
 
-			if minAdjustmentMagnitude != 0 {
+			if cmd.Flags().Changed("min-adjustment-magnitude") {
 				input.MinAdjustmentMagnitude = aws.Int32(minAdjustmentMagnitude)
 			}
 
-			if minAdjustmentStep != 0 {
+			if cmd.Flags().Changed("min-adjustment-step") {
 				input.MinAdjustmentStep = aws.Int32(minAdjustmentStep)
 			}
 
-			if policyType != "" {
+			if cmd.Flags().Changed("policy-type") {
 				input.PolicyType = aws.String(policyType)
 			}
 
@@ -2900,7 +3045,7 @@ func newAutoScalingPutScalingPolicyCmd() *cobra.Command {
 				}
 			}
 
-			if scalingAdjustment != 0 {
+			if cmd.Flags().Changed("scaling-adjustment") {
 				input.ScalingAdjustment = aws.Int32(scalingAdjustment)
 			}
 
@@ -2938,6 +3083,8 @@ func newAutoScalingPutScalingPolicyCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&cooldown, "cooldown", 0, "Cooldown")
 
 	cmd.Flags().BoolVar(&enabled, "enabled", false, "Enabled")
+	cmd.Flags().BoolVar(&noEnabled, "no-enabled", false, "No enabled")
+	cmd.MarkFlagsMutuallyExclusive("enabled", "no-enabled")
 
 	cmd.Flags().Int32Var(&estimatedInstanceWarmup, "estimated-instance-warmup", 0, "Estimated instance warmup")
 
@@ -2987,19 +3134,19 @@ func newAutoScalingPutScheduledUpdateGroupActionCmd() *cobra.Command {
 
 			input := &autoscaling.PutScheduledUpdateGroupActionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if scheduledActionName != "" {
+			if cmd.Flags().Changed("scheduled-action-name") {
 				input.ScheduledActionName = aws.String(scheduledActionName)
 			}
 
-			if desiredCapacity != 0 {
+			if cmd.Flags().Changed("desired-capacity") {
 				input.DesiredCapacity = aws.Int32(desiredCapacity)
 			}
 
-			if endTime != "" {
+			if cmd.Flags().Changed("end-time") {
 				parsed, err := time.Parse(time.RFC3339, endTime)
 				if err != nil {
 					return fmt.Errorf("put-scheduled-update-group-action: parse --end-time: %w", err)
@@ -3007,19 +3154,19 @@ func newAutoScalingPutScheduledUpdateGroupActionCmd() *cobra.Command {
 				input.EndTime = &parsed
 			}
 
-			if maxSize != 0 {
+			if cmd.Flags().Changed("max-size") {
 				input.MaxSize = aws.Int32(maxSize)
 			}
 
-			if minSize != 0 {
+			if cmd.Flags().Changed("min-size") {
 				input.MinSize = aws.Int32(minSize)
 			}
 
-			if recurrence != "" {
+			if cmd.Flags().Changed("recurrence") {
 				input.Recurrence = aws.String(recurrence)
 			}
 
-			if startTime != "" {
+			if cmd.Flags().Changed("start-time") {
 				parsed, err := time.Parse(time.RFC3339, startTime)
 				if err != nil {
 					return fmt.Errorf("put-scheduled-update-group-action: parse --start-time: %w", err)
@@ -3027,7 +3174,7 @@ func newAutoScalingPutScheduledUpdateGroupActionCmd() *cobra.Command {
 				input.StartTime = &parsed
 			}
 
-			if timeValue != "" {
+			if cmd.Flags().Changed("time") {
 				parsed, err := time.Parse(time.RFC3339, timeValue)
 				if err != nil {
 					return fmt.Errorf("put-scheduled-update-group-action: parse --time: %w", err)
@@ -3035,7 +3182,7 @@ func newAutoScalingPutScheduledUpdateGroupActionCmd() *cobra.Command {
 				input.Time = &parsed
 			}
 
-			if timeZone != "" {
+			if cmd.Flags().Changed("time-zone") {
 				input.TimeZone = aws.String(timeZone)
 			}
 
@@ -3093,7 +3240,7 @@ func newAutoScalingPutWarmPoolCmd() *cobra.Command {
 
 			input := &autoscaling.PutWarmPoolInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -3105,15 +3252,15 @@ func newAutoScalingPutWarmPoolCmd() *cobra.Command {
 				input.InstanceReusePolicy = &val
 			}
 
-			if maxGroupPreparedCapacity != 0 {
+			if cmd.Flags().Changed("max-group-prepared-capacity") {
 				input.MaxGroupPreparedCapacity = aws.Int32(maxGroupPreparedCapacity)
 			}
 
-			if minSize != 0 {
+			if cmd.Flags().Changed("min-size") {
 				input.MinSize = aws.Int32(minSize)
 			}
 
-			if poolState != "" {
+			if cmd.Flags().Changed("pool-state") {
 				input.PoolState = types.WarmPoolState(poolState)
 			}
 
@@ -3160,19 +3307,19 @@ func newAutoScalingRecordLifecycleActionHeartbeatCmd() *cobra.Command {
 
 			input := &autoscaling.RecordLifecycleActionHeartbeatInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if lifecycleHookName != "" {
+			if cmd.Flags().Changed("lifecycle-hook-name") {
 				input.LifecycleHookName = aws.String(lifecycleHookName)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if lifecycleActionToken != "" {
+			if cmd.Flags().Changed("lifecycle-action-token") {
 				input.LifecycleActionToken = aws.String(lifecycleActionToken)
 			}
 
@@ -3215,7 +3362,7 @@ func newAutoScalingResumeProcessesCmd() *cobra.Command {
 
 			input := &autoscaling.ResumeProcessesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -3243,6 +3390,7 @@ func newAutoScalingSetDesiredCapacityCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var desiredCapacity int32
 	var honorCooldown bool
+	var noHonorCooldown bool
 
 	cmd := &cobra.Command{
 		Use:   "set-desired-capacity",
@@ -3259,16 +3407,20 @@ func newAutoScalingSetDesiredCapacityCmd() *cobra.Command {
 
 			input := &autoscaling.SetDesiredCapacityInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if desiredCapacity != 0 {
+			if cmd.Flags().Changed("desired-capacity") {
 				input.DesiredCapacity = aws.Int32(desiredCapacity)
 			}
 
-			if honorCooldown {
+			if cmd.Flags().Changed("honor-cooldown") {
 				input.HonorCooldown = aws.Bool(honorCooldown)
+			}
+
+			if cmd.Flags().Changed("no-honor-cooldown") {
+				input.HonorCooldown = aws.Bool(!noHonorCooldown)
 			}
 
 			_, err = client.SetDesiredCapacity(cmd.Context(), input)
@@ -3285,6 +3437,8 @@ func newAutoScalingSetDesiredCapacityCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&desiredCapacity, "desired-capacity", 0, "Desired capacity")
 
 	cmd.Flags().BoolVar(&honorCooldown, "honor-cooldown", false, "Honor cooldown")
+	cmd.Flags().BoolVar(&noHonorCooldown, "no-honor-cooldown", false, "No honor cooldown")
+	cmd.MarkFlagsMutuallyExclusive("honor-cooldown", "no-honor-cooldown")
 
 	return cmd
 }
@@ -3293,6 +3447,7 @@ func newAutoScalingSetInstanceHealthCmd() *cobra.Command {
 	var healthStatus string
 	var instanceId string
 	var shouldRespectGracePeriod bool
+	var noShouldRespectGracePeriod bool
 
 	cmd := &cobra.Command{
 		Use:   "set-instance-health",
@@ -3309,16 +3464,20 @@ func newAutoScalingSetInstanceHealthCmd() *cobra.Command {
 
 			input := &autoscaling.SetInstanceHealthInput{}
 
-			if healthStatus != "" {
+			if cmd.Flags().Changed("health-status") {
 				input.HealthStatus = aws.String(healthStatus)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if shouldRespectGracePeriod {
+			if cmd.Flags().Changed("should-respect-grace-period") {
 				input.ShouldRespectGracePeriod = aws.Bool(shouldRespectGracePeriod)
+			}
+
+			if cmd.Flags().Changed("no-should-respect-grace-period") {
+				input.ShouldRespectGracePeriod = aws.Bool(!noShouldRespectGracePeriod)
 			}
 
 			_, err = client.SetInstanceHealth(cmd.Context(), input)
@@ -3335,6 +3494,8 @@ func newAutoScalingSetInstanceHealthCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().BoolVar(&shouldRespectGracePeriod, "should-respect-grace-period", false, "Should respect grace period")
+	cmd.Flags().BoolVar(&noShouldRespectGracePeriod, "no-should-respect-grace-period", false, "No should respect grace period")
+	cmd.MarkFlagsMutuallyExclusive("should-respect-grace-period", "no-should-respect-grace-period")
 
 	return cmd
 }
@@ -3343,6 +3504,7 @@ func newAutoScalingSetInstanceProtectionCmd() *cobra.Command {
 	var autoScalingGroupName string
 	var instanceIds []string
 	var protectedFromScaleIn bool
+	var noProtectedFromScaleIn bool
 
 	cmd := &cobra.Command{
 		Use:   "set-instance-protection",
@@ -3359,7 +3521,7 @@ func newAutoScalingSetInstanceProtectionCmd() *cobra.Command {
 
 			input := &autoscaling.SetInstanceProtectionInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -3367,8 +3529,12 @@ func newAutoScalingSetInstanceProtectionCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if protectedFromScaleIn {
+			if cmd.Flags().Changed("protected-from-scale-in") {
 				input.ProtectedFromScaleIn = aws.Bool(protectedFromScaleIn)
+			}
+
+			if cmd.Flags().Changed("no-protected-from-scale-in") {
+				input.ProtectedFromScaleIn = aws.Bool(!noProtectedFromScaleIn)
 			}
 
 			_, err = client.SetInstanceProtection(cmd.Context(), input)
@@ -3385,6 +3551,8 @@ func newAutoScalingSetInstanceProtectionCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&protectedFromScaleIn, "protected-from-scale-in", false, "Protected from scale in")
+	cmd.Flags().BoolVar(&noProtectedFromScaleIn, "no-protected-from-scale-in", false, "No protected from scale in")
+	cmd.MarkFlagsMutuallyExclusive("protected-from-scale-in", "no-protected-from-scale-in")
 
 	return cmd
 }
@@ -3410,7 +3578,7 @@ func newAutoScalingStartInstanceRefreshCmd() *cobra.Command {
 
 			input := &autoscaling.StartInstanceRefreshInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -3426,7 +3594,7 @@ func newAutoScalingStartInstanceRefreshCmd() *cobra.Command {
 				}
 			}
 
-			if strategy != "" {
+			if cmd.Flags().Changed("strategy") {
 				input.Strategy = types.RefreshStrategy(strategy)
 			}
 
@@ -3473,7 +3641,7 @@ func newAutoScalingSuspendProcessesCmd() *cobra.Command {
 
 			input := &autoscaling.SuspendProcessesInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -3499,6 +3667,7 @@ func newAutoScalingSuspendProcessesCmd() *cobra.Command {
 
 func newAutoScalingTerminateInstanceInAutoScalingGroupCmd() *cobra.Command {
 	var shouldDecrementDesiredCapacity bool
+	var noShouldDecrementDesiredCapacity bool
 	var autoScalingGroupName string
 	var instanceId string
 	var instanceIds []string
@@ -3518,15 +3687,19 @@ func newAutoScalingTerminateInstanceInAutoScalingGroupCmd() *cobra.Command {
 
 			input := &autoscaling.TerminateInstanceInAutoScalingGroupInput{}
 
-			if shouldDecrementDesiredCapacity {
+			if cmd.Flags().Changed("should-decrement-desired-capacity") {
 				input.ShouldDecrementDesiredCapacity = aws.Bool(shouldDecrementDesiredCapacity)
 			}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("no-should-decrement-desired-capacity") {
+				input.ShouldDecrementDesiredCapacity = aws.Bool(!noShouldDecrementDesiredCapacity)
+			}
+
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
@@ -3548,6 +3721,8 @@ func newAutoScalingTerminateInstanceInAutoScalingGroupCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&shouldDecrementDesiredCapacity, "should-decrement-desired-capacity", false, "Should decrement desired capacity")
+	cmd.Flags().BoolVar(&noShouldDecrementDesiredCapacity, "no-should-decrement-desired-capacity", false, "No should decrement desired capacity")
+	cmd.MarkFlagsMutuallyExclusive("should-decrement-desired-capacity", "no-should-decrement-desired-capacity")
 
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
@@ -3565,6 +3740,7 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 	var availabilityZoneImpairmentPolicy string
 	var availabilityZones []string
 	var capacityRebalance bool
+	var noCapacityRebalance bool
 	var capacityReservationSpecification string
 	var context string
 	var defaultCooldown int32
@@ -3583,9 +3759,11 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 	var minSize int32
 	var mixedInstancesPolicy string
 	var newInstancesProtectedFromScaleIn bool
+	var noNewInstancesProtectedFromScaleIn bool
 	var placementGroup string
 	var serviceLinkedRoleARN string
 	var skipZonalShiftValidation bool
+	var noSkipZonalShiftValidation bool
 	var terminationPolicies []string
 	var vPCZoneIdentifier string
 
@@ -3604,7 +3782,7 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 
 			input := &autoscaling.UpdateAutoScalingGroupInput{}
 
-			if autoScalingGroupName != "" {
+			if cmd.Flags().Changed("auto-scaling-group-name") {
 				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
 			}
 
@@ -3632,8 +3810,12 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 				input.AvailabilityZones = availabilityZones
 			}
 
-			if capacityRebalance {
+			if cmd.Flags().Changed("capacity-rebalance") {
 				input.CapacityRebalance = aws.Bool(capacityRebalance)
+			}
+
+			if cmd.Flags().Changed("no-capacity-rebalance") {
+				input.CapacityRebalance = aws.Bool(!noCapacityRebalance)
 			}
 
 			if capacityReservationSpecification != "" {
@@ -3642,35 +3824,35 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 				}
 			}
 
-			if context != "" {
+			if cmd.Flags().Changed("context") {
 				input.Context = aws.String(context)
 			}
 
-			if defaultCooldown != 0 {
+			if cmd.Flags().Changed("default-cooldown") {
 				input.DefaultCooldown = aws.Int32(defaultCooldown)
 			}
 
-			if defaultInstanceWarmup != 0 {
+			if cmd.Flags().Changed("default-instance-warmup") {
 				input.DefaultInstanceWarmup = aws.Int32(defaultInstanceWarmup)
 			}
 
-			if deletionProtection != "" {
+			if cmd.Flags().Changed("deletion-protection") {
 				input.DeletionProtection = types.DeletionProtection(deletionProtection)
 			}
 
-			if desiredCapacity != 0 {
+			if cmd.Flags().Changed("desired-capacity") {
 				input.DesiredCapacity = aws.Int32(desiredCapacity)
 			}
 
-			if desiredCapacityType != "" {
+			if cmd.Flags().Changed("desired-capacity-type") {
 				input.DesiredCapacityType = aws.String(desiredCapacityType)
 			}
 
-			if healthCheckGracePeriod != 0 {
+			if cmd.Flags().Changed("health-check-grace-period") {
 				input.HealthCheckGracePeriod = aws.Int32(healthCheckGracePeriod)
 			}
 
-			if healthCheckType != "" {
+			if cmd.Flags().Changed("health-check-type") {
 				input.HealthCheckType = aws.String(healthCheckType)
 			}
 
@@ -3688,7 +3870,7 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 				input.InstanceMaintenancePolicy = &val
 			}
 
-			if launchConfigurationName != "" {
+			if cmd.Flags().Changed("launch-configuration-name") {
 				input.LaunchConfigurationName = aws.String(launchConfigurationName)
 			}
 
@@ -3700,15 +3882,15 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 				input.LaunchTemplate = &val
 			}
 
-			if maxInstanceLifetime != 0 {
+			if cmd.Flags().Changed("max-instance-lifetime") {
 				input.MaxInstanceLifetime = aws.Int32(maxInstanceLifetime)
 			}
 
-			if maxSize != 0 {
+			if cmd.Flags().Changed("max-size") {
 				input.MaxSize = aws.Int32(maxSize)
 			}
 
-			if minSize != 0 {
+			if cmd.Flags().Changed("min-size") {
 				input.MinSize = aws.Int32(minSize)
 			}
 
@@ -3718,27 +3900,35 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 				}
 			}
 
-			if newInstancesProtectedFromScaleIn {
+			if cmd.Flags().Changed("new-instances-protected-from-scale-in") {
 				input.NewInstancesProtectedFromScaleIn = aws.Bool(newInstancesProtectedFromScaleIn)
 			}
 
-			if placementGroup != "" {
+			if cmd.Flags().Changed("no-new-instances-protected-from-scale-in") {
+				input.NewInstancesProtectedFromScaleIn = aws.Bool(!noNewInstancesProtectedFromScaleIn)
+			}
+
+			if cmd.Flags().Changed("placement-group") {
 				input.PlacementGroup = aws.String(placementGroup)
 			}
 
-			if serviceLinkedRoleARN != "" {
+			if cmd.Flags().Changed("service-linked-role-arn") {
 				input.ServiceLinkedRoleARN = aws.String(serviceLinkedRoleARN)
 			}
 
-			if skipZonalShiftValidation {
+			if cmd.Flags().Changed("skip-zonal-shift-validation") {
 				input.SkipZonalShiftValidation = aws.Bool(skipZonalShiftValidation)
+			}
+
+			if cmd.Flags().Changed("no-skip-zonal-shift-validation") {
+				input.SkipZonalShiftValidation = aws.Bool(!noSkipZonalShiftValidation)
 			}
 
 			if len(terminationPolicies) > 0 {
 				input.TerminationPolicies = terminationPolicies
 			}
 
-			if vPCZoneIdentifier != "" {
+			if cmd.Flags().Changed("vpc-zone-identifier") {
 				input.VPCZoneIdentifier = aws.String(vPCZoneIdentifier)
 			}
 
@@ -3762,6 +3952,8 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&availabilityZones, "availability-zones", nil, "Availability zones")
 
 	cmd.Flags().BoolVar(&capacityRebalance, "capacity-rebalance", false, "Capacity rebalance")
+	cmd.Flags().BoolVar(&noCapacityRebalance, "no-capacity-rebalance", false, "No capacity rebalance")
+	cmd.MarkFlagsMutuallyExclusive("capacity-rebalance", "no-capacity-rebalance")
 
 	cmd.Flags().StringVar(&capacityReservationSpecification, "capacity-reservation-specification", "", "Capacity reservation specification (JSON)")
 
@@ -3798,12 +3990,16 @@ func newAutoScalingUpdateAutoScalingGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&mixedInstancesPolicy, "mixed-instances-policy", "", "Mixed instances policy (JSON)")
 
 	cmd.Flags().BoolVar(&newInstancesProtectedFromScaleIn, "new-instances-protected-from-scale-in", false, "New instances protected from scale in")
+	cmd.Flags().BoolVar(&noNewInstancesProtectedFromScaleIn, "no-new-instances-protected-from-scale-in", false, "No new instances protected from scale in")
+	cmd.MarkFlagsMutuallyExclusive("new-instances-protected-from-scale-in", "no-new-instances-protected-from-scale-in")
 
 	cmd.Flags().StringVar(&placementGroup, "placement-group", "", "Placement group")
 
 	cmd.Flags().StringVar(&serviceLinkedRoleARN, "service-linked-role-arn", "", "Service linked role arn")
 
 	cmd.Flags().BoolVar(&skipZonalShiftValidation, "skip-zonal-shift-validation", false, "Skip zonal shift validation")
+	cmd.Flags().BoolVar(&noSkipZonalShiftValidation, "no-skip-zonal-shift-validation", false, "No skip zonal shift validation")
+	cmd.MarkFlagsMutuallyExclusive("skip-zonal-shift-validation", "no-skip-zonal-shift-validation")
 
 	cmd.Flags().StringArrayVar(&terminationPolicies, "termination-policies", nil, "Termination policies")
 

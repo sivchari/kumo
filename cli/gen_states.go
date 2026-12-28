@@ -72,7 +72,7 @@ func newSFNCreateActivityCmd() *cobra.Command {
 
 			input := &sfn.CreateActivityInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -121,6 +121,7 @@ func newSFNCreateStateMachineCmd() *cobra.Command {
 	var encryptionConfiguration string
 	var loggingConfiguration string
 	var publish bool
+	var noPublish bool
 	var tags []string
 	var tracingConfiguration string
 	var typeValue string
@@ -141,15 +142,15 @@ func newSFNCreateStateMachineCmd() *cobra.Command {
 
 			input := &sfn.CreateStateMachineInput{}
 
-			if definition != "" {
+			if cmd.Flags().Changed("definition") {
 				input.Definition = aws.String(definition)
 			}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if roleArn != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleArn = aws.String(roleArn)
 			}
 
@@ -167,8 +168,12 @@ func newSFNCreateStateMachineCmd() *cobra.Command {
 				}
 			}
 
-			if publish {
+			if cmd.Flags().Changed("publish") {
 				input.Publish = publish
+			}
+
+			if cmd.Flags().Changed("no-publish") {
+				input.Publish = !noPublish
 			}
 
 			for _, raw := range tags {
@@ -187,11 +192,11 @@ func newSFNCreateStateMachineCmd() *cobra.Command {
 				input.TracingConfiguration = &val
 			}
 
-			if typeValue != "" {
+			if cmd.Flags().Changed("type") {
 				input.Type = types.StateMachineType(typeValue)
 			}
 
-			if versionDescription != "" {
+			if cmd.Flags().Changed("version-description") {
 				input.VersionDescription = aws.String(versionDescription)
 			}
 
@@ -219,6 +224,8 @@ func newSFNCreateStateMachineCmd() *cobra.Command {
 	cmd.Flags().StringVar(&loggingConfiguration, "logging-configuration", "", "Logging configuration (JSON)")
 
 	cmd.Flags().BoolVar(&publish, "publish", false, "Publish")
+	cmd.Flags().BoolVar(&noPublish, "no-publish", false, "No publish")
+	cmd.MarkFlagsMutuallyExclusive("publish", "no-publish")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
@@ -249,7 +256,7 @@ func newSFNDeleteActivityCmd() *cobra.Command {
 
 			input := &sfn.DeleteActivityInput{}
 
-			if activityArn != "" {
+			if cmd.Flags().Changed("activity-arn") {
 				input.ActivityArn = aws.String(activityArn)
 			}
 
@@ -285,7 +292,7 @@ func newSFNDeleteStateMachineCmd() *cobra.Command {
 
 			input := &sfn.DeleteStateMachineInput{}
 
-			if stateMachineArn != "" {
+			if cmd.Flags().Changed("state-machine-arn") {
 				input.StateMachineArn = aws.String(stateMachineArn)
 			}
 
@@ -321,7 +328,7 @@ func newSFNDescribeActivityCmd() *cobra.Command {
 
 			input := &sfn.DescribeActivityInput{}
 
-			if activityArn != "" {
+			if cmd.Flags().Changed("activity-arn") {
 				input.ActivityArn = aws.String(activityArn)
 			}
 
@@ -362,11 +369,11 @@ func newSFNDescribeExecutionCmd() *cobra.Command {
 
 			input := &sfn.DescribeExecutionInput{}
 
-			if executionArn != "" {
+			if cmd.Flags().Changed("execution-arn") {
 				input.ExecutionArn = aws.String(executionArn)
 			}
 
-			if includedData != "" {
+			if cmd.Flags().Changed("included-data") {
 				input.IncludedData = types.IncludedData(includedData)
 			}
 
@@ -408,7 +415,7 @@ func newSFNDescribeMapRunCmd() *cobra.Command {
 
 			input := &sfn.DescribeMapRunInput{}
 
-			if mapRunArn != "" {
+			if cmd.Flags().Changed("map-run-arn") {
 				input.MapRunArn = aws.String(mapRunArn)
 			}
 
@@ -449,11 +456,11 @@ func newSFNDescribeStateMachineCmd() *cobra.Command {
 
 			input := &sfn.DescribeStateMachineInput{}
 
-			if stateMachineArn != "" {
+			if cmd.Flags().Changed("state-machine-arn") {
 				input.StateMachineArn = aws.String(stateMachineArn)
 			}
 
-			if includedData != "" {
+			if cmd.Flags().Changed("included-data") {
 				input.IncludedData = types.IncludedData(includedData)
 			}
 
@@ -496,11 +503,11 @@ func newSFNGetActivityTaskCmd() *cobra.Command {
 
 			input := &sfn.GetActivityTaskInput{}
 
-			if activityArn != "" {
+			if cmd.Flags().Changed("activity-arn") {
 				input.ActivityArn = aws.String(activityArn)
 			}
 
-			if workerName != "" {
+			if cmd.Flags().Changed("worker-name") {
 				input.WorkerName = aws.String(workerName)
 			}
 
@@ -527,9 +534,11 @@ func newSFNGetActivityTaskCmd() *cobra.Command {
 func newSFNGetExecutionHistoryCmd() *cobra.Command {
 	var executionArn string
 	var includeExecutionData bool
+	var noIncludeExecutionData bool
 	var maxResults int32
 	var nextToken string
 	var reverseOrder bool
+	var noReverseOrder bool
 
 	cmd := &cobra.Command{
 		Use:   "get-execution-history",
@@ -546,24 +555,32 @@ func newSFNGetExecutionHistoryCmd() *cobra.Command {
 
 			input := &sfn.GetExecutionHistoryInput{}
 
-			if executionArn != "" {
+			if cmd.Flags().Changed("execution-arn") {
 				input.ExecutionArn = aws.String(executionArn)
 			}
 
-			if includeExecutionData {
+			if cmd.Flags().Changed("include-execution-data") {
 				input.IncludeExecutionData = aws.Bool(includeExecutionData)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-include-execution-data") {
+				input.IncludeExecutionData = aws.Bool(!noIncludeExecutionData)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if reverseOrder {
+			if cmd.Flags().Changed("reverse-order") {
 				input.ReverseOrder = reverseOrder
+			}
+
+			if cmd.Flags().Changed("no-reverse-order") {
+				input.ReverseOrder = !noReverseOrder
 			}
 
 			out, err := client.GetExecutionHistory(cmd.Context(), input)
@@ -582,12 +599,16 @@ func newSFNGetExecutionHistoryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&executionArn, "execution-arn", "", "Execution arn")
 
 	cmd.Flags().BoolVar(&includeExecutionData, "include-execution-data", false, "Include execution data")
+	cmd.Flags().BoolVar(&noIncludeExecutionData, "no-include-execution-data", false, "No include execution data")
+	cmd.MarkFlagsMutuallyExclusive("include-execution-data", "no-include-execution-data")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().BoolVar(&reverseOrder, "reverse-order", false, "Reverse order")
+	cmd.Flags().BoolVar(&noReverseOrder, "no-reverse-order", false, "No reverse order")
+	cmd.MarkFlagsMutuallyExclusive("reverse-order", "no-reverse-order")
 
 	return cmd
 }
@@ -611,11 +632,11 @@ func newSFNListActivitiesCmd() *cobra.Command {
 
 			input := &sfn.ListActivitiesInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -662,27 +683,27 @@ func newSFNListExecutionsCmd() *cobra.Command {
 
 			input := &sfn.ListExecutionsInput{}
 
-			if mapRunArn != "" {
+			if cmd.Flags().Changed("map-run-arn") {
 				input.MapRunArn = aws.String(mapRunArn)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if redriveFilter != "" {
+			if cmd.Flags().Changed("redrive-filter") {
 				input.RedriveFilter = types.ExecutionRedriveFilter(redriveFilter)
 			}
 
-			if stateMachineArn != "" {
+			if cmd.Flags().Changed("state-machine-arn") {
 				input.StateMachineArn = aws.String(stateMachineArn)
 			}
 
-			if statusFilter != "" {
+			if cmd.Flags().Changed("status-filter") {
 				input.StatusFilter = types.ExecutionStatus(statusFilter)
 			}
 
@@ -734,15 +755,15 @@ func newSFNListMapRunsCmd() *cobra.Command {
 
 			input := &sfn.ListMapRunsInput{}
 
-			if executionArn != "" {
+			if cmd.Flags().Changed("execution-arn") {
 				input.ExecutionArn = aws.String(executionArn)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -788,15 +809,15 @@ func newSFNListStateMachineAliasesCmd() *cobra.Command {
 
 			input := &sfn.ListStateMachineAliasesInput{}
 
-			if stateMachineArn != "" {
+			if cmd.Flags().Changed("state-machine-arn") {
 				input.StateMachineArn = aws.String(stateMachineArn)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -842,15 +863,15 @@ func newSFNListStateMachineVersionsCmd() *cobra.Command {
 
 			input := &sfn.ListStateMachineVersionsInput{}
 
-			if stateMachineArn != "" {
+			if cmd.Flags().Changed("state-machine-arn") {
 				input.StateMachineArn = aws.String(stateMachineArn)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -895,11 +916,11 @@ func newSFNListStateMachinesCmd() *cobra.Command {
 
 			input := &sfn.ListStateMachinesInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -941,7 +962,7 @@ func newSFNListTagsForResourceCmd() *cobra.Command {
 
 			input := &sfn.ListTagsForResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -983,15 +1004,15 @@ func newSFNSendTaskFailureCmd() *cobra.Command {
 
 			input := &sfn.SendTaskFailureInput{}
 
-			if taskToken != "" {
+			if cmd.Flags().Changed("task-token") {
 				input.TaskToken = aws.String(taskToken)
 			}
 
-			if cause != "" {
+			if cmd.Flags().Changed("cause") {
 				input.Cause = aws.String(cause)
 			}
 
-			if errorValue != "" {
+			if cmd.Flags().Changed("error") {
 				input.Error = aws.String(errorValue)
 			}
 
@@ -1031,7 +1052,7 @@ func newSFNSendTaskHeartbeatCmd() *cobra.Command {
 
 			input := &sfn.SendTaskHeartbeatInput{}
 
-			if taskToken != "" {
+			if cmd.Flags().Changed("task-token") {
 				input.TaskToken = aws.String(taskToken)
 			}
 
@@ -1068,11 +1089,11 @@ func newSFNSendTaskSuccessCmd() *cobra.Command {
 
 			input := &sfn.SendTaskSuccessInput{}
 
-			if output != "" {
+			if cmd.Flags().Changed("task-output") {
 				input.Output = aws.String(output)
 			}
 
-			if taskToken != "" {
+			if cmd.Flags().Changed("task-token") {
 				input.TaskToken = aws.String(taskToken)
 			}
 
@@ -1113,19 +1134,19 @@ func newSFNStartExecutionCmd() *cobra.Command {
 
 			input := &sfn.StartExecutionInput{}
 
-			if stateMachineArn != "" {
+			if cmd.Flags().Changed("state-machine-arn") {
 				input.StateMachineArn = aws.String(stateMachineArn)
 			}
 
-			if inputValue != "" {
+			if cmd.Flags().Changed("input") {
 				input.Input = aws.String(inputValue)
 			}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if traceHeader != "" {
+			if cmd.Flags().Changed("trace-header") {
 				input.TraceHeader = aws.String(traceHeader)
 			}
 
@@ -1173,15 +1194,15 @@ func newSFNStopExecutionCmd() *cobra.Command {
 
 			input := &sfn.StopExecutionInput{}
 
-			if executionArn != "" {
+			if cmd.Flags().Changed("execution-arn") {
 				input.ExecutionArn = aws.String(executionArn)
 			}
 
-			if cause != "" {
+			if cmd.Flags().Changed("cause") {
 				input.Cause = aws.String(cause)
 			}
 
-			if errorValue != "" {
+			if cmd.Flags().Changed("error") {
 				input.Error = aws.String(errorValue)
 			}
 
@@ -1226,7 +1247,7 @@ func newSFNTagResourceCmd() *cobra.Command {
 
 			input := &sfn.TagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -1273,7 +1294,7 @@ func newSFNUntagResourceCmd() *cobra.Command {
 
 			input := &sfn.UntagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -1318,19 +1339,19 @@ func newSFNValidateStateMachineDefinitionCmd() *cobra.Command {
 
 			input := &sfn.ValidateStateMachineDefinitionInput{}
 
-			if definition != "" {
+			if cmd.Flags().Changed("definition") {
 				input.Definition = aws.String(definition)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = maxResults
 			}
 
-			if severity != "" {
+			if cmd.Flags().Changed("severity") {
 				input.Severity = types.ValidateStateMachineDefinitionSeverity(severity)
 			}
 
-			if typeValue != "" {
+			if cmd.Flags().Changed("type") {
 				input.Type = types.StateMachineType(typeValue)
 			}
 

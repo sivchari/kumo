@@ -62,15 +62,15 @@ func newKinesisCreateStreamCmd() *cobra.Command {
 
 			input := &kinesis.CreateStreamInput{}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
-			if maxRecordSizeInKiB != 0 {
+			if cmd.Flags().Changed("max-record-size-in-ki-b") {
 				input.MaxRecordSizeInKiB = aws.Int32(maxRecordSizeInKiB)
 			}
 
-			if shardCount != 0 {
+			if cmd.Flags().Changed("shard-count") {
 				input.ShardCount = aws.Int32(shardCount)
 			}
 
@@ -88,7 +88,7 @@ func newKinesisCreateStreamCmd() *cobra.Command {
 				}
 			}
 
-			if warmThroughputMiBps != 0 {
+			if cmd.Flags().Changed("warm-throughput-mi-bps") {
 				input.WarmThroughputMiBps = aws.Int32(warmThroughputMiBps)
 			}
 
@@ -118,6 +118,7 @@ func newKinesisCreateStreamCmd() *cobra.Command {
 
 func newKinesisDeleteStreamCmd() *cobra.Command {
 	var enforceConsumerDeletion bool
+	var noEnforceConsumerDeletion bool
 	var streamARN string
 	var streamId string
 	var streamName string
@@ -137,19 +138,23 @@ func newKinesisDeleteStreamCmd() *cobra.Command {
 
 			input := &kinesis.DeleteStreamInput{}
 
-			if enforceConsumerDeletion {
+			if cmd.Flags().Changed("enforce-consumer-deletion") {
 				input.EnforceConsumerDeletion = aws.Bool(enforceConsumerDeletion)
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("no-enforce-consumer-deletion") {
+				input.EnforceConsumerDeletion = aws.Bool(!noEnforceConsumerDeletion)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
@@ -163,6 +168,8 @@ func newKinesisDeleteStreamCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&enforceConsumerDeletion, "enforce-consumer-deletion", false, "Enforce consumer deletion")
+	cmd.Flags().BoolVar(&noEnforceConsumerDeletion, "no-enforce-consumer-deletion", false, "No enforce consumer deletion")
+	cmd.MarkFlagsMutuallyExclusive("enforce-consumer-deletion", "no-enforce-consumer-deletion")
 
 	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
 
@@ -195,23 +202,23 @@ func newKinesisDescribeStreamCmd() *cobra.Command {
 
 			input := &kinesis.DescribeStreamInput{}
 
-			if exclusiveStartShardId != "" {
+			if cmd.Flags().Changed("exclusive-start-shard-id") {
 				input.ExclusiveStartShardId = aws.String(exclusiveStartShardId)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
@@ -261,15 +268,15 @@ func newKinesisDescribeStreamSummaryCmd() *cobra.Command {
 
 			input := &kinesis.DescribeStreamSummaryInput{}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
@@ -316,19 +323,19 @@ func newKinesisGetRecordsCmd() *cobra.Command {
 
 			input := &kinesis.GetRecordsInput{}
 
-			if shardIterator != "" {
+			if cmd.Flags().Changed("shard-iterator") {
 				input.ShardIterator = aws.String(shardIterator)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
@@ -380,31 +387,31 @@ func newKinesisGetShardIteratorCmd() *cobra.Command {
 
 			input := &kinesis.GetShardIteratorInput{}
 
-			if shardId != "" {
+			if cmd.Flags().Changed("shard-id") {
 				input.ShardId = aws.String(shardId)
 			}
 
-			if shardIteratorType != "" {
+			if cmd.Flags().Changed("shard-iterator-type") {
 				input.ShardIteratorType = types.ShardIteratorType(shardIteratorType)
 			}
 
-			if startingSequenceNumber != "" {
+			if cmd.Flags().Changed("starting-sequence-number") {
 				input.StartingSequenceNumber = aws.String(startingSequenceNumber)
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
-			if timestamp != "" {
+			if cmd.Flags().Changed("timestamp") {
 				parsed, err := time.Parse(time.RFC3339, timestamp)
 				if err != nil {
 					return fmt.Errorf("get-shard-iterator: parse --timestamp: %w", err)
@@ -467,15 +474,15 @@ func newKinesisListShardsCmd() *cobra.Command {
 
 			input := &kinesis.ListShardsInput{}
 
-			if exclusiveStartShardId != "" {
+			if cmd.Flags().Changed("exclusive-start-shard-id") {
 				input.ExclusiveStartShardId = aws.String(exclusiveStartShardId)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -485,11 +492,11 @@ func newKinesisListShardsCmd() *cobra.Command {
 				}
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamCreationTimestamp != "" {
+			if cmd.Flags().Changed("stream-creation-timestamp") {
 				parsed, err := time.Parse(time.RFC3339, streamCreationTimestamp)
 				if err != nil {
 					return fmt.Errorf("list-shards: parse --stream-creation-timestamp: %w", err)
@@ -497,11 +504,11 @@ func newKinesisListShardsCmd() *cobra.Command {
 				input.StreamCreationTimestamp = &parsed
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
@@ -557,15 +564,15 @@ func newKinesisListStreamsCmd() *cobra.Command {
 
 			input := &kinesis.ListStreamsInput{}
 
-			if exclusiveStartStreamName != "" {
+			if cmd.Flags().Changed("exclusive-start-stream-name") {
 				input.ExclusiveStartStreamName = aws.String(exclusiveStartStreamName)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -615,7 +622,7 @@ func newKinesisPutRecordCmd() *cobra.Command {
 
 			input := &kinesis.PutRecordInput{}
 
-			if data != "" {
+			if cmd.Flags().Changed("data") {
 				decoded, err := base64.StdEncoding.DecodeString(data)
 				if err != nil {
 					return fmt.Errorf("put-record: decode --data: %w", err)
@@ -623,27 +630,27 @@ func newKinesisPutRecordCmd() *cobra.Command {
 				input.Data = decoded
 			}
 
-			if partitionKey != "" {
+			if cmd.Flags().Changed("partition-key") {
 				input.PartitionKey = aws.String(partitionKey)
 			}
 
-			if explicitHashKey != "" {
+			if cmd.Flags().Changed("explicit-hash-key") {
 				input.ExplicitHashKey = aws.String(explicitHashKey)
 			}
 
-			if sequenceNumberForOrdering != "" {
+			if cmd.Flags().Changed("sequence-number-for-ordering") {
 				input.SequenceNumberForOrdering = aws.String(sequenceNumberForOrdering)
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 
@@ -706,15 +713,15 @@ func newKinesisPutRecordsCmd() *cobra.Command {
 				input.Records = append(input.Records, val)
 			}
 
-			if streamARN != "" {
+			if cmd.Flags().Changed("stream-arn") {
 				input.StreamARN = aws.String(streamARN)
 			}
 
-			if streamId != "" {
+			if cmd.Flags().Changed("stream-id") {
 				input.StreamId = aws.String(streamId)
 			}
 
-			if streamName != "" {
+			if cmd.Flags().Changed("stream-name") {
 				input.StreamName = aws.String(streamName)
 			}
 

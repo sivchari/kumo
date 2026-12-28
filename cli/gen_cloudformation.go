@@ -41,13 +41,17 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 	var clientRequestToken string
 	var deploymentConfig string
 	var disableRollback bool
+	var noDisableRollback bool
 	var disableValidation bool
+	var noDisableValidation bool
 	var enableTerminationProtection bool
+	var noEnableTerminationProtection bool
 	var notificationARNs []string
 	var onFailure string
 	var parameters []string
 	var resourceTypes []string
 	var retainExceptOnCreate bool
+	var noRetainExceptOnCreate bool
 	var roleARN string
 	var rollbackConfiguration string
 	var stackPolicyBody string
@@ -72,7 +76,7 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 
 			input := &cloudformation.CreateStackInput{}
 
-			if stackName != "" {
+			if cmd.Flags().Changed("stack-name") {
 				input.StackName = aws.String(stackName)
 			}
 
@@ -80,7 +84,7 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 				input.Capabilities = append(input.Capabilities, types.Capability(s))
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
@@ -92,23 +96,35 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 				input.DeploymentConfig = &val
 			}
 
-			if disableRollback {
+			if cmd.Flags().Changed("disable-rollback") {
 				input.DisableRollback = aws.Bool(disableRollback)
 			}
 
-			if disableValidation {
+			if cmd.Flags().Changed("no-disable-rollback") {
+				input.DisableRollback = aws.Bool(!noDisableRollback)
+			}
+
+			if cmd.Flags().Changed("disable-validation") {
 				input.DisableValidation = aws.Bool(disableValidation)
 			}
 
-			if enableTerminationProtection {
+			if cmd.Flags().Changed("no-disable-validation") {
+				input.DisableValidation = aws.Bool(!noDisableValidation)
+			}
+
+			if cmd.Flags().Changed("enable-termination-protection") {
 				input.EnableTerminationProtection = aws.Bool(enableTerminationProtection)
+			}
+
+			if cmd.Flags().Changed("no-enable-termination-protection") {
+				input.EnableTerminationProtection = aws.Bool(!noEnableTerminationProtection)
 			}
 
 			if len(notificationARNs) > 0 {
 				input.NotificationARNs = notificationARNs
 			}
 
-			if onFailure != "" {
+			if cmd.Flags().Changed("on-failure") {
 				input.OnFailure = types.OnFailure(onFailure)
 			}
 
@@ -124,11 +140,15 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 				input.ResourceTypes = resourceTypes
 			}
 
-			if retainExceptOnCreate {
+			if cmd.Flags().Changed("retain-except-on-create") {
 				input.RetainExceptOnCreate = aws.Bool(retainExceptOnCreate)
 			}
 
-			if roleARN != "" {
+			if cmd.Flags().Changed("no-retain-except-on-create") {
+				input.RetainExceptOnCreate = aws.Bool(!noRetainExceptOnCreate)
+			}
+
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleARN = aws.String(roleARN)
 			}
 
@@ -138,11 +158,11 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 				}
 			}
 
-			if stackPolicyBody != "" {
+			if cmd.Flags().Changed("stack-policy-body") {
 				input.StackPolicyBody = aws.String(stackPolicyBody)
 			}
 
-			if stackPolicyURL != "" {
+			if cmd.Flags().Changed("stack-policy-url") {
 				input.StackPolicyURL = aws.String(stackPolicyURL)
 			}
 
@@ -154,15 +174,15 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if templateBody != "" {
+			if cmd.Flags().Changed("template-body") {
 				input.TemplateBody = aws.String(templateBody)
 			}
 
-			if templateURL != "" {
+			if cmd.Flags().Changed("template-url") {
 				input.TemplateURL = aws.String(templateURL)
 			}
 
-			if timeoutInMinutes != 0 {
+			if cmd.Flags().Changed("timeout-in-minutes") {
 				input.TimeoutInMinutes = aws.Int32(timeoutInMinutes)
 			}
 
@@ -188,10 +208,16 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deploymentConfig, "deployment-config", "", "Deployment config (key=value,key2=value2)")
 
 	cmd.Flags().BoolVar(&disableRollback, "disable-rollback", false, "Disable rollback")
+	cmd.Flags().BoolVar(&noDisableRollback, "no-disable-rollback", false, "No disable rollback")
+	cmd.MarkFlagsMutuallyExclusive("disable-rollback", "no-disable-rollback")
 
 	cmd.Flags().BoolVar(&disableValidation, "disable-validation", false, "Disable validation")
+	cmd.Flags().BoolVar(&noDisableValidation, "no-disable-validation", false, "No disable validation")
+	cmd.MarkFlagsMutuallyExclusive("disable-validation", "no-disable-validation")
 
 	cmd.Flags().BoolVar(&enableTerminationProtection, "enable-termination-protection", false, "Enable termination protection")
+	cmd.Flags().BoolVar(&noEnableTerminationProtection, "no-enable-termination-protection", false, "No enable termination protection")
+	cmd.MarkFlagsMutuallyExclusive("enable-termination-protection", "no-enable-termination-protection")
 
 	cmd.Flags().StringArrayVar(&notificationARNs, "notification-arns", nil, "Notification arns")
 
@@ -202,6 +228,8 @@ func newCloudFormationCreateStackCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&resourceTypes, "resource-types", nil, "Resource types")
 
 	cmd.Flags().BoolVar(&retainExceptOnCreate, "retain-except-on-create", false, "Retain except on create")
+	cmd.Flags().BoolVar(&noRetainExceptOnCreate, "no-retain-except-on-create", false, "No retain except on create")
+	cmd.MarkFlagsMutuallyExclusive("retain-except-on-create", "no-retain-except-on-create")
 
 	cmd.Flags().StringVar(&roleARN, "role-arn", "", "Role arn")
 
@@ -249,15 +277,15 @@ func newCloudFormationDeleteStackCmd() *cobra.Command {
 
 			input := &cloudformation.DeleteStackInput{}
 
-			if stackName != "" {
+			if cmd.Flags().Changed("stack-name") {
 				input.StackName = aws.String(stackName)
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
-			if deletionMode != "" {
+			if cmd.Flags().Changed("deletion-mode") {
 				input.DeletionMode = types.DeletionMode(deletionMode)
 			}
 
@@ -273,7 +301,7 @@ func newCloudFormationDeleteStackCmd() *cobra.Command {
 				input.RetainResources = retainResources
 			}
 
-			if roleARN != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleARN = aws.String(roleARN)
 			}
 
@@ -321,15 +349,15 @@ func newCloudFormationDescribeStackResourcesCmd() *cobra.Command {
 
 			input := &cloudformation.DescribeStackResourcesInput{}
 
-			if logicalResourceId != "" {
+			if cmd.Flags().Changed("logical-resource-id") {
 				input.LogicalResourceId = aws.String(logicalResourceId)
 			}
 
-			if physicalResourceId != "" {
+			if cmd.Flags().Changed("physical-resource-id") {
 				input.PhysicalResourceId = aws.String(physicalResourceId)
 			}
 
-			if stackName != "" {
+			if cmd.Flags().Changed("stack-name") {
 				input.StackName = aws.String(stackName)
 			}
 
@@ -374,11 +402,11 @@ func newCloudFormationDescribeStacksCmd() *cobra.Command {
 
 			input := &cloudformation.DescribeStacksInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if stackName != "" {
+			if cmd.Flags().Changed("stack-name") {
 				input.StackName = aws.String(stackName)
 			}
 
@@ -422,15 +450,15 @@ func newCloudFormationGetTemplateCmd() *cobra.Command {
 
 			input := &cloudformation.GetTemplateInput{}
 
-			if changeSetName != "" {
+			if cmd.Flags().Changed("change-set-name") {
 				input.ChangeSetName = aws.String(changeSetName)
 			}
 
-			if stackName != "" {
+			if cmd.Flags().Changed("stack-name") {
 				input.StackName = aws.String(stackName)
 			}
 
-			if templateStage != "" {
+			if cmd.Flags().Changed("template-stage") {
 				input.TemplateStage = types.TemplateStage(templateStage)
 			}
 
@@ -475,7 +503,7 @@ func newCloudFormationListStacksCmd() *cobra.Command {
 
 			input := &cloudformation.ListStacksInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -509,11 +537,14 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 	var clientRequestToken string
 	var deploymentConfig string
 	var disableRollback bool
+	var noDisableRollback bool
 	var disableValidation bool
+	var noDisableValidation bool
 	var notificationARNs []string
 	var parameters []string
 	var resourceTypes []string
 	var retainExceptOnCreate bool
+	var noRetainExceptOnCreate bool
 	var roleARN string
 	var rollbackConfiguration string
 	var stackPolicyBody string
@@ -524,6 +555,7 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 	var templateBody string
 	var templateURL string
 	var usePreviousTemplate bool
+	var noUsePreviousTemplate bool
 
 	cmd := &cobra.Command{
 		Use:   "update-stack",
@@ -540,7 +572,7 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 
 			input := &cloudformation.UpdateStackInput{}
 
-			if stackName != "" {
+			if cmd.Flags().Changed("stack-name") {
 				input.StackName = aws.String(stackName)
 			}
 
@@ -548,7 +580,7 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 				input.Capabilities = append(input.Capabilities, types.Capability(s))
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
@@ -560,12 +592,20 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 				input.DeploymentConfig = &val
 			}
 
-			if disableRollback {
+			if cmd.Flags().Changed("disable-rollback") {
 				input.DisableRollback = aws.Bool(disableRollback)
 			}
 
-			if disableValidation {
+			if cmd.Flags().Changed("no-disable-rollback") {
+				input.DisableRollback = aws.Bool(!noDisableRollback)
+			}
+
+			if cmd.Flags().Changed("disable-validation") {
 				input.DisableValidation = aws.Bool(disableValidation)
+			}
+
+			if cmd.Flags().Changed("no-disable-validation") {
+				input.DisableValidation = aws.Bool(!noDisableValidation)
 			}
 
 			if len(notificationARNs) > 0 {
@@ -584,11 +624,15 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 				input.ResourceTypes = resourceTypes
 			}
 
-			if retainExceptOnCreate {
+			if cmd.Flags().Changed("retain-except-on-create") {
 				input.RetainExceptOnCreate = aws.Bool(retainExceptOnCreate)
 			}
 
-			if roleARN != "" {
+			if cmd.Flags().Changed("no-retain-except-on-create") {
+				input.RetainExceptOnCreate = aws.Bool(!noRetainExceptOnCreate)
+			}
+
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleARN = aws.String(roleARN)
 			}
 
@@ -598,19 +642,19 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 				}
 			}
 
-			if stackPolicyBody != "" {
+			if cmd.Flags().Changed("stack-policy-body") {
 				input.StackPolicyBody = aws.String(stackPolicyBody)
 			}
 
-			if stackPolicyDuringUpdateBody != "" {
+			if cmd.Flags().Changed("stack-policy-during-update-body") {
 				input.StackPolicyDuringUpdateBody = aws.String(stackPolicyDuringUpdateBody)
 			}
 
-			if stackPolicyDuringUpdateURL != "" {
+			if cmd.Flags().Changed("stack-policy-during-update-url") {
 				input.StackPolicyDuringUpdateURL = aws.String(stackPolicyDuringUpdateURL)
 			}
 
-			if stackPolicyURL != "" {
+			if cmd.Flags().Changed("stack-policy-url") {
 				input.StackPolicyURL = aws.String(stackPolicyURL)
 			}
 
@@ -622,16 +666,20 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if templateBody != "" {
+			if cmd.Flags().Changed("template-body") {
 				input.TemplateBody = aws.String(templateBody)
 			}
 
-			if templateURL != "" {
+			if cmd.Flags().Changed("template-url") {
 				input.TemplateURL = aws.String(templateURL)
 			}
 
-			if usePreviousTemplate {
+			if cmd.Flags().Changed("use-previous-template") {
 				input.UsePreviousTemplate = aws.Bool(usePreviousTemplate)
+			}
+
+			if cmd.Flags().Changed("no-use-previous-template") {
+				input.UsePreviousTemplate = aws.Bool(!noUsePreviousTemplate)
 			}
 
 			out, err := client.UpdateStack(cmd.Context(), input)
@@ -656,8 +704,12 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 	cmd.Flags().StringVar(&deploymentConfig, "deployment-config", "", "Deployment config (key=value,key2=value2)")
 
 	cmd.Flags().BoolVar(&disableRollback, "disable-rollback", false, "Disable rollback")
+	cmd.Flags().BoolVar(&noDisableRollback, "no-disable-rollback", false, "No disable rollback")
+	cmd.MarkFlagsMutuallyExclusive("disable-rollback", "no-disable-rollback")
 
 	cmd.Flags().BoolVar(&disableValidation, "disable-validation", false, "Disable validation")
+	cmd.Flags().BoolVar(&noDisableValidation, "no-disable-validation", false, "No disable validation")
+	cmd.MarkFlagsMutuallyExclusive("disable-validation", "no-disable-validation")
 
 	cmd.Flags().StringArrayVar(&notificationARNs, "notification-arns", nil, "Notification arns")
 
@@ -666,6 +718,8 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&resourceTypes, "resource-types", nil, "Resource types")
 
 	cmd.Flags().BoolVar(&retainExceptOnCreate, "retain-except-on-create", false, "Retain except on create")
+	cmd.Flags().BoolVar(&noRetainExceptOnCreate, "no-retain-except-on-create", false, "No retain except on create")
+	cmd.MarkFlagsMutuallyExclusive("retain-except-on-create", "no-retain-except-on-create")
 
 	cmd.Flags().StringVar(&roleARN, "role-arn", "", "Role arn")
 
@@ -686,6 +740,8 @@ func newCloudFormationUpdateStackCmd() *cobra.Command {
 	cmd.Flags().StringVar(&templateURL, "template-url", "", "Template url")
 
 	cmd.Flags().BoolVar(&usePreviousTemplate, "use-previous-template", false, "Use previous template")
+	cmd.Flags().BoolVar(&noUsePreviousTemplate, "no-use-previous-template", false, "No use previous template")
+	cmd.MarkFlagsMutuallyExclusive("use-previous-template", "no-use-previous-template")
 
 	aliasFlags(cmd, map[string]string{
 		"notification-a-r-ns": "notification-arns",
@@ -713,11 +769,11 @@ func newCloudFormationValidateTemplateCmd() *cobra.Command {
 
 			input := &cloudformation.ValidateTemplateInput{}
 
-			if templateBody != "" {
+			if cmd.Flags().Changed("template-body") {
 				input.TemplateBody = aws.String(templateBody)
 			}
 
-			if templateURL != "" {
+			if cmd.Flags().Changed("template-url") {
 				input.TemplateURL = aws.String(templateURL)
 			}
 

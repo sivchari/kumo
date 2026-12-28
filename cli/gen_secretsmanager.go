@@ -77,11 +77,11 @@ func newSecretsManagerBatchGetSecretValueCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -131,7 +131,7 @@ func newSecretsManagerCancelRotateSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.CancelRotateSecretInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -159,6 +159,7 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 	var clientRequestToken string
 	var description string
 	var forceOverwriteReplicaSecret bool
+	var noForceOverwriteReplicaSecret bool
 	var kmsKeyId string
 	var secretBinary string
 	var secretString string
@@ -180,7 +181,7 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.CreateSecretInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -192,23 +193,27 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 				input.AddReplicaRegions = append(input.AddReplicaRegions, val)
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if forceOverwriteReplicaSecret {
+			if cmd.Flags().Changed("force-overwrite-replica-secret") {
 				input.ForceOverwriteReplicaSecret = forceOverwriteReplicaSecret
 			}
 
-			if kmsKeyId != "" {
+			if cmd.Flags().Changed("no-force-overwrite-replica-secret") {
+				input.ForceOverwriteReplicaSecret = !noForceOverwriteReplicaSecret
+			}
+
+			if cmd.Flags().Changed("kms-key-id") {
 				input.KmsKeyId = aws.String(kmsKeyId)
 			}
 
-			if secretBinary != "" {
+			if cmd.Flags().Changed("secret-binary") {
 				decoded, err := base64.StdEncoding.DecodeString(secretBinary)
 				if err != nil {
 					return fmt.Errorf("create-secret: decode --secret-binary: %w", err)
@@ -216,7 +221,7 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 				input.SecretBinary = decoded
 			}
 
-			if secretString != "" {
+			if cmd.Flags().Changed("secret-string") {
 				input.SecretString = aws.String(secretString)
 			}
 
@@ -228,7 +233,7 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if typeValue != "" {
+			if cmd.Flags().Changed("type") {
 				input.Type = aws.String(typeValue)
 			}
 
@@ -254,6 +259,8 @@ func newSecretsManagerCreateSecretCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Description")
 
 	cmd.Flags().BoolVar(&forceOverwriteReplicaSecret, "force-overwrite-replica-secret", false, "Force overwrite replica secret")
+	cmd.Flags().BoolVar(&noForceOverwriteReplicaSecret, "no-force-overwrite-replica-secret", false, "No force overwrite replica secret")
+	cmd.MarkFlagsMutuallyExclusive("force-overwrite-replica-secret", "no-force-overwrite-replica-secret")
 
 	cmd.Flags().StringVar(&kmsKeyId, "kms-key-id", "", "Kms key id")
 
@@ -286,7 +293,7 @@ func newSecretsManagerDeleteResourcePolicyCmd() *cobra.Command {
 
 			input := &secretsmanager.DeleteResourcePolicyInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -311,6 +318,7 @@ func newSecretsManagerDeleteResourcePolicyCmd() *cobra.Command {
 func newSecretsManagerDeleteSecretCmd() *cobra.Command {
 	var secretId string
 	var forceDeleteWithoutRecovery bool
+	var noForceDeleteWithoutRecovery bool
 	var recoveryWindowInDays int64
 
 	cmd := &cobra.Command{
@@ -328,15 +336,19 @@ func newSecretsManagerDeleteSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.DeleteSecretInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if forceDeleteWithoutRecovery {
+			if cmd.Flags().Changed("force-delete-without-recovery") {
 				input.ForceDeleteWithoutRecovery = aws.Bool(forceDeleteWithoutRecovery)
 			}
 
-			if recoveryWindowInDays != 0 {
+			if cmd.Flags().Changed("no-force-delete-without-recovery") {
+				input.ForceDeleteWithoutRecovery = aws.Bool(!noForceDeleteWithoutRecovery)
+			}
+
+			if cmd.Flags().Changed("recovery-window-in-days") {
 				input.RecoveryWindowInDays = aws.Int64(recoveryWindowInDays)
 			}
 
@@ -356,6 +368,8 @@ func newSecretsManagerDeleteSecretCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().BoolVar(&forceDeleteWithoutRecovery, "force-delete-without-recovery", false, "Force delete without recovery")
+	cmd.Flags().BoolVar(&noForceDeleteWithoutRecovery, "no-force-delete-without-recovery", false, "No force delete without recovery")
+	cmd.MarkFlagsMutuallyExclusive("force-delete-without-recovery", "no-force-delete-without-recovery")
 
 	cmd.Flags().Int64Var(&recoveryWindowInDays, "recovery-window-in-days", 0, "Recovery window in days")
 
@@ -380,7 +394,7 @@ func newSecretsManagerDescribeSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.DescribeSecretInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -405,12 +419,18 @@ func newSecretsManagerDescribeSecretCmd() *cobra.Command {
 func newSecretsManagerGetRandomPasswordCmd() *cobra.Command {
 	var excludeCharacters string
 	var excludeLowercase bool
+	var noExcludeLowercase bool
 	var excludeNumbers bool
+	var noExcludeNumbers bool
 	var excludePunctuation bool
+	var noExcludePunctuation bool
 	var excludeUppercase bool
+	var noExcludeUppercase bool
 	var includeSpace bool
+	var noIncludeSpace bool
 	var passwordLength int64
 	var requireEachIncludedType bool
+	var noRequireEachIncludedType bool
 
 	cmd := &cobra.Command{
 		Use:   "get-random-password",
@@ -427,36 +447,60 @@ func newSecretsManagerGetRandomPasswordCmd() *cobra.Command {
 
 			input := &secretsmanager.GetRandomPasswordInput{}
 
-			if excludeCharacters != "" {
+			if cmd.Flags().Changed("exclude-characters") {
 				input.ExcludeCharacters = aws.String(excludeCharacters)
 			}
 
-			if excludeLowercase {
+			if cmd.Flags().Changed("exclude-lowercase") {
 				input.ExcludeLowercase = aws.Bool(excludeLowercase)
 			}
 
-			if excludeNumbers {
+			if cmd.Flags().Changed("no-exclude-lowercase") {
+				input.ExcludeLowercase = aws.Bool(!noExcludeLowercase)
+			}
+
+			if cmd.Flags().Changed("exclude-numbers") {
 				input.ExcludeNumbers = aws.Bool(excludeNumbers)
 			}
 
-			if excludePunctuation {
+			if cmd.Flags().Changed("no-exclude-numbers") {
+				input.ExcludeNumbers = aws.Bool(!noExcludeNumbers)
+			}
+
+			if cmd.Flags().Changed("exclude-punctuation") {
 				input.ExcludePunctuation = aws.Bool(excludePunctuation)
 			}
 
-			if excludeUppercase {
+			if cmd.Flags().Changed("no-exclude-punctuation") {
+				input.ExcludePunctuation = aws.Bool(!noExcludePunctuation)
+			}
+
+			if cmd.Flags().Changed("exclude-uppercase") {
 				input.ExcludeUppercase = aws.Bool(excludeUppercase)
 			}
 
-			if includeSpace {
+			if cmd.Flags().Changed("no-exclude-uppercase") {
+				input.ExcludeUppercase = aws.Bool(!noExcludeUppercase)
+			}
+
+			if cmd.Flags().Changed("include-space") {
 				input.IncludeSpace = aws.Bool(includeSpace)
 			}
 
-			if passwordLength != 0 {
+			if cmd.Flags().Changed("no-include-space") {
+				input.IncludeSpace = aws.Bool(!noIncludeSpace)
+			}
+
+			if cmd.Flags().Changed("password-length") {
 				input.PasswordLength = aws.Int64(passwordLength)
 			}
 
-			if requireEachIncludedType {
+			if cmd.Flags().Changed("require-each-included-type") {
 				input.RequireEachIncludedType = aws.Bool(requireEachIncludedType)
+			}
+
+			if cmd.Flags().Changed("no-require-each-included-type") {
+				input.RequireEachIncludedType = aws.Bool(!noRequireEachIncludedType)
 			}
 
 			out, err := client.GetRandomPassword(cmd.Context(), input)
@@ -475,18 +519,30 @@ func newSecretsManagerGetRandomPasswordCmd() *cobra.Command {
 	cmd.Flags().StringVar(&excludeCharacters, "exclude-characters", "", "Exclude characters")
 
 	cmd.Flags().BoolVar(&excludeLowercase, "exclude-lowercase", false, "Exclude lowercase")
+	cmd.Flags().BoolVar(&noExcludeLowercase, "no-exclude-lowercase", false, "No exclude lowercase")
+	cmd.MarkFlagsMutuallyExclusive("exclude-lowercase", "no-exclude-lowercase")
 
 	cmd.Flags().BoolVar(&excludeNumbers, "exclude-numbers", false, "Exclude numbers")
+	cmd.Flags().BoolVar(&noExcludeNumbers, "no-exclude-numbers", false, "No exclude numbers")
+	cmd.MarkFlagsMutuallyExclusive("exclude-numbers", "no-exclude-numbers")
 
 	cmd.Flags().BoolVar(&excludePunctuation, "exclude-punctuation", false, "Exclude punctuation")
+	cmd.Flags().BoolVar(&noExcludePunctuation, "no-exclude-punctuation", false, "No exclude punctuation")
+	cmd.MarkFlagsMutuallyExclusive("exclude-punctuation", "no-exclude-punctuation")
 
 	cmd.Flags().BoolVar(&excludeUppercase, "exclude-uppercase", false, "Exclude uppercase")
+	cmd.Flags().BoolVar(&noExcludeUppercase, "no-exclude-uppercase", false, "No exclude uppercase")
+	cmd.MarkFlagsMutuallyExclusive("exclude-uppercase", "no-exclude-uppercase")
 
 	cmd.Flags().BoolVar(&includeSpace, "include-space", false, "Include space")
+	cmd.Flags().BoolVar(&noIncludeSpace, "no-include-space", false, "No include space")
+	cmd.MarkFlagsMutuallyExclusive("include-space", "no-include-space")
 
 	cmd.Flags().Int64Var(&passwordLength, "password-length", 0, "Password length")
 
 	cmd.Flags().BoolVar(&requireEachIncludedType, "require-each-included-type", false, "Require each included type")
+	cmd.Flags().BoolVar(&noRequireEachIncludedType, "no-require-each-included-type", false, "No require each included type")
+	cmd.MarkFlagsMutuallyExclusive("require-each-included-type", "no-require-each-included-type")
 
 	return cmd
 }
@@ -509,7 +565,7 @@ func newSecretsManagerGetResourcePolicyCmd() *cobra.Command {
 
 			input := &secretsmanager.GetResourcePolicyInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -551,15 +607,15 @@ func newSecretsManagerGetSecretValueCmd() *cobra.Command {
 
 			input := &secretsmanager.GetSecretValueInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if versionId != "" {
+			if cmd.Flags().Changed("version-id") {
 				input.VersionId = aws.String(versionId)
 			}
 
-			if versionStage != "" {
+			if cmd.Flags().Changed("version-stage") {
 				input.VersionStage = aws.String(versionStage)
 			}
 
@@ -588,6 +644,7 @@ func newSecretsManagerGetSecretValueCmd() *cobra.Command {
 func newSecretsManagerListSecretVersionIdsCmd() *cobra.Command {
 	var secretId string
 	var includeDeprecated bool
+	var noIncludeDeprecated bool
 	var maxResults int32
 	var nextToken string
 
@@ -606,19 +663,23 @@ func newSecretsManagerListSecretVersionIdsCmd() *cobra.Command {
 
 			input := &secretsmanager.ListSecretVersionIdsInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if includeDeprecated {
+			if cmd.Flags().Changed("include-deprecated") {
 				input.IncludeDeprecated = aws.Bool(includeDeprecated)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-include-deprecated") {
+				input.IncludeDeprecated = aws.Bool(!noIncludeDeprecated)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -638,6 +699,8 @@ func newSecretsManagerListSecretVersionIdsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().BoolVar(&includeDeprecated, "include-deprecated", false, "Include deprecated")
+	cmd.Flags().BoolVar(&noIncludeDeprecated, "no-include-deprecated", false, "No include deprecated")
+	cmd.MarkFlagsMutuallyExclusive("include-deprecated", "no-include-deprecated")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
@@ -649,6 +712,7 @@ func newSecretsManagerListSecretVersionIdsCmd() *cobra.Command {
 func newSecretsManagerListSecretsCmd() *cobra.Command {
 	var filters string
 	var includePlannedDeletion bool
+	var noIncludePlannedDeletion bool
 	var maxResults int32
 	var nextToken string
 	var sortBy string
@@ -675,23 +739,27 @@ func newSecretsManagerListSecretsCmd() *cobra.Command {
 				}
 			}
 
-			if includePlannedDeletion {
+			if cmd.Flags().Changed("include-planned-deletion") {
 				input.IncludePlannedDeletion = aws.Bool(includePlannedDeletion)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-include-planned-deletion") {
+				input.IncludePlannedDeletion = aws.Bool(!noIncludePlannedDeletion)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if sortBy != "" {
+			if cmd.Flags().Changed("sort-by") {
 				input.SortBy = types.SortByType(sortBy)
 			}
 
-			if sortOrder != "" {
+			if cmd.Flags().Changed("sort-order") {
 				input.SortOrder = types.SortOrderType(sortOrder)
 			}
 
@@ -711,6 +779,8 @@ func newSecretsManagerListSecretsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includePlannedDeletion, "include-planned-deletion", false, "Include planned deletion")
+	cmd.Flags().BoolVar(&noIncludePlannedDeletion, "no-include-planned-deletion", false, "No include planned deletion")
+	cmd.MarkFlagsMutuallyExclusive("include-planned-deletion", "no-include-planned-deletion")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
@@ -727,6 +797,7 @@ func newSecretsManagerPutResourcePolicyCmd() *cobra.Command {
 	var resourcePolicy string
 	var secretId string
 	var blockPublicPolicy bool
+	var noBlockPublicPolicy bool
 
 	cmd := &cobra.Command{
 		Use:   "put-resource-policy",
@@ -743,16 +814,20 @@ func newSecretsManagerPutResourcePolicyCmd() *cobra.Command {
 
 			input := &secretsmanager.PutResourcePolicyInput{}
 
-			if resourcePolicy != "" {
+			if cmd.Flags().Changed("resource-policy") {
 				input.ResourcePolicy = aws.String(resourcePolicy)
 			}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if blockPublicPolicy {
+			if cmd.Flags().Changed("block-public-policy") {
 				input.BlockPublicPolicy = aws.Bool(blockPublicPolicy)
+			}
+
+			if cmd.Flags().Changed("no-block-public-policy") {
+				input.BlockPublicPolicy = aws.Bool(!noBlockPublicPolicy)
 			}
 
 			out, err := client.PutResourcePolicy(cmd.Context(), input)
@@ -773,6 +848,8 @@ func newSecretsManagerPutResourcePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().BoolVar(&blockPublicPolicy, "block-public-policy", false, "Block public policy")
+	cmd.Flags().BoolVar(&noBlockPublicPolicy, "no-block-public-policy", false, "No block public policy")
+	cmd.MarkFlagsMutuallyExclusive("block-public-policy", "no-block-public-policy")
 
 	return cmd
 }
@@ -800,19 +877,19 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 
 			input := &secretsmanager.PutSecretValueInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
-			if rotationToken != "" {
+			if cmd.Flags().Changed("rotation-token") {
 				input.RotationToken = aws.String(rotationToken)
 			}
 
-			if secretBinary != "" {
+			if cmd.Flags().Changed("secret-binary") {
 				decoded, err := base64.StdEncoding.DecodeString(secretBinary)
 				if err != nil {
 					return fmt.Errorf("put-secret-value: decode --secret-binary: %w", err)
@@ -820,7 +897,7 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 				input.SecretBinary = decoded
 			}
 
-			if secretString != "" {
+			if cmd.Flags().Changed("secret-string") {
 				input.SecretString = aws.String(secretString)
 			}
 
@@ -879,7 +956,7 @@ func newSecretsManagerRemoveRegionsFromReplicationCmd() *cobra.Command {
 				input.RemoveReplicaRegions = removeReplicaRegions
 			}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -907,6 +984,7 @@ func newSecretsManagerReplicateSecretToRegionsCmd() *cobra.Command {
 	var addReplicaRegions []string
 	var secretId string
 	var forceOverwriteReplicaSecret bool
+	var noForceOverwriteReplicaSecret bool
 
 	cmd := &cobra.Command{
 		Use:   "replicate-secret-to-regions",
@@ -931,12 +1009,16 @@ func newSecretsManagerReplicateSecretToRegionsCmd() *cobra.Command {
 				input.AddReplicaRegions = append(input.AddReplicaRegions, val)
 			}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if forceOverwriteReplicaSecret {
+			if cmd.Flags().Changed("force-overwrite-replica-secret") {
 				input.ForceOverwriteReplicaSecret = forceOverwriteReplicaSecret
+			}
+
+			if cmd.Flags().Changed("no-force-overwrite-replica-secret") {
+				input.ForceOverwriteReplicaSecret = !noForceOverwriteReplicaSecret
 			}
 
 			out, err := client.ReplicateSecretToRegions(cmd.Context(), input)
@@ -957,6 +1039,8 @@ func newSecretsManagerReplicateSecretToRegionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
 
 	cmd.Flags().BoolVar(&forceOverwriteReplicaSecret, "force-overwrite-replica-secret", false, "Force overwrite replica secret")
+	cmd.Flags().BoolVar(&noForceOverwriteReplicaSecret, "no-force-overwrite-replica-secret", false, "No force overwrite replica secret")
+	cmd.MarkFlagsMutuallyExclusive("force-overwrite-replica-secret", "no-force-overwrite-replica-secret")
 
 	return cmd
 }
@@ -979,7 +1063,7 @@ func newSecretsManagerRestoreSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.RestoreSecretInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -1007,6 +1091,7 @@ func newSecretsManagerRotateSecretCmd() *cobra.Command {
 	var externalSecretRotationMetadata []string
 	var externalSecretRotationRoleArn string
 	var rotateImmediately bool
+	var noRotateImmediately bool
 	var rotationLambdaARN string
 	var rotationRules string
 
@@ -1025,11 +1110,11 @@ func newSecretsManagerRotateSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.RotateSecretInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
@@ -1041,15 +1126,19 @@ func newSecretsManagerRotateSecretCmd() *cobra.Command {
 				input.ExternalSecretRotationMetadata = append(input.ExternalSecretRotationMetadata, val)
 			}
 
-			if externalSecretRotationRoleArn != "" {
+			if cmd.Flags().Changed("external-secret-rotation-role-arn") {
 				input.ExternalSecretRotationRoleArn = aws.String(externalSecretRotationRoleArn)
 			}
 
-			if rotateImmediately {
+			if cmd.Flags().Changed("rotate-immediately") {
 				input.RotateImmediately = aws.Bool(rotateImmediately)
 			}
 
-			if rotationLambdaARN != "" {
+			if cmd.Flags().Changed("no-rotate-immediately") {
+				input.RotateImmediately = aws.Bool(!noRotateImmediately)
+			}
+
+			if cmd.Flags().Changed("rotation-lambda-arn") {
 				input.RotationLambdaARN = aws.String(rotationLambdaARN)
 			}
 
@@ -1083,6 +1172,8 @@ func newSecretsManagerRotateSecretCmd() *cobra.Command {
 	cmd.Flags().StringVar(&externalSecretRotationRoleArn, "external-secret-rotation-role-arn", "", "External secret rotation role arn")
 
 	cmd.Flags().BoolVar(&rotateImmediately, "rotate-immediately", false, "Rotate immediately")
+	cmd.Flags().BoolVar(&noRotateImmediately, "no-rotate-immediately", false, "No rotate immediately")
+	cmd.MarkFlagsMutuallyExclusive("rotate-immediately", "no-rotate-immediately")
 
 	cmd.Flags().StringVar(&rotationLambdaARN, "rotation-lambda-arn", "", "Rotation lambda arn")
 
@@ -1110,7 +1201,7 @@ func newSecretsManagerTagResourceCmd() *cobra.Command {
 
 			input := &secretsmanager.TagResourceInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -1157,7 +1248,7 @@ func newSecretsManagerUntagResourceCmd() *cobra.Command {
 
 			input := &secretsmanager.UntagResourceInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
@@ -1205,23 +1296,23 @@ func newSecretsManagerUpdateSecretCmd() *cobra.Command {
 
 			input := &secretsmanager.UpdateSecretInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if clientRequestToken != "" {
+			if cmd.Flags().Changed("client-request-token") {
 				input.ClientRequestToken = aws.String(clientRequestToken)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if kmsKeyId != "" {
+			if cmd.Flags().Changed("kms-key-id") {
 				input.KmsKeyId = aws.String(kmsKeyId)
 			}
 
-			if secretBinary != "" {
+			if cmd.Flags().Changed("secret-binary") {
 				decoded, err := base64.StdEncoding.DecodeString(secretBinary)
 				if err != nil {
 					return fmt.Errorf("update-secret: decode --secret-binary: %w", err)
@@ -1229,11 +1320,11 @@ func newSecretsManagerUpdateSecretCmd() *cobra.Command {
 				input.SecretBinary = decoded
 			}
 
-			if secretString != "" {
+			if cmd.Flags().Changed("secret-string") {
 				input.SecretString = aws.String(secretString)
 			}
 
-			if typeValue != "" {
+			if cmd.Flags().Changed("type") {
 				input.Type = aws.String(typeValue)
 			}
 
@@ -1288,19 +1379,19 @@ func newSecretsManagerUpdateSecretVersionStageCmd() *cobra.Command {
 
 			input := &secretsmanager.UpdateSecretVersionStageInput{}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 
-			if versionStage != "" {
+			if cmd.Flags().Changed("version-stage") {
 				input.VersionStage = aws.String(versionStage)
 			}
 
-			if moveToVersionId != "" {
+			if cmd.Flags().Changed("move-to-version-id") {
 				input.MoveToVersionId = aws.String(moveToVersionId)
 			}
 
-			if removeFromVersionId != "" {
+			if cmd.Flags().Changed("remove-from-version-id") {
 				input.RemoveFromVersionId = aws.String(removeFromVersionId)
 			}
 
@@ -1347,11 +1438,11 @@ func newSecretsManagerValidateResourcePolicyCmd() *cobra.Command {
 
 			input := &secretsmanager.ValidateResourcePolicyInput{}
 
-			if resourcePolicy != "" {
+			if cmd.Flags().Changed("resource-policy") {
 				input.ResourcePolicy = aws.String(resourcePolicy)
 			}
 
-			if secretId != "" {
+			if cmd.Flags().Changed("secret-id") {
 				input.SecretId = aws.String(secretId)
 			}
 

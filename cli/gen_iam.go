@@ -120,11 +120,11 @@ func newIAMAddRoleToInstanceProfileCmd() *cobra.Command {
 
 			input := &iam.AddRoleToInstanceProfileInput{}
 
-			if instanceProfileName != "" {
+			if cmd.Flags().Changed("instance-profile-name") {
 				input.InstanceProfileName = aws.String(instanceProfileName)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -163,11 +163,11 @@ func newIAMAddUserToGroupCmd() *cobra.Command {
 
 			input := &iam.AddUserToGroupInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -206,11 +206,11 @@ func newIAMAttachGroupPolicyCmd() *cobra.Command {
 
 			input := &iam.AttachGroupPolicyInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
@@ -249,11 +249,11 @@ func newIAMAttachRolePolicyCmd() *cobra.Command {
 
 			input := &iam.AttachRolePolicyInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -292,11 +292,11 @@ func newIAMAttachUserPolicyCmd() *cobra.Command {
 
 			input := &iam.AttachUserPolicyInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -334,7 +334,7 @@ func newIAMCreateAccessKeyCmd() *cobra.Command {
 
 			input := &iam.CreateAccessKeyInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -375,11 +375,11 @@ func newIAMCreateGroupCmd() *cobra.Command {
 
 			input := &iam.CreateGroupInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if path != "" {
+			if cmd.Flags().Changed("path") {
 				input.Path = aws.String(path)
 			}
 
@@ -423,11 +423,11 @@ func newIAMCreateInstanceProfileCmd() *cobra.Command {
 
 			input := &iam.CreateInstanceProfileInput{}
 
-			if instanceProfileName != "" {
+			if cmd.Flags().Changed("instance-profile-name") {
 				input.InstanceProfileName = aws.String(instanceProfileName)
 			}
 
-			if path != "" {
+			if cmd.Flags().Changed("path") {
 				input.Path = aws.String(path)
 			}
 
@@ -464,6 +464,7 @@ func newIAMCreateInstanceProfileCmd() *cobra.Command {
 func newIAMCreateLoginProfileCmd() *cobra.Command {
 	var password string
 	var passwordResetRequired bool
+	var noPasswordResetRequired bool
 	var userName string
 
 	cmd := &cobra.Command{
@@ -481,15 +482,19 @@ func newIAMCreateLoginProfileCmd() *cobra.Command {
 
 			input := &iam.CreateLoginProfileInput{}
 
-			if password != "" {
+			if cmd.Flags().Changed("password") {
 				input.Password = aws.String(password)
 			}
 
-			if passwordResetRequired {
+			if cmd.Flags().Changed("password-reset-required") {
 				input.PasswordResetRequired = passwordResetRequired
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("no-password-reset-required") {
+				input.PasswordResetRequired = !noPasswordResetRequired
+			}
+
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -509,6 +514,8 @@ func newIAMCreateLoginProfileCmd() *cobra.Command {
 	cmd.Flags().StringVar(&password, "password", "", "Password")
 
 	cmd.Flags().BoolVar(&passwordResetRequired, "password-reset-required", false, "Password reset required")
+	cmd.Flags().BoolVar(&noPasswordResetRequired, "no-password-reset-required", false, "No password reset required")
+	cmd.MarkFlagsMutuallyExclusive("password-reset-required", "no-password-reset-required")
 
 	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
@@ -536,7 +543,7 @@ func newIAMCreateOpenIDConnectProviderCmd() *cobra.Command {
 
 			input := &iam.CreateOpenIDConnectProviderInput{}
 
-			if url != "" {
+			if cmd.Flags().Changed("url") {
 				input.Url = aws.String(url)
 			}
 
@@ -602,19 +609,19 @@ func newIAMCreatePolicyCmd() *cobra.Command {
 
 			input := &iam.CreatePolicyInput{}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if path != "" {
+			if cmd.Flags().Changed("path") {
 				input.Path = aws.String(path)
 			}
 
@@ -656,6 +663,7 @@ func newIAMCreatePolicyVersionCmd() *cobra.Command {
 	var policyArn string
 	var policyDocument string
 	var setAsDefault bool
+	var noSetAsDefault bool
 
 	cmd := &cobra.Command{
 		Use:   "create-policy-version",
@@ -672,16 +680,20 @@ func newIAMCreatePolicyVersionCmd() *cobra.Command {
 
 			input := &iam.CreatePolicyVersionInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if setAsDefault {
+			if cmd.Flags().Changed("set-as-default") {
 				input.SetAsDefault = setAsDefault
+			}
+
+			if cmd.Flags().Changed("no-set-as-default") {
+				input.SetAsDefault = !noSetAsDefault
 			}
 
 			out, err := client.CreatePolicyVersion(cmd.Context(), input)
@@ -702,6 +714,8 @@ func newIAMCreatePolicyVersionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().BoolVar(&setAsDefault, "set-as-default", false, "Set as default")
+	cmd.Flags().BoolVar(&noSetAsDefault, "no-set-as-default", false, "No set as default")
+	cmd.MarkFlagsMutuallyExclusive("set-as-default", "no-set-as-default")
 
 	return cmd
 }
@@ -730,27 +744,27 @@ func newIAMCreateRoleCmd() *cobra.Command {
 
 			input := &iam.CreateRoleInput{}
 
-			if assumeRolePolicyDocument != "" {
+			if cmd.Flags().Changed("assume-role-policy-document") {
 				input.AssumeRolePolicyDocument = aws.String(assumeRolePolicyDocument)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if maxSessionDuration != 0 {
+			if cmd.Flags().Changed("max-session-duration") {
 				input.MaxSessionDuration = aws.Int32(maxSessionDuration)
 			}
 
-			if path != "" {
+			if cmd.Flags().Changed("path") {
 				input.Path = aws.String(path)
 			}
 
-			if permissionsBoundary != "" {
+			if cmd.Flags().Changed("permissions-boundary") {
 				input.PermissionsBoundary = aws.String(permissionsBoundary)
 			}
 
@@ -813,15 +827,15 @@ func newIAMCreateUserCmd() *cobra.Command {
 
 			input := &iam.CreateUserInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if path != "" {
+			if cmd.Flags().Changed("path") {
 				input.Path = aws.String(path)
 			}
 
-			if permissionsBoundary != "" {
+			if cmd.Flags().Changed("permissions-boundary") {
 				input.PermissionsBoundary = aws.String(permissionsBoundary)
 			}
 
@@ -876,11 +890,11 @@ func newIAMDeleteAccessKeyCmd() *cobra.Command {
 
 			input := &iam.DeleteAccessKeyInput{}
 
-			if accessKeyId != "" {
+			if cmd.Flags().Changed("access-key-id") {
 				input.AccessKeyId = aws.String(accessKeyId)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -918,7 +932,7 @@ func newIAMDeleteGroupCmd() *cobra.Command {
 
 			input := &iam.DeleteGroupInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
@@ -955,11 +969,11 @@ func newIAMDeleteGroupPolicyCmd() *cobra.Command {
 
 			input := &iam.DeleteGroupPolicyInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
@@ -997,7 +1011,7 @@ func newIAMDeleteInstanceProfileCmd() *cobra.Command {
 
 			input := &iam.DeleteInstanceProfileInput{}
 
-			if instanceProfileName != "" {
+			if cmd.Flags().Changed("instance-profile-name") {
 				input.InstanceProfileName = aws.String(instanceProfileName)
 			}
 
@@ -1033,7 +1047,7 @@ func newIAMDeleteLoginProfileCmd() *cobra.Command {
 
 			input := &iam.DeleteLoginProfileInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1069,7 +1083,7 @@ func newIAMDeleteOpenIDConnectProviderCmd() *cobra.Command {
 
 			input := &iam.DeleteOpenIDConnectProviderInput{}
 
-			if openIDConnectProviderArn != "" {
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
 				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
 			}
 
@@ -1105,7 +1119,7 @@ func newIAMDeletePolicyCmd() *cobra.Command {
 
 			input := &iam.DeletePolicyInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
@@ -1142,11 +1156,11 @@ func newIAMDeletePolicyVersionCmd() *cobra.Command {
 
 			input := &iam.DeletePolicyVersionInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if versionId != "" {
+			if cmd.Flags().Changed("version-id") {
 				input.VersionId = aws.String(versionId)
 			}
 
@@ -1184,7 +1198,7 @@ func newIAMDeleteRoleCmd() *cobra.Command {
 
 			input := &iam.DeleteRoleInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -1221,11 +1235,11 @@ func newIAMDeleteRolePolicyCmd() *cobra.Command {
 
 			input := &iam.DeleteRolePolicyInput{}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -1263,7 +1277,7 @@ func newIAMDeleteUserCmd() *cobra.Command {
 
 			input := &iam.DeleteUserInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1300,11 +1314,11 @@ func newIAMDeleteUserPolicyCmd() *cobra.Command {
 
 			input := &iam.DeleteUserPolicyInput{}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1343,11 +1357,11 @@ func newIAMDetachGroupPolicyCmd() *cobra.Command {
 
 			input := &iam.DetachGroupPolicyInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
@@ -1386,11 +1400,11 @@ func newIAMDetachRolePolicyCmd() *cobra.Command {
 
 			input := &iam.DetachRolePolicyInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -1429,11 +1443,11 @@ func newIAMDetachUserPolicyCmd() *cobra.Command {
 
 			input := &iam.DetachUserPolicyInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1471,7 +1485,7 @@ func newIAMGetAccessKeyLastUsedCmd() *cobra.Command {
 
 			input := &iam.GetAccessKeyLastUsedInput{}
 
-			if accessKeyId != "" {
+			if cmd.Flags().Changed("access-key-id") {
 				input.AccessKeyId = aws.String(accessKeyId)
 			}
 
@@ -1513,15 +1527,15 @@ func newIAMGetGroupCmd() *cobra.Command {
 
 			input := &iam.GetGroupInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -1566,11 +1580,11 @@ func newIAMGetGroupPolicyCmd() *cobra.Command {
 
 			input := &iam.GetGroupPolicyInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
@@ -1612,7 +1626,7 @@ func newIAMGetInstanceProfileCmd() *cobra.Command {
 
 			input := &iam.GetInstanceProfileInput{}
 
-			if instanceProfileName != "" {
+			if cmd.Flags().Changed("instance-profile-name") {
 				input.InstanceProfileName = aws.String(instanceProfileName)
 			}
 
@@ -1652,7 +1666,7 @@ func newIAMGetLoginProfileCmd() *cobra.Command {
 
 			input := &iam.GetLoginProfileInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1692,7 +1706,7 @@ func newIAMGetOpenIDConnectProviderCmd() *cobra.Command {
 
 			input := &iam.GetOpenIDConnectProviderInput{}
 
-			if openIDConnectProviderArn != "" {
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
 				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
 			}
 
@@ -1732,7 +1746,7 @@ func newIAMGetPolicyCmd() *cobra.Command {
 
 			input := &iam.GetPolicyInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
@@ -1773,11 +1787,11 @@ func newIAMGetPolicyVersionCmd() *cobra.Command {
 
 			input := &iam.GetPolicyVersionInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if versionId != "" {
+			if cmd.Flags().Changed("version-id") {
 				input.VersionId = aws.String(versionId)
 			}
 
@@ -1819,7 +1833,7 @@ func newIAMGetRoleCmd() *cobra.Command {
 
 			input := &iam.GetRoleInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -1860,11 +1874,11 @@ func newIAMGetRolePolicyCmd() *cobra.Command {
 
 			input := &iam.GetRolePolicyInput{}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -1906,7 +1920,7 @@ func newIAMGetUserCmd() *cobra.Command {
 
 			input := &iam.GetUserInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1947,11 +1961,11 @@ func newIAMGetUserPolicyCmd() *cobra.Command {
 
 			input := &iam.GetUserPolicyInput{}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -1995,15 +2009,15 @@ func newIAMListAccessKeysCmd() *cobra.Command {
 
 			input := &iam.ListAccessKeysInput{}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -2050,19 +2064,19 @@ func newIAMListAttachedGroupPoliciesCmd() *cobra.Command {
 
 			input := &iam.ListAttachedGroupPoliciesInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2111,19 +2125,19 @@ func newIAMListAttachedRolePoliciesCmd() *cobra.Command {
 
 			input := &iam.ListAttachedRolePoliciesInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2172,19 +2186,19 @@ func newIAMListAttachedUserPoliciesCmd() *cobra.Command {
 
 			input := &iam.ListAttachedUserPoliciesInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2232,15 +2246,15 @@ func newIAMListGroupPoliciesCmd() *cobra.Command {
 
 			input := &iam.ListGroupPoliciesInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2286,15 +2300,15 @@ func newIAMListGroupsCmd() *cobra.Command {
 
 			input := &iam.ListGroupsInput{}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2340,15 +2354,15 @@ func newIAMListGroupsForUserCmd() *cobra.Command {
 
 			input := &iam.ListGroupsForUserInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2394,15 +2408,15 @@ func newIAMListInstanceProfilesCmd() *cobra.Command {
 
 			input := &iam.ListInstanceProfilesInput{}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2448,15 +2462,15 @@ func newIAMListInstanceProfilesForRoleCmd() *cobra.Command {
 
 			input := &iam.ListInstanceProfilesForRoleInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2519,6 +2533,7 @@ func newIAMListPoliciesCmd() *cobra.Command {
 	var marker string
 	var maxItems int32
 	var onlyAttached bool
+	var noOnlyAttached bool
 	var pathPrefix string
 	var policyUsageFilter string
 	var scope string
@@ -2538,27 +2553,31 @@ func newIAMListPoliciesCmd() *cobra.Command {
 
 			input := &iam.ListPoliciesInput{}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if onlyAttached {
+			if cmd.Flags().Changed("only-attached") {
 				input.OnlyAttached = onlyAttached
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("no-only-attached") {
+				input.OnlyAttached = !noOnlyAttached
+			}
+
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
-			if policyUsageFilter != "" {
+			if cmd.Flags().Changed("policy-usage-filter") {
 				input.PolicyUsageFilter = types.PolicyUsageType(policyUsageFilter)
 			}
 
-			if scope != "" {
+			if cmd.Flags().Changed("scope") {
 				input.Scope = types.PolicyScopeType(scope)
 			}
 
@@ -2580,6 +2599,8 @@ func newIAMListPoliciesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
 
 	cmd.Flags().BoolVar(&onlyAttached, "only-attached", false, "Only attached")
+	cmd.Flags().BoolVar(&noOnlyAttached, "no-only-attached", false, "No only attached")
+	cmd.MarkFlagsMutuallyExclusive("only-attached", "no-only-attached")
 
 	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
 
@@ -2610,15 +2631,15 @@ func newIAMListPolicyVersionsCmd() *cobra.Command {
 
 			input := &iam.ListPolicyVersionsInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2664,15 +2685,15 @@ func newIAMListRolePoliciesCmd() *cobra.Command {
 
 			input := &iam.ListRolePoliciesInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2718,15 +2739,15 @@ func newIAMListRoleTagsCmd() *cobra.Command {
 
 			input := &iam.ListRoleTagsInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2772,15 +2793,15 @@ func newIAMListRolesCmd() *cobra.Command {
 
 			input := &iam.ListRolesInput{}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2826,15 +2847,15 @@ func newIAMListUserPoliciesCmd() *cobra.Command {
 
 			input := &iam.ListUserPoliciesInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2880,15 +2901,15 @@ func newIAMListUserTagsCmd() *cobra.Command {
 
 			input := &iam.ListUserTagsInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
@@ -2934,15 +2955,15 @@ func newIAMListUsersCmd() *cobra.Command {
 
 			input := &iam.ListUsersInput{}
 
-			if marker != "" {
+			if cmd.Flags().Changed("marker") {
 				input.Marker = aws.String(marker)
 			}
 
-			if maxItems != 0 {
+			if cmd.Flags().Changed("max-items") {
 				input.MaxItems = aws.Int32(maxItems)
 			}
 
-			if pathPrefix != "" {
+			if cmd.Flags().Changed("path-prefix") {
 				input.PathPrefix = aws.String(pathPrefix)
 			}
 
@@ -2988,15 +3009,15 @@ func newIAMPutGroupPolicyCmd() *cobra.Command {
 
 			input := &iam.PutGroupPolicyInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
@@ -3038,15 +3059,15 @@ func newIAMPutRolePolicyCmd() *cobra.Command {
 
 			input := &iam.PutRolePolicyInput{}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -3088,15 +3109,15 @@ func newIAMPutUserPolicyCmd() *cobra.Command {
 
 			input := &iam.PutUserPolicyInput{}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if policyName != "" {
+			if cmd.Flags().Changed("policy-name") {
 				input.PolicyName = aws.String(policyName)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -3137,11 +3158,11 @@ func newIAMRemoveRoleFromInstanceProfileCmd() *cobra.Command {
 
 			input := &iam.RemoveRoleFromInstanceProfileInput{}
 
-			if instanceProfileName != "" {
+			if cmd.Flags().Changed("instance-profile-name") {
 				input.InstanceProfileName = aws.String(instanceProfileName)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -3180,11 +3201,11 @@ func newIAMRemoveUserFromGroupCmd() *cobra.Command {
 
 			input := &iam.RemoveUserFromGroupInput{}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -3223,11 +3244,11 @@ func newIAMSetDefaultPolicyVersionCmd() *cobra.Command {
 
 			input := &iam.SetDefaultPolicyVersionInput{}
 
-			if policyArn != "" {
+			if cmd.Flags().Changed("policy-arn") {
 				input.PolicyArn = aws.String(policyArn)
 			}
 
-			if versionId != "" {
+			if cmd.Flags().Changed("version-id") {
 				input.VersionId = aws.String(versionId)
 			}
 
@@ -3266,7 +3287,7 @@ func newIAMTagRoleCmd() *cobra.Command {
 
 			input := &iam.TagRoleInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -3321,7 +3342,7 @@ func newIAMTagUserCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -3360,7 +3381,7 @@ func newIAMUntagRoleCmd() *cobra.Command {
 
 			input := &iam.UntagRoleInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -3407,7 +3428,7 @@ func newIAMUntagUserCmd() *cobra.Command {
 				input.TagKeys = tagKeys
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -3447,15 +3468,15 @@ func newIAMUpdateAccessKeyCmd() *cobra.Command {
 
 			input := &iam.UpdateAccessKeyInput{}
 
-			if accessKeyId != "" {
+			if cmd.Flags().Changed("access-key-id") {
 				input.AccessKeyId = aws.String(accessKeyId)
 			}
 
-			if status != "" {
+			if cmd.Flags().Changed("status") {
 				input.Status = types.StatusType(status)
 			}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
@@ -3496,11 +3517,11 @@ func newIAMUpdateAssumeRolePolicyCmd() *cobra.Command {
 
 			input := &iam.UpdateAssumeRolePolicyInput{}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
@@ -3524,6 +3545,7 @@ func newIAMUpdateLoginProfileCmd() *cobra.Command {
 	var userName string
 	var password string
 	var passwordResetRequired bool
+	var noPasswordResetRequired bool
 
 	cmd := &cobra.Command{
 		Use:   "update-login-profile",
@@ -3540,16 +3562,20 @@ func newIAMUpdateLoginProfileCmd() *cobra.Command {
 
 			input := &iam.UpdateLoginProfileInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if password != "" {
+			if cmd.Flags().Changed("password") {
 				input.Password = aws.String(password)
 			}
 
-			if passwordResetRequired {
+			if cmd.Flags().Changed("password-reset-required") {
 				input.PasswordResetRequired = aws.Bool(passwordResetRequired)
+			}
+
+			if cmd.Flags().Changed("no-password-reset-required") {
+				input.PasswordResetRequired = aws.Bool(!noPasswordResetRequired)
 			}
 
 			_, err = client.UpdateLoginProfile(cmd.Context(), input)
@@ -3566,6 +3592,8 @@ func newIAMUpdateLoginProfileCmd() *cobra.Command {
 	cmd.Flags().StringVar(&password, "password", "", "Password")
 
 	cmd.Flags().BoolVar(&passwordResetRequired, "password-reset-required", false, "Password reset required")
+	cmd.Flags().BoolVar(&noPasswordResetRequired, "no-password-reset-required", false, "No password reset required")
+	cmd.MarkFlagsMutuallyExclusive("password-reset-required", "no-password-reset-required")
 
 	return cmd
 }
@@ -3589,7 +3617,7 @@ func newIAMUpdateOpenIDConnectProviderThumbprintCmd() *cobra.Command {
 
 			input := &iam.UpdateOpenIDConnectProviderThumbprintInput{}
 
-			if openIDConnectProviderArn != "" {
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
 				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
 			}
 
@@ -3633,15 +3661,15 @@ func newIAMUpdateRoleCmd() *cobra.Command {
 
 			input := &iam.UpdateRoleInput{}
 
-			if roleName != "" {
+			if cmd.Flags().Changed("role-name") {
 				input.RoleName = aws.String(roleName)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if maxSessionDuration != 0 {
+			if cmd.Flags().Changed("max-session-duration") {
 				input.MaxSessionDuration = aws.Int32(maxSessionDuration)
 			}
 
@@ -3683,15 +3711,15 @@ func newIAMUpdateUserCmd() *cobra.Command {
 
 			input := &iam.UpdateUserInput{}
 
-			if userName != "" {
+			if cmd.Flags().Changed("user-name") {
 				input.UserName = aws.String(userName)
 			}
 
-			if newPath != "" {
+			if cmd.Flags().Changed("new-path") {
 				input.NewPath = aws.String(newPath)
 			}
 
-			if newUserName != "" {
+			if cmd.Flags().Changed("new-user-name") {
 				input.NewUserName = aws.String(newUserName)
 			}
 

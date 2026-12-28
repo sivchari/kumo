@@ -100,11 +100,11 @@ func newCloudWatchDescribeAlarmsCmd() *cobra.Command {
 
 			input := &cloudwatch.DescribeAlarmsInput{}
 
-			if actionPrefix != "" {
+			if cmd.Flags().Changed("action-prefix") {
 				input.ActionPrefix = aws.String(actionPrefix)
 			}
 
-			if alarmNamePrefix != "" {
+			if cmd.Flags().Changed("alarm-name-prefix") {
 				input.AlarmNamePrefix = aws.String(alarmNamePrefix)
 			}
 
@@ -116,23 +116,23 @@ func newCloudWatchDescribeAlarmsCmd() *cobra.Command {
 				input.AlarmTypes = append(input.AlarmTypes, types.AlarmType(s))
 			}
 
-			if childrenOfAlarmName != "" {
+			if cmd.Flags().Changed("children-of-alarm-name") {
 				input.ChildrenOfAlarmName = aws.String(childrenOfAlarmName)
 			}
 
-			if maxRecords != 0 {
+			if cmd.Flags().Changed("max-records") {
 				input.MaxRecords = aws.Int32(maxRecords)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if parentsOfAlarmName != "" {
+			if cmd.Flags().Changed("parents-of-alarm-name") {
 				input.ParentsOfAlarmName = aws.String(parentsOfAlarmName)
 			}
 
-			if stateValue != "" {
+			if cmd.Flags().Changed("state-value") {
 				input.StateValue = types.StateValue(stateValue)
 			}
 
@@ -194,7 +194,7 @@ func newCloudWatchGetMetricDataCmd() *cobra.Command {
 
 			input := &cloudwatch.GetMetricDataInput{}
 
-			if endTime != "" {
+			if cmd.Flags().Changed("end-time") {
 				parsed, err := time.Parse(time.RFC3339, endTime)
 				if err != nil {
 					return fmt.Errorf("get-metric-data: parse --end-time: %w", err)
@@ -208,7 +208,7 @@ func newCloudWatchGetMetricDataCmd() *cobra.Command {
 				}
 			}
 
-			if startTime != "" {
+			if cmd.Flags().Changed("start-time") {
 				parsed, err := time.Parse(time.RFC3339, startTime)
 				if err != nil {
 					return fmt.Errorf("get-metric-data: parse --start-time: %w", err)
@@ -224,15 +224,15 @@ func newCloudWatchGetMetricDataCmd() *cobra.Command {
 				input.LabelOptions = &val
 			}
 
-			if maxDatapoints != 0 {
+			if cmd.Flags().Changed("max-datapoints") {
 				input.MaxDatapoints = aws.Int32(maxDatapoints)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if scanBy != "" {
+			if cmd.Flags().Changed("scan-by") {
 				input.ScanBy = types.ScanBy(scanBy)
 			}
 
@@ -292,7 +292,7 @@ func newCloudWatchGetMetricStatisticsCmd() *cobra.Command {
 
 			input := &cloudwatch.GetMetricStatisticsInput{}
 
-			if endTime != "" {
+			if cmd.Flags().Changed("end-time") {
 				parsed, err := time.Parse(time.RFC3339, endTime)
 				if err != nil {
 					return fmt.Errorf("get-metric-statistics: parse --end-time: %w", err)
@@ -300,19 +300,19 @@ func newCloudWatchGetMetricStatisticsCmd() *cobra.Command {
 				input.EndTime = &parsed
 			}
 
-			if metricName != "" {
+			if cmd.Flags().Changed("metric-name") {
 				input.MetricName = aws.String(metricName)
 			}
 
-			if namespace != "" {
+			if cmd.Flags().Changed("namespace") {
 				input.Namespace = aws.String(namespace)
 			}
 
-			if period != 0 {
+			if cmd.Flags().Changed("period") {
 				input.Period = aws.Int32(period)
 			}
 
-			if startTime != "" {
+			if cmd.Flags().Changed("start-time") {
 				parsed, err := time.Parse(time.RFC3339, startTime)
 				if err != nil {
 					return fmt.Errorf("get-metric-statistics: parse --start-time: %w", err)
@@ -336,7 +336,7 @@ func newCloudWatchGetMetricStatisticsCmd() *cobra.Command {
 				input.Statistics = append(input.Statistics, types.Statistic(s))
 			}
 
-			if unit != "" {
+			if cmd.Flags().Changed("unit") {
 				input.Unit = types.StandardUnit(unit)
 			}
 
@@ -377,6 +377,7 @@ func newCloudWatchGetMetricStatisticsCmd() *cobra.Command {
 func newCloudWatchListMetricsCmd() *cobra.Command {
 	var dimensions []string
 	var includeLinkedAccounts bool
+	var noIncludeLinkedAccounts bool
 	var metricName string
 	var namespace string
 	var nextToken string
@@ -406,27 +407,31 @@ func newCloudWatchListMetricsCmd() *cobra.Command {
 				input.Dimensions = append(input.Dimensions, val)
 			}
 
-			if includeLinkedAccounts {
+			if cmd.Flags().Changed("include-linked-accounts") {
 				input.IncludeLinkedAccounts = aws.Bool(includeLinkedAccounts)
 			}
 
-			if metricName != "" {
+			if cmd.Flags().Changed("no-include-linked-accounts") {
+				input.IncludeLinkedAccounts = aws.Bool(!noIncludeLinkedAccounts)
+			}
+
+			if cmd.Flags().Changed("metric-name") {
 				input.MetricName = aws.String(metricName)
 			}
 
-			if namespace != "" {
+			if cmd.Flags().Changed("namespace") {
 				input.Namespace = aws.String(namespace)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if owningAccount != "" {
+			if cmd.Flags().Changed("owning-account") {
 				input.OwningAccount = aws.String(owningAccount)
 			}
 
-			if recentlyActive != "" {
+			if cmd.Flags().Changed("recently-active") {
 				input.RecentlyActive = types.RecentlyActive(recentlyActive)
 			}
 
@@ -446,6 +451,8 @@ func newCloudWatchListMetricsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&dimensions, "dimensions", nil, "Dimensions (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().BoolVar(&includeLinkedAccounts, "include-linked-accounts", false, "Include linked accounts")
+	cmd.Flags().BoolVar(&noIncludeLinkedAccounts, "no-include-linked-accounts", false, "No include linked accounts")
+	cmd.MarkFlagsMutuallyExclusive("include-linked-accounts", "no-include-linked-accounts")
 
 	cmd.Flags().StringVar(&metricName, "metric-name", "", "Metric name")
 
@@ -478,7 +485,7 @@ func newCloudWatchListTagsForResourceCmd() *cobra.Command {
 
 			input := &cloudwatch.ListTagsForResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -505,6 +512,7 @@ func newCloudWatchPutMetricDataCmd() *cobra.Command {
 	var entityMetricData string
 	var metricData string
 	var strictEntityValidation bool
+	var noStrictEntityValidation bool
 
 	cmd := &cobra.Command{
 		Use:   "put-metric-data",
@@ -521,7 +529,7 @@ func newCloudWatchPutMetricDataCmd() *cobra.Command {
 
 			input := &cloudwatch.PutMetricDataInput{}
 
-			if namespace != "" {
+			if cmd.Flags().Changed("namespace") {
 				input.Namespace = aws.String(namespace)
 			}
 
@@ -537,8 +545,12 @@ func newCloudWatchPutMetricDataCmd() *cobra.Command {
 				}
 			}
 
-			if strictEntityValidation {
+			if cmd.Flags().Changed("strict-entity-validation") {
 				input.StrictEntityValidation = aws.Bool(strictEntityValidation)
+			}
+
+			if cmd.Flags().Changed("no-strict-entity-validation") {
+				input.StrictEntityValidation = aws.Bool(!noStrictEntityValidation)
 			}
 
 			_, err = client.PutMetricData(cmd.Context(), input)
@@ -557,6 +569,8 @@ func newCloudWatchPutMetricDataCmd() *cobra.Command {
 	cmd.Flags().StringVar(&metricData, "metric-data", "", "Metric data (JSON)")
 
 	cmd.Flags().BoolVar(&strictEntityValidation, "strict-entity-validation", false, "Strict entity validation")
+	cmd.Flags().BoolVar(&noStrictEntityValidation, "no-strict-entity-validation", false, "No strict entity validation")
+	cmd.MarkFlagsMutuallyExclusive("strict-entity-validation", "no-strict-entity-validation")
 
 	return cmd
 }
@@ -582,19 +596,19 @@ func newCloudWatchSetAlarmStateCmd() *cobra.Command {
 
 			input := &cloudwatch.SetAlarmStateInput{}
 
-			if alarmName != "" {
+			if cmd.Flags().Changed("alarm-name") {
 				input.AlarmName = aws.String(alarmName)
 			}
 
-			if stateReason != "" {
+			if cmd.Flags().Changed("state-reason") {
 				input.StateReason = aws.String(stateReason)
 			}
 
-			if stateValue != "" {
+			if cmd.Flags().Changed("state-value") {
 				input.StateValue = types.StateValue(stateValue)
 			}
 
-			if stateReasonData != "" {
+			if cmd.Flags().Changed("state-reason-data") {
 				input.StateReasonData = aws.String(stateReasonData)
 			}
 
@@ -637,7 +651,7 @@ func newCloudWatchTagResourceCmd() *cobra.Command {
 
 			input := &cloudwatch.TagResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 
@@ -684,7 +698,7 @@ func newCloudWatchUntagResourceCmd() *cobra.Command {
 
 			input := &cloudwatch.UntagResourceInput{}
 
-			if resourceARN != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceARN = aws.String(resourceARN)
 			}
 

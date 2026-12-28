@@ -134,6 +134,7 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 	var customerOwnedIpv4Pool string
 	var domain string
 	var dryRun bool
+	var noDryRun bool
 	var ipamPoolId string
 	var networkBorderGroup string
 	var publicIpv4Pool string
@@ -154,31 +155,35 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 
 			input := &ec2.AllocateAddressInput{}
 
-			if address != "" {
+			if cmd.Flags().Changed("address") {
 				input.Address = aws.String(address)
 			}
 
-			if customerOwnedIpv4Pool != "" {
+			if cmd.Flags().Changed("customer-owned-ipv4-pool") {
 				input.CustomerOwnedIpv4Pool = aws.String(customerOwnedIpv4Pool)
 			}
 
-			if domain != "" {
+			if cmd.Flags().Changed("domain") {
 				input.Domain = types.DomainType(domain)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if ipamPoolId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("ipam-pool-id") {
 				input.IpamPoolId = aws.String(ipamPoolId)
 			}
 
-			if networkBorderGroup != "" {
+			if cmd.Flags().Changed("network-border-group") {
 				input.NetworkBorderGroup = aws.String(networkBorderGroup)
 			}
 
-			if publicIpv4Pool != "" {
+			if cmd.Flags().Changed("public-ipv4-pool") {
 				input.PublicIpv4Pool = aws.String(publicIpv4Pool)
 			}
 
@@ -208,6 +213,8 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&domain, "domain", "", "Domain")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&ipamPoolId, "ipam-pool-id", "", "Ipam pool id")
 
@@ -228,7 +235,9 @@ func newEC2AllocateAddressCmd() *cobra.Command {
 func newEC2AssociateAddressCmd() *cobra.Command {
 	var allocationId string
 	var allowReassociation bool
+	var noAllowReassociation bool
 	var dryRun bool
+	var noDryRun bool
 	var instanceId string
 	var networkInterfaceId string
 	var privateIpAddress string
@@ -249,31 +258,39 @@ func newEC2AssociateAddressCmd() *cobra.Command {
 
 			input := &ec2.AssociateAddressInput{}
 
-			if allocationId != "" {
+			if cmd.Flags().Changed("allocation-id") {
 				input.AllocationId = aws.String(allocationId)
 			}
 
-			if allowReassociation {
+			if cmd.Flags().Changed("allow-reassociation") {
 				input.AllowReassociation = aws.Bool(allowReassociation)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("no-allow-reassociation") {
+				input.AllowReassociation = aws.Bool(!noAllowReassociation)
+			}
+
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if networkInterfaceId != "" {
+			if cmd.Flags().Changed("network-interface-id") {
 				input.NetworkInterfaceId = aws.String(networkInterfaceId)
 			}
 
-			if privateIpAddress != "" {
+			if cmd.Flags().Changed("private-ip-address") {
 				input.PrivateIpAddress = aws.String(privateIpAddress)
 			}
 
-			if publicIp != "" {
+			if cmd.Flags().Changed("public-ip") {
 				input.PublicIp = aws.String(publicIp)
 			}
 
@@ -293,8 +310,12 @@ func newEC2AssociateAddressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&allocationId, "allocation-id", "", "Allocation id")
 
 	cmd.Flags().BoolVar(&allowReassociation, "allow-reassociation", false, "Allow reassociation")
+	cmd.Flags().BoolVar(&noAllowReassociation, "no-allow-reassociation", false, "No allow reassociation")
+	cmd.MarkFlagsMutuallyExclusive("allow-reassociation", "no-allow-reassociation")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
@@ -310,6 +331,7 @@ func newEC2AssociateAddressCmd() *cobra.Command {
 func newEC2AssociateRouteTableCmd() *cobra.Command {
 	var routeTableId string
 	var dryRun bool
+	var noDryRun bool
 	var gatewayId string
 	var publicIpv4Pool string
 	var subnetId string
@@ -329,23 +351,27 @@ func newEC2AssociateRouteTableCmd() *cobra.Command {
 
 			input := &ec2.AssociateRouteTableInput{}
 
-			if routeTableId != "" {
+			if cmd.Flags().Changed("route-table-id") {
 				input.RouteTableId = aws.String(routeTableId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if gatewayId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("gateway-id") {
 				input.GatewayId = aws.String(gatewayId)
 			}
 
-			if publicIpv4Pool != "" {
+			if cmd.Flags().Changed("public-ipv4-pool") {
 				input.PublicIpv4Pool = aws.String(publicIpv4Pool)
 			}
 
-			if subnetId != "" {
+			if cmd.Flags().Changed("subnet-id") {
 				input.SubnetId = aws.String(subnetId)
 			}
 
@@ -365,6 +391,8 @@ func newEC2AssociateRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&gatewayId, "gateway-id", "", "Gateway id")
 
@@ -382,6 +410,7 @@ func newEC2AssociateRouteTableCmd() *cobra.Command {
 func newEC2AssociateVpcCidrBlockCmd() *cobra.Command {
 	var vpcId string
 	var amazonProvidedIpv6CidrBlock bool
+	var noAmazonProvidedIpv6CidrBlock bool
 	var cidrBlock string
 	var ipv4IpamPoolId string
 	var ipv4NetmaskLength int32
@@ -406,43 +435,47 @@ func newEC2AssociateVpcCidrBlockCmd() *cobra.Command {
 
 			input := &ec2.AssociateVpcCidrBlockInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if amazonProvidedIpv6CidrBlock {
+			if cmd.Flags().Changed("amazon-provided-ipv6-cidr-block") {
 				input.AmazonProvidedIpv6CidrBlock = aws.Bool(amazonProvidedIpv6CidrBlock)
 			}
 
-			if cidrBlock != "" {
+			if cmd.Flags().Changed("no-amazon-provided-ipv6-cidr-block") {
+				input.AmazonProvidedIpv6CidrBlock = aws.Bool(!noAmazonProvidedIpv6CidrBlock)
+			}
+
+			if cmd.Flags().Changed("cidr-block") {
 				input.CidrBlock = aws.String(cidrBlock)
 			}
 
-			if ipv4IpamPoolId != "" {
+			if cmd.Flags().Changed("ipv4-ipam-pool-id") {
 				input.Ipv4IpamPoolId = aws.String(ipv4IpamPoolId)
 			}
 
-			if ipv4NetmaskLength != 0 {
+			if cmd.Flags().Changed("ipv4-netmask-length") {
 				input.Ipv4NetmaskLength = aws.Int32(ipv4NetmaskLength)
 			}
 
-			if ipv6CidrBlock != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block") {
 				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
 			}
 
-			if ipv6CidrBlockNetworkBorderGroup != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block-network-border-group") {
 				input.Ipv6CidrBlockNetworkBorderGroup = aws.String(ipv6CidrBlockNetworkBorderGroup)
 			}
 
-			if ipv6IpamPoolId != "" {
+			if cmd.Flags().Changed("ipv6-ipam-pool-id") {
 				input.Ipv6IpamPoolId = aws.String(ipv6IpamPoolId)
 			}
 
-			if ipv6NetmaskLength != 0 {
+			if cmd.Flags().Changed("ipv6-netmask-length") {
 				input.Ipv6NetmaskLength = aws.Int32(ipv6NetmaskLength)
 			}
 
-			if ipv6Pool != "" {
+			if cmd.Flags().Changed("ipv6-pool") {
 				input.Ipv6Pool = aws.String(ipv6Pool)
 			}
 
@@ -462,6 +495,8 @@ func newEC2AssociateVpcCidrBlockCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&amazonProvidedIpv6CidrBlock, "amazon-provided-ipv6-cidr-block", false, "Amazon provided ipv6 cidr block")
+	cmd.Flags().BoolVar(&noAmazonProvidedIpv6CidrBlock, "no-amazon-provided-ipv6-cidr-block", false, "No amazon provided ipv6 cidr block")
+	cmd.MarkFlagsMutuallyExclusive("amazon-provided-ipv6-cidr-block", "no-amazon-provided-ipv6-cidr-block")
 
 	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
 
@@ -497,6 +532,7 @@ func newEC2AttachInternetGatewayCmd() *cobra.Command {
 	var internetGatewayId string
 	var vpcId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "attach-internet-gateway",
@@ -513,16 +549,20 @@ func newEC2AttachInternetGatewayCmd() *cobra.Command {
 
 			input := &ec2.AttachInternetGatewayInput{}
 
-			if internetGatewayId != "" {
+			if cmd.Flags().Changed("internet-gateway-id") {
 				input.InternetGatewayId = aws.String(internetGatewayId)
 			}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.AttachInternetGateway(cmd.Context(), input)
@@ -539,6 +579,8 @@ func newEC2AttachInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -548,6 +590,7 @@ func newEC2AttachVolumeCmd() *cobra.Command {
 	var instanceId string
 	var volumeId string
 	var dryRun bool
+	var noDryRun bool
 	var ebsCardIndex int32
 
 	cmd := &cobra.Command{
@@ -565,23 +608,27 @@ func newEC2AttachVolumeCmd() *cobra.Command {
 
 			input := &ec2.AttachVolumeInput{}
 
-			if device != "" {
+			if cmd.Flags().Changed("device") {
 				input.Device = aws.String(device)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if volumeId != "" {
+			if cmd.Flags().Changed("volume-id") {
 				input.VolumeId = aws.String(volumeId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if ebsCardIndex != 0 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("ebs-card-index") {
 				input.EbsCardIndex = aws.Int32(ebsCardIndex)
 			}
 
@@ -605,6 +652,8 @@ func newEC2AttachVolumeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&volumeId, "volume-id", "", "Volume id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().Int32Var(&ebsCardIndex, "ebs-card-index", 0, "Ebs card index")
 
@@ -615,6 +664,7 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 	var groupId string
 	var cidrIp string
 	var dryRun bool
+	var noDryRun bool
 	var fromPort int32
 	var ipPermissions string
 	var ipProtocol string
@@ -638,19 +688,23 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 
 			input := &ec2.AuthorizeSecurityGroupEgressInput{}
 
-			if groupId != "" {
+			if cmd.Flags().Changed("group-id") {
 				input.GroupId = aws.String(groupId)
 			}
 
-			if cidrIp != "" {
+			if cmd.Flags().Changed("cidr-ip") {
 				input.CidrIp = aws.String(cidrIp)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if fromPort != 0 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("from-port") {
 				input.FromPort = aws.Int32(fromPort)
 			}
 
@@ -660,15 +714,15 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 				}
 			}
 
-			if ipProtocol != "" {
+			if cmd.Flags().Changed("ip-protocol") {
 				input.IpProtocol = aws.String(ipProtocol)
 			}
 
-			if sourceSecurityGroupName != "" {
+			if cmd.Flags().Changed("source-security-group-name") {
 				input.SourceSecurityGroupName = aws.String(sourceSecurityGroupName)
 			}
 
-			if sourceSecurityGroupOwnerId != "" {
+			if cmd.Flags().Changed("source-security-group-owner-id") {
 				input.SourceSecurityGroupOwnerId = aws.String(sourceSecurityGroupOwnerId)
 			}
 
@@ -678,7 +732,7 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 				}
 			}
 
-			if toPort != 0 {
+			if cmd.Flags().Changed("to-port") {
 				input.ToPort = aws.Int32(toPort)
 			}
 
@@ -700,6 +754,8 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrIp, "cidr-ip", "", "Cidr ip")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().Int32Var(&fromPort, "from-port", 0, "From port")
 
@@ -721,6 +777,7 @@ func newEC2AuthorizeSecurityGroupEgressCmd() *cobra.Command {
 func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 	var cidrIp string
 	var dryRun bool
+	var noDryRun bool
 	var fromPort int32
 	var groupId string
 	var groupName string
@@ -746,23 +803,27 @@ func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 
 			input := &ec2.AuthorizeSecurityGroupIngressInput{}
 
-			if cidrIp != "" {
+			if cmd.Flags().Changed("cidr-ip") {
 				input.CidrIp = aws.String(cidrIp)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if fromPort != 0 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("from-port") {
 				input.FromPort = aws.Int32(fromPort)
 			}
 
-			if groupId != "" {
+			if cmd.Flags().Changed("group-id") {
 				input.GroupId = aws.String(groupId)
 			}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
@@ -772,15 +833,15 @@ func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 				}
 			}
 
-			if ipProtocol != "" {
+			if cmd.Flags().Changed("ip-protocol") {
 				input.IpProtocol = aws.String(ipProtocol)
 			}
 
-			if sourceSecurityGroupName != "" {
+			if cmd.Flags().Changed("source-security-group-name") {
 				input.SourceSecurityGroupName = aws.String(sourceSecurityGroupName)
 			}
 
-			if sourceSecurityGroupOwnerId != "" {
+			if cmd.Flags().Changed("source-security-group-owner-id") {
 				input.SourceSecurityGroupOwnerId = aws.String(sourceSecurityGroupOwnerId)
 			}
 
@@ -790,7 +851,7 @@ func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 				}
 			}
 
-			if toPort != 0 {
+			if cmd.Flags().Changed("to-port") {
 				input.ToPort = aws.Int32(toPort)
 			}
 
@@ -810,6 +871,8 @@ func newEC2AuthorizeSecurityGroupIngressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrIp, "cidr-ip", "", "Cidr ip")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().Int32Var(&fromPort, "from-port", 0, "From port")
 
@@ -836,6 +899,7 @@ func newEC2CreateEgressOnlyInternetGatewayCmd() *cobra.Command {
 	var vpcId string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 	var tagSpecifications string
 
 	cmd := &cobra.Command{
@@ -853,16 +917,20 @@ func newEC2CreateEgressOnlyInternetGatewayCmd() *cobra.Command {
 
 			input := &ec2.CreateEgressOnlyInternetGatewayInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if tagSpecifications != "" {
@@ -889,6 +957,8 @@ func newEC2CreateEgressOnlyInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
@@ -897,6 +967,7 @@ func newEC2CreateEgressOnlyInternetGatewayCmd() *cobra.Command {
 
 func newEC2CreateInternetGatewayCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var tagSpecifications string
 
 	cmd := &cobra.Command{
@@ -914,8 +985,12 @@ func newEC2CreateInternetGatewayCmd() *cobra.Command {
 
 			input := &ec2.CreateInternetGatewayInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if tagSpecifications != "" {
@@ -938,6 +1013,8 @@ func newEC2CreateInternetGatewayCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
@@ -947,6 +1024,7 @@ func newEC2CreateInternetGatewayCmd() *cobra.Command {
 func newEC2CreateKeyPairCmd() *cobra.Command {
 	var keyName string
 	var dryRun bool
+	var noDryRun bool
 	var keyFormat string
 	var keyType string
 	var tagSpecifications string
@@ -966,19 +1044,23 @@ func newEC2CreateKeyPairCmd() *cobra.Command {
 
 			input := &ec2.CreateKeyPairInput{}
 
-			if keyName != "" {
+			if cmd.Flags().Changed("key-name") {
 				input.KeyName = aws.String(keyName)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if keyFormat != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("key-format") {
 				input.KeyFormat = types.KeyFormat(keyFormat)
 			}
 
-			if keyType != "" {
+			if cmd.Flags().Changed("key-type") {
 				input.KeyType = types.KeyType(keyType)
 			}
 
@@ -1004,6 +1086,8 @@ func newEC2CreateKeyPairCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyName, "key-name", "", "Key name")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&keyFormat, "key-format", "", "Key format")
 
@@ -1019,6 +1103,7 @@ func newEC2CreateLaunchTemplateCmd() *cobra.Command {
 	var launchTemplateName string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 	var operator string
 	var tagSpecifications string
 	var versionDescription string
@@ -1044,16 +1129,20 @@ func newEC2CreateLaunchTemplateCmd() *cobra.Command {
 				}
 			}
 
-			if launchTemplateName != "" {
+			if cmd.Flags().Changed("launch-template-name") {
 				input.LaunchTemplateName = aws.String(launchTemplateName)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if operator != "" {
@@ -1070,7 +1159,7 @@ func newEC2CreateLaunchTemplateCmd() *cobra.Command {
 				}
 			}
 
-			if versionDescription != "" {
+			if cmd.Flags().Changed("version-description") {
 				input.VersionDescription = aws.String(versionDescription)
 			}
 
@@ -1094,6 +1183,8 @@ func newEC2CreateLaunchTemplateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&operator, "operator", "", "Operator (key=value,key2=value2)")
 
@@ -1108,9 +1199,11 @@ func newEC2CreateLaunchTemplateVersionCmd() *cobra.Command {
 	var launchTemplateData string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 	var launchTemplateId string
 	var launchTemplateName string
 	var resolveAlias bool
+	var noResolveAlias bool
 	var sourceVersion string
 	var versionDescription string
 
@@ -1135,31 +1228,39 @@ func newEC2CreateLaunchTemplateVersionCmd() *cobra.Command {
 				}
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if launchTemplateId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("launch-template-id") {
 				input.LaunchTemplateId = aws.String(launchTemplateId)
 			}
 
-			if launchTemplateName != "" {
+			if cmd.Flags().Changed("launch-template-name") {
 				input.LaunchTemplateName = aws.String(launchTemplateName)
 			}
 
-			if resolveAlias {
+			if cmd.Flags().Changed("resolve-alias") {
 				input.ResolveAlias = aws.Bool(resolveAlias)
 			}
 
-			if sourceVersion != "" {
+			if cmd.Flags().Changed("no-resolve-alias") {
+				input.ResolveAlias = aws.Bool(!noResolveAlias)
+			}
+
+			if cmd.Flags().Changed("source-version") {
 				input.SourceVersion = aws.String(sourceVersion)
 			}
 
-			if versionDescription != "" {
+			if cmd.Flags().Changed("version-description") {
 				input.VersionDescription = aws.String(versionDescription)
 			}
 
@@ -1181,12 +1282,16 @@ func newEC2CreateLaunchTemplateVersionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
 	cmd.Flags().StringVar(&launchTemplateName, "launch-template-name", "", "Launch template name")
 
 	cmd.Flags().BoolVar(&resolveAlias, "resolve-alias", false, "Resolve alias")
+	cmd.Flags().BoolVar(&noResolveAlias, "no-resolve-alias", false, "No resolve alias")
+	cmd.MarkFlagsMutuallyExclusive("resolve-alias", "no-resolve-alias")
 
 	cmd.Flags().StringVar(&sourceVersion, "source-version", "", "Source version")
 
@@ -1202,6 +1307,7 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 	var clientToken string
 	var connectivityType string
 	var dryRun bool
+	var noDryRun bool
 	var privateIpAddress string
 	var secondaryAllocationIds []string
 	var secondaryPrivateIpAddressCount int32
@@ -1225,11 +1331,11 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 
 			input := &ec2.CreateNatGatewayInput{}
 
-			if allocationId != "" {
+			if cmd.Flags().Changed("allocation-id") {
 				input.AllocationId = aws.String(allocationId)
 			}
 
-			if availabilityMode != "" {
+			if cmd.Flags().Changed("availability-mode") {
 				input.AvailabilityMode = types.AvailabilityMode(availabilityMode)
 			}
 
@@ -1239,19 +1345,23 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 				}
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if connectivityType != "" {
+			if cmd.Flags().Changed("connectivity-type") {
 				input.ConnectivityType = types.ConnectivityType(connectivityType)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if privateIpAddress != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("private-ip-address") {
 				input.PrivateIpAddress = aws.String(privateIpAddress)
 			}
 
@@ -1259,7 +1369,7 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 				input.SecondaryAllocationIds = secondaryAllocationIds
 			}
 
-			if secondaryPrivateIpAddressCount != 0 {
+			if cmd.Flags().Changed("secondary-private-ip-address-count") {
 				input.SecondaryPrivateIpAddressCount = aws.Int32(secondaryPrivateIpAddressCount)
 			}
 
@@ -1267,7 +1377,7 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 				input.SecondaryPrivateIpAddresses = secondaryPrivateIpAddresses
 			}
 
-			if subnetId != "" {
+			if cmd.Flags().Changed("subnet-id") {
 				input.SubnetId = aws.String(subnetId)
 			}
 
@@ -1277,7 +1387,7 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 				}
 			}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
@@ -1305,6 +1415,8 @@ func newEC2CreateNatGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&connectivityType, "connectivity-type", "", "Connectivity type")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&privateIpAddress, "private-ip-address", "", "Private ip address")
 
@@ -1327,6 +1439,7 @@ func newEC2CreateNetworkAclCmd() *cobra.Command {
 	var vpcId string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 	var tagSpecifications string
 
 	cmd := &cobra.Command{
@@ -1344,16 +1457,20 @@ func newEC2CreateNetworkAclCmd() *cobra.Command {
 
 			input := &ec2.CreateNetworkAclInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if tagSpecifications != "" {
@@ -1380,6 +1497,8 @@ func newEC2CreateNetworkAclCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
@@ -1395,6 +1514,7 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 	var ruleNumber int32
 	var cidrBlock string
 	var dryRun bool
+	var noDryRun bool
 	var icmpTypeCode string
 	var ipv6CidrBlock string
 	var portRange string
@@ -1422,28 +1542,32 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 				input.Egress = aws.Bool(!ingress)
 			}
 
-			if networkAclId != "" {
+			if cmd.Flags().Changed("network-acl-id") {
 				input.NetworkAclId = aws.String(networkAclId)
 			}
 
-			if protocol != "" {
+			if cmd.Flags().Changed("protocol") {
 				input.Protocol = aws.String(protocol)
 			}
 
-			if ruleAction != "" {
+			if cmd.Flags().Changed("rule-action") {
 				input.RuleAction = types.RuleAction(ruleAction)
 			}
 
-			if ruleNumber != 0 {
+			if cmd.Flags().Changed("rule-number") {
 				input.RuleNumber = aws.Int32(ruleNumber)
 			}
 
-			if cidrBlock != "" {
+			if cmd.Flags().Changed("cidr-block") {
 				input.CidrBlock = aws.String(cidrBlock)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if icmpTypeCode != "" {
@@ -1454,7 +1578,7 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 				input.IcmpTypeCode = &val
 			}
 
-			if ipv6CidrBlock != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block") {
 				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
 			}
 
@@ -1490,6 +1614,8 @@ func newEC2CreateNetworkAclEntryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&icmpTypeCode, "icmp-type-code", "", "Icmp type code (key=value,key2=value2)")
 
@@ -1510,7 +1636,9 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 	var connectionTrackingSpecification string
 	var description string
 	var dryRun bool
+	var noDryRun bool
 	var enablePrimaryIpv6 bool
+	var noEnablePrimaryIpv6 bool
 	var groups []string
 	var interfaceType string
 	var ipv4PrefixCount int32
@@ -1540,11 +1668,11 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 
 			input := &ec2.CreateNetworkInterfaceInput{}
 
-			if subnetId != "" {
+			if cmd.Flags().Changed("subnet-id") {
 				input.SubnetId = aws.String(subnetId)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
@@ -1556,27 +1684,35 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 				input.ConnectionTrackingSpecification = &val
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if enablePrimaryIpv6 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("enable-primary-ipv6") {
 				input.EnablePrimaryIpv6 = aws.Bool(enablePrimaryIpv6)
+			}
+
+			if cmd.Flags().Changed("no-enable-primary-ipv6") {
+				input.EnablePrimaryIpv6 = aws.Bool(!noEnablePrimaryIpv6)
 			}
 
 			if len(groups) > 0 {
 				input.Groups = groups
 			}
 
-			if interfaceType != "" {
+			if cmd.Flags().Changed("interface-type") {
 				input.InterfaceType = types.NetworkInterfaceCreationType(interfaceType)
 			}
 
-			if ipv4PrefixCount != 0 {
+			if cmd.Flags().Changed("ipv4-prefix-count") {
 				input.Ipv4PrefixCount = aws.Int32(ipv4PrefixCount)
 			}
 
@@ -1588,7 +1724,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 				input.Ipv4Prefixes = append(input.Ipv4Prefixes, val)
 			}
 
-			if ipv6AddressCount != 0 {
+			if cmd.Flags().Changed("ipv6-address-count") {
 				input.Ipv6AddressCount = aws.Int32(ipv6AddressCount)
 			}
 
@@ -1600,7 +1736,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 				input.Ipv6Addresses = append(input.Ipv6Addresses, val)
 			}
 
-			if ipv6PrefixCount != 0 {
+			if cmd.Flags().Changed("ipv6-prefix-count") {
 				input.Ipv6PrefixCount = aws.Int32(ipv6PrefixCount)
 			}
 
@@ -1620,7 +1756,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 				input.Operator = &val
 			}
 
-			if privateIpAddress != "" {
+			if cmd.Flags().Changed("private-ip-address") {
 				input.PrivateIpAddress = aws.String(privateIpAddress)
 			}
 
@@ -1632,7 +1768,7 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 				input.PrivateIpAddresses = append(input.PrivateIpAddresses, val)
 			}
 
-			if secondaryPrivateIpAddressCount != 0 {
+			if cmd.Flags().Changed("secondary-private-ip-address-count") {
 				input.SecondaryPrivateIpAddressCount = aws.Int32(secondaryPrivateIpAddressCount)
 			}
 
@@ -1664,8 +1800,12 @@ func newEC2CreateNetworkInterfaceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Description")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv6", false, "Enable primary ipv6")
+	cmd.Flags().BoolVar(&noEnablePrimaryIpv6, "no-enable-primary-ipv6", false, "No enable primary ipv6")
+	cmd.MarkFlagsMutuallyExclusive("enable-primary-ipv6", "no-enable-primary-ipv6")
 
 	cmd.Flags().StringArrayVar(&groups, "groups", nil, "Groups")
 
@@ -1714,6 +1854,7 @@ func newEC2CreateRouteCmd() *cobra.Command {
 	var destinationIpv6CidrBlock string
 	var destinationPrefixListId string
 	var dryRun bool
+	var noDryRun bool
 	var egressOnlyInternetGatewayId string
 	var gatewayId string
 	var instanceId string
@@ -1740,71 +1881,75 @@ func newEC2CreateRouteCmd() *cobra.Command {
 
 			input := &ec2.CreateRouteInput{}
 
-			if routeTableId != "" {
+			if cmd.Flags().Changed("route-table-id") {
 				input.RouteTableId = aws.String(routeTableId)
 			}
 
-			if carrierGatewayId != "" {
+			if cmd.Flags().Changed("carrier-gateway-id") {
 				input.CarrierGatewayId = aws.String(carrierGatewayId)
 			}
 
-			if coreNetworkArn != "" {
+			if cmd.Flags().Changed("core-network-arn") {
 				input.CoreNetworkArn = aws.String(coreNetworkArn)
 			}
 
-			if destinationCidrBlock != "" {
+			if cmd.Flags().Changed("destination-cidr-block") {
 				input.DestinationCidrBlock = aws.String(destinationCidrBlock)
 			}
 
-			if destinationIpv6CidrBlock != "" {
+			if cmd.Flags().Changed("destination-ipv6-cidr-block") {
 				input.DestinationIpv6CidrBlock = aws.String(destinationIpv6CidrBlock)
 			}
 
-			if destinationPrefixListId != "" {
+			if cmd.Flags().Changed("destination-prefix-list-id") {
 				input.DestinationPrefixListId = aws.String(destinationPrefixListId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if egressOnlyInternetGatewayId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("egress-only-internet-gateway-id") {
 				input.EgressOnlyInternetGatewayId = aws.String(egressOnlyInternetGatewayId)
 			}
 
-			if gatewayId != "" {
+			if cmd.Flags().Changed("gateway-id") {
 				input.GatewayId = aws.String(gatewayId)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if localGatewayId != "" {
+			if cmd.Flags().Changed("local-gateway-id") {
 				input.LocalGatewayId = aws.String(localGatewayId)
 			}
 
-			if natGatewayId != "" {
+			if cmd.Flags().Changed("nat-gateway-id") {
 				input.NatGatewayId = aws.String(natGatewayId)
 			}
 
-			if networkInterfaceId != "" {
+			if cmd.Flags().Changed("network-interface-id") {
 				input.NetworkInterfaceId = aws.String(networkInterfaceId)
 			}
 
-			if odbNetworkArn != "" {
+			if cmd.Flags().Changed("odb-network-arn") {
 				input.OdbNetworkArn = aws.String(odbNetworkArn)
 			}
 
-			if transitGatewayId != "" {
+			if cmd.Flags().Changed("transit-gateway-id") {
 				input.TransitGatewayId = aws.String(transitGatewayId)
 			}
 
-			if vpcEndpointId != "" {
+			if cmd.Flags().Changed("vpc-endpoint-id") {
 				input.VpcEndpointId = aws.String(vpcEndpointId)
 			}
 
-			if vpcPeeringConnectionId != "" {
+			if cmd.Flags().Changed("vpc-peering-connection-id") {
 				input.VpcPeeringConnectionId = aws.String(vpcPeeringConnectionId)
 			}
 
@@ -1834,6 +1979,8 @@ func newEC2CreateRouteCmd() *cobra.Command {
 	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&egressOnlyInternetGatewayId, "egress-only-internet-gateway-id", "", "Egress only internet gateway id")
 
@@ -1866,6 +2013,7 @@ func newEC2CreateRouteTableCmd() *cobra.Command {
 	var vpcId string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 	var tagSpecifications string
 
 	cmd := &cobra.Command{
@@ -1883,16 +2031,20 @@ func newEC2CreateRouteTableCmd() *cobra.Command {
 
 			input := &ec2.CreateRouteTableInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if tagSpecifications != "" {
@@ -1919,6 +2071,8 @@ func newEC2CreateRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
@@ -1929,6 +2083,7 @@ func newEC2CreateSecurityGroupCmd() *cobra.Command {
 	var description string
 	var groupName string
 	var dryRun bool
+	var noDryRun bool
 	var tagSpecifications string
 	var vpcId string
 
@@ -1947,16 +2102,20 @@ func newEC2CreateSecurityGroupCmd() *cobra.Command {
 
 			input := &ec2.CreateSecurityGroupInput{}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if tagSpecifications != "" {
@@ -1965,7 +2124,7 @@ func newEC2CreateSecurityGroupCmd() *cobra.Command {
 				}
 			}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
@@ -1987,6 +2146,8 @@ func newEC2CreateSecurityGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
@@ -1999,6 +2160,7 @@ func newEC2CreateSnapshotCmd() *cobra.Command {
 	var volumeId string
 	var description string
 	var dryRun bool
+	var noDryRun bool
 	var location string
 	var outpostArn string
 	var tagSpecifications string
@@ -2018,23 +2180,27 @@ func newEC2CreateSnapshotCmd() *cobra.Command {
 
 			input := &ec2.CreateSnapshotInput{}
 
-			if volumeId != "" {
+			if cmd.Flags().Changed("volume-id") {
 				input.VolumeId = aws.String(volumeId)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if location != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("location") {
 				input.Location = types.SnapshotLocationEnum(location)
 			}
 
-			if outpostArn != "" {
+			if cmd.Flags().Changed("outpost-arn") {
 				input.OutpostArn = aws.String(outpostArn)
 			}
 
@@ -2062,6 +2228,8 @@ func newEC2CreateSnapshotCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Description")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&location, "location", "", "Location")
 
@@ -2078,11 +2246,13 @@ func newEC2CreateSubnetCmd() *cobra.Command {
 	var availabilityZoneId string
 	var cidrBlock string
 	var dryRun bool
+	var noDryRun bool
 	var ipv4IpamPoolId string
 	var ipv4NetmaskLength int32
 	var ipv6CidrBlock string
 	var ipv6IpamPoolId string
 	var ipv6Native bool
+	var noIpv6Native bool
 	var ipv6NetmaskLength int32
 	var outpostArn string
 	var tagSpecifications string
@@ -2102,51 +2272,59 @@ func newEC2CreateSubnetCmd() *cobra.Command {
 
 			input := &ec2.CreateSubnetInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if availabilityZone != "" {
+			if cmd.Flags().Changed("availability-zone") {
 				input.AvailabilityZone = aws.String(availabilityZone)
 			}
 
-			if availabilityZoneId != "" {
+			if cmd.Flags().Changed("availability-zone-id") {
 				input.AvailabilityZoneId = aws.String(availabilityZoneId)
 			}
 
-			if cidrBlock != "" {
+			if cmd.Flags().Changed("cidr-block") {
 				input.CidrBlock = aws.String(cidrBlock)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if ipv4IpamPoolId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("ipv4-ipam-pool-id") {
 				input.Ipv4IpamPoolId = aws.String(ipv4IpamPoolId)
 			}
 
-			if ipv4NetmaskLength != 0 {
+			if cmd.Flags().Changed("ipv4-netmask-length") {
 				input.Ipv4NetmaskLength = aws.Int32(ipv4NetmaskLength)
 			}
 
-			if ipv6CidrBlock != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block") {
 				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
 			}
 
-			if ipv6IpamPoolId != "" {
+			if cmd.Flags().Changed("ipv6-ipam-pool-id") {
 				input.Ipv6IpamPoolId = aws.String(ipv6IpamPoolId)
 			}
 
-			if ipv6Native {
+			if cmd.Flags().Changed("ipv6-native") {
 				input.Ipv6Native = aws.Bool(ipv6Native)
 			}
 
-			if ipv6NetmaskLength != 0 {
+			if cmd.Flags().Changed("no-ipv6-native") {
+				input.Ipv6Native = aws.Bool(!noIpv6Native)
+			}
+
+			if cmd.Flags().Changed("ipv6-netmask-length") {
 				input.Ipv6NetmaskLength = aws.Int32(ipv6NetmaskLength)
 			}
 
-			if outpostArn != "" {
+			if cmd.Flags().Changed("outpost-arn") {
 				input.OutpostArn = aws.String(outpostArn)
 			}
 
@@ -2178,6 +2356,8 @@ func newEC2CreateSubnetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&ipv4IpamPoolId, "ipv4-ipam-pool-id", "", "Ipv4 ipam pool id")
 
@@ -2188,6 +2368,8 @@ func newEC2CreateSubnetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ipv6IpamPoolId, "ipv6-ipam-pool-id", "", "Ipv6 ipam pool id")
 
 	cmd.Flags().BoolVar(&ipv6Native, "ipv6-native", false, "Ipv6 native")
+	cmd.Flags().BoolVar(&noIpv6Native, "no-ipv6-native", false, "No ipv6 native")
+	cmd.MarkFlagsMutuallyExclusive("ipv6-native", "no-ipv6-native")
 
 	cmd.Flags().Int32Var(&ipv6NetmaskLength, "ipv6-netmask-length", 0, "Ipv6 netmask length")
 
@@ -2211,6 +2393,7 @@ func newEC2CreateTagsCmd() *cobra.Command {
 	var resources []string
 	var tags []string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "create-tags",
@@ -2239,8 +2422,12 @@ func newEC2CreateTagsCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.CreateTags(cmd.Context(), input)
@@ -2257,6 +2444,8 @@ func newEC2CreateTagsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -2266,10 +2455,13 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 	var availabilityZoneId string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 	var encrypted bool
+	var noEncrypted bool
 	var iops int32
 	var kmsKeyId string
 	var multiAttachEnabled bool
+	var noMultiAttachEnabled bool
 	var operator string
 	var outpostArn string
 	var size int32
@@ -2294,36 +2486,48 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 
 			input := &ec2.CreateVolumeInput{}
 
-			if availabilityZone != "" {
+			if cmd.Flags().Changed("availability-zone") {
 				input.AvailabilityZone = aws.String(availabilityZone)
 			}
 
-			if availabilityZoneId != "" {
+			if cmd.Flags().Changed("availability-zone-id") {
 				input.AvailabilityZoneId = aws.String(availabilityZoneId)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if encrypted {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("encrypted") {
 				input.Encrypted = aws.Bool(encrypted)
 			}
 
-			if iops != 0 {
+			if cmd.Flags().Changed("no-encrypted") {
+				input.Encrypted = aws.Bool(!noEncrypted)
+			}
+
+			if cmd.Flags().Changed("iops") {
 				input.Iops = aws.Int32(iops)
 			}
 
-			if kmsKeyId != "" {
+			if cmd.Flags().Changed("kms-key-id") {
 				input.KmsKeyId = aws.String(kmsKeyId)
 			}
 
-			if multiAttachEnabled {
+			if cmd.Flags().Changed("multi-attach-enabled") {
 				input.MultiAttachEnabled = aws.Bool(multiAttachEnabled)
+			}
+
+			if cmd.Flags().Changed("no-multi-attach-enabled") {
+				input.MultiAttachEnabled = aws.Bool(!noMultiAttachEnabled)
 			}
 
 			if operator != "" {
@@ -2334,15 +2538,15 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 				input.Operator = &val
 			}
 
-			if outpostArn != "" {
+			if cmd.Flags().Changed("outpost-arn") {
 				input.OutpostArn = aws.String(outpostArn)
 			}
 
-			if size != 0 {
+			if cmd.Flags().Changed("size") {
 				input.Size = aws.Int32(size)
 			}
 
-			if snapshotId != "" {
+			if cmd.Flags().Changed("snapshot-id") {
 				input.SnapshotId = aws.String(snapshotId)
 			}
 
@@ -2352,15 +2556,15 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 				}
 			}
 
-			if throughput != 0 {
+			if cmd.Flags().Changed("throughput") {
 				input.Throughput = aws.Int32(throughput)
 			}
 
-			if volumeInitializationRate != 0 {
+			if cmd.Flags().Changed("volume-initialization-rate") {
 				input.VolumeInitializationRate = aws.Int32(volumeInitializationRate)
 			}
 
-			if volumeType != "" {
+			if cmd.Flags().Changed("volume-type") {
 				input.VolumeType = types.VolumeType(volumeType)
 			}
 
@@ -2384,14 +2588,20 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().BoolVar(&encrypted, "encrypted", false, "Encrypted")
+	cmd.Flags().BoolVar(&noEncrypted, "no-encrypted", false, "No encrypted")
+	cmd.MarkFlagsMutuallyExclusive("encrypted", "no-encrypted")
 
 	cmd.Flags().Int32Var(&iops, "iops", 0, "Iops")
 
 	cmd.Flags().StringVar(&kmsKeyId, "kms-key-id", "", "Kms key id")
 
 	cmd.Flags().BoolVar(&multiAttachEnabled, "multi-attach-enabled", false, "Multi attach enabled")
+	cmd.Flags().BoolVar(&noMultiAttachEnabled, "no-multi-attach-enabled", false, "No multi attach enabled")
+	cmd.MarkFlagsMutuallyExclusive("multi-attach-enabled", "no-multi-attach-enabled")
 
 	cmd.Flags().StringVar(&operator, "operator", "", "Operator (key=value,key2=value2)")
 
@@ -2414,8 +2624,10 @@ func newEC2CreateVolumeCmd() *cobra.Command {
 
 func newEC2CreateVpcCmd() *cobra.Command {
 	var amazonProvidedIpv6CidrBlock bool
+	var noAmazonProvidedIpv6CidrBlock bool
 	var cidrBlock string
 	var dryRun bool
+	var noDryRun bool
 	var instanceTenancy string
 	var ipv4IpamPoolId string
 	var ipv4NetmaskLength int32
@@ -2442,47 +2654,55 @@ func newEC2CreateVpcCmd() *cobra.Command {
 
 			input := &ec2.CreateVpcInput{}
 
-			if amazonProvidedIpv6CidrBlock {
+			if cmd.Flags().Changed("amazon-provided-ipv6-cidr-block") {
 				input.AmazonProvidedIpv6CidrBlock = aws.Bool(amazonProvidedIpv6CidrBlock)
 			}
 
-			if cidrBlock != "" {
+			if cmd.Flags().Changed("no-amazon-provided-ipv6-cidr-block") {
+				input.AmazonProvidedIpv6CidrBlock = aws.Bool(!noAmazonProvidedIpv6CidrBlock)
+			}
+
+			if cmd.Flags().Changed("cidr-block") {
 				input.CidrBlock = aws.String(cidrBlock)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if instanceTenancy != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("instance-tenancy") {
 				input.InstanceTenancy = types.Tenancy(instanceTenancy)
 			}
 
-			if ipv4IpamPoolId != "" {
+			if cmd.Flags().Changed("ipv4-ipam-pool-id") {
 				input.Ipv4IpamPoolId = aws.String(ipv4IpamPoolId)
 			}
 
-			if ipv4NetmaskLength != 0 {
+			if cmd.Flags().Changed("ipv4-netmask-length") {
 				input.Ipv4NetmaskLength = aws.Int32(ipv4NetmaskLength)
 			}
 
-			if ipv6CidrBlock != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block") {
 				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
 			}
 
-			if ipv6CidrBlockNetworkBorderGroup != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block-network-border-group") {
 				input.Ipv6CidrBlockNetworkBorderGroup = aws.String(ipv6CidrBlockNetworkBorderGroup)
 			}
 
-			if ipv6IpamPoolId != "" {
+			if cmd.Flags().Changed("ipv6-ipam-pool-id") {
 				input.Ipv6IpamPoolId = aws.String(ipv6IpamPoolId)
 			}
 
-			if ipv6NetmaskLength != 0 {
+			if cmd.Flags().Changed("ipv6-netmask-length") {
 				input.Ipv6NetmaskLength = aws.Int32(ipv6NetmaskLength)
 			}
 
-			if ipv6Pool != "" {
+			if cmd.Flags().Changed("ipv6-pool") {
 				input.Ipv6Pool = aws.String(ipv6Pool)
 			}
 
@@ -2514,10 +2734,14 @@ func newEC2CreateVpcCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&amazonProvidedIpv6CidrBlock, "amazon-provided-ipv6-cidr-block", false, "Amazon provided ipv6 cidr block")
+	cmd.Flags().BoolVar(&noAmazonProvidedIpv6CidrBlock, "no-amazon-provided-ipv6-cidr-block", false, "No amazon provided ipv6 cidr block")
+	cmd.MarkFlagsMutuallyExclusive("amazon-provided-ipv6-cidr-block", "no-amazon-provided-ipv6-cidr-block")
 
 	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&instanceTenancy, "instance-tenancy", "", "Instance tenancy")
 
@@ -2558,9 +2782,11 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 	var clientToken string
 	var dnsOptions string
 	var dryRun bool
+	var noDryRun bool
 	var ipAddressType string
 	var policyDocument string
 	var privateDnsEnabled bool
+	var noPrivateDnsEnabled bool
 	var resourceConfigurationArn string
 	var routeTableIds []string
 	var securityGroupIds []string
@@ -2587,11 +2813,11 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 
 			input := &ec2.CreateVpcEndpointInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
@@ -2601,23 +2827,31 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 				}
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if ipAddressType != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("ip-address-type") {
 				input.IpAddressType = types.IpAddressType(ipAddressType)
 			}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if privateDnsEnabled {
+			if cmd.Flags().Changed("private-dns-enabled") {
 				input.PrivateDnsEnabled = aws.Bool(privateDnsEnabled)
 			}
 
-			if resourceConfigurationArn != "" {
+			if cmd.Flags().Changed("no-private-dns-enabled") {
+				input.PrivateDnsEnabled = aws.Bool(!noPrivateDnsEnabled)
+			}
+
+			if cmd.Flags().Changed("resource-configuration-arn") {
 				input.ResourceConfigurationArn = aws.String(resourceConfigurationArn)
 			}
 
@@ -2629,15 +2863,15 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 				input.SecurityGroupIds = securityGroupIds
 			}
 
-			if serviceName != "" {
+			if cmd.Flags().Changed("service-name") {
 				input.ServiceName = aws.String(serviceName)
 			}
 
-			if serviceNetworkArn != "" {
+			if cmd.Flags().Changed("service-network-arn") {
 				input.ServiceNetworkArn = aws.String(serviceNetworkArn)
 			}
 
-			if serviceRegion != "" {
+			if cmd.Flags().Changed("service-region") {
 				input.ServiceRegion = aws.String(serviceRegion)
 			}
 
@@ -2659,7 +2893,7 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 				}
 			}
 
-			if vpcEndpointType != "" {
+			if cmd.Flags().Changed("vpc-endpoint-type") {
 				input.VpcEndpointType = types.VpcEndpointType(vpcEndpointType)
 			}
 
@@ -2683,12 +2917,16 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 	cmd.Flags().StringVar(&dnsOptions, "dns-options", "", "Dns options (JSON)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&ipAddressType, "ip-address-type", "", "Ip address type")
 
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().BoolVar(&privateDnsEnabled, "private-dns-enabled", false, "Private dns enabled")
+	cmd.Flags().BoolVar(&noPrivateDnsEnabled, "no-private-dns-enabled", false, "No private dns enabled")
+	cmd.MarkFlagsMutuallyExclusive("private-dns-enabled", "no-private-dns-enabled")
 
 	cmd.Flags().StringVar(&resourceConfigurationArn, "resource-configuration-arn", "", "Resource configuration arn")
 
@@ -2716,6 +2954,7 @@ func newEC2CreateVpcEndpointCmd() *cobra.Command {
 func newEC2DeleteEgressOnlyInternetGatewayCmd() *cobra.Command {
 	var egressOnlyInternetGatewayId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-egress-only-internet-gateway",
@@ -2732,12 +2971,16 @@ func newEC2DeleteEgressOnlyInternetGatewayCmd() *cobra.Command {
 
 			input := &ec2.DeleteEgressOnlyInternetGatewayInput{}
 
-			if egressOnlyInternetGatewayId != "" {
+			if cmd.Flags().Changed("egress-only-internet-gateway-id") {
 				input.EgressOnlyInternetGatewayId = aws.String(egressOnlyInternetGatewayId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.DeleteEgressOnlyInternetGateway(cmd.Context(), input)
@@ -2756,6 +2999,8 @@ func newEC2DeleteEgressOnlyInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&egressOnlyInternetGatewayId, "egress-only-internet-gateway-id", "", "Egress only internet gateway id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -2763,6 +3008,7 @@ func newEC2DeleteEgressOnlyInternetGatewayCmd() *cobra.Command {
 func newEC2DeleteInternetGatewayCmd() *cobra.Command {
 	var internetGatewayId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-internet-gateway",
@@ -2779,12 +3025,16 @@ func newEC2DeleteInternetGatewayCmd() *cobra.Command {
 
 			input := &ec2.DeleteInternetGatewayInput{}
 
-			if internetGatewayId != "" {
+			if cmd.Flags().Changed("internet-gateway-id") {
 				input.InternetGatewayId = aws.String(internetGatewayId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteInternetGateway(cmd.Context(), input)
@@ -2799,12 +3049,15 @@ func newEC2DeleteInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&internetGatewayId, "internet-gateway-id", "", "Internet gateway id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
 
 func newEC2DeleteKeyPairCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var keyName string
 	var keyPairId string
 
@@ -2823,15 +3076,19 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 
 			input := &ec2.DeleteKeyPairInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if keyName != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("key-name") {
 				input.KeyName = aws.String(keyName)
 			}
 
-			if keyPairId != "" {
+			if cmd.Flags().Changed("key-pair-id") {
 				input.KeyPairId = aws.String(keyPairId)
 			}
 
@@ -2849,6 +3106,8 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&keyName, "key-name", "", "Key name")
 
@@ -2859,6 +3118,7 @@ func newEC2DeleteKeyPairCmd() *cobra.Command {
 
 func newEC2DeleteLaunchTemplateCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var launchTemplateId string
 	var launchTemplateName string
 
@@ -2877,15 +3137,19 @@ func newEC2DeleteLaunchTemplateCmd() *cobra.Command {
 
 			input := &ec2.DeleteLaunchTemplateInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if launchTemplateId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("launch-template-id") {
 				input.LaunchTemplateId = aws.String(launchTemplateId)
 			}
 
-			if launchTemplateName != "" {
+			if cmd.Flags().Changed("launch-template-name") {
 				input.LaunchTemplateName = aws.String(launchTemplateName)
 			}
 
@@ -2903,6 +3167,8 @@ func newEC2DeleteLaunchTemplateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
@@ -2914,6 +3180,7 @@ func newEC2DeleteLaunchTemplateCmd() *cobra.Command {
 func newEC2DeleteLaunchTemplateVersionsCmd() *cobra.Command {
 	var versions []string
 	var dryRun bool
+	var noDryRun bool
 	var launchTemplateId string
 	var launchTemplateName string
 
@@ -2936,15 +3203,19 @@ func newEC2DeleteLaunchTemplateVersionsCmd() *cobra.Command {
 				input.Versions = versions
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if launchTemplateId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("launch-template-id") {
 				input.LaunchTemplateId = aws.String(launchTemplateId)
 			}
 
-			if launchTemplateName != "" {
+			if cmd.Flags().Changed("launch-template-name") {
 				input.LaunchTemplateName = aws.String(launchTemplateName)
 			}
 
@@ -2964,6 +3235,8 @@ func newEC2DeleteLaunchTemplateVersionsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&versions, "versions", nil, "Versions")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
@@ -2975,6 +3248,7 @@ func newEC2DeleteLaunchTemplateVersionsCmd() *cobra.Command {
 func newEC2DeleteNatGatewayCmd() *cobra.Command {
 	var natGatewayId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-nat-gateway",
@@ -2991,12 +3265,16 @@ func newEC2DeleteNatGatewayCmd() *cobra.Command {
 
 			input := &ec2.DeleteNatGatewayInput{}
 
-			if natGatewayId != "" {
+			if cmd.Flags().Changed("nat-gateway-id") {
 				input.NatGatewayId = aws.String(natGatewayId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.DeleteNatGateway(cmd.Context(), input)
@@ -3015,6 +3293,8 @@ func newEC2DeleteNatGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&natGatewayId, "nat-gateway-id", "", "Nat gateway id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3022,6 +3302,7 @@ func newEC2DeleteNatGatewayCmd() *cobra.Command {
 func newEC2DeleteNetworkAclCmd() *cobra.Command {
 	var networkAclId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-network-acl",
@@ -3038,12 +3319,16 @@ func newEC2DeleteNetworkAclCmd() *cobra.Command {
 
 			input := &ec2.DeleteNetworkAclInput{}
 
-			if networkAclId != "" {
+			if cmd.Flags().Changed("network-acl-id") {
 				input.NetworkAclId = aws.String(networkAclId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteNetworkAcl(cmd.Context(), input)
@@ -3058,6 +3343,8 @@ func newEC2DeleteNetworkAclCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3068,6 +3355,7 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 	var networkAclId string
 	var ruleNumber int32
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-network-acl-entry",
@@ -3092,16 +3380,20 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 				input.Egress = aws.Bool(!ingress)
 			}
 
-			if networkAclId != "" {
+			if cmd.Flags().Changed("network-acl-id") {
 				input.NetworkAclId = aws.String(networkAclId)
 			}
 
-			if ruleNumber != 0 {
+			if cmd.Flags().Changed("rule-number") {
 				input.RuleNumber = aws.Int32(ruleNumber)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteNetworkAclEntry(cmd.Context(), input)
@@ -3122,6 +3414,8 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&ruleNumber, "rule-number", 0, "Rule number")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3129,6 +3423,7 @@ func newEC2DeleteNetworkAclEntryCmd() *cobra.Command {
 func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
 	var networkInterfaceId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-network-interface",
@@ -3145,12 +3440,16 @@ func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
 
 			input := &ec2.DeleteNetworkInterfaceInput{}
 
-			if networkInterfaceId != "" {
+			if cmd.Flags().Changed("network-interface-id") {
 				input.NetworkInterfaceId = aws.String(networkInterfaceId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteNetworkInterface(cmd.Context(), input)
@@ -3165,6 +3464,8 @@ func newEC2DeleteNetworkInterfaceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkInterfaceId, "network-interface-id", "", "Network interface id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3175,6 +3476,7 @@ func newEC2DeleteRouteCmd() *cobra.Command {
 	var destinationIpv6CidrBlock string
 	var destinationPrefixListId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-route",
@@ -3191,24 +3493,28 @@ func newEC2DeleteRouteCmd() *cobra.Command {
 
 			input := &ec2.DeleteRouteInput{}
 
-			if routeTableId != "" {
+			if cmd.Flags().Changed("route-table-id") {
 				input.RouteTableId = aws.String(routeTableId)
 			}
 
-			if destinationCidrBlock != "" {
+			if cmd.Flags().Changed("destination-cidr-block") {
 				input.DestinationCidrBlock = aws.String(destinationCidrBlock)
 			}
 
-			if destinationIpv6CidrBlock != "" {
+			if cmd.Flags().Changed("destination-ipv6-cidr-block") {
 				input.DestinationIpv6CidrBlock = aws.String(destinationIpv6CidrBlock)
 			}
 
-			if destinationPrefixListId != "" {
+			if cmd.Flags().Changed("destination-prefix-list-id") {
 				input.DestinationPrefixListId = aws.String(destinationPrefixListId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteRoute(cmd.Context(), input)
@@ -3229,6 +3535,8 @@ func newEC2DeleteRouteCmd() *cobra.Command {
 	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	aliasFlags(cmd, map[string]string{
 		"destination-ipv-6-cidr-block": "destination-ipv6-cidr-block",
@@ -3240,6 +3548,7 @@ func newEC2DeleteRouteCmd() *cobra.Command {
 func newEC2DeleteRouteTableCmd() *cobra.Command {
 	var routeTableId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-route-table",
@@ -3256,12 +3565,16 @@ func newEC2DeleteRouteTableCmd() *cobra.Command {
 
 			input := &ec2.DeleteRouteTableInput{}
 
-			if routeTableId != "" {
+			if cmd.Flags().Changed("route-table-id") {
 				input.RouteTableId = aws.String(routeTableId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteRouteTable(cmd.Context(), input)
@@ -3276,12 +3589,15 @@ func newEC2DeleteRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
 
 func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var groupId string
 	var groupName string
 
@@ -3300,15 +3616,19 @@ func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 
 			input := &ec2.DeleteSecurityGroupInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if groupId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("group-id") {
 				input.GroupId = aws.String(groupId)
 			}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
@@ -3326,6 +3646,8 @@ func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&groupId, "group-id", "", "Group id")
 
@@ -3337,6 +3659,7 @@ func newEC2DeleteSecurityGroupCmd() *cobra.Command {
 func newEC2DeleteSnapshotCmd() *cobra.Command {
 	var snapshotId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-snapshot",
@@ -3353,12 +3676,16 @@ func newEC2DeleteSnapshotCmd() *cobra.Command {
 
 			input := &ec2.DeleteSnapshotInput{}
 
-			if snapshotId != "" {
+			if cmd.Flags().Changed("snapshot-id") {
 				input.SnapshotId = aws.String(snapshotId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteSnapshot(cmd.Context(), input)
@@ -3373,6 +3700,8 @@ func newEC2DeleteSnapshotCmd() *cobra.Command {
 	cmd.Flags().StringVar(&snapshotId, "snapshot-id", "", "Snapshot id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3380,6 +3709,7 @@ func newEC2DeleteSnapshotCmd() *cobra.Command {
 func newEC2DeleteSubnetCmd() *cobra.Command {
 	var subnetId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-subnet",
@@ -3396,12 +3726,16 @@ func newEC2DeleteSubnetCmd() *cobra.Command {
 
 			input := &ec2.DeleteSubnetInput{}
 
-			if subnetId != "" {
+			if cmd.Flags().Changed("subnet-id") {
 				input.SubnetId = aws.String(subnetId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteSubnet(cmd.Context(), input)
@@ -3416,6 +3750,8 @@ func newEC2DeleteSubnetCmd() *cobra.Command {
 	cmd.Flags().StringVar(&subnetId, "subnet-id", "", "Subnet id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3423,6 +3759,7 @@ func newEC2DeleteSubnetCmd() *cobra.Command {
 func newEC2DeleteTagsCmd() *cobra.Command {
 	var resources []string
 	var dryRun bool
+	var noDryRun bool
 	var tags []string
 
 	cmd := &cobra.Command{
@@ -3444,8 +3781,12 @@ func newEC2DeleteTagsCmd() *cobra.Command {
 				input.Resources = resources
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			for _, raw := range tags {
@@ -3468,6 +3809,8 @@ func newEC2DeleteTagsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&resources, "resources", nil, "Resources")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
 
@@ -3477,6 +3820,7 @@ func newEC2DeleteTagsCmd() *cobra.Command {
 func newEC2DeleteVolumeCmd() *cobra.Command {
 	var volumeId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-volume",
@@ -3493,12 +3837,16 @@ func newEC2DeleteVolumeCmd() *cobra.Command {
 
 			input := &ec2.DeleteVolumeInput{}
 
-			if volumeId != "" {
+			if cmd.Flags().Changed("volume-id") {
 				input.VolumeId = aws.String(volumeId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteVolume(cmd.Context(), input)
@@ -3513,6 +3861,8 @@ func newEC2DeleteVolumeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&volumeId, "volume-id", "", "Volume id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3520,6 +3870,7 @@ func newEC2DeleteVolumeCmd() *cobra.Command {
 func newEC2DeleteVpcCmd() *cobra.Command {
 	var vpcId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-vpc",
@@ -3536,12 +3887,16 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 
 			input := &ec2.DeleteVpcInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DeleteVpc(cmd.Context(), input)
@@ -3556,6 +3911,8 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3563,6 +3920,7 @@ func newEC2DeleteVpcCmd() *cobra.Command {
 func newEC2DeleteVpcEndpointsCmd() *cobra.Command {
 	var vpcEndpointIds []string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-vpc-endpoints",
@@ -3583,8 +3941,12 @@ func newEC2DeleteVpcEndpointsCmd() *cobra.Command {
 				input.VpcEndpointIds = vpcEndpointIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.DeleteVpcEndpoints(cmd.Context(), input)
@@ -3603,6 +3965,8 @@ func newEC2DeleteVpcEndpointsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&vpcEndpointIds, "vpc-endpoint-ids", nil, "Vpc endpoint ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -3610,6 +3974,7 @@ func newEC2DeleteVpcEndpointsCmd() *cobra.Command {
 func newEC2DescribeAddressesCmd() *cobra.Command {
 	var allocationIds []string
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var publicIps []string
 
@@ -3632,8 +3997,12 @@ func newEC2DescribeAddressesCmd() *cobra.Command {
 				input.AllocationIds = allocationIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -3662,6 +4031,8 @@ func newEC2DescribeAddressesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&allocationIds, "allocation-ids", nil, "Allocation ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -3674,6 +4045,7 @@ func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
 	var allocationIds []string
 	var attribute string
 	var dryRun bool
+	var noDryRun bool
 	var maxResults int32
 	var nextToken string
 
@@ -3696,19 +4068,23 @@ func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
 				input.AllocationIds = allocationIds
 			}
 
-			if attribute != "" {
+			if cmd.Flags().Changed("attribute") {
 				input.Attribute = types.AddressAttributeName(attribute)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -3730,6 +4106,8 @@ func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&attribute, "attribute", "", "Attribute")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
@@ -3740,7 +4118,9 @@ func newEC2DescribeAddressesAttributeCmd() *cobra.Command {
 
 func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 	var allAvailabilityZones bool
+	var noAllAvailabilityZones bool
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var zoneIds []string
 	var zoneNames []string
@@ -3760,12 +4140,20 @@ func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 
 			input := &ec2.DescribeAvailabilityZonesInput{}
 
-			if allAvailabilityZones {
+			if cmd.Flags().Changed("all-availability-zones") {
 				input.AllAvailabilityZones = aws.Bool(allAvailabilityZones)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("no-all-availability-zones") {
+				input.AllAvailabilityZones = aws.Bool(!noAllAvailabilityZones)
+			}
+
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -3796,8 +4184,12 @@ func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&allAvailabilityZones, "all-availability-zones", false, "All availability zones")
+	cmd.Flags().BoolVar(&noAllAvailabilityZones, "no-all-availability-zones", false, "No all availability zones")
+	cmd.MarkFlagsMutuallyExclusive("all-availability-zones", "no-all-availability-zones")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -3810,6 +4202,7 @@ func newEC2DescribeAvailabilityZonesCmd() *cobra.Command {
 
 func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var egressOnlyInternetGatewayIds []string
 	var filters string
 	var maxResults int32
@@ -3830,8 +4223,12 @@ func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 
 			input := &ec2.DescribeEgressOnlyInternetGatewaysInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if len(egressOnlyInternetGatewayIds) > 0 {
@@ -3844,11 +4241,11 @@ func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -3866,6 +4263,8 @@ func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringArrayVar(&egressOnlyInternetGatewayIds, "egress-only-internet-gateway-ids", nil, "Egress only internet gateway ids")
 
@@ -3880,11 +4279,14 @@ func newEC2DescribeEgressOnlyInternetGatewaysCmd() *cobra.Command {
 
 func newEC2DescribeImagesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var executableUsers []string
 	var filters string
 	var imageIds []string
 	var includeDeprecated bool
+	var noIncludeDeprecated bool
 	var includeDisabled bool
+	var noIncludeDisabled bool
 	var maxResults int32
 	var nextToken string
 	var owners []string
@@ -3904,8 +4306,12 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 
 			input := &ec2.DescribeImagesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if len(executableUsers) > 0 {
@@ -3922,19 +4328,27 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 				input.ImageIds = imageIds
 			}
 
-			if includeDeprecated {
+			if cmd.Flags().Changed("include-deprecated") {
 				input.IncludeDeprecated = aws.Bool(includeDeprecated)
 			}
 
-			if includeDisabled {
+			if cmd.Flags().Changed("no-include-deprecated") {
+				input.IncludeDeprecated = aws.Bool(!noIncludeDeprecated)
+			}
+
+			if cmd.Flags().Changed("include-disabled") {
 				input.IncludeDisabled = aws.Bool(includeDisabled)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-include-disabled") {
+				input.IncludeDisabled = aws.Bool(!noIncludeDisabled)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -3956,6 +4370,8 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringArrayVar(&executableUsers, "executable-users", nil, "Executable users")
 
@@ -3964,8 +4380,12 @@ func newEC2DescribeImagesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&imageIds, "image-ids", nil, "Image ids")
 
 	cmd.Flags().BoolVar(&includeDeprecated, "include-deprecated", false, "Include deprecated")
+	cmd.Flags().BoolVar(&noIncludeDeprecated, "no-include-deprecated", false, "No include deprecated")
+	cmd.MarkFlagsMutuallyExclusive("include-deprecated", "no-include-deprecated")
 
 	cmd.Flags().BoolVar(&includeDisabled, "include-disabled", false, "Include disabled")
+	cmd.Flags().BoolVar(&noIncludeDisabled, "no-include-disabled", false, "No include disabled")
+	cmd.MarkFlagsMutuallyExclusive("include-disabled", "no-include-disabled")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
@@ -3980,6 +4400,7 @@ func newEC2DescribeInstanceAttributeCmd() *cobra.Command {
 	var attribute string
 	var instanceId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "describe-instance-attribute",
@@ -3996,16 +4417,20 @@ func newEC2DescribeInstanceAttributeCmd() *cobra.Command {
 
 			input := &ec2.DescribeInstanceAttributeInput{}
 
-			if attribute != "" {
+			if cmd.Flags().Changed("attribute") {
 				input.Attribute = types.InstanceAttributeName(attribute)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.DescribeInstanceAttribute(cmd.Context(), input)
@@ -4026,12 +4451,15 @@ func newEC2DescribeInstanceAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
 
 func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var instanceIds []string
 	var maxResults int32
@@ -4052,8 +4480,12 @@ func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 
 			input := &ec2.DescribeInstanceCreditSpecificationsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4066,11 +4498,11 @@ func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4088,6 +4520,8 @@ func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -4102,8 +4536,10 @@ func newEC2DescribeInstanceCreditSpecificationsCmd() *cobra.Command {
 
 func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includeUnsupportedInRegion bool
+	var noIncludeUnsupportedInRegion bool
 	var instanceTypes []string
 	var maxResults int32
 	var nextToken string
@@ -4123,8 +4559,12 @@ func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 
 			input := &ec2.DescribeInstanceTypesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4133,19 +4573,23 @@ func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 				}
 			}
 
-			if includeUnsupportedInRegion {
+			if cmd.Flags().Changed("include-unsupported-in-region") {
 				input.IncludeUnsupportedInRegion = aws.Bool(includeUnsupportedInRegion)
+			}
+
+			if cmd.Flags().Changed("no-include-unsupported-in-region") {
+				input.IncludeUnsupportedInRegion = aws.Bool(!noIncludeUnsupportedInRegion)
 			}
 
 			for _, s := range instanceTypes {
 				input.InstanceTypes = append(input.InstanceTypes, types.InstanceType(s))
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4163,10 +4607,14 @@ func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeUnsupportedInRegion, "include-unsupported-in-region", false, "Include unsupported in region")
+	cmd.Flags().BoolVar(&noIncludeUnsupportedInRegion, "no-include-unsupported-in-region", false, "No include unsupported in region")
+	cmd.MarkFlagsMutuallyExclusive("include-unsupported-in-region", "no-include-unsupported-in-region")
 
 	cmd.Flags().StringArrayVar(&instanceTypes, "instance-types", nil, "Instance types")
 
@@ -4179,8 +4627,10 @@ func newEC2DescribeInstanceTypesCmd() *cobra.Command {
 
 func newEC2DescribeInstancesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var instanceIds []string
 	var maxResults int32
 	var nextToken string
@@ -4200,8 +4650,12 @@ func newEC2DescribeInstancesCmd() *cobra.Command {
 
 			input := &ec2.DescribeInstancesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4210,19 +4664,23 @@ func newEC2DescribeInstancesCmd() *cobra.Command {
 				}
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
+			}
+
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
 			}
 
 			if len(instanceIds) > 0 {
 				input.InstanceIds = instanceIds
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4240,10 +4698,14 @@ func newEC2DescribeInstancesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
@@ -4256,6 +4718,7 @@ func newEC2DescribeInstancesCmd() *cobra.Command {
 
 func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var internetGatewayIds []string
 	var maxResults int32
@@ -4276,8 +4739,12 @@ func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 
 			input := &ec2.DescribeInternetGatewaysInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4290,11 +4757,11 @@ func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 				input.InternetGatewayIds = internetGatewayIds
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4312,6 +4779,8 @@ func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -4326,8 +4795,10 @@ func newEC2DescribeInternetGatewaysCmd() *cobra.Command {
 
 func newEC2DescribeKeyPairsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includePublicKey bool
+	var noIncludePublicKey bool
 	var keyNames []string
 	var keyPairIds []string
 
@@ -4346,8 +4817,12 @@ func newEC2DescribeKeyPairsCmd() *cobra.Command {
 
 			input := &ec2.DescribeKeyPairsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4356,8 +4831,12 @@ func newEC2DescribeKeyPairsCmd() *cobra.Command {
 				}
 			}
 
-			if includePublicKey {
+			if cmd.Flags().Changed("include-public-key") {
 				input.IncludePublicKey = aws.Bool(includePublicKey)
+			}
+
+			if cmd.Flags().Changed("no-include-public-key") {
+				input.IncludePublicKey = aws.Bool(!noIncludePublicKey)
 			}
 
 			if len(keyNames) > 0 {
@@ -4382,10 +4861,14 @@ func newEC2DescribeKeyPairsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includePublicKey, "include-public-key", false, "Include public key")
+	cmd.Flags().BoolVar(&noIncludePublicKey, "no-include-public-key", false, "No include public key")
+	cmd.MarkFlagsMutuallyExclusive("include-public-key", "no-include-public-key")
 
 	cmd.Flags().StringArrayVar(&keyNames, "key-names", nil, "Key names")
 
@@ -4396,8 +4879,10 @@ func newEC2DescribeKeyPairsCmd() *cobra.Command {
 
 func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var launchTemplateId string
 	var launchTemplateName string
 	var maxResults int32
@@ -4405,6 +4890,7 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 	var minVersion string
 	var nextToken string
 	var resolveAlias bool
+	var noResolveAlias bool
 	var versions []string
 
 	cmd := &cobra.Command{
@@ -4422,8 +4908,12 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 
 			input := &ec2.DescribeLaunchTemplateVersionsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4432,36 +4922,44 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 				}
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if launchTemplateId != "" {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("launch-template-id") {
 				input.LaunchTemplateId = aws.String(launchTemplateId)
 			}
 
-			if launchTemplateName != "" {
+			if cmd.Flags().Changed("launch-template-name") {
 				input.LaunchTemplateName = aws.String(launchTemplateName)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if maxVersion != "" {
+			if cmd.Flags().Changed("max-version") {
 				input.MaxVersion = aws.String(maxVersion)
 			}
 
-			if minVersion != "" {
+			if cmd.Flags().Changed("min-version") {
 				input.MinVersion = aws.String(minVersion)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if resolveAlias {
+			if cmd.Flags().Changed("resolve-alias") {
 				input.ResolveAlias = aws.Bool(resolveAlias)
+			}
+
+			if cmd.Flags().Changed("no-resolve-alias") {
+				input.ResolveAlias = aws.Bool(!noResolveAlias)
 			}
 
 			if len(versions) > 0 {
@@ -4482,10 +4980,14 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
@@ -4500,6 +5002,8 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().BoolVar(&resolveAlias, "resolve-alias", false, "Resolve alias")
+	cmd.Flags().BoolVar(&noResolveAlias, "no-resolve-alias", false, "No resolve alias")
+	cmd.MarkFlagsMutuallyExclusive("resolve-alias", "no-resolve-alias")
 
 	cmd.Flags().StringArrayVar(&versions, "versions", nil, "Versions")
 
@@ -4508,8 +5012,10 @@ func newEC2DescribeLaunchTemplateVersionsCmd() *cobra.Command {
 
 func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var launchTemplateIds []string
 	var launchTemplateNames []string
 	var maxResults int32
@@ -4530,8 +5036,12 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 
 			input := &ec2.DescribeLaunchTemplatesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4540,8 +5050,12 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 				}
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
+			}
+
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
 			}
 
 			if len(launchTemplateIds) > 0 {
@@ -4552,11 +5066,11 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 				input.LaunchTemplateNames = launchTemplateNames
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4574,10 +5088,14 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().StringArrayVar(&launchTemplateIds, "launch-template-ids", nil, "Launch template ids")
 
@@ -4592,6 +5110,7 @@ func newEC2DescribeLaunchTemplatesCmd() *cobra.Command {
 
 func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filter string
 	var maxResults int32
 	var natGatewayIds []string
@@ -4612,8 +5131,12 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 
 			input := &ec2.DescribeNatGatewaysInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filter != "" {
@@ -4622,7 +5145,7 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
@@ -4630,7 +5153,7 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 				input.NatGatewayIds = natGatewayIds
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4648,6 +5171,8 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filter, "filter", "", "Filter (JSON)")
 
@@ -4662,6 +5187,7 @@ func newEC2DescribeNatGatewaysCmd() *cobra.Command {
 
 func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var networkAclIds []string
@@ -4682,8 +5208,12 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 
 			input := &ec2.DescribeNetworkAclsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4692,7 +5222,7 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
@@ -4700,7 +5230,7 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 				input.NetworkAclIds = networkAclIds
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4718,6 +5248,8 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -4732,8 +5264,10 @@ func newEC2DescribeNetworkAclsCmd() *cobra.Command {
 
 func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxResults int32
 	var networkInterfaceIds []string
 	var nextToken string
@@ -4753,8 +5287,12 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 
 			input := &ec2.DescribeNetworkInterfacesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4763,11 +5301,15 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 				}
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
@@ -4775,7 +5317,7 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 				input.NetworkInterfaceIds = networkInterfaceIds
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4793,10 +5335,14 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
@@ -4809,6 +5355,7 @@ func newEC2DescribeNetworkInterfacesCmd() *cobra.Command {
 
 func newEC2DescribePrefixListsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -4829,8 +5376,12 @@ func newEC2DescribePrefixListsCmd() *cobra.Command {
 
 			input := &ec2.DescribePrefixListsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4839,11 +5390,11 @@ func newEC2DescribePrefixListsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4865,6 +5416,8 @@ func newEC2DescribePrefixListsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -4879,7 +5432,9 @@ func newEC2DescribePrefixListsCmd() *cobra.Command {
 
 func newEC2DescribeRegionsCmd() *cobra.Command {
 	var allRegions bool
+	var noAllRegions bool
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var regionNames []string
 
@@ -4898,12 +5453,20 @@ func newEC2DescribeRegionsCmd() *cobra.Command {
 
 			input := &ec2.DescribeRegionsInput{}
 
-			if allRegions {
+			if cmd.Flags().Changed("all-regions") {
 				input.AllRegions = aws.Bool(allRegions)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("no-all-regions") {
+				input.AllRegions = aws.Bool(!noAllRegions)
+			}
+
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4930,8 +5493,12 @@ func newEC2DescribeRegionsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&allRegions, "all-regions", false, "All regions")
+	cmd.Flags().BoolVar(&noAllRegions, "no-all-regions", false, "No all regions")
+	cmd.MarkFlagsMutuallyExclusive("all-regions", "no-all-regions")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -4942,6 +5509,7 @@ func newEC2DescribeRegionsCmd() *cobra.Command {
 
 func newEC2DescribeRouteTablesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -4962,8 +5530,12 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 
 			input := &ec2.DescribeRouteTablesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -4972,11 +5544,11 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -4998,6 +5570,8 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5012,6 +5586,7 @@ func newEC2DescribeRouteTablesCmd() *cobra.Command {
 
 func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5032,8 +5607,12 @@ func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 
 			input := &ec2.DescribeSecurityGroupRulesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5042,11 +5621,11 @@ func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5068,6 +5647,8 @@ func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5082,6 +5663,7 @@ func newEC2DescribeSecurityGroupRulesCmd() *cobra.Command {
 
 func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var groupIds []string
 	var groupNames []string
@@ -5103,8 +5685,12 @@ func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 
 			input := &ec2.DescribeSecurityGroupsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5121,11 +5707,11 @@ func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 				input.GroupNames = groupNames
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5143,6 +5729,8 @@ func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5159,6 +5747,7 @@ func newEC2DescribeSecurityGroupsCmd() *cobra.Command {
 
 func newEC2DescribeSnapshotsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5181,8 +5770,12 @@ func newEC2DescribeSnapshotsCmd() *cobra.Command {
 
 			input := &ec2.DescribeSnapshotsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5191,11 +5784,11 @@ func newEC2DescribeSnapshotsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5225,6 +5818,8 @@ func newEC2DescribeSnapshotsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5243,6 +5838,7 @@ func newEC2DescribeSnapshotsCmd() *cobra.Command {
 
 func newEC2DescribeSubnetsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5263,8 +5859,12 @@ func newEC2DescribeSubnetsCmd() *cobra.Command {
 
 			input := &ec2.DescribeSubnetsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5273,11 +5873,11 @@ func newEC2DescribeSubnetsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5299,6 +5899,8 @@ func newEC2DescribeSubnetsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5313,6 +5915,7 @@ func newEC2DescribeSubnetsCmd() *cobra.Command {
 
 func newEC2DescribeTagsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5332,8 +5935,12 @@ func newEC2DescribeTagsCmd() *cobra.Command {
 
 			input := &ec2.DescribeTagsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5342,11 +5949,11 @@ func newEC2DescribeTagsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5364,6 +5971,8 @@ func newEC2DescribeTagsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5376,8 +5985,10 @@ func newEC2DescribeTagsCmd() *cobra.Command {
 
 func newEC2DescribeVolumesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var includeManagedResources bool
+	var noIncludeManagedResources bool
 	var maxResults int32
 	var nextToken string
 	var volumeIds []string
@@ -5397,8 +6008,12 @@ func newEC2DescribeVolumesCmd() *cobra.Command {
 
 			input := &ec2.DescribeVolumesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5407,15 +6022,19 @@ func newEC2DescribeVolumesCmd() *cobra.Command {
 				}
 			}
 
-			if includeManagedResources {
+			if cmd.Flags().Changed("include-managed-resources") {
 				input.IncludeManagedResources = aws.Bool(includeManagedResources)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("no-include-managed-resources") {
+				input.IncludeManagedResources = aws.Bool(!noIncludeManagedResources)
+			}
+
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5437,10 +6056,14 @@ func newEC2DescribeVolumesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
 	cmd.Flags().BoolVar(&includeManagedResources, "include-managed-resources", false, "Include managed resources")
+	cmd.Flags().BoolVar(&noIncludeManagedResources, "no-include-managed-resources", false, "No include managed resources")
+	cmd.MarkFlagsMutuallyExclusive("include-managed-resources", "no-include-managed-resources")
 
 	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
 
@@ -5455,6 +6078,7 @@ func newEC2DescribeVpcAttributeCmd() *cobra.Command {
 	var attribute string
 	var vpcId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "describe-vpc-attribute",
@@ -5471,16 +6095,20 @@ func newEC2DescribeVpcAttributeCmd() *cobra.Command {
 
 			input := &ec2.DescribeVpcAttributeInput{}
 
-			if attribute != "" {
+			if cmd.Flags().Changed("attribute") {
 				input.Attribute = types.VpcAttributeName(attribute)
 			}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.DescribeVpcAttribute(cmd.Context(), input)
@@ -5501,12 +6129,15 @@ func newEC2DescribeVpcAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
 
 func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5528,8 +6159,12 @@ func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 
 			input := &ec2.DescribeVpcEndpointServicesInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5538,11 +6173,11 @@ func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5568,6 +6203,8 @@ func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5584,6 +6221,7 @@ func newEC2DescribeVpcEndpointServicesCmd() *cobra.Command {
 
 func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5604,8 +6242,12 @@ func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 
 			input := &ec2.DescribeVpcEndpointsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5614,11 +6256,11 @@ func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5640,6 +6282,8 @@ func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5654,6 +6298,7 @@ func newEC2DescribeVpcEndpointsCmd() *cobra.Command {
 
 func newEC2DescribeVpcsCmd() *cobra.Command {
 	var dryRun bool
+	var noDryRun bool
 	var filters string
 	var maxResults int32
 	var nextToken string
@@ -5674,8 +6319,12 @@ func newEC2DescribeVpcsCmd() *cobra.Command {
 
 			input := &ec2.DescribeVpcsInput{}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if filters != "" {
@@ -5684,11 +6333,11 @@ func newEC2DescribeVpcsCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -5710,6 +6359,8 @@ func newEC2DescribeVpcsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&filters, "filters", "", "Filters (JSON)")
 
@@ -5726,6 +6377,7 @@ func newEC2DetachInternetGatewayCmd() *cobra.Command {
 	var internetGatewayId string
 	var vpcId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "detach-internet-gateway",
@@ -5742,16 +6394,20 @@ func newEC2DetachInternetGatewayCmd() *cobra.Command {
 
 			input := &ec2.DetachInternetGatewayInput{}
 
-			if internetGatewayId != "" {
+			if cmd.Flags().Changed("internet-gateway-id") {
 				input.InternetGatewayId = aws.String(internetGatewayId)
 			}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DetachInternetGateway(cmd.Context(), input)
@@ -5768,6 +6424,8 @@ func newEC2DetachInternetGatewayCmd() *cobra.Command {
 	cmd.Flags().StringVar(&vpcId, "vpc-id", "", "Vpc id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -5776,7 +6434,9 @@ func newEC2DetachVolumeCmd() *cobra.Command {
 	var volumeId string
 	var device string
 	var dryRun bool
+	var noDryRun bool
 	var force bool
+	var noForce bool
 	var instanceId string
 
 	cmd := &cobra.Command{
@@ -5794,23 +6454,31 @@ func newEC2DetachVolumeCmd() *cobra.Command {
 
 			input := &ec2.DetachVolumeInput{}
 
-			if volumeId != "" {
+			if cmd.Flags().Changed("volume-id") {
 				input.VolumeId = aws.String(volumeId)
 			}
 
-			if device != "" {
+			if cmd.Flags().Changed("device") {
 				input.Device = aws.String(device)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if force {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("force") {
 				input.Force = aws.Bool(force)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("no-force") {
+				input.Force = aws.Bool(!noForce)
+			}
+
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
@@ -5832,8 +6500,12 @@ func newEC2DetachVolumeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&device, "device", "", "Device")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
@@ -5843,6 +6515,7 @@ func newEC2DetachVolumeCmd() *cobra.Command {
 func newEC2DisassociateAddressCmd() *cobra.Command {
 	var associationId string
 	var dryRun bool
+	var noDryRun bool
 	var publicIp string
 
 	cmd := &cobra.Command{
@@ -5860,15 +6533,19 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 
 			input := &ec2.DisassociateAddressInput{}
 
-			if associationId != "" {
+			if cmd.Flags().Changed("association-id") {
 				input.AssociationId = aws.String(associationId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if publicIp != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("public-ip") {
 				input.PublicIp = aws.String(publicIp)
 			}
 
@@ -5884,6 +6561,8 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&publicIp, "public-ip", "", "Public ip")
 
@@ -5893,6 +6572,7 @@ func newEC2DisassociateAddressCmd() *cobra.Command {
 func newEC2DisassociateRouteTableCmd() *cobra.Command {
 	var associationId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "disassociate-route-table",
@@ -5909,12 +6589,16 @@ func newEC2DisassociateRouteTableCmd() *cobra.Command {
 
 			input := &ec2.DisassociateRouteTableInput{}
 
-			if associationId != "" {
+			if cmd.Flags().Changed("association-id") {
 				input.AssociationId = aws.String(associationId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.DisassociateRouteTable(cmd.Context(), input)
@@ -5929,6 +6613,8 @@ func newEC2DisassociateRouteTableCmd() *cobra.Command {
 	cmd.Flags().StringVar(&associationId, "association-id", "", "Association id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -5951,7 +6637,7 @@ func newEC2DisassociateVpcCidrBlockCmd() *cobra.Command {
 
 			input := &ec2.DisassociateVpcCidrBlockInput{}
 
-			if associationId != "" {
+			if cmd.Flags().Changed("association-id") {
 				input.AssociationId = aws.String(associationId)
 			}
 
@@ -5976,6 +6662,7 @@ func newEC2DisassociateVpcCidrBlockCmd() *cobra.Command {
 func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
 	var instanceId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "get-launch-template-data",
@@ -5992,12 +6679,16 @@ func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
 
 			input := &ec2.GetLaunchTemplateDataInput{}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.GetLaunchTemplateData(cmd.Context(), input)
@@ -6016,6 +6707,8 @@ func newEC2GetLaunchTemplateDataCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -6024,6 +6717,7 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 	var keyName string
 	var publicKeyMaterial string
 	var dryRun bool
+	var noDryRun bool
 	var tagSpecifications string
 
 	cmd := &cobra.Command{
@@ -6041,11 +6735,11 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 
 			input := &ec2.ImportKeyPairInput{}
 
-			if keyName != "" {
+			if cmd.Flags().Changed("key-name") {
 				input.KeyName = aws.String(keyName)
 			}
 
-			if publicKeyMaterial != "" {
+			if cmd.Flags().Changed("public-key-material") {
 				decoded, err := base64.StdEncoding.DecodeString(publicKeyMaterial)
 				if err != nil {
 					return fmt.Errorf("import-key-pair: decode --public-key-material: %w", err)
@@ -6053,8 +6747,12 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 				input.PublicKeyMaterial = decoded
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if tagSpecifications != "" {
@@ -6081,6 +6779,8 @@ func newEC2ImportKeyPairCmd() *cobra.Command {
 	cmd.Flags().StringVar(&publicKeyMaterial, "public-key-material", "", "Public key material (base64-encoded)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&tagSpecifications, "tag-specifications", "", "Tag specifications (JSON)")
 
@@ -6094,6 +6794,7 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 	var disableApiStop string
 	var disableApiTermination string
 	var dryRun bool
+	var noDryRun bool
 	var ebsOptimized string
 	var enaSupport string
 	var enclaveOptions string
@@ -6122,11 +6823,11 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 
 			input := &ec2.ModifyInstanceAttributeInput{}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if attribute != "" {
+			if cmd.Flags().Changed("attribute") {
 				input.Attribute = types.InstanceAttributeName(attribute)
 			}
 
@@ -6152,8 +6853,12 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 				input.DisableApiTermination = &val
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if ebsOptimized != "" {
@@ -6240,7 +6945,7 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 				input.UserData = &val
 			}
 
-			if value != "" {
+			if cmd.Flags().Changed("value") {
 				input.Value = aws.String(value)
 			}
 
@@ -6264,6 +6969,8 @@ func newEC2ModifyInstanceAttributeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&disableApiTermination, "disable-api-termination", "", "Disable api termination (key=value,key2=value2)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&ebsOptimized, "ebs-optimized", "", "Ebs optimized (key=value,key2=value2)")
 
@@ -6296,6 +7003,7 @@ func newEC2ModifyInstanceCreditSpecificationCmd() *cobra.Command {
 	var instanceCreditSpecifications []string
 	var clientToken string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "modify-instance-credit-specification",
@@ -6320,12 +7028,16 @@ func newEC2ModifyInstanceCreditSpecificationCmd() *cobra.Command {
 				input.InstanceCreditSpecifications = append(input.InstanceCreditSpecifications, val)
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.ModifyInstanceCreditSpecification(cmd.Context(), input)
@@ -6346,6 +7058,8 @@ func newEC2ModifyInstanceCreditSpecificationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&clientToken, "client-token", "", "Client token")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -6353,6 +7067,7 @@ func newEC2ModifyInstanceCreditSpecificationCmd() *cobra.Command {
 func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 	var instanceId string
 	var dryRun bool
+	var noDryRun bool
 	var httpEndpoint string
 	var httpProtocolIpv6 string
 	var httpPutResponseHopLimit int32
@@ -6374,31 +7089,35 @@ func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 
 			input := &ec2.ModifyInstanceMetadataOptionsInput{}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if httpEndpoint != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("http-endpoint") {
 				input.HttpEndpoint = types.InstanceMetadataEndpointState(httpEndpoint)
 			}
 
-			if httpProtocolIpv6 != "" {
+			if cmd.Flags().Changed("http-protocol-ipv6") {
 				input.HttpProtocolIpv6 = types.InstanceMetadataProtocolState(httpProtocolIpv6)
 			}
 
-			if httpPutResponseHopLimit != 0 {
+			if cmd.Flags().Changed("http-put-response-hop-limit") {
 				input.HttpPutResponseHopLimit = aws.Int32(httpPutResponseHopLimit)
 			}
 
-			if httpTokens != "" {
+			if cmd.Flags().Changed("http-tokens") {
 				input.HttpTokens = types.HttpTokensState(httpTokens)
 			}
 
-			if instanceMetadataTags != "" {
+			if cmd.Flags().Changed("instance-metadata-tags") {
 				input.InstanceMetadataTags = types.InstanceMetadataTagsState(instanceMetadataTags)
 			}
 
@@ -6418,6 +7137,8 @@ func newEC2ModifyInstanceMetadataOptionsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&instanceId, "instance-id", "", "Instance id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&httpEndpoint, "http-endpoint", "", "Http endpoint")
 
@@ -6440,6 +7161,7 @@ func newEC2ModifyLaunchTemplateCmd() *cobra.Command {
 	var clientToken string
 	var defaultVersion string
 	var dryRun bool
+	var noDryRun bool
 	var launchTemplateId string
 	var launchTemplateName string
 
@@ -6458,23 +7180,27 @@ func newEC2ModifyLaunchTemplateCmd() *cobra.Command {
 
 			input := &ec2.ModifyLaunchTemplateInput{}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
-			if defaultVersion != "" {
+			if cmd.Flags().Changed("default-version") {
 				input.DefaultVersion = aws.String(defaultVersion)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if launchTemplateId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("launch-template-id") {
 				input.LaunchTemplateId = aws.String(launchTemplateId)
 			}
 
-			if launchTemplateName != "" {
+			if cmd.Flags().Changed("launch-template-name") {
 				input.LaunchTemplateName = aws.String(launchTemplateName)
 			}
 
@@ -6496,6 +7222,8 @@ func newEC2ModifyLaunchTemplateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&defaultVersion, "default-version", "", "Default version")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&launchTemplateId, "launch-template-id", "", "Launch template id")
 
@@ -6532,7 +7260,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 
 			input := &ec2.ModifySubnetAttributeInput{}
 
-			if subnetId != "" {
+			if cmd.Flags().Changed("subnet-id") {
 				input.SubnetId = aws.String(subnetId)
 			}
 
@@ -6544,7 +7272,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 				input.AssignIpv6AddressOnCreation = &val
 			}
 
-			if customerOwnedIpv4Pool != "" {
+			if cmd.Flags().Changed("customer-owned-ipv4-pool") {
 				input.CustomerOwnedIpv4Pool = aws.String(customerOwnedIpv4Pool)
 			}
 
@@ -6564,7 +7292,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 				input.EnableDns64 = &val
 			}
 
-			if enableLniAtDeviceIndex != 0 {
+			if cmd.Flags().Changed("enable-lni-at-device-index") {
 				input.EnableLniAtDeviceIndex = aws.Int32(enableLniAtDeviceIndex)
 			}
 
@@ -6600,7 +7328,7 @@ func newEC2ModifySubnetAttributeCmd() *cobra.Command {
 				input.MapPublicIpOnLaunch = &val
 			}
 
-			if privateDnsHostnameTypeOnLaunch != "" {
+			if cmd.Flags().Changed("private-dns-hostname-type-on-launch") {
 				input.PrivateDnsHostnameTypeOnLaunch = types.HostnameType(privateDnsHostnameTypeOnLaunch)
 			}
 
@@ -6666,7 +7394,7 @@ func newEC2ModifyVpcAttributeCmd() *cobra.Command {
 
 			input := &ec2.ModifyVpcAttributeInput{}
 
-			if vpcId != "" {
+			if cmd.Flags().Changed("vpc-id") {
 				input.VpcId = aws.String(vpcId)
 			}
 
@@ -6721,13 +7449,16 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 	var addSubnetIds []string
 	var dnsOptions string
 	var dryRun bool
+	var noDryRun bool
 	var ipAddressType string
 	var policyDocument string
 	var privateDnsEnabled bool
+	var noPrivateDnsEnabled bool
 	var removeRouteTableIds []string
 	var removeSecurityGroupIds []string
 	var removeSubnetIds []string
 	var resetPolicy bool
+	var noResetPolicy bool
 	var subnetConfigurations []string
 
 	cmd := &cobra.Command{
@@ -6745,7 +7476,7 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 
 			input := &ec2.ModifyVpcEndpointInput{}
 
-			if vpcEndpointId != "" {
+			if cmd.Flags().Changed("vpc-endpoint-id") {
 				input.VpcEndpointId = aws.String(vpcEndpointId)
 			}
 
@@ -6767,20 +7498,28 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 				}
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if ipAddressType != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("ip-address-type") {
 				input.IpAddressType = types.IpAddressType(ipAddressType)
 			}
 
-			if policyDocument != "" {
+			if cmd.Flags().Changed("policy-document") {
 				input.PolicyDocument = aws.String(policyDocument)
 			}
 
-			if privateDnsEnabled {
+			if cmd.Flags().Changed("private-dns-enabled") {
 				input.PrivateDnsEnabled = aws.Bool(privateDnsEnabled)
+			}
+
+			if cmd.Flags().Changed("no-private-dns-enabled") {
+				input.PrivateDnsEnabled = aws.Bool(!noPrivateDnsEnabled)
 			}
 
 			if len(removeRouteTableIds) > 0 {
@@ -6795,8 +7534,12 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 				input.RemoveSubnetIds = removeSubnetIds
 			}
 
-			if resetPolicy {
+			if cmd.Flags().Changed("reset-policy") {
 				input.ResetPolicy = aws.Bool(resetPolicy)
+			}
+
+			if cmd.Flags().Changed("no-reset-policy") {
+				input.ResetPolicy = aws.Bool(!noResetPolicy)
 			}
 
 			for _, raw := range subnetConfigurations {
@@ -6831,12 +7574,16 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 	cmd.Flags().StringVar(&dnsOptions, "dns-options", "", "Dns options (JSON)")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&ipAddressType, "ip-address-type", "", "Ip address type")
 
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().BoolVar(&privateDnsEnabled, "private-dns-enabled", false, "Private dns enabled")
+	cmd.Flags().BoolVar(&noPrivateDnsEnabled, "no-private-dns-enabled", false, "No private dns enabled")
+	cmd.MarkFlagsMutuallyExclusive("private-dns-enabled", "no-private-dns-enabled")
 
 	cmd.Flags().StringArrayVar(&removeRouteTableIds, "remove-route-table-ids", nil, "Remove route table ids")
 
@@ -6845,6 +7592,8 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&removeSubnetIds, "remove-subnet-ids", nil, "Remove subnet ids")
 
 	cmd.Flags().BoolVar(&resetPolicy, "reset-policy", false, "Reset policy")
+	cmd.Flags().BoolVar(&noResetPolicy, "no-reset-policy", false, "No reset policy")
+	cmd.MarkFlagsMutuallyExclusive("reset-policy", "no-reset-policy")
 
 	cmd.Flags().StringArrayVar(&subnetConfigurations, "subnet-configurations", nil, "Subnet configurations (key=value,key2=value2, repeatable)")
 
@@ -6854,6 +7603,7 @@ func newEC2ModifyVpcEndpointCmd() *cobra.Command {
 func newEC2MonitorInstancesCmd() *cobra.Command {
 	var instanceIds []string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "monitor-instances",
@@ -6874,8 +7624,12 @@ func newEC2MonitorInstancesCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.MonitorInstances(cmd.Context(), input)
@@ -6894,6 +7648,8 @@ func newEC2MonitorInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -6901,6 +7657,7 @@ func newEC2MonitorInstancesCmd() *cobra.Command {
 func newEC2RebootInstancesCmd() *cobra.Command {
 	var instanceIds []string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "reboot-instances",
@@ -6921,8 +7678,12 @@ func newEC2RebootInstancesCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			_, err = client.RebootInstances(cmd.Context(), input)
@@ -6937,6 +7698,8 @@ func newEC2RebootInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -6944,6 +7707,7 @@ func newEC2RebootInstancesCmd() *cobra.Command {
 func newEC2ReleaseAddressCmd() *cobra.Command {
 	var allocationId string
 	var dryRun bool
+	var noDryRun bool
 	var networkBorderGroup string
 	var publicIp string
 
@@ -6962,19 +7726,23 @@ func newEC2ReleaseAddressCmd() *cobra.Command {
 
 			input := &ec2.ReleaseAddressInput{}
 
-			if allocationId != "" {
+			if cmd.Flags().Changed("allocation-id") {
 				input.AllocationId = aws.String(allocationId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if networkBorderGroup != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("network-border-group") {
 				input.NetworkBorderGroup = aws.String(networkBorderGroup)
 			}
 
-			if publicIp != "" {
+			if cmd.Flags().Changed("public-ip") {
 				input.PublicIp = aws.String(publicIp)
 			}
 
@@ -6990,6 +7758,8 @@ func newEC2ReleaseAddressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&allocationId, "allocation-id", "", "Allocation id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&networkBorderGroup, "network-border-group", "", "Network border group")
 
@@ -7002,6 +7772,7 @@ func newEC2ReplaceNetworkAclAssociationCmd() *cobra.Command {
 	var associationId string
 	var networkAclId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "replace-network-acl-association",
@@ -7018,16 +7789,20 @@ func newEC2ReplaceNetworkAclAssociationCmd() *cobra.Command {
 
 			input := &ec2.ReplaceNetworkAclAssociationInput{}
 
-			if associationId != "" {
+			if cmd.Flags().Changed("association-id") {
 				input.AssociationId = aws.String(associationId)
 			}
 
-			if networkAclId != "" {
+			if cmd.Flags().Changed("network-acl-id") {
 				input.NetworkAclId = aws.String(networkAclId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.ReplaceNetworkAclAssociation(cmd.Context(), input)
@@ -7048,6 +7823,8 @@ func newEC2ReplaceNetworkAclAssociationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&networkAclId, "network-acl-id", "", "Network acl id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -7061,6 +7838,7 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 	var ruleNumber int32
 	var cidrBlock string
 	var dryRun bool
+	var noDryRun bool
 	var icmpTypeCode string
 	var ipv6CidrBlock string
 	var portRange string
@@ -7088,28 +7866,32 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 				input.Egress = aws.Bool(!ingress)
 			}
 
-			if networkAclId != "" {
+			if cmd.Flags().Changed("network-acl-id") {
 				input.NetworkAclId = aws.String(networkAclId)
 			}
 
-			if protocol != "" {
+			if cmd.Flags().Changed("protocol") {
 				input.Protocol = aws.String(protocol)
 			}
 
-			if ruleAction != "" {
+			if cmd.Flags().Changed("rule-action") {
 				input.RuleAction = types.RuleAction(ruleAction)
 			}
 
-			if ruleNumber != 0 {
+			if cmd.Flags().Changed("rule-number") {
 				input.RuleNumber = aws.Int32(ruleNumber)
 			}
 
-			if cidrBlock != "" {
+			if cmd.Flags().Changed("cidr-block") {
 				input.CidrBlock = aws.String(cidrBlock)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			if icmpTypeCode != "" {
@@ -7120,7 +7902,7 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 				input.IcmpTypeCode = &val
 			}
 
-			if ipv6CidrBlock != "" {
+			if cmd.Flags().Changed("ipv6-cidr-block") {
 				input.Ipv6CidrBlock = aws.String(ipv6CidrBlock)
 			}
 
@@ -7156,6 +7938,8 @@ func newEC2ReplaceNetworkAclEntryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrBlock, "cidr-block", "", "Cidr block")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&icmpTypeCode, "icmp-type-code", "", "Icmp type code (key=value,key2=value2)")
 
@@ -7178,11 +7962,13 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 	var destinationIpv6CidrBlock string
 	var destinationPrefixListId string
 	var dryRun bool
+	var noDryRun bool
 	var egressOnlyInternetGatewayId string
 	var gatewayId string
 	var instanceId string
 	var localGatewayId string
 	var localTarget bool
+	var noLocalTarget bool
 	var natGatewayId string
 	var networkInterfaceId string
 	var odbNetworkArn string
@@ -7205,75 +7991,83 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 
 			input := &ec2.ReplaceRouteInput{}
 
-			if routeTableId != "" {
+			if cmd.Flags().Changed("route-table-id") {
 				input.RouteTableId = aws.String(routeTableId)
 			}
 
-			if carrierGatewayId != "" {
+			if cmd.Flags().Changed("carrier-gateway-id") {
 				input.CarrierGatewayId = aws.String(carrierGatewayId)
 			}
 
-			if coreNetworkArn != "" {
+			if cmd.Flags().Changed("core-network-arn") {
 				input.CoreNetworkArn = aws.String(coreNetworkArn)
 			}
 
-			if destinationCidrBlock != "" {
+			if cmd.Flags().Changed("destination-cidr-block") {
 				input.DestinationCidrBlock = aws.String(destinationCidrBlock)
 			}
 
-			if destinationIpv6CidrBlock != "" {
+			if cmd.Flags().Changed("destination-ipv6-cidr-block") {
 				input.DestinationIpv6CidrBlock = aws.String(destinationIpv6CidrBlock)
 			}
 
-			if destinationPrefixListId != "" {
+			if cmd.Flags().Changed("destination-prefix-list-id") {
 				input.DestinationPrefixListId = aws.String(destinationPrefixListId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if egressOnlyInternetGatewayId != "" {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("egress-only-internet-gateway-id") {
 				input.EgressOnlyInternetGatewayId = aws.String(egressOnlyInternetGatewayId)
 			}
 
-			if gatewayId != "" {
+			if cmd.Flags().Changed("gateway-id") {
 				input.GatewayId = aws.String(gatewayId)
 			}
 
-			if instanceId != "" {
+			if cmd.Flags().Changed("instance-id") {
 				input.InstanceId = aws.String(instanceId)
 			}
 
-			if localGatewayId != "" {
+			if cmd.Flags().Changed("local-gateway-id") {
 				input.LocalGatewayId = aws.String(localGatewayId)
 			}
 
-			if localTarget {
+			if cmd.Flags().Changed("local-target") {
 				input.LocalTarget = aws.Bool(localTarget)
 			}
 
-			if natGatewayId != "" {
+			if cmd.Flags().Changed("no-local-target") {
+				input.LocalTarget = aws.Bool(!noLocalTarget)
+			}
+
+			if cmd.Flags().Changed("nat-gateway-id") {
 				input.NatGatewayId = aws.String(natGatewayId)
 			}
 
-			if networkInterfaceId != "" {
+			if cmd.Flags().Changed("network-interface-id") {
 				input.NetworkInterfaceId = aws.String(networkInterfaceId)
 			}
 
-			if odbNetworkArn != "" {
+			if cmd.Flags().Changed("odb-network-arn") {
 				input.OdbNetworkArn = aws.String(odbNetworkArn)
 			}
 
-			if transitGatewayId != "" {
+			if cmd.Flags().Changed("transit-gateway-id") {
 				input.TransitGatewayId = aws.String(transitGatewayId)
 			}
 
-			if vpcEndpointId != "" {
+			if cmd.Flags().Changed("vpc-endpoint-id") {
 				input.VpcEndpointId = aws.String(vpcEndpointId)
 			}
 
-			if vpcPeeringConnectionId != "" {
+			if cmd.Flags().Changed("vpc-peering-connection-id") {
 				input.VpcPeeringConnectionId = aws.String(vpcPeeringConnectionId)
 			}
 
@@ -7299,6 +8093,8 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 	cmd.Flags().StringVar(&destinationPrefixListId, "destination-prefix-list-id", "", "Destination prefix list id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().StringVar(&egressOnlyInternetGatewayId, "egress-only-internet-gateway-id", "", "Egress only internet gateway id")
 
@@ -7309,6 +8105,8 @@ func newEC2ReplaceRouteCmd() *cobra.Command {
 	cmd.Flags().StringVar(&localGatewayId, "local-gateway-id", "", "Local gateway id")
 
 	cmd.Flags().BoolVar(&localTarget, "local-target", false, "Local target")
+	cmd.Flags().BoolVar(&noLocalTarget, "no-local-target", false, "No local target")
+	cmd.MarkFlagsMutuallyExclusive("local-target", "no-local-target")
 
 	cmd.Flags().StringVar(&natGatewayId, "nat-gateway-id", "", "Nat gateway id")
 
@@ -7333,6 +8131,7 @@ func newEC2ReplaceRouteTableAssociationCmd() *cobra.Command {
 	var associationId string
 	var routeTableId string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "replace-route-table-association",
@@ -7349,16 +8148,20 @@ func newEC2ReplaceRouteTableAssociationCmd() *cobra.Command {
 
 			input := &ec2.ReplaceRouteTableAssociationInput{}
 
-			if associationId != "" {
+			if cmd.Flags().Changed("association-id") {
 				input.AssociationId = aws.String(associationId)
 			}
 
-			if routeTableId != "" {
+			if cmd.Flags().Changed("route-table-id") {
 				input.RouteTableId = aws.String(routeTableId)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.ReplaceRouteTableAssociation(cmd.Context(), input)
@@ -7379,6 +8182,8 @@ func newEC2ReplaceRouteTableAssociationCmd() *cobra.Command {
 	cmd.Flags().StringVar(&routeTableId, "route-table-id", "", "Route table id")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -7387,6 +8192,7 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 	var groupId string
 	var cidrIp string
 	var dryRun bool
+	var noDryRun bool
 	var fromPort int32
 	var ipPermissions string
 	var ipProtocol string
@@ -7410,19 +8216,23 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 
 			input := &ec2.RevokeSecurityGroupEgressInput{}
 
-			if groupId != "" {
+			if cmd.Flags().Changed("group-id") {
 				input.GroupId = aws.String(groupId)
 			}
 
-			if cidrIp != "" {
+			if cmd.Flags().Changed("cidr-ip") {
 				input.CidrIp = aws.String(cidrIp)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if fromPort != 0 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("from-port") {
 				input.FromPort = aws.Int32(fromPort)
 			}
 
@@ -7432,7 +8242,7 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 				}
 			}
 
-			if ipProtocol != "" {
+			if cmd.Flags().Changed("ip-protocol") {
 				input.IpProtocol = aws.String(ipProtocol)
 			}
 
@@ -7440,15 +8250,15 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 				input.SecurityGroupRuleIds = securityGroupRuleIds
 			}
 
-			if sourceSecurityGroupName != "" {
+			if cmd.Flags().Changed("source-security-group-name") {
 				input.SourceSecurityGroupName = aws.String(sourceSecurityGroupName)
 			}
 
-			if sourceSecurityGroupOwnerId != "" {
+			if cmd.Flags().Changed("source-security-group-owner-id") {
 				input.SourceSecurityGroupOwnerId = aws.String(sourceSecurityGroupOwnerId)
 			}
 
-			if toPort != 0 {
+			if cmd.Flags().Changed("to-port") {
 				input.ToPort = aws.Int32(toPort)
 			}
 
@@ -7470,6 +8280,8 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrIp, "cidr-ip", "", "Cidr ip")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().Int32Var(&fromPort, "from-port", 0, "From port")
 
@@ -7491,6 +8303,7 @@ func newEC2RevokeSecurityGroupEgressCmd() *cobra.Command {
 func newEC2RevokeSecurityGroupIngressCmd() *cobra.Command {
 	var cidrIp string
 	var dryRun bool
+	var noDryRun bool
 	var fromPort int32
 	var groupId string
 	var groupName string
@@ -7516,23 +8329,27 @@ func newEC2RevokeSecurityGroupIngressCmd() *cobra.Command {
 
 			input := &ec2.RevokeSecurityGroupIngressInput{}
 
-			if cidrIp != "" {
+			if cmd.Flags().Changed("cidr-ip") {
 				input.CidrIp = aws.String(cidrIp)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if fromPort != 0 {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("from-port") {
 				input.FromPort = aws.Int32(fromPort)
 			}
 
-			if groupId != "" {
+			if cmd.Flags().Changed("group-id") {
 				input.GroupId = aws.String(groupId)
 			}
 
-			if groupName != "" {
+			if cmd.Flags().Changed("group-name") {
 				input.GroupName = aws.String(groupName)
 			}
 
@@ -7542,7 +8359,7 @@ func newEC2RevokeSecurityGroupIngressCmd() *cobra.Command {
 				}
 			}
 
-			if ipProtocol != "" {
+			if cmd.Flags().Changed("ip-protocol") {
 				input.IpProtocol = aws.String(ipProtocol)
 			}
 
@@ -7550,15 +8367,15 @@ func newEC2RevokeSecurityGroupIngressCmd() *cobra.Command {
 				input.SecurityGroupRuleIds = securityGroupRuleIds
 			}
 
-			if sourceSecurityGroupName != "" {
+			if cmd.Flags().Changed("source-security-group-name") {
 				input.SourceSecurityGroupName = aws.String(sourceSecurityGroupName)
 			}
 
-			if sourceSecurityGroupOwnerId != "" {
+			if cmd.Flags().Changed("source-security-group-owner-id") {
 				input.SourceSecurityGroupOwnerId = aws.String(sourceSecurityGroupOwnerId)
 			}
 
-			if toPort != 0 {
+			if cmd.Flags().Changed("to-port") {
 				input.ToPort = aws.Int32(toPort)
 			}
 
@@ -7578,6 +8395,8 @@ func newEC2RevokeSecurityGroupIngressCmd() *cobra.Command {
 	cmd.Flags().StringVar(&cidrIp, "cidr-ip", "", "Cidr ip")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().Int32Var(&fromPort, "from-port", 0, "From port")
 
@@ -7610,12 +8429,17 @@ func newEC2RunInstancesCmd() *cobra.Command {
 	var cpuOptions string
 	var creditSpecification string
 	var disableApiStop bool
+	var noDisableApiStop bool
 	var disableApiTermination bool
+	var noDisableApiTermination bool
 	var dryRun bool
+	var noDryRun bool
 	var ebsOptimized bool
+	var noEbsOptimized bool
 	var elasticGpuSpecification []string
 	var elasticInferenceAccelerators []string
 	var enablePrimaryIpv6 bool
+	var noEnablePrimaryIpv6 bool
 	var enclaveOptions string
 	var hibernationOptions string
 	var iamInstanceProfile string
@@ -7661,15 +8485,15 @@ func newEC2RunInstancesCmd() *cobra.Command {
 
 			input := &ec2.RunInstancesInput{}
 
-			if maxCount != 0 {
+			if cmd.Flags().Changed("max-count") {
 				input.MaxCount = aws.Int32(maxCount)
 			}
 
-			if minCount != 0 {
+			if cmd.Flags().Changed("min-count") {
 				input.MinCount = aws.Int32(minCount)
 			}
 
-			if additionalInfo != "" {
+			if cmd.Flags().Changed("additional-info") {
 				input.AdditionalInfo = aws.String(additionalInfo)
 			}
 
@@ -7685,7 +8509,7 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				}
 			}
 
-			if clientToken != "" {
+			if cmd.Flags().Changed("client-token") {
 				input.ClientToken = aws.String(clientToken)
 			}
 
@@ -7705,20 +8529,36 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.CreditSpecification = &val
 			}
 
-			if disableApiStop {
+			if cmd.Flags().Changed("disable-api-stop") {
 				input.DisableApiStop = aws.Bool(disableApiStop)
 			}
 
-			if disableApiTermination {
+			if cmd.Flags().Changed("no-disable-api-stop") {
+				input.DisableApiStop = aws.Bool(!noDisableApiStop)
+			}
+
+			if cmd.Flags().Changed("disable-api-termination") {
 				input.DisableApiTermination = aws.Bool(disableApiTermination)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("no-disable-api-termination") {
+				input.DisableApiTermination = aws.Bool(!noDisableApiTermination)
+			}
+
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if ebsOptimized {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("ebs-optimized") {
 				input.EbsOptimized = aws.Bool(ebsOptimized)
+			}
+
+			if cmd.Flags().Changed("no-ebs-optimized") {
+				input.EbsOptimized = aws.Bool(!noEbsOptimized)
 			}
 
 			for _, raw := range elasticGpuSpecification {
@@ -7737,8 +8577,12 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.ElasticInferenceAccelerators = append(input.ElasticInferenceAccelerators, val)
 			}
 
-			if enablePrimaryIpv6 {
+			if cmd.Flags().Changed("enable-primary-ipv6") {
 				input.EnablePrimaryIpv6 = aws.Bool(enablePrimaryIpv6)
+			}
+
+			if cmd.Flags().Changed("no-enable-primary-ipv6") {
+				input.EnablePrimaryIpv6 = aws.Bool(!noEnablePrimaryIpv6)
 			}
 
 			if enclaveOptions != "" {
@@ -7765,11 +8609,11 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.IamInstanceProfile = &val
 			}
 
-			if imageId != "" {
+			if cmd.Flags().Changed("image-id") {
 				input.ImageId = aws.String(imageId)
 			}
 
-			if instanceInitiatedShutdownBehavior != "" {
+			if cmd.Flags().Changed("instance-initiated-shutdown-behavior") {
 				input.InstanceInitiatedShutdownBehavior = types.ShutdownBehavior(instanceInitiatedShutdownBehavior)
 			}
 
@@ -7779,11 +8623,11 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				}
 			}
 
-			if instanceType != "" {
+			if cmd.Flags().Changed("instance-type") {
 				input.InstanceType = types.InstanceType(instanceType)
 			}
 
-			if ipv6AddressCount != 0 {
+			if cmd.Flags().Changed("ipv6-address-count") {
 				input.Ipv6AddressCount = aws.Int32(ipv6AddressCount)
 			}
 
@@ -7795,11 +8639,11 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.Ipv6Addresses = append(input.Ipv6Addresses, val)
 			}
 
-			if kernelId != "" {
+			if cmd.Flags().Changed("kernel-id") {
 				input.KernelId = aws.String(kernelId)
 			}
 
-			if keyName != "" {
+			if cmd.Flags().Changed("key-name") {
 				input.KeyName = aws.String(keyName)
 			}
 
@@ -7881,11 +8725,11 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.PrivateDnsNameOptions = &val
 			}
 
-			if privateIpAddress != "" {
+			if cmd.Flags().Changed("private-ip-address") {
 				input.PrivateIpAddress = aws.String(privateIpAddress)
 			}
 
-			if ramdiskId != "" {
+			if cmd.Flags().Changed("ramdisk-id") {
 				input.RamdiskId = aws.String(ramdiskId)
 			}
 
@@ -7903,7 +8747,7 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				input.SecurityGroups = securityGroups
 			}
 
-			if subnetId != "" {
+			if cmd.Flags().Changed("subnet-id") {
 				input.SubnetId = aws.String(subnetId)
 			}
 
@@ -7913,7 +8757,7 @@ func newEC2RunInstancesCmd() *cobra.Command {
 				}
 			}
 
-			if userData != "" {
+			if cmd.Flags().Changed("user-data") {
 				input.UserData = aws.String(userData)
 			}
 
@@ -7947,18 +8791,28 @@ func newEC2RunInstancesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&creditSpecification, "credit-specification", "", "Credit specification (key=value,key2=value2)")
 
 	cmd.Flags().BoolVar(&disableApiStop, "disable-api-stop", false, "Disable api stop")
+	cmd.Flags().BoolVar(&noDisableApiStop, "no-disable-api-stop", false, "No disable api stop")
+	cmd.MarkFlagsMutuallyExclusive("disable-api-stop", "no-disable-api-stop")
 
 	cmd.Flags().BoolVar(&disableApiTermination, "disable-api-termination", false, "Disable api termination")
+	cmd.Flags().BoolVar(&noDisableApiTermination, "no-disable-api-termination", false, "No disable api termination")
+	cmd.MarkFlagsMutuallyExclusive("disable-api-termination", "no-disable-api-termination")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().BoolVar(&ebsOptimized, "ebs-optimized", false, "Ebs optimized")
+	cmd.Flags().BoolVar(&noEbsOptimized, "no-ebs-optimized", false, "No ebs optimized")
+	cmd.MarkFlagsMutuallyExclusive("ebs-optimized", "no-ebs-optimized")
 
 	cmd.Flags().StringArrayVar(&elasticGpuSpecification, "elastic-gpu-specification", nil, "Elastic gpu specification (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().StringArrayVar(&elasticInferenceAccelerators, "elastic-inference-accelerators", nil, "Elastic inference accelerators (key=value,key2=value2, repeatable)")
 
 	cmd.Flags().BoolVar(&enablePrimaryIpv6, "enable-primary-ipv6", false, "Enable primary ipv6")
+	cmd.Flags().BoolVar(&noEnablePrimaryIpv6, "no-enable-primary-ipv6", false, "No enable primary ipv6")
+	cmd.MarkFlagsMutuallyExclusive("enable-primary-ipv6", "no-enable-primary-ipv6")
 
 	cmd.Flags().StringVar(&enclaveOptions, "enclave-options", "", "Enclave options (key=value,key2=value2)")
 
@@ -8031,6 +8885,7 @@ func newEC2StartInstancesCmd() *cobra.Command {
 	var instanceIds []string
 	var additionalInfo string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "start-instances",
@@ -8051,12 +8906,16 @@ func newEC2StartInstancesCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if additionalInfo != "" {
+			if cmd.Flags().Changed("additional-info") {
 				input.AdditionalInfo = aws.String(additionalInfo)
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.StartInstances(cmd.Context(), input)
@@ -8077,6 +8936,8 @@ func newEC2StartInstancesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&additionalInfo, "additional-info", "", "Additional info")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }
@@ -8084,9 +8945,13 @@ func newEC2StartInstancesCmd() *cobra.Command {
 func newEC2StopInstancesCmd() *cobra.Command {
 	var instanceIds []string
 	var dryRun bool
+	var noDryRun bool
 	var force bool
+	var noForce bool
 	var hibernate bool
+	var noHibernate bool
 	var skipOsShutdown bool
+	var noSkipOsShutdown bool
 
 	cmd := &cobra.Command{
 		Use:   "stop-instances",
@@ -8107,20 +8972,36 @@ func newEC2StopInstancesCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if force {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("force") {
 				input.Force = aws.Bool(force)
 			}
 
-			if hibernate {
+			if cmd.Flags().Changed("no-force") {
+				input.Force = aws.Bool(!noForce)
+			}
+
+			if cmd.Flags().Changed("hibernate") {
 				input.Hibernate = aws.Bool(hibernate)
 			}
 
-			if skipOsShutdown {
+			if cmd.Flags().Changed("no-hibernate") {
+				input.Hibernate = aws.Bool(!noHibernate)
+			}
+
+			if cmd.Flags().Changed("skip-os-shutdown") {
 				input.SkipOsShutdown = aws.Bool(skipOsShutdown)
+			}
+
+			if cmd.Flags().Changed("no-skip-os-shutdown") {
+				input.SkipOsShutdown = aws.Bool(!noSkipOsShutdown)
 			}
 
 			out, err := client.StopInstances(cmd.Context(), input)
@@ -8139,12 +9020,20 @@ func newEC2StopInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	cmd.Flags().BoolVar(&hibernate, "hibernate", false, "Hibernate")
+	cmd.Flags().BoolVar(&noHibernate, "no-hibernate", false, "No hibernate")
+	cmd.MarkFlagsMutuallyExclusive("hibernate", "no-hibernate")
 
 	cmd.Flags().BoolVar(&skipOsShutdown, "skip-os-shutdown", false, "Skip os shutdown")
+	cmd.Flags().BoolVar(&noSkipOsShutdown, "no-skip-os-shutdown", false, "No skip os shutdown")
+	cmd.MarkFlagsMutuallyExclusive("skip-os-shutdown", "no-skip-os-shutdown")
 
 	return cmd
 }
@@ -8152,8 +9041,11 @@ func newEC2StopInstancesCmd() *cobra.Command {
 func newEC2TerminateInstancesCmd() *cobra.Command {
 	var instanceIds []string
 	var dryRun bool
+	var noDryRun bool
 	var force bool
+	var noForce bool
 	var skipOsShutdown bool
+	var noSkipOsShutdown bool
 
 	cmd := &cobra.Command{
 		Use:   "terminate-instances",
@@ -8174,16 +9066,28 @@ func newEC2TerminateInstancesCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
 			}
 
-			if force {
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
+			}
+
+			if cmd.Flags().Changed("force") {
 				input.Force = aws.Bool(force)
 			}
 
-			if skipOsShutdown {
+			if cmd.Flags().Changed("no-force") {
+				input.Force = aws.Bool(!noForce)
+			}
+
+			if cmd.Flags().Changed("skip-os-shutdown") {
 				input.SkipOsShutdown = aws.Bool(skipOsShutdown)
+			}
+
+			if cmd.Flags().Changed("no-skip-os-shutdown") {
+				input.SkipOsShutdown = aws.Bool(!noSkipOsShutdown)
 			}
 
 			out, err := client.TerminateInstances(cmd.Context(), input)
@@ -8202,10 +9106,16 @@ func newEC2TerminateInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	cmd.Flags().BoolVar(&skipOsShutdown, "skip-os-shutdown", false, "Skip os shutdown")
+	cmd.Flags().BoolVar(&noSkipOsShutdown, "no-skip-os-shutdown", false, "No skip os shutdown")
+	cmd.MarkFlagsMutuallyExclusive("skip-os-shutdown", "no-skip-os-shutdown")
 
 	return cmd
 }
@@ -8213,6 +9123,7 @@ func newEC2TerminateInstancesCmd() *cobra.Command {
 func newEC2UnmonitorInstancesCmd() *cobra.Command {
 	var instanceIds []string
 	var dryRun bool
+	var noDryRun bool
 
 	cmd := &cobra.Command{
 		Use:   "unmonitor-instances",
@@ -8233,8 +9144,12 @@ func newEC2UnmonitorInstancesCmd() *cobra.Command {
 				input.InstanceIds = instanceIds
 			}
 
-			if dryRun {
+			if cmd.Flags().Changed("dry-run") {
 				input.DryRun = aws.Bool(dryRun)
+			}
+
+			if cmd.Flags().Changed("no-dry-run") {
+				input.DryRun = aws.Bool(!noDryRun)
 			}
 
 			out, err := client.UnmonitorInstances(cmd.Context(), input)
@@ -8253,6 +9168,8 @@ func newEC2UnmonitorInstancesCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&instanceIds, "instance-ids", nil, "Instance ids")
 
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Dry run")
+	cmd.Flags().BoolVar(&noDryRun, "no-dry-run", false, "No dry run")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "no-dry-run")
 
 	return cmd
 }

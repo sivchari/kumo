@@ -62,23 +62,23 @@ func newSTSAssumeRoleCmd() *cobra.Command {
 
 			input := &sts.AssumeRoleInput{}
 
-			if roleArn != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleArn = aws.String(roleArn)
 			}
 
-			if roleSessionName != "" {
+			if cmd.Flags().Changed("role-session-name") {
 				input.RoleSessionName = aws.String(roleSessionName)
 			}
 
-			if durationSeconds != 0 {
+			if cmd.Flags().Changed("duration-seconds") {
 				input.DurationSeconds = aws.Int32(durationSeconds)
 			}
 
-			if externalId != "" {
+			if cmd.Flags().Changed("external-id") {
 				input.ExternalId = aws.String(externalId)
 			}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
@@ -98,11 +98,11 @@ func newSTSAssumeRoleCmd() *cobra.Command {
 				input.ProvidedContexts = append(input.ProvidedContexts, val)
 			}
 
-			if serialNumber != "" {
+			if cmd.Flags().Changed("serial-number") {
 				input.SerialNumber = aws.String(serialNumber)
 			}
 
-			if sourceIdentity != "" {
+			if cmd.Flags().Changed("source-identity") {
 				input.SourceIdentity = aws.String(sourceIdentity)
 			}
 
@@ -114,7 +114,7 @@ func newSTSAssumeRoleCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if tokenCode != "" {
+			if cmd.Flags().Changed("token-code") {
 				input.TokenCode = aws.String(tokenCode)
 			}
 
@@ -185,23 +185,23 @@ func newSTSAssumeRoleWithSAMLCmd() *cobra.Command {
 
 			input := &sts.AssumeRoleWithSAMLInput{}
 
-			if principalArn != "" {
+			if cmd.Flags().Changed("principal-arn") {
 				input.PrincipalArn = aws.String(principalArn)
 			}
 
-			if roleArn != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleArn = aws.String(roleArn)
 			}
 
-			if sAMLAssertion != "" {
+			if cmd.Flags().Changed("saml-assertion") {
 				input.SAMLAssertion = aws.String(sAMLAssertion)
 			}
 
-			if durationSeconds != 0 {
+			if cmd.Flags().Changed("duration-seconds") {
 				input.DurationSeconds = aws.Int32(durationSeconds)
 			}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
@@ -269,23 +269,23 @@ func newSTSAssumeRoleWithWebIdentityCmd() *cobra.Command {
 
 			input := &sts.AssumeRoleWithWebIdentityInput{}
 
-			if roleArn != "" {
+			if cmd.Flags().Changed("role-arn") {
 				input.RoleArn = aws.String(roleArn)
 			}
 
-			if roleSessionName != "" {
+			if cmd.Flags().Changed("role-session-name") {
 				input.RoleSessionName = aws.String(roleSessionName)
 			}
 
-			if webIdentityToken != "" {
+			if cmd.Flags().Changed("web-identity-token") {
 				input.WebIdentityToken = aws.String(webIdentityToken)
 			}
 
-			if durationSeconds != 0 {
+			if cmd.Flags().Changed("duration-seconds") {
 				input.DurationSeconds = aws.Int32(durationSeconds)
 			}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
@@ -297,7 +297,7 @@ func newSTSAssumeRoleWithWebIdentityCmd() *cobra.Command {
 				input.PolicyArns = append(input.PolicyArns, val)
 			}
 
-			if providerId != "" {
+			if cmd.Flags().Changed("provider-id") {
 				input.ProviderId = aws.String(providerId)
 			}
 
@@ -386,15 +386,15 @@ func newSTSGetFederationTokenCmd() *cobra.Command {
 
 			input := &sts.GetFederationTokenInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if durationSeconds != 0 {
+			if cmd.Flags().Changed("duration-seconds") {
 				input.DurationSeconds = aws.Int32(durationSeconds)
 			}
 
-			if policy != "" {
+			if cmd.Flags().Changed("policy") {
 				input.Policy = aws.String(policy)
 			}
 
@@ -460,15 +460,15 @@ func newSTSGetSessionTokenCmd() *cobra.Command {
 
 			input := &sts.GetSessionTokenInput{}
 
-			if durationSeconds != 0 {
+			if cmd.Flags().Changed("duration-seconds") {
 				input.DurationSeconds = aws.Int32(durationSeconds)
 			}
 
-			if serialNumber != "" {
+			if cmd.Flags().Changed("serial-number") {
 				input.SerialNumber = aws.String(serialNumber)
 			}
 
-			if tokenCode != "" {
+			if cmd.Flags().Changed("token-code") {
 				input.TokenCode = aws.String(tokenCode)
 			}
 

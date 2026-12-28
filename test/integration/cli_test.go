@@ -825,6 +825,18 @@ func TestCLI_ACM_TagLifecycle(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list_after_remove", listAfterOut)
 }
 
+func TestCLI_SecretsManager_GetRandomPassword(t *testing.T) {
+	// One character can't hold every type, so the option has to be off.
+	out := runCLI(t, "secretsmanager", "get-random-password",
+		"--password-length", "1", "--no-require-each-included-type")
+
+	if password, _ := decodeCLIJSON(t, out)["RandomPassword"].(string); len(password) != 1 {
+		t.Errorf("RandomPassword = %q, want one character", password)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("RandomPassword", "ResultMetadata")).Assert(t.Name(), out)
+}
+
 func TestCLI_SecretsManager_TagVersionAndRestoreLifecycle(t *testing.T) {
 	name := "test-cli-secretsmanager"
 

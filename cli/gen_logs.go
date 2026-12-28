@@ -47,6 +47,7 @@ func newLogsCmd() *cobra.Command {
 func newLogsCreateLogGroupCmd() *cobra.Command {
 	var logGroupName string
 	var deletionProtectionEnabled bool
+	var noDeletionProtectionEnabled bool
 	var kmsKeyId string
 	var logGroupClass string
 	var tags string
@@ -66,19 +67,23 @@ func newLogsCreateLogGroupCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.CreateLogGroupInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if deletionProtectionEnabled {
+			if cmd.Flags().Changed("deletion-protection-enabled") {
 				input.DeletionProtectionEnabled = aws.Bool(deletionProtectionEnabled)
 			}
 
-			if kmsKeyId != "" {
+			if cmd.Flags().Changed("no-deletion-protection-enabled") {
+				input.DeletionProtectionEnabled = aws.Bool(!noDeletionProtectionEnabled)
+			}
+
+			if cmd.Flags().Changed("kms-key-id") {
 				input.KmsKeyId = aws.String(kmsKeyId)
 			}
 
-			if logGroupClass != "" {
+			if cmd.Flags().Changed("log-group-class") {
 				input.LogGroupClass = types.LogGroupClass(logGroupClass)
 			}
 
@@ -100,6 +105,8 @@ func newLogsCreateLogGroupCmd() *cobra.Command {
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
 
 	cmd.Flags().BoolVar(&deletionProtectionEnabled, "deletion-protection-enabled", false, "Deletion protection enabled")
+	cmd.Flags().BoolVar(&noDeletionProtectionEnabled, "no-deletion-protection-enabled", false, "No deletion protection enabled")
+	cmd.MarkFlagsMutuallyExclusive("deletion-protection-enabled", "no-deletion-protection-enabled")
 
 	cmd.Flags().StringVar(&kmsKeyId, "kms-key-id", "", "Kms key id")
 
@@ -129,11 +136,11 @@ func newLogsCreateLogStreamCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.CreateLogStreamInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if logStreamName != "" {
+			if cmd.Flags().Changed("log-stream-name") {
 				input.LogStreamName = aws.String(logStreamName)
 			}
 
@@ -171,7 +178,7 @@ func newLogsDeleteLogGroupCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.DeleteLogGroupInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
@@ -208,11 +215,11 @@ func newLogsDeleteLogStreamCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.DeleteLogStreamInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if logStreamName != "" {
+			if cmd.Flags().Changed("log-stream-name") {
 				input.LogStreamName = aws.String(logStreamName)
 			}
 
@@ -250,7 +257,7 @@ func newLogsDeleteRetentionPolicyCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.DeleteRetentionPolicyInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
@@ -271,6 +278,7 @@ func newLogsDeleteRetentionPolicyCmd() *cobra.Command {
 func newLogsDescribeLogGroupsCmd() *cobra.Command {
 	var accountIdentifiers []string
 	var includeLinkedAccounts bool
+	var noIncludeLinkedAccounts bool
 	var limit int32
 	var logGroupClass string
 	var logGroupIdentifiers []string
@@ -297,15 +305,19 @@ func newLogsDescribeLogGroupsCmd() *cobra.Command {
 				input.AccountIdentifiers = accountIdentifiers
 			}
 
-			if includeLinkedAccounts {
+			if cmd.Flags().Changed("include-linked-accounts") {
 				input.IncludeLinkedAccounts = aws.Bool(includeLinkedAccounts)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("no-include-linked-accounts") {
+				input.IncludeLinkedAccounts = aws.Bool(!noIncludeLinkedAccounts)
+			}
+
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if logGroupClass != "" {
+			if cmd.Flags().Changed("log-group-class") {
 				input.LogGroupClass = types.LogGroupClass(logGroupClass)
 			}
 
@@ -313,15 +325,15 @@ func newLogsDescribeLogGroupsCmd() *cobra.Command {
 				input.LogGroupIdentifiers = logGroupIdentifiers
 			}
 
-			if logGroupNamePattern != "" {
+			if cmd.Flags().Changed("log-group-name-pattern") {
 				input.LogGroupNamePattern = aws.String(logGroupNamePattern)
 			}
 
-			if logGroupNamePrefix != "" {
+			if cmd.Flags().Changed("log-group-name-prefix") {
 				input.LogGroupNamePrefix = aws.String(logGroupNamePrefix)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -341,6 +353,8 @@ func newLogsDescribeLogGroupsCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&accountIdentifiers, "account-identifiers", nil, "Account identifiers")
 
 	cmd.Flags().BoolVar(&includeLinkedAccounts, "include-linked-accounts", false, "Include linked accounts")
+	cmd.Flags().BoolVar(&noIncludeLinkedAccounts, "no-include-linked-accounts", false, "No include linked accounts")
+	cmd.MarkFlagsMutuallyExclusive("include-linked-accounts", "no-include-linked-accounts")
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
@@ -359,6 +373,7 @@ func newLogsDescribeLogGroupsCmd() *cobra.Command {
 
 func newLogsDescribeLogStreamsCmd() *cobra.Command {
 	var descending bool
+	var noDescending bool
 	var limit int32
 	var logGroupIdentifier string
 	var logGroupName string
@@ -381,31 +396,35 @@ func newLogsDescribeLogStreamsCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.DescribeLogStreamsInput{}
 
-			if descending {
+			if cmd.Flags().Changed("descending") {
 				input.Descending = aws.Bool(descending)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("no-descending") {
+				input.Descending = aws.Bool(!noDescending)
+			}
+
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if logGroupIdentifier != "" {
+			if cmd.Flags().Changed("log-group-identifier") {
 				input.LogGroupIdentifier = aws.String(logGroupIdentifier)
 			}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if logStreamNamePrefix != "" {
+			if cmd.Flags().Changed("log-stream-name-prefix") {
 				input.LogStreamNamePrefix = aws.String(logStreamNamePrefix)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if orderBy != "" {
+			if cmd.Flags().Changed("order-by") {
 				input.OrderBy = types.OrderBy(orderBy)
 			}
 
@@ -423,6 +442,8 @@ func newLogsDescribeLogStreamsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().BoolVar(&descending, "descending", false, "Descending")
+	cmd.Flags().BoolVar(&noDescending, "no-descending", false, "No descending")
+	cmd.MarkFlagsMutuallyExclusive("descending", "no-descending")
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
@@ -443,6 +464,7 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 	var endTime int64
 	var filterPattern string
 	var interleaved bool
+	var noInterleaved bool
 	var limit int32
 	var logGroupIdentifier string
 	var logGroupName string
@@ -450,8 +472,10 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 	var logStreamNames []string
 	var nextToken string
 	var startFromHead bool
+	var noStartFromHead bool
 	var startTime int64
 	var unmask bool
+	var noUnmask bool
 
 	cmd := &cobra.Command{
 		Use:   "filter-log-events",
@@ -468,31 +492,35 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.FilterLogEventsInput{}
 
-			if endTime != 0 {
+			if cmd.Flags().Changed("end-time") {
 				input.EndTime = aws.Int64(endTime)
 			}
 
-			if filterPattern != "" {
+			if cmd.Flags().Changed("filter-pattern") {
 				input.FilterPattern = aws.String(filterPattern)
 			}
 
-			if interleaved {
+			if cmd.Flags().Changed("interleaved") {
 				input.Interleaved = aws.Bool(interleaved)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("no-interleaved") {
+				input.Interleaved = aws.Bool(!noInterleaved)
+			}
+
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if logGroupIdentifier != "" {
+			if cmd.Flags().Changed("log-group-identifier") {
 				input.LogGroupIdentifier = aws.String(logGroupIdentifier)
 			}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if logStreamNamePrefix != "" {
+			if cmd.Flags().Changed("log-stream-name-prefix") {
 				input.LogStreamNamePrefix = aws.String(logStreamNamePrefix)
 			}
 
@@ -500,20 +528,28 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 				input.LogStreamNames = logStreamNames
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if startFromHead {
+			if cmd.Flags().Changed("start-from-head") {
 				input.StartFromHead = aws.Bool(startFromHead)
 			}
 
-			if startTime != 0 {
+			if cmd.Flags().Changed("no-start-from-head") {
+				input.StartFromHead = aws.Bool(!noStartFromHead)
+			}
+
+			if cmd.Flags().Changed("start-time") {
 				input.StartTime = aws.Int64(startTime)
 			}
 
-			if unmask {
+			if cmd.Flags().Changed("unmask") {
 				input.Unmask = unmask
+			}
+
+			if cmd.Flags().Changed("no-unmask") {
+				input.Unmask = !noUnmask
 			}
 
 			out, err := client.FilterLogEvents(cmd.Context(), input)
@@ -534,6 +570,8 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&filterPattern, "filter-pattern", "", "Filter pattern")
 
 	cmd.Flags().BoolVar(&interleaved, "interleaved", false, "Interleaved")
+	cmd.Flags().BoolVar(&noInterleaved, "no-interleaved", false, "No interleaved")
+	cmd.MarkFlagsMutuallyExclusive("interleaved", "no-interleaved")
 
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
@@ -548,10 +586,14 @@ func newLogsFilterLogEventsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().BoolVar(&startFromHead, "start-from-head", false, "Start from head")
+	cmd.Flags().BoolVar(&noStartFromHead, "no-start-from-head", false, "No start from head")
+	cmd.MarkFlagsMutuallyExclusive("start-from-head", "no-start-from-head")
 
 	cmd.Flags().Int64Var(&startTime, "start-time", 0, "Start time")
 
 	cmd.Flags().BoolVar(&unmask, "unmask", false, "Unmask")
+	cmd.Flags().BoolVar(&noUnmask, "no-unmask", false, "No unmask")
+	cmd.MarkFlagsMutuallyExclusive("unmask", "no-unmask")
 
 	return cmd
 }
@@ -564,8 +606,10 @@ func newLogsGetLogEventsCmd() *cobra.Command {
 	var logGroupName string
 	var nextToken string
 	var startFromHead bool
+	var noStartFromHead bool
 	var startTime int64
 	var unmask bool
+	var noUnmask bool
 
 	cmd := &cobra.Command{
 		Use:   "get-log-events",
@@ -582,40 +626,48 @@ func newLogsGetLogEventsCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.GetLogEventsInput{}
 
-			if logStreamName != "" {
+			if cmd.Flags().Changed("log-stream-name") {
 				input.LogStreamName = aws.String(logStreamName)
 			}
 
-			if endTime != 0 {
+			if cmd.Flags().Changed("end-time") {
 				input.EndTime = aws.Int64(endTime)
 			}
 
-			if limit != 0 {
+			if cmd.Flags().Changed("limit") {
 				input.Limit = aws.Int32(limit)
 			}
 
-			if logGroupIdentifier != "" {
+			if cmd.Flags().Changed("log-group-identifier") {
 				input.LogGroupIdentifier = aws.String(logGroupIdentifier)
 			}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if startFromHead {
+			if cmd.Flags().Changed("start-from-head") {
 				input.StartFromHead = aws.Bool(startFromHead)
 			}
 
-			if startTime != 0 {
+			if cmd.Flags().Changed("no-start-from-head") {
+				input.StartFromHead = aws.Bool(!noStartFromHead)
+			}
+
+			if cmd.Flags().Changed("start-time") {
 				input.StartTime = aws.Int64(startTime)
 			}
 
-			if unmask {
+			if cmd.Flags().Changed("unmask") {
 				input.Unmask = unmask
+			}
+
+			if cmd.Flags().Changed("no-unmask") {
+				input.Unmask = !noUnmask
 			}
 
 			out, err := client.GetLogEvents(cmd.Context(), input)
@@ -644,10 +696,14 @@ func newLogsGetLogEventsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().BoolVar(&startFromHead, "start-from-head", false, "Start from head")
+	cmd.Flags().BoolVar(&noStartFromHead, "no-start-from-head", false, "No start from head")
+	cmd.MarkFlagsMutuallyExclusive("start-from-head", "no-start-from-head")
 
 	cmd.Flags().Int64Var(&startTime, "start-time", 0, "Start time")
 
 	cmd.Flags().BoolVar(&unmask, "unmask", false, "Unmask")
+	cmd.Flags().BoolVar(&noUnmask, "no-unmask", false, "No unmask")
+	cmd.MarkFlagsMutuallyExclusive("unmask", "no-unmask")
 
 	return cmd
 }
@@ -670,7 +726,7 @@ func newLogsListTagsForResourceCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.ListTagsForResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -710,7 +766,7 @@ func newLogsListTagsLogGroupCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.ListTagsLogGroupInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
@@ -762,11 +818,11 @@ func newLogsPutLogEventsCmd() *cobra.Command {
 				input.LogEvents = append(input.LogEvents, val)
 			}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if logStreamName != "" {
+			if cmd.Flags().Changed("log-stream-name") {
 				input.LogStreamName = aws.String(logStreamName)
 			}
 
@@ -776,7 +832,7 @@ func newLogsPutLogEventsCmd() *cobra.Command {
 				}
 			}
 
-			if sequenceToken != "" {
+			if cmd.Flags().Changed("sequence-token") {
 				input.SequenceToken = aws.String(sequenceToken)
 			}
 
@@ -825,11 +881,11 @@ func newLogsPutRetentionPolicyCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.PutRetentionPolicyInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
-			if retentionInDays != 0 {
+			if cmd.Flags().Changed("retention-in-days") {
 				input.RetentionInDays = aws.Int32(retentionInDays)
 			}
 
@@ -868,7 +924,7 @@ func newLogsTagLogGroupCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.TagLogGroupInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
@@ -913,7 +969,7 @@ func newLogsTagResourceCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.TagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -958,7 +1014,7 @@ func newLogsUntagLogGroupCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.UntagLogGroupInput{}
 
-			if logGroupName != "" {
+			if cmd.Flags().Changed("log-group-name") {
 				input.LogGroupName = aws.String(logGroupName)
 			}
 
@@ -1001,7 +1057,7 @@ func newLogsUntagResourceCmd() *cobra.Command {
 
 			input := &cloudwatchlogs.UntagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 

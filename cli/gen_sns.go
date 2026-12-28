@@ -75,7 +75,7 @@ func newSNSCheckIfPhoneNumberIsOptedOutCmd() *cobra.Command {
 
 			input := &sns.CheckIfPhoneNumberIsOptedOutInput{}
 
-			if phoneNumber != "" {
+			if cmd.Flags().Changed("phone-number") {
 				input.PhoneNumber = aws.String(phoneNumber)
 			}
 
@@ -117,15 +117,15 @@ func newSNSConfirmSubscriptionCmd() *cobra.Command {
 
 			input := &sns.ConfirmSubscriptionInput{}
 
-			if token != "" {
+			if cmd.Flags().Changed("token") {
 				input.Token = aws.String(token)
 			}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
-			if authenticateOnUnsubscribe != "" {
+			if cmd.Flags().Changed("authenticate-on-unsubscribe") {
 				input.AuthenticateOnUnsubscribe = aws.String(authenticateOnUnsubscribe)
 			}
 
@@ -177,11 +177,11 @@ func newSNSCreatePlatformApplicationCmd() *cobra.Command {
 				}
 			}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if platform != "" {
+			if cmd.Flags().Changed("platform") {
 				input.Platform = aws.String(platform)
 			}
 
@@ -228,11 +228,11 @@ func newSNSCreatePlatformEndpointCmd() *cobra.Command {
 
 			input := &sns.CreatePlatformEndpointInput{}
 
-			if platformApplicationArn != "" {
+			if cmd.Flags().Changed("platform-application-arn") {
 				input.PlatformApplicationArn = aws.String(platformApplicationArn)
 			}
 
-			if token != "" {
+			if cmd.Flags().Changed("token") {
 				input.Token = aws.String(token)
 			}
 
@@ -242,7 +242,7 @@ func newSNSCreatePlatformEndpointCmd() *cobra.Command {
 				}
 			}
 
-			if customUserData != "" {
+			if cmd.Flags().Changed("custom-user-data") {
 				input.CustomUserData = aws.String(customUserData)
 			}
 
@@ -291,7 +291,7 @@ func newSNSCreateTopicCmd() *cobra.Command {
 
 			input := &sns.CreateTopicInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -301,7 +301,7 @@ func newSNSCreateTopicCmd() *cobra.Command {
 				}
 			}
 
-			if dataProtectionPolicy != "" {
+			if cmd.Flags().Changed("data-protection-policy") {
 				input.DataProtectionPolicy = aws.String(dataProtectionPolicy)
 			}
 
@@ -355,7 +355,7 @@ func newSNSDeleteEndpointCmd() *cobra.Command {
 
 			input := &sns.DeleteEndpointInput{}
 
-			if endpointArn != "" {
+			if cmd.Flags().Changed("endpoint-arn") {
 				input.EndpointArn = aws.String(endpointArn)
 			}
 
@@ -391,7 +391,7 @@ func newSNSDeletePlatformApplicationCmd() *cobra.Command {
 
 			input := &sns.DeletePlatformApplicationInput{}
 
-			if platformApplicationArn != "" {
+			if cmd.Flags().Changed("platform-application-arn") {
 				input.PlatformApplicationArn = aws.String(platformApplicationArn)
 			}
 
@@ -427,7 +427,7 @@ func newSNSDeleteTopicCmd() *cobra.Command {
 
 			input := &sns.DeleteTopicInput{}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
@@ -463,7 +463,7 @@ func newSNSGetEndpointAttributesCmd() *cobra.Command {
 
 			input := &sns.GetEndpointAttributesInput{}
 
-			if endpointArn != "" {
+			if cmd.Flags().Changed("endpoint-arn") {
 				input.EndpointArn = aws.String(endpointArn)
 			}
 
@@ -503,7 +503,7 @@ func newSNSGetPlatformApplicationAttributesCmd() *cobra.Command {
 
 			input := &sns.GetPlatformApplicationAttributesInput{}
 
-			if platformApplicationArn != "" {
+			if cmd.Flags().Changed("platform-application-arn") {
 				input.PlatformApplicationArn = aws.String(platformApplicationArn)
 			}
 
@@ -543,7 +543,7 @@ func newSNSGetSubscriptionAttributesCmd() *cobra.Command {
 
 			input := &sns.GetSubscriptionAttributesInput{}
 
-			if subscriptionArn != "" {
+			if cmd.Flags().Changed("subscription-arn") {
 				input.SubscriptionArn = aws.String(subscriptionArn)
 			}
 
@@ -583,7 +583,7 @@ func newSNSGetTopicAttributesCmd() *cobra.Command {
 
 			input := &sns.GetTopicAttributesInput{}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
@@ -624,11 +624,11 @@ func newSNSListEndpointsByPlatformApplicationCmd() *cobra.Command {
 
 			input := &sns.ListEndpointsByPlatformApplicationInput{}
 
-			if platformApplicationArn != "" {
+			if cmd.Flags().Changed("platform-application-arn") {
 				input.PlatformApplicationArn = aws.String(platformApplicationArn)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -670,7 +670,7 @@ func newSNSListPhoneNumbersOptedOutCmd() *cobra.Command {
 
 			input := &sns.ListPhoneNumbersOptedOutInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -710,7 +710,7 @@ func newSNSListPlatformApplicationsCmd() *cobra.Command {
 
 			input := &sns.ListPlatformApplicationsInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -750,7 +750,7 @@ func newSNSListSubscriptionsCmd() *cobra.Command {
 
 			input := &sns.ListSubscriptionsInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -791,11 +791,11 @@ func newSNSListSubscriptionsByTopicCmd() *cobra.Command {
 
 			input := &sns.ListSubscriptionsByTopicInput{}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -837,7 +837,7 @@ func newSNSListTagsForResourceCmd() *cobra.Command {
 
 			input := &sns.ListTagsForResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -877,7 +877,7 @@ func newSNSListTopicsCmd() *cobra.Command {
 
 			input := &sns.ListTopicsInput{}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -917,7 +917,7 @@ func newSNSOptInPhoneNumberCmd() *cobra.Command {
 
 			input := &sns.OptInPhoneNumberInput{}
 
-			if phoneNumber != "" {
+			if cmd.Flags().Changed("phone-number") {
 				input.PhoneNumber = aws.String(phoneNumber)
 			}
 
@@ -961,7 +961,7 @@ func newSNSPublishCmd() *cobra.Command {
 
 			input := &sns.PublishInput{}
 
-			if message != "" {
+			if cmd.Flags().Changed("message") {
 				input.Message = aws.String(message)
 			}
 
@@ -971,31 +971,31 @@ func newSNSPublishCmd() *cobra.Command {
 				}
 			}
 
-			if messageDeduplicationId != "" {
+			if cmd.Flags().Changed("message-deduplication-id") {
 				input.MessageDeduplicationId = aws.String(messageDeduplicationId)
 			}
 
-			if messageGroupId != "" {
+			if cmd.Flags().Changed("message-group-id") {
 				input.MessageGroupId = aws.String(messageGroupId)
 			}
 
-			if messageStructure != "" {
+			if cmd.Flags().Changed("message-structure") {
 				input.MessageStructure = aws.String(messageStructure)
 			}
 
-			if phoneNumber != "" {
+			if cmd.Flags().Changed("phone-number") {
 				input.PhoneNumber = aws.String(phoneNumber)
 			}
 
-			if subject != "" {
+			if cmd.Flags().Changed("subject") {
 				input.Subject = aws.String(subject)
 			}
 
-			if targetArn != "" {
+			if cmd.Flags().Changed("target-arn") {
 				input.TargetArn = aws.String(targetArn)
 			}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
@@ -1058,7 +1058,7 @@ func newSNSPublishBatchCmd() *cobra.Command {
 				}
 			}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
@@ -1107,7 +1107,7 @@ func newSNSSetEndpointAttributesCmd() *cobra.Command {
 				}
 			}
 
-			if endpointArn != "" {
+			if cmd.Flags().Changed("endpoint-arn") {
 				input.EndpointArn = aws.String(endpointArn)
 			}
 
@@ -1152,7 +1152,7 @@ func newSNSSetPlatformApplicationAttributesCmd() *cobra.Command {
 				}
 			}
 
-			if platformApplicationArn != "" {
+			if cmd.Flags().Changed("platform-application-arn") {
 				input.PlatformApplicationArn = aws.String(platformApplicationArn)
 			}
 
@@ -1192,15 +1192,15 @@ func newSNSSetSubscriptionAttributesCmd() *cobra.Command {
 
 			input := &sns.SetSubscriptionAttributesInput{}
 
-			if attributeName != "" {
+			if cmd.Flags().Changed("attribute-name") {
 				input.AttributeName = aws.String(attributeName)
 			}
 
-			if subscriptionArn != "" {
+			if cmd.Flags().Changed("subscription-arn") {
 				input.SubscriptionArn = aws.String(subscriptionArn)
 			}
 
-			if attributeValue != "" {
+			if cmd.Flags().Changed("attribute-value") {
 				input.AttributeValue = aws.String(attributeValue)
 			}
 
@@ -1242,15 +1242,15 @@ func newSNSSetTopicAttributesCmd() *cobra.Command {
 
 			input := &sns.SetTopicAttributesInput{}
 
-			if attributeName != "" {
+			if cmd.Flags().Changed("attribute-name") {
 				input.AttributeName = aws.String(attributeName)
 			}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
-			if attributeValue != "" {
+			if cmd.Flags().Changed("attribute-value") {
 				input.AttributeValue = aws.String(attributeValue)
 			}
 
@@ -1278,6 +1278,7 @@ func newSNSSubscribeCmd() *cobra.Command {
 	var attributes string
 	var endpoint string
 	var returnSubscriptionArn bool
+	var noReturnSubscriptionArn bool
 
 	cmd := &cobra.Command{
 		Use:   "subscribe",
@@ -1294,11 +1295,11 @@ func newSNSSubscribeCmd() *cobra.Command {
 
 			input := &sns.SubscribeInput{}
 
-			if protocol != "" {
+			if cmd.Flags().Changed("protocol") {
 				input.Protocol = aws.String(protocol)
 			}
 
-			if topicArn != "" {
+			if cmd.Flags().Changed("topic-arn") {
 				input.TopicArn = aws.String(topicArn)
 			}
 
@@ -1308,12 +1309,16 @@ func newSNSSubscribeCmd() *cobra.Command {
 				}
 			}
 
-			if endpoint != "" {
+			if cmd.Flags().Changed("endpoint") {
 				input.Endpoint = aws.String(endpoint)
 			}
 
-			if returnSubscriptionArn {
+			if cmd.Flags().Changed("return-subscription-arn") {
 				input.ReturnSubscriptionArn = returnSubscriptionArn
+			}
+
+			if cmd.Flags().Changed("no-return-subscription-arn") {
+				input.ReturnSubscriptionArn = !noReturnSubscriptionArn
 			}
 
 			out, err := client.Subscribe(cmd.Context(), input)
@@ -1338,6 +1343,8 @@ func newSNSSubscribeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&endpoint, "endpoint", "", "Endpoint")
 
 	cmd.Flags().BoolVar(&returnSubscriptionArn, "return-subscription-arn", false, "Return subscription arn")
+	cmd.Flags().BoolVar(&noReturnSubscriptionArn, "no-return-subscription-arn", false, "No return subscription arn")
+	cmd.MarkFlagsMutuallyExclusive("return-subscription-arn", "no-return-subscription-arn")
 
 	return cmd
 }
@@ -1361,7 +1368,7 @@ func newSNSTagResourceCmd() *cobra.Command {
 
 			input := &sns.TagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 
@@ -1407,7 +1414,7 @@ func newSNSUnsubscribeCmd() *cobra.Command {
 
 			input := &sns.UnsubscribeInput{}
 
-			if subscriptionArn != "" {
+			if cmd.Flags().Changed("subscription-arn") {
 				input.SubscriptionArn = aws.String(subscriptionArn)
 			}
 
@@ -1444,7 +1451,7 @@ func newSNSUntagResourceCmd() *cobra.Command {
 
 			input := &sns.UntagResourceInput{}
 
-			if resourceArn != "" {
+			if cmd.Flags().Changed("resource-arn") {
 				input.ResourceArn = aws.String(resourceArn)
 			}
 

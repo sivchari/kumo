@@ -67,11 +67,11 @@ func newECRBatchDeleteImageCmd() *cobra.Command {
 				input.ImageIds = append(input.ImageIds, val)
 			}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -126,7 +126,7 @@ func newECRBatchGetImageCmd() *cobra.Command {
 				input.ImageIds = append(input.ImageIds, val)
 			}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
@@ -134,7 +134,7 @@ func newECRBatchGetImageCmd() *cobra.Command {
 				input.AcceptedMediaTypes = acceptedMediaTypes
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -186,7 +186,7 @@ func newECRCreateRepositoryCmd() *cobra.Command {
 
 			input := &ecr.CreateRepositoryInput{}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
@@ -206,7 +206,7 @@ func newECRCreateRepositoryCmd() *cobra.Command {
 				input.ImageScanningConfiguration = &val
 			}
 
-			if imageTagMutability != "" {
+			if cmd.Flags().Changed("image-tag-mutability") {
 				input.ImageTagMutability = types.ImageTagMutability(imageTagMutability)
 			}
 
@@ -218,7 +218,7 @@ func newECRCreateRepositoryCmd() *cobra.Command {
 				input.ImageTagMutabilityExclusionFilters = append(input.ImageTagMutabilityExclusionFilters, val)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -279,11 +279,11 @@ func newECRDeleteLifecyclePolicyCmd() *cobra.Command {
 
 			input := &ecr.DeleteLifecyclePolicyInput{}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -310,6 +310,7 @@ func newECRDeleteLifecyclePolicyCmd() *cobra.Command {
 func newECRDeleteRepositoryCmd() *cobra.Command {
 	var repositoryName string
 	var force bool
+	var noForce bool
 	var registryId string
 
 	cmd := &cobra.Command{
@@ -327,15 +328,19 @@ func newECRDeleteRepositoryCmd() *cobra.Command {
 
 			input := &ecr.DeleteRepositoryInput{}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
-			if force {
+			if cmd.Flags().Changed("force") {
 				input.Force = force
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("no-force") {
+				input.Force = !noForce
+			}
+
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -355,6 +360,8 @@ func newECRDeleteRepositoryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&repositoryName, "repository-name", "", "Repository name")
 
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
+	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
+	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
 
 	cmd.Flags().StringVar(&registryId, "registry-id", "", "Registry id")
 
@@ -384,7 +391,7 @@ func newECRDescribeImagesCmd() *cobra.Command {
 
 			input := &ecr.DescribeImagesInput{}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
@@ -404,15 +411,15 @@ func newECRDescribeImagesCmd() *cobra.Command {
 				input.ImageIds = append(input.ImageIds, val)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -465,15 +472,15 @@ func newECRDescribeRepositoriesCmd() *cobra.Command {
 
 			input := &ecr.DescribeRepositoriesInput{}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -564,11 +571,11 @@ func newECRGetLifecyclePolicyCmd() *cobra.Command {
 
 			input := &ecr.GetLifecyclePolicyInput{}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -614,7 +621,7 @@ func newECRListImagesCmd() *cobra.Command {
 
 			input := &ecr.ListImagesInput{}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
@@ -626,15 +633,15 @@ func newECRListImagesCmd() *cobra.Command {
 				input.Filter = &val
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -687,27 +694,27 @@ func newECRPutImageCmd() *cobra.Command {
 
 			input := &ecr.PutImageInput{}
 
-			if imageManifest != "" {
+			if cmd.Flags().Changed("image-manifest") {
 				input.ImageManifest = aws.String(imageManifest)
 			}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
-			if imageDigest != "" {
+			if cmd.Flags().Changed("image-digest") {
 				input.ImageDigest = aws.String(imageDigest)
 			}
 
-			if imageManifestMediaType != "" {
+			if cmd.Flags().Changed("image-manifest-media-type") {
 				input.ImageManifestMediaType = aws.String(imageManifestMediaType)
 			}
 
-			if imageTag != "" {
+			if cmd.Flags().Changed("image-tag") {
 				input.ImageTag = aws.String(imageTag)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -760,11 +767,11 @@ func newECRPutImageTagMutabilityCmd() *cobra.Command {
 
 			input := &ecr.PutImageTagMutabilityInput{}
 
-			if imageTagMutability != "" {
+			if cmd.Flags().Changed("image-tag-mutability") {
 				input.ImageTagMutability = types.ImageTagMutability(imageTagMutability)
 			}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
@@ -776,7 +783,7 @@ func newECRPutImageTagMutabilityCmd() *cobra.Command {
 				input.ImageTagMutabilityExclusionFilters = append(input.ImageTagMutabilityExclusionFilters, val)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 
@@ -824,15 +831,15 @@ func newECRPutLifecyclePolicyCmd() *cobra.Command {
 
 			input := &ecr.PutLifecyclePolicyInput{}
 
-			if lifecyclePolicyText != "" {
+			if cmd.Flags().Changed("lifecycle-policy-text") {
 				input.LifecyclePolicyText = aws.String(lifecyclePolicyText)
 			}
 
-			if repositoryName != "" {
+			if cmd.Flags().Changed("repository-name") {
 				input.RepositoryName = aws.String(repositoryName)
 			}
 
-			if registryId != "" {
+			if cmd.Flags().Changed("registry-id") {
 				input.RegistryId = aws.String(registryId)
 			}
 

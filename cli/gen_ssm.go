@@ -57,11 +57,11 @@ func newSSMAddTagsToResourceCmd() *cobra.Command {
 
 			input := &ssm.AddTagsToResourceInput{}
 
-			if resourceId != "" {
+			if cmd.Flags().Changed("resource-id") {
 				input.ResourceId = aws.String(resourceId)
 			}
 
-			if resourceType != "" {
+			if cmd.Flags().Changed("resource-type") {
 				input.ResourceType = types.ResourceTypeForTagging(resourceType)
 			}
 
@@ -109,7 +109,7 @@ func newSSMDeleteParameterCmd() *cobra.Command {
 
 			input := &ssm.DeleteParameterInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
@@ -173,6 +173,7 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 	var nextToken string
 	var parameterFilters string
 	var shared bool
+	var noShared bool
 
 	cmd := &cobra.Command{
 		Use:   "describe-parameters",
@@ -195,11 +196,11 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 				}
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -209,8 +210,12 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 				}
 			}
 
-			if shared {
+			if cmd.Flags().Changed("shared") {
 				input.Shared = aws.Bool(shared)
+			}
+
+			if cmd.Flags().Changed("no-shared") {
+				input.Shared = aws.Bool(!noShared)
 			}
 
 			out, err := client.DescribeParameters(cmd.Context(), input)
@@ -235,6 +240,8 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 	cmd.Flags().StringVar(&parameterFilters, "parameter-filters", "", "Parameter filters (JSON)")
 
 	cmd.Flags().BoolVar(&shared, "shared", false, "Shared")
+	cmd.Flags().BoolVar(&noShared, "no-shared", false, "No shared")
+	cmd.MarkFlagsMutuallyExclusive("shared", "no-shared")
 
 	return cmd
 }
@@ -242,6 +249,7 @@ func newSSMDescribeParametersCmd() *cobra.Command {
 func newSSMGetParameterCmd() *cobra.Command {
 	var name string
 	var withDecryption bool
+	var noWithDecryption bool
 
 	cmd := &cobra.Command{
 		Use:   "get-parameter",
@@ -258,12 +266,16 @@ func newSSMGetParameterCmd() *cobra.Command {
 
 			input := &ssm.GetParameterInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if withDecryption {
+			if cmd.Flags().Changed("with-decryption") {
 				input.WithDecryption = aws.Bool(withDecryption)
+			}
+
+			if cmd.Flags().Changed("no-with-decryption") {
+				input.WithDecryption = aws.Bool(!noWithDecryption)
 			}
 
 			out, err := client.GetParameter(cmd.Context(), input)
@@ -282,6 +294,8 @@ func newSSMGetParameterCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
+	cmd.Flags().BoolVar(&noWithDecryption, "no-with-decryption", false, "No with decryption")
+	cmd.MarkFlagsMutuallyExclusive("with-decryption", "no-with-decryption")
 
 	return cmd
 }
@@ -289,6 +303,7 @@ func newSSMGetParameterCmd() *cobra.Command {
 func newSSMGetParametersCmd() *cobra.Command {
 	var names []string
 	var withDecryption bool
+	var noWithDecryption bool
 
 	cmd := &cobra.Command{
 		Use:   "get-parameters",
@@ -309,8 +324,12 @@ func newSSMGetParametersCmd() *cobra.Command {
 				input.Names = names
 			}
 
-			if withDecryption {
+			if cmd.Flags().Changed("with-decryption") {
 				input.WithDecryption = aws.Bool(withDecryption)
+			}
+
+			if cmd.Flags().Changed("no-with-decryption") {
+				input.WithDecryption = aws.Bool(!noWithDecryption)
 			}
 
 			out, err := client.GetParameters(cmd.Context(), input)
@@ -329,6 +348,8 @@ func newSSMGetParametersCmd() *cobra.Command {
 	cmd.Flags().StringArrayVar(&names, "names", nil, "Names")
 
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
+	cmd.Flags().BoolVar(&noWithDecryption, "no-with-decryption", false, "No with decryption")
+	cmd.MarkFlagsMutuallyExclusive("with-decryption", "no-with-decryption")
 
 	return cmd
 }
@@ -339,7 +360,9 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 	var nextToken string
 	var parameterFilters string
 	var recursive bool
+	var noRecursive bool
 	var withDecryption bool
+	var noWithDecryption bool
 
 	cmd := &cobra.Command{
 		Use:   "get-parameters-by-path",
@@ -356,15 +379,15 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 
 			input := &ssm.GetParametersByPathInput{}
 
-			if path != "" {
+			if cmd.Flags().Changed("path") {
 				input.Path = aws.String(path)
 			}
 
-			if maxResults != 0 {
+			if cmd.Flags().Changed("max-results") {
 				input.MaxResults = aws.Int32(maxResults)
 			}
 
-			if nextToken != "" {
+			if cmd.Flags().Changed("next-token") {
 				input.NextToken = aws.String(nextToken)
 			}
 
@@ -374,12 +397,20 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 				}
 			}
 
-			if recursive {
+			if cmd.Flags().Changed("recursive") {
 				input.Recursive = aws.Bool(recursive)
 			}
 
-			if withDecryption {
+			if cmd.Flags().Changed("no-recursive") {
+				input.Recursive = aws.Bool(!noRecursive)
+			}
+
+			if cmd.Flags().Changed("with-decryption") {
 				input.WithDecryption = aws.Bool(withDecryption)
+			}
+
+			if cmd.Flags().Changed("no-with-decryption") {
+				input.WithDecryption = aws.Bool(!noWithDecryption)
 			}
 
 			out, err := client.GetParametersByPath(cmd.Context(), input)
@@ -404,8 +435,12 @@ func newSSMGetParametersByPathCmd() *cobra.Command {
 	cmd.Flags().StringVar(&parameterFilters, "parameter-filters", "", "Parameter filters (JSON)")
 
 	cmd.Flags().BoolVar(&recursive, "recursive", false, "Recursive")
+	cmd.Flags().BoolVar(&noRecursive, "no-recursive", false, "No recursive")
+	cmd.MarkFlagsMutuallyExclusive("recursive", "no-recursive")
 
 	cmd.Flags().BoolVar(&withDecryption, "with-decryption", false, "With decryption")
+	cmd.Flags().BoolVar(&noWithDecryption, "no-with-decryption", false, "No with decryption")
+	cmd.MarkFlagsMutuallyExclusive("with-decryption", "no-with-decryption")
 
 	return cmd
 }
@@ -429,11 +464,11 @@ func newSSMListTagsForResourceCmd() *cobra.Command {
 
 			input := &ssm.ListTagsForResourceInput{}
 
-			if resourceId != "" {
+			if cmd.Flags().Changed("resource-id") {
 				input.ResourceId = aws.String(resourceId)
 			}
 
-			if resourceType != "" {
+			if cmd.Flags().Changed("resource-type") {
 				input.ResourceType = types.ResourceTypeForTagging(resourceType)
 			}
 
@@ -465,6 +500,7 @@ func newSSMPutParameterCmd() *cobra.Command {
 	var description string
 	var keyId string
 	var overwrite bool
+	var noOverwrite bool
 	var policies string
 	var tags []string
 	var tier string
@@ -485,35 +521,39 @@ func newSSMPutParameterCmd() *cobra.Command {
 
 			input := &ssm.PutParameterInput{}
 
-			if name != "" {
+			if cmd.Flags().Changed("name") {
 				input.Name = aws.String(name)
 			}
 
-			if value != "" {
+			if cmd.Flags().Changed("value") {
 				input.Value = aws.String(value)
 			}
 
-			if allowedPattern != "" {
+			if cmd.Flags().Changed("allowed-pattern") {
 				input.AllowedPattern = aws.String(allowedPattern)
 			}
 
-			if dataType != "" {
+			if cmd.Flags().Changed("data-type") {
 				input.DataType = aws.String(dataType)
 			}
 
-			if description != "" {
+			if cmd.Flags().Changed("description") {
 				input.Description = aws.String(description)
 			}
 
-			if keyId != "" {
+			if cmd.Flags().Changed("key-id") {
 				input.KeyId = aws.String(keyId)
 			}
 
-			if overwrite {
+			if cmd.Flags().Changed("overwrite") {
 				input.Overwrite = aws.Bool(overwrite)
 			}
 
-			if policies != "" {
+			if cmd.Flags().Changed("no-overwrite") {
+				input.Overwrite = aws.Bool(!noOverwrite)
+			}
+
+			if cmd.Flags().Changed("policies") {
 				input.Policies = aws.String(policies)
 			}
 
@@ -525,11 +565,11 @@ func newSSMPutParameterCmd() *cobra.Command {
 				input.Tags = append(input.Tags, val)
 			}
 
-			if tier != "" {
+			if cmd.Flags().Changed("tier") {
 				input.Tier = types.ParameterTier(tier)
 			}
 
-			if typeValue != "" {
+			if cmd.Flags().Changed("type") {
 				input.Type = types.ParameterType(typeValue)
 			}
 
@@ -559,6 +599,8 @@ func newSSMPutParameterCmd() *cobra.Command {
 	cmd.Flags().StringVar(&keyId, "key-id", "", "Key id")
 
 	cmd.Flags().BoolVar(&overwrite, "overwrite", false, "Overwrite")
+	cmd.Flags().BoolVar(&noOverwrite, "no-overwrite", false, "No overwrite")
+	cmd.MarkFlagsMutuallyExclusive("overwrite", "no-overwrite")
 
 	cmd.Flags().StringVar(&policies, "policies", "", "Policies")
 
@@ -591,11 +633,11 @@ func newSSMRemoveTagsFromResourceCmd() *cobra.Command {
 
 			input := &ssm.RemoveTagsFromResourceInput{}
 
-			if resourceId != "" {
+			if cmd.Flags().Changed("resource-id") {
 				input.ResourceId = aws.String(resourceId)
 			}
 
-			if resourceType != "" {
+			if cmd.Flags().Changed("resource-type") {
 				input.ResourceType = types.ResourceTypeForTagging(resourceType)
 			}
 
