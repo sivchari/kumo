@@ -1725,6 +1725,11 @@ func TestDynamoDB_BackupLifecycle(t *testing.T) {
 
 	opts := golden.WithIgnoreFields(backupDynamicFields...)
 
+	table, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	created := createBackup(t, client, tableName, "lifecycle.backup_1")
 	golden.New(t, opts).Assert(t.Name()+"_create", created)
 
@@ -1744,12 +1749,7 @@ func TestDynamoDB_BackupLifecycle(t *testing.T) {
 
 	golden.New(t, opts).Assert(t.Name()+"_describe", described)
 
-	// A table keeps the ID its backups know it by.
-	table, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	// A backup knows its table by the ID the table had before the backup.
 	if got, want := aws.ToString(described.BackupDescription.SourceTableDetails.TableId), aws.ToString(table.Table.TableId); got != want {
 		t.Fatalf("SourceTableDetails.TableId = %q, want %q", got, want)
 	}

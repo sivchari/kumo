@@ -50,6 +50,10 @@ func TestDynamoDB_AttributeUpdatesDeleteOnMissingItem(t *testing.T) {
 	update("DELETE and PUT", "f", &dynamodb.UpdateItemInput{
 		AttributeUpdates: map[string]types.AttributeValueUpdate{"a": remove, "s": {Value: dynamoDBString("v")}},
 	})
+	// An atomic counter creates its item.
+	update("ADD of a number", "i", &dynamodb.UpdateItemInput{
+		AttributeUpdates: map[string]types.AttributeValueUpdate{"count": {Action: "ADD", Value: dynamoDBNumber("1")}},
+	})
 	update("REMOVE in an UpdateExpression", "g", &dynamodb.UpdateItemInput{UpdateExpression: aws.String("REMOVE a")})
 
 	golden.New(t).Assert(t.Name(), result)

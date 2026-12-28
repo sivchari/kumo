@@ -49,8 +49,8 @@ func TestUpdateItem_UpdateExpression(t *testing.T) {
 	tests := []struct {
 		name, item, expression, values, want string
 	}{
-		{"arithmetic keeps all 38 digits", `"n":{"N":"99999999999999999999999999999999999997"}`,
-			"SET n = n + :v", numberOneValue, `"n":{"N":"99999999999999999999999999999999999998"}`},
+		{"arithmetic keeps all 38 digits", `"n":{"N":"0.9999999999999999999999999999999999997"}`,
+			"SET n = n + :v", numberOneValue, `"n":{"N":"1.9999999999999999999999999999999999997"}`},
 		{"minus", `"n":{"N":"10"}`, "SET n = n - :v", `":v":{"N":"3"}`, `"n":{"N":"7"}`},
 		{"every SET reads the item as it was", `"a":{"S":"1"},"b":{"S":"2"}`,
 			"SET a = b, b = a", "", `"a":{"S":"2"},"b":{"S":"1"}`},
@@ -65,9 +65,9 @@ func TestUpdateItem_UpdateExpression(t *testing.T) {
 			`"m":{"M":{"k":{"S":"v"}}},"l":{"L":[{"S":"a"},{"S":"v"}]}`},
 		{"remove a list element", `"l":{"L":[{"S":"a"},{"S":"b"},{"S":"c"}]}`,
 			"REMOVE l[1]", "", `"l":{"L":[{"S":"a"},{"S":"c"}]}`},
-		{"ADD sums numbers and unites sets", `"n":{"N":"1"},"s":{"SS":["a"]}`,
+		{"ADD sums numbers and unites sets", `"n":{"N":"1"},"s":{"SS":["a","c"]}`,
 			"ADD n :n, s :s, fresh :n", `":n":{"N":"2"},":s":{"SS":["a","b"]}`,
-			`"n":{"N":"3"},"s":{"SS":["a","b"]},"fresh":{"N":"2"}`},
+			`"n":{"N":"3"},"s":{"SS":["a","b","c"]},"fresh":{"N":"2"}`},
 		{"DELETE drops a set it empties", `"s":{"SS":["a","b"]},"t":{"SS":["a"]}`,
 			"DELETE s :v, t :v", `":v":{"SS":["a"]}`, `"s":{"SS":["b"]}`},
 		{"keywords in any case, one clause a line", `"b":{"S":"x"},"n":{"N":"1"}`,
@@ -101,6 +101,7 @@ func TestUpdateItem_UpdateExpressionRefused(t *testing.T) {
 	tests := []struct {
 		expression, values, want string
 	}{
+		{" ", "", "The expression can not be empty"},
 		{"SET a = :v SET b = :v", stringValueV, `"SET" section can only be used once`},
 		{"SET a = :v junk", stringValueV, "Syntax error"},
 		{"SET pk = :v", `":v":{"S":"q"}`, "Cannot update key attribute pk"},
