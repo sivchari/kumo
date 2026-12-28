@@ -36,6 +36,8 @@ func newSecretsManagerCmd() *cobra.Command {
 		newSecretsManagerListSecretsCmd(),
 		newSecretsManagerPutResourcePolicyCmd(),
 		newSecretsManagerPutSecretValueCmd(),
+		newSecretsManagerRemoveRegionsFromReplicationCmd(),
+		newSecretsManagerReplicateSecretToRegionsCmd(),
 		newSecretsManagerRestoreSecretCmd(),
 		newSecretsManagerRotateSecretCmd(),
 		newSecretsManagerTagResourceCmd(),
@@ -874,6 +876,115 @@ func newSecretsManagerPutSecretValueCmd() *cobra.Command {
 	cmd.Flags().StringVar(&secretString, "secret-string", "", "Secret string")
 
 	cmd.Flags().StringArrayVar(&versionStages, "version-stages", nil, "Version stages")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerRemoveRegionsFromReplicationCmd() *cobra.Command {
+	var removeReplicaRegions []string
+	var secretId string
+
+	cmd := &cobra.Command{
+		Use:   "remove-regions-from-replication",
+		Short: "RemoveRegionsFromReplication",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.RemoveRegionsFromReplicationInput{}
+
+			if len(removeReplicaRegions) > 0 {
+				input.RemoveReplicaRegions = removeReplicaRegions
+			}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			out, err := client.RemoveRegionsFromReplication(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("remove-regions-from-replication failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&removeReplicaRegions, "remove-replica-regions", nil, "Remove replica regions")
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().String("region", "", "Region override (ignored)")
+
+	return cmd
+}
+
+func newSecretsManagerReplicateSecretToRegionsCmd() *cobra.Command {
+	var addReplicaRegions []string
+	var secretId string
+	var forceOverwriteReplicaSecret bool
+
+	cmd := &cobra.Command{
+		Use:   "replicate-secret-to-regions",
+		Short: "ReplicateSecretToRegions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := secretsmanager.NewFromConfig(cfg, func(o *secretsmanager.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &secretsmanager.ReplicateSecretToRegionsInput{}
+
+			for _, raw := range addReplicaRegions {
+				var val types.ReplicaRegionType
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), raw); err != nil {
+					return fmt.Errorf("replicate-secret-to-regions: parse --add-replica-regions: %w", err)
+				}
+				input.AddReplicaRegions = append(input.AddReplicaRegions, val)
+			}
+
+			if secretId != "" {
+				input.SecretId = aws.String(secretId)
+			}
+
+			if forceOverwriteReplicaSecret {
+				input.ForceOverwriteReplicaSecret = forceOverwriteReplicaSecret
+			}
+
+			out, err := client.ReplicateSecretToRegions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("replicate-secret-to-regions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&addReplicaRegions, "add-replica-regions", nil, "Add replica regions (key=value,key2=value2, repeatable)")
+
+	cmd.Flags().StringVar(&secretId, "secret-id", "", "Secret id")
+
+	cmd.Flags().BoolVar(&forceOverwriteReplicaSecret, "force-overwrite-replica-secret", false, "Force overwrite replica secret")
 
 	cmd.Flags().String("region", "", "Region override (ignored)")
 

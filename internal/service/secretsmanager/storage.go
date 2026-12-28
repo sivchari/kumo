@@ -50,6 +50,8 @@ type Storage interface {
 	DiscardRotationVersion(ctx context.Context, secretID, token string) error
 	TagResource(ctx context.Context, secretID string, tags []Tag) error
 	UntagResource(ctx context.Context, secretID string, tagKeys []string) error
+	ReplicateSecretToRegions(ctx context.Context, secretID string, replicas []ReplicaRegion) (*Secret, error)
+	RemoveRegionsFromReplication(ctx context.Context, secretID string, regions []string) (*Secret, error)
 	GetResourcePolicy(ctx context.Context, secretID string) (*Secret, string, error)
 	PutResourcePolicy(ctx context.Context, secretID, policy string) (*Secret, error)
 	DeleteResourcePolicy(ctx context.Context, secretID string) (*Secret, error)
@@ -245,6 +247,10 @@ func (m *MemoryStorage) CreateSecret(_ context.Context, req *CreateSecretRequest
 		return nil, err
 	}
 
+	if err := validateReplicaRegions(req.AddReplicaRegions, primaryRegion()); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -284,6 +290,8 @@ func (m *MemoryStorage) CreateSecret(_ context.Context, req *CreateSecretRequest
 			KmsKeyID:      req.KmsKeyID,
 		}
 	}
+
+	secret.addReplicas(req.AddReplicaRegions)
 
 	m.Secrets[req.Name] = secret
 
@@ -412,7 +420,8 @@ func (m *MemoryStorage) afterCurrentChange(secret *Secret, currentBefore string)
 }
 
 // DeleteSecret marks a secret for deletion, or removes it immediately when
-// forceDelete is set.
+// forceDelete is set. A secret that still has replicas can't be deleted either
+// way.
 //
 // Like AWS, a forced delete of a secret that does not exist succeeds, and a
 // repeated scheduled delete keeps the original deletion date.
@@ -429,6 +438,11 @@ func (m *MemoryStorage) DeleteSecret(_ context.Context, secretID string, recover
 		}
 
 		return m.absentSecret(secretID, now), nil
+	}
+
+	if len(secret.ReplicationStatus) > 0 {
+		return nil, newError(errInvalidRequest,
+			"You can't delete secret %s that still has replica Regions. Remove them with RemoveRegionsFromReplication first.", secret.Name)
 	}
 
 	if forceDelete {
@@ -666,15 +680,19 @@ func (m *MemoryStorage) DeleteResourcePolicy(_ context.Context, secretID string)
 	return secret.clone(), nil
 }
 
-// buildARN builds an ARN for a secret.
-func (m *MemoryStorage) buildARN(name string) string {
-	region := os.Getenv("AWS_DEFAULT_REGION")
-	if region == "" {
-		region = defaultRegion
+// primaryRegion returns the Region that new secrets are created in.
+func primaryRegion() string {
+	if region := os.Getenv("AWS_DEFAULT_REGION"); region != "" {
+		return region
 	}
 
+	return defaultRegion
+}
+
+// buildARN builds an ARN for a secret.
+func (m *MemoryStorage) buildARN(name string) string {
 	suffix := uuid.New().String()[:6]
 
 	return fmt.Sprintf("arn:aws:secretsmanager:%s:%s%s%s-%s",
-		region, service.AccountID(), arnSecretMarker, name, suffix)
+		primaryRegion(), service.AccountID(), arnSecretMarker, name, suffix)
 }
