@@ -2530,17 +2530,21 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	query := r.URL.Query()
-	keyMarker, uploadIDMarker := query.Get("key-marker"), query.Get("upload-id-marker")
-
 	maxUploads, ok := countParam(w, r, "max-uploads", maxUploadsPerPage)
 	if !ok {
 		return
 	}
 
-	maxUploads = min(maxUploads, maxUploadsPerPage)
+	values := r.URL.Query()
+	query := uploadQuery{
+		prefix:         values.Get("prefix"),
+		delimiter:      values.Get("delimiter"),
+		keyMarker:      values.Get("key-marker"),
+		uploadIDMarker: values.Get("upload-id-marker"),
+		size:           min(maxUploads, maxUploadsPerPage),
+	}
 
-	all, err := s.storage.ListMultipartUploads(r.Context(), bucket, query.Get("prefix"), fetchAllEntries)
+	all, err := s.storage.ListMultipartUploads(r.Context(), bucket, query.prefix, fetchAllEntries)
 	if err != nil {
 		var bucketErr *BucketError
 		if errors.As(err, &bucketErr) {
@@ -2554,32 +2558,8 @@ func (s *Service) ListMultipartUploads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	uploads, truncated := firstPage(uploadsAfter(all, keyMarker, uploadIDMarker), maxUploads)
-
-	uploadInfos := make([]UploadInfo, len(uploads))
-	for i, u := range uploads {
-		uploadInfos[i] = UploadInfo{
-			Key:       u.Key,
-			UploadID:  u.UploadID,
-			Initiated: u.Initiated.Format(timeFormatISO),
-		}
-	}
-
-	result := ListMultipartUploadsResult{
-		Xmlns:          s3Namespace,
-		Bucket:         bucket,
-		KeyMarker:      keyMarker,
-		UploadIDMarker: uploadIDMarker,
-		MaxUploads:     maxUploads,
-		IsTruncated:    truncated,
-		Uploads:        uploadInfos,
-	}
-
-	// S3 names the last upload of every page, not only of a truncated one.
-	if len(uploads) > 0 {
-		last := uploads[len(uploads)-1]
-		result.NextKeyMarker, result.NextUploadIDMarker = last.Key, last.UploadID
-	}
+	result := uploadPage(all, query)
+	result.Bucket = bucket
 
 	writeXMLResponse(w, result)
 }
