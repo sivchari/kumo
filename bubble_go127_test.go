@@ -3,8 +3,11 @@
 package kumo_test
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -13,10 +16,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 
 	"github.com/sivchari/kumo"
+	"github.com/sivchari/kumo/internal/awsauth"
 )
 
 // newEndpoint starts a loopback endpoint that reports the path of each request
@@ -168,6 +174,67 @@ func TestNewTestServerAfterSynctestEventBridge(t *testing.T) {
 
 	synctest.Test(t, use)
 	use(t)
+}
+
+// createInvokeFunction creates a function that kumo invokes at endpoint, which
+// the Lambda API of the SDK has no field for, in place of one an earlier run
+// left.
+func createInvokeFunction(t *testing.T, srv *httptest.Server, name, endpoint string) {
+	t.Helper()
+
+	// Fails when there is none.
+	_, _ = lambda.NewFromConfig(bubbleConfig(srv)).DeleteFunction(t.Context(), &lambda.DeleteFunctionInput{FunctionName: aws.String(name)})
+
+	body := fmt.Sprintf(`{"FunctionName":%q,"Role":"arn:aws:iam::000000000000:role/test","InvokeEndpoint":%q}`, name, endpoint)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com/2015-03-31/functions", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("create function: %v", err)
+	}
+
+	// Names the service, as the signature of an SDK does.
+	req.Header.Set("Authorization", awsauth.ScopeHeader("lambda"))
+
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("create function: %v", err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusCreated {
+		got, _ := io.ReadAll(resp.Body)
+		t.Fatalf("create function: %s %s", resp.Status, got)
+	}
+}
+
+// Not parallel: see TestNewTestServerHealth.
+func TestNewTestServerAfterSynctestLambda(t *testing.T) {
+	const name = "kumo-bubble-invoke"
+
+	endpoint, paths := newEndpoint(t, http.StatusOK)
+	createInvokeFunction(t, kumo.NewTestServer(t), name, endpoint+"/invoke")
+
+	use := func(t *testing.T) {
+		t.Helper()
+
+		client := lambda.NewFromConfig(bubbleConfig(kumo.NewTestServer(t)))
+
+		for _, invocationType := range []lambdatypes.InvocationType{lambdatypes.InvocationTypeRequestResponse, lambdatypes.InvocationTypeEvent} {
+			if _, err := client.Invoke(t.Context(), &lambda.InvokeInput{
+				FunctionName: aws.String(name), InvocationType: invocationType,
+			}); err != nil {
+				t.Fatalf("invoke %s: %v", invocationType, err)
+			}
+		}
+	}
+
+	synctest.Test(t, use)
+	use(t)
+
+	for range 4 {
+		awaitPath(t, paths, "/invoke")
+	}
 }
 
 // Not parallel: see TestNewTestServerHealth.

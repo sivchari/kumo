@@ -13,7 +13,9 @@ func TestAsyncDispatcherClose_GivesUpAfterASecond(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		d := newAsyncDispatcher()
-		d.wg.Add(1)
+		stuck := make(chan struct{})
+
+		d.drains.Go(func() { <-stuck })
 
 		start := time.Now()
 
@@ -23,7 +25,7 @@ func TestAsyncDispatcherClose_GivesUpAfterASecond(t *testing.T) {
 			t.Errorf("gave up after %s, want 1s", elapsed)
 		}
 
-		d.wg.Done()
+		close(stuck)
 		synctest.Wait()
 	})
 }

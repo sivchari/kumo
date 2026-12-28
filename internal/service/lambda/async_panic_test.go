@@ -63,7 +63,7 @@ func TestInvoke_PanicReleasesTheGate(t *testing.T) {
 		svc.Invoke(httptest.NewRecorder(), invokeRequest(t, "panicking", ""))
 	}()
 
-	if held := len(svc.async.gate("panicking")); held != 0 {
+	if svc.async.gate("panicking").held() {
 		t.Errorf("gate is still held")
 	}
 }
@@ -88,7 +88,7 @@ func TestEndpointDeliverer_PanicReleasesTheGate(t *testing.T) {
 		deliverer.deliver(t.Context(), "fn", []byte(`{}`))
 	}()
 
-	if held := len(gate); held != 0 {
+	if gate.held() {
 		t.Errorf("gate is still held")
 	}
 }
