@@ -663,6 +663,7 @@ func (s *MemoryStorage) PutObjectIf(_ context.Context, bucket, key string, body 
 		}
 
 		applySSEMetadata(obj, metadata)
+		obj.take(metadata)
 	}
 
 	if obj.ContentType == "" {
@@ -1056,6 +1057,7 @@ func (s *MemoryStorage) HeadObject(_ context.Context, bucket, key string) (*Obje
 		VersionID:            obj.VersionID,
 		ServerSideEncryption: obj.ServerSideEncryption,
 		SSEKMSKeyID:          obj.SSEKMSKeyID,
+		SystemMetadata:       obj.SystemMetadata,
 	}, nil
 }
 
@@ -1102,10 +1104,11 @@ func (s *MemoryStorage) ListObjects(_ context.Context, bucket, prefix, delimiter
 		}
 
 		objects = append(objects, Object{
-			Key:          obj.Key,
-			ETag:         obj.ETag,
-			Size:         obj.Size,
-			LastModified: obj.LastModified,
+			Key:            obj.Key,
+			ETag:           obj.ETag,
+			Size:           obj.Size,
+			LastModified:   obj.LastModified,
+			SystemMetadata: obj.SystemMetadata,
 		})
 
 		if len(objects) >= maxKeys {
@@ -1276,6 +1279,7 @@ func objectToVersionInfo(obj *Object) Object {
 		Size:           obj.Size,
 		LastModified:   obj.LastModified,
 		IsDeleteMarker: obj.IsDeleteMarker,
+		SystemMetadata: obj.SystemMetadata,
 	}
 }
 
@@ -1642,6 +1646,7 @@ func applyMultipartUploadMetadata(obj *Object, metadata map[string]string) {
 	}
 
 	applySSEMetadata(obj, m)
+	obj.take(m)
 }
 
 // AbortMultipartUpload aborts a multipart upload.

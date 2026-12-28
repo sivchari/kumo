@@ -152,6 +152,13 @@ func parsePostUpload(w http.ResponseWriter, r *http.Request, bucket string) (pos
 		}
 	}
 
+	metadata, err := postObjectMetadata(r, fileHeader)
+	if err != nil {
+		handlePutObjectError(w, r, err)
+
+		return postUpload{}, false
+	}
+
 	file, err := fileHeader.Open()
 	if err != nil {
 		writeS3Error(w, r, "InternalError", "Internal server error", http.StatusInternalServerError)
@@ -159,7 +166,7 @@ func parsePostUpload(w http.ResponseWriter, r *http.Request, bucket string) (pos
 		return postUpload{}, false
 	}
 
-	return postUpload{key: key, file: file, metadata: postObjectMetadata(r, fileHeader)}, true
+	return postUpload{key: key, file: file, metadata: metadata}, true
 }
 
 // writePostPolicyError maps a policy validation error to an S3 error response.
@@ -193,12 +200,28 @@ func parsePolicyExpiration(value string) (time.Time, error) {
 }
 
 // postObjectMetadata extracts the object metadata carried by the form fields:
-// an explicit Content-Type field (falling back to the file part's own type)
-// and any x-amz-meta-* user metadata fields.
-func postObjectMetadata(r *http.Request, fileHeader *multipart.FileHeader) map[string]string {
-	metadata := make(map[string]string)
+// an explicit Content-Type field (falling back to the file part's own type),
+// the other system-defined metadata and any x-amz-meta-* user metadata.
+//
+// Field names are matched without regard to case.
+func postObjectMetadata(r *http.Request, fileHeader *multipart.FileHeader) (map[string]string, error) {
+	fields := make(http.Header)
 
-	if ct := r.FormValue(contentTypeHeader); ct != "" {
+	for name, values := range r.MultipartForm.Value {
+		if len(values) > 0 {
+			fields.Set(name, values[0])
+		}
+	}
+
+	system, err := systemMetadataFromHeader(fields)
+	if err != nil {
+		return nil, err
+	}
+
+	metadata := make(map[string]string)
+	system.addTo(metadata)
+
+	if ct := fields.Get(contentTypeHeader); ct != "" {
 		metadata[contentTypeHeader] = ct
 	} else if ct := fileHeader.Header.Get(contentTypeHeader); ct != "" {
 		metadata[contentTypeHeader] = ct
@@ -214,7 +237,7 @@ func postObjectMetadata(r *http.Request, fileHeader *multipart.FileHeader) map[s
 		}
 	}
 
-	return metadata
+	return metadata, nil
 }
 
 // parsePostTagging parses the optional "tagging" form field, an XML <Tagging>

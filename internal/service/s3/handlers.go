@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -696,7 +697,7 @@ func (s *Service) ListObjects(w http.ResponseWriter, r *http.Request) {
 			LastModified: objects[i].LastModified.UTC().Format(timeFormatISO),
 			ETag:         objects[i].ETag,
 			Size:         objects[i].Size,
-			StorageClass: storageClassStandard,
+			StorageClass: cmp.Or(objects[i].StorageClass, storageClassStandard),
 		}
 	}
 
@@ -795,7 +796,7 @@ func buildListBucketResultV1(bucket string, params listObjectsV1Params, objects 
 			LastModified: objects[i].LastModified.UTC().Format(timeFormatISO),
 			ETag:         objects[i].ETag,
 			Size:         objects[i].Size,
-			StorageClass: storageClassStandard,
+			StorageClass: cmp.Or(objects[i].StorageClass, storageClassStandard),
 		}
 	}
 
@@ -891,8 +892,7 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bucket := r.PathValue("bucket")
-	key := r.PathValue("key")
+	bucket, key := r.PathValue("bucket"), r.PathValue("key")
 
 	if bucket == "" {
 		writeS3Error(w, r, "InvalidBucketName", "The specified bucket is not valid.", http.StatusBadRequest)
@@ -920,7 +920,13 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	metadata := extractObjectMetadata(r.Header)
+	metadata, err := extractObjectMetadata(r.Header)
+	if err != nil {
+		handlePutObjectError(w, r, err)
+
+		return
+	}
+
 	s.resolveEncryptionMetadata(r.Context(), r.Header, bucket, metadata)
 
 	obj, err := s.storage.PutObjectIf(r.Context(), bucket, key, r.Body, metadata, cond)
@@ -973,9 +979,9 @@ func (s *Service) CopyObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	metadata, err := copyObjectMetadata(r.Header, srcObj.Metadata)
+	metadata, err := copyObjectMetadata(r.Header, srcObj)
 	if err != nil {
-		writeS3Error(w, r, "InvalidArgument", err.Error(), http.StatusBadRequest)
+		handlePutObjectError(w, r, err)
 
 		return
 	}
@@ -1050,8 +1056,17 @@ func (s *Service) getCopySource(ctx context.Context, bucket, key, versionID stri
 	return obj, nil
 }
 
-func extractObjectMetadata(header http.Header) map[string]string {
+// extractObjectMetadata reads the metadata a request sets on an object into
+// the map Storage takes.
+func extractObjectMetadata(header http.Header) (map[string]string, error) {
+	system, err := systemMetadataFromHeader(header)
+	if err != nil {
+		return nil, err
+	}
+
 	metadata := make(map[string]string)
+	system.addTo(metadata)
+
 	if ct := header.Get(contentTypeHeader); ct != "" {
 		metadata[contentTypeHeader] = ct
 	}
@@ -1074,17 +1089,31 @@ func extractObjectMetadata(header http.Header) map[string]string {
 		metadata["x-amz-server-side-encryption-aws-kms-key-id"] = sseKey
 	}
 
-	return metadata
+	return metadata, nil
 }
 
-func copyObjectMetadata(header http.Header, src map[string]string) (map[string]string, error) {
+// copyObjectMetadata returns the metadata of a copy of src, as the metadata
+// directive of the request selects it.
+func copyObjectMetadata(header http.Header, src *Object) (map[string]string, error) {
 	switch strings.ToUpper(header.Get(metadataDirectiveHeader)) {
 	case "", metadataDirectiveCopy:
-		return cloneStringMap(src), nil
+		requested, err := systemMetadataFromHeader(header)
+		if err != nil {
+			return nil, err
+		}
+
+		// S3 takes the redirect location and the storage class of a copy from the request only.
+		kept := src.SystemMetadata
+		kept.WebsiteRedirectLocation, kept.StorageClass = requested.WebsiteRedirectLocation, requested.StorageClass
+
+		metadata := cloneStringMap(src.Metadata)
+		kept.addTo(metadata)
+
+		return metadata, nil
 	case metadataDirectiveReplace:
-		return extractObjectMetadata(header), nil
+		return extractObjectMetadata(header)
 	default:
-		return nil, errors.New("invalid metadata directive")
+		return nil, &ObjectError{Code: errCodeInvalidArgument, Message: "invalid metadata directive"}
 	}
 }
 
@@ -1261,6 +1290,7 @@ func writePartialObjectResponse(w http.ResponseWriter, obj *Object, start, end i
 	length := end - start + 1
 
 	setIfAbsent(w, "Content-Type", obj.ContentType)
+	obj.writeHeaders(w)
 	w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 	w.Header().Set("Content-Range",
 		"bytes "+strconv.FormatInt(start, 10)+"-"+strconv.FormatInt(end, 10)+
@@ -1390,6 +1420,7 @@ func handleGetObjectError(w http.ResponseWriter, r *http.Request, err error) {
 // for presigned response-* overrides) are preserved.
 func writeObjectResponse(w http.ResponseWriter, obj *Object) {
 	setIfAbsent(w, "Content-Type", obj.ContentType)
+	obj.writeHeaders(w)
 	w.Header().Set("Content-Length", strconv.FormatInt(obj.Size, 10))
 	w.Header().Set("ETag", obj.ETag)
 	w.Header().Set("Last-Modified", obj.LastModified.UTC().Format(timeFormatHTTP))
@@ -1582,7 +1613,9 @@ func (s *Service) HeadObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", obj.ContentType)
+	applyResponseHeaderOverrides(w, r.URL.Query())
+	setIfAbsent(w, "Content-Type", obj.ContentType)
+	obj.writeHeaders(w)
 	w.Header().Set("Content-Length", strconv.FormatInt(obj.Size, 10))
 	w.Header().Set("ETag", obj.ETag)
 	w.Header().Set("Last-Modified", obj.LastModified.UTC().Format(timeFormatHTTP))
@@ -1791,7 +1824,7 @@ func toObjectVersionInfo(obj *Object, isLatest bool) ObjectVersionInfo {
 		LastModified: obj.LastModified.UTC().Format(timeFormatISO),
 		ETag:         obj.ETag,
 		Size:         obj.Size,
-		StorageClass: storageClassStandard,
+		StorageClass: cmp.Or(obj.StorageClass, storageClassStandard),
 		Owner:        Owner{ID: ownerID},
 	}
 }
@@ -2264,7 +2297,13 @@ func (s *Service) CreateMultipartUpload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	metadata := extractObjectMetadata(r.Header)
+	metadata, err := extractObjectMetadata(r.Header)
+	if err != nil {
+		handlePutObjectError(w, r, err)
+
+		return
+	}
+
 	s.resolveEncryptionMetadata(r.Context(), r.Header, bucket, metadata)
 
 	upload, err := s.storage.CreateMultipartUpload(r.Context(), bucket, key, metadata)

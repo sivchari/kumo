@@ -19,7 +19,7 @@
       "Initiator": null,
       "Key": "file1.bin",
       "Owner": null,
-      "StorageClass": "",
+      "StorageClass": "STANDARD",
       "UploadId": "dd716b3ce289835324ca7118e88f5f06"
     },
     {
@@ -29,7 +29,7 @@
       "Initiator": null,
       "Key": "file2.bin",
       "Owner": null,
-      "StorageClass": "",
+      "StorageClass": "STANDARD",
       "UploadId": "7d1eee953ce2b3ad7d24ca7118be8f5f"
     }
   ],
