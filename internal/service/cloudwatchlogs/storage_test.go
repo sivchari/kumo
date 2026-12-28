@@ -93,6 +93,22 @@ func TestMemoryStorage_IngestionTimeOfOlderSnapshot(t *testing.T) {
 	}
 }
 
+func TestDescribeLogGroups_ARNs(t *testing.T) {
+	t.Parallel()
+
+	storage := newStorageWithStream(t)
+
+	resp, err := storage.DescribeLogGroups(t.Context(), &DescribeLogGroupsRequest{})
+	if err != nil || len(resp.LogGroups) != 1 {
+		t.Fatalf("DescribeLogGroups() = %+v, %v, want one group", resp, err)
+	}
+
+	arn := storage.buildLogGroupARN(testLogGroup)
+	if got := resp.LogGroups[0]; got.LogGroupARN != arn+":*" || got.LogGroupArn != arn {
+		t.Errorf("arn = %q, logGroupArn = %q, want %q and %q", got.LogGroupARN, got.LogGroupArn, arn+":*", arn)
+	}
+}
+
 func TestDescribeLogGroups_Identifiers(t *testing.T) {
 	t.Parallel()
 

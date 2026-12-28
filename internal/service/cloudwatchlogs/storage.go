@@ -755,8 +755,10 @@ func buildLogGroupResponse(group *LogGroup) LogGroupResponse {
 	metricFilterCount, storedBytes := group.MetricFilterCount, group.StoredBytes
 
 	return LogGroupResponse{
-		LogGroupName:      group.LogGroupName,
-		LogGroupARN:       group.LogGroupARN,
+		LogGroupName: group.LogGroupName,
+		// arn covers the streams of the group, logGroupArn names the group.
+		LogGroupARN:       group.LogGroupARN + ":*",
+		LogGroupArn:       group.LogGroupARN,
 		CreationTime:      group.CreationTime,
 		RetentionInDays:   group.RetentionInDays,
 		MetricFilterCount: &metricFilterCount,
