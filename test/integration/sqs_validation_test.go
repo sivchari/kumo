@@ -3,12 +3,16 @@
 package integration
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/sivchari/golden"
 )
 
 // TestSQS_MissingQueue_IsTheModeledError checks that a caller can tell a missing
@@ -58,4 +62,89 @@ func TestSQS_DeleteMessage_EarlierReceiptHandle(t *testing.T) {
 	if left := receiveOne(t, client, queueURL).Messages; len(left) != 0 {
 		t.Errorf("received %d messages after the delete, want none", len(left))
 	}
+}
+
+// TestSQS_OutOfRangeParameters checks values that would pass here and fail on
+// AWS.
+func TestSQS_OutOfRangeParameters(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-out-of-range", nil)
+
+	if _, err := client.SendMessage(t.Context(), &sqs.SendMessageInput{QueueUrl: queueURL, MessageBody: aws.String("body")}); err != nil {
+		t.Fatal(err)
+	}
+
+	handle := receiveOne(t, client, queueURL).Messages[0].ReceiptHandle
+
+	receive := func(input sqs.ReceiveMessageInput) error {
+		input.QueueUrl = queueURL
+		_, err := client.ReceiveMessage(t.Context(), &input)
+
+		return err
+	}
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{name: "max_number_of_messages", call: func() error { return receive(sqs.ReceiveMessageInput{MaxNumberOfMessages: 11}) }},
+		{name: "receive_visibility_timeout", call: func() error { return receive(sqs.ReceiveMessageInput{VisibilityTimeout: 43201}) }},
+		{name: "changed_visibility_timeout", call: func() error {
+			_, err := client.ChangeMessageVisibility(t.Context(), &sqs.ChangeMessageVisibilityInput{QueueUrl: queueURL, ReceiptHandle: handle, VisibilityTimeout: -5})
+
+			return err
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			golden.New(t).Assert(t.Name(), sqsErrorFields(t, tt.call()))
+		})
+	}
+
+	output, err := client.ChangeMessageVisibilityBatch(t.Context(), &sqs.ChangeMessageVisibilityBatchInput{
+		QueueUrl: queueURL,
+		Entries: []types.ChangeMessageVisibilityBatchRequestEntry{
+			{Id: aws.String("too-long"), ReceiptHandle: handle, VisibilityTimeout: 43201},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_batch_entry", output)
+}
+
+// The Go SDK always sends VisibilityTimeout, so only a request written by hand
+// can leave it out, which must not be read as "release the message".
+func TestSQS_ChangeMessageVisibility_WithoutTimeout(t *testing.T) {
+	client := newSQSClient(t)
+	queueURL := newSQSAttributeTestQueue(t, client, "test-queue-without-timeout", nil)
+
+	body, err := json.Marshal(map[string]string{"QueueUrl": *queueURL, "ReceiptHandle": "handle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, testEndpoint()+"/", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-amz-json-1.0")
+	req.Header.Set("X-Amz-Target", "AmazonSQS.ChangeMessageVisibility")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var reply map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), reply)
 }

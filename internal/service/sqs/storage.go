@@ -1344,6 +1344,10 @@ func (s *MemoryStorage) deliverMessage(qd *QueueData, msg *Message, now time.Tim
 
 // ChangeMessageVisibility changes the visibility timeout of an inflight message.
 func (s *MemoryStorage) ChangeMessageVisibility(_ context.Context, queueURL, receiptHandle string, visibilityTimeout int) error {
+	if visibilityTimeout < 0 || visibilityTimeout > maxVisibilityTimeout {
+		return outOfRangeError("VisibilityTimeout", visibilityTimeout, reasonChangedVisibilityRange)
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
