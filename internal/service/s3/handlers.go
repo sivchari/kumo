@@ -946,16 +946,14 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	metadata, err := extractObjectMetadata(r.Header)
+	metadata, body, err := s.readUpload(r, bucket)
 	if err != nil {
 		handlePutObjectError(w, r, err)
 
 		return
 	}
 
-	s.resolveEncryptionMetadata(r.Context(), r.Header, bucket, metadata)
-
-	obj, err := s.storage.PutObjectIf(r.Context(), bucket, key, uploadBody(r), metadata, cond)
+	obj, err := s.storage.PutObjectIf(r.Context(), bucket, key, body, metadata, cond)
 	if err != nil {
 		handlePutObjectError(w, r, err)
 
@@ -976,6 +974,24 @@ func (s *Service) PutObject(w http.ResponseWriter, r *http.Request) {
 
 	s.notifyObjectCreated(bucket, key, eventObjectCreatedPut, obj,
 		s.emitSQSNotifications, s.emitLambdaNotifications, s.emitSNSNotifications)
+}
+
+// readUpload returns the metadata a PutObject into bucket sets, and its data,
+// which is held to the digests of the request.
+func (s *Service) readUpload(r *http.Request, bucket string) (map[string]string, io.Reader, error) {
+	metadata, err := extractObjectMetadata(r.Header)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	s.resolveEncryptionMetadata(r.Context(), r.Header, bucket, metadata)
+
+	body, err := checkedBody(r)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return metadata, body, nil
 }
 
 // CopyObject handles PUT /{bucket}/{key} with X-Amz-Copy-Source header.
@@ -2453,7 +2469,14 @@ func (s *Service) UploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	part, err := s.storage.UploadPart(r.Context(), bucket, key, uploadID, partNumber, uploadBody(r))
+	body, err := checkedBody(r)
+	if err != nil {
+		handleMultipartError(w, r, err)
+
+		return
+	}
+
+	part, err := s.storage.UploadPart(r.Context(), bucket, key, uploadID, partNumber, body)
 	if err != nil {
 		handleMultipartError(w, r, err)
 

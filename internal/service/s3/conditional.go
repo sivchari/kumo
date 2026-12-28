@@ -134,7 +134,8 @@ func objectErrorStatus(code string) int {
 	switch code {
 	case errCodePreconditionFailed:
 		return http.StatusPreconditionFailed
-	case errCodeInvalidArgument, errCodeInvalidStorageClass, errCodeInvalidRedirectLocation, errCodeIncompleteBody:
+	case errCodeInvalidArgument, errCodeInvalidStorageClass, errCodeInvalidRedirectLocation, errCodeIncompleteBody,
+		errCodeBadDigest, errCodeInvalidDigest, errCodeInvalidRequest, errCodeMalformedTrailer:
 		return http.StatusBadRequest
 	default:
 		return http.StatusNotFound
