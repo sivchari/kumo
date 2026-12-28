@@ -525,7 +525,7 @@ func (s *MemoryStorage) GetAuthorizationToken(_ context.Context) ([]Authorizatio
 	return []AuthorizationData{
 		{
 			AuthorizationToken: token,
-			ExpiresAt:          float64(expiresAt.Unix()),
+			ExpiresAt:          epochSeconds(expiresAt),
 			ProxyEndpoint:      fmt.Sprintf("https://%s.dkr.ecr.%s.amazonaws.com", s.accountID, s.region),
 		},
 	}, nil

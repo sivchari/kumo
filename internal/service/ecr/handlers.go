@@ -331,7 +331,7 @@ func toRepositoryOutput(repo *Repository) *RepositoryOutput {
 		RegistryID:                 repo.RegistryID,
 		RepositoryName:             repo.RepositoryName,
 		RepositoryURI:              repo.RepositoryURI,
-		CreatedAt:                  float64(repo.CreatedAt.Unix()),
+		CreatedAt:                  epochSeconds(repo.CreatedAt),
 		ImageTagMutability:         repo.ImageTagMutability,
 		ImageScanningConfiguration: repo.ImageScanningConfiguration,
 		EncryptionConfiguration:    repo.EncryptionConfiguration,
@@ -342,11 +342,14 @@ func toRepositoryOutput(repo *Repository) *RepositoryOutput {
 
 // toImageOutput converts an Image to ImageOutput.
 func toImageOutput(img *Image) *ImageOutput {
+	manifest := parseManifest(img.ImageManifest)
+
 	return &ImageOutput{
-		RegistryID:     img.RegistryID,
-		RepositoryName: img.RepositoryName,
-		ImageID:        img.ImageID,
-		ImageManifest:  img.ImageManifest,
+		RegistryID:             img.RegistryID,
+		RepositoryName:         img.RepositoryName,
+		ImageID:                img.ImageID,
+		ImageManifest:          img.ImageManifest,
+		ImageManifestMediaType: img.mediaType(&manifest),
 	}
 }
 
@@ -439,12 +442,14 @@ func (s *Service) DeleteLifecyclePolicy(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// epochSeconds returns a timestamp as AWS JSON writes it, in seconds since the
+// epoch with milliseconds, and 0 for the zero time.
 func epochSeconds(t time.Time) float64 {
 	if t.IsZero() {
 		return 0
 	}
 
-	return float64(t.Unix())
+	return float64(t.UnixMilli()) / 1000
 }
 
 // writeResponse writes a JSON response.

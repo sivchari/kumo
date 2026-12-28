@@ -5,7 +5,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
+
+// repoRequest is the body of a request that names the repository alone.
+const repoRequest = `{"repositoryName":"repo"}`
 
 // call runs the handler on the request body and returns the response body.
 func call(t *testing.T, handler http.HandlerFunc, body string) string {
@@ -23,10 +27,77 @@ func newServiceWithImage(t *testing.T, putImage string) *Service {
 	t.Helper()
 
 	svc := New(NewMemoryStorage())
-	call(t, svc.CreateRepository, `{"repositoryName":"repo"}`)
+	call(t, svc.CreateRepository, repoRequest)
 	call(t, svc.PutImage, putImage)
 
 	return svc
+}
+
+// ECR gives times with fractions, which order images pushed within a second.
+func TestTimes_Milliseconds(t *testing.T) {
+	t.Parallel()
+
+	svc := newServiceWithImage(t, `{"repositoryName":"repo","imageManifest":"m"}`)
+	call(t, svc.PutLifecyclePolicy, `{"repositoryName":"repo","lifecyclePolicyText":"{}"}`)
+
+	store, ok := svc.storage.(*MemoryStorage)
+	if !ok {
+		t.Fatalf("storage = %T, want *MemoryStorage", svc.storage)
+	}
+
+	at := time.UnixMilli(1700000000123)
+
+	store.mu.Lock()
+
+	rd := store.Repositories["repo"]
+	rd.Repository.CreatedAt, rd.LifecyclePolicyAt = at, at
+
+	for _, img := range rd.Images {
+		img.PushedAt = at
+	}
+
+	store.mu.Unlock()
+
+	for field, response := range map[string]string{
+		"imagePushedAt":   call(t, svc.DescribeImages, repoRequest),
+		"createdAt":       call(t, svc.DescribeRepositories, `{}`),
+		"lastEvaluatedAt": call(t, svc.GetLifecyclePolicy, repoRequest),
+	} {
+		if want := `"` + field + `":1700000000.123`; !strings.Contains(response, want) {
+			t.Errorf("response = %s, want %s", response, want)
+		}
+	}
+}
+
+// PutImage and BatchGetImage report the media type that DescribeImages does.
+func TestImageOutput_ManifestMediaType(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct{ manifest, want string }{
+		"declared": {`{\"mediaType\":\"own\"}`, "own"},
+		"given":    {`{\"schemaVersion\":2}`, "given"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := New(NewMemoryStorage())
+			call(t, svc.CreateRepository, repoRequest)
+
+			want := `"imageManifestMediaType":"` + test.want + `"`
+
+			// The calls run in the order written, so BatchGetImage finds the image.
+			for operation, response := range map[string]string{
+				"PutImage": call(t, svc.PutImage, `{"repositoryName":"repo","imageTag":"v1",`+
+					`"imageManifestMediaType":"given","imageManifest":"`+test.manifest+`"}`),
+				"BatchGetImage": call(t, svc.BatchGetImage,
+					`{"repositoryName":"repo","imageIds":[{"imageTag":"v1"}]}`),
+			} {
+				if !strings.Contains(response, want) {
+					t.Errorf("%s response = %s, want %s", operation, response, want)
+				}
+			}
+		})
+	}
 }
 
 // All images are ACTIVE, as kumo archives none.
@@ -67,7 +138,7 @@ func TestDescribeImages_PutImageManifestMediaType(t *testing.T) {
 			svc := newServiceWithImage(t,
 				`{"repositoryName":"repo","imageManifestMediaType":"given","imageManifest":"`+test.manifest+`"}`)
 
-			if got := call(t, svc.DescribeImages, `{"repositoryName":"repo"}`); !strings.Contains(got, test.want) {
+			if got := call(t, svc.DescribeImages, repoRequest); !strings.Contains(got, test.want) {
 				t.Errorf("response = %s, want %s", got, test.want)
 			}
 		})
