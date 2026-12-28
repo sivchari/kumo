@@ -1,6 +1,7 @@
 package cognito
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -54,7 +55,7 @@ type Storage interface {
 	AdminGetUser(ctx context.Context, userPoolID, username string) (*User, error)
 	AdminDeleteUser(ctx context.Context, userPoolID, username string) error
 	AdminSetUserPassword(ctx context.Context, req *AdminSetUserPasswordRequest) error
-	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string) ([]*User, string, error)
+	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error)
 
 	// Authentication operations.
 	SignUp(ctx context.Context, req *SignUpRequest) (*User, error)
@@ -593,8 +594,18 @@ func (s *MemoryStorage) AdminSetUserPassword(_ context.Context, req *AdminSetUse
 	return nil
 }
 
-// ListUsers lists users in a user pool, ordered by username.
-func (s *MemoryStorage) ListUsers(_ context.Context, userPoolID string, limit int32, paginationToken string) ([]*User, string, error) {
+// ListUsers lists the users of a user pool that filter selects, ordered by
+// username. filter holds at most one ListUsers filter; without one, or with an
+// empty one, all users are listed. A token continues the listing of the filter
+// it was issued for only.
+func (s *MemoryStorage) ListUsers(_ context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error) {
+	expression := cmp.Or(filter...)
+
+	selected, err := parseUserFilter(expression)
+	if err != nil {
+		return nil, "", err
+	}
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -606,11 +617,18 @@ func (s *MemoryStorage) ListUsers(_ context.Context, userPoolID string, limit in
 	result := make([]*User, 0, len(users))
 
 	for _, user := range users {
-		result = append(result, user)
+		if selected.matches(user) {
+			result = append(result, user)
+		}
 	}
 
-	return pageByKey(result, func(user *User) string { return user.Username },
-		limit, paginationToken, "ListUsers", userPoolID)
+	// Without a filter the scope is that of the tokens issued before filtering.
+	listing := []string{"ListUsers", userPoolID}
+	if expression != "" {
+		listing = append(listing, expression)
+	}
+
+	return pageByKey(result, func(user *User) string { return user.Username }, limit, paginationToken, listing...)
 }
 
 // SignUp registers a new user.
