@@ -367,6 +367,7 @@ func newDistributionConfig(config *CreateDistributionRequest) *DistributionConfi
 		ViewerCertificate:    convertViewerCertificateFromXML(config.ViewerCertificate),
 		Logging:              convertLoggingFromXML(config.Logging),
 		CustomErrorResponses: convertCustomErrorResponsesFromXML(config.CustomErrorResponses),
+		Extra:                config.Extra,
 	}
 }
 
@@ -678,6 +679,7 @@ func convertOriginsFromXML(origins *OriginsXML) *Origins {
 				ConnectionAttempts:    o.ConnectionAttempts,
 				ConnectionTimeout:     o.ConnectionTimeout,
 				OriginAccessControlID: o.OriginAccessControlID,
+				Extra:                 o.Extra,
 			}
 
 			if o.S3OriginConfig != nil {
@@ -693,6 +695,7 @@ func convertOriginsFromXML(origins *OriginsXML) *Origins {
 					OriginProtocolPolicy:   o.CustomOriginConfig.OriginProtocolPolicy,
 					OriginReadTimeout:      o.CustomOriginConfig.OriginReadTimeout,
 					OriginKeepaliveTimeout: o.CustomOriginConfig.OriginKeepaliveTimeout,
+					Extra:                  o.CustomOriginConfig.Extra,
 				}
 				if o.CustomOriginConfig.OriginSSLProtocols != nil {
 					origin.CustomOriginConfig.OriginSSLProtocols = &OriginSSLProtocols{
@@ -727,6 +730,9 @@ func convertDefaultCacheBehaviorFromXML(behavior *DefaultCacheBehaviorXML) *Defa
 		ResponseHeadersPolicyID: behavior.ResponseHeadersPolicyID,
 		FieldLevelEncryptionID:  behavior.FieldLevelEncryptionID,
 		RealtimeLogConfigArn:    behavior.RealtimeLogConfigArn,
+
+		LambdaFunctionAssociations: behavior.LambdaFunctionAssociations,
+		Extra:                      behavior.Extra,
 	}
 
 	convertAllowedMethodsFromXML(behavior.AllowedMethods, result)
