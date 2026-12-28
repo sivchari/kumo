@@ -264,6 +264,31 @@ type UntagResourceRequest struct {
 	TagKeys  []string `json:"TagKeys"`
 }
 
+// ReplicateSecretToRegionsRequest is the request for ReplicateSecretToRegions.
+type ReplicateSecretToRegionsRequest struct {
+	SecretID                    string          `json:"SecretId"`
+	AddReplicaRegions           []ReplicaRegion `json:"AddReplicaRegions"`
+	ForceOverwriteReplicaSecret bool            `json:"ForceOverwriteReplicaSecret,omitempty"`
+}
+
+// ReplicateSecretToRegionsResponse is the response for ReplicateSecretToRegions.
+type ReplicateSecretToRegionsResponse struct {
+	ARN               string              `json:"ARN"`
+	ReplicationStatus []ReplicationStatus `json:"ReplicationStatus"`
+}
+
+// RemoveRegionsFromReplicationRequest is the request for RemoveRegionsFromReplication.
+type RemoveRegionsFromReplicationRequest struct {
+	SecretID             string   `json:"SecretId"`
+	RemoveReplicaRegions []string `json:"RemoveReplicaRegions"`
+}
+
+// RemoveRegionsFromReplicationResponse is the response for RemoveRegionsFromReplication.
+type RemoveRegionsFromReplicationResponse struct {
+	ARN               string              `json:"ARN"`
+	ReplicationStatus []ReplicationStatus `json:"ReplicationStatus"`
+}
+
 // ListSecretVersionIDsRequest is the request for ListSecretVersionIds.
 type ListSecretVersionIDsRequest struct {
 	SecretID          string `json:"SecretId"`
