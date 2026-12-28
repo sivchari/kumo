@@ -14,7 +14,7 @@
   "LastModified": "2026-12-28T12:12:35.211Z",
   "LastProcessingResult": "No records processed",
   "LoggingConfig": null,
-  "MaximumBatchingWindowInSeconds": null,
+  "MaximumBatchingWindowInSeconds": 1,
   "MaximumRecordAgeInSeconds": null,
   "MaximumRetryAttempts": null,
   "MetricsConfig": null,
