@@ -127,7 +127,7 @@ type QueueData struct {
 	Queue              *Queue                        `json:"queue"`
 	Messages           []*Message                    `json:"messages"`
 	Inflight           map[string]*Message           `json:"inflight,omitempty"` // receiptHandle -> message
-	DeduplicationCache map[string]DeduplicationEntry `json:"-"`                  // deduplicationID -> entry (FIFO only)
+	DeduplicationCache map[string]DeduplicationEntry `json:"dedup,omitempty"`    // deduplicationID -> entry (FIFO only)
 	SequenceCounter    uint64                        `json:"sequenceCounter"`    // Per-queue sequence number (FIFO only)
 	OrderCounter       uint64                        `json:"orderCounter"`       // Last QueueOrder handed out
 	notify             chan struct{}                 // closed when a queue mutation may make a message receivable, see broadcastLocked and watchLocked
