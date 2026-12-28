@@ -14,9 +14,9 @@ import (
 const (
 	ErrorCodeNoResource       = "NO_RESOURCE"
 	ErrorCodeInvalidParameter = "INVALID_PARAMETER"
+	ErrorCodeThrottling       = "THROTTLING"
 
 	errorCodeNoPermissions     = "NO_PERMISSIONS"
-	errorCodeThrottling        = "THROTTLING"
 	errorCodeTimeout           = "TIMEOUT"
 	errorCodeConnectionFailure = "CONNECTION_FAILURE"
 	errorCodeErrorFromTarget   = "ERROR_FROM_TARGET"
@@ -118,7 +118,7 @@ func (s *MemoryStorage) deliver(d *delivery) {
 
 	check := untilExpired(d.check, start.Add(maxAge))
 	// What an event that expires before its first attempt is reported with.
-	failure := &DeliveryError{Code: errorCodeThrottling, Message: "event expired while waiting to be sent"}
+	failure := &DeliveryError{Code: ErrorCodeThrottling, Message: "event expired while waiting to be sent"}
 
 	for retries := 0; ; retries++ {
 		err := s.attempt(slots, key, rate, check, d.send)
@@ -363,7 +363,7 @@ func apiDestinationFailure(status int, _ []byte) *DeliveryError {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		failure.Code = errorCodeNoPermissions
 	case http.StatusTooManyRequests:
-		failure.Code = errorCodeThrottling
+		failure.Code = ErrorCodeThrottling
 	}
 
 	switch status {

@@ -379,7 +379,7 @@ func TestDelivery_EventExpiresWhileWaiting(t *testing.T) {
 
 		for name, want := range map[string]string{
 			"EXHAUSTED_RETRY_CONDITION": conditionMaximumEventAge,
-			"ERROR_CODE":                errorCodeThrottling,
+			"ERROR_CODE":                ErrorCodeThrottling,
 		} {
 			if got := expired[0].attributes[name].StringValue; got != want {
 				t.Errorf("dead-letter attribute %s = %q, want %q", name, got, want)
