@@ -118,7 +118,13 @@ func (av *AttributeValue) UnmarshalJSON(data []byte) error {
 		BOOL *bool                      `json:"BOOL"`
 	}
 
-	if err := json.Unmarshal(data, &raw); err != nil {
+	// The tags above would also match another letter case.
+	read, err := exactDescriptors(data)
+	if err != nil {
+		return err
+	}
+
+	if err := json.Unmarshal(read, &raw); err != nil {
 		return err //nolint:wrapcheck // internal deserialization
 	}
 
