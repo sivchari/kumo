@@ -2,6 +2,7 @@ package cloudwatchlogs
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -50,6 +51,45 @@ func describeTestStream(t *testing.T, storage *MemoryStorage) LogStreamResponse 
 	}
 
 	return resp.LogStreams[0]
+}
+
+func TestLogEvents_IngestionTime(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		storage := newStorageWithStream(t)
+		ingested := time.Now().UnixMilli()
+		putTestEvents(t, storage, ingested)
+
+		// The time of ingestion, not that of the request that reads the event.
+		time.Sleep(time.Hour)
+
+		got, err := storage.GetLogEvents(t.Context(), &GetLogEventsRequest{LogGroupName: testLogGroup, LogStreamName: testLogStream})
+		if err != nil || len(got.Events) != 1 || got.Events[0].IngestionTime != ingested {
+			t.Fatalf("GetLogEvents() = %+v, %v, want one event ingested at %d", got, err, ingested)
+		}
+
+		filtered, err := storage.FilterLogEvents(t.Context(), &FilterLogEventsRequest{LogGroupName: testLogGroup})
+		if err != nil || len(filtered.Events) != 1 || filtered.Events[0].IngestionTime != ingested {
+			t.Fatalf("FilterLogEvents() = %+v, %v, want one event ingested at %d", filtered, err, ingested)
+		}
+	})
+}
+
+func TestMemoryStorage_IngestionTimeOfOlderSnapshot(t *testing.T) {
+	t.Parallel()
+
+	const snapshot = `{"logGroups":{"g":{"group":{},"streams":{"s":{"stream":{"LastIngestionTime":7},"events":[{"Timestamp":1,"Message":"a"}]}}}}}`
+
+	storage := NewMemoryStorage("")
+	if err := storage.UnmarshalJSON([]byte(snapshot)); err != nil {
+		t.Fatalf("UnmarshalJSON() = %v", err)
+	}
+
+	got, err := storage.GetLogEvents(t.Context(), &GetLogEventsRequest{LogGroupName: testLogGroup, LogStreamName: testLogStream})
+	if err != nil || len(got.Events) != 1 || got.Events[0].IngestionTime != 7 {
+		t.Fatalf("GetLogEvents() = %+v, %v, want one event ingested at 7", got, err)
+	}
 }
 
 func TestPutLogEvents_EventTimesAcrossBatches(t *testing.T) {

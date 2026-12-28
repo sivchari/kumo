@@ -30,8 +30,9 @@ type LogStream struct {
 
 // LogEvent represents a log event in CloudWatch Logs.
 type LogEvent struct {
-	Timestamp int64
-	Message   string
+	Timestamp     int64
+	Message       string
+	IngestionTime int64
 }
 
 // OutputLogEvent represents a log event in get/filter responses.
