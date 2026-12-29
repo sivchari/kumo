@@ -3,7 +3,9 @@ package rdsapi
 import (
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +28,30 @@ func ResolveMaxRecords(maxRecords *int32) (int, error) {
 	}
 
 	return int(*maxRecords), nil
+}
+
+// PageDescribe orders items by name and returns the page of them that the
+// MaxRecords and Marker among params ask for, and the marker of the next one.
+func PageDescribe[T any](params url.Values, items []T, nameOf func(T) string) ([]T, string, error) {
+	var maxRecords *int32
+
+	if value := params.Get("MaxRecords"); value != "" {
+		n, err := strconv.ParseInt(value, 10, 32)
+		if err != nil {
+			return nil, "", codedError(codeInvalidParameterValue, "Invalid value for MaxRecords: "+value)
+		}
+
+		maxRecords = new(int32(n))
+	}
+
+	size, err := ResolveMaxRecords(maxRecords)
+	if err != nil {
+		return nil, "", err
+	}
+
+	slices.SortFunc(items, func(a, b T) int { return strings.Compare(nameOf(a), nameOf(b)) })
+
+	return PageByName(items, nameOf, size, params.Get("Marker"))
 }
 
 // PageByName returns the page of items, which must be ordered by name, that

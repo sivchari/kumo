@@ -195,7 +195,7 @@ func TestQueryDispatcher_SharedSigningName_DocDBInstanceSnapshot(t *testing.T) {
 	}
 }
 
-func TestPageSnapshots(t *testing.T) {
+func TestPageItems(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -221,7 +221,7 @@ func TestPageSnapshots(t *testing.T) {
 				items = append(items, queryListItem{SnapshotID: id})
 			}
 
-			page, marker := pageSnapshots(items, url.Values{"MaxRecords": {tt.size}}, tt.more)
+			page, marker := pageItems(items, pagedLists[actionDescribeClusterSnapshots], url.Values{"MaxRecords": {tt.size}}, tt.more)
 
 			got := make([]string, 0, len(page))
 			for _, item := range page {
