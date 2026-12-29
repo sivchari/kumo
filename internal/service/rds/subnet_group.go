@@ -238,7 +238,7 @@ func (s *Service) CreateDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		DBSubnetGroupDescription: req.DBSubnetGroupDescription,
 		VpcID:                    vpcID,
 		Subnets:                  subnets,
-		Tags:                     req.Tags,
+		Tags:                     rdsapi.MergeTags(nil, req.Tags),
 	})
 	if err != nil {
 		handleError(w, err)

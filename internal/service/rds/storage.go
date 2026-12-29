@@ -320,7 +320,7 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		PreferredMaintenanceWindow: cmp.Or(strings.ToLower(input.PreferredMaintenanceWindow), rdsapi.DefaultWeeklyWindow),
 		StorageEncrypted:           input.StorageEncrypted,
 		DeletionProtection:         input.DeletionProtection,
-		Tags:                       input.Tags,
+		Tags:                       rdsapi.MergeTags(nil, input.Tags),
 		VpcSecurityGroups:          buildVpcSecurityGroups(input.VpcSecurityGroupIDs),
 		Endpoint:                   &Endpoint{Address: endpointAddr, Port: endpointPort},
 		DBClusterIdentifier:        input.DBClusterIdentifier,
@@ -667,7 +667,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		VpcSecurityGroups:   buildVpcSecurityGroups(input.VpcSecurityGroupIDs),
 		StorageEncrypted:    input.StorageEncrypted,
 		DeletionProtection:  input.DeletionProtection,
-		Tags:                input.Tags,
+		Tags:                rdsapi.MergeTags(nil, input.Tags),
 		EngineMode:          cmp.Or(input.EngineMode, engineModeProvisioned),
 		CopyTagsToSnapshot:  input.CopyTagsToSnapshot,
 
@@ -868,7 +868,7 @@ func (m *MemoryStorage) CreateDBSnapshot(_ context.Context, input *CreateDBSnaps
 
 	view := m.instanceViewLocked(instance)
 
-	tags := input.Tags
+	tags := rdsapi.MergeTags(nil, input.Tags)
 	if len(tags) == 0 && view.CopyTagsToSnapshot {
 		tags = view.Tags
 	}

@@ -95,7 +95,7 @@ func (s *Service) CreateDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 		DBClusterParameterGroupName: normalizeParameterGroupName(req.DBClusterParameterGroupName),
 		DBParameterGroupFamily:      req.DBParameterGroupFamily,
 		Description:                 req.Description,
-		Tags:                        req.Tags,
+		Tags:                        rdsapi.MergeTags(nil, req.Tags),
 	})
 	if err != nil {
 		handleError(w, err)
