@@ -502,6 +502,81 @@ func TestSNS_FilterPolicy(t *testing.T) {
 	}
 }
 
+// TestSNS_FilterPolicyMatching publishes to subscriptions whose policies read a
+// number, an array and the body, each admitting one of the messages.
+func TestSNS_FilterPolicyMatching(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, client, "test-filter-matching-topic", nil)
+
+	subscriptions := []struct {
+		queue      string
+		attributes map[string]string
+		want       string
+	}{
+		{
+			queue:      "test-filter-matching-number",
+			attributes: map[string]string{"FilterPolicy": `{"price":[{"numeric":[">",100]}]}`},
+			want:       `{"car":{"color":"red"}}`,
+		},
+		{
+			queue:      "test-filter-matching-array",
+			attributes: map[string]string{"FilterPolicy": `{"colors":["green"]}`},
+			want:       `{"car":{"color":"blue"}}`,
+		},
+		{
+			queue:      "test-filter-matching-body",
+			attributes: map[string]string{"FilterPolicyScope": "MessageBody", "FilterPolicy": `{"car":{"color":["red"]}}`},
+			want:       `{"car":{"color":"red"}}`,
+		},
+	}
+	queueURLs := make([]string, len(subscriptions))
+
+	for i, tt := range subscriptions {
+		queueURLs[i] = createSNSTestQueue(t, tt.queue, nil)
+		tt.attributes["RawMessageDelivery"] = "true"
+
+		sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+			TopicArn:   topicARN,
+			Protocol:   aws.String("sqs"),
+			Endpoint:   aws.String("arn:aws:sqs:us-east-1:000000000000:" + tt.queue),
+			Attributes: tt.attributes,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
+		})
+	}
+
+	messages := map[string]map[string]snstypes.MessageAttributeValue{
+		`{"car":{"color":"red"}}`:   {"price": {DataType: aws.String("Number"), StringValue: aws.String("120")}},
+		`{"car":{"color":"blue"}}`:  {"colors": {DataType: aws.String("String.Array"), StringValue: aws.String(`["red","green"]`)}},
+		`{"car":{"color":"green"}}`: {"price": {DataType: aws.String("Number"), StringValue: aws.String("50")}},
+	}
+
+	for message, attributes := range messages {
+		if _, err := client.Publish(ctx, &sns.PublishInput{
+			TopicArn:          topicARN,
+			Message:           aws.String(message),
+			MessageAttributes: attributes,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for i, tt := range subscriptions {
+		received := receiveSNSTestMessages(t, queueURLs[i], 1)
+		expectNoSNSTestMessages(t, queueURLs[i])
+
+		if len(received) != 1 || aws.ToString(received[0].Body) != tt.want {
+			t.Errorf("%s received %d messages, want only %s", tt.queue, len(received), tt.want)
+		}
+	}
+}
+
 // snsTags returns n tags of distinct keys, each with value.
 func snsTags(n int, value string) []snstypes.Tag {
 	tags := make([]snstypes.Tag, 0, n)
