@@ -262,14 +262,24 @@ func (s *Service) CreateSecurityGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_ = applyTagsOnCreate(r, s.storage, sg.GroupID, "security-group")
+	tags, ok := s.tagCreated(w, r, sg.GroupID, "security-group")
+	if !ok {
+		return
+	}
 
-	writeEC2XMLResponse(w, XMLCreateSecurityGroupResponse{
+	resp := XMLCreateSecurityGroupResponse{
 		Xmlns:     ec2XMLNS,
 		RequestID: uuid.New().String(),
 		Return:    true,
 		GroupID:   sg.GroupID,
-	})
+	}
+
+	if len(tags) > 0 {
+		set := convertToXMLTagSet(tags)
+		resp.TagSet = &set
+	}
+
+	writeEC2XMLResponse(w, resp)
 }
 
 // DeleteSecurityGroup handles the DeleteSecurityGroup action.
@@ -324,7 +334,12 @@ func (s *Service) CreateKeyPair(w http.ResponseWriter, r *http.Request) {
 		KeyPairID:      kp.KeyPairID,
 	}
 
-	if tags := applyTagsOnCreate(r, s.storage, kp.KeyPairID, resourceTypeKeyPair); len(tags) > 0 {
+	tags, ok := s.tagCreated(w, r, kp.KeyPairID, resourceTypeKeyPair)
+	if !ok {
+		return
+	}
+
+	if len(tags) > 0 {
 		set := convertToXMLTagSet(tags)
 		resp.TagSet = &set
 	}
@@ -435,7 +450,12 @@ func (s *Service) CreateVpc(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	vpc.Tags = mergeTags(vpc.Tags, applyTagsOnCreate(r, s.storage, vpc.VpcID, "vpc"))
+	tags, ok := s.tagCreated(w, r, vpc.VpcID, "vpc")
+	if !ok {
+		return
+	}
+
+	vpc.Tags = mergeTags(vpc.Tags, tags)
 
 	writeEC2XMLResponse(w, XMLCreateVpcResponse{
 		Xmlns:     ec2XMLNS,
@@ -444,26 +464,31 @@ func (s *Service) CreateVpc(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// applyTagsOnCreate copies TagSpecifications from the form (if any) onto the
-// just-created resource via the storage tag API and returns the tags it
-// applied. The Storage.Create* methods return a copy of the resource, so the
-// caller merges the returned tags into that copy to report them in its
-// response. resourceType is an AWS TagSpecifications.ResourceType value.
-func applyTagsOnCreate(r *http.Request, storage Storage, resourceID, resourceType string) []Tag {
+// tagCreated puts the TagSpecifications of resourceType, an AWS
+// TagSpecifications.ResourceType value, on the just-created resource and returns
+// them, or writes the error response and returns false.
+//
+// The Storage.Create* methods return a copy of the resource, so the caller adds
+// the returned tags to its response.
+func (s *Service) tagCreated(w http.ResponseWriter, r *http.Request, resourceID, resourceType string) ([]Tag, bool) {
 	if err := r.ParseForm(); err != nil {
-		return nil
+		writeError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+
+		return nil, false
 	}
 
 	tags := parseTagSpecificationsForResourceType(r.Form, resourceType)
 	if len(tags) == 0 {
-		return nil
+		return nil, true
 	}
 
-	if err := storage.CreateTags(r.Context(), []string{resourceID}, tags); err != nil {
-		return nil
+	if err := s.storage.CreateTags(r.Context(), []string{resourceID}, tags); err != nil {
+		handleError(w, err)
+
+		return nil, false
 	}
 
-	return tags
+	return tags, true
 }
 
 // DeleteVpc handles the DeleteVpc action.
@@ -547,7 +572,12 @@ func (s *Service) CreateSubnet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	subnet.Tags = mergeTags(subnet.Tags, applyTagsOnCreate(r, s.storage, subnet.SubnetID, "subnet"))
+	tags, ok := s.tagCreated(w, r, subnet.SubnetID, "subnet")
+	if !ok {
+		return
+	}
+
+	subnet.Tags = mergeTags(subnet.Tags, tags)
 
 	writeEC2XMLResponse(w, XMLCreateSubnetResponse{
 		Xmlns:     ec2XMLNS,
@@ -630,7 +660,12 @@ func (s *Service) CreateInternetGateway(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	igw.Tags = mergeTags(igw.Tags, applyTagsOnCreate(r, s.storage, igw.InternetGatewayID, "internet-gateway"))
+	tags, ok := s.tagCreated(w, r, igw.InternetGatewayID, "internet-gateway")
+	if !ok {
+		return
+	}
+
+	igw.Tags = mergeTags(igw.Tags, tags)
 
 	writeEC2XMLResponse(w, XMLCreateInternetGatewayResponse{
 		Xmlns:           ec2XMLNS,
@@ -721,7 +756,12 @@ func (s *Service) CreateRouteTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rt.Tags = mergeTags(rt.Tags, applyTagsOnCreate(r, s.storage, rt.RouteTableID, "route-table"))
+	tags, ok := s.tagCreated(w, r, rt.RouteTableID, "route-table")
+	if !ok {
+		return
+	}
+
+	rt.Tags = mergeTags(rt.Tags, tags)
 
 	writeEC2XMLResponse(w, XMLCreateRouteTableResponse{
 		Xmlns:      ec2XMLNS,
@@ -857,7 +897,12 @@ func (s *Service) CreateNatGateway(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	natgw.Tags = mergeTags(natgw.Tags, applyTagsOnCreate(r, s.storage, natgw.NatGatewayID, resourceTypeNatGateway))
+	tags, ok := s.tagCreated(w, r, natgw.NatGatewayID, resourceTypeNatGateway)
+	if !ok {
+		return
+	}
+
+	natgw.Tags = mergeTags(natgw.Tags, tags)
 
 	writeEC2XMLResponse(w, XMLCreateNatGatewayResponse{
 		Xmlns:      ec2XMLNS,

@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -29,6 +30,30 @@ func tagsOf(t *testing.T, client *ec2.Client, id string) string {
 	}
 
 	return strings.Join(held, " ")
+}
+
+// CreateSecurityGroup answers with the tags it was given.
+func TestEC2_CreateSecurityGroup_TagSpecifications(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.72.0.0/16")
+
+	out, err := client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("tagged-at-creation"), Description: aws.String("d"), VpcId: aws.String(vpcID),
+		TagSpecifications: []types.TagSpecification{
+			{ResourceType: types.ResourceTypeSecurityGroup, Tags: tags("Name", "web")},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: out.GroupId})
+	})
+
+	if len(out.Tags) != 1 || aws.ToString(out.Tags[0].Value) != "web" {
+		t.Errorf("tags of the response = %+v, want those of the request", out.Tags)
+	}
 }
 
 // DeleteTags with an empty value removes a tag only if its value is empty.
