@@ -103,7 +103,8 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
-	err := cmp.Or(checkPromotionTier(req.PromotionTier), rdsapi.CheckPort(req.Port),
+	err := cmp.Or(rdsapi.CheckNewIdentifier("DBInstanceIdentifier", req.DBInstanceIdentifier),
+		checkPromotionTier(req.PromotionTier), rdsapi.CheckPort(req.Port),
 		checkBackupRetention(req.BackupRetentionPeriod))
 	if err != nil {
 		handleError(w, err)
@@ -312,7 +313,8 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := cmp.Or(rdsapi.CheckPort(req.Port), checkClusterRetention(req.BackupRetentionPeriod)); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("DBClusterIdentifier", req.DBClusterIdentifier)
+	if err := cmp.Or(identifierErr, rdsapi.CheckPort(req.Port), checkClusterRetention(req.BackupRetentionPeriod)); err != nil {
 		handleError(w, err)
 
 		return
