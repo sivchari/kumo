@@ -13,6 +13,7 @@ const (
 	attachedUserPoliciesScope = "user-attached-policies:"
 
 	accessKeyStatusInactive = "Inactive"
+	accessKeyStatusExpired  = "Expired"
 
 	// lastUsedUnknown is what IAM reports for the service and Region of a key
 	// that has no recorded use.

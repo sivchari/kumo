@@ -429,9 +429,9 @@ func (s *Service) UpdateAccessKey(w http.ResponseWriter, r *http.Request) {
 	switch status {
 	case "":
 		statusErr = missingParam("Status")
-	case accessKeyActive, accessKeyStatusInactive:
+	case accessKeyActive, accessKeyStatusInactive, accessKeyStatusExpired:
 	default:
-		statusErr = validationFailure("Status", status, "Member must satisfy enum value set: [Active, Inactive]")
+		statusErr = validationFailure("Status", status, "Member must satisfy enum value set: [Active, Inactive, Expired]")
 	}
 
 	if !checkParams(w, validateOptionalNameMax("UserName", userName, maxNameLength), validateAccessKeyID(accessKeyID), statusErr) {
