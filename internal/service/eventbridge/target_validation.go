@@ -1,13 +1,23 @@
 package eventbridge
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-// Documented limits of the delivery settings of a target.
+var targetIDPattern = regexp.MustCompile(`^[.\-_A-Za-z0-9]{1,64}$`)
+
+// Documented limits of targets and their delivery settings.
 const (
+	// maxTargetEntries bounds the targets of one PutTargets or RemoveTargets.
+	maxTargetEntries        = 10
+	maxTargetsPerRule       = 5
+	maxTargetARNLength      = 1600
+	maxInputPathLength      = 256
 	maxMessageGroupIDLength = 100
 
 	minRetryAttempts   = 0
@@ -20,6 +30,10 @@ const (
 // request, so that an invalid entry rejects the request before any target is
 // stored.
 func validateTargets(targets []TargetInput) error {
+	if err := validateEntryCount("targets", len(targets)); err != nil {
+		return err
+	}
+
 	for i := range targets {
 		// The wording is the one AWS returns; the documentation only says the
 		// three settings are mutually exclusive.
@@ -55,8 +69,66 @@ func inputSettings(t *TargetInput) int {
 	return n
 }
 
-// validateTarget returns an error naming the first invalid delivery setting.
+// validateEntryCount checks how many entries the list member of a request has.
+func validateEntryCount(member string, count int) error {
+	if count >= 1 && count <= maxTargetEntries {
+		return nil
+	}
+
+	return &ServiceError{
+		Code: errInvalidParameter,
+		Message: fmt.Sprintf("1 validation error detected: Value at '%s' failed to satisfy constraint: "+
+			"Member must have length between 1 and %d", member, maxTargetEntries),
+	}
+}
+
+// checkTargetsPerRule refuses a request that would leave a rule with more
+// targets than it may have. An entry with the ID of an existing target
+// replaces it.
+func checkTargetsPerRule(existing []*Target, entries []TargetInput) error {
+	ids := make(map[string]bool, len(existing)+len(entries))
+	for _, target := range existing {
+		ids[target.ID] = true
+	}
+
+	for i := range entries {
+		ids[entries[i].ID] = true
+	}
+
+	if len(ids) > maxTargetsPerRule {
+		return &ServiceError{Code: errLimitExceeded, Message: "The requested resource exceeds the maximum number allowed."}
+	}
+
+	return nil
+}
+
+// validateDestination returns an error naming the first invalid member that
+// says where a target is and what it receives.
+func validateDestination(t *TargetInput) error {
+	var member string
+
+	switch {
+	case !targetIDPattern.MatchString(t.ID):
+		member = "Id"
+	case t.Arn == "" || len(t.Arn) > maxTargetARNLength:
+		member = "Arn"
+	case t.Input != "" && !json.Valid([]byte(t.Input)):
+		member = "Input"
+	case t.InputPath != "" && (!strings.HasPrefix(t.InputPath, "$") || len(t.InputPath) > maxInputPathLength):
+		member = "InputPath"
+	default:
+		return nil
+	}
+
+	return errors.New(member)
+}
+
+// validateTarget returns an error naming the first invalid setting.
 func validateTarget(t *TargetInput) error {
+	if err := validateDestination(t); err != nil {
+		return err
+	}
+
 	if p := t.SQSParameters; p != nil && utf8.RuneCountInString(p.MessageGroupID) > maxMessageGroupIDLength {
 		return fmt.Errorf("SqsParameters.MessageGroupId (maximum length %d)", maxMessageGroupIDLength)
 	}

@@ -35,6 +35,7 @@ const (
 	errEventBusAlreadyExists = "ResourceAlreadyExistsException"
 	errRuleNotFound          = "ResourceNotFoundException"
 	errInvalidParameter      = "ValidationException"
+	errLimitExceeded         = "LimitExceededException"
 
 	msgEventBusNotFound = "Event bus not found"
 	msgRuleNotFound     = "Rule not found"
@@ -577,6 +578,10 @@ func (s *MemoryStorage) PutTargets(_ context.Context, eventBusName, ruleName str
 
 	targetKey := eventBusName + ":" + ruleName
 
+	if err := checkTargetsPerRule(s.Targets[targetKey][ruleName], targets); err != nil {
+		return nil, err
+	}
+
 	if s.Targets[targetKey] == nil {
 		s.Targets[targetKey] = make(map[string][]*Target)
 	}
@@ -611,6 +616,10 @@ func (s *MemoryStorage) PutTargets(_ context.Context, eventBusName, ruleName str
 
 // RemoveTargets removes targets from a rule.
 func (s *MemoryStorage) RemoveTargets(_ context.Context, eventBusName, ruleName string, ids []string, _ bool) ([]RemoveTargetsResultEntry, error) {
+	if err := validateEntryCount("ids", len(ids)); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
