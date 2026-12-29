@@ -576,3 +576,138 @@ func errLocalGatewayNotFound() error {
 		Message: "The gateway ID 'local' does not exist",
 	}
 }
+
+// CreateRouteTable creates a new route table.
+func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTableRequest) (*RouteTable, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	vpc, exists := m.Vpcs[req.VpcID]
+	if !exists {
+		return nil, &Error{
+			Code:    errCodeInvalidVpcIDNotFound,
+			Message: fmt.Sprintf("The vpc ID '%s' does not exist", req.VpcID),
+		}
+	}
+
+	rt := &RouteTable{
+		RouteTableID: newResourceID("rtb-"),
+		VpcID:        req.VpcID,
+		Routes:       localRoutes(vpc),
+		Associations: []RouteTableAssociation{},
+		Tags:         []Tag{},
+	}
+
+	m.RouteTables[rt.RouteTableID] = rt
+
+	m.saveLocked()
+
+	return rt.clone(), nil
+}
+
+// CreateRoute creates a route in a route table.
+func (m *MemoryStorage) CreateRoute(_ context.Context, req *CreateRouteRequest) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rt, exists := m.RouteTables[req.RouteTableID]
+	if !exists {
+		return &Error{
+			Code:    errCodeInvalidRouteTableIDNotFound,
+			Message: fmt.Sprintf("The routeTable ID '%s' does not exist", req.RouteTableID),
+		}
+	}
+
+	// Before the duplicate check: Terraform tells by this error that the local
+	// route cannot be created.
+	if req.target().GatewayID == localGatewayID {
+		return errLocalGatewayNotFound()
+	}
+
+	route := Route{
+		DestinationCidrBlock:     req.DestinationCidrBlock,
+		DestinationIPv6CidrBlock: req.DestinationIPv6CidrBlock,
+		DestinationPrefixListID:  req.DestinationPrefixListID,
+		RouteTarget:              req.target(),
+		State:                    routeStateActive,
+		Origin:                   routeOriginCreateRoute,
+	}
+
+	if err := checkPrefixListTarget(route.DestinationPrefixListID, &route.RouteTarget); err != nil {
+		return err
+	}
+
+	if slices.ContainsFunc(rt.Routes, func(r Route) bool { return r.leadsTo(route.destination()) }) {
+		return &Error{
+			Code:    errCodeRouteAlreadyExists,
+			Message: "The route already exists",
+		}
+	}
+
+	rt.Routes = append(rt.Routes, route)
+
+	m.saveLocked()
+
+	return nil
+}
+
+// AssociateRouteTable associates a route table with a subnet.
+func (m *MemoryStorage) AssociateRouteTable(_ context.Context, req *AssociateRouteTableRequest) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rt, exists := m.RouteTables[req.RouteTableID]
+	if !exists {
+		return "", &Error{
+			Code:    errCodeInvalidRouteTableIDNotFound,
+			Message: fmt.Sprintf("The routeTable ID '%s' does not exist", req.RouteTableID),
+		}
+	}
+
+	if err := m.checkAssociableLocked(rt, req.SubnetID); err != nil {
+		return "", err
+	}
+
+	associationID := newResourceID(routeTableAssociationIDPrefix)
+	rt.Associations = append(rt.Associations, RouteTableAssociation{
+		RouteTableAssociationID: associationID,
+		RouteTableID:            req.RouteTableID,
+		SubnetID:                req.SubnetID,
+		Main:                    false,
+	})
+
+	m.saveLocked()
+
+	return associationID, nil
+}
+
+// DescribeRouteTables describes route tables.
+func (m *MemoryStorage) DescribeRouteTables(_ context.Context, rtbIDs []string) ([]*RouteTable, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if len(rtbIDs) == 0 {
+		rts := make([]*RouteTable, 0, len(m.RouteTables))
+		for _, rt := range m.RouteTables {
+			rts = append(rts, m.describedRouteTableLocked(rt))
+		}
+
+		return rts, nil
+	}
+
+	rts := make([]*RouteTable, 0, len(rtbIDs))
+
+	for _, id := range rtbIDs {
+		rt, exists := m.RouteTables[id]
+		if !exists {
+			return nil, &Error{
+				Code:    errCodeInvalidRouteTableIDNotFound,
+				Message: fmt.Sprintf("The routeTable ID '%s' does not exist", id),
+			}
+		}
+
+		rts = append(rts, m.describedRouteTableLocked(rt))
+	}
+
+	return rts, nil
+}

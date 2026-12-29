@@ -278,3 +278,171 @@ func (s *Service) ReplaceRouteTableAssociation(w http.ResponseWriter, r *http.Re
 		AssociationState: XMLRouteTableAssociationState{State: associationStateAssociated},
 	})
 }
+
+// CreateRouteTable handles the CreateRouteTable action.
+func (s *Service) CreateRouteTable(w http.ResponseWriter, r *http.Request) {
+	var req CreateRouteTableRequest
+	if !decodeEC2Request(w, r, &req) {
+		return
+	}
+
+	if !requireEC2Parameter(w, req.VpcID == "", "VpcId") {
+		return
+	}
+
+	rt, err := s.storage.CreateRouteTable(r.Context(), &req)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	tags, ok := s.tagCreated(w, r, rt.RouteTableID, "route-table")
+	if !ok {
+		return
+	}
+
+	rt.Tags = mergeTags(rt.Tags, tags)
+
+	writeEC2XMLResponse(w, XMLCreateRouteTableResponse{
+		Xmlns:      ec2XMLNS,
+		RequestID:  uuid.New().String(),
+		RouteTable: convertToXMLRouteTable(rt),
+	})
+}
+
+// CreateRoute handles the CreateRoute action.
+func (s *Service) CreateRoute(w http.ResponseWriter, r *http.Request) {
+	var req CreateRouteRequest
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
+		return
+	}
+
+	if !requireEC2Parameter(w, req.RouteTableID == "", "RouteTableId") {
+		return
+	}
+
+	destination, ok := routeDestination(w, r.Form)
+	if !ok {
+		return
+	}
+
+	// The route is stored under the canonical form of its block.
+	if req.DestinationCidrBlock != "" {
+		req.DestinationCidrBlock = destination
+	}
+
+	if req.DestinationIPv6CidrBlock != "" {
+		req.DestinationIPv6CidrBlock = destination
+	}
+
+	if !requireOneRouteTarget(w, req.count()) {
+		return
+	}
+
+	if err := s.storage.CreateRoute(r.Context(), &req); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeEC2XMLResponse(w, XMLCreateRouteResponse{
+		Xmlns:     ec2XMLNS,
+		RequestID: uuid.New().String(),
+		Return:    true,
+	})
+}
+
+// AssociateRouteTable handles the AssociateRouteTable action.
+func (s *Service) AssociateRouteTable(w http.ResponseWriter, r *http.Request) {
+	var req AssociateRouteTableRequest
+	if !decodeEC2Request(w, r, &req) {
+		return
+	}
+
+	if !requireEC2Parameter(w, req.RouteTableID == "", "RouteTableId") {
+		return
+	}
+
+	if !requireEC2Parameter(w, req.SubnetID == "", "SubnetId") {
+		return
+	}
+
+	associationID, err := s.storage.AssociateRouteTable(r.Context(), &req)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeEC2XMLResponse(w, XMLAssociateRouteTableResponse{
+		Xmlns:         ec2XMLNS,
+		RequestID:     uuid.New().String(),
+		AssociationID: associationID,
+
+		AssociationState: XMLRouteTableAssociationState{State: associationStateAssociated},
+	})
+}
+
+// DescribeRouteTables handles the DescribeRouteTables action. It honours
+// RouteTableId.N, Filter.N, MaxResults and NextToken.
+func (s *Service) DescribeRouteTables(w http.ResponseWriter, r *http.Request) {
+	var req DescribeRouteTablesRequest
+	if !decodeEC2Request(w, r, &req) || !decodeEC2Form(w, r) {
+		return
+	}
+
+	rts, err := s.storage.DescribeRouteTables(r.Context(), req.RouteTableIDs)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	rts, next, err := describePage(routeTableFilters, rts,
+		func(rt *RouteTable) string { return rt.RouteTableID }, r.Form, maxRouteTablesMaxResults)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	xmlRts := make([]XMLRouteTable, 0, len(rts))
+	for _, rt := range rts {
+		xmlRts = append(xmlRts, convertToXMLRouteTable(rt))
+	}
+
+	writeEC2XMLResponse(w, XMLDescribeRouteTablesResponse{
+		Xmlns:         ec2XMLNS,
+		RequestID:     uuid.New().String(),
+		RouteTableSet: XMLRouteTableSet{Items: xmlRts},
+		NextToken:     next,
+	})
+}
+
+// convertToXMLRouteTable converts a RouteTable to XMLRouteTable.
+func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
+	routes := make([]XMLRoute, 0, len(rt.Routes))
+	for i := range rt.Routes {
+		routes = append(routes, XMLRoute(rt.Routes[i]))
+	}
+
+	associations := make([]XMLRouteTableAssociation, 0, len(rt.Associations))
+	for _, a := range rt.Associations {
+		associations = append(associations, XMLRouteTableAssociation{
+			RouteTableAssociationID: a.RouteTableAssociationID,
+			RouteTableID:            a.RouteTableID,
+			SubnetID:                a.SubnetID,
+			Main:                    a.Main,
+			AssociationState:        XMLRouteTableAssociationState{State: associationStateAssociated},
+		})
+	}
+
+	return XMLRouteTable{
+		RouteTableID:   rt.RouteTableID,
+		VpcID:          rt.VpcID,
+		RouteSet:       XMLRouteSet{Items: routes},
+		AssociationSet: XMLRouteTableAssociationSet{Items: associations},
+		TagSet:         convertToXMLTagSet(rt.Tags),
+	}
+}
