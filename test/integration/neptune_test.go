@@ -56,7 +56,7 @@ func TestNeptune_ModifyDBCluster(t *testing.T) {
 		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
 	})
 
-	g := golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "ResultMetadata"))
+	g := golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "DbClusterResourceId", "ResultMetadata"))
 
 	created, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
 		DBClusterIdentifier:             aws.String(clusterID),
@@ -745,7 +745,7 @@ func TestNeptune_Rename(t *testing.T) {
 		return label
 	}
 
-	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "ResultMetadata")).
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "DbClusterResourceId", "InstanceCreateTime", "ResultMetadata")).
 		Assert(t.Name(), map[string]any{
 			"cluster":          cluster.DBClusters[0],
 			"instance":         instance.DBInstances[0],
@@ -845,7 +845,7 @@ func TestNeptune_EmptyNames(t *testing.T) {
 		t.Fatalf("failed to create instance: %v", err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "ResultMetadata")).
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "DbClusterResourceId", "InstanceCreateTime", "ResultMetadata")).
 		Assert(t.Name(), map[string]any{"cluster": cluster.DBCluster, "instance": instance.DBInstance})
 }
 

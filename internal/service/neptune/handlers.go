@@ -445,6 +445,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		DBClusterMembers:    XMLDBClusterMembers{Items: members},
 		DeletionProtection:  cluster.DeletionProtection,
 		StorageEncrypted:    cluster.StorageEncrypted,
+		DbClusterResourceID: cluster.DbClusterResourceID,
 		XMLClusterSettings:  settings,
 	}
 }
@@ -555,6 +556,7 @@ type XMLDBCluster struct {
 	DBClusterMembers    XMLDBClusterMembers `xml:"DBClusterMembers"`
 	DeletionProtection  *bool               `xml:"DeletionProtection,omitempty"`
 	StorageEncrypted    *bool               `xml:"StorageEncrypted,omitempty"`
+	DbClusterResourceID string              `xml:"DbClusterResourceId,omitempty"`
 	rdsapi.XMLClusterSettings
 }
 

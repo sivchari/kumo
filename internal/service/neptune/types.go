@@ -22,6 +22,7 @@ type DBCluster struct {
 	Tags                []Tag
 	DeletionProtection  *bool
 	StorageEncrypted    *bool
+	DbClusterResourceID string
 	rdsapi.ClusterSettings
 }
 
