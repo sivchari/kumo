@@ -31,22 +31,22 @@ type acmMaterial struct {
 	certificate, privateKey, chain []byte
 }
 
+// acmImportedName is the name of the certificates newACMMaterial makes.
+const acmImportedName = "imported.acm.example.com"
+
 // newACMMaterial signs a certificate of key with a new CA, with the usages of
 // leaf. The material meets ACM's import prerequisites: valid now, matching its
-// key and signed by its chain.
+// key and signed by its chain with a key of the same algorithm.
 func newACMMaterial(t *testing.T, key crypto.Signer, leaf *x509.Certificate) acmMaterial {
 	t.Helper()
 
-	sign := func(template, parent *x509.Certificate, public crypto.PublicKey, signer crypto.Signer) []byte {
-		der, err := x509.CreateCertificate(rand.Reader, template, parent, public, signer)
-		if err != nil {
-			t.Fatalf("create certificate: %v", err)
-		}
-
-		return acmPEM("CERTIFICATE", der)
+	var caKey crypto.Signer
+	if _, ok := key.(*rsa.PrivateKey); ok {
+		caKey = acmRSAKey(t, 2048)
+	} else {
+		caKey = newECDSAKey(t)
 	}
 
-	caKey := newECDSAKey(t)
 	now := time.Now()
 	ca := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
@@ -58,9 +58,9 @@ func newACMMaterial(t *testing.T, key crypto.Signer, leaf *x509.Certificate) acm
 		IsCA:                  true,
 	}
 
-	leaf.SerialNumber = big.NewInt(2)
-	leaf.Subject = pkix.Name{CommonName: "imported.acm.example.com"}
-	leaf.DNSNames = []string{"imported.acm.example.com"}
+	leaf.SerialNumber = big.NewInt(0x0a0b0c)
+	leaf.Subject = pkix.Name{CommonName: acmImportedName}
+	leaf.DNSNames = []string{acmImportedName, "www." + acmImportedName}
 	leaf.NotBefore, leaf.NotAfter = now.Add(-time.Hour), now.Add(24*time.Hour)
 
 	privateKey, err := x509.MarshalPKCS8PrivateKey(key)
@@ -69,10 +69,23 @@ func newACMMaterial(t *testing.T, key crypto.Signer, leaf *x509.Certificate) acm
 	}
 
 	return acmMaterial{
-		certificate: sign(leaf, ca, key.Public(), caKey),
+		certificate: acmCertificatePEM(t, leaf, ca, key.Public(), caKey),
 		privateKey:  acmPEM("PRIVATE KEY", privateKey),
-		chain:       sign(ca, ca, caKey.Public(), caKey),
+		chain:       acmCertificatePEM(t, ca, ca, caKey.Public(), caKey),
 	}
+}
+
+// acmCertificatePEM returns the certificate of template for public, signed by
+// signer as parent.
+func acmCertificatePEM(t *testing.T, template, parent *x509.Certificate, public crypto.PublicKey, signer crypto.Signer) []byte {
+	t.Helper()
+
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, public, signer)
+	if err != nil {
+		t.Fatalf("create certificate: %v", err)
+	}
+
+	return acmPEM("CERTIFICATE", der)
 }
 
 // importACMCertificate imports material and deletes the certificate when the
@@ -161,27 +174,31 @@ func TestACM_ImportedCertificate(t *testing.T) {
 	}
 	requireMaterial(first)
 
-	// The domain name, subject and validity are left out: kumo does not read
-	// them from the certificate.
-	type described struct {
-		Type               types.CertificateType
-		Status             types.CertificateStatus
-		KeyAlgorithm       types.KeyAlgorithm
-		KeyUsages          []types.KeyUsage
-		ExtendedKeyUsages  []types.ExtendedKeyUsage
-		RenewalEligibility types.RenewalEligibility
-	}
+	// The times and the ARN differ by run: they are checked against the
+	// certificate and left out of the goldens.
+	describe := func(material acmMaterial) (*types.CertificateDetail, types.CertificateDetail) {
+		t.Helper()
 
-	describe := func() (*types.CertificateDetail, described) {
 		detail := describeACM(t, client, arn)
 
-		return detail, described{
-			detail.Type, detail.Status, detail.KeyAlgorithm,
-			detail.KeyUsages, detail.ExtendedKeyUsages, detail.RenewalEligibility,
+		block, _ := pem.Decode(material.certificate)
+		leaf, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatalf("parse certificate: %v", err)
 		}
+
+		if !aws.ToTime(detail.NotBefore).Equal(leaf.NotBefore) || !aws.ToTime(detail.NotAfter).Equal(leaf.NotAfter) {
+			t.Errorf("validity %v to %v, want that of the certificate, %v to %v",
+				detail.NotBefore, detail.NotAfter, leaf.NotBefore, leaf.NotAfter)
+		}
+
+		shape := *detail
+		shape.CertificateArn, shape.CreatedAt, shape.ImportedAt, shape.NotBefore, shape.NotAfter = nil, nil, nil, nil, nil
+
+		return detail, shape
 	}
 
-	detail, shape := describe()
+	detail, shape := describe(first)
 	golden.New(t).Assert(t.Name()+"_imported", shape)
 	requireACMTimeSince(t, "CreatedAt", detail.CreatedAt, start)
 	requireACMTimeSince(t, "ImportedAt", detail.ImportedAt, start)
@@ -197,10 +214,16 @@ func TestACM_ImportedCertificate(t *testing.T) {
 		"Type": summary.Type, "Status": summary.Status, "KeyAlgorithm": summary.KeyAlgorithm,
 		"KeyUsages": summary.KeyUsages, "ExtendedKeyUsages": summary.ExtendedKeyUsages,
 		"InUse": summary.InUse, "RenewalEligibility": summary.RenewalEligibility,
+		"DomainName": summary.DomainName, "SubjectAlternativeNames": summary.SubjectAlternativeNameSummaries,
+		"Exported": aws.ToBool(summary.Exported),
 	})
 
 	if summary.ImportedAt == nil || !summary.ImportedAt.Equal(aws.ToTime(detail.ImportedAt)) {
 		t.Errorf("listed ImportedAt = %v, described %v", summary.ImportedAt, detail.ImportedAt)
+	}
+
+	if !aws.ToTime(summary.NotAfter).Equal(aws.ToTime(detail.NotAfter)) {
+		t.Errorf("listed NotAfter = %v, described %v", summary.NotAfter, detail.NotAfter)
 	}
 
 	// ACM keeps the usages of a certificate across a re-import.
@@ -226,7 +249,7 @@ func TestACM_ImportedCertificate(t *testing.T) {
 
 	requireMaterial(second)
 
-	reimported, shape := describe()
+	reimported, shape := describe(second)
 	golden.New(t).Assert(t.Name()+"_reimported", shape)
 
 	if !aws.ToTime(reimported.CreatedAt).Equal(aws.ToTime(detail.CreatedAt)) {
@@ -263,6 +286,36 @@ func TestACM_ImportedCertificate(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_refused", failures)
+}
+
+// acmPKCS1Material returns material whose RSA key is in PKCS #1 form, and
+// acmSEC1Material one whose ECDSA key is in SEC 1 form after its curve
+// parameters, as OpenSSL writes them.
+func acmPKCS1Material(t *testing.T) acmMaterial {
+	t.Helper()
+
+	key := acmRSAKey(t, 2048)
+	material := newACMMaterial(t, key, &x509.Certificate{})
+	material.privateKey = acmPEM("RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(key))
+
+	return material
+}
+
+func acmSEC1Material(t *testing.T) acmMaterial {
+	t.Helper()
+
+	key := newECDSAKey(t)
+	material := newACMMaterial(t, key, &x509.Certificate{})
+
+	der, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		t.Fatalf("marshal key: %v", err)
+	}
+
+	p256 := []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07}
+	material.privateKey = append(acmPEM("EC PARAMETERS", p256), acmPEM("EC PRIVATE KEY", der)...)
+
+	return material
 }
 
 // unknownCurve returns material whose certificate names a curve x509 does not
@@ -316,6 +369,8 @@ func TestACM_ImportCertificateKeyAlgorithms(t *testing.T) {
 		{"ECDSA P-224", material(acmECDSAKey(t, elliptic.P224()))},
 		{"Ed25519", material(edwards)},
 		{"unknown curve", unknownCurve(t)},
+		{"RSA 2048, PKCS #1 key", acmPKCS1Material(t)},
+		{"ECDSA P-256, SEC 1 key", acmSEC1Material(t)},
 	} {
 		imported, err := client.ImportCertificate(ctx, &acm.ImportCertificateInput{
 			Certificate: c.material.certificate,

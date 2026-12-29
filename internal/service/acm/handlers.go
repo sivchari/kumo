@@ -193,7 +193,6 @@ func certificateSummary(cert *Certificate) CertificateSummary {
 		NotBefore:               ToAWSTimestampPtr(cert.NotBefore),
 		NotAfter:                ToAWSTimestampPtr(cert.NotAfter),
 		RenewalEligibility:      cert.RenewalEligibility,
-		Exported:                cert.Type == certificateTypeImported,
 		InUse:                   len(cert.InUseBy) > 0,
 		KeyUsages:               keyUsages,
 		ExtendedKeyUsages:       extendedKeyUsages,

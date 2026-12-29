@@ -1,4 +1,6 @@
 {
+  "DomainName": "imported.acm.example.com",
+  "Exported": false,
   "ExtendedKeyUsages": [
     "CODE_SIGNING",
     "CUSTOM"
@@ -11,5 +13,9 @@
   ],
   "RenewalEligibility": "INELIGIBLE",
   "Status": "ISSUED",
+  "SubjectAlternativeNames": [
+    "imported.acm.example.com",
+    "www.imported.acm.example.com"
+  ],
   "Type": "IMPORTED"
 }

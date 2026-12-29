@@ -39,5 +39,13 @@
       "Code": "ValidationException",
       "HTTPStatus": 400
     }
+  },
+  {
+    "Key": "RSA 2048, PKCS #1 key",
+    "Described": "RSA_2048"
+  },
+  {
+    "Key": "ECDSA P-256, SEC 1 key",
+    "Described": "EC_prime256v1"
   }
 ]
