@@ -1139,6 +1139,7 @@ func TestS3_BucketCors(t *testing.T) {
 		CORSConfiguration: &types.CORSConfiguration{
 			CORSRules: []types.CORSRule{
 				{
+					ID:             aws.String("example"),
 					AllowedHeaders: []string{"*"},
 					AllowedMethods: []string{"GET", "PUT"},
 					AllowedOrigins: []string{"https://example.com"},
