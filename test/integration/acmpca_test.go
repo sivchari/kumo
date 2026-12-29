@@ -262,6 +262,13 @@ func TestACMPCA_CertificateAuthorityLifecycle(t *testing.T) {
 	describePCA(t, client, arn, "pending")
 	checkPCARequest(t, pcaCSR(t, client, arn), "kumo lifecycle root")
 
+	tags, err := client.ListTags(ctx, &acmpca.ListTagsInput{CertificateAuthorityArn: aws.String(arn)})
+	if err != nil {
+		t.Fatalf("list tags: %v", err)
+	}
+
+	assertACMPCAGolden(t, "tags", tags)
+
 	failures := map[string]*acmError{}
 
 	_, err = client.GetCertificateAuthorityCertificate(ctx, &acmpca.GetCertificateAuthorityCertificateInput{
@@ -311,6 +318,10 @@ func TestACMPCA_CertificateAuthorityLifecycle(t *testing.T) {
 		t.Error("the CA certificate is not the imported one")
 	}
 
+	if chain := aws.ToString(certificate.CertificateChain); chain != "" {
+		t.Errorf("a root CA has no chain, got %q", chain)
+	}
+
 	err = deleteCA(7)
 	requireACMError[*types.InvalidStateException](t, err)
 	failures["delete_while_active"] = acmErrorOf(t, err)
@@ -349,6 +360,12 @@ func TestACMPCA_CertificateAuthorityLifecycle(t *testing.T) {
 	}
 
 	describePCA(t, client, arn, "enabled")
+
+	// The newer CA is on a later page than the first, whatever ran before.
+	newer := createPCA(t, client, pcaCAInput(types.CertificateAuthorityTypeRoot,
+		types.KeyAlgorithmEcPrime256v1, types.SigningAlgorithmSha256withecdsa, "kumo lifecycle newer"))
+	listedPCA(t, client, newer)
+
 	assertACMPCAGolden(t, "list", listedPCA(t, client, arn))
 
 	others, err := client.ListCertificateAuthorities(ctx, &acmpca.ListCertificateAuthoritiesInput{
@@ -528,10 +545,37 @@ func TestACMPCA_SubordinateChain(t *testing.T) {
 		failures[name] = acmErrorOf(t, err)
 	}
 
+	// A root CA takes its own certificate only, not one another CA signed.
+	pendingRootARN := createPCA(t, client, pcaCAInput(types.CertificateAuthorityTypeRoot,
+		types.KeyAlgorithmEcPrime256v1, types.SigningAlgorithmSha256withecdsa, "kumo chain pending root"))
+
+	_, err := client.ImportCertificateAuthorityCertificate(ctx, &acmpca.ImportCertificateAuthorityCertificateInput{
+		CertificateAuthorityArn: aws.String(pendingRootARN),
+		Certificate:             []byte(aws.ToString(sign(pcaCSR(t, client, pendingRootARN)).Certificate)),
+		CertificateChain:        rootPEM,
+	})
+	if err == nil {
+		t.Fatal("a root CA accepted a certificate signed by another CA")
+	}
+
+	failures["root_signed_by_another"] = acmErrorOf(t, err)
+
 	assertACMPCAGolden(t, "import_errors", failures)
 
 	if err := importCert(subCert, rootPEM); err != nil {
 		t.Fatalf("import subordinate: %v", err)
+	}
+
+	held, err := client.GetCertificateAuthorityCertificate(ctx, &acmpca.GetCertificateAuthorityCertificateInput{
+		CertificateAuthorityArn: aws.String(subARN),
+	})
+	if err != nil {
+		t.Fatalf("get subordinate certificate: %v", err)
+	}
+
+	if !parsePCACertificate(t, aws.ToString(held.Certificate)).Equal(sub) ||
+		!parsePCACertificate(t, aws.ToString(held.CertificateChain)).Equal(root) {
+		t.Errorf("subordinate CA holds\n%s\nwith chain\n%s", aws.ToString(held.Certificate), aws.ToString(held.CertificateChain))
 	}
 
 	checkPCAEndEntity(t, client, subARN, root, sub)
@@ -697,6 +741,23 @@ func TestACMPCA_RevocationAndAuditReport(t *testing.T) {
 
 	checkPCACRL(t, readS3Object(t, s3Client, bucket, "crl/"+caID+".crl"), root, leaf)
 	checkPCAAuditReports(t, client, s3Client, arn, bucket, failures)
+
+	input.RevocationConfiguration.CrlConfiguration.ExpirationInDays = aws.Int32(10)
+	if _, err := client.UpdateCertificateAuthority(ctx, &acmpca.UpdateCertificateAuthorityInput{
+		CertificateAuthorityArn: aws.String(arn),
+		RevocationConfiguration: input.RevocationConfiguration,
+	}); err != nil {
+		t.Fatalf("update revocation: %v", err)
+	}
+
+	updated, err := client.DescribeCertificateAuthority(ctx, &acmpca.DescribeCertificateAuthorityInput{
+		CertificateAuthorityArn: aws.String(arn),
+	})
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+
+	assertACMPCAGolden(t, "updated_revocation", updated.CertificateAuthority.RevocationConfiguration)
 }
 
 func readS3Object(t *testing.T, client *s3.Client, bucket, key string) []byte {
@@ -1116,6 +1177,7 @@ func TestACMPCA_InvalidRequests(t *testing.T) {
 	}
 	record("invalid_arn", describe("not-an-arn"))
 	record("unknown_arn", describe("arn:aws:acm-pca:us-east-1:000000000000:certificate-authority/11111111-2222-3333-4444-555555555555"))
+	record("arn_of_another_service", describe("arn:aws:acm:us-east-1:000000000000:certificate-authority/11111111-2222-3333-4444-555555555555"))
 
 	create := func(mutate func(*acmpca.CreateCertificateAuthorityInput)) error {
 		input := pcaCAInput(types.CertificateAuthorityTypeRoot,
@@ -1148,6 +1210,9 @@ func TestACMPCA_InvalidRequests(t *testing.T) {
 
 	_, err := client.ListCertificateAuthorities(ctx, &acmpca.ListCertificateAuthoritiesInput{NextToken: aws.String("!")})
 	record("next_token", err)
+
+	_, err = client.ListCertificateAuthorities(ctx, &acmpca.ListCertificateAuthoritiesInput{MaxResults: aws.Int32(1001)})
+	record("max_results", err)
 
 	// A CA that is deleted while pending, and one that never existed.
 	arn := createPCA(t, client, pcaCAInput(types.CertificateAuthorityTypeRoot,
