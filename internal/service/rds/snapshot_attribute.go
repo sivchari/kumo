@@ -119,14 +119,14 @@ func restoreAccounts(current, add, remove []string) ([]string, error) {
 func (s *Service) DescribeDBSnapshotAttributes(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBSnapshotAttributesInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	// An empty identifier would describe every snapshot.
 	if req.DBSnapshotIdentifier == "" {
-		missingParameter(w, paramDBSnapshotIdentifier)
+		rdsapi.WriteMissingParameter(w, paramDBSnapshotIdentifier)
 
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Service) DescribeDBSnapshotAttributes(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeXMLResponse(w, XMLDescribeDBSnapshotAttributesResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBSnapshotAttributesResponse{
 		Xmlns:     rdsXMLNS,
 		Result:    snapshotAttributesResult(&snapshots[0]),
 		RequestID: uuid.New().String(),
@@ -149,18 +149,18 @@ func (s *Service) DescribeDBSnapshotAttributes(w http.ResponseWriter, r *http.Re
 func (s *Service) ModifyDBSnapshotAttribute(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBSnapshotAttributeInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.DBSnapshotIdentifier == "":
-		missingParameter(w, paramDBSnapshotIdentifier)
+		rdsapi.WriteMissingParameter(w, paramDBSnapshotIdentifier)
 
 		return
 	case req.AttributeName == "":
-		missingParameter(w, "AttributeName")
+		rdsapi.WriteMissingParameter(w, "AttributeName")
 
 		return
 	}
@@ -172,7 +172,7 @@ func (s *Service) ModifyDBSnapshotAttribute(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	writeXMLResponse(w, XMLModifyDBSnapshotAttributeResponse{
+	rdsapi.WriteXML(w, XMLModifyDBSnapshotAttributeResponse{
 		Xmlns:     rdsXMLNS,
 		Result:    snapshotAttributesResult(snapshot),
 		RequestID: uuid.New().String(),

@@ -26,7 +26,7 @@ func (s *Service) clusterSnapshotCall(w http.ResponseWriter, r *http.Request, ca
 		return
 	}
 
-	writeXMLResponse(w, response)
+	rdsapi.WriteXML(w, response)
 }
 
 // DescribeDBClusterSnapshots returns the DB cluster snapshot identifier names,

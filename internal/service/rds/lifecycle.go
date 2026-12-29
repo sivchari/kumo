@@ -17,7 +17,7 @@ func (s *Service) StartDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLStartDBClusterResponse{
+	rdsapi.WriteXML(w, XMLStartDBClusterResponse{
 		Xmlns:     rdsXMLNS,
 		DBCluster: convertToXMLDBCluster(cluster),
 		RequestID: uuid.New().String(),
@@ -31,7 +31,7 @@ func (s *Service) StopDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLStopDBClusterResponse{
+	rdsapi.WriteXML(w, XMLStopDBClusterResponse{
 		Xmlns:     rdsXMLNS,
 		DBCluster: convertToXMLDBCluster(cluster),
 		RequestID: uuid.New().String(),
@@ -43,13 +43,13 @@ func (s *Service) StopDBCluster(w http.ResponseWriter, r *http.Request) {
 func clusterCall(w http.ResponseWriter, r *http.Request, call func(context.Context, string) (*DBCluster, error)) (*DBCluster, bool) {
 	var req struct{ DBClusterIdentifier string }
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return nil, false
 	}
 
 	if req.DBClusterIdentifier == "" {
-		missingParameter(w, "DBClusterIdentifier")
+		rdsapi.WriteMissingParameter(w, "DBClusterIdentifier")
 
 		return nil, false
 	}
@@ -68,13 +68,13 @@ func clusterCall(w http.ResponseWriter, r *http.Request, call func(context.Conte
 func (s *Service) RebootDBInstance(w http.ResponseWriter, r *http.Request) {
 	var req RebootDBInstanceInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.DBInstanceIdentifier == "" {
-		missingParameter(w, "DBInstanceIdentifier")
+		rdsapi.WriteMissingParameter(w, "DBInstanceIdentifier")
 
 		return
 	}
@@ -86,7 +86,7 @@ func (s *Service) RebootDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLRebootDBInstanceResponse{
+	rdsapi.WriteXML(w, XMLRebootDBInstanceResponse{
 		Xmlns:      rdsXMLNS,
 		DBInstance: convertToXMLDBInstance(instance),
 		RequestID:  uuid.New().String(),
@@ -102,7 +102,7 @@ func (s *Service) CreateDBClusterSnapshot(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeXMLResponse(w, response)
+	rdsapi.WriteXML(w, response)
 }
 
 // StartDBCluster starts a stopped Aurora DB cluster and its instances.

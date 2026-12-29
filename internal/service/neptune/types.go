@@ -142,7 +142,6 @@ const (
 	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
 	errInvalidParameterValue       = "InvalidParameterValue"
 	errInvalidParameterCombination = "InvalidParameterCombination"
-	errMissingParameter            = "MissingParameter"
 )
 
 // DB cluster states.

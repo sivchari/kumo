@@ -182,10 +182,6 @@ func missingParameterError(name string) error {
 	}
 }
 
-func missingParameter(w http.ResponseWriter, name string) {
-	handleError(w, missingParameterError(name))
-}
-
 // validateCreateDBSubnetGroupInput checks the required parameters and the name
 // of a CreateDBSubnetGroup request.
 func validateCreateDBSubnetGroupInput(req *CreateDBSubnetGroupInput) error {
@@ -205,7 +201,7 @@ func validateCreateDBSubnetGroupInput(req *CreateDBSubnetGroupInput) error {
 func (s *Service) CreateDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBSubnetGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -246,7 +242,7 @@ func (s *Service) CreateDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLCreateDBSubnetGroupResponse{
+	rdsapi.WriteXML(w, XMLCreateDBSubnetGroupResponse{
 		Xmlns:         rdsXMLNS,
 		DBSubnetGroup: convertToXMLDBSubnetGroup(group),
 		RequestID:     uuid.New().String(),
@@ -260,7 +256,7 @@ func (s *Service) CreateDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBSubnetGroupsInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -291,7 +287,7 @@ func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request)
 		items = append(items, convertToXMLDBSubnetGroup(&groups[i]))
 	}
 
-	writeXMLResponse(w, XMLDescribeDBSubnetGroupsResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBSubnetGroupsResponse{
 		Xmlns:          rdsXMLNS,
 		DBSubnetGroups: XMLDBSubnetGroups{Items: items},
 		Marker:         nextMarker,
@@ -303,18 +299,18 @@ func (s *Service) DescribeDBSubnetGroups(w http.ResponseWriter, r *http.Request)
 func (s *Service) ModifyDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBSubnetGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.DBSubnetGroupName == "":
-		missingParameter(w, "DBSubnetGroupName")
+		rdsapi.WriteMissingParameter(w, "DBSubnetGroupName")
 
 		return
 	case len(req.SubnetIDs) == 0:
-		missingParameter(w, "SubnetIds")
+		rdsapi.WriteMissingParameter(w, "SubnetIds")
 
 		return
 	}
@@ -339,7 +335,7 @@ func (s *Service) ModifyDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLModifyDBSubnetGroupResponse{
+	rdsapi.WriteXML(w, XMLModifyDBSubnetGroupResponse{
 		Xmlns:         rdsXMLNS,
 		DBSubnetGroup: convertToXMLDBSubnetGroup(group),
 		RequestID:     uuid.New().String(),
@@ -350,13 +346,13 @@ func (s *Service) ModifyDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeleteDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBSubnetGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.DBSubnetGroupName == "" {
-		missingParameter(w, "DBSubnetGroupName")
+		rdsapi.WriteMissingParameter(w, "DBSubnetGroupName")
 
 		return
 	}
@@ -367,7 +363,7 @@ func (s *Service) DeleteDBSubnetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLDeleteDBSubnetGroupResponse{
+	rdsapi.WriteXML(w, XMLDeleteDBSubnetGroupResponse{
 		Xmlns:     rdsXMLNS,
 		RequestID: uuid.New().String(),
 	})

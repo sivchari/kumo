@@ -32,7 +32,7 @@ func (s *Service) tagCall(w http.ResponseWriter, r *http.Request, call rdsapi.Ta
 		return
 	}
 
-	writeXMLResponse(w, response)
+	rdsapi.WriteXML(w, response)
 }
 
 // ListTagsForResource returns the tags of the resource identified by arn.

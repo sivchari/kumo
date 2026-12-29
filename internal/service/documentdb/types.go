@@ -148,7 +148,6 @@ const (
 	errDBInstanceAlreadyExists     = "DBInstanceAlreadyExists"
 	errInvalidParameterValue       = "InvalidParameterValue"
 	errInvalidParameterCombination = "InvalidParameterCombination"
-	errMissingParameter            = "MissingParameter"
 	errInternalFailure             = "InternalFailure"
 )
 

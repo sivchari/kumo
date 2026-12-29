@@ -78,7 +78,7 @@ func (m *MemoryStorage) DescribeDBClusterSnapshots(_ context.Context, identifier
 func (s *Service) DescribeDBSnapshots(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBSnapshotsInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -118,7 +118,7 @@ func (s *Service) DescribeDBSnapshots(w http.ResponseWriter, r *http.Request) {
 		items = append(items, convertToXMLDBSnapshot(&page[i]))
 	}
 
-	writeXMLResponse(w, XMLDescribeDBSnapshotsResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBSnapshotsResponse{
 		Xmlns:       rdsXMLNS,
 		DBSnapshots: XMLDBSnapshots{Items: items},
 		Marker:      marker,
@@ -144,7 +144,7 @@ func (s *Service) clusterSnapshotCall(w http.ResponseWriter, r *http.Request, ca
 		return
 	}
 
-	writeXMLResponse(w, response)
+	rdsapi.WriteXML(w, response)
 }
 
 // matchesParam reports whether value passes the request parameter want, which
