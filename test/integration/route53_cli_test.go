@@ -46,14 +46,21 @@ func createCLIZone(t *testing.T, args ...string) (string, []byte) {
 }
 
 func TestCLI_Route53_HostedZoneAndRecordLifecycle(t *testing.T) {
-	ignore := golden.WithIgnoreFields("Id", "SubmittedAt", "Location", "ResultMetadata")
+	ignore := golden.WithIgnoreFields("Id", "CallerReference", "SubmittedAt", "Location", "ResultMetadata")
+	// A CallerReference creates one zone, so every run needs its own.
+	reference := uniqueName("test-cli-route53")
 
 	id, createOut := createCLIZone(t,
 		"--name", "r53-cli.example",
-		"--caller-reference", "test-cli-route53",
+		"--caller-reference", reference,
 		"--hosted-zone-config", `{"Comment":"from the CLI"}`,
 	)
 	golden.New(t, ignore).Assert(t.Name()+"_create", createOut)
+
+	created, _ := decodeCLIJSON(t, createOut)["HostedZone"].(map[string]any)
+	if got := created["CallerReference"]; got != reference {
+		t.Errorf("CallerReference = %v, want %q", got, reference)
+	}
 
 	golden.New(t, ignore).Assert(t.Name()+"_get", runCLI(t, "route53", "get-hosted-zone", "--id", id))
 
@@ -93,7 +100,7 @@ func TestCLI_Route53_HostedZoneAndRecordLifecycle(t *testing.T) {
 		t.Errorf("list-resource-record-sets listed %d record sets, want 304", got)
 	}
 
-	other, _ := createCLIZone(t, "--name", "r53-cli-other.example", "--caller-reference", "test-cli-route53-other")
+	other, _ := createCLIZone(t, "--name", "r53-cli-other.example", "--caller-reference", uniqueName("test-cli-route53-other"))
 
 	first := cliHostedZoneIDs(t, runCLI(t, "route53", "list-hosted-zones", "--max-items", "1"))
 	if len(first) != 1 {

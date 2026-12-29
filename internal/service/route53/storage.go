@@ -174,6 +174,12 @@ func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 		return ErrHostedZoneAlreadyExists
 	}
 
+	for _, other := range s.HostedZones {
+		if other.CallerReference == zone.CallerReference {
+			return errCallerReferenceUsed
+		}
+	}
+
 	if slices.ContainsFunc(zone.VPCs, func(vpc VPC) bool { return s.vpcHasZoneLocked(vpc, zone) }) {
 		return errConflictingDomain
 	}
