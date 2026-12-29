@@ -82,10 +82,6 @@ func backendEndpointFor(engine string) (backendEndpoint, bool) {
 }
 
 func parseBackendEndpoint(raw string) (backendEndpoint, bool) {
-	if strings.Contains(raw, "://") {
-		return backendEndpoint{}, false
-	}
-
 	host, portText, err := net.SplitHostPort(raw)
 	if err != nil || host == "" {
 		return backendEndpoint{}, false

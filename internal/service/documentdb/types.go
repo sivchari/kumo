@@ -130,12 +130,6 @@ type DescribeDBInstancesInput struct {
 // Error represents a DocumentDB error.
 type Error = service.CodedError
 
-// ErrorResponse represents a DocumentDB error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
-}
-
 // Error codes are the wire codes AWS sends. They differ from the SDK shape
 // names for some errors, for example DBInstanceNotFound for
 // DBInstanceNotFoundFault, and clients such as the AWS SDK and Terraform match
