@@ -19,6 +19,7 @@ func TestMemoryStorages_SaveWhatTheyChange(t *testing.T) {
 
 	// These take the write lock and change nothing that a snapshot holds.
 	exempt := []string{
+		"acm.SetPrivateCA",
 		"acm.issuingCA",
 		"acmpca.SetObjectStore",
 		"acmpca.createdByToken",

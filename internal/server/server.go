@@ -92,6 +92,7 @@ func wireServices(registry *service.Registry) {
 	wireS3ControlToS3(registry)
 	wireDynamoDBToS3(registry)
 	wireACMPCAToS3(registry)
+	wireACMToACMPCA(registry)
 	wireEventBridgeToSNS(registry)
 	wireEventBridgeToSFN(registry)
 	wireEventBridgeToSQS(registry)
