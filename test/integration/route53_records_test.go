@@ -245,8 +245,11 @@ func TestRoute53_ChangeBatchRefusals(t *testing.T) {
 	unlisted := func(action types.ChangeAction) types.Change {
 		return recordChange(action, "unlisted."+zoneName, "FOO", "192.0.2.1")
 	}
-	apex := func(recordType types.RRType) types.Change {
-		return recordChange(types.ChangeActionDelete, zoneName, recordType, "ns.example.net.")
+	// The zone's NS and SOA records are listed first. They are named as they
+	// are, so that only their being the zone's own refuses their deletion.
+	current := listRecordSets(t, client, zoneID)
+	apex := func(i int) types.Change {
+		return types.Change{Action: types.ChangeActionDelete, ResourceRecordSet: &current[i]}
 	}
 
 	refusals := map[string]route53Refusal{}
@@ -258,8 +261,8 @@ func TestRoute53_ChangeBatchRefusals(t *testing.T) {
 		"upsert_unlisted_type":   {deleteWWW, unlisted(types.ChangeActionUpsert)},
 		"unknown_action":         {deleteWWW, aRecordChange("REPLACE", api, 300, "192.0.2.1")},
 		"no_changes":             {},
-		"delete_apex_ns":         {deleteWWW, apex(types.RRTypeNs)},
-		"delete_apex_soa":        {deleteWWW, apex(types.RRTypeSoa)},
+		"delete_apex_ns":         {deleteWWW, apex(0)},
+		"delete_apex_soa":        {deleteWWW, apex(1)},
 	} {
 		refusals[name] = route53RefusalOf(t, changeRecordSets(ctx, client, zoneID, changes...))
 	}

@@ -413,6 +413,9 @@ func applyChange(records []ResourceRecordSet, action string, rrset *ResourceReco
 		return nil, ErrRecordSetAlreadyExists
 	case action == actionDelete && idx < 0:
 		return nil, ErrRecordSetNotFound
+	case action == actionDelete && !hasValuesOf(rrset, &records[idx]):
+		return nil, invalidChange("Tried to delete resource record set [name='%s', type='%s'] but the values provided do not match the current values",
+			rrset.Name, rrset.Type)
 	case action == actionDelete:
 		return slices.Delete(records, idx, idx+1), nil
 	case action == actionUpsert && idx >= 0:
