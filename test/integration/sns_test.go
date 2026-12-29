@@ -577,6 +577,63 @@ func TestSNS_FilterPolicyMatching(t *testing.T) {
 	}
 }
 
+// TestSNS_FilterPolicyRefusals records the policies that Subscribe and
+// SetSubscriptionAttributes refuse.
+func TestSNS_FilterPolicyRefusals(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, client, "test-filter-refusals-topic", nil)
+
+	const endpoint = "arn:aws:sqs:us-east-1:000000000000:test-filter-refusals-queue"
+
+	subscribe := func(attributes map[string]string) (*sns.SubscribeOutput, error) {
+		return client.Subscribe(ctx, &sns.SubscribeInput{
+			TopicArn: topicARN, Protocol: aws.String("sqs"), Endpoint: aws.String(endpoint), Attributes: attributes,
+		})
+	}
+
+	got := make(map[string]snsError)
+
+	for name, attributes := range map[string]map[string]string{
+		"not_json":         {"FilterPolicy": `{"color":`},
+		"unknown_operator": {"FilterPolicy": `{"color":[{"starts-with":"r"}]}`},
+		"nested":           {"FilterPolicy": `{"car":{"color":["red"]}}`},
+		"unknown_scope":    {"FilterPolicyScope": "MessageHeaders"},
+		"six_keys":         {"FilterPolicy": `{"a":[1],"b":[1],"c":[1],"d":[1],"e":[1],"f":[1]}`},
+		// The values under car count twice, for the level their key is at.
+		"too_complex": {
+			"FilterPolicyScope": "MessageBody",
+			"FilterPolicy":      `{"car":{"color":[1,2,3,4,5,6,7,8]},"size":[0,1,2,3,4,5,6,7,8,9]}`,
+		},
+	} {
+		_, err := subscribe(attributes)
+		got["subscribe_"+name] = snsErrorOf(t, err)
+	}
+
+	sub, err := subscribe(map[string]string{"FilterPolicyScope": "MessageBody", "FilterPolicy": `{"car":{"color":["red"]}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
+	})
+
+	for name, set := range map[string][2]string{
+		"empty_array":            {"FilterPolicy", `{"color":[]}`},
+		"scope_of_nested_policy": {"FilterPolicyScope", "MessageAttributes"},
+	} {
+		_, err := client.SetSubscriptionAttributes(ctx, &sns.SetSubscriptionAttributesInput{
+			SubscriptionArn: sub.SubscriptionArn,
+			AttributeName:   aws.String(set[0]),
+			AttributeValue:  aws.String(set[1]),
+		})
+		got["set_"+name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
 // snsTags returns n tags of distinct keys, each with value.
 func snsTags(n int, value string) []snstypes.Tag {
 	tags := make([]snstypes.Tag, 0, n)
