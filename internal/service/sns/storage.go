@@ -532,19 +532,21 @@ func (m *MemoryStorage) ListTopics(_ context.Context, nextToken string) ([]*Topi
 	return result, newNextToken, nil
 }
 
-// Subscribe creates a subscription.
+// Subscribe creates a subscription, or returns the one the topic has for the
+// protocol and endpoint. The result is a snapshot.
 //
 // A subscription to an http or https endpoint starts pending (see
 // awaitsConfirmation): SNS posts a SubscriptionConfirmation to the endpoint,
 // and nothing else until the endpoint confirms it with ConfirmSubscription.
+// Subscribing again while it is pending posts another one.
 func (m *MemoryStorage) Subscribe(_ context.Context, topicARN, protocol, endpoint string, attributes map[string]string) (*Subscription, error) {
-	subscription, created, err := m.createSubscription(topicARN, protocol, endpoint, attributes)
+	subscription, err := m.createSubscription(topicARN, protocol, endpoint, attributes)
 	if err != nil {
 		return nil, err
 	}
 
-	if created.PendingConfirmation {
-		m.deliverConfirmation(created)
+	if subscription.PendingConfirmation {
+		m.deliverConfirmation(subscription)
 	}
 
 	return subscription, nil
@@ -556,21 +558,9 @@ func awaitsConfirmation(protocol string) bool {
 	return protocol == protocolHTTP || protocol == protocolHTTPS
 }
 
-// createSubscription stores a new subscription. It returns the stored
-// subscription and a snapshot of it as created, which stays valid while the
-// subscription is confirmed.
-func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, attributes map[string]string) (stored, created *Subscription, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	topic, exists := m.Topics[topicARN]
-	if !exists {
-		return nil, nil, &TopicError{
-			Code:    errNotFound,
-			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
-		}
-	}
-
+// checkSubscriptionRequest refuses a protocol or attributes that no
+// subscription of the topic can have.
+func checkSubscriptionRequest(topicARN, protocol string, attributes map[string]string) error {
 	validProtocols := map[string]bool{
 		protocolHTTP: true, protocolHTTPS: true, "email": true, "email-json": true,
 		"sms": true, protocolSQS: true, "application": true, protocolLambda: true,
@@ -578,7 +568,7 @@ func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, 
 	}
 
 	if !validProtocols[protocol] {
-		return nil, nil, &TopicError{
+		return &TopicError{
 			Code:    "InvalidParameter",
 			Message: fmt.Sprintf("Invalid parameter: Protocol %s is not supported", protocol),
 		}
@@ -586,12 +576,37 @@ func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, 
 
 	if policy := attributes[subscriptionAttrRedrivePolicy]; policy != "" {
 		if err := validateRedrivePolicy(topicARN, policy); err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 
-	if err := validateFilterAttributes(inAttributesMember, attributes); err != nil {
-		return nil, nil, err
+	return validateFilterAttributes(inAttributesMember, attributes)
+}
+
+// createSubscription stores a subscription unless the topic has it, and
+// returns a snapshot, which stays valid while the subscription is confirmed.
+func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, attributes map[string]string) (*Subscription, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	topic, exists := m.Topics[topicARN]
+	if !exists {
+		return nil, &TopicError{
+			Code:    errNotFound,
+			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
+		}
+	}
+
+	if err := checkSubscriptionRequest(topicARN, protocol, attributes); err != nil {
+		return nil, err
+	}
+
+	if existing := m.findSubscriptionLocked(topicARN, protocol, endpoint); existing != nil {
+		if err := checkResubscribe(existing, attributes); err != nil {
+			return nil, err
+		}
+
+		return existing.snapshot(), nil
 	}
 
 	subscriptionARN := m.buildSubscriptionARN(topicARN)
@@ -617,9 +632,41 @@ func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, 
 
 	m.saveLocked()
 
-	created = subscription.snapshot()
+	return subscription.snapshot(), nil
+}
 
-	return subscription, created, nil
+// findSubscriptionLocked returns the subscription of a topic for a protocol and
+// endpoint, or nil.
+func (m *MemoryStorage) findSubscriptionLocked(topicARN, protocol, endpoint string) *Subscription {
+	for _, sub := range m.Subscriptions {
+		if sub.TopicARN == topicARN && sub.Protocol == protocol && sub.Endpoint == endpoint {
+			return sub
+		}
+	}
+
+	return nil
+}
+
+// checkResubscribe refuses to subscribe an endpoint again with attributes that
+// differ from what its subscription holds. A request without attributes asks
+// for no change.
+func checkResubscribe(existing *Subscription, attributes map[string]string) error {
+	// What a subscription that does not hold an attribute has.
+	defaults := map[string]string{
+		subscriptionAttrRawMessageDelivery: "false",
+		subscriptionAttrFilterPolicyScope:  filterScopeAttributes,
+	}
+
+	for name, value := range attributes {
+		if cmp.Or(value, defaults[name]) != cmp.Or(existing.SubscriptionAttributes[name], defaults[name]) {
+			return &TopicError{
+				Code:    errInvalidParameter,
+				Message: "Invalid parameter: Attributes Reason: Subscription already exists with different attributes",
+			}
+		}
+	}
+
+	return nil
 }
 
 // GetSubscription returns a subscription by ARN.

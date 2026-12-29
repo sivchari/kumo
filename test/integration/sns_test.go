@@ -313,6 +313,63 @@ func TestSNS_SubscribeRefusals(t *testing.T) {
 	golden.New(t).Assert(t.Name(), got)
 }
 
+// TestSNS_SubscribeAgain subscribes an endpoint twice: it keeps one
+// subscription, and cannot change its attributes that way.
+func TestSNS_SubscribeAgain(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, client, "test-subscribe-again-topic", nil)
+
+	const endpoint = "arn:aws:sqs:us-east-1:000000000000:test-subscribe-again-queue"
+
+	subscribe := func(attributes map[string]string) (*sns.SubscribeOutput, error) {
+		return client.Subscribe(ctx, &sns.SubscribeInput{
+			TopicArn: topicARN, Protocol: aws.String("sqs"), Endpoint: aws.String(endpoint), Attributes: attributes,
+		})
+	}
+
+	first, err := subscribe(map[string]string{"RawMessageDelivery": "true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, attributes := range []map[string]string{nil, {"RawMessageDelivery": "true", "FilterPolicyScope": "MessageAttributes"}} {
+		again, err := subscribe(attributes)
+		if err != nil {
+			t.Fatalf("subscribing again with %v: %v", attributes, err)
+		}
+
+		if aws.ToString(again.SubscriptionArn) != aws.ToString(first.SubscriptionArn) {
+			t.Errorf("subscribing again with %v made %s", attributes, aws.ToString(again.SubscriptionArn))
+		}
+	}
+
+	_, err = subscribe(map[string]string{"RawMessageDelivery": "false"})
+	golden.New(t).Assert(t.Name(), snsErrorOf(t, err))
+
+	// A pending subscription is asked to confirm again.
+	url, posts := newSNSHTTPEndpoint(t)
+
+	for range 2 {
+		if _, err := client.Subscribe(ctx, &sns.SubscribeInput{
+			TopicArn: topicARN, Protocol: aws.String("http"), Endpoint: aws.String(url),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		waitSNSHTTPPost(t, posts)
+	}
+
+	listed, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.Subscriptions) != 2 {
+		t.Errorf("the topic has %d subscriptions, want one to the queue and one to the URL", len(listed.Subscriptions))
+	}
+}
+
 // snsQueueAttribute is a message attribute a queue received, recorded in
 // goldens.
 type snsQueueAttribute struct {

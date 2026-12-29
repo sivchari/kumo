@@ -183,7 +183,7 @@ func (s *Service) Subscribe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	subscriptionARN := subscription.ARN
-	if awaitsConfirmation(subscription.Protocol) && !req.ReturnSubscriptionArn {
+	if subscription.PendingConfirmation && !req.ReturnSubscriptionArn {
 		subscriptionARN = pendingConfirmationARN
 	}
 
