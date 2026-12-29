@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -510,6 +511,74 @@ func TestEC2_SubnetLaunchAddresses(t *testing.T) {
 	}
 
 	free(11)
+}
+
+// Resource IDs are the prefix of the type and 17 hexadecimal digits.
+// https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/resource-ids.html
+func TestEC2_ResourceIDFormat(t *testing.T) {
+	client := newEC2Client(t)
+	n := newRouteNetwork(t, "10.38.0.0/16", "10.38.1.0/24")
+	table := n.createRouteTable(t, n.vpcID)
+
+	associated, err := client.AssociateRouteTable(t.Context(), &ec2.AssociateRouteTableInput{
+		RouteTableId: aws.String(table), SubnetId: aws.String(n.subnetID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tables, err := client.DescribeRouteTables(t.Context(), &ec2.DescribeRouteTablesInput{
+		Filters: []types.Filter{filter("vpc-id", n.vpcID), filter("association.main", "true")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	groups, err := client.DescribeSecurityGroups(t.Context(), &ec2.DescribeSecurityGroupsInput{
+		Filters: []types.Filter{filter("vpc-id", n.vpcID)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	group, err := createSecurityGroupIn(t, client, "kumo-id-format", n.vpcID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyName := aws.String("kumo-id-format")
+
+	key, err := client.CreateKeyPair(t.Context(), &ec2.CreateKeyPairInput{KeyName: keyName})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteKeyPair(context.Background(), &ec2.DeleteKeyPairInput{KeyName: keyName})
+	})
+
+	main := tables.RouteTables[0]
+
+	for prefix, id := range map[string]string{
+		"vpc": n.vpcID, "subnet": n.subnetID, "igw": n.internetGateway(t), "nat": n.natGateway(t),
+		"rtb": table, "rtbassoc": aws.ToString(associated.AssociationId),
+		"sg": group, "key": aws.ToString(key.KeyPairId),
+	} {
+		assertResourceID(t, prefix, id)
+	}
+
+	assertResourceID(t, "rtb", aws.ToString(main.RouteTableId))
+	assertResourceID(t, "rtbassoc", aws.ToString(main.Associations[0].RouteTableAssociationId))
+	assertResourceID(t, "sg", aws.ToString(groups.SecurityGroups[0].GroupId))
+}
+
+// assertResourceID checks that id is an ID of the resource type with the prefix.
+func assertResourceID(t *testing.T, prefix, id string) {
+	t.Helper()
+
+	if !regexp.MustCompile("^" + prefix + "-[0-9a-f]{17}$").MatchString(id) {
+		t.Errorf("ID %q is not %s- and 17 hexadecimal digits", id, prefix)
+	}
 }
 
 // ec2APIError is the stable part of an EC2 API error, for golden comparison.

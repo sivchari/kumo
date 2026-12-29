@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/sivchari/kumo/internal/storage"
 )
 
@@ -596,7 +594,7 @@ func (m *MemoryStorage) CreateSecurityGroup(_ context.Context, req *CreateSecuri
 	}
 
 	sg := &SecurityGroup{
-		GroupID:      securityGroupIDPrefix + generateID(),
+		GroupID:      newResourceID(securityGroupIDPrefix),
 		GroupName:    req.GroupName,
 		Description:  req.GroupDescription,
 		VpcID:        req.VpcID,
@@ -736,7 +734,7 @@ func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, keyType string
 	kp := &KeyPair{
 		KeyName:        keyName,
 		KeyFingerprint: key.fingerprint,
-		KeyPairID:      "key-" + generateID(),
+		KeyPairID:      newResourceID(keyPairIDPrefix),
 		KeyMaterial:    key.material,
 		CreateTime:     time.Now(),
 		KeyType:        key.keyType,
@@ -971,11 +969,6 @@ func (m *MemoryStorage) resolveSecurityGroups(groupIDs, groupNames []string) []G
 	return result
 }
 
-// generateID generates a random ID.
-func generateID() string {
-	return uuid.New().String()[:17]
-}
-
 // generatePrivateIP generates a random private IP address.
 func generatePrivateIP() string {
 	return fmt.Sprintf("10.0.%d.%d", randByte(), randByte())
@@ -1001,7 +994,7 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 	defer m.mu.Unlock()
 
 	vpc := &Vpc{
-		VpcID:              "vpc-" + generateID(),
+		VpcID:              newResourceID("vpc-"),
 		CidrBlock:          block.String(),
 		State:              stateAvailable,
 		IsDefault:          false,
@@ -1023,13 +1016,13 @@ func (m *MemoryStorage) CreateVpc(_ context.Context, req *CreateVpcRequest) (*Vp
 
 	m.Vpcs[vpc.VpcID] = vpc
 
-	main := newMainRouteTable(vpc, "rtb-"+generateID(), routeTableAssociationIDPrefix+generateID())
+	main := newMainRouteTable(vpc, newResourceID("rtb-"), newResourceID(routeTableAssociationIDPrefix))
 	m.RouteTables[main.RouteTableID] = main
 
 	acl := newNetworkACL(vpc.VpcID, newResourceID(networkACLIDPrefix), true)
 	m.NetworkACLs[acl.NetworkACLID] = acl
 
-	m.addDefaultSecurityGroupLocked(vpc.VpcID, securityGroupIDPrefix+generateID())
+	m.addDefaultSecurityGroupLocked(vpc.VpcID, newResourceID(securityGroupIDPrefix))
 	m.ensureRuleIDsLocked()
 
 	m.saveLocked()
@@ -1161,7 +1154,7 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 	}
 
 	subnet := &Subnet{
-		SubnetID:                "subnet-" + generateID(),
+		SubnetID:                newResourceID("subnet-"),
 		VpcID:                   req.VpcID,
 		CidrBlock:               block.String(),
 		AvailabilityZone:        zone,
@@ -1241,7 +1234,7 @@ func (m *MemoryStorage) CreateInternetGateway(_ context.Context, _ *CreateIntern
 	defer m.mu.Unlock()
 
 	igw := &InternetGateway{
-		InternetGatewayID: "igw-" + generateID(),
+		InternetGatewayID: newResourceID("igw-"),
 		Attachments:       []InternetGatewayAttachment{},
 		Tags:              []Tag{},
 	}
@@ -1414,7 +1407,7 @@ func (m *MemoryStorage) CreateRouteTable(_ context.Context, req *CreateRouteTabl
 	}
 
 	rt := &RouteTable{
-		RouteTableID: "rtb-" + generateID(),
+		RouteTableID: newResourceID("rtb-"),
 		VpcID:        req.VpcID,
 		Routes:       localRoutes(vpc),
 		Associations: []RouteTableAssociation{},
@@ -1491,7 +1484,7 @@ func (m *MemoryStorage) AssociateRouteTable(_ context.Context, req *AssociateRou
 		return "", err
 	}
 
-	associationID := routeTableAssociationIDPrefix + generateID()
+	associationID := newResourceID(routeTableAssociationIDPrefix)
 	rt.Associations = append(rt.Associations, RouteTableAssociation{
 		RouteTableAssociationID: associationID,
 		RouteTableID:            req.RouteTableID,
@@ -1549,7 +1542,7 @@ func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewa
 	}
 
 	natgw := &NatGateway{
-		NatGatewayID: natGatewayIDPrefix + generateID(),
+		NatGatewayID: newResourceID(natGatewayIDPrefix),
 		SubnetID:     req.SubnetID,
 		VpcID:        subnet.VpcID,
 		State:        stateAvailable,

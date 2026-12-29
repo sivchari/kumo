@@ -176,7 +176,7 @@ func (m *MemoryStorage) ReplaceRouteTableAssociation(_ context.Context, associat
 	}
 
 	association := current.Associations[i]
-	association.RouteTableAssociationID = routeTableAssociationIDPrefix + generateID()
+	association.RouteTableAssociationID = newResourceID(routeTableAssociationIDPrefix)
 	association.RouteTableID = routeTableID
 
 	current.Associations = slices.Delete(current.Associations, i, i+1)
