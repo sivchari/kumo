@@ -80,9 +80,9 @@ func (s *Service) DescribeVpcEndpointServices(w http.ResponseWriter, r *http.Req
 	names := make([]string, 0, len(page))
 	details := make([]XMLServiceDetail, 0, len(page))
 
-	// Endpoints go into the subnets of kumo, whose zones are of the region kumo
-	// emulates and not of the one a request is signed for.
-	zones := zonesInRegion(s.region)
+	// Endpoints go into the subnets of the client, which are in zones of the
+	// region its requests are signed for.
+	zones := zonesInRegion(requestRegion(r, s.region))
 
 	for _, svc := range page {
 		names = append(names, svc.name)

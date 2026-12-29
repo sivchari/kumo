@@ -205,6 +205,38 @@ func TestCloudControl_VPCDefaultSecurityGroup(t *testing.T) {
 	}
 }
 
+// TestCloudControl_SubnetRequestRegion checks that the default zone of a subnet
+// follows the region the Cloud Control request is signed for.
+func TestCloudControl_SubnetRequestRegion(t *testing.T) {
+	cfg := awsConfig(t)
+	cfg.Region = "ap-northeast-1"
+	client := cloudcontrol.NewFromConfig(cfg, func(o *cloudcontrol.Options) { o.BaseEndpoint = aws.String(testEndpoint()) })
+	vpcID := newTestVpc(t, newEC2Client(t), "10.39.0.0/16")
+
+	out, err := client.CreateResource(t.Context(), &cloudcontrol.CreateResourceInput{
+		TypeName:     aws.String("AWS::EC2::Subnet"),
+		DesiredState: aws.String(`{"VpcId":"` + vpcID + `","CidrBlock":"10.39.1.0/24"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteResource(context.Background(), &cloudcontrol.DeleteResourceInput{
+			TypeName: aws.String("AWS::EC2::Subnet"), Identifier: out.ProgressEvent.Identifier,
+		})
+	})
+
+	var subnet map[string]any
+	if err := json.Unmarshal([]byte(aws.ToString(out.ProgressEvent.ResourceModel)), &subnet); err != nil {
+		t.Fatal(err)
+	}
+
+	if subnet["AvailabilityZone"] != "ap-northeast-1a" || subnet["AvailabilityZoneId"] != "apne1-az1" {
+		t.Errorf("zone = %v %v, want ap-northeast-1a apne1-az1", subnet["AvailabilityZone"], subnet["AvailabilityZoneId"])
+	}
+}
+
 func TestCloudControl_NetworkAcls(t *testing.T) {
 	client := newEC2Client(t)
 	vpcID := newTestVpc(t, client, "10.159.0.0/16")

@@ -76,6 +76,8 @@ func (s *Service) CreateVolume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Region = requestRegion(r, s.region)
+
 	vol, err := s.storage.CreateVolume(r.Context(), req)
 	if err != nil {
 		handleError(w, err)

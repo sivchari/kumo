@@ -332,7 +332,7 @@ func parseInstanceSelection(form url.Values, ids []string) (instanceSelection, e
 // apply returns the page of the instances that satisfy every filter, still
 // grouped by reservation, and the token of the next page. A filter name AWS
 // does not document is an error.
-func (s instanceSelection) apply(reservations []*Reservation, addresses []*Address, region string) ([]*Reservation, string, error) {
+func (s instanceSelection) apply(reservations []*Reservation, addresses []*Address) ([]*Reservation, string, error) {
 	// "tag-value" is missing from the DescribeInstances reference, but the user
 	// guide and the AWS CLI examples filter instances by it.
 	valid := filterNamesOf(instanceFilters, append(slices.Clone(unheldInstanceFilters), "tag-key", "tag-value")...)
@@ -340,7 +340,7 @@ func (s instanceSelection) apply(reservations []*Reservation, addresses []*Addre
 		return nil, "", err
 	}
 
-	records := instanceRecords(reservations, addresses, region)
+	records := instanceRecords(reservations, addresses)
 	records = slices.DeleteFunc(records, func(r *instanceRecord) bool {
 		return !matchFilterValues(s.filters, r.filterValues)
 	})
@@ -362,12 +362,7 @@ func (s instanceSelection) apply(reservations []*Reservation, addresses []*Addre
 
 // instanceRecords flattens the reservations into the records of their
 // instances.
-func instanceRecords(reservations []*Reservation, addresses []*Address, region string) []*instanceRecord {
-	zoneIDs := make(map[string]string)
-	for _, z := range zonesInRegion(region) {
-		zoneIDs[z.Name] = z.ID
-	}
-
+func instanceRecords(reservations []*Reservation, addresses []*Address) []*instanceRecord {
 	associated := make(map[string]*Address, len(addresses))
 
 	for _, a := range addresses {
@@ -384,8 +379,9 @@ func instanceRecords(reservations []*Reservation, addresses []*Address, region s
 				inst:          inst,
 				reservationID: res.ReservationID,
 				ownerID:       res.OwnerID,
-				zoneID:        zoneIDs[inst.AvailabilityZone],
-				address:       associated[inst.InstanceID],
+				// The ID follows the zone's own region, not the server's.
+				zoneID:  strings.Join(zoneIDValues(inst.AvailabilityZone), ""),
+				address: associated[inst.InstanceID],
 			})
 		}
 	}
