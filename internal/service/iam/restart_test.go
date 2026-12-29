@@ -15,7 +15,8 @@ import (
 const (
 	testDocument = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}]}`
 	testPolicy   = "PolicyDocument=" + testDocument
-	testTrust    = "AssumeRolePolicyDocument=" + testDocument
+	testTrust    = "AssumeRolePolicyDocument=" +
+		`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
 
 	createUser          = "Action=CreateUser"
 	createRole          = "Action=CreateRole"

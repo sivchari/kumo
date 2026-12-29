@@ -31,6 +31,9 @@ const (
 	// iamTrustPolicy holds spaces and a plus sign, so that goldens show how
 	// they are encoded.
 	iamTrustPolicy = `{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"sts:ExternalId": "a+b/c"}}}]}`
+	// iamSpacedPolicy is an identity policy with what iamTrustPolicy has to
+	// encode.
+	iamSpacedPolicy = `{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::a+b/c"}]}`
 	// iamStrongPassword satisfies the default account password policy.
 	iamStrongPassword = "Iam-Usr-Passw0rd!"
 	iamMissing        = "iam-missing"
