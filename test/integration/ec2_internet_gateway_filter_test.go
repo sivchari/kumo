@@ -110,6 +110,50 @@ func TestEC2_DescribeInternetGateways_FilterErrors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_errors", got)
 }
 
+// A VPC takes one internet gateway, and a gateway one VPC.
+func TestEC2_AttachInternetGateway_OneOfEach(t *testing.T) {
+	client := newEC2Client(t)
+	attached := newTestVpc(t, client, "10.0.0.0/16")
+	other := newTestVpc(t, client, "10.1.0.0/16")
+	gateway := func() string {
+		out, err := client.CreateInternetGateway(t.Context(), &ec2.CreateInternetGatewayInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		id := aws.ToString(out.InternetGateway.InternetGatewayId)
+
+		t.Cleanup(func() {
+			for _, vpc := range []string{attached, other} {
+				_, _ = client.DetachInternetGateway(context.Background(), &ec2.DetachInternetGatewayInput{
+					InternetGatewayId: aws.String(id), VpcId: aws.String(vpc),
+				})
+			}
+
+			_, _ = client.DeleteInternetGateway(context.Background(), &ec2.DeleteInternetGatewayInput{InternetGatewayId: aws.String(id)})
+		})
+
+		return id
+	}
+	attach := func(gatewayID, vpcID string) error {
+		_, err := client.AttachInternetGateway(t.Context(), &ec2.AttachInternetGatewayInput{
+			InternetGatewayId: aws.String(gatewayID), VpcId: aws.String(vpcID),
+		})
+
+		return err
+	}
+
+	first, second := gateway(), gateway()
+	if err := attach(first, attached); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_errors", struct{ SecondGateway, SecondVpc string }{
+		SecondGateway: asEC2APIError(t, attach(second, attached)).Code,
+		SecondVpc:     asEC2APIError(t, attach(first, other)).Code,
+	})
+}
+
 func TestEC2_DescribeInternetGateways_Pagination(t *testing.T) {
 	d := newDescribeRun(t)
 	for i := range 6 {
