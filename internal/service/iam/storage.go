@@ -727,33 +727,7 @@ func (s *MemoryStorage) AttachUserPolicy(_ context.Context, userName, policyArn 
 		return err
 	}
 
-	policy, exists := s.Policies[policyArn]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("Policy %s does not exist.", policyArn),
-		}
-	}
-
-	for _, ap := range user.AttachedPolicies {
-		if ap.PolicyArn == policyArn {
-			return nil // Already attached
-		}
-	}
-
-	if len(user.AttachedPolicies) >= maxManagedPoliciesPerUser {
-		return policiesQuotaExceeded("PoliciesPerUser", maxManagedPoliciesPerUser)
-	}
-
-	user.AttachedPolicies = append(user.AttachedPolicies, AttachedPolicy{
-		PolicyName: policy.PolicyName,
-		PolicyArn:  policyArn,
-	})
-	policy.AttachmentCount++
-
-	s.saveLocked()
-
-	return nil
+	return s.attachLocked(&user.AttachedPolicies, policyArn, "PoliciesPerUser", maxManagedPoliciesPerUser, noSuchPolicy(policyArn))
 }
 
 // DetachUserPolicy detaches a policy from a user.
@@ -766,37 +740,10 @@ func (s *MemoryStorage) DetachUserPolicy(_ context.Context, userName, policyArn 
 		return err
 	}
 
-	policy, exists := s.Policies[policyArn]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("Policy %s does not exist.", policyArn),
-		}
-	}
-
-	found := false
-
-	for i, ap := range user.AttachedPolicies {
-		if ap.PolicyArn == policyArn {
-			user.AttachedPolicies = append(user.AttachedPolicies[:i], user.AttachedPolicies[i+1:]...)
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("Policy %s is not attached to user %s.", policyArn, userName),
-		}
-	}
-
-	policy.AttachmentCount--
-
-	s.saveLocked()
-
-	return nil
+	return s.detachLocked(&user.AttachedPolicies, policyArn, noSuchPolicy(policyArn), &Error{
+		Code:    errNoSuchEntity,
+		Message: fmt.Sprintf("Policy %s is not attached to user %s.", policyArn, userName),
+	})
 }
 
 // AttachRolePolicy attaches a policy to a role.
@@ -809,33 +756,7 @@ func (s *MemoryStorage) AttachRolePolicy(_ context.Context, roleName, policyArn 
 		return err
 	}
 
-	policy, exists := s.Policies[policyArn]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("Policy %s does not exist.", policyArn),
-		}
-	}
-
-	for _, ap := range role.AttachedPolicies {
-		if ap.PolicyArn == policyArn {
-			return nil // Already attached
-		}
-	}
-
-	if len(role.AttachedPolicies) >= maxManagedPoliciesPerRole {
-		return policiesQuotaExceeded("PoliciesPerRole", maxManagedPoliciesPerRole)
-	}
-
-	role.AttachedPolicies = append(role.AttachedPolicies, AttachedPolicy{
-		PolicyName: policy.PolicyName,
-		PolicyArn:  policyArn,
-	})
-	policy.AttachmentCount++
-
-	s.saveLocked()
-
-	return nil
+	return s.attachLocked(&role.AttachedPolicies, policyArn, "PoliciesPerRole", maxManagedPoliciesPerRole, noSuchPolicy(policyArn))
 }
 
 // DetachRolePolicy detaches a policy from a role.
@@ -848,37 +769,10 @@ func (s *MemoryStorage) DetachRolePolicy(_ context.Context, roleName, policyArn 
 		return err
 	}
 
-	policy, exists := s.Policies[policyArn]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("Policy %s does not exist.", policyArn),
-		}
-	}
-
-	found := false
-
-	for i, ap := range role.AttachedPolicies {
-		if ap.PolicyArn == policyArn {
-			role.AttachedPolicies = append(role.AttachedPolicies[:i], role.AttachedPolicies[i+1:]...)
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("Policy %s is not attached to role %s.", policyArn, roleName),
-		}
-	}
-
-	policy.AttachmentCount--
-
-	s.saveLocked()
-
-	return nil
+	return s.detachLocked(&role.AttachedPolicies, policyArn, noSuchPolicy(policyArn), &Error{
+		Code:    errNoSuchEntity,
+		Message: fmt.Sprintf("Policy %s is not attached to role %s.", policyArn, roleName),
+	})
 }
 
 // CreateAccessKey creates a new access key for a user.

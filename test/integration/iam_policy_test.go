@@ -433,6 +433,61 @@ func TestIAM_InlinePolicies(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_missing", unusable)
 }
 
+// TestIAM_AWSManagedPolicies attaches AWS managed policies, which kumo holds
+// no record of, to a user, a group and a role.
+func TestIAM_AWSManagedPolicies(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	refused := iamRefusals{}
+
+	const (
+		readOnly = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+		lambda   = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+	)
+
+	entities := newIAMEntities(t, client, "iam-awsmanaged")
+
+	for _, e := range entities {
+		for _, arn := range []string{readOnly, lambda, lambda} {
+			if err := e.attach(arn); err != nil {
+				t.Fatalf("%s: attach %s: %v", e.kind, arn, err)
+			}
+		}
+
+		t.Cleanup(func() {
+			_ = e.detach(readOnly)
+			_ = e.detach(lambda)
+		})
+
+		attached, err := e.attached(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t).Assert(t.Name()+"_"+e.kind, attached)
+
+		under, err := e.attached(aws.String("/service-role/"))
+		if err != nil || !slices.Equal(under, []string{"AWSLambdaBasicExecutionRole"}) {
+			t.Errorf("%s: attached under /service-role/ = %v, %v", e.kind, under, err)
+		}
+
+		if err := e.detach(readOnly); err != nil {
+			t.Fatalf("%s: detach: %v", e.kind, err)
+		}
+
+		refused.add(t, e.kind+"_detach_again", e.detach(readOnly))
+		refused.add(t, e.kind+"_attach_malformed", e.attach("arn:aws:iam::aws:policy/"))
+	}
+
+	role := aws.String("iam-awsmanaged-entity")
+	_, err := client.DeleteRole(ctx, &iam.DeleteRoleInput{RoleName: role})
+	refused.add(t, "delete_role_with_policy", err)
+	_, err = client.GetPolicy(ctx, &iam.GetPolicyInput{PolicyArn: aws.String(lambda)})
+	refused.add(t, "get_policy", err)
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
 // TestIAM_AttachedPolicyQuotas fills the managed policy quotas of a role and of
 // a user; the quota of a group is held by the group tests.
 func TestIAM_AttachedPolicyQuotas(t *testing.T) {

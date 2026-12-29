@@ -308,27 +308,7 @@ func (s *MemoryStorage) AttachGroupPolicy(_ context.Context, groupName, policyAr
 		return err
 	}
 
-	policy, ok := s.Policies[policyArn]
-	if !ok {
-		return policyNotAttachable(policyArn)
-	}
-
-	for _, ap := range group.AttachedPolicies {
-		if ap.PolicyArn == policyArn {
-			return nil
-		}
-	}
-
-	if len(group.AttachedPolicies) >= maxManagedPoliciesPerGroup {
-		return policiesQuotaExceeded("PoliciesPerGroup", maxManagedPoliciesPerGroup)
-	}
-
-	group.AttachedPolicies = append(group.AttachedPolicies, AttachedPolicy{PolicyName: policy.PolicyName, PolicyArn: policyArn})
-	policy.AttachmentCount++
-
-	s.saveLocked()
-
-	return nil
+	return s.attachLocked(&group.AttachedPolicies, policyArn, "PoliciesPerGroup", maxManagedPoliciesPerGroup, policyNotAttachable(policyArn))
 }
 
 // policiesQuotaExceeded refuses one more managed policy on an identity.
@@ -346,20 +326,9 @@ func (s *MemoryStorage) DetachGroupPolicy(_ context.Context, groupName, policyAr
 		return err
 	}
 
-	i := slices.IndexFunc(group.AttachedPolicies, func(ap AttachedPolicy) bool { return ap.PolicyArn == policyArn })
-	if i < 0 {
-		return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("Policy %s was not found.", policyArn)}
-	}
+	notFound := &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("Policy %s was not found.", policyArn)}
 
-	group.AttachedPolicies = slices.Delete(group.AttachedPolicies, i, i+1)
-
-	if policy, ok := s.Policies[policyArn]; ok {
-		policy.AttachmentCount--
-	}
-
-	s.saveLocked()
-
-	return nil
+	return s.detachLocked(&group.AttachedPolicies, policyArn, notFound, notFound)
 }
 
 // ListAttachedGroupPolicies lists the managed policies attached to a group
@@ -386,7 +355,7 @@ func (s *MemoryStorage) pageAttachedPoliciesLocked(attached []AttachedPolicy, pa
 	matched := make([]AttachedPolicy, 0, len(attached))
 
 	for _, ap := range attached {
-		if policy, ok := s.Policies[ap.PolicyArn]; ok && strings.HasPrefix(policy.Path, pathPrefix) {
+		if strings.HasPrefix(policyPath(ap.PolicyArn), pathPrefix) {
 			matched = append(matched, ap)
 		}
 	}
