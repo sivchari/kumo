@@ -26,17 +26,54 @@ type HostedZoneConfig struct {
 
 // ResourceRecordSet represents a DNS record set.
 type ResourceRecordSet struct {
-	Name             string           `xml:"Name"`
-	Type             string           `xml:"Type"`
-	TTL              *int64           `xml:"TTL,omitempty"`
-	ResourceRecords  []ResourceRecord `xml:"ResourceRecords>ResourceRecord,omitempty"`
-	AliasTarget      *AliasTarget     `xml:"AliasTarget,omitempty"`
-	SetIdentifier    string           `xml:"SetIdentifier,omitempty"`
-	Weight           *int64           `xml:"Weight,omitempty"`
-	Region           string           `xml:"Region,omitempty"`
-	Failover         string           `xml:"Failover,omitempty"`
-	HealthCheckID    string           `xml:"HealthCheckId,omitempty"`
-	MultiValueAnswer *bool            `xml:"MultiValueAnswer,omitempty"`
+	Name                 string                `xml:"Name"`
+	Type                 string                `xml:"Type"`
+	TTL                  *int64                `xml:"TTL,omitempty"`
+	ResourceRecords      []ResourceRecord      `xml:"ResourceRecords>ResourceRecord,omitempty"`
+	AliasTarget          *AliasTarget          `xml:"AliasTarget,omitempty"`
+	SetIdentifier        string                `xml:"SetIdentifier,omitempty"`
+	Weight               *int64                `xml:"Weight,omitempty"`
+	Region               string                `xml:"Region,omitempty"`
+	Failover             string                `xml:"Failover,omitempty"`
+	HealthCheckID        string                `xml:"HealthCheckId,omitempty"`
+	MultiValueAnswer     *bool                 `xml:"MultiValueAnswer,omitempty"`
+	GeoLocation          *GeoLocation          `xml:"GeoLocation,omitempty"`
+	GeoProximityLocation *GeoProximityLocation `xml:"GeoProximityLocation,omitempty"`
+	CidrRoutingConfig    *CidrRoutingConfig    `xml:"CidrRoutingConfig,omitempty"`
+	AZAffinity           *AZAffinity           `xml:"AZAffinity,omitempty"`
+}
+
+// GeoLocation is the location a geolocation record set answers for.
+type GeoLocation struct {
+	ContinentCode   string `xml:"ContinentCode,omitempty"`
+	CountryCode     string `xml:"CountryCode,omitempty"`
+	SubdivisionCode string `xml:"SubdivisionCode,omitempty"`
+}
+
+// GeoProximityLocation is where the resource of a geoproximity record set is.
+type GeoProximityLocation struct {
+	AWSRegion      string       `xml:"AWSRegion,omitempty"`
+	Bias           *int64       `xml:"Bias,omitempty"`
+	Coordinates    *Coordinates `xml:"Coordinates,omitempty"`
+	LocalZoneGroup string       `xml:"LocalZoneGroup,omitempty"`
+}
+
+// Coordinates is a position of a geoproximity record set.
+type Coordinates struct {
+	Latitude  string `xml:"Latitude"`
+	Longitude string `xml:"Longitude"`
+}
+
+// CidrRoutingConfig links a record set to a location of a CIDR collection.
+type CidrRoutingConfig struct {
+	CollectionID string `xml:"CollectionId"`
+	LocationName string `xml:"LocationName"`
+}
+
+// AZAffinity is the location an AZ-affinity record set answers for.
+type AZAffinity struct {
+	LocationID   string `xml:"LocationId"`
+	LocationType string `xml:"LocationType"`
 }
 
 // ResourceRecord represents a single resource record value.
