@@ -74,6 +74,8 @@ type Certificate struct {
 	KeyUsages               []KeyUsage
 	Options                 *CertificateOptions
 	Tags                    []Tag
+	CertificateAuthorityArn string
+	ManagedBy               string
 }
 
 // DomainValidation represents domain validation information.
@@ -107,6 +109,7 @@ type KeyUsage struct {
 // CertificateOptions represents certificate options.
 type CertificateOptions struct {
 	CertificateTransparencyLoggingPreference string `json:"CertificateTransparencyLoggingPreference,omitempty"`
+	Export                                   string `json:"Export,omitempty"`
 }
 
 // Tag represents a tag.
@@ -125,6 +128,8 @@ type RequestCertificateInput struct {
 	ValidationMethod        string              `json:"ValidationMethod,omitempty"`
 	KeyAlgorithm            string              `json:"KeyAlgorithm,omitempty"`
 	Tags                    []Tag               `json:"Tags,omitempty"`
+	CertificateAuthorityArn string              `json:"CertificateAuthorityArn,omitempty"`
+	ManagedBy               string              `json:"ManagedBy,omitempty"`
 }
 
 // RequestCertificateOutput is the response for RequestCertificate.
@@ -167,6 +172,8 @@ type CertificateDetail struct {
 	ExtendedKeyUsages       []ExtendedKeyUsage  `json:"ExtendedKeyUsages,omitempty"`
 	RenewalEligibility      string              `json:"RenewalEligibility,omitempty"`
 	Options                 *CertificateOptions `json:"Options,omitempty"`
+	CertificateAuthorityArn string              `json:"CertificateAuthorityArn,omitempty"`
+	ManagedBy               string              `json:"ManagedBy,omitempty"`
 }
 
 // RenewalSummary represents renewal summary.
@@ -219,6 +226,7 @@ type CertificateSummary struct {
 	InUse                   bool          `json:"InUse,omitempty"`
 	KeyUsages               []string      `json:"KeyUsages,omitempty"`
 	ExtendedKeyUsages       []string      `json:"ExtendedKeyUsages,omitempty"`
+	ManagedBy               string        `json:"ManagedBy,omitempty"`
 }
 
 // DeleteCertificateInput is the request for DeleteCertificate.

@@ -128,6 +128,10 @@ func listOptions(req *ListCertificatesInput) ([]ListOption, error) {
 		return nil, err
 	}
 
+	if err := checkValues("certificate status", req.CertificateStatuses, isCertificateStatus); err != nil {
+		return nil, err
+	}
+
 	var opts []ListOption
 
 	if req.SortOrder == sortAscending {
@@ -160,6 +164,17 @@ func listOptions(req *ListCertificatesInput) ([]ListOption, error) {
 		WithKeyUsages(filters.KeyUsage),
 		WithExtendedKeyUsages(filters.ExtendedKeyUsage),
 	), nil
+}
+
+// statusFailed is the status of a certificate request that was not issued.
+const statusFailed = "FAILED"
+
+// isCertificateStatus reports whether CertificateStatuses can name the value.
+// https://docs.aws.amazon.com/acm/latest/APIReference/API_ListCertificates.html
+func isCertificateStatus(value string) bool {
+	return slices.Contains([]string{
+		statusPendingValidation, statusIssued, "INACTIVE", "EXPIRED", "VALIDATION_TIMED_OUT", "REVOKED", statusFailed,
+	}, value)
 }
 
 // checkValues fails when one of the values of a filter is not known.

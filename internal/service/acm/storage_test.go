@@ -515,6 +515,11 @@ func TestUnmarshalJSON_IssuesPendingDNSCertificates(t *testing.T) {
 				t.Errorf("email certificate Status %s, want PENDING_VALIDATION", email.Status)
 			}
 
+			// The snapshot holds no alternative names, which the domain is one of.
+			if want := []string{"old-dns.example.com"}; !slices.Equal(dns.SubjectAlternativeNames, want) {
+				t.Errorf("SubjectAlternativeNames %q, want %q", dns.SubjectAlternativeNames, want)
+			}
+
 			if !tc.wantIssued {
 				return
 			}
@@ -531,6 +536,39 @@ func TestUnmarshalJSON_IssuesPendingDNSCertificates(t *testing.T) {
 				t.Errorf("public key %T, want an ECDSA key on P-521", leaf.PublicKey)
 			}
 		})
+	}
+}
+
+// TestRequestCertificate_TokenExpires repeats an IdempotencyToken: it stands
+// for its certificate for an hour.
+func TestRequestCertificate_TokenExpires(t *testing.T) {
+	t.Parallel()
+
+	store, clock := newClockedStorage(0)
+
+	request := func() string {
+		cert, err := store.RequestCertificate(t.Context(), &RequestCertificateInput{
+			DomainName: "token.example.com", IdempotencyToken: "token",
+		})
+		if err != nil {
+			t.Fatalf("RequestCertificate: %v", err)
+		}
+
+		return cert.CertificateArn
+	}
+
+	first := request()
+
+	clock.advance(time.Hour)
+
+	if got := request(); got != first {
+		t.Errorf("after an hour the token requested %s, want %s", got, first)
+	}
+
+	clock.advance(time.Second)
+
+	if got := request(); got == first {
+		t.Error("past its hour the token still returned its certificate")
 	}
 }
 
