@@ -23,6 +23,8 @@ const (
 	maxDescriptionLength = 1000
 	minSessionDuration   = 3600
 	maxSessionDuration   = 43200
+	thumbprintLength     = 40
+	providerURLScheme    = "https://"
 
 	minAccessKeyIDLength = 16
 	maxAccessKeyIDLength = 128
@@ -185,6 +187,27 @@ func validatePath(param, value string) *Error {
 func validateDescription(value string) *Error {
 	if utf8.RuneCountInString(value) > maxDescriptionLength {
 		return validationFailure("Description", value, "Member must have length less than or equal to 1000")
+	}
+
+	return nil
+}
+
+// validateProviderURL checks the issuer URL of an OIDC provider.
+func validateProviderURL(value string) *Error {
+	if !strings.HasPrefix(value, providerURLScheme) {
+		return &Error{Code: errInvalidInput, Message: "Invalid Open ID Connect Provider URL"}
+	}
+
+	return nil
+}
+
+// validateThumbprints checks that each certificate thumbprint of an OIDC
+// provider has the length of a SHA-1 hash in hex.
+func validateThumbprints(thumbprints []string) *Error {
+	for i, t := range thumbprints {
+		if utf8.RuneCountInString(t) != thumbprintLength {
+			return validationFailure(fmt.Sprintf("thumbprintList.%d.member", i+1), t, "Member must have length equal to 40")
+		}
 	}
 
 	return nil

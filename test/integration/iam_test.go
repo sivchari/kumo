@@ -684,6 +684,19 @@ func TestIAM_OpenIDConnectProvider(t *testing.T) {
 
 	_, err := client.CreateOpenIDConnectProvider(ctx, &iam.CreateOpenIDConnectProviderInput{Url: issuer})
 	refused.add(t, "create_duplicate", err)
+
+	short := []string{"6938fd4d98bab03faadb97b34396831e3780aea"}
+	_, err = client.CreateOpenIDConnectProvider(ctx, &iam.CreateOpenIDConnectProviderInput{Url: aws.String("http://oidc.example.com/c")})
+	refused.add(t, "create_without_https", err)
+	_, err = client.CreateOpenIDConnectProvider(ctx, &iam.CreateOpenIDConnectProviderInput{
+		Url: aws.String("https://oidc.example.com/c"), ThumbprintList: short,
+	})
+	refused.add(t, "create_short_thumbprint", err)
+	_, err = client.UpdateOpenIDConnectProviderThumbprint(ctx, &iam.UpdateOpenIDConnectProviderThumbprintInput{
+		OpenIDConnectProviderArn: arn, ThumbprintList: short,
+	})
+	refused.add(t, "update_short_thumbprint", err)
+
 	iamOK[*iam.DeleteOpenIDConnectProviderOutput](t)(client.DeleteOpenIDConnectProvider(ctx, &iam.DeleteOpenIDConnectProviderInput{
 		OpenIDConnectProviderArn: arn,
 	}))

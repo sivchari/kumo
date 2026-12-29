@@ -996,6 +996,10 @@ func (s *Service) CreateOpenIDConnectProvider(w http.ResponseWriter, r *http.Req
 	clientIDs := parseStringList(r, "ClientIDList")
 	thumbprints := parseStringList(r, "ThumbprintList")
 
+	if !checkParams(w, validateProviderURL(url), validateThumbprints(thumbprints)) {
+		return
+	}
+
 	provider, err := s.storage.CreateOIDCProvider(r.Context(), url, clientIDs, thumbprints)
 	if err != nil {
 		handleIAMError(w, err)
@@ -1029,7 +1033,8 @@ func (s *Service) GetOpenIDConnectProvider(w http.ResponseWriter, r *http.Reques
 
 	writeIAMXMLResponse(w, GetOpenIDConnectProviderResponse{
 		GetOpenIDConnectProviderResult: GetOpenIDConnectProviderResult{
-			URL:            provider.URL,
+			// IAM answers with the URL without its scheme.
+			URL:            strings.TrimPrefix(provider.URL, providerURLScheme),
 			ClientIDList:   provider.ClientIDList,
 			ThumbprintList: provider.ThumbprintList,
 			CreateDate:     provider.CreateDate,
@@ -1094,6 +1099,10 @@ func (s *Service) UpdateOpenIDConnectProviderThumbprint(w http.ResponseWriter, r
 	if len(thumbprints) == 0 {
 		writeIAMError(w, errInvalidParameter, "ThumbprintList is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !checkParams(w, validateThumbprints(thumbprints)) {
 		return
 	}
 
