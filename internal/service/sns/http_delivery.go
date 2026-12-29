@@ -595,7 +595,7 @@ func buildHTTPNotification(sub *Subscription, message, subject, messageID string
 		SignatureVersion: signatureVersion,
 		Signature:        signaturePlaceholder,
 		SigningCertURL:   signingCertURLPlaceholder,
-		UnsubscribeURL:   service.BaseURL() + "/?Action=Unsubscribe&SubscriptionArn=" + sub.ARN,
+		UnsubscribeURL:   unsubscribeURL(sub.ARN),
 	}
 
 	if len(attributes) > 0 {

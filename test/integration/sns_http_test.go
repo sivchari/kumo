@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +291,7 @@ func TestSNS_HTTPSubscriptionConfirmViaSubscribeURL(t *testing.T) {
 
 	topicARN := createSNSTestTopic(t, client, "test-http-link-topic", nil)
 	posts, _, msg := subscribeSNSHTTPEndpoint(t, client, topicARN, nil)
+	requireLocalLink(t, msg.SubscribeURL)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, msg.SubscribeURL, nil)
 	if err != nil {
@@ -508,6 +510,17 @@ func getSNSSubscriptionCounts(t *testing.T, client *sns.Client, topicARN *string
 	}
 }
 
+// requireLocalLink fails the test before anything follows a link that leaves
+// this machine: a link to real AWS must never be requested.
+func requireLocalLink(t *testing.T, link string) {
+	t.Helper()
+
+	parsed, err := url.Parse(link)
+	if err != nil || (parsed.Hostname() != "localhost" && parsed.Hostname() != "127.0.0.1") {
+		t.Fatalf("link %q does not point at this machine", link)
+	}
+}
+
 // snsLinkResponse is what following a link in an SNS message answers.
 type snsLinkResponse struct {
 	Status  int
@@ -517,6 +530,7 @@ type snsLinkResponse struct {
 // followSNSLink GETs a link of an SNS message as an anonymous client.
 func followSNSLink(t *testing.T, link string) snsLinkResponse {
 	t.Helper()
+	requireLocalLink(t, link)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, link, nil)
 	if err != nil {
