@@ -83,12 +83,6 @@ func (m *MemoryStorage) redriver(ctx context.Context, sub *Subscription, message
 	ctx = context.WithoutCancel(ctx)
 	attrs := sqsDeliveryAttributes(attributes, isRawMessageDelivery(sub))
 
-	// A FIFO queue refuses a message without a deduplication ID unless it makes
-	// one itself.
-	if deduplicationID == "" && strings.HasSuffix(target, fifoSuffix) {
-		deduplicationID = messageID
-	}
-
 	subscriptionARN := sub.ARN
 
 	return func(body string) {
