@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -215,25 +214,6 @@ func validateVersionID(value string) *Error {
 		return missingParam("VersionId")
 	case !versionIDPattern.MatchString(value):
 		return validationFailure("VersionId", value, versionIDRegex)
-	}
-
-	return nil
-}
-
-// validatePolicyDocument rejects documents that are not a JSON object with a
-// Statement element, the minimum IAM needs to accept a document.
-func validatePolicyDocument(document string) *Error {
-	if document == "" {
-		return missingParam("PolicyDocument")
-	}
-
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(document), &doc); err != nil {
-		return &Error{Code: errMalformedPolicy, Message: "Syntax errors in policy."}
-	}
-
-	if _, ok := doc["Statement"]; !ok {
-		return &Error{Code: errMalformedPolicy, Message: "Syntax errors in policy."}
 	}
 
 	return nil

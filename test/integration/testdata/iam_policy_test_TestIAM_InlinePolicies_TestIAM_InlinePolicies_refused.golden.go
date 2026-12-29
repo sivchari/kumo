@@ -54,6 +54,11 @@
     "HTTPStatus": 409,
     "Message": "Maximum policy size of 10240 bytes exceeded for role iam-inline-entity"
   },
+  "role_put_malformed": {
+    "Code": "MalformedPolicyDocument",
+    "HTTPStatus": 400,
+    "Message": "Syntax errors in policy."
+  },
   "user_delete_missing": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,

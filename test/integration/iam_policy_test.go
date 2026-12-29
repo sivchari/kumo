@@ -370,7 +370,7 @@ func TestIAM_InlinePolicies(t *testing.T) {
 
 		accept("inline-b", iamS3ReadPolicy)
 		accept("inline-a", iamS3ReadPolicy)
-		accept("inline-a", iamTrustPolicy)
+		accept("inline-a", iamSpacedPolicy)
 
 		got, err := e.get("inline-a")
 		if err != nil {
@@ -398,10 +398,7 @@ func TestIAM_InlinePolicies(t *testing.T) {
 		_, err = e.get("inline-a")
 		refused.add(t, e.kind+"_get_missing", err)
 		refused.add(t, e.kind+"_delete_missing", e.remove("inline-a"))
-		// PutRolePolicy does not validate its document yet.
-		if e.kind != "role" {
-			refused.add(t, e.kind+"_put_malformed", e.put("bad", "not json"))
-		}
+		refused.add(t, e.kind+"_put_malformed", e.put("bad", "not json"))
 
 		// White space is not counted, two policies may fill the quota exactly,
 		// and a replaced policy no longer counts.
@@ -433,6 +430,50 @@ func TestIAM_InlinePolicies(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_missing", unusable)
+}
+
+// TestIAM_PolicyDocuments sends every operation that takes a policy document
+// one that IAM refuses.
+func TestIAM_PolicyDocuments(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	role := aws.String("iam-documents-role")
+	refused := iamRefusals{}
+
+	iamOK[*iam.CreateRoleOutput](t)(client.CreateRole(ctx, &iam.CreateRoleInput{RoleName: role, AssumeRolePolicyDocument: aws.String(iamTrustPolicy)}))
+	t.Cleanup(func() {
+		_, _ = client.DeleteRole(context.Background(), &iam.DeleteRoleInput{RoleName: role})
+	})
+	arn := aws.String(createIAMTestPolicy(t, client, "iam-documents-policy", "/"))
+
+	trust := func(name, document string) {
+		_, err := client.CreateRole(ctx, &iam.CreateRoleInput{RoleName: aws.String("iam-documents-refused"), AssumeRolePolicyDocument: &document})
+		refused.add(t, "create_role_"+name, err)
+		_, err = client.UpdateAssumeRolePolicy(ctx, &iam.UpdateAssumeRolePolicyInput{RoleName: role, PolicyDocument: &document})
+		refused.add(t, "update_trust_"+name, err)
+	}
+	managed := func(name, document string) {
+		_, err := client.CreatePolicy(ctx, &iam.CreatePolicyInput{PolicyName: aws.String("iam-documents-refused"), PolicyDocument: &document})
+		refused.add(t, "create_policy_"+name, err)
+		_, err = client.CreatePolicyVersion(ctx, &iam.CreatePolicyVersionInput{PolicyArn: arn, PolicyDocument: &document})
+		refused.add(t, "create_version_"+name, err)
+	}
+	long := strings.Repeat("a", 7000)
+
+	trust("not_json", "not json")
+	trust("identity_document", iamS3ReadPolicy)
+	trust("too_long", strings.ReplaceAll(iamTrustPolicy, "a+b/c", long[:2048]))
+	managed("not_json", "not json")
+	managed("trust_document", iamTrustPolicy)
+	managed("statement_not_object", `{"Statement":1}`)
+	managed("too_long", strings.ReplaceAll(iamS3ReadPolicy, `"*"`, `"`+long+`"`))
+
+	_, err := client.PutRolePolicy(ctx, &iam.PutRolePolicyInput{
+		RoleName: role, PolicyName: aws.String("bad name!"), PolicyDocument: aws.String(iamS3ReadPolicy),
+	})
+	refused.add(t, "put_role_policy_name", err)
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
 }
 
 func TestIAM_PolicyVersions(t *testing.T) {

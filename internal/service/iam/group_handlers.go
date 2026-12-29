@@ -342,7 +342,7 @@ func (s *Service) ListGroupPolicies(w http.ResponseWriter, r *http.Request) {
 // CreatePolicyVersion handles the CreatePolicyVersion action.
 func (s *Service) CreatePolicyVersion(w http.ResponseWriter, r *http.Request) {
 	policyArn, document := getFormValue(r, "PolicyArn"), getFormValue(r, "PolicyDocument")
-	if !checkParams(w, validatePolicyArn(policyArn), validatePolicyDocument(document)) {
+	if !checkParams(w, validatePolicyArn(policyArn), validateManagedPolicy(document)) {
 		return
 	}
 

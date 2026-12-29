@@ -133,6 +133,10 @@ func (s *Service) CreateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !checkParams(w, validateTrustPolicy(assumeRolePolicy)) {
+		return
+	}
+
 	req := &CreateRoleRequest{
 		RoleName:                 roleName,
 		AssumeRolePolicyDocument: assumeRolePolicy,
@@ -233,6 +237,10 @@ func (s *Service) UpdateAssumeRolePolicy(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if !checkParams(w, validateTrustPolicy(policyDocument)) {
+		return
+	}
+
 	if err := s.storage.UpdateAssumeRolePolicy(r.Context(), roleName, policyDocument); err != nil {
 		handleIAMError(w, err)
 
@@ -324,6 +332,10 @@ func (s *Service) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 	if policyDocument == "" {
 		writeIAMError(w, errInvalidParameter, "PolicyDocument is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !checkParams(w, validateManagedPolicy(policyDocument)) {
 		return
 	}
 
@@ -811,6 +823,10 @@ func (s *Service) PutRolePolicy(w http.ResponseWriter, r *http.Request) {
 	case policyDoc == "":
 		writeIAMError(w, errInvalidParameter, "PolicyDocument is required", http.StatusBadRequest)
 
+		return
+	}
+
+	if !checkParams(w, validateName("PolicyName", policyName), validatePolicyDocument(policyDoc)) {
 		return
 	}
 
