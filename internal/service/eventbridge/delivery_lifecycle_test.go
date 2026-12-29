@@ -81,7 +81,9 @@ func putBusDestinationRule(t *testing.T, s *MemoryStorage, name, endpoint string
 		t.Fatalf("CreateEventBus: %v", err)
 	}
 
-	dest, err := s.CreateAPIDestination(ctx, &CreateAPIDestinationRequest{Name: name, InvocationEndpoint: endpoint})
+	dest, err := s.CreateAPIDestination(ctx, &CreateAPIDestinationRequest{
+		Name: name, ConnectionArn: testConnection(t, s, name), InvocationEndpoint: endpoint, HTTPMethod: http.MethodPost,
+	})
 	if err != nil {
 		t.Fatalf("CreateAPIDestination: %v", err)
 	}

@@ -315,7 +315,8 @@ func putSlowRule(t *testing.T, s *MemoryStorage, source string, maxAge int32) {
 	ctx := context.Background()
 
 	dest, err := s.CreateAPIDestination(ctx, &CreateAPIDestinationRequest{
-		Name: source, InvocationEndpoint: "http://endpoint.test/" + source, InvocationRateLimitPerSecond: 1,
+		Name: source, ConnectionArn: testConnection(t, s, source), HTTPMethod: http.MethodPost,
+		InvocationEndpoint: "http://endpoint.test/" + source, InvocationRateLimitPerSecond: 1,
 	})
 	if err != nil {
 		t.Fatalf("CreateAPIDestination: %v", err)
@@ -465,11 +466,26 @@ func newFailingEndpoint(t *testing.T, want int32) *failingEndpoint {
 
 // putDestinationRule targets an API destination for endpoint with a rule
 // matching source.
+// testConnection creates a connection named name and returns its ARN.
+func testConnection(t *testing.T, s *MemoryStorage, name string) string {
+	t.Helper()
+
+	conn, err := s.CreateConnection(context.Background(), &CreateConnectionRequest{
+		Name: name, AuthorizationType: authorizationAPIKey,
+	})
+	if err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+
+	return conn.Arn
+}
+
 func putDestinationRule(t *testing.T, s *MemoryStorage, source, endpoint string, rate int32, policy *RetryPolicy) {
 	t.Helper()
 
 	dest, err := s.CreateAPIDestination(context.Background(), &CreateAPIDestinationRequest{
 		Name:                         source,
+		ConnectionArn:                testConnection(t, s, source),
 		InvocationEndpoint:           endpoint,
 		HTTPMethod:                   http.MethodPost,
 		InvocationRateLimitPerSecond: rate,

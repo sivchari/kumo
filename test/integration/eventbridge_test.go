@@ -919,6 +919,22 @@ func TestEventBridge_Errors(t *testing.T) {
 
 			return err
 		}},
+		{name: "api_destination_without_its_connection", code: "ResourceNotFoundException", call: func() error {
+			_, err := client.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+				Name: missing, InvocationEndpoint: aws.String("http://localhost:1"), HttpMethod: types.ApiDestinationHttpMethodPost,
+				ConnectionArn: aws.String("arn:aws:events:us-east-1:000000000000:connection/eb-errors-missing"),
+			})
+
+			return err
+		}},
+		{name: "api_destination_with_an_unknown_method", code: "ValidationException", call: func() error {
+			_, err := client.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+				Name: missing, InvocationEndpoint: aws.String("http://localhost:1"), HttpMethod: "BOGUS",
+				ConnectionArn: aws.String("arn:aws:events:us-east-1:000000000000:connection/eb-errors-missing"),
+			})
+
+			return err
+		}},
 		{name: "operation_kumo_lacks", code: "InvalidAction", call: func() error {
 			_, err := client.PutPartnerEvents(ctx, &eventbridge.PutPartnerEventsInput{
 				Entries: []types.PutPartnerEventsRequestEntry{{Source: aws.String("eb.errors")}},

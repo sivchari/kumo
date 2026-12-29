@@ -18,18 +18,24 @@ const (
 // connection returns the connection named by connectionARN, or nil when there
 // is none.
 func (s *MemoryStorage) connection(connectionARN string) *Connection {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.Connections[connectionName(connectionARN)]
+}
+
+// connectionName returns the name in a connection ARN, or an empty string for
+// anything else.
+func connectionName(connectionARN string) string {
 	_, name, ok := strings.Cut(connectionARN, ":connection/")
 	if !ok {
-		return nil
+		return ""
 	}
 
 	// AWS ends a connection ARN with an identifier after the name.
 	name, _, _ = strings.Cut(name, "/")
 
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	return s.Connections[name]
+	return name
 }
 
 // authorize adds to req what conn sends with every invocation: its header and
