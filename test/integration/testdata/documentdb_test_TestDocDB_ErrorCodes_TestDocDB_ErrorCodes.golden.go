@@ -9,6 +9,16 @@
     "HTTPStatus": 404,
     "Message": "DB cluster not found: test-docdb-error-codes-missing-cluster"
   },
+  "delete_missing_cluster": {
+    "Code": "DBClusterNotFoundFault",
+    "HTTPStatus": 404,
+    "Message": "DB cluster not found: test-docdb-error-codes-missing-cluster"
+  },
+  "delete_missing_instance": {
+    "Code": "DBInstanceNotFound",
+    "HTTPStatus": 404,
+    "Message": "DB instance not found: test-docdb-error-codes-missing-instance"
+  },
   "instance_duplicate": {
     "Code": "DBInstanceAlreadyExists",
     "HTTPStatus": 400,

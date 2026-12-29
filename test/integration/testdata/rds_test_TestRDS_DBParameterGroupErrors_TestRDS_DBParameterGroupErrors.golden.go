@@ -94,6 +94,21 @@
     "HTTPStatus": 400,
     "Message": "Cannot modify more than 20 parameters in a single request"
   },
+  "modify_without_apply_method": {
+    "Code": "MissingParameter",
+    "HTTPStatus": 400,
+    "Message": "The request must contain the parameter ApplyMethod"
+  },
+  "modify_without_name": {
+    "Code": "MissingParameter",
+    "HTTPStatus": 400,
+    "Message": "The request must contain the parameter ParameterName"
+  },
+  "modify_without_value": {
+    "Code": "MissingParameter",
+    "HTTPStatus": 400,
+    "Message": "The request must contain the parameter ParameterValue"
+  },
   "reset_default": {
     "Code": "InvalidDBParameterGroupState",
     "HTTPStatus": 400,
@@ -108,5 +123,10 @@
     "Code": "InvalidParameterValue",
     "HTTPStatus": 400,
     "Message": "Cannot modify more than 20 parameters in a single request"
+  },
+  "reset_without_name": {
+    "Code": "MissingParameter",
+    "HTTPStatus": 400,
+    "Message": "The request must contain the parameter ParameterName"
   }
 }

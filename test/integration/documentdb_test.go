@@ -25,192 +25,6 @@ func newDocDBClient(t *testing.T) *docdb.Client {
 	})
 }
 
-func TestDocDB_CreateAndDeleteCluster(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-docdb-cluster"
-
-	createResult, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	g := golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "AllocatedStorage", "AvailabilityZones", "BackupRetentionPeriod", "Port", "ResultMetadata"))
-	g.Assert(t.Name()+"_create", createResult)
-
-	// Describe cluster.
-	descResult, err := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{
-		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.Assert(t.Name()+"_describe", descResult)
-
-	// Delete cluster.
-	_, err = client.DeleteDBCluster(ctx, &docdb.DeleteDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		SkipFinalSnapshot:   aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify cluster is deleted.
-	_, err = client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{
-		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err == nil {
-		t.Error("expected error after delete")
-	}
-}
-
-func TestDocDB_CreateAndDeleteInstance(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-docdb-cluster-for-instance"
-	instanceID := "test-docdb-instance"
-
-	// Create cluster first.
-	_, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{
-			DBInstanceIdentifier: aws.String(instanceID),
-		})
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	// Create instance in cluster.
-	createResult, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.r5.large"),
-		Engine:               aws.String("docdb"),
-		DBClusterIdentifier:  aws.String(clusterID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g := golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "AllocatedStorage", "BackupRetentionPeriod", "AvailabilityZone", "Port", "ResultMetadata"))
-	g.Assert(t.Name()+"_create", createResult)
-
-	// Describe instance.
-	descResult, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.Assert(t.Name()+"_describe", descResult)
-}
-
-func TestDocDB_DescribeClusters(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-docdb-describe-cluster"
-
-	_, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	descResult, err := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{
-		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g := golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "Port", "ResultMetadata"))
-	g.Assert(t.Name(), descResult)
-}
-
-func TestDocDB_ModifyCluster(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-docdb-modify-cluster"
-
-	_, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.ModifyDBCluster(context.Background(), &docdb.ModifyDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			DeletionProtection:  aws.Bool(false),
-		})
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	modifyResult, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		DeletionProtection:  aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g := golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "Port", "ResultMetadata"))
-	g.Assert(t.Name(), modifyResult)
-}
-
 func TestDocDB_DeletionProtection(t *testing.T) {
 	t.Parallel()
 
@@ -329,10 +143,19 @@ func TestDocDB_DeleteClusterWithInstances(t *testing.T) {
 	}
 
 	refusals := make(map[string]*rdsError, len(instanceIDs))
+	members := map[string][]types.DBClusterMember{}
 
-	// The cluster is refused until its last instance is gone.
+	// The cluster is refused until its last instance is gone. Deleting the
+	// writer promotes the reader.
 	for _, id := range instanceIDs {
-		_, err := deleteCluster(ctx)
+		described, err := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+		if err != nil {
+			t.Fatalf("failed to describe cluster: %v", err)
+		}
+
+		members["before_deleting_"+id] = described.DBClusters[0].DBClusterMembers
+
+		_, err = deleteCluster(ctx)
 		refusals["before_deleting_"+id] = rdsErrorOf(t, err)
 
 		if err := deleteInstance(ctx, id); err != nil {
@@ -346,112 +169,10 @@ func TestDocDB_DeleteClusterWithInstances(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), map[string]any{
+		"members":         members,
 		"refusals":        refusals,
 		"deleted_cluster": deleted.DBCluster.Status,
 	})
-}
-
-func TestDocDB_DescribeInstances(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-docdb-cluster-for-desc-inst"
-	instanceID := "test-docdb-desc-instance"
-
-	// Create cluster first.
-	_, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{
-			DBInstanceIdentifier: aws.String(instanceID),
-		})
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	_, err = client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.r5.large"),
-		Engine:               aws.String("docdb"),
-		DBClusterIdentifier:  aws.String(clusterID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	descResult, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g := golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "Port", "ResultMetadata"))
-	g.Assert(t.Name(), descResult)
-}
-
-func TestDocDB_ClusterNotFound(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	_, err := client.DeleteDBCluster(ctx, &docdb.DeleteDBClusterInput{
-		DBClusterIdentifier: aws.String("non-existent-cluster"),
-		SkipFinalSnapshot:   aws.Bool(true),
-	})
-	if err == nil {
-		t.Error("expected error")
-	}
-}
-
-func TestDocDB_DuplicateCluster(t *testing.T) {
-	t.Parallel()
-
-	client := newDocDBClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-docdb-duplicate-cluster"
-
-	_, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	// Attempt to create duplicate cluster.
-	_, err = client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("docdb"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err == nil {
-		t.Error("expected error for duplicate cluster")
-	}
 }
 
 // docDBError is the error code, HTTP status and message of a failed DocumentDB
@@ -543,6 +264,14 @@ func TestDocDB_ErrorCodes(t *testing.T) {
 
 	_, missingClusterErr := client.DescribeDBClusters(ctx, &docdb.DescribeDBClustersInput{DBClusterIdentifier: aws.String("test-docdb-error-codes-missing-cluster")})
 
+	_, deleteClusterErr := client.DeleteDBCluster(ctx, &docdb.DeleteDBClusterInput{
+		DBClusterIdentifier: aws.String("test-docdb-error-codes-missing-cluster"),
+		SkipFinalSnapshot:   aws.Bool(true),
+	})
+	_, deleteInstanceErr := client.DeleteDBInstance(ctx, &docdb.DeleteDBInstanceInput{
+		DBInstanceIdentifier: aws.String("test-docdb-error-codes-missing-instance"),
+	})
+
 	cases := []struct {
 		name string
 		err  error
@@ -551,6 +280,8 @@ func TestDocDB_ErrorCodes(t *testing.T) {
 		{name: "instance_duplicate", err: duplicateInstanceErr},
 		{name: "cluster_missing", err: missingClusterErr},
 		{name: "cluster_duplicate", err: createCluster()},
+		{name: "delete_missing_cluster", err: deleteClusterErr},
+		{name: "delete_missing_instance", err: deleteInstanceErr},
 	}
 
 	errs := make(map[string]*docDBError, len(cases))
@@ -928,6 +659,65 @@ func TestDocDB_Rename(t *testing.T) {
 			"old_cluster":      docDBErrorOf(t, oldClusterErr),
 			"old_instance":     docDBErrorOf(t, oldInstanceErr),
 		})
+}
+
+// Identifiers are stored in lowercase and name the same resource in any case.
+func TestDocDB_IdentifiersIgnoreCase(t *testing.T) {
+	t.Parallel()
+
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	clusterID, instanceID := "test-docdb-case-cluster", "test-docdb-case-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	cluster, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("Test-DocDB-Case-Cluster"),
+		Engine:              aws.String("docdb"),
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	instance, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("Test-DocDB-Case-Instance"),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("docdb"),
+		DBClusterIdentifier:  aws.String("TEST-DOCDB-CASE-CLUSTER"),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	_, duplicateErr := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("TEST-docdb-case-cluster"),
+		Engine:              aws.String("docdb"),
+	})
+
+	described, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String("TEST-DOCDB-CASE-INSTANCE")})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &docdb.ListTagsForResourceInput{
+		ResourceName: aws.String("arn:aws:rds:us-east-1:000000000000:db:Test-DocDB-Case-Instance"),
+	})
+	if err != nil {
+		t.Fatalf("failed to list tags: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster":          cluster.DBCluster.DBClusterIdentifier,
+		"instance":         instance.DBInstance.DBInstanceIdentifier,
+		"instance_cluster": instance.DBInstance.DBClusterIdentifier,
+		"described":        described.DBInstances[0].DBInstanceIdentifier,
+		"tags":             len(tags.TagList),
+		"duplicate":        rdsErrorOf(t, duplicateErr),
+	})
 }
 
 func TestDocDB_ClusterPort(t *testing.T) {
