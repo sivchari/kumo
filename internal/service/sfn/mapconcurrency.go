@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // mapUnitResult is one mapUnit's outcome: output is nil when err is set.
 type mapUnitResult struct {
-	output json.RawMessage
-	err    error
+	output  json.RawMessage
+	err     error
+	started time.Time
+	stopped time.Time
 }
 
 // mapUnitRunner holds the state shared by every goroutine started for one
@@ -94,7 +97,11 @@ func (r *mapUnitRunner) runOne(ctx context.Context, i int) {
 
 	trail := historyTrailFrom(ctx).startIteration(i)
 
+	r.results[i].started = time.Now()
+
 	out, err := r.e.execute(withHistoryTrail(ctx, trail), r.processor, r.units[i].input)
+
+	r.results[i].stopped = time.Now()
 
 	trail.endIteration(i, err != nil, ctx.Err() != nil)
 

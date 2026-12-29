@@ -162,7 +162,6 @@ var validationCases = map[string]struct {
 		[]string{
 			"WARNING UNSUPPORTED_RUNTIME_CONSTRUCT /States/A/ItemReader/Resource",
 			"WARNING UNSUPPORTED_RUNTIME_CONSTRUCT /States/A/ItemReader/ReaderConfig/Transformation",
-			"WARNING UNSUPPORTED_RUNTIME_CONSTRUCT /States/A/ResultWriter/WriterConfig/Transformation",
 			"WARNING UNSUPPORTED_RUNTIME_CONSTRUCT /States/A/ResultWriter/WriterConfig",
 		},
 	},

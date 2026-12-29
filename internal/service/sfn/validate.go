@@ -451,8 +451,7 @@ func (v *definitionValidator) warnUnimplementedItemReaderConstructs(name string,
 	}
 }
 
-// warnUnimplementedResultWriterConstructs flags ResultWriter combinations
-// kumo doesn't implement: Transformation "NONE", and WriterConfig without
+// warnUnimplementedResultWriterConstructs flags WriterConfig without
 // Resource/Parameters ("preview" mode, valid per AWS but unimplemented).
 func (v *definitionValidator) warnUnimplementedResultWriterConstructs(name string, raw json.RawMessage, location string) {
 	var def resultWriterDef
@@ -463,12 +462,6 @@ func (v *definitionValidator) warnUnimplementedResultWriterConstructs(name strin
 	var cfg resultWriterConfig
 	if json.Unmarshal(def.WriterConfig, &cfg) != nil {
 		return
-	}
-
-	if strings.EqualFold(cfg.Transformation, resultWriterTransformationNone) {
-		v.addWarning(codeUnsupportedRuntimeConstruct, location+"/ResultWriter/WriterConfig/Transformation", fmt.Sprintf(
-			"Map state %q: ResultWriter WriterConfig.Transformation %q is not implemented; use COMPACT or FLATTEN instead", name, resultWriterTransformationNone,
-		))
 	}
 
 	if def.Resource == "" {
