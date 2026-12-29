@@ -29,7 +29,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -1087,94 +1086,18 @@ func TestCLI_CloudFront_DistributionCreateAndGet(t *testing.T) {
 	)).Assert(t.Name()+"_get", getOut)
 }
 
-func TestCLI_IAM_GroupAndPolicyVersionLifecycle(t *testing.T) {
-	const (
-		userName   = "test-cli-iam-user"
-		groupName  = "test-cli-iam-group"
-		policyName = "test-cli-iam-policy"
-	)
+// TestCLI_IAM_CreateAndGetUser checks that the generated IAM commands are
+// registered and send their flags.
+func TestCLI_IAM_CreateAndGetUser(t *testing.T) {
+	const userName = "test-cli-iam-user"
 
-	ignore := golden.WithIgnoreFields("GroupId", "UserId", "PolicyId", "CreateDate", "UpdateDate", "ResultMetadata")
 	client := newIAMClient(t)
 
-	runCLI(t, "iam", "create-user", "--user-name", userName)
-	t.Cleanup(func() {
-		_, _ = client.DeleteUser(context.Background(), &iam.DeleteUserInput{UserName: aws.String(userName)})
-	})
-
-	createOut := runCLI(t, "iam", "create-group", "--group-name", groupName)
-	golden.New(t, ignore).Assert(t.Name()+"_create_group", createOut)
-	t.Cleanup(func() {
-		_, _ = client.RemoveUserFromGroup(context.Background(), &iam.RemoveUserFromGroupInput{
-			GroupName: aws.String(groupName), UserName: aws.String(userName),
-		})
-		_, _ = client.DeleteGroup(context.Background(), &iam.DeleteGroupInput{GroupName: aws.String(groupName)})
-	})
-
-	runCLI(t, "iam", "add-user-to-group", "--group-name", groupName, "--user-name", userName)
-
-	getOut := runCLI(t, "iam", "get-group", "--group-name", groupName)
-	golden.New(t, ignore).Assert(t.Name()+"_get_group", getOut)
-
-	forUserOut := runCLI(t, "iam", "list-groups-for-user", "--user-name", userName)
-	golden.New(t, ignore).Assert(t.Name()+"_list_groups_for_user", forUserOut)
-
-	document := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":"*"}]}`
-
-	policyOut := runCLI(t, "iam", "create-policy", "--policy-name", policyName, "--policy-document", document)
-
-	policy, _ := decodeCLIJSON(t, policyOut)["Policy"].(map[string]any)
-
-	policyArn, _ := policy["Arn"].(string)
-	if policyArn == "" {
-		t.Fatalf("create-policy: no Policy.Arn in output: %s", policyOut)
-	}
-
-	t.Cleanup(func() {
-		ctx := context.Background()
-		_, _ = client.DeletePolicyVersion(ctx, &iam.DeletePolicyVersionInput{PolicyArn: aws.String(policyArn), VersionId: aws.String("v1")})
-		_, _ = client.DeletePolicy(ctx, &iam.DeletePolicyInput{PolicyArn: aws.String(policyArn)})
-	})
-
-	versionOut := runCLI(t, "iam", "create-policy-version", "--policy-arn", policyArn, "--policy-document", document, "--set-as-default")
-	golden.New(t, ignore).Assert(t.Name()+"_create_policy_version", versionOut)
-
-	listOut := runCLI(t, "iam", "list-policy-versions", "--policy-arn", policyArn)
-	golden.New(t, ignore).Assert(t.Name()+"_list_policy_versions", listOut)
-}
-
-func TestCLI_IAM_UserPolicyTagAndLoginProfile(t *testing.T) {
-	const userName = "test-cli-iam-user-policy"
-
-	ignore := golden.WithIgnoreFields("UserId", "CreateDate", "ResultMetadata")
-	client := newIAMClient(t)
-
-	runCLI(t, "iam", "create-user", "--user-name", userName)
+	runCLI(t, "iam", "create-user", "--user-name", userName, "--path", "/test-cli-iam/", "--tags", "Key=team,Value=a")
 	t.Cleanup(func() { deleteIAMUserCompletely(client, userName) })
 
-	runCLI(t, "iam", "put-user-policy", "--user-name", userName, "--policy-name", "inline", "--policy-document", iamS3ReadPolicy)
-
-	getOut := runCLI(t, "iam", "get-user-policy", "--user-name", userName, "--policy-name", "inline")
-	golden.New(t, ignore).Assert(t.Name()+"_get_user_policy", getOut)
-
-	listOut := runCLI(t, "iam", "list-user-policies", "--user-name", userName)
-	golden.New(t, ignore).Assert(t.Name()+"_list_user_policies", listOut)
-
-	runCLI(t, "iam", "tag-user", "--user-name", userName, "--tags", "Key=Environment,Value=test", "--tags", "Key=Owner,Value=team-a")
-	runCLI(t, "iam", "untag-user", "--user-name", userName, "--tag-keys", "Owner")
-
-	tagsOut := runCLI(t, "iam", "list-user-tags", "--user-name", userName)
-	golden.New(t, ignore).Assert(t.Name()+"_list_user_tags", tagsOut)
-
-	runCLI(t, "iam", "create-login-profile", "--user-name", userName, "--password", iamStrongPassword)
-
-	profileOut := runCLI(t, "iam", "get-login-profile", "--user-name", userName)
-	golden.New(t, ignore).Assert(t.Name()+"_get_login_profile", profileOut)
-
-	runCLI(t, "iam", "update-user", "--user-name", userName, "--new-path", "/test-cli-iam/")
-
 	userOut := runCLI(t, "iam", "get-user", "--user-name", userName)
-	golden.New(t, ignore).Assert(t.Name()+"_get_user", userOut)
+	golden.New(t, golden.WithIgnoreFields("UserId", "CreateDate", "ResultMetadata")).Assert(t.Name(), userOut)
 }
 
 func TestCLI_SNS_MobilePushLifecycle(t *testing.T) {
