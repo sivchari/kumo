@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -516,6 +517,74 @@ func TestEventBridge_TargetLimits(t *testing.T) {
 
 	_, err = client.RemoveTargets(ctx, &eventbridge.RemoveTargetsInput{Rule: rule, EventBusName: bus, Ids: make([]string, 11)})
 	assertAPIErrorCode(t, err, "ValidationException")
+}
+
+// TestEventBridge_TagsFollowResource verifies that a bus and a rule start with
+// the tags of the request that creates them, that PutRule leaves the tags of an
+// existing rule, and that the tags go with the resource.
+func TestEventBridge_TagsFollowResource(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+	bus, rule := aws.String("eb-tag-lifetime-bus"), aws.String("rule")
+	tags := func(value string) []types.Tag {
+		return []types.Tag{{Key: aws.String("env"), Value: aws.String(value)}}
+	}
+	arn := createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: bus, Tags: tags("bus")}).EventBusArn
+	putRule := func(input []types.Tag) *string {
+		t.Helper()
+
+		out, err := client.PutRule(ctx, &eventbridge.PutRuleInput{
+			Name: rule, EventBusName: bus, EventPattern: aws.String(`{"source":["eb.tags"]}`), Tags: input,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.RuleArn
+	}
+	assertTags := func(step string, resource *string, want ...string) {
+		t.Helper()
+
+		out, err := client.ListTagsForResource(ctx, &eventbridge.ListTagsForResourceInput{ResourceARN: resource})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got []string
+		for _, tag := range out.Tags {
+			got = append(got, aws.ToString(tag.Value))
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("tags %s = %q, want %q", step, got, want)
+		}
+	}
+
+	assertTags("of a new bus", arn, "bus")
+
+	ruleARN := putRule(tags("first"))
+	putRule(tags("second"))
+	assertTags("after PutRule of an existing rule", ruleARN, "first")
+
+	if _, err := client.DeleteRule(ctx, &eventbridge.DeleteRuleInput{Name: rule, EventBusName: bus}); err != nil {
+		t.Fatal(err)
+	}
+
+	putRule(nil)
+	assertTags("of a rule put again", ruleARN)
+
+	if _, err := client.TagResource(ctx, &eventbridge.TagResourceInput{ResourceARN: ruleARN, Tags: tags("rule")}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteEventBus(ctx, &eventbridge.DeleteEventBusInput{Name: bus}); err != nil {
+		t.Fatal(err)
+	}
+
+	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: bus})
+	putRule(nil)
+	assertTags("of a bus created again", arn)
+	assertTags("of a rule whose bus was deleted", ruleARN)
 }
 
 // TestEventBridge_Targets verifies what targets read back as, that PutTargets

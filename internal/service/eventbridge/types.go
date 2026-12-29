@@ -155,6 +155,7 @@ type CreateEventBusRequest struct {
 	Description string `json:"Description,omitempty"`
 	// EventSourceName names the partner event source of a partner event bus.
 	EventSourceName string `json:"EventSourceName,omitempty"`
+	Tags            []Tag  `json:"Tags,omitempty"`
 }
 
 // CreateEventBusResponse is the response for CreateEventBus.

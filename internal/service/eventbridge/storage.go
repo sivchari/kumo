@@ -302,6 +302,7 @@ func (s *MemoryStorage) CreateEventBus(_ context.Context, req *CreateEventBusReq
 
 	s.EventBuses[req.Name] = eventBus
 	s.Rules[req.Name] = make(map[string]*Rule)
+	s.setTags(eventBus.Arn, req.Tags)
 
 	s.saveLocked()
 
@@ -317,8 +318,15 @@ func (s *MemoryStorage) DeleteEventBus(_ context.Context, name string) error {
 		return &ServiceError{Code: errInvalidParameter, Message: "Cannot delete the default event bus"}
 	}
 
-	if _, exists := s.EventBuses[name]; !exists {
+	bus, exists := s.EventBuses[name]
+	if !exists {
 		return &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
+	}
+
+	delete(s.Tags, bus.Arn)
+
+	for _, rule := range s.Rules[name] {
+		delete(s.Tags, rule.Arn)
 	}
 
 	delete(s.EventBuses, name)
@@ -451,11 +459,12 @@ func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, 
 		s.Rules[eventBusName] = make(map[string]*Rule)
 	}
 
-	s.Rules[eventBusName][req.Name] = rule
-
-	if len(req.Tags) > 0 {
-		s.Tags[rule.Arn] = req.Tags
+	// PutRule ignores the tags of a rule that it updates.
+	if _, updates := s.Rules[eventBusName][req.Name]; !updates {
+		s.setTags(rule.Arn, req.Tags)
 	}
+
+	s.Rules[eventBusName][req.Name] = rule
 
 	s.saveLocked()
 
@@ -482,6 +491,7 @@ func (s *MemoryStorage) DeleteRule(_ context.Context, eventBusName, ruleName str
 
 	delete(s.Rules[eventBusName], ruleName)
 	delete(s.Targets, targetKey)
+	delete(s.Tags, s.ruleARN(eventBusName, ruleName))
 
 	s.saveLocked()
 
@@ -1381,6 +1391,18 @@ func (s *MemoryStorage) TagResource(_ context.Context, arn string, tags []Tag) e
 	s.saveLocked()
 
 	return nil
+}
+
+// setTags gives a resource being created the tags of its request, and none of
+// those a resource of the same ARN had. Must be called under lock.
+func (s *MemoryStorage) setTags(arn string, tags []Tag) {
+	if len(tags) == 0 {
+		delete(s.Tags, arn)
+
+		return
+	}
+
+	s.Tags[arn] = tags
 }
 
 // mergeTags adds tags to existing, replacing the values of keys it already has.
