@@ -12,9 +12,6 @@ import (
 	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
-// dbiResourceIDLength is how many characters follow "db-" in a DbiResourceId.
-const dbiResourceIDLength = 26
-
 // DeleteDBClusterAndInstances deletes a DB cluster along with its DB instances,
 // which only Aurora allows; an empty cluster of any engine is deleted as by
 // DeleteDBCluster. It takes the final snapshot rdsapi.WithFinalSnapshot names,
@@ -126,6 +123,14 @@ func (m *MemoryStorage) inheritClusterSettingsLocked(view *DBInstance) {
 	view.DBName = cmp.Or(cluster.DatabaseName, view.DBName)
 	view.DBSubnetGroupName = cmp.Or(cluster.DBSubnetGroupName, view.DBSubnetGroupName)
 	view.StorageEncrypted = cluster.StorageEncrypted
+	view.KmsKeyID = cmp.Or(cluster.KmsKeyID, view.KmsKeyID)
+	view.EnableIAMDatabaseAuthentication = cmp.Or(cluster.EnableIAMDatabaseAuthentication, view.EnableIAMDatabaseAuthentication)
+	view.PreferredBackupWindow = *cmp.Or(cluster.PreferredBackupWindow, &view.PreferredBackupWindow)
+	view.BackupRetentionPeriod = *cmp.Or(cluster.BackupRetentionPeriod, &view.BackupRetentionPeriod)
+
+	if isAurora(cluster.Engine) {
+		view.StorageType = *cmp.Or(cluster.StorageType, new(storageTypeAurora))
+	}
 
 	if len(cluster.VpcSecurityGroups) > 0 {
 		view.VpcSecurityGroups = slices.Clone(cluster.VpcSecurityGroups)
@@ -157,15 +162,18 @@ func (m *MemoryStorage) upgradeSavedLocked() {
 		derived := uuid.NewSHA1(uuid.NameSpaceURL, []byte(instance.DBInstanceArn))
 		instance.DbiResourceID = cmp.Or(instance.DbiResourceID, dbiResourceID(derived))
 		instance.AutoMinorVersionUpgrade = cmp.Or(instance.AutoMinorVersionUpgrade, new(true))
+		instance.applyDefaults(instance.Engine)
 	}
 
 	for _, cluster := range m.Clusters {
 		cluster.EngineMode = cmp.Or(cluster.EngineMode, engineModeProvisioned)
+		cluster.DbClusterResourceID = clusterResourceID(cluster)
+		cluster.applyDefaults(cluster.Engine)
 	}
 }
 
 func dbiResourceID(id uuid.UUID) string {
-	return "db-" + strings.ToUpper(strings.ReplaceAll(id.String(), "-", ""))[:dbiResourceIDLength]
+	return rdsapi.ResourceID("db-", id)
 }
 
 func clusterNotFoundError(identifier string) error {

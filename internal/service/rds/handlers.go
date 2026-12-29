@@ -103,7 +103,9 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
-	if err := checkPromotionTier(req.PromotionTier); err != nil {
+	err := cmp.Or(checkPromotionTier(req.PromotionTier), rdsapi.CheckPort(req.Port),
+		checkBackupRetention(req.BackupRetentionPeriod))
+	if err != nil {
 		handleError(w, err)
 
 		return
@@ -208,8 +210,10 @@ func (s *Service) ModifyDBInstance(w http.ResponseWriter, r *http.Request) {
 
 	req.DBParameterGroupName = normalizeParameterGroupName(req.DBParameterGroupName)
 
-	identifierErr := rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier)
-	if err := cmp.Or(identifierErr, checkPromotionTier(req.PromotionTier)); err != nil {
+	err := cmp.Or(rdsapi.CheckNewIdentifier("NewDBInstanceIdentifier", req.NewDBInstanceIdentifier),
+		checkPromotionTier(req.PromotionTier), rdsapi.CheckPort(positive(req.DBPortNumber)),
+		checkBackupRetention(req.BackupRetentionPeriod))
+	if err != nil {
 		handleError(w, err)
 
 		return
@@ -304,6 +308,12 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 
 	if req.Engine == "" {
 		missingParameter(w, "Engine")
+
+		return
+	}
+
+	if err := cmp.Or(rdsapi.CheckPort(req.Port), checkClusterRetention(req.BackupRetentionPeriod)); err != nil {
+		handleError(w, err)
 
 		return
 	}
@@ -417,7 +427,8 @@ func (s *Service) ModifyDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := rdsapi.CheckNewIdentifier("NewDBClusterIdentifier", req.NewDBClusterIdentifier); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("NewDBClusterIdentifier", req.NewDBClusterIdentifier)
+	if err := cmp.Or(identifierErr, rdsapi.CheckPort(req.Port), checkClusterRetention(req.BackupRetentionPeriod)); err != nil {
 		handleError(w, err)
 
 		return
@@ -520,6 +531,16 @@ func (s *Service) DeleteDBSnapshot(w http.ResponseWriter, r *http.Request) {
 func checkPromotionTier(tier *int32) error {
 	if err := (&rdsapi.InstanceSettings{PromotionTier: tier}).Check(); err != nil {
 		return fmt.Errorf("failed to check the promotion tier: %w", err)
+	}
+
+	return nil
+}
+
+// checkClusterRetention returns an InvalidParameterValue error if a DB cluster
+// cannot keep its backups for days.
+func checkClusterRetention(days *int32) error {
+	if err := (&rdsapi.ClusterSettings{BackupRetentionPeriod: days}).Check(); err != nil {
+		return fmt.Errorf("failed to check the backup retention period: %w", err)
 	}
 
 	return nil
@@ -672,6 +693,7 @@ func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
 		AutoMinorVersionUpgrade:    inst.AutoMinorVersionUpgrade,
 		PromotionTier:              inst.PromotionTier,
 		CopyTagsToSnapshot:         inst.CopyTagsToSnapshot,
+		XMLInstanceSettings:        inst.xml(),
 	}
 }
 
@@ -723,6 +745,8 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		TagList:             convertToXMLTagList(cluster.Tags),
 		EngineMode:          cluster.EngineMode,
 		CopyTagsToSnapshot:  cluster.CopyTagsToSnapshot,
+		DbClusterResourceID: cluster.DbClusterResourceID,
+		XMLClusterSettings:  cluster.xml(),
 
 		DBClusterParameterGroup: cmp.Or(cluster.DBClusterParameterGroupName,
 			rdsapi.DefaultClusterParameterGroup(cluster.Engine, cluster.EngineVersion)),
@@ -879,6 +903,7 @@ type XMLDBInstance struct {
 	AutoMinorVersionUpgrade    *bool                        `xml:"AutoMinorVersionUpgrade,omitempty"`
 	PromotionTier              *int32                       `xml:"PromotionTier,omitempty"`
 	CopyTagsToSnapshot         bool                         `xml:"CopyTagsToSnapshot"`
+	XMLInstanceSettings
 }
 
 // XMLDBInstances is a list of XML DB instances.
@@ -928,6 +953,8 @@ type XMLDBCluster struct {
 	TagList             XMLTagList           `xml:"TagList"`
 	EngineMode          string               `xml:"EngineMode"`
 	CopyTagsToSnapshot  bool                 `xml:"CopyTagsToSnapshot"`
+	DbClusterResourceID string               `xml:"DbClusterResourceId"`
+	XMLClusterSettings
 
 	DBClusterParameterGroup string `xml:"DBClusterParameterGroup,omitempty"`
 }

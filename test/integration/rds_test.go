@@ -84,6 +84,25 @@ func TestRDS_DBInstanceSettings(t *testing.T) {
 		AutoMinorVersionUpgrade:    aws.Bool(false),
 		CopyTagsToSnapshot:         aws.Bool(true),
 		VpcSecurityGroupIds:        []string{"sg-11111111"},
+
+		Port:                            aws.Int32(3310),
+		Iops:                            aws.Int32(3000),
+		MaxAllocatedStorage:             aws.Int32(200),
+		KmsKeyId:                        aws.String("arn:aws:kms:us-east-1:123456789012:key/settings"),
+		EnableIAMDatabaseAuthentication: aws.Bool(true),
+		EnableCloudwatchLogsExports:     []string{"error", "general"},
+		MonitoringInterval:              aws.Int32(60),
+		MonitoringRoleArn:               aws.String("arn:aws:iam::123456789012:role/monitoring"),
+		EnablePerformanceInsights:       aws.Bool(true),
+		PerformanceInsightsKMSKeyId:     aws.String("arn:aws:kms:us-east-1:123456789012:key/insights"),
+		DatabaseInsightsMode:            types.DatabaseInsightsModeStandard,
+		CACertificateIdentifier:         aws.String("rds-ca-ecc384-g1"),
+		NetworkType:                     aws.String("DUAL"),
+		DedicatedLogVolume:              aws.Bool(true),
+		CharacterSetName:                aws.String("utf8mb4"),
+		NcharCharacterSetName:           aws.String("AL16UTF16"),
+		Timezone:                        aws.String("UTC"),
+		EngineLifecycleSupport:          aws.String("open-source-rds-extended-support-disabled"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +125,17 @@ func TestRDS_DBInstanceSettings(t *testing.T) {
 		PromotionTier:              aws.Int32(2),
 		VpcSecurityGroupIds:        []string{"sg-22222222", "sg-33333333"},
 		ApplyImmediately:           aws.Bool(true),
+
+		DBPortNumber:                       aws.Int32(3320),
+		StorageThroughput:                  aws.Int32(500),
+		MaxAllocatedStorage:                aws.Int32(300),
+		EnableIAMDatabaseAuthentication:    aws.Bool(false),
+		MonitoringInterval:                 aws.Int32(0),
+		PerformanceInsightsRetentionPeriod: aws.Int32(731),
+		CloudwatchLogsExportConfiguration: &types.CloudwatchLogsExportConfiguration{
+			EnableLogTypes:  []string{"slowquery"},
+			DisableLogTypes: []string{"general"},
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +152,43 @@ func TestRDS_DBInstanceSettings(t *testing.T) {
 	}
 
 	describe("_kept")
+
+	// Each engine listens on its own port, and ports and retention periods
+	// have ranges.
+	oracleID := instanceID + "-oracle"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
+			DBInstanceIdentifier: aws.String(oracleID),
+			SkipFinalSnapshot:    aws.Bool(true),
+		})
+	})
+
+	oracle, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier:  aws.String(oracleID),
+		DBInstanceClass:       aws.String("db.t3.small"),
+		Engine:                aws.String("oracle-se2-cdb"),
+		BackupRetentionPeriod: aws.Int32(0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, portErr := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DBPortNumber:         aws.Int32(80),
+	})
+	_, retentionErr := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:  aws.String(instanceID),
+		BackupRetentionPeriod: aws.Int32(36),
+	})
+
+	golden.New(t).Assert(t.Name()+"_bounds", map[string]any{
+		"oracle_port":      oracle.DBInstance.Endpoint.Port,
+		"oracle_retention": oracle.DBInstance.BackupRetentionPeriod,
+		"port":             rdsErrorOf(t, portErr),
+		"retention":        rdsErrorOf(t, retentionErr),
+	})
 }
 
 func TestRDS_Rename(t *testing.T) {
@@ -216,7 +283,7 @@ func TestRDS_Rename(t *testing.T) {
 		return label
 	}
 
-	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "DbiResourceId", "ResultMetadata")).
+	golden.New(t, golden.WithIgnoreFields("Endpoint", "ReaderEndpoint", "ClusterCreateTime", "InstanceCreateTime", "DbiResourceId", "DbClusterResourceId", "ResultMetadata")).
 		Assert(t.Name(), map[string]any{
 			"cluster":          cluster.DBClusters[0],
 			"instance":         instance.DBInstances[0],
@@ -336,6 +403,25 @@ func TestRDS_DBClusterSettings(t *testing.T) {
 		VpcSecurityGroupIds: []string{"sg-11111111"},
 		StorageEncrypted:    aws.Bool(true),
 		CopyTagsToSnapshot:  aws.Bool(true),
+
+		BackupRetentionPeriod:           aws.Int32(5),
+		PreferredBackupWindow:           aws.String("04:00-05:00"),
+		PreferredMaintenanceWindow:      aws.String("Mon:06:00-Mon:07:00"),
+		KmsKeyId:                        aws.String("arn:aws:kms:us-east-1:123456789012:key/settings"),
+		EnableIAMDatabaseAuthentication: aws.Bool(true),
+		StorageType:                     aws.String("aurora-iopt1"),
+		EnableCloudwatchLogsExports:     []string{"audit", "error"},
+		EnableHttpEndpoint:              aws.Bool(true),
+		AutoMinorVersionUpgrade:         aws.Bool(false),
+		BacktrackWindow:                 aws.Int64(3600),
+		NetworkType:                     aws.String("DUAL"),
+		MonitoringInterval:              aws.Int32(30),
+		MonitoringRoleArn:               aws.String("arn:aws:iam::123456789012:role/monitoring"),
+		EnablePerformanceInsights:       aws.Bool(true),
+		ServerlessV2ScalingConfiguration: &types.ServerlessV2ScalingConfiguration{
+			MinCapacity: aws.Float64(0.5),
+			MaxCapacity: aws.Float64(4),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -348,11 +434,78 @@ func TestRDS_DBClusterSettings(t *testing.T) {
 		VpcSecurityGroupIds: []string{"sg-22222222", "sg-33333333"},
 		CopyTagsToSnapshot:  aws.Bool(false),
 		ApplyImmediately:    aws.Bool(true),
+
+		BackupRetentionPeriod:           aws.Int32(10),
+		EnableIAMDatabaseAuthentication: aws.Bool(false),
+		StorageType:                     aws.String("aurora"),
+		EnableHttpEndpoint:              aws.Bool(false),
+		CloudwatchLogsExportConfiguration: &types.CloudwatchLogsExportConfiguration{
+			EnableLogTypes:  []string{"slowquery"},
+			DisableLogTypes: []string{"audit"},
+		},
+		ServerlessV2ScalingConfiguration: &types.ServerlessV2ScalingConfiguration{
+			MinCapacity:           aws.Float64(1),
+			MaxCapacity:           aws.Float64(8),
+			SecondsUntilAutoPause: aws.Int32(600),
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	describe("_modified")
+
+	// An instance of the cluster reports what it takes from it.
+	memberID, multiAZID := clusterID+"-member", clusterID+"-multi-az"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
+			DBInstanceIdentifier: aws.String(memberID),
+			SkipFinalSnapshot:    aws.Bool(true),
+		})
+		_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{
+			DBClusterIdentifier: aws.String(multiAZID),
+			SkipFinalSnapshot:   aws.Bool(true),
+		})
+	})
+
+	member, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(memberID),
+		DBInstanceClass:      aws.String("db.serverless"),
+		Engine:               aws.String("aurora-mysql"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).
+		Assert(t.Name()+"_member", member)
+
+	multiAZ, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier:    aws.String(multiAZID),
+		Engine:                 aws.String("postgres"),
+		DBClusterInstanceClass: aws.String("db.m5d.large"),
+		AllocatedStorage:       aws.Int32(100),
+		Iops:                   aws.Int32(1000),
+		PubliclyAccessible:     aws.Bool(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "ResultMetadata")).
+		Assert(t.Name()+"_multi_az", multiAZ)
+
+	_, portErr := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{DBClusterIdentifier: aws.String(clusterID), Port: aws.Int32(80)})
+	_, retentionErr := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+		DBClusterIdentifier:   aws.String(clusterID),
+		BackupRetentionPeriod: aws.Int32(0),
+	})
+
+	golden.New(t).Assert(t.Name()+"_bounds", map[string]any{
+		"port":      rdsErrorOf(t, portErr),
+		"retention": rdsErrorOf(t, retentionErr),
+	})
 }
 
 func TestRDS_DeletionProtection(t *testing.T) {

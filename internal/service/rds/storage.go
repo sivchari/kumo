@@ -236,9 +236,15 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 	instance := m.buildDBInstance(input)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
+	group := input.DBSubnetGroupName
+
 	if inCluster {
 		joinClusterLocked(cluster, instance)
+
+		group = cmp.Or(cluster.DBSubnetGroupName, group)
 	}
+
+	instance.PubliclyAccessible = *cmp.Or(input.PubliclyAccessible, new(publiclyAccessibleByDefault(input.Engine, group)))
 
 	m.saveLocked()
 
@@ -269,8 +275,15 @@ func (m *MemoryStorage) instanceViewLocked(instance *DBInstance) *DBInstance {
 
 func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstance {
 	storageType := input.StorageType
-	if storageType == "" {
-		storageType = "gp2"
+
+	switch {
+	case storageType != "":
+	case isAurora(input.Engine):
+		storageType = storageTypeAurora
+	case positive(input.Iops) != nil:
+		storageType = storageTypeProvisionedIOPS
+	default:
+		storageType = storageTypeGeneralPurpose
 	}
 
 	allocatedStorage := input.AllocatedStorage
@@ -283,7 +296,8 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		availabilityZone = defaultRegion + "a"
 	}
 
-	endpointAddr, endpointPort := endpointFor(input.Engine, input.DBInstanceIdentifier, m.getDefaultPort(input.Engine))
+	port := *cmp.Or(input.Port, new(m.getDefaultPort(input.Engine)))
+	endpointAddr, endpointPort := endpointFor(input.Engine, input.DBInstanceIdentifier, port)
 
 	instance := &DBInstance{
 		DBInstanceIdentifier:       input.DBInstanceIdentifier,
@@ -301,10 +315,9 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		AvailabilityZone:           availabilityZone,
 		DBSubnetGroupName:          input.DBSubnetGroupName,
 		DBParameterGroups:          parameterGroupStatuses(input.DBParameterGroupName),
-		BackupRetentionPeriod:      input.BackupRetentionPeriod,
-		PreferredBackupWindow:      input.PreferredBackupWindow,
-		PreferredMaintenanceWindow: input.PreferredMaintenanceWindow,
-		PubliclyAccessible:         input.PubliclyAccessible,
+		BackupRetentionPeriod:      *cmp.Or(input.BackupRetentionPeriod, new(rdsapi.DefaultBackupRetention)),
+		PreferredBackupWindow:      cmp.Or(input.PreferredBackupWindow, rdsapi.DefaultDailyWindow),
+		PreferredMaintenanceWindow: cmp.Or(strings.ToLower(input.PreferredMaintenanceWindow), rdsapi.DefaultWeeklyWindow),
 		StorageEncrypted:           input.StorageEncrypted,
 		DeletionProtection:         input.DeletionProtection,
 		Tags:                       input.Tags,
@@ -317,7 +330,20 @@ func (m *MemoryStorage) buildDBInstance(input *CreateDBInstanceInput) *DBInstanc
 		CopyTagsToSnapshot:         input.CopyTagsToSnapshot,
 	}
 
+	instance.merge(&input.InstanceSettings)
+	instance.applyDefaults(input.Engine)
+
 	return instance
+}
+
+// publiclyAccessibleByDefault reports whether AWS makes a DB instance of engine
+// in the DB subnet group publicly accessible when a request does not say.
+func publiclyAccessibleByDefault(engine, group string) bool {
+	if group == "" {
+		return !isAurora(engine)
+	}
+
+	return group == reservedDBSubnetGroupName
 }
 
 // DeleteDBInstance deletes a DB instance. Outside a DB cluster it either skips
@@ -468,8 +494,10 @@ func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceI
 	}
 
 	if input.PreferredMaintenanceWindow != "" {
-		instance.PreferredMaintenanceWindow = input.PreferredMaintenanceWindow
+		instance.PreferredMaintenanceWindow = strings.ToLower(input.PreferredMaintenanceWindow)
 	}
+
+	applyInstanceSettings(instance, input)
 
 	if input.MultiAZ != nil {
 		instance.MultiAZ = *input.MultiAZ
@@ -496,6 +524,19 @@ func applyDBInstanceModifications(instance *DBInstance, input *ModifyDBInstanceI
 
 	if input.CopyTagsToSnapshot != nil {
 		instance.CopyTagsToSnapshot = *input.CopyTagsToSnapshot
+	}
+}
+
+// applyInstanceSettings changes the port and the settings of instance that
+// input names.
+func applyInstanceSettings(instance *DBInstance, input *ModifyDBInstanceInput) {
+	instance.merge(&input.InstanceSettings)
+	instance.EnableCloudwatchLogsExports = input.CloudwatchLogsExportConfiguration.Apply(instance.EnableCloudwatchLogsExports)
+	instance.applyDefaults(instance.Engine)
+
+	if port := positive(input.DBPortNumber); port != nil && instance.Endpoint != nil {
+		// Replaced whole, since the views handed out before share it.
+		instance.Endpoint = &Endpoint{Address: instance.Endpoint.Address, Port: *port}
 	}
 }
 
@@ -604,7 +645,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 
 	now := time.Now()
 
-	port := cmp.Or(input.Port, m.getDefaultPort(input.Engine))
+	port := *cmp.Or(input.Port, new(m.getDefaultPort(input.Engine)))
 	clusterAddr, clusterPort := endpointFor(input.Engine, input.DBClusterIdentifier, port)
 	readerAddr, _ := endpointFor(input.Engine, input.DBClusterIdentifier+"-ro", port)
 
@@ -633,9 +674,7 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 		DBClusterParameterGroupName: parameterGroup,
 	}
 
-	if len(input.AvailabilityZones) == 0 {
-		cluster.AvailabilityZones = []string{defaultRegion + "a", defaultRegion + "b", defaultRegion + "c"}
-	}
+	initClusterSettings(cluster, input)
 
 	m.Clusters[input.DBClusterIdentifier] = cluster
 
@@ -733,6 +772,32 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 
 	cluster.DBClusterParameterGroupName = cmp.Or(parameterGroup, cluster.DBClusterParameterGroupName)
 
+	applyDBClusterModifications(cluster, input)
+
+	if id != current {
+		m.renameClusterLocked(cluster, id)
+	}
+
+	m.saveLocked()
+
+	return m.clusterViewLocked(cluster), nil
+}
+
+// initClusterSettings gives cluster, a new one, its resource ID and the
+// settings input names or AWS defaults to.
+func initClusterSettings(cluster *DBCluster, input *CreateDBClusterInput) {
+	cluster.DbClusterResourceID = rdsapi.ResourceID(rdsapi.ClusterResourceIDPrefix, uuid.New())
+	cluster.merge(&input.ClusterSettings)
+	cluster.applyDefaults(input.Engine)
+
+	if len(cluster.AvailabilityZones) == 0 {
+		cluster.AvailabilityZones = []string{defaultRegion + "a", defaultRegion + "b", defaultRegion + "c"}
+	}
+}
+
+// applyDBClusterModifications changes what input names of cluster, other than
+// its identifier, engine version and parameter group.
+func applyDBClusterModifications(cluster *DBCluster, input *ModifyDBClusterInput) {
 	if input.Port != nil {
 		cluster.Port = *input.Port
 	}
@@ -749,13 +814,13 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 		cluster.CopyTagsToSnapshot = *input.CopyTagsToSnapshot
 	}
 
-	if id != current {
-		m.renameClusterLocked(cluster, id)
+	if input.AllocatedStorage > 0 {
+		cluster.AllocatedStorage = input.AllocatedStorage
 	}
 
-	m.saveLocked()
-
-	return m.clusterViewLocked(cluster), nil
+	cluster.merge(&input.ClusterSettings)
+	cluster.EnableCloudwatchLogsExports = input.CloudwatchLogsExportConfiguration.Apply(cluster.EnableCloudwatchLogsExports)
+	cluster.applyDefaults(cluster.Engine)
 }
 
 // renameClusterLocked moves cluster to the identifier id, which no cluster has,
@@ -876,15 +941,16 @@ func (m *MemoryStorage) arn(resourceType, identifier string) string {
 }
 
 func (m *MemoryStorage) getDefaultPort(engine string) int32 {
-	switch engine {
-	case "mysql", "mariadb", "aurora", "aurora-mysql":
-		return 3306
-	case "postgres", "aurora-postgresql":
+	// The editions of Oracle, SQL Server and Db2 are engines of their own.
+	switch family := strings.TrimPrefix(engine, "custom-"); {
+	case engine == enginePostgres || engine == "aurora-postgresql":
 		return 5432
-	case "oracle-ee", "oracle-se", "oracle-se1", "oracle-se2":
+	case strings.HasPrefix(family, "oracle-"):
 		return 1521
-	case "sqlserver-ee", "sqlserver-se", "sqlserver-ex", "sqlserver-web":
+	case strings.HasPrefix(family, "sqlserver-"):
 		return 1433
+	case strings.HasPrefix(family, "db2-"):
+		return 50000
 	default:
 		return 3306
 	}

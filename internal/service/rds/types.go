@@ -42,6 +42,126 @@ type DBInstance struct {
 	AutoMinorVersionUpgrade    *bool
 	PromotionTier              *int32
 	CopyTagsToSnapshot         bool
+	InstanceSettings
+}
+
+// InstanceSettings are the settings of a DB instance that kumo only keeps and
+// reports back, named after the request parameters. A field is nil until a
+// request or a default sets it, and is then left out of the responses.
+type InstanceSettings struct {
+	CACertificateIdentifier            *string
+	CharacterSetName                   *string
+	DatabaseInsightsMode               *string
+	DedicatedLogVolume                 *bool
+	EnableCloudwatchLogsExports        []string
+	EnableIAMDatabaseAuthentication    *bool
+	EnablePerformanceInsights          *bool
+	EngineLifecycleSupport             *string
+	Iops                               *int32
+	KmsKeyID                           *string
+	LicenseModel                       *string
+	MaxAllocatedStorage                *int32
+	MonitoringInterval                 *int32
+	MonitoringRoleArn                  *string
+	NcharCharacterSetName              *string
+	NetworkType                        *string
+	PerformanceInsightsKMSKeyID        *string
+	PerformanceInsightsRetentionPeriod *int32
+	StorageThroughput                  *int32
+	Timezone                           *string
+}
+
+// ClusterSettings are the settings of a DB cluster that kumo only keeps and
+// reports back, named after the request parameters. A field is nil until a
+// request or a default sets it, and is then left out of the responses.
+type ClusterSettings struct {
+	AutoMinorVersionUpgrade            *bool
+	BacktrackWindow                    *int64
+	BackupRetentionPeriod              *int32
+	CharacterSetName                   *string
+	DatabaseInsightsMode               *string
+	DBClusterInstanceClass             *string
+	EnableCloudwatchLogsExports        []string
+	EnableHTTPEndpoint                 *bool
+	EnableIAMDatabaseAuthentication    *bool
+	EnablePerformanceInsights          *bool
+	EngineLifecycleSupport             *string
+	Iops                               *int32
+	KmsKeyID                           *string
+	MonitoringInterval                 *int32
+	MonitoringRoleArn                  *string
+	NetworkType                        *string
+	PerformanceInsightsKMSKeyID        *string
+	PerformanceInsightsRetentionPeriod *int32
+	PreferredBackupWindow              *string
+	PreferredMaintenanceWindow         *string
+	PubliclyAccessible                 *bool
+	StorageType                        *string
+
+	// The Query protocol sends the members of a structure under dotted names.
+	// The capacities are decimals, kept as they were sent.
+	ServerlessMinCapacity           *string `json:"ServerlessV2ScalingConfiguration.MinCapacity,omitempty"`
+	ServerlessMaxCapacity           *string `json:"ServerlessV2ScalingConfiguration.MaxCapacity,omitempty"`
+	ServerlessSecondsUntilAutoPause *int32  `json:"ServerlessV2ScalingConfiguration.SecondsUntilAutoPause,omitempty"`
+}
+
+// XMLInstanceSettings is how InstanceSettings appear in a DB instance.
+type XMLInstanceSettings struct {
+	CACertificateIdentifier            *string             `xml:"CACertificateIdentifier,omitempty"`
+	CharacterSetName                   *string             `xml:"CharacterSetName,omitempty"`
+	DatabaseInsightsMode               *string             `xml:"DatabaseInsightsMode,omitempty"`
+	DedicatedLogVolume                 *bool               `xml:"DedicatedLogVolume,omitempty"`
+	EnabledCloudwatchLogsExports       *rdsapi.XMLLogTypes `xml:"EnabledCloudwatchLogsExports,omitempty"`
+	EngineLifecycleSupport             *string             `xml:"EngineLifecycleSupport,omitempty"`
+	IAMDatabaseAuthenticationEnabled   *bool               `xml:"IAMDatabaseAuthenticationEnabled,omitempty"`
+	Iops                               *int32              `xml:"Iops,omitempty"`
+	KmsKeyID                           *string             `xml:"KmsKeyId,omitempty"`
+	LicenseModel                       *string             `xml:"LicenseModel,omitempty"`
+	MaxAllocatedStorage                *int32              `xml:"MaxAllocatedStorage,omitempty"`
+	MonitoringInterval                 *int32              `xml:"MonitoringInterval,omitempty"`
+	MonitoringRoleArn                  *string             `xml:"MonitoringRoleArn,omitempty"`
+	NcharCharacterSetName              *string             `xml:"NcharCharacterSetName,omitempty"`
+	NetworkType                        *string             `xml:"NetworkType,omitempty"`
+	PerformanceInsightsEnabled         *bool               `xml:"PerformanceInsightsEnabled,omitempty"`
+	PerformanceInsightsKMSKeyID        *string             `xml:"PerformanceInsightsKMSKeyId,omitempty"`
+	PerformanceInsightsRetentionPeriod *int32              `xml:"PerformanceInsightsRetentionPeriod,omitempty"`
+	StorageThroughput                  *int32              `xml:"StorageThroughput,omitempty"`
+	Timezone                           *string             `xml:"Timezone,omitempty"`
+}
+
+// XMLClusterSettings is how ClusterSettings appear in a DB cluster.
+type XMLClusterSettings struct {
+	AutoMinorVersionUpgrade            *bool                    `xml:"AutoMinorVersionUpgrade,omitempty"`
+	BacktrackWindow                    *int64                   `xml:"BacktrackWindow,omitempty"`
+	BackupRetentionPeriod              *int32                   `xml:"BackupRetentionPeriod,omitempty"`
+	CharacterSetName                   *string                  `xml:"CharacterSetName,omitempty"`
+	DatabaseInsightsMode               *string                  `xml:"DatabaseInsightsMode,omitempty"`
+	DBClusterInstanceClass             *string                  `xml:"DBClusterInstanceClass,omitempty"`
+	EnabledCloudwatchLogsExports       *rdsapi.XMLLogTypes      `xml:"EnabledCloudwatchLogsExports,omitempty"`
+	EngineLifecycleSupport             *string                  `xml:"EngineLifecycleSupport,omitempty"`
+	HTTPEndpointEnabled                *bool                    `xml:"HttpEndpointEnabled,omitempty"`
+	IAMDatabaseAuthenticationEnabled   *bool                    `xml:"IAMDatabaseAuthenticationEnabled,omitempty"`
+	Iops                               *int32                   `xml:"Iops,omitempty"`
+	KmsKeyID                           *string                  `xml:"KmsKeyId,omitempty"`
+	MonitoringInterval                 *int32                   `xml:"MonitoringInterval,omitempty"`
+	MonitoringRoleArn                  *string                  `xml:"MonitoringRoleArn,omitempty"`
+	NetworkType                        *string                  `xml:"NetworkType,omitempty"`
+	PerformanceInsightsEnabled         *bool                    `xml:"PerformanceInsightsEnabled,omitempty"`
+	PerformanceInsightsKMSKeyID        *string                  `xml:"PerformanceInsightsKMSKeyId,omitempty"`
+	PerformanceInsightsRetentionPeriod *int32                   `xml:"PerformanceInsightsRetentionPeriod,omitempty"`
+	PreferredBackupWindow              *string                  `xml:"PreferredBackupWindow,omitempty"`
+	PreferredMaintenanceWindow         *string                  `xml:"PreferredMaintenanceWindow,omitempty"`
+	PubliclyAccessible                 *bool                    `xml:"PubliclyAccessible,omitempty"`
+	ServerlessV2ScalingConfiguration   *XMLServerlessV2Capacity `xml:"ServerlessV2ScalingConfiguration,omitempty"`
+	StorageType                        *string                  `xml:"StorageType,omitempty"`
+}
+
+// XMLServerlessV2Capacity is the capacity range of an Aurora Serverless v2 DB
+// cluster.
+type XMLServerlessV2Capacity struct {
+	MinCapacity           *string `xml:"MinCapacity,omitempty"`
+	MaxCapacity           *string `xml:"MaxCapacity,omitempty"`
+	SecondsUntilAutoPause *int32  `xml:"SecondsUntilAutoPause,omitempty"`
 }
 
 // DBCluster represents an RDS database cluster.
@@ -72,6 +192,8 @@ type DBCluster struct {
 	// DBClusterParameterGroupName is the group the cluster names, which is
 	// empty when it uses the default one of its engine.
 	DBClusterParameterGroupName string
+	DbClusterResourceID         string
+	ClusterSettings
 }
 
 // DBSnapshot represents an RDS database snapshot.
@@ -193,10 +315,10 @@ type CreateDBInstanceInput struct {
 	DBSubnetGroupName          string   `json:"DBSubnetGroupName,omitempty"`
 	DBParameterGroupName       string   `json:"DBParameterGroupName,omitempty"`
 	VpcSecurityGroupIDs        []string `json:"VpcSecurityGroupIDs,omitempty"`
-	BackupRetentionPeriod      int32    `json:"BackupRetentionPeriod,omitempty"`
+	BackupRetentionPeriod      *int32   `json:"BackupRetentionPeriod,omitempty"`
 	PreferredBackupWindow      string   `json:"PreferredBackupWindow,omitempty"`
 	PreferredMaintenanceWindow string   `json:"PreferredMaintenanceWindow,omitempty"`
-	PubliclyAccessible         bool     `json:"PubliclyAccessible,omitempty"`
+	PubliclyAccessible         *bool    `json:"PubliclyAccessible,omitempty"`
 	StorageEncrypted           bool     `json:"StorageEncrypted,omitempty"`
 	DeletionProtection         bool     `json:"DeletionProtection,omitempty"`
 	Tags                       []Tag    `json:"Tags,omitempty"`
@@ -204,6 +326,8 @@ type CreateDBInstanceInput struct {
 	AutoMinorVersionUpgrade    *bool    `json:"AutoMinorVersionUpgrade,omitempty"`
 	PromotionTier              *int32   `json:"PromotionTier,omitempty"`
 	CopyTagsToSnapshot         bool     `json:"CopyTagsToSnapshot,omitempty"`
+	Port                       *int32   `json:"Port,omitempty"`
+	InstanceSettings
 }
 
 // CreateDBInstanceOutput represents the output for CreateDBInstance.
@@ -259,6 +383,10 @@ type ModifyDBInstanceInput struct {
 	AutoMinorVersionUpgrade    *bool    `json:"AutoMinorVersionUpgrade,omitempty"`
 	PromotionTier              *int32   `json:"PromotionTier,omitempty"`
 	CopyTagsToSnapshot         *bool    `json:"CopyTagsToSnapshot,omitempty"`
+	DBPortNumber               *int32   `json:"DBPortNumber,omitempty"`
+	InstanceSettings
+
+	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
 }
 
 // ModifyDBInstanceOutput represents the output for ModifyDBInstance.
@@ -295,7 +423,7 @@ type CreateDBClusterInput struct {
 	MasterUsername      string   `json:"MasterUsername,omitempty"`
 	MasterUserPassword  string   `json:"MasterUserPassword,omitempty"`
 	DatabaseName        string   `json:"DatabaseName,omitempty"`
-	Port                int32    `json:"Port,omitempty"`
+	Port                *int32   `json:"Port,omitempty"`
 	AllocatedStorage    int32    `json:"AllocatedStorage,omitempty"`
 	AvailabilityZones   []string `json:"AvailabilityZones,omitempty"`
 	DBSubnetGroupName   string   `json:"DBSubnetGroupName,omitempty"`
@@ -305,6 +433,7 @@ type CreateDBClusterInput struct {
 	Tags                []Tag    `json:"Tags,omitempty"`
 	EngineMode          string   `json:"EngineMode,omitempty"`
 	CopyTagsToSnapshot  bool     `json:"CopyTagsToSnapshot,omitempty"`
+	ClusterSettings
 
 	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName,omitempty"`
 }
@@ -351,8 +480,11 @@ type ModifyDBClusterInput struct {
 	VpcSecurityGroupIDs    []string `json:"VpcSecurityGroupIDs,omitempty"`
 	ApplyImmediately       bool     `json:"ApplyImmediately,omitempty"`
 	CopyTagsToSnapshot     *bool    `json:"CopyTagsToSnapshot,omitempty"`
+	AllocatedStorage       int32    `json:"AllocatedStorage,omitempty"`
+	ClusterSettings
 
-	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName,omitempty"`
+	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
+	DBClusterParameterGroupName       string             `json:"DBClusterParameterGroupName,omitempty"`
 }
 
 // CreateDBSubnetGroupInput represents the input for CreateDBSubnetGroup.
