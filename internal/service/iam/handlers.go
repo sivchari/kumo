@@ -37,6 +37,14 @@ func (s *Service) CreateUser(w http.ResponseWriter, r *http.Request) {
 		Tags:     parseTags(r),
 	}
 
+	if !checkParams(w,
+		validateNameMax("UserName", userName, maxUserNameLength),
+		validatePath("Path", req.Path),
+		validateOptionalTags(req.Tags),
+	) {
+		return
+	}
+
 	user, err := s.storage.CreateUser(r.Context(), req)
 	if err != nil {
 		handleIAMError(w, err)
@@ -133,17 +141,28 @@ func (s *Service) CreateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !checkParams(w, validateTrustPolicy(assumeRolePolicy)) {
-		return
-	}
-
 	req := &CreateRoleRequest{
 		RoleName:                 roleName,
 		AssumeRolePolicyDocument: assumeRolePolicy,
 		Path:                     getFormValue(r, "Path"),
 		Description:              getFormValue(r, "Description"),
-		MaxSessionDuration:       parseIntValue(r, "MaxSessionDuration"),
 		Tags:                     parseTags(r),
+	}
+	duration, durationErr := parseSessionDuration(r)
+
+	if !checkParams(w,
+		validateNameMax("RoleName", roleName, maxRoleNameLength),
+		validatePath("Path", req.Path),
+		validateDescription(req.Description),
+		durationErr,
+		validateOptionalTags(req.Tags),
+		validateTrustPolicy(assumeRolePolicy),
+	) {
+		return
+	}
+
+	if duration != nil {
+		req.MaxSessionDuration = *duration
 	}
 
 	role, err := s.storage.CreateRole(r.Context(), req)
@@ -181,11 +200,9 @@ func (s *Service) UpdateRole(w http.ResponseWriter, r *http.Request) {
 		description = &v
 	}
 
-	var maxSession *int
-
-	if raw := getFormValue(r, "MaxSessionDuration"); raw != "" {
-		v := parseIntValue(r, "MaxSessionDuration")
-		maxSession = &v
+	maxSession, durationErr := parseSessionDuration(r)
+	if !checkParams(w, durationErr, validateDescription(getFormValue(r, "Description"))) {
+		return
 	}
 
 	if err := s.storage.UpdateRole(r.Context(), roleName, description, maxSession); err != nil {
@@ -335,16 +352,22 @@ func (s *Service) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !checkParams(w, validateManagedPolicy(policyDocument)) {
-		return
-	}
-
 	req := &CreatePolicyRequest{
 		PolicyName:     policyName,
 		PolicyDocument: policyDocument,
 		Path:           getFormValue(r, "Path"),
 		Description:    getFormValue(r, "Description"),
 		Tags:           parseTags(r),
+	}
+
+	if !checkParams(w,
+		validateName("PolicyName", policyName),
+		validatePath("Path", req.Path),
+		validateDescription(req.Description),
+		validateOptionalTags(req.Tags),
+		validateManagedPolicy(policyDocument),
+	) {
+		return
 	}
 
 	policy, err := s.storage.CreatePolicy(r.Context(), req)
@@ -672,7 +695,12 @@ func (s *Service) CreateInstanceProfile(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	profile, err := s.storage.CreateInstanceProfile(r.Context(), name, getFormValue(r, "Path"))
+	path := getFormValue(r, "Path")
+	if !checkParams(w, validateName("InstanceProfileName", name), validatePath("Path", path)) {
+		return
+	}
+
+	profile, err := s.storage.CreateInstanceProfile(r.Context(), name, path)
 	if err != nil {
 		handleIAMError(w, err)
 
@@ -1093,20 +1121,32 @@ func (s *Service) UpdateOpenIDConnectProviderThumbprint(w http.ResponseWriter, r
 }
 
 // parseStringList reads "<name>.member.N" entries (the IAM convention) into a
-// list, stopping at the first missing index.
+// list, stopping at the first missing index. An empty entry is kept, for the
+// validation of the list to report.
 func parseStringList(r *http.Request, name string) []string {
 	var out []string
 
 	for i := 1; ; i++ {
-		v := getFormValue(r, fmt.Sprintf("%s.member.%d", name, i))
-		if v == "" {
+		key := fmt.Sprintf("%s.member.%d", name, i)
+		if !hasFormValue(r, key) {
 			break
 		}
 
-		out = append(out, v)
+		out = append(out, getFormValue(r, key))
 	}
 
 	return out
+}
+
+// hasFormValue reports whether the request carries the member key, even empty.
+func hasFormValue(r *http.Request, key string) bool {
+	if getFormValue(r, key) != "" {
+		return true
+	}
+
+	_, ok := r.Form[key]
+
+	return ok
 }
 
 // DispatchAction routes the request to the appropriate handler based on Action parameter.
@@ -1176,22 +1216,13 @@ func getJSONValue(r *http.Request, key string) string {
 	return ""
 }
 
-// parseIntValue parses an integer parameter.
-func parseIntValue(r *http.Request, key string) int {
-	valStr := getFormValue(r, key)
-	if valStr == "" {
-		return 0
-	}
-
-	val, err := strconv.Atoi(valStr)
-	if err != nil {
-		return 0
-	}
-
-	return val
+// parseSessionDuration reads the MaxSessionDuration of a role request.
+func parseSessionDuration(r *http.Request) (*int, *Error) {
+	return parseOptionalRange("MaxSessionDuration", getFormValue(r, "MaxSessionDuration"), minSessionDuration, maxSessionDuration)
 }
 
-// parseTags parses tags from the request.
+// parseTags parses tags from the request. A tag with an empty key is kept, for
+// the validation of the tags to report.
 func parseTags(r *http.Request) []Tag {
 	var tags []Tag
 
@@ -1199,14 +1230,11 @@ func parseTags(r *http.Request) []Tag {
 		keyParam := fmt.Sprintf("Tags.member.%d.Key", i)
 		valueParam := fmt.Sprintf("Tags.member.%d.Value", i)
 
-		key := getFormValue(r, keyParam)
-		if key == "" {
+		if !hasFormValue(r, keyParam) && !hasFormValue(r, valueParam) {
 			break
 		}
 
-		value := getFormValue(r, valueParam)
-
-		tags = append(tags, Tag{Key: key, Value: value})
+		tags = append(tags, Tag{Key: getFormValue(r, keyParam), Value: getFormValue(r, valueParam)})
 	}
 
 	return tags

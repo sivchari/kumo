@@ -20,6 +20,10 @@ const (
 	pathPrefixRegex = `Member must satisfy regular expression pattern: /[!-\u007F]*`
 	versionIDRegex  = `Member must satisfy regular expression pattern: v[1-9][0-9]*(\.[A-Za-z0-9-]*)?`
 
+	maxDescriptionLength = 1000
+	minSessionDuration   = 3600
+	maxSessionDuration   = 43200
+
 	minAccessKeyIDLength = 16
 	maxAccessKeyIDLength = 128
 	maxPasswordLength    = 128
@@ -172,6 +176,15 @@ func validatePath(param, value string) *Error {
 		return validationFailure(param, value, "Member must have length less than or equal to 512")
 	case !pathPattern.MatchString(value):
 		return validationFailure(param, value, pathConstraint)
+	}
+
+	return nil
+}
+
+// validateDescription checks an optional Description.
+func validateDescription(value string) *Error {
+	if utf8.RuneCountInString(value) > maxDescriptionLength {
+		return validationFailure("Description", value, "Member must have length less than or equal to 1000")
 	}
 
 	return nil

@@ -84,6 +84,15 @@ func validateTags(tags []Tag) *Error {
 	return nil
 }
 
+// validateOptionalTags checks the Tags of a request that may carry none.
+func validateOptionalTags(tags []Tag) *Error {
+	if len(tags) == 0 {
+		return nil
+	}
+
+	return validateTags(tags)
+}
+
 // validateTagKeys checks the TagKeys member of an untagging request.
 func validateTagKeys(keys []string) *Error {
 	if len(keys) == 0 {

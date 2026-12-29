@@ -659,6 +659,83 @@ func TestIAM_OpenIDConnectProvider(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_refused", refused)
 }
 
+// TestIAM_CreateParameters creates and updates entities with names, paths,
+// descriptions, session durations and tags outside what IAM accepts.
+func TestIAM_CreateParameters(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	role := aws.String("iam-params-role")
+	refused := iamRefusals{}
+
+	iamOK[*iam.CreateRoleOutput](t)(client.CreateRole(ctx, &iam.CreateRoleInput{RoleName: role, AssumeRolePolicyDocument: aws.String(iamTrustPolicy)}))
+	t.Cleanup(func() {
+		_, _ = client.DeleteRole(context.Background(), &iam.DeleteRoleInput{RoleName: role})
+	})
+
+	long := func(n int) *string { return aws.String(strings.Repeat("n", n)) }
+	name, badPath := aws.String("iam-params-refused"), aws.String("no-slash")
+	emptyKey := []types.Tag{{Key: aws.String(""), Value: aws.String("v")}}
+	trust := aws.String(iamTrustPolicy)
+	document := aws.String(iamS3ReadPolicy)
+
+	user := func(label string, in *iam.CreateUserInput) {
+		_, err := client.CreateUser(ctx, in)
+		refused.add(t, "user_"+label, err)
+	}
+	roleWith := func(label string, in *iam.CreateRoleInput) {
+		in.AssumeRolePolicyDocument = trust
+		_, err := client.CreateRole(ctx, in)
+		refused.add(t, "role_"+label, err)
+	}
+	policy := func(label string, in *iam.CreatePolicyInput) {
+		in.PolicyDocument = document
+		_, err := client.CreatePolicy(ctx, in)
+		refused.add(t, "policy_"+label, err)
+	}
+	profile := func(label string, in *iam.CreateInstanceProfileInput) {
+		_, err := client.CreateInstanceProfile(ctx, in)
+		refused.add(t, "profile_"+label, err)
+	}
+	update := func(label string, in *iam.UpdateRoleInput) {
+		in.RoleName = role
+		_, err := client.UpdateRole(ctx, in)
+		refused.add(t, "update_role_"+label, err)
+	}
+
+	user("long_name", &iam.CreateUserInput{UserName: long(65)})
+	user("bad_name", &iam.CreateUserInput{UserName: aws.String("bad name")})
+	user("bad_path", &iam.CreateUserInput{UserName: name, Path: badPath})
+	user("empty_tag_key", &iam.CreateUserInput{UserName: name, Tags: emptyKey})
+	roleWith("long_name", &iam.CreateRoleInput{RoleName: long(65)})
+	roleWith("bad_path", &iam.CreateRoleInput{RoleName: name, Path: badPath})
+	roleWith("long_description", &iam.CreateRoleInput{RoleName: name, Description: long(1001)})
+	roleWith("short_session", &iam.CreateRoleInput{RoleName: name, MaxSessionDuration: aws.Int32(3599)})
+	roleWith("long_session", &iam.CreateRoleInput{RoleName: name, MaxSessionDuration: aws.Int32(43201)})
+	roleWith("empty_tag_key", &iam.CreateRoleInput{RoleName: name, Tags: emptyKey})
+	update("short_session", &iam.UpdateRoleInput{MaxSessionDuration: aws.Int32(0)})
+	update("long_description", &iam.UpdateRoleInput{Description: long(1001)})
+	policy("long_name", &iam.CreatePolicyInput{PolicyName: long(129)})
+	policy("bad_path", &iam.CreatePolicyInput{PolicyName: name, Path: badPath})
+	policy("long_description", &iam.CreatePolicyInput{PolicyName: name, Description: long(1001)})
+	policy("empty_tag_key", &iam.CreatePolicyInput{PolicyName: name, Tags: emptyKey})
+	profile("long_name", &iam.CreateInstanceProfileInput{InstanceProfileName: long(129)})
+	profile("bad_path", &iam.CreateInstanceProfileInput{InstanceProfileName: name, Path: badPath})
+
+	_, err := client.TagRole(ctx, &iam.TagRoleInput{RoleName: role, Tags: emptyKey})
+	refused.add(t, "tag_role_empty_key", err)
+	_, err = client.UntagRole(ctx, &iam.UntagRoleInput{RoleName: role, TagKeys: []string{""}})
+	refused.add(t, "untag_role_empty_key", err)
+	_, err = client.TagRole(ctx, &iam.TagRoleInput{RoleName: aws.String(iamMissing), Tags: []types.Tag{{Key: aws.String("k"), Value: aws.String("v")}}})
+	refused.add(t, "tag_missing_role", err)
+
+	// The messages repeat the refused description, which would bury the golden.
+	for _, r := range refused {
+		r.Message = strings.ReplaceAll(r.Message, *long(1001), "<1001 characters>")
+	}
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
 // TestIAM_NamesIgnoreCase addresses a user, a role and an instance profile by
 // other spellings of their names: IAM does not distinguish names by case, and
 // answers with the spelling they were created with.
