@@ -184,10 +184,11 @@ func (s *MemoryStorage) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON restores the storage state from JSON, normalizing what
 // older snapshots hold. A snapshot saved before kumo checked tags can hold
 // a key twice on a certificate; it is stored once, with its last value, as
-// a tagging call stores it. DNS-validated certificates whose validation
-// delay has passed are issued on load: a snapshot saved before kumo issued
-// DNS-validated certificates holds them in PENDING_VALIDATION, where they
-// would otherwise stay.
+// a tagging call stores it. Imported certificates are described from their
+// certificate again (see describeStoredImport). DNS-validated certificates
+// whose validation delay has passed are issued on load: a snapshot saved
+// before kumo issued DNS-validated certificates holds them in
+// PENDING_VALIDATION, where they would otherwise stay.
 func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -554,12 +555,12 @@ func (s *MemoryStorage) retrievable(arn string) (*Certificate, error) {
 }
 
 // ImportCertificate imports a certificate, over the one of CertificateArn when
-// the request names it.
+// the request names it. What it describes is read from the certificate.
 func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertificateInput) (*Certificate, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	now := s.now()
 
-	if err := checkImportParts(req); err != nil {
+	leaf, err := readImport(req, now)
+	if err != nil {
 		return nil, err
 	}
 
@@ -573,27 +574,12 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 		arn = s.certificateARN(uuid.New().String())
 	}
 
-	serialBytes := make([]byte, 16)
-	if _, err := rand.Read(serialBytes); err != nil {
-		return nil, fmt.Errorf("failed to generate serial: %w", err)
-	}
-
-	now := time.Now()
-
-	// Parse certificate to extract domain (simplified - just use a placeholder).
-	domainName := "imported.example.com"
-
 	cert := &Certificate{
 		CertificateArn:     arn,
-		DomainName:         domainName,
 		Status:             statusIssued,
 		Type:               certificateTypeImported,
-		KeyAlgorithm:       keyAlgorithmRSA2048,
-		Serial:             hex.EncodeToString(serialBytes),
-		Subject:            fmt.Sprintf("CN=%s", domainName),
 		CreatedAt:          now,
 		ImportedAt:         &now,
-		IssuedAt:           &now,
 		CertificateBody:    string(req.Certificate),
 		CertificateChain:   string(req.CertificateChain),
 		PrivateKey:         string(req.PrivateKey),
@@ -601,10 +587,10 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 		InUseBy:            []string{},
 		Tags:               tags,
 	}
+	describeImported(cert, leaf)
 
-	if !describeImported(cert) {
-		return nil, &Error{Code: errInvalidParameter, Message: "The key algorithm of the certificate is not supported"}
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	if req.CertificateArn != "" {
 		if err := s.reimportLocked(cert, req.Tags); err != nil {
@@ -617,19 +603,6 @@ func (s *MemoryStorage) ImportCertificate(_ context.Context, req *ImportCertific
 	s.saveLocked()
 
 	return cert.clone(), nil
-}
-
-// checkImportParts fails an import that lacks the certificate or its key.
-func checkImportParts(req *ImportCertificateInput) error {
-	if len(req.Certificate) == 0 {
-		return &Error{Code: errInvalidParameter, Message: "Certificate is required"}
-	}
-
-	if len(req.PrivateKey) == 0 {
-		return &Error{Code: errInvalidParameter, Message: "PrivateKey is required"}
-	}
-
-	return nil
 }
 
 // reimportLocked readies cert to replace the certificate of its ARN, which must

@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
 	"errors"
 	"math/big"
@@ -65,13 +66,14 @@ func newClockedStorage(delay time.Duration) (*MemoryStorage, *fakeClock) {
 }
 
 // selfSignedPEM returns a certificate of the key as PEM, with the usages of
-// template.
-func selfSignedPEM(t *testing.T, key crypto.Signer, template *x509.Certificate) []byte {
+// template, valid for an hour before and after at.
+func selfSignedPEM(t *testing.T, key crypto.Signer, template *x509.Certificate, at time.Time) []byte {
 	t.Helper()
 
 	template.SerialNumber = big.NewInt(1)
-	template.NotBefore = time.Now().Add(-time.Hour)
-	template.NotAfter = time.Now().Add(time.Hour)
+	template.Subject = pkix.Name{CommonName: "unit.example.com"}
+	template.NotBefore = at.Add(-time.Hour)
+	template.NotAfter = at.Add(time.Hour)
 
 	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
 	if err != nil {
@@ -79,6 +81,47 @@ func selfSignedPEM(t *testing.T, key crypto.Signer, template *x509.Certificate) 
 	}
 
 	return []byte(encodePEM(pemTypeCertificate, der))
+}
+
+// importSelfSigned imports a self-signed certificate of a new ECDSA key that
+// is valid at at.
+func importSelfSigned(t *testing.T, store *MemoryStorage, at time.Time) *Certificate {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cert, err := store.ImportCertificate(t.Context(), &ImportCertificateInput{
+		Certificate: selfSignedPEM(t, key, &x509.Certificate{KeyUsage: x509.KeyUsageDigitalSignature}, at),
+		PrivateKey:  []byte(encodePEM(pemTypePrivateKey, keyDER)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cert
+}
+
+// TestImportCertificate_Clock imports at the time of the storage's clock: a
+// certificate valid then is taken and dated then.
+func TestImportCertificate_Clock(t *testing.T) {
+	t.Parallel()
+
+	store, clock := newClockedStorage(0)
+	clock.advance(-30 * 24 * time.Hour)
+
+	cert := importSelfSigned(t, store, clock.now())
+
+	if !cert.CreatedAt.Equal(clock.now()) || cert.ImportedAt == nil || !cert.ImportedAt.Equal(clock.now()) {
+		t.Errorf("CreatedAt %v ImportedAt %v, want %v", cert.CreatedAt, cert.ImportedAt, clock.now())
+	}
 }
 
 // TestMemoryStorage_Restart closes a service with a data directory and opens
@@ -203,13 +246,16 @@ func TestTags_DuplicateKeysFromSnapshot(t *testing.T) {
 }
 
 // olderSnapshot returns a snapshot as a kumo saved it before it described
-// certificates by their material: every one RSA_2048 and without usages.
+// certificates by their material: every one RSA_2048, without usages, under a
+// placeholder name and with an IssuedAt.
 func olderSnapshot(t *testing.T, store *MemoryStorage) []byte {
 	t.Helper()
 
 	for _, cert := range store.Certificates {
 		cert.KeyAlgorithm = keyAlgorithmRSA2048
 		cert.KeyUsages, cert.ExtendedKeyUsages = nil, nil
+		cert.DomainName, cert.Subject = "imported.example.com", "CN=imported.example.com"
+		cert.IssuedAt = cert.ImportedAt
 	}
 
 	data, err := store.MarshalJSON()
@@ -221,38 +267,23 @@ func olderSnapshot(t *testing.T, store *MemoryStorage) []byte {
 }
 
 // TestUnmarshalJSON_DescribesImportedCertificates loads certificates imported
-// before kumo read their keys. One of a key type ACM does not have, which could
-// be imported then, has no KeyAlgorithm and is listed only when no key type is
-// named.
+// before kumo read them: they are described from their certificate. One of a
+// key type ACM does not have, which could be imported then, has no
+// KeyAlgorithm and is listed only when no key type is named.
 func TestUnmarshalJSON_DescribesImportedCertificates(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	written := NewMemoryStorage()
 
-	imported := func(body []byte) string {
-		cert, err := written.ImportCertificate(ctx, &ImportCertificateInput{Certificate: []byte("cert"), PrivateKey: []byte("key")})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		written.Certificates[cert.CertificateArn].CertificateBody = string(body)
-
-		return cert.CertificateArn
-	}
-
-	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	_, edKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ec := imported(selfSignedPEM(t, ecKey, &x509.Certificate{KeyUsage: x509.KeyUsageDigitalSignature}))
-	edwards := imported(selfSignedPEM(t, edKey, &x509.Certificate{}))
+	ec := importSelfSigned(t, written, time.Now()).CertificateArn
+	edwards := importSelfSigned(t, written, time.Now()).CertificateArn
+	written.Certificates[edwards].CertificateBody = string(selfSignedPEM(t, edKey, &x509.Certificate{}, time.Now()))
 
 	loaded := NewMemoryStorage()
 	if err := loaded.UnmarshalJSON(olderSnapshot(t, written)); err != nil {
@@ -266,6 +297,11 @@ func TestUnmarshalJSON_DescribesImportedCertificates(t *testing.T) {
 
 	if want := []KeyUsage{{Name: "DIGITAL_SIGNATURE"}}; got.KeyAlgorithm != keyAlgorithmECPrime256v1 || !slices.Equal(got.KeyUsages, want) {
 		t.Errorf("loaded KeyAlgorithm %s and usages %v, want %s and %v", got.KeyAlgorithm, got.KeyUsages, keyAlgorithmECPrime256v1, want)
+	}
+
+	if got.DomainName != "unit.example.com" || got.Subject != "CN=unit.example.com" || got.IssuedAt != nil {
+		t.Errorf("loaded DomainName %s Subject %s IssuedAt %v, want those of the certificate and none",
+			got.DomainName, got.Subject, got.IssuedAt)
 	}
 
 	if got := listedARNs(t, loaded); !slices.Equal(got, []string{edwards}) {

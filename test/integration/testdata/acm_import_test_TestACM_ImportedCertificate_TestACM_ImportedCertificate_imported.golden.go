@@ -1,15 +1,9 @@
 {
-  "Type": "IMPORTED",
-  "Status": "ISSUED",
-  "KeyAlgorithm": "EC_prime256v1",
-  "KeyUsages": [
-    {
-      "Name": "DIGITAL_SIGNATURE"
-    },
-    {
-      "Name": "NON_REPUDIATION"
-    }
-  ],
+  "CertificateArn": null,
+  "CertificateAuthorityArn": null,
+  "CreatedAt": null,
+  "DomainName": "imported.acm.example.com",
+  "DomainValidationOptions": null,
   "ExtendedKeyUsages": [
     {
       "Name": "CODE_SIGNING",
@@ -20,5 +14,35 @@
       "OID": "1.2.3.4"
     }
   ],
-  "RenewalEligibility": "INELIGIBLE"
+  "FailureReason": "",
+  "ImportedAt": null,
+  "InUseBy": null,
+  "IssuedAt": null,
+  "Issuer": "acm import CA",
+  "KeyAlgorithm": "EC_prime256v1",
+  "KeyUsages": [
+    {
+      "Name": "DIGITAL_SIGNATURE"
+    },
+    {
+      "Name": "NON_REPUDIATION"
+    }
+  ],
+  "ManagedBy": "",
+  "NotAfter": null,
+  "NotBefore": null,
+  "Options": null,
+  "RenewalEligibility": "INELIGIBLE",
+  "RenewalSummary": null,
+  "RevocationReason": "",
+  "RevokedAt": null,
+  "Serial": "0a0b0c",
+  "SignatureAlgorithm": "SHA256WITHECDSA",
+  "Status": "ISSUED",
+  "Subject": "CN=imported.acm.example.com",
+  "SubjectAlternativeNames": [
+    "imported.acm.example.com",
+    "www.imported.acm.example.com"
+  ],
+  "Type": "IMPORTED"
 }

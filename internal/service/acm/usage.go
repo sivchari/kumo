@@ -5,8 +5,6 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
-	"encoding/pem"
-	"strings"
 )
 
 const (
@@ -157,45 +155,13 @@ func keyAlgorithmOf(publicKey any) (string, bool) {
 // does not know.
 const unsupportedCurve = "unsupported elliptic curve"
 
-// describeImported sets what the certificate body of an imported certificate
-// says about it: its key algorithm and usages. It reports false for a key ACM
-// cannot import, leaving KeyAlgorithm empty as no value of it names that key. A
-// body that is no PEM certificate x509 reads is left as it is.
-// https://docs.aws.amazon.com/acm/latest/userguide/import-certificate-prerequisites.html
-func describeImported(cert *Certificate) bool {
-	block, _ := pem.Decode([]byte(cert.CertificateBody))
-	if block == nil {
-		return true
-	}
-
-	parsed, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		if !strings.HasSuffix(err.Error(), unsupportedCurve) {
-			return true
-		}
-
-		cert.KeyAlgorithm = ""
-
-		return false
-	}
-
-	algorithm, ok := keyAlgorithmOf(parsed.PublicKey)
-	cert.KeyAlgorithm = algorithm
-	cert.KeyUsages = keyUsagesOf(parsed.KeyUsage)
-	cert.ExtendedKeyUsages = extendedKeyUsagesOf(parsed.ExtKeyUsage, parsed.UnknownExtKeyUsage)
-
-	return ok
-}
-
-// describeStored sets the algorithm and usages of a loaded certificate that has
-// no usages, as none of a snapshot written before has: an imported one is held
-// there as RSA_2048 whatever its key is. A certificate with usages is left as it
-// was saved.
+// describeStored completes a loaded certificate that a snapshot written by an
+// older kumo describes wrongly or not at all.
 func describeStored(cert *Certificate) {
 	switch {
-	case len(cert.KeyUsages) > 0 || len(cert.ExtendedKeyUsages) > 0:
 	case cert.Type == certificateTypeImported:
-		describeImported(cert)
+		describeStoredImport(cert)
+	case len(cert.KeyUsages) > 0 || len(cert.ExtendedKeyUsages) > 0:
 	case cert.IssuedAt != nil:
 		describeIssued(cert)
 	}
