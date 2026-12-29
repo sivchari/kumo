@@ -346,7 +346,7 @@ func (s *MemoryStorage) ChangeRecordSets(hostedZoneID string, changes []Change) 
 
 	zone := s.HostedZones[hostedZoneID]
 
-	records, err := applyChanges(s.RecordSets[hostedZoneID], changes)
+	records, err := applyChanges(zone.Name, s.RecordSets[hostedZoneID], changes)
 	if err != nil {
 		return err
 	}
@@ -363,11 +363,17 @@ func (s *MemoryStorage) ChangeRecordSets(hostedZoneID string, changes []Change) 
 	return nil
 }
 
-// applyChanges returns the record sets that the changes leave of stored, which
-// it does not modify. A record set is identified by its name, type and set
-// identifier. What the record sets of a name must satisfy is checked against
-// what the whole batch leaves, not against each change on its own.
-func applyChanges(stored []ResourceRecordSet, changes []Change) ([]ResourceRecordSet, error) {
+// applyChanges returns the record sets that the changes leave of stored, the
+// record sets of the zone of the name, without modifying stored. A record set
+// is identified by its name, type and set identifier. What the record sets of a
+// name must satisfy together is checked against what the whole batch leaves,
+// not against each change on its own. A DELETE is not checked for what a record
+// set may hold, so that whatever is stored can be deleted.
+func applyChanges(zoneName string, stored []ResourceRecordSet, changes []Change) ([]ResourceRecordSet, error) {
+	if err := checkRequestSize(changes); err != nil {
+		return nil, err
+	}
+
 	records := slices.Clone(stored)
 
 	var written []ResourceRecordSet
@@ -382,7 +388,7 @@ func applyChanges(stored []ResourceRecordSet, changes []Change) ([]ResourceRecor
 		rrset.Name = normalizeDNSName(rrset.Name)
 
 		if action == actionCreate || action == actionUpsert {
-			if err := checkRouting(&rrset); err != nil {
+			if err := checkRecordSet(zoneName, &rrset); err != nil {
 				return nil, err
 			}
 
@@ -397,6 +403,10 @@ func applyChanges(stored []ResourceRecordSet, changes []Change) ([]ResourceRecor
 
 	for i := range written {
 		if err := checkRecordSetGroup(records, &written[i]); err != nil {
+			return nil, err
+		}
+
+		if err := checkCNAME(records, written[i].Name); err != nil {
 			return nil, err
 		}
 	}
