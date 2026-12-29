@@ -589,6 +589,7 @@ type CORSConfiguration struct {
 
 // CORSRule represents a single CORS rule.
 type CORSRule struct {
+	ID             string   `json:"id,omitempty"             xml:"ID,omitempty"`
 	AllowedHeaders []string `json:"allowedHeaders,omitempty" xml:"AllowedHeader"`
 	AllowedMethods []string `json:"allowedMethods"           xml:"AllowedMethod"`
 	AllowedOrigins []string `json:"allowedOrigins"           xml:"AllowedOrigin"`

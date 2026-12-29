@@ -14,7 +14,7 @@
       "ExposeHeaders": [
         "ETag"
       ],
-      "ID": null,
+      "ID": "example",
       "MaxAgeSeconds": 300
     }
   ],
