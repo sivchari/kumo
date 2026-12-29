@@ -741,6 +741,10 @@ func (s *MemoryStorage) AttachUserPolicy(_ context.Context, userName, policyArn 
 		}
 	}
 
+	if len(user.AttachedPolicies) >= maxManagedPoliciesPerUser {
+		return policiesQuotaExceeded("PoliciesPerUser", maxManagedPoliciesPerUser)
+	}
+
 	user.AttachedPolicies = append(user.AttachedPolicies, AttachedPolicy{
 		PolicyName: policy.PolicyName,
 		PolicyArn:  policyArn,
@@ -817,6 +821,10 @@ func (s *MemoryStorage) AttachRolePolicy(_ context.Context, roleName, policyArn 
 		if ap.PolicyArn == policyArn {
 			return nil // Already attached
 		}
+	}
+
+	if len(role.AttachedPolicies) >= maxManagedPoliciesPerRole {
+		return policiesQuotaExceeded("PoliciesPerRole", maxManagedPoliciesPerRole)
 	}
 
 	role.AttachedPolicies = append(role.AttachedPolicies, AttachedPolicy{

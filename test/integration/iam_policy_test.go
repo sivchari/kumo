@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"slices"
 	"strings"
@@ -430,6 +431,60 @@ func TestIAM_InlinePolicies(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_missing", unusable)
+}
+
+// TestIAM_AttachedPolicyQuotas fills the managed policy quotas of a role and of
+// a user; the quota of a group is held by the group tests.
+func TestIAM_AttachedPolicyQuotas(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	name := aws.String("iam-quota-entity")
+	refused := iamRefusals{}
+
+	createIAMTestUser(t, client, *name)
+	iamOK[*iam.CreateRoleOutput](t)(client.CreateRole(ctx, &iam.CreateRoleInput{RoleName: name, AssumeRolePolicyDocument: aws.String(iamTrustPolicy)}))
+
+	policies := make([]*string, 21)
+	for i := range policies {
+		policies[i] = aws.String(createIAMTestPolicy(t, client, fmt.Sprintf("iam-quota-%02d", i), "/"))
+	}
+
+	t.Cleanup(func() {
+		bg := context.Background()
+		for _, arn := range policies {
+			_, _ = client.DetachRolePolicy(bg, &iam.DetachRolePolicyInput{RoleName: name, PolicyArn: arn})
+			_, _ = client.DetachUserPolicy(bg, &iam.DetachUserPolicyInput{UserName: name, PolicyArn: arn})
+		}
+
+		_, _ = client.DeleteRole(bg, &iam.DeleteRoleInput{RoleName: name})
+	})
+
+	role := func(arn *string) error {
+		_, err := client.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{RoleName: name, PolicyArn: arn})
+
+		return err
+	}
+	user := func(arn *string) error {
+		_, err := client.AttachUserPolicy(ctx, &iam.AttachUserPolicyInput{UserName: name, PolicyArn: arn})
+
+		return err
+	}
+
+	for kind, quota := range map[string]struct {
+		attach func(*string) error
+		limit  int
+	}{"role": {attach: role, limit: 20}, "user": {attach: user, limit: 10}} {
+		// An attached policy may be attached again at the quota.
+		for _, arn := range append(slices.Clone(policies[:quota.limit]), policies[0]) {
+			if err := quota.attach(arn); err != nil {
+				t.Fatalf("%s: attach %s: %v", kind, *arn, err)
+			}
+		}
+
+		refused.add(t, kind+"_over_quota", quota.attach(policies[quota.limit]))
+	}
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
 }
 
 // TestIAM_PolicyDocuments sends every operation that takes a policy document
