@@ -461,25 +461,25 @@ func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, 
 	return rule, nil
 }
 
-// DeleteRule deletes a rule.
+// DeleteRule deletes a rule, whose targets must have been removed. A rule that
+// is not there is deleted already, but the event bus must exist.
 func (s *MemoryStorage) DeleteRule(_ context.Context, eventBusName, ruleName string, _ bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	eventBusName = busName(eventBusName)
 
-	rules, exists := s.Rules[eventBusName]
-	if !exists {
-		return &ServiceError{Code: errRuleNotFound, Message: msgRuleNotFound}
+	if _, exists := s.EventBuses[eventBusName]; !exists {
+		return &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
 	}
-
-	if _, exists := rules[ruleName]; !exists {
-		return &ServiceError{Code: errRuleNotFound, Message: msgRuleNotFound}
-	}
-
-	delete(rules, ruleName)
 
 	targetKey := eventBusName + ":" + ruleName
+
+	if len(s.Targets[targetKey][ruleName]) > 0 {
+		return &ServiceError{Code: errInvalidParameter, Message: "Rule can't be deleted since it has targets."}
+	}
+
+	delete(s.Rules[eventBusName], ruleName)
 	delete(s.Targets, targetKey)
 
 	s.saveLocked()
@@ -615,6 +615,10 @@ func (s *MemoryStorage) RemoveTargets(_ context.Context, eventBusName, ruleName 
 	defer s.mu.Unlock()
 
 	eventBusName = busName(eventBusName)
+
+	if _, exists := s.Rules[eventBusName][ruleName]; !exists {
+		return nil, &ServiceError{Code: errRuleNotFound, Message: msgRuleNotFound}
+	}
 
 	targetKey := eventBusName + ":" + ruleName
 
