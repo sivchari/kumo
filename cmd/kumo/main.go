@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"os"
+	_ "time/tzdata" // The Docker images have no zone files to load a schedule's time zone from.
 
 	"github.com/spf13/cobra"
 
