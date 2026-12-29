@@ -15,6 +15,36 @@ type ClusterMember struct {
 	PromotionTier *int32
 }
 
+// XMLClusterMembers is the XML list of the DB instances of a DB cluster.
+type XMLClusterMembers struct {
+	Items []XMLClusterMember `xml:"DBClusterMember"`
+}
+
+// XMLClusterMember is the XML representation of a ClusterMember.
+type XMLClusterMember struct {
+	DBInstanceIdentifier          string `xml:"DBInstanceIdentifier"`
+	IsClusterWriter               bool   `xml:"IsClusterWriter"`
+	DBClusterParameterGroupStatus string `xml:"DBClusterParameterGroupStatus,omitempty"`
+	PromotionTier                 *int32 `xml:"PromotionTier,omitempty"`
+}
+
+// XMLMembers returns the XML list of members.
+func XMLMembers(members []ClusterMember) XMLClusterMembers {
+	items := make([]XMLClusterMember, 0, len(members))
+	for _, member := range members {
+		items = append(items, XMLClusterMember(member))
+	}
+
+	return XMLClusterMembers{Items: items}
+}
+
+// XMLEndpoint is the XML representation of the endpoint of a DB instance.
+type XMLEndpoint struct {
+	Address      string `xml:"Address"`
+	Port         int32  `xml:"Port"`
+	HostedZoneID string `xml:"HostedZoneId,omitempty"`
+}
+
 // AddMember returns members with the instance id added, as the writer if none of
 // them is.
 func AddMember(members []ClusterMember, id string) []ClusterMember {
