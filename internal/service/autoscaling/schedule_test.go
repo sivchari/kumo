@@ -207,12 +207,43 @@ func TestScheduledAction_SurvivesRestart(t *testing.T) {
 	f.service = New(f.storage)
 	f.service.SetDependencies(f.compute, nil, nil)
 
-	if got := f.at(day2030(1, 2, 0)).DesiredCapacity; got != 1 {
-		t.Errorf("desired capacity = %d after the restart, want 1", got)
-	}
+	f.clock = day2030(1, 2, 0)
 
+	// Listing is the first request after the restart, and runs what is due.
 	if got := f.listed(); got != 0 {
 		t.Errorf("%d actions listed after it ran, want none", got)
+	}
+
+	if got := f.view().DesiredCapacity; got != 1 {
+		t.Errorf("desired capacity = %d after the restart, want 1", got)
+	}
+}
+
+// A policy adjusts the capacity left by a run that is due, even if no request
+// made that run yet.
+func TestScheduledAction_DueBeforePolicy(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 0)
+	one, two, start := 1, 2, day2030(1, 1, 0)
+	f.schedule("once", &ScheduledAction{DesiredCapacity: &two, StartTime: &start})
+
+	_, err := f.storage.PutScalingPolicy(t.Context(), &ScalingPolicy{
+		AutoScalingGroupName: testGroup, PolicyName: "more", AdjustmentType: "ChangeInCapacity", ScalingAdjustment: &one,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.clock = day2030(1, 2, 0)
+
+	request := &ExecutePolicyRequest{PolicyRequest: PolicyRequest{AutoScalingGroupName: testGroup, PolicyName: "more"}}
+	if err := f.storage.ExecutePolicy(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.view().DesiredCapacity; got != 3 {
+		t.Errorf("desired capacity = %d, want the scheduled 2 and one more", got)
 	}
 }
 
