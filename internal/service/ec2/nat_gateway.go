@@ -182,3 +182,80 @@ func (s *Service) DeleteNatGateway(w http.ResponseWriter, r *http.Request) {
 
 	writeEC2XMLResponse(w, XMLDeleteNatGatewayResponse{Xmlns: ec2XMLNS, RequestID: uuid.New().String(), NatGatewayID: id})
 }
+
+// CreateNatGateway creates a new NAT gateway.
+func (m *MemoryStorage) CreateNatGateway(_ context.Context, req *CreateNatGatewayRequest) (*NatGateway, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	subnet, exists := m.Subnets[req.SubnetID]
+	if !exists {
+		return nil, &Error{
+			Code:    errCodeInvalidSubnetIDNotFound,
+			Message: fmt.Sprintf("The subnet ID '%s' does not exist", req.SubnetID),
+		}
+	}
+
+	natgw := &NatGateway{
+		NatGatewayID: newResourceID(natGatewayIDPrefix),
+		SubnetID:     req.SubnetID,
+		VpcID:        subnet.VpcID,
+		State:        stateAvailable,
+		Tags:         []Tag{},
+	}
+
+	// Before the Elastic IP address is claimed, which a refusal must not leave.
+	address, err := m.subnetIPLocked(subnet, req.PrivateIPAddress)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.ConnectivityType == connectivityTypePrivate {
+		natgw.ConnectivityType = connectivityTypePrivate
+	} else {
+		natgw.ConnectivityType = "public"
+		natgw.AllocationID = req.AllocationID
+
+		if err := m.claimNatAddressLocked(req.AllocationID); err != nil {
+			return nil, err
+		}
+	}
+
+	m.NatGateways[natgw.NatGatewayID] = natgw
+	m.addNatInterfaceLocked(natgw, subnet, newResourceID(networkInterfaceIDPrefix), address)
+
+	m.saveLocked()
+
+	return m.natGatewayViewLocked(natgw), nil
+}
+
+// DescribeNatGateways describes NAT gateways.
+func (m *MemoryStorage) DescribeNatGateways(_ context.Context, natgwIDs []string) ([]*NatGateway, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if len(natgwIDs) == 0 {
+		natgws := make([]*NatGateway, 0, len(m.NatGateways))
+		for _, natgw := range m.NatGateways {
+			natgws = append(natgws, m.natGatewayViewLocked(natgw))
+		}
+
+		return natgws, nil
+	}
+
+	natgws := make([]*NatGateway, 0, len(natgwIDs))
+
+	for _, id := range natgwIDs {
+		natgw, exists := m.NatGateways[id]
+		if !exists {
+			return nil, &Error{
+				Code:    "NatGatewayNotFound",
+				Message: fmt.Sprintf("The natGateway ID '%s' does not exist", id),
+			}
+		}
+
+		natgws = append(natgws, m.natGatewayViewLocked(natgw))
+	}
+
+	return natgws, nil
+}
