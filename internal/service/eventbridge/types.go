@@ -153,6 +153,8 @@ type PutEventsResultEntry struct {
 type CreateEventBusRequest struct {
 	Name        string `json:"Name"`
 	Description string `json:"Description,omitempty"`
+	// EventSourceName names the partner event source of a partner event bus.
+	EventSourceName string `json:"EventSourceName,omitempty"`
 }
 
 // CreateEventBusResponse is the response for CreateEventBus.

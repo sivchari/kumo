@@ -3,6 +3,7 @@ package eventbridge
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +14,40 @@ const (
 	testTargetID1        = "target-1"
 	testSNSTopicARN      = "arn:aws:sns:us-east-1:000000000000:orders"
 )
+
+// TestValidateBusName verifies which names CreateEventBus takes, with and
+// without a partner event source.
+func TestValidateBusName(t *testing.T) {
+	t.Parallel()
+
+	const (
+		partner = "aws.partner/example.com/orders"
+		slashed = "a/b"
+	)
+
+	tests := []struct {
+		name, eventSource string
+		valid             bool
+	}{
+		{name: "orders.v2_eu-1", valid: true},
+		{name: strings.Repeat("a", 256), valid: true},
+		{name: strings.Repeat("a", 257)},
+		{name: ""},
+		{name: "a b"},
+		{name: "a:b"},
+		{name: slashed},
+		{name: partner},
+		{name: partner, eventSource: partner, valid: true},
+		{name: partner, eventSource: "aws.partner/example.com/other"},
+		{name: slashed, eventSource: slashed},
+	}
+
+	for _, tt := range tests {
+		if err := validateBusName(tt.name, tt.eventSource); (err == nil) != tt.valid {
+			t.Errorf("validateBusName(%q, %q) = %v, want valid %v", tt.name, tt.eventSource, err, tt.valid)
+		}
+	}
+}
 
 // TestNewMemoryStorage_RegionFromEnv verifies that ARNs carry
 // AWS_DEFAULT_REGION, and us-east-1 when it is empty.
