@@ -1,6 +1,7 @@
 package acm
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ import (
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	target := r.Header.Get("X-Amz-Target")
 	if target == "" {
-		writeError(w, errInvalidParameter, "Missing X-Amz-Target header", http.StatusBadRequest)
+		writeInvalidParameter(w, "Missing X-Amz-Target header")
 
 		return
 	}
@@ -24,7 +25,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	// Extract operation from target (e.g., "CertificateManager.RequestCertificate")
 	parts := strings.Split(target, ".")
 	if len(parts) != 2 {
-		writeError(w, errInvalidParameter, "Invalid X-Amz-Target header", http.StatusBadRequest)
+		writeInvalidParameter(w, "Invalid X-Amz-Target header")
 
 		return
 	}
@@ -51,54 +52,46 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	case "RemoveTagsFromCertificate":
 		s.RemoveTagsFromCertificate(w, r)
 	default:
-		writeError(w, errInvalidParameter, fmt.Sprintf("Unknown operation: %s", operation), http.StatusBadRequest)
+		writeInvalidParameter(w, fmt.Sprintf("Unknown operation: %s", operation))
 	}
 }
 
 // RequestCertificate handles the RequestCertificate operation.
 func (s *Service) RequestCertificate(w http.ResponseWriter, r *http.Request) {
-	var req RequestCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.requestCertificate)
+}
 
-		return
-	}
-
-	cert, err := s.storage.RequestCertificate(r.Context(), &req)
+func (s *Service) requestCertificate(ctx context.Context, req *RequestCertificateInput) (*RequestCertificateOutput, error) {
+	cert, err := s.storage.RequestCertificate(ctx, req)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, fmt.Errorf("request-certificate failed: %w", err)
 	}
 
-	writeJSONResponse(w, RequestCertificateOutput{
-		CertificateArn: cert.CertificateArn,
-	})
+	return &RequestCertificateOutput{CertificateArn: cert.CertificateArn}, nil
 }
 
 // DescribeCertificate handles the DescribeCertificate operation.
 func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
-	var req DescribeCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.describeCertificate)
+}
 
-		return
-	}
-
+func (s *Service) describeCertificate(ctx context.Context, req *DescribeCertificateInput) (*DescribeCertificateOutput, error) {
 	if err := checkCertificateARN(req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, err
 	}
 
-	cert, err := s.storage.DescribeCertificate(r.Context(), req.CertificateArn)
+	cert, err := s.storage.DescribeCertificate(ctx, req.CertificateArn)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, fmt.Errorf("describe-certificate failed: %w", err)
 	}
 
-	detail := &CertificateDetail{
+	return &DescribeCertificateOutput{Certificate: certificateDetail(cert)}, nil
+}
+
+// certificateDetail returns what DescribeCertificate reports of the
+// certificate.
+func certificateDetail(cert *Certificate) *CertificateDetail {
+	return &CertificateDetail{
 		CertificateArn:          cert.CertificateArn,
 		DomainName:              cert.DomainName,
 		SubjectAlternativeNames: cert.SubjectAlternativeNames,
@@ -106,12 +99,12 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 		Serial:                  describedSerial(cert.Serial),
 		Subject:                 cert.Subject,
 		Issuer:                  cert.Issuer,
-		CreatedAt:               ToAWSTimestamp(cert.CreatedAt).Ptr(),
-		IssuedAt:                ToAWSTimestampPtr(cert.IssuedAt),
-		ImportedAt:              ToAWSTimestampPtr(cert.ImportedAt),
+		CreatedAt:               awsTimestamp(&cert.CreatedAt),
+		IssuedAt:                awsTimestamp(cert.IssuedAt),
+		ImportedAt:              awsTimestamp(cert.ImportedAt),
 		Status:                  cert.Status,
-		NotBefore:               ToAWSTimestampPtr(cert.NotBefore),
-		NotAfter:                ToAWSTimestampPtr(cert.NotAfter),
+		NotBefore:               awsTimestamp(cert.NotBefore),
+		NotAfter:                awsTimestamp(cert.NotAfter),
 		KeyAlgorithm:            describedKeyAlgorithm(cert.KeyAlgorithm),
 		SignatureAlgorithm:      cert.SignatureAlgorithm,
 		InUseBy:                 cert.InUseBy,
@@ -124,10 +117,6 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 		CertificateAuthorityArn: cert.CertificateAuthorityArn,
 		ManagedBy:               cert.ManagedBy,
 	}
-
-	writeJSONResponse(w, DescribeCertificateOutput{
-		Certificate: detail,
-	})
 }
 
 // describedKeyAlgorithm spells a KeyAlgorithm value the way DescribeCertificate
@@ -151,32 +140,23 @@ func describedSerial(serial string) string {
 
 // ListCertificates handles the ListCertificates operation.
 func (s *Service) ListCertificates(w http.ResponseWriter, r *http.Request) {
-	var req ListCertificatesInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.listCertificates)
+}
 
-		return
-	}
-
+func (s *Service) listCertificates(ctx context.Context, req *ListCertificatesInput) (*ListCertificatesOutput, error) {
 	maxItems, err := pageSize(req.MaxItems)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, err
 	}
 
-	opts, err := listOptions(&req)
+	opts, err := listOptions(req)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, err
 	}
 
-	certs, nextToken, err := s.storage.ListCertificates(r.Context(), req.CertificateStatuses, maxItems, req.NextToken, opts...)
+	certs, nextToken, err := s.storage.ListCertificates(ctx, req.CertificateStatuses, maxItems, req.NextToken, opts...)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, fmt.Errorf("list-certificates failed: %w", err)
 	}
 
 	summaries := make([]CertificateSummary, 0, len(certs))
@@ -184,10 +164,7 @@ func (s *Service) ListCertificates(w http.ResponseWriter, r *http.Request) {
 		summaries = append(summaries, certificateSummary(cert))
 	}
 
-	writeJSONResponse(w, ListCertificatesOutput{
-		CertificateSummaryList: summaries,
-		NextToken:              nextToken,
-	})
+	return &ListCertificatesOutput{CertificateSummaryList: summaries, NextToken: nextToken}, nil
 }
 
 // certificateSummary returns what ListCertificates reports of the certificate.
@@ -209,11 +186,11 @@ func certificateSummary(cert *Certificate) CertificateSummary {
 		Status:                  cert.Status,
 		Type:                    cert.Type,
 		KeyAlgorithm:            cert.KeyAlgorithm,
-		CreatedAt:               ToAWSTimestamp(cert.CreatedAt).Ptr(),
-		IssuedAt:                ToAWSTimestampPtr(cert.IssuedAt),
-		ImportedAt:              ToAWSTimestampPtr(cert.ImportedAt),
-		NotBefore:               ToAWSTimestampPtr(cert.NotBefore),
-		NotAfter:                ToAWSTimestampPtr(cert.NotAfter),
+		CreatedAt:               awsTimestamp(&cert.CreatedAt),
+		IssuedAt:                awsTimestamp(cert.IssuedAt),
+		ImportedAt:              awsTimestamp(cert.ImportedAt),
+		NotBefore:               awsTimestamp(cert.NotBefore),
+		NotAfter:                awsTimestamp(cert.NotAfter),
 		RenewalEligibility:      cert.RenewalEligibility,
 		InUse:                   len(cert.InUseBy) > 0,
 		KeyUsages:               keyUsages,
@@ -224,202 +201,188 @@ func certificateSummary(cert *Certificate) CertificateSummary {
 
 // DeleteCertificate handles the DeleteCertificate operation.
 func (s *Service) DeleteCertificate(w http.ResponseWriter, r *http.Request) {
-	var req DeleteCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serveEmpty(w, r, s.deleteCertificate)
+}
 
-		return
-	}
-
+func (s *Service) deleteCertificate(ctx context.Context, req *DeleteCertificateInput) error {
 	if err := checkCertificateARN(req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
+		return err
 	}
 
-	if err := s.storage.DeleteCertificate(r.Context(), req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
+	if err := s.storage.DeleteCertificate(ctx, req.CertificateArn); err != nil {
+		return fmt.Errorf("delete-certificate failed: %w", err)
 	}
 
-	writeEmptyResponse(w)
+	return nil
 }
 
 // GetCertificate handles the GetCertificate operation.
 func (s *Service) GetCertificate(w http.ResponseWriter, r *http.Request) {
-	var req GetCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.getCertificate)
+}
 
-		return
-	}
-
+func (s *Service) getCertificate(ctx context.Context, req *GetCertificateInput) (*GetCertificateOutput, error) {
 	if err := checkCertificateARN(req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, err
 	}
 
-	cert, err := s.storage.GetCertificate(r.Context(), req.CertificateArn)
+	cert, err := s.storage.GetCertificate(ctx, req.CertificateArn)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, fmt.Errorf("get-certificate failed: %w", err)
 	}
 
-	writeJSONResponse(w, GetCertificateOutput{
-		Certificate:      cert.CertificateBody,
-		CertificateChain: cert.CertificateChain,
-	})
+	return &GetCertificateOutput{Certificate: cert.CertificateBody, CertificateChain: cert.CertificateChain}, nil
 }
 
 // ImportCertificate handles the ImportCertificate operation.
 func (s *Service) ImportCertificate(w http.ResponseWriter, r *http.Request) {
-	var req ImportCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.importCertificate)
+}
 
-		return
-	}
-
+func (s *Service) importCertificate(ctx context.Context, req *ImportCertificateInput) (*ImportCertificateOutput, error) {
 	// A new import names no certificate.
 	if req.CertificateArn != "" {
 		if err := checkCertificateARN(req.CertificateArn); err != nil {
-			handleStorageError(w, err)
-
-			return
+			return nil, err
 		}
 	}
 
-	cert, err := s.storage.ImportCertificate(r.Context(), &req)
+	cert, err := s.storage.ImportCertificate(ctx, req)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, fmt.Errorf("import-certificate failed: %w", err)
 	}
 
-	writeJSONResponse(w, ImportCertificateOutput{
-		CertificateArn: cert.CertificateArn,
-	})
+	return &ImportCertificateOutput{CertificateArn: cert.CertificateArn}, nil
 }
 
 // ListTagsForCertificate handles the ListTagsForCertificate operation.
 func (s *Service) ListTagsForCertificate(w http.ResponseWriter, r *http.Request) {
-	var req ListTagsForCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.listTagsForCertificate)
+}
 
-		return
-	}
-
+func (s *Service) listTagsForCertificate(ctx context.Context, req *ListTagsForCertificateInput) (*ListTagsForCertificateOutput, error) {
 	if err := checkCertificateARN(req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, err
 	}
 
-	tags, err := s.storage.ListTagsForCertificate(r.Context(), req.CertificateArn)
+	tags, err := s.storage.ListTagsForCertificate(ctx, req.CertificateArn)
 	if err != nil {
-		handleStorageError(w, err)
-
-		return
+		return nil, fmt.Errorf("list-tags-for-certificate failed: %w", err)
 	}
 
-	writeJSONResponse(w, ListTagsForCertificateOutput{
-		Tags: tags,
-	})
+	return &ListTagsForCertificateOutput{Tags: tags}, nil
 }
 
 // AddTagsToCertificate handles the AddTagsToCertificate operation.
 func (s *Service) AddTagsToCertificate(w http.ResponseWriter, r *http.Request) {
-	var req AddTagsToCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
+	serveEmpty(w, r, s.addTagsToCertificate)
+}
 
-		return
+func (s *Service) addTagsToCertificate(ctx context.Context, req *AddTagsToCertificateInput) error {
+	if err := checkTagRequest(req.CertificateArn, len(req.Tags)); err != nil {
+		return err
 	}
 
-	if err := checkCertificateARN(req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
+	if err := s.storage.AddTagsToCertificate(ctx, req.CertificateArn, req.Tags); err != nil {
+		return fmt.Errorf("add-tags-to-certificate failed: %w", err)
 	}
 
-	if len(req.Tags) == 0 {
-		writeError(w, errInvalidParameter, "Tags is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.AddTagsToCertificate(r.Context(), req.CertificateArn, req.Tags); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeEmptyResponse(w)
+	return nil
 }
 
 // RemoveTagsFromCertificate handles the RemoveTagsFromCertificate operation.
 func (s *Service) RemoveTagsFromCertificate(w http.ResponseWriter, r *http.Request) {
-	var req RemoveTagsFromCertificateInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := checkCertificateARN(req.CertificateArn); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	if len(req.Tags) == 0 {
-		writeError(w, errInvalidParameter, "Tags is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.RemoveTagsFromCertificate(r.Context(), req.CertificateArn, req.Tags); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeEmptyResponse(w)
+	serveEmpty(w, r, s.removeTagsFromCertificate)
 }
 
-// Helper functions.
+func (s *Service) removeTagsFromCertificate(ctx context.Context, req *RemoveTagsFromCertificateInput) error {
+	if err := checkTagRequest(req.CertificateArn, len(req.Tags)); err != nil {
+		return err
+	}
 
-// writeEmptyResponse writes an HTTP 200 OK response with an empty body.
-func writeEmptyResponse(w http.ResponseWriter) {
+	if err := s.storage.RemoveTagsFromCertificate(ctx, req.CertificateArn, req.Tags); err != nil {
+		return fmt.Errorf("remove-tags-from-certificate failed: %w", err)
+	}
+
+	return nil
+}
+
+// checkTagRequest fails a tagging request without a certificate or tags.
+func checkTagRequest(arn string, tags int) error {
+	if err := checkCertificateARN(arn); err != nil {
+		return err
+	}
+
+	if tags == 0 {
+		return invalidRequest("Tags is required")
+	}
+
+	return nil
+}
+
+// decode reads the body of r into a T, answering the request and reporting
+// false when it cannot.
+func decode[T any](w http.ResponseWriter, r *http.Request) (*T, bool) {
+	var in T
+	if err := service.ReadJSONRequest(r, &in); err != nil {
+		writeInvalidParameter(w, "Invalid request body")
+
+		return nil, false
+	}
+
+	return &in, true
+}
+
+// serve decodes the request of r into an I, runs op and writes its O.
+func serve[I, O any](w http.ResponseWriter, r *http.Request, op func(context.Context, *I) (*O, error)) {
+	in, ok := decode[I](w, r)
+	if !ok {
+		return
+	}
+
+	out, err := op(r.Context(), in)
+	if err != nil {
+		writeStorageError(w, err)
+
+		return
+	}
+
+	service.WriteJSONResponse(w, service.ContentTypeJSON, out)
+}
+
+// serveEmpty is serve for an operation whose response has no body.
+func serveEmpty[I any](w http.ResponseWriter, r *http.Request, op func(context.Context, *I) error) {
+	in, ok := decode[I](w, r)
+	if !ok {
+		return
+	}
+
+	if err := op(r.Context(), in); err != nil {
+		writeStorageError(w, err)
+
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("x-amzn-RequestId", uuid.New().String())
 	w.WriteHeader(http.StatusOK)
 }
 
-// writeJSONResponse writes a JSON response with HTTP 200 OK.
-func writeJSONResponse(w http.ResponseWriter, v any) {
-	service.WriteJSONResponse(w, service.ContentTypeJSON, v)
+// writeInvalidParameter refuses a request that cannot be read.
+func writeInvalidParameter(w http.ResponseWriter, message string) {
+	service.WriteJSONError(w, service.ContentTypeJSON, errInvalidParameter, message, http.StatusBadRequest)
 }
 
-// writeError writes an error response.
-func writeError(w http.ResponseWriter, code, message string, status int) {
-	service.WriteJSONError(w, service.ContentTypeJSON, code, message, status)
-}
-
-// handleStorageError handles storage errors and writes appropriate response.
-// The ACM API reference lists the operation-specific exceptions returned
-// here, including ResourceNotFoundException, with HTTP 400.
-func handleStorageError(w http.ResponseWriter, err error) {
+// writeStorageError writes err as an error response. The ACM API reference
+// lists the operation-specific exceptions returned here, including
+// ResourceNotFoundException, with HTTP 400.
+func writeStorageError(w http.ResponseWriter, err error) {
 	var acmErr *Error
 	if errors.As(err, &acmErr) {
-		writeError(w, acmErr.Code, acmErr.Message, http.StatusBadRequest)
+		service.WriteJSONError(w, service.ContentTypeJSON, acmErr.Code, acmErr.Message, http.StatusBadRequest)
 
 		return
 	}
 
-	writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+	service.WriteJSONError(w, service.ContentTypeJSON, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
 }
