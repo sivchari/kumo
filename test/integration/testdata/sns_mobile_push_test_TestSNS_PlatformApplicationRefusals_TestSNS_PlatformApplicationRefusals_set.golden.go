@@ -4,6 +4,11 @@
     "HTTPStatus": 400,
     "Message": "Invalid parameter: Attributes Reason: PlatformCredential must not be empty"
   },
+  "no_attributes": {
+    "Code": "InvalidParameter",
+    "HTTPStatus": 400,
+    "Message": "Invalid parameter: Attributes Reason: at least one attribute is required"
+  },
   "not_an_application_arn": {
     "Code": "InvalidParameter",
     "HTTPStatus": 400,

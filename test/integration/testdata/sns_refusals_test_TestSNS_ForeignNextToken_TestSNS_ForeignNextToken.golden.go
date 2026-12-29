@@ -18,5 +18,13 @@
   "5 phone numbers, a topic": {
     "Code": "InvalidParameter",
     "Message": "Invalid parameter: NextToken"
+  },
+  "6 topics, a subscription": {
+    "Code": "InvalidParameter",
+    "Message": "Invalid parameter: NextToken"
+  },
+  "7 endpoints, another application's": {
+    "Code": "InvalidParameter",
+    "Message": "Invalid parameter: NextToken"
   }
 }

@@ -127,6 +127,7 @@ func TestSNS_PublishInvokesLambdaSubscription(t *testing.T) {
 		MessageAttributes: map[string]snstypes.MessageAttributeValue{
 			"count": {DataType: aws.String("Number"), StringValue: aws.String("42")},
 			"blob":  {DataType: aws.String("Binary"), BinaryValue: []byte("hi")},
+			"list":  {DataType: aws.String("String.Array"), StringValue: aws.String(`["a","b"]`)},
 		},
 	})
 	if err != nil {
@@ -158,6 +159,10 @@ func TestSNS_PublishInvokesLambdaSubscription(t *testing.T) {
 
 	if count := entity.MessageAttributes["count"]; count.Type != "String" || count.Value != "42" {
 		t.Errorf("Number attribute must be delivered as String: %+v", entity.MessageAttributes)
+	}
+
+	if list := entity.MessageAttributes["list"]; list.Type != "String" || list.Value != `["a","b"]` {
+		t.Errorf("String.Array attribute must be delivered as String: %+v", entity.MessageAttributes)
 	}
 
 	if blob := entity.MessageAttributes["blob"]; blob.Type != "Binary" || blob.Value != "aGk=" {

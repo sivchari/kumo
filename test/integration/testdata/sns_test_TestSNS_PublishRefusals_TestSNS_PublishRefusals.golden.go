@@ -14,6 +14,11 @@
     "HTTPStatus": 400,
     "Message": "Invalid parameter: Empty message"
   },
+  "empty_type": {
+    "Code": "ParameterValueInvalid",
+    "HTTPStatus": 400,
+    "Message": "The message attribute 'untyped' must contain non-empty message attribute type."
+  },
   "group_id_malformed": {
     "Code": "InvalidParameter",
     "HTTPStatus": 400,
@@ -28,6 +33,11 @@
     "Code": "ParameterValueInvalid",
     "HTTPStatus": 400,
     "Message": "Could not cast message attribute 'broken' value to number."
+  },
+  "reserved_amazon": {
+    "Code": "ParameterValueInvalid",
+    "HTTPStatus": 400,
+    "Message": "Message attribute names starting with 'AWS.' or 'Amazon.' are reserved for use by Amazon."
   },
   "reserved_attribute": {
     "Code": "ParameterValueInvalid",
@@ -45,6 +55,11 @@
     "Message": "Invalid parameter: Subject"
   },
   "topic_size_limit": {
+    "Code": "InvalidParameter",
+    "HTTPStatus": 400,
+    "Message": "Invalid parameter: Message too long"
+  },
+  "topic_size_limit_with_attribute": {
     "Code": "InvalidParameter",
     "HTTPStatus": 400,
     "Message": "Invalid parameter: Message too long"

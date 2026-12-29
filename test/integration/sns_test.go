@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -32,239 +33,538 @@ func newSNSClient(t *testing.T) *sns.Client {
 	})
 }
 
-func TestSNS_CreateAndDeleteTopic(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-topic-create-delete"
+// snsTopicAttributes returns the attributes of the topic but TopicArn, which it
+// checks instead: the ARN of a uniquely named topic cannot be in a golden.
+func snsTopicAttributes(t *testing.T, client *sns.Client, topicARN *string) map[string]string {
+	t.Helper()
 
-	// Create topic.
-	createOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
+	out, err := client.GetTopicAttributes(t.Context(), &sns.GetTopicAttributesInput{TopicArn: topicARN})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("TopicArn", "ResultMetadata")).Assert(t.Name()+"_create", createOutput)
 
-	// Delete topic.
-	_, err = client.DeleteTopic(ctx, &sns.DeleteTopicInput{
-		TopicArn: createOutput.TopicArn,
-	})
-	if err != nil {
-		t.Fatal(err)
+	if got := out.Attributes["TopicArn"]; got != aws.ToString(topicARN) {
+		t.Errorf("attribute TopicArn = %q, want %q", got, aws.ToString(topicARN))
 	}
+
+	delete(out.Attributes, "TopicArn")
+
+	return out.Attributes
 }
 
-func TestSNS_ListTopics(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-topic-list"
+// snsSubscriptionAttributes returns the attributes of the subscription but the
+// two ARNs, which it checks instead.
+func snsSubscriptionAttributes(t *testing.T, client *sns.Client, topicARN *string, subscriptionARN string) map[string]string {
+	t.Helper()
 
-	// Create topic.
-	createOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
+	out, err := client.GetSubscriptionAttributes(t.Context(), &sns.GetSubscriptionAttributesInput{SubscriptionArn: &subscriptionARN})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: createOutput.TopicArn,
-		})
-	})
+	for name, want := range map[string]string{"TopicArn": aws.ToString(topicARN), "SubscriptionArn": subscriptionARN} {
+		if got := out.Attributes[name]; got != want {
+			t.Errorf("attribute %s = %q, want %q", name, got, want)
+		}
 
-	// List topics.
-	listOutput, err := client.ListTopics(ctx, &sns.ListTopicsInput{})
-	if err != nil {
-		t.Fatal(err)
+		delete(out.Attributes, name)
 	}
 
-	found := false
+	return out.Attributes
+}
 
-	for _, topic := range listOutput.Topics {
-		if topic.TopicArn != nil && *topic.TopicArn == *createOutput.TopicArn {
-			found = true
+// listSNSTopicARNs returns the ARNs of every topic, reading all pages.
+func listSNSTopicARNs(t *testing.T, client *sns.Client) []string {
+	t.Helper()
 
-			break
+	var arns []string
+
+	pages := sns.NewListTopicsPaginator(client, &sns.ListTopicsInput{})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, topic := range page.Topics {
+			arns = append(arns, aws.ToString(topic.TopicArn))
 		}
 	}
 
-	if !found {
-		t.Errorf("topic %s not found in list", *createOutput.TopicArn)
-	}
+	return arns
 }
 
-func TestSNS_SubscribeAndUnsubscribe(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-topic-subscribe"
+// listSNSSubscriptions returns every subscription by its ARN, reading all pages.
+func listSNSSubscriptions(t *testing.T, client *sns.Client) map[string]snstypes.Subscription {
+	t.Helper()
 
-	// Create topic.
-	createOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	subscriptions := map[string]snstypes.Subscription{}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: createOutput.TopicArn,
-		})
-	})
+	pages := sns.NewListSubscriptionsPaginator(client, &sns.ListSubscriptionsInput{})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	// Subscribe.
-	subscribeOutput, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: createOutput.TopicArn,
-		Protocol: aws.String("sqs"),
-		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("SubscriptionArn", "ResultMetadata")).Assert(t.Name()+"_subscribe", subscribeOutput)
-
-	// Unsubscribe.
-	_, err = client.Unsubscribe(ctx, &sns.UnsubscribeInput{
-		SubscriptionArn: subscribeOutput.SubscriptionArn,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSNS_ListSubscriptions(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-topic-list-subs"
-
-	// Create topic.
-	createOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: createOutput.TopicArn,
-		})
-	})
-
-	// Subscribe.
-	subscribeOutput, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: createOutput.TopicArn,
-		Protocol: aws.String("sqs"),
-		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
-			SubscriptionArn: subscribeOutput.SubscriptionArn,
-		})
-	})
-
-	// List subscriptions.
-	listOutput, err := client.ListSubscriptions(ctx, &sns.ListSubscriptionsInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-
-	for _, sub := range listOutput.Subscriptions {
-		if sub.SubscriptionArn != nil && *sub.SubscriptionArn == *subscribeOutput.SubscriptionArn {
-			found = true
-
-			break
+		for _, subscription := range page.Subscriptions {
+			subscriptions[aws.ToString(subscription.SubscriptionArn)] = subscription
 		}
 	}
 
-	if !found {
-		t.Errorf("subscription %s not found in list", *subscribeOutput.SubscriptionArn)
-	}
+	return subscriptions
 }
 
-func TestSNS_ListSubscriptionsByTopic(t *testing.T) {
+// TestSNS_TopicLifecycle reads a topic back after each change to it, and checks
+// that nothing of it is left once it is deleted.
+func TestSNS_TopicLifecycle(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()
-	topicName := "test-topic-list-subs-by-topic"
+	name := uniqueName("lifecycle-topic")
 
-	// Create topic.
-	createOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
+	created, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
+		Name:       aws.String(name),
+		Attributes: map[string]string{"DisplayName": "Orders", "KmsMasterKeyId": "alias/aws/sns"},
+		Tags:       []snstypes.Tag{{Key: aws.String("team"), Value: aws.String("payments")}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: createOutput.TopicArn,
-		})
-	})
+	arn := created.TopicArn
+	if !strings.HasSuffix(aws.ToString(arn), ":"+name) {
+		t.Errorf("TopicArn = %q, want it to end with the name %q", aws.ToString(arn), name)
+	}
 
-	// Subscribe.
-	subscribeOutput, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: createOutput.TopicArn,
+	golden.New(t).Assert(t.Name()+"_created", snsTopicAttributes(t, client, arn))
+
+	for attribute, value := range map[string]string{"DisplayName": "Invoices", "Policy": `{"Version":"2012-10-17","Statement":[]}`} {
+		if _, err := client.SetTopicAttributes(ctx, &sns.SetTopicAttributesInput{
+			TopicArn:       arn,
+			AttributeName:  aws.String(attribute),
+			AttributeValue: aws.String(value),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	golden.New(t).Assert(t.Name()+"_updated", snsTopicAttributes(t, client, arn))
+
+	if !slices.Contains(listSNSTopicARNs(t, client), aws.ToString(arn)) {
+		t.Errorf("ListTopics does not list %s", aws.ToString(arn))
+	}
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: arn,
 		Protocol: aws.String("sqs"),
-		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
+		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:lifecycle-topic-queue"),
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteTopic(ctx, &sns.DeleteTopicInput{TopicArn: arn}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, attributesErr := client.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: arn})
+	_, subscriptionErr := client.GetSubscriptionAttributes(ctx, &sns.GetSubscriptionAttributesInput{SubscriptionArn: sub.SubscriptionArn})
+	_, byTopicErr := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: arn})
+
+	// The messages of the last two name an ARN, which differs per run.
+	golden.New(t).Assert(t.Name()+"_deleted_topic", snsErrorOf(t, attributesErr).Code)
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_deleted_subscription", snsErrorOf(t, subscriptionErr))
+	golden.New(t).Assert(t.Name()+"_deleted_by_topic", snsErrorOf(t, byTopicErr).Code)
+
+	if slices.Contains(listSNSTopicARNs(t, client), aws.ToString(arn)) {
+		t.Errorf("ListTopics still lists %s", aws.ToString(arn))
+	}
+
+	if _, ok := listSNSSubscriptions(t, client)[aws.ToString(sub.SubscriptionArn)]; ok {
+		t.Errorf("ListSubscriptions still lists the subscription of the deleted topic")
+	}
+
+	// A topic of the same name starts afresh.
+	if _, err := client.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String(name)}); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
-			SubscriptionArn: subscribeOutput.SubscriptionArn,
-		})
+		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{TopicArn: arn})
 	})
 
-	// List subscriptions by topic.
-	listOutput, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{
-		TopicArn: createOutput.TopicArn,
-	})
+	golden.New(t).Assert(t.Name()+"_recreated", snsTopicAttributes(t, client, arn))
+
+	tags, err := client.ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: arn})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("SubscriptionArn", "TopicArn", "ResultMetadata")).Assert(t.Name(), listOutput)
+
+	if len(tags.Tags) != 0 {
+		t.Errorf("tags of the recreated topic = %v, want none", tags.Tags)
+	}
 }
 
-func TestSNS_Publish(t *testing.T) {
+// TestSNS_SubscriptionLifecycle reads a subscription back through every call
+// that reports one, before and after it is changed and removed.
+func TestSNS_SubscriptionLifecycle(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()
-	topicName := "test-topic-publish"
-	message := "Hello, SNS!"
+	topicARN := createSNSTestTopic(t, client, uniqueName("lifecycle-subscription"), nil)
 
-	// Create topic.
-	createOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
+	const endpoint = "arn:aws:sqs:us-east-1:000000000000:lifecycle-subscription-queue"
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn:   topicARN,
+		Protocol:   aws.String("sqs"),
+		Endpoint:   aws.String(endpoint),
+		Attributes: map[string]string{"FilterPolicy": `{"color":["red"]}`, "RawMessageDelivery": "true"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	arn := aws.ToString(sub.SubscriptionArn)
+
+	golden.New(t).Assert(t.Name()+"_attributes", snsSubscriptionAttributes(t, client, topicARN, arn))
+
+	byTopic, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(byTopic.Subscriptions) != 1 {
+		t.Fatalf("ListSubscriptionsByTopic = %+v, want one subscription", byTopic.Subscriptions)
+	}
+
+	all, ok := listSNSSubscriptions(t, client)[arn]
+	if !ok {
+		t.Fatalf("ListSubscriptions does not list %s", arn)
+	}
+
+	for call, listed := range map[string]snstypes.Subscription{"ListSubscriptionsByTopic": byTopic.Subscriptions[0], "ListSubscriptions": all} {
+		got := [...]string{
+			aws.ToString(listed.SubscriptionArn), aws.ToString(listed.TopicArn),
+			aws.ToString(listed.Protocol), aws.ToString(listed.Endpoint), aws.ToString(listed.Owner),
+		}
+		want := [...]string{arn, aws.ToString(topicARN), "sqs", endpoint, "000000000000"}
+
+		if got != want {
+			t.Errorf("%s = %v, want %v", call, got, want)
+		}
+	}
+
+	if _, err := client.SetSubscriptionAttributes(ctx, &sns.SetSubscriptionAttributesInput{
+		SubscriptionArn: sub.SubscriptionArn,
+		AttributeName:   aws.String("RawMessageDelivery"),
+		AttributeValue:  aws.String("false"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name()+"_updated", snsSubscriptionAttributes(t, client, topicARN, arn))
+
+	if _, err := client.Unsubscribe(ctx, &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.GetSubscriptionAttributes(ctx, &sns.GetSubscriptionAttributesInput{SubscriptionArn: sub.SubscriptionArn})
+	// The message names the subscription's ARN, which differs per run.
+	golden.New(t, golden.WithIgnoreFields("Message")).Assert(t.Name()+"_unsubscribed", snsErrorOf(t, err))
+
+	left, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := listSNSSubscriptions(t, client)[arn]; ok || len(left.Subscriptions) != 0 {
+		t.Errorf("the unsubscribed subscription is still listed")
+	}
+}
+
+func TestSNS_SubscribeRefusals(t *testing.T) {
+	client := newSNSClient(t)
+	topicARN := createSNSTestTopic(t, client, "test-subscribe-refusals-topic", nil)
+
+	const queue = "arn:aws:sqs:us-east-1:000000000000:test-subscribe-refusals-queue"
+
+	tests := map[string]*sns.SubscribeInput{
+		"unknown_protocol": {TopicArn: topicARN, Protocol: aws.String("carrier-pigeon"), Endpoint: aws.String(queue)},
+		"unknown_topic": {
+			TopicArn: aws.String("arn:aws:sns:us-east-1:000000000000:test-subscribe-refusals-missing"),
+			Protocol: aws.String("sqs"),
+			Endpoint: aws.String(queue),
+		},
+		"redrive_policy_not_json": {
+			TopicArn:   topicARN,
+			Protocol:   aws.String("sqs"),
+			Endpoint:   aws.String(queue),
+			Attributes: map[string]string{"RedrivePolicy": "not json"},
+		},
+	}
+
+	got := make(map[string]snsError, len(tests))
+
+	for name, input := range tests {
+		_, err := client.Subscribe(t.Context(), input)
+		got[name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
+// snsQueueAttribute is a message attribute a queue received, recorded in
+// goldens.
+type snsQueueAttribute struct {
+	DataType    string
+	StringValue string
+	BinaryValue []byte
+}
+
+// TestSNS_SQSDelivery publishes one message to a queue subscribed with raw
+// message delivery and to one that gets the notification envelope.
+func TestSNS_SQSDelivery(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, client, "test-sqs-delivery-topic", nil)
+
+	const rawQueue, envelopeQueue = "test-sqs-delivery-raw-queue", "test-sqs-delivery-envelope-queue"
+
+	rawURL := createSNSTestQueue(t, rawQueue, nil)
+	subscribeSNSTestQueue(t, client, topicARN, rawQueue)
+
+	envelopeURL := createSNSTestQueue(t, envelopeQueue, nil)
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: topicARN,
+		Protocol: aws.String("sqs"),
+		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:" + envelopeQueue),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: createOutput.TopicArn,
-		})
+		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
 	})
 
-	// Publish message.
-	publishOutput, err := client.Publish(ctx, &sns.PublishInput{
-		TopicArn: createOutput.TopicArn,
-		Message:  aws.String(message),
-		Subject:  aws.String("Test Subject"),
+	published, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn: topicARN,
+		Message:  aws.String("delivered"),
+		Subject:  aws.String("subject"),
+		MessageAttributes: map[string]snstypes.MessageAttributeValue{
+			"team":  {DataType: aws.String("String"), StringValue: aws.String("infra")},
+			"count": {DataType: aws.String("Number"), StringValue: aws.String("42")},
+			"blob":  {DataType: aws.String("Binary"), BinaryValue: []byte{0, 1, 2}},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("MessageId", "SequenceNumber", "ResultMetadata")).Assert(t.Name(), publishOutput)
+
+	raw := receiveSNSTestMessages(t, rawURL, 1)[0]
+	enveloped := receiveSNSTestMessages(t, envelopeURL, 1)[0]
+
+	if got := aws.ToString(raw.Body); got != "delivered" {
+		t.Errorf("raw body = %q, want the message alone", got)
+	}
+
+	attributes := map[string]snsQueueAttribute{}
+
+	for _, name := range []string{"team", "count", "blob"} {
+		attr := raw.MessageAttributes[name]
+		attributes[name] = snsQueueAttribute{aws.ToString(attr.DataType), aws.ToString(attr.StringValue), attr.BinaryValue}
+
+		if _, ok := enveloped.MessageAttributes[name]; ok {
+			t.Errorf("the queue message of the envelope repeats the attribute %s", name)
+		}
+	}
+
+	golden.New(t).Assert(t.Name()+"_raw_attributes", attributes)
+
+	var envelope map[string]any
+	if err := json.Unmarshal([]byte(aws.ToString(enveloped.Body)), &envelope); err != nil {
+		t.Fatalf("body is not an SNS notification envelope: %v\n%s", err, aws.ToString(enveloped.Body))
+	}
+
+	for name, want := range map[string]string{"MessageId": aws.ToString(published.MessageId), "TopicArn": aws.ToString(topicARN)} {
+		if envelope[name] != want {
+			t.Errorf("envelope %s = %v, want %q", name, envelope[name], want)
+		}
+	}
+
+	link, _ := envelope["UnsubscribeURL"].(string)
+	if !strings.HasSuffix(link, "/?Action=Unsubscribe&SubscriptionArn="+aws.ToString(sub.SubscriptionArn)) {
+		t.Errorf("envelope UnsubscribeURL = %q, want the link of the subscription", link)
+	}
+
+	timestamp, _ := envelope["Timestamp"].(string)
+	if _, err := time.Parse(time.RFC3339, timestamp); err != nil {
+		t.Errorf("envelope Timestamp: %v", err)
+	}
+
+	for _, name := range []string{"MessageId", "TopicArn", "UnsubscribeURL", "Timestamp"} {
+		delete(envelope, name)
+	}
+
+	// The envelope drops the value of a Binary attribute, which SNS does not,
+	// so only the others are recorded.
+	if inEnvelope, ok := envelope["MessageAttributes"].(map[string]any); ok {
+		delete(inEnvelope, "blob")
+	}
+
+	golden.New(t).Assert(t.Name()+"_envelope", envelope)
+
+	// The queue's size limit bounds what clients send to it, not a delivery.
+	boundedTopic := createSNSTestTopic(t, client, "test-sqs-delivery-bounded-topic", nil)
+	boundedURL := createSNSTestQueue(t, "test-sqs-delivery-bounded-queue", map[string]string{"MaximumMessageSize": "1024"})
+	subscribeSNSTestQueue(t, client, boundedTopic, "test-sqs-delivery-bounded-queue")
+
+	long := strings.Repeat("x", 2000)
+	if _, err := client.Publish(ctx, &sns.PublishInput{TopicArn: boundedTopic, Message: aws.String(long)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(receiveSNSTestMessages(t, boundedURL, 1)[0].Body); got != long {
+		t.Errorf("the bounded queue received %d bytes, want %d", len(got), len(long))
+	}
+}
+
+// TestSNS_FilterPolicy publishes to a subscription whose filter policy takes
+// one color, before and after the policy is changed.
+func TestSNS_FilterPolicy(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, client, "test-filter-policy-topic", nil)
+	queueURL := createSNSTestQueue(t, "test-filter-policy-queue", nil)
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn:   topicARN,
+		Protocol:   aws.String("sqs"),
+		Endpoint:   aws.String("arn:aws:sqs:us-east-1:000000000000:test-filter-policy-queue"),
+		Attributes: map[string]string{"RawMessageDelivery": "true", "FilterPolicy": `{"color":["red"]}`},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: sub.SubscriptionArn})
+	})
+
+	// taken publishes one message of each color and returns the body the queue
+	// got, having checked that it got nothing else.
+	taken := func() string {
+		for _, color := range []string{"blue", "red", "green"} {
+			if _, err := client.Publish(ctx, &sns.PublishInput{
+				TopicArn: topicARN,
+				Message:  aws.String(color),
+				MessageAttributes: map[string]snstypes.MessageAttributeValue{
+					"color": {DataType: aws.String("String"), StringValue: aws.String(color)},
+				},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		messages := receiveSNSTestMessages(t, queueURL, 1)
+		expectNoSNSTestMessages(t, queueURL)
+
+		if len(messages) != 1 {
+			t.Fatalf("received %d messages, want 1", len(messages))
+		}
+
+		// Deleting it keeps it from coming back to the next call.
+		if _, err := newSQSClient(t).DeleteMessage(ctx, &sqs.DeleteMessageInput{
+			QueueUrl:      aws.String(queueURL),
+			ReceiptHandle: messages[0].ReceiptHandle,
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		return aws.ToString(messages[0].Body)
+	}
+
+	if got := taken(); got != "red" {
+		t.Errorf("delivered %q, want red", got)
+	}
+
+	if _, err := client.SetSubscriptionAttributes(ctx, &sns.SetSubscriptionAttributesInput{
+		SubscriptionArn: sub.SubscriptionArn,
+		AttributeName:   aws.String("FilterPolicy"),
+		AttributeValue:  aws.String(`{"color":["blue"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := taken(); got != "blue" {
+		t.Errorf("delivered %q after changing the policy, want blue", got)
+	}
+}
+
+// snsTags returns n tags of distinct keys, each with value.
+func snsTags(n int, value string) []snstypes.Tag {
+	tags := make([]snstypes.Tag, 0, n)
+	for i := range n {
+		tags = append(tags, snstypes.Tag{Key: aws.String(fmt.Sprintf("key-%02d", i)), Value: aws.String(value)})
+	}
+
+	return tags
+}
+
+// A topic carries 50 tags: overwriting one of them stays within the limit, and
+// a refused call changes none.
+func TestSNS_TagLimit(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	arn := createSNSTestTopic(t, client, "test-tag-limit-topic", nil)
+
+	tag := func(tags []snstypes.Tag) error {
+		_, err := client.TagResource(ctx, &sns.TagResourceInput{ResourceArn: arn, Tags: tags})
+
+		return err
+	}
+
+	if err := tag(snsTags(50, "old")); err != nil {
+		t.Fatalf("50 tags: %v", err)
+	}
+
+	if err := tag(snsTags(1, "new")); err != nil {
+		t.Fatalf("overwriting one of 50 tags: %v", err)
+	}
+
+	overwriteAndAdd := tag([]snstypes.Tag{
+		{Key: aws.String("key-01"), Value: aws.String("refused")},
+		{Key: aws.String("extra"), Value: aws.String("refused")},
+	})
+
+	_, create := client.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String("test-tag-limit-refused-topic"), Tags: snsTags(51, "v")})
+
+	golden.New(t).Assert(t.Name()+"_refusals", map[string]snsError{
+		"tag":    snsErrorOf(t, overwriteAndAdd),
+		"create": snsErrorOf(t, create),
+	})
+
+	out, err := client.ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := make(map[string]string, len(out.Tags))
+	for _, tag := range out.Tags {
+		got[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
+	}
+
+	want := make(map[string]string, 50)
+	for _, tag := range snsTags(50, "old") {
+		want[aws.ToString(tag.Key)] = "old"
+	}
+
+	want["key-00"] = "new"
+
+	if len(out.Tags) != 50 || !maps.Equal(got, want) {
+		t.Errorf("%d tags = %v, want %v", len(out.Tags), got, want)
+	}
 }
 
 // TestSNS_PublishNumericLookingValues publishes strings the Query dispatcher
@@ -420,12 +720,22 @@ func TestSNS_PublishRefusals(t *testing.T) {
 			in.MessageStructure = aws.String("json")
 		}),
 		"reserved_attribute": withAttr("AWS.reserved", snstypes.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String("v")}),
+		"reserved_amazon":    withAttr("Amazon.reserved", snstypes.MessageAttributeValue{DataType: aws.String("String"), StringValue: aws.String("v")}),
 		"unknown_type":       withAttr("category", snstypes.MessageAttributeValue{DataType: aws.String("Boolean"), StringValue: aws.String("true")}),
 		"number_not_number":  withAttr("broken", snstypes.MessageAttributeValue{DataType: aws.String("Number"), StringValue: aws.String("not-a-number")}),
 		"topic_size_limit": {
 			TopicArn: smallTopicARN,
 			Message:  aws.String(strings.Repeat("x", 1025)),
 		},
+		// An attribute counts toward the size with its name, type and value.
+		"topic_size_limit_with_attribute": {
+			TopicArn: smallTopicARN,
+			Message:  aws.String(strings.Repeat("x", 1000)),
+			MessageAttributes: map[string]snstypes.MessageAttributeValue{
+				"padding": {DataType: aws.String("String"), StringValue: aws.String(strings.Repeat("y", 100))},
+			},
+		},
+		"empty_type": withAttr("untyped", snstypes.MessageAttributeValue{DataType: aws.String(""), StringValue: aws.String("v")}),
 		"unknown_topic": input(func(in *sns.PublishInput) {
 			in.TopicArn = aws.String("arn:aws:sns:us-east-1:000000000000:test-publish-refusals-missing")
 		}),
@@ -446,12 +756,19 @@ func TestSNS_PublishRefusals(t *testing.T) {
 
 	expectNoSNSTestMessages(t, queueURL)
 
-	// A message at the limit is accepted.
-	if _, err := client.Publish(ctx, &sns.PublishInput{
-		TopicArn: smallTopicARN,
-		Message:  aws.String(strings.Repeat("x", 1024)),
-	}); err != nil {
-		t.Fatalf("message of the topic's size limit: %v", err)
+	raisedTopicARN := createSNSTestTopic(t, client, "test-publish-refusals-raised-topic", map[string]string{"MaximumMessageSize": "1048576"})
+
+	accepted := map[string]*sns.PublishInput{
+		"a message of the topic's size limit":                        {TopicArn: smallTopicARN, Message: aws.String(strings.Repeat("x", 1024))},
+		"a subject of 100 characters":                                input(func(in *sns.PublishInput) { in.Subject = aws.String(strings.Repeat("s", 100)) }),
+		"a custom type":                                              withAttr("price", snstypes.MessageAttributeValue{DataType: aws.String("Number.float"), StringValue: aws.String("1.5")}),
+		"a message over the default limit of a topic that raised it": {TopicArn: raisedTopicARN, Message: aws.String(strings.Repeat("x", 262145))},
+	}
+
+	for name, in := range accepted {
+		if _, err := client.Publish(ctx, in); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -562,6 +879,19 @@ func TestSNS_TagAndUntagResource(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_untagged", untagged)
+
+	if _, err := client.UntagResource(ctx, &sns.UntagResourceInput{ResourceArn: topicARN, TagKeys: []string{"env"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	left, err := client.ListTagsForResource(ctx, &sns.ListTagsForResourceInput{ResourceArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(left.Tags) != 0 {
+		t.Errorf("tags after removing the last one = %v, want none", left.Tags)
+	}
 }
 
 // TestSNS_NumericLookingNames covers the topic name, tags and endpoint that
@@ -615,367 +945,6 @@ func TestSNS_NumericLookingNames(t *testing.T) {
 	}
 
 	golden.New(t, golden.WithIgnoreFields("SubscriptionArn", "TopicArn", "ResultMetadata")).Assert(t.Name()+"_subscription", subs)
-}
-
-func TestSNS_CreateTopicIdempotent(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-topic-idempotent"
-
-	// Create topic first time.
-	createOutput1, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: createOutput1.TopicArn,
-		})
-	})
-
-	// Create topic second time (should return the same ARN).
-	createOutput2, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if *createOutput1.TopicArn != *createOutput2.TopicArn {
-		t.Errorf("topic ARN mismatch: first %s, second %s",
-			*createOutput1.TopicArn, *createOutput2.TopicArn)
-	}
-}
-
-func TestSNS_GetSubscriptionAttributes(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-get-sub-attrs"
-
-	// Create topic.
-	topicOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: topicOutput.TopicArn,
-		})
-	})
-
-	// Subscribe with SQS protocol.
-	subOutput, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicOutput.TopicArn,
-		Protocol: aws.String("sqs"),
-		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
-			SubscriptionArn: subOutput.SubscriptionArn,
-		})
-	})
-
-	// GetSubscriptionAttributes.
-	getOutput, err := client.GetSubscriptionAttributes(ctx, &sns.GetSubscriptionAttributesInput{
-		SubscriptionArn: subOutput.SubscriptionArn,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields(
-		"SubscriptionArn", "TopicArn", "ResultMetadata",
-	)).Assert(t.Name(), getOutput)
-}
-
-func TestSNS_SetSubscriptionAttributes(t *testing.T) {
-	client := newSNSClient(t)
-	ctx := t.Context()
-	topicName := "test-set-sub-attrs"
-
-	topicOutput, err := client.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: topicOutput.TopicArn,
-		})
-	})
-
-	subOutput, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicOutput.TopicArn,
-		Protocol: aws.String("sqs"),
-		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-queue-attrs"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
-			SubscriptionArn: subOutput.SubscriptionArn,
-		})
-	})
-
-	// Set RawMessageDelivery attribute.
-	_, err = client.SetSubscriptionAttributes(ctx, &sns.SetSubscriptionAttributesInput{
-		SubscriptionArn: subOutput.SubscriptionArn,
-		AttributeName:   aws.String("RawMessageDelivery"),
-		AttributeValue:  aws.String("true"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// GetSubscriptionAttributes should reflect the change.
-	getOutput, err := client.GetSubscriptionAttributes(ctx, &sns.GetSubscriptionAttributesInput{
-		SubscriptionArn: subOutput.SubscriptionArn,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields(
-		"SubscriptionArn", "TopicArn", "ResultMetadata",
-	)).Assert(t.Name(), getOutput)
-}
-
-// TestSNS_RawMessageDeliveryForwardsAttributes verifies that, with
-// RawMessageDelivery enabled, a message published with MessageAttributes
-// arrives at the subscribed SQS queue as native SQS MessageAttributes
-// (not wrapped in the SNS notification envelope).
-func TestSNS_RawMessageDeliveryForwardsAttributes(t *testing.T) {
-	snsClient := newSNSClient(t)
-	sqsClient := newSQSClient(t)
-	ctx := t.Context()
-
-	topicName := "test-raw-delivery-topic"
-	queueName := "test-raw-delivery-queue"
-
-	topicOutput, err := snsClient.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = snsClient.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: topicOutput.TopicArn,
-		})
-	})
-
-	createQueueOutput, err := sqsClient.CreateQueue(ctx, &sqs.CreateQueueInput{
-		QueueName: aws.String(queueName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	queueURL := *createQueueOutput.QueueUrl
-
-	t.Cleanup(func() {
-		_, _ = sqsClient.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{
-			QueueUrl: aws.String(queueURL),
-		})
-	})
-
-	queueARN := "arn:aws:sqs:us-east-1:000000000000:" + queueName
-
-	subOutput, err := snsClient.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicOutput.TopicArn,
-		Protocol: aws.String("sqs"),
-		Endpoint: aws.String(queueARN),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = snsClient.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
-			SubscriptionArn: subOutput.SubscriptionArn,
-		})
-	})
-
-	if _, err := snsClient.SetSubscriptionAttributes(ctx, &sns.SetSubscriptionAttributesInput{
-		SubscriptionArn: subOutput.SubscriptionArn,
-		AttributeName:   aws.String("RawMessageDelivery"),
-		AttributeValue:  aws.String("true"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = snsClient.Publish(ctx, &sns.PublishInput{
-		TopicArn: topicOutput.TopicArn,
-		Message:  aws.String("raw delivery test"),
-		MessageAttributes: map[string]snstypes.MessageAttributeValue{
-			"team": {DataType: aws.String("String"), StringValue: aws.String("infra")},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var recvOutput *sqs.ReceiveMessageOutput
-
-	for range 10 {
-		recvOutput, err = sqsClient.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-			QueueUrl:              aws.String(queueURL),
-			WaitTimeSeconds:       1,
-			MessageAttributeNames: []string{"All"},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if len(recvOutput.Messages) > 0 {
-			break
-		}
-
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	if len(recvOutput.Messages) == 0 {
-		t.Fatal("expected raw-delivered message on the SQS queue, but no message received")
-	}
-
-	msg := recvOutput.Messages[0]
-
-	if aws.ToString(msg.Body) != "raw delivery test" {
-		t.Errorf("Body = %q, want the raw message body (no SNS envelope), got %q", "raw delivery test", aws.ToString(msg.Body))
-	}
-
-	attr, ok := msg.MessageAttributes["team"]
-	if !ok {
-		t.Fatalf("expected MessageAttributes[team] to be forwarded, got %v", msg.MessageAttributes)
-	}
-
-	if aws.ToString(attr.StringValue) != "infra" {
-		t.Errorf("MessageAttributes[team].StringValue = %q, want %q", aws.ToString(attr.StringValue), "infra")
-	}
-}
-
-// snsNotificationEnvelope mirrors the JSON envelope kumo wraps messages in
-// when delivering to SQS without RawMessageDelivery.
-type snsNotificationEnvelope struct {
-	TopicArn       string `json:"TopicArn"`
-	Message        string `json:"Message"`
-	UnsubscribeURL string `json:"UnsubscribeURL"`
-}
-
-// TestSNS_EnvelopeDeliveryUnsubscribeURLUsesSubscriptionARN verifies that,
-// without RawMessageDelivery, the SNS notification envelope delivered to
-// SQS carries an UnsubscribeURL identifying the subscription, not the
-// topic (https://docs.aws.amazon.com/sns/latest/dg/sns-message-and-json-formats.html).
-func TestSNS_EnvelopeDeliveryUnsubscribeURLUsesSubscriptionARN(t *testing.T) {
-	snsClient := newSNSClient(t)
-	sqsClient := newSQSClient(t)
-	ctx := t.Context()
-
-	topicName := "test-envelope-unsubscribe-topic"
-	queueName := "test-envelope-unsubscribe-queue"
-
-	topicOutput, err := snsClient.CreateTopic(ctx, &sns.CreateTopicInput{
-		Name: aws.String(topicName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = snsClient.DeleteTopic(context.Background(), &sns.DeleteTopicInput{
-			TopicArn: topicOutput.TopicArn,
-		})
-	})
-
-	createQueueOutput, err := sqsClient.CreateQueue(ctx, &sqs.CreateQueueInput{
-		QueueName: aws.String(queueName),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	queueURL := *createQueueOutput.QueueUrl
-
-	t.Cleanup(func() {
-		_, _ = sqsClient.DeleteQueue(context.Background(), &sqs.DeleteQueueInput{
-			QueueUrl: aws.String(queueURL),
-		})
-	})
-
-	queueARN := "arn:aws:sqs:us-east-1:000000000000:" + queueName
-
-	subOutput, err := snsClient.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicOutput.TopicArn,
-		Protocol: aws.String("sqs"),
-		Endpoint: aws.String(queueARN),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = snsClient.Unsubscribe(context.Background(), &sns.UnsubscribeInput{
-			SubscriptionArn: subOutput.SubscriptionArn,
-		})
-	})
-
-	// RawMessageDelivery is left at its default (disabled), so the message
-	// arrives wrapped in the SNS notification envelope.
-	if _, err := snsClient.Publish(ctx, &sns.PublishInput{
-		TopicArn: topicOutput.TopicArn,
-		Message:  aws.String("envelope delivery test"),
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	var recvOutput *sqs.ReceiveMessageOutput
-
-	for range 10 {
-		recvOutput, err = sqsClient.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-			QueueUrl:        aws.String(queueURL),
-			WaitTimeSeconds: 1,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if len(recvOutput.Messages) > 0 {
-			break
-		}
-
-		time.Sleep(100 * time.Millisecond)
-	}
-
-	if len(recvOutput.Messages) == 0 {
-		t.Fatal("expected enveloped message on the SQS queue, but no message received")
-	}
-
-	var envelope snsNotificationEnvelope
-	if err := json.Unmarshal([]byte(aws.ToString(recvOutput.Messages[0].Body)), &envelope); err != nil {
-		t.Fatalf("body is not an SNS notification envelope: %v\n%s", err, aws.ToString(recvOutput.Messages[0].Body))
-	}
-
-	if envelope.TopicArn != aws.ToString(topicOutput.TopicArn) {
-		t.Errorf("envelope.TopicArn = %q, want %q", envelope.TopicArn, aws.ToString(topicOutput.TopicArn))
-	}
-
-	wantURL := "https://sns.us-east-1.amazonaws.com/?Action=Unsubscribe&SubscriptionArn=" + aws.ToString(subOutput.SubscriptionArn)
-	if envelope.UnsubscribeURL != wantURL {
-		t.Errorf("envelope.UnsubscribeURL = %q, want %q", envelope.UnsubscribeURL, wantURL)
-	}
 }
 
 // snsError is the error code, HTTP status and message of a failed SNS call,
@@ -1215,6 +1184,15 @@ func TestSNS_ConfirmSubscription(t *testing.T) {
 	}
 
 	golden.New(t, ignore).Assert(t.Name()+"_attributes_authenticated", after)
+
+	// A later confirmation that does not ask for it leaves the protection.
+	if _, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{TopicArn: topicARN, Token: aws.String(token)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := snsSubscriptionAttributes(t, client, topicARN, aws.ToString(sub.SubscriptionArn))["ConfirmationWasAuthenticated"]; got != "true" {
+		t.Errorf("ConfirmationWasAuthenticated = %q after confirming again, want true", got)
+	}
 }
 
 func TestSNS_ConfirmSubscriptionErrors(t *testing.T) {

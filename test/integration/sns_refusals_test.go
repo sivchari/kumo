@@ -34,11 +34,11 @@ func TestSNS_TagsOfNoTopic(t *testing.T) {
 	})
 	_, untag := client.UntagResource(ctx, &sns.UntagResourceInput{ResourceArn: arn, TagKeys: []string{"k"}})
 
-	// The messages name no ARN, so the codes and messages are stable.
-	golden.New(t).Assert(t.Name(), map[string]pageSizeRefusal{
-		"1 list":  pageSizeRefusalOf(t, list),
-		"2 tag":   pageSizeRefusalOf(t, tag),
-		"3 untag": pageSizeRefusalOf(t, untag),
+	// The messages name no ARN, so they are stable.
+	golden.New(t).Assert(t.Name(), map[string]snsError{
+		"1 list":  snsErrorOf(t, list),
+		"2 tag":   snsErrorOf(t, tag),
+		"3 untag": snsErrorOf(t, untag),
 	})
 }
 
@@ -66,6 +66,19 @@ func TestSNS_ForeignNextToken(t *testing.T) {
 
 	_, err = client.ListPhoneNumbersOptedOut(ctx, &sns.ListPhoneNumbersOptedOutInput{NextToken: arn})
 	refused["5 phone numbers, a topic"] = pageSizeRefusalOf(t, err)
+
+	_, err = client.ListTopics(ctx, &sns.ListTopicsInput{
+		NextToken: aws.String(aws.ToString(arn) + ":00000000-0000-0000-0000-000000000000"),
+	})
+	refused["6 topics, a subscription"] = pageSizeRefusalOf(t, err)
+
+	app := createSNSTestPlatformApplication(t, client, "test-token-app", snsPlatformGCM, map[string]string{"PlatformCredential": pushCredential})
+
+	_, err = client.ListEndpointsByPlatformApplication(ctx, &sns.ListEndpointsByPlatformApplicationInput{
+		PlatformApplicationArn: app,
+		NextToken:              aws.String("arn:aws:sns:us-east-1:000000000000:endpoint/GCM/test-token-other/00000000-0000-0000-0000-000000000000"),
+	})
+	refused["7 endpoints, another application's"] = pageSizeRefusalOf(t, err)
 
 	golden.New(t).Assert(t.Name(), refused)
 }
