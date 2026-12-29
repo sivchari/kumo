@@ -115,6 +115,15 @@ func checkRecordSetGroup(records []ResourceRecordSet, rrset *ResourceRecordSet) 
 		}
 	}
 
+	limit := maxRoutedSets
+	if rrset.GeoProximityLocation != nil {
+		limit = maxGeoproximitySets
+	}
+
+	if len(group) > limit {
+		return invalidChange("RRSet with DNS name %s and type %s cannot have more than %d record sets", rrset.Name, rrset.Type, limit)
+	}
+
 	values := make(map[string]bool, len(group))
 
 	for _, other := range group {
