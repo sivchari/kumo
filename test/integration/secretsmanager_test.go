@@ -52,6 +52,10 @@ func TestSecretsManager_SecretValue(t *testing.T) {
 
 	// The name, the ARN and the ARN without its random suffix read the same.
 	arn := aws.ToString(created.ARN)
+	if suffix := arn[strings.LastIndex(arn, name)+len(name):]; len(suffix) != 7 || suffix[0] != '-' {
+		t.Errorf("ARN = %s, want the name followed by a hyphen and 6 characters", arn)
+	}
+
 	for _, id := range []string{name, arn, arn[:strings.LastIndex(arn, "-secret-value-")] + "-secret-value"} {
 		got := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(id)})
 
@@ -91,6 +95,25 @@ func TestSecretsManager_SecretValue(t *testing.T) {
 	got = smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)})
 	if aws.ToString(got.SecretString) != "three" || aws.ToString(got.VersionId) != aws.ToString(updated.VersionId) {
 		t.Errorf("value after update = %q (%s), want three (%s)", aws.ToString(got.SecretString), aws.ToString(got.VersionId), aws.ToString(updated.VersionId))
+	}
+
+	// A binary value is taken by UpdateSecret and CreateSecret too.
+	if _, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{SecretId: aws.String(name), SecretBinary: binary}); err != nil {
+		t.Fatal(err)
+	}
+
+	const binaryName = "sm-secret-value-binary"
+
+	if _, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String(binaryName), SecretBinary: binary}); err != nil {
+		t.Fatal(err)
+	}
+
+	smCleanup(t, client, binaryName)
+
+	for _, id := range []string{name, binaryName} {
+		if got := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(id)}); string(got.SecretBinary) != string(binary) {
+			t.Errorf("%s holds %v, want %v", id, got.SecretBinary, binary)
+		}
 	}
 }
 
@@ -170,6 +193,12 @@ func TestSecretsManager_Metadata(t *testing.T) {
 		}
 	}
 
+	for source, created := range map[string]*time.Time{"DescribeSecret": after.CreatedDate, "ListSecrets": listed.SecretList[0].CreatedDate} {
+		if created == nil || time.Since(*created).Abs() > time.Minute {
+			t.Errorf("%s: CreatedDate = %v, want now", source, created)
+		}
+	}
+
 	// A new value moves LastChangedDate. The version that loses its last label
 	// drops out of VersionIdsToStages.
 	time.Sleep(10 * time.Millisecond)
@@ -179,6 +208,30 @@ func TestSecretsManager_Metadata(t *testing.T) {
 	if put := describe(); !put.LastChangedDate.After(*after.LastChangedDate) || len(put.VersionIdsToStages) != 2 {
 		t.Errorf("after two puts: LastChangedDate %v then %v, versions %v",
 			after.LastChangedDate, put.LastChangedDate, put.VersionIdsToStages)
+	}
+
+	// An UpdateSecret that names neither keeps the description and the KMS key,
+	// which new versions are encrypted with.
+	if _, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{SecretId: aws.String(name), SecretString: aws.String("fourth value")}); err != nil {
+		t.Fatal(err)
+	}
+
+	if kept := describe(); aws.ToString(kept.Description) != "second" || aws.ToString(kept.KmsKeyId) != "alias/second" {
+		t.Errorf("after an update of the value: description %q, KMS key %q", aws.ToString(kept.Description), aws.ToString(kept.KmsKeyId))
+	}
+
+	smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)})
+
+	latest, err := client.ListSecretVersionIds(ctx, &secretsmanager.ListSecretVersionIdsInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, v := range latest.Versions {
+		current := slices.Contains(v.VersionStages, "AWSCURRENT")
+		if !slices.Equal(v.KmsKeyIds, []string{"alias/second"}) || (current && v.LastAccessedDate == nil) {
+			t.Errorf("version %v: KMS keys %v, last accessed %v", v.VersionStages, v.KmsKeyIds, v.LastAccessedDate)
+		}
 	}
 }
 

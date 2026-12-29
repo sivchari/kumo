@@ -278,16 +278,21 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 func TestHTTPLambdaInvoker_FunctionError(t *testing.T) {
 	t.Parallel()
 
-	answer := func(*http.Request) (*http.Response, error) {
-		w := httptest.NewRecorder()
-		w.Header().Set(headerFunctionError, "Unhandled")
+	for name, respond := range map[string]func(*httptest.ResponseRecorder){
+		"function error": func(w *httptest.ResponseRecorder) { w.Header().Set(headerFunctionError, "Unhandled") },
+		"refused call":   func(w *httptest.ResponseRecorder) { w.WriteHeader(http.StatusNotFound) },
+	} {
+		answer := func(*http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			respond(w)
 
-		return w.Result(), nil
-	}
-	invoker := &httpLambdaInvoker{client: &http.Client{Transport: roundTripFunc(answer)}}
+			return w.Result(), nil
+		}
+		invoker := &httpLambdaInvoker{client: &http.Client{Transport: roundTripFunc(answer)}}
 
-	if err := invoker.Invoke(t.Context(), lambdaARN, []byte("{}")); err == nil {
-		t.Error("Invoke() = nil for a function that reported an error")
+		if err := invoker.Invoke(t.Context(), lambdaARN, []byte("{}")); err == nil {
+			t.Errorf("%s: Invoke() = nil", name)
+		}
 	}
 }
 

@@ -137,6 +137,18 @@ func TestScheduler_RotatesWhenDue(t *testing.T) {
 		store := NewMemoryStorage("", WithClock(clock.Now))
 		newTestSecret(t, store)
 
+		// Another secret, due much later, must not put this one off.
+		if _, err := store.CreateSecret(t.Context(), &CreateSecretRequest{Name: "later", SecretString: "x", ClientRequestToken: tokenV2}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := store.RotateSecret(t.Context(), &RotateSecretRequest{
+			SecretID: "later", RotationLambdaARN: lambdaARN,
+			RotationRules: &RotationRules{AutomaticallyAfterDays: 90}, RotateImmediately: new(bool),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
 		// The schedule is configured once the scheduler is idle, so it has to
 		// notice the change.
 		svc, events := newScheduledService(store, clock)

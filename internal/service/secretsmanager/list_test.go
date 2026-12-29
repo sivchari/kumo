@@ -20,6 +20,8 @@ func TestMatchesFilter(t *testing.T) {
 		{name: "name is case-sensitive", filter: Filter{Key: filterName, Values: []string{"PROD"}}, want: false},
 		{name: "name is a prefix not a substring", filter: Filter{Key: filterName, Values: []string{"db"}}, want: false},
 		{name: "description ignores case", filter: Filter{Key: filterDescription, Values: []string{"primary data"}}, want: true},
+		{name: "description is a prefix not a substring", filter: Filter{Key: filterDescription, Values: []string{"database"}}, want: false},
+		{name: "no owning service matches none", filter: Filter{Key: filterOwningService, Values: []string{"rds"}}, want: false},
 		{name: "tag-key prefix", filter: Filter{Key: filterTagKey, Values: []string{"te"}}, want: true},
 		{name: "tag-value prefix", filter: Filter{Key: filterTagValue, Values: []string{"pay"}}, want: true},
 		{name: "values are alternatives", filter: Filter{Key: filterName, Values: []string{"nope", "prod"}}, want: true},
