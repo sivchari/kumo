@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -98,6 +100,19 @@ func TestSecretsManager_BatchGetSecretValue_SecretIdList(t *testing.T) {
 	if read.LastAccessedDate == nil {
 		t.Error("LastAccessedDate is unset after BatchGetSecretValue")
 	}
+
+	if _, err := client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{SecretId: aws.String("sm-batch-a"), SecretBinary: []byte{0x01}}); err != nil {
+		t.Fatal(err)
+	}
+
+	binary, err := client.BatchGetSecretValue(ctx, &secretsmanager.BatchGetSecretValueInput{SecretIdList: []string{"sm-batch-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(binary.SecretValues) != 1 || !slices.Equal(binary.SecretValues[0].SecretBinary, []byte{0x01}) {
+		t.Errorf("binary value = %+v", binary.SecretValues)
+	}
 }
 
 func TestSecretsManager_BatchGetSecretValue_Filters(t *testing.T) {
@@ -109,6 +124,13 @@ func TestSecretsManager_BatchGetSecretValue_Filters(t *testing.T) {
 	}
 
 	smCreateSecret(t, client, "sm-batchf-other", "other")
+
+	// A secret in its recovery window matches no filter.
+	smCreateSecret(t, client, "sm-batchf/deleted", "gone")
+
+	if _, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{SecretId: aws.String("sm-batchf/deleted"), RecoveryWindowInDays: aws.Int64(7)}); err != nil {
+		t.Fatal(err)
+	}
 
 	filters := []types.Filter{{Key: types.FilterNameStringTypeName, Values: []string{"sm-batchf/"}}}
 
@@ -149,8 +171,9 @@ func TestSecretsManager_BatchGetSecretValue_Filters(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(all.SecretValues) != 3 || all.NextToken != nil {
-		t.Errorf("unpaged filter returned %d secrets and token %v, want 3 and none", len(all.SecretValues), all.NextToken)
+	if len(all.SecretValues) != 3 || len(all.Errors) != 0 || all.NextToken != nil {
+		t.Errorf("unpaged filter returned %d secrets, %d errors and token %v, want 3, none and none",
+			len(all.SecretValues), len(all.Errors), all.NextToken)
 	}
 }
 
@@ -299,13 +322,46 @@ func TestSecretsManager_ListSecrets_Errors(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_filter_value_too_long", smErrorOf(t, err))
 
 	for label, in := range map[string]*secretsmanager.ListSecretsInput{
-		"sort_by":    {SortBy: "size"},
-		"sort_order": {SortOrder: "up"},
-		"filter_key": {Filters: []types.Filter{{Key: "arn", Values: []string{"x"}}}},
+		"sort_by":               {SortBy: "size"},
+		"sort_order":            {SortOrder: "up"},
+		"filter_key":            {Filters: []types.Filter{{Key: "arn", Values: []string{"x"}}}},
+		"filter without values": {Filters: []types.Filter{{Key: types.FilterNameStringTypeName}}},
+		"max results of zero":   {MaxResults: aws.Int32(0)},
 	} {
 		_, err = client.ListSecrets(ctx, in)
 		if got := smErrorOf(t, err); got.Code != "InvalidParameterException" {
-			t.Errorf("unknown %s: %s: %s", label, got.Code, got.Message)
+			t.Errorf("%s: %s: %s", label, got.Code, got.Message)
 		}
+	}
+
+	// A token that does not decode is refused, not read as the first page.
+	_, err = client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{NextToken: aws.String("!")})
+	if got := smErrorOf(t, err); got.Code != "InvalidNextTokenException" {
+		t.Errorf("undecodable token: %s: %s", got.Code, got.Message)
+	}
+
+	// A token outliving the secrets it paged over still gets an answer.
+	stale := []types.Filter{{Key: types.FilterNameStringTypeName, Values: []string{"sm-stale-token/"}}}
+
+	for _, name := range []string{"sm-stale-token/a", "sm-stale-token/b", "sm-stale-token/c"} {
+		smCreateSecret(t, client, name, "value")
+	}
+
+	page, err := client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{Filters: stale, MaxResults: aws.Int32(2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, s := range page.SecretList {
+		if _, err := client.DeleteSecret(ctx, &secretsmanager.DeleteSecretInput{SecretId: s.Name, ForceDeleteWithoutRecovery: aws.Bool(true)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err = client.ListSecrets(ctx, &secretsmanager.ListSecretsInput{Filters: stale, NextToken: page.NextToken})
+
+	var apiErr smithy.APIError
+	if err != nil && !errors.As(err, &apiErr) {
+		t.Errorf("a stale token broke the request: %v", err)
 	}
 }

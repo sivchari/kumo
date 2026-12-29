@@ -116,6 +116,16 @@ func TestSecretsManager_RefusedBeyondTheLimit(t *testing.T) {
 		SecretId: aws.String(name), AddReplicaRegions: []types.ReplicaRegionType{{Region: aws.String("eu-west-1"), KmsKeyId: kmsKeyID}},
 	})
 
+	const full = "sm-beyond-limit-tags"
+
+	if _, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{Name: aws.String(full), Tags: smTags(50)}); err != nil {
+		t.Fatal(err)
+	}
+
+	smCleanup(t, client, full)
+
+	_, oneMoreTag := client.TagResource(ctx, &secretsmanager.TagResourceInput{SecretId: aws.String(full), Tags: []types.Tag{pair("one-more", "v")}})
+
 	for label, err := range map[string]error{
 		"secret id":            getLongID,
 		"name":                 create(secretsmanager.CreateSecretInput{Name: aws.String(strings.Repeat("n", 513))}),
@@ -123,6 +133,11 @@ func TestSecretsManager_RefusedBeyondTheLimit(t *testing.T) {
 		"name with a colon":    create(secretsmanager.CreateSecretInput{Name: aws.String("a:b")}),
 		"name beyond ASCII":    create(secretsmanager.CreateSecretInput{Name: aws.String(smWide)}),
 		"short token":          create(secretsmanager.CreateSecretInput{ClientRequestToken: aws.String("short")}),
+		"long token":           create(secretsmanager.CreateSecretInput{ClientRequestToken: aws.String(strings.Repeat("t", 65))}),
+		"short update token":   update(secretsmanager.UpdateSecretInput{ClientRequestToken: aws.String("short")}),
+		"empty name":           create(secretsmanager.CreateSecretInput{Name: aws.String("")}),
+		"empty staging label":  put(secretsmanager.PutSecretValueInput{SecretString: aws.String("s"), VersionStages: []string{""}}),
+		"tags in total":        oneMoreTag,
 		"description":          create(secretsmanager.CreateSecretInput{Description: description}),
 		"KMS key":              create(secretsmanager.CreateSecretInput{KmsKeyId: kmsKeyID}),
 		"string value":         create(secretsmanager.CreateSecretInput{SecretString: value}),

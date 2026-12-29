@@ -102,16 +102,24 @@ func TestSecretsManager_RotateSecret(t *testing.T) {
 	v1 := smCreateSecret(t, client, name, "initial-password")
 	functionARN := startRotationFunction(t, lambdaClient, "sm-rotate-fn")
 
+	const token = "0f9c1c2e-5b7a-4d3e-9a10-6c2f0d8b4e11"
+
 	rotated, err := client.RotateSecret(ctx, &secretsmanager.RotateSecretInput{
-		SecretId:          aws.String(name),
-		RotationLambdaARN: aws.String(functionARN),
-		RotationRules:     &types.RotationRulesType{AutomaticallyAfterDays: aws.Int64(7)},
+		SecretId:           aws.String(name),
+		ClientRequestToken: aws.String(token),
+		RotationLambdaARN:  aws.String(functionARN),
+		RotationRules:      &types.RotationRulesType{AutomaticallyAfterDays: aws.Int64(7)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	// The token names the version the rotation creates.
 	v2 := aws.ToString(rotated.VersionId)
+	if v2 != token {
+		t.Errorf("VersionId = %s, want the request token", v2)
+	}
+
 	aliases := map[string]string{v1: "v1", v2: "v2"}
 
 	golden.New(t, golden.WithIgnoreFields("ARN", "VersionId", "ResultMetadata")).Assert(t.Name()+"_rotate", rotated)
@@ -159,7 +167,13 @@ func TestSecretsManager_RotateSecret(t *testing.T) {
 	}
 
 	if len(list.SecretList) != 1 || !aws.ToBool(list.SecretList[0].RotationEnabled) || list.SecretList[0].LastRotatedDate == nil {
-		t.Errorf("ListSecrets rotation state = %+v, want enabled with LastRotatedDate", list.SecretList)
+		t.Fatalf("ListSecrets rotation state = %+v, want enabled with LastRotatedDate", list.SecretList)
+	}
+
+	entry := list.SecretList[0]
+	if aws.ToString(entry.RotationLambdaARN) != functionARN || entry.RotationRules == nil ||
+		aws.ToInt64(entry.RotationRules.AutomaticallyAfterDays) != 7 || entry.NextRotationDate == nil {
+		t.Errorf("ListSecrets rotation settings = %s %+v %v", aws.ToString(entry.RotationLambdaARN), entry.RotationRules, entry.NextRotationDate)
 	}
 
 	// The AWSPENDING label the function left on the current version does not

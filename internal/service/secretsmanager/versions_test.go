@@ -173,9 +173,10 @@ func TestPutSecretValue_PrunesDeprecatedVersions(t *testing.T) {
 	now = now.Add(versionRetention + time.Second)
 	putValues(t, store, &now, 1)
 
+	// AWS keeps about 100 versions.
 	got, secret := versionCount()
-	if got != maxVersionsPerSecret {
-		t.Errorf("versions = %d, want %d", got, maxVersionsPerSecret)
+	if got != 100 {
+		t.Errorf("versions = %d, want 100", got)
 	}
 
 	if secret.VersionIDs[tokenV1] == nil {

@@ -178,6 +178,14 @@ func TestSecretsManager_StageLabelQuota(t *testing.T) {
 	// The refused calls changed nothing.
 	golden.New(t).Assert(t.Name()+"_stages", smStages(t, client, name, aliases))
 
+	// Moving a label that is already there adds none, so the quota allows it.
+	if _, err := client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId: aws.String(name), VersionStage: aws.String(labels[0]),
+		MoveToVersionId: aws.String(v1), RemoveFromVersionId: aws.String(v2),
+	}, once); err != nil {
+		t.Errorf("moving a label at the quota: %v", err)
+	}
+
 	versions, err := client.ListSecretVersionIds(ctx, &secretsmanager.ListSecretVersionIdsInput{
 		SecretId:          aws.String(name),
 		IncludeDeprecated: aws.Bool(true),
