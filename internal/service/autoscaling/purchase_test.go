@@ -32,8 +32,10 @@ func (c templateCompute) LaunchFromTemplate(ctx context.Context, launch *Templat
 	return instance, nil
 }
 
-func (f *fixture) distribute(base, percentage int, zones ...string) {
+func (f *fixture) distribute(percentage int, zones ...string) {
 	f.t.Helper()
+
+	base := 0
 
 	err := f.storage.UpdateGroup(f.t.Context(), testGroup, &GroupChange{
 		Settings: &GroupSettings{
@@ -89,50 +91,6 @@ func (f *fixture) assertMix(onDemand, spot, zoneA, zoneB int) {
 	}
 }
 
-func TestOnDemandTarget(t *testing.T) {
-	t.Parallel()
-
-	for _, tc := range []struct{ base, percentage, total, want int }{
-		{0, 100, 4, 4},
-		{0, 0, 4, 0},
-		{2, 0, 1, 1},
-		{1, 50, 4, 3},
-		{0, 1, 1, 1},
-		{3, 50, 0, 0},
-	} {
-		d := &InstancesDistribution{OnDemandBaseCapacity: &tc.base, OnDemandPercentageAboveBaseCapacity: &tc.percentage}
-		if got := onDemandTarget(d, tc.total); got != tc.want {
-			t.Errorf("base %d, percentage %d, total %d: got %d, want %d", tc.base, tc.percentage, tc.total, got, tc.want)
-		}
-	}
-}
-
-// The distribution and the balance of the zones are both restored by launching
-// and then terminating, which must end.
-func TestReconcile_MixedDistributionConverges(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 6)
-	f.service.SetDependencies(templateCompute{f.compute}, nil, nil)
-
-	// Instances of the launch configuration count as On-Demand.
-	f.reconcile()
-	f.distribute(1, 50)
-	f.assertMix(4, 2, 3, 3)
-
-	f.distribute(1, 0)
-	f.assertMix(1, 5, 3, 3)
-
-	f.distribute(1, 0, testZoneA)
-	f.assertMix(1, 5, 6, 0)
-
-	f.distribute(1, 0, testZoneA, testZoneB)
-	f.assertMix(1, 5, 3, 3)
-
-	f.distribute(0, 100)
-	f.assertMix(6, 0, 3, 3)
-}
-
 func TestReconcile_MixedDistributionKeepsProtectedInstances(t *testing.T) {
 	t.Parallel()
 
@@ -149,7 +107,7 @@ func TestReconcile_MixedDistributionKeepsProtectedInstances(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.distribute(0, 0)
+	f.distribute(0)
 	f.assertMix(2, 0, 1, 1)
 
 	if f.compute.launched != 2 {

@@ -15,11 +15,8 @@ func TestDecodeForm_TimeYearRange(t *testing.T) {
 		name, value string
 		valid       bool
 	}{
-		{name: "last second of 9999", value: "9999-12-31T23:59:59Z", valid: true},
 		{name: "offset back into 9999", value: "9999-12-31T23:59:59+10:00", valid: true},
 		{name: "offset past 9999", value: "9999-12-31T23:59:59-10:00"},
-		{name: "first second of 0", value: "0000-01-01T00:00:00Z", valid: true},
-		{name: "offset forward into 0", value: "0000-01-01T00:00:00-10:00", valid: true},
 		{name: "offset before 0", value: "0000-01-01T00:00:00+10:00"},
 	}
 

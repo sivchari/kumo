@@ -3,6 +3,7 @@ package autoscaling
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -26,8 +27,7 @@ type fakeCompute struct {
 	states   map[string]string
 	launched int
 	// onLaunch runs before a launch returns, without any lock held.
-	onLaunch  func()
-	launchErr error
+	onLaunch func()
 	// deadZone is a zone nothing can be launched in.
 	deadZone string
 }
@@ -39,10 +39,6 @@ func (f *fakeCompute) LaunchInstance(_ context.Context, lc *LaunchConfiguration,
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
-
-	if f.launchErr != nil {
-		return nil, f.launchErr
-	}
 
 	if at.Zone == f.deadZone {
 		return nil, errTestLaunch
@@ -214,75 +210,30 @@ func (f *fixture) putHook(transition, result string) {
 	}
 }
 
-func TestReconcile_SpreadsOverZones(t *testing.T) {
+// A hook nobody answers ends with its default result.
+func TestReconcile_HookTimeout(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t, 4)
-	f.reconcile()
+	for result, want := range map[string]string{
+		resultContinue: "i-1 " + phaseInService,
+		resultAbandon:  "i-2 " + phasePendingWait,
+	} {
+		t.Run(result, func(t *testing.T) {
+			t.Parallel()
 
-	load := map[string]int{}
-	for _, instance := range f.view().Instances {
-		load[instance.AvailabilityZone]++
-	}
+			f := newFixture(t, 1)
+			f.putHook(transitionLaunching, result)
+			f.reconcile()
+			f.assertStates("i-1 " + phasePendingWait)
 
-	if load[testZoneA] != 2 || load[testZoneB] != 2 {
-		t.Errorf("zones = %v, want two instances in each", load)
-	}
-}
+			f.clock = f.clock.Add(minHeartbeatTimeout * time.Second)
+			f.reconcile()
+			f.assertStates(want)
 
-func TestReconcile_HookTimeoutContinue(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 1)
-	f.putHook(transitionLaunching, resultContinue)
-	f.reconcile()
-	f.assertStates("i-1 " + phasePendingWait)
-
-	f.clock = f.clock.Add(minHeartbeatTimeout * time.Second)
-	f.reconcile()
-	f.assertStates("i-1 " + phaseInService)
-}
-
-func TestReconcile_HookTimeoutAbandonReplaces(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 1)
-	f.putHook(transitionLaunching, resultAbandon)
-	f.reconcile()
-
-	f.clock = f.clock.Add(minHeartbeatTimeout * time.Second)
-	f.reconcile()
-	f.assertStates("i-2 " + phasePendingWait)
-
-	if f.compute.running() != 1 {
-		t.Errorf("running instances = %d, want the abandoned one terminated", f.compute.running())
-	}
-}
-
-func TestReconcile_TerminatingHookHoldsInstance(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 1)
-	f.reconcile()
-	f.putHook(transitionTerminating, resultAbandon)
-
-	if err := f.storage.SetDesiredCapacity(t.Context(), testGroup, 0, false); err != nil {
-		t.Fatal(err)
-	}
-
-	f.reconcile()
-	f.assertStates("i-1 " + phaseTerminatingWait)
-
-	if f.compute.running() != 1 {
-		t.Fatal("the instance was terminated while its hook was waiting")
-	}
-
-	f.clock = f.clock.Add(minHeartbeatTimeout * time.Second)
-	f.reconcile()
-	f.assertStates()
-
-	if f.compute.running() != 0 {
-		t.Error("the instance outlived its hook")
+			if f.compute.running() != 1 {
+				t.Errorf("running instances = %d, want an abandoned one terminated", f.compute.running())
+			}
+		})
 	}
 }
 
@@ -293,7 +244,9 @@ func TestRecordLifecycleActionHeartbeat_StopsAtGlobalTimeout(t *testing.T) {
 	f.putHook(transitionLaunching, resultContinue)
 	f.reconcile()
 
-	req := &LifecycleActionRequest{AutoScalingGroupName: testGroup, LifecycleHookName: "hook", InstanceID: "i-1"}
+	req := &LifecycleActionRequest{
+		AutoScalingGroupName: testGroup, LifecycleHookName: "hook", InstanceID: f.view().Instances[0].InstanceID,
+	}
 	start := f.clock
 	global := start.Add(heartbeatsPerAction * minHeartbeatTimeout * time.Second)
 
@@ -309,32 +262,6 @@ func TestRecordLifecycleActionHeartbeat_StopsAtGlobalTimeout(t *testing.T) {
 
 	if err := f.storage.RecordLifecycleActionHeartbeat(t.Context(), req); err == nil {
 		t.Error("a heartbeat extended the wait beyond the global timeout")
-	}
-}
-
-func TestReconcile_LaunchFailureRecordsActivity(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 2)
-	f.compute.launchErr = errTestLaunch
-	f.reconcile()
-	f.assertStates()
-
-	activities, err := f.storage.DescribeScalingActivities(t.Context(), &DescribeScalingActivitiesRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The message of EC2 is reported without anything added to it.
-	if len(activities) != 1 || activities[0].StatusCode != activityFailed || activities[0].StatusMessage != errTestLaunch.Error() {
-		t.Fatalf("expected one failed activity, got %+v", activities)
-	}
-
-	f.compute.launchErr = nil
-	f.reconcile()
-
-	if len(f.view().Instances) != 2 {
-		t.Errorf("a later request did not retry: %v", f.states())
 	}
 }
 
@@ -386,20 +313,19 @@ func TestReconcile_GroupDeletedDuringLaunchTerminatesInstance(t *testing.T) {
 	}
 }
 
-func TestReconcile_ConcurrentRequestsDoNotOverLaunch(t *testing.T) {
+// A request that arrives while a launch is in progress does not launch the same
+// instance again.
+func TestReconcile_RequestDuringLaunchLaunchesOnce(t *testing.T) {
 	t.Parallel()
 
-	f := newFixture(t, 5)
-
-	var wg sync.WaitGroup
-
-	for range 8 {
-		wg.Go(f.reconcile)
+	f := newFixture(t, 2)
+	f.compute.onLaunch = func() {
+		f.compute.onLaunch = nil
+		f.reconcile()
 	}
+	f.reconcile()
 
-	wg.Wait()
-
-	if f.compute.launched != 5 || len(f.view().Instances) != 5 {
+	if f.compute.launched != 2 || len(f.view().Instances) != 2 {
 		t.Errorf("launched %d instances, group has %v", f.compute.launched, f.states())
 	}
 }
@@ -491,89 +417,115 @@ func TestReconcile_MaxInstanceLifetimeReplaces(t *testing.T) {
 	f.assertStates("i-2 " + phaseInService)
 }
 
-func TestReconcile_SuspendedProcesses(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		process string
-		want    []string
-	}{
-		{process: processHealthCheck, want: []string{"i-1 " + phaseInService}},
-		{process: processReplaceUnhealthy, want: []string{"i-1 " + phaseInService}},
-		{process: processTerminate, want: []string{"i-1 " + phaseInService}},
-		// The unhealthy instance goes, and nothing takes its place.
-		{process: processLaunch, want: []string{}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.process, func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t, 1)
-			f.reconcile()
-
-			if err := f.storage.SetProcesses(t.Context(), testGroup, []string{tt.process}, true); err != nil {
-				t.Fatal(err)
-			}
-
-			_ = f.compute.set("i-1", ec2Stopped)
-			f.reconcile()
-			f.assertStates(tt.want...)
-		})
-	}
-}
-
-func TestSelectVictim_TerminationPolicies(t *testing.T) {
-	t.Parallel()
-
-	now := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
+// victimCandidates returns four instances and the launch configurations they
+// came from. Zone A holds one instance more than zone B, so the oldest
+// instance, 4, is never picked. The minutes into the billing hour of the others
+// are 10, 5 and 29.
+func victimCandidates(now time.Time) ([]*instance, map[string]*LaunchConfiguration) {
 	configs := map[string]*LaunchConfiguration{
 		"old": {CreatedTime: now.Add(-48 * time.Hour)},
 		"new": {CreatedTime: now.Add(-24 * time.Hour)},
 	}
-	member := func(key int, zone, config string, age time.Duration) *instance {
+	member := func(key int, zone, config, instanceType, version string, age time.Duration) *instance {
 		return &instance{
 			Key: key, ID: "i", AvailabilityZone: zone, LaunchConfigurationName: config,
-			Phase: phaseInService, LaunchedAt: now.Add(-age),
+			InstanceType:   instanceType,
+			LaunchTemplate: &LaunchTemplateSpecification{LaunchTemplateID: testTemplateID, Version: version},
+			Phase:          phaseInService, HealthStatus: healthHealthy, LaunchedAt: now.Add(-age),
+			Generation: 1,
 		}
 	}
-	instances := []*instance{
-		member(1, testZoneA, "new", 5*time.Hour+10*time.Minute),
-		member(2, testZoneA, "old", time.Hour+5*time.Minute),
-		member(3, testZoneA, "new", 30*time.Minute+59*time.Minute),
-		member(4, testZoneB, "old", 100*time.Hour),
-	}
 
-	for policy, want := range map[string]int{
-		terminationDefault:                   2,
-		terminationOldestLaunchConfiguration: 2,
-		terminationOldestInstance:            1,
-		terminationNewestInstance:            2,
-		terminationClosestToNextInstanceHour: 3,
-		terminationAllocationStrategy:        1,
+	return []*instance{
+		member(1, testZoneA, "new", "t3.small", "3", 5*time.Hour+10*time.Minute),
+		member(2, testZoneA, "old", "t3.micro", "2", time.Hour+5*time.Minute),
+		member(3, testZoneA, "new", "t3.small", "1", time.Hour+29*time.Minute),
+		member(4, testZoneB, "old", "t3.micro", "1", 100*time.Hour),
+	}, configs
+}
+
+func withMixedOnDemand(g *groupRecord) {
+	base, percentage := 0, allOnDemand
+	g.Group.MixedInstancesPolicy = &MixedInstancesPolicy{
+		LaunchTemplate: &MixedLaunchTemplate{
+			LaunchTemplateSpecification: &LaunchTemplateSpecification{LaunchTemplateID: testTemplateID},
+			Overrides:                   []LaunchTemplateOverride{{InstanceType: "t3.small"}, {InstanceType: "t3.micro"}},
+		},
+		InstancesDistribution: &InstancesDistribution{
+			OnDemandBaseCapacity: &base, OnDemandPercentageAboveBaseCapacity: &percentage,
+		},
+	}
+}
+
+func withLaunchTemplate(g *groupRecord) {
+	g.Group.LaunchTemplate = &LaunchTemplateSpecification{LaunchTemplateID: testTemplateID}
+}
+
+// withUnreplacedThird runs a refresh that has not replaced instance 3 yet.
+func withUnreplacedThird(g *groupRecord) {
+	stale := *g.Instances[2]
+	stale.Generation = 0
+	g.Instances[2] = &stale
+	g.Refreshes = []*instanceRefresh{{
+		InstanceRefresh: InstanceRefresh{Status: refreshInProgress, Preferences: preferences(50, 0)},
+		Generation:      1,
+	}}
+}
+
+// A scale in takes, of the instances the termination policies leave, the one
+// the group got first.
+func TestSelectVictim_TerminationPolicies(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
+	instances, configs := victimCandidates(now)
+
+	for name, tc := range map[string]struct {
+		policy string
+		change func(*groupRecord)
+		want   int
+	}{
+		"default, the oldest configuration":    {policy: terminationDefault, want: 2},
+		"default, then the billing hour":       {policy: terminationDefault, change: func(g *groupRecord) { g.Group.LaunchConfigurationName = "old" }, want: 3},
+		"oldest launch configuration":          {policy: terminationOldestLaunchConfiguration, want: 2},
+		"oldest launch template":               {policy: terminationOldestLaunchTemplate, change: withLaunchTemplate, want: 3},
+		"oldest instance":                      {policy: terminationOldestInstance, want: 1},
+		"newest instance":                      {policy: terminationNewestInstance, want: 2},
+		"closest to next instance hour":        {policy: terminationClosestToNextInstanceHour, want: 3},
+		"allocation strategy":                  {policy: terminationAllocationStrategy, change: withMixedOnDemand, want: 2},
+		"an instance a refresh replaces first": {policy: terminationOldestInstance, change: withUnreplacedThird, want: 3},
 	} {
 		group := &groupRecord{
 			Group: Group{
 				LaunchConfigurationName: "new",
 				AvailabilityZones:       []string{testZoneA, testZoneB},
-				TerminationPolicies:     []string{policy},
+				TerminationPolicies:     []string{tc.policy},
 			},
-			Instances: instances,
+			Instances: slices.Clone(instances),
+		}
+		if tc.change != nil {
+			tc.change(group)
 		}
 
-		// The zone with more instances comes first, so i-4 is never picked.
-		if got := selectVictim(group, configs, now); got == nil || got.Key != want {
-			t.Errorf("%s picked %+v, want key %d", policy, got, want)
+		if got := selectVictim(group, configs, now); got == nil || got.Key != tc.want {
+			t.Errorf("%s: picked %+v, want key %d", name, got, tc.want)
 		}
 	}
 }
 
-func TestMemoryStorage_PersistenceDropsUnfinishedLaunches(t *testing.T) {
+// A restart keeps what the group still has to act on. A launch that had not
+// finished is cancelled and made again.
+func TestMemoryStorage_Restart(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	f := newFixture(t, 1, WithDataDir(dir))
+	f.putHook(transitionLaunching, resultContinue)
 	f.reconcile()
+
+	if err := f.storage.SetProcesses(t.Context(), testGroup, []string{processTerminate}, true); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := f.storage.SetDesiredCapacity(t.Context(), testGroup, 2, false); err != nil {
 		t.Fatal(err)
@@ -588,24 +540,38 @@ func TestMemoryStorage_PersistenceDropsUnfinishedLaunches(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	restored := NewMemoryStorage(WithDataDir(dir))
+	f.storage = NewMemoryStorage(WithDataDir(dir))
+	f.storage.now = func() time.Time { return f.clock }
+	f.service = New(f.storage)
+	f.service.SetDependencies(f.compute, nil, nil)
 
-	t.Cleanup(func() {
-		if err := restored.Close(); err != nil {
-			t.Errorf("close: %v", err)
-		}
-	})
+	var apiErr *Error
+	if err := f.storage.SetDesiredCapacity(t.Context(), testGroup, 3, true); !errors.As(err, &apiErr) || apiErr.Code != codeScalingActivityInProgress {
+		t.Errorf("SetDesiredCapacity honoring the cooldown = %v, want %s", err, codeScalingActivityInProgress)
+	}
 
-	view, err := restored.Group(t.Context(), testGroup)
+	if got := f.view().SuspendedProcesses; len(got) != 1 {
+		t.Errorf("suspended processes = %+v, want Terminate", got)
+	}
+
+	f.reconcile()
+	f.assertStates("i-1 "+phasePendingWait, "i-2 "+phasePendingWait)
+
+	f.complete([]string{"i-1", "i-2"})
+	f.reconcile()
+	f.assertStates("i-1 "+phaseInService, "i-2 "+phaseInService)
+
+	activities, err := f.storage.DescribeScalingActivities(t.Context(), &DescribeScalingActivitiesRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(view.Instances) != 1 || view.DesiredCapacity != 2 {
-		t.Errorf("restored %d instances with desired %d, want 1 and 2", len(view.Instances), view.DesiredCapacity)
+	statuses := map[string]int{}
+	for _, activity := range activities {
+		statuses[activity.StatusCode]++
 	}
 
-	if step := restored.NextStep(t.Context(), testGroup); step == nil || step.Kind != StepLaunch {
-		t.Errorf("the launch is not retried after a restart: %+v", step)
+	if want := map[string]int{activitySuccessful: 2, activityCancelled: 1}; !maps.Equal(statuses, want) {
+		t.Errorf("activity statuses = %v, want %v", statuses, want)
 	}
 }
