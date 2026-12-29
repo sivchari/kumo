@@ -42,7 +42,10 @@
     "ManagedBy": "",
     "NotAfter": "2027-08-06T07:46:54Z",
     "NotBefore": "2026-08-06T07:46:54Z",
-    "Options": null,
+    "Options": {
+      "CertificateTransparencyLoggingPreference": "ENABLED",
+      "Export": "DISABLED"
+    },
     "RenewalEligibility": "INELIGIBLE",
     "RenewalSummary": null,
     "RevocationReason": "",
@@ -51,7 +54,9 @@
     "SignatureAlgorithm": "SHA256WITHECDSA",
     "Status": "ISSUED",
     "Subject": "CN=cli-test.example.com",
-    "SubjectAlternativeNames": null,
+    "SubjectAlternativeNames": [
+      "cli-test.example.com"
+    ],
     "Type": "AMAZON_ISSUED"
   },
   "ResultMetadata": {}
