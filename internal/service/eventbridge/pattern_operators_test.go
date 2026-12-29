@@ -42,6 +42,15 @@ func TestMatchEventPattern_Operators(t *testing.T) {
 		{name: "anything-but ignoring case", condition: `{"service": [{"anything-but": {"equals-ignore-case": "eventbridge"}}]}`},
 		{name: "anything-but ignoring case list", condition: `{"service": [{"anything-but": {"equals-ignore-case": ["sqs", "sns"]}}]}`, want: true},
 		{name: "anything-but unknown operator", condition: `{"service": [{"anything-but": {"cidr": "10.0.0.0/24"}}]}`},
+		{name: "prefix only at the start", condition: `{"service": [{"prefix": "Bridge"}]}`},
+		{name: "suffix only at the end", condition: `{"service": [{"suffix": "Event"}]}`},
+		{name: "wildcard anchored at the start", condition: `{"path": [{"wildcard": "lib/*"}]}`},
+		{name: "wildcard anchored at the end", condition: `{"path": [{"wildcard": "dir/*/a"}]}`},
+		{name: "at least the value", condition: `{"count": [{"numeric": [">=", 7]}]}`, want: true},
+		{name: "at most the value", condition: `{"count": [{"numeric": ["<=", 7]}]}`, want: true},
+		{name: "above the value", condition: `{"count": [{"numeric": [">", 7]}]}`},
+		{name: "below the value", condition: `{"count": [{"numeric": ["<", 7]}]}`},
+		{name: "equal to a smaller value", condition: `{"count": [{"numeric": ["=", 6]}]}`},
 	}
 
 	event := decodeEnvelope([]byte(`{"detail": ` + detail + `}`))

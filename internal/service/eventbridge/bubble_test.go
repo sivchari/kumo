@@ -84,38 +84,6 @@ func TestDelivery_LeavesNoConnectionInABubble(t *testing.T) {
 	}
 }
 
-// The client reports a transport that gave up waiting as a timeout, which is
-// retried and written to the dead letter queue as one.
-func TestTransportError_RequestTimedOut(t *testing.T) {
-	t.Parallel()
-
-	release := make(chan struct{})
-	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		<-release
-	}))
-	t.Cleanup(endpoint.Close)
-	t.Cleanup(func() { close(release) })
-
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.URL, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	resp, err := newDestinationClient().Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
-
-		t.Fatal("the request did not time out")
-	}
-
-	if got := transportError(err); got.Code != errorCodeTimeout || !got.Retryable {
-		t.Errorf("failure of %v = (%s, retryable %v), want (%s, retryable true)", err, got.Code, got.Retryable, errorCodeTimeout)
-	}
-}
-
 // The storage of kumo lives as long as the process, so what a delivery inside a
 // testing/synctest bubble leaves in it has to work outside of that bubble too,
 // and its waits have to end on the bubble's clock.

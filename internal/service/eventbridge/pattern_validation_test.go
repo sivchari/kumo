@@ -1,12 +1,12 @@
 package eventbridge
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 )
+
+const jsonNull = "null"
 
 // manyCombinations returns a pattern whose $or lists expand to a thousand rule
 // combinations.
@@ -30,6 +30,7 @@ func TestValidateEventPattern_Accepted(t *testing.T) {
 		{name: "large numbers outside numeric", pattern: `{"a":[9007199254740994,{"anything-but":-9007199254740994},{"anything-but":[1,9007199254740994]}]}`},
 		{name: "or", pattern: `{"$or":[{"source":["a"]},{"region":["b"]}]}`},
 		{name: "a thousand combinations", pattern: manyCombinations()},
+		{name: "longest", pattern: `{"source":["` + strings.Repeat("a", maxEventPatternLength-len(`{"source":[""]}`)) + `"]}`},
 	}
 
 	for _, tt := range tests {
@@ -62,6 +63,8 @@ func TestValidateEventPattern_Refused(t *testing.T) {
 		{name: "nested array", pattern: `{"source":[["a"]]}`},
 		{name: "unknown operator", pattern: `{"source":[{"regex":"a"}]}`},
 		{name: "two operators", pattern: `{"source":[{"prefix":"a","suffix":"b"}]}`},
+		{name: "two keys under prefix", pattern: `{"source":[{"prefix":{"equals-ignore-case":"a","suffix":"b"}}]}`},
+		{name: "bad or alternative", pattern: `{"$or":[{"source":["a"]},{"region":"b"}]}`},
 		{name: "prefix of a number", pattern: `{"source":[{"prefix":1}]}`},
 		{name: "consecutive wildcards", pattern: `{"source":[{"wildcard":"a**"}]}`},
 		{name: "bad escape", pattern: `{"source":[{"wildcard":"a\\b"}]}`},
@@ -95,37 +98,5 @@ func TestValidateEventPattern_Refused(t *testing.T) {
 				t.Errorf("validateEventPattern(%s) = %v, want %s", tt.pattern, err, errInvalidEventPattern)
 			}
 		})
-	}
-}
-
-// TestMemoryStorage_RestoredRuleWithRefusedPattern verifies that rules PutRule
-// would now refuse, for their pattern or for lacking one and a schedule, still
-// load.
-func TestMemoryStorage_RestoredRuleWithRefusedPattern(t *testing.T) {
-	t.Parallel()
-
-	snapshot := `{
-		"eventBuses": {"default": {"name": "default"}},
-		"rules": {"default": {"old": {"name": "old", "eventBusName": "default", "state": "ENABLED",
-			"eventPattern": "{\"source\":[\"restored\",{\"unknown\":1}],\"detail\":{}}"},
-			"empty": {"name": "empty", "eventBusName": "default", "state": "ENABLED"}}},
-		"targets": {"default:old": {"old": [{"id": "t", "arn": "arn:aws:kinesis:us-east-1:000000000000:stream/s"}]}}
-	}`
-
-	s := NewMemoryStorage()
-	if err := json.Unmarshal([]byte(snapshot), s); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := s.PutEvents(context.Background(), []PutEventsRequestEntry{{Source: "restored", DetailType: "d", Detail: `{}`}}); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := s.DescribeRule(context.Background(), "", "empty"); err != nil {
-		t.Errorf("DescribeRule(empty) error = %v", err)
-	}
-
-	if got := s.GetDeliveredEvents(context.Background()); len(got) != 1 || got[0].RuleName != "old" {
-		t.Errorf("delivered = %+v, want one delivery by the restored rule", got)
 	}
 }

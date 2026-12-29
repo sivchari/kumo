@@ -1,6 +1,24 @@
 package eventbridge
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
+
+type deliveredCall struct {
+	arn     string
+	payload string
+}
+
+type fakeFunctionInvoker struct {
+	calls chan deliveredCall
+}
+
+func (f *fakeFunctionInvoker) InvokeAsync(_ context.Context, functionARN string, payload []byte) error {
+	f.calls <- deliveredCall{arn: functionARN, payload: string(payload)}
+
+	return nil
+}
 
 func TestDeliverToLambda_PassesTheQualifierOn(t *testing.T) {
 	t.Parallel()

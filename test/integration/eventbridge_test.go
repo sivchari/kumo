@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -112,6 +113,42 @@ func TestEventBridge_EventBus(t *testing.T) {
 
 	if len(targets.Targets) != 0 {
 		t.Errorf("targets of the new rule = %d, want none", len(targets.Targets))
+	}
+}
+
+// TestEventBridge_ListRulesPageSize verifies that ListRules without a Limit
+// answers 100 rules and the token of the rest.
+func TestEventBridge_ListRulesPageSize(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+	bus := aws.String("eb-page-size-bus")
+	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: bus})
+
+	for i := range 101 {
+		name := aws.String(fmt.Sprintf("eb-page-size-%03d", i))
+		if _, err := client.PutRule(ctx, &eventbridge.PutRuleInput{
+			Name: name, EventBusName: bus, EventPattern: aws.String(`{"source":["eb.page.size"]}`),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	page, err := client.ListRules(ctx, &eventbridge.ListRulesInput{EventBusName: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(page.Rules) != 100 || page.NextToken == nil {
+		t.Fatalf("first page = %d rules, token %v, want 100 rules and a token", len(page.Rules), page.NextToken)
+	}
+
+	rest, err := client.ListRules(ctx, &eventbridge.ListRulesInput{EventBusName: bus, NextToken: page.NextToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rest.Rules) != 1 || rest.NextToken != nil {
+		t.Errorf("second page = %d rules, token %v, want the last rule and no token", len(rest.Rules), rest.NextToken)
 	}
 }
 
