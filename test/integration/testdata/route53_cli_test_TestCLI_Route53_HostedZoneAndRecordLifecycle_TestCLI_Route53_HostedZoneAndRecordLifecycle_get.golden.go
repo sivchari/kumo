@@ -10,16 +10,16 @@
     ]
   },
   "HostedZone": {
-    "CallerReference": "test-cli-route53-create-hosted-zone",
+    "CallerReference": "test-cli-route53",
     "Config": {
-      "Comment": null,
+      "Comment": "from the CLI",
       "PrivateZone": false
     },
     "Features": null,
-    "Id": "/hostedzone/bf2e12fa-274f-456f-a078-cf2fbdd9c283",
+    "Id": "/hostedzone/Z51OG5KA2RWESC",
     "LinkedService": null,
-    "Name": "cli-test.example.com.",
-    "ResourceRecordSetCount": 0
+    "Name": "r53-cli.example.",
+    "ResourceRecordSetCount": 2
   },
   "ResultMetadata": {},
   "VPCs": null

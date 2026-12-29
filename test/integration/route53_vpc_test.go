@@ -3,8 +3,7 @@
 package integration
 
 import (
-	"context"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -13,20 +12,13 @@ import (
 	"github.com/sivchari/golden"
 )
 
-// deleteZoneOnCleanup deletes the hosted zone when the test ends.
-func deleteZoneOnCleanup(t *testing.T, client *route53.Client, id string) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteHostedZone(context.Background(), &route53.DeleteHostedZoneInput{Id: aws.String(id)})
-	})
-}
-
 func testVPC(id string) *types.VPC {
 	return &types.VPC{VPCId: aws.String(id), VPCRegion: types.VPCRegionUsEast1}
 }
 
 func TestRoute53_PrivateZoneVPCs(t *testing.T) {
+	t.Parallel()
+
 	client := newRoute53Client(t)
 	ctx := t.Context()
 
@@ -93,6 +85,11 @@ func TestRoute53_PrivateZoneVPCs(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	left, err := client.GetHostedZone(ctx, &route53.GetHostedZoneInput{Id: aws.String(zoneID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	create := func(name string, vpc *types.VPC) (string, error) {
 		out, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
 			Name: aws.String(name), CallerReference: aws.String(uniqueName(name)), VPC: vpc,
@@ -124,149 +121,111 @@ func TestRoute53_PrivateZoneVPCs(t *testing.T) {
 	_, associatePublic := associate(public, testVPC("vpc-zz-second"))
 	_, associateNoRegion := associate(zoneID, &types.VPC{VPCId: aws.String("vpc-zz-third")})
 
-	golden.New(t, golden.WithIgnoreFields("Id", "CallerReference", "SubmittedAt", "Location", "OwningAccount", "HostedZoneId", "ResultMetadata")).
+	golden.New(t, golden.WithIgnoreFields("Id", "CallerReference", "SubmittedAt", "Location", "HostedZoneId", "ResultMetadata")).
 		Assert(t.Name(), map[string]any{
 			"create":                      created,
 			"associate":                   associated,
 			"get":                         got,
 			"listByVPC":                   listed,
 			"nameServers":                 nameServers.ResourceRecordSets,
-			"refusal_last":                apiErrorOf(t, disassociate("vpc-zz-second")),
-			"refusal_unknown":             apiErrorOf(t, disassociate("vpc-zz-first")),
-			"refusal_conflict":            apiErrorOf(t, conflict),
-			"refusal_no_region":           apiErrorOf(t, noRegion),
-			"refusal_associate_conflict":  apiErrorOf(t, associateConflict),
-			"refusal_associate_public":    apiErrorOf(t, associatePublic),
-			"refusal_associate_no_region": apiErrorOf(t, associateNoRegion),
+			"after_disassociate":          left.VPCs,
+			"refusal_last":                route53RefusalOf(t, disassociate("vpc-zz-second")),
+			"refusal_unknown":             route53RefusalOf(t, disassociate("vpc-zz-first")),
+			"refusal_conflict":            route53RefusalOf(t, conflict),
+			"refusal_no_region":           route53RefusalOf(t, noRegion),
+			"refusal_associate_conflict":  route53RefusalOf(t, associateConflict),
+			"refusal_associate_public":    route53RefusalOf(t, associatePublic),
+			"refusal_associate_no_region": route53RefusalOf(t, associateNoRegion),
 		})
 }
 
-// A zone keeps its own NS and SOA records, and a delegation keeps the zone from
-// being deleted.
-func TestRoute53_ApexRecordsStay(t *testing.T) {
+func TestRoute53_ListHostedZonesByVPC(t *testing.T) {
+	t.Parallel()
+
 	client := newRoute53Client(t)
 	ctx := t.Context()
+	vpc := testVPC("vpc-r53-by-vpc")
 
-	created, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
-		Name: aws.String("zz-apex.example"), CallerReference: aws.String(uniqueName("zz-apex")),
-	})
-	if err != nil {
-		t.Fatal(err)
+	ids := []string{
+		bareZoneID(createZone(t, client, "one.r53-by-vpc.example", vpc)),
+		bareZoneID(createZone(t, client, "two.r53-by-vpc.example", vpc)),
+		bareZoneID(createZone(t, client, "three.r53-by-vpc.example", vpc)),
+		bareZoneID(createZone(t, client, "four.r53-by-vpc.example", vpc)),
 	}
+	// The same VPC ID in another Region is another VPC.
+	createZone(t, client, "other.r53-by-vpc.example", &types.VPC{VPCId: vpc.VPCId, VPCRegion: types.VPCRegionUsWest2})
 
-	zoneID := created.HostedZone.Id
-	deleteZoneOnCleanup(t, client, aws.ToString(zoneID))
+	list := func(t *testing.T, token *string) ([]string, *string) {
+		t.Helper()
 
-	change := func(action types.ChangeAction, name string, recordType types.RRType) types.Change {
-		return types.Change{Action: action, ResourceRecordSet: &types.ResourceRecordSet{
-			Name: aws.String(name), Type: recordType, TTL: aws.Int64(60),
-			ResourceRecords: []types.ResourceRecord{{Value: aws.String("ns.example.net.")}},
-		}}
-	}
-	apply := func(changes ...types.Change) error {
-		_, err := client.ChangeResourceRecordSets(ctx, &route53.ChangeResourceRecordSetsInput{
-			HostedZoneId: zoneID, ChangeBatch: &types.ChangeBatch{Changes: changes},
-		})
-
-		return err
-	}
-
-	deleteNS := apply(change(types.ChangeActionDelete, "zz-apex.example", types.RRTypeNs))
-	deleteSOA := apply(change(types.ChangeActionDelete, "zz-apex.example", types.RRTypeSoa))
-
-	// One batch may replace the zone's NS record.
-	replace := apply(
-		change(types.ChangeActionDelete, "zz-apex.example", types.RRTypeNs),
-		change(types.ChangeActionCreate, "zz-apex.example", types.RRTypeNs),
-	)
-	if replace != nil {
-		t.Fatal(replace)
-	}
-
-	if err := apply(change(types.ChangeActionCreate, "sub.zz-apex.example", types.RRTypeNs)); err != nil {
-		t.Fatal(err)
-	}
-
-	// Removed again so that the cleanup can delete the zone.
-	t.Cleanup(func() {
-		_, _ = client.ChangeResourceRecordSets(context.Background(), &route53.ChangeResourceRecordSetsInput{
-			HostedZoneId: zoneID, ChangeBatch: &types.ChangeBatch{Changes: []types.Change{
-				change(types.ChangeActionDelete, "sub.zz-apex.example", types.RRTypeNs),
-			}},
-		})
-	})
-
-	_, deleteZone := client.DeleteHostedZone(ctx, &route53.DeleteHostedZoneInput{Id: zoneID})
-
-	golden.New(t).Assert(t.Name(), map[string]any{
-		"refusal_delete_ns":   apiErrorOf(t, deleteNS),
-		"refusal_delete_soa":  apiErrorOf(t, deleteSOA),
-		"refusal_delete_zone": apiErrorOf(t, deleteZone),
-	})
-}
-
-// The Terraform AWS provider calls GetDNSSEC when it destroys a zone with
-// force_destroy, and expects these answers.
-func TestRoute53_GetDNSSEC(t *testing.T) {
-	client := newRoute53Client(t)
-	ctx := t.Context()
-
-	create := func(name string, vpc *types.VPC) string {
-		created, err := client.CreateHostedZone(ctx, &route53.CreateHostedZoneInput{
-			Name: aws.String(name), CallerReference: aws.String(uniqueName(name)), VPC: vpc,
+		out, err := client.ListHostedZonesByVPC(ctx, &route53.ListHostedZonesByVPCInput{
+			VPCId: vpc.VPCId, VPCRegion: vpc.VPCRegion, MaxItems: aws.Int32(1), NextToken: token,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		id := aws.ToString(created.HostedZone.Id)
-		deleteZoneOnCleanup(t, client, id)
+		page := make([]string, 0, len(out.HostedZoneSummaries))
+		for _, zone := range out.HostedZoneSummaries {
+			if aws.ToString(zone.Owner.OwningAccount) == "" || aws.ToString(zone.Name) == "" {
+				t.Errorf("summary of %s has no name or owner", aws.ToString(zone.HostedZoneId))
+			}
 
-		return id
+			page = append(page, aws.ToString(zone.HostedZoneId))
+		}
+
+		return page, out.NextToken
 	}
 
-	public, err := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{HostedZoneId: aws.String(create("zz-dnssec.example", nil))})
+	want := slices.Sorted(slices.Values(ids))
+	if got := readPages(t, list, nil); !slices.Equal(got, want) {
+		t.Errorf("listed = %q, want %q", got, want)
+	}
+
+	first, _ := list(t, nil)
+	if len(first) != 1 {
+		t.Errorf("first page holds %d zones, want 1", len(first))
+	}
+
+	_, badToken := client.ListHostedZonesByVPC(ctx, &route53.ListHostedZonesByVPCInput{
+		VPCId: vpc.VPCId, VPCRegion: vpc.VPCRegion, NextToken: aws.String("not-a-token"),
+	})
+	if got := route53RefusalOf(t, badToken); got.Code != "InvalidPaginationToken" {
+		t.Errorf("bad token = %+v", got)
+	}
+
+	// The token names the zone a page starts at, which may be gone by then.
+	outcome := readOnAfterDeletion(t, list, firstOfFollowing, ids, func(id string) error {
+		_, err := client.DeleteHostedZone(ctx, &route53.DeleteHostedZoneInput{Id: aws.String(id)})
+
+		return err
+	})
+	if outcome != (deletionOutcome{}) {
+		t.Errorf("reading on after a deletion = %+v", outcome)
+	}
+}
+
+// The Terraform AWS provider calls GetDNSSEC when it destroys a zone with
+// force_destroy, and expects these answers.
+func TestRoute53_GetDNSSEC(t *testing.T) {
+	t.Parallel()
+
+	client := newRoute53Client(t)
+	ctx := t.Context()
+
+	public, err := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{HostedZoneId: aws.String(createZone(t, client, "zz-dnssec.example", nil))})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	_, private := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{
-		HostedZoneId: aws.String(create("zz-dnssec-private.example", testVPC("vpc-zz-dnssec"))),
+		HostedZoneId: aws.String(createZone(t, client, "zz-dnssec-private.example", testVPC("vpc-zz-dnssec"))),
 	})
 	_, unknown := client.GetDNSSEC(ctx, &route53.GetDNSSECInput{HostedZoneId: aws.String("ZZZMISSING")})
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), map[string]any{
 		"public":          public,
-		"refusal_private": apiErrorOf(t, private),
-		"refusal_unknown": apiErrorOf(t, unknown),
+		"refusal_private": route53RefusalOf(t, private),
+		"refusal_unknown": route53RefusalOf(t, unknown),
 	})
-}
-
-func TestCLI_Route53_PrivateZoneVPCs(t *testing.T) {
-	createOut := runCLI(t, "route53", "create-hosted-zone",
-		"--name", "zz-cli-vpcs.example",
-		"--caller-reference", uniqueName("zz-cli-vpcs"),
-		"--vpc", "VPCRegion=us-east-1,VPCId=vpc-zz-cli-first",
-	)
-	created, _ := decodeCLIJSON(t, createOut)["HostedZone"].(map[string]any)
-	id, _ := created["Id"].(string)
-
-	if id == "" {
-		t.Fatalf("create-hosted-zone: no HostedZone.Id in output: %s", createOut)
-	}
-
-	deleteZoneOnCleanup(t, newRoute53Client(t), id)
-
-	bare := strings.TrimPrefix(id, "/hostedzone/")
-	second := []string{"--hosted-zone-id", bare, "--vpc", `{"VPCRegion":"us-east-1","VPCId":"vpc-zz-cli-second"}`}
-
-	runCLI(t, append([]string{"route53", "associate-vpc-with-hosted-zone"}, second...)...)
-	listOut := runCLI(t, "route53", "list-hosted-zones-by-vpc",
-		"--vpc-id", "vpc-zz-cli-second", "--vpc-region", "us-east-1", "--max-items", "1")
-	runCLI(t, append([]string{"route53", "disassociate-vpc-from-hosted-zone", "--comment", "done"}, second...)...)
-
-	golden.New(t, golden.WithIgnoreFields("HostedZoneId", "OwningAccount", "ResultMetadata")).Assert(t.Name()+"_list", listOut)
-
-	getOut := runCLI(t, "route53", "get-hosted-zone", "--id", bare)
-	golden.New(t, golden.WithIgnoreFields("Id", "CallerReference", "ResultMetadata")).Assert(t.Name()+"_get", getOut)
 }

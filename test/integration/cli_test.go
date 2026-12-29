@@ -34,8 +34,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/ram"
-	"github.com/aws/aws-sdk-go-v2/service/route53"
-	route53Types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -1048,94 +1046,6 @@ func TestCLI_SESv2_IdentityAndSendEmail(t *testing.T) {
 		"--content", `{"Simple":{"Subject":{"Data":"CLI Test Subject"},"Body":{"Text":{"Data":"CLI test body"}}}}`,
 	)
 	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_send", sendOut)
-}
-
-func TestCLI_Route53_HostedZoneAndRecordLifecycle(t *testing.T) {
-	zoneName := "cli-test.example.com"
-
-	createOut := runCLI(t, "route53", "create-hosted-zone",
-		"--name", zoneName,
-		"--caller-reference", "test-cli-route53-create-hosted-zone",
-	)
-	created := decodeCLIJSON(t, createOut)
-	golden.New(t, golden.WithIgnoreFields(
-		"Id", "SubmittedAt", "NameServers", "Location", "ResultMetadata",
-	)).Assert(t.Name()+"_create", createOut)
-
-	hostedZone, _ := created["HostedZone"].(map[string]any)
-
-	zoneID, _ := hostedZone["Id"].(string)
-	if zoneID == "" {
-		t.Fatalf("create-hosted-zone: no HostedZone.Id in output: %s", createOut)
-	}
-
-	client := newRoute53Client(t)
-	t.Cleanup(func() {
-		_, _ = client.ChangeResourceRecordSets(context.Background(), &route53.ChangeResourceRecordSetsInput{
-			HostedZoneId: aws.String(zoneID),
-			ChangeBatch: &route53Types.ChangeBatch{
-				Changes: []route53Types.Change{
-					{
-						Action: route53Types.ChangeActionDelete,
-						ResourceRecordSet: &route53Types.ResourceRecordSet{
-							Name: aws.String("www.cli-test.example.com."),
-							Type: route53Types.RRTypeA,
-							TTL:  aws.Int64(300),
-							ResourceRecords: []route53Types.ResourceRecord{
-								{Value: aws.String("192.0.2.1")},
-							},
-						},
-					},
-				},
-			},
-		})
-		_, _ = client.DeleteHostedZone(context.Background(), &route53.DeleteHostedZoneInput{
-			Id: aws.String(zoneID),
-		})
-	})
-
-	getOut := runCLI(t, "route53", "get-hosted-zone", "--id", zoneID)
-	golden.New(t, golden.WithIgnoreFields(
-		"Id", "ResourceRecordSetCount", "NameServers", "ResultMetadata",
-	)).Assert(t.Name()+"_get", getOut)
-
-	commentOut := runCLI(t, "route53", "update-hosted-zone-comment", "--id", zoneID, "--comment", "updated by the CLI")
-	golden.New(t, golden.WithIgnoreFields("Id", "ResultMetadata")).Assert(t.Name()+"_update_comment", commentOut)
-
-	recordChangeBatch := `{"Changes":[{"Action":"CREATE","ResourceRecordSet":` +
-		`{"Name":"www.cli-test.example.com.","Type":"A","TTL":300,"ResourceRecords":[{"Value":"192.0.2.1"}]}}]}`
-
-	changeOut := runCLI(t, "route53", "change-resource-record-sets",
-		"--hosted-zone-id", zoneID, "--change-batch", recordChangeBatch)
-	golden.New(t, golden.WithIgnoreFields("Id", "SubmittedAt", "ResultMetadata")).Assert(t.Name()+"_change", changeOut)
-
-	listOut := runCLI(t, "route53", "list-resource-record-sets", "--hosted-zone-id", zoneID)
-	if !recordSetInList(t, listOut, "www.cli-test.example.com.", "A") {
-		t.Errorf("record set should be in list-resource-record-sets output: %s", listOut)
-	}
-}
-
-// recordSetInList reports whether a resource record set with the given name
-// and type is present in a list-resource-record-sets CLI JSON output.
-func recordSetInList(t *testing.T, listOut []byte, name, recordType string) bool {
-	t.Helper()
-
-	list := decodeCLIJSON(t, listOut)
-
-	recordSets, _ := list["ResourceRecordSets"].([]any)
-
-	for _, rs := range recordSets {
-		record, ok := rs.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		if record["Name"] == name && record["Type"] == recordType {
-			return true
-		}
-	}
-
-	return false
 }
 
 func TestCLI_CloudFront_DistributionCreateAndGet(t *testing.T) {
