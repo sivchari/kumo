@@ -68,7 +68,8 @@ func TestGetSchedule_DatesOfAnOldSnapshot(t *testing.T) {
 func TestCreateSchedule_DateNoSnapshotCanHold(t *testing.T) {
 	t.Parallel()
 
-	const body = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{},"StartDate":253402300800}`
+	const body = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},` +
+		`"Target":{"Arn":"a","RoleArn":"arn:aws:iam::000000000000:role/r"},"StartDate":253402300800}`
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/schedules/far", strings.NewReader(body))
 	req.SetPathValue("name", "far")

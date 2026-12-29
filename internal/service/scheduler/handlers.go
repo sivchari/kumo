@@ -30,20 +30,8 @@ func (s *Service) CreateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.ScheduleExpression == "" {
-		writeError(w, errValidationException, "ScheduleExpression is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.FlexibleTimeWindow == nil {
-		writeError(w, errValidationException, "FlexibleTimeWindow is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.Target == nil {
-		writeError(w, errValidationException, "Target is required", http.StatusBadRequest)
+	if err := validateSchedule(&req); err != nil {
+		handleError(w, err)
 
 		return
 	}
@@ -115,20 +103,9 @@ func (s *Service) UpdateSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.ScheduleExpression == "" {
-		writeError(w, errValidationException, "ScheduleExpression is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.FlexibleTimeWindow == nil {
-		writeError(w, errValidationException, "FlexibleTimeWindow is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.Target == nil {
-		writeError(w, errValidationException, "Target is required", http.StatusBadRequest)
+	// The two requests have the same members.
+	if err := validateSchedule((*CreateScheduleRequest)(&req)); err != nil {
+		handleError(w, err)
 
 		return
 	}

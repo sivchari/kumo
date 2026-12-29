@@ -25,7 +25,7 @@ func TestSchedules_ConcurrentReadsAndUpdates(t *testing.T) {
 		}
 	}
 
-	const body = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{"Arn":"a"},"State":"DISABLED"}`
+	const body = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{"Arn":"a","RoleArn":"arn:aws:iam::000000000000:role/r"},"State":"DISABLED"}`
 
 	call(svc.CreateSchedule, http.MethodPost, body)
 

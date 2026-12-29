@@ -129,6 +129,80 @@ func TestScheduler_Schedule(t *testing.T) {
 	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
+// TestScheduler_InvalidSchedule verifies that CreateSchedule and UpdateSchedule
+// refuse the values the API refuses.
+func TestScheduler_InvalidSchedule(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	valid := func(name string) *scheduler.CreateScheduleInput {
+		return &scheduler.CreateScheduleInput{
+			Name:               aws.String(name),
+			ScheduleExpression: aws.String("rate(1 hour)"),
+			FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+			Target:             schedulerTarget(),
+		}
+	}
+
+	for name, change := range map[string]func(*scheduler.CreateScheduleInput){
+		"expression":     func(in *scheduler.CreateScheduleInput) { in.ScheduleExpression = aws.String("every hour") },
+		"crontab line":   func(in *scheduler.CreateScheduleInput) { in.ScheduleExpression = aws.String("cron(0 12 * * *)") },
+		"time zone":      func(in *scheduler.CreateScheduleInput) { in.ScheduleExpressionTimezone = aws.String("Mars/Olympus") },
+		"host time zone": func(in *scheduler.CreateScheduleInput) { in.ScheduleExpressionTimezone = aws.String("Local") },
+		"state":          func(in *scheduler.CreateScheduleInput) { in.State = "PAUSED" },
+		"completion":     func(in *scheduler.CreateScheduleInput) { in.ActionAfterCompletion = "KEEP" },
+		"description":    func(in *scheduler.CreateScheduleInput) { in.Description = aws.String(strings.Repeat("a", 513)) },
+		"client token":   func(in *scheduler.CreateScheduleInput) { in.ClientToken = aws.String("not a token") },
+		"window mode":    func(in *scheduler.CreateScheduleInput) { in.FlexibleTimeWindow.Mode = "SOMETIMES" },
+		"window too long": func(in *scheduler.CreateScheduleInput) {
+			in.FlexibleTimeWindow.MaximumWindowInMinutes = aws.Int32(1441)
+		},
+		"target ARN": func(in *scheduler.CreateScheduleInput) { in.Target.Arn = aws.String("") },
+		"role ARN":   func(in *scheduler.CreateScheduleInput) { in.Target.RoleArn = aws.String("scheduler-role") },
+		"retry attempts": func(in *scheduler.CreateScheduleInput) {
+			in.Target.RetryPolicy = &types.RetryPolicy{MaximumRetryAttempts: aws.Int32(186)}
+		},
+		"event age": func(in *scheduler.CreateScheduleInput) {
+			in.Target.RetryPolicy = &types.RetryPolicy{MaximumEventAgeInSeconds: aws.Int32(59)}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A name per case, so that a case that is accepted leaves the others alone.
+			input := valid("test-schedule-invalid-" + uniqueSuffix())
+			change(input)
+
+			_, err := client.CreateSchedule(ctx, input)
+			assertAPIErrorCode(t, err, "ValidationException")
+		})
+	}
+
+	name := "test-schedule-valid-" + uniqueSuffix()
+	input := valid(name)
+	input.ScheduleExpression = aws.String("cron(30 8 ? * MON-FRI *)")
+	input.ScheduleExpressionTimezone = aws.String("America/New_York")
+
+	if _, err := client.CreateSchedule(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteSchedule(context.Background(), &scheduler.DeleteScheduleInput{Name: aws.String(name)})
+	})
+
+	update := &scheduler.UpdateScheduleInput{
+		Name:               input.Name,
+		ScheduleExpression: aws.String("at(2030-01-02T03:04:05)"),
+		FlexibleTimeWindow: input.FlexibleTimeWindow,
+		Target:             input.Target,
+	}
+	if _, err := client.UpdateSchedule(ctx, update); err != nil {
+		t.Fatal(err)
+	}
+
+	update.ScheduleExpression = aws.String("at(tomorrow)")
+	_, err := client.UpdateSchedule(ctx, update)
+	assertAPIErrorCode(t, err, "ValidationException")
+}
+
 // TestScheduler_ScheduleDefaults verifies what a schedule gets for the settings
 // it is created without.
 func TestScheduler_ScheduleDefaults(t *testing.T) {
