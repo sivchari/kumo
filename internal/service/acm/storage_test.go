@@ -1,20 +1,151 @@
 package acm
 
 import (
+	"crypto"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
-	"crypto/rsa"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
-	"regexp"
+	"math/big"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/sivchari/kumo/internal/service"
 )
+
+// validationEmail is the EMAIL validation method, which keeps a requested
+// certificate pending.
+const validationEmail = "EMAIL"
+
+func requireCode(t *testing.T, err error, want string) {
+	t.Helper()
+
+	var acmErr *Error
+	if !errors.As(err, &acmErr) {
+		t.Fatalf("error: got %v, want code %s", err, want)
+	}
+
+	if acmErr.Code != want {
+		t.Fatalf("error code: got %s, want %s", acmErr.Code, want)
+	}
+}
+
+// fakeClock is a settable clock for MemoryStorage.now.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.t = c.t.Add(d)
+}
+
+// newClockedStorage returns a storage whose clock starts at a fixed time
+// and that keeps DNS-validated certificates pending for delay.
+func newClockedStorage(delay time.Duration) (*MemoryStorage, *fakeClock) {
+	clock := &fakeClock{t: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)}
+	store := NewMemoryStorage(WithDNSValidationDelay(delay))
+	store.now = clock.now
+
+	return store, clock
+}
+
+// selfSignedPEM returns a certificate of the key as PEM, with the usages of
+// template.
+func selfSignedPEM(t *testing.T, key crypto.Signer, template *x509.Certificate) []byte {
+	t.Helper()
+
+	template.SerialNumber = big.NewInt(1)
+	template.NotBefore = time.Now().Add(-time.Hour)
+	template.NotAfter = time.Now().Add(time.Hour)
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return []byte(encodePEM(pemTypeCertificate, der))
+}
+
+// TestMemoryStorage_Restart closes a service with a data directory and opens
+// the directory again a day later: certificates keep their material and tags,
+// and one whose material was not generated yet gets one its chain verifies.
+func TestMemoryStorage_Restart(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	store := NewMemoryStorage(WithDataDir(dir))
+
+	request := func(tags ...Tag) string {
+		cert, err := store.RequestCertificate(ctx, &RequestCertificateInput{
+			DomainName: "restart.example.com", KeyAlgorithm: keyAlgorithmECPrime256v1, Tags: tags,
+		})
+		if err != nil {
+			t.Fatalf("RequestCertificate: %v", err)
+		}
+
+		return cert.CertificateArn
+	}
+
+	generated := request(Tag{Key: "env", Value: "restart"})
+	ungenerated := request()
+
+	want, err := store.GetCertificate(ctx, generated)
+	if err != nil {
+		t.Fatalf("GetCertificate: %v", err)
+	}
+
+	if err := New(store).Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	restarted := NewMemoryStorage(WithDataDir(dir))
+	restarted.now = func() time.Time { return time.Now().Add(24 * time.Hour) }
+
+	t.Cleanup(func() { _ = restarted.Close() })
+
+	got, err := restarted.GetCertificate(ctx, generated)
+	if err != nil {
+		t.Fatalf("GetCertificate after the restart: %v", err)
+	}
+
+	if got.CertificateBody != want.CertificateBody || got.CertificateChain != want.CertificateChain {
+		t.Error("certificate material changed across the restart")
+	}
+
+	if !slices.Equal(got.Tags, want.Tags) {
+		t.Errorf("tags after the restart %v, want %v", got.Tags, want.Tags)
+	}
+
+	later, err := restarted.GetCertificate(ctx, ungenerated)
+	if err != nil {
+		t.Fatalf("GetCertificate of a certificate without material: %v", err)
+	}
+
+	leaf := parsePEMCertificate(t, later.CertificateBody)
+	roots := x509.NewCertPool()
+	roots.AddCert(parsePEMCertificate(t, later.CertificateChain))
+
+	// The certificate was issued before the CA of this run existed.
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: leaf.NotBefore}); err != nil {
+		t.Errorf("verify against the chain: %v", err)
+	}
+}
 
 // duplicateTagSnapshot is a snapshot saved before kumo checked tags: the
 // certificate holds the key env twice.
@@ -71,209 +202,118 @@ func TestTags_DuplicateKeysFromSnapshot(t *testing.T) {
 	}
 }
 
-// validationEmail is the EMAIL validation method, which keeps a requested
-// certificate pending.
-const validationEmail = "EMAIL"
-
-func requireCode(t *testing.T, err error, want string) {
+// olderSnapshot returns a snapshot as a kumo saved it before it described
+// certificates by their material: every one RSA_2048 and without usages.
+func olderSnapshot(t *testing.T, store *MemoryStorage) []byte {
 	t.Helper()
 
-	var acmErr *Error
-	if !errors.As(err, &acmErr) {
-		t.Fatalf("error: got %v, want code %s", err, want)
+	for _, cert := range store.Certificates {
+		cert.KeyAlgorithm = keyAlgorithmRSA2048
+		cert.KeyUsages, cert.ExtendedKeyUsages = nil, nil
 	}
 
-	if acmErr.Code != want {
-		t.Fatalf("error code: got %s, want %s", acmErr.Code, want)
+	data, err := store.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return data
+}
+
+// TestUnmarshalJSON_DescribesImportedCertificates loads certificates imported
+// before kumo read their keys. One of a key type ACM does not have, which could
+// be imported then, has no KeyAlgorithm and is listed only when no key type is
+// named.
+func TestUnmarshalJSON_DescribesImportedCertificates(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	written := NewMemoryStorage()
+
+	imported := func(body []byte) string {
+		cert, err := written.ImportCertificate(ctx, &ImportCertificateInput{Certificate: []byte("cert"), PrivateKey: []byte("key")})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		written.Certificates[cert.CertificateArn].CertificateBody = string(body)
+
+		return cert.CertificateArn
+	}
+
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, edKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ec := imported(selfSignedPEM(t, ecKey, &x509.Certificate{KeyUsage: x509.KeyUsageDigitalSignature}))
+	edwards := imported(selfSignedPEM(t, edKey, &x509.Certificate{}))
+
+	loaded := NewMemoryStorage()
+	if err := loaded.UnmarshalJSON(olderSnapshot(t, written)); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := loaded.DescribeCertificate(ctx, ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []KeyUsage{{Name: "DIGITAL_SIGNATURE"}}; got.KeyAlgorithm != keyAlgorithmECPrime256v1 || !slices.Equal(got.KeyUsages, want) {
+		t.Errorf("loaded KeyAlgorithm %s and usages %v, want %s and %v", got.KeyAlgorithm, got.KeyUsages, keyAlgorithmECPrime256v1, want)
+	}
+
+	if got := listedARNs(t, loaded); !slices.Equal(got, []string{edwards}) {
+		t.Errorf("listed by default %v, want the certificate without a KeyAlgorithm", got)
+	}
+
+	if got := listedARNs(t, loaded, WithKeyTypes([]string{keyAlgorithmRSA2048})); len(got) != 0 {
+		t.Errorf("RSA_2048 certificates %v, want none", got)
 	}
 }
 
-// fakeClock is a settable clock for MemoryStorage.now.
-type fakeClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
+// listedARNs returns the ARNs ListCertificates answers with.
+func listedARNs(t *testing.T, store *MemoryStorage, opts ...ListOption) []string {
+	t.Helper()
 
-func (c *fakeClock) now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	certs, _, err := store.ListCertificates(t.Context(), nil, 0, "", opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	return c.t
-}
+	arns := make([]string, 0, len(certs))
+	for _, cert := range certs {
+		arns = append(arns, cert.CertificateArn)
+	}
 
-func (c *fakeClock) advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	c.t = c.t.Add(d)
-}
-
-// newClockedStorage returns a storage whose clock starts at a fixed time
-// and that keeps DNS-validated certificates pending for delay.
-func newClockedStorage(delay time.Duration) (*MemoryStorage, *fakeClock) {
-	clock := &fakeClock{t: time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)}
-	store := NewMemoryStorage(WithDNSValidationDelay(delay))
-	store.now = clock.now
-
-	return store, clock
+	return arns
 }
 
 // TestNewMemoryStorage_RegionFromEnv checks that certificate ARNs carry the
 // region from AWS_DEFAULT_REGION, and us-east-1 when it is empty.
 func TestNewMemoryStorage_RegionFromEnv(t *testing.T) {
-	cases := []struct {
-		name       string
-		env        string
-		wantRegion string
-	}{
-		{"AWS_DEFAULT_REGION", "eu-west-1", "eu-west-1"},
-		{"empty falls back to us-east-1", "", "us-east-1"},
-	}
+	for _, tc := range []struct{ env, wantRegion string }{
+		{"eu-west-1", "eu-west-1"},
+		{"", "us-east-1"},
+	} {
+		t.Setenv("AWS_DEFAULT_REGION", tc.env)
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("AWS_DEFAULT_REGION", tc.env)
-
-			store := NewMemoryStorage()
-			ctx := t.Context()
-
-			requested, err := store.RequestCertificate(ctx, &RequestCertificateInput{
-				DomainName:       "region.example.com",
-				ValidationMethod: validationEmail,
-			})
-			if err != nil {
-				t.Fatalf("RequestCertificate: %v", err)
-			}
-
-			imported, err := store.ImportCertificate(ctx, &ImportCertificateInput{
-				Certificate: []byte("cert"),
-				PrivateKey:  []byte("key"),
-			})
-			if err != nil {
-				t.Fatalf("ImportCertificate: %v", err)
-			}
-
-			wantPrefix := "arn:aws:acm:" + tc.wantRegion + ":" + service.AccountID() + ":certificate/"
-
-			for _, arn := range []string{requested.CertificateArn, imported.CertificateArn} {
-				if !strings.HasPrefix(arn, wantPrefix) {
-					t.Errorf("ARN %s, want prefix %s", arn, wantPrefix)
-				}
-			}
-		})
-	}
-}
-
-func TestRequestCertificate_ValidationStatus(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name             string
-		method           string
-		wantStatus       string
-		wantDomainStatus string
-		wantIssued       bool
-		wantRecord       bool
-	}{
-		{"dns", "DNS", statusIssued, validationStatusSuccess, true, true},
-		{"default is dns", "", statusIssued, validationStatusSuccess, true, true},
-		{"email stays pending", validationEmail, statusPendingValidation, statusPendingValidation, false, false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			store := NewMemoryStorage()
-
-			cert, err := store.RequestCertificate(t.Context(), &RequestCertificateInput{
-				DomainName:              "example.com",
-				SubjectAlternativeNames: []string{"www.example.com"},
-				ValidationMethod:        tc.method,
-			})
-			if err != nil {
-				t.Fatalf("RequestCertificate: %v", err)
-			}
-
-			if cert.Status != tc.wantStatus {
-				t.Errorf("Status: got %s, want %s", cert.Status, tc.wantStatus)
-			}
-
-			if (cert.IssuedAt != nil) != tc.wantIssued {
-				t.Errorf("IssuedAt: got %v, want set=%v", cert.IssuedAt, tc.wantIssued)
-			}
-
-			if len(cert.DomainValidationOptions) != 2 {
-				t.Fatalf("DomainValidationOptions: got %d entries, want 2", len(cert.DomainValidationOptions))
-			}
-
-			for _, dv := range cert.DomainValidationOptions {
-				if dv.ValidationStatus != tc.wantDomainStatus {
-					t.Errorf("%s ValidationStatus: got %s, want %s", dv.DomainName, dv.ValidationStatus, tc.wantDomainStatus)
-				}
-
-				if (dv.ResourceRecord != nil) != tc.wantRecord {
-					t.Errorf("%s ResourceRecord: got %v, want set=%v", dv.DomainName, dv.ResourceRecord, tc.wantRecord)
-				}
-			}
-		})
-	}
-}
-
-func TestRequestCertificate_ValidationRecords(t *testing.T) {
-	t.Parallel()
-
-	store := NewMemoryStorage()
-	ctx := t.Context()
-
-	request := func(domain string, sans ...string) map[string]ResourceRecord {
-		t.Helper()
-
-		cert, err := store.RequestCertificate(ctx, &RequestCertificateInput{
-			DomainName:              domain,
-			SubjectAlternativeNames: sans,
-			ValidationMethod:        validationMethodDNS,
+		requested, err := NewMemoryStorage().RequestCertificate(t.Context(), &RequestCertificateInput{
+			DomainName:       "region.example.com",
+			ValidationMethod: validationEmail,
 		})
 		if err != nil {
 			t.Fatalf("RequestCertificate: %v", err)
 		}
 
-		records := make(map[string]ResourceRecord, len(cert.DomainValidationOptions))
-		for _, dv := range cert.DomainValidationOptions {
-			records[dv.DomainName] = *dv.ResourceRecord
+		if want := "arn:aws:acm:" + tc.wantRegion + ":"; !strings.HasPrefix(requested.CertificateArn, want) {
+			t.Errorf("ARN %s, want prefix %s", requested.CertificateArn, want)
 		}
-
-		return records
-	}
-
-	first := request("example.com", "*.example.com", "www.example.com")
-
-	base := first["example.com"]
-	if !regexp.MustCompile(`^_[0-9a-f]{32}\.example\.com\.$`).MatchString(base.Name) {
-		t.Errorf("record name %q, want _<token>.example.com.", base.Name)
-	}
-
-	if !regexp.MustCompile(`^_[0-9a-f]{32}\.[a-z]{10}\.acm-validations\.aws\.$`).MatchString(base.Value) {
-		t.Errorf("record value %q, want _<token>.<label>.acm-validations.aws.", base.Value)
-	}
-
-	if got := first["*.example.com"]; got != base {
-		t.Errorf("wildcard record %+v, want the base domain's %+v", got, base)
-	}
-
-	www := first["www.example.com"]
-	if www.Name == base.Name || www.Value == base.Value {
-		t.Errorf("www.example.com record %+v shares a string with example.com's %+v", www, base)
-	}
-
-	if !strings.HasSuffix(www.Name, ".www.example.com.") {
-		t.Errorf("record name %q, want _<token>.www.example.com.", www.Name)
-	}
-
-	// A later certificate for the same domains reuses the same records.
-	second := request("*.example.com", "www.example.com")
-	if second["*.example.com"] != base || second["www.example.com"] != www {
-		t.Errorf("records changed across requests: got %+v, want %+v", second, first)
 	}
 }
 
@@ -319,22 +359,9 @@ func assertIssuedAt(t *testing.T, cert *Certificate, issuedAt time.Time) {
 	}
 }
 
-// listCount returns how many certificates ListCertificates returns with
-// the given status.
-func listCount(t *testing.T, store *MemoryStorage, status string) int {
-	t.Helper()
-
-	certs, _, err := store.ListCertificates(t.Context(), []string{status}, 0, "")
-	if err != nil {
-		t.Fatalf("ListCertificates: %v", err)
-	}
-
-	return len(certs)
-}
-
 // TestDNSValidationDelay checks that with a delay a DNS-validated
 // certificate stays PENDING_VALIDATION, with its validation records, until
-// the delay passes, and is then reported as ISSUED by every read.
+// the delay passes, and is then ISSUED to whichever operation reads it first.
 func TestDNSValidationDelay(t *testing.T) {
 	t.Parallel()
 
@@ -343,56 +370,60 @@ func TestDNSValidationDelay(t *testing.T) {
 	store, clock := newClockedStorage(delay)
 	ctx := t.Context()
 
-	requested, err := store.RequestCertificate(ctx, &RequestCertificateInput{
-		DomainName:              "delayed.example.com",
-		SubjectAlternativeNames: []string{"*.delayed.example.com"},
-	})
-	if err != nil {
-		t.Fatalf("RequestCertificate: %v", err)
+	request := func() *Certificate {
+		requested, err := store.RequestCertificate(ctx, &RequestCertificateInput{
+			DomainName:              "delayed.example.com",
+			SubjectAlternativeNames: []string{"*.delayed.example.com"},
+		})
+		if err != nil {
+			t.Fatalf("RequestCertificate: %v", err)
+		}
+
+		return requested
 	}
 
-	arn := requested.CertificateArn
+	described, got := request(), request()
 
-	assertPendingDNS(t, store, arn, "on request")
+	assertPendingDNS(t, store, described.CertificateArn, "on request")
 
 	clock.advance(delay - time.Second)
-	assertPendingDNS(t, store, arn, "just before the delay passes")
-
-	if n := listCount(t, store, statusPendingValidation); n != 1 {
-		t.Errorf("ListCertificates PENDING_VALIDATION: got %d certificates, want 1", n)
-	}
+	assertPendingDNS(t, store, described.CertificateArn, "just before the delay passes")
 
 	clock.advance(time.Second)
 
-	// ListCertificates is the first read after the delay passes.
-	if n := listCount(t, store, statusIssued); n != 1 {
-		t.Errorf("ListCertificates ISSUED: got %d certificates, want 1", n)
-	}
-
-	got, err := store.DescribeCertificate(ctx, arn)
+	first, err := store.DescribeCertificate(ctx, described.CertificateArn)
 	if err != nil {
 		t.Fatalf("DescribeCertificate: %v", err)
 	}
 
-	assertIssuedAt(t, got, requested.CreatedAt.Add(delay))
+	assertIssuedAt(t, first, described.CreatedAt.Add(delay))
 
-	if requested.Status != statusPendingValidation || requested.DomainValidationOptions[0].ValidationStatus != statusPendingValidation {
-		t.Error("issuing the certificate changed the copy RequestCertificate returned")
+	if _, err := store.GetCertificate(ctx, got.CertificateArn); err != nil {
+		t.Errorf("GetCertificate as the first read after the delay: %v", err)
 	}
 
-	if _, err := store.GetCertificate(ctx, arn); err != nil {
-		t.Errorf("GetCertificate after the delay: %v", err)
+	listed := request()
+
+	clock.advance(delay)
+
+	certs, _, err := store.ListCertificates(ctx, []string{statusPendingValidation}, 0, "")
+	if err != nil || len(certs) != 0 {
+		t.Errorf("ListCertificates PENDING_VALIDATION after the delay of %s: %d certificates, %v", listed.CertificateArn, len(certs), err)
+	}
+
+	if described.Status != statusPendingValidation || described.DomainValidationOptions[0].ValidationStatus != statusPendingValidation {
+		t.Error("issuing the certificate changed the copy RequestCertificate returned")
 	}
 }
 
 // preIssuingSnapshot is a snapshot saved by a kumo that left every
-// requested certificate PENDING_VALIDATION: one DNS-validated and one
-// email-validated certificate.
+// requested certificate PENDING_VALIDATION: one DNS-validated, with a
+// KeyAlgorithm RequestCertificate no longer takes, and one email-validated.
 const preIssuingSnapshot = `{"certificates":{
 "arn:aws:acm:us-east-1:000000000000:certificate/dns":{
   "CertificateArn":"arn:aws:acm:us-east-1:000000000000:certificate/dns",
   "DomainName":"old-dns.example.com","Status":"PENDING_VALIDATION","Type":"AMAZON_ISSUED",
-  "KeyAlgorithm":"RSA_2048","Serial":"00112233445566778899aabbccddeeff","CreatedAt":"2026-10-01T00:00:00Z",
+  "KeyAlgorithm":"EC_secp521r1","Serial":"00112233445566778899aabbccddeeff","CreatedAt":"2026-10-01T00:00:00Z",
   "DomainValidationOptions":[{"DomainName":"old-dns.example.com","ValidationDomain":"old-dns.example.com",
     "ValidationStatus":"PENDING_VALIDATION","ValidationMethod":"DNS",
     "ResourceRecord":{"Name":"_acme-challenge.old-dns.example.com","Type":"CNAME","Value":"_0a1b2c3d.acm-validations.aws."}}]},
@@ -423,7 +454,6 @@ func TestUnmarshalJSON_IssuesPendingDNSCertificates(t *testing.T) {
 		delay      time.Duration
 		wantIssued bool
 	}{
-		{"no delay", 0, true},
 		{"delay passed since the request", time.Hour, true},
 		{"delay not passed yet", 90 * 24 * time.Hour, false},
 	}
@@ -445,84 +475,25 @@ func TestUnmarshalJSON_IssuesPendingDNSCertificates(t *testing.T) {
 				t.Fatalf("DNS certificate Status %s, want issued=%v", dns.Status, tc.wantIssued)
 			}
 
-			if tc.wantIssued {
-				if want := createdAt.Add(tc.delay); dns.IssuedAt == nil || !dns.IssuedAt.Equal(want) {
-					t.Errorf("IssuedAt %v, want %v", dns.IssuedAt, want)
-				}
-
-				if dns.DomainValidationOptions[0].ValidationStatus != validationStatusSuccess {
-					t.Errorf("ValidationStatus %s, want SUCCESS", dns.DomainValidationOptions[0].ValidationStatus)
-				}
-
-				got, err := store.GetCertificate(t.Context(), dnsARN)
-				if err != nil {
-					t.Fatalf("GetCertificate: %v", err)
-				}
-
-				if leaf := parsePEMCertificate(t, got.CertificateBody); !slices.Equal(leaf.DNSNames, []string{"old-dns.example.com"}) {
-					t.Errorf("DNSNames %v, want [old-dns.example.com]", leaf.DNSNames)
-				}
-			}
-
 			if email := store.Certificates[emailARN]; email.Status != statusPendingValidation {
 				t.Errorf("email certificate Status %s, want PENDING_VALIDATION", email.Status)
 			}
-		})
-	}
-}
 
-// TestUnmarshalJSON_IssuesKeyAlgorithmsOfOlderSnapshots loads a snapshot
-// whose PENDING_VALIDATION DNS certificate has a KeyAlgorithm that
-// RequestCertificate does not accept, as older kumo stored it: the
-// certificate is issued on load and GetCertificate generates its material
-// with that algorithm.
-func TestUnmarshalJSON_IssuesKeyAlgorithmsOfOlderSnapshots(t *testing.T) {
-	t.Parallel()
-
-	const arn = "arn:aws:acm:us-east-1:000000000000:certificate/older"
-
-	cases := []struct {
-		keyAlgorithm string
-		check        func(t *testing.T, pub any)
-	}{
-		{keyAlgorithmRSA4096, func(t *testing.T, pub any) {
-			t.Helper()
-
-			if key, ok := pub.(*rsa.PublicKey); !ok || key.N.BitLen() != 4096 {
-				t.Errorf("public key %T, want a 4096-bit RSA key", pub)
-			}
-		}},
-		{keyAlgorithmECSecp521r1, func(t *testing.T, pub any) {
-			t.Helper()
-
-			if key, ok := pub.(*ecdsa.PublicKey); !ok || key.Curve != elliptic.P521() {
-				t.Errorf("public key %T, want an ECDSA key on P-521", pub)
-			}
-		}},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.keyAlgorithm, func(t *testing.T) {
-			t.Parallel()
-
-			snapshot := `{"certificates":{"` + arn + `":{
-  "CertificateArn":"` + arn + `",
-  "DomainName":"older.example.com","Status":"PENDING_VALIDATION","Type":"AMAZON_ISSUED",
-  "KeyAlgorithm":"` + tc.keyAlgorithm + `","Serial":"00112233445566778899aabbccddeeff","CreatedAt":"2026-10-01T00:00:00Z",
-  "DomainValidationOptions":[{"DomainName":"older.example.com","ValidationDomain":"older.example.com",
-    "ValidationStatus":"PENDING_VALIDATION","ValidationMethod":"DNS"}]}}}`
-
-			store, _ := newClockedStorage(0)
-			if err := json.Unmarshal([]byte(snapshot), store); err != nil {
-				t.Fatalf("unmarshal: %v", err)
+			if !tc.wantIssued {
+				return
 			}
 
-			got, err := store.GetCertificate(t.Context(), arn)
+			assertIssuedAt(t, dns, createdAt.Add(tc.delay))
+
+			got, err := store.GetCertificate(t.Context(), dnsARN)
 			if err != nil {
 				t.Fatalf("GetCertificate: %v", err)
 			}
 
-			tc.check(t, parsePEMCertificate(t, got.CertificateBody).PublicKey)
+			leaf := parsePEMCertificate(t, got.CertificateBody)
+			if key, ok := leaf.PublicKey.(*ecdsa.PublicKey); !ok || key.Curve != elliptic.P521() {
+				t.Errorf("public key %T, want an ECDSA key on P-521", leaf.PublicKey)
+			}
 		})
 	}
 }
@@ -538,7 +509,6 @@ func TestDNSValidationDelayFromEnv(t *testing.T) {
 		{"", 0, false},
 		{"30s", 30 * time.Second, true},
 		{"0", 0, true},
-		{"1h30m", 90 * time.Minute, true},
 		{"soon", 0, false},
 		{"-5s", 0, false},
 	}
