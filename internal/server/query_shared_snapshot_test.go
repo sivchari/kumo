@@ -33,34 +33,45 @@ func takeFinalSnapshot(t *testing.T, srv *Server, id, engine string) {
 }
 
 // The DB cluster snapshots of the three services are one list to a request that
-// names none of them, paged in the order of their identifiers.
+// names none of them, paged in the order of their identifiers. A page follows
+// too when only one service has more than it holds.
 func TestQueryDispatcher_SharedSigningName_ClusterSnapshotPages(t *testing.T) {
 	t.Parallel()
 
-	srv := newRDSFamilyServer(t)
-	engines := []string{engineMySQL, engineNeptune, engineDocDB}
+	for name, test := range map[string]struct {
+		engines []string
+		total   int
+	}{
+		"of all services": {engines: []string{engineMySQL, engineNeptune, engineDocDB}, total: rdsapi.MinMaxRecords + 4},
+		"of one service":  {engines: []string{engineMySQL}, total: rdsapi.MinMaxRecords + 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	want := make([]string, 0, rdsapi.MinMaxRecords+4)
+			srv := newRDSFamilyServer(t)
+			want := make([]string, 0, test.total)
 
-	for i := range rdsapi.MinMaxRecords + 4 {
-		id := fmt.Sprintf("snap-%02d", i)
-		takeFinalSnapshot(t, srv, id, engines[i%len(engines)])
+			for i := range test.total {
+				id := fmt.Sprintf("snap-%02d", i)
+				takeFinalSnapshot(t, srv, id, test.engines[i%len(test.engines)])
 
-		want = append(want, id)
-	}
+				want = append(want, id)
+			}
 
-	first := clusterCall(describeSnapshots, "", "MaxRecords", "20").send(t, srv)
-	if first.status != http.StatusOK || first.marker == "" {
-		t.Fatalf("first page: status %d %s marker %q", first.status, first.code, first.marker)
-	}
+			first := clusterCall(describeSnapshots, "", "MaxRecords", "20").send(t, srv)
+			if first.status != http.StatusOK || first.marker == "" {
+				t.Fatalf("first page: status %d %s marker %q", first.status, first.code, first.marker)
+			}
 
-	rest := clusterCall(describeSnapshots, "", "MaxRecords", "20", "Marker", first.marker).send(t, srv)
-	if rest.status != http.StatusOK || rest.marker != "" {
-		t.Fatalf("last page: status %d %s marker %q", rest.status, rest.code, rest.marker)
-	}
+			rest := clusterCall(describeSnapshots, "", "MaxRecords", "20", "Marker", first.marker).send(t, srv)
+			if rest.status != http.StatusOK || rest.marker != "" {
+				t.Fatalf("last page: status %d %s marker %q", rest.status, rest.code, rest.marker)
+			}
 
-	if got := slices.Concat(first.snapshots, rest.snapshots); !slices.Equal(got, want) {
-		t.Errorf("snapshots = %v, want %v", got, want)
+			if got := slices.Concat(first.snapshots, rest.snapshots); !slices.Equal(got, want) {
+				t.Errorf("snapshots = %v, want %v", got, want)
+			}
+		})
 	}
 }
 

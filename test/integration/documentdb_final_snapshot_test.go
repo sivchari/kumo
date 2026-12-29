@@ -65,6 +65,20 @@ func TestDocDB_FinalDBClusterSnapshot(t *testing.T) {
 	}
 	golden.New(t, golden.WithIgnoreFields(docDBSnapshotIgnore...)).Assert(t.Name()+"_describe", described)
 
+	arn := described.DBClusterSnapshots[0].DBClusterSnapshotArn
+	if _, err := client.AddTagsToResource(ctx, &docdb.AddTagsToResourceInput{
+		ResourceName: arn, Tags: []types.Tag{{Key: aws.String("added"), Value: aws.String("later")}},
+	}); err != nil {
+		t.Fatalf("failed to tag the snapshot: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &docdb.ListTagsForResourceInput{ResourceName: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_tags", tags)
+
 	deleted, err := client.DeleteDBClusterSnapshot(ctx, &docdb.DeleteDBClusterSnapshotInput{DBClusterSnapshotIdentifier: aws.String(snapshotID)})
 	if err != nil {
 		t.Fatal(err)
