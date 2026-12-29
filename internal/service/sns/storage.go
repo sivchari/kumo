@@ -577,6 +577,10 @@ func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, 
 		}
 	}
 
+	if err := validateFilterAttributes(inAttributesMember, attributes); err != nil {
+		return nil, nil, err
+	}
+
 	subscriptionARN := m.buildSubscriptionARN(topicARN)
 
 	subscription := &Subscription{
@@ -660,6 +664,15 @@ func (m *MemoryStorage) SetSubscriptionAttribute(_ context.Context, subscription
 		}
 
 		subscription.SubscriptionAttributes[name] = value
+	case name == subscriptionAttrFilterPolicy || name == subscriptionAttrFilterPolicyScope:
+		changed := maps.Clone(subscription.SubscriptionAttributes)
+		changed[name] = value
+
+		if err := validateFilterAttributes(namedAttribute, changed); err != nil {
+			return err
+		}
+
+		subscription.SubscriptionAttributes = changed
 	default:
 		subscription.SubscriptionAttributes[name] = value
 	}
