@@ -290,6 +290,10 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 		return nil, err
 	}
 
+	if err := checkTopicKind(name, attributes); err != nil {
+		return nil, err
+	}
+
 	tags, err := mergeTags(nil, tags)
 	if err != nil {
 		return nil, err
@@ -374,6 +378,12 @@ func (m *MemoryStorage) SetTopicAttribute(_ context.Context, topicARN, name, val
 	value, err := checkAttribute(settable, name, value)
 	if err != nil {
 		return err
+	}
+
+	if name == attrContentDedup {
+		if err := checkContentDeduplication(topic.Attributes[attrFifoTopic] == attrValueTrue, value); err != nil {
+			return err
+		}
 	}
 
 	if topic.Attributes == nil {
@@ -581,6 +591,12 @@ func awaitsConfirmation(protocol string) bool {
 func checkSubscriptionRequest(topic *Topic, protocol, endpoint string, attributes map[string]string) error {
 	if err := checkEndpoint(protocol, endpoint); err != nil {
 		return err
+	}
+
+	// A FIFO topic keeps its order only into queues.
+	// See https://docs.aws.amazon.com/sns/latest/dg/sns-fifo-topics.html
+	if topic.Attributes[attrFifoTopic] == attrValueTrue && protocol != protocolSQS {
+		return &TopicError{Code: errInvalidParameter, Message: "Invalid parameter: Invalid protocol type: " + protocol}
 	}
 
 	if err := checkAttributes(subscriptionAttributeRules, attributes); err != nil {
