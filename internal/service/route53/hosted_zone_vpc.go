@@ -49,6 +49,13 @@ var (
 	}
 )
 
+// errCallerReferenceUsed refuses a second hosted zone for one CallerReference,
+// which makes a retried CreateHostedZone safe.
+var errCallerReferenceUsed = &apiError{
+	http.StatusConflict, "HostedZoneAlreadyExists",
+	"A hosted zone has already been created with the specified CallerReference.",
+}
+
 // writeZoneError writes the response of an error of a hosted zone operation.
 func writeZoneError(w http.ResponseWriter, err error) {
 	var apiErr *apiError
