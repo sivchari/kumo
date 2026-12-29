@@ -14,9 +14,6 @@ import (
 	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
 
-// engineFilterName names the filter of a describe call on database engines.
-const engineFilterName = "engine"
-
 // resourceNameParam names the parameter holding the ARN of the resource in a
 // call on tags.
 const resourceNameParam = "ResourceName"
@@ -222,7 +219,6 @@ type queryList struct {
 
 type queryListItem struct {
 	XMLName xml.Name
-	Engine  string `xml:"Engine,omitempty"`
 	// The identifiers of the resource a list item is or belongs to, one of
 	// which the list is ordered and paged by.
 	SnapshotID string `xml:"DBClusterSnapshotIdentifier,omitempty"`
@@ -240,11 +236,9 @@ var pagedLists = map[string]func(queryListItem) string{
 }
 
 // mergeQueryLists returns a handler that answers a list call with the items of
-// every service in entries, kept to the engines the filters in params ask for.
-// The first error any of them reports is the answer instead.
+// every service in entries, each of which applies the filters of the call to its
+// own. The first error any of them reports is the answer instead.
 func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Values) QueryServiceHandler {
-	engines := filteredEngines(params)
-
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -285,11 +279,7 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 
 			more = more || list.Result.Marker != ""
 
-			for _, item := range list.Result.List.Items {
-				if len(engines) == 0 || slices.Contains(engines, item.Engine) {
-					items = append(items, item)
-				}
-			}
+			items = append(items, list.Result.List.Items...)
 		}
 
 		merged.Result.Marker = ""
@@ -336,27 +326,6 @@ func pageItems(items []queryListItem, nameOf func(queryListItem) string, params 
 	return items, rdsapi.PageMarker(nameOf(items[len(items)-1]))
 }
 
-// filteredEngines returns the values of the "engine" filter of a describe call,
-// which the query string spells "Filters.Filter.N.Values.Value.M".
-func filteredEngines(params url.Values) []string {
-	var engines []string
-
-	for key := range params {
-		prefix, isName := strings.CutSuffix(key, ".Name")
-		if !isName || !strings.HasPrefix(prefix, "Filters.") || params.Get(key) != engineFilterName {
-			continue
-		}
-
-		for valueKey := range params {
-			if strings.HasPrefix(valueKey, prefix+".Values.") {
-				engines = append(engines, params.Get(valueKey))
-			}
-		}
-	}
-
-	return engines
-}
-
 // writeQueryList writes list, declaring its namespace once on the root.
 func writeQueryList(w http.ResponseWriter, list *queryList) {
 	list.Xmlns = list.XMLName.Space
@@ -365,7 +334,7 @@ func writeQueryList(w http.ResponseWriter, list *queryList) {
 	for i := range list.Result.List.Items {
 		// Inner already has these elements, and the namespace is the root's.
 		item := &list.Result.List.Items[i]
-		item.Engine, item.SnapshotID, item.InstanceID, item.ClusterID, item.XMLName.Space = "", "", "", "", ""
+		item.SnapshotID, item.InstanceID, item.ClusterID, item.XMLName.Space = "", "", "", ""
 	}
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
