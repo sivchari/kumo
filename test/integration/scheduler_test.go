@@ -203,6 +203,68 @@ func TestScheduler_InvalidSchedule(t *testing.T) {
 	assertAPIErrorCode(t, err, "ValidationException")
 }
 
+// TestScheduler_ClientToken verifies that a request repeated with its client
+// token is answered like the first one, and that no other request is.
+func TestScheduler_ClientToken(t *testing.T) {
+	client := newSchedulerClient(t)
+	ctx := t.Context()
+	suffix := uniqueSuffix()
+	group := &scheduler.CreateScheduleGroupInput{
+		Name: aws.String("test-token-group-" + suffix), ClientToken: aws.String("group-token"),
+	}
+	schedule := &scheduler.CreateScheduleInput{
+		Name:               aws.String("test-token-schedule-" + suffix),
+		GroupName:          group.Name,
+		ClientToken:        aws.String("schedule-token"),
+		ScheduleExpression: aws.String("rate(1 hour)"),
+		FlexibleTimeWindow: &types.FlexibleTimeWindow{Mode: types.FlexibleTimeWindowModeOff},
+		Target:             schedulerTarget(),
+	}
+	createGroup := func() (string, error) {
+		out, err := client.CreateScheduleGroup(ctx, group)
+		if err != nil {
+			return "", err
+		}
+
+		return aws.ToString(out.ScheduleGroupArn), nil
+	}
+	createSchedule := func() (string, error) {
+		out, err := client.CreateSchedule(ctx, schedule)
+		if err != nil {
+			return "", err
+		}
+
+		return aws.ToString(out.ScheduleArn), nil
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteScheduleGroup(context.Background(), &scheduler.DeleteScheduleGroupInput{Name: group.Name})
+	})
+
+	for _, create := range []func() (string, error){createGroup, createSchedule} {
+		first, err := create()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if again, err := create(); err != nil || again != first {
+			t.Errorf("repeated request = %q, %v, want %q", again, err, first)
+		}
+	}
+
+	schedule.ScheduleExpression = aws.String("rate(2 hours)")
+	_, err := createSchedule()
+	assertAPIErrorCode(t, err, "ConflictException")
+
+	schedule.ScheduleExpression = aws.String("rate(1 hour)")
+	schedule.ClientToken, group.ClientToken = aws.String("another-token"), aws.String("another-token")
+
+	for _, create := range []func() (string, error){createGroup, createSchedule} {
+		_, err := create()
+		assertAPIErrorCode(t, err, "ConflictException")
+	}
+}
+
 // TestScheduler_ScheduleDefaults verifies what a schedule gets for the settings
 // it is created without.
 func TestScheduler_ScheduleDefaults(t *testing.T) {

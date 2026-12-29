@@ -233,6 +233,12 @@ func (s *Service) CreateScheduleGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateClientToken(req.ClientToken); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	group, err := s.storage.CreateScheduleGroup(r.Context(), name, &req)
 	if err != nil {
 		handleError(w, err)

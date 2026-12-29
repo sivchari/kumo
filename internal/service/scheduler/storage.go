@@ -170,15 +170,25 @@ func (m *MemoryStorage) Close() error {
 	return nil
 }
 
-// CreateSchedule creates a new schedule.
+// CreateSchedule creates a new schedule. A retry of the request that created a
+// schedule returns it.
 func (m *MemoryStorage) CreateSchedule(_ context.Context, name string, req *CreateScheduleRequest) (*Schedule, error) {
+	creation, err := newCreation(req.ClientToken, req)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	groupName := defaultString(req.GroupName, defaultGroupName)
 	key := scheduleKey(groupName, name)
 
-	if _, exists := m.Schedules[key]; exists {
+	if existing, exists := m.Schedules[key]; exists {
+		if creation.repeats(existing.Created) {
+			return clone(existing)
+		}
+
 		return nil, &Error{Code: errConflictException, Message: "Schedule already exists: " + name}
 	}
 
@@ -203,6 +213,7 @@ func (m *MemoryStorage) CreateSchedule(_ context.Context, name string, req *Crea
 		ActionAfterCompletion:      defaultString(req.ActionAfterCompletion, ActionNone),
 		CreationDate:               now,
 		LastModificationDate:       now,
+		Created:                    creation,
 	}
 
 	schedule.StartDate = (*time.Time)(req.StartDate)
@@ -327,12 +338,22 @@ func (m *MemoryStorage) ListSchedules(_ context.Context, groupName string, limit
 	return *copied, nil
 }
 
-// CreateScheduleGroup creates a new schedule group.
+// CreateScheduleGroup creates a new schedule group. A retry of the request that
+// created a group returns it.
 func (m *MemoryStorage) CreateScheduleGroup(_ context.Context, name string, req *CreateScheduleGroupRequest) (*ScheduleGroup, error) {
+	creation, err := newCreation(req.ClientToken, req)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.ScheduleGroups[name]; exists {
+	if existing, exists := m.ScheduleGroups[name]; exists {
+		if creation.repeats(existing.Created) {
+			return clone(existing)
+		}
+
 		return nil, &Error{Code: errConflictException, Message: "ScheduleGroup already exists: " + name}
 	}
 
@@ -345,6 +366,7 @@ func (m *MemoryStorage) CreateScheduleGroup(_ context.Context, name string, req 
 		State:        ScheduleGroupStateActive,
 		CreationDate: now,
 		Tags:         tagMap(req.Tags),
+		Created:      creation,
 	}
 
 	stored, err := clone(group)
