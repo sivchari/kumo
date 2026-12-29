@@ -1101,6 +1101,14 @@ func newTokenRequest(ctx context.Context, params *OAuthParameters) (*http.Reques
 	return req, nil
 }
 
+// apiDestinationMethods are the values of HttpMethod of an API destination.
+func apiDestinationMethods() []string {
+	return []string{
+		http.MethodPost, http.MethodGet, http.MethodHead, http.MethodOptions,
+		http.MethodPut, http.MethodPatch, http.MethodDelete,
+	}
+}
+
 // isSQSArn returns true if the ARN is an SQS queue ARN.
 func isSQSArn(arn string) bool {
 	return strings.Contains(arn, ":sqs:")
@@ -1286,11 +1294,19 @@ func (s *MemoryStorage) DeleteConnection(_ context.Context, name string) (*Conne
 
 // CreateAPIDestination creates a new API destination.
 func (s *MemoryStorage) CreateAPIDestination(_ context.Context, req *CreateAPIDestinationRequest) (*APIDestination, error) {
+	if !slices.Contains(apiDestinationMethods(), req.HTTPMethod) {
+		return nil, &ServiceError{Code: errInvalidParameter, Message: "Parameter HttpMethod is not valid."}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if _, exists := s.APIDestinations[req.Name]; exists {
 		return nil, &ServiceError{Code: errEventBusAlreadyExists, Message: "API destination already exists"}
+	}
+
+	if _, exists := s.Connections[connectionName(req.ConnectionArn)]; !exists {
+		return nil, &ServiceError{Code: errEventBusNotFound, Message: "Connection " + req.ConnectionArn + " does not exist."}
 	}
 
 	rateLimit := req.InvocationRateLimitPerSecond
