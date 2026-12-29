@@ -13,6 +13,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/iam/types"
 	"github.com/aws/smithy-go"
@@ -379,6 +380,41 @@ func TestIAM_RoleLifecycle(t *testing.T) {
 	refused.add(t, "update_deleted", err)
 	_, err = client.UpdateAssumeRolePolicy(ctx, &iam.UpdateAssumeRolePolicyInput{RoleName: role, PolicyDocument: aws.String(iamTrustPolicy)})
 	refused.add(t, "update_trust_of_deleted", err)
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
+// TestIAM_OwnAccessKeys leaves UserName out of the calls that then are about
+// the user whose access key signs them.
+func TestIAM_OwnAccessKeys(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	name := "iam-own-user"
+
+	createIAMTestUser(t, client, name)
+	key := iamOK[*iam.CreateAccessKeyOutput](t)(client.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{UserName: &name})).AccessKey
+	own := iam.NewFromConfig(awsConfig(t), func(o *iam.Options) {
+		o.BaseEndpoint = aws.String(testEndpoint())
+		o.Credentials = credentials.NewStaticCredentialsProvider(*key.AccessKeyId, *key.SecretAccessKey, "")
+	})
+
+	user := iamOK[*iam.GetUserOutput](t)(own.GetUser(ctx, &iam.GetUserInput{})).User
+	second := iamOK[*iam.CreateAccessKeyOutput](t)(own.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{})).AccessKey
+	keys := iamOK[*iam.ListAccessKeysOutput](t)(own.ListAccessKeys(ctx, &iam.ListAccessKeysInput{})).AccessKeyMetadata
+	iamOK[*iam.DeleteAccessKeyOutput](t)(own.DeleteAccessKey(ctx, &iam.DeleteAccessKeyInput{AccessKeyId: second.AccessKeyId}))
+
+	if aws.ToString(user.UserName) != name || aws.ToString(second.UserName) != name || len(keys) != 2 {
+		t.Errorf("user %q, key of %q, %d keys", aws.ToString(user.UserName), aws.ToString(second.UserName), len(keys))
+	}
+
+	// The key of the test configuration is no user's.
+	refused := iamRefusals{}
+	_, err := client.GetUser(ctx, &iam.GetUserInput{})
+	refused.add(t, "get_user", err)
+	_, err = client.CreateAccessKey(ctx, &iam.CreateAccessKeyInput{})
+	refused.add(t, "create_access_key", err)
+	_, err = client.ListAccessKeys(ctx, &iam.ListAccessKeysInput{})
+	refused.add(t, "list_access_keys", err)
 
 	golden.New(t).Assert(t.Name()+"_refused", refused)
 }

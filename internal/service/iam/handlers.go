@@ -80,10 +80,8 @@ func (s *Service) DeleteUser(w http.ResponseWriter, r *http.Request) {
 
 // GetUser handles the GetUser action.
 func (s *Service) GetUser(w http.ResponseWriter, r *http.Request) {
-	userName := getFormValue(r, "UserName")
-	if userName == "" {
-		writeIAMError(w, errInvalidParameter, "UserName is required", http.StatusBadRequest)
-
+	userName, nameErr := s.requestUserName(r)
+	if !checkParams(w, nameErr) {
 		return
 	}
 
@@ -573,10 +571,8 @@ func (s *Service) DetachRolePolicy(w http.ResponseWriter, r *http.Request) {
 
 // CreateAccessKey handles the CreateAccessKey action.
 func (s *Service) CreateAccessKey(w http.ResponseWriter, r *http.Request) {
-	userName := getFormValue(r, "UserName")
-	if userName == "" {
-		writeIAMError(w, errInvalidParameter, "UserName is required", http.StatusBadRequest)
-
+	userName, nameErr := s.requestUserName(r)
+	if !checkParams(w, nameErr) {
 		return
 	}
 
@@ -595,10 +591,8 @@ func (s *Service) CreateAccessKey(w http.ResponseWriter, r *http.Request) {
 
 // DeleteAccessKey handles the DeleteAccessKey action.
 func (s *Service) DeleteAccessKey(w http.ResponseWriter, r *http.Request) {
-	userName := getFormValue(r, "UserName")
-	if userName == "" {
-		writeIAMError(w, errInvalidParameter, "UserName is required", http.StatusBadRequest)
-
+	userName, nameErr := s.requestUserName(r)
+	if !checkParams(w, nameErr) {
 		return
 	}
 
@@ -622,14 +616,8 @@ func (s *Service) DeleteAccessKey(w http.ResponseWriter, r *http.Request) {
 
 // ListAccessKeys handles the ListAccessKeys action.
 func (s *Service) ListAccessKeys(w http.ResponseWriter, r *http.Request) {
-	userName := getFormValue(r, "UserName")
-	if userName == "" {
-		writeIAMError(w, errInvalidParameter, "UserName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if !checkPageRequest(w, r) {
+	userName, nameErr := s.requestUserName(r)
+	if !checkParams(w, nameErr) || !checkPageRequest(w, r) {
 		return
 	}
 
