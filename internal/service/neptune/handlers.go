@@ -65,7 +65,8 @@ func (s *Service) CreateDBCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := cmp.Or(rdsapi.CheckPort(req.Port), req.Check()); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("DBClusterIdentifier", req.DBClusterIdentifier)
+	if err := cmp.Or(identifierErr, rdsapi.CheckPort(req.Port), req.Check()); err != nil {
 		handleError(w, err)
 
 		return
@@ -179,7 +180,8 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := req.Check(); err != nil {
+	identifierErr := rdsapi.CheckNewIdentifier("DBInstanceIdentifier", req.DBInstanceIdentifier)
+	if err := cmp.Or(identifierErr, req.Check()); err != nil {
 		handleError(w, err)
 
 		return

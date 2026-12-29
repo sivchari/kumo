@@ -101,7 +101,20 @@ func TestRDS_IdentifiersIgnoreCase(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A create refuses what a rename does.
+	_, invalidInstanceErr := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("two--hyphens"),
+		DBInstanceClass:      aws.String("db.t3.micro"),
+		Engine:               aws.String("mysql"),
+	})
+	_, invalidClusterErr := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("1-starts-with-a-digit"),
+		Engine:              aws.String("aurora-mysql"),
+	})
+
 	golden.New(t).Assert(t.Name(), map[string]any{
+		"invalid_instance":     rdsErrorOf(t, invalidInstanceErr),
+		"invalid_cluster":      rdsErrorOf(t, invalidClusterErr),
 		"snapshots_of_cluster": len(ofCluster.DBClusterSnapshots),
 		"duplicate_instance":   rdsErrorOf(t, duplicateInstanceErr),
 		"duplicate_cluster":    rdsErrorOf(t, duplicateClusterErr),

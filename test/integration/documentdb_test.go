@@ -757,6 +757,18 @@ func TestDocDB_IdentifiersIgnoreCase(t *testing.T) {
 		t.Fatalf("failed to list tags: %v", err)
 	}
 
+	// A create refuses what a rename does.
+	_, invalidClusterErr := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("ends-with-"),
+		Engine:              aws.String("docdb"),
+	})
+	_, invalidInstanceErr := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("two--hyphens"),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("docdb"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	})
+
 	golden.New(t).Assert(t.Name(), map[string]any{
 		"cluster":          cluster.DBCluster.DBClusterIdentifier,
 		"instance":         instance.DBInstance.DBInstanceIdentifier,
@@ -764,6 +776,8 @@ func TestDocDB_IdentifiersIgnoreCase(t *testing.T) {
 		"described":        described.DBInstances[0].DBInstanceIdentifier,
 		"tags":             len(tags.TagList),
 		"duplicate":        rdsErrorOf(t, duplicateErr),
+		"invalid_cluster":  rdsErrorOf(t, invalidClusterErr),
+		"invalid_instance": rdsErrorOf(t, invalidInstanceErr),
 	})
 }
 

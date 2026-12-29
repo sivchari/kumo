@@ -21,8 +21,8 @@ const (
 var identifierPattern = regexp.MustCompile(`^[A-Za-z](-?[A-Za-z0-9])*$`)
 
 // CheckNewIdentifier returns an InvalidParameterValue error if AWS does not
-// accept id, which the parameter param renames a DB instance or cluster to. An
-// empty id renames nothing.
+// accept id, which the parameter param gives a DB instance or cluster that is
+// created or renamed. An empty id gives none.
 func CheckNewIdentifier(param, id string) error {
 	return checkIdentifier(param, id, maxIdentifierLength)
 }

@@ -640,6 +640,18 @@ func TestNeptune_IdentifiersIgnoreCase(t *testing.T) {
 		t.Fatalf("failed to list tags: %v", err)
 	}
 
+	// A create refuses what a rename does.
+	_, invalidClusterErr := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("ends-with-"),
+		Engine:              aws.String("neptune"),
+	})
+	_, invalidInstanceErr := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("two--hyphens"),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String(clusterID),
+	})
+
 	golden.New(t).Assert(t.Name(), map[string]any{
 		"cluster":          cluster.DBCluster.DBClusterIdentifier,
 		"instance":         instance.DBInstance.DBInstanceIdentifier,
@@ -649,6 +661,8 @@ func TestNeptune_IdentifiersIgnoreCase(t *testing.T) {
 		"duplicate":        rdsErrorOf(t, duplicateErr),
 		"cluster_group":    cluster.DBCluster.DBSubnetGroup,
 		"instance_group":   instance.DBInstance.DBSubnetGroup,
+		"invalid_cluster":  rdsErrorOf(t, invalidClusterErr),
+		"invalid_instance": rdsErrorOf(t, invalidInstanceErr),
 	})
 }
 
