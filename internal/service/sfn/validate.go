@@ -203,6 +203,7 @@ func (v *definitionValidator) validateState(name string, state *stateDefinition,
 
 	v.validateCatchers(name, state, states, location)
 	v.validateStateFields(name, state, location)
+	v.validatePayloadTemplates(state, location)
 
 	switch state.Type {
 	case stateTypePass, stateTypeSucceed, stateTypeFail:
@@ -298,7 +299,9 @@ func hasTaskTokenReference(value any) bool {
 	switch v := value.(type) {
 	case map[string]any:
 		for key, item := range v {
-			if strings.HasSuffix(key, ".$") && item == "$$.Task.Token" || hasTaskTokenReference(item) {
+			expression, _ := item.(string)
+			// The token may also be an argument of an intrinsic function.
+			if strings.HasSuffix(key, ".$") && strings.Contains(expression, "$$.Task.Token") || hasTaskTokenReference(item) {
 				return true
 			}
 		}

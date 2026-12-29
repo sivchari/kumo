@@ -531,13 +531,13 @@ func (e *executionEngine) executeFailState(state *stateDefinition, input string)
 	var err error
 
 	if state.ErrorPath != "" {
-		if failure.errorName, err = resolveStringPath(state.ErrorPath, input); err != nil {
+		if failure.errorName, err = resolveFailField(state.ErrorPath, input); err != nil {
 			return fmt.Errorf("resolve ErrorPath: %w", err)
 		}
 	}
 
 	if state.CausePath != "" {
-		if failure.cause, err = resolveStringPath(state.CausePath, input); err != nil {
+		if failure.cause, err = resolveFailField(state.CausePath, input); err != nil {
 			return fmt.Errorf("resolve CausePath: %w", err)
 		}
 	}
@@ -672,7 +672,18 @@ func resolveJSONPathRef(key string, value any, input string, inputData any, obje
 		}
 	}
 
-	resolvedValue, err := resolveAnyJSONPath(pathStr, pathScope{data: inputData, object: object})
+	scope := pathScope{data: inputData, object: object}
+
+	if strings.HasPrefix(pathStr, intrinsicPrefix) {
+		value, err := evaluateIntrinsic(pathStr, scope)
+		if err != nil {
+			return nil, inputData, fmt.Errorf("resolve key %q: %w", key, err)
+		}
+
+		return value, inputData, nil
+	}
+
+	resolvedValue, err := resolveAnyJSONPath(pathStr, scope)
 	if err != nil {
 		return nil, inputData, fmt.Errorf("resolve JSONPath %q for key %q: %w", pathStr, key, err)
 	}
