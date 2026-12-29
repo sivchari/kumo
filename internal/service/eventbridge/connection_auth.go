@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,58 @@ const (
 	authorizationBasic  = "BASIC"
 	authorizationOAuth  = "OAUTH_CLIENT_CREDENTIALS"
 )
+
+// withoutSecrets returns the parameters of a connection as the API shows them,
+// without the values it never gives back.
+func withoutSecrets(params AuthParameters) AuthParameters {
+	shown := AuthParameters{InvocationHTTPParameters: withoutSecretValues(params.InvocationHTTPParameters)}
+
+	if apiKey := params.APIKeyAuthParameters; apiKey != nil {
+		shown.APIKeyAuthParameters = &APIKeyAuthParameters{APIKeyName: apiKey.APIKeyName}
+	}
+
+	if basic := params.BasicAuthParameters; basic != nil {
+		shown.BasicAuthParameters = &BasicAuthParameters{Username: basic.Username}
+	}
+
+	if oauth := params.OAuthParameters; oauth != nil {
+		copied := *oauth
+		copied.OAuthHTTPParameters = withoutSecretValues(oauth.OAuthHTTPParameters)
+
+		if client := oauth.ClientParameters; client != nil {
+			copied.ClientParameters = &OAuthClientParameters{ClientID: client.ClientID}
+		}
+
+		shown.OAuthParameters = &copied
+	}
+
+	return shown
+}
+
+// withoutSecretValues returns a copy of params in which the secret parameters
+// have no value.
+func withoutSecretValues(params *InvocationHTTPParameters) *InvocationHTTPParameters {
+	if params == nil {
+		return nil
+	}
+
+	hide := func(list []ConnectionHTTPParameter) []ConnectionHTTPParameter {
+		shown := slices.Clone(list)
+		for i := range shown {
+			if shown[i].IsSecret {
+				shown[i].Value = ""
+			}
+		}
+
+		return shown
+	}
+
+	return &InvocationHTTPParameters{
+		HeaderParameters:      hide(params.HeaderParameters),
+		QueryStringParameters: hide(params.QueryStringParameters),
+		BodyParameters:        hide(params.BodyParameters),
+	}
+}
 
 // connection returns the connection named by connectionARN, or nil when there
 // is none.

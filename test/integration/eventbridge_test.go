@@ -53,7 +53,7 @@ func TestEventBridge_EventBus(t *testing.T) {
 	name := aws.String("eb-read-back-bus")
 	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: aws.String("not-" + *name)})
 
-	g := golden.New(t, golden.WithIgnoreFields("ResultMetadata"))
+	g := golden.New(t, golden.WithIgnoreFields("CreationTime", "LastModifiedTime", "ResultMetadata"))
 	g.Assert(t.Name()+"_create", createEventBus(t, client, &eventbridge.CreateEventBusInput{
 		Name: name, Description: aws.String("orders"),
 	}))

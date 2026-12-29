@@ -293,11 +293,14 @@ func (s *MemoryStorage) CreateEventBus(_ context.Context, req *CreateEventBusReq
 
 	now := time.Now()
 	eventBus := &EventBus{
-		Name:         req.Name,
-		Arn:          fmt.Sprintf("arn:aws:events:%s:%s:event-bus/%s", s.region, s.accountID, req.Name),
-		Description:  req.Description,
-		CreationTime: now,
-		LastModified: now,
+		Name:             req.Name,
+		Arn:              fmt.Sprintf("arn:aws:events:%s:%s:event-bus/%s", s.region, s.accountID, req.Name),
+		Description:      req.Description,
+		DeadLetterConfig: req.DeadLetterConfig,
+		KmsKeyIdentifier: req.KmsKeyIdentifier,
+		LogConfig:        req.LogConfig,
+		CreationTime:     now,
+		LastModified:     now,
 	}
 
 	s.EventBuses[req.Name] = eventBus
@@ -1249,6 +1252,7 @@ func (s *MemoryStorage) CreateConnection(_ context.Context, req *CreateConnectio
 		ConnectionState:    "AUTHORIZED",
 		AuthorizationType:  req.AuthorizationType,
 		AuthParameters:     req.AuthParameters,
+		Description:        req.Description,
 		CreationTime:       now,
 		LastModifiedTime:   now,
 		LastAuthorizedTime: now,
@@ -1323,6 +1327,7 @@ func (s *MemoryStorage) CreateAPIDestination(_ context.Context, req *CreateAPIDe
 		HTTPMethod:                   req.HTTPMethod,
 		InvocationRateLimitPerSecond: rateLimit,
 		APIDestinationState:          "ACTIVE",
+		Description:                  req.Description,
 		CreationTime:                 now,
 		LastModifiedTime:             now,
 	}

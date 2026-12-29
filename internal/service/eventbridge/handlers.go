@@ -108,9 +108,14 @@ func (s *Service) DescribeEventBus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := &DescribeEventBusResponse{
-		Name:        eventBus.Name,
-		Arn:         eventBus.Arn,
-		Description: eventBus.Description,
+		Name:             eventBus.Name,
+		Arn:              eventBus.Arn,
+		Description:      eventBus.Description,
+		DeadLetterConfig: eventBus.DeadLetterConfig,
+		KmsKeyIdentifier: eventBus.KmsKeyIdentifier,
+		LogConfig:        eventBus.LogConfig,
+		CreationTime:     float64(eventBus.CreationTime.Unix()),
+		LastModifiedTime: float64(eventBus.LastModified.Unix()),
 	}
 
 	writeResponse(w, resp)
@@ -214,9 +219,21 @@ func (s *Service) DescribeRule(w http.ResponseWriter, r *http.Request) {
 		State:              string(rule.State),
 		Description:        rule.Description,
 		RoleArn:            rule.RoleArn,
+		CreatedBy:          arnAccount(rule.Arn),
 	}
 
 	writeResponse(w, resp)
+}
+
+// arnAccount returns the account ID in an ARN, or an empty string for anything
+// else.
+func arnAccount(arn string) string {
+	fields := strings.Split(arn, ":")
+	if len(fields) < 6 {
+		return ""
+	}
+
+	return fields[4]
 }
 
 // ListRules handles the ListRules API.
@@ -438,6 +455,8 @@ func (s *Service) DescribeConnection(w http.ResponseWriter, r *http.Request) {
 		CreationTime:       float64(conn.CreationTime.Unix()),
 		LastModifiedTime:   float64(conn.LastModifiedTime.Unix()),
 		LastAuthorizedTime: float64(conn.LastAuthorizedTime.Unix()),
+		Description:        conn.Description,
+		AuthParameters:     withoutSecrets(conn.AuthParameters),
 	})
 }
 
@@ -507,6 +526,7 @@ func (s *Service) DescribeAPIDestination(w http.ResponseWriter, r *http.Request)
 		APIDestinationState:          dest.APIDestinationState,
 		CreationTime:                 float64(dest.CreationTime.Unix()),
 		LastModifiedTime:             float64(dest.LastModifiedTime.Unix()),
+		Description:                  dest.Description,
 	})
 }
 
