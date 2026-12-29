@@ -37,12 +37,12 @@ func (s *MemoryStorage) UpdateUser(_ context.Context, userName string, newPath, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
-	name, path := user.UserName, user.Path
+	name, path := key, user.Path
 
 	if newUserName != nil {
 		name = *newUserName
@@ -52,12 +52,11 @@ func (s *MemoryStorage) UpdateUser(_ context.Context, userName string, newPath, 
 		path = *newPath
 	}
 
-	if name != userName {
-		if _, exists := s.Users[name]; exists {
-			return &Error{
-				Code:    errEntityAlreadyExists,
-				Message: fmt.Sprintf("User with name %s already exists.", name),
-			}
+	// A user may be renamed to another spelling of its own name.
+	if other, _, exists := findName(s.Users, name); exists && other != key {
+		return &Error{
+			Code:    errEntityAlreadyExists,
+			Message: fmt.Sprintf("User with name %s already exists.", name),
 		}
 	}
 
@@ -69,8 +68,8 @@ func (s *MemoryStorage) UpdateUser(_ context.Context, userName string, newPath, 
 		user.LoginProfile.UserName = name
 	}
 
-	if name != userName {
-		s.renameUserLocked(userName, name)
+	if name != key {
+		s.renameUserLocked(key, name)
 	}
 
 	s.saveLocked()
@@ -105,9 +104,9 @@ func (s *MemoryStorage) PutUserPolicy(_ context.Context, userName, policyName, p
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	if err := checkInlinePolicyQuota(inlinePolicyUser, userName, maxUserInlinePolicySize, user.InlinePolicies, policyName, policyDocument); err != nil {
@@ -130,9 +129,9 @@ func (s *MemoryStorage) GetUserPolicy(_ context.Context, userName, policyName st
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return nil, noSuchUser(userName)
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, err
 	}
 
 	doc, ok := user.InlinePolicies[policyName]
@@ -140,7 +139,7 @@ func (s *MemoryStorage) GetUserPolicy(_ context.Context, userName, policyName st
 		return nil, noSuchUserPolicy(policyName)
 	}
 
-	return &UserPolicy{UserName: user.UserName, PolicyName: policyName, PolicyDocument: doc}, nil
+	return &UserPolicy{UserName: key, PolicyName: policyName, PolicyDocument: doc}, nil
 }
 
 // DeleteUserPolicy removes an inline policy from a user.
@@ -148,9 +147,9 @@ func (s *MemoryStorage) DeleteUserPolicy(_ context.Context, userName, policyName
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	if _, ok := user.InlinePolicies[policyName]; !ok {
@@ -169,14 +168,14 @@ func (s *MemoryStorage) ListUserPolicies(_ context.Context, userName string, pag
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return nil, PageInfo{}, noSuchUser(userName)
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, PageInfo{}, err
 	}
 
 	names := slices.Sorted(maps.Keys(user.InlinePolicies))
 
-	return paginate(names, func(name string) string { return name }, userPoliciesScope+userName, page, false)
+	return paginate(names, func(name string) string { return name }, userPoliciesScope+key, page, false)
 }
 
 // ListAttachedUserPolicies lists the managed policies attached to a user whose
@@ -185,12 +184,12 @@ func (s *MemoryStorage) ListAttachedUserPolicies(_ context.Context, userName, pa
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return nil, PageInfo{}, noSuchUser(userName)
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, PageInfo{}, err
 	}
 
-	return s.pageAttachedPoliciesLocked(user.AttachedPolicies, pathPrefix, attachedUserPoliciesScope+userName, page)
+	return s.pageAttachedPoliciesLocked(user.AttachedPolicies, pathPrefix, attachedUserPoliciesScope+key, page)
 }
 
 // CreateLoginProfile gives a user a console password. Only the profile
@@ -199,9 +198,9 @@ func (s *MemoryStorage) CreateLoginProfile(_ context.Context, userName string, p
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return nil, noSuchUser(userName)
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, err
 	}
 
 	if user.LoginProfile != nil {
@@ -212,7 +211,7 @@ func (s *MemoryStorage) CreateLoginProfile(_ context.Context, userName string, p
 	}
 
 	user.LoginProfile = &LoginProfile{
-		UserName:                 user.UserName,
+		UserName:                 key,
 		CreateDate:               time.Now().UTC(),
 		PasswordResetRequired:    passwordResetRequired,
 		MaxSigninSessionDuration: copyInt(maxSigninSessionDuration),
@@ -228,9 +227,9 @@ func (s *MemoryStorage) GetLoginProfile(_ context.Context, userName string) (*Lo
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return nil, noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, err
 	}
 
 	if user.LoginProfile == nil {
@@ -245,9 +244,9 @@ func (s *MemoryStorage) UpdateLoginProfile(_ context.Context, userName string, u
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	if user.LoginProfile == nil {
@@ -275,9 +274,9 @@ func (s *MemoryStorage) DeleteLoginProfile(_ context.Context, userName string) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	if user.LoginProfile == nil {
@@ -306,11 +305,12 @@ func (s *MemoryStorage) UpdateAccessKey(_ context.Context, userName, accessKeyID
 		userName = owner
 	}
 
-	if _, ok := s.Users[userName]; !ok {
-		return noSuchUser(userName)
+	owner, _, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
-	key, ok := s.AccessKeys[userName][accessKeyID]
+	key, ok := s.AccessKeys[owner][accessKeyID]
 	if !ok {
 		return noSuchAccessKey(accessKeyID)
 	}

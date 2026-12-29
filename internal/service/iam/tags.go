@@ -177,9 +177,9 @@ func (s *MemoryStorage) TagUser(_ context.Context, userName string, tags []Tag) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	merged, err := mergeTags(user.Tags, tags, userTagsQuota)
@@ -199,9 +199,9 @@ func (s *MemoryStorage) UntagUser(_ context.Context, userName string, tagKeys []
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return noSuchUser(userName)
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	user.Tags = removeTags(user.Tags, tagKeys)
@@ -216,12 +216,12 @@ func (s *MemoryStorage) ListUserTags(_ context.Context, userName string, page Pa
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	user, ok := s.Users[userName]
-	if !ok {
-		return nil, PageInfo{}, noSuchUser(userName)
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, PageInfo{}, err
 	}
 
-	return paginateTags(user.Tags, userTagsScope+userName, page)
+	return paginateTags(user.Tags, userTagsScope+key, page)
 }
 
 // UntagRole removes the tags named by tagKeys from a role.
@@ -229,9 +229,9 @@ func (s *MemoryStorage) UntagRole(_ context.Context, roleName string, tagKeys []
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return noSuchRole(roleName)
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	role.Tags = removeTags(role.Tags, tagKeys)
@@ -246,10 +246,10 @@ func (s *MemoryStorage) ListRoleTags(_ context.Context, roleName string, page Pa
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return nil, PageInfo{}, noSuchRole(roleName)
+	key, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return nil, PageInfo{}, err
 	}
 
-	return paginateTags(role.Tags, roleTagsScope+roleName, page)
+	return paginateTags(role.Tags, roleTagsScope+key, page)
 }
