@@ -1,6 +1,7 @@
 package neptune
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -223,6 +224,9 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 	}
 
 	cluster.Merge(&input.ClusterSettings)
+	cluster.ApplyDefaults()
+	cluster.EnableIAMDatabaseAuthentication = cmp.Or(cluster.EnableIAMDatabaseAuthentication, new(false))
+	cluster.DbClusterResourceID = rdsapi.ResourceID(rdsapi.ClusterResourceIDPrefix, uuid.New())
 	m.Clusters[identifier] = cluster
 
 	m.saveLocked()

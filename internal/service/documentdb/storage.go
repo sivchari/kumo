@@ -232,6 +232,8 @@ func (m *MemoryStorage) CreateDBCluster(_ context.Context, input *CreateDBCluste
 	}
 
 	cluster.Merge(&input.ClusterSettings)
+	cluster.ApplyDefaults()
+	cluster.DbClusterResourceID = rdsapi.ResourceID(rdsapi.ClusterResourceIDPrefix, uuid.New())
 	m.Clusters[identifier] = cluster
 
 	m.saveLocked()
