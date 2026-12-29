@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
-	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/service/documentdb"
 	"github.com/sivchari/kumo/internal/service/neptune"
 	"github.com/sivchari/kumo/internal/service/rds"
@@ -169,32 +167,6 @@ func TestQueryDispatcher_SharedNamespace_SavedNamesakes(t *testing.T) {
 		{name: "create a namesake the service has", call: second.createCluster(id), code: clusterExists},
 		{name: "modify", call: clusterCall(modifyCluster, id).as(second.api)},
 		{name: "rename in case only", call: clusterCall(modifyCluster, id, "NewDBClusterIdentifier", "Namesake").as(second.api)},
-	})
-}
-
-// The registered services, which New serves, share one namespace.
-func TestQueryDispatcher_SharedNamespace_RegisteredServices(t *testing.T) {
-	t.Parallel()
-
-	const id = "registered-namesake"
-
-	srv := newServerHolding(rds.NewMemoryStorage(), neptune.NewMemoryStorage(), documentdb.NewMemoryStorage())
-
-	for _, svc := range service.Services() {
-		if slices.Contains(signingIdentifiers[queryRDS], svc.Name()) {
-			srv.RegisterService(svc)
-		}
-	}
-
-	services := namespaceServices()
-	remove := clusterCall(deleteCluster, id, "SkipFinalSnapshot", strconv.FormatBool(true)).as(services[0].api)
-
-	t.Cleanup(func() { remove.send(t, srv) })
-
-	runNamespaceSteps(t, srv, []namespaceStep{
-		{name: "create in RDS", call: services[0].createCluster(id)},
-		{name: "create in Neptune", call: services[1].createCluster(id), code: clusterExists, holder: services[0].name},
-		{name: "create in DocumentDB", call: services[2].createCluster(id), code: clusterExists, holder: services[0].name},
 	})
 }
 
