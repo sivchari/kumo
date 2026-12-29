@@ -7,6 +7,13 @@
     }
   },
   {
+    "Case": "DescribeCertificate empty ARN",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
     "Case": "GetCertificate unknown ARN",
     "Error": {
       "Code": "ResourceNotFoundException",
@@ -14,9 +21,9 @@
     }
   },
   {
-    "Case": "DeleteCertificate unknown ARN",
+    "Case": "GetCertificate empty ARN",
     "Error": {
-      "Code": "ResourceNotFoundException",
+      "Code": "ValidationException",
       "HTTPStatus": 400
     }
   },
@@ -28,21 +35,21 @@
     }
   },
   {
+    "Case": "DeleteCertificate unknown ARN",
+    "Error": {
+      "Code": "ResourceNotFoundException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "DeleteCertificate empty ARN",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
     "Case": "ListTagsForCertificate unknown ARN",
-    "Error": {
-      "Code": "ResourceNotFoundException",
-      "HTTPStatus": 400
-    }
-  },
-  {
-    "Case": "AddTagsToCertificate unknown ARN",
-    "Error": {
-      "Code": "ResourceNotFoundException",
-      "HTTPStatus": 400
-    }
-  },
-  {
-    "Case": "RemoveTagsFromCertificate unknown ARN",
     "Error": {
       "Code": "ResourceNotFoundException",
       "HTTPStatus": 400
@@ -56,6 +63,13 @@
     }
   },
   {
+    "Case": "AddTagsToCertificate unknown ARN",
+    "Error": {
+      "Code": "ResourceNotFoundException",
+      "HTTPStatus": 400
+    }
+  },
+  {
     "Case": "AddTagsToCertificate empty tags",
     "Error": {
       "Code": "ValidationException",
@@ -63,7 +77,35 @@
     }
   },
   {
+    "Case": "RemoveTagsFromCertificate unknown ARN",
+    "Error": {
+      "Code": "ResourceNotFoundException",
+      "HTTPStatus": 400
+    }
+  },
+  {
     "Case": "RemoveTagsFromCertificate empty tags",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "RequestCertificate empty DomainName",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "ImportCertificate empty certificate",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "ImportCertificate empty private key",
     "Error": {
       "Code": "ValidationException",
       "HTTPStatus": 400
