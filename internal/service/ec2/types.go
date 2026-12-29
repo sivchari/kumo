@@ -478,11 +478,12 @@ type XMLStopInstancesResponse struct {
 
 // XMLCreateSecurityGroupResponse is the XML response for CreateSecurityGroup.
 type XMLCreateSecurityGroupResponse struct {
-	XMLName   xml.Name `xml:"CreateSecurityGroupResponse"`
-	Xmlns     string   `xml:"xmlns,attr"`
-	RequestID string   `xml:"requestId"`
-	Return    bool     `xml:"return"`
-	GroupID   string   `xml:"groupId"`
+	XMLName   xml.Name   `xml:"CreateSecurityGroupResponse"`
+	Xmlns     string     `xml:"xmlns,attr"`
+	RequestID string     `xml:"requestId"`
+	Return    bool       `xml:"return"`
+	GroupID   string     `xml:"groupId"`
+	TagSet    *XMLTagSet `xml:"tagSet,omitempty"`
 }
 
 // XMLDeleteSecurityGroupResponse is the XML response for DeleteSecurityGroup.
