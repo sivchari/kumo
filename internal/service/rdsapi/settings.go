@@ -1,6 +1,7 @@
 package rdsapi
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 	"strings"
@@ -37,7 +38,15 @@ func (s *ClusterSettings) Merge(update *ClusterSettings) {
 	set := *update
 	set.DBClusterParameterGroupName = lowercase(update.DBClusterParameterGroupName)
 	set.DBSubnetGroupName = lowercase(update.DBSubnetGroupName)
-	mergeSet(s, &set)
+	set.PreferredMaintenanceWindow = lowercase(update.PreferredMaintenanceWindow)
+	MergeSet(s, &set)
+}
+
+// ApplyDefaults sets what AWS gives a DB cluster that names none itself.
+func (s *ClusterSettings) ApplyDefaults() {
+	s.BackupRetentionPeriod = cmp.Or(s.BackupRetentionPeriod, new(DefaultBackupRetention))
+	s.PreferredBackupWindow = cmp.Or(s.PreferredBackupWindow, new(DefaultDailyWindow))
+	s.PreferredMaintenanceWindow = cmp.Or(s.PreferredMaintenanceWindow, new(DefaultWeeklyWindow))
 }
 
 // lowercase returns a lowercase copy of name, or nil if it is not set.
@@ -172,7 +181,8 @@ func (s *InstanceSettings) Merge(update *InstanceSettings) {
 	set := *update
 	set.DBParameterGroupName = lowercase(update.DBParameterGroupName)
 	set.DBSubnetGroupName = lowercase(update.DBSubnetGroupName)
-	mergeSet(s, &set)
+	set.PreferredMaintenanceWindow = lowercase(update.PreferredMaintenanceWindow)
+	MergeSet(s, &set)
 }
 
 // XML returns how s appears in a DB instance.
@@ -231,10 +241,10 @@ type XMLDBSubnetGroup struct {
 	Name string `xml:"DBSubnetGroupName"`
 }
 
-// mergeSet copies the values update sets over those of current. An empty string
+// MergeSet copies the values update sets over those of current. An empty string
 // names nothing, so it sets nothing, on its own or in a list of nothing else.
 // Every field of T must be a pointer or a slice.
-func mergeSet[T any](current, update *T) {
+func MergeSet[T any](current, update *T) {
 	to, from := reflect.ValueOf(current).Elem(), reflect.ValueOf(update).Elem()
 
 	for i := range from.NumField() {

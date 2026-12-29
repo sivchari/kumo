@@ -8,7 +8,7 @@
     "DBSnapshotArn": "arn:aws:rds:us-east-1:000000000000:snapshot:test-taglist-db-snapshot",
     "DBSnapshotIdentifier": "test-taglist-db-snapshot",
     "DBSystemId": null,
-    "DbiResourceId": null,
+    "DbiResourceId": "db-4AE560B00B2B4D278B67BBCCE9",
     "DedicatedLogVolume": null,
     "Encrypted": false,
     "Engine": "mysql",
@@ -27,7 +27,7 @@
     "PreferredBackupWindow": null,
     "ProcessorFeatures": null,
     "SnapshotAvailabilityZone": null,
-    "SnapshotCreateTime": "2026-12-18T17:45:03.373Z",
+    "SnapshotCreateTime": "2026-12-29T02:04:19.01Z",
     "SnapshotDatabaseTime": null,
     "SnapshotTarget": null,
     "SnapshotType": "manual",
@@ -35,7 +35,7 @@
     "SourceRegion": null,
     "Status": "available",
     "StorageThroughput": null,
-    "StorageType": "gp2",
+    "StorageType": "gp3",
     "TagList": [
       {
         "Key": "kind",

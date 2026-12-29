@@ -9,7 +9,7 @@
       "DBSnapshotArn": "arn:aws:rds:us-east-1:000000000000:snapshot:test-final-snapshot-of-instance",
       "DBSnapshotIdentifier": "test-final-snapshot-of-instance",
       "DBSystemId": null,
-      "DbiResourceId": "db-CA6EA5F11A084F0DA0579DB9CA",
+      "DbiResourceId": "db-89C35F0062A34FCF945EB032EF",
       "DedicatedLogVolume": null,
       "Encrypted": false,
       "Engine": "mysql",
@@ -28,7 +28,7 @@
       "PreferredBackupWindow": null,
       "ProcessorFeatures": null,
       "SnapshotAvailabilityZone": null,
-      "SnapshotCreateTime": "2026-12-25T20:57:13.508Z",
+      "SnapshotCreateTime": "2026-12-29T02:04:18.898Z",
       "SnapshotDatabaseTime": null,
       "SnapshotTarget": null,
       "SnapshotType": "manual",
@@ -36,7 +36,7 @@
       "SourceRegion": null,
       "Status": "available",
       "StorageThroughput": null,
-      "StorageType": "gp2",
+      "StorageType": "gp3",
       "TagList": [
         {
           "Key": "env",

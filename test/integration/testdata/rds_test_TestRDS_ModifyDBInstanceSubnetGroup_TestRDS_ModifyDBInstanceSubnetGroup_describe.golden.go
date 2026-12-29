@@ -15,7 +15,7 @@
       "AutomationMode": "",
       "AvailabilityZone": "us-east-1a",
       "AwsBackupRecoveryPointArn": null,
-      "BackupRetentionPeriod": 0,
+      "BackupRetentionPeriod": 1,
       "BackupTarget": null,
       "CACertificateIdentifier": null,
       "CertificateDetails": null,
@@ -42,7 +42,7 @@
             "SubnetAvailabilityZone": {
               "Name": "us-east-1a"
             },
-            "SubnetIdentifier": "subnet-16451b25-7579-4b8",
+            "SubnetIdentifier": "subnet-18732e66-0fb9-49d",
             "SubnetOutpost": null,
             "SubnetStatus": "Active"
           },
@@ -50,7 +50,7 @@
             "SubnetAvailabilityZone": {
               "Name": "us-east-1b"
             },
-            "SubnetIdentifier": "subnet-5ccddf99-244a-413",
+            "SubnetIdentifier": "subnet-dfcb4103-ef4f-495",
             "SubnetOutpost": null,
             "SubnetStatus": "Active"
           }
@@ -58,37 +58,37 @@
         "SupportedNetworkTypes": [
           "IPV4"
         ],
-        "VpcId": "vpc-fac78101-ff03-43e"
+        "VpcId": "vpc-df86afd0-6972-4b3"
       },
       "DBSystemId": null,
       "DatabaseInsightsMode": "",
       "DbInstancePort": null,
-      "DbiResourceId": "db-4A75874A89A14F54B5D3339EB1",
-      "DedicatedLogVolume": null,
+      "DbiResourceId": "db-97318C5A6FA74CDCB8D758CD68",
+      "DedicatedLogVolume": false,
       "DeletionProtection": false,
       "DomainMemberships": null,
       "EnabledCloudwatchLogsExports": null,
       "Endpoint": {
-        "Address": "test-modify-subnet-group-instance.258d3c6f.us-east-1.rds.amazonaws.com",
+        "Address": "test-modify-subnet-group-instance.213238e9.us-east-1.rds.amazonaws.com",
         "HostedZoneId": null,
         "Port": 3306
       },
       "Engine": "mysql",
-      "EngineLifecycleSupport": null,
+      "EngineLifecycleSupport": "open-source-rds-extended-support",
       "EngineVersion": null,
       "EnhancedMonitoringResourceArn": null,
-      "IAMDatabaseAuthenticationEnabled": null,
-      "InstanceCreateTime": "2026-12-24T22:07:30.231Z",
+      "IAMDatabaseAuthenticationEnabled": false,
+      "InstanceCreateTime": "2026-12-29T02:04:18.995Z",
       "Iops": null,
       "IsStorageConfigUpgradeAvailable": null,
       "KmsKeyId": null,
       "LatestRestorableTime": null,
-      "LicenseModel": null,
+      "LicenseModel": "general-public-license",
       "ListenerEndpoint": null,
       "MasterUserSecret": null,
       "MasterUsername": null,
       "MaxAllocatedStorage": null,
-      "MonitoringInterval": null,
+      "MonitoringInterval": 0,
       "MonitoringRoleArn": null,
       "MultiAZ": false,
       "MultiTenant": null,
@@ -97,11 +97,11 @@
       "OptionGroupMemberships": null,
       "PendingModifiedValues": null,
       "PercentProgress": null,
-      "PerformanceInsightsEnabled": null,
+      "PerformanceInsightsEnabled": false,
       "PerformanceInsightsKMSKeyId": null,
       "PerformanceInsightsRetentionPeriod": null,
-      "PreferredBackupWindow": null,
-      "PreferredMaintenanceWindow": null,
+      "PreferredBackupWindow": "07:00-07:30",
+      "PreferredMaintenanceWindow": "mon:09:00-mon:09:30",
       "ProcessorFeatures": null,
       "PromotionTier": null,
       "PubliclyAccessible": false,
@@ -115,7 +115,7 @@
       "StatusInfos": null,
       "StorageEncrypted": false,
       "StorageThroughput": null,
-      "StorageType": "gp2",
+      "StorageType": "gp3",
       "StorageVolumeStatus": null,
       "TagList": [],
       "TdeCredentialArn": null,
