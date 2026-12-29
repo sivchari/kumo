@@ -249,6 +249,16 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		}
 	}
 
+	// Snapshots written when DeleteRole ignored instance profiles may name
+	// roles that no longer exist.
+	for _, profile := range s.InstanceProfiles {
+		profile.Roles = slices.DeleteFunc(profile.Roles, func(r Role) bool {
+			_, ok := s.Roles[r.RoleName]
+
+			return !ok
+		})
+	}
+
 	return nil
 }
 
@@ -279,7 +289,7 @@ func (s *MemoryStorage) CreateUser(_ context.Context, req *CreateUserRequest) (*
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.Users[req.UserName]; exists {
+	if _, _, exists := findName(s.Users, req.UserName); exists {
 		return nil, &Error{
 			Code:    errEntityAlreadyExists,
 			Message: fmt.Sprintf("User with name %s already exists.", req.UserName),
@@ -306,7 +316,7 @@ func (s *MemoryStorage) CreateUser(_ context.Context, req *CreateUserRequest) (*
 
 	s.saveLocked()
 
-	return user, nil
+	return copyUser(user), nil
 }
 
 // DeleteUser deletes an IAM user.
@@ -314,12 +324,9 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, exists := s.Users[userName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	key, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	if len(user.InlinePolicies) > 0 {
@@ -336,7 +343,7 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 		}
 	}
 
-	if keys, ok := s.AccessKeys[userName]; ok && len(keys) > 0 {
+	if len(s.AccessKeys[key]) > 0 {
 		return &Error{
 			Code:    errDeleteConflict,
 			Message: "Cannot delete entity, must delete access keys first.",
@@ -350,15 +357,15 @@ func (s *MemoryStorage) DeleteUser(_ context.Context, userName string) error {
 		}
 	}
 
-	if len(s.groupsOfUserLocked(userName)) > 0 {
+	if len(s.groupsOfUserLocked(key)) > 0 {
 		return &Error{
 			Code:    errDeleteConflict,
 			Message: "Cannot delete entity, must remove users from group first.",
 		}
 	}
 
-	delete(s.Users, userName)
-	delete(s.AccessKeys, userName)
+	delete(s.Users, key)
+	delete(s.AccessKeys, key)
 
 	s.saveLocked()
 
@@ -370,15 +377,12 @@ func (s *MemoryStorage) GetUser(_ context.Context, userName string) (*User, erro
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	user, exists := s.Users[userName]
-	if !exists {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return nil, err
 	}
 
-	return user, nil
+	return copyUser(user), nil
 }
 
 // ListUsers returns every IAM user under pathPrefix in name order. The caller
@@ -395,7 +399,7 @@ func (s *MemoryStorage) ListUsers(_ context.Context, pathPrefix string, _ int) (
 
 	for _, name := range slices.Sorted(maps.Keys(s.Users)) {
 		if user := s.Users[name]; strings.HasPrefix(user.Path, pathPrefix) {
-			users = append(users, *user)
+			users = append(users, *copyUser(user))
 		}
 	}
 
@@ -407,7 +411,7 @@ func (s *MemoryStorage) CreateRole(_ context.Context, req *CreateRoleRequest) (*
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.Roles[req.RoleName]; exists {
+	if _, _, exists := findName(s.Roles, req.RoleName); exists {
 		return nil, &Error{
 			Code:    errEntityAlreadyExists,
 			Message: fmt.Sprintf("Role with name %s already exists.", req.RoleName),
@@ -441,34 +445,46 @@ func (s *MemoryStorage) CreateRole(_ context.Context, req *CreateRoleRequest) (*
 
 	s.saveLocked()
 
-	return role, nil
+	return copyRole(role), nil
 }
 
-// DeleteRole deletes an IAM role.
+// DeleteRole deletes an IAM role that has no policies and is in no instance
+// profile.
 func (s *MemoryStorage) DeleteRole(_ context.Context, roleName string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	key, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
-	if len(role.AttachedPolicies) > 0 {
-		return &Error{
-			Code:    errDeleteConflict,
-			Message: msgDetachPoliciesFirst,
-		}
+	switch {
+	case len(role.AttachedPolicies) > 0:
+		return &Error{Code: errDeleteConflict, Message: msgDetachPoliciesFirst}
+	case len(role.InlinePolicies) > 0:
+		return &Error{Code: errDeleteConflict, Message: msgDeletePoliciesFirst}
+	case s.roleInProfileLocked(key):
+		return &Error{Code: errDeleteConflict, Message: "Cannot delete entity, must remove roles from instance profile first."}
 	}
 
-	delete(s.Roles, roleName)
+	delete(s.Roles, key)
 
 	s.saveLocked()
 
 	return nil
+}
+
+// roleInProfileLocked reports whether an instance profile holds the role; the
+// caller must hold s.mu.
+func (s *MemoryStorage) roleInProfileLocked(key string) bool {
+	for _, profile := range s.InstanceProfiles {
+		if slices.ContainsFunc(profile.Roles, func(r Role) bool { return r.RoleName == key }) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // GetRole gets an IAM role.
@@ -476,15 +492,12 @@ func (s *MemoryStorage) GetRole(_ context.Context, roleName string) (*Role, erro
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return nil, err
 	}
 
-	return role, nil
+	return copyRole(role), nil
 }
 
 // UpdateRole updates the Description / MaxSessionDuration of an
@@ -495,12 +508,9 @@ func (s *MemoryStorage) UpdateRole(_ context.Context, roleName string, descripti
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	if description != nil {
@@ -523,9 +533,9 @@ func (s *MemoryStorage) TagRole(_ context.Context, roleName string, tags []Tag) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return noSuchRole(roleName)
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	merged, err := mergeTags(role.Tags, tags, roleTagsQuota)
@@ -547,12 +557,9 @@ func (s *MemoryStorage) UpdateAssumeRolePolicy(_ context.Context, roleName, poli
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	role.AssumeRolePolicyDocument = policyDocument
@@ -576,7 +583,7 @@ func (s *MemoryStorage) ListRoles(_ context.Context, pathPrefix string, _ int) (
 
 	for _, name := range slices.Sorted(maps.Keys(s.Roles)) {
 		if role := s.Roles[name]; strings.HasPrefix(role.Path, pathPrefix) {
-			roles = append(roles, *role)
+			roles = append(roles, *copyRole(role))
 		}
 	}
 
@@ -595,7 +602,8 @@ func (s *MemoryStorage) CreatePolicy(_ context.Context, req *CreatePolicyRequest
 
 	arn := fmt.Sprintf("arn:aws:iam::%s:policy%s%s", s.accountID, path, req.PolicyName)
 
-	if _, exists := s.Policies[arn]; exists {
+	// Policy names are unique in an account whatever their path.
+	if _, exists := s.Policies[arn]; exists || s.policyNamedLocked(req.PolicyName) {
 		return nil, &Error{
 			Code:    errEntityAlreadyExists,
 			Message: fmt.Sprintf("A policy called %s already exists. Duplicate names are not allowed.", req.PolicyName),
@@ -701,7 +709,7 @@ func (s *MemoryStorage) ListPolicies(_ context.Context, pathPrefix string, _ int
 			continue
 		}
 
-		policies = append(policies, *policy)
+		policies = append(policies, *copyPolicy(policy))
 	}
 
 	slices.SortFunc(policies, func(a, b Policy) int { return strings.Compare(a.Arn, b.Arn) })
@@ -714,12 +722,9 @@ func (s *MemoryStorage) AttachUserPolicy(_ context.Context, userName, policyArn 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, exists := s.Users[userName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	policy, exists := s.Policies[policyArn]
@@ -752,12 +757,9 @@ func (s *MemoryStorage) DetachUserPolicy(_ context.Context, userName, policyArn 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	user, exists := s.Users[userName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	_, user, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	policy, exists := s.Policies[policyArn]
@@ -798,12 +800,9 @@ func (s *MemoryStorage) AttachRolePolicy(_ context.Context, roleName, policyArn 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	policy, exists := s.Policies[policyArn]
@@ -836,12 +835,9 @@ func (s *MemoryStorage) DetachRolePolicy(_ context.Context, roleName, policyArn 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, exists := s.Roles[roleName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	policy, exists := s.Policies[policyArn]
@@ -882,15 +878,12 @@ func (s *MemoryStorage) CreateAccessKey(_ context.Context, userName string) (*Ac
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.Users[userName]; !exists {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	key, _, err := s.userLocked(userName)
+	if err != nil {
+		return nil, err
 	}
 
-	keys := s.AccessKeys[userName]
-	if len(keys) >= 2 {
+	if len(s.AccessKeys[key]) >= 2 {
 		return nil, &Error{
 			Code:    errLimitExceeded,
 			Message: "Cannot exceed quota for AccessKeysPerUser: 2",
@@ -901,15 +894,17 @@ func (s *MemoryStorage) CreateAccessKey(_ context.Context, userName string) (*Ac
 		AccessKeyID:     generateAccessKeyID(),
 		SecretAccessKey: generateSecretAccessKey(),
 		Status:          accessKeyActive,
-		UserName:        userName,
+		UserName:        key,
 		CreateDate:      time.Now().UTC(),
 	}
 
-	s.AccessKeys[userName][accessKey.AccessKeyID] = accessKey
+	s.AccessKeys[key][accessKey.AccessKeyID] = accessKey
 
 	s.saveLocked()
 
-	return accessKey, nil
+	out := *accessKey
+
+	return &out, nil
 }
 
 // DeleteAccessKey deletes an access key.
@@ -917,29 +912,16 @@ func (s *MemoryStorage) DeleteAccessKey(_ context.Context, userName, accessKeyID
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.Users[userName]; !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	key, _, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
-	keys, exists := s.AccessKeys[userName]
-	if !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The Access Key with id %s cannot be found.", accessKeyID),
-		}
+	if _, exists := s.AccessKeys[key][accessKeyID]; !exists {
+		return noSuchAccessKey(accessKeyID)
 	}
 
-	if _, exists := keys[accessKeyID]; !exists {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The Access Key with id %s cannot be found.", accessKeyID),
-		}
-	}
-
-	delete(s.AccessKeys[userName], accessKeyID)
+	delete(s.AccessKeys[key], accessKeyID)
 
 	s.saveLocked()
 
@@ -952,16 +934,14 @@ func (s *MemoryStorage) ListAccessKeys(_ context.Context, userName string, _ int
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if _, exists := s.Users[userName]; !exists {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The user with name %s cannot be found.", userName),
-		}
+	owner, _, err := s.userLocked(userName)
+	if err != nil {
+		return nil, err
 	}
 
 	keys := make([]AccessKeyMetadata, 0)
 
-	for _, key := range s.AccessKeys[userName] {
+	for _, key := range s.AccessKeys[owner] {
 		keys = append(keys, AccessKeyMetadata{
 			AccessKeyID: key.AccessKeyID,
 			Status:      key.Status,
@@ -1001,12 +981,9 @@ func (s *MemoryStorage) PutRolePolicy(_ context.Context, roleName, policyName, p
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	if err := checkInlinePolicyQuota(inlinePolicyRole, roleName, maxRoleInlinePolicySize, role.InlinePolicies, policyName, policyDocument); err != nil {
@@ -1029,12 +1006,9 @@ func (s *MemoryStorage) GetRolePolicy(_ context.Context, roleName, policyName st
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return "", &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return "", err
 	}
 
 	doc, ok := role.InlinePolicies[policyName]
@@ -1053,12 +1027,9 @@ func (s *MemoryStorage) DeleteRolePolicy(_ context.Context, roleName, policyName
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
 	if _, ok := role.InlinePolicies[policyName]; !ok {
@@ -1080,12 +1051,9 @@ func (s *MemoryStorage) ListRolePolicies(_ context.Context, roleName string) ([]
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return nil, err
 	}
 
 	names := make([]string, 0, len(role.InlinePolicies))
@@ -1104,12 +1072,9 @@ func (s *MemoryStorage) ListAttachedRolePolicies(_ context.Context, roleName str
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return nil, &Error{
-			Code:    errNoSuchEntity,
-			Message: fmt.Sprintf("The role with name %s cannot be found.", roleName),
-		}
+	_, role, err := s.roleLocked(roleName)
+	if err != nil {
+		return nil, err
 	}
 
 	out := make([]AttachedPolicy, len(role.AttachedPolicies))
@@ -1147,7 +1112,7 @@ func (s *MemoryStorage) CreateOIDCProvider(_ context.Context, url string, client
 
 	s.saveLocked()
 
-	return provider, nil
+	return copyOIDCProvider(provider), nil
 }
 
 // GetOIDCProvider returns the provider with the given ARN.
@@ -1163,7 +1128,7 @@ func (s *MemoryStorage) GetOIDCProvider(_ context.Context, arn string) (*OIDCPro
 		}
 	}
 
-	return provider, nil
+	return copyOIDCProvider(provider), nil
 }
 
 // DeleteOIDCProvider removes a provider by ARN.
@@ -1235,7 +1200,7 @@ func (s *MemoryStorage) CreateInstanceProfile(_ context.Context, name, path stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.InstanceProfiles[name]; exists {
+	if _, _, exists := findName(s.InstanceProfiles, name); exists {
 		return nil, &Error{
 			Code:    errEntityAlreadyExists,
 			Message: fmt.Sprintf("Instance profile with name %s already exists.", name),
@@ -1257,7 +1222,7 @@ func (s *MemoryStorage) CreateInstanceProfile(_ context.Context, name, path stri
 
 	s.saveLocked()
 
-	return profile, nil
+	return s.profileViewLocked(profile), nil
 }
 
 // DeleteInstanceProfile removes an instance profile by name.
@@ -1265,16 +1230,16 @@ func (s *MemoryStorage) DeleteInstanceProfile(_ context.Context, name string) er
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	profile, ok := s.InstanceProfiles[name]
-	if !ok {
-		return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("Instance profile %s does not exist.", name)}
+	key, profile, err := s.profileLocked(name)
+	if err != nil {
+		return err
 	}
 
 	if len(profile.Roles) > 0 {
 		return &Error{Code: errDeleteConflict, Message: fmt.Sprintf("Cannot delete instance profile %s; remove roles first.", name)}
 	}
 
-	delete(s.InstanceProfiles, name)
+	delete(s.InstanceProfiles, key)
 
 	s.saveLocked()
 
@@ -1286,12 +1251,12 @@ func (s *MemoryStorage) GetInstanceProfile(_ context.Context, name string) (*Ins
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	profile, ok := s.InstanceProfiles[name]
-	if !ok {
-		return nil, &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("Instance profile %s does not exist.", name)}
+	_, profile, err := s.profileLocked(name)
+	if err != nil {
+		return nil, err
 	}
 
-	return profile, nil
+	return s.profileViewLocked(profile), nil
 }
 
 // ListInstanceProfiles returns all instance profiles in name order, optionally
@@ -1308,7 +1273,7 @@ func (s *MemoryStorage) ListInstanceProfiles(_ context.Context, pathPrefix strin
 			continue
 		}
 
-		out = append(out, *p)
+		out = append(out, *s.profileViewLocked(p))
 	}
 
 	return out, nil
@@ -1321,8 +1286,9 @@ func (s *MemoryStorage) ListInstanceProfilesForRoleReal(_ context.Context, roleN
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if _, ok := s.Roles[roleName]; !ok {
-		return nil, &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("The role with name %s cannot be found.", roleName)}
+	key, _, err := s.roleLocked(roleName)
+	if err != nil {
+		return nil, err
 	}
 
 	out := make([]InstanceProfile, 0)
@@ -1330,12 +1296,8 @@ func (s *MemoryStorage) ListInstanceProfilesForRoleReal(_ context.Context, roleN
 	for _, name := range slices.Sorted(maps.Keys(s.InstanceProfiles)) {
 		p := s.InstanceProfiles[name]
 
-		for i := range p.Roles {
-			if p.Roles[i].RoleName == roleName {
-				out = append(out, *p)
-
-				break
-			}
+		if slices.ContainsFunc(p.Roles, func(r Role) bool { return r.RoleName == key }) {
+			out = append(out, *s.profileViewLocked(p))
 		}
 	}
 
@@ -1347,21 +1309,22 @@ func (s *MemoryStorage) AddRoleToInstanceProfile(_ context.Context, profileName,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	profile, ok := s.InstanceProfiles[profileName]
-	if !ok {
-		return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("Instance profile %s does not exist.", profileName)}
+	_, profile, err := s.profileLocked(profileName)
+	if err != nil {
+		return err
 	}
 
 	if len(profile.Roles) > 0 {
 		return &Error{Code: errLimitExceeded, Message: fmt.Sprintf("Instance profile %s already has a role attached.", profileName)}
 	}
 
-	role, ok := s.Roles[roleName]
-	if !ok {
-		return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("The role with name %s cannot be found.", roleName)}
+	key, _, err := s.roleLocked(roleName)
+	if err != nil {
+		return err
 	}
 
-	profile.Roles = append(profile.Roles, *role)
+	// Only the name is kept: the role is read when the profile is.
+	profile.Roles = append(profile.Roles, Role{RoleName: key})
 
 	s.saveLocked()
 
@@ -1373,13 +1336,13 @@ func (s *MemoryStorage) RemoveRoleFromInstanceProfile(_ context.Context, profile
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	profile, ok := s.InstanceProfiles[profileName]
-	if !ok {
-		return &Error{Code: errNoSuchEntity, Message: fmt.Sprintf("Instance profile %s does not exist.", profileName)}
+	_, profile, err := s.profileLocked(profileName)
+	if err != nil {
+		return err
 	}
 
 	for i := range profile.Roles {
-		if profile.Roles[i].RoleName == roleName {
+		if strings.EqualFold(profile.Roles[i].RoleName, roleName) {
 			profile.Roles = append(profile.Roles[:i], profile.Roles[i+1:]...)
 
 			s.saveLocked()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -604,7 +605,7 @@ func (s *Service) ListAccessKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	keys, info, ok := pageList(w, r, keys, func(k AccessKeyMetadata) string { return k.AccessKeyID }, accessKeysScope+userName)
+	keys, info, ok := pageList(w, r, keys, func(k AccessKeyMetadata) string { return k.AccessKeyID }, accessKeysScope+strings.ToLower(userName))
 	if !ok {
 		return
 	}
@@ -635,7 +636,7 @@ func (s *Service) ListInstanceProfilesForRole(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	profiles, info, ok := pageInstanceProfiles(w, r, profiles, roleInstanceProfilesScope+roleName)
+	profiles, info, ok := pageInstanceProfiles(w, r, profiles, roleInstanceProfilesScope+strings.ToLower(roleName))
 	if !ok {
 		return
 	}
@@ -842,9 +843,17 @@ func (s *Service) GetRolePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// IAM answers with the stored spelling of the role name.
+	role, err := s.storage.GetRole(r.Context(), roleName)
+	if err != nil {
+		handleIAMError(w, err)
+
+		return
+	}
+
 	writeIAMXMLResponse(w, GetRolePolicyResponse{
 		GetRolePolicyResult: GetRolePolicyResult{
-			RoleName:       roleName,
+			RoleName:       role.RoleName,
 			PolicyName:     policyName,
 			PolicyDocument: encodePolicyDocument(doc),
 		},
@@ -894,7 +903,7 @@ func (s *Service) ListRolePolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	names, info, ok := pageList(w, r, names, func(name string) string { return name }, rolePoliciesScope+roleName)
+	names, info, ok := pageList(w, r, names, func(name string) string { return name }, rolePoliciesScope+strings.ToLower(roleName))
 	if !ok {
 		return
 	}
@@ -914,7 +923,8 @@ func (s *Service) ListAttachedRolePolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if !checkPageRequest(w, r) {
+	pathPrefix := getFormValue(r, "PathPrefix")
+	if !checkPageRequest(w, r) || !checkParams(w, validatePathPrefix(pathPrefix)) {
 		return
 	}
 
@@ -925,7 +935,9 @@ func (s *Service) ListAttachedRolePolicies(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	attached, info, ok := pageList(w, r, attached, func(p AttachedPolicy) string { return p.PolicyArn }, attachedRolePoliciesScope+roleName)
+	attached = slices.DeleteFunc(attached, func(p AttachedPolicy) bool { return !strings.HasPrefix(policyPath(p.PolicyArn), pathPrefix) })
+
+	attached, info, ok := pageList(w, r, attached, func(p AttachedPolicy) string { return p.PolicyArn }, attachedRolePoliciesScope+strings.ToLower(roleName))
 	if !ok {
 		return
 	}

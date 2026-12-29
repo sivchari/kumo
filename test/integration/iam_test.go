@@ -554,8 +554,19 @@ func TestIAM_InstanceProfile(t *testing.T) {
 	listed := iamOK[*iam.ListInstanceProfilesOutput](t)(client.ListInstanceProfiles(ctx, &iam.ListInstanceProfilesInput{PathPrefix: aws.String("/iam-profile/")}))
 	golden.New(t, iamIgnore).Assert(t.Name()+"_list", listed)
 
+	// A profile reports its role as it is now.
+	iamOK[*iam.UpdateRoleOutput](t)(client.UpdateRole(ctx, &iam.UpdateRoleInput{RoleName: role, Description: aws.String("changed")}))
+	iamOK[*iam.TagRoleOutput](t)(client.TagRole(ctx, &iam.TagRoleInput{RoleName: role, Tags: []types.Tag{{Key: aws.String("team"), Value: aws.String("a")}}}))
+
+	current := iamOK[*iam.GetInstanceProfileOutput](t)(client.GetInstanceProfile(ctx, &iam.GetInstanceProfileInput{InstanceProfileName: name}))
+	if held := current.InstanceProfile.Roles; len(held) != 1 || aws.ToString(held[0].Description) != "changed" || len(held[0].Tags) != 1 {
+		t.Errorf("roles of the profile: %+v", held)
+	}
+
 	_, err := client.CreateInstanceProfile(ctx, &iam.CreateInstanceProfileInput{InstanceProfileName: name})
 	refused.add(t, "create_duplicate", err)
+	_, err = client.DeleteRole(ctx, &iam.DeleteRoleInput{RoleName: role})
+	refused.add(t, "delete_role_in_profile", err)
 	_, err = client.AddRoleToInstanceProfile(ctx, &iam.AddRoleToInstanceProfileInput{InstanceProfileName: name, RoleName: spare})
 	refused.add(t, "add_second_role", err)
 	_, err = client.DeleteInstanceProfile(ctx, &iam.DeleteInstanceProfileInput{InstanceProfileName: name})
@@ -641,6 +652,70 @@ func TestIAM_OpenIDConnectProvider(t *testing.T) {
 	refused.add(t, "get_deleted", err)
 	_, err = client.DeleteOpenIDConnectProvider(ctx, &iam.DeleteOpenIDConnectProviderInput{OpenIDConnectProviderArn: arn})
 	refused.add(t, "delete_deleted", err)
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
+// TestIAM_NamesIgnoreCase addresses a user, a role and an instance profile by
+// other spellings of their names: IAM does not distinguish names by case, and
+// answers with the spelling they were created with.
+func TestIAM_NamesIgnoreCase(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	user, role, profile, policy := "iam-Case-User", "iam-Case-Role", "iam-Case-Profile", "iam-Case-Policy"
+	lower, upper := strings.ToLower, strings.ToUpper
+	refused := iamRefusals{}
+
+	createIAMTestUser(t, client, user)
+	createIAMTestPolicy(t, client, policy, "/")
+	iamOK[*iam.CreateRoleOutput](t)(client.CreateRole(ctx, &iam.CreateRoleInput{RoleName: &role, AssumeRolePolicyDocument: aws.String(iamTrustPolicy)}))
+	iamOK[*iam.CreateInstanceProfileOutput](t)(client.CreateInstanceProfile(ctx, &iam.CreateInstanceProfileInput{InstanceProfileName: &profile}))
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = client.RemoveRoleFromInstanceProfile(bg, &iam.RemoveRoleFromInstanceProfileInput{InstanceProfileName: &profile, RoleName: &role})
+		_, _ = client.DeleteInstanceProfile(bg, &iam.DeleteInstanceProfileInput{InstanceProfileName: &profile})
+		_, _ = client.DeleteRolePolicy(bg, &iam.DeleteRolePolicyInput{RoleName: &role, PolicyName: aws.String("inline")})
+		_, _ = client.DeleteRole(bg, &iam.DeleteRoleInput{RoleName: &role})
+	})
+
+	iamOK[*iam.AddRoleToInstanceProfileOutput](t)(client.AddRoleToInstanceProfile(ctx, &iam.AddRoleToInstanceProfileInput{
+		InstanceProfileName: aws.String(lower(profile)), RoleName: aws.String(lower(role)),
+	}))
+	iamOK[*iam.PutRolePolicyOutput](t)(client.PutRolePolicy(ctx, &iam.PutRolePolicyInput{
+		RoleName: aws.String(upper(role)), PolicyName: aws.String("inline"), PolicyDocument: aws.String(iamS3ReadPolicy),
+	}))
+
+	gotUser := iamOK[*iam.GetUserOutput](t)(client.GetUser(ctx, &iam.GetUserInput{UserName: aws.String(upper(user))}))
+	gotRole := iamOK[*iam.GetRoleOutput](t)(client.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(lower(role))}))
+	inline := iamOK[*iam.GetRolePolicyOutput](t)(client.GetRolePolicy(ctx, &iam.GetRolePolicyInput{
+		RoleName: aws.String(lower(role)), PolicyName: aws.String("inline"),
+	}))
+	gotProfile := iamOK[*iam.GetInstanceProfileOutput](t)(client.GetInstanceProfile(ctx, &iam.GetInstanceProfileInput{
+		InstanceProfileName: aws.String(upper(profile)),
+	}))
+
+	if len(gotProfile.InstanceProfile.Roles) != 1 {
+		t.Fatalf("roles of the profile: %+v", gotProfile.InstanceProfile.Roles)
+	}
+
+	got := []string{
+		aws.ToString(gotUser.User.UserName), aws.ToString(gotRole.Role.RoleName), aws.ToString(inline.RoleName),
+		aws.ToString(gotProfile.InstanceProfile.Roles[0].RoleName),
+	}
+	if want := []string{user, role, role, role}; !slices.Equal(got, want) {
+		t.Errorf("names = %v, want %v", got, want)
+	}
+
+	_, err := client.CreateUser(ctx, &iam.CreateUserInput{UserName: aws.String(upper(user))})
+	refused.add(t, "user_in_another_case", err)
+	_, err = client.CreateRole(ctx, &iam.CreateRoleInput{RoleName: aws.String(lower(role)), AssumeRolePolicyDocument: aws.String(iamTrustPolicy)})
+	refused.add(t, "role_in_another_case", err)
+	_, err = client.CreateInstanceProfile(ctx, &iam.CreateInstanceProfileInput{InstanceProfileName: aws.String(lower(profile))})
+	refused.add(t, "profile_in_another_case", err)
+	_, err = client.CreatePolicy(ctx, &iam.CreatePolicyInput{
+		PolicyName: aws.String(lower(policy)), Path: aws.String("/other/"), PolicyDocument: aws.String(iamS3ReadPolicy),
+	})
+	refused.add(t, "policy_under_another_path", err)
 
 	golden.New(t).Assert(t.Name()+"_refused", refused)
 }

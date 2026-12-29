@@ -17,6 +17,8 @@ const (
 	testPolicy   = "PolicyDocument=" + testDocument
 	testTrust    = "AssumeRolePolicyDocument=" + testDocument
 
+	createUser          = "Action=CreateUser"
+	createRole          = "Action=CreateRole"
 	createPolicyVersion = "Action=CreatePolicyVersion"
 )
 
@@ -70,11 +72,11 @@ func createOneOfEverything(t *testing.T, svc *Service, policy string) [][]string
 	)
 
 	for _, write := range [][]string{
-		{"Action=CreateUser", user, "Path=/team/", key, value},
+		{createUser, user, "Path=/team/", key, value},
 		{"Action=CreateLoginProfile", user, "Password=Passw0rd!x", "PasswordResetRequired=true", "MaxSigninSessionDuration=3600"},
 		{"Action=CreateGroup", group},
 		{"Action=AddUserToGroup", group, user},
-		{"Action=CreateRole", role, testTrust, "Description=d", "MaxSessionDuration=7200", key, value},
+		{createRole, role, testTrust, "Description=d", "MaxSessionDuration=7200", key, value},
 		{"Action=CreatePolicy", "PolicyName=p", testPolicy, "Description=d"},
 		{createPolicyVersion, policy, testPolicy},
 		{createPolicyVersion, policy, testPolicy, "SetAsDefault=true"},
@@ -151,6 +153,50 @@ func TestService_RestartKeepsEveryResource(t *testing.T) {
 	if !strings.Contains(next, "<VersionId>v4</VersionId>") {
 		t.Errorf("version after the restart: %s", next)
 	}
+}
+
+// TestMemoryStorage_LoadsNamesThatDifferOnlyInCase covers snapshots written
+// while names were distinguished by case, and roles could be deleted while an
+// instance profile held them.
+func TestMemoryStorage_LoadsNamesThatDifferOnlyInCase(t *testing.T) {
+	t.Parallel()
+
+	snapshot := `{"users":{"dev":{"UserName":"dev"},"Dev":{"UserName":"Dev"}},` +
+		`"roles":{"app":{"RoleName":"app"},"App":{"RoleName":"App"}},` +
+		`"instanceProfiles":{"p":{"InstanceProfileName":"p","Roles":[{"RoleName":"gone"}]}}}`
+
+	s := NewMemoryStorage()
+	if err := json.Unmarshal([]byte(snapshot), s); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := New(s)
+
+	// Each spelling selects its own entity, any other the first in byte order.
+	const capitalized = "Dev"
+
+	for requested, want := range map[string]string{"dev": "dev", capitalized: capitalized, "DEV": capitalized} {
+		if got := answer(t, svc, "Action=GetUser", "UserName="+requested); !strings.Contains(got, "<UserName>"+want+"</UserName>") {
+			t.Errorf("GetUser %s: %s", requested, got)
+		}
+	}
+
+	for _, create := range [][]string{
+		{createUser, "UserName=DEV"},
+		{createRole, "RoleName=APP", testTrust},
+	} {
+		if w := callQuery(t, svc, create...); w.Code != http.StatusConflict {
+			t.Errorf("%v: %d, want 409", create, w.Code)
+		}
+	}
+
+	answer(t, svc, "Action=DeleteUser", "UserName=dev")
+	answer(t, svc, "Action=GetUser", "UserName=Dev")
+	answer(t, svc, "Action=DeleteRole", "RoleName=app")
+	answer(t, svc, "Action=GetRole", "RoleName=App")
+
+	// The deleted role the profile still named is gone.
+	answer(t, svc, "Action=DeleteInstanceProfile", "InstanceProfileName=P")
 }
 
 // TestMemoryStorage_LoadsOlderSnapshot covers a snapshot written before

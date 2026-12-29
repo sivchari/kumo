@@ -177,7 +177,7 @@ func (s *MemoryStorage) GetGroup(_ context.Context, groupName string, page PageR
 
 	for _, name := range group.Members {
 		if user, ok := s.Users[name]; ok {
-			users = append(users, *user)
+			users = append(users, *copyUser(user))
 		}
 	}
 
@@ -232,22 +232,23 @@ func (s *MemoryStorage) AddUserToGroup(_ context.Context, groupName, userName st
 		return err
 	}
 
-	if _, ok := s.Users[userName]; !ok {
-		return noSuchUser(userName)
+	key, _, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
-	if slices.Contains(group.Members, userName) {
+	if slices.Contains(group.Members, key) {
 		return nil
 	}
 
-	if len(s.groupsOfUserLocked(userName)) >= maxGroupsPerUser {
+	if len(s.groupsOfUserLocked(key)) >= maxGroupsPerUser {
 		return &Error{
 			Code:    errLimitExceeded,
 			Message: fmt.Sprintf("Cannot exceed quota for GroupsPerUser: %d", maxGroupsPerUser),
 		}
 	}
 
-	group.Members = append(group.Members, userName)
+	group.Members = append(group.Members, key)
 
 	s.saveLocked()
 
@@ -262,8 +263,9 @@ func (s *MemoryStorage) RemoveUserFromGroup(_ context.Context, groupName, userNa
 
 	// The user is resolved first so an unknown user is reported even when the
 	// group does not exist either.
-	if _, ok := s.Users[userName]; !ok {
-		return noSuchUser(userName)
+	key, _, err := s.userLocked(userName)
+	if err != nil {
+		return err
 	}
 
 	group, err := s.groupLocked(groupName)
@@ -271,7 +273,7 @@ func (s *MemoryStorage) RemoveUserFromGroup(_ context.Context, groupName, userNa
 		return err
 	}
 
-	if i := slices.Index(group.Members, userName); i >= 0 {
+	if i := slices.Index(group.Members, key); i >= 0 {
 		group.Members = slices.Delete(group.Members, i, i+1)
 
 		s.saveLocked()
@@ -285,11 +287,12 @@ func (s *MemoryStorage) ListGroupsForUser(_ context.Context, userName string, pa
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if _, ok := s.Users[userName]; !ok {
-		return nil, PageInfo{}, noSuchUser(userName)
+	key, _, err := s.userLocked(userName)
+	if err != nil {
+		return nil, PageInfo{}, err
 	}
 
-	return paginateGroups(s.groupsOfUserLocked(userName), userGroupsScope+userName, page)
+	return paginateGroups(s.groupsOfUserLocked(key), userGroupsScope+key, page)
 }
 
 // AttachGroupPolicy attaches a managed policy to a group. Attaching a policy

@@ -74,7 +74,7 @@ func TestLoginProfile_MaxSigninSessionDuration(t *testing.T) {
 	t.Parallel()
 
 	svc := New(NewMemoryStorage())
-	answer(t, svc, "Action=CreateUser", "UserName=u")
+	answer(t, svc, createUser, "UserName=u")
 
 	update := func(members ...string) {
 		t.Helper()
@@ -130,8 +130,8 @@ func parallelWrites(own, policy string) [][]string {
 	tagKey, tagValue := "Tags.member.1.Key="+own, "Tags.member.1.Value=v"
 
 	return [][]string{
-		{"Action=CreateUser", "UserName=" + own},
-		{"Action=CreateRole", "RoleName=" + own, testTrust},
+		{createUser, "UserName=" + own},
+		{createRole, "RoleName=" + own, testTrust},
 		{"Action=CreateGroup", "GroupName=" + own},
 		{"Action=CreateInstanceProfile", "InstanceProfileName=" + own},
 		{"Action=CreateOpenIDConnectProvider", "Url=https://" + own},
@@ -163,8 +163,8 @@ func TestService_ConcurrentWrites(t *testing.T) {
 	svc := New(NewMemoryStorage())
 	policy := "PolicyArn=arn:aws:iam::" + service.AccountID() + ":policy/shared"
 
-	answer(t, svc, "Action=CreateUser", sharedUser)
-	answer(t, svc, "Action=CreateRole", sharedRole, testTrust)
+	answer(t, svc, createUser, sharedUser)
+	answer(t, svc, createRole, sharedRole, testTrust)
 	answer(t, svc, "Action=CreateGroup", sharedGroup)
 	answer(t, svc, "Action=CreatePolicy", "PolicyName=shared", testPolicy)
 

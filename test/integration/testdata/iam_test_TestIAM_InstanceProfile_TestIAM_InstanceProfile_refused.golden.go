@@ -14,6 +14,11 @@
     "HTTPStatus": 409,
     "Message": "Instance profile with name iam-profile-b already exists."
   },
+  "delete_role_in_profile": {
+    "Code": "DeleteConflict",
+    "HTTPStatus": 409,
+    "Message": "Cannot delete entity, must remove roles from instance profile first."
+  },
   "delete_with_role": {
     "Code": "DeleteConflict",
     "HTTPStatus": 409,

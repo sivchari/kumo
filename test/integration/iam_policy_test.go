@@ -270,13 +270,7 @@ func TestIAM_ManagedPolicies(t *testing.T) {
 			}
 		}
 
-		prefixes := map[string][]string{"/": {"iam-managed-a", "iam-managed-b"}}
-		// ListAttachedRolePolicies ignores PathPrefix for now.
-		if e.kind != "role" {
-			prefixes["/other/"] = []string{}
-		}
-
-		for prefix, want := range prefixes {
+		for prefix, want := range map[string][]string{"/": {"iam-managed-a", "iam-managed-b"}, "/other/": {}} {
 			if got, err := e.attached(&prefix); err != nil || !slices.Equal(got, want) {
 				t.Errorf("%s: attached under %s = %v, %v, want %v", e.kind, prefix, got, err, want)
 			}
@@ -389,10 +383,7 @@ func TestIAM_InlinePolicies(t *testing.T) {
 			t.Errorf("%s: policies = %v, %v", e.kind, names, err)
 		}
 
-		// DeleteRole does not check for inline policies yet.
-		if e.kind != "role" {
-			refused.add(t, e.kind+"_delete_with_inline_policy", e.destroy())
-		}
+		refused.add(t, e.kind+"_delete_with_inline_policy", e.destroy())
 
 		for _, name := range []string{"inline-a", "inline-b"} {
 			if err := e.remove(name); err != nil {

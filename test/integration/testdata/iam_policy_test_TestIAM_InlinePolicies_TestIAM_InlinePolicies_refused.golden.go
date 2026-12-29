@@ -34,6 +34,11 @@
     "HTTPStatus": 404,
     "Message": "The role policy with name inline-a cannot be found."
   },
+  "role_delete_with_inline_policy": {
+    "Code": "DeleteConflict",
+    "HTTPStatus": 409,
+    "Message": "Cannot delete entity, must delete policies first."
+  },
   "role_get_missing": {
     "Code": "NoSuchEntity",
     "HTTPStatus": 404,
