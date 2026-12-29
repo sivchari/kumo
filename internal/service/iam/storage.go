@@ -1221,7 +1221,7 @@ func (s *MemoryStorage) CreateInstanceProfile(_ context.Context, name, path stri
 
 	profile := &InstanceProfile{
 		InstanceProfileName: name,
-		InstanceProfileID:   generateID("AIP"),
+		InstanceProfileID:   generateID("AIPA"),
 		Arn:                 fmt.Sprintf("arn:aws:iam::%s:instance-profile%s%s", s.accountID, path, name),
 		Path:                path,
 		CreateDate:          time.Now().UTC(),
