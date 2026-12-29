@@ -46,7 +46,8 @@ const (
 	httpUserAgent          = "Amazon Simple Notification Service Agent"
 	defaultHTTPContentType = "text/plain; charset=UTF-8"
 
-	subscriptionAttrDeliveryPolicy = "DeliveryPolicy"
+	// attrDeliveryPolicy is an attribute of topics and of subscriptions.
+	attrDeliveryPolicy = "DeliveryPolicy"
 
 	// httpDeliveryTimeout bounds one POST, as SNS does.
 	httpDeliveryTimeout = 15 * time.Second
@@ -511,10 +512,10 @@ func (m *MemoryStorage) retryPolicyOf(sub *Subscription) *healthyRetryPolicy {
 
 	var topicPolicy string
 	if topic, ok := m.Topics[sub.TopicARN]; ok {
-		topicPolicy = topic.Attributes[subscriptionAttrDeliveryPolicy]
+		topicPolicy = topic.Attributes[attrDeliveryPolicy]
 	}
 
-	return effectiveRetryPolicy(sub.SubscriptionAttributes[subscriptionAttrDeliveryPolicy], topicPolicy)
+	return effectiveRetryPolicy(sub.SubscriptionAttributes[attrDeliveryPolicy], topicPolicy)
 }
 
 // deliverToHTTP queues a notification for an http or https subscription. The
@@ -564,7 +565,7 @@ func httpMessageHeader(messageType, messageID, topicARN string) http.Header {
 // endpoint: the headerContentType of the subscription's DeliveryPolicy
 // requestPolicy when it sets one.
 func httpContentType(sub *Subscription) string {
-	raw := sub.SubscriptionAttributes[subscriptionAttrDeliveryPolicy]
+	raw := sub.SubscriptionAttributes[attrDeliveryPolicy]
 	if raw == "" {
 		return defaultHTTPContentType
 	}
