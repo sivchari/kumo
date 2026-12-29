@@ -27,7 +27,6 @@ func TestDelivery_StopsWhenConfigurationIsRemoved(t *testing.T) {
 
 			return err
 		}},
-		{name: "DeleteRule", remove: func(s *MemoryStorage) error { return s.DeleteRule(ctx, name, name, false) }},
 		{name: "DeleteEventBus", remove: func(s *MemoryStorage) error { return s.DeleteEventBus(ctx, name) }},
 		{name: "DeleteApiDestination", remove: func(s *MemoryStorage) error { return s.DeleteAPIDestination(ctx, name) }},
 	}

@@ -386,6 +386,51 @@ func TestEventBridge_RuleStateWithCloudTrail(t *testing.T) {
 	}
 }
 
+// TestEventBridge_DeleteRule verifies that a rule with targets is not deleted,
+// that deleting a rule again succeeds, and that its targets cannot be removed
+// once it is gone.
+func TestEventBridge_DeleteRule(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+	bus, rule := aws.String("eb-delete-rule-bus"), aws.String("rule")
+	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: bus})
+
+	if _, err := client.PutRule(ctx, &eventbridge.PutRuleInput{
+		Name: rule, EventBusName: bus, EventPattern: aws.String(`{"source":["eb.delete.rule"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.PutTargets(ctx, &eventbridge.PutTargetsInput{
+		Rule: rule, EventBusName: bus,
+		Targets: []types.Target{{Id: aws.String("target"), Arn: aws.String(ebQueueARNPrefix + "eb-delete-rule")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	remove := &eventbridge.DeleteRuleInput{Name: rule, EventBusName: bus}
+	_, err := client.DeleteRule(ctx, remove)
+	assertAPIErrorCode(t, err, "ValidationException")
+
+	if _, err := client.DescribeRule(ctx, &eventbridge.DescribeRuleInput{Name: rule, EventBusName: bus}); err != nil {
+		t.Errorf("the refused rule is gone: %v", err)
+	}
+
+	targets := &eventbridge.RemoveTargetsInput{Rule: rule, EventBusName: bus, Ids: []string{"target"}}
+	if _, err := client.RemoveTargets(ctx, targets); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		if _, err := client.DeleteRule(ctx, remove); err != nil {
+			t.Errorf("DeleteRule: %v", err)
+		}
+	}
+
+	_, err = client.RemoveTargets(ctx, targets)
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+}
+
 // TestEventBridge_Targets verifies what targets read back as, that PutTargets
 // replaces the one with the same Id, and that RemoveTargets removes only the
 // named ones.
