@@ -938,6 +938,27 @@ func TestDocDB_SettingRangeErrors(t *testing.T) {
 	})
 }
 
+func TestDocDB_CreateDBInstanceWithoutCluster(t *testing.T) {
+	client := newDocDBClient(t)
+	instanceID := "test-docdb-no-cluster-instance"
+
+	create := func(clusterID string) error {
+		_, err := client.CreateDBInstance(t.Context(), &docdb.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("docdb"),
+			DBClusterIdentifier:  aws.String(clusterID),
+		})
+
+		return err
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"none":    rdsErrorOf(t, create("")),
+		"unknown": rdsErrorOf(t, create("test-docdb-unknown-cluster")),
+	})
+}
+
 func TestDocDB_MissingParameter(t *testing.T) {
 	t.Parallel()
 
