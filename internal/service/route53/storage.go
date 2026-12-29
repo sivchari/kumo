@@ -186,7 +186,7 @@ func (s *MemoryStorage) CreateHostedZone(zone *HostedZone) error {
 
 	records := apexRecords(zone.Name)
 	zone.ResourceRecordSetCount = int64(len(records))
-	s.HostedZones[zone.ID] = zone
+	s.HostedZones[zone.ID] = zone.clone()
 	s.RecordSets[zone.ID] = records
 
 	s.saveLocked()
@@ -330,12 +330,7 @@ func (s *MemoryStorage) GetRecordSets(hostedZoneID string) ([]ResourceRecordSet,
 		return nil, ErrHostedZoneNotFound
 	}
 
-	records, ok := s.RecordSets[hostedZoneID]
-	if !ok {
-		return []ResourceRecordSet{}, nil
-	}
-
-	return records, nil
+	return slices.Clone(s.RecordSets[hostedZoneID]), nil
 }
 
 // ChangeRecordSets applies a change batch to record sets. Route 53 makes all
@@ -465,7 +460,8 @@ func (s *MemoryStorage) PutChange(change *ChangeInfo) error {
 		return ErrChangeAlreadyExists
 	}
 
-	s.Changes[id] = change
+	stored := *change
+	s.Changes[id] = &stored
 
 	s.saveLocked()
 
@@ -482,7 +478,9 @@ func (s *MemoryStorage) GetChange(id string) (*ChangeInfo, error) {
 		return nil, ErrChangeNotFound
 	}
 
-	return c, nil
+	change := *c
+
+	return &change, nil
 }
 
 // findRecordIndex finds the index of a record set by name and type. name must
