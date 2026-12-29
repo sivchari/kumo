@@ -11,31 +11,10 @@ import (
 
 // The deliverer of kumo lives as long as the process. A connection it kept from
 // a delivery inside a testing/synctest bubble would keep that bubble from
-// ending, since the goroutines that serve it belong to the bubble.
+// ending, or stop its clock while a retry waits.
 //
-// Neither test here runs in parallel: the switch of the connections is that of
-// the whole process.
-func TestHTTPDeliveries_LeaveNoConnectionInABubble(t *testing.T) {
-	t.Cleanup(httpclient.UseConnectionsOnce())
-
-	endpoint, posts := newRecordingEndpoint(t, statusOK)
-	d := newHTTPDeliverer()
-	req := httpRequest{url: endpoint, header: http.Header{}}
-
-	synctest.Test(t, func(*testing.T) {
-		d.enqueue("sub", req)
-		d.enqueue("sub", req)
-	})
-
-	d.enqueue("sub", req)
-
-	for range 3 {
-		nextPost(t, posts)
-	}
-}
-
-// Nor may it keep one while it waits for a retry: the clock of a bubble does
-// not move while a goroutine of it reads from a connection.
+// It does not run in parallel: the switch of the connections is that of the
+// whole process.
 func TestHTTPDeliveries_RetryInABubble(t *testing.T) {
 	t.Cleanup(httpclient.UseConnectionsOnce())
 

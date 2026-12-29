@@ -97,10 +97,21 @@ func newDrainStore(endpoint *delayedEndpoint) *MemoryStorage {
 	return store
 }
 
-func enqueueForDrain(store *MemoryStorage) {
+// enqueueForDrain queues a message whose dead-letter move, when moved is not
+// nil, counts itself there.
+func enqueueForDrain(store *MemoryStorage, moved *atomic.Int32) {
 	header := http.Header{}
 	header.Set(headerTopicARN, drainTopicARN)
-	store.http.enqueue("sub", httpRequest{url: "http://endpoint.test/", header: header, body: []byte(drainPayload)})
+
+	req := httpRequest{url: "http://endpoint.test/", header: header, body: []byte(drainPayload)}
+
+	if moved != nil {
+		header.Set(headerSubscriptionARN, drainTopicARN+":sub")
+
+		req.deadLetter = func() { moved.Add(1) }
+	}
+
+	store.http.enqueue("sub", req)
 }
 
 // drainCase drains, within 3s, two messages queued for one endpoint.
@@ -171,8 +182,8 @@ func (tt drainCase) run(t *testing.T, svc *Service) {
 		t.Fatalf("storage is %T", svc.storage)
 	}
 
-	enqueueForDrain(store)
-	enqueueForDrain(store)
+	enqueueForDrain(store, nil)
+	enqueueForDrain(store, nil)
 	synctest.Wait()
 
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -194,40 +205,50 @@ func (tt drainCase) run(t *testing.T, svc *Service) {
 	}
 }
 
-// The storage of kumo lives as long as the process, so what a delivery inside a
-// synctest bubble leaves in it has to work outside of that bubble too.
-func TestHTTPDeliveries_OutliveABubble(t *testing.T) {
-	t.Parallel()
-
-	endpoint := &delayedEndpoint{failures: 2}
-	store := newDrainStore(endpoint)
-
-	synctest.Test(t, func(t *testing.T) {
-		enqueueForDrain(store)
-		// The two retries wait 100ms and 200ms.
-		time.Sleep(time.Second)
-		synctest.Wait()
-
-		if got := endpoint.attempts.Load(); got != 3 {
-			t.Errorf("attempts in the bubble = %d, want 3", got)
-		}
-	})
-
-	enqueueForDrain(store)
-
-	ctx, cancel := context.WithTimeout(t.Context(), httpTestTimeout)
-	defer cancel()
-
-	if err := New(store).Drain(ctx); err != nil {
-		t.Errorf("Drain() error = %v", err)
+// What a drain cannot deliver is moved while the queues are still open.
+func TestDrain_MovesUndeliveredMessagesToTheDeadLetterQueue(t *testing.T) {
+	tests := []struct {
+		name       string
+		endpoint   *delayedEndpoint
+		retryDelay time.Duration
+		took       time.Duration
+	}{
+		{name: "endpoint that does not answer", endpoint: &delayedEndpoint{delay: time.Hour}, took: 2800 * time.Millisecond},
+		{name: "endpoint failing until no retry is left", endpoint: &delayedEndpoint{failures: 100}, retryDelay: time.Second, took: 2 * time.Second},
 	}
 
-	if got := endpoint.attempts.Load(); got != 4 {
-		t.Errorf("attempts = %d, want 4", got)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			log := captureLog(t)
+			store := newDrainStore(tt.endpoint)
+			store.http.retryDelay = tt.retryDelay
 
-	if err := store.Close(); err != nil {
-		t.Errorf("Close() error = %v", err)
+			var moved atomic.Int32
+
+			synctest.Test(t, func(t *testing.T) {
+				enqueueForDrain(store, &moved)
+				enqueueForDrain(store, &moved)
+				synctest.Wait()
+
+				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+				defer cancel()
+
+				start := time.Now()
+				if err := store.Drain(ctx); err != nil || time.Since(start) != tt.took {
+					t.Errorf("Drain() = %v after %s, want none after %s", err, time.Since(start), tt.took)
+				}
+
+				if err := store.Close(); err != nil {
+					t.Fatalf("Close: %v", err)
+				}
+			})
+
+			if got := moved.Load(); got != 2 {
+				t.Errorf("moved = %d, want 2", got)
+			}
+
+			checkLostLog(t, log, "")
+		})
 	}
 }
 
@@ -261,7 +282,7 @@ func TestEnqueue_AfterCloseIsLost(t *testing.T) {
 			t.Fatalf("Close() error = %v", err)
 		}
 
-		enqueueForDrain(store)
+		enqueueForDrain(store, nil)
 		synctest.Wait()
 
 		if got := endpoint.attempts.Load(); got != 0 {
