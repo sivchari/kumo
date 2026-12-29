@@ -25,14 +25,8 @@ func (s *Service) CreateResolverEndpoint(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if req.CreatorRequestID == "" {
-		writeResolverError(w, errInvalidParameter, "CreatorRequestId is required")
-
-		return
-	}
-
-	if req.Direction == "" {
-		writeResolverError(w, errInvalidParameter, "Direction is required")
+	if err := checkEndpointRequest(&req); err != nil {
+		handleResolverError(w, err)
 
 		return
 	}
@@ -147,20 +141,8 @@ func (s *Service) CreateResolverRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CreatorRequestID == "" {
-		writeResolverError(w, errInvalidParameter, "CreatorRequestId is required")
-
-		return
-	}
-
-	if req.DomainName == "" {
-		writeResolverError(w, errInvalidParameter, "DomainName is required")
-
-		return
-	}
-
-	if req.RuleType == "" {
-		writeResolverError(w, errInvalidParameter, "RuleType is required")
+	if err := checkRuleRequest(&req); err != nil {
+		handleResolverError(w, err)
 
 		return
 	}
