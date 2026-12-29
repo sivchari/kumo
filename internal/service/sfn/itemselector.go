@@ -3,18 +3,20 @@ package sfn
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 )
 
 // applyItemSelector transforms every item per the Map state's ItemSelector
-// field. Values may be static, "$."-prefixed paths against mapInput, or
-// "$$."-prefixed Context refs. An unset ItemSelector leaves items unchanged.
-func applyItemSelector(raw json.RawMessage, items []json.RawMessage, mapInput string) ([]json.RawMessage, error) {
+// field. Values may be static, paths into mapInput, or paths into the Context
+// object, which also holds the item. An unset ItemSelector leaves items
+// unchanged.
+func applyItemSelector(raw json.RawMessage, items []json.RawMessage, mapInput string, object map[string]any) ([]json.RawMessage, error) {
 	if len(raw) == 0 {
 		return items, nil
 	}
 
 	var selector map[string]any
-	if err := json.Unmarshal(raw, &selector); err != nil {
+	if err := decodeJSON(raw, &selector); err != nil {
 		return nil, fmt.Errorf("parse ItemSelector: %w", err)
 	}
 
@@ -26,7 +28,9 @@ func applyItemSelector(raw json.RawMessage, items []json.RawMessage, mapInput st
 			return nil, fmt.Errorf("itemSelector: build Context object for item %d: %w", i, err)
 		}
 
-		resolved, err := resolveParametersWithContext(selector, mapInput, itemContext)
+		maps.Copy(itemContext, object)
+
+		resolved, err := resolveParameters(selector, mapInput, itemContext)
 		if err != nil {
 			return nil, fmt.Errorf("itemSelector: item %d: %w", i, err)
 		}
@@ -47,7 +51,7 @@ func applyItemSelector(raw json.RawMessage, items []json.RawMessage, mapInput st
 // Map.Item.Source (AWS sets it for S3 ListObjectsV2 datasets) is not modeled.
 func mapItemContext(index int, item json.RawMessage) (map[string]any, error) {
 	var value any
-	if err := json.Unmarshal(item, &value); err != nil {
+	if err := decodeJSON(item, &value); err != nil {
 		return nil, fmt.Errorf("parse item: %w", err)
 	}
 

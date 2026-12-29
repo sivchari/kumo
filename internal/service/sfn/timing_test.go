@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -180,6 +181,36 @@ func TestRetrySchedule(t *testing.T) {
 			})
 		})
 	}
+}
+
+// $$.State.RetryCount counts the retries that led to the attempt.
+func TestRunWithRetry_ContextRetryCount(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var state stateDefinition
+		if err := json.Unmarshal([]byte(`{"Retry": [{"ErrorEquals": ["States.ALL"], "MaxAttempts": 2}]}`), &state); err != nil {
+			t.Fatal(err)
+		}
+
+		ctx := withContextObject(t.Context(), contextWith(nil, contextState, stateContext("S", time.Now(), 0)))
+
+		var counts []any
+
+		_, err := newExecutionEngine("").runWithRetry(ctx, &state, func(ctx context.Context) (string, error) {
+			count, err := resolveAnyJSONPath("$.State.RetryCount", contextObjectFrom(ctx))
+			if err != nil {
+				return "", err
+			}
+
+			counts = append(counts, count)
+
+			return "", &failStateError{errorName: "Boom"}
+		})
+		if err == nil || !slices.Equal(counts, []any{0, 1, 2}) {
+			t.Errorf("attempts saw RetryCount %v, %v, want 0, 1, 2 and the failure", counts, err)
+		}
+	})
 }
 
 // runRetryCase checks when each attempt is scheduled.

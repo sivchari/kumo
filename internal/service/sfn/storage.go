@@ -149,6 +149,10 @@ type ExecutionData struct {
 	// disk has no goroutine, so they are created on demand (see doneChanLocked).
 	done   chan struct{}      `json:"-"`
 	cancel context.CancelFunc `json:"-"`
+
+	// contextObject holds the members of the Context object that are fixed at
+	// the start.
+	contextObject map[string]any
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -464,6 +468,7 @@ func (s *MemoryStorage) startExecutionAtDepth(_ context.Context, stateMachineArn
 
 	// Parse the definition and run the state machine asynchronously.
 	definition := sm.Definition
+	ed.contextObject = executionContextObject(exec, sm)
 
 	if !s.closed.Load() {
 		s.running.Go(func() { s.runExecution(ed, definition, input, startID, depth) })
@@ -532,6 +537,7 @@ func (s *MemoryStorage) runExecution(ed *ExecutionData, definition, input string
 
 	ctx = withNestedExecutionDepth(ctx, depth)
 	ctx = withExecutionArn(ctx, ed.Execution.ExecutionArn)
+	ctx = withContextObject(ctx, ed.contextObject)
 
 	trail := &historyTrail{storage: s, ed: ed, last: lastEventID}
 

@@ -77,9 +77,21 @@
     "Error": "",
     "Cause": ""
   },
+  "Paths select by bracket name, index, slice and wildcard": {
+    "Status": "SUCCEEDED",
+    "Output": "{\"dotted\":2,\"flat\":[1,2,3],\"ids\":[\"a\",\"b\"],\"last\":30,\"name\":1,\"second\":20,\"tail\":[20,30],\"values\":[2]}",
+    "Error": "",
+    "Cause": ""
+  },
   "ResultPath adds to the raw input, not to what InputPath selected": {
     "Status": "SUCCEEDED",
     "Output": "{\"a\":{\"b\":2},\"keep\":3,\"parallel\":[{\"b\":2}],\"pass\":1}",
+    "Error": "",
+    "Cause": ""
+  },
+  "ResultPath takes an index and a bracket name": {
+    "Status": "SUCCEEDED",
+    "Output": "[{\"id\":1},{\"id\":2,\"was seen\":true}]",
     "Error": "",
     "Cause": ""
   },
@@ -113,6 +125,12 @@
     "Error": "States.Runtime",
     "Cause": "(set)"
   },
+  "large integers keep their digits": {
+    "Status": "SUCCEEDED",
+    "Output": "{\"id\":9007199254740993,\"out\":{\"id\":9007199254740993,\"static\":12345678901234567890}}",
+    "Error": "",
+    "Cause": ""
+  },
   "null InputPath empties the input": {
     "Status": "SUCCEEDED",
     "Output": "{}",
@@ -122,6 +140,12 @@
   "null ResultPath keeps the input": {
     "Status": "SUCCEEDED",
     "Output": "{\"k\": 1}",
+    "Error": "",
+    "Cause": ""
+  },
+  "paths read the Context object": {
+    "Status": "SUCCEEDED",
+    "Output": "{\"input\":{\"list\":[1,2]},\"items\":[1,2],\"retries\":0,\"state\":\"P\"}",
     "Error": "",
     "Cause": ""
   }

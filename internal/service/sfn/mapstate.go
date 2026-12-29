@@ -26,7 +26,7 @@ const (
 // ItemSelector, not the standard effective-input Payload Template, so it
 // is deliberately not folded into InputPath here (see resolveEffectiveInput).
 func (e *executionEngine) executeMapStateWithPolicy(ctx context.Context, name string, state *stateDefinition, input string) (string, string, error) {
-	effectiveInput, err := applyInputPath(state.InputPath, input)
+	effectiveInput, err := applyInputPath(state.InputPath, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", "", fmt.Errorf("map state %q: %w", name, err)
 	}
@@ -61,12 +61,12 @@ func (e *executionEngine) executeMapState(ctx context.Context, name string, stat
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
 
-	items, err = applyItemSelector(selector, items, input)
+	items, err = applyItemSelector(selector, items, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
 
-	units, err := buildProcessorUnits(state.ItemBatcher, items, input)
+	units, err := buildProcessorUnits(state.ItemBatcher, items, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
@@ -283,22 +283,22 @@ func resolveMapItems(ctx context.Context, e *executionEngine, state *stateDefini
 		return readItemsFromS3(ctx, e, state.ItemReader, input)
 	}
 
-	return resolveItemsPath(state.ItemsPath, input)
+	return resolveItemsPath(state.ItemsPath, input, contextObjectFrom(ctx))
 }
 
 // resolveItemsPath resolves a Map state's ItemsPath (default "$") against
 // its raw JSON input and requires the result to be a JSON array.
-func resolveItemsPath(path, input string) ([]json.RawMessage, error) {
+func resolveItemsPath(path, input string, object map[string]any) ([]json.RawMessage, error) {
 	if path == "" {
 		path = "$"
 	}
 
 	var data any
-	if err := json.Unmarshal([]byte(input), &data); err != nil {
+	if err := decodeJSON([]byte(input), &data); err != nil {
 		return nil, fmt.Errorf("parse input: %w", err)
 	}
 
-	value, err := resolveAnyJSONPath(path, data)
+	value, err := resolveAnyJSONPath(path, pathScope{data: data, object: object})
 	if err != nil {
 		return nil, fmt.Errorf("resolve ItemsPath %q: %w", path, err)
 	}

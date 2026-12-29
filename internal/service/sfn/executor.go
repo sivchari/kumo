@@ -295,7 +295,7 @@ func newExecutionEngine(baseURL string) *executionEngine {
 // parseDefinition parses a state machine definition JSON string.
 func parseDefinition(definition string) (*stateMachineDefinition, error) {
 	var def stateMachineDefinition
-	if err := json.Unmarshal([]byte(definition), &def); err != nil {
+	if err := decodeJSON([]byte(definition), &def); err != nil {
 		return nil, fmt.Errorf("parse definition: %w", err)
 	}
 
@@ -330,7 +330,9 @@ func (e *executionEngine) execute(ctx context.Context, def *stateMachineDefiniti
 
 		trail.stateEntered(state.Type, currentState, currentInput)
 
-		output, nextOverride, err := e.executeState(ctx, currentState, &state, currentInput)
+		stateCtx := withContextObject(ctx, contextWith(contextObjectFrom(ctx), contextState, stateContext(currentState, time.Now(), 0)))
+
+		output, nextOverride, err := e.executeState(stateCtx, currentState, &state, currentInput)
 		if err != nil {
 			return "", fmt.Errorf("execute state %q: %w", currentState, err)
 		}
@@ -369,21 +371,23 @@ func (e *executionEngine) execute(ctx context.Context, def *stateMachineDefiniti
 // Choice (which picks its next state dynamically), that state's name.
 // nextOverride is empty when the state uses its own Next/End fields.
 func (e *executionEngine) executeState(ctx context.Context, name string, state *stateDefinition, input string) (string, string, error) {
+	object := contextObjectFrom(ctx)
+
 	switch state.Type {
 	case stateTypePass:
-		output, err := e.executePassState(name, state, input)
+		output, err := e.executePassState(name, state, input, object)
 
 		return output, "", err
 	case stateTypeTask:
 		return e.executeTaskStateWithPolicy(ctx, name, state, input)
 	case stateTypeChoice:
-		return e.executeChoiceState(name, state, input)
+		return e.executeChoiceState(name, state, input, object)
 	case stateTypeWait:
 		output, err := e.executeWaitState(ctx, state, input)
 
 		return output, "", err
 	case stateTypeSucceed:
-		output, err := e.executeSucceedState(state, input)
+		output, err := e.executeSucceedState(state, input, object)
 
 		return output, "", err
 	case stateTypeFail:
@@ -403,7 +407,7 @@ func (e *executionEngine) executeState(ctx context.Context, name string, state *
 // OutputPath shape the output. Parameters is resolved inside
 // executeTaskState since its value doubles as the request payload.
 func (e *executionEngine) executeTaskStateWithPolicy(ctx context.Context, name string, state *stateDefinition, input string) (string, string, error) {
-	effectiveInput, err := applyInputPath(state.InputPath, input)
+	effectiveInput, err := applyInputPath(state.InputPath, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
@@ -416,8 +420,8 @@ func (e *executionEngine) executeTaskStateWithPolicy(ctx context.Context, name s
 // executePassState executes a Pass state: InputPath/Parameters build the
 // effective input, Result (or the input itself) is the result, and
 // ResultPath/OutputPath shape the output. Pass has no ResultSelector.
-func (e *executionEngine) executePassState(name string, state *stateDefinition, input string) (string, error) {
-	effectiveInput, err := resolveEffectiveInput(state.InputPath, state.Parameters, input)
+func (e *executionEngine) executePassState(name string, state *stateDefinition, input string, object map[string]any) (string, error) {
+	effectiveInput, err := resolveEffectiveInput(state.InputPath, state.Parameters, input, object)
 	if err != nil {
 		return "", fmt.Errorf("pass state %q: %w", name, err)
 	}
@@ -438,7 +442,7 @@ func (e *executionEngine) executePassState(name string, state *stateDefinition, 
 		return "", fmt.Errorf("pass state %q: %w", name, err)
 	}
 
-	output, err := applyOutputPath(state.OutputPath, merged)
+	output, err := applyOutputPath(state.OutputPath, merged, object)
 	if err != nil {
 		return "", fmt.Errorf("pass state %q: %w", name, err)
 	}
@@ -450,23 +454,23 @@ func (e *executionEngine) executePassState(name string, state *stateDefinition, 
 // evaluated against the effective input, choosing the first match's Next
 // (falling back to Default). Choice has no result of its own, so output
 // is just the effective input narrowed by OutputPath.
-func (e *executionEngine) executeChoiceState(name string, state *stateDefinition, input string) (string, string, error) {
-	effectiveInput, err := applyInputPath(state.InputPath, input)
+func (e *executionEngine) executeChoiceState(name string, state *stateDefinition, input string, object map[string]any) (string, string, error) {
+	effectiveInput, err := applyInputPath(state.InputPath, input, object)
 	if err != nil {
 		return "", "", fmt.Errorf("choice state %q: %w", name, err)
 	}
 
 	var inputData any
-	if err := json.Unmarshal([]byte(effectiveInput), &inputData); err != nil {
+	if err := decodeJSON([]byte(effectiveInput), &inputData); err != nil {
 		return "", "", fmt.Errorf("choice state %q: parse input: %w", name, err)
 	}
 
-	next, err := chooseNextState(name, state, inputData)
+	next, err := chooseNextState(name, state, pathScope{data: inputData, object: object})
 	if err != nil {
 		return "", "", err
 	}
 
-	output, err := applyOutputPath(state.OutputPath, effectiveInput)
+	output, err := applyOutputPath(state.OutputPath, effectiveInput, object)
 	if err != nil {
 		return "", "", fmt.Errorf("choice state %q: %w", name, err)
 	}
@@ -503,13 +507,13 @@ func chooseNextState(name string, state *stateDefinition, inputData any) (string
 // executeSucceedState executes a Succeed state, narrowing the output through
 // InputPath/OutputPath if present. Succeed has neither Parameters, Result,
 // nor ResultPath: its output is always its (possibly filtered) input.
-func (e *executionEngine) executeSucceedState(state *stateDefinition, input string) (string, error) {
-	narrowed, err := applyInputPath(state.InputPath, input)
+func (e *executionEngine) executeSucceedState(state *stateDefinition, input string, object map[string]any) (string, error) {
+	narrowed, err := applyInputPath(state.InputPath, input, object)
 	if err != nil {
 		return "", fmt.Errorf("succeed state: %w", err)
 	}
 
-	output, err := applyOutputPath(state.OutputPath, narrowed)
+	output, err := applyOutputPath(state.OutputPath, narrowed, object)
 	if err != nil {
 		return "", fmt.Errorf("succeed state: %w", err)
 	}
@@ -561,7 +565,7 @@ func (e *executionEngine) executeTaskState(ctx context.Context, name string, sta
 	}
 
 	// Resolve parameters with JSONPath references from input.
-	params, err := resolveParameters(state.Parameters, input)
+	params, err := resolveParameters(state.Parameters, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", fmt.Errorf("resolve parameters for state %q: %w", name, err)
 	}
@@ -614,16 +618,9 @@ func wrapNamedTaskResult(output string, err error) (string, error) {
 	return "", &taskFailedError{err: err}
 }
 
-// resolveParameters resolves parameter values, handling JSONPath references
-// (keys ending with ".$" whose values are JSONPath expressions like "$.field").
-func resolveParameters(params map[string]any, input string) (map[string]any, error) {
-	return resolveParametersWithContext(params, input, nil)
-}
-
-// resolveParametersWithContext extends resolveParameters with an optional
-// Context object ($$.) lookup: contextData is nil everywhere except
-// ItemSelector, the only place ASL allows "$$." references.
-func resolveParametersWithContext(params map[string]any, input string, contextData map[string]any) (map[string]any, error) {
+// resolveParameters resolves a Payload Template: the value of a key ending in
+// ".$" is a path into input or, with "$$", into the Context object.
+func resolveParameters(params map[string]any, input string, object map[string]any) (map[string]any, error) {
 	if params == nil {
 		return map[string]any{}, nil
 	}
@@ -638,7 +635,7 @@ func resolveParametersWithContext(params map[string]any, input string, contextDa
 	for key, value := range params {
 		// A ".$" suffix marks a JSONPath reference; otherwise it is a static value.
 		if strings.HasSuffix(key, ".$") {
-			resolvedValue, parsed, err := resolveJSONPathRef(key, value, input, inputData, contextData)
+			resolvedValue, parsed, err := resolveJSONPathRef(key, value, input, inputData, object)
 			if err != nil {
 				return nil, err
 			}
@@ -649,7 +646,7 @@ func resolveParametersWithContext(params map[string]any, input string, contextDa
 			continue
 		}
 
-		resolvedValue, err := resolveStaticValue(value, input, contextData)
+		resolvedValue, err := resolveStaticValue(value, input, object)
 		if err != nil {
 			return nil, err
 		}
@@ -660,36 +657,22 @@ func resolveParametersWithContext(params map[string]any, input string, contextDa
 	return resolved, nil
 }
 
-// resolveJSONPathRef resolves a "key.$" reference against input, or
-// against contextData for a "$$."-prefixed path. inputData is returned
-// (possibly newly parsed) so callers reuse it and unmarshal input at
-// most once per resolveParameters call.
-func resolveJSONPathRef(key string, value any, input string, inputData any, contextData map[string]any) (any, any, error) {
+// resolveJSONPathRef resolves a "key.$" reference. inputData is returned
+// (possibly newly parsed) so callers reuse it and unmarshal input at most once
+// per resolveParameters call.
+func resolveJSONPathRef(key string, value any, input string, inputData any, object map[string]any) (any, any, error) {
 	pathStr, ok := value.(string)
 	if !ok {
 		return nil, inputData, fmt.Errorf("jsonPath reference for key %q must be a string", key)
 	}
 
-	if strings.HasPrefix(pathStr, "$$.") {
-		if contextData == nil {
-			return nil, inputData, fmt.Errorf("jsonPath reference for key %q uses the Context object (%q), which is only available in ItemSelector", key, pathStr)
-		}
-
-		resolvedValue, err := resolveAnyJSONPath("$"+strings.TrimPrefix(pathStr, "$$"), contextData)
-		if err != nil {
-			return nil, inputData, fmt.Errorf("resolve Context object path %q for key %q: %w", pathStr, key, err)
-		}
-
-		return resolvedValue, inputData, nil
-	}
-
 	if inputData == nil {
-		if err := json.Unmarshal([]byte(input), &inputData); err != nil {
+		if err := decodeJSON([]byte(input), &inputData); err != nil {
 			return nil, inputData, fmt.Errorf("parse input for JSONPath: %w", err)
 		}
 	}
 
-	resolvedValue, err := resolveAnyJSONPath(pathStr, inputData)
+	resolvedValue, err := resolveAnyJSONPath(pathStr, pathScope{data: inputData, object: object})
 	if err != nil {
 		return nil, inputData, fmt.Errorf("resolve JSONPath %q for key %q: %w", pathStr, key, err)
 	}
@@ -699,17 +682,17 @@ func resolveJSONPathRef(key string, value any, input string, inputData any, cont
 
 // resolveStaticValue returns a non-reference parameter value, recursing into
 // nested objects and arrays and leaving scalars unchanged.
-func resolveStaticValue(value any, input string, contextData map[string]any) (any, error) {
+func resolveStaticValue(value any, input string, object map[string]any) (any, error) {
 	switch v := value.(type) {
 	case map[string]any:
-		return resolveParametersWithContext(v, input, contextData)
+		return resolveParameters(v, input, object)
 	case []any:
 		resolved := make([]any, len(v))
 
 		for i, item := range v {
 			var err error
 
-			if resolved[i], err = resolveStaticValue(item, input, contextData); err != nil {
+			if resolved[i], err = resolveStaticValue(item, input, object); err != nil {
 				return nil, err
 			}
 		}
@@ -828,7 +811,7 @@ func (e *executionEngine) executeLambdaInvoke(ctx context.Context, params map[st
 
 	// Try to parse the response body as JSON for the Payload field.
 	var payloadValue any
-	if err := json.Unmarshal(respBody, &payloadValue); err == nil {
+	if err := decodeJSON(respBody, &payloadValue); err == nil {
 		lambdaResult["Payload"] = payloadValue
 	} else {
 		lambdaResult["Payload"] = string(respBody)

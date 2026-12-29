@@ -139,7 +139,7 @@ func TestResolveEffectiveInput_RejectsPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got, err := resolveEffectiveInput(state.InputPath, state.Parameters, `{"x": 1}`)
+		got, err := resolveEffectiveInput(state.InputPath, state.Parameters, `{"x": 1}`, nil)
 		if err == nil {
 			t.Errorf("%s: got %s, want an error", definition, got)
 		}

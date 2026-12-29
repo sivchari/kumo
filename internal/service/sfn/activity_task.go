@@ -58,7 +58,7 @@ func (e *executionEngine) executeActivityTask(ctx context.Context, name string, 
 	taskInput := input
 
 	if len(state.Parameters) > 0 {
-		params, err := resolveParameters(state.Parameters, input)
+		params, err := resolveParameters(state.Parameters, input, contextObjectFrom(ctx))
 		if err != nil {
 			return "", fmt.Errorf("resolve parameters for state %q: %w", name, err)
 		}

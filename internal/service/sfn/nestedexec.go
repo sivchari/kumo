@@ -230,6 +230,7 @@ const (
 	fieldExecutionArn = "ExecutionArn"
 	fieldStartDate    = "StartDate"
 	fieldOutput       = "Output"
+	fieldName         = "Name"
 )
 
 // marshalStartExecutionAsyncOutput builds the plain (fire-and-forget)
@@ -254,7 +255,7 @@ func describeExecutionEnvelope(exec *Execution) map[string]any {
 	env := map[string]any{
 		fieldExecutionArn: exec.ExecutionArn,
 		"StateMachineArn": exec.StateMachineArn,
-		"Name":            exec.Name,
+		fieldName:         exec.Name,
 		"Status":          string(exec.Status),
 		fieldStartDate:    float64(exec.StartDate.Unix()),
 		"Input":           exec.Input,
