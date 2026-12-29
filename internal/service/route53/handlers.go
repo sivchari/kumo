@@ -450,6 +450,13 @@ var changeRecordSetsErrors = []struct {
 // writeChangeRecordSetsError maps a ChangeRecordSets error to its response,
 // falling back to InternalError for an unrecognized error.
 func writeChangeRecordSetsError(w http.ResponseWriter, err error) {
+	var apiErr *apiError
+	if errors.As(err, &apiErr) {
+		writeErrorResponse(w, apiErr.status, apiErr.code, apiErr.message)
+
+		return
+	}
+
 	for _, m := range changeRecordSetsErrors {
 		if errors.Is(err, m.err) {
 			writeErrorResponse(w, m.status, m.code, m.message)
@@ -468,7 +475,7 @@ func writeChangeRecordSetsError(w http.ResponseWriter, err error) {
 // hosted zone with it.
 func unlistedTypeToStore(changes []Change) (string, bool) {
 	for i := range changes {
-		if action := changes[i].Action; action != "CREATE" && action != "UPSERT" {
+		if action := changes[i].Action; action != actionCreate && action != actionUpsert {
 			continue
 		}
 
