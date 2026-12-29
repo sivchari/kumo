@@ -895,7 +895,7 @@ func (m *MemoryStorage) deliverMessage(ctx context.Context, sub *Subscription, m
 		return nil
 	}
 
-	redrive := m.redriver(ctx, sub, subject, messageID, messageGroupID, messageDeduplicationID, attributes)
+	redrive := m.redriver(ctx, sub, messageID, messageGroupID, messageDeduplicationID, attributes)
 
 	var err error
 
@@ -927,7 +927,7 @@ func (m *MemoryStorage) deliverToSQS(ctx context.Context, sub *Subscription, mes
 	}
 
 	body := queueBody(sub, message, subject, messageID, attributes)
-	attrs := sqsDeliveryAttributes(messageID, subject, attributes, isRawMessageDelivery(sub))
+	attrs := sqsDeliveryAttributes(attributes, isRawMessageDelivery(sub))
 
 	if err := m.SqsPublisher.PublishToSQS(ctx, sub.Endpoint, body, messageGroupID, messageDeduplicationID, attrs); err != nil {
 		return fmt.Errorf("failed to publish to SQS: %w", err)
@@ -936,31 +936,19 @@ func (m *MemoryStorage) deliverToSQS(ctx context.Context, sub *Subscription, mes
 	return nil
 }
 
-// sqsDeliveryAttributes builds the SQS message attributes for a delivery.
-// MessageId (and Subject, when non-empty) are always included for
-// backward compatibility with kumo's existing behavior. When raw is true,
-// the publisher-supplied attributes are merged in by presence (not by
-// value) so that Number/Binary attributes and empty StringValues are
-// still forwarded; a missing DataType defaults to "String". Envelope-mode
-// deliveries already carry attributes inside the JSON body, so they are
-// not duplicated as SQS attributes.
-func sqsDeliveryAttributes(messageID, subject string, attributes map[string]MessageAttribute, raw bool) map[string]MessageAttribute {
-	attrs := map[string]MessageAttribute{
-		"MessageId": {DataType: dataTypeString, StringValue: messageID},
-	}
-	if subject != "" {
-		attrs["Subject"] = MessageAttribute{DataType: dataTypeString, StringValue: subject}
+// sqsDeliveryAttributes returns the SQS message attributes of a delivery. Raw
+// delivery forwards those of the publisher, with a missing DataType taken for
+// "String". The notification envelope carries them in its body, so a delivery
+// of one has none.
+// See https://docs.aws.amazon.com/sns/latest/dg/sns-large-payload-raw-message-delivery.html
+func sqsDeliveryAttributes(attributes map[string]MessageAttribute, raw bool) map[string]MessageAttribute {
+	if !raw {
+		return nil
 	}
 
-	if !raw {
-		return attrs
-	}
+	attrs := make(map[string]MessageAttribute, len(attributes))
 
 	for name, attr := range attributes {
-		if _, exists := attrs[name]; exists {
-			continue
-		}
-
 		if attr.DataType == "" {
 			attr.DataType = dataTypeString
 		}
@@ -983,32 +971,7 @@ func isRawMessageDelivery(sub *Subscription) bool {
 // buildSNSNotificationEnvelope wraps a message in the SNS notification JSON
 // envelope that AWS sends to SQS when RawMessageDelivery is not enabled.
 func buildSNSNotificationEnvelope(sub *Subscription, message, subject, messageID string, attributes map[string]MessageAttribute) string {
-	now := time.Now().UTC().Format(time.RFC3339)
-
-	envelope := snsNotificationEnvelope{
-		Type:             snsNotificationType,
-		MessageID:        messageID,
-		TopicArn:         sub.TopicARN,
-		Message:          message,
-		Timestamp:        now,
-		SignatureVersion: signatureVersion,
-		Signature:        signaturePlaceholder,
-		SigningCertURL:   signingCertURLPlaceholder,
-		UnsubscribeURL:   unsubscribeURL(sub.ARN),
-	}
-
-	if subject != "" {
-		envelope.Subject = subject
-	}
-
-	if len(attributes) > 0 {
-		envelope.MessageAttributes = make(map[string]snsNotificationAttribute, len(attributes))
-		for name, attr := range attributes {
-			envelope.MessageAttributes[name] = notificationAttribute(attr)
-		}
-	}
-
-	data, err := json.Marshal(envelope)
+	data, err := json.Marshal(buildNotification(sub, message, subject, messageID, attributes))
 	if err != nil {
 		// Fallback to raw message if marshaling fails.
 		return message

@@ -73,7 +73,7 @@ func deadLetterTarget(sub *Subscription) string {
 // redriver returns what moves a message sub could not be given to the
 // dead-letter queue of sub, or nil when there is nowhere to move it. The body it
 // takes is the message as sub was to receive it.
-func (m *MemoryStorage) redriver(ctx context.Context, sub *Subscription, subject, messageID, groupID, deduplicationID string, attributes map[string]MessageAttribute) func(body string) {
+func (m *MemoryStorage) redriver(ctx context.Context, sub *Subscription, messageID, groupID, deduplicationID string, attributes map[string]MessageAttribute) func(body string) {
 	target, publisher := deadLetterTarget(sub), m.SqsPublisher
 	if target == "" || publisher == nil {
 		return nil
@@ -81,7 +81,7 @@ func (m *MemoryStorage) redriver(ctx context.Context, sub *Subscription, subject
 
 	// The request that published may be over by the time a delivery fails.
 	ctx = context.WithoutCancel(ctx)
-	attrs := sqsDeliveryAttributes(messageID, subject, attributes, isRawMessageDelivery(sub))
+	attrs := sqsDeliveryAttributes(attributes, isRawMessageDelivery(sub))
 
 	// A FIFO queue refuses a message without a deduplication ID unless it makes
 	// one itself.

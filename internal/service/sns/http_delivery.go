@@ -533,7 +533,7 @@ func (m *MemoryStorage) deliverToHTTP(sub *Subscription, message, subject, messa
 	} else {
 		var err error
 
-		body, err = json.Marshal(buildHTTPNotification(sub, message, subject, messageID, attributes))
+		body, err = json.Marshal(buildNotification(sub, message, subject, messageID, attributes))
 		if err != nil {
 			return fmt.Errorf("failed to marshal notification: %w", err)
 		}
@@ -582,9 +582,10 @@ func httpContentType(sub *Subscription) string {
 	return policy.RequestPolicy.HeaderContentType
 }
 
-// buildHTTPNotification builds the Notification body SNS posts to an endpoint.
+// buildNotification builds the Notification document SNS sends to endpoints and
+// queues.
 // See https://docs.aws.amazon.com/sns/latest/dg/sns-message-and-json-formats.html
-func buildHTTPNotification(sub *Subscription, message, subject, messageID string, attributes map[string]MessageAttribute) snsNotificationEnvelope {
+func buildNotification(sub *Subscription, message, subject, messageID string, attributes map[string]MessageAttribute) snsNotificationEnvelope {
 	envelope := snsNotificationEnvelope{
 		Type:             snsNotificationType,
 		MessageID:        messageID,

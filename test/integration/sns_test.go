@@ -440,6 +440,12 @@ func TestSNS_SQSDelivery(t *testing.T) {
 
 	golden.New(t).Assert(t.Name()+"_raw_attributes", attributes)
 
+	// SNS adds no attributes of its own to either queue message.
+	if len(raw.MessageAttributes) != len(attributes) || len(enveloped.MessageAttributes) != 0 {
+		t.Errorf("queue messages carry %d and %d attributes, want %d and none",
+			len(raw.MessageAttributes), len(enveloped.MessageAttributes), len(attributes))
+	}
+
 	var envelope map[string]any
 	if err := json.Unmarshal([]byte(aws.ToString(enveloped.Body)), &envelope); err != nil {
 		t.Fatalf("body is not an SNS notification envelope: %v\n%s", err, aws.ToString(enveloped.Body))
@@ -465,7 +471,7 @@ func TestSNS_SQSDelivery(t *testing.T) {
 	}
 
 	timestamp, _ := envelope["Timestamp"].(string)
-	if _, err := time.Parse(time.RFC3339, timestamp); err != nil {
+	if _, err := time.Parse("2006-01-02T15:04:05.000Z", timestamp); err != nil {
 		t.Errorf("envelope Timestamp: %v", err)
 	}
 
