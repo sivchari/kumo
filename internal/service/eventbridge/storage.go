@@ -750,7 +750,7 @@ func (s *MemoryStorage) matchAndDeliver(eventID, eventBusName string, entry *Put
 				Time:         entryTime,
 			})
 
-			s.startDelivery(eventBusName, rule, target, event)
+			s.startDelivery(eventBusName, rule, target, event, entry.receivedAt)
 		}
 
 		s.trimDeliveredEventsLocked()
@@ -789,8 +789,8 @@ func eventResources(entry *PutEventsRequestEntry) []string {
 // targetSender returns the attempt that delivers event to target, or nil when
 // kumo only records deliveries to that kind of target. Must be called under
 // lock.
-func (s *MemoryStorage) targetSender(target *Target, event []byte) func() error {
-	payload := buildTargetInput(event, target)
+func (s *MemoryStorage) targetSender(target *Target, event []byte, rule matchedRule) func() error {
+	payload := buildTargetInput(event, target, rule)
 	if payload == nil {
 		return nil
 	}
@@ -848,8 +848,9 @@ func (s *MemoryStorage) buildEventEnvelope(eventID string, entry *PutEventsReque
 	return body
 }
 
-// buildTargetInput returns what the target receives for an event.
-func buildTargetInput(body []byte, target *Target) []byte {
+// buildTargetInput returns what the target receives for an event that rule
+// matched.
+func buildTargetInput(body []byte, target *Target, rule matchedRule) []byte {
 	// A constant Input replaces the event entirely; nothing from the event is
 	// passed to the target.
 	if target.Input != "" {
@@ -861,7 +862,7 @@ func buildTargetInput(body []byte, target *Target) []byte {
 	}
 
 	if target.InputTransformer != nil {
-		if transformed := applyInputTransformer(body, target.InputTransformer); transformed != nil {
+		if transformed := applyInputTransformer(body, target.InputTransformer, rule); transformed != nil {
 			return transformed
 		}
 	}
@@ -904,47 +905,6 @@ func resolveInputPath(payload []byte, inputPath string) []byte {
 	}
 
 	return result
-}
-
-// applyInputTransformer applies an InputTransformer to an event payload.
-// It extracts values from the event JSON using InputPathsMap (simple JSONPath expressions),
-// then replaces <key> placeholders in InputTemplate with the extracted values.
-func applyInputTransformer(payload []byte, transformer *InputTransformer) []byte {
-	event := eventpattern.Decode(payload)
-	if event == nil {
-		return nil
-	}
-
-	values := make(map[string]any, len(transformer.InputPathsMap))
-	for key, path := range transformer.InputPathsMap {
-		values[key] = extractJSONPath(event, path)
-	}
-
-	// Replace <key> placeholders in the template.
-	result := transformer.InputTemplate
-
-	for key, val := range values {
-		placeholder := "<" + key + ">"
-
-		var replacement string
-
-		switch v := val.(type) {
-		case nil:
-			replacement = "null"
-		case string:
-			// Strings are quoted in the output.
-			quoted, _ := json.Marshal(v)
-			replacement = string(quoted)
-		default:
-			// Objects, arrays, numbers, booleans are serialized as raw JSON.
-			raw, _ := json.Marshal(v)
-			replacement = string(raw)
-		}
-
-		result = strings.ReplaceAll(result, placeholder, replacement)
-	}
-
-	return []byte(result)
 }
 
 // extractJSONPath extracts a value from a nested map using a simple JSONPath expression.

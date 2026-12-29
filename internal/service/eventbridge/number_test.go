@@ -83,7 +83,7 @@ func TestBuildTargetInput_LargeNumber(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := string(buildTargetInput(body, &tt.target)); got != tt.want {
+			if got := string(buildTargetInput(body, &tt.target, matchedRule{})); got != tt.want {
 				t.Errorf("buildTargetInput = %s, want %s", got, tt.want)
 			}
 		})

@@ -39,8 +39,10 @@ func untilExpired(check func() error, deadline time.Time) func() error {
 // startDelivery delivers event to a target of rule in the background, unless
 // kumo only records deliveries to that kind of target or is closing. Must be
 // called under lock, which keeps a delivery from starting while Close waits.
-func (s *MemoryStorage) startDelivery(eventBusName string, rule *Rule, target *Target, event []byte) {
-	send := s.targetSender(target, event)
+func (s *MemoryStorage) startDelivery(
+	eventBusName string, rule *Rule, target *Target, event []byte, ingestedAt time.Time,
+) {
+	send := s.targetSender(target, event, matchedRule{arn: rule.Arn, name: rule.Name, ingestedAt: ingestedAt})
 	if send == nil || s.deliveryCtx.Err() != nil {
 		return
 	}
