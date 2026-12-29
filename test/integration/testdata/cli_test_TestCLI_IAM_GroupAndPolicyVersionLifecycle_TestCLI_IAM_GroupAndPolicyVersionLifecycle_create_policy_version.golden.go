@@ -1,9 +1,0 @@
-{
-  "PolicyVersion": {
-    "CreateDate": "2026-12-19T07:25:46.035587Z",
-    "Document": null,
-    "IsDefaultVersion": true,
-    "VersionId": "v2"
-  },
-  "ResultMetadata": {}
-}
