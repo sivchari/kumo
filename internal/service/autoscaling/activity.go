@@ -260,9 +260,10 @@ func (m *MemoryStorage) DescribeScalingActivities(_ context.Context, req *Descri
 	}
 
 	out := []*Activity{}
+	oldest := m.now().Add(-activityHistory)
 
 	for i := len(m.Activities) - 1; i >= 0; i-- {
-		if match(m.Activities[i]) {
+		if !m.Activities[i].StartTime.Before(oldest) && match(m.Activities[i]) {
 			out = append(out, clone(m.Activities[i]))
 		}
 	}

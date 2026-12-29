@@ -509,6 +509,28 @@ func TestReconcile_FailedLaunchBacksOff(t *testing.T) {
 	f.assertStates("i-1 "+phaseInService, "i-2 "+phaseInService)
 }
 
+func TestDescribeScalingActivities_SixWeeks(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 1)
+	f.reconcile()
+
+	started := f.clock
+
+	for age, want := range []int{1, 0} {
+		f.clock = started.Add(6*7*24*time.Hour + time.Duration(age)*time.Second)
+
+		activities, err := f.storage.DescribeScalingActivities(t.Context(), &DescribeScalingActivitiesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(activities) != want {
+			t.Errorf("%d activities listed %d s after six weeks, want %d", len(activities), age, want)
+		}
+	}
+}
+
 // victimCandidates returns four instances and the launch configurations they
 // came from. Zone A holds one instance more than zone B, so the oldest
 // instance, 4, is never picked. The minutes into the billing hour of the others
