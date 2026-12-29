@@ -407,12 +407,6 @@ func TestSNS_SQSDelivery(t *testing.T) {
 		delete(envelope, name)
 	}
 
-	// The envelope drops the value of a Binary attribute, which SNS does not,
-	// so only the others are recorded.
-	if inEnvelope, ok := envelope["MessageAttributes"].(map[string]any); ok {
-		delete(inEnvelope, "blob")
-	}
-
 	golden.New(t).Assert(t.Name()+"_envelope", envelope)
 
 	// The queue's size limit bounds what clients send to it, not a delivery.

@@ -938,11 +938,8 @@ func buildSNSNotificationEnvelope(sub *Subscription, message, subject, messageID
 
 	if len(attributes) > 0 {
 		envelope.MessageAttributes = make(map[string]snsNotificationAttribute, len(attributes))
-		for k, v := range attributes {
-			envelope.MessageAttributes[k] = snsNotificationAttribute{
-				Type:  v.DataType,
-				Value: v.StringValue,
-			}
+		for name, attr := range attributes {
+			envelope.MessageAttributes[name] = notificationAttribute(attr)
 		}
 	}
 
