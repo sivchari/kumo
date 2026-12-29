@@ -1,4 +1,4 @@
-package eventbridge
+package eventpattern
 
 import (
 	"bytes"
@@ -35,7 +35,7 @@ func roundedNumber(value any) (float64, bool) {
 	return 0, false
 }
 
-// refusedOperand reports whether a decoded operand is a number that PutRule does
+// refusedOperand reports whether a decoded operand is a number that Check does
 // not take for numeric matching.
 func refusedOperand(operand any) bool {
 	switch operand := operand.(type) {
@@ -87,10 +87,11 @@ func exactNumber(number json.Number) (float64, bool) {
 	return value, writtenOK && heldOK && written.Cmp(held) == 0
 }
 
-// decodeObject decodes a JSON object for matching, and returns nil for anything
-// that is not one. A number that a float64 holds exactly becomes one. Any other
-// stays a json.Number, which only the same literal matches.
-func decodeObject(data []byte) map[string]any {
+// Decode decodes a JSON object, a document or a stored pattern, for matching,
+// and returns nil for anything that is not one. A number that a float64 holds
+// exactly becomes one. Any other stays a json.Number, which only the same
+// literal matches.
+func Decode(data []byte) map[string]any {
 	if !json.Valid(data) {
 		return nil
 	}

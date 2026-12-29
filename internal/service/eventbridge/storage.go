@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/sivchari/kumo/internal/eventpattern"
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
 )
@@ -892,7 +893,7 @@ func resolveInputPath(payload []byte, inputPath string) []byte {
 		return payload
 	}
 
-	event := decodeObject(payload)
+	event := eventpattern.Decode(payload)
 	if event == nil {
 		return nil
 	}
@@ -914,7 +915,7 @@ func resolveInputPath(payload []byte, inputPath string) []byte {
 // It extracts values from the event JSON using InputPathsMap (simple JSONPath expressions),
 // then replaces <key> placeholders in InputTemplate with the extracted values.
 func applyInputTransformer(payload []byte, transformer *InputTransformer) []byte {
-	event := decodeObject(payload)
+	event := eventpattern.Decode(payload)
 	if event == nil {
 		return nil
 	}
@@ -1101,7 +1102,7 @@ func messageGroupID(params *SQSParameters, event []byte) (string, error) {
 
 // extractJSONPathBytes is extractJSONPath over encoded JSON.
 func extractJSONPathBytes(data []byte, path string) any {
-	obj := decodeObject(data)
+	obj := eventpattern.Decode(data)
 	if obj == nil {
 		return nil
 	}
