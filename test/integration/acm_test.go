@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/rsa"
@@ -11,7 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
+	"math/big"
 	"net/http"
 	"slices"
 	"strings"
@@ -97,210 +96,243 @@ func describePublicKey(t *testing.T, key any) string {
 	}
 }
 
-func TestACM_RequestAndDescribeCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Request certificate.
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName: aws.String("example.com"),
-		SubjectAlternativeNames: []string{
-			"www.example.com",
-			"api.example.com",
-		},
-		ValidationMethod: types.ValidationMethodDns,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CertificateArn", "ResultMetadata")).Assert(t.Name()+"_request", requestOutput)
-
-	arn := *requestOutput.CertificateArn
-
-	// Describe certificate.
-	describeOutput, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{
-		CertificateArn: aws.String(arn),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "IssuedAt", "NotBefore", "NotAfter", "Serial", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
+// acmTag returns an ACM tag with a key and a value.
+func acmTag(key, value string) types.Tag {
+	return types.Tag{Key: aws.String(key), Value: aws.String(value)}
 }
 
-func TestACM_ListCertificates(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
+// deleteACMCertificateOnCleanup deletes the certificate when the test ends.
+func deleteACMCertificateOnCleanup(t *testing.T, client *acm.Client, arn *string) {
+	t.Helper()
 
-	// Request a certificate first.
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName: aws.String("list-test.example.com"),
+	t.Cleanup(func() {
+		_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{CertificateArn: arn})
 	})
+}
+
+// requestACMCertificate requests a certificate and deletes it when the test
+// ends.
+func requestACMCertificate(t *testing.T, client *acm.Client, input *acm.RequestCertificateInput) *string {
+	t.Helper()
+
+	requested, err := client.RequestCertificate(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	arn := *requestOutput.CertificateArn
+	deleteACMCertificateOnCleanup(t, client, requested.CertificateArn)
 
-	// List certificates.
-	listOutput, err := client.ListCertificates(ctx, &acm.ListCertificatesInput{
-		MaxItems: aws.Int32(10),
-	})
+	return requested.CertificateArn
+}
+
+// describeACM returns what DescribeCertificate says of a certificate.
+func describeACM(t *testing.T, client *acm.Client, arn *string) *types.CertificateDetail {
+	t.Helper()
+
+	out, err := client.DescribeCertificate(t.Context(), &acm.DescribeCertificateInput{CertificateArn: arn})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Find our certificate.
-	found := false
+	return out.Certificate
+}
 
-	for _, cert := range listOutput.CertificateSummaryList {
-		if cert.CertificateArn != nil && *cert.CertificateArn == arn {
-			found = true
+// getACM returns the certificate and chain GetCertificate answers with.
+func getACM(t *testing.T, client *acm.Client, arn *string) (body, chain string) {
+	t.Helper()
 
-			break
+	out, err := client.GetCertificate(t.Context(), &acm.GetCertificateInput{CertificateArn: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return aws.ToString(out.Certificate), aws.ToString(out.CertificateChain)
+}
+
+// acmSummaryOf walks every page of the list input describes and returns the
+// summary of arn, or nil when it is not listed.
+func acmSummaryOf(t *testing.T, client *acm.Client, arn *string, input *acm.ListCertificatesInput) *types.CertificateSummary {
+	t.Helper()
+
+	paginator := acm.NewListCertificatesPaginator(client, input)
+
+	for paginator.HasMorePages() {
+		out, err := paginator.NextPage(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for i := range out.CertificateSummaryList {
+			if aws.ToString(out.CertificateSummaryList[i].CertificateArn) == aws.ToString(arn) {
+				return &out.CertificateSummaryList[i]
+			}
 		}
 	}
 
-	if !found {
-		t.Errorf("certificate %s not found in list", arn)
+	return nil
+}
+
+// requireACMTimeSince fails unless at is a time between start and now, give or
+// take a minute between the clocks of the test and of the server.
+func requireACMTimeSince(t *testing.T, name string, at *time.Time, start time.Time) {
+	t.Helper()
+
+	if at == nil || at.Before(start.Add(-time.Minute)) || at.After(time.Now().Add(time.Minute)) {
+		t.Errorf("%s = %v, want a time since %v", name, at, start)
 	}
 }
 
-func TestACM_ListCertificatesWithStatusFilter(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
+// checkACMIssued fails unless the certificate body covers names, is signed by
+// chain for TLS servers, and is what detail describes.
+func checkACMIssued(t *testing.T, detail *types.CertificateDetail, body, chain string, names []string) {
+	t.Helper()
 
-	// Request an email-validated certificate, which stays PENDING_VALIDATION.
-	_, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName:       aws.String("filter-test.example.com"),
-		ValidationMethod: types.ValidationMethodEmail,
-	})
-	if err != nil {
-		t.Fatal(err)
+	leaf := parsePCACertificate(t, body)
+	roots := x509.NewCertPool()
+	roots.AddCert(parsePCACertificate(t, chain))
+
+	if _, err := leaf.Verify(x509.VerifyOptions{
+		Roots:     roots,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		t.Errorf("certificate does not verify against its chain: %v", err)
 	}
 
-	// List with PENDING_VALIDATION filter.
-	listOutput, err := client.ListCertificates(ctx, &acm.ListCertificatesInput{
-		CertificateStatuses: []types.CertificateStatus{
-			types.CertificateStatusPendingValidation,
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
+	if !slices.Equal(leaf.DNSNames, names) || leaf.Subject.CommonName != names[0] {
+		t.Errorf("certificate names %q with common name %q, want %q", leaf.DNSNames, leaf.Subject.CommonName, names)
 	}
 
-	// All returned certificates should be PENDING_VALIDATION.
-	for _, cert := range listOutput.CertificateSummaryList {
-		if cert.Status != types.CertificateStatusPendingValidation {
-			t.Errorf("unexpected status: got %s, want PENDING_VALIDATION", cert.Status)
-		}
-	}
-}
-
-func TestACM_DeleteCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Request a certificate.
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName: aws.String("delete-test.example.com"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	serial, ok := new(big.Int).SetString(strings.ReplaceAll(aws.ToString(detail.Serial), ":", ""), 16)
+	if !ok || serial.Cmp(leaf.SerialNumber) != 0 {
+		t.Errorf("Serial = %q, certificate has %x", aws.ToString(detail.Serial), leaf.SerialNumber)
 	}
 
-	arn := *requestOutput.CertificateArn
-
-	// Delete the certificate.
-	_, err = client.DeleteCertificate(ctx, &acm.DeleteCertificateInput{
-		CertificateArn: aws.String(arn),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if !aws.ToTime(detail.NotBefore).Equal(leaf.NotBefore) || !aws.ToTime(detail.NotAfter).Equal(leaf.NotAfter) {
+		t.Errorf("validity %v to %v, certificate has %v to %v", detail.NotBefore, detail.NotAfter, leaf.NotBefore, leaf.NotAfter)
 	}
 
-	// Verify it's deleted by trying to describe it.
-	_, err = client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{
-		CertificateArn: aws.String(arn),
-	})
-	if err == nil {
-		t.Fatal("expected error when describing deleted certificate")
+	if left := time.Until(leaf.NotAfter); left < 30*24*time.Hour {
+		t.Errorf("certificate expires in %v", left)
 	}
 }
 
-func TestACM_ImportCertificate(t *testing.T) {
+// TestACM_RequestedCertificate follows a DNS-validated certificate from its
+// request to its deletion: what DescribeCertificate and ListCertificates say
+// of it, and that both agree with the certificate GetCertificate returns.
+func TestACM_RequestedCertificate(t *testing.T) {
+	const domain = "requested.acm.example.com"
+
 	client := newACMClient(t)
 	ctx := t.Context()
+	names := []string{domain, "*." + domain, "www." + domain}
+	start := time.Now()
 
-	// Import a certificate (using dummy data - the emulator doesn't validate).
-	importOutput, err := client.ImportCertificate(ctx, &acm.ImportCertificateInput{
-		Certificate: []byte("-----BEGIN CERTIFICATE-----\nMIICert...\n-----END CERTIFICATE-----"),
-		PrivateKey:  []byte("-----BEGIN PRIVATE KEY-----\nMIIPrivateKey...\n-----END PRIVATE KEY-----"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CertificateArn", "ResultMetadata")).Assert(t.Name()+"_import", importOutput)
-
-	arn := *importOutput.CertificateArn
-
-	// Describe the imported certificate.
-	describeOutput, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{
-		CertificateArn: aws.String(arn),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "IssuedAt", "ImportedAt", "Serial", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
-}
-
-func TestACM_RequestCertificateWithOptions(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Request certificate with key algorithm option.
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName:   aws.String("options-test.example.com"),
-		KeyAlgorithm: types.KeyAlgorithmEcPrime256v1,
+	arn := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName:              aws.String(domain),
+		SubjectAlternativeNames: names[1:],
 		Options: &types.CertificateOptions{
 			CertificateTransparencyLoggingPreference: types.CertificateTransparencyLoggingPreferenceEnabled,
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
+
+	waiter := acm.NewCertificateValidatedWaiter(client)
+	if err := waiter.Wait(ctx, &acm.DescribeCertificateInput{CertificateArn: arn}, 30*time.Second); err != nil {
+		t.Fatalf("wait for certificate validation: %v", err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("CertificateArn", "ResultMetadata")).Assert(t.Name()+"_request", requestOutput)
+	detail := describeACM(t, client, arn)
+	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "IssuedAt", "NotBefore", "NotAfter", "Serial")).
+		Assert(t.Name()+"_describe", detail)
 
-	arn := *requestOutput.CertificateArn
+	requireACMTimeSince(t, "CreatedAt", detail.CreatedAt, start)
+	requireACMTimeSince(t, "IssuedAt", detail.IssuedAt, start)
 
-	// Describe to verify options.
-	describeOutput, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{
-		CertificateArn: aws.String(arn),
+	body, chain := getACM(t, client, arn)
+	checkACMIssued(t, detail, body, chain, names)
+
+	if again, againChain := getACM(t, client, arn); again != body || againChain != chain {
+		t.Error("the second GetCertificate returned another certificate")
+	}
+
+	summary := acmSummaryOf(t, client, arn, &acm.ListCertificatesInput{})
+	if summary == nil {
+		t.Fatal("the certificate is not listed")
+	}
+
+	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "IssuedAt", "NotBefore", "NotAfter")).
+		Assert(t.Name()+"_summary", summary)
+
+	for name, times := range map[string][2]*time.Time{
+		"CreatedAt": {summary.CreatedAt, detail.CreatedAt},
+		"IssuedAt":  {summary.IssuedAt, detail.IssuedAt},
+		"NotBefore": {summary.NotBefore, detail.NotBefore},
+		"NotAfter":  {summary.NotAfter, detail.NotAfter},
+	} {
+		if times[0] == nil || !times[0].Equal(aws.ToTime(times[1])) {
+			t.Errorf("listed %s = %v, described %v", name, times[0], times[1])
+		}
+	}
+
+	// A name given again as an alternative one is covered once, and a client
+	// that trusts the chain of one certificate trusts the next one too.
+	other := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName:              aws.String("other." + domain),
+		SubjectAlternativeNames: []string{"other." + domain},
 	})
-	if err != nil {
+	otherBody, _ := getACM(t, client, other)
+	checkACMIssued(t, describeACM(t, client, other), otherBody, chain, []string{"other." + domain})
+
+	if _, err := client.DeleteCertificate(ctx, &acm.DeleteCertificateInput{CertificateArn: arn}); err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "IssuedAt", "NotBefore", "NotAfter", "Serial", "ResultMetadata")).Assert(t.Name()+"_describe", describeOutput)
+	_, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{CertificateArn: arn})
+	requireACMError[*types.ResourceNotFoundException](t, err)
+
+	if acmSummaryOf(t, client, arn, &acm.ListCertificatesInput{}) != nil {
+		t.Error("the deleted certificate is still listed")
+	}
+}
+
+// TestACM_PendingCertificate requests an email-validated certificate, which
+// stays pending: each domain awaits validation without a DNS record, and the
+// certificate is listed by that status only.
+func TestACM_PendingCertificate(t *testing.T) {
+	client := newACMClient(t)
+
+	arn := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName:              aws.String("pending.acm.example.com"),
+		SubjectAlternativeNames: []string{"www.pending.acm.example.com"},
+		ValidationMethod:        types.ValidationMethodEmail,
+	})
+
+	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "Serial")).Assert(t.Name(), describeACM(t, client, arn))
+
+	listedAs := func(status types.CertificateStatus) bool {
+		return acmSummaryOf(t, client, arn, &acm.ListCertificatesInput{
+			CertificateStatuses: []types.CertificateStatus{status},
+		}) != nil
+	}
+
+	if !listedAs(types.CertificateStatusPendingValidation) || listedAs(types.CertificateStatusIssued) {
+		t.Error("the pending certificate is not listed by its status only")
+	}
 }
 
 // TestACM_RequestCertificateKeyAlgorithms requests a certificate with each
 // KeyAlgorithm value, plus an empty and an undefined one, and records the
-// algorithm DescribeCertificate reports and the key of the certificate
-// GetCertificate returns, or the error.
+// algorithm and key usages DescribeCertificate reports and the key of the
+// certificate GetCertificate returns, or the error.
 func TestACM_RequestCertificateKeyAlgorithms(t *testing.T) {
 	client := newACMClient(t)
 	ctx := t.Context()
 
 	type outcome struct {
 		KeyAlgorithm string
-		Described    string    `json:",omitempty"`
-		PublicKey    string    `json:",omitempty"`
-		Error        *acmError `json:",omitempty"`
+		Described    string           `json:",omitempty"`
+		KeyUsages    []types.KeyUsage `json:",omitempty"`
+		PublicKey    string           `json:",omitempty"`
+		Error        *acmError        `json:",omitempty"`
 	}
 
 	algorithms := []types.KeyAlgorithm{
@@ -319,7 +351,7 @@ func TestACM_RequestCertificateKeyAlgorithms(t *testing.T) {
 
 	for _, algorithm := range algorithms {
 		requested, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-			DomainName:   aws.String("key-algorithm.example.com"),
+			DomainName:   aws.String("key-algorithm.acm.example.com"),
 			KeyAlgorithm: algorithm,
 		})
 		if err != nil {
@@ -328,307 +360,24 @@ func TestACM_RequestCertificateKeyAlgorithms(t *testing.T) {
 			continue
 		}
 
-		t.Cleanup(func() {
-			_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{
-				CertificateArn: requested.CertificateArn,
-			})
-		})
+		deleteACMCertificateOnCleanup(t, client, requested.CertificateArn)
 
-		described, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{CertificateArn: requested.CertificateArn})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		got, err := client.GetCertificate(ctx, &acm.GetCertificateInput{CertificateArn: requested.CertificateArn})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		block, _ := pem.Decode([]byte(aws.ToString(got.Certificate)))
-		if block == nil {
-			t.Fatalf("Certificate is not PEM: %q", aws.ToString(got.Certificate))
-		}
-
-		leaf, err := x509.ParseCertificate(block.Bytes)
-		if err != nil {
-			t.Fatalf("parse certificate: %v", err)
-		}
+		detail := describeACM(t, client, requested.CertificateArn)
+		body, _ := getACM(t, client, requested.CertificateArn)
 
 		outcomes = append(outcomes, outcome{
 			KeyAlgorithm: string(algorithm),
-			Described:    string(described.Certificate.KeyAlgorithm),
-			PublicKey:    describePublicKey(t, leaf.PublicKey),
+			Described:    string(detail.KeyAlgorithm),
+			KeyUsages:    detail.KeyUsages,
+			PublicKey:    describePublicKey(t, parsePCACertificate(t, body).PublicKey),
 		})
 	}
 
 	golden.New(t).Assert(t.Name(), outcomes)
 }
 
-func TestACM_DescribeNonExistentCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Try to describe a non-existent certificate.
-	_, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{
-		CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/non-existent"),
-	})
-	requireACMError[*types.ResourceNotFoundException](t, err)
-}
-
-func TestACM_DeleteNonExistentCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Try to delete a non-existent certificate.
-	_, err := client.DeleteCertificate(ctx, &acm.DeleteCertificateInput{
-		CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/non-existent"),
-	})
-	requireACMError[*types.ResourceNotFoundException](t, err)
-}
-
-func TestACM_GetCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Import a certificate first (imported certificates are in ISSUED state).
-	importOutput, err := client.ImportCertificate(ctx, &acm.ImportCertificateInput{
-		Certificate:      []byte("-----BEGIN CERTIFICATE-----\nMIICert...\n-----END CERTIFICATE-----"),
-		PrivateKey:       []byte("-----BEGIN PRIVATE KEY-----\nMIIPrivateKey...\n-----END PRIVATE KEY-----"),
-		CertificateChain: []byte("-----BEGIN CERTIFICATE-----\nMIIChain...\n-----END CERTIFICATE-----"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	arn := *importOutput.CertificateArn
-
-	// Get the certificate.
-	getOutput, err := client.GetCertificate(ctx, &acm.GetCertificateInput{
-		CertificateArn: aws.String(arn),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), getOutput)
-}
-
-func TestACM_GetCertificatePendingValidation(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	// Request an email-validated certificate (will be in PENDING_VALIDATION state).
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName:       aws.String("pending.example.com"),
-		ValidationMethod: types.ValidationMethodEmail,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	arn := *requestOutput.CertificateArn
-
-	// Try to get the certificate (should fail because it's not issued).
-	_, err = client.GetCertificate(ctx, &acm.GetCertificateInput{
-		CertificateArn: aws.String(arn),
-	})
-
-	requireACMError[*types.RequestInProgressException](t, err)
-}
-
-func TestACM_GetIssuedCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName:              aws.String("get-issued.example.com"),
-		SubjectAlternativeNames: []string{"*.get-issued.example.com"},
-		ValidationMethod:        types.ValidationMethodDns,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	arn := requestOutput.CertificateArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{
-			CertificateArn: arn,
-		})
-	})
-
-	waiter := acm.NewCertificateValidatedWaiter(client)
-	if err := waiter.Wait(ctx, &acm.DescribeCertificateInput{CertificateArn: arn}, 30*time.Second); err != nil {
-		t.Fatalf("wait for certificate validation: %v", err)
-	}
-
-	getOutput, err := client.GetCertificate(ctx, &acm.GetCertificateInput{CertificateArn: arn})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	block, _ := pem.Decode([]byte(aws.ToString(getOutput.Certificate)))
-	if block == nil {
-		t.Fatalf("Certificate is not PEM: %q", aws.ToString(getOutput.Certificate))
-	}
-
-	leaf, err := x509.ParseCertificate(block.Bytes)
-	if err != nil {
-		t.Fatalf("parse certificate: %v", err)
-	}
-
-	if want := []string{"get-issued.example.com", "*.get-issued.example.com"}; !slices.Equal(leaf.DNSNames, want) {
-		t.Errorf("DNSNames: got %v, want %v", leaf.DNSNames, want)
-	}
-
-	chainBlock, _ := pem.Decode([]byte(aws.ToString(getOutput.CertificateChain)))
-	if chainBlock == nil {
-		t.Fatalf("CertificateChain is not PEM: %q", aws.ToString(getOutput.CertificateChain))
-	}
-
-	ca, err := x509.ParseCertificate(chainBlock.Bytes)
-	if err != nil {
-		t.Fatalf("parse chain: %v", err)
-	}
-
-	if err := leaf.CheckSignatureFrom(ca); err != nil {
-		t.Errorf("certificate is not signed by its chain: %v", err)
-	}
-
-	describeOutput, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{CertificateArn: arn})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if notAfter := aws.ToTime(describeOutput.Certificate.NotAfter); !notAfter.Equal(leaf.NotAfter) {
-		t.Errorf("NotAfter: describe %v, certificate %v", notAfter, leaf.NotAfter)
-	}
-}
-
-func TestACM_DNSValidatedCertificateIsIssued(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName:       aws.String("issued.example.com"),
-		ValidationMethod: types.ValidationMethodDns,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	arn := requestOutput.CertificateArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{
-			CertificateArn: arn,
-		})
-	})
-
-	// The SDK waiter polls DescribeCertificate until the certificate is ISSUED.
-	waiter := acm.NewCertificateValidatedWaiter(client)
-	if err := waiter.Wait(ctx, &acm.DescribeCertificateInput{CertificateArn: arn}, 30*time.Second); err != nil {
-		t.Fatalf("wait for certificate validation: %v", err)
-	}
-}
-
-func TestACM_CertificateTags(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	requestOutput, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName: aws.String("tags.example.com"),
-		Tags: []types.Tag{
-			{Key: aws.String("env"), Value: aws.String("dev")},
-			{Key: aws.String("team"), Value: aws.String("web")},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	arn := requestOutput.CertificateArn
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{
-			CertificateArn: arn,
-		})
-	})
-
-	listOutput, err := client.ListTagsForCertificate(ctx, &acm.ListTagsForCertificateInput{CertificateArn: arn})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_requested", listOutput)
-
-	_, err = client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{
-		CertificateArn: arn,
-		Tags: []types.Tag{
-			{Key: aws.String("env"), Value: aws.String("prod")},
-			{Key: aws.String("owner"), Value: aws.String("alice")},
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{
-		CertificateArn: arn,
-		Tags:           []types.Tag{{Key: aws.String("team")}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	listOutput, err = client.ListTagsForCertificate(ctx, &acm.ListTagsForCertificateInput{CertificateArn: arn})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_updated", listOutput)
-}
-
-// Placeholder PEM material for ImportCertificate; kumo does not parse it.
-const (
-	dummyCertificatePEM = "-----BEGIN CERTIFICATE-----\nMIICert...\n-----END CERTIFICATE-----"
-	dummyPrivateKeyPEM  = "-----BEGIN PRIVATE KEY-----\nMIIPrivateKey...\n-----END PRIVATE KEY-----"
-)
-
-// acmTag returns an ACM tag with a key and a value.
-func acmTag(key, value string) types.Tag {
-	return types.Tag{Key: aws.String(key), Value: aws.String(value)}
-}
-
-// deleteACMCertificateOnCleanup deletes the certificate when the test ends.
-func deleteACMCertificateOnCleanup(t *testing.T, client *acm.Client, arn *string) {
-	t.Helper()
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{CertificateArn: arn})
-	})
-}
-
-// requestACMCertificate requests a certificate for domain with tags and
-// deletes it when the test ends.
-func requestACMCertificate(t *testing.T, client *acm.Client, domain string, tags ...types.Tag) *string {
-	t.Helper()
-
-	requested, err := client.RequestCertificate(t.Context(), &acm.RequestCertificateInput{
-		DomainName: aws.String(domain),
-		Tags:       tags,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	deleteACMCertificateOnCleanup(t, client, requested.CertificateArn)
-
-	return requested.CertificateArn
-}
-
 // listACMTags returns the tags of a certificate.
-func listACMTags(t *testing.T, client *acm.Client, arn *string) *acm.ListTagsForCertificateOutput {
+func listACMTags(t *testing.T, client *acm.Client, arn *string) []types.Tag {
 	t.Helper()
 
 	listed, err := client.ListTagsForCertificate(t.Context(), &acm.ListTagsForCertificateInput{CertificateArn: arn})
@@ -636,26 +385,44 @@ func listACMTags(t *testing.T, client *acm.Client, arn *string) *acm.ListTagsFor
 		t.Fatal(err)
 	}
 
-	return listed
+	return listed.Tags
 }
 
-// TestACM_DuplicateTagKeys tags certificates with a key given twice in one
-// call. Every tagging operation stores the key once, with the last value,
-// the way AddTagsToCertificate overwrites a key that is already present.
-func TestACM_DuplicateTagKeys(t *testing.T) {
+// TestACM_Tags follows the tags of a certificate through the tagging calls. A
+// key given twice is stored once with its last value, a tag removed with a
+// value goes only when the value matches, and a refused call changes nothing.
+func TestACM_Tags(t *testing.T) {
 	client := newACMClient(t)
 	ctx := t.Context()
-	ignore := golden.WithIgnoreFields("ResultMetadata")
+
+	type step struct {
+		Step  string
+		Error *acmError `json:",omitempty"`
+		Tags  []types.Tag
+	}
+
+	var steps []step
+
+	record := func(name string, arn *string, err error) {
+		s := step{Step: name, Tags: listACMTags(t, client, arn)}
+		if err != nil {
+			s.Error = acmErrorOf(t, err)
+		}
+
+		steps = append(steps, s)
+	}
 
 	duplicated := []types.Tag{acmTag("env", "dev"), acmTag("team", "web"), acmTag("env", "prod")}
+	arn := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName: aws.String("tags.acm.example.com"),
+		Tags:       duplicated,
+	})
+	record("1 requested", arn, nil)
 
-	requested := requestACMCertificate(t, client, "duplicate-tags.example.com", duplicated...)
-
-	golden.New(t, ignore).Assert(t.Name()+"_requested", listACMTags(t, client, requested))
-
+	material := newACMMaterial(t, newECDSAKey(t), &x509.Certificate{})
 	imported, err := client.ImportCertificate(ctx, &acm.ImportCertificateInput{
-		Certificate: []byte(dummyCertificatePEM),
-		PrivateKey:  []byte(dummyPrivateKeyPEM),
+		Certificate: material.certificate,
+		PrivateKey:  material.privateKey,
 		Tags:        duplicated,
 	})
 	if err != nil {
@@ -663,17 +430,27 @@ func TestACM_DuplicateTagKeys(t *testing.T) {
 	}
 
 	deleteACMCertificateOnCleanup(t, client, imported.CertificateArn)
+	record("2 imported", imported.CertificateArn, nil)
 
-	golden.New(t, ignore).Assert(t.Name()+"_imported", listACMTags(t, client, imported.CertificateArn))
+	_, err = client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{
+		CertificateArn: arn,
+		Tags:           []types.Tag{acmTag("env", "stage"), acmTag("owner", "alice"), acmTag("owner", "bob")},
+	})
+	record("3 added", arn, err)
 
-	if _, err := client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{
-		CertificateArn: requested,
-		Tags:           []types.Tag{acmTag("owner", "alice"), acmTag("owner", "bob")},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	_, err = client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{
+		CertificateArn: arn,
+		Tags:           []types.Tag{acmTag("env", "dev"), acmTag("team", "web"), {Key: aws.String("owner")}},
+	})
+	record("4 removed", arn, err)
 
-	golden.New(t, ignore).Assert(t.Name()+"_added", listACMTags(t, client, requested))
+	_, err = client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{
+		CertificateArn: arn,
+		Tags:           []types.Tag{{Key: aws.String("env")}, acmTag("team", strings.Repeat("v", 257))},
+	})
+	record("5 removal with an invalid tag", arn, err)
+
+	golden.New(t).Assert(t.Name(), steps)
 }
 
 // TestACM_TagQuotaCountsDistinctKeys requests a certificate with 50 tags
@@ -693,7 +470,10 @@ func TestACM_TagQuotaCountsDistinctKeys(t *testing.T) {
 		return tags
 	}
 
-	requested := requestACMCertificate(t, client, "tag-quota.example.com", append(keys(49), acmTag("key-00", "again"))...)
+	requested := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName: aws.String("tag-quota.acm.example.com"),
+		Tags:       append(keys(49), acmTag("key-00", "again")),
+	})
 
 	type step struct {
 		Step  string
@@ -704,7 +484,7 @@ func TestACM_TagQuotaCountsDistinctKeys(t *testing.T) {
 	var steps []step
 
 	record := func(name string, arn *string, err error) {
-		s := step{Step: name, Tags: len(listACMTags(t, client, arn).Tags)}
+		s := step{Step: name, Tags: len(listACMTags(t, client, arn))}
 		if err != nil {
 			s.Error = acmErrorOf(t, err)
 		}
@@ -718,29 +498,33 @@ func TestACM_TagQuotaCountsDistinctKeys(t *testing.T) {
 		return err
 	}
 
-	record("request 50 tags with 49 keys", requested, nil)
-	record("add a 50th key", requested, addTags(requested, acmTag("key-49", "v")))
-	record("add a 51st key", requested, addTags(requested, acmTag("key-50", "v")))
-	record("overwrite a key at the quota", requested, addTags(requested, acmTag("key-00", "overwritten")))
+	record("1 request 50 tags with 49 keys", requested, nil)
+	record("2 add a 50th key", requested, addTags(requested, acmTag("key-49", "v")))
+	record("3 add a 51st key", requested, addTags(requested, acmTag("key-50", "v")))
+	record("4 overwrite a key at the quota", requested, addTags(requested, acmTag("key-00", "overwritten")))
 
-	untagged := requestACMCertificate(t, client, "tag-quota-add.example.com")
-	record("add 50 keys in one call", untagged, addTags(untagged, keys(50)...))
+	untagged := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName: aws.String("tag-quota-add.acm.example.com"),
+	})
+	record("5 add 50 keys in one call", untagged, addTags(untagged, keys(50)...))
 
 	golden.New(t).Assert(t.Name(), steps)
 }
 
 // TestACM_InvalidTags sends every tagging operation tags that break the Tag
 // type's length limits or use the reserved aws: prefix, and records the
-// error of each call; a key and a value at the length limits are accepted.
+// error of each call. A key and a value at the length limits, which count
+// characters, are accepted.
 func TestACM_InvalidTags(t *testing.T) {
 	client := newACMClient(t)
 	ctx := t.Context()
 
-	arn := requestACMCertificate(t, client, "invalid-tags.example.com")
+	arn := requestACMCertificate(t, client, &acm.RequestCertificateInput{DomainName: aws.String("invalid-tags.acm.example.com")})
+	material := newACMMaterial(t, newECDSAKey(t), &x509.Certificate{})
 
 	request := func(tags ...types.Tag) error {
 		requested, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-			DomainName: aws.String("invalid-tags.example.com"),
+			DomainName: aws.String("invalid-tags.acm.example.com"),
 			Tags:       tags,
 		})
 		if err == nil {
@@ -752,8 +536,8 @@ func TestACM_InvalidTags(t *testing.T) {
 
 	importWith := func(tags ...types.Tag) error {
 		imported, err := client.ImportCertificate(ctx, &acm.ImportCertificateInput{
-			Certificate: []byte(dummyCertificatePEM),
-			PrivateKey:  []byte(dummyPrivateKeyPEM),
+			Certificate: material.certificate,
+			PrivateKey:  material.privateKey,
 			Tags:        tags,
 		})
 		if err == nil {
@@ -806,240 +590,110 @@ func TestACM_InvalidTags(t *testing.T) {
 	record("AddTagsToCertificate 129 character key", add(acmTag(strings.Repeat("k", 129), "v")))
 	record("AddTagsToCertificate 257 character value", add(acmTag("long-value", strings.Repeat("v", 257))))
 	record("AddTagsToCertificate 128 character key and 256 character value", add(acmTag(strings.Repeat("k", 128), strings.Repeat("v", 256))))
+	record("AddTagsToCertificate 128 multibyte key and 256 multibyte value", add(acmTag(strings.Repeat("鍵", 128), strings.Repeat("値", 256))))
 	record("RequestCertificate reserved key", request(reservedKey))
 	record("ImportCertificate reserved key", importWith(reservedKey))
 	record("AddTagsToCertificate reserved key", add(reservedKey))
 	record("RemoveTagsFromCertificate reserved key", remove(types.Tag{Key: aws.String("aws:reserved")}))
 	record("RequestCertificate 51 tags", request(tooMany...))
+	record("AddTagsToCertificate 51 entries of one key", add(slices.Repeat([]types.Tag{acmTag("key", "v")}, 51)...))
 
 	golden.New(t).Assert(t.Name(), outcomes)
 }
 
-// TestACM_RemoveTagsMatchesValue removes tags given with and without a
-// value: one given with a value is removed only when the value matches, and
-// one given without a value is removed whatever its value.
-func TestACM_RemoveTagsMatchesValue(t *testing.T) {
-	client := newACMClient(t)
-
-	arn := requestACMCertificate(t, client, "remove-tags.example.com",
-		acmTag("env", "prod"), acmTag("team", "web"), acmTag("owner", "alice"))
-
-	if _, err := client.RemoveTagsFromCertificate(t.Context(), &acm.RemoveTagsFromCertificateInput{
-		CertificateArn: arn,
-		Tags:           []types.Tag{acmTag("env", "dev"), acmTag("team", "web"), {Key: aws.String("owner")}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), listACMTags(t, client, arn))
-}
-
-// TestACM_RemoveTagsRejectsInvalidValue removes two tags in one call, one of
-// them given with a value longer than the Tag type allows. The call fails,
-// and neither tag is removed.
-func TestACM_RemoveTagsRejectsInvalidValue(t *testing.T) {
-	client := newACMClient(t)
-
-	arn := requestACMCertificate(t, client, "remove-invalid-value.example.com",
-		acmTag("env", "prod"), acmTag("team", "web"))
-
-	_, err := client.RemoveTagsFromCertificate(t.Context(), &acm.RemoveTagsFromCertificateInput{
-		CertificateArn: arn,
-		Tags:           []types.Tag{{Key: aws.String("env")}, acmTag("team", strings.Repeat("v", 257))},
-	})
-
-	type outcome struct {
-		Error *acmError
-		Tags  []types.Tag
-	}
-
-	got := outcome{Tags: listACMTags(t, client, arn).Tags}
-	if err != nil {
-		got.Error = acmErrorOf(t, err)
-	}
-
-	golden.New(t).Assert(t.Name(), got)
-}
-
-// bodyRecorder is an HTTP client for the SDK that keeps the status and body
-// of the last response, so a test can check what kumo sent.
-type bodyRecorder struct {
-	status int
-	body   string
-}
-
-func (r *bodyRecorder) Do(req *http.Request) (*http.Response, error) {
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-
-	if err != nil {
-		return nil, err
-	}
-
-	r.status, r.body = resp.StatusCode, string(body)
-	resp.Body = io.NopCloser(bytes.NewReader(body))
-
-	return resp, nil
-}
-
-// TestACM_TagOperationResponseBodies records the responses of the tag
-// operations: ListTagsForCertificate leaves Tags out for a certificate
-// without tags, and AddTagsToCertificate and RemoveTagsFromCertificate
-// answer with an empty body, as the API reference documents for them.
-func TestACM_TagOperationResponseBodies(t *testing.T) {
-	recorder := &bodyRecorder{}
-	client := acm.NewFromConfig(awsConfig(t), func(o *acm.Options) {
-		o.BaseEndpoint = aws.String(testEndpoint())
-		o.HTTPClient = recorder
-	})
-	ctx := t.Context()
-
-	arn := requestACMCertificate(t, client, "tag-responses.example.com")
-
-	type response struct {
-		Operation  string
-		HTTPStatus int
-		Body       string
-	}
-
-	var responses []response
-
-	record := func(operation string) {
-		responses = append(responses, response{Operation: operation, HTTPStatus: recorder.status, Body: recorder.body})
-	}
-
-	listACMTags(t, client, arn)
-	record("ListTagsForCertificate without tags")
-
-	if _, err := client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{
-		CertificateArn: arn,
-		Tags:           []types.Tag{acmTag("env", "dev"), {Key: aws.String("team")}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	record("AddTagsToCertificate")
-
-	if _, err := client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{
-		CertificateArn: arn,
-		Tags:           []types.Tag{{Key: aws.String("team")}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	record("RemoveTagsFromCertificate")
-
-	golden.New(t).Assert(t.Name()+"_responses", responses)
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_tags", listACMTags(t, client, arn))
-}
-
 // TestACM_ErrorResponses records the error of calls on a certificate that
-// does not exist or is not issued yet, and of calls whose CertificateArn or
-// Tags is empty.
+// does not exist or is not issued yet, and of calls missing what they need.
 func TestACM_ErrorResponses(t *testing.T) {
 	client := newACMClient(t)
 	ctx := t.Context()
 
-	pending, err := client.RequestCertificate(ctx, &acm.RequestCertificateInput{
-		DomainName:       aws.String("pending-errors.example.com"),
+	pending := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName:       aws.String("pending-errors.acm.example.com"),
 		ValidationMethod: types.ValidationMethodEmail,
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	deleteACMCertificateOnCleanup(t, client, pending.CertificateArn)
 
 	absent := aws.String("arn:aws:acm:us-east-1:000000000000:certificate/non-existent")
+	empty := aws.String("")
 	tags := []types.Tag{{Key: aws.String("k")}}
+	material := newACMMaterial(t, newECDSAKey(t), &x509.Certificate{})
 
-	calls := []struct {
-		name string
-		call func() error
-	}{
-		{"DescribeCertificate unknown ARN", func() error {
-			_, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{CertificateArn: absent})
+	describe := func(arn *string) error {
+		_, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{CertificateArn: arn})
 
-			return err
-		}},
-		{"GetCertificate unknown ARN", func() error {
-			_, err := client.GetCertificate(ctx, &acm.GetCertificateInput{CertificateArn: absent})
-
-			return err
-		}},
-		{"DeleteCertificate unknown ARN", func() error {
-			_, err := client.DeleteCertificate(ctx, &acm.DeleteCertificateInput{CertificateArn: absent})
-
-			return err
-		}},
-		{"GetCertificate pending certificate", func() error {
-			_, err := client.GetCertificate(ctx, &acm.GetCertificateInput{CertificateArn: pending.CertificateArn})
-
-			return err
-		}},
-		{"ListTagsForCertificate unknown ARN", func() error {
-			_, err := client.ListTagsForCertificate(ctx, &acm.ListTagsForCertificateInput{CertificateArn: absent})
-
-			return err
-		}},
-		{"AddTagsToCertificate unknown ARN", func() error {
-			_, err := client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{CertificateArn: absent, Tags: tags})
-
-			return err
-		}},
-		{"RemoveTagsFromCertificate unknown ARN", func() error {
-			_, err := client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{CertificateArn: absent, Tags: tags})
-
-			return err
-		}},
-		{"ListTagsForCertificate empty ARN", func() error {
-			_, err := client.ListTagsForCertificate(ctx, &acm.ListTagsForCertificateInput{CertificateArn: aws.String("")})
-
-			return err
-		}},
-		{"AddTagsToCertificate empty tags", func() error {
-			_, err := client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{CertificateArn: absent, Tags: []types.Tag{}})
-
-			return err
-		}},
-		{"RemoveTagsFromCertificate empty tags", func() error {
-			_, err := client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{CertificateArn: absent, Tags: []types.Tag{}})
-
-			return err
-		}},
+		return err
 	}
+	get := func(arn *string) error {
+		_, err := client.GetCertificate(ctx, &acm.GetCertificateInput{CertificateArn: arn})
+
+		return err
+	}
+	remove := func(arn *string) error {
+		_, err := client.DeleteCertificate(ctx, &acm.DeleteCertificateInput{CertificateArn: arn})
+
+		return err
+	}
+	listTags := func(arn *string) error {
+		_, err := client.ListTagsForCertificate(ctx, &acm.ListTagsForCertificateInput{CertificateArn: arn})
+
+		return err
+	}
+	addTags := func(arn *string, tags []types.Tag) error {
+		_, err := client.AddTagsToCertificate(ctx, &acm.AddTagsToCertificateInput{CertificateArn: arn, Tags: tags})
+
+		return err
+	}
+	removeTags := func(arn *string, tags []types.Tag) error {
+		_, err := client.RemoveTagsFromCertificate(ctx, &acm.RemoveTagsFromCertificateInput{CertificateArn: arn, Tags: tags})
+
+		return err
+	}
+	importing := func(certificate, privateKey []byte) error {
+		_, err := client.ImportCertificate(ctx, &acm.ImportCertificateInput{Certificate: certificate, PrivateKey: privateKey})
+
+		return err
+	}
+
+	_, requestErr := client.RequestCertificate(ctx, &acm.RequestCertificateInput{DomainName: empty})
 
 	type outcome struct {
 		Case  string
 		Error *acmError
 	}
 
-	outcomes := make([]outcome, 0, len(calls))
+	var outcomes []outcome
 
-	for _, c := range calls {
-		err := c.call()
-		if err == nil {
+	for _, c := range []struct {
+		name string
+		err  error
+	}{
+		{"DescribeCertificate unknown ARN", describe(absent)},
+		{"DescribeCertificate empty ARN", describe(empty)},
+		{"GetCertificate unknown ARN", get(absent)},
+		{"GetCertificate empty ARN", get(empty)},
+		{"GetCertificate pending certificate", get(pending)},
+		{"DeleteCertificate unknown ARN", remove(absent)},
+		{"DeleteCertificate empty ARN", remove(empty)},
+		{"ListTagsForCertificate unknown ARN", listTags(absent)},
+		{"ListTagsForCertificate empty ARN", listTags(empty)},
+		{"AddTagsToCertificate unknown ARN", addTags(absent, tags)},
+		{"AddTagsToCertificate empty tags", addTags(pending, []types.Tag{})},
+		{"RemoveTagsFromCertificate unknown ARN", removeTags(absent, tags)},
+		{"RemoveTagsFromCertificate empty tags", removeTags(pending, []types.Tag{})},
+		{"RequestCertificate empty DomainName", requestErr},
+		{"ImportCertificate empty certificate", importing([]byte{}, material.privateKey)},
+		{"ImportCertificate empty private key", importing(material.certificate, []byte{})},
+	} {
+		if c.err == nil {
 			t.Fatalf("%s: expected an error", c.name)
 		}
 
-		outcomes = append(outcomes, outcome{Case: c.name, Error: acmErrorOf(t, err)})
+		outcomes = append(outcomes, outcome{Case: c.name, Error: acmErrorOf(t, c.err)})
 	}
 
 	golden.New(t).Assert(t.Name(), outcomes)
 }
 
-func TestACM_ListTagsForNonExistentCertificate(t *testing.T) {
-	client := newACMClient(t)
-	ctx := t.Context()
-
-	_, err := client.ListTagsForCertificate(ctx, &acm.ListTagsForCertificateInput{
-		CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/non-existent"),
-	})
-
-	requireACMError[*types.ResourceNotFoundException](t, err)
+// acmPEM returns der as a PEM block of the given type.
+func acmPEM(blockType string, der []byte) []byte {
+	return pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der})
 }

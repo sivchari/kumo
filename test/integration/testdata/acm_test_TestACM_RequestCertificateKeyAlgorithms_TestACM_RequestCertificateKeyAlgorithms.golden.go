@@ -2,21 +2,47 @@
   {
     "KeyAlgorithm": "",
     "Described": "RSA_2048",
+    "KeyUsages": [
+      {
+        "Name": "DIGITAL_SIGNATURE"
+      },
+      {
+        "Name": "KEY_ENCIPHERMENT"
+      }
+    ],
     "PublicKey": "RSA 2048"
   },
   {
     "KeyAlgorithm": "RSA_2048",
     "Described": "RSA_2048",
+    "KeyUsages": [
+      {
+        "Name": "DIGITAL_SIGNATURE"
+      },
+      {
+        "Name": "KEY_ENCIPHERMENT"
+      }
+    ],
     "PublicKey": "RSA 2048"
   },
   {
     "KeyAlgorithm": "EC_prime256v1",
     "Described": "EC_prime256v1",
+    "KeyUsages": [
+      {
+        "Name": "DIGITAL_SIGNATURE"
+      }
+    ],
     "PublicKey": "ECDSA P-256"
   },
   {
     "KeyAlgorithm": "EC_secp384r1",
     "Described": "EC_secp384r1",
+    "KeyUsages": [
+      {
+        "Name": "DIGITAL_SIGNATURE"
+      }
+    ],
     "PublicKey": "ECDSA P-384"
   },
   {

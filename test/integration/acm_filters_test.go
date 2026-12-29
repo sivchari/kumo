@@ -3,8 +3,8 @@
 package integration
 
 import (
-	"context"
-	"strings"
+	"crypto/x509"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -13,12 +13,13 @@ import (
 	"github.com/sivchari/golden"
 )
 
-// acmNamesOf walks every page of the list input describes and returns the
-// domain names ending in suffix, without it, in the order of the list.
-func acmNamesOf(t *testing.T, client *acm.Client, suffix string, input *acm.ListCertificatesInput) []string {
+// acmListed walks every page of the list input describes and returns the names
+// of the certificates in names, which maps ARNs to them, in the order of the
+// list. Certificates other tests left are skipped.
+func acmListed(t *testing.T, client *acm.Client, names map[string]string, input *acm.ListCertificatesInput) []string {
 	t.Helper()
 
-	names := []string{}
+	listed := []string{}
 	paginator := acm.NewListCertificatesPaginator(client, input)
 
 	for paginator.HasMorePages() {
@@ -28,51 +29,117 @@ func acmNamesOf(t *testing.T, client *acm.Client, suffix string, input *acm.List
 		}
 
 		for _, cert := range out.CertificateSummaryList {
-			if name, ok := strings.CutSuffix(aws.ToString(cert.DomainName), suffix); ok {
-				names = append(names, name)
+			if name, ok := names[aws.ToString(cert.CertificateArn)]; ok {
+				listed = append(listed, name)
 			}
 		}
 	}
 
-	return names
+	return listed
 }
 
 func TestACM_ListCertificatesKeyTypesAndOrder(t *testing.T) {
 	client := newACMClient(t)
-	suffix := "." + uniqueName("zz-filter") + ".example.com"
+	names := map[string]string{}
 
-	for _, certificate := range []struct {
-		name      string
-		algorithm types.KeyAlgorithm
-	}{{"rsa", types.KeyAlgorithmRsa2048}, {"ec", types.KeyAlgorithmEcPrime256v1}} {
-		out, err := client.RequestCertificate(t.Context(), &acm.RequestCertificateInput{
-			DomainName:       aws.String(certificate.name + suffix),
-			KeyAlgorithm:     certificate.algorithm,
+	request := func(name string, algorithm types.KeyAlgorithm) {
+		arn := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+			DomainName:       aws.String("key-types.acm.example.com"),
+			KeyAlgorithm:     algorithm,
 			ValidationMethod: types.ValidationMethodEmail,
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		t.Cleanup(func() {
-			_, _ = client.DeleteCertificate(context.Background(), &acm.DeleteCertificateInput{CertificateArn: out.CertificateArn})
-		})
+		names[aws.ToString(arn)] = name
 	}
 
-	both := &types.Filters{KeyTypes: []types.KeyAlgorithm{types.KeyAlgorithmRsa2048, types.KeyAlgorithmEcPrime256v1}}
+	request("1 RSA_2048", types.KeyAlgorithmRsa2048)
+	request("2 EC_prime256v1", types.KeyAlgorithmEcPrime256v1)
+
+	imported := func(name string, bits int) {
+		material := newACMMaterial(t, acmRSAKey(t, bits), &x509.Certificate{})
+		names[aws.ToString(importACMCertificate(t, client, material))] = name
+	}
+
+	imported("3 RSA_1024", 1024)
+	imported("4 RSA_3072", 3072)
+
+	keyTypes := func(algorithms ...types.KeyAlgorithm) *types.Filters {
+		return &types.Filters{KeyTypes: algorithms}
+	}
+	listed := func(input *acm.ListCertificatesInput) []string {
+		return acmListed(t, client, names, input)
+	}
 	sorted := func(order types.SortOrder) []string {
-		return acmNamesOf(t, client, suffix, &acm.ListCertificatesInput{
-			Includes: both, SortBy: types.SortByCreatedAt, SortOrder: order,
+		return listed(&acm.ListCertificatesInput{
+			Includes: keyTypes(types.KeyAlgorithmRsa2048, types.KeyAlgorithmEcPrime256v1),
+			SortBy:   types.SortByCreatedAt, SortOrder: order,
 		})
+	}
+	unordered := func(values []string) []string {
+		slices.Sort(values)
+
+		return values
 	}
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), map[string][]string{
-		"1 no key types":   acmNamesOf(t, client, suffix, &acm.ListCertificatesInput{}),
-		"2 both key types": acmNamesOf(t, client, suffix, &acm.ListCertificatesInput{Includes: both}),
-		"3 ascending":      sorted(types.SortOrderAscending),
-		"4 descending":     sorted(types.SortOrderDescending),
+		"1 no key types": unordered(listed(&acm.ListCertificatesInput{Includes: &types.Filters{}})),
+		"2 RSA_3072":     listed(&acm.ListCertificatesInput{Includes: keyTypes(types.KeyAlgorithmRsa3072)}),
+		"3 ascending":    sorted(types.SortOrderAscending),
+		"4 descending":   sorted(types.SortOrderDescending),
+		"5 no sort": listed(&acm.ListCertificatesInput{
+			Includes: keyTypes(types.KeyAlgorithmRsa2048, types.KeyAlgorithmEcPrime256v1),
+		}),
 	})
+}
 
-	_, err := client.ListCertificates(t.Context(), &acm.ListCertificatesInput{SortBy: types.SortByCreatedAt})
-	assertAPIErrorCode(t, err, "InvalidArgsException")
+func TestACM_ListCertificatesUsages(t *testing.T) {
+	client := newACMClient(t)
+	key := newECDSAKey(t)
+	names := map[string]string{}
+
+	imported := func(name string, material acmMaterial) {
+		names[aws.ToString(importACMCertificate(t, client, material))] = name
+	}
+
+	signing := acmSigningTemplate()
+	custom := &x509.Certificate{UnknownExtKeyUsage: signing.UnknownExtKeyUsage}
+	signing.UnknownExtKeyUsage = nil
+
+	imported("signing", newACMMaterial(t, key, signing))
+	imported("custom", newACMMaterial(t, key, custom))
+	imported("bare", newACMMaterial(t, key, &x509.Certificate{}))
+
+	requested := requestACMCertificate(t, client, &acm.RequestCertificateInput{
+		DomainName:   aws.String("usages.acm.example.com"),
+		KeyAlgorithm: types.KeyAlgorithmEcPrime256v1,
+	})
+	names[aws.ToString(requested)] = "requested"
+
+	listed := map[string][]string{}
+
+	for name, filters := range map[string]types.Filters{
+		"no usage named":        {},
+		"key usage":             {KeyUsage: []types.KeyUsageName{types.KeyUsageNameNonRepudation}},
+		"either key usage":      {KeyUsage: []types.KeyUsageName{types.KeyUsageNameDigitalSignature, types.KeyUsageNameCrlSigning}},
+		"custom key usage":      {KeyUsage: []types.KeyUsageName{types.KeyUsageNameCustom}},
+		"server authentication": {ExtendedKeyUsage: []types.ExtendedKeyUsageName{types.ExtendedKeyUsageNameTlsWebServerAuthentication}},
+		"no extended key usage": {ExtendedKeyUsage: []types.ExtendedKeyUsageName{types.ExtendedKeyUsageNameNone}},
+		"custom usage":          {ExtendedKeyUsage: []types.ExtendedKeyUsageName{types.ExtendedKeyUsageNameCustom}},
+		"both fields": {
+			KeyUsage:         []types.KeyUsageName{types.KeyUsageNameDigitalSignature},
+			ExtendedKeyUsage: []types.ExtendedKeyUsageName{types.ExtendedKeyUsageNameCodeSigning},
+		},
+		"any key usage": {KeyUsage: []types.KeyUsageName{types.KeyUsageNameAny}},
+		"any extended key usage": {ExtendedKeyUsage: []types.ExtendedKeyUsageName{
+			types.ExtendedKeyUsageNameCodeSigning, types.ExtendedKeyUsageNameAny,
+		}},
+		"any of one field only": {
+			KeyUsage:         []types.KeyUsageName{types.KeyUsageNameAny},
+			ExtendedKeyUsage: []types.ExtendedKeyUsageName{types.ExtendedKeyUsageNameCodeSigning},
+		},
+	} {
+		filters.KeyTypes = []types.KeyAlgorithm{types.KeyAlgorithmEcPrime256v1}
+		listed[name] = acmListed(t, client, names, &acm.ListCertificatesInput{Includes: &filters})
+	}
+
+	golden.New(t).Assert(t.Name(), listed)
 }

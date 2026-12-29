@@ -106,17 +106,76 @@ func TestACM_PageCertificates(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
 
+// TestACM_ListCertificatesRefusals records the refusal of each argument
+// ListCertificates does not take, among them the token of another list: the
+// statuses, filters and order belong to a token.
 func TestACM_ListCertificatesRefusals(t *testing.T) {
 	client := newACMClient(t)
+
+	// Two issued certificates give every list below a second page.
+	for range 2 {
+		requestACMCertificate(t, client, &acm.RequestCertificateInput{DomainName: aws.String("refusals.acm.example.com")})
+	}
+
 	refusal := func(input *acm.ListCertificatesInput) pageSizeRefusal {
 		_, err := client.ListCertificates(t.Context(), input)
 
 		return pageSizeRefusalOf(t, err)
 	}
+	tokenOf := func(input acm.ListCertificatesInput) *string {
+		input.MaxItems = aws.Int32(1)
+
+		out, err := client.ListCertificates(t.Context(), &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if out.NextToken == nil {
+			t.Fatalf("no second page of %+v", input)
+		}
+
+		return out.NextToken
+	}
+	withTokenOf := func(input acm.ListCertificatesInput) pageSizeRefusal {
+		return refusal(&acm.ListCertificatesInput{NextToken: tokenOf(input)})
+	}
+
+	// The order statuses are named in does not make another list.
+	issuedOrPending := []types.CertificateStatus{types.CertificateStatusIssued, types.CertificateStatusPendingValidation}
+	reordered := []types.CertificateStatus{types.CertificateStatusPendingValidation, types.CertificateStatusIssued}
+
+	if _, err := client.ListCertificates(t.Context(), &acm.ListCertificatesInput{
+		CertificateStatuses: reordered,
+		NextToken:           tokenOf(acm.ListCertificatesInput{CertificateStatuses: issuedOrPending}),
+	}); err != nil {
+		t.Errorf("token with its statuses reordered: %v", err)
+	}
+
+	includes := func(filters types.Filters) acm.ListCertificatesInput {
+		return acm.ListCertificatesInput{Includes: &filters}
+	}
+	refused := func(input acm.ListCertificatesInput) pageSizeRefusal {
+		return refusal(&input)
+	}
 
 	golden.New(t).Assert(t.Name(), map[string]pageSizeRefusal{
-		"1 MaxItems 0":    refusal(&acm.ListCertificatesInput{MaxItems: aws.Int32(0)}),
-		"2 MaxItems 1001": refusal(&acm.ListCertificatesInput{MaxItems: aws.Int32(1001)}),
-		"3 broken token":  refusal(&acm.ListCertificatesInput{NextToken: aws.String("!!!!")}),
+		"MaxItems 0":                 refusal(&acm.ListCertificatesInput{MaxItems: aws.Int32(0)}),
+		"MaxItems 1001":              refusal(&acm.ListCertificatesInput{MaxItems: aws.Int32(1001)}),
+		"broken token":               refusal(&acm.ListCertificatesInput{NextToken: aws.String("!!!!")}),
+		"SortBy alone":               refusal(&acm.ListCertificatesInput{SortBy: types.SortByCreatedAt}),
+		"unknown SortBy":             refusal(&acm.ListCertificatesInput{SortBy: "DOMAIN_NAME", SortOrder: types.SortOrderAscending}),
+		"unknown SortOrder":          refusal(&acm.ListCertificatesInput{SortBy: types.SortByCreatedAt, SortOrder: "UP"}),
+		"unknown key type":           refused(includes(types.Filters{KeyTypes: []types.KeyAlgorithm{"RSA-2048"}})),
+		"unknown key usage":          refused(includes(types.Filters{KeyUsage: []types.KeyUsageName{"SIGNING"}})),
+		"unknown extended key usage": refused(includes(types.Filters{ExtendedKeyUsage: []types.ExtendedKeyUsageName{"SIGNING"}})),
+		"token of other statuses":    withTokenOf(acm.ListCertificatesInput{CertificateStatuses: issuedOrPending}),
+		"token of another order":     withTokenOf(acm.ListCertificatesInput{SortBy: types.SortByCreatedAt, SortOrder: types.SortOrderAscending}),
+		"token of other key types":   withTokenOf(includes(types.Filters{KeyTypes: []types.KeyAlgorithm{types.KeyAlgorithmRsa2048}})),
+		"token of another key usage": withTokenOf(includes(types.Filters{
+			KeyUsage: []types.KeyUsageName{types.KeyUsageNameDigitalSignature},
+		})),
+		"token of another extended key usage": withTokenOf(includes(types.Filters{
+			ExtendedKeyUsage: []types.ExtendedKeyUsageName{types.ExtendedKeyUsageNameTlsWebServerAuthentication},
+		})),
 	})
 }

@@ -45,6 +45,9 @@
     "Case": "AddTagsToCertificate 128 character key and 256 character value"
   },
   {
+    "Case": "AddTagsToCertificate 128 multibyte key and 256 multibyte value"
+  },
+  {
     "Case": "RequestCertificate reserved key",
     "Error": {
       "Code": "InvalidTagException",
@@ -74,6 +77,13 @@
   },
   {
     "Case": "RequestCertificate 51 tags",
+    "Error": {
+      "Code": "TooManyTagsException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "AddTagsToCertificate 51 entries of one key",
     "Error": {
       "Code": "TooManyTagsException",
       "HTTPStatus": 400
