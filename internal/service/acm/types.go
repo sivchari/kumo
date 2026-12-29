@@ -23,23 +23,9 @@ func (t AWSTimestamp) MarshalJSON() ([]byte, error) {
 	return json.Marshal(float64(t.Unix()) + float64(t.Nanosecond())/1e9) //nolint:wrapcheck // MarshalJSON interface requirement
 }
 
-// Ptr returns a pointer to the AWSTimestamp.
-func (t AWSTimestamp) Ptr() *AWSTimestamp {
-	if t.IsZero() {
-		return nil
-	}
-
-	return &t
-}
-
-// ToAWSTimestamp converts time.Time to AWSTimestamp.
-func ToAWSTimestamp(t time.Time) AWSTimestamp {
-	return AWSTimestamp{Time: t}
-}
-
-// ToAWSTimestampPtr converts *time.Time to *AWSTimestamp.
-func ToAWSTimestampPtr(t *time.Time) *AWSTimestamp {
-	if t == nil {
+// awsTimestamp returns t as an AWSTimestamp, or nil when there is no time.
+func awsTimestamp(t *time.Time) *AWSTimestamp {
+	if t == nil || t.IsZero() {
 		return nil
 	}
 
@@ -286,12 +272,6 @@ type RemoveTagsFromCertificateInput struct {
 type TagToRemove struct {
 	Key   string  `json:"Key"`
 	Value *string `json:"Value,omitempty"`
-}
-
-// ErrorResponse represents an ACM error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
 }
 
 // Error represents an ACM error.
