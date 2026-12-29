@@ -12,11 +12,20 @@ import (
 	"github.com/sivchari/kumo/internal/service"
 )
 
-// The documented limits of a VPC.
-const (
-	maxVPCIDLength     = 1024
-	maxVPCRegionLength = 64
-)
+// maxVPCIDLength is the documented limit of a VPC ID.
+const maxVPCIDLength = 1024
+
+// vpcRegions are the valid values of VPCRegion.
+var vpcRegions = []string{
+	"af-south-1", "ap-east-1", "ap-east-2", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3",
+	"ap-south-1", "ap-south-2", "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4",
+	"ap-southeast-5", "ap-southeast-6", "ap-southeast-7", "ca-central-1", "ca-west-1", "cn-north-1",
+	"cn-northwest-1", "eu-central-1", "eu-central-2", "eu-isoe-west-1", "eu-north-1", "eu-south-1",
+	"eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3", "eusc-de-east-1", "il-central-1",
+	"me-central-1", "me-south-1", "mx-central-1", "sa-east-1", "sa-west-1", "us-east-1", "us-east-2",
+	"us-gov-east-1", "us-gov-west-1", "us-iso-east-1", "us-iso-west-1", "us-isob-east-1",
+	"us-isob-west-1", "us-isof-east-1", "us-isof-south-1", "us-west-1", "us-west-2",
+}
 
 // apiError is an error Route 53 answers with a code of its own.
 type apiError struct {
@@ -73,8 +82,7 @@ func writeZoneError(w http.ResponseWriter, err error) {
 // validVPC reports whether a request names a VPC and its Region, and writes
 // the refusal when it does not.
 func validVPC(w http.ResponseWriter, vpc *VPC) bool {
-	if vpc == nil || vpc.VPCID == "" || len(vpc.VPCID) > maxVPCIDLength ||
-		vpc.VPCRegion == "" || len(vpc.VPCRegion) > maxVPCRegionLength {
+	if vpc == nil || vpc.VPCID == "" || len(vpc.VPCID) > maxVPCIDLength || !slices.Contains(vpcRegions, vpc.VPCRegion) {
 		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "A VPC needs a VPCId and a VPCRegion.")
 
 		return false

@@ -104,14 +104,8 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "Name is required")
-
-		return
-	}
-
-	if req.CallerReference == "" {
-		writeErrorResponse(w, http.StatusBadRequest, "InvalidInput", "CallerReference is required")
+	if err := checkCreateRequest(&req); err != nil {
+		writeZoneError(w, err)
 
 		return
 	}
