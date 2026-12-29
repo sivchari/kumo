@@ -62,6 +62,9 @@ type Certificate struct {
 	Tags                    []Tag
 	CertificateAuthorityArn string
 	ManagedBy               string
+	// Exported records that ExportCertificate has given out the private key.
+	Exported bool
+	Renewal  *Renewal
 }
 
 // DomainValidation represents domain validation information.
@@ -213,6 +216,24 @@ type CertificateSummary struct {
 	KeyUsages               []string      `json:"KeyUsages,omitempty"`
 	ExtendedKeyUsages       []string      `json:"ExtendedKeyUsages,omitempty"`
 	ManagedBy               string        `json:"ManagedBy,omitempty"`
+}
+
+// ExportCertificateInput is the request for ExportCertificate.
+type ExportCertificateInput struct {
+	CertificateArn string `json:"CertificateArn"`
+	Passphrase     []byte `json:"Passphrase"`
+}
+
+// ExportCertificateOutput is the response for ExportCertificate.
+type ExportCertificateOutput struct {
+	Certificate      string `json:"Certificate,omitempty"`
+	CertificateChain string `json:"CertificateChain,omitempty"`
+	PrivateKey       string `json:"PrivateKey,omitempty"`
+}
+
+// RenewCertificateInput is the request for RenewCertificate.
+type RenewCertificateInput struct {
+	CertificateArn string `json:"CertificateArn"`
 }
 
 // DeleteCertificateInput is the request for DeleteCertificate.
