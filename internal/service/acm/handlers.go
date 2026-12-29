@@ -43,6 +43,10 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		s.DeleteCertificate(w, r)
 	case "GetCertificate":
 		s.GetCertificate(w, r)
+	case "ExportCertificate":
+		s.ExportCertificate(w, r)
+	case "RenewCertificate":
+		s.RenewCertificate(w, r)
 	case "ImportCertificate":
 		s.ImportCertificate(w, r)
 	case "ListTagsForCertificate":
@@ -116,6 +120,7 @@ func certificateDetail(cert *Certificate) *CertificateDetail {
 		Options:                 cert.Options,
 		CertificateAuthorityArn: cert.CertificateAuthorityArn,
 		ManagedBy:               cert.ManagedBy,
+		RenewalSummary:          renewalSummary(cert),
 	}
 }
 
@@ -192,6 +197,7 @@ func certificateSummary(cert *Certificate) CertificateSummary {
 		NotBefore:               awsTimestamp(cert.NotBefore),
 		NotAfter:                awsTimestamp(cert.NotAfter),
 		RenewalEligibility:      cert.RenewalEligibility,
+		Exported:                cert.Exported,
 		InUse:                   len(cert.InUseBy) > 0,
 		KeyUsages:               keyUsages,
 		ExtendedKeyUsages:       extendedKeyUsages,
@@ -232,6 +238,41 @@ func (s *Service) getCertificate(ctx context.Context, req *GetCertificateInput) 
 	}
 
 	return &GetCertificateOutput{Certificate: cert.CertificateBody, CertificateChain: cert.CertificateChain}, nil
+}
+
+// ExportCertificate handles the ExportCertificate operation.
+func (s *Service) ExportCertificate(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, s.exportCertificate)
+}
+
+func (s *Service) exportCertificate(ctx context.Context, req *ExportCertificateInput) (*ExportCertificateOutput, error) {
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		return nil, err
+	}
+
+	out, err := s.storage.ExportCertificate(ctx, req.CertificateArn, req.Passphrase)
+	if err != nil {
+		return nil, fmt.Errorf("export-certificate failed: %w", err)
+	}
+
+	return out, nil
+}
+
+// RenewCertificate handles the RenewCertificate operation.
+func (s *Service) RenewCertificate(w http.ResponseWriter, r *http.Request) {
+	serveEmpty(w, r, s.renewCertificate)
+}
+
+func (s *Service) renewCertificate(ctx context.Context, req *RenewCertificateInput) error {
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		return err
+	}
+
+	if err := s.storage.RenewCertificate(ctx, req.CertificateArn); err != nil {
+		return fmt.Errorf("renew-certificate failed: %w", err)
+	}
+
+	return nil
 }
 
 // ImportCertificate handles the ImportCertificate operation.

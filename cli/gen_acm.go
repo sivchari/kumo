@@ -26,11 +26,13 @@ func newACMCmd() *cobra.Command {
 		newACMAddTagsToCertificateCmd(),
 		newACMDeleteCertificateCmd(),
 		newACMDescribeCertificateCmd(),
+		newACMExportCertificateCmd(),
 		newACMGetCertificateCmd(),
 		newACMImportCertificateCmd(),
 		newACMListCertificatesCmd(),
 		newACMListTagsForCertificateCmd(),
 		newACMRemoveTagsFromCertificateCmd(),
+		newACMRenewCertificateCmd(),
 		newACMRequestCertificateCmd(),
 	)
 
@@ -156,6 +158,57 @@ func newACMDescribeCertificateCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
+
+	return cmd
+}
+
+func newACMExportCertificateCmd() *cobra.Command {
+	var certificateArn string
+	var passphrase string
+
+	cmd := &cobra.Command{
+		Use:   "export-certificate",
+		Short: "ExportCertificate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := acm.NewFromConfig(cfg, func(o *acm.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &acm.ExportCertificateInput{}
+
+			if cmd.Flags().Changed("certificate-arn") {
+				input.CertificateArn = aws.String(certificateArn)
+			}
+
+			if cmd.Flags().Changed("passphrase") {
+				decoded, err := base64.StdEncoding.DecodeString(passphrase)
+				if err != nil {
+					return fmt.Errorf("export-certificate: decode --passphrase: %w", err)
+				}
+				input.Passphrase = decoded
+			}
+
+			out, err := client.ExportCertificate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("export-certificate failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
+
+	cmd.Flags().StringVar(&passphrase, "passphrase", "", "Passphrase (base64-encoded)")
 
 	return cmd
 }
@@ -444,6 +497,42 @@ func newACMRemoveTagsFromCertificateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newACMRenewCertificateCmd() *cobra.Command {
+	var certificateArn string
+
+	cmd := &cobra.Command{
+		Use:   "renew-certificate",
+		Short: "RenewCertificate",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := acm.NewFromConfig(cfg, func(o *acm.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &acm.RenewCertificateInput{}
+
+			if cmd.Flags().Changed("certificate-arn") {
+				input.CertificateArn = aws.String(certificateArn)
+			}
+
+			_, err = client.RenewCertificate(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("renew-certificate failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&certificateArn, "certificate-arn", "", "Certificate arn")
 
 	return cmd
 }

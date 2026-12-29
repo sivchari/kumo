@@ -93,6 +93,8 @@ type Storage interface {
 	ListCertificates(ctx context.Context, statuses []string, maxItems int32, nextToken string, opts ...ListOption) ([]*Certificate, string, error)
 	DeleteCertificate(ctx context.Context, arn string) error
 	GetCertificate(ctx context.Context, arn string) (*Certificate, error)
+	ExportCertificate(ctx context.Context, arn string, passphrase []byte) (*ExportCertificateOutput, error)
+	RenewCertificate(ctx context.Context, arn string) error
 	ImportCertificate(ctx context.Context, req *ImportCertificateInput) (*Certificate, error)
 	ListTagsForCertificate(ctx context.Context, arn string) ([]Tag, error)
 	AddTagsToCertificate(ctx context.Context, arn string, tags []Tag) error

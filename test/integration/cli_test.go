@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -816,6 +817,28 @@ func TestCLI_ACM_RequestAndDescribeCertificate(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields(
 		"CertificateArn", "CreatedAt", "IssuedAt", "NotBefore", "NotAfter", "Serial", "ResultMetadata",
 	)).Assert(t.Name()+"_describe", describeOut)
+}
+
+func TestCLI_ACM_ExportAndRenewCertificate(t *testing.T) {
+	caARN, _ := newECDSARoot(t, newACMPCAClient(t), "kumo acm cli export root")
+
+	requestOut := runCLI(t, "acm", "request-certificate", "--domain-name", "cli-export.example.com",
+		"--certificate-authority-arn", caARN, "--key-algorithm", "EC_prime256v1")
+
+	arn, _ := decodeCLIJSON(t, requestOut)["CertificateArn"].(string)
+	if arn == "" {
+		t.Fatalf("request-certificate: no CertificateArn in output: %s", requestOut)
+	}
+
+	deleteACMCertificateOnCleanup(t, newACMClient(t), aws.String(arn))
+
+	// The passphrase is export-passphrase in base64.
+	exportOut := runCLI(t, "acm", "export-certificate", "--certificate-arn", arn, "--passphrase", "ZXhwb3J0LXBhc3NwaHJhc2U=")
+	decryptACMKey(t, fmt.Sprint(decodeCLIJSON(t, exportOut)["PrivateKey"]), acmPassphrase)
+
+	if out := runCLI(t, "acm", "renew-certificate", "--certificate-arn", arn); len(bytes.TrimSpace(out)) != 0 {
+		t.Errorf("renew-certificate printed %q", out)
+	}
 }
 
 func TestCLI_SecretsManager_TagVersionAndRestoreLifecycle(t *testing.T) {
