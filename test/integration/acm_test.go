@@ -10,7 +10,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/http"
 	"slices"
 	"strings"
@@ -202,9 +201,10 @@ func checkACMIssued(t *testing.T, detail *types.CertificateDetail, body, chain s
 		t.Errorf("certificate names %q with common name %q, want %q", leaf.DNSNames, leaf.Subject.CommonName, names)
 	}
 
-	serial, ok := new(big.Int).SetString(strings.ReplaceAll(aws.ToString(detail.Serial), ":", ""), 16)
-	if !ok || serial.Cmp(leaf.SerialNumber) != 0 {
-		t.Errorf("Serial = %q, certificate has %x", aws.ToString(detail.Serial), leaf.SerialNumber)
+	// ACM writes the bytes of a serial number between colons.
+	serial := strings.ReplaceAll(fmt.Sprintf("% x", leaf.SerialNumber.Bytes()), " ", ":")
+	if aws.ToString(detail.Serial) != serial {
+		t.Errorf("Serial = %q, certificate has %s", aws.ToString(detail.Serial), serial)
 	}
 
 	if !aws.ToTime(detail.NotBefore).Equal(leaf.NotBefore) || !aws.ToTime(detail.NotAfter).Equal(leaf.NotAfter) {
