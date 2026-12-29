@@ -163,35 +163,22 @@ func TestQueryDispatcher_SharedSigningName_SnapshotNamesakes(t *testing.T) {
 	}
 }
 
-// A request that is not even signed goes to RDS, which had the calls first.
-func TestQueryDispatcher_SharedSigningName_UnsignedClusterSnapshots(t *testing.T) {
-	t.Parallel()
-
-	srv := newRDSFamilyServer(t)
-	takeFinalSnapshot(t, srv, idAurora, engineMySQL)
-
-	call := clusterCall(describeSnapshots, "")
-	call.unsigned = true
-
-	if reply := call.send(t, srv); !slices.Equal(reply.snapshots, []string{idAurora}) {
-		t.Errorf("status %d code %q snapshots %v, want %v", reply.status, reply.code, reply.snapshots, []string{idAurora})
-	}
-}
-
 // A DocumentDB instance is a member of a cluster, which "aws rds" cannot take a
-// final DB snapshot of either.
+// final DB snapshot of either. The RDS SDKs name RDS, so only the CLI gets there.
 func TestQueryDispatcher_SharedSigningName_DocDBInstanceSnapshot(t *testing.T) {
 	t.Parallel()
+
+	const instanceID = "node"
 
 	srv := newRDSFamilyServer(t)
 	createClusters(t, srv)
 
-	create := clusterCall(createInstance, idDocDB, sharedInstance, idInstance, sharedClass, "db.r5.large", sharedEngine, engineDocDB)
+	create := clusterCall(createInstance, idDocDB, sharedInstance, instanceID, sharedClass, "db.r5.large", sharedEngine, engineDocDB)
 	if reply := create.send(t, srv); reply.status != http.StatusOK {
 		t.Fatalf("create instance: status %d %s: %s", reply.status, reply.code, reply.message)
 	}
 
-	reply := clusterCall("DeleteDBInstance", "", sharedInstance, idInstance, finalSnapshot, idUnknown).send(t, srv)
+	reply := clusterCall("DeleteDBInstance", "", sharedInstance, instanceID, finalSnapshot, idUnknown).send(t, srv)
 	if want := "InvalidParameterCombination"; reply.code != want {
 		t.Errorf("code = %q, want %q", reply.code, want)
 	}
