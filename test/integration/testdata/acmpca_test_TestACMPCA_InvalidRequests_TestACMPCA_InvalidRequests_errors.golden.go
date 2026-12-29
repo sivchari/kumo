@@ -3,6 +3,10 @@
     "Code": "InvalidArgsException",
     "HTTPStatus": 400
   },
+  "arn_of_another_service": {
+    "Code": "InvalidArnException",
+    "HTTPStatus": 400
+  },
   "custom_and_standard_subject": {
     "Code": "InvalidArgsException",
     "HTTPStatus": 400
@@ -33,6 +37,10 @@
   },
   "list_tags_unknown_ca": {
     "Code": "ResourceNotFoundException",
+    "HTTPStatus": 400
+  },
+  "max_results": {
+    "Code": "InvalidArgsException",
     "HTTPStatus": 400
   },
   "next_token": {

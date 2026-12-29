@@ -15,6 +15,10 @@
     "Code": "MalformedCertificateException",
     "HTTPStatus": 400
   },
+  "root_signed_by_another": {
+    "Code": "InvalidRequestException",
+    "HTTPStatus": 400
+  },
   "self_signed": {
     "Code": "MalformedCertificateException",
     "HTTPStatus": 400
