@@ -70,6 +70,7 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 		AvailabilityZones:           slices.Clone(cluster.AvailabilityZones),
 		MasterUsername:              cluster.MasterUsername,
 		StorageEncrypted:            cluster.StorageEncrypted,
+		DbClusterResourceID:         cluster.DbClusterResourceID,
 		Tags:                        tags,
 	}); err != nil {
 		return fmt.Errorf("failed to take the final snapshot: %w", err)
