@@ -164,7 +164,7 @@ func (s *Service) CreateDBParameterGroup(w http.ResponseWriter, r *http.Request)
 		DBParameterGroupName:   normalizeParameterGroupName(req.DBParameterGroupName),
 		DBParameterGroupFamily: req.DBParameterGroupFamily,
 		Description:            req.Description,
-		Tags:                   req.Tags,
+		Tags:                   rdsapi.MergeTags(nil, req.Tags),
 	})
 	if err != nil {
 		handleError(w, err)

@@ -1377,11 +1377,16 @@ func TestRDS_TagListOnDescribe(t *testing.T) {
 		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID), SkipFinalSnapshot: aws.Bool(true)})
 	})
 
+	// A key given twice is one tag, which has the value given last.
 	instance, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
 		DBInstanceIdentifier: aws.String(instanceID),
 		DBInstanceClass:      aws.String("db.t3.micro"),
 		Engine:               aws.String("mysql"),
-		Tags:                 []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}, {Key: aws.String("build"), Value: aws.String("42")}},
+		Tags: []types.Tag{
+			{Key: aws.String("env"), Value: aws.String("overwritten")},
+			{Key: aws.String("build"), Value: aws.String("42")},
+			{Key: aws.String("env"), Value: aws.String("test")},
+		},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1391,7 +1396,7 @@ func TestRDS_TagListOnDescribe(t *testing.T) {
 	cluster, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
 		DBClusterIdentifier: aws.String(clusterID),
 		Engine:              aws.String("aurora-mysql"),
-		Tags:                []types.Tag{{Key: aws.String("tier"), Value: aws.String("1")}},
+		Tags:                []types.Tag{{Key: aws.String("tier"), Value: aws.String("0")}, {Key: aws.String("tier"), Value: aws.String("1")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1401,7 +1406,7 @@ func TestRDS_TagListOnDescribe(t *testing.T) {
 	snapshot, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
 		DBSnapshotIdentifier: aws.String(snapshotID),
 		DBInstanceIdentifier: aws.String(instanceID),
-		Tags:                 []types.Tag{{Key: aws.String("kind"), Value: aws.String("manual")}},
+		Tags:                 []types.Tag{{Key: aws.String("kind"), Value: aws.String("auto")}, {Key: aws.String("kind"), Value: aws.String("manual")}},
 	})
 	if err != nil {
 		t.Fatal(err)
