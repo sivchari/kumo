@@ -114,14 +114,20 @@ func parsePublicKeyMaterial(material []byte, keyName string) (*importedKey, erro
 			return nil, invalidKeyFormat()
 		}
 
-		sum := sha256.Sum256(key.Marshal())
-
 		return &importedKey{
 			keyType:     keyTypeED25519,
-			fingerprint: base64.StdEncoding.EncodeToString(sum[:]),
+			fingerprint: ed25519Fingerprint(key),
 			publicKey:   openSSHLine(key, keyName),
 		}, nil
 	}
+}
+
+// ed25519Fingerprint is the base64 SHA-256 digest of the public key, which EC2
+// gives an ED25519 key pair whether it was created or imported.
+func ed25519Fingerprint(key ssh.PublicKey) string {
+	sum := sha256.Sum256(key.Marshal())
+
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 // importedRSAKey checks the RSA key and fingerprints it as AWS does for an

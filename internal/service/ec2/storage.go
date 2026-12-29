@@ -3,12 +3,7 @@ package ec2
 import (
 	"context"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/sivchari/kumo/internal/storage"
 )
@@ -718,8 +712,14 @@ func (m *MemoryStorage) DescribeSecurityGroups(_ context.Context, groupIDs, grou
 	return out, nil
 }
 
-// CreateKeyPair creates a new key pair.
-func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, _ string) (*KeyPair, error) {
+// CreateKeyPair creates a new key pair of the key type, which is RSA when
+// empty.
+func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, keyType string) (*KeyPair, error) {
+	key, err := newKey(keyType, keyName)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -732,37 +732,14 @@ func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, _ string) (*Ke
 		}
 	}
 
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		return nil, &Error{
-			Code:    "InternalError",
-			Message: "Failed to generate key pair",
-		}
-	}
-
-	pubKey, err := ssh.NewPublicKey(&privateKey.PublicKey)
-	if err != nil {
-		return nil, &Error{
-			Code:    "InternalError",
-			Message: "Failed to generate public key",
-		}
-	}
-
-	fingerprint := generateFingerprint(pubKey.Marshal())
-
-	privateKeyPEM := pem.EncodeToMemory(&pem.Block{
-		Type:  "RSA PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(privateKey),
-	})
-
 	kp := &KeyPair{
 		KeyName:        keyName,
-		KeyFingerprint: fingerprint,
+		KeyFingerprint: key.fingerprint,
 		KeyPairID:      "key-" + generateID(),
-		KeyMaterial:    string(privateKeyPEM),
+		KeyMaterial:    key.material,
 		CreateTime:     time.Now(),
-		KeyType:        keyTypeRSA,
-		PublicKey:      openSSHLine(pubKey, keyName),
+		KeyType:        key.keyType,
+		PublicKey:      key.publicKey,
 	}
 
 	m.KeyPairs[kp.KeyPairID] = kp
@@ -1009,13 +986,6 @@ func randByte() int {
 	_, _ = rand.Read(b)
 
 	return int(b[0])
-}
-
-// generateFingerprint generates a fingerprint from a public key.
-func generateFingerprint(pubKey []byte) string {
-	hash := sha256.Sum256(pubKey)
-
-	return hex.EncodeToString(hash[:])
 }
 
 // CreateVpc creates a new VPC. It drops the host bits of the CIDR block, and
