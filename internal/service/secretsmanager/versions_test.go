@@ -73,14 +73,41 @@ func TestDeleteSecret_RecoveryWindow(t *testing.T) {
 		t.Errorf("repeated delete moved the date to %v", again.ScheduledDeletionDate)
 	}
 
-	// Once the window has elapsed the secret is gone.
-	now = deleted.ScheduledDeletionDate.Add(time.Second)
+	// A restored secret outlives the window it was restored from.
+	if _, err := store.RestoreSecret(t.Context(), testName); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.AddDate(0, 0, 7)
+
+	if _, err := store.PutResourcePolicy(t.Context(), testName, `{"Version":"2012-10-17","Statement":[]}`); err != nil {
+		t.Fatalf("restored secret after the old window: %v", err)
+	}
+
+	// Once the window of a new delete has elapsed, the secret is gone and its
+	// name is free again.
+	if _, err := store.DeleteSecret(t.Context(), testName, 7, false); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.AddDate(0, 0, 7)
 
 	_, err = store.DescribeSecret(t.Context(), testName)
 
 	var sErr *SecretError
 	if !errors.As(err, &sErr) || sErr.Code != errResourceNotFound {
 		t.Fatalf("describe after window: err = %v, want %s", err, errResourceNotFound)
+	}
+
+	listed, _, err := store.SearchSecrets(t.Context(), &SecretQuery{IncludePlannedDeletion: true})
+	if err != nil || len(listed) != 0 {
+		t.Errorf("list after window = %d secrets, %v, want none", len(listed), err)
+	}
+
+	newTestSecret(t, store)
+
+	if _, policy, err := store.GetResourcePolicy(t.Context(), testName); err != nil || policy != "" {
+		t.Errorf("new secret of the same name has policy %q, %v, want none", policy, err)
 	}
 }
 

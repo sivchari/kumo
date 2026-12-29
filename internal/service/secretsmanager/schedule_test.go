@@ -101,12 +101,10 @@ func nextRotationCases() []nextRotationCase {
 			rules: &RotationRules{ScheduleExpression: "cron(0 8 * * ? *)"},
 			want:  time.Date(2026, time.January, 15, 8, 0, 0, 0, time.UTC),
 		},
-		{
-			name:  "weekday cron",
-			rules: &RotationRules{ScheduleExpression: "cron(0 18 ? * SAT *)"},
-			want:  time.Date(2026, time.January, 17, 18, 0, 0, 0, time.UTC),
-		},
+		{"weekday cron", &RotationRules{ScheduleExpression: "cron(0 18 ? * SAT *)"}, time.Date(2026, time.January, 17, 18, 0, 0, 0, time.UTC)},
 		{"a lone L is Saturday", &RotationRules{ScheduleExpression: "cron(0 0 ? * L *)"}, time.Date(2026, time.January, 17, 0, 0, 0, 0, time.UTC)},
+		{"the window of this hour has opened", &RotationRules{ScheduleExpression: "cron(0 10 * * ? *)"}, time.Date(2026, time.January, 15, 10, 0, 0, 0, time.UTC)},
+		{"the 14th is a second Wednesday", &RotationRules{ScheduleExpression: "cron(0 16 ? * WED#2 *)"}, time.Date(2026, time.January, 14, 16, 0, 0, 0, time.UTC)},
 		{
 			name:  "first and fifteenth of the month",
 			rules: &RotationRules{ScheduleExpression: "cron(0 16 1,15 * ? *)"},

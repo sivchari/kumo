@@ -90,6 +90,19 @@ func TestSecretsManager_Tags(t *testing.T) {
 	if tags := smTagsOf(t, client, name); len(tags) != 0 {
 		t.Errorf("tags after removing them all = %v, want none", tags)
 	}
+
+	// TagResource adds to the tags the secret has.
+	for _, key := range []string{"first", "second"} {
+		if _, err := client.TagResource(ctx, &secretsmanager.TagResourceInput{
+			SecretId: aws.String(name), Tags: []types.Tag{{Key: aws.String(key), Value: aws.String("v")}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if tags := smTagsOf(t, client, name); len(tags) != 2 {
+		t.Errorf("tags after adding two one at a time = %d, want 2", len(tags))
+	}
 }
 
 func TestSecretsManager_Tags_Errors(t *testing.T) {
@@ -116,7 +129,7 @@ func TestSecretsManager_Tags_Errors(t *testing.T) {
 			return err
 		}},
 		{"reserved_prefix", func() error {
-			_, err := client.TagResource(ctx, &secretsmanager.TagResourceInput{SecretId: aws.String(name), Tags: []types.Tag{tag("aws:owner", "x")}})
+			_, err := client.TagResource(ctx, &secretsmanager.TagResourceInput{SecretId: aws.String(name), Tags: []types.Tag{tag("AWS:owner", "x")}})
 
 			return err
 		}},
