@@ -96,11 +96,11 @@ func TestEventBridge_EventBus(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A new bus of the same name starts empty.
-	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: name})
-
 	_, err = client.DescribeRule(ctx, &eventbridge.DescribeRuleInput{Name: rule.Name, EventBusName: name})
 	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+
+	// A new bus of the same name starts empty.
+	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: name})
 
 	if _, err := client.PutRule(ctx, rule); err != nil {
 		t.Fatal(err)
@@ -550,6 +550,18 @@ func TestEventBridge_Errors(t *testing.T) {
 		}},
 		{name: "list_targets_of_missing_rule", code: "ResourceNotFoundException", call: func() error {
 			_, err := client.ListTargetsByRule(ctx, &eventbridge.ListTargetsByRuleInput{Rule: missing})
+
+			return err
+		}},
+		{name: "list_targets_of_an_empty_rule_name", code: "ValidationException", call: func() error {
+			_, err := client.ListTargetsByRule(ctx, &eventbridge.ListTargetsByRuleInput{Rule: aws.String("")})
+
+			return err
+		}},
+		{name: "operation_kumo_lacks", code: "InvalidAction", call: func() error {
+			_, err := client.PutPartnerEvents(ctx, &eventbridge.PutPartnerEventsInput{
+				Entries: []types.PutPartnerEventsRequestEntry{{Source: aws.String("eb.errors")}},
+			})
 
 			return err
 		}},
