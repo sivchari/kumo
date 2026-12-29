@@ -112,7 +112,14 @@ func (s *Service) ListResolverEndpoints(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	endpoints, nextToken, err := s.storage.ListResolverEndpoints(r.Context(), req.MaxResults, req.NextToken)
+	limit, err := listLimit(req.MaxResults)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	endpoints, nextToken, err := s.storage.ListResolverEndpoints(r.Context(), limit, req.NextToken, req.Filters...)
 	if err != nil {
 		handleResolverError(w, err)
 
@@ -126,7 +133,7 @@ func (s *Service) ListResolverEndpoints(w http.ResponseWriter, r *http.Request) 
 
 	writeJSONResponse(w, ListResolverEndpointsResponse{
 		ResolverEndpoints: outputs,
-		MaxResults:        req.MaxResults,
+		MaxResults:        limit,
 		NextToken:         nextToken,
 	})
 }
@@ -233,7 +240,14 @@ func (s *Service) ListResolverRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, nextToken, err := s.storage.ListResolverRules(r.Context(), req.MaxResults, req.NextToken)
+	limit, err := listLimit(req.MaxResults)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	rules, nextToken, err := s.storage.ListResolverRules(r.Context(), limit, req.NextToken, req.Filters...)
 	if err != nil {
 		handleResolverError(w, err)
 
@@ -247,7 +261,7 @@ func (s *Service) ListResolverRules(w http.ResponseWriter, r *http.Request) {
 
 	writeJSONResponse(w, ListResolverRulesResponse{
 		ResolverRules: outputs,
-		MaxResults:    req.MaxResults,
+		MaxResults:    limit,
 		NextToken:     nextToken,
 	})
 }
@@ -327,7 +341,14 @@ func (s *Service) ListResolverRuleAssociations(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	associations, nextToken, err := s.storage.ListResolverRuleAssociations(r.Context(), req.MaxResults, req.NextToken)
+	limit, err := listLimit(req.MaxResults)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	associations, nextToken, err := s.storage.ListResolverRuleAssociations(r.Context(), limit, req.NextToken, req.Filters...)
 	if err != nil {
 		handleResolverError(w, err)
 
@@ -341,7 +362,7 @@ func (s *Service) ListResolverRuleAssociations(w http.ResponseWriter, r *http.Re
 
 	writeJSONResponse(w, ListResolverRuleAssociationsResponse{
 		ResolverRuleAssociations: outputs,
-		MaxResults:               req.MaxResults,
+		MaxResults:               limit,
 		NextToken:                nextToken,
 	})
 }
