@@ -1301,12 +1301,18 @@ func (m *MemoryStorage) AttachInternetGateway(_ context.Context, igwID, vpcID st
 		}
 	}
 
-	for _, attachment := range igw.Attachments {
-		if attachment.VpcID == vpcID {
-			return &Error{
-				Code:    "Resource.AlreadyAssociated",
-				Message: "The internet gateway is already attached to the VPC",
-			}
+	// A gateway is attached to one VPC at most, and a VPC has one gateway.
+	if len(igw.Attachments) > 0 {
+		return &Error{
+			Code:    errCodeResourceAlreadyAssociated,
+			Message: fmt.Sprintf("resource %s is already attached to network %s", igwID, igw.Attachments[0].VpcID),
+		}
+	}
+
+	if m.vpcHasInternetGatewayLocked(vpcID) {
+		return &Error{
+			Code:    errInvalidParameter,
+			Message: fmt.Sprintf("Network %s already has an internet gateway attached", vpcID),
 		}
 	}
 
@@ -1318,6 +1324,20 @@ func (m *MemoryStorage) AttachInternetGateway(_ context.Context, igwID, vpcID st
 	m.saveLocked()
 
 	return nil
+}
+
+// vpcHasInternetGatewayLocked reports whether an internet gateway is attached
+// to the VPC.
+func (m *MemoryStorage) vpcHasInternetGatewayLocked(vpcID string) bool {
+	for _, igw := range m.InternetGateways {
+		for _, attachment := range igw.Attachments {
+			if attachment.VpcID == vpcID {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 // DetachInternetGateway detaches an internet gateway from a VPC.
