@@ -5,7 +5,7 @@
       "Groups": null,
       "Instances": [
         {
-          "AmiLaunchIndex": null,
+          "AmiLaunchIndex": 0,
           "Architecture": "x86_64",
           "BlockDeviceMappings": [
             {
