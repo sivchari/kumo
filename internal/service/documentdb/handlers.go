@@ -152,9 +152,17 @@ func (s *Service) DescribeDBClusters(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	page, marker, err := rdsapi.PageDescribe(r.Form, xmlClusters, func(c XMLDBCluster) string { return c.DBClusterIdentifier })
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	writeXMLResponse(w, XMLDescribeDBClustersResponse{
 		Xmlns:      docdbXMLNS,
-		DBClusters: XMLDBClusters{Items: xmlClusters},
+		DBClusters: XMLDBClusters{Items: page},
+		Marker:     marker,
 		RequestID:  uuid.New().String(),
 	})
 }
@@ -310,9 +318,17 @@ func (s *Service) DescribeDBInstances(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	page, marker, err := rdsapi.PageDescribe(r.Form, xmlInstances, func(i XMLDBInstance) string { return i.DBInstanceIdentifier })
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	writeXMLResponse(w, XMLDescribeDBInstancesResponse{
 		Xmlns:       docdbXMLNS,
-		DBInstances: XMLDBInstances{Items: xmlInstances},
+		DBInstances: XMLDBInstances{Items: page},
+		Marker:      marker,
 		RequestID:   uuid.New().String(),
 	})
 }
@@ -505,6 +521,7 @@ type XMLDescribeDBClustersResponse struct {
 	XMLName    xml.Name      `xml:"DescribeDBClustersResponse"`
 	Xmlns      string        `xml:"xmlns,attr"`
 	DBClusters XMLDBClusters `xml:"DescribeDBClustersResult>DBClusters"`
+	Marker     string        `xml:"DescribeDBClustersResult>Marker,omitempty"`
 	RequestID  string        `xml:"ResponseMetadata>RequestId"`
 }
 
@@ -537,6 +554,7 @@ type XMLDescribeDBInstancesResponse struct {
 	XMLName     xml.Name       `xml:"DescribeDBInstancesResponse"`
 	Xmlns       string         `xml:"xmlns,attr"`
 	DBInstances XMLDBInstances `xml:"DescribeDBInstancesResult>DBInstances"`
+	Marker      string         `xml:"DescribeDBInstancesResult>Marker,omitempty"`
 	RequestID   string         `xml:"ResponseMetadata>RequestId"`
 }
 

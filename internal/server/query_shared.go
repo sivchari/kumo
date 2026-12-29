@@ -202,9 +202,20 @@ type queryList struct {
 type queryListItem struct {
 	XMLName xml.Name
 	Engine  string `xml:"Engine,omitempty"`
-	// SnapshotID is what a list of DB cluster snapshots is ordered and paged by.
+	// The identifiers of the resource a list item is or belongs to, one of
+	// which the list is ordered and paged by.
 	SnapshotID string `xml:"DBClusterSnapshotIdentifier,omitempty"`
+	InstanceID string `xml:"DBInstanceIdentifier,omitempty"`
+	ClusterID  string `xml:"DBClusterIdentifier,omitempty"`
 	Inner      []byte `xml:",innerxml"`
+}
+
+// pagedLists holds, for every paged describe call, the identifier its items are
+// ordered by.
+var pagedLists = map[string]func(queryListItem) string{
+	actionDescribeClusterSnapshots: func(i queryListItem) string { return i.SnapshotID },
+	"DescribeDBInstances":          func(i queryListItem) string { return i.InstanceID },
+	"DescribeDBClusters":           func(i queryListItem) string { return i.ClusterID },
 }
 
 // mergeQueryLists returns a handler that answers a list call with the items of
@@ -261,8 +272,8 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 		}
 
 		merged.Result.Marker = ""
-		if action == actionDescribeClusterSnapshots {
-			items, merged.Result.Marker = pageSnapshots(items, params, more)
+		if nameOf, paged := pagedLists[action]; paged {
+			items, merged.Result.Marker = pageItems(items, nameOf, params, more)
 		}
 
 		merged.Result.List.Items = items
@@ -270,17 +281,17 @@ func mergeQueryLists(action string, entries []queryHandlerEntry, params url.Valu
 	}
 }
 
-// pageSnapshots returns the page of the DB cluster snapshots of several
-// services that params ask for, and the marker of the next one. more reports
-// that a service has snapshots beyond the ones it gave.
+// pageItems returns the page of the items of several services that params ask
+// for, ordered by nameOf, and the marker of the next one. more reports that a
+// service has items beyond the ones it gave.
 //
 // Each service pages by identifier from the same marker, so the first ones of
 // all of them together are the page. A page ends before an identifier that
 // continues past it, so that the next one, which starts after its marker, does
-// not skip a snapshot another service has under the same name.
-func pageSnapshots(items []queryListItem, params url.Values, more bool) ([]queryListItem, string) {
+// not skip an item another service has under the same name.
+func pageItems(items []queryListItem, nameOf func(queryListItem) string, params url.Values, more bool) ([]queryListItem, string) {
 	slices.SortStableFunc(items, func(a, b queryListItem) int {
-		return strings.Compare(a.SnapshotID, b.SnapshotID)
+		return strings.Compare(nameOf(a), nameOf(b))
 	})
 
 	// The services have already refused a value out of range.
@@ -290,7 +301,7 @@ func pageSnapshots(items []queryListItem, params url.Values, more bool) ([]query
 	}
 
 	if len(items) > size {
-		for size > 0 && items[size-1].SnapshotID == items[size].SnapshotID {
+		for size > 0 && nameOf(items[size-1]) == nameOf(items[size]) {
 			size--
 		}
 
@@ -301,7 +312,7 @@ func pageSnapshots(items []queryListItem, params url.Values, more bool) ([]query
 		return items, ""
 	}
 
-	return items, rdsapi.PageMarker(items[len(items)-1].SnapshotID)
+	return items, rdsapi.PageMarker(nameOf(items[len(items)-1]))
 }
 
 // filteredEngines returns the values of the "engine" filter of a describe call,
@@ -333,7 +344,7 @@ func writeQueryList(w http.ResponseWriter, list *queryList) {
 	for i := range list.Result.List.Items {
 		// Inner already has these elements, and the namespace is the root's.
 		item := &list.Result.List.Items[i]
-		item.Engine, item.SnapshotID, item.XMLName.Space = "", "", ""
+		item.Engine, item.SnapshotID, item.InstanceID, item.ClusterID, item.XMLName.Space = "", "", "", "", ""
 	}
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
