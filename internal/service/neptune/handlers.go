@@ -394,15 +394,6 @@ func handleError(w http.ResponseWriter, err error) {
 // Conversion functions.
 
 func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
-	members := make([]XMLDBClusterMember, 0, len(cluster.DBClusterMembers))
-	for _, m := range cluster.DBClusterMembers {
-		members = append(members, XMLDBClusterMember{
-			DBInstanceIdentifier:          m.DBInstanceIdentifier,
-			IsClusterWriter:               m.IsClusterWriter,
-			DBClusterParameterGroupStatus: m.DBClusterParameterGroupStatus,
-		})
-	}
-
 	settings := cluster.XML()
 	settings.DefaultParameterGroup(cluster.Engine, cluster.EngineVersion)
 
@@ -416,7 +407,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		ReaderEndpoint:      cluster.ReaderEndpoint,
 		Port:                cluster.Port,
 		ClusterCreateTime:   cluster.ClusterCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
-		DBClusterMembers:    XMLDBClusterMembers{Items: members},
+		DBClusterMembers:    rdsapi.XMLMembers(cluster.DBClusterMembers),
 		DeletionProtection:  cluster.DeletionProtection,
 		StorageEncrypted:    cluster.StorageEncrypted,
 		DbClusterResourceID: cluster.DbClusterResourceID,
@@ -425,9 +416,9 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 }
 
 func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
-	var endpoint *XMLEndpoint
+	var endpoint *rdsapi.XMLEndpoint
 	if inst.Endpoint != nil {
-		endpoint = &XMLEndpoint{
+		endpoint = &rdsapi.XMLEndpoint{
 			Address: inst.Endpoint.Address,
 			Port:    inst.Endpoint.Port,
 		}
@@ -520,19 +511,19 @@ type XMLModifyDBInstanceResponse struct {
 
 // XMLDBCluster is the XML representation of a Neptune DB cluster.
 type XMLDBCluster struct {
-	DBClusterIdentifier string              `xml:"DBClusterIdentifier"`
-	DBClusterArn        string              `xml:"DBClusterArn"`
-	Engine              string              `xml:"Engine"`
-	EngineVersion       string              `xml:"EngineVersion,omitempty"`
-	Status              string              `xml:"Status"`
-	Endpoint            string              `xml:"Endpoint"`
-	ReaderEndpoint      string              `xml:"ReaderEndpoint"`
-	Port                int32               `xml:"Port"`
-	ClusterCreateTime   string              `xml:"ClusterCreateTime"`
-	DBClusterMembers    XMLDBClusterMembers `xml:"DBClusterMembers"`
-	DeletionProtection  *bool               `xml:"DeletionProtection,omitempty"`
-	StorageEncrypted    *bool               `xml:"StorageEncrypted,omitempty"`
-	DbClusterResourceID string              `xml:"DbClusterResourceId,omitempty"`
+	DBClusterIdentifier string                   `xml:"DBClusterIdentifier"`
+	DBClusterArn        string                   `xml:"DBClusterArn"`
+	Engine              string                   `xml:"Engine"`
+	EngineVersion       string                   `xml:"EngineVersion,omitempty"`
+	Status              string                   `xml:"Status"`
+	Endpoint            string                   `xml:"Endpoint"`
+	ReaderEndpoint      string                   `xml:"ReaderEndpoint"`
+	Port                int32                    `xml:"Port"`
+	ClusterCreateTime   string                   `xml:"ClusterCreateTime"`
+	DBClusterMembers    rdsapi.XMLClusterMembers `xml:"DBClusterMembers"`
+	DeletionProtection  *bool                    `xml:"DeletionProtection,omitempty"`
+	StorageEncrypted    *bool                    `xml:"StorageEncrypted,omitempty"`
+	DbClusterResourceID string                   `xml:"DbClusterResourceId,omitempty"`
 	rdsapi.XMLClusterSettings
 }
 
@@ -541,39 +532,21 @@ type XMLDBClusters struct {
 	Items []XMLDBCluster `xml:"DBCluster"`
 }
 
-// XMLDBClusterMembers is a list of DB cluster members.
-type XMLDBClusterMembers struct {
-	Items []XMLDBClusterMember `xml:"DBClusterMember"`
-}
-
-// XMLDBClusterMember is the XML representation of a DB cluster member.
-type XMLDBClusterMember struct {
-	DBInstanceIdentifier          string `xml:"DBInstanceIdentifier"`
-	IsClusterWriter               bool   `xml:"IsClusterWriter"`
-	DBClusterParameterGroupStatus string `xml:"DBClusterParameterGroupStatus,omitempty"`
-}
-
 // XMLDBInstance is the XML representation of a Neptune DB instance.
 type XMLDBInstance struct {
-	DBInstanceIdentifier string       `xml:"DBInstanceIdentifier"`
-	DBInstanceArn        string       `xml:"DBInstanceArn"`
-	DBInstanceClass      string       `xml:"DBInstanceClass"`
-	Engine               string       `xml:"Engine"`
-	EngineVersion        string       `xml:"EngineVersion,omitempty"`
-	DBInstanceStatus     string       `xml:"DBInstanceStatus"`
-	Endpoint             *XMLEndpoint `xml:"Endpoint,omitempty"`
-	DBClusterIdentifier  string       `xml:"DBClusterIdentifier,omitempty"`
-	InstanceCreateTime   string       `xml:"InstanceCreateTime"`
+	DBInstanceIdentifier string              `xml:"DBInstanceIdentifier"`
+	DBInstanceArn        string              `xml:"DBInstanceArn"`
+	DBInstanceClass      string              `xml:"DBInstanceClass"`
+	Engine               string              `xml:"Engine"`
+	EngineVersion        string              `xml:"EngineVersion,omitempty"`
+	DBInstanceStatus     string              `xml:"DBInstanceStatus"`
+	Endpoint             *rdsapi.XMLEndpoint `xml:"Endpoint,omitempty"`
+	DBClusterIdentifier  string              `xml:"DBClusterIdentifier,omitempty"`
+	InstanceCreateTime   string              `xml:"InstanceCreateTime"`
 	rdsapi.XMLInstanceSettings
 }
 
 // XMLDBInstances is a list of XML DB instances.
 type XMLDBInstances struct {
 	Items []XMLDBInstance `xml:"DBInstance"`
-}
-
-// XMLEndpoint is the XML representation of an endpoint.
-type XMLEndpoint struct {
-	Address string `xml:"Address"`
-	Port    int32  `xml:"Port"`
 }

@@ -625,9 +625,9 @@ func statusForCode(code string) int {
 // Conversion functions.
 
 func convertToXMLDBInstance(inst *DBInstance) XMLDBInstance {
-	var endpoint *XMLEndpoint
+	var endpoint *rdsapi.XMLEndpoint
 	if inst.Endpoint != nil {
-		endpoint = &XMLEndpoint{
+		endpoint = &rdsapi.XMLEndpoint{
 			Address:      inst.Endpoint.Address,
 			Port:         inst.Endpoint.Port,
 			HostedZoneID: inst.Endpoint.HostedZoneID,
@@ -695,16 +695,6 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		vpcSecurityGroups = append(vpcSecurityGroups, XMLVpcSecurityGroupMembership(sg))
 	}
 
-	members := make([]XMLDBClusterMember, 0, len(cluster.DBClusterMembers))
-	for _, m := range cluster.DBClusterMembers {
-		members = append(members, XMLDBClusterMember{
-			DBInstanceIdentifier:          m.DBInstanceIdentifier,
-			IsClusterWriter:               m.IsClusterWriter,
-			DBClusterParameterGroupStatus: m.DBClusterParameterGroupStatus,
-			PromotionTier:                 m.PromotionTier,
-		})
-	}
-
 	return XMLDBCluster{
 		DBClusterIdentifier: cluster.DBClusterIdentifier,
 		DBClusterArn:        cluster.DBClusterArn,
@@ -720,7 +710,7 @@ func convertToXMLDBCluster(cluster *DBCluster) XMLDBCluster {
 		ClusterCreateTime:   cluster.ClusterCreateTime.UTC().Format("2006-01-02T15:04:05.000Z"),
 		MultiAZ:             cluster.MultiAZ,
 		AvailabilityZones:   XMLAvailabilityZones{Items: cluster.AvailabilityZones},
-		DBClusterMembers:    XMLDBClusterMembers{Items: members},
+		DBClusterMembers:    rdsapi.XMLMembers(cluster.DBClusterMembers),
 		VpcSecurityGroups:   XMLVpcSecurityGroups{Items: vpcSecurityGroups},
 		StorageEncrypted:    cluster.StorageEncrypted,
 		DeletionProtection:  cluster.DeletionProtection,
@@ -890,7 +880,7 @@ type XMLDBInstance struct {
 	DBInstanceStatus           string                       `xml:"DBInstanceStatus"`
 	MasterUsername             string                       `xml:"MasterUsername,omitempty"`
 	DBName                     string                       `xml:"DBName,omitempty"`
-	Endpoint                   *XMLEndpoint                 `xml:"Endpoint,omitempty"`
+	Endpoint                   *rdsapi.XMLEndpoint          `xml:"Endpoint,omitempty"`
 	AllocatedStorage           int32                        `xml:"AllocatedStorage"`
 	InstanceCreateTime         string                       `xml:"InstanceCreateTime"`
 	DBInstanceArn              string                       `xml:"DBInstanceArn"`
@@ -920,13 +910,6 @@ type XMLDBInstances struct {
 	Items []XMLDBInstance `xml:"DBInstance"`
 }
 
-// XMLEndpoint is the XML representation of an endpoint.
-type XMLEndpoint struct {
-	Address      string `xml:"Address"`
-	Port         int32  `xml:"Port"`
-	HostedZoneID string `xml:"HostedZoneId,omitempty"`
-}
-
 // XMLVpcSecurityGroups is a list of VPC security group memberships.
 type XMLVpcSecurityGroups struct {
 	Items []XMLVpcSecurityGroupMembership `xml:"VpcSecurityGroupMembership"`
@@ -940,29 +923,29 @@ type XMLVpcSecurityGroupMembership struct {
 
 // XMLDBCluster is the XML representation of a DB cluster.
 type XMLDBCluster struct {
-	DBClusterIdentifier string               `xml:"DBClusterIdentifier"`
-	DBClusterArn        string               `xml:"DBClusterArn"`
-	Engine              string               `xml:"Engine"`
-	EngineVersion       string               `xml:"EngineVersion,omitempty"`
-	Status              string               `xml:"Status"`
-	MasterUsername      string               `xml:"MasterUsername,omitempty"`
-	DatabaseName        string               `xml:"DatabaseName,omitempty"`
-	Endpoint            string               `xml:"Endpoint"`
-	ReaderEndpoint      string               `xml:"ReaderEndpoint"`
-	Port                int32                `xml:"Port"`
-	AllocatedStorage    int32                `xml:"AllocatedStorage"`
-	ClusterCreateTime   string               `xml:"ClusterCreateTime"`
-	MultiAZ             bool                 `xml:"MultiAZ"`
-	AvailabilityZones   XMLAvailabilityZones `xml:"AvailabilityZones"`
-	DBClusterMembers    XMLDBClusterMembers  `xml:"DBClusterMembers"`
-	VpcSecurityGroups   XMLVpcSecurityGroups `xml:"VpcSecurityGroups"`
-	StorageEncrypted    bool                 `xml:"StorageEncrypted"`
-	DeletionProtection  bool                 `xml:"DeletionProtection"`
-	DBSubnetGroup       string               `xml:"DBSubnetGroup,omitempty"`
-	TagList             XMLTagList           `xml:"TagList"`
-	EngineMode          string               `xml:"EngineMode"`
-	CopyTagsToSnapshot  bool                 `xml:"CopyTagsToSnapshot"`
-	DbClusterResourceID string               `xml:"DbClusterResourceId"`
+	DBClusterIdentifier string                   `xml:"DBClusterIdentifier"`
+	DBClusterArn        string                   `xml:"DBClusterArn"`
+	Engine              string                   `xml:"Engine"`
+	EngineVersion       string                   `xml:"EngineVersion,omitempty"`
+	Status              string                   `xml:"Status"`
+	MasterUsername      string                   `xml:"MasterUsername,omitempty"`
+	DatabaseName        string                   `xml:"DatabaseName,omitempty"`
+	Endpoint            string                   `xml:"Endpoint"`
+	ReaderEndpoint      string                   `xml:"ReaderEndpoint"`
+	Port                int32                    `xml:"Port"`
+	AllocatedStorage    int32                    `xml:"AllocatedStorage"`
+	ClusterCreateTime   string                   `xml:"ClusterCreateTime"`
+	MultiAZ             bool                     `xml:"MultiAZ"`
+	AvailabilityZones   XMLAvailabilityZones     `xml:"AvailabilityZones"`
+	DBClusterMembers    rdsapi.XMLClusterMembers `xml:"DBClusterMembers"`
+	VpcSecurityGroups   XMLVpcSecurityGroups     `xml:"VpcSecurityGroups"`
+	StorageEncrypted    bool                     `xml:"StorageEncrypted"`
+	DeletionProtection  bool                     `xml:"DeletionProtection"`
+	DBSubnetGroup       string                   `xml:"DBSubnetGroup,omitempty"`
+	TagList             XMLTagList               `xml:"TagList"`
+	EngineMode          string                   `xml:"EngineMode"`
+	CopyTagsToSnapshot  bool                     `xml:"CopyTagsToSnapshot"`
+	DbClusterResourceID string                   `xml:"DbClusterResourceId"`
 	XMLClusterSettings
 
 	DBClusterParameterGroup string `xml:"DBClusterParameterGroup,omitempty"`
@@ -976,19 +959,6 @@ type XMLDBClusters struct {
 // XMLAvailabilityZones is a list of availability zones.
 type XMLAvailabilityZones struct {
 	Items []string `xml:"AvailabilityZone"`
-}
-
-// XMLDBClusterMembers is a list of DB cluster members.
-type XMLDBClusterMembers struct {
-	Items []XMLDBClusterMember `xml:"DBClusterMember"`
-}
-
-// XMLDBClusterMember is the XML representation of a DB cluster member.
-type XMLDBClusterMember struct {
-	DBInstanceIdentifier          string `xml:"DBInstanceIdentifier"`
-	IsClusterWriter               bool   `xml:"IsClusterWriter"`
-	DBClusterParameterGroupStatus string `xml:"DBClusterParameterGroupStatus,omitempty"`
-	PromotionTier                 *int32 `xml:"PromotionTier,omitempty"`
 }
 
 // XMLDBSnapshot is the XML representation of a DB snapshot.
