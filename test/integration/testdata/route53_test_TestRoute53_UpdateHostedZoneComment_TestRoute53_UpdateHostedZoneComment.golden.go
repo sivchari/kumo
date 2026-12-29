@@ -1,18 +1,40 @@
 {
+  "longest": {
+    "read_back": {
+      "Comment": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "PrivateZone": true
+    },
+    "response": {
+      "Comment": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+      "PrivateZone": true
+    }
+  },
   "refusal_too_long": {
-    "Code": "InvalidInput",
-    "Message": "The comment is longer than 256 characters."
+    "Status": 400,
+    "Code": "InvalidInput"
   },
   "refusal_unknown": {
-    "Code": "NoSuchHostedZone",
-    "Message": "Hosted zone not found"
+    "Status": 404,
+    "Code": "NoSuchHostedZone"
   },
   "removed": {
-    "Comment": null,
-    "PrivateZone": true
+    "read_back": {
+      "Comment": null,
+      "PrivateZone": true
+    },
+    "response": {
+      "Comment": null,
+      "PrivateZone": true
+    }
   },
   "replaced": {
-    "Comment": "after",
-    "PrivateZone": true
+    "read_back": {
+      "Comment": "after",
+      "PrivateZone": true
+    },
+    "response": {
+      "Comment": "after",
+      "PrivateZone": true
+    }
   }
 }

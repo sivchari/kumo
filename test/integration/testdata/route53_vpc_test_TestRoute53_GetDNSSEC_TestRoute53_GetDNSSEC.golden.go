@@ -8,11 +8,11 @@
     "ResultMetadata": {}
   },
   "refusal_private": {
-    "Code": "InvalidArgument",
-    "Message": "Operation is unsupported for private hosted zones."
+    "Status": 400,
+    "Code": "InvalidArgument"
   },
   "refusal_unknown": {
-    "Code": "NoSuchHostedZone",
-    "Message": "Hosted zone not found"
+    "Status": 404,
+    "Code": "NoSuchHostedZone"
   }
 }

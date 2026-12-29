@@ -1,9 +1,9 @@
 {
   "ChangeInfo": {
     "Comment": null,
-    "Id": "/change/034dac13-827e-44ad-82ae-8e7a2091399d",
+    "Id": "/change/C20Y68RBFXLRFQ",
     "Status": "INSYNC",
-    "SubmittedAt": "2026-08-06T09:06:55Z"
+    "SubmittedAt": "2026-12-29T02:40:14Z"
   },
   "DelegationSet": {
     "CallerReference": null,
@@ -16,18 +16,18 @@
     ]
   },
   "HostedZone": {
-    "CallerReference": "test-cli-route53-create-hosted-zone",
+    "CallerReference": "test-cli-route53",
     "Config": {
-      "Comment": null,
+      "Comment": "from the CLI",
       "PrivateZone": false
     },
     "Features": null,
-    "Id": "/hostedzone/bf2e12fa-274f-456f-a078-cf2fbdd9c283",
+    "Id": "/hostedzone/Z51OG5KA2RWESC",
     "LinkedService": null,
-    "Name": "cli-test.example.com.",
+    "Name": "r53-cli.example.",
     "ResourceRecordSetCount": 2
   },
-  "Location": "https://route53.amazonaws.com/2013-04-01/hostedzone/bf2e12fa-274f-456f-a078-cf2fbdd9c283",
+  "Location": "https://route53.amazonaws.com/2013-04-01/hostedzone/Z51OG5KA2RWESC",
   "ResultMetadata": {},
   "VPC": null
 }

@@ -1,24 +1,30 @@
 {
+  "after_disassociate": [
+    {
+      "VPCId": "vpc-zz-second",
+      "VPCRegion": "us-east-1"
+    }
+  ],
   "associate": {
     "ChangeInfo": {
-      "Id": "/change/CQT3QN78AOCSPK",
+      "Id": "/change/C287DLY0841C95",
       "Status": "INSYNC",
-      "SubmittedAt": "2026-12-28T12:10:58Z",
+      "SubmittedAt": "2026-12-29T02:40:15Z",
       "Comment": "second"
     },
     "ResultMetadata": {}
   },
   "create": {
     "ChangeInfo": {
-      "Id": "/change/CPNT4C8FV5E8WJ",
+      "Id": "/change/C5FHM6L17O5XHZ",
       "Status": "INSYNC",
-      "SubmittedAt": "2026-12-28T12:10:58Z",
+      "SubmittedAt": "2026-12-29T02:40:15Z",
       "Comment": null
     },
     "DelegationSet": null,
     "HostedZone": {
-      "CallerReference": "zz-vpcs-21452129349088039",
-      "Id": "/hostedzone/ZXUFWLLSTC155X",
+      "CallerReference": "zz-vpcs-3976797171170388881",
+      "Id": "/hostedzone/ZTBQTLWF2F8YJQ",
       "Name": "zz-vpcs.example.",
       "Config": {
         "Comment": null,
@@ -28,7 +34,7 @@
       "LinkedService": null,
       "ResourceRecordSetCount": 2
     },
-    "Location": "https://route53.amazonaws.com/2013-04-01/hostedzone/ZXUFWLLSTC155X",
+    "Location": "https://route53.amazonaws.com/2013-04-01/hostedzone/ZTBQTLWF2F8YJQ",
     "VPC": {
       "VPCId": "vpc-zz-first",
       "VPCRegion": "us-east-1"
@@ -37,8 +43,8 @@
   },
   "get": {
     "HostedZone": {
-      "CallerReference": "zz-vpcs-21452129349088039",
-      "Id": "/hostedzone/ZXUFWLLSTC155X",
+      "CallerReference": "zz-vpcs-3976797171170388881",
+      "Id": "/hostedzone/ZTBQTLWF2F8YJQ",
       "Name": "zz-vpcs.example.",
       "Config": {
         "Comment": null,
@@ -64,7 +70,7 @@
   "listByVPC": {
     "HostedZoneSummaries": [
       {
-        "HostedZoneId": "ZXUFWLLSTC155X",
+        "HostedZoneId": "ZTBQTLWF2F8YJQ",
         "Name": "zz-vpcs.example.",
         "Owner": {
           "OwningAccount": "000000000000",
@@ -109,31 +115,31 @@
     }
   ],
   "refusal_associate_conflict": {
-    "Code": "ConflictingDomainExists",
-    "Message": "The VPC is already associated with another hosted zone that has the same name."
+    "Status": 400,
+    "Code": "ConflictingDomainExists"
   },
   "refusal_associate_no_region": {
-    "Code": "InvalidInput",
-    "Message": "A VPC needs a VPCId and a VPCRegion."
+    "Status": 400,
+    "Code": "InvalidInput"
   },
   "refusal_associate_public": {
-    "Code": "PublicZoneVPCAssociation",
-    "Message": "Amazon Route 53 doesn't support associating a VPC with a public hosted zone."
+    "Status": 400,
+    "Code": "PublicZoneVPCAssociation"
   },
   "refusal_conflict": {
-    "Code": "ConflictingDomainExists",
-    "Message": "The VPC is already associated with another hosted zone that has the same name."
+    "Status": 400,
+    "Code": "ConflictingDomainExists"
   },
   "refusal_last": {
-    "Code": "LastVPCAssociation",
-    "Message": "Amazon Route 53 doesn't support disassociating the last VPC from a hosted zone."
+    "Status": 400,
+    "Code": "LastVPCAssociation"
   },
   "refusal_no_region": {
-    "Code": "InvalidInput",
-    "Message": "A VPC needs a VPCId and a VPCRegion."
+    "Status": 400,
+    "Code": "InvalidInput"
   },
   "refusal_unknown": {
-    "Code": "VPCAssociationNotFound",
-    "Message": "The specified VPC and hosted zone are not currently associated."
+    "Status": 404,
+    "Code": "VPCAssociationNotFound"
   }
 }
