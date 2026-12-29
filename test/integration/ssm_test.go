@@ -83,6 +83,11 @@ func TestSSM_ParameterLifecycle(t *testing.T) {
 		Value: aws.String("two"), Type: types.ParameterTypeString,
 	})))
 
+	// The SDK sends an empty value, which AWS refuses.
+	if err := put(&ssm.PutParameterInput{Value: aws.String(""), Overwrite: aws.Bool(true)}); err == nil {
+		t.Error("PutParameter accepted an empty Value")
+	}
+
 	// An overwrite that names no type keeps it.
 	overwritten, err := client.PutParameter(ctx, &ssm.PutParameterInput{
 		Name: name, Value: aws.String("two"), Overwrite: aws.Bool(true),
@@ -433,6 +438,16 @@ func TestSSM_Tags(t *testing.T) {
 		if err := put(&ssm.PutParameterInput{}); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// A parameter without tags has an empty TagList rather than none.
+	untagged, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{ResourceType: resource, ResourceId: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if untagged.TagList == nil || len(untagged.TagList) != 0 {
+		t.Errorf("TagList = %#v, want empty", untagged.TagList)
 	}
 }
 

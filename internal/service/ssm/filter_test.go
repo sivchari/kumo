@@ -96,7 +96,7 @@ func TestDescribeParameters_Filters(t *testing.T) {
 		filters string
 		want    []string
 	}{
-		{"name equals by default", `{"Key":"Name","Values":["bare"]}`, []string{nameBare}},
+		{"name equals by default", `{"Key":"Name","Values":["bare","/app/db"]}`, []string{nameBare}},
 		{"name begins with", `{"Key":"Name","Option":"BeginsWith","Values":["/app/db/"]}`, []string{nameHost, namePass}},
 		{"name contains", `{"Key":"Name","Option":"Contains","Values":["role","host"]}`, []string{nameHost, nameRole}},
 		{"type", `{"Key":"Type","Values":["SecureString"]}`, []string{namePass, nameRole}},
