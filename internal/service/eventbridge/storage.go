@@ -1370,6 +1370,10 @@ func (s *MemoryStorage) ListTagsForResource(_ context.Context, arn string) ([]Ta
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if err := s.checkTaggable(arn); err != nil {
+		return nil, err
+	}
+
 	tags, exists := s.Tags[arn]
 	if !exists {
 		return []Tag{}, nil
@@ -1381,10 +1385,34 @@ func (s *MemoryStorage) ListTagsForResource(_ context.Context, arn string) ([]Ta
 	return result, nil
 }
 
+// checkTaggable refuses an ARN that names no event bus or rule, the resources
+// that hold tags. Must be called under lock.
+func (s *MemoryStorage) checkTaggable(arn string) error {
+	for _, bus := range s.EventBuses {
+		if bus.Arn == arn {
+			return nil
+		}
+	}
+
+	for _, rules := range s.Rules {
+		for _, rule := range rules {
+			if rule.Arn == arn {
+				return nil
+			}
+		}
+	}
+
+	return &ServiceError{Code: errEventBusNotFound, Message: "Resource " + arn + " does not exist."}
+}
+
 // TagResource adds or updates tags on a resource.
 func (s *MemoryStorage) TagResource(_ context.Context, arn string, tags []Tag) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := s.checkTaggable(arn); err != nil {
+		return err
+	}
 
 	s.Tags[arn] = mergeTags(s.Tags[arn], tags)
 
@@ -1431,6 +1459,10 @@ func mergeTags(existing, tags []Tag) []Tag {
 func (s *MemoryStorage) UntagResource(_ context.Context, arn string, tagKeys []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := s.checkTaggable(arn); err != nil {
+		return err
+	}
 
 	existing, exists := s.Tags[arn]
 	if !exists {
