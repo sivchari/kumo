@@ -383,10 +383,13 @@ func (m *MemoryStorage) DeleteTopic(_ context.Context, topicARN string) error {
 
 	topic, exists := m.Topics[topicARN]
 	if !exists {
-		return &TopicError{
-			Code:    errNotFound,
-			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
+		// DeleteTopic is idempotent, so only a name that no topic can have is
+		// refused. See https://docs.aws.amazon.com/sns/latest/api/API_DeleteTopic.html
+		if !isTopicARN(topicARN) {
+			return &TopicError{Code: errInvalidParameter, Message: "Invalid parameter: TopicArn"}
 		}
+
+		return nil
 	}
 
 	for subARN := range topic.Subscriptions {
@@ -1062,6 +1065,13 @@ func indexFrom[T any](items []T, key func(T) string, nextToken string) int {
 
 func isValidTopicName(name string) bool {
 	return awsname.IsValidMessagingResource(name, 256)
+}
+
+// isTopicARN reports whether arn has the form of a topic ARN.
+func isTopicARN(arn string) bool {
+	resource, ok := snsResource(arn)
+
+	return ok && resource != "" && !strings.ContainsAny(resource, ":/")
 }
 
 // buildTopicARN builds an ARN for a topic.
