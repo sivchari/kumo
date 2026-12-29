@@ -267,6 +267,18 @@ func (s *Service) ListHostedZones(w http.ResponseWriter, r *http.Request) {
 	writeXMLResponse(w, http.StatusOK, resp)
 }
 
+// GetHostedZoneCount handles the GetHostedZoneCount API.
+func (s *Service) GetHostedZoneCount(w http.ResponseWriter, _ *http.Request) {
+	zones, err := s.storage.ListHostedZones()
+	if err != nil {
+		writeZoneError(w, err)
+
+		return
+	}
+
+	writeXMLResponse(w, http.StatusOK, GetHostedZoneCountResponse{XMLNS: xmlns, HostedZoneCount: len(zones)})
+}
+
 // reversedDNSName returns the name with its labels reversed, for example
 // "com.example.www." for "www.example.com.".
 func reversedDNSName(name string) string {

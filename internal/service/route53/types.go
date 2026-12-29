@@ -243,6 +243,13 @@ type ListHostedZonesResponse struct {
 	MaxItems    string       `xml:"MaxItems"`
 }
 
+// GetHostedZoneCountResponse is the response of GetHostedZoneCount.
+type GetHostedZoneCountResponse struct {
+	XMLName         xml.Name `xml:"GetHostedZoneCountResponse"`
+	XMLNS           string   `xml:"xmlns,attr"`
+	HostedZoneCount int      `xml:"HostedZoneCount"`
+}
+
 // ListHostedZonesByNameResponse represents a response to list hosted zones
 // by name (used by the AWS data source aws_route53_zone among others).
 type ListHostedZonesByNameResponse struct {
