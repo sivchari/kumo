@@ -578,8 +578,9 @@ func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
 	ctx := t.Context()
 	group := aws.String("test-filter-group")
 	createSchedules(t, client, []string{*group}, []string{"filter-a", "filter-b-disabled", "filter-c", "other"})
-	// A name that the two groups have.
+	// A name that three groups have.
 	createSchedules(t, client, []string{"test-filter-group-2"}, []string{"filter-a"})
+	createSchedules(t, client, []string{"test-filter-group-3"}, []string{"filter-a"})
 
 	g := golden.New(t, golden.WithIgnoreFields("CreationDate", "LastModificationDate", "NextToken", "ResultMetadata"))
 	list := func(assert string, input *scheduler.ListSchedulesInput) *string {
@@ -627,12 +628,13 @@ func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
 		t.Errorf("last page has NextToken %q", *next)
 	}
 
-	// Without a group, schedules of the same name page one by one.
+	// Without a group, each schedule is listed once, in a stable order, also
+	// those of the same name.
 	var arns []string
 
-	across := &scheduler.ListSchedulesInput{NamePrefix: aws.String("filter-a"), MaxResults: aws.Int32(1)}
+	across := &scheduler.ListSchedulesInput{NamePrefix: aws.String("filter-"), MaxResults: aws.Int32(1)}
 
-	for range 3 {
+	for range 6 {
 		out, err := client.ListSchedules(ctx, across)
 		if err != nil {
 			t.Fatal(err)
@@ -645,6 +647,10 @@ func TestScheduler_ListSchedulesFiltersAndPages(t *testing.T) {
 		if across.NextToken = out.NextToken; across.NextToken == nil {
 			break
 		}
+	}
+
+	if across.NextToken != nil {
+		t.Error("the listing across groups does not end")
 	}
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name()+"_acrossGroups", arns)

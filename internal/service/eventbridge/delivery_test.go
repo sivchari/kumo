@@ -181,6 +181,26 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
+func TestRetryDelay(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		retries int
+		want    time.Duration
+	}{
+		{retries: 0, want: retryBaseDelay},
+		{retries: 1, want: 2 * retryBaseDelay},
+		{retries: 3, want: retryMaxDelay},
+		{retries: defaultMaximumRetryAttempts, want: retryMaxDelay},
+	}
+
+	for _, tt := range tests {
+		if got := retryDelay(tt.retries); got != tt.want {
+			t.Errorf("retryDelay(%d) = %v, want %v", tt.retries, got, tt.want)
+		}
+	}
+}
+
 func TestDeliveryFailureClassification(t *testing.T) {
 	t.Parallel()
 
