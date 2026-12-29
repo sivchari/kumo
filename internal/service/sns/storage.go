@@ -221,11 +221,7 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 		m.OptedOutPhoneNumbers = make(map[string]struct{})
 	}
 
-	for _, topic := range m.Topics {
-		if topic != nil && topic.Subscriptions == nil {
-			topic.Subscriptions = make(map[string]*Subscription)
-		}
-	}
+	m.relinkSubscriptionsLocked()
 
 	for _, endpoint := range m.PlatformEndpoints {
 		if endpoint != nil && endpoint.Attributes == nil {
@@ -234,6 +230,37 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 	}
 
 	return nil
+}
+
+// relinkSubscriptionsLocked makes the ARN map and the topics share one object
+// per subscription, as they do before a snapshot gives each a copy of its own.
+// The copy by ARN wins, and a subscription that only one side lists is kept.
+func (m *MemoryStorage) relinkSubscriptionsLocked() {
+	for _, topic := range m.Topics {
+		if topic == nil {
+			continue
+		}
+
+		for arn, sub := range topic.Subscriptions {
+			if _, ok := m.Subscriptions[arn]; !ok {
+				m.Subscriptions[arn] = sub
+			}
+		}
+
+		topic.Subscriptions = make(map[string]*Subscription)
+	}
+
+	for arn, sub := range m.Subscriptions {
+		if sub == nil {
+			delete(m.Subscriptions, arn)
+
+			continue
+		}
+
+		if topic := m.Topics[sub.TopicARN]; topic != nil {
+			topic.Subscriptions[arn] = sub
+		}
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
