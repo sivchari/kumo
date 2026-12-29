@@ -166,6 +166,20 @@ func TestEC2_KeyPair(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_deleted", asEC2APIError(t, err))
 }
 
+// Deleting a key pair that does not exist succeeds, as deleting one twice does.
+func TestEC2_DeleteKeyPair_Missing(t *testing.T) {
+	client := newEC2Client(t)
+
+	for _, input := range []*ec2.DeleteKeyPairInput{
+		{KeyName: aws.String("kumo-no-such-key")},
+		{KeyPairId: aws.String("key-0123456789abcdef0")},
+	} {
+		if _, err := client.DeleteKeyPair(t.Context(), input); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
 func TestEC2_DescribeVpcs(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()
