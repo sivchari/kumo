@@ -1,28 +1,34 @@
 package route53
 
 import (
+	"encoding/xml"
 	"net/http"
 	"strings"
 	"testing"
 )
 
-// The limit of a comment counts characters, and the AWS CLI without --comment
-// and boto3 without Comment delete it by sending no body.
-func TestUpdateHostedZoneComment(t *testing.T) {
+// The AWS CLI without --comment and boto3 without Comment delete the comment by
+// sending no body, which the Go SDK of the integration tests cannot send.
+func TestUpdateHostedZoneComment_NoBody(t *testing.T) {
 	t.Parallel()
 
 	svc := New(NewMemoryStorage())
-	id := mustCreateZone(t, svc, "comment.example", "")
-	longest := "<Comment>" + strings.Repeat("é", 256) + "</Comment>"
+	h := muxRouter{http.NewServeMux()}
+	svc.RegisterRoutes(h)
 
-	rec := vpcCall(t, svc.UpdateHostedZoneComment, id, "/",
-		"<UpdateHostedZoneCommentRequest>"+longest+"</UpdateHostedZoneCommentRequest>")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), longest) {
-		t.Fatalf("256 characters: response = %d %s", rec.Code, rec.Body)
+	var created CreateHostedZoneResponse
+
+	body := serve(t, h, http.StatusCreated, http.MethodPost, "/2013-04-01/hostedzone",
+		createZoneBody("comment.example", `<HostedZoneConfig><Comment>old</Comment></HostedZoneConfig>`))
+	if err := xml.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
 	}
 
-	rec = vpcCall(t, svc.UpdateHostedZoneComment, id, "/", "")
-	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "<Comment>") {
-		t.Errorf("no body: response = %d %s", rec.Code, rec.Body)
+	path := "/2013-04-01" + created.HostedZone.ID
+	updated := serve(t, h, http.StatusOK, http.MethodPost, path, "")
+	got := serve(t, h, http.StatusOK, http.MethodGet, path, "")
+
+	if strings.Contains(updated+got, "<Comment>") {
+		t.Errorf("comment is left:\n%s\n%s", updated, got)
 	}
 }
