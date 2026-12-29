@@ -52,3 +52,35 @@ func TestEC2_DeleteTags_EmptyValue(t *testing.T) {
 		t.Errorf("tags = %q, want %q", got, "keep=v")
 	}
 }
+
+// CreateTags and DeleteTags that name an unknown resource change nothing, not
+// even the resources named before it.
+func TestEC2_Tags_UnknownResourceChangesNothing(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.71.0.0/16")
+	resources := []string{vpcID, "vpc-0123456789abcdef0"}
+
+	if _, err := client.CreateTags(t.Context(), &ec2.CreateTagsInput{
+		Resources: resources, Tags: tags("a", "1"),
+	}); err == nil {
+		t.Error("CreateTags with an unknown resource succeeded")
+	}
+
+	if got := tagsOf(t, client, vpcID); got != "" {
+		t.Errorf("tags after the refused CreateTags = %q, want none", got)
+	}
+
+	if _, err := client.CreateTags(t.Context(), &ec2.CreateTagsInput{
+		Resources: []string{vpcID}, Tags: tags("b", "2"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.DeleteTags(t.Context(), &ec2.DeleteTagsInput{Resources: resources}); err == nil {
+		t.Error("DeleteTags with an unknown resource succeeded")
+	}
+
+	if got := tagsOf(t, client, vpcID); !strings.Contains(got, "b=2") {
+		t.Errorf("tags after the refused DeleteTags = %q, want them kept", got)
+	}
+}
