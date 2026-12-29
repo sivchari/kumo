@@ -39,6 +39,9 @@ type groupRecord struct {
 	Hooks            map[string]*LifecycleHook
 	Policies         map[string]*ScalingPolicy
 	ScheduledActions map[string]*ScheduledAction
+	// NextRuns maps the name of a scheduled action to when it is to run next,
+	// the zero time meaning never.
+	NextRuns map[string]time.Time
 	// SubnetZones maps each subnet of the group to its availability zone.
 	SubnetZones map[string]string
 	WarmPool    *WarmPool
@@ -60,10 +63,11 @@ type groupRecord struct {
 	// through.
 	Generation int
 
-	// failed holds the kinds of launch that failed since the group last had
-	// nothing left to do. They wait until then to be tried again, so that one
-	// that cannot succeed does not hold up the rest.
-	failed launchKind
+	// backoff holds the kinds of launch that failed and wait before they are
+	// tried again, so that one that cannot succeed does not fail at every
+	// request and does not hold up the rest. A request that changes the group
+	// and a restart end the wait.
+	backoff map[launchKind]launchBackoff
 }
 
 // launchKind is what an instance is launched for.
@@ -75,6 +79,41 @@ const (
 	launchForWarmPool
 	launchForRefresh
 )
+
+// The wait after a failed launch doubles with each failure in a row, up to a
+// limit short enough to notice soon that the cause is gone. AWS does not
+// document its own intervals.
+const (
+	firstLaunchRetry = 5 * time.Second
+	maxLaunchRetry   = time.Minute
+)
+
+// launchBackoff is how long a kind of launch waits after its last failure.
+type launchBackoff struct {
+	wait  time.Duration
+	until time.Time
+}
+
+// launchFailed makes the kind of launch wait.
+func (r *groupRecord) launchFailed(kind launchKind, now time.Time) {
+	if r.backoff == nil {
+		r.backoff = map[launchKind]launchBackoff{}
+	}
+
+	wait := min(max(2*r.backoff[kind].wait, firstLaunchRetry), maxLaunchRetry)
+	r.backoff[kind] = launchBackoff{wait: wait, until: now.Add(wait)}
+}
+
+// waiting reports whether a launch of one of the kinds is waiting.
+func (r *groupRecord) waiting(kinds launchKind, now time.Time) bool {
+	for kind, b := range r.backoff {
+		if kind&kinds != 0 && now.Before(b.until) {
+			return true
+		}
+	}
+
+	return false
+}
 
 // instance is an instance of a group or of its warm pool.
 type instance struct {

@@ -94,6 +94,7 @@ func (m *MemoryStorage) NextStep(_ context.Context, group string) *Step {
 	defer m.saveLocked()
 
 	m.expireActionsLocked(r)
+	m.runScheduledLocked(r)
 
 	for range maxAdvances {
 		if step, advanced := m.advanceInstancesLocked(r); step != nil {
@@ -103,8 +104,6 @@ func (m *MemoryStorage) NextStep(_ context.Context, group string) *Step {
 		}
 
 		if !m.replaceLocked(r) && !m.scaleLocked(r) && !m.refreshLocked(r) && !m.rebalanceLocked(r) && !m.fillWarmPoolLocked(r) {
-			r.failed = 0
-
 			return nil
 		}
 	}
@@ -315,13 +314,15 @@ func (m *MemoryStorage) applyLaunchLocked(r *groupRecord, inst *instance, result
 			message = result.Err.Error()
 		}
 
-		r.failed |= inst.kind()
+		r.launchFailed(inst.kind(), m.now())
 		m.stallLocked(r, message, inst)
 		m.endActivityLocked(r, inst, activityFailed, message)
 		r.remove(inst)
 
 		return
 	}
+
+	delete(r.backoff, inst.kind())
 
 	launched := result.Instance
 	inst.ID = launched.ID

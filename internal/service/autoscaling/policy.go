@@ -245,6 +245,9 @@ func (m *MemoryStorage) ExecutePolicy(_ context.Context, req *ExecutePolicyReque
 		return err
 	}
 
+	// The policy adjusts the capacity a scheduled run that is due leaves.
+	m.runScheduledLocked(r)
+
 	adjustment, cooldown, err := m.adjustmentLocked(r, p, req)
 	if err != nil {
 		return err
@@ -260,6 +263,8 @@ func (m *MemoryStorage) ExecutePolicy(_ context.Context, req *ExecutePolicyReque
 	desired = min(max(desired, r.Group.MinSize), r.Group.MaxSize)
 
 	m.setDesiredLocked(r, desired, cooldown, "a user request executed policy "+p.PolicyName+" changing the desired capacity")
+	r.backoff = nil
+
 	m.saveLocked()
 
 	return nil

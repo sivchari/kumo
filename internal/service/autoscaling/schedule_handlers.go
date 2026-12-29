@@ -130,6 +130,13 @@ func (s *Service) batchDeleteScheduledAction(ctx context.Context, req *BatchDele
 }
 
 func (s *Service) describeScheduledActions(ctx context.Context, req *DescribeScheduledActionsRequest) (any, error) {
+	// An action that has run for the last time is no longer listed.
+	if req.AutoScalingGroupName == "" {
+		s.reconcileAll(ctx)
+	} else {
+		s.reconcile(ctx, req.AutoScalingGroupName)
+	}
+
 	all, err := s.storage.DescribeScheduledActions(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list scheduled actions: %w", err)
