@@ -7,7 +7,37 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
+
+func TestUpdateSchedule_Dates(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		s := NewMemoryStorage()
+
+		created, err := s.CreateSchedule(t.Context(), "s", &CreateScheduleRequest{})
+		if err != nil {
+			t.Fatalf("CreateSchedule: %v", err)
+		}
+
+		time.Sleep(time.Hour)
+
+		updated, err := s.UpdateSchedule(t.Context(), "s", &UpdateScheduleRequest{})
+		if err != nil {
+			t.Fatalf("UpdateSchedule: %v", err)
+		}
+
+		if !updated.CreationDate.Equal(created.CreationDate) {
+			t.Errorf("CreationDate = %s, want %s", updated.CreationDate, created.CreationDate)
+		}
+
+		if want := created.CreationDate.Add(time.Hour); !updated.LastModificationDate.Equal(want) {
+			t.Errorf("LastModificationDate = %s, want %s", updated.LastModificationDate, want)
+		}
+	})
+}
 
 // Snapshots hold the dates as strings, in the zone they were given in.
 func TestGetSchedule_DatesOfAnOldSnapshot(t *testing.T) {
@@ -40,7 +70,13 @@ func TestCreateSchedule_DateNoSnapshotCanHold(t *testing.T) {
 
 	const body = `{"ScheduleExpression":"rate(1 hour)","FlexibleTimeWindow":{"Mode":"OFF"},"Target":{},"StartDate":253402300800}`
 
-	if got := send(t, New(NewMemoryStorage()).CreateSchedule, "far", "/schedules/far", body); got != http.StatusBadRequest {
-		t.Errorf("CreateSchedule = %d, want %d", got, http.StatusBadRequest)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/schedules/far", strings.NewReader(body))
+	req.SetPathValue("name", "far")
+
+	rec := httptest.NewRecorder()
+	New(NewMemoryStorage()).CreateSchedule(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("CreateSchedule = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
 }
