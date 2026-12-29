@@ -14,6 +14,8 @@ const (
 	maxGroupsPerAccount        = 300
 	maxGroupsPerUser           = 10
 	maxManagedPoliciesPerGroup = 10
+	maxManagedPoliciesPerUser  = 10
+	maxManagedPoliciesPerRole  = 20
 
 	groupMembersScope          = "group-members:"
 	groupsScope                = "groups"
@@ -318,10 +320,7 @@ func (s *MemoryStorage) AttachGroupPolicy(_ context.Context, groupName, policyAr
 	}
 
 	if len(group.AttachedPolicies) >= maxManagedPoliciesPerGroup {
-		return &Error{
-			Code:    errLimitExceeded,
-			Message: fmt.Sprintf("Cannot exceed quota for PoliciesPerGroup: %d", maxManagedPoliciesPerGroup),
-		}
+		return policiesQuotaExceeded("PoliciesPerGroup", maxManagedPoliciesPerGroup)
 	}
 
 	group.AttachedPolicies = append(group.AttachedPolicies, AttachedPolicy{PolicyName: policy.PolicyName, PolicyArn: policyArn})
@@ -330,6 +329,11 @@ func (s *MemoryStorage) AttachGroupPolicy(_ context.Context, groupName, policyAr
 	s.saveLocked()
 
 	return nil
+}
+
+// policiesQuotaExceeded refuses one more managed policy on an identity.
+func policiesQuotaExceeded(quota string, limit int) *Error {
+	return &Error{Code: errLimitExceeded, Message: fmt.Sprintf("Cannot exceed quota for %s: %d", quota, limit)}
 }
 
 // DetachGroupPolicy detaches a managed policy from a group.
