@@ -35,13 +35,14 @@ const (
 	versionDefault  = "$Default"
 	// parameterImagePrefix is what the ImageId of a launch template begins
 	// with if a Systems Manager parameter holds the image.
-	parameterImagePrefix  = "resolve:ssm:"
-	defaultMinHealthy     = 90
-	refreshHistory        = 6 * 7 * 24 * time.Hour
-	defaultRefreshesPage  = 50
-	maxRefreshesPage      = 100
-	codeRefreshInProgress = "InstanceRefreshInProgress"
-	codeNoActiveRefresh   = "ActiveInstanceRefreshNotFound"
+	parameterImagePrefix    = "resolve:ssm:"
+	defaultMinHealthy       = 90
+	refreshHistory          = 6 * 7 * 24 * time.Hour
+	defaultRefreshesPage    = 50
+	maxRefreshesPage        = 100
+	codeRefreshInProgress   = "InstanceRefreshInProgress"
+	codeNoActiveRefresh     = "ActiveInstanceRefreshNotFound"
+	codeIrreversibleRefresh = "IrreversibleInstanceRefresh"
 )
 
 // RefreshPreferences are the preferences of an instance refresh. kumo refuses
@@ -355,15 +356,57 @@ func checkRollbackAllowed(g *Group, refresh *instanceRefresh, current *Template)
 		return validationError("The AutoRollback parameter cannot be set to true when the DesiredConfiguration parameter is empty")
 	}
 
-	if t := templateOf(g); t != nil && slices.Contains([]string{"", versionLatest, versionDefault}, t.Version) {
-		return validationError("AutoRollback is not supported when the Auto Scaling group uses the $Latest or $Default version of its launch template")
-	}
-
-	if current != nil && strings.HasPrefix(current.ImageID, parameterImagePrefix) {
-		return validationError("AutoRollback is not supported when the launch template of the Auto Scaling group uses a Systems Manager parameter for ImageId")
+	if cause := unreturnable(g, current); cause != "" {
+		return validationError("AutoRollback is not supported when %s", cause)
 	}
 
 	return nil
+}
+
+// unreturnable says why instances cannot be launched again as the group
+// launches them, or returns "". The current template is that of the group.
+func unreturnable(g *Group, current *Template) string {
+	if t := templateOf(g); t != nil && slices.Contains([]string{"", versionLatest, versionDefault}, t.Version) {
+		return "the Auto Scaling group uses the $Latest or $Default version of its launch template"
+	}
+
+	if current != nil && strings.HasPrefix(current.ImageID, parameterImagePrefix) {
+		return "the launch template of the Auto Scaling group uses a Systems Manager parameter for ImageId"
+	}
+
+	return ""
+}
+
+// RollbackInstanceRefresh turns the refresh under way back to the
+// configuration the group had and returns its ID. The current template is that
+// of the group, nil if it launches from a launch configuration.
+func (m *MemoryStorage) RollbackInstanceRefresh(_ context.Context, group string, current *Template) (string, error) {
+	var id string
+
+	err := m.withGroup(group, func(r *groupRecord) error {
+		refresh := r.activeRefresh()
+
+		switch {
+		case refresh == nil || refresh.Status == refreshCancelling:
+			return newError(codeNoActiveRefresh, "No in progress or pending Instance Refresh found for Auto Scaling group %s", group)
+		case refresh.RollbackDetails != nil:
+			return validationError("A rollback of the instance refresh is already in progress")
+		case refresh.Target == nil:
+			return newError(codeIrreversibleRefresh, "The instance refresh has no desired configuration to roll back from")
+		}
+
+		if cause := unreturnable(&r.Group, current); cause != "" {
+			return newError(codeIrreversibleRefresh, "A rollback is not supported when %s", cause)
+		}
+
+		id = refresh.InstanceRefreshID
+
+		m.startRollbackLocked(r, refresh, "A user requested the rollback.")
+
+		return nil
+	})
+
+	return id, err
 }
 
 // matches reports whether the instance already is what the refresh would

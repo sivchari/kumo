@@ -163,11 +163,6 @@ type DescribeTagsRequest struct {
 	Page
 }
 
-// GroupNameRequest names one group.
-type GroupNameRequest struct {
-	AutoScalingGroupName string
-}
-
 // PutScalingPolicyRequest is the request for PutScalingPolicy.
 type PutScalingPolicyRequest struct {
 	ScalingPolicy
@@ -379,6 +374,11 @@ type StartInstanceRefreshRequest struct {
 type CancelInstanceRefreshRequest struct {
 	AutoScalingGroupName          string
 	WaitForTransitioningInstances *bool
+}
+
+// RollbackInstanceRefreshRequest is the request for RollbackInstanceRefresh.
+type RollbackInstanceRefreshRequest struct {
+	AutoScalingGroupName string
 }
 
 // DescribeInstanceRefreshesRequest is the request for

@@ -313,6 +313,67 @@ func TestAutoScaling_InstanceRefresh_Cancel(t *testing.T) {
 	describe("cancelledAtOnce")
 }
 
+// A rollback asked for returns the group to the version it was refreshed from.
+func TestAutoScaling_InstanceRefresh_Rollback(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-rollback"
+	must := asgCheck(t)
+	rollback := &autoscaling.RollbackInstanceRefreshInput{AutoScalingGroupName: aws.String(name)}
+	latest := &autoscaling.DescribeInstanceRefreshesInput{AutoScalingGroupName: aws.String(name), MaxRecords: aws.Int32(1)}
+	ignore := append(slices.Clone(asgIgnore), "LaunchTemplateId", "InstanceRefreshId", "RollbackStartTime")
+	describe := func(step string) {
+		t.Helper()
+
+		out, err := client.DescribeInstanceRefreshes(ctx, latest)
+		golden.New(t, golden.WithIgnoreFields(ignore...)).Assert(t.Name()+"_"+step, must(out, err))
+	}
+
+	createRefreshGroup(t, client, name, 4)
+
+	_, nothing := client.RollbackInstanceRefresh(ctx, rollback)
+
+	holdASGLaunches(t, client, name)
+	must(client.StartInstanceRefresh(ctx, refreshTo(name, "")))
+
+	_, noConfiguration := client.RollbackInstanceRefresh(ctx, rollback)
+
+	golden.New(t).Assert(t.Name()+"_refused", []asgErrorOutcome{
+		asgErrorOf(t, "noRefresh", nothing),
+		asgErrorOf(t, "noDesiredConfiguration", noConfiguration),
+	})
+
+	must(client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{
+		AutoScalingGroupName: aws.String(name), WaitForTransitioningInstances: aws.Bool(false),
+	}))
+
+	// Lifting the hook lets the cancelled launches finish.
+	must(client.DeleteLifecycleHook(ctx, &autoscaling.DeleteLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("hold"),
+	}))
+	holdASGLaunches(t, client, name)
+
+	started := must(client.StartInstanceRefresh(ctx, refreshTo(name, "2"))).(*autoscaling.StartInstanceRefreshOutput)
+	rolled := must(client.RollbackInstanceRefresh(ctx, rollback)).(*autoscaling.RollbackInstanceRefreshOutput)
+
+	if aws.ToString(rolled.InstanceRefreshId) != aws.ToString(started.InstanceRefreshId) {
+		t.Errorf("rolled back %s, want %s", aws.ToString(rolled.InstanceRefreshId), aws.ToString(started.InstanceRefreshId))
+	}
+
+	describe("rollingBack")
+
+	_, again := client.RollbackInstanceRefresh(ctx, rollback)
+	golden.New(t).Assert(t.Name()+"_again", asgErrorOf(t, "rollingBack", again))
+
+	must(client.DeleteLifecycleHook(ctx, &autoscaling.DeleteLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("hold"),
+	}))
+	describe("rolledBack")
+
+	group := describeASG(t, client, name)
+	golden.New(t).Assert(t.Name()+"_instances", instanceOfEachVersion(group))
+}
+
 // holdASGLaunches keeps what the group launches pending until the lifecycle
 // action of the hook named hold is completed.
 func holdASGLaunches(t *testing.T, client *autoscaling.Client, name string) {
