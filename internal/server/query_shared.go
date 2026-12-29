@@ -136,6 +136,27 @@ func (d *QueryProtocolDispatcher) sharingHandlers(signingName, action string) ([
 	return sharing, true
 }
 
+// rdsSharedDescribes are the calls AWS documents to return, through the RDS API,
+// the Neptune and DocumentDB resources as well as those of RDS.
+var rdsSharedDescribes = map[string]bool{
+	"DescribeDBClusters":  true,
+	"DescribeDBInstances": true,
+}
+
+// resolveRDSDescribe returns the handler of one of rdsSharedDescribes for a
+// client of RDS: the one resolveShared chooses for a request naming no service,
+// or own if the services sharing the signing name cannot be told apart.
+func (d *QueryProtocolDispatcher) resolveRDSDescribe(r *http.Request, action string, own queryHandlerEntry) (queryHandlerEntry, *queryResolveError) {
+	unresolved := &queryResolveError{}
+
+	shared, err := d.resolveShared(r, action, unresolved)
+	if err == unresolved {
+		return own, nil
+	}
+
+	return shared, err
+}
+
 // resolveNamedResource returns the handler of another service signing with rds
 // than the one r names, when r gives the ARN of a resource that only the other
 // one holds, or that only the other one holds as the ARN spells it, though the

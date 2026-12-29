@@ -122,6 +122,10 @@ func (d *QueryProtocolDispatcher) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		entry, err = holder, nil
 	}
 
+	if svcID == queryRDS && rdsSharedDescribes[action] {
+		entry, err = d.resolveRDSDescribe(r, action, entry)
+	}
+
 	if err != nil {
 		writeQueryError(w, ec2, err.code, err.message)
 
