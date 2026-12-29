@@ -1545,6 +1545,45 @@ func TestSNS_PublishBatchReportsEntryFaults(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_all_refused", none)
 }
 
+// TestSNS_PublishBatchTopicSizeLimit sends batches of two messages to topics
+// whose MaximumMessageSize holds one of them, or both.
+func TestSNS_PublishBatchTopicSizeLimit(t *testing.T) {
+	tests := map[string]struct {
+		limit    string
+		size     int
+		wantCode string
+	}{
+		"lowered": {limit: "1024", size: 600, wantCode: "BatchRequestTooLong"},
+		"raised":  {limit: "1048576", size: 150_000},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			client := newSNSClient(t)
+			topicARN := createSNSTestTopic(t, client, "test-publish-batch-size-"+name+"-topic",
+				map[string]string{"MaximumMessageSize": tt.limit})
+			message := aws.String(strings.Repeat("x", tt.size))
+
+			_, err := client.PublishBatch(t.Context(), &sns.PublishBatchInput{
+				TopicArn: topicARN,
+				PublishBatchRequestEntries: []snstypes.PublishBatchRequestEntry{
+					{Id: aws.String("a"), Message: message},
+					{Id: aws.String("b"), Message: message},
+				},
+			})
+
+			code := ""
+			if err != nil {
+				code = snsErrorOf(t, err).Code
+			}
+
+			if code != tt.wantCode {
+				t.Errorf("PublishBatch: error code = %q, want %q", code, tt.wantCode)
+			}
+		})
+	}
+}
+
 func TestSNS_PublishBatchRefusals(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()

@@ -32,11 +32,10 @@ const (
 	fifoScopeMessageGroup = "MessageGroup"
 
 	maxBatchEntries = 10
-	maxBatchBytes   = 262144
 
 	// defaultMaxMessageBytes is the size limit of a topic that does not set
 	// MaximumMessageSize, and ceilingMaxMessageBytes the largest value the
-	// attribute can take.
+	// attribute can take. The limit holds for a message and for a batch.
 	defaultMaxMessageBytes = 262144
 	ceilingMaxMessageBytes = 1048576
 	attrMaximumMessageSize = "MaximumMessageSize"
@@ -159,7 +158,7 @@ func (m *MemoryStorage) PublishBatch(ctx context.Context, topicARN string, entri
 
 	fifo := rules.fifo
 
-	if err := validateBatch(entries, fifo, rules.contentDedup); err != nil {
+	if err := validateBatch(entries, rules); err != nil {
 		return nil, err
 	}
 
@@ -374,8 +373,8 @@ func failedEntry(id string, fault *TopicError) PublishBatchFailure {
 }
 
 // validateBatch applies the checks that refuse a whole batch.
-func validateBatch(entries []PublishBatchEntry, fifo, contentDedup bool) error {
-	if err := validateBatchShape(entries); err != nil {
+func validateBatch(entries []PublishBatchEntry, rules topicRules) error {
+	if err := validateBatchShape(entries, rules.maxBytes); err != nil {
 		return err
 	}
 
@@ -384,8 +383,8 @@ func validateBatch(entries []PublishBatchEntry, fifo, contentDedup bool) error {
 			return err
 		}
 
-		if fifo {
-			if err := validateFIFOIdentifiers(&entries[i], contentDedup); err != nil {
+		if rules.fifo {
+			if err := validateFIFOIdentifiers(&entries[i], rules.contentDedup); err != nil {
 				return err
 			}
 		}
@@ -394,8 +393,10 @@ func validateBatch(entries []PublishBatchEntry, fifo, contentDedup bool) error {
 	return nil
 }
 
-// validateBatchShape checks the entry count, the entry Ids and the total size.
-func validateBatchShape(entries []PublishBatchEntry) error {
+// validateBatchShape checks the entry count, the entry Ids and the total size,
+// which the topic's limit for one message bounds.
+// See https://docs.aws.amazon.com/sns/latest/api/API_PublishBatch.html
+func validateBatchShape(entries []PublishBatchEntry, maxBytes int) error {
 	switch {
 	case len(entries) == 0:
 		return &TopicError{Code: errEmptyBatchRequest, Message: msgEmptyBatchRequest}
@@ -421,7 +422,7 @@ func validateBatchShape(entries []PublishBatchEntry) error {
 		size += entrySize(&entries[i])
 	}
 
-	if size > maxBatchBytes {
+	if size > maxBytes {
 		return &TopicError{Code: errBatchRequestTooLong, Message: msgBatchRequestTooLong}
 	}
 
