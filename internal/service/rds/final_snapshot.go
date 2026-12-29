@@ -23,14 +23,14 @@ func checkFinalSnapshot(instance *DBInstance, final *rdsapi.FinalSnapshot) error
 	return nil
 }
 
-// takeFinalSnapshotLocked stores the final snapshot of instance, if final names
-// one. The caller must hold m.mu.
-func (m *MemoryStorage) takeFinalSnapshotLocked(instance *DBInstance, final *rdsapi.FinalSnapshot) error {
-	if final.Identifier == "" {
+// takeInstanceSnapshotLocked stores the snapshot of instance that a delete or a
+// stop asks for, if identifier names one. The caller must hold m.mu.
+func (m *MemoryStorage) takeInstanceSnapshotLocked(instance *DBInstance, identifier string) error {
+	if identifier == "" {
 		return nil
 	}
 
-	id := rdsapi.StoredIdentifier(m.Snapshots, final.Identifier)
+	id := rdsapi.StoredIdentifier(m.Snapshots, identifier)
 	if _, exists := m.Snapshots[id]; exists {
 		return snapshotAlreadyExistsError(id)
 	}
@@ -58,8 +58,18 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 		tags = cluster.Tags
 	}
 
+	if _, err := m.addClusterSnapshotLocked(cluster, final.Identifier, tags); err != nil {
+		return fmt.Errorf("failed to take the final snapshot: %w", err)
+	}
+
+	return nil
+}
+
+// addClusterSnapshotLocked stores a snapshot of cluster named identifier and
+// returns a copy of it. The caller must hold m.mu.
+func (m *MemoryStorage) addClusterSnapshotLocked(cluster *DBCluster, identifier string, tags []Tag) (*DBClusterSnapshot, error) {
 	if err := m.ClusterSnapshots.Add(defaultRegion, &DBClusterSnapshot{
-		DBClusterSnapshotIdentifier: final.Identifier,
+		DBClusterSnapshotIdentifier: identifier,
 		DBClusterIdentifier:         cluster.DBClusterIdentifier,
 		Engine:                      cluster.Engine,
 		EngineVersion:               cluster.EngineVersion,
@@ -73,10 +83,15 @@ func (m *MemoryStorage) takeFinalClusterSnapshotLocked(cluster *DBCluster, final
 		DbClusterResourceID:         cluster.DbClusterResourceID,
 		Tags:                        tags,
 	}); err != nil {
-		return fmt.Errorf("failed to take the final snapshot: %w", err)
+		return nil, fmt.Errorf("failed to add the DB cluster snapshot: %w", err)
 	}
 
-	return nil
+	snapshots, err := m.ClusterSnapshots.Describe(identifier)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the DB cluster snapshot: %w", err)
+	}
+
+	return &snapshots[0], nil
 }
 
 // newDBSnapshot returns a snapshot named identifier of instance, which must be a

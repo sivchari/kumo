@@ -209,6 +209,48 @@ func DescribeClusterSnapshots(r *http.Request, store ClusterSnapshotStore, xmlns
 	return response, nil
 }
 
+// CreateClusterSnapshotInput holds the parameters of CreateDBClusterSnapshot.
+type CreateClusterSnapshotInput struct {
+	DBClusterSnapshotIdentifier string
+	DBClusterIdentifier         string
+	Tags                        []Tag
+}
+
+// ClusterSnapshotTaker takes DB cluster snapshots.
+type ClusterSnapshotTaker interface {
+	CreateDBClusterSnapshot(ctx context.Context, input *CreateClusterSnapshotInput) (*ClusterSnapshot, error)
+}
+
+// CreateClusterSnapshot answers CreateDBClusterSnapshot.
+func CreateClusterSnapshot(r *http.Request, store ClusterSnapshotTaker, xmlns string) (any, error) {
+	var req CreateClusterSnapshotInput
+	if err := ReadQueryRequest(r, &req); err != nil {
+		return nil, codedError(codeInvalidParameterValue, "Failed to parse request body")
+	}
+
+	switch {
+	case req.DBClusterSnapshotIdentifier == "":
+		return nil, missingParameter(ParamClusterSnapshot)
+	case req.DBClusterIdentifier == "":
+		return nil, missingParameter("DBClusterIdentifier")
+	}
+
+	if err := CheckSnapshotIdentifier(ParamClusterSnapshot, req.DBClusterSnapshotIdentifier); err != nil {
+		return nil, fmt.Errorf("invalid parameters: %w", err)
+	}
+
+	snapshot, err := store.CreateDBClusterSnapshot(r.Context(), &req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create a DB cluster snapshot: %w", err)
+	}
+
+	return createClusterSnapshotResponse{
+		Xmlns:     xmlns,
+		Snapshot:  toXMLClusterSnapshot(snapshot),
+		RequestID: uuid.New().String(),
+	}, nil
+}
+
 // DeleteClusterSnapshot answers DeleteDBClusterSnapshot.
 func DeleteClusterSnapshot(r *http.Request, store ClusterSnapshotStore, xmlns string) (any, error) {
 	var req struct{ DBClusterSnapshotIdentifier string }
@@ -246,6 +288,13 @@ type describeClusterSnapshotsResponse struct {
 	} `xml:"DescribeDBClusterSnapshotsResult>DBClusterSnapshots"`
 	Marker    string `xml:"DescribeDBClusterSnapshotsResult>Marker,omitempty"`
 	RequestID string `xml:"ResponseMetadata>RequestId"`
+}
+
+type createClusterSnapshotResponse struct {
+	XMLName   xml.Name           `xml:"CreateDBClusterSnapshotResponse"`
+	Xmlns     string             `xml:"xmlns,attr"`
+	Snapshot  xmlClusterSnapshot `xml:"CreateDBClusterSnapshotResult>DBClusterSnapshot"`
+	RequestID string             `xml:"ResponseMetadata>RequestId"`
 }
 
 type deleteClusterSnapshotResponse struct {
