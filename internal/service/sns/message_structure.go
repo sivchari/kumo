@@ -75,7 +75,8 @@ func parseJSONMessageStructure(body string) (protocolMessages, error) {
 // protocol keys SNS recognises in a json-structured message body.
 func isStructuredMessageKey(key string) bool {
 	switch key {
-	case protocolDefault, protocolSQS, protocolLambda, protocolHTTP, protocolHTTPS, "email", "email-json", "sms", "application", "firehose":
+	case protocolDefault, protocolSQS, protocolLambda, protocolHTTP, protocolHTTPS,
+		protocolEmail, protocolEmailJSON, protocolSMS, protocolApplication, protocolFirehose:
 		return true
 	default:
 		return false
