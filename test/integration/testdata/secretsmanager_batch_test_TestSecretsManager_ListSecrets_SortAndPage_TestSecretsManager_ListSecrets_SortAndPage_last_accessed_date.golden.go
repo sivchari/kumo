@@ -1,7 +1,7 @@
 [
   [
-    "sm-sort/a",
-    "sm-sort/b"
+    "sm-sort/b",
+    "sm-sort/a"
   ],
   [
     "sm-sort/c"

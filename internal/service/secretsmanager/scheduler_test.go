@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -131,36 +132,40 @@ func newScheduledService(store *MemoryStorage, clock *fakeClock) (*Service, chan
 func TestScheduler_RotatesWhenDue(t *testing.T) {
 	t.Parallel()
 
-	clock := newFakeClock()
-	store := NewMemoryStorage("", WithClock(clock.Now))
-	newTestSecret(t, store)
+	synctest.Test(t, func(t *testing.T) {
+		clock := newFakeClock()
+		store := NewMemoryStorage("", WithClock(clock.Now))
+		newTestSecret(t, store)
 
-	// The schedule is configured after the scheduler started, so it has to
-	// notice the change.
-	svc, events := newScheduledService(store, clock)
-	configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
+		// The schedule is configured once the scheduler is idle, so it has to
+		// notice the change.
+		svc, events := newScheduledService(store, clock)
 
-	clock.Advance(weekly)
-	awaitRotation(t, events)
+		synctest.Wait()
+		configureSchedule(t, store, &RotationRules{AutomaticallyAfterDays: 7})
 
-	// Close waits for the rotation to be recorded.
-	if err := svc.Close(); err != nil {
-		t.Fatal(err)
-	}
+		clock.Advance(weekly)
+		awaitRotation(t, events)
 
-	got, err := store.DescribeSecret(t.Context(), testName)
-	if err != nil {
-		t.Fatal(err)
-	}
+		// Close waits for the rotation to be recorded.
+		if err := svc.Close(); err != nil {
+			t.Fatal(err)
+		}
 
-	now := clock.Now()
-	if got.LastRotationDate == nil || !got.LastRotationDate.Equal(now) {
-		t.Errorf("LastRotationDate = %v, want %v", got.LastRotationDate, now)
-	}
+		got, err := store.DescribeSecret(t.Context(), testName)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if got.NextRotationDate == nil || !got.NextRotationDate.Equal(now.Add(weekly)) {
-		t.Errorf("NextRotationDate = %v, want %v", got.NextRotationDate, now.Add(weekly))
-	}
+		now := clock.Now()
+		if got.LastRotationDate == nil || !got.LastRotationDate.Equal(now) {
+			t.Errorf("LastRotationDate = %v, want %v", got.LastRotationDate, now)
+		}
+
+		if got.NextRotationDate == nil || !got.NextRotationDate.Equal(now.Add(weekly)) {
+			t.Errorf("NextRotationDate = %v, want %v", got.NextRotationDate, now.Add(weekly))
+		}
+	})
 }
 
 func TestScheduler_RunsOverdueRotationOnceAfterRestart(t *testing.T) {

@@ -136,19 +136,44 @@ func TestSecretsManager_StageLabelQuota(t *testing.T) {
 	v2 := smPutValue(t, client, name, "two", labels...)
 	aliases := map[string]string{v1: "v1", v2: "v2"}
 
+	// The SDK retries LimitExceededException, which only slows a test that
+	// expects it.
+	once := func(o *secretsmanager.Options) { o.RetryMaxAttempts = 1 }
+
 	_, err := client.PutSecretValue(ctx, &secretsmanager.PutSecretValueInput{
 		SecretId:      aws.String(name),
 		SecretString:  aws.String("three"),
 		VersionStages: []string{"one-too-many"},
-	})
+	}, once)
 	golden.New(t).Assert(t.Name()+"_put", smErrorOf(t, err))
 
 	_, err = client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
 		SecretId:        aws.String(name),
 		VersionStage:    aws.String("one-too-many"),
 		MoveToVersionId: aws.String(v1),
-	})
+	}, once)
 	golden.New(t).Assert(t.Name()+"_update_stage", smErrorOf(t, err))
+
+	// Moving AWSCURRENT would add AWSPREVIOUS, which is one label too many too.
+	_, err = client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{
+		SecretId: aws.String(name), Description: aws.String("refused"), SecretString: aws.String("three"),
+	}, once)
+	golden.New(t).Assert(t.Name()+"_update_secret", smErrorOf(t, err))
+
+	_, err = client.UpdateSecretVersionStage(ctx, &secretsmanager.UpdateSecretVersionStageInput{
+		SecretId: aws.String(name), VersionStage: aws.String("AWSCURRENT"),
+		MoveToVersionId: aws.String(v2), RemoveFromVersionId: aws.String(v1),
+	}, once)
+	golden.New(t).Assert(t.Name()+"_move_current", smErrorOf(t, err))
+
+	described, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if described.Description != nil {
+		t.Errorf("Description = %q after a refused UpdateSecret", *described.Description)
+	}
 
 	// The refused calls changed nothing.
 	golden.New(t).Assert(t.Name()+"_stages", smStages(t, client, name, aliases))

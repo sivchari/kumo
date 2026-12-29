@@ -161,6 +161,16 @@ func TestSecretsManager_RotateSecret(t *testing.T) {
 	if len(list.SecretList) != 1 || !aws.ToBool(list.SecretList[0].RotationEnabled) || list.SecretList[0].LastRotatedDate == nil {
 		t.Errorf("ListSecrets rotation state = %+v, want enabled with LastRotatedDate", list.SecretList)
 	}
+
+	// The AWSPENDING label the function left on the current version does not
+	// hold up the next rotation.
+	if _, err := client.RotateSecret(ctx, &secretsmanager.RotateSecretInput{SecretId: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	}
+
+	smEventually(t, smRotationTimeout, "the second rotation of "+name, func() bool {
+		return aws.ToString(smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name)}).VersionId) != v2
+	})
 }
 
 func TestSecretsManager_RotateSecret_ConfigurationTest(t *testing.T) {
@@ -373,13 +383,32 @@ func TestSecretsManager_CancelRotateSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The configuration test refuses another rotation until it has removed its
+	// temporary version.
+	smEventually(t, smRotationTimeout, "the configuration test of "+name+" to end", func() bool {
+		described, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return len(described.VersionIdsToStages) == 1
+	})
+
+	// A RotateSecret without rules keeps the schedule.
+	if _, err := client.RotateSecret(ctx, &secretsmanager.RotateSecretInput{
+		SecretId: aws.String(name), RotateImmediately: aws.Bool(false),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	enabled, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !aws.ToBool(enabled.RotationEnabled) || enabled.NextRotationDate == nil {
-		t.Fatalf("rotation not enabled after RotateSecret: enabled %v, next %v", enabled.RotationEnabled, enabled.NextRotationDate)
+	if !aws.ToBool(enabled.RotationEnabled) || enabled.NextRotationDate == nil ||
+		enabled.RotationRules == nil || aws.ToInt64(enabled.RotationRules.AutomaticallyAfterDays) != 30 {
+		t.Fatalf("after RotateSecret: enabled %v, next %v, rules %+v", enabled.RotationEnabled, enabled.NextRotationDate, enabled.RotationRules)
 	}
 
 	out, err := client.CancelRotateSecret(ctx, &secretsmanager.CancelRotateSecretInput{SecretId: aws.String(name)})
@@ -400,6 +429,15 @@ func TestSecretsManager_CancelRotateSecret(t *testing.T) {
 
 	if cancelled.NextRotationDate != nil {
 		t.Errorf("NextRotationDate = %v after CancelRotateSecret, want none", cancelled.NextRotationDate)
+	}
+
+	// A new value does not put a cancelled rotation back on a schedule.
+	smPutValue(t, client, name, "after cancel")
+
+	if put, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String(name)}); err != nil {
+		t.Fatal(err)
+	} else if put.NextRotationDate != nil {
+		t.Errorf("NextRotationDate = %v after a put on a cancelled rotation, want none", put.NextRotationDate)
 	}
 
 	// Cancelling again, with nothing to cancel, still succeeds.

@@ -191,7 +191,8 @@ func TestCancelRotateSecret_StopsRotation(t *testing.T) {
 
 	release := make(chan struct{})
 	reached := make(chan struct{})
-	invoker := &blockingInvoker{reached: reached, release: release}
+	cancelledStep := make(chan struct{})
+	invoker := &blockingInvoker{reached: reached, release: release, cancelled: cancelledStep}
 	svc, store := newRotationService(t, invoker)
 
 	rotateOK(t, svc, `{"SecretId":"unit","RotationLambdaARN":"`+lambdaARN+`"}`)
@@ -217,6 +218,12 @@ func TestCancelRotateSecret_StopsRotation(t *testing.T) {
 		t.Error("CancelRotateSecret returned no VersionId for the in-progress rotation")
 	}
 
+	select {
+	case <-cancelledStep:
+	case <-time.After(10 * time.Second):
+		t.Fatal("CancelRotateSecret left the running rotation step alone")
+	}
+
 	// The cancelled rotation must wind down without recording a rotation.
 	if err := svc.Close(); err != nil {
 		t.Fatal(err)
@@ -237,11 +244,12 @@ func TestCancelRotateSecret_StopsRotation(t *testing.T) {
 }
 
 // blockingInvoker signals when it is first called, then blocks until its
-// context is cancelled.
+// context is cancelled, which closes cancelled when that is set.
 type blockingInvoker struct {
-	reached chan struct{}
-	release chan struct{}
-	once    sync.Once
+	reached   chan struct{}
+	release   chan struct{}
+	cancelled chan struct{}
+	once      sync.Once
 }
 
 func (b *blockingInvoker) Invoke(ctx context.Context, _ string, _ []byte) error {
@@ -249,11 +257,37 @@ func (b *blockingInvoker) Invoke(ctx context.Context, _ string, _ []byte) error 
 
 	select {
 	case <-ctx.Done():
+		if b.cancelled != nil {
+			close(b.cancelled)
+		}
+
 		return fmt.Errorf("rotation cancelled: %w", ctx.Err())
 	case <-b.release:
 		return nil
 	case <-time.After(time.Minute):
 		return errors.New("rotation was never cancelled")
+	}
+}
+
+// roundTripFunc answers the requests of an HTTP client.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Lambda answers 200 when the function ran and failed, so only the header tells.
+func TestHTTPLambdaInvoker_FunctionError(t *testing.T) {
+	t.Parallel()
+
+	answer := func(*http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		w.Header().Set(headerFunctionError, "Unhandled")
+
+		return w.Result(), nil
+	}
+	invoker := &httpLambdaInvoker{client: &http.Client{Transport: roundTripFunc(answer)}}
+
+	if err := invoker.Invoke(t.Context(), lambdaARN, []byte("{}")); err == nil {
+		t.Error("Invoke() = nil for a function that reported an error")
 	}
 }
 

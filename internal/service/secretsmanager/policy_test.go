@@ -89,7 +89,7 @@ func TestCheckPolicySyntax_Refused(t *testing.T) {
 		{name: "missing Resource", document: statement(`"Effect":"Allow","Principal":"*","Action":"*"`), want: missing},
 		{name: "not json", document: `{`},
 		{name: "not an object", document: `[]`},
-		{name: "unknown top-level element", document: `{"Statement":[],"Foo":1}`},
+		{name: "unknown top-level element", document: `{"Foo":1,"Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*"}]}`},
 		{name: "bad version", document: `{"Version":"2020-01-01","Statement":[{"Effect":"Allow","Principal":"*","Action":"*","Resource":"*"}]}`},
 		{name: "missing Statement", document: `{"Version":"2012-10-17"}`},
 		{name: "empty Statement", document: `{"Statement":[]}`},

@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,15 @@ func TestSecretsManager_Metadata(t *testing.T) {
 	before := describe()
 	golden.New(t, ignored).Assert(t.Name()+"_created", before)
 
+	versions, err := client.ListSecretVersionIds(ctx, &secretsmanager.ListSecretVersionIdsInput{SecretId: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(versions.Versions) != 1 || !slices.Equal(versions.Versions[0].KmsKeyIds, []string{"alias/first"}) {
+		t.Errorf("versions = %+v, want one encrypted with alias/first", versions.Versions)
+	}
+
 	// Dates are reported in milliseconds.
 	time.Sleep(10 * time.Millisecond)
 
@@ -158,6 +168,17 @@ func TestSecretsManager_Metadata(t *testing.T) {
 		if entry.CreatedDate == nil || entry.LastChangedDate == nil || entry.LastAccessedDate == nil || len(entry.SecretVersionsToStages) != 1 {
 			t.Errorf("list entry lacks dates or versions: %+v", entry)
 		}
+	}
+
+	// A new value moves LastChangedDate. The version that loses its last label
+	// drops out of VersionIdsToStages.
+	time.Sleep(10 * time.Millisecond)
+	smPutValue(t, client, name, "second value")
+	smPutValue(t, client, name, "third value")
+
+	if put := describe(); !put.LastChangedDate.After(*after.LastChangedDate) || len(put.VersionIdsToStages) != 2 {
+		t.Errorf("after two puts: LastChangedDate %v then %v, versions %v",
+			after.LastChangedDate, put.LastChangedDate, put.VersionIdsToStages)
 	}
 }
 

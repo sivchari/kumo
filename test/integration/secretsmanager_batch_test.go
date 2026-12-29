@@ -88,6 +88,16 @@ func TestSecretsManager_BatchGetSecretValue_SecretIdList(t *testing.T) {
 			t.Errorf("secret %s is missing ARN, VersionId or CreatedDate", aws.ToString(v.Name))
 		}
 	}
+
+	// A batch read is an access like any other.
+	read, err := client.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: aws.String("sm-batch-a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if read.LastAccessedDate == nil {
+		t.Error("LastAccessedDate is unset after BatchGetSecretValue")
+	}
 }
 
 func TestSecretsManager_BatchGetSecretValue_Filters(t *testing.T) {
@@ -254,13 +264,14 @@ func TestSecretsManager_ListSecrets_SortAndPage(t *testing.T) {
 		}
 	}
 
-	// Changing b and reading c give each date an order of its own.
+	// Changing b and reading a, then c, give each date an order of its own.
 	if _, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{
 		SecretId: aws.String("sm-sort/b"), Description: aws.String("changed"),
 	}); err != nil {
 		t.Fatal(err)
 	}
 
+	smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String("sm-sort/a")})
 	smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String("sm-sort/c")})
 
 	// The order is what is asserted, so it is not ignored.
