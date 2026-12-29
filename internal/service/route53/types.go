@@ -88,6 +88,13 @@ type AliasTarget struct {
 	EvaluateTargetHealth bool   `xml:"EvaluateTargetHealth"`
 }
 
+// The actions of a change.
+const (
+	actionCreate = "CREATE"
+	actionDelete = "DELETE"
+	actionUpsert = "UPSERT"
+)
+
 // Change represents a change to a resource record set.
 type Change struct {
 	Action            string            `xml:"Action"`

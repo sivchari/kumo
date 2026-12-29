@@ -344,42 +344,13 @@ func (s *MemoryStorage) ChangeRecordSets(hostedZoneID string, changes []Change) 
 		return ErrHostedZoneNotFound
 	}
 
-	records := slices.Clone(s.RecordSets[hostedZoneID])
+	zone := s.HostedZones[hostedZoneID]
 
-	for i := range changes {
-		// Route 53 treats a record name with and without the trailing dot as
-		// identical and returns it fully qualified, and stores letters in
-		// lower case however they are sent.
-		rrset := changes[i].ResourceRecordSet
-		rrset.Name = normalizeDNSName(rrset.Name)
-
-		switch changes[i].Action {
-		case "CREATE":
-			if findRecordIndex(records, rrset.Name, rrset.Type) >= 0 {
-				return ErrRecordSetAlreadyExists
-			}
-
-			records = append(records, rrset)
-		case "DELETE":
-			idx := findRecordIndex(records, rrset.Name, rrset.Type)
-			if idx < 0 {
-				return ErrRecordSetNotFound
-			}
-
-			records = append(records[:idx], records[idx+1:]...)
-		case "UPSERT":
-			idx := findRecordIndex(records, rrset.Name, rrset.Type)
-			if idx >= 0 {
-				records[idx] = rrset
-			} else {
-				records = append(records, rrset)
-			}
-		default:
-			return ErrInvalidInput
-		}
+	records, err := applyChanges(s.RecordSets[hostedZoneID], changes)
+	if err != nil {
+		return err
 	}
 
-	zone := s.HostedZones[hostedZoneID]
 	if err := lostApexRecord(zone.Name, s.RecordSets[hostedZoneID], records); err != nil {
 		return err
 	}
@@ -390,6 +361,78 @@ func (s *MemoryStorage) ChangeRecordSets(hostedZoneID string, changes []Change) 
 	s.saveLocked()
 
 	return nil
+}
+
+// applyChanges returns the record sets that the changes leave of stored, which
+// it does not modify. A record set is identified by its name, type and set
+// identifier. What the record sets of a name must satisfy is checked against
+// what the whole batch leaves, not against each change on its own.
+func applyChanges(stored []ResourceRecordSet, changes []Change) ([]ResourceRecordSet, error) {
+	records := slices.Clone(stored)
+
+	var written []ResourceRecordSet
+
+	for i := range changes {
+		action := changes[i].Action
+
+		// Route 53 treats a record name with and without the trailing dot as
+		// identical and returns it fully qualified, and stores letters in
+		// lower case however they are sent.
+		rrset := changes[i].ResourceRecordSet
+		rrset.Name = normalizeDNSName(rrset.Name)
+
+		if action == actionCreate || action == actionUpsert {
+			if err := checkRouting(&rrset); err != nil {
+				return nil, err
+			}
+
+			written = append(written, rrset)
+		}
+
+		var err error
+		if records, err = applyChange(records, action, &rrset); err != nil {
+			return nil, err
+		}
+	}
+
+	for i := range written {
+		if err := checkRecordSetGroup(records, &written[i]); err != nil {
+			return nil, err
+		}
+	}
+
+	return records, nil
+}
+
+// applyChange returns records with one change made to them, possibly in place.
+func applyChange(records []ResourceRecordSet, action string, rrset *ResourceRecordSet) ([]ResourceRecordSet, error) {
+	idx := findRecordSet(records, rrset)
+
+	switch {
+	case action == actionCreate && idx >= 0:
+		return nil, ErrRecordSetAlreadyExists
+	case action == actionDelete && idx < 0:
+		return nil, ErrRecordSetNotFound
+	case action == actionDelete:
+		return slices.Delete(records, idx, idx+1), nil
+	case action == actionUpsert && idx >= 0:
+		records[idx] = *rrset
+
+		return records, nil
+	case action == actionCreate, action == actionUpsert:
+		return append(records, *rrset), nil
+	}
+
+	return nil, ErrInvalidInput
+}
+
+// findRecordSet returns the index of the record set that rrset, whose name is
+// normalized, identifies, or -1.
+func findRecordSet(records []ResourceRecordSet, rrset *ResourceRecordSet) int {
+	return slices.IndexFunc(records, func(other ResourceRecordSet) bool {
+		return other.Type == rrset.Type && other.SetIdentifier == rrset.SetIdentifier &&
+			equalsNormalizedDNSName(other.Name, rrset.Name)
+	})
 }
 
 // PutChange stores a new change. It returns ErrChangeAlreadyExists, leaving
