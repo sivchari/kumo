@@ -47,6 +47,8 @@ type ClusterSnapshot struct {
 	MasterUsername              string
 	StorageEncrypted            bool
 	Tags                        []Tag
+	// DbClusterResourceID is the resource ID of the cluster the snapshot is of.
+	DbClusterResourceID string
 }
 
 // ClusterSnapshots are the DB cluster snapshots of a service by identifier,
@@ -178,8 +180,7 @@ func DescribeClusterSnapshots(r *http.Request, store ClusterSnapshotStore, xmlns
 	}
 
 	snapshots = slices.DeleteFunc(snapshots, func(snapshot ClusterSnapshot) bool {
-		// kumo gives DB clusters no resource ID, so none matches one.
-		return !matchesParam(req.DbClusterResourceID, "") ||
+		return !matchesParam(req.DbClusterResourceID, snapshot.DbClusterResourceID) ||
 			!MatchesIdentifier(req.DBClusterIdentifier, snapshot.DBClusterIdentifier) ||
 			!matchesParam(req.SnapshotType, snapshot.SnapshotType) ||
 			!filters.Match(&FilterTarget{
@@ -270,6 +271,7 @@ type xmlClusterSnapshot struct {
 	AvailabilityZones           []string `xml:"AvailabilityZones>AvailabilityZone"`
 	MasterUsername              string   `xml:"MasterUsername,omitempty"`
 	StorageEncrypted            bool     `xml:"StorageEncrypted"`
+	DbClusterResourceID         string   `xml:"DbClusterResourceId,omitempty"`
 	TagList                     struct {
 		Tags []Tag `xml:"Tag"`
 	} `xml:"TagList"`
@@ -292,6 +294,7 @@ func toXMLClusterSnapshot(snapshot *ClusterSnapshot) xmlClusterSnapshot {
 		AvailabilityZones:           snapshot.AvailabilityZones,
 		MasterUsername:              snapshot.MasterUsername,
 		StorageEncrypted:            snapshot.StorageEncrypted,
+		DbClusterResourceID:         snapshot.DbClusterResourceID,
 	}
 	converted.TagList.Tags = snapshot.Tags
 

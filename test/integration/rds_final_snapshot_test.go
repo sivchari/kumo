@@ -171,6 +171,11 @@ func TestRDS_FinalDBClusterSnapshot(t *testing.T) {
 	deleteRDSClusterSnapshotOnCleanup(t, client, snapshotID)
 	createRDSClusterForDelete(t, client, clusterID)
 
+	cluster, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if _, err := client.DeleteDBCluster(ctx, &rds.DeleteDBClusterInput{
 		DBClusterIdentifier:       aws.String(clusterID),
 		FinalDBSnapshotIdentifier: aws.String(snapshotID),
@@ -184,7 +189,18 @@ func TestRDS_FinalDBClusterSnapshot(t *testing.T) {
 	}
 	golden.New(t, golden.WithIgnoreFields(rdsSnapshotIgnore...)).Assert(t.Name()+"_describe", described)
 
-	// No snapshot has a resource ID of its cluster.
+	// The snapshot keeps the resource ID of its cluster.
+	ofResource, err := client.DescribeDBClusterSnapshots(ctx, &rds.DescribeDBClusterSnapshotsInput{
+		DbClusterResourceId: cluster.DBClusters[0].DbClusterResourceId,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(ofResource.DBClusterSnapshots) != 1 {
+		t.Errorf("snapshots of the resource ID = %d, want 1", len(ofResource.DBClusterSnapshots))
+	}
+
 	byResourceID, err := client.DescribeDBClusterSnapshots(ctx, &rds.DescribeDBClusterSnapshotsInput{DbClusterResourceId: aws.String("cluster-UNKNOWN")})
 	if err != nil {
 		t.Fatal(err)
