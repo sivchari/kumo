@@ -219,11 +219,6 @@ func securityGroupRulesToXML(rules []*SecurityGroupRule) []XMLSecurityGroupRule 
 	out := make([]XMLSecurityGroupRule, 0, len(rules))
 
 	for _, rule := range rules {
-		tags := make([]XMLTag, 0, len(rule.Tags))
-		for _, t := range rule.Tags {
-			tags = append(tags, XMLTag(t))
-		}
-
 		x := XMLSecurityGroupRule{
 			SecurityGroupRuleID:  rule.RuleID,
 			GroupID:              rule.GroupID,
@@ -236,7 +231,7 @@ func securityGroupRulesToXML(rules []*SecurityGroupRule) []XMLSecurityGroupRule 
 			CidrIPv6:             rule.CidrIPv6,
 			PrefixListID:         rule.PrefixListID,
 			Description:          rule.Description,
-			TagSet:               XMLTagSet{Items: tags},
+			TagSet:               convertToXMLTagSet(rule.Tags),
 			SecurityGroupRuleArn: rule.ARN,
 		}
 
@@ -284,11 +279,6 @@ func revokedSecurityGroupRulesToXML(rules []*SecurityGroupRule) []XMLRevokedSecu
 
 // convertToXMLSecurityGroup is the SecurityGroup → wire-shape adapter.
 func convertToXMLSecurityGroup(sg *SecurityGroup) XMLSecurityGroup {
-	tags := make([]XMLTag, 0, len(sg.Tags))
-	for _, t := range sg.Tags {
-		tags = append(tags, XMLTag(t))
-	}
-
 	return XMLSecurityGroup{
 		OwnerID:             service.AccountID(),
 		GroupID:             sg.GroupID,
@@ -297,7 +287,7 @@ func convertToXMLSecurityGroup(sg *SecurityGroup) XMLSecurityGroup {
 		VpcID:               sg.VpcID,
 		IPPermissions:       XMLIPPermissionSet{Items: ipPermissionsToXML(sg.IngressRules)},
 		IPPermissionsEgress: XMLIPPermissionSet{Items: ipPermissionsToXML(sg.EgressRules)},
-		TagSet:              XMLTagSet{Items: tags},
+		TagSet:              convertToXMLTagSet(sg.Tags),
 	}
 }
 

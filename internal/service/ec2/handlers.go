@@ -934,7 +934,7 @@ func (s *Service) CreateTags(w http.ResponseWriter, r *http.Request) {
 
 // DeleteTags handles the DeleteTags action.
 func (s *Service) DeleteTags(w http.ResponseWriter, r *http.Request) {
-	resources, tags, err := readTagRequestForm(r)
+	resources, _, err := readTagRequestForm(r)
 	if err != nil {
 		writeError(w, errInvalidParameter, err.Error(), http.StatusBadRequest)
 
@@ -945,7 +945,7 @@ func (s *Service) DeleteTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.DeleteTags(r.Context(), resources, tags); err != nil {
+	if err := s.storage.DeleteTags(r.Context(), resources, parseTagDeletionsFromForm(r.Form)); err != nil {
 		handleError(w, err)
 
 		return
@@ -1255,6 +1255,24 @@ func parseTagsFromForm(form map[string][]string, prefix string) []Tag {
 	tags := make([]Tag, 0, len(indexes))
 	for _, n := range indexes {
 		tags = append(tags, Tag{Key: keysByIdx[n], Value: valsByIdx[n]})
+	}
+
+	return tags
+}
+
+// parseTagDeletionsFromForm reads the tags DeleteTags names. Unlike a tag to
+// create, one without a Value parameter differs from one with an empty value.
+func parseTagDeletionsFromForm(form map[string][]string) []Tag {
+	var tags []Tag
+
+	for _, g := range indexedGroups(form, "Tag") {
+		key, ok := g["Key"]
+		if !ok {
+			continue
+		}
+
+		value, valued := g["Value"]
+		tags = append(tags, Tag{Key: key, Value: value, AnyValue: !valued})
 	}
 
 	return tags
@@ -1649,11 +1667,6 @@ func handleError(w http.ResponseWriter, err error) {
 
 // convertToXMLVpc converts a Vpc to XMLVpc.
 func convertToXMLVpc(vpc *Vpc) XMLVpc {
-	tags := make([]XMLTag, 0, len(vpc.Tags))
-	for _, t := range vpc.Tags {
-		tags = append(tags, XMLTag(t))
-	}
-
 	associations := make([]XMLVpcCidrBlockAssociation, 0, len(vpc.CidrBlockAssociations))
 	for _, a := range vpc.CidrBlockAssociations {
 		associations = append(associations, convertToXMLVpcAssociation(a))
@@ -1665,7 +1678,7 @@ func convertToXMLVpc(vpc *Vpc) XMLVpc {
 		State:           vpc.State,
 		IsDefault:       vpc.IsDefault,
 		InstanceTenancy: vpc.InstanceTenancy,
-		TagSet:          XMLTagSet{Items: tags},
+		TagSet:          convertToXMLTagSet(vpc.Tags),
 
 		CidrBlockAssociationSet: XMLVpcCidrBlockAssociationSet{Items: associations},
 	}
@@ -1673,11 +1686,6 @@ func convertToXMLVpc(vpc *Vpc) XMLVpc {
 
 // convertToXMLSubnet converts a Subnet to XMLSubnet.
 func convertToXMLSubnet(subnet *Subnet) XMLSubnet {
-	tags := make([]XMLTag, 0, len(subnet.Tags))
-	for _, t := range subnet.Tags {
-		tags = append(tags, XMLTag(t))
-	}
-
 	return XMLSubnet{
 		SubnetID:                subnet.SubnetID,
 		VpcID:                   subnet.VpcID,
@@ -1686,17 +1694,12 @@ func convertToXMLSubnet(subnet *Subnet) XMLSubnet {
 		AvailableIPAddressCount: subnet.AvailableIPAddressCount,
 		State:                   subnet.State,
 		MapPublicIPOnLaunch:     subnet.MapPublicIPOnLaunch,
-		TagSet:                  XMLTagSet{Items: tags},
+		TagSet:                  convertToXMLTagSet(subnet.Tags),
 	}
 }
 
 // convertToXMLInternetGateway converts an InternetGateway to XMLInternetGateway.
 func convertToXMLInternetGateway(igw *InternetGateway) XMLInternetGateway {
-	tags := make([]XMLTag, 0, len(igw.Tags))
-	for _, t := range igw.Tags {
-		tags = append(tags, XMLTag(t))
-	}
-
 	attachments := make([]XMLInternetGatewayAttachment, 0, len(igw.Attachments))
 	for _, a := range igw.Attachments {
 		attachments = append(attachments, XMLInternetGatewayAttachment(a))
@@ -1705,17 +1708,12 @@ func convertToXMLInternetGateway(igw *InternetGateway) XMLInternetGateway {
 	return XMLInternetGateway{
 		InternetGatewayID: igw.InternetGatewayID,
 		AttachmentSet:     XMLInternetGatewayAttachmentSet{Items: attachments},
-		TagSet:            XMLTagSet{Items: tags},
+		TagSet:            convertToXMLTagSet(igw.Tags),
 	}
 }
 
 // convertToXMLRouteTable converts a RouteTable to XMLRouteTable.
 func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
-	tags := make([]XMLTag, 0, len(rt.Tags))
-	for _, t := range rt.Tags {
-		tags = append(tags, XMLTag(t))
-	}
-
 	routes := make([]XMLRoute, 0, len(rt.Routes))
 	for i := range rt.Routes {
 		routes = append(routes, XMLRoute(rt.Routes[i]))
@@ -1737,7 +1735,7 @@ func convertToXMLRouteTable(rt *RouteTable) XMLRouteTable {
 		VpcID:          rt.VpcID,
 		RouteSet:       XMLRouteSet{Items: routes},
 		AssociationSet: XMLRouteTableAssociationSet{Items: associations},
-		TagSet:         XMLTagSet{Items: tags},
+		TagSet:         convertToXMLTagSet(rt.Tags),
 	}
 }
 
@@ -1790,18 +1788,13 @@ func (s *Service) DescribeSecurityGroups(w http.ResponseWriter, r *http.Request)
 
 // convertToXMLNatGateway converts a NatGateway to XMLNatGateway.
 func convertToXMLNatGateway(natgw *NatGateway) XMLNatGateway {
-	tags := make([]XMLTag, 0, len(natgw.Tags))
-	for _, t := range natgw.Tags {
-		tags = append(tags, XMLTag(t))
-	}
-
 	out := XMLNatGateway{
 		NatGatewayID:     natgw.NatGatewayID,
 		SubnetID:         natgw.SubnetID,
 		VpcID:            natgw.VpcID,
 		State:            natgw.State,
 		ConnectivityType: natgw.ConnectivityType,
-		TagSet:           XMLTagSet{Items: tags},
+		TagSet:           convertToXMLTagSet(natgw.Tags),
 	}
 
 	if !natgw.DeleteTime.IsZero() {

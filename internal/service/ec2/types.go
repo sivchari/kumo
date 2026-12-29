@@ -90,6 +90,8 @@ type GroupIdentifier struct {
 type Tag struct {
 	Key   string
 	Value string
+	// AnyValue makes a tag named by DeleteTags match its key whatever the value.
+	AnyValue bool `json:"-"`
 }
 
 // SecurityGroup represents an EC2 security group.
