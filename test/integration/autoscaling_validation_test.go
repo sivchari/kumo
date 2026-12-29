@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 )
 
@@ -179,4 +182,95 @@ func TestAutoScaling_RejectedRequests(t *testing.T) {
 	if !errors.As(emptyName, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
 		t.Errorf("status of a refused request = %v, want 400", emptyName)
 	}
+}
+
+// Instances of a warm pool take no scale-in protection and are not terminated
+// one by one, and nothing is attached while Launch is suspended.
+func TestAutoScaling_RejectedInstanceRequests(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := newTestASG(t, client, "asg-it-rejected-instances", 0, 2, 0)
+
+	must(client.PutWarmPool(ctx, &autoscaling.PutWarmPoolInput{AutoScalingGroupName: aws.String(name), MinSize: aws.Int32(1)}))
+
+	pool := must(client.DescribeWarmPool(ctx, &autoscaling.DescribeWarmPoolInput{
+		AutoScalingGroupName: aws.String(name),
+	})).(*autoscaling.DescribeWarmPoolOutput)
+	warm := aws.ToString(pool.Instances[0].InstanceId)
+
+	_, protect := client.SetInstanceProtection(ctx, &autoscaling.SetInstanceProtectionInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: []string{warm}, ProtectedFromScaleIn: aws.Bool(true),
+	})
+	_, terminate := client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
+		InstanceId: aws.String(warm), ShouldDecrementDesiredCapacity: aws.Bool(false),
+	})
+
+	run := must(newEC2Client(t).RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String(asgImageID), InstanceType: ec2types.InstanceTypeT3Micro,
+		MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+		Placement: &ec2types.Placement{AvailabilityZone: aws.String(asgZoneA)},
+	})).(*ec2.RunInstancesOutput)
+	outside := aws.ToString(run.Instances[0].InstanceId)
+
+	t.Cleanup(func() {
+		_, _ = newEC2Client(t).TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: []string{outside}})
+	})
+
+	must(client.SuspendProcesses(ctx, &autoscaling.SuspendProcessesInput{
+		AutoScalingGroupName: aws.String(name), ScalingProcesses: []string{"Launch"},
+	}))
+
+	_, attach := client.AttachInstances(ctx, &autoscaling.AttachInstancesInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: []string{outside},
+	})
+
+	assertASG(t, "errors", []asgErrorOutcome{
+		asgErrorOf(t, "protectWarm", protect),
+		asgErrorOf(t, "terminateWarm", terminate),
+		asgErrorOf(t, "attachWhileLaunchSuspended", attach),
+	})
+}
+
+// The activity time filters take a time with or without a zone, the latter
+// being UTC, and one value each.
+func TestAutoScaling_ActivityTimeFilters(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := newTestASG(t, client, "asg-it-activity-filters", 0, 1, 1)
+
+	count := func(filter string, values ...string) (int, error) {
+		out, err := client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
+			AutoScalingGroupName: aws.String(name),
+			Filters:              []types.Filter{{Name: aws.String(filter), Values: values}},
+		})
+		if err != nil {
+			return 0, err
+		}
+
+		return len(out.Activities), nil
+	}
+
+	for _, tc := range []struct {
+		filter, value string
+		want          int
+	}{
+		{filter: "StartTimeLowerBound", value: "2000-01-18T08:15:00", want: 1},
+		{filter: "StartTimeLowerBound", value: "2099-01-18T08:15:00", want: 0},
+		{filter: "StartTimeUpperBound", value: "2099-01-18T16:15:00+08:00", want: 1},
+		{filter: "StartTimeUpperBound", value: "2000-01-18T08:15:00Z", want: 0},
+	} {
+		got, err := count(tc.filter, tc.value)
+		if err != nil || got != tc.want {
+			t.Errorf("%s %s = %d activities, %v; want %d", tc.filter, tc.value, got, err, tc.want)
+		}
+	}
+
+	_, two := count("StartTimeLowerBound", "2000-01-18T08:15:00Z", "2099-01-18T08:15:00Z")
+	_, notATime := count("StartTimeUpperBound", "yesterday")
+
+	assertASG(t, "errors", []asgErrorOutcome{
+		asgErrorOf(t, "twoValues", two),
+		asgErrorOf(t, "notATime", notATime),
+	})
 }

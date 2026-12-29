@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+const (
+	// activityHistory is how long after its start an activity is listed.
+	activityHistory = 6 * 7 * 24 * time.Hour
+	// localTimestamp is a time without a zone, which the filters take as UTC.
+	localTimestamp = "2006-01-02T15:04:05"
+)
+
 // activityFilter returns the predicate a DescribeScalingActivities request
 // selects activities with.
 func activityFilter(req *DescribeScalingActivitiesRequest) (func(*Activity) bool, error) {
@@ -22,9 +29,9 @@ func activityFilter(req *DescribeScalingActivitiesRequest) (func(*Activity) bool
 
 		switch filter.Name {
 		case filterStartTimeLower:
-			lower, err = time.Parse(time.RFC3339, filter.Values[0])
+			lower, err = filterTime(filter)
 		case filterStartTimeUpper:
-			upper, err = time.Parse(time.RFC3339, filter.Values[0])
+			upper, err = filterTime(filter)
 		case filterStatus:
 			statuses = filter.Values
 		default:
@@ -32,7 +39,7 @@ func activityFilter(req *DescribeScalingActivitiesRequest) (func(*Activity) bool
 		}
 
 		if err != nil {
-			return nil, validationError("Invalid timestamp in filter %s", filter.Name)
+			return nil, err
 		}
 	}
 
@@ -47,4 +54,22 @@ func activityFilter(req *DescribeScalingActivitiesRequest) (func(*Activity) bool
 
 		return !a.StartTime.Before(lower) && (upper.IsZero() || !a.StartTime.After(upper))
 	}, nil
+}
+
+// filterTime reads the one time a time filter names, in ISO 8601.
+func filterTime(filter Filter) (time.Time, error) {
+	if len(filter.Values) != 1 {
+		return time.Time{}, validationError("Filter %s takes one value", filter.Name)
+	}
+
+	t, err := time.Parse(time.RFC3339, filter.Values[0])
+	if err != nil {
+		t, err = time.Parse(localTimestamp, filter.Values[0])
+	}
+
+	if err != nil {
+		return time.Time{}, validationError("Invalid timestamp in filter %s", filter.Name)
+	}
+
+	return t, nil
 }

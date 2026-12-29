@@ -17,10 +17,18 @@ func instanceNotManaged(id string) *Error {
 	return validationError("Instance Id not found - No managed instance found for instance ID: %s", id)
 }
 
+func instanceInWarmPool(id string) *Error {
+	return validationError("This operation cannot be performed on instance %s, which is in a warm pool.", id)
+}
+
 // AttachInstances adds running instances to a group and raises its desired
 // capacity by as many.
 func (m *MemoryStorage) AttachInstances(_ context.Context, name string, instances []*ComputeInstance) error {
 	return m.withGroup(name, func(r *groupRecord) error {
+		if r.suspended(processLaunch) {
+			return validationError("Instances cannot be attached to Auto Scaling group %s while its Launch process is suspended.", name)
+		}
+
 		if err := m.checkAttachableLocked(r, instances); err != nil {
 			return err
 		}
@@ -162,7 +170,10 @@ func (m *MemoryStorage) TerminateInstance(_ context.Context, id string, decremen
 		return nil, newError(codeScalingActivityInProgress, "Instance %s is already leaving the group", id)
 	}
 
-	decrement = decrement && !inst.Warm
+	if inst.Warm {
+		return nil, instanceInWarmPool(id)
+	}
+
 	if decrement && r.Group.DesiredCapacity <= r.Group.MinSize {
 		return nil, validationError("Currently, desiredSize equals minSize (%d). Terminating instance without replacement will violate group's min size constraint. Either set shouldDecrementDesiredCapacity flag to false or lower group's min size.", r.Group.MinSize)
 	}
@@ -183,6 +194,10 @@ func (m *MemoryStorage) SetInstanceProtection(_ context.Context, name string, id
 		members, err := membersLocked(r, ids)
 		if err != nil {
 			return err
+		}
+
+		if i := slices.IndexFunc(members, func(inst *instance) bool { return inst.Warm }); i >= 0 {
+			return instanceInWarmPool(members[i].ID)
 		}
 
 		for _, inst := range members {
