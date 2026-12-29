@@ -482,7 +482,7 @@ func (c *autoScalingCompute) TagInstances(ctx context.Context, ids []string, tag
 func (c *autoScalingCompute) UntagInstances(ctx context.Context, ids, keys []string) error {
 	tags := make([]ec2.Tag, len(keys))
 	for i, key := range keys {
-		tags[i] = ec2.Tag{Key: key}
+		tags[i] = ec2.Tag{Key: key, AnyValue: true}
 	}
 
 	if err := c.storage.DeleteTags(ctx, ids, tags); err != nil {

@@ -1706,7 +1706,7 @@ func (m *MemoryStorage) ModifySubnetAttribute(_ context.Context, subnetID string
 }
 
 // DeleteTags removes the listed tags from the resources. An empty tag list
-// removes all tags. A tag with an empty Value matches any value.
+// removes all tags. A tag with AnyValue matches its key whatever the value.
 func (m *MemoryStorage) DeleteTags(_ context.Context, resourceIDs []string, tags []Tag) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -2007,7 +2007,7 @@ func mergeTags(existing, incoming []Tag) []Tag {
 }
 
 // removeTags returns existing minus any matches in toRemove. A toRemove entry
-// with an empty Value matches all values for that key.
+// with AnyValue matches all values for that key.
 func removeTags(existing, toRemove []Tag) []Tag {
 	out := make([]Tag, 0, len(existing))
 
@@ -2019,7 +2019,7 @@ func removeTags(existing, toRemove []Tag) []Tag {
 				continue
 			}
 
-			if r.Value == "" || r.Value == e.Value {
+			if r.AnyValue || r.Value == e.Value {
 				drop = true
 
 				break

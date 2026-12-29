@@ -247,7 +247,7 @@ func convertToXMLAddress(a *Address) XMLAddress {
 func convertToXMLTagSet(tags []Tag) XMLTagSet {
 	items := make([]XMLTag, 0, len(tags))
 	for _, t := range tags {
-		items = append(items, XMLTag(t))
+		items = append(items, XMLTag{Key: t.Key, Value: t.Value})
 	}
 
 	return XMLTagSet{Items: items}
