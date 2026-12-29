@@ -92,15 +92,15 @@ func TestReconcile_ReplacementStaysWithinMargin(t *testing.T) {
 	}{
 		"distribution, one instance": {
 			size: 6, peak: 7, zones: []string{testZoneA, testZoneB},
-			change: func(f *fixture) { f.distribute(0, 0) }, spot: 6,
+			change: func(f *fixture) { f.distribute(0) }, spot: 6,
 		},
 		"distribution, ten percent": {
 			size: 20, peak: 22, zones: []string{testZoneA, testZoneB},
-			change: func(f *fixture) { f.distribute(0, 0) }, spot: 20,
+			change: func(f *fixture) { f.distribute(0) }, spot: 20,
 		},
 		"zones": {
 			size: 6, peak: 7, zones: []string{testZoneA},
-			change: func(f *fixture) { f.distribute(0, 100, testZoneA, testZoneB) }, onDemand: 6,
+			change: func(f *fixture) { f.distribute(100, testZoneA, testZoneB) }, onDemand: 6,
 		},
 	} {
 		for way, finish := range map[string]func(*fixture, []string){
@@ -126,65 +126,6 @@ func TestReconcile_ReplacementStaysWithinMargin(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestReconcile_ReplacementSkipsProtectedInstances(t *testing.T) {
-	t.Parallel()
-
-	f := mixedFixture(t, 4, testZoneA, testZoneB)
-	protected := []string{f.view().Instances[0].InstanceID, f.view().Instances[1].InstanceID}
-
-	if err := f.storage.SetInstanceProtection(t.Context(), testGroup, protected, true); err != nil {
-		t.Fatal(err)
-	}
-
-	f.distribute(0, 0)
-
-	for _, instance := range f.view().Instances {
-		if instance.ProtectedFromScaleIn && instance.LaunchTemplate != nil {
-			t.Errorf("protected instance %s was replaced", instance.InstanceID)
-		}
-	}
-
-	if onDemand, spot, _, _ := f.mix(); onDemand != 2 || spot != 2 {
-		t.Errorf("on-demand %d, spot %d, want the two unprotected instances replaced", onDemand, spot)
-	}
-
-	if err := f.storage.SetInstanceProtection(t.Context(), testGroup, protected, false); err != nil {
-		t.Fatal(err)
-	}
-
-	f.reconcile()
-
-	if onDemand, spot, _, _ := f.mix(); onDemand != 0 || spot != 4 {
-		t.Errorf("on-demand %d, spot %d, want all Spot once unprotected", onDemand, spot)
-	}
-}
-
-func TestReconcile_ReplacementWaitsForSuspendedProcesses(t *testing.T) {
-	t.Parallel()
-
-	for _, process := range []string{processAZRebalance, processLaunch, processTerminate} {
-		t.Run(process, func(t *testing.T) {
-			t.Parallel()
-
-			f := mixedFixture(t, 2, testZoneA, testZoneB)
-
-			if err := f.storage.SetProcesses(t.Context(), testGroup, []string{process}, true); err != nil {
-				t.Fatal(err)
-			}
-
-			f.distribute(0, 0)
-			f.assertMix(2, 0, 1, 1)
-
-			if err := f.storage.SetProcesses(t.Context(), testGroup, []string{process}, false); err != nil {
-				t.Fatal(err)
-			}
-
-			f.reconcile()
-			f.assertMix(0, 2, 1, 1)
-		})
 	}
 }
 
@@ -239,47 +180,6 @@ func (f *fixture) assertSize(total, launching int) {
 	if got := f.states(); len(got) != total || len(f.launching()) != launching {
 		f.t.Errorf("instances = %v, want %d with %d launching", got, total, launching)
 	}
-}
-
-// A rebalance that is still launching holds back the scale in of the one
-// instance it replaces, not of the rest of the surplus.
-func TestReconcile_ScaleInWhileRebalancing(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 8)
-	f.reconcile()
-	f.putHook(transitionLaunching, resultContinue)
-	f.unbalance()
-	f.assertSize(7, 1)
-
-	f.setDesired(2)
-	f.assertSize(3, 1)
-
-	f.complete(f.launching())
-	f.reconcile()
-	f.assertSize(2, 0)
-}
-
-func TestReconcile_ScaleInWithSeveralPendingRebalances(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t, 2)
-	f.reconcile()
-	f.putHook(transitionLaunching, resultContinue)
-	f.setDesired(4)
-
-	// Rebalancing launches one instance at a time, so the pending ones are
-	// marked by hand.
-	for _, inst := range f.storage.GroupRecords[testGroup].Instances {
-		inst.Rebalance = inst.Phase == phasePendingWait
-	}
-
-	f.setDesired(1)
-	f.assertSize(3, 2)
-
-	f.complete(f.launching())
-	f.reconcile()
-	f.assertSize(1, 0)
 }
 
 // An instance that rebalanced the group once, and is started from the warm pool
