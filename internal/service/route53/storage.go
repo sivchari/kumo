@@ -531,58 +531,62 @@ func equalsNormalizedDNSName(stored, normalized string) bool {
 	return true
 }
 
+// taggedResourceLocked returns the error for the tags of a resource that is not
+// there. kumo has no health checks, so no health check or source of one is. The
+// caller must hold the lock.
+func (s *MemoryStorage) taggedResourceLocked(resourceType, resourceID string) error {
+	switch resourceType {
+	case resourceHostedZone:
+		if _, exists := s.HostedZones["/hostedzone/"+resourceID]; !exists {
+			return ErrHostedZoneNotFound
+		}
+
+		return nil
+	case resourceHealthCheck:
+		return errNoSuchHealthCheck
+	case resourceHealthCheckSource:
+		return errNoSuchHealthCheckSource
+	}
+
+	return invalidInput("Invalid value for resource type: %s", resourceType)
+}
+
 // ListTagsForResource returns the tags for the given resource.
 func (s *MemoryStorage) ListTagsForResource(resourceType, resourceID string) ([]Tag, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	key := resourceType + "/" + resourceID
-	tags := s.Tags[key]
-
-	if tags == nil {
-		return []Tag{}, nil
+	if err := s.taggedResourceLocked(resourceType, resourceID); err != nil {
+		return nil, err
 	}
 
-	out := make([]Tag, len(tags))
-	copy(out, tags)
-
-	return out, nil
+	return slices.Clone(s.Tags[resourceType+"/"+resourceID]), nil
 }
 
-// ChangeTagsForResource adds and/or removes tags for the given resource.
+// ChangeTagsForResource removes and then adds tags of the given resource. A
+// change that leaves more tags than a resource takes changes nothing.
 func (s *MemoryStorage) ChangeTagsForResource(resourceType, resourceID string, addTags []Tag, removeKeys []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.taggedResourceLocked(resourceType, resourceID); err != nil {
+		return err
+	}
+
 	key := resourceType + "/" + resourceID
 
-	tags := s.Tags[key]
+	tags := slices.DeleteFunc(slices.Clone(s.Tags[key]), func(tag Tag) bool { return slices.Contains(removeKeys, tag.Key) })
 
-	for _, rk := range removeKeys {
-		for i := range tags {
-			if tags[i].Key == rk {
-				tags = append(tags[:i], tags[i+1:]...)
-
-				break
-			}
+	for _, added := range addTags {
+		if i := slices.IndexFunc(tags, func(tag Tag) bool { return tag.Key == added.Key }); i >= 0 {
+			tags[i] = added
+		} else {
+			tags = append(tags, added)
 		}
 	}
 
-	for _, at := range addTags {
-		found := false
-
-		for i := range tags {
-			if tags[i].Key == at.Key {
-				tags[i].Value = at.Value
-				found = true
-
-				break
-			}
-		}
-
-		if !found {
-			tags = append(tags, at)
-		}
+	if len(tags) > maxTags {
+		return invalidInput("A resource cannot have more than %d tags", maxTags)
 	}
 
 	s.Tags[key] = tags
