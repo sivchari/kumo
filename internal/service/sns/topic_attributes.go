@@ -270,7 +270,7 @@ func buildTopicAttributeView(topic *Topic, counts SubscriptionCounts) map[string
 		"Owner":                   service.AccountID(),
 		attrDisplayName:           topic.DisplayName,
 		attrPolicy:                defaultTopicPolicy,
-		"DeliveryPolicy":          "",
+		attrDeliveryPolicy:        "",
 		"EffectiveDeliveryPolicy": "",
 	}
 
@@ -278,9 +278,10 @@ func buildTopicAttributeView(topic *Topic, counts SubscriptionCounts) map[string
 		attrs[k] = v
 	}
 
-	// Always reflect the canonical fields back from the topic record, even
-	// if the user wrote a stale value into the attribute map.
+	// The canonical fields come from the topic record: a data directory of an
+	// earlier version can hold attributes of the same names.
 	attrs["TopicArn"] = topic.ARN
+	attrs["Owner"] = service.AccountID()
 	attrs["SubscriptionsConfirmed"] = strconv.Itoa(counts.Confirmed)
 	attrs["SubscriptionsPending"] = strconv.Itoa(counts.Pending)
 	// SubscriptionsDeleted counts deletions still in flight in AWS, so it is 0

@@ -58,6 +58,65 @@ func TestSNS_DeleteMissingTopic(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_not_an_arn", snsErrorOf(t, err))
 }
 
+// TestSNS_AttributeRefusals sends attribute names and values that topics and
+// subscriptions do not take.
+func TestSNS_AttributeRefusals(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, client, "test-attribute-refusals-topic", nil)
+
+	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: topicARN, Protocol: aws.String("sqs"),
+		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-attribute-refusals-queue"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	setTopic := func(name, value string) error {
+		_, err := client.SetTopicAttributes(ctx, &sns.SetTopicAttributesInput{
+			TopicArn: topicARN, AttributeName: aws.String(name), AttributeValue: aws.String(value),
+		})
+
+		return err
+	}
+	setSubscription := func(name, value string) error {
+		_, err := client.SetSubscriptionAttributes(ctx, &sns.SetSubscriptionAttributesInput{
+			SubscriptionArn: sub.SubscriptionArn, AttributeName: aws.String(name), AttributeValue: aws.String(value),
+		})
+
+		return err
+	}
+
+	_, create := client.CreateTopic(ctx, &sns.CreateTopicInput{
+		Name: aws.String("test-attribute-refusals-other"), Attributes: map[string]string{"Bogus": "1"},
+	})
+	_, subscribe := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: topicARN, Protocol: aws.String("sqs"),
+		Endpoint:   aws.String("arn:aws:sqs:us-east-1:000000000000:test-attribute-refusals-other"),
+		Attributes: map[string]string{"Owner": "999999999999"},
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]snsError{
+		"create, unknown name":       snsErrorOf(t, create),
+		"subscribe, unknown name":    snsErrorOf(t, subscribe),
+		"topic, unknown name":        snsErrorOf(t, setTopic("Owner", "999999999999")),
+		"topic, type":                snsErrorOf(t, setTopic("FifoTopic", "true")),
+		"topic, size not a number":   snsErrorOf(t, setTopic("MaximumMessageSize", "abc")),
+		"topic, size below range":    snsErrorOf(t, setTopic("MaximumMessageSize", "1023")),
+		"subscription, unknown name": snsErrorOf(t, setSubscription("Protocol", "email")),
+		"subscription, not a flag":   snsErrorOf(t, setSubscription("RawMessageDelivery", "yes")),
+	})
+
+	if err := setSubscription("RawMessageDelivery", "True"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := snsSubscriptionAttributes(t, client, topicARN, aws.ToString(sub.SubscriptionArn))["RawMessageDelivery"]; got != "true" {
+		t.Errorf("RawMessageDelivery = %q, want true", got)
+	}
+}
+
 func TestSNS_ForeignNextToken(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()

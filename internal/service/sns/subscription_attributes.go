@@ -1,6 +1,7 @@
 package sns
 
 import (
+	"maps"
 	"net/http"
 	"strconv"
 
@@ -90,19 +91,18 @@ func (s *Service) SetSubscriptionAttributes(w http.ResponseWriter, r *http.Reque
 
 // buildSubscriptionAttributeView returns the attribute map terraform expects.
 func buildSubscriptionAttributeView(sub *Subscription) map[string]string {
-	attrs := map[string]string{
-		"SubscriptionArn":              sub.ARN,
-		"TopicArn":                     sub.TopicARN,
-		"Protocol":                     sub.Protocol,
-		"Endpoint":                     sub.Endpoint,
-		"Owner":                        sub.Owner,
-		"PendingConfirmation":          strconv.FormatBool(sub.PendingConfirmation),
-		"ConfirmationWasAuthenticated": strconv.FormatBool(sub.ConfirmationWasAuthenticated),
-	}
+	attrs := make(map[string]string, len(sub.SubscriptionAttributes))
+	maps.Copy(attrs, sub.SubscriptionAttributes)
 
-	for k, v := range sub.SubscriptionAttributes {
-		attrs[k] = v
-	}
+	// Written last: a data directory of an earlier version can hold attributes
+	// of the same names.
+	attrs["SubscriptionArn"] = sub.ARN
+	attrs["TopicArn"] = sub.TopicARN
+	attrs["Protocol"] = sub.Protocol
+	attrs["Endpoint"] = sub.Endpoint
+	attrs["Owner"] = sub.Owner
+	attrs["PendingConfirmation"] = strconv.FormatBool(sub.PendingConfirmation)
+	attrs["ConfirmationWasAuthenticated"] = strconv.FormatBool(sub.ConfirmationWasAuthenticated)
 
 	return attrs
 }

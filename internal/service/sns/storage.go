@@ -280,6 +280,10 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 	arn := m.buildTopicARN(name)
 
 	// Checked before anything is stored: a refused request leaves no topic.
+	if err := checkAttributes(topicAttributeRules, attributes); err != nil {
+		return nil, err
+	}
+
 	tags, err := mergeTags(nil, tags)
 	if err != nil {
 		return nil, err
@@ -346,12 +350,9 @@ func (m *MemoryStorage) GetTopic(_ context.Context, topicARN string) (*Topic, er
 
 // SetTopicAttribute writes name=value into the topic's attribute map.
 //
-// AWS exposes a small set of mutable topic attributes via SetTopicAttributes
-// (DisplayName, Policy, DeliveryPolicy, plus the *FeedbackRoleArn and
-// *FeedbackSampleRate families). kumo does not enforce or validate any of
-// them; we just persist the write so subsequent GetTopicAttributes reflects
-// it. The DisplayName field on the topic is also updated so existing code
-// paths that read it directly stay consistent.
+// A name a topic does not have, or a value outside its range, is refused. So
+// is FifoTopic, which only CreateTopic sets. The DisplayName field on the topic
+// is updated along with its attribute.
 func (m *MemoryStorage) SetTopicAttribute(_ context.Context, topicARN, name, value string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -359,6 +360,14 @@ func (m *MemoryStorage) SetTopicAttribute(_ context.Context, topicARN, name, val
 	topic, exists := m.Topics[topicARN]
 	if !exists {
 		return &TopicError{Code: errNotFound, Message: "Topic does not exist: " + topicARN}
+	}
+
+	settable := maps.Clone(topicAttributeRules)
+	delete(settable, attrFifoTopic)
+
+	value, err := checkAttribute(settable, name, value)
+	if err != nil {
+		return err
 	}
 
 	if topic.Attributes == nil {
@@ -577,6 +586,10 @@ func checkSubscriptionRequest(topicARN, protocol string, attributes map[string]s
 		}
 	}
 
+	if err := checkAttributes(subscriptionAttributeRules, attributes); err != nil {
+		return err
+	}
+
 	if policy := attributes[subscriptionAttrRedrivePolicy]; policy != "" {
 		if err := validateRedrivePolicy(topicARN, policy); err != nil {
 			return err
@@ -711,6 +724,11 @@ func (m *MemoryStorage) SetSubscriptionAttribute(_ context.Context, subscription
 			Code:    errNotFound,
 			Message: fmt.Sprintf("Subscription does not exist: %s", subscriptionARN),
 		}
+	}
+
+	value, err := checkAttribute(subscriptionAttributeRules, name, value)
+	if err != nil {
+		return err
 	}
 
 	if subscription.SubscriptionAttributes == nil {
