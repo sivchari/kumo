@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -723,6 +724,125 @@ func TestEventBridge_PutEvents_APIDestinationAuthorization(t *testing.T) {
 			}
 		})
 	}
+}
+
+// receivedRequest is what a test endpoint saw of a request.
+type receivedRequest struct {
+	Method string
+	Header map[string]string
+	Query  string
+	Body   string
+}
+
+// recordRequests starts an endpoint that answers reply and records the named
+// headers of each request.
+func recordRequests(t *testing.T, reply string, headers ...string) (string, chan receivedRequest) {
+	t.Helper()
+
+	received := make(chan receivedRequest, 1)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+
+		got := receivedRequest{Method: r.Method, Header: map[string]string{}, Query: r.URL.RawQuery, Body: string(body)}
+		for _, name := range headers {
+			got.Header[name] = r.Header.Get(name)
+		}
+
+		select {
+		case received <- got:
+		default:
+		}
+
+		_, _ = w.Write([]byte(reply))
+	}))
+	t.Cleanup(endpoint.Close)
+
+	return endpoint.URL, received
+}
+
+// TestEventBridge_PutEvents_APIDestinationOAuth verifies the token request of
+// an OAuth connection, and the request that carries its token and the
+// invocation parameters of the connection.
+func TestEventBridge_PutEvents_APIDestinationOAuth(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+
+	const name = "eb-oauth"
+
+	tokenURL, tokenRequests := recordRequests(t,
+		`{"access_token": "issued-token", "token_type": "Bearer", "expires_in": 3600}`,
+		"Content-Type", "X-Token-Header")
+	endpointURL, requests := recordRequests(t, "", "Authorization", "X-Shared", "X-Connection", "X-Target")
+
+	connection, err := client.CreateConnection(ctx, &eventbridge.CreateConnectionInput{
+		Name:              aws.String(name),
+		AuthorizationType: ebtypes.ConnectionAuthorizationTypeOauthClientCredentials,
+		AuthParameters: &ebtypes.CreateConnectionAuthRequestParameters{
+			OAuthParameters: &ebtypes.CreateConnectionOAuthRequestParameters{
+				AuthorizationEndpoint: aws.String(tokenURL + "/token?tenant=1"),
+				HttpMethod:            ebtypes.ConnectionOAuthHttpMethodPost,
+				ClientParameters: &ebtypes.CreateConnectionOAuthClientRequestParameters{
+					ClientID: aws.String("client"), ClientSecret: aws.String("client secret"),
+				},
+				OAuthHttpParameters: &ebtypes.ConnectionHttpParameters{
+					HeaderParameters:      []ebtypes.ConnectionHeaderParameter{{Key: aws.String("X-Token-Header"), Value: aws.String("token-header")}},
+					QueryStringParameters: []ebtypes.ConnectionQueryStringParameter{{Key: aws.String("audience"), Value: aws.String("orders")}},
+					BodyParameters:        []ebtypes.ConnectionBodyParameter{{Key: aws.String("scope"), Value: aws.String("read write")}},
+				},
+			},
+			InvocationHttpParameters: &ebtypes.ConnectionHttpParameters{
+				HeaderParameters: []ebtypes.ConnectionHeaderParameter{
+					{Key: aws.String("X-Connection"), Value: aws.String("connection-header")},
+					{Key: aws.String("X-Shared"), Value: aws.String("connection")},
+				},
+				QueryStringParameters: []ebtypes.ConnectionQueryStringParameter{{Key: aws.String("from"), Value: aws.String("connection")}},
+				BodyParameters:        []ebtypes.ConnectionBodyParameter{{Key: aws.String("apiVersion"), Value: aws.String("2")}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteConnection(context.Background(), &eventbridge.DeleteConnectionInput{Name: aws.String(name)})
+	})
+
+	destination, err := client.CreateApiDestination(ctx, &eventbridge.CreateApiDestinationInput{
+		Name: aws.String(name), ConnectionArn: connection.ConnectionArn,
+		InvocationEndpoint: aws.String(endpointURL), HttpMethod: ebtypes.ApiDestinationHttpMethodPost,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteApiDestination(context.Background(), &eventbridge.DeleteApiDestinationInput{Name: aws.String(name)})
+	})
+
+	bus := putEventBridgeTargetRule(t, client, name, "eb.oauth", ebtypes.Target{
+		Id:             aws.String("target"),
+		Arn:            destination.ApiDestinationArn,
+		Input:          aws.String(`{"order":"o-1"}`),
+		HttpParameters: &ebtypes.HttpParameters{HeaderParameters: map[string]string{"X-Shared": "target", "X-Target": "target"}},
+	})
+
+	putEventBridgeOrderEvent(t, client, bus, "eb.oauth")
+
+	got := map[string]receivedRequest{}
+
+	for name, ch := range map[string]chan receivedRequest{"token": tokenRequests, "invocation": requests} {
+		select {
+		case got[name] = <-ch:
+		case <-time.After(ebTargetDeliveryTimeout):
+			t.Fatalf("no %s request arrived", name)
+		}
+	}
+
+	golden.New(t).Assert(t.Name(), got)
 }
 
 // TestEventBridge_PutEvents_APIDestinationRequest verifies the request that an

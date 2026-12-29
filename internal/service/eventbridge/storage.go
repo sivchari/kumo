@@ -135,6 +135,9 @@ type MemoryStorage struct {
 	stateMachineStarter StateMachineStarter
 	queueSender         QueueSender
 	functionInvoker     FunctionInvoker
+	// tokens holds the accessToken of each *Connection that authorizes with
+	// OAuth. It is not saved, so a token is asked for again after a restart.
+	tokens sync.Map
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -981,7 +984,14 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 		method = http.MethodPost
 	}
 
-	req, err := http.NewRequestWithContext(s.deliveryCtx, method, endpoint, bytes.NewReader(payload))
+	conn := s.connection(dest.ConnectionArn)
+
+	token, err := s.oauthToken(s.deliveryCtx, conn)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(s.deliveryCtx, method, endpoint, bytes.NewReader(withBodyParameters(payload, conn)))
 	if err != nil {
 		return &DeliveryError{Code: ErrorCodeInvalidParameter, Message: err.Error()}
 	}
@@ -990,17 +1000,22 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 	req.Header.Set("User-Agent", "Amazon/EventBridge/ApiDestinations")
 	applyHTTPParameters(req, target.HTTPParameters)
 	// The connection comes last: its values take precedence over the target's.
-	s.authorize(req, dest.ConnectionArn)
+	authorize(req, conn, token)
 
 	resp, err := s.destinationClient.Do(req)
 	if err != nil {
-		return transportError(err)
+		return transportError(withoutURL(err))
 	}
 
 	defer func() {
 		drain(resp.Body)
 		_ = resp.Body.Close()
 	}()
+
+	// A refused token is asked for again when the delivery is retried.
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusProxyAuthRequired {
+		s.tokens.Delete(conn)
+	}
 
 	if err := replyError(resp, apiDestinationReply(resp.Header)); err != nil {
 		return err
@@ -1009,6 +1024,65 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 	s.logger.Info("delivered event to API destination", "endpoint", endpoint)
 
 	return nil
+}
+
+// requestToken asks the authorization endpoint of an OAuth connection for a
+// client credentials token. The request holds the client secret, so no error
+// repeats any of it.
+func (s *MemoryStorage) requestToken(ctx context.Context, params *OAuthParameters) (accessToken, error) {
+	req, err := newTokenRequest(ctx, params)
+	if err != nil {
+		return accessToken{}, &DeliveryError{Code: ErrorCodeInvalidParameter, Message: "invalid authorization endpoint"}
+	}
+
+	resp, err := s.destinationClient.Do(req)
+	if err != nil {
+		return accessToken{}, transportError(withoutURL(err))
+	}
+
+	defer func() {
+		drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	return readToken(resp)
+}
+
+// newTokenRequest builds the request of the client credentials grant: a form
+// of the client id and secret, with the parameters of OAuthHttpParameters.
+func newTokenRequest(ctx context.Context, params *OAuthParameters) (*http.Request, error) {
+	form := url.Values{}
+
+	if client := params.ClientParameters; client != nil {
+		form.Set("client_id", client.ClientID)
+		form.Set("client_secret", client.ClientSecret)
+	}
+
+	extra := params.OAuthHTTPParameters
+	if extra != nil {
+		for _, p := range extra.BodyParameters {
+			form.Set(p.Key, p.Value)
+		}
+	}
+
+	if !form.Has(grantType) {
+		form.Set(grantType, "client_credentials")
+	}
+
+	method := params.HTTPMethod
+	if method == "" {
+		method = http.MethodPost
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, params.AuthorizationEndpoint, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, fmt.Errorf("failed to build the token request: %w", err)
+	}
+
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	applyConnectionParameters(req, extra)
+
+	return req, nil
 }
 
 // isSQSArn returns true if the ARN is an SQS queue ARN.
@@ -1187,6 +1261,7 @@ func (s *MemoryStorage) DeleteConnection(_ context.Context, name string) (*Conne
 	}
 
 	delete(s.Connections, name)
+	s.tokens.Delete(conn)
 
 	s.saveLocked()
 

@@ -431,6 +431,14 @@ type OAuthParameters struct {
 	AuthorizationEndpoint string                 `json:"AuthorizationEndpoint"`
 	HTTPMethod            string                 `json:"HttpMethod"`
 	ClientParameters      *OAuthClientParameters `json:"ClientParameters,omitempty"`
+	// OAuthHTTPParameters are sent with the request for a token.
+	OAuthHTTPParameters *InvocationHTTPParameters `json:"OAuthHttpParameters,omitempty"`
+}
+
+// tokenReply is the part of an OAuth token response that kumo reads.
+type tokenReply struct {
+	AccessToken string      `json:"access_token"`
+	ExpiresIn   json.Number `json:"expires_in"`
 }
 
 // OAuthClientParameters represents OAuth client parameters.
