@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -149,6 +150,24 @@ func TestRouter_JWKSRouteNotShadowedByS3(t *testing.T) {
 				t.Fatalf("%s %s: got userPoolId %q, want %q", tc.method, tc.path, gotUserPoolID, tc.wantUserPoolID)
 			}
 		})
+	}
+}
+
+// A handler may answer with a request ID of its own, which the log then names.
+func TestRouter_LogsResponseRequestID(t *testing.T) {
+	t.Parallel()
+
+	var log strings.Builder
+
+	r := NewRouter(slog.New(slog.NewTextHandler(&log, nil)))
+	r.Handle(http.MethodGet, "/kumo/id", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("x-amz-request-id", "of-the-handler")
+	})
+
+	r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/kumo/id", http.NoBody))
+
+	if !strings.Contains(log.String(), "request_id=of-the-handler") {
+		t.Errorf("log %q does not name the request ID of the response", log.String())
 	}
 }
 

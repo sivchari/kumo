@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"io"
 	"log/slog"
 	"net/http"
@@ -259,6 +260,9 @@ func (r *Router) wrapHandler(method, pattern string, handler http.HandlerFunc) h
 		wrapped := &responseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 
 		handler(wrapped, req)
+
+		// A handler may name the request by an ID of its own.
+		requestID = cmp.Or(wrapped.Header().Get("x-amz-request-id"), requestID)
 
 		attrs := []any{
 			"method", method,
