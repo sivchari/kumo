@@ -69,6 +69,13 @@ func (m *MemoryStorage) deletableClusterLocked(identifier string, final *rdsapi.
 		}
 	}
 
+	// A stopped cluster that has no instances can be deleted.
+	if len(cluster.DBClusterMembers) > 0 {
+		if err := m.checkClusterNotStoppedLocked(identifier); err != nil {
+			return nil, err
+		}
+	}
+
 	return cluster, nil
 }
 

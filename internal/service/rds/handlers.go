@@ -38,6 +38,10 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"ModifyDBInstance":          s.ModifyDBInstance,
 		"StartDBInstance":           s.StartDBInstance,
 		"StopDBInstance":            s.StopDBInstance,
+		"RebootDBInstance":          s.RebootDBInstance,
+		"StartDBCluster":            s.StartDBCluster,
+		"StopDBCluster":             s.StopDBCluster,
+		"CreateDBClusterSnapshot":   s.CreateDBClusterSnapshot,
 		"CreateDBCluster":           s.CreateDBCluster,
 		"DeleteDBCluster":           s.DeleteDBCluster,
 		"DescribeDBClusters":        s.DescribeDBClusters,
@@ -278,7 +282,13 @@ func (s *Service) StopDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	instance, err := s.storage.StopDBInstance(r.Context(), req.DBInstanceIdentifier)
+	if err := rdsapi.CheckSnapshotIdentifier("DBSnapshotIdentifier", req.DBSnapshotIdentifier); err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	instance, err := s.storage.StopDBInstance(r.Context(), req.DBInstanceIdentifier, WithStopSnapshot(req.DBSnapshotIdentifier))
 	if err != nil {
 		handleError(w, err)
 
@@ -824,6 +834,30 @@ type XMLStopDBInstanceResponse struct {
 	Xmlns      string        `xml:"xmlns,attr"`
 	DBInstance XMLDBInstance `xml:"StopDBInstanceResult>DBInstance"`
 	RequestID  string        `xml:"ResponseMetadata>RequestId"`
+}
+
+// XMLRebootDBInstanceResponse is the XML response for RebootDBInstance.
+type XMLRebootDBInstanceResponse struct {
+	XMLName    xml.Name      `xml:"RebootDBInstanceResponse"`
+	Xmlns      string        `xml:"xmlns,attr"`
+	DBInstance XMLDBInstance `xml:"RebootDBInstanceResult>DBInstance"`
+	RequestID  string        `xml:"ResponseMetadata>RequestId"`
+}
+
+// XMLStartDBClusterResponse is the XML response for StartDBCluster.
+type XMLStartDBClusterResponse struct {
+	XMLName   xml.Name     `xml:"StartDBClusterResponse"`
+	Xmlns     string       `xml:"xmlns,attr"`
+	DBCluster XMLDBCluster `xml:"StartDBClusterResult>DBCluster"`
+	RequestID string       `xml:"ResponseMetadata>RequestId"`
+}
+
+// XMLStopDBClusterResponse is the XML response for StopDBCluster.
+type XMLStopDBClusterResponse struct {
+	XMLName   xml.Name     `xml:"StopDBClusterResponse"`
+	Xmlns     string       `xml:"xmlns,attr"`
+	DBCluster XMLDBCluster `xml:"StopDBClusterResult>DBCluster"`
+	RequestID string       `xml:"ResponseMetadata>RequestId"`
 }
 
 // XMLCreateDBClusterResponse is the XML response for CreateDBCluster.

@@ -30,7 +30,11 @@ type Storage interface {
 	DescribeDBInstances(ctx context.Context, identifier string) ([]DBInstance, error)
 	ModifyDBInstance(ctx context.Context, input *ModifyDBInstanceInput) (*DBInstance, error)
 	StartDBInstance(ctx context.Context, identifier string) (*DBInstance, error)
-	StopDBInstance(ctx context.Context, identifier string) (*DBInstance, error)
+	StopDBInstance(ctx context.Context, identifier string, opts ...StopOption) (*DBInstance, error)
+	RebootDBInstance(ctx context.Context, input *RebootDBInstanceInput) (*DBInstance, error)
+	StartDBCluster(ctx context.Context, identifier string) (*DBCluster, error)
+	StopDBCluster(ctx context.Context, identifier string) (*DBCluster, error)
+	CreateDBClusterSnapshot(ctx context.Context, input *rdsapi.CreateClusterSnapshotInput) (*DBClusterSnapshot, error)
 	CreateDBCluster(ctx context.Context, input *CreateDBClusterInput) (*DBCluster, error)
 	DeleteDBCluster(ctx context.Context, identifier string, skipFinalSnapshot bool, opts ...rdsapi.DeleteOption) (*DBCluster, error)
 	DeleteDBClusterAndInstances(ctx context.Context, identifier string, opts ...rdsapi.DeleteOption) (*DBCluster, error)
@@ -61,6 +65,21 @@ type Storage interface {
 	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
 	AddTagsToResource(ctx context.Context, arn string, tags []Tag) error
 	RemoveTagsFromResource(ctx context.Context, arn string, keys []string) error
+}
+
+// StopOption says more about how a DB instance is stopped.
+type StopOption func(*stopOptions)
+
+type stopOptions struct {
+	snapshotIdentifier string
+}
+
+// WithStopSnapshot takes a DB snapshot named identifier before the stop. An
+// empty identifier names none.
+func WithStopSnapshot(identifier string) StopOption {
+	return func(o *stopOptions) {
+		o.snapshotIdentifier = identifier
+	}
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -233,6 +252,10 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		return nil, clusterNotFoundError(input.DBClusterIdentifier)
 	}
 
+	if err := m.checkClusterNotStoppedLocked(input.DBClusterIdentifier); err != nil {
+		return nil, err
+	}
+
 	instance := m.buildDBInstance(input)
 	m.Instances[input.DBInstanceIdentifier] = instance
 
@@ -376,7 +399,11 @@ func (m *MemoryStorage) DeleteDBInstance(_ context.Context, identifier string, s
 		}
 	}
 
-	if err := m.takeFinalSnapshotLocked(instance, final); err != nil {
+	if err := m.checkClusterNotStoppedLocked(instance.DBClusterIdentifier); err != nil {
+		return nil, err
+	}
+
+	if err := m.takeInstanceSnapshotLocked(instance, final.Identifier); err != nil {
 		return nil, err
 	}
 
@@ -434,6 +461,10 @@ func (m *MemoryStorage) ModifyDBInstance(_ context.Context, input *ModifyDBInsta
 			Code:    errDBInstanceNotFound,
 			Message: fmt.Sprintf("DB instance not found: %s", input.DBInstanceIdentifier),
 		}
+	}
+
+	if err := m.checkClusterNotStoppedLocked(instance.DBClusterIdentifier); err != nil {
+		return nil, err
 	}
 
 	if input.DBSubnetGroupName != "" {
@@ -578,6 +609,10 @@ func (m *MemoryStorage) StartDBInstance(_ context.Context, identifier string) (*
 		}
 	}
 
+	if err := checkStandalone(instance); err != nil {
+		return nil, err
+	}
+
 	if instance.DBInstanceStatus != DBInstanceStatusStopped {
 		return nil, &Error{
 			Code:    errInvalidDBInstanceState,
@@ -592,8 +627,9 @@ func (m *MemoryStorage) StartDBInstance(_ context.Context, identifier string) (*
 	return m.instanceViewLocked(instance), nil
 }
 
-// StopDBInstance stops a running DB instance.
-func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*DBInstance, error) {
+// StopDBInstance stops a running DB instance that is in no DB cluster, taking
+// the snapshot opts name before.
+func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string, opts ...StopOption) (*DBInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -607,11 +643,24 @@ func (m *MemoryStorage) StopDBInstance(_ context.Context, identifier string) (*D
 		}
 	}
 
+	if err := checkStandalone(instance); err != nil {
+		return nil, err
+	}
+
 	if instance.DBInstanceStatus != DBInstanceStatusAvailable {
 		return nil, &Error{
 			Code:    errInvalidDBInstanceState,
 			Message: fmt.Sprintf("DB instance is not in available state: %s", identifier),
 		}
+	}
+
+	var options stopOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+
+	if err := m.takeInstanceSnapshotLocked(instance, options.snapshotIdentifier); err != nil {
+		return nil, err
 	}
 
 	instance.DBInstanceStatus = DBInstanceStatusStopped
@@ -750,6 +799,10 @@ func (m *MemoryStorage) ModifyDBCluster(_ context.Context, input *ModifyDBCluste
 			Code:    errDBClusterNotFound,
 			Message: fmt.Sprintf("DB cluster not found: %s", input.DBClusterIdentifier),
 		}
+	}
+
+	if err := m.checkClusterNotStoppedLocked(current); err != nil {
+		return nil, err
 	}
 
 	id, taken := rdsapi.RenamedIdentifier(m.Clusters, current, input.NewDBClusterIdentifier)

@@ -415,6 +415,12 @@ type StopDBInstanceOutput struct {
 	DBInstance *DBInstance `json:"DBInstance,omitempty"`
 }
 
+// RebootDBInstanceInput represents the input for RebootDBInstance.
+type RebootDBInstanceInput struct {
+	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
+	ForceFailover        bool   `json:"ForceFailover,omitempty"`
+}
+
 // CreateDBClusterInput represents the input for CreateDBCluster.
 type CreateDBClusterInput struct {
 	DBClusterIdentifier string   `json:"DBClusterIdentifier"`
@@ -733,6 +739,7 @@ const (
 	DBClusterStatusAvailable = "available"
 	DBClusterStatusCreating  = "creating"
 	DBClusterStatusDeleting  = "deleting"
+	DBClusterStatusStopped   = "stopped"
 )
 
 // engineModeProvisioned is the engine mode of a DB cluster created without one.
