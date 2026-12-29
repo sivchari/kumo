@@ -147,6 +147,38 @@ func TestSNS_EndpointRefusals(t *testing.T) {
 	golden.New(t).Assert(t.Name(), got)
 }
 
+// TestSNS_FIFOTopicRules asks for what only one kind of topic has.
+func TestSNS_FIFOTopicRules(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	standard := createSNSTestTopic(t, client, "test-fifo-rules-standard", nil)
+	fifo := createSNSTestTopic(t, client, "test-fifo-rules.fifo", map[string]string{"FifoTopic": "true"})
+
+	create := func(name string, attributes map[string]string) error {
+		_, err := client.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String(name), Attributes: attributes})
+
+		return err
+	}
+	subscribe := func(protocol, endpoint string) error {
+		_, err := client.Subscribe(ctx, &sns.SubscribeInput{TopicArn: fifo, Protocol: aws.String(protocol), Endpoint: aws.String(endpoint)})
+
+		return err
+	}
+
+	_, set := client.SetTopicAttributes(ctx, &sns.SetTopicAttributesInput{
+		TopicArn: standard, AttributeName: aws.String("ContentBasedDeduplication"), AttributeValue: aws.String("true"),
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]snsError{
+		"FIFO without the suffix":      snsErrorOf(t, create("test-fifo-rules-unsuffixed", map[string]string{"FifoTopic": "true"})),
+		"suffix without FifoTopic":     snsErrorOf(t, create("test-fifo-rules-undeclared.fifo", nil)),
+		"standard, content dedup":      snsErrorOf(t, create("test-fifo-rules-dedup", map[string]string{"ContentBasedDeduplication": "true"})),
+		"standard, content dedup, set": snsErrorOf(t, set),
+		"FIFO, email":                  snsErrorOf(t, subscribe("email", "someone@example.com")),
+		"FIFO, http":                   snsErrorOf(t, subscribe("http", "http://subscriber.invalid/")),
+	})
+}
+
 func TestSNS_ForeignNextToken(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()
