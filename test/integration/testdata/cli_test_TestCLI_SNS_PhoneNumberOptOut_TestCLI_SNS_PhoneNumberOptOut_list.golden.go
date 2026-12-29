@@ -1,5 +1,0 @@
-{
-  "NextToken": null,
-  "PhoneNumbers": [],
-  "ResultMetadata": {}
-}

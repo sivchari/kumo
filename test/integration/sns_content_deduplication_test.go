@@ -61,11 +61,13 @@ func TestSNS_ContentBasedDeduplicationToQueueWithout(t *testing.T) {
 	}
 
 	// The second publish has the same content, so the queue keeps one message.
-	for range 2 {
+	// The third names an ID of its own, so it is another message.
+	for _, id := range []*string{nil, nil, aws.String("own-id")} {
 		if _, err := topics.Publish(ctx, &sns.PublishInput{
-			TopicArn:       topic.TopicArn,
-			Message:        aws.String("once"),
-			MessageGroupId: aws.String("group"),
+			TopicArn:               topic.TopicArn,
+			Message:                aws.String("once"),
+			MessageGroupId:         aws.String("group"),
+			MessageDeduplicationId: id,
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +82,7 @@ func TestSNS_ContentBasedDeduplicationToQueueWithout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(received.Messages) != 1 {
-		t.Errorf("received %d messages, want 1", len(received.Messages))
+	if len(received.Messages) != 2 {
+		t.Errorf("received %d messages, want 2", len(received.Messages))
 	}
 }

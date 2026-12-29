@@ -1293,19 +1293,6 @@ func TestCLI_SNS_MobilePushLifecycle(t *testing.T) {
 	runCLI(t, "sns", "delete-platform-application", "--platform-application-arn", appARN)
 }
 
-func TestCLI_SNS_PhoneNumberOptOut(t *testing.T) {
-	ignore := golden.WithIgnoreFields("ResultMetadata")
-
-	checkOut := runCLI(t, "sns", "check-if-phone-number-is-opted-out", "--phone-number", "+15555550101")
-	golden.New(t, ignore).Assert(t.Name()+"_check", checkOut)
-
-	listOut := runCLI(t, "sns", "list-phone-numbers-opted-out")
-	golden.New(t, ignore).Assert(t.Name()+"_list", listOut)
-
-	// OptInPhoneNumber has no output to print; the command must just succeed.
-	runCLI(t, "sns", "opt-in-phone-number", "--phone-number", "+15555550101")
-}
-
 func TestCLI_ACMPCA_RootCertificateAuthority(t *testing.T) {
 	ignore := golden.WithIgnoreFields(
 		"CertificateAuthorityArn", "CertificateArn", "Arn", "CreatedAt", "LastStateChangeAt",

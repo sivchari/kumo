@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"io"
@@ -137,10 +138,12 @@ func TestSNS_HTTPSubscriptionConfirmation(t *testing.T) {
 	topicARN := createSNSTestTopic(t, client, "test-http-confirm-topic", nil)
 	endpoint, posts := newSNSHTTPEndpoint(t)
 
+	// A delivery policy that names no Content-Type leaves the default one.
 	sub, err := client.Subscribe(ctx, &sns.SubscribeInput{
-		TopicArn: topicARN,
-		Protocol: aws.String("http"),
-		Endpoint: aws.String(endpoint),
+		TopicArn:   topicARN,
+		Protocol:   aws.String("http"),
+		Endpoint:   aws.String(endpoint),
+		Attributes: map[string]string{"DeliveryPolicy": `{"healthyRetryPolicy":{"numRetries":3}}`},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +164,10 @@ func TestSNS_HTTPSubscriptionConfirmation(t *testing.T) {
 
 	if msg.Token == "" || msg.MessageId == "" || msg.TopicArn != aws.ToString(topicARN) {
 		t.Errorf("confirmation = %+v", msg)
+	}
+
+	if _, err := time.Parse(time.RFC3339, msg.Timestamp); err != nil {
+		t.Errorf("confirmation Timestamp: %v", err)
 	}
 
 	wantMessage := "You have chosen to subscribe to the topic " + aws.ToString(topicARN) + ".\nTo confirm the subscription, visit the SubscribeURL included in this message."
@@ -229,6 +236,7 @@ func TestSNS_HTTPSubscriptionConfirmation(t *testing.T) {
 		Subject:  aws.String("subject"),
 		MessageAttributes: map[string]snstypes.MessageAttributeValue{
 			"kind": {DataType: aws.String("String"), StringValue: aws.String("test")},
+			"blob": {DataType: aws.String("Binary"), BinaryValue: []byte{0, 1, 2}},
 		},
 	})
 	if err != nil {
@@ -315,7 +323,10 @@ func TestSNS_HTTPSubscriptionRawMessageDelivery(t *testing.T) {
 	topicARN := createSNSTestTopic(t, client, "test-http-raw-topic", nil)
 
 	// The confirmation keeps its JSON envelope under raw message delivery.
-	posts, _, msg := subscribeSNSHTTPEndpoint(t, client, topicARN, map[string]string{"RawMessageDelivery": "true"})
+	posts, _, msg := subscribeSNSHTTPEndpoint(t, client, topicARN, map[string]string{
+		"RawMessageDelivery": "true",
+		"DeliveryPolicy":     `{"requestPolicy":{"headerContentType":"application/json"}}`,
+	})
 
 	if msg.Type != "SubscriptionConfirmation" || msg.Token == "" {
 		t.Fatalf("confirmation = %+v", msg)
@@ -325,7 +336,13 @@ func TestSNS_HTTPSubscriptionRawMessageDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	publishSNSHTTP(t, client, topicARN, "bare body")
+	if _, err := client.Publish(ctx, &sns.PublishInput{
+		TopicArn:         topicARN,
+		Message:          aws.String(`{"default":"for others","http":"bare body"}`),
+		MessageStructure: aws.String("json"),
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	delivered := waitSNSHTTPPost(t, posts)
 
@@ -340,6 +357,27 @@ func TestSNS_HTTPSubscriptionRawMessageDelivery(t *testing.T) {
 	if got := delivered.Header.Get("X-Amz-Sns-Message-Type"); got != "Notification" {
 		t.Errorf("x-amz-sns-message-type = %q, want Notification", got)
 	}
+
+	if got := delivered.Header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want the one of the delivery policy", got)
+	}
+}
+
+func TestSNS_HTTPSSubscriptionIsPending(t *testing.T) {
+	client := newSNSClient(t)
+	topicARN := createSNSTestTopic(t, client, "test-https-pending-topic", nil)
+
+	// The .invalid domain never resolves, so the endpoint cannot confirm.
+	sub, err := client.Subscribe(t.Context(), &sns.SubscribeInput{
+		TopicArn: topicARN,
+		Protocol: aws.String("https"),
+		Endpoint: aws.String("https://subscriber.invalid/"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), sub)
 }
 
 func TestSNS_HTTPSubscriptionReturnSubscriptionArn(t *testing.T) {
@@ -522,6 +560,11 @@ func TestSNS_HTTPUnsubscribeURL(t *testing.T) {
 		}
 	}
 
+	// Following the link again succeeds and tells the endpoint nothing new.
+	if got := followSNSLink(t, note.UnsubscribeURL); got.Status != http.StatusOK {
+		t.Errorf("following the link again = %+v", got)
+	}
+
 	requireNoSNSHTTPPost(t, posts)
 
 	// Its token restores the subscription.
@@ -655,6 +698,10 @@ func TestSNS_HTTPUnsubscribeURLRefusals(t *testing.T) {
 	link := strings.Replace(note.UnsubscribeURL, aws.ToString(confirmed.SubscriptionArn), aws.ToString(pending.SubscriptionArn), 1)
 
 	golden.New(t).Assert(t.Name()+"_pending", followSNSLink(t, link))
+
+	bad := strings.Replace(note.UnsubscribeURL, aws.ToString(confirmed.SubscriptionArn), "not-an-arn", 1)
+
+	golden.New(t).Assert(t.Name()+"_not_an_arn", followSNSLink(t, bad))
 }
 
 func TestSNS_TopicSubscriptionCounts(t *testing.T) {
@@ -662,6 +709,22 @@ func TestSNS_TopicSubscriptionCounts(t *testing.T) {
 	ctx := t.Context()
 
 	topicARN := createSNSTestTopic(t, client, "test-http-counts-topic", nil)
+
+	// Another topic's subscription is neither counted nor listed here.
+	otherARN := createSNSTestTopic(t, client, "test-http-counts-other-topic", nil)
+
+	other, err := client.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: otherARN,
+		Protocol: aws.String("sqs"),
+		Endpoint: aws.String("arn:aws:sqs:us-east-1:000000000000:test-http-counts-other"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.Unsubscribe(context.Background(), &sns.UnsubscribeInput{SubscriptionArn: other.SubscriptionArn})
+	})
 
 	golden.New(t).Assert(t.Name()+"_empty", getSNSSubscriptionCounts(t, client, topicARN))
 
@@ -675,6 +738,15 @@ func TestSNS_TopicSubscriptionCounts(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_confirmed", getSNSSubscriptionCounts(t, client, topicARN))
+
+	listed, err := client.ListSubscriptionsByTopic(ctx, &sns.ListSubscriptionsByTopicInput{TopicArn: topicARN})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.Subscriptions) != 1 || aws.ToString(listed.Subscriptions[0].SubscriptionArn) != aws.ToString(confirmed.SubscriptionArn) {
+		t.Errorf("subscriptions of the topic = %+v, want only %s", listed.Subscriptions, aws.ToString(confirmed.SubscriptionArn))
+	}
 
 	if _, err := client.Unsubscribe(ctx, &sns.UnsubscribeInput{SubscriptionArn: confirmed.SubscriptionArn}); err != nil {
 		t.Fatal(err)

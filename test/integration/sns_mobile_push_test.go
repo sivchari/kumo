@@ -98,6 +98,21 @@ func TestSNS_PlatformApplicationLifecycle(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_updated", got)
 
+	// Setting one attribute keeps the others.
+	if _, err := client.SetPlatformApplicationAttributes(ctx, &sns.SetPlatformApplicationAttributesInput{
+		PlatformApplicationArn: arn,
+		Attributes:             map[string]string{"SuccessFeedbackSampleRate": "20"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = client.GetPlatformApplicationAttributes(ctx, &sns.GetPlatformApplicationAttributesInput{PlatformApplicationArn: arn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get_merged", got)
+
 	listed, err := client.ListPlatformApplications(ctx, &sns.ListPlatformApplicationsInput{})
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +186,7 @@ func TestSNS_PlatformApplicationRefusals(t *testing.T) {
 	arn := createSNSTestPlatformApplication(t, client, "test-platform-app-set-refused", snsPlatformGCM, map[string]string{"PlatformCredential": pushCredential})
 
 	setRefusals := map[string]*sns.SetPlatformApplicationAttributesInput{
+		"no_attributes":     {PlatformApplicationArn: arn, Attributes: map[string]string{}},
 		"unknown_attribute": {PlatformApplicationArn: arn, Attributes: map[string]string{"Colour": "red"}},
 		"empty_credential":  {PlatformApplicationArn: arn, Attributes: map[string]string{"PlatformCredential": ""}},
 		"sample_rate_text":  {PlatformApplicationArn: arn, Attributes: map[string]string{"SuccessFeedbackSampleRate": "often"}},
@@ -260,6 +276,22 @@ func TestSNS_PlatformEndpointLifecycle(t *testing.T) {
 
 	if aws.ToString(again.EndpointArn) != aws.ToString(endpointARN) {
 		t.Errorf("idempotent create returned %s, want %s", aws.ToString(again.EndpointArn), aws.ToString(endpointARN))
+	}
+
+	// A token is one endpoint of an application, not of all of them.
+	otherApp := createSNSTestPlatformApplication(t, client, "test-platform-endpoint-other", snsPlatformGCM, map[string]string{"PlatformCredential": pushCredential})
+
+	other, err := client.CreatePlatformEndpoint(ctx, &sns.CreatePlatformEndpointInput{
+		PlatformApplicationArn: otherApp,
+		Token:                  aws.String("device-token-1"),
+		CustomUserData:         aws.String("user-2"),
+	})
+	if err != nil {
+		t.Fatalf("the same token in another application: %v", err)
+	}
+
+	if aws.ToString(other.EndpointArn) == aws.ToString(endpointARN) {
+		t.Errorf("another application got the endpoint %s", aws.ToString(endpointARN))
 	}
 
 	// The same token with other attributes is refused, naming the endpoint.
@@ -452,6 +484,61 @@ func TestSNS_PlatformEndpointAPNSTokenIsLowercased(t *testing.T) {
 	if aws.ToString(again.EndpointArn) != aws.ToString(endpoint.EndpointArn) {
 		t.Errorf("create with the lowercase token returned %s, want %s", aws.ToString(again.EndpointArn), aws.ToString(endpoint.EndpointArn))
 	}
+
+	// A token that is set afterwards is lowercased too.
+	if _, err := client.SetEndpointAttributes(ctx, &sns.SetEndpointAttributesInput{
+		EndpointArn: endpoint.EndpointArn,
+		Attributes:  map[string]string{"Token": "FEDCBA9876543210"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err = client.GetEndpointAttributes(ctx, &sns.GetEndpointAttributesInput{EndpointArn: endpoint.EndpointArn})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if token := got.Attributes["Token"]; token != "fedcba9876543210" {
+		t.Errorf("Token = %q, want it lowercased", token)
+	}
+}
+
+func TestSNS_ListPlatformApplicationsPaginates(t *testing.T) {
+	client := newSNSClient(t)
+
+	const pageSize = 100
+
+	missing := make(map[string]bool, pageSize+1)
+
+	for i := range pageSize + 1 {
+		arn := createSNSTestPlatformApplication(t, client, fmt.Sprintf("test-paging-app-%03d", i), snsPlatformGCM, map[string]string{"PlatformCredential": pushCredential})
+		missing[aws.ToString(arn)] = true
+	}
+
+	var token *string
+
+	for {
+		out, err := client.ListPlatformApplications(t.Context(), &sns.ListPlatformApplicationsInput{NextToken: token})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(out.PlatformApplications) > pageSize {
+			t.Fatalf("a page holds %d applications, want at most %d", len(out.PlatformApplications), pageSize)
+		}
+
+		for _, application := range out.PlatformApplications {
+			delete(missing, aws.ToString(application.PlatformApplicationArn))
+		}
+
+		if token = out.NextToken; token == nil {
+			break
+		}
+	}
+
+	if len(missing) != 0 {
+		t.Errorf("%d applications are on no page", len(missing))
+	}
 }
 
 func TestSNS_DeletePlatformApplicationDeletesItsEndpoints(t *testing.T) {
@@ -575,14 +662,27 @@ func TestSNS_PublishToPlatformEndpoint(t *testing.T) {
 
 	golden.New(t, golden.WithIgnoreFields("MessageId", "ResultMetadata")).Assert(t.Name()+"_structured", structured)
 
+	refusals := make(map[string]snsError)
+
+	// An endpoint takes no message a topic would refuse.
+	_, err = client.Publish(ctx, &sns.PublishInput{
+		TargetArn: endpoint.EndpointArn,
+		Message:   aws.String("hello"),
+		Subject:   aws.String(strings.Repeat("s", 101)),
+	})
+	if err == nil {
+		t.Fatal("expected a refusal for a subject that is too long")
+	}
+
+	refusals["subject_too_long"] = snsErrorOf(t, err)
+
+	// Enabled is a boolean, whatever its case.
 	if _, err := client.SetEndpointAttributes(ctx, &sns.SetEndpointAttributesInput{
 		EndpointArn: endpoint.EndpointArn,
-		Attributes:  map[string]string{snsAttrEnabled: "false"},
+		Attributes:  map[string]string{snsAttrEnabled: "False"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-
-	refusals := make(map[string]snsError)
 
 	_, err = client.Publish(ctx, &sns.PublishInput{TargetArn: endpoint.EndpointArn, Message: aws.String("hello")})
 	if err == nil {
