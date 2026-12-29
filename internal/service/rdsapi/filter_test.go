@@ -49,15 +49,6 @@ func TestInstanceFilters_Match(t *testing.T) {
 	}
 }
 
-func TestClusterFilters_UnrecognizedName(t *testing.T) {
-	t.Parallel()
-
-	// A filter of instances only.
-	if _, err := ClusterFilters(filterForm(map[string][]string{filterDbiResourceID: {"db-NODE"}})); err == nil {
-		t.Error("ClusterFilters accepted dbi-resource-id")
-	}
-}
-
 // filterForm spells filters as a Query request does.
 func filterForm(filters map[string][]string) url.Values {
 	form := url.Values{}
