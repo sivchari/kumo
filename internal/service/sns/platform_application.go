@@ -168,12 +168,18 @@ func platformApplicationARN(platform, name string) string {
 
 // snsResource returns the resource part of an SNS ARN, or false when arn is not one.
 func snsResource(arn string) (string, bool) {
-	parts := strings.SplitN(arn, ":", 6)
-	if len(parts) != 6 || parts[0] != "arn" || parts[2] != serviceName {
+	return arnResourceOf(arn, serviceName)
+}
+
+// arnResourceOf returns the resource part of an ARN of service, or false when
+// arn is not one.
+func arnResourceOf(arn, service string) (string, bool) {
+	parts := strings.SplitN(arn, ":", arnFields)
+	if len(parts) != arnFields || parts[0] != "arn" || parts[arnServiceField] != service {
 		return "", false
 	}
 
-	return parts[5], true
+	return parts[arnResourceField], true
 }
 
 // isPlatformApplicationARN reports whether arn has the shape of a platform application ARN.

@@ -117,6 +117,36 @@ func TestSNS_AttributeRefusals(t *testing.T) {
 	}
 }
 
+// TestSNS_EndpointRefusals subscribes endpoints their protocol cannot deliver
+// to.
+func TestSNS_EndpointRefusals(t *testing.T) {
+	client := newSNSClient(t)
+	topicARN := createSNSTestTopic(t, client, "test-endpoint-refusals-topic", nil)
+
+	endpoints := map[string][2]string{
+		"sqs, a name":             {"sqs", "a-queue"},
+		"sqs, a function":         {"sqs", "arn:aws:lambda:us-east-1:000000000000:function:f"},
+		"lambda, a name":          {"lambda", "f"},
+		"http, not a URL":         {"http", "not a url"},
+		"https, an http URL":      {"https", "http://subscriber.invalid/"},
+		"email, no at sign":       {"email", "someone"},
+		"sms, not a number":       {"sms", "someone"},
+		"application, a topic":    {"application", aws.ToString(topicARN)},
+		"firehose, no stream ARN": {"firehose", "stream"},
+	}
+
+	got := make(map[string]snsError, len(endpoints))
+
+	for name, endpoint := range endpoints {
+		_, err := client.Subscribe(t.Context(), &sns.SubscribeInput{
+			TopicArn: topicARN, Protocol: aws.String(endpoint[0]), Endpoint: aws.String(endpoint[1]),
+		})
+		got[name] = snsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), got)
+}
+
 func TestSNS_ForeignNextToken(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()

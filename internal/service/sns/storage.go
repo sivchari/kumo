@@ -29,6 +29,12 @@ const (
 	protocolHTTP   = "http"
 	protocolHTTPS  = "https"
 
+	protocolEmail       = "email"
+	protocolEmailJSON   = "email-json"
+	protocolSMS         = "sms"
+	protocolApplication = "application"
+	protocolFirehose    = "firehose"
+
 	dataTypeString = "String"
 
 	snsNotificationType       = "Notification"
@@ -570,20 +576,11 @@ func awaitsConfirmation(protocol string) bool {
 	return protocol == protocolHTTP || protocol == protocolHTTPS
 }
 
-// checkSubscriptionRequest refuses a protocol or attributes that no
+// checkSubscriptionRequest refuses a protocol, endpoint or attributes that no
 // subscription of the topic can have.
-func checkSubscriptionRequest(topicARN, protocol string, attributes map[string]string) error {
-	validProtocols := map[string]bool{
-		protocolHTTP: true, protocolHTTPS: true, "email": true, "email-json": true,
-		"sms": true, protocolSQS: true, "application": true, protocolLambda: true,
-		"firehose": true,
-	}
-
-	if !validProtocols[protocol] {
-		return &TopicError{
-			Code:    "InvalidParameter",
-			Message: fmt.Sprintf("Invalid parameter: Protocol %s is not supported", protocol),
-		}
+func checkSubscriptionRequest(topic *Topic, protocol, endpoint string, attributes map[string]string) error {
+	if err := checkEndpoint(protocol, endpoint); err != nil {
+		return err
 	}
 
 	if err := checkAttributes(subscriptionAttributeRules, attributes); err != nil {
@@ -591,7 +588,7 @@ func checkSubscriptionRequest(topicARN, protocol string, attributes map[string]s
 	}
 
 	if policy := attributes[subscriptionAttrRedrivePolicy]; policy != "" {
-		if err := validateRedrivePolicy(topicARN, policy); err != nil {
+		if err := validateRedrivePolicy(topic.ARN, policy); err != nil {
 			return err
 		}
 	}
@@ -613,7 +610,7 @@ func (m *MemoryStorage) createSubscription(topicARN, protocol, endpoint string, 
 		}
 	}
 
-	if err := checkSubscriptionRequest(topicARN, protocol, attributes); err != nil {
+	if err := checkSubscriptionRequest(topic, protocol, endpoint, attributes); err != nil {
 		return nil, err
 	}
 

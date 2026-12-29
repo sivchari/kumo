@@ -286,7 +286,7 @@ func changeSNS(t *testing.T) {
 	s := restore(t, sns.NewMemoryStorage(""),
 		`{"topics":{"t":{"ARN":"t"}},"platformEndpoints":{"`+endpoint+`":{"ARN":"`+endpoint+`"}}}`)
 
-	_, err := s.Subscribe(t.Context(), "t", "sqs", "q", nil)
+	_, err := s.Subscribe(t.Context(), "t", "sqs", "arn:aws:sqs:us-east-1:000000000000:q", nil)
 	must(t, err)
 
 	must(t, s.SetEndpointAttributes(t.Context(), endpoint, map[string]string{"CustomUserData": "d"}))
