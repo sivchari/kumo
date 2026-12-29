@@ -165,10 +165,42 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
+// attachedAddresses returns the addresses of a new endpoint, giving one to each
+// request that names none.
+func attachedAddresses(requested []IPAddressRequest, now string) []*IPAddressResponse {
+	addresses := make([]*IPAddressResponse, 0, len(requested))
+
+	for i, request := range requested {
+		address := &IPAddressResponse{
+			IPAddressID:      "rslvr-ip-" + uuid.New().String()[:8],
+			SubnetID:         request.SubnetID,
+			IP:               request.IP,
+			IPv6:             request.IPv6,
+			Status:           "ATTACHED",
+			CreationTime:     now,
+			ModificationTime: now,
+		}
+
+		if address.IP == "" {
+			address.IP = fmt.Sprintf("10.0.%d.%d", i, i+1)
+		}
+
+		addresses = append(addresses, address)
+	}
+
+	return addresses
+}
+
 // CreateResolverEndpoint creates a new resolver endpoint.
 func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateResolverEndpointRequest) (*ResolverEndpoint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	for _, endpoint := range s.Endpoints {
+		if endpoint.CreatorRequestID == req.CreatorRequestID {
+			return nil, referenceUsed(req.CreatorRequestID)
+		}
+	}
 
 	id := "rslvr-" + req.Direction[:2] + "-" + uuid.New().String()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -176,25 +208,7 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 	// Extract VPC ID from first subnet (simplified)
 	vpcID := "vpc-" + uuid.New().String()[:8]
 
-	ipAddresses := make([]*IPAddressResponse, 0, len(req.IPAddresses))
-
-	for _, ipReq := range req.IPAddresses {
-		ipAddr := &IPAddressResponse{
-			IPAddressID:      "rslvr-ip-" + uuid.New().String()[:8],
-			SubnetID:         ipReq.SubnetID,
-			IP:               ipReq.IP,
-			IPv6:             ipReq.IPv6,
-			Status:           "ATTACHED",
-			CreationTime:     now,
-			ModificationTime: now,
-		}
-
-		if ipAddr.IP == "" {
-			ipAddr.IP = fmt.Sprintf("10.0.%d.%d", len(ipAddresses), len(ipAddresses)+1)
-		}
-
-		ipAddresses = append(ipAddresses, ipAddr)
-	}
+	ipAddresses := attachedAddresses(req.IPAddresses, now)
 
 	endpoint := &ResolverEndpoint{
 		ID:                    id,
@@ -216,11 +230,11 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 	}
 
 	if endpoint.ResolverEndpointType == "" {
-		endpoint.ResolverEndpointType = "IPV4"
+		endpoint.ResolverEndpointType = endpointTypeIPv4
 	}
 
 	if len(endpoint.Protocols) == 0 {
-		endpoint.Protocols = []string{"Do53"}
+		endpoint.Protocols = []string{protocolDo53}
 	}
 
 	s.Endpoints[id] = endpoint
@@ -284,10 +298,50 @@ func (s *MemoryStorage) ListResolverEndpoints(
 	return listPage(endpoints, endpointFilters, filters, func(e *ResolverEndpoint) string { return e.ID }, maxResults, nextToken)
 }
 
+// referenceUsed returns the error for a CreatorRequestId that already made a
+// resource.
+func referenceUsed(reference string) error {
+	return &ResolverError{
+		Code:    errResourceExists,
+		Message: fmt.Sprintf("A resource with CreatorRequestId '%s' already exists", reference),
+	}
+}
+
+// checkRuleLocked checks a new rule against the resources there are.
+func (s *MemoryStorage) checkRuleLocked(req *CreateResolverRuleRequest) error {
+	for _, rule := range s.Rules {
+		if rule.CreatorRequestID == req.CreatorRequestID {
+			return referenceUsed(req.CreatorRequestID)
+		}
+	}
+
+	if req.ResolverEndpointID == "" {
+		return nil
+	}
+
+	endpoint, exists := s.Endpoints[req.ResolverEndpointID]
+	if !exists {
+		return &ResolverError{
+			Code:    errResourceNotFound,
+			Message: fmt.Sprintf("Resolver endpoint with ID '%s' does not exist", req.ResolverEndpointID),
+		}
+	}
+
+	if endpoint.Direction != directionOutbound {
+		return &ResolverError{Code: errInvalidRequest, Message: "A rule needs an outbound endpoint"}
+	}
+
+	return nil
+}
+
 // CreateResolverRule creates a new resolver rule.
 func (s *MemoryStorage) CreateResolverRule(_ context.Context, req *CreateResolverRuleRequest) (*ResolverRule, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := s.checkRuleLocked(req); err != nil {
+		return nil, err
+	}
 
 	id := "rslvr-rr-" + uuid.New().String()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
