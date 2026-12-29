@@ -36,29 +36,43 @@ type pagedService struct {
 const pagedCount = 21
 
 // Every describe of instances and clusters pages them in the order of their
-// identifiers.
+// identifiers, and that of RDS lists and finds those of all three services.
 func TestRDSFamily_DescribePaging(t *testing.T) {
-	for _, service := range []pagedService{pagedRDS(t), pagedNeptune(t), pagedDocDB(t)} {
+	services := []pagedService{pagedRDS(t), pagedNeptune(t), pagedDocDB(t)}
+
+	var allClusters, allInstances, instanceClusters []string
+
+	for _, service := range services {
+		clusterIDs := make([]string, 0, pagedCount)
+		instanceIDs := make([]string, 0, pagedCount)
+
+		for i := range pagedCount {
+			clusterIDs = append(clusterIDs, fmt.Sprintf("test-page-%02d-%s", i, service.name))
+			instanceIDs = append(instanceIDs, fmt.Sprintf("test-page-%02d-%s-instance", i, service.name))
+		}
+
+		// Out of order, so that the order comes from the describe. The
+		// instances share a cluster, so that one filter names them all.
+		order := []int{3, 20, 0, 11, 7, 1, 19, 2, 18, 4, 17, 5, 16, 6, 15, 8, 14, 9, 13, 10, 12}
+		for _, i := range order {
+			service.createCluster(t, clusterIDs[i])
+		}
+
+		for _, i := range order {
+			service.createInstance(t, instanceIDs[i], clusterIDs[0])
+		}
+
+		allClusters = append(allClusters, clusterIDs...)
+		allInstances = append(allInstances, instanceIDs...)
+		instanceClusters = append(instanceClusters, clusterIDs[0])
+
+		// A client of RDS gets those of the other services too, so it is
+		// checked below, on all of them.
+		if service.name == "rds" {
+			continue
+		}
+
 		t.Run(service.name, func(t *testing.T) {
-			clusterIDs := make([]string, 0, pagedCount)
-			instanceIDs := make([]string, 0, pagedCount)
-
-			for i := range pagedCount {
-				clusterIDs = append(clusterIDs, fmt.Sprintf("test-page-%02d-%s", i, service.name))
-				instanceIDs = append(instanceIDs, fmt.Sprintf("test-page-%02d-%s-instance", i, service.name))
-			}
-
-			// Out of order, so that the order comes from the describe. The
-			// instances share a cluster, so that one filter names them all.
-			order := []int{3, 20, 0, 11, 7, 1, 19, 2, 18, 4, 17, 5, 16, 6, 15, 8, 14, 9, 13, 10, 12}
-			for _, i := range order {
-				service.createCluster(t, clusterIDs[i])
-			}
-
-			for _, i := range order {
-				service.createInstance(t, instanceIDs[i], clusterIDs[0])
-			}
-
 			assertPages(t, "clusters", clusterIDs, func(maxRecords int32, marker *string) (pagedPage, error) {
 				return service.clusters(clusterIDs, maxRecords, marker)
 			})
@@ -66,6 +80,41 @@ func TestRDSFamily_DescribePaging(t *testing.T) {
 				return service.instances(clusterIDs[:1], maxRecords, marker)
 			})
 		})
+	}
+
+	slices.Sort(allClusters)
+	slices.Sort(allInstances)
+
+	client := services[0]
+	assertPages(t, "clusters of all", allClusters, func(maxRecords int32, marker *string) (pagedPage, error) {
+		return client.clusters(allClusters, maxRecords, marker)
+	})
+	assertPages(t, "instances of all", allInstances, func(maxRecords int32, marker *string) (pagedPage, error) {
+		return client.instances(instanceClusters, maxRecords, marker)
+	})
+
+	assertRDSFindsAll(t, "test-page-07-neptune", "test-page-07-docdb")
+}
+
+// assertRDSFindsAll checks that a client of RDS finds the clusters ids name, and
+// the instance of each.
+func assertRDSFindsAll(t *testing.T, ids ...string) {
+	t.Helper()
+
+	client := newRDSClient(t)
+
+	for _, id := range ids {
+		clusters, err := client.DescribeDBClusters(t.Context(), &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(id)})
+		if err != nil || len(clusters.DBClusters) != 1 {
+			t.Errorf("describe cluster %s = %v, %v, want it", id, clusters, err)
+		}
+
+		instanceID := id + "-instance"
+
+		instances, err := client.DescribeDBInstances(t.Context(), &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+		if err != nil || len(instances.DBInstances) != 1 {
+			t.Errorf("describe instance %s = %v, %v, want it", instanceID, instances, err)
+		}
 	}
 }
 
