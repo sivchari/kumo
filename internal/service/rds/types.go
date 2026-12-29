@@ -612,10 +612,6 @@ const (
 	reservedDBSubnetGroupName = "default"
 	// maxSubnetGroupNameLength is the longest DB subnet group name AWS accepts.
 	maxSubnetGroupNameLength = 255
-	// minMaxRecords and defaultMaxRecords bound the MaxRecords of Describe calls;
-	// the default is also the maximum.
-	minMaxRecords     = rdsapi.MinMaxRecords
-	defaultMaxRecords = rdsapi.DefaultMaxRecords
 	// minSubnetGroupAZs is the number of distinct AZs a subnet group must cover.
 	minSubnetGroupAZs = 2
 
