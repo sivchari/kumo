@@ -146,7 +146,8 @@ func TestRoute53_HostedZoneLifecycle(t *testing.T) {
 		t.Errorf("IDs = %q and %q", id, changeID)
 	}
 
-	if got, want := aws.ToString(created.Location), "https://route53.amazonaws.com/2013-04-01"+id; got != want {
+	// Location names the zone on the server that was asked.
+	if got, want := aws.ToString(created.Location), testEndpoint()+"/2013-04-01"+id; got != want {
 		t.Errorf("Location = %q, want %q", got, want)
 	}
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"sort"
 	"strconv"
@@ -151,8 +152,19 @@ func (s *Service) CreateHostedZone(w http.ResponseWriter, r *http.Request) {
 		VPC:           req.VPC,
 	}
 
-	w.Header().Set("Location", fmt.Sprintf("https://route53.amazonaws.com/2013-04-01%s", zone.ID))
+	w.Header().Set("Location", zoneURL(r, zone.ID))
 	writeXMLResponse(w, http.StatusCreated, resp)
+}
+
+// zoneURL returns the URL of the hosted zone of the ID on the server that r
+// asked, so that following it does not leave kumo.
+func zoneURL(r *http.Request, zoneID string) string {
+	location := url.URL{Scheme: "http", Host: r.Host, Path: "/2013-04-01" + zoneID}
+	if r.TLS != nil {
+		location.Scheme = "https"
+	}
+
+	return location.String()
 }
 
 // GetHostedZone handles the GetHostedZone API.
