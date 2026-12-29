@@ -579,7 +579,7 @@ func TestIAM_InstanceProfile(t *testing.T) {
 		InstanceProfileName: name, Path: aws.String("/iam-profile/"),
 	}))
 	golden.New(t, iamIgnore).Assert(t.Name()+"_create", created)
-	requireIAMIdentity(t, created.InstanceProfile.InstanceProfileId, "AIP", created.InstanceProfile.CreateDate, start)
+	requireIAMIdentity(t, created.InstanceProfile.InstanceProfileId, "AIPA", created.InstanceProfile.CreateDate, start)
 	iamOK[*iam.CreateInstanceProfileOutput](t)(client.CreateInstanceProfile(ctx, &iam.CreateInstanceProfileInput{InstanceProfileName: other}))
 
 	for profile, r := range map[*string]*string{name: role, other: spare} {
