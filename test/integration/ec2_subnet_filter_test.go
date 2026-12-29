@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -115,6 +116,146 @@ func TestEC2_DescribeSubnets_FilterErrors(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name()+"_errors", got)
+}
+
+// A subnet goes into a zone of the region, which a request names by its name or
+// its ID.
+func TestEC2_CreateSubnet_AvailabilityZone(t *testing.T) {
+	client := newEC2Client(t)
+	vpcID := newTestVpc(t, client, "10.36.0.0/16")
+	create := func(input ec2.CreateSubnetInput) (*ec2.CreateSubnetOutput, error) {
+		input.VpcId = aws.String(vpcID)
+
+		out, err := client.CreateSubnet(t.Context(), &input)
+		if err == nil {
+			t.Cleanup(func() {
+				_, _ = client.DeleteSubnet(context.Background(), &ec2.DeleteSubnetInput{SubnetId: out.Subnet.SubnetId})
+			})
+		}
+
+		return out, err
+	}
+
+	byID, err := create(ec2.CreateSubnetInput{CidrBlock: aws.String("10.36.1.0/24"), AvailabilityZoneId: aws.String("use1-az2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refused := make(map[string]ec2APIError)
+
+	for name, input := range map[string]ec2.CreateSubnetInput{
+		"unknown_name": {AvailabilityZone: aws.String("us-east-1z")},
+		"unknown_id":   {AvailabilityZoneId: aws.String("use1-az9")},
+		"disagreeing":  {AvailabilityZone: aws.String("us-east-1a"), AvailabilityZoneId: aws.String("use1-az2")},
+	} {
+		input.CidrBlock = aws.String("10.36.2.0/24")
+		_, err := create(input)
+		refused[name] = asEC2APIError(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), struct {
+		Zone, ZoneID string
+		Refused      map[string]ec2APIError
+	}{aws.ToString(byID.Subnet.AvailabilityZone), aws.ToString(byID.Subnet.AvailabilityZoneId), refused})
+}
+
+// TestEC2_CreateSubnet_RequestRegion checks that a subnet is in a zone of the
+// region the request is signed for, not of the one the server runs as, and that
+// what goes into the subnet takes that zone.
+func TestEC2_CreateSubnet_RequestRegion(t *testing.T) {
+	cfg := awsConfig(t)
+	cfg.Region = "ap-northeast-1"
+	client := ec2.NewFromConfig(cfg, func(o *ec2.Options) { o.BaseEndpoint = aws.String(testEndpoint()) })
+	ctx := t.Context()
+	vpcID := newTestVpc(t, client, "10.38.0.0/16")
+	create := func(input ec2.CreateSubnetInput, want string) string {
+		t.Helper()
+
+		input.VpcId = aws.String(vpcID)
+
+		out, err := client.CreateSubnet(ctx, &input)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		id := aws.ToString(out.Subnet.SubnetId)
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteSubnet(context.Background(), &ec2.DeleteSubnetInput{SubnetId: aws.String(id)})
+		})
+
+		if got := aws.ToString(out.Subnet.AvailabilityZone) + " " + aws.ToString(out.Subnet.AvailabilityZoneId); got != want {
+			t.Errorf("zone = %s, want %s", got, want)
+		}
+
+		return id
+	}
+
+	subnetID := create(ec2.CreateSubnetInput{CidrBlock: aws.String("10.38.1.0/24")}, "ap-northeast-1a apne1-az1")
+	create(ec2.CreateSubnetInput{
+		CidrBlock: aws.String("10.38.2.0/24"), AvailabilityZone: aws.String("ap-northeast-1c"),
+	}, "ap-northeast-1c apne1-az3")
+	create(ec2.CreateSubnetInput{
+		CidrBlock: aws.String("10.38.3.0/24"), AvailabilityZoneId: aws.String("apne1-az4"),
+	}, "ap-northeast-1d apne1-az4")
+
+	_, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+		VpcId: aws.String(vpcID), CidrBlock: aws.String("10.38.4.0/24"), AvailabilityZone: aws.String("us-east-1a"),
+	})
+	if got := asEC2APIError(t, err).Code; got != "InvalidParameterValue" {
+		t.Errorf("zone of another region: code = %s, want InvalidParameterValue", got)
+	}
+
+	const service = "com.amazonaws.ap-northeast-1.ssm"
+
+	services, err := client.DescribeVpcEndpointServices(ctx,
+		&ec2.DescribeVpcEndpointServicesInput{ServiceNames: []string{service}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"ap-northeast-1a", "ap-northeast-1c", "ap-northeast-1d"}
+	if got := services.ServiceDetails[0].AvailabilityZones; !slices.Equal(got, want) {
+		t.Errorf("zones of the endpoint service = %v, want %v", got, want)
+	}
+
+	createTestVpcEndpoint(t, client, &ec2.CreateVpcEndpointInput{
+		VpcId: aws.String(vpcID), ServiceName: aws.String(service),
+		VpcEndpointType: types.VpcEndpointTypeInterface, SubnetIds: []string{subnetID},
+	})
+
+	found, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+		InstanceIds: []string{runTestInstanceInSubnet(t, client, subnetID)},
+		Filters:     []types.Filter{{Name: aws.String("availability-zone-id"), Values: []string{"apne1-az1"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(found.Reservations) != 1 {
+		t.Errorf("%d reservations in apne1-az1, want the instance of the subnet", len(found.Reservations))
+	}
+
+	// An instance launched outside a subnet is in a zone of the server's
+	// region, so a volume for it has to be accepted there too.
+	outside, err := client.DescribeInstances(ctx,
+		&ec2.DescribeInstancesInput{InstanceIds: []string{runTestInstance(t, client)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, zone := range []*string{aws.String("ap-northeast-1a"), outside.Reservations[0].Instances[0].Placement.AvailabilityZone} {
+		volume, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{AvailabilityZone: zone, Size: aws.Int32(1)})
+		if err != nil {
+			t.Errorf("CreateVolume in %s: %v", aws.ToString(zone), err)
+
+			continue
+		}
+
+		t.Cleanup(func() {
+			_, _ = client.DeleteVolume(context.Background(), &ec2.DeleteVolumeInput{VolumeId: volume.VolumeId})
+		})
+	}
 }
 
 func TestEC2_DescribeSubnets_Pagination(t *testing.T) {

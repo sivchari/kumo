@@ -24,6 +24,7 @@ type subnetProperties struct {
 	VpcID               string `json:"VpcId,omitempty"`
 	CidrBlock           string `json:"CidrBlock,omitempty"`
 	AvailabilityZone    string `json:"AvailabilityZone,omitempty"`
+	AvailabilityZoneID  string `json:"AvailabilityZoneId,omitempty"`
 	MapPublicIPOnLaunch bool   `json:"MapPublicIpOnLaunch,omitempty"`
 }
 
@@ -52,10 +53,14 @@ func (h *awsEC2Subnet) Create(ctx context.Context, desired []byte) (string, []by
 		return "", nil, err
 	}
 
+	region, _ := ctx.Value(signedRegionKey{}).(string)
+
 	subnet, err := storage.CreateSubnet(ctx, &ec2.CreateSubnetRequest{
-		VpcID:            props.VpcID,
-		CidrBlock:        props.CidrBlock,
-		AvailabilityZone: props.AvailabilityZone,
+		VpcID:              props.VpcID,
+		CidrBlock:          props.CidrBlock,
+		AvailabilityZone:   props.AvailabilityZone,
+		AvailabilityZoneID: props.AvailabilityZoneID,
+		Region:             region,
 	})
 	if err != nil {
 		return "", nil, err
@@ -173,7 +178,7 @@ func subnetStateJSON(s *ec2.Subnet, networkACLAssociationID string) ([]byte, err
 		"VpcId":                         s.VpcID,
 		"CidrBlock":                     s.CidrBlock,
 		"AvailabilityZone":              s.AvailabilityZone,
-		"AvailabilityZoneId":            "",
+		"AvailabilityZoneId":            s.AvailabilityZoneID(),
 		"AvailableIpAddressCount":       s.AvailableIPAddressCount,
 		"AssignIpv6AddressOnCreation":   false,
 		"EnableDns64":                   false,

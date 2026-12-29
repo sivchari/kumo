@@ -1,9 +1,12 @@
 package cloudcontrol
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/google/uuid"
+
+	"github.com/sivchari/kumo/internal/service/ec2"
 )
 
 // operationStatusSuccess is the ProgressEvent OperationStatus kumo always
@@ -14,6 +17,10 @@ const operationStatusSuccess = "SUCCESS"
 // zeroed out in the read-back ResourceModel across the aws_*.go resource
 // files (tags are not modeled as part of the resource schema).
 const resourceTagsField = "Tags"
+
+// signedRegionKey is the context key of the region a CreateResource request
+// was signed for, which a resource may be placed by.
+type signedRegionKey struct{}
 
 // CreateResource provisions a resource of the given type from a
 // DesiredState JSON document. kumo runs the storage call synchronously,
@@ -34,7 +41,9 @@ func (s *Service) CreateResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	identifier, state, err := handler.Create(r.Context(), []byte(input.DesiredState))
+	ctx := context.WithValue(r.Context(), signedRegionKey{}, ec2.SignedRegion(r))
+
+	identifier, state, err := handler.Create(ctx, []byte(input.DesiredState))
 	if err != nil {
 		writeError(w, "GeneralServiceException", err.Error())
 

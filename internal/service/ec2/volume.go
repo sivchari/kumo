@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -313,6 +314,18 @@ func (m *MemoryStorage) defaultEBSKeyARN() string {
 	return fmt.Sprintf("arn:aws:kms:%s:%s:alias/aws/ebs", m.region, service.AccountID())
 }
 
+// checkVolumeZone refuses a zone of neither the region of the request nor the
+// server's, where the instances launched outside a subnet are.
+func checkVolumeZone(zone, requested, served string) error {
+	if _, err := selectZones(served, []string{zone}, nil, nil); err == nil {
+		return nil
+	}
+
+	_, err := selectZones(requested, []string{zone}, nil, nil)
+
+	return err
+}
+
 // CreateVolume creates an EBS volume. The volume is available as soon as the
 // call returns; the handler reports the creating state AWS returns first.
 func (m *MemoryStorage) CreateVolume(_ context.Context, req *CreateVolumeRequest) (*Volume, error) {
@@ -326,7 +339,7 @@ func (m *MemoryStorage) CreateVolume(_ context.Context, req *CreateVolumeRequest
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, err := selectZones(m.region, []string{req.AvailabilityZone}, nil, nil); err != nil {
+	if err := checkVolumeZone(req.AvailabilityZone, cmp.Or(req.Region, m.region), m.region); err != nil {
 		return nil, err
 	}
 

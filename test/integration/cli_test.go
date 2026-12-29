@@ -672,8 +672,8 @@ func TestCLI_EC2_VpcEndpoint(t *testing.T) {
 }
 
 func TestCLI_EC2_DescribeVpcEndpointServices(t *testing.T) {
-	// Both the service and its region are named, so that the region of the CLI
-	// does not show in the output.
+	// The service and its region are named. The zones are still those of the
+	// CLI's region, which is where its subnets are.
 	out := runCLI(t, "ec2", "describe-vpc-endpoint-services",
 		"--service-names", "com.amazonaws.eu-west-1.ssm", "--service-regions", "eu-west-1")
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), out)

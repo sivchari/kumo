@@ -155,7 +155,7 @@ func (s *Service) DescribeInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reservations, next, err := selection.apply(reservations, addresses, s.region)
+	reservations, next, err := selection.apply(reservations, addresses)
 	if err != nil {
 		handleError(w, err)
 
@@ -565,6 +565,8 @@ func (s *Service) CreateSubnet(w http.ResponseWriter, r *http.Request) {
 	if !requireEC2Parameter(w, req.CidrBlock == "", "CidrBlock") {
 		return
 	}
+
+	req.Region = requestRegion(r, s.region)
 
 	subnet, err := s.storage.CreateSubnet(r.Context(), &req)
 	if err != nil {
@@ -1754,6 +1756,7 @@ func convertToXMLSubnet(subnet *Subnet) XMLSubnet {
 		VpcID:                   subnet.VpcID,
 		CidrBlock:               subnet.CidrBlock,
 		AvailabilityZone:        subnet.AvailabilityZone,
+		AvailabilityZoneID:      subnet.AvailabilityZoneID(),
 		AvailableIPAddressCount: subnet.AvailableIPAddressCount,
 		State:                   subnet.State,
 		MapPublicIPOnLaunch:     subnet.MapPublicIPOnLaunch,

@@ -747,6 +747,16 @@ type Subnet struct {
 	Tags                    []Tag
 }
 
+// AvailabilityZoneID is the ID of the zone the subnet is in.
+func (s *Subnet) AvailabilityZoneID() string {
+	ids := zoneIDValues(s.AvailabilityZone)
+	if len(ids) == 0 {
+		return ""
+	}
+
+	return ids[0]
+}
+
 // InternetGateway represents an internet gateway.
 type InternetGateway struct {
 	InternetGatewayID string
@@ -848,9 +858,12 @@ type DescribeVpcsRequest struct {
 
 // CreateSubnetRequest represents a CreateSubnet request.
 type CreateSubnetRequest struct {
-	VpcID            string `json:"VpcId"`
-	CidrBlock        string `json:"CidrBlock"`
-	AvailabilityZone string `json:"AvailabilityZone,omitempty"`
+	VpcID              string `json:"VpcId"`
+	CidrBlock          string `json:"CidrBlock"`
+	AvailabilityZone   string `json:"AvailabilityZone,omitempty"`
+	AvailabilityZoneID string `json:"AvailabilityZoneId,omitempty"`
+	// Region is the region of the request, and the server's when empty.
+	Region string `json:"-"`
 }
 
 // DeleteSubnetRequest represents a DeleteSubnet request.
@@ -979,6 +992,7 @@ type XMLSubnet struct {
 	VpcID                   string    `xml:"vpcId"`
 	CidrBlock               string    `xml:"cidrBlock"`
 	AvailabilityZone        string    `xml:"availabilityZone"`
+	AvailabilityZoneID      string    `xml:"availabilityZoneId"`
 	AvailableIPAddressCount int       `xml:"availableIpAddressCount"`
 	State                   string    `xml:"state"`
 	MapPublicIPOnLaunch     bool      `xml:"mapPublicIpOnLaunch"`

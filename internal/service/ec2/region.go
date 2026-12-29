@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"os"
@@ -109,6 +110,12 @@ func requestRegion(r *http.Request, fallback string) string {
 	return parts[2]
 }
 
+// SignedRegion returns the region the request was signed for, or "" when it
+// names none. Services that act on EC2 storage for a client pass it on.
+func SignedRegion(r *http.Request) string {
+	return requestRegion(r, "")
+}
+
 // knownRegions returns every region kumo reports, in name order. The region
 // kumo emulates is always enabled for the caller, so it is reported as
 // opted-in when it normally requires opt-in and added when it is unknown.
@@ -182,6 +189,50 @@ func zonesInRegion(region string) []*zoneInfo {
 // defaultZoneName returns the zone used when a request does not name one.
 func defaultZoneName(region string) string {
 	return zonesInRegion(region)[0].Name
+}
+
+// subnetZone returns the name of the zone of region a subnet is created in,
+// which a request names by name, by ID, both or not at all.
+func subnetZone(region, name, id string) (string, error) {
+	var byName, byID string
+
+	zones := zonesInRegion(region)
+	names, ids := make([]string, 0, len(zones)), make([]string, 0, len(zones))
+
+	for _, z := range zones {
+		names, ids = append(names, z.Name), append(ids, z.ID)
+
+		if z.Name == name {
+			byName = z.Name
+		}
+
+		if z.ID == id {
+			byID = z.Name
+		}
+	}
+
+	switch {
+	case name != "" && byName == "":
+		return "", unknownSubnetZone("availabilityZone", name, names)
+	case id != "" && byID == "":
+		return "", unknownSubnetZone("availabilityZoneId", id, ids)
+	case byName != "" && byID != "" && byName != byID:
+		return "", &Error{
+			Code:    errCodeInvalidParameterCombination,
+			Message: fmt.Sprintf("The availability zone %s is not the zone with the ID %s", name, id),
+		}
+	}
+
+	return cmp.Or(byName, byID, defaultZoneName(region)), nil
+}
+
+// unknownSubnetZone is the error of a zone that subnets cannot be created in.
+func unknownSubnetZone(parameter, value string, zones []string) error {
+	return &Error{
+		Code: errInvalidParameter,
+		Message: fmt.Sprintf("Value (%s) for parameter %s is invalid. Subnets can currently only be created "+
+			"in the following availability zones: %s.", value, parameter, strings.Join(zones, ", ")),
+	}
 }
 
 // zoneIDPrefix derives the AWS-style region code used in zone IDs, e.g.

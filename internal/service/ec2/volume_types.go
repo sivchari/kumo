@@ -48,6 +48,8 @@ type CreateVolumeRequest struct {
 	KmsKeyID           string
 	MultiAttachEnabled *bool
 	Tags               []Tag
+	// Region is the region of the request, and the server's when empty.
+	Region string
 }
 
 // InstanceBlockDeviceMapping is a volume attached to an instance as reported

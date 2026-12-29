@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -1154,19 +1155,20 @@ func (m *MemoryStorage) CreateSubnet(_ context.Context, req *CreateSubnetRequest
 		return nil, err
 	}
 
+	zone, err := subnetZone(cmp.Or(req.Region, m.region), req.AvailabilityZone, req.AvailabilityZoneID)
+	if err != nil {
+		return nil, err
+	}
+
 	subnet := &Subnet{
 		SubnetID:                "subnet-" + generateID(),
 		VpcID:                   req.VpcID,
 		CidrBlock:               block.String(),
-		AvailabilityZone:        req.AvailabilityZone,
+		AvailabilityZone:        zone,
 		AvailableIPAddressCount: hostAddresses(block),
 		State:                   stateAvailable,
 		MapPublicIPOnLaunch:     false,
 		Tags:                    []Tag{},
-	}
-
-	if subnet.AvailabilityZone == "" {
-		subnet.AvailabilityZone = defaultZoneName(m.region)
 	}
 
 	m.Subnets[subnet.SubnetID] = subnet
