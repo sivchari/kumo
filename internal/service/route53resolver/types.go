@@ -146,7 +146,7 @@ type DeleteResolverEndpointResponse struct {
 
 // ListResolverEndpointsRequest is the request for ListResolverEndpoints.
 type ListResolverEndpointsRequest struct {
-	MaxResults int      `json:"MaxResults,omitempty"`
+	MaxResults *int     `json:"MaxResults,omitempty"`
 	NextToken  string   `json:"NextToken,omitempty"`
 	Filters    []Filter `json:"Filters,omitempty"`
 }
@@ -220,7 +220,7 @@ type DeleteResolverRuleResponse struct {
 
 // ListResolverRulesRequest is the request for ListResolverRules.
 type ListResolverRulesRequest struct {
-	MaxResults int      `json:"MaxResults,omitempty"`
+	MaxResults *int     `json:"MaxResults,omitempty"`
 	NextToken  string   `json:"NextToken,omitempty"`
 	Filters    []Filter `json:"Filters,omitempty"`
 }
@@ -267,7 +267,7 @@ type DisassociateResolverRuleResponse struct {
 
 // ListResolverRuleAssociationsRequest is the request for ListResolverRuleAssociations.
 type ListResolverRuleAssociationsRequest struct {
-	MaxResults int      `json:"MaxResults,omitempty"`
+	MaxResults *int     `json:"MaxResults,omitempty"`
 	NextToken  string   `json:"NextToken,omitempty"`
 	Filters    []Filter `json:"Filters,omitempty"`
 }

@@ -32,18 +32,20 @@ type Storage interface {
 	CreateResolverEndpoint(ctx context.Context, req *CreateResolverEndpointRequest) (*ResolverEndpoint, error)
 	GetResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
 	DeleteResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
-	ListResolverEndpoints(ctx context.Context, maxResults int, nextToken string) ([]*ResolverEndpoint, string, error)
+	ListResolverEndpoints(ctx context.Context, maxResults int, nextToken string, filters ...Filter) ([]*ResolverEndpoint, string, error)
 
 	// Resolver Rules
 	CreateResolverRule(ctx context.Context, req *CreateResolverRuleRequest) (*ResolverRule, error)
 	GetResolverRule(ctx context.Context, id string) (*ResolverRule, error)
 	DeleteResolverRule(ctx context.Context, id string) (*ResolverRule, error)
-	ListResolverRules(ctx context.Context, maxResults int, nextToken string) ([]*ResolverRule, string, error)
+	ListResolverRules(ctx context.Context, maxResults int, nextToken string, filters ...Filter) ([]*ResolverRule, string, error)
 
 	// Resolver Rule Associations
 	AssociateResolverRule(ctx context.Context, req *AssociateResolverRuleRequest) (*ResolverRuleAssociation, error)
 	DisassociateResolverRule(ctx context.Context, ruleID, vpcID string) (*ResolverRuleAssociation, error)
-	ListResolverRuleAssociations(ctx context.Context, maxResults int, nextToken string) ([]*ResolverRuleAssociation, string, error)
+	ListResolverRuleAssociations(
+		ctx context.Context, maxResults int, nextToken string, filters ...Filter,
+	) ([]*ResolverRuleAssociation, string, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -268,23 +270,18 @@ func (s *MemoryStorage) DeleteResolverEndpoint(_ context.Context, id string) (*R
 }
 
 // ListResolverEndpoints lists resolver endpoints.
-func (s *MemoryStorage) ListResolverEndpoints(_ context.Context, maxResults int, _ string) ([]*ResolverEndpoint, string, error) {
+func (s *MemoryStorage) ListResolverEndpoints(
+	_ context.Context, maxResults int, nextToken string, filters ...Filter,
+) ([]*ResolverEndpoint, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults == 0 {
-		maxResults = 10
-	}
 
 	endpoints := make([]*ResolverEndpoint, 0, len(s.Endpoints))
 	for _, endpoint := range s.Endpoints {
 		endpoints = append(endpoints, endpoint.clone())
-		if len(endpoints) >= maxResults {
-			break
-		}
 	}
 
-	return endpoints, "", nil
+	return listPage(endpoints, endpointFilters, filters, func(e *ResolverEndpoint) string { return e.ID }, maxResults, nextToken)
 }
 
 // CreateResolverRule creates a new resolver rule.
@@ -377,23 +374,18 @@ func (s *MemoryStorage) DeleteResolverRule(_ context.Context, id string) (*Resol
 }
 
 // ListResolverRules lists resolver rules.
-func (s *MemoryStorage) ListResolverRules(_ context.Context, maxResults int, _ string) ([]*ResolverRule, string, error) {
+func (s *MemoryStorage) ListResolverRules(
+	_ context.Context, maxResults int, nextToken string, filters ...Filter,
+) ([]*ResolverRule, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults == 0 {
-		maxResults = 10
-	}
 
 	rules := make([]*ResolverRule, 0, len(s.Rules))
 	for _, rule := range s.Rules {
 		rules = append(rules, rule.clone())
-		if len(rules) >= maxResults {
-			break
-		}
 	}
 
-	return rules, "", nil
+	return listPage(rules, ruleFilters, filters, func(r *ResolverRule) string { return r.ID }, maxResults, nextToken)
 }
 
 // AssociateResolverRule associates a resolver rule with a VPC.
@@ -461,21 +453,18 @@ func (s *MemoryStorage) DisassociateResolverRule(_ context.Context, ruleID, vpcI
 }
 
 // ListResolverRuleAssociations lists resolver rule associations.
-func (s *MemoryStorage) ListResolverRuleAssociations(_ context.Context, maxResults int, _ string) ([]*ResolverRuleAssociation, string, error) {
+func (s *MemoryStorage) ListResolverRuleAssociations(
+	_ context.Context, maxResults int, nextToken string, filters ...Filter,
+) ([]*ResolverRuleAssociation, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if maxResults == 0 {
-		maxResults = 10
-	}
 
 	associations := make([]*ResolverRuleAssociation, 0, len(s.Associations))
 	for _, assoc := range s.Associations {
 		associations = append(associations, assoc.clone())
-		if len(associations) >= maxResults {
-			break
-		}
 	}
 
-	return associations, "", nil
+	id := func(a *ResolverRuleAssociation) string { return a.ID }
+
+	return listPage(associations, associationFilters, filters, id, maxResults, nextToken)
 }
