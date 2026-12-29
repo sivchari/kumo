@@ -74,6 +74,7 @@ func newAutoScalingCmd() *cobra.Command {
 		newAutoScalingPutWarmPoolCmd(),
 		newAutoScalingRecordLifecycleActionHeartbeatCmd(),
 		newAutoScalingResumeProcessesCmd(),
+		newAutoScalingRollbackInstanceRefreshCmd(),
 		newAutoScalingSetDesiredCapacityCmd(),
 		newAutoScalingSetInstanceHealthCmd(),
 		newAutoScalingSetInstanceProtectionCmd(),
@@ -3382,6 +3383,46 @@ func newAutoScalingResumeProcessesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	cmd.Flags().StringArrayVar(&scalingProcesses, "scaling-processes", nil, "Scaling processes")
+
+	return cmd
+}
+
+func newAutoScalingRollbackInstanceRefreshCmd() *cobra.Command {
+	var autoScalingGroupName string
+
+	cmd := &cobra.Command{
+		Use:   "rollback-instance-refresh",
+		Short: "RollbackInstanceRefresh",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := autoscaling.NewFromConfig(cfg, func(o *autoscaling.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &autoscaling.RollbackInstanceRefreshInput{}
+
+			if cmd.Flags().Changed("auto-scaling-group-name") {
+				input.AutoScalingGroupName = aws.String(autoScalingGroupName)
+			}
+
+			out, err := client.RollbackInstanceRefresh(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("rollback-instance-refresh failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&autoScalingGroupName, "auto-scaling-group-name", "", "Auto scaling group name")
 
 	return cmd
 }

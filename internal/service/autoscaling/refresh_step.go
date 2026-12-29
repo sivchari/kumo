@@ -439,23 +439,29 @@ func (m *MemoryStorage) failRefreshLocked(r *groupRecord, refresh *instanceRefre
 	case !*refresh.Preferences.AutoRollback:
 		m.finishRefreshLocked(r, refresh, refreshFailed)
 	default:
-		percentage, remaining := m.progressLocked(r, refresh)
-		refresh.RollbackDetails = &RollbackDetails{
-			RollbackReason:               refresh.StatusReason,
-			RollbackStartTime:            m.now(),
-			PercentageCompleteOnRollback: percentage,
-			InstancesToUpdateOnRollback:  remaining,
-		}
-		refresh.Status, refresh.StatusReason = refreshRollbackInProgress, ""
-		refresh.restartClock()
-
-		m.releaseAheadLocked(r, refresh, 0)
-
-		// Instances launched from here on are not those the rollback replaces.
-		r.Generation++
-		// What it launches now may well succeed.
-		r.backoff = nil
+		m.startRollbackLocked(r, refresh, refresh.StatusReason)
 	}
+}
+
+// startRollbackLocked turns a refresh under way into replacing what it launched
+// with the configuration the group had.
+func (m *MemoryStorage) startRollbackLocked(r *groupRecord, refresh *instanceRefresh, reason string) {
+	percentage, remaining := m.progressLocked(r, refresh)
+	refresh.RollbackDetails = &RollbackDetails{
+		RollbackReason:               reason,
+		RollbackStartTime:            m.now(),
+		PercentageCompleteOnRollback: percentage,
+		InstancesToUpdateOnRollback:  remaining,
+	}
+	refresh.Status, refresh.StatusReason = refreshRollbackInProgress, ""
+	refresh.restartClock()
+
+	m.releaseAheadLocked(r, refresh, 0)
+
+	// Instances launched from here on are not those the rollback replaces.
+	r.Generation++
+	// What it launches now may well succeed.
+	r.backoff = nil
 }
 
 // replaceable lists the instances the refresh can replace now, the oldest

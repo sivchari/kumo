@@ -19,8 +19,39 @@ func (s *Service) refreshOperations() map[string]operation {
 	return map[string]operation{
 		"CancelInstanceRefresh":     handle(s.cancelInstanceRefresh),
 		"DescribeInstanceRefreshes": handle(s.describeInstanceRefreshes),
+		"RollbackInstanceRefresh":   handle(s.rollbackInstanceRefresh),
 		"StartInstanceRefresh":      handle(s.startInstanceRefresh),
 	}
+}
+
+func (s *Service) rollbackInstanceRefresh(ctx context.Context, req *RollbackInstanceRefreshRequest) (any, error) {
+	if err := requireNames(groupName(req.AutoScalingGroupName)); err != nil {
+		return nil, err
+	}
+
+	s.reconcile(ctx, req.AutoScalingGroupName)
+
+	group, err := s.storage.Group(ctx, req.AutoScalingGroupName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the group: %w", err)
+	}
+
+	var current *Template
+
+	if spec := templateOf(&group.Group); spec != nil {
+		if current, err = s.compute.Template(ctx, spec); err != nil {
+			return nil, fmt.Errorf("failed to read the launch template of the group: %w", err)
+		}
+	}
+
+	id, err := s.storage.RollbackInstanceRefresh(ctx, req.AutoScalingGroupName, current)
+	if err != nil {
+		return nil, fmt.Errorf("failed to roll back the instance refresh: %w", err)
+	}
+
+	s.reconcile(ctx, req.AutoScalingGroupName)
+
+	return &instanceRefreshResult{InstanceRefreshID: id}, nil
 }
 
 func (s *Service) startInstanceRefresh(ctx context.Context, req *StartInstanceRefreshRequest) (any, error) {

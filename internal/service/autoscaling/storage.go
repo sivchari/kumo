@@ -79,6 +79,7 @@ type Storage interface {
 
 	StartInstanceRefresh(ctx context.Context, in *NewRefresh) (string, error)
 	CancelInstanceRefresh(ctx context.Context, group string, wait bool) (string, error)
+	RollbackInstanceRefresh(ctx context.Context, group string, current *Template) (string, error)
 	InstanceRefreshes(ctx context.Context, group string) ([]*InstanceRefresh, error)
 
 	NextStep(ctx context.Context, group string) *Step
