@@ -284,15 +284,7 @@ func (m *MemoryStorage) PublishMessage(ctx context.Context, topicARN string, mes
 		return m.publishToEndpoint(topicARN, message)
 	}
 
-	if _, err := messagesForStructure(message.Message, message.MessageStructure); err != nil {
-		return nil, err
-	}
-
-	if fault := messageFault(message); fault != nil {
-		return nil, fault
-	}
-
-	if err := validateEntryAttributes(message.MessageAttributes); err != nil {
+	if err := checkMessage(message); err != nil {
 		return nil, err
 	}
 
@@ -311,6 +303,38 @@ func (m *MemoryStorage) PublishMessage(ctx context.Context, topicARN string, mes
 	}
 
 	return &published, nil
+}
+
+// PublishSMS accepts a message for a phone number as the Publish API does. No
+// SMS is sent.
+// See https://docs.aws.amazon.com/sns/latest/api/API_Publish.html
+func (m *MemoryStorage) PublishSMS(_ context.Context, phoneNumber string, message *PublishBatchEntry) (*PublishResult, error) {
+	if err := checkMessage(message); err != nil {
+		return nil, err
+	}
+
+	if fault := validatePhoneNumber(phoneNumber); fault != nil {
+		return nil, fault
+	}
+
+	if fault := topicFault(message, topicRules{maxBytes: defaultMaxMessageBytes}); fault != nil {
+		return nil, fault
+	}
+
+	return &PublishResult{MessageID: uuid.New().String()}, nil
+}
+
+// checkMessage refuses a message that no target takes.
+func checkMessage(message *PublishBatchEntry) error {
+	if _, err := messagesForStructure(message.Message, message.MessageStructure); err != nil {
+		return err
+	}
+
+	if fault := messageFault(message); fault != nil {
+		return fault
+	}
+
+	return validateEntryAttributes(message.MessageAttributes)
 }
 
 // admitFIFO gives a message of a FIFO topic its sequence number and remembers

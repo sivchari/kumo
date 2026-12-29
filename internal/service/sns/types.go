@@ -124,6 +124,7 @@ type UnsubscribeRequest struct {
 type PublishRequest struct {
 	TopicARN               string                      `json:"TopicArn,omitempty"`
 	TargetARN              string                      `json:"TargetArn,omitempty"`
+	PhoneNumber            flexString                  `json:"PhoneNumber,omitempty"`
 	Message                flexString                  `json:"Message"`
 	Subject                flexString                  `json:"Subject,omitempty"`
 	MessageStructure       flexString                  `json:"MessageStructure,omitempty"`

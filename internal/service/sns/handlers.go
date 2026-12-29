@@ -1,6 +1,7 @@
 package sns
 
 import (
+	"cmp"
 	"encoding/xml"
 	"errors"
 	"net/http"
@@ -250,19 +251,20 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The target is a topic, or a mobile push endpoint when given as TargetArn.
-	target := req.TopicARN
+	// The target is a topic, or a mobile push endpoint when given as TargetArn,
+	// or else a phone number.
+	publish, target := s.storage.PublishMessage, cmp.Or(req.TopicARN, req.TargetARN)
 	if target == "" {
-		target = req.TargetARN
+		publish, target = s.storage.PublishSMS, req.PhoneNumber.String()
 	}
 
 	if target == "" {
-		writeTopicError(w, errInvalidParameter, "TopicArn or TargetArn is required", http.StatusBadRequest)
+		writeTopicError(w, errInvalidParameter, "TopicArn, TargetArn or PhoneNumber is required", http.StatusBadRequest)
 
 		return
 	}
 
-	result, err := s.storage.PublishMessage(r.Context(), target, &PublishBatchEntry{
+	result, err := publish(r.Context(), target, &PublishBatchEntry{
 		Message:                req.Message.String(),
 		Subject:                req.Subject.String(),
 		MessageStructure:       req.MessageStructure.String(),

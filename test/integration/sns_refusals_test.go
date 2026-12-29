@@ -179,6 +179,24 @@ func TestSNS_FIFOTopicRules(t *testing.T) {
 	})
 }
 
+func TestSNS_PublishToPhoneNumber(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+
+	out, err := client.Publish(ctx, &sns.PublishInput{PhoneNumber: aws.String("+15551234567"), Message: aws.String("hello")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(out.MessageId) == "" {
+		t.Error("Publish to a phone number returned no MessageId")
+	}
+
+	_, err = client.Publish(ctx, &sns.PublishInput{PhoneNumber: aws.String("555-1234"), Message: aws.String("hello")})
+
+	golden.New(t).Assert(t.Name()+"_not_e164", snsErrorOf(t, err))
+}
+
 func TestSNS_ForeignNextToken(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()
