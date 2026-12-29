@@ -5,6 +5,8 @@ package integration
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -113,6 +115,69 @@ func TestRDS_DBClusterParameterGroupLifecycle(t *testing.T) {
 	}
 
 	g.Assert(t.Name()+"_tags", tags)
+}
+
+// TestRDS_DBClusterParameterGroupErrors covers the calls that are refused, and
+// that the groups are paged.
+func TestRDS_DBClusterParameterGroupErrors(t *testing.T) {
+	client := newRDSClientWithoutValidation(t)
+	ctx := t.Context()
+
+	_, noFamilyErr := client.CreateDBClusterParameterGroup(ctx, &rds.CreateDBClusterParameterGroupInput{
+		DBClusterParameterGroupName: aws.String("test-cluster-pg-no-family"), Description: aws.String("no family"),
+	})
+	_, nameErr := client.CreateDBClusterParameterGroup(ctx, &rds.CreateDBClusterParameterGroupInput{
+		DBClusterParameterGroupName: aws.String("1-invalid"), DBParameterGroupFamily: aws.String("aurora-mysql8.0"),
+		Description: aws.String("invalid name"),
+	})
+	_, defaultErr := client.ModifyDBClusterParameterGroup(ctx, &rds.ModifyDBClusterParameterGroupInput{
+		DBClusterParameterGroupName: aws.String("default.aurora-mysql8.0"),
+		Parameters:                  []types.Parameter{rdsParameter("time_zone", "UTC", types.ApplyMethodImmediate)},
+	})
+
+	for name, codes := range map[string][2]string{
+		"without a family":      {clusterGroupErrorCode(noFamilyErr), "MissingParameter"},
+		"with an invalid name":  {clusterGroupErrorCode(nameErr), "InvalidParameterValue"},
+		"modify a default name": {clusterGroupErrorCode(defaultErr), "InvalidDBParameterGroupState"},
+	} {
+		if codes[0] != codes[1] {
+			t.Errorf("%s: code %q, want %q", name, codes[0], codes[1])
+		}
+	}
+
+	// More groups than a page holds.
+	const total = 21
+
+	for i := range total {
+		createClusterParameterGroup(t, client, fmt.Sprintf("test-cluster-pg-paging-%02d", i), "aurora-mysql8.0")
+	}
+
+	seen := map[string]int{}
+
+	var marker *string
+
+	for range total {
+		out, err := client.DescribeDBClusterParameterGroups(ctx, &rds.DescribeDBClusterParameterGroupsInput{
+			MaxRecords: aws.Int32(20), Marker: marker,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, group := range out.DBClusterParameterGroups {
+			if name := aws.ToString(group.DBClusterParameterGroupName); strings.HasPrefix(name, "test-cluster-pg-paging-") {
+				seen[name]++
+			}
+		}
+
+		if marker = out.Marker; marker == nil {
+			break
+		}
+	}
+
+	if len(seen) != total || marker != nil {
+		t.Errorf("paged %d groups (marker %q), want %d", len(seen), aws.ToString(marker), total)
+	}
 }
 
 func TestRDS_DBClusterParameterGroupUse(t *testing.T) {

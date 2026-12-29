@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -225,6 +226,90 @@ func TestRDS_CreateDBSnapshotErrors(t *testing.T) {
 		"taken":           rdsErrorOf(t, create("Test-Snapshot-Errors-Taken", instanceID)),
 		"no_instance":     rdsErrorOf(t, create("test-snapshot-errors-unused", "test-snapshot-errors-absent")),
 	})
+}
+
+// TestRDS_DescribeDBSnapshots covers that the snapshots of an instance are
+// paged in the order of their identifiers, filtered, and gone once deleted.
+func TestRDS_DescribeDBSnapshots(t *testing.T) {
+	client := newRDSClient(t)
+	ctx := t.Context()
+
+	const instanceID, otherID = "test-describe-snapshots", "test-describe-snapshots-other"
+
+	createRDSInstanceForDelete(t, client, instanceID, "")
+	createRDSInstanceForDelete(t, client, otherID, "")
+
+	create := func(snapshotID, sourceID string) {
+		t.Helper()
+
+		deleteRDSSnapshotOnCleanup(t, client, snapshotID)
+
+		if _, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
+			DBSnapshotIdentifier: aws.String(snapshotID),
+			DBInstanceIdentifier: aws.String(sourceID),
+		}); err != nil {
+			t.Fatalf("failed to create snapshot %s: %v", snapshotID, err)
+		}
+	}
+
+	const total = 21
+
+	want := make([]string, 0, total)
+
+	for i := range total {
+		id := fmt.Sprintf("test-describe-snapshot-%02d", i)
+		create(id, instanceID)
+
+		want = append(want, id)
+	}
+
+	create("test-describe-snapshot-other", otherID)
+
+	describe := func(input *rds.DescribeDBSnapshotsInput) ([]string, *string) {
+		t.Helper()
+
+		out, err := client.DescribeDBSnapshots(ctx, input)
+		if err != nil {
+			t.Fatalf("failed to describe snapshots: %v", err)
+		}
+
+		ids := make([]string, 0, len(out.DBSnapshots))
+		for i := range out.DBSnapshots {
+			ids = append(ids, aws.ToString(out.DBSnapshots[i].DBSnapshotIdentifier))
+		}
+
+		return ids, out.Marker
+	}
+
+	first, marker := describe(&rds.DescribeDBSnapshotsInput{
+		DBInstanceIdentifier: aws.String(instanceID), MaxRecords: aws.Int32(20),
+	})
+	if marker == nil {
+		t.Fatalf("first page of %d snapshots has no marker", len(first))
+	}
+
+	rest, marker := describe(&rds.DescribeDBSnapshotsInput{
+		DBInstanceIdentifier: aws.String(instanceID), MaxRecords: aws.Int32(20), Marker: marker,
+	})
+	if got := slices.Concat(first, rest); !slices.Equal(got, want) || marker != nil {
+		t.Errorf("snapshots = %v (marker %v), want %v", got, aws.ToString(marker), want)
+	}
+
+	filtered, _ := describe(&rds.DescribeDBSnapshotsInput{
+		Filters: []types.Filter{{Name: aws.String("db-snapshot-id"), Values: []string{want[1]}}},
+	})
+	if !slices.Equal(filtered, want[1:2]) {
+		t.Errorf("filtered snapshots = %v, want %v", filtered, want[1:2])
+	}
+
+	if _, err := client.DeleteDBSnapshot(ctx, &rds.DeleteDBSnapshotInput{DBSnapshotIdentifier: aws.String(want[0])}); err != nil {
+		t.Fatalf("failed to delete snapshot: %v", err)
+	}
+
+	_, err := client.DescribeDBSnapshots(ctx, &rds.DescribeDBSnapshotsInput{DBSnapshotIdentifier: aws.String(want[0])})
+	if code := clusterGroupErrorCode(err); code != "DBSnapshotNotFound" {
+		t.Errorf("describe a deleted snapshot: code %q, want DBSnapshotNotFound", code)
+	}
 }
 
 func TestRDS_DBSnapshotAttributes(t *testing.T) {

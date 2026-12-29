@@ -437,6 +437,13 @@ func TestNeptune_ResourceTags(t *testing.T) {
 	}
 
 	g.Assert(t.Name()+"_cluster_via_rds", viaRDS)
+
+	// The ARN of another region does not name the cluster here.
+	elsewhere := strings.Replace(resources["cluster"], ":us-east-1:", ":eu-west-1:", 1)
+	_, err = client.ListTagsForResource(ctx, &neptune.ListTagsForResourceInput{ResourceName: aws.String(elsewhere)})
+	if code := clusterGroupErrorCode(err); code != "DBClusterNotFoundFault" {
+		t.Errorf("tags of %s: code %q, want DBClusterNotFoundFault", elsewhere, code)
+	}
 }
 
 func TestNeptune_ResourceTagErrors(t *testing.T) {
@@ -548,6 +555,26 @@ func TestNeptune_ErrorCodes(t *testing.T) {
 		"delete_missing_cluster":  rdsErrorOf(t, deleteClusterErr),
 		"delete_missing_instance": rdsErrorOf(t, deleteInstanceErr),
 	})
+}
+
+func TestNeptune_DescribeDBClustersFilter(t *testing.T) {
+	client := newNeptuneClient(t)
+	const clusterID = "test-neptune-filter-cluster"
+
+	createNeptuneClusterForDelete(t, client, clusterID)
+
+	for value, want := range map[string]int{clusterID: 1, "test-neptune-filter-unknown": 0} {
+		out, err := client.DescribeDBClusters(t.Context(), &neptune.DescribeDBClustersInput{
+			Filters: []types.Filter{{Name: aws.String("db-cluster-id"), Values: []string{value}}},
+		})
+		if err != nil {
+			t.Fatalf("failed to describe clusters: %v", err)
+		}
+
+		if len(out.DBClusters) != want {
+			t.Errorf("clusters filtered by %s = %d, want %d", value, len(out.DBClusters), want)
+		}
+	}
 }
 
 // Identifiers are stored in lowercase and name the same resource in any case.

@@ -49,6 +49,11 @@
     "HTTPStatus": 400,
     "Message": "The parameter DBParameterGroupName is not a valid identifier. Identifiers must begin with a letter; must contain only ASCII letters, digits, and hyphens; and must not end with a hyphen or contain two consecutive hyphens."
   },
+  "create_without_description": {
+    "Code": "MissingParameter",
+    "HTTPStatus": 400,
+    "Message": "The request must contain the parameter Description"
+  },
   "delete_default": {
     "Code": "InvalidDBParameterGroupState",
     "HTTPStatus": 400,

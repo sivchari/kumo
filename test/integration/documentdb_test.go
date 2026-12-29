@@ -372,6 +372,53 @@ func TestDocDB_ModifyClusterSettings(t *testing.T) {
 	g.Assert(t.Name()+"_describe", described)
 }
 
+// An instance runs the engine version of its cluster, through upgrades too.
+func TestDocDB_EngineVersionFollowsCluster(t *testing.T) {
+	client := newDocDBClient(t)
+	ctx := t.Context()
+
+	const clusterID, instanceID = "test-docdb-version-cluster", "test-docdb-version-instance"
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &docdb.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &docdb.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	if _, err := client.CreateDBCluster(ctx, &docdb.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID), Engine: aws.String("docdb"), EngineVersion: aws.String("4.0.0"),
+	}); err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	created, err := client.CreateDBInstance(ctx, &docdb.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID), DBInstanceClass: aws.String("db.r5.large"),
+		Engine: aws.String("docdb"), DBClusterIdentifier: aws.String(clusterID),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	if got := aws.ToString(created.DBInstance.EngineVersion); got != "4.0.0" {
+		t.Errorf("new instance version = %q, want 4.0.0", got)
+	}
+
+	if _, err := client.ModifyDBCluster(ctx, &docdb.ModifyDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID), EngineVersion: aws.String("5.0.0"),
+		AllowMajorVersionUpgrade: aws.Bool(true), ApplyImmediately: aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("failed to upgrade cluster: %v", err)
+	}
+
+	described, err := client.DescribeDBInstances(ctx, &docdb.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	if got := aws.ToString(described.DBInstances[0].EngineVersion); got != "5.0.0" {
+		t.Errorf("instance version after the upgrade = %q, want 5.0.0", got)
+	}
+}
+
 func TestDocDB_ModifyDBInstance(t *testing.T) {
 	client := newDocDBClient(t)
 	ctx := t.Context()

@@ -916,6 +916,9 @@ func TestRDS_ResourceTags(t *testing.T) {
 		{name: "snapshot", arn: "arn:aws:rds:us-east-1:000000000000:snapshot:test-tags-missing"},
 		{name: "subnet_group", arn: "arn:aws:rds:us-east-1:000000000000:subgrp:test-tags-missing"},
 		{name: "param_group", arn: "arn:aws:rds:us-east-1:000000000000:pg:test-tags-missing"},
+		// The ARN of another service or region does not name the instance here.
+		{name: "other_service", arn: "arn:aws:sqs:us-east-1:000000000000:db:" + instanceID},
+		{name: "other_region", arn: "arn:aws:rds:eu-west-1:000000000000:db:" + instanceID},
 	}
 
 	for _, res := range missing {
@@ -1087,6 +1090,35 @@ func TestRDS_DBClusterSubnetGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden.New(t, golden.WithIgnoreFields(rdsClusterIgnore...)).Assert(t.Name()+"_describe", descResult)
+
+	// A member reports the network of its cluster.
+	const memberID, securityGroupID = "test-cluster-subnet-group-member", "sg-0123456789abcdef0"
+
+	if _, err := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
+		DBClusterIdentifier: aws.String(clusterID), VpcSecurityGroupIds: []string{securityGroupID}, ApplyImmediately: aws.Bool(true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	member, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String(memberID), DBInstanceClass: aws.String("db.r5.large"),
+		Engine: aws.String("aurora-mysql"), DBClusterIdentifier: aws.String(clusterID),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if group := member.DBInstance.DBSubnetGroup; group == nil || aws.ToString(group.DBSubnetGroupName) != groupName {
+		t.Errorf("member subnet group = %+v, want %s", group, groupName)
+	}
+
+	if groups := member.DBInstance.VpcSecurityGroups; len(groups) != 1 || aws.ToString(groups[0].VpcSecurityGroupId) != securityGroupID {
+		t.Errorf("member security groups = %+v, want %s", groups, securityGroupID)
+	}
+
+	if _, err := client.DeleteDBInstance(ctx, &rds.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(memberID), SkipFinalSnapshot: aws.Bool(true)}); err != nil {
+		t.Fatal(err)
+	}
 
 	// The group cannot be deleted while the cluster uses it.
 	_, err = client.DeleteDBSubnetGroup(ctx, &rds.DeleteDBSubnetGroupInput{DBSubnetGroupName: aws.String(groupName)})
@@ -1577,6 +1609,27 @@ func TestRDS_DBParameterGroupLifecycle(t *testing.T) {
 	}
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_parameters_reset_all", paramsResult)
 
+	// A reset that neither lists parameters nor says to reset all resets all.
+	if _, err := client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		Parameters:           []types.Parameter{rdsParameter("max_connections", "300", types.ApplyMethodImmediate)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{DBParameterGroupName: aws.String(groupName)}); err != nil {
+		t.Fatal(err)
+	}
+
+	paramsResult, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(paramsResult.Parameters) != 0 {
+		t.Errorf("%d parameters after a reset without a list, want none", len(paramsResult.Parameters))
+	}
+
 	if _, err := client.DeleteDBParameterGroup(ctx, &rds.DeleteDBParameterGroupInput{DBParameterGroupName: aws.String(groupName)}); err != nil {
 		t.Fatal(err)
 	}
@@ -1692,6 +1745,12 @@ func TestRDS_DBParameterGroupErrors(t *testing.T) {
 
 	_, err = client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(missingName)})
 	record("describe_parameters_missing", err)
+
+	_, err = newRDSClientWithoutValidation(t).CreateDBParameterGroup(ctx, &rds.CreateDBParameterGroupInput{
+		DBParameterGroupName:   aws.String(missingName),
+		DBParameterGroupFamily: aws.String("mysql8.0"),
+	})
+	record("create_without_description", err)
 
 	tooMany := make([]types.Parameter, 0, 21)
 	for i := range 21 {

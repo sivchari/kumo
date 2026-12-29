@@ -7,7 +7,7 @@
       "us-east-1c"
     ],
     "BackupRetentionPeriod": null,
-    "ClusterCreateTime": "2026-12-25T20:57:13.513Z",
+    "ClusterCreateTime": "2026-12-29T01:45:32.87Z",
     "DBClusterIdentifier": "test-final-snapshot-cluster",
     "DBClusterSnapshotArn": "arn:aws:rds:us-east-1:000000000000:cluster-snapshot:test-final-snapshot-of-cluster",
     "DBClusterSnapshotIdentifier": "test-final-snapshot-of-cluster",
@@ -23,7 +23,7 @@
     "PercentProgress": null,
     "Port": 3306,
     "PreferredBackupWindow": null,
-    "SnapshotCreateTime": "2026-12-25T20:57:13.513Z",
+    "SnapshotCreateTime": "2026-12-29T01:45:32.87Z",
     "SnapshotType": "manual",
     "SourceDBClusterSnapshotArn": null,
     "Status": "available",
@@ -34,6 +34,10 @@
       {
         "Key": "env",
         "Value": "test"
+      },
+      {
+        "Key": "added",
+        "Value": "later"
       }
     ],
     "VpcId": null

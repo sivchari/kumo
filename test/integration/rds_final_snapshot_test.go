@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -140,6 +141,27 @@ func TestRDS_FinalDBSnapshot(t *testing.T) {
 	})
 }
 
+// assertRDSTagAdded adds a tag to the resource arn names and reads it back.
+func assertRDSTagAdded(t *testing.T, client *rds.Client, arn string) {
+	t.Helper()
+
+	if _, err := client.AddTagsToResource(t.Context(), &rds.AddTagsToResourceInput{
+		ResourceName: aws.String(arn),
+		Tags:         []types.Tag{{Key: aws.String("added"), Value: aws.String("later")}},
+	}); err != nil {
+		t.Fatalf("failed to tag %s: %v", arn, err)
+	}
+
+	out, err := client.ListTagsForResource(t.Context(), &rds.ListTagsForResourceInput{ResourceName: aws.String(arn)})
+	if err != nil {
+		t.Fatalf("failed to list the tags of %s: %v", arn, err)
+	}
+
+	if !slices.ContainsFunc(out.TagList, func(tag types.Tag) bool { return aws.ToString(tag.Key) == "added" }) {
+		t.Errorf("tags of %s = %v, want the added one", arn, out.TagList)
+	}
+}
+
 func TestRDS_FinalDBClusterSnapshot(t *testing.T) {
 	client := newRDSClient(t)
 	ctx := t.Context()
@@ -171,6 +193,19 @@ func TestRDS_FinalDBClusterSnapshot(t *testing.T) {
 	if len(byResourceID.DBClusterSnapshots) != 0 {
 		t.Errorf("snapshots of an unknown resource ID = %d, want 0", len(byResourceID.DBClusterSnapshots))
 	}
+
+	filtered, err := client.DescribeDBClusterSnapshots(ctx, &rds.DescribeDBClusterSnapshotsInput{
+		Filters: []types.Filter{{Name: aws.String("db-cluster-snapshot-id"), Values: []string{"unknown"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(filtered.DBClusterSnapshots) != 0 {
+		t.Errorf("snapshots filtered by an unknown identifier = %d, want 0", len(filtered.DBClusterSnapshots))
+	}
+
+	assertRDSTagAdded(t, client, aws.ToString(described.DBClusterSnapshots[0].DBClusterSnapshotArn))
 
 	deleted, err := client.DeleteDBClusterSnapshot(ctx, &rds.DeleteDBClusterSnapshotInput{DBClusterSnapshotIdentifier: aws.String(snapshotID)})
 	if err != nil {
