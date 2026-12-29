@@ -1315,92 +1315,24 @@ func parseFiltersFromForm(form map[string][]string) map[string][]string {
 	return out
 }
 
-// tagSpec accumulates one TagSpecification.N entry being parsed from form data.
-type tagSpec struct {
-	resourceType string
-	tags         []Tag
-}
-
-// parseTagSpecificationsForResourceType reads TagSpecifications.N.ResourceType
-// and TagSpecifications.N.Tag.M.{Key,Value} from form data, returning the
-// tags whose ResourceType matches `resourceType` (e.g. "vpc", "subnet").
-// The Query form-to-JSON converter does not understand this nested pattern,
-// so callers parse from r.Form directly.
+// parseTagSpecificationsForResourceType returns the tags that the
+// TagSpecification.N entries give resourceType (e.g. "vpc", "subnet"), those of
+// the lowest N that has any, or nil.
+//
+// N and the M of Tag.M are numbers the client picks, so they order entries and
+// never size anything.
 func parseTagSpecificationsForResourceType(form map[string][]string, resourceType string) []Tag {
-	specs := make(map[int]*tagSpec)
+	for _, spec := range indexedGroups(form, "TagSpecification") {
+		if spec["ResourceType"] != resourceType {
+			continue
+		}
 
-	for key, values := range form {
-		applyTagSpecFormEntry(specs, key, values)
-	}
-
-	for _, sp := range specs {
-		if sp.resourceType == resourceType {
-			return sp.tags
+		if tags := parseTagsFromForm(groupValues(spec), "Tag"); len(tags) > 0 {
+			return tags
 		}
 	}
 
 	return nil
-}
-
-func applyTagSpecFormEntry(specs map[int]*tagSpec, key string, values []string) {
-	suffix, ok := strings.CutPrefix(key, "TagSpecification.")
-	if !ok || len(values) == 0 {
-		return
-	}
-
-	dot := strings.Index(suffix, ".")
-	if dot < 0 {
-		return
-	}
-
-	n, err := strconv.Atoi(suffix[:dot])
-	if err != nil {
-		return
-	}
-
-	entry, exists := specs[n]
-	if !exists {
-		entry = &tagSpec{}
-		specs[n] = entry
-	}
-
-	setTagSpecField(entry, suffix[dot+1:], values[0])
-}
-
-func setTagSpecField(entry *tagSpec, field, value string) {
-	switch {
-	case field == "ResourceType":
-		entry.resourceType = value
-	case strings.HasPrefix(field, "Tag."):
-		applyTagFromTagSpec(entry, strings.TrimPrefix(field, "Tag."), value)
-	}
-}
-
-func applyTagFromTagSpec(entry *tagSpec, suffix, value string) {
-	tdot := strings.Index(suffix, ".")
-	if tdot < 0 {
-		return
-	}
-
-	m, err := strconv.Atoi(suffix[:tdot])
-	if err != nil {
-		return
-	}
-
-	ensureTag(&entry.tags, m)
-
-	switch suffix[tdot+1:] {
-	case "Key":
-		entry.tags[m-1].Key = value
-	case "Value":
-		entry.tags[m-1].Value = value
-	}
-}
-
-func ensureTag(tags *[]Tag, n int) {
-	for len(*tags) < n {
-		*tags = append(*tags, Tag{})
-	}
 }
 
 // DispatchAction routes the request to the appropriate handler based on Action
