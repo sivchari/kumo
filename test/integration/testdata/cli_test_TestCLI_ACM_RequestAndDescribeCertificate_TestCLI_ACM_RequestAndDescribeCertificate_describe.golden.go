@@ -30,7 +30,7 @@
     "InUseBy": null,
     "IssuedAt": "2026-08-06T07:46:54.137Z",
     "Issuer": "kumo local CA",
-    "KeyAlgorithm": "RSA_2048",
+    "KeyAlgorithm": "RSA-2048",
     "KeyUsages": [
       {
         "Name": "DIGITAL_SIGNATURE"

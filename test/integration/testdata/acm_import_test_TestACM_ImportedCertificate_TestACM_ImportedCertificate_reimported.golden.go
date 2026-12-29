@@ -19,7 +19,7 @@
   "InUseBy": null,
   "IssuedAt": null,
   "Issuer": "acm import CA",
-  "KeyAlgorithm": "EC_secp384r1",
+  "KeyAlgorithm": "EC-secp384r1",
   "KeyUsages": [
     {
       "Name": "DIGITAL_SIGNATURE"
@@ -36,7 +36,7 @@
   "RenewalSummary": null,
   "RevocationReason": "",
   "RevokedAt": null,
-  "Serial": "0a0b0c",
+  "Serial": "0a:0b:0c",
   "SignatureAlgorithm": "SHA256WITHECDSA",
   "Status": "ISSUED",
   "Subject": "CN=imported.acm.example.com",

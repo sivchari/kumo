@@ -1,6 +1,7 @@
 package acm
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -102,7 +103,7 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 		DomainName:              cert.DomainName,
 		SubjectAlternativeNames: cert.SubjectAlternativeNames,
 		DomainValidationOptions: cert.DomainValidationOptions,
-		Serial:                  cert.Serial,
+		Serial:                  describedSerial(cert.Serial),
 		Subject:                 cert.Subject,
 		Issuer:                  cert.Issuer,
 		CreatedAt:               ToAWSTimestamp(cert.CreatedAt).Ptr(),
@@ -111,7 +112,7 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 		Status:                  cert.Status,
 		NotBefore:               ToAWSTimestampPtr(cert.NotBefore),
 		NotAfter:                ToAWSTimestampPtr(cert.NotAfter),
-		KeyAlgorithm:            cert.KeyAlgorithm,
+		KeyAlgorithm:            describedKeyAlgorithm(cert.KeyAlgorithm),
 		SignatureAlgorithm:      cert.SignatureAlgorithm,
 		InUseBy:                 cert.InUseBy,
 		FailureReason:           cert.FailureReason,
@@ -125,6 +126,25 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, DescribeCertificateOutput{
 		Certificate: detail,
 	})
+}
+
+// describedKeyAlgorithm spells a KeyAlgorithm value the way DescribeCertificate
+// answers with it, as in the sample response of the API reference: RSA-2048,
+// not the RSA_2048 that requests and filters take.
+// https://docs.aws.amazon.com/acm/latest/APIReference/API_DescribeCertificate.html
+func describedKeyAlgorithm(keyAlgorithm string) string {
+	return strings.Replace(keyAlgorithm, "_", "-", 1)
+}
+
+// describedSerial separates the bytes of a hexadecimal serial number with
+// colons, as ACM writes one.
+func describedSerial(serial string) string {
+	raw, err := hex.DecodeString(serial)
+	if err != nil {
+		return serial
+	}
+
+	return strings.ReplaceAll(fmt.Sprintf("% x", raw), " ", ":")
 }
 
 // ListCertificates handles the ListCertificates operation.

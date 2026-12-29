@@ -29,7 +29,7 @@
   "InUseBy": null,
   "IssuedAt": null,
   "Issuer": null,
-  "KeyAlgorithm": "RSA_2048",
+  "KeyAlgorithm": "RSA-2048",
   "KeyUsages": null,
   "ManagedBy": "",
   "NotAfter": null,

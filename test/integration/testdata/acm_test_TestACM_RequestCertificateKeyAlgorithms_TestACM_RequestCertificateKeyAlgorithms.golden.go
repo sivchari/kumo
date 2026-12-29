@@ -1,7 +1,7 @@
 [
   {
     "KeyAlgorithm": "",
-    "Described": "RSA_2048",
+    "Described": "RSA-2048",
     "KeyUsages": [
       {
         "Name": "DIGITAL_SIGNATURE"
@@ -14,7 +14,7 @@
   },
   {
     "KeyAlgorithm": "RSA_2048",
-    "Described": "RSA_2048",
+    "Described": "RSA-2048",
     "KeyUsages": [
       {
         "Name": "DIGITAL_SIGNATURE"
@@ -27,7 +27,7 @@
   },
   {
     "KeyAlgorithm": "EC_prime256v1",
-    "Described": "EC_prime256v1",
+    "Described": "EC-prime256v1",
     "KeyUsages": [
       {
         "Name": "DIGITAL_SIGNATURE"
@@ -37,7 +37,7 @@
   },
   {
     "KeyAlgorithm": "EC_secp384r1",
-    "Described": "EC_secp384r1",
+    "Described": "EC-secp384r1",
     "KeyUsages": [
       {
         "Name": "DIGITAL_SIGNATURE"
