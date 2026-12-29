@@ -279,6 +279,10 @@ func (s *MemoryStorage) Close() error {
 
 // CreateEventBus creates a new event bus.
 func (s *MemoryStorage) CreateEventBus(_ context.Context, req *CreateEventBusRequest) (*EventBus, error) {
+	if err := validateBusName(req.Name, req.EventSourceName); err != nil {
+		return nil, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

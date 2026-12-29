@@ -648,6 +648,17 @@ func TestEventBridge_Errors(t *testing.T) {
 		{name: "rule_with_invalid_pattern", code: "InvalidEventPatternException", call: putRule(eventbridge.PutRuleInput{
 			Name: missing, EventBusName: existing, EventPattern: aws.String(`{"source":"eb"}`),
 		})},
+		{name: "bus_name_with_a_slash", code: "ValidationException", call: func() error {
+			_, err := client.CreateEventBus(ctx, &eventbridge.CreateEventBusInput{Name: aws.String("eb/errors")})
+
+			return err
+		}},
+		{name: "rule_name_with_a_space", code: "ValidationException", call: putRule(eventbridge.PutRuleInput{
+			Name: aws.String("eb errors"), EventBusName: existing, EventPattern: pattern,
+		})},
+		{name: "rule_name_too_long", code: "ValidationException", call: putRule(eventbridge.PutRuleInput{
+			Name: aws.String(strings.Repeat("r", 65)), EventBusName: existing, EventPattern: pattern,
+		})},
 		{name: "rule_with_invalid_schedule", code: "ValidationException", call: putRule(eventbridge.PutRuleInput{
 			Name: missing, ScheduleExpression: aws.String("rate(5 minute)"),
 		})},
