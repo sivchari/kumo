@@ -575,17 +575,17 @@ func buildHTTPNotification(sub *Subscription, message, subject, messageID string
 		envelope.MessageAttributes = make(map[string]snsNotificationAttribute, len(attributes))
 
 		for name, attr := range attributes {
-			envelope.MessageAttributes[name] = httpMessageAttribute(attr)
+			envelope.MessageAttributes[name] = notificationAttribute(attr)
 		}
 	}
 
 	return envelope
 }
 
-// httpMessageAttribute projects a publish attribute the way SNS posts it to an
-// endpoint: Binary values are base64-encoded, every other type keeps its
+// notificationAttribute projects a publish attribute into a notification
+// document: Binary values are base64-encoded, every other type keeps its
 // DataType and string value.
-func httpMessageAttribute(attr MessageAttribute) snsNotificationAttribute {
+func notificationAttribute(attr MessageAttribute) snsNotificationAttribute {
 	if strings.HasPrefix(attr.DataType, dataTypeBinary) {
 		return snsNotificationAttribute{Type: attr.DataType, Value: base64.StdEncoding.EncodeToString(attr.BinaryValue)}
 	}

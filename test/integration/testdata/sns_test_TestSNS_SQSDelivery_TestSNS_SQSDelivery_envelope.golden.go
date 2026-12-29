@@ -1,6 +1,10 @@
 {
   "Message": "delivered",
   "MessageAttributes": {
+    "blob": {
+      "Type": "Binary",
+      "Value": "AAEC"
+    },
     "count": {
       "Type": "Number",
       "Value": "42"
