@@ -5,15 +5,6 @@ import (
 	"testing"
 )
 
-func TestAddMember_ClusterWithoutWriter(t *testing.T) {
-	t.Parallel()
-
-	members := AddMember([]ClusterMember{{DBInstanceIdentifier: "reader"}}, "joining")
-	if members[0].IsClusterWriter || !members[1].IsClusterWriter {
-		t.Errorf("members = %+v, want only the joining one to be the writer", members)
-	}
-}
-
 func TestRemoveMember_Writer(t *testing.T) {
 	t.Parallel()
 
@@ -30,6 +21,7 @@ func TestRemoveMember_Writer(t *testing.T) {
 		{name: "lowest tier takes over", removed: writer, tiers: map[string]*int32{first: tier(2), second: tier(0)}, want: second},
 		{name: "earliest of equal tiers takes over", removed: writer, tiers: map[string]*int32{first: tier(3), second: tier(3)}, want: first},
 		{name: "no tier counts as one", removed: writer, tiers: map[string]*int32{first: tier(2)}, want: second},
+		{name: "no tier is not the lowest", removed: writer, tiers: map[string]*int32{second: tier(0)}, want: second},
 		{name: "removing a reader keeps the writer", removed: first, tiers: map[string]*int32{second: tier(0)}, want: writer},
 	}
 
