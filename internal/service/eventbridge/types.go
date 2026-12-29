@@ -32,12 +32,21 @@ const (
 
 // EventBus represents an event bus.
 type EventBus struct {
-	Name         string    `json:"name"`
-	Arn          string    `json:"arn"`
-	Description  string    `json:"description,omitempty"`
-	ManagedBy    string    `json:"managedBy,omitempty"`
-	CreationTime time.Time `json:"creationTime"`
-	LastModified time.Time `json:"lastModified"`
+	Name             string            `json:"name"`
+	Arn              string            `json:"arn"`
+	Description      string            `json:"description,omitempty"`
+	ManagedBy        string            `json:"managedBy,omitempty"`
+	DeadLetterConfig *DeadLetterConfig `json:"deadLetterConfig,omitempty"`
+	KmsKeyIdentifier string            `json:"kmsKeyIdentifier,omitempty"`
+	LogConfig        *LogConfig        `json:"logConfig,omitempty"`
+	CreationTime     time.Time         `json:"creationTime"`
+	LastModified     time.Time         `json:"lastModified"`
+}
+
+// LogConfig says what an event bus logs. kumo keeps it and writes no logs.
+type LogConfig struct {
+	IncludeDetail string `json:"IncludeDetail,omitempty"`
+	Level         string `json:"Level,omitempty"`
 }
 
 // Rule represents an EventBridge rule.
@@ -154,8 +163,11 @@ type CreateEventBusRequest struct {
 	Name        string `json:"Name"`
 	Description string `json:"Description,omitempty"`
 	// EventSourceName names the partner event source of a partner event bus.
-	EventSourceName string `json:"EventSourceName,omitempty"`
-	Tags            []Tag  `json:"Tags,omitempty"`
+	EventSourceName  string            `json:"EventSourceName,omitempty"`
+	Tags             []Tag             `json:"Tags,omitempty"`
+	DeadLetterConfig *DeadLetterConfig `json:"DeadLetterConfig,omitempty"`
+	KmsKeyIdentifier string            `json:"KmsKeyIdentifier,omitempty"`
+	LogConfig        *LogConfig        `json:"LogConfig,omitempty"`
 }
 
 // CreateEventBusResponse is the response for CreateEventBus.
@@ -178,9 +190,14 @@ type DescribeEventBusRequest struct {
 
 // DescribeEventBusResponse is the response for DescribeEventBus.
 type DescribeEventBusResponse struct {
-	Name        string `json:"Name,omitempty"`
-	Arn         string `json:"Arn,omitempty"`
-	Description string `json:"Description,omitempty"`
+	Name             string            `json:"Name,omitempty"`
+	Arn              string            `json:"Arn,omitempty"`
+	Description      string            `json:"Description,omitempty"`
+	DeadLetterConfig *DeadLetterConfig `json:"DeadLetterConfig,omitempty"`
+	KmsKeyIdentifier string            `json:"KmsKeyIdentifier,omitempty"`
+	LogConfig        *LogConfig        `json:"LogConfig,omitempty"`
+	CreationTime     float64           `json:"CreationTime"`
+	LastModifiedTime float64           `json:"LastModifiedTime"`
 }
 
 // ListEventBusesRequest is the request for ListEventBuses.
@@ -247,6 +264,7 @@ type DescribeRuleResponse struct {
 	State              string `json:"State,omitempty"`
 	Description        string `json:"Description,omitempty"`
 	RoleArn            string `json:"RoleArn,omitempty"`
+	CreatedBy          string `json:"CreatedBy,omitempty"`
 }
 
 // ListRulesRequest is the request for ListRules.
@@ -407,6 +425,7 @@ type Connection struct {
 	ConnectionState    string         `json:"connectionState"`
 	AuthorizationType  string         `json:"authorizationType"`
 	AuthParameters     AuthParameters `json:"authParameters,omitempty"`
+	Description        string         `json:"description,omitempty"`
 	CreationTime       time.Time      `json:"creationTime"`
 	LastModifiedTime   time.Time      `json:"lastModifiedTime"`
 	LastAuthorizedTime time.Time      `json:"lastAuthorizedTime"`
@@ -423,13 +442,13 @@ type AuthParameters struct {
 // APIKeyAuthParameters represents API key auth parameters.
 type APIKeyAuthParameters struct {
 	APIKeyName  string `json:"ApiKeyName"`
-	APIKeyValue string `json:"ApiKeyValue"`
+	APIKeyValue string `json:"ApiKeyValue,omitempty"`
 }
 
 // BasicAuthParameters represents basic auth parameters.
 type BasicAuthParameters struct {
 	Username string `json:"Username"`
-	Password string `json:"Password"`
+	Password string `json:"Password,omitempty"`
 }
 
 // OAuthParameters represents OAuth auth parameters.
@@ -450,7 +469,7 @@ type tokenReply struct {
 // OAuthClientParameters represents OAuth client parameters.
 type OAuthClientParameters struct {
 	ClientID     string `json:"ClientID"`
-	ClientSecret string `json:"ClientSecret"`
+	ClientSecret string `json:"ClientSecret,omitempty"`
 }
 
 // InvocationHTTPParameters represents HTTP parameters for invocation.
@@ -463,7 +482,7 @@ type InvocationHTTPParameters struct {
 // ConnectionHTTPParameter represents an HTTP parameter.
 type ConnectionHTTPParameter struct {
 	Key      string `json:"Key"`
-	Value    string `json:"Value"`
+	Value    string `json:"Value,omitempty"`
 	IsSecret bool   `json:"IsValueSecret"`
 }
 
@@ -497,6 +516,9 @@ type DescribeConnectionResponse struct {
 	CreationTime       float64 `json:"CreationTime"`
 	LastModifiedTime   float64 `json:"LastModifiedTime"`
 	LastAuthorizedTime float64 `json:"LastAuthorizedTime"`
+	Description        string  `json:"Description,omitempty"`
+	// AuthParameters holds no secret values.
+	AuthParameters AuthParameters `json:"AuthParameters"`
 }
 
 // DeleteConnectionRequest is the request for DeleteConnection.
@@ -519,6 +541,7 @@ type APIDestination struct {
 	HTTPMethod                   string    `json:"httpMethod"`
 	InvocationRateLimitPerSecond int32     `json:"invocationRateLimitPerSecond"`
 	APIDestinationState          string    `json:"apiDestinationState"`
+	Description                  string    `json:"description,omitempty"`
 	CreationTime                 time.Time `json:"creationTime"`
 	LastModifiedTime             time.Time `json:"lastModifiedTime"`
 }
@@ -557,6 +580,7 @@ type DescribeAPIDestinationResponse struct {
 	APIDestinationState          string  `json:"ApiDestinationState"`
 	CreationTime                 float64 `json:"CreationTime"`
 	LastModifiedTime             float64 `json:"LastModifiedTime"`
+	Description                  string  `json:"Description,omitempty"`
 }
 
 // DeleteAPIDestinationRequest is the request for DeleteApiDestination.
