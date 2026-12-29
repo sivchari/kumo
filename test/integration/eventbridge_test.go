@@ -814,6 +814,7 @@ func TestEventBridge_Errors(t *testing.T) {
 		}
 	}
 	pattern := aws.String(`{"source":["eb.errors"]}`)
+	missingARN := aws.String("arn:aws:events:us-east-1:000000000000:rule/eb-errors-missing")
 
 	tests := []struct {
 		name string
@@ -898,6 +899,23 @@ func TestEventBridge_Errors(t *testing.T) {
 		}},
 		{name: "list_targets_of_an_empty_rule_name", code: "ValidationException", call: func() error {
 			_, err := client.ListTargetsByRule(ctx, &eventbridge.ListTargetsByRuleInput{Rule: aws.String("")})
+
+			return err
+		}},
+		{name: "tag_a_missing_resource", code: "ResourceNotFoundException", call: func() error {
+			_, err := client.TagResource(ctx, &eventbridge.TagResourceInput{
+				ResourceARN: missingARN, Tags: []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
+			})
+
+			return err
+		}},
+		{name: "untag_a_missing_resource", code: "ResourceNotFoundException", call: func() error {
+			_, err := client.UntagResource(ctx, &eventbridge.UntagResourceInput{ResourceARN: missingARN, TagKeys: []string{"env"}})
+
+			return err
+		}},
+		{name: "list_tags_of_a_missing_resource", code: "ResourceNotFoundException", call: func() error {
+			_, err := client.ListTagsForResource(ctx, &eventbridge.ListTagsForResourceInput{ResourceARN: missingARN})
 
 			return err
 		}},
