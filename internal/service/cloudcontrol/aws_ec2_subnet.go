@@ -180,7 +180,7 @@ func subnetStateJSON(s *ec2.Subnet, networkACLAssociationID string) ([]byte, err
 		"AvailabilityZone":              s.AvailabilityZone,
 		"AvailabilityZoneId":            s.AvailabilityZoneID(),
 		"AvailableIpAddressCount":       s.AvailableIPAddressCount,
-		"AssignIpv6AddressOnCreation":   false,
+		"AssignIpv6AddressOnCreation":   s.AssignIPv6AddressOnCreation,
 		"EnableDns64":                   false,
 		"Ipv4IpamPoolId":                nil,
 		"Ipv4NetmaskLength":             nil,

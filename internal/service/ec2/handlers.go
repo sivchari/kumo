@@ -2,6 +2,7 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1059,7 +1060,14 @@ func (s *Service) ModifyVpcAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.ModifyVpcAttribute(r.Context(), vpcID, vpcAttributeUpdates(r.Form)); err != nil {
+	updates, err := vpcAttributeUpdates(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	if err := s.storage.ModifyVpcAttribute(r.Context(), vpcID, updates); err != nil {
 		handleError(w, err)
 
 		return
@@ -1147,7 +1155,14 @@ func (s *Service) ModifySubnetAttribute(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := s.storage.ModifySubnetAttribute(r.Context(), subnetID, subnetAttributeUpdates(r.Form)); err != nil {
+	updates, err := subnetAttributeUpdates(r.Form)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	if err := s.storage.ModifySubnetAttribute(r.Context(), subnetID, updates); err != nil {
 		handleError(w, err)
 
 		return
@@ -1163,46 +1178,48 @@ func (s *Service) ModifySubnetAttribute(w http.ResponseWriter, r *http.Request) 
 
 // vpcAttributeUpdates extracts EnableDnsHostnames.Value and EnableDnsSupport.Value
 // from the form, returning a struct with only the supplied fields populated.
-func vpcAttributeUpdates(form map[string][]string) VpcAttributeUpdates {
-	var u VpcAttributeUpdates
-
-	if v := getFormBoolPtr(form, "EnableDnsHostnames.Value"); v != nil {
-		u.EnableDNSHostnames = v
+func vpcAttributeUpdates(form url.Values) (VpcAttributeUpdates, error) {
+	bools := formBools{form: form}
+	u := VpcAttributeUpdates{
+		EnableDNSHostnames: bools.get("EnableDnsHostnames.Value"),
+		EnableDNSSupport:   bools.get("EnableDnsSupport.Value"),
 	}
 
-	if v := getFormBoolPtr(form, "EnableDnsSupport.Value"); v != nil {
-		u.EnableDNSSupport = v
-	}
-
-	return u
+	return u, bools.err
 }
 
 // subnetAttributeUpdates extracts MapPublicIpOnLaunch.Value and
 // AssignIpv6AddressOnCreation.Value from the form.
-func subnetAttributeUpdates(form map[string][]string) SubnetAttributeUpdates {
-	var u SubnetAttributeUpdates
-
-	if v := getFormBoolPtr(form, "MapPublicIpOnLaunch.Value"); v != nil {
-		u.MapPublicIPOnLaunch = v
+func subnetAttributeUpdates(form url.Values) (SubnetAttributeUpdates, error) {
+	bools := formBools{form: form}
+	u := SubnetAttributeUpdates{
+		MapPublicIPOnLaunch:         bools.get("MapPublicIpOnLaunch.Value"),
+		AssignIPv6AddressOnCreation: bools.get("AssignIpv6AddressOnCreation.Value"),
 	}
 
-	if v := getFormBoolPtr(form, "AssignIpv6AddressOnCreation.Value"); v != nil {
-		u.AssignIPv6AddressOnCreation = v
-	}
-
-	return u
+	return u, bools.err
 }
 
-// getFormBoolPtr returns a pointer to a parsed bool from the form, or nil
-// if the key is missing or unparseable.
-func getFormBoolPtr(form map[string][]string, key string) *bool {
-	values, ok := form[key]
-	if !ok || len(values) == 0 {
+// formBools reads the boolean parameters of a form, keeping the error of the
+// first value that is not a boolean.
+type formBools struct {
+	form url.Values
+	err  error
+}
+
+// get returns the value of the parameter, or nil without one.
+func (f *formBools) get(key string) *bool {
+	if !f.form.Has(key) {
 		return nil
 	}
 
-	b, err := strconv.ParseBool(values[0])
+	b, err := strconv.ParseBool(f.form.Get(key))
 	if err != nil {
+		f.err = cmp.Or(f.err, error(&Error{
+			Code:    errInvalidParameter,
+			Message: fmt.Sprintf("Value (%s) for parameter %s is invalid. Expecting 'true' or 'false'.", f.form.Get(key), key),
+		}))
+
 		return nil
 	}
 
@@ -1752,15 +1769,16 @@ func convertToXMLVpc(vpc *Vpc) XMLVpc {
 // convertToXMLSubnet converts a Subnet to XMLSubnet.
 func convertToXMLSubnet(subnet *Subnet) XMLSubnet {
 	return XMLSubnet{
-		SubnetID:                subnet.SubnetID,
-		VpcID:                   subnet.VpcID,
-		CidrBlock:               subnet.CidrBlock,
-		AvailabilityZone:        subnet.AvailabilityZone,
-		AvailabilityZoneID:      subnet.AvailabilityZoneID(),
-		AvailableIPAddressCount: subnet.AvailableIPAddressCount,
-		State:                   subnet.State,
-		MapPublicIPOnLaunch:     subnet.MapPublicIPOnLaunch,
-		TagSet:                  convertToXMLTagSet(subnet.Tags),
+		SubnetID:                    subnet.SubnetID,
+		VpcID:                       subnet.VpcID,
+		CidrBlock:                   subnet.CidrBlock,
+		AvailabilityZone:            subnet.AvailabilityZone,
+		AvailabilityZoneID:          subnet.AvailabilityZoneID(),
+		AvailableIPAddressCount:     subnet.AvailableIPAddressCount,
+		State:                       subnet.State,
+		MapPublicIPOnLaunch:         subnet.MapPublicIPOnLaunch,
+		AssignIPv6AddressOnCreation: subnet.AssignIPv6AddressOnCreation,
+		TagSet:                      convertToXMLTagSet(subnet.Tags),
 	}
 }
 

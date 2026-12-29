@@ -3,6 +3,7 @@ package ec2
 import (
 	"context"
 	"encoding/xml"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -54,6 +55,39 @@ func TestDispatchAction_OneRequestID(t *testing.T) {
 				if got := sent.Get(header); want == "" || got != want {
 					t.Errorf("%s = %q, want the request ID %q of the body", header, got, want)
 				}
+			}
+		})
+	}
+}
+
+// A value that is not a boolean is refused, not ignored.
+func TestDispatchAction_BadBoolean(t *testing.T) {
+	t.Parallel()
+
+	const vpcID = "VpcId"
+
+	for _, tt := range []struct{ action, parameter, id string }{
+		{"ModifySubnetAttribute", "MapPublicIpOnLaunch.Value", "SubnetId"},
+		{"ModifySubnetAttribute", "AssignIpv6AddressOnCreation.Value", "SubnetId"},
+		{"ModifyVpcAttribute", "EnableDnsSupport.Value", vpcID},
+		{"ModifyVpcAttribute", "EnableDnsHostnames.Value", vpcID},
+		{"AssociateAddress", "AllowReassociation", "InstanceId"},
+		{"CreateVolume", "Encrypted", "AvailabilityZone"},
+		{"CreateVolume", "MultiAttachEnabled", "AvailabilityZone"},
+		{"CreateVpcEndpoint", "PrivateDnsEnabled", vpcID},
+		{"ModifyVpcEndpoint", "PrivateDnsEnabled", "VpcEndpointId"},
+	} {
+		t.Run(tt.action+"/"+tt.parameter, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			dispatch(t, New(NewMemoryStorage()), rec, url.Values{
+				actionParam: {tt.action}, tt.id: {"x"}, "ServiceName": {"x"}, tt.parameter: {"yes"},
+			}, `{}`)
+
+			want := "Value (yes) for parameter " + tt.parameter + " is invalid"
+			if body := html.UnescapeString(rec.Body.String()); !strings.Contains(body, want) {
+				t.Errorf("status %d body %s, want %q", rec.Code, body, want)
 			}
 		})
 	}

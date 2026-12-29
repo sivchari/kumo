@@ -1707,7 +1707,9 @@ func (m *MemoryStorage) ModifySubnetAttribute(_ context.Context, subnetID string
 		subnet.MapPublicIPOnLaunch = *updates.MapPublicIPOnLaunch
 	}
 
-	_ = updates.AssignIPv6AddressOnCreation // accepted but not modeled
+	if updates.AssignIPv6AddressOnCreation != nil {
+		subnet.AssignIPv6AddressOnCreation = *updates.AssignIPv6AddressOnCreation
+	}
 
 	m.saveLocked()
 
