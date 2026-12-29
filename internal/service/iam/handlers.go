@@ -117,6 +117,11 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// IAM listings leave tags out; GetUser and ListUserTags answer them.
+	for i := range users {
+		users[i].Tags = nil
+	}
+
 	writeIAMXMLResponse(w, ListUsersResponse{
 		ListUsersResult:  ListUsersResult{Users: users, IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
@@ -328,6 +333,10 @@ func (s *Service) ListRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	for i := range roles {
+		roles[i].Tags = nil
+	}
+
 	writeIAMXMLResponse(w, ListRolesResponse{
 		ListRolesResult:  ListRolesResult{Roles: encodeRoles(roles), IsTruncated: info.IsTruncated, Marker: info.Marker},
 		ResponseMetadata: ResponseMetadata{RequestID: uuid.New().String()},
@@ -453,6 +462,11 @@ func (s *Service) ListPolicies(w http.ResponseWriter, r *http.Request) {
 	policies, info, ok := pageList(w, r, policies, func(p Policy) string { return p.Arn }, policiesScope)
 	if !ok {
 		return
+	}
+
+	// GetPolicy alone answers the description and the tags of a policy.
+	for i := range policies {
+		policies[i].Description, policies[i].Tags = "", nil
 	}
 
 	writeIAMXMLResponse(w, ListPoliciesResponse{

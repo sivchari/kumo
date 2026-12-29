@@ -708,6 +708,36 @@ func TestIAM_OpenIDConnectProvider(t *testing.T) {
 	golden.New(t).Assert(t.Name()+"_refused", refused)
 }
 
+// TestIAM_ListingsLeaveOut lists a tagged user, role and policy: listings do
+// not answer tags, nor the description of a policy.
+func TestIAM_ListingsLeaveOut(t *testing.T) {
+	client := newIAMClient(t)
+	ctx := t.Context()
+	name, path := aws.String("iam-listed-entity"), aws.String("/iam-listed/")
+	tags := []types.Tag{{Key: aws.String("team"), Value: aws.String("a")}}
+
+	iamOK[*iam.CreateUserOutput](t)(client.CreateUser(ctx, &iam.CreateUserInput{UserName: name, Path: path, Tags: tags}))
+	iamOK[*iam.CreateRoleOutput](t)(client.CreateRole(ctx, &iam.CreateRoleInput{
+		RoleName: name, Path: path, Tags: tags, AssumeRolePolicyDocument: aws.String(iamTrustPolicy),
+	}))
+	policy := iamOK[*iam.CreatePolicyOutput](t)(client.CreatePolicy(ctx, &iam.CreatePolicyInput{
+		PolicyName: name, Path: path, Tags: tags, Description: aws.String("described"), PolicyDocument: aws.String(iamS3ReadPolicy),
+	}))
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = client.DeleteUser(bg, &iam.DeleteUserInput{UserName: name})
+		_, _ = client.DeleteRole(bg, &iam.DeleteRoleInput{RoleName: name})
+		_, _ = client.DeletePolicy(bg, &iam.DeletePolicyInput{PolicyArn: policy.Policy.Arn})
+	})
+
+	users := iamOK[*iam.ListUsersOutput](t)(client.ListUsers(ctx, &iam.ListUsersInput{PathPrefix: path}))
+	golden.New(t, iamIgnore).Assert(t.Name()+"_users", users)
+	roles := iamOK[*iam.ListRolesOutput](t)(client.ListRoles(ctx, &iam.ListRolesInput{PathPrefix: path}))
+	golden.New(t, iamIgnore).Assert(t.Name()+"_roles", roles)
+	policies := iamOK[*iam.ListPoliciesOutput](t)(client.ListPolicies(ctx, &iam.ListPoliciesInput{PathPrefix: path}))
+	golden.New(t, iamIgnore).Assert(t.Name()+"_policies", policies)
+}
+
 // TestIAM_CreateParameters creates and updates entities with names, paths,
 // descriptions, session durations and tags outside what IAM accepts.
 func TestIAM_CreateParameters(t *testing.T) {
