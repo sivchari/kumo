@@ -3,6 +3,7 @@ package sns
 import (
 	"encoding/hex"
 	"maps"
+	"net/http"
 	"slices"
 	"testing"
 )
@@ -121,6 +122,76 @@ func TestMemoryStorage_SubscriptionsSurviveRestart(t *testing.T) {
 
 	if subs, _, err := restored.ListSubscriptionsByTopic(ctx, topic.ARN, ""); err != nil || len(subs) != 2 {
 		t.Errorf("subscriptions = %d, %v, want 2", len(subs), err)
+	}
+}
+
+func TestUnmarshalJSON_DeliveryFollowsChangesAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	dir := t.TempDir()
+	endpoint, posts := newRecordingEndpoint(t, func(int) int { return http.StatusOK })
+	store := NewMemoryStorage("http://localhost:4566", WithDataDir(dir))
+
+	topic, err := store.CreateTopic(ctx, "restart", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sub, err := store.Subscribe(ctx, topic.ARN, protocolHTTP, endpoint, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nextPost(t, posts)
+
+	restored := restartStore(t, store, dir)
+
+	if _, err := restored.ConfirmSubscription(ctx, topic.ARN, confirmationToken(sub.ARN), false); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := restored.SetSubscriptionAttribute(ctx, sub.ARN, subscriptionAttrRawMessageDelivery, attrValueTrue); err != nil {
+		t.Fatal(err)
+	}
+
+	publishHTTP(t, restored, topic.ARN, "after")
+
+	if got := nextPost(t, posts); got != "after" {
+		t.Errorf("delivered %q, want the raw message", got)
+	}
+}
+
+// A snapshot can list a subscription under its topic or by its ARN only.
+func TestUnmarshalJSON_LoadsUnpairedSubscriptions(t *testing.T) {
+	t.Parallel()
+
+	const (
+		topicARN = "arn:aws:sns:us-east-1:000000000000:t"
+		sub      = `{"arn:aws:sns:us-east-1:000000000000:t:s":{"ARN":"arn:aws:sns:us-east-1:000000000000:t:s","TopicARN":"` + topicARN + `"}}`
+	)
+
+	tests := map[string]string{
+		"under the topic only": `{"topics":{"` + topicARN + `":{"ARN":"` + topicARN + `","Subscriptions":` + sub + `}}}`,
+		"by ARN only":          `{"topics":{"` + topicARN + `":{"ARN":"` + topicARN + `"}},"subscriptions":` + sub + `}`,
+	}
+
+	for name, snapshot := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := NewMemoryStorage("")
+			if err := store.UnmarshalJSON([]byte(snapshot)); err != nil {
+				t.Fatal(err)
+			}
+
+			all, _, allErr := store.ListSubscriptions(t.Context(), "")
+			ofTopic, _, topicErr := store.ListSubscriptionsByTopic(t.Context(), topicARN, "")
+
+			if allErr != nil || topicErr != nil || len(all) != 1 || len(ofTopic) != 1 {
+				t.Errorf("subscriptions = %d (%v), of the topic = %d (%v), want 1 and 1", len(all), allErr, len(ofTopic), topicErr)
+			}
+		})
 	}
 }
 
