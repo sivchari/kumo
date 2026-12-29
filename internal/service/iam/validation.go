@@ -229,13 +229,27 @@ func validatePathPrefix(value string) *Error {
 
 // validatePolicyArn checks a required policy ARN.
 func validatePolicyArn(value string) *Error {
+	return validateArn("PolicyArn", value)
+}
+
+// validateOptionalArn checks a member holding an ARN that may be left out.
+func validateOptionalArn(param, value string) *Error {
+	if value == "" {
+		return nil
+	}
+
+	return validateArn(param, value)
+}
+
+// validateArn checks a required member holding an ARN.
+func validateArn(param, value string) *Error {
 	switch {
 	case value == "":
-		return missingParam("PolicyArn")
+		return missingParam(param)
 	case len(value) < minArnLength:
-		return validationFailure("PolicyArn", value, "Member must have length greater than or equal to 20")
+		return validationFailure(param, value, "Member must have length greater than or equal to 20")
 	case len(value) > maxArnLength:
-		return validationFailure("PolicyArn", value, "Member must have length less than or equal to 2048")
+		return validationFailure(param, value, "Member must have length less than or equal to 2048")
 	case !strings.HasPrefix(value, "arn:"):
 		return &Error{Code: errInvalidInput, Message: fmt.Sprintf("ARN %s is not valid.", value)}
 	}

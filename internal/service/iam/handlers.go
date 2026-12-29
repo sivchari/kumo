@@ -36,15 +36,17 @@ func (s *Service) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req := &CreateUserRequest{
-		UserName: userName,
-		Path:     getFormValue(r, "Path"),
-		Tags:     parseTags(r),
+		UserName:            userName,
+		Path:                getFormValue(r, "Path"),
+		Tags:                parseTags(r),
+		PermissionsBoundary: getFormValue(r, "PermissionsBoundary"),
 	}
 
 	if !checkParams(w,
 		validateNameMax("UserName", userName, maxUserNameLength),
 		validatePath("Path", req.Path),
 		validateOptionalTags(req.Tags),
+		validateOptionalArn("PermissionsBoundary", req.PermissionsBoundary),
 	) {
 		return
 	}
@@ -121,9 +123,9 @@ func (s *Service) ListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// IAM listings leave tags out; GetUser and ListUserTags answer them.
+	// IAM listings leave tags and boundaries out; GetUser answers them.
 	for i := range users {
-		users[i].Tags = nil
+		users[i].Tags, users[i].PermissionsBoundary = nil, nil
 	}
 
 	writeIAMXMLResponse(w, ListUsersResponse{
@@ -154,10 +156,12 @@ func (s *Service) CreateRole(w http.ResponseWriter, r *http.Request) {
 		Path:                     getFormValue(r, "Path"),
 		Description:              getFormValue(r, "Description"),
 		Tags:                     parseTags(r),
+		PermissionsBoundary:      getFormValue(r, "PermissionsBoundary"),
 	}
 	duration, durationErr := parseSessionDuration(r)
 
 	if !checkParams(w,
+		validateOptionalArn("PermissionsBoundary", req.PermissionsBoundary),
 		validateNameMax("RoleName", roleName, maxRoleNameLength),
 		validatePath("Path", req.Path),
 		validateDescription(req.Description),
@@ -338,7 +342,7 @@ func (s *Service) ListRoles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for i := range roles {
-		roles[i].Tags = nil
+		roles[i].Tags, roles[i].PermissionsBoundary = nil, nil
 	}
 
 	writeIAMXMLResponse(w, ListRolesResponse{

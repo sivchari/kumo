@@ -15,6 +15,8 @@ type User struct {
 	PasswordLastUsed *time.Time       `xml:"PasswordLastUsed,omitempty"`
 	Tags             []Tag            `xml:"Tags>member,omitempty"`
 	AttachedPolicies []AttachedPolicy `xml:"-"`
+	// PermissionsBoundary is nil when the user has none.
+	PermissionsBoundary *PermissionsBoundary `xml:"PermissionsBoundary,omitempty"`
 	// InlinePolicies maps a policy name to its plain JSON document.
 	InlinePolicies map[string]string `xml:"-"`
 	// LoginProfile is the console password of the user, nil when it has none.
@@ -67,6 +69,8 @@ type Role struct {
 	Tags                     []Tag             `xml:"Tags>member,omitempty"`
 	AttachedPolicies         []AttachedPolicy  `xml:"-"`
 	InlinePolicies           map[string]string `xml:"-"`
+	// PermissionsBoundary is nil when the role has none.
+	PermissionsBoundary *PermissionsBoundary `xml:"PermissionsBoundary,omitempty"`
 }
 
 // OIDCProvider represents an IAM OpenID Connect provider.
@@ -272,9 +276,10 @@ type Tag struct {
 
 // CreateUserRequest represents a CreateUser request.
 type CreateUserRequest struct {
-	UserName string `xml:"UserName"`
-	Path     string `xml:"Path"`
-	Tags     []Tag  `xml:"Tags>member"`
+	UserName            string `xml:"UserName"`
+	Path                string `xml:"Path"`
+	Tags                []Tag  `xml:"Tags>member"`
+	PermissionsBoundary string `xml:"PermissionsBoundary"`
 }
 
 // CreateRoleRequest represents a CreateRole request.
@@ -285,6 +290,7 @@ type CreateRoleRequest struct {
 	Description              string `xml:"Description"`
 	MaxSessionDuration       int    `xml:"MaxSessionDuration"`
 	Tags                     []Tag  `xml:"Tags>member"`
+	PermissionsBoundary      string `xml:"PermissionsBoundary"`
 }
 
 // CreatePolicyRequest represents a CreatePolicy request.

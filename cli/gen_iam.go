@@ -44,8 +44,10 @@ func newIAMCmd() *cobra.Command {
 		newIAMDeletePolicyCmd(),
 		newIAMDeletePolicyVersionCmd(),
 		newIAMDeleteRoleCmd(),
+		newIAMDeleteRolePermissionsBoundaryCmd(),
 		newIAMDeleteRolePolicyCmd(),
 		newIAMDeleteUserCmd(),
+		newIAMDeleteUserPermissionsBoundaryCmd(),
 		newIAMDeleteUserPolicyCmd(),
 		newIAMDetachGroupPolicyCmd(),
 		newIAMDetachRolePolicyCmd(),
@@ -81,7 +83,9 @@ func newIAMCmd() *cobra.Command {
 		newIAMListUserTagsCmd(),
 		newIAMListUsersCmd(),
 		newIAMPutGroupPolicyCmd(),
+		newIAMPutRolePermissionsBoundaryCmd(),
 		newIAMPutRolePolicyCmd(),
+		newIAMPutUserPermissionsBoundaryCmd(),
 		newIAMPutUserPolicyCmd(),
 		newIAMRemoveRoleFromInstanceProfileCmd(),
 		newIAMRemoveUserFromGroupCmd(),
@@ -1216,6 +1220,42 @@ func newIAMDeleteRoleCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMDeleteRolePermissionsBoundaryCmd() *cobra.Command {
+	var roleName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-role-permissions-boundary",
+		Short: "DeleteRolePermissionsBoundary",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteRolePermissionsBoundaryInput{}
+
+			if cmd.Flags().Changed("role-name") {
+				input.RoleName = aws.String(roleName)
+			}
+
+			_, err = client.DeleteRolePermissionsBoundary(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-role-permissions-boundary failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	return cmd
+}
+
 func newIAMDeleteRolePolicyCmd() *cobra.Command {
 	var policyName string
 	var roleName string
@@ -1284,6 +1324,42 @@ func newIAMDeleteUserCmd() *cobra.Command {
 			_, err = client.DeleteUser(cmd.Context(), input)
 			if err != nil {
 				return fmt.Errorf("delete-user failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
+
+	return cmd
+}
+
+func newIAMDeleteUserPermissionsBoundaryCmd() *cobra.Command {
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-user-permissions-boundary",
+		Short: "DeleteUserPermissionsBoundary",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.DeleteUserPermissionsBoundaryInput{}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.DeleteUserPermissionsBoundary(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-user-permissions-boundary failed: %w", err)
 			}
 
 			return nil
@@ -3039,6 +3115,49 @@ func newIAMPutGroupPolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMPutRolePermissionsBoundaryCmd() *cobra.Command {
+	var permissionsBoundary string
+	var roleName string
+
+	cmd := &cobra.Command{
+		Use:   "put-role-permissions-boundary",
+		Short: "PutRolePermissionsBoundary",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.PutRolePermissionsBoundaryInput{}
+
+			if cmd.Flags().Changed("permissions-boundary") {
+				input.PermissionsBoundary = aws.String(permissionsBoundary)
+			}
+
+			if cmd.Flags().Changed("role-name") {
+				input.RoleName = aws.String(roleName)
+			}
+
+			_, err = client.PutRolePermissionsBoundary(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-role-permissions-boundary failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&permissionsBoundary, "permissions-boundary", "", "Permissions boundary")
+
+	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	return cmd
+}
+
 func newIAMPutRolePolicyCmd() *cobra.Command {
 	var policyDocument string
 	var policyName string
@@ -3085,6 +3204,49 @@ func newIAMPutRolePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyName, "policy-name", "", "Policy name")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	return cmd
+}
+
+func newIAMPutUserPermissionsBoundaryCmd() *cobra.Command {
+	var permissionsBoundary string
+	var userName string
+
+	cmd := &cobra.Command{
+		Use:   "put-user-permissions-boundary",
+		Short: "PutUserPermissionsBoundary",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.PutUserPermissionsBoundaryInput{}
+
+			if cmd.Flags().Changed("permissions-boundary") {
+				input.PermissionsBoundary = aws.String(permissionsBoundary)
+			}
+
+			if cmd.Flags().Changed("user-name") {
+				input.UserName = aws.String(userName)
+			}
+
+			_, err = client.PutUserPermissionsBoundary(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-user-permissions-boundary failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&permissionsBoundary, "permissions-boundary", "", "Permissions boundary")
+
+	cmd.Flags().StringVar(&userName, "user-name", "", "User name")
 
 	return cmd
 }

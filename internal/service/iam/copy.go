@@ -19,6 +19,18 @@ func copyUser(u *User) *User {
 		out.LoginProfile = copyLoginProfile(u.LoginProfile)
 	}
 
+	out.PermissionsBoundary = copyBoundary(u.PermissionsBoundary)
+
+	return &out
+}
+
+func copyBoundary(b *PermissionsBoundary) *PermissionsBoundary {
+	if b == nil {
+		return nil
+	}
+
+	out := *b
+
 	return &out
 }
 
@@ -28,6 +40,7 @@ func copyRole(r *Role) *Role {
 	out.Tags = slices.Clone(r.Tags)
 	out.AttachedPolicies = slices.Clone(r.AttachedPolicies)
 	out.InlinePolicies = maps.Clone(r.InlinePolicies)
+	out.PermissionsBoundary = copyBoundary(r.PermissionsBoundary)
 
 	return &out
 }
