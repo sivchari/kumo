@@ -67,6 +67,14 @@ var validationCases = map[string]struct {
 			"Parameters": {"QueueUrl": "q", "MessageBody": "$$.Task.Token"}}`),
 		[]string{"ERROR SCHEMA_VALIDATION_FAILED /States/A/Parameters"},
 	},
+	"callback with the token inside an intrinsic function": {
+		definition: definitionOf(`"A": {"Type": "Task", "End": true, "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+			"Parameters": {"QueueUrl": "q", "MessageBody.$": "States.Format('token={}', $$.Task.Token)"}}`),
+	},
+	"intrinsic function that does not exist": {
+		definitionOf(`"A": {"Type": "Pass", "End": true, "Parameters": {"a": [{"b.$": "States.Nope($.x)"}]}}`),
+		[]string{"ERROR SCHEMA_VALIDATION_FAILED /States/A/Parameters/a[0]/b.$"},
+	},
 	"Choice without Choices": {
 		definitionOf(`"A": {"Type": "Choice"}`),
 		[]string{"ERROR SCHEMA_VALIDATION_FAILED /States/A/Choices"},

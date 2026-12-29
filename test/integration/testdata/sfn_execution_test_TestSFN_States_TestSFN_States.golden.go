@@ -23,6 +23,12 @@
     "Error": "States.NoChoiceMatched",
     "Cause": "(set)"
   },
+  "Fail builds Error and Cause with intrinsic functions": {
+    "Status": "FAILED",
+    "Output": "",
+    "Error": "Order.Rejected",
+    "Cause": "{\"stock\":0}"
+  },
   "Fail reports Error and Cause": {
     "Status": "FAILED",
     "Output": "",
@@ -119,11 +125,23 @@
     "Error": "",
     "Cause": ""
   },
+  "a failing intrinsic function can be caught": {
+    "Status": "SUCCEEDED",
+    "Output": "\"caught\"",
+    "Error": "",
+    "Cause": ""
+  },
   "a missing path fails the execution": {
     "Status": "FAILED",
     "Output": "",
     "Error": "States.Runtime",
     "Cause": "(set)"
+  },
+  "intrinsic functions build values": {
+    "Status": "SUCCEEDED",
+    "Output": "{\"array\":[\"a\",1,null,true,\"kumo\"],\"contains\":true,\"decoded\":\"kumo\",\"encoded\":\"a3Vtbw==\",\"format\":\"'kumo' has 4 {items}\",\"hash\":\"2be7a151e93b9c2f5f1bb63e50c362e1f67b7ecf10267beb983517571b84d743\",\"item\":2,\"md5\":\"3dd1b0e7b9e45db8eb61802d70f75fe7\",\"merged\":{\"\\u003ck\\u003e\":1,\"n\":20},\"only\":5,\"parsed\":{\"n\":20},\"partition\":[[1,2],[3,2]],\"range\":[1,4,7],\"sha1\":\"ec4a1050ab349a9d7ed3d74320ddb221194e34a0\",\"split\":[\"a\",\"b\",\"c\"],\"sum\":110,\"text\":\"{\\\"\\u003ck\\u003e\\\":1,\\\"n\\\":0}\",\"unique\":[1,2,3]}",
+    "Error": "",
+    "Cause": ""
   },
   "large integers keep their digits": {
     "Status": "SUCCEEDED",
