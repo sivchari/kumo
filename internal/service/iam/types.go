@@ -129,18 +129,18 @@ type ListInstanceProfilesResult struct {
 	Marker           string            `xml:"Marker,omitempty"`
 }
 
-// ListInstanceProfilesForRoleResultV2 is the real response for
-// ListInstanceProfilesForRole replacing the empty stub.
-type ListInstanceProfilesForRoleResultV2 struct {
+// ListInstanceProfilesForRoleResult holds the instance profiles of a role.
+type ListInstanceProfilesForRoleResult struct {
 	InstanceProfiles []InstanceProfile `xml:"InstanceProfiles>member"`
 	IsTruncated      bool              `xml:"IsTruncated"`
 	Marker           string            `xml:"Marker,omitempty"`
 }
 
-// ListInstanceProfilesForRoleResponseV2 wraps the real response.
-type ListInstanceProfilesForRoleResponseV2 struct {
-	ListInstanceProfilesForRoleResult ListInstanceProfilesForRoleResultV2 `xml:"ListInstanceProfilesForRoleResult"`
-	ResponseMetadata                  ResponseMetadata                    `xml:"ResponseMetadata"`
+// ListInstanceProfilesForRoleResponse represents a
+// ListInstanceProfilesForRole response.
+type ListInstanceProfilesForRoleResponse struct {
+	ListInstanceProfilesForRoleResult ListInstanceProfilesForRoleResult `xml:"ListInstanceProfilesForRoleResult"`
+	ResponseMetadata                  ResponseMetadata                  `xml:"ResponseMetadata"`
 }
 
 // AddRoleToInstanceProfileResponse is the response for AddRoleToInstanceProfile.
@@ -277,23 +277,6 @@ type CreateUserRequest struct {
 	Tags     []Tag  `xml:"Tags>member"`
 }
 
-// DeleteUserRequest represents a DeleteUser request.
-type DeleteUserRequest struct {
-	UserName string `xml:"UserName"`
-}
-
-// GetUserRequest represents a GetUser request.
-type GetUserRequest struct {
-	UserName string `xml:"UserName"`
-}
-
-// ListUsersRequest represents a ListUsers request.
-type ListUsersRequest struct {
-	PathPrefix string `xml:"PathPrefix"`
-	Marker     string `xml:"Marker"`
-	MaxItems   int    `xml:"MaxItems"`
-}
-
 // CreateRoleRequest represents a CreateRole request.
 type CreateRoleRequest struct {
 	RoleName                 string `xml:"RoleName"`
@@ -304,23 +287,6 @@ type CreateRoleRequest struct {
 	Tags                     []Tag  `xml:"Tags>member"`
 }
 
-// DeleteRoleRequest represents a DeleteRole request.
-type DeleteRoleRequest struct {
-	RoleName string `xml:"RoleName"`
-}
-
-// GetRoleRequest represents a GetRole request.
-type GetRoleRequest struct {
-	RoleName string `xml:"RoleName"`
-}
-
-// ListRolesRequest represents a ListRoles request.
-type ListRolesRequest struct {
-	PathPrefix string `xml:"PathPrefix"`
-	Marker     string `xml:"Marker"`
-	MaxItems   int    `xml:"MaxItems"`
-}
-
 // CreatePolicyRequest represents a CreatePolicy request.
 type CreatePolicyRequest struct {
 	PolicyName     string `xml:"PolicyName"`
@@ -328,68 +294,6 @@ type CreatePolicyRequest struct {
 	Path           string `xml:"Path"`
 	Description    string `xml:"Description"`
 	Tags           []Tag  `xml:"Tags>member"`
-}
-
-// DeletePolicyRequest represents a DeletePolicy request.
-type DeletePolicyRequest struct {
-	PolicyArn string `xml:"PolicyArn"`
-}
-
-// GetPolicyRequest represents a GetPolicy request.
-type GetPolicyRequest struct {
-	PolicyArn string `xml:"PolicyArn"`
-}
-
-// ListPoliciesRequest represents a ListPolicies request.
-type ListPoliciesRequest struct {
-	Scope             string `xml:"Scope"`
-	OnlyAttached      bool   `xml:"OnlyAttached"`
-	PathPrefix        string `xml:"PathPrefix"`
-	PolicyUsageFilter string `xml:"PolicyUsageFilter"`
-	Marker            string `xml:"Marker"`
-	MaxItems          int    `xml:"MaxItems"`
-}
-
-// AttachUserPolicyRequest represents an AttachUserPolicy request.
-type AttachUserPolicyRequest struct {
-	UserName  string `xml:"UserName"`
-	PolicyArn string `xml:"PolicyArn"`
-}
-
-// DetachUserPolicyRequest represents a DetachUserPolicy request.
-type DetachUserPolicyRequest struct {
-	UserName  string `xml:"UserName"`
-	PolicyArn string `xml:"PolicyArn"`
-}
-
-// AttachRolePolicyRequest represents an AttachRolePolicy request.
-type AttachRolePolicyRequest struct {
-	RoleName  string `xml:"RoleName"`
-	PolicyArn string `xml:"PolicyArn"`
-}
-
-// DetachRolePolicyRequest represents a DetachRolePolicy request.
-type DetachRolePolicyRequest struct {
-	RoleName  string `xml:"RoleName"`
-	PolicyArn string `xml:"PolicyArn"`
-}
-
-// CreateAccessKeyRequest represents a CreateAccessKey request.
-type CreateAccessKeyRequest struct {
-	UserName string `xml:"UserName"`
-}
-
-// DeleteAccessKeyRequest represents a DeleteAccessKey request.
-type DeleteAccessKeyRequest struct {
-	UserName    string `xml:"UserName"`
-	AccessKeyID string `xml:"AccessKeyId"`
-}
-
-// ListAccessKeysRequest represents a ListAccessKeys request.
-type ListAccessKeysRequest struct {
-	UserName string `xml:"UserName"`
-	Marker   string `xml:"Marker"`
-	MaxItems int    `xml:"MaxItems"`
 }
 
 // Response types.
@@ -583,13 +487,6 @@ type ListAccessKeysResult struct {
 	AccessKeyMetadata []AccessKeyMetadata `xml:"AccessKeyMetadata>member"`
 	IsTruncated       bool                `xml:"IsTruncated"`
 	Marker            string              `xml:"Marker,omitempty"`
-}
-
-// PutRolePolicyRequest represents a PutRolePolicy request.
-type PutRolePolicyRequest struct {
-	RoleName       string `xml:"RoleName"`
-	PolicyName     string `xml:"PolicyName"`
-	PolicyDocument string `xml:"PolicyDocument"`
 }
 
 // PutRolePolicyResponse represents a PutRolePolicy response.

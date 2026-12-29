@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +22,9 @@ const (
 	errInternalError    = "InternalError"
 	errInvalidAction    = "InvalidAction"
 )
+
+// iamNamespace is the XML namespace of every IAM response.
+const iamNamespace = "https://iam.amazonaws.com/doc/2010-05-08/"
 
 // CreateUser handles the CreateUser action.
 func (s *Service) CreateUser(w http.ResponseWriter, r *http.Request) {
@@ -678,8 +682,8 @@ func (s *Service) ListInstanceProfilesForRole(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	writeIAMXMLResponse(w, ListInstanceProfilesForRoleResponseV2{
-		ListInstanceProfilesForRoleResult: ListInstanceProfilesForRoleResultV2{
+	writeIAMXMLResponse(w, ListInstanceProfilesForRoleResponse{
+		ListInstanceProfilesForRoleResult: ListInstanceProfilesForRoleResult{
 			InstanceProfiles: encodeInstanceProfiles(profiles),
 			IsTruncated:      info.IsTruncated,
 			Marker:           info.Marker,
@@ -1271,22 +1275,36 @@ func extractAction(r *http.Request) string {
 
 // writeIAMXMLResponse writes an XML response.
 func writeIAMXMLResponse(w http.ResponseWriter, v any) {
+	// Every response struct carries its request ID, which the header repeats.
+	var requestID string
+
+	if field := reflect.ValueOf(v).FieldByName("ResponseMetadata"); field.IsValid() {
+		if metadata, ok := field.Interface().(ResponseMetadata); ok {
+			requestID = metadata.RequestID
+		}
+	}
+
+	writeIAMXML(w, http.StatusOK, requestID, v)
+}
+
+// writeIAMXML writes v, a struct named after the document it is, as an IAM
+// response.
+func writeIAMXML(w http.ResponseWriter, status int, requestID string, v any) {
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
-	w.Header().Set("x-amzn-RequestId", uuid.New().String())
-	w.WriteHeader(http.StatusOK)
+	w.Header().Set("x-amzn-RequestId", requestID)
+	w.WriteHeader(status)
 	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(v)
+	_ = xml.NewEncoder(w).EncodeElement(v, xml.StartElement{
+		Name: xml.Name{Local: reflect.TypeOf(v).Name()},
+		Attr: []xml.Attr{{Name: xml.Name{Local: "xmlns"}, Value: iamNamespace}},
+	})
 }
 
 // writeIAMError writes an IAM error response.
 func writeIAMError(w http.ResponseWriter, code, message string, status int) {
 	requestID := uuid.New().String()
 
-	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
-	w.Header().Set("x-amzn-RequestId", requestID)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(ErrorResponse{
+	writeIAMXML(w, status, requestID, ErrorResponse{
 		Error: ErrorDetail{
 			Type:    "Sender",
 			Code:    code,
