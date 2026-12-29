@@ -413,32 +413,21 @@ func (s *MemoryStorage) migrateRuleARNs() {
 
 // PutRule creates or updates a rule.
 func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, error) {
-	if req.EventPattern == "" && req.ScheduleExpression == "" {
-		return nil, &ServiceError{Code: errInvalidParameter, Message: "Parameter(s) EventPattern or ScheduleExpression must be specified."}
-	}
+	eventBusName := busName(req.EventBusName)
 
-	// A rule that only has a schedule has no pattern.
-	if req.EventPattern != "" {
-		if err := validateEventPattern(req.EventPattern); err != nil {
-			return nil, err
-		}
+	if err := validateRule(req, eventBusName); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	eventBusName := busName(req.EventBusName)
 
 	if _, exists := s.EventBuses[eventBusName]; !exists {
 		return nil, &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
 	}
 
 	now := time.Now()
-	state := RuleStateEnabled
-
-	if req.State == "DISABLED" {
-		state = RuleStateDisabled
-	}
+	state, _ := ruleState(req.State)
 
 	rule := &Rule{
 		Name:               req.Name,
@@ -713,7 +702,7 @@ func matchingRules(rules map[string]*Rule, envelope []byte) []*Rule {
 	event := decodeEnvelope(envelope)
 
 	for _, rule := range rules {
-		if rule.State == RuleStateEnabled && matchEventPattern(rule.EventPattern, event) {
+		if rule.State != RuleStateDisabled && matchEventPattern(rule.EventPattern, event) {
 			matched = append(matched, rule)
 		}
 	}

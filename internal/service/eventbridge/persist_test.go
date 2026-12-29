@@ -11,8 +11,10 @@ import (
 // saved is what a restart must keep of the resources createSaved made, without
 // their times.
 type saved struct {
-	bus         EventBus
-	rule        Rule
+	bus  EventBus
+	rule Rule
+	// scheduled is a rule of the default bus, the only one with schedules.
+	scheduled   Rule
 	targets     []*Target
 	connection  Connection
 	destination APIDestination
@@ -34,9 +36,15 @@ func createSaved(t *testing.T, s *MemoryStorage, name string) {
 
 	if _, err := s.PutRule(ctx, &PutRuleRequest{
 		Name: name, EventBusName: name, Description: "d", RoleArn: "role", State: string(RuleStateDisabled),
-		EventPattern: `{"source":["a"]}`, ScheduleExpression: "rate(1 hour)",
+		EventPattern: `{"source":["a"]}`,
 	}); err != nil {
 		t.Fatalf("PutRule: %v", err)
+	}
+
+	if _, err := s.PutRule(ctx, &PutRuleRequest{
+		Name: name, State: string(RuleStateEnabledWithCloudTrail), ScheduleExpression: "rate(1 hour)",
+	}); err != nil {
+		t.Fatalf("PutRule with a schedule: %v", err)
 	}
 
 	if _, err := s.PutTargets(ctx, name, name, []TargetInput{
@@ -87,6 +95,11 @@ func readSaved(t *testing.T, s *MemoryStorage, name string) saved {
 		t.Fatalf("DescribeRule: %v", err)
 	}
 
+	scheduled, err := s.DescribeRule(ctx, "", name)
+	if err != nil {
+		t.Fatalf("DescribeRule of the default bus: %v", err)
+	}
+
 	targets, _, err := s.ListTargetsByRule(ctx, name, name, 0, "")
 	if err != nil {
 		t.Fatalf("ListTargetsByRule: %v", err)
@@ -108,10 +121,12 @@ func readSaved(t *testing.T, s *MemoryStorage, name string) saved {
 	}
 
 	read := saved{
-		bus: *bus, rule: *rule, targets: targets, connection: *connection, destination: *destination, tags: tags,
+		bus: *bus, rule: *rule, scheduled: *scheduled, targets: targets, connection: *connection,
+		destination: *destination, tags: tags,
 	}
 	read.bus.CreationTime, read.bus.LastModified = time.Time{}, time.Time{}
 	read.rule.CreationTime, read.rule.LastModified = time.Time{}, time.Time{}
+	read.scheduled.CreationTime, read.scheduled.LastModified = time.Time{}, time.Time{}
 	read.connection.CreationTime, read.connection.LastModifiedTime = time.Time{}, time.Time{}
 	read.connection.LastAuthorizedTime = time.Time{}
 	read.destination.CreationTime, read.destination.LastModifiedTime = time.Time{}, time.Time{}
