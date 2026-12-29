@@ -467,6 +467,14 @@ func TestIAM_AccessKeys(t *testing.T) {
 		t.Errorf("status = %q, want Inactive", got)
 	}
 
+	iamOK[*iam.UpdateAccessKeyOutput](t)(client.UpdateAccessKey(ctx, &iam.UpdateAccessKeyInput{
+		UserName: user, AccessKeyId: id, Status: types.StatusTypeExpired,
+	}))
+
+	if got := statusOf(); got != types.StatusTypeExpired {
+		t.Errorf("status = %q, want Expired", got)
+	}
+
 	// Without UserName IAM acts on the owner of the key.
 	iamOK[*iam.UpdateAccessKeyOutput](t)(client.UpdateAccessKey(ctx, &iam.UpdateAccessKeyInput{AccessKeyId: id, Status: types.StatusTypeActive}))
 

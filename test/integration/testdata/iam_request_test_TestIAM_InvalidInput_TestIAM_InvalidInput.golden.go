@@ -2,7 +2,7 @@
   "access_key_status": {
     "Code": "ValidationError",
     "HTTPStatus": 400,
-    "Message": "1 validation error detected: Value 'Disabled' at 'status' failed to satisfy constraint: Member must satisfy enum value set: [Active, Inactive]"
+    "Message": "1 validation error detected: Value 'Disabled' at 'status' failed to satisfy constraint: Member must satisfy enum value set: [Active, Inactive, Expired]"
   },
   "attached_path_prefix": {
     "Code": "ValidationError",
