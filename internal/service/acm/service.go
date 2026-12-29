@@ -83,6 +83,14 @@ func (s *Service) TargetPrefix() string {
 // JSONProtocol is a marker method that indicates ACM uses AWS JSON 1.1 protocol.
 func (s *Service) JSONProtocol() {}
 
+// SetPrivateCA gives the service the private CAs certificates can be requested
+// from.
+func (s *Service) SetPrivateCA(ca PrivateCA) {
+	if storage, ok := s.storage.(interface{ SetPrivateCA(ca PrivateCA) }); ok {
+		storage.SetPrivateCA(ca)
+	}
+}
+
 // Close saves the storage state if persistence is enabled.
 func (s *Service) Close() error {
 	if c, ok := s.storage.(io.Closer); ok {

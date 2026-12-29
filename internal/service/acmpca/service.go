@@ -101,6 +101,12 @@ func (s *Service) dispatch(w http.ResponseWriter, r *http.Request, operation str
 	handler(w, r)
 }
 
+// Storage returns the storage of the service, for the services that issue
+// certificates from its CAs.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // SetObjectStore gives audit reports the object store they are written to.
 func (s *Service) SetObjectStore(objects ObjectStore) {
 	if storage, ok := s.storage.(interface{ SetObjectStore(ObjectStore) }); ok {

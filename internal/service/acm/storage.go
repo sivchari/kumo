@@ -136,6 +136,7 @@ type MemoryStorage struct {
 	// RequestTokens holds the certificate each recent IdempotencyToken
 	// requested.
 	RequestTokens map[string]requestToken `json:"requestTokens,omitempty"`
+	privateCA     PrivateCA
 	dataDir       string
 	region        string
 	// dnsValidationDelay is how long a DNS-validated certificate stays
@@ -337,9 +338,10 @@ func validationRecord(domain string) *ResourceRecord {
 // wait for. Email validation stays pending. The key and the certificate
 // itself are generated on the first GetCertificate.
 //
-// A request repeating an IdempotencyToken within an hour returns the
-// certificate of the first one.
-func (s *MemoryStorage) RequestCertificate(_ context.Context, req *RequestCertificateInput) (*Certificate, error) {
+// A certificate requested from a private CA needs no validation: the CA
+// issues it right away. A request repeating an IdempotencyToken within an
+// hour returns the certificate of the first one.
+func (s *MemoryStorage) RequestCertificate(ctx context.Context, req *RequestCertificateInput) (*Certificate, error) {
 	if err := checkRequest(req); err != nil {
 		return nil, err
 	}
@@ -379,7 +381,7 @@ func (s *MemoryStorage) RequestCertificate(_ context.Context, req *RequestCertif
 		Tags:                    tags,
 	}
 
-	if err := s.issue(cert, req); err != nil {
+	if err := s.issue(ctx, cert, req); err != nil {
 		return nil, err
 	}
 
@@ -399,8 +401,16 @@ func (s *MemoryStorage) RequestCertificate(_ context.Context, req *RequestCertif
 	return cert.clone(), nil
 }
 
-// issue readies cert for validation, which issues it once it is due.
-func (s *MemoryStorage) issue(cert *Certificate, req *RequestCertificateInput) error {
+// issue has the private CA the request names issue cert, or else readies it
+// for validation, which issues it once it is due.
+func (s *MemoryStorage) issue(ctx context.Context, cert *Certificate, req *RequestCertificateInput) error {
+	if req.CertificateAuthorityArn != "" {
+		cert.Type = certificateTypePrivate
+		cert.CertificateAuthorityArn = req.CertificateAuthorityArn
+
+		return s.issueByPrivateCA(ctx, cert, cert.SubjectAlternativeNames)
+	}
+
 	validationMethod := req.ValidationMethod
 	if validationMethod == "" {
 		validationMethod = validationMethodDNS

@@ -298,13 +298,20 @@ func uniqueNames(domainName string, others []string) []string {
 	return names
 }
 
-// describeImported sets what leaf says about an imported certificate. A key
-// ACM has no KeyAlgorithm value for leaves KeyAlgorithm empty.
+// describeImported sets what leaf says about an imported certificate, its
+// names included.
 func describeImported(cert *Certificate, leaf *x509.Certificate) {
-	notBefore, notAfter := leaf.NotBefore, leaf.NotAfter
-
 	cert.DomainName = importedDomainName(leaf)
 	cert.SubjectAlternativeNames = uniqueNames(cert.DomainName, leaf.DNSNames)
+	describeLeaf(cert, leaf)
+}
+
+// describeLeaf sets what leaf says about a certificate besides the names it
+// was made for. A key ACM has no KeyAlgorithm value for leaves KeyAlgorithm
+// empty.
+func describeLeaf(cert *Certificate, leaf *x509.Certificate) {
+	notBefore, notAfter := leaf.NotBefore, leaf.NotAfter
+
 	cert.Subject = leaf.Subject.String()
 	cert.Issuer = cmp.Or(leaf.Issuer.CommonName, leaf.Issuer.String())
 	cert.Serial = hex.EncodeToString(leaf.SerialNumber.Bytes())
