@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -453,6 +454,14 @@ func TestSNS_SQSDelivery(t *testing.T) {
 	link, _ := envelope["UnsubscribeURL"].(string)
 	if !strings.HasSuffix(link, "/?Action=Unsubscribe&SubscriptionArn="+aws.ToString(sub.SubscriptionArn)) {
 		t.Errorf("envelope UnsubscribeURL = %q, want the link of the subscription", link)
+	}
+
+	if got := followSNSLink(t, link); got.Status != http.StatusOK {
+		t.Errorf("GET UnsubscribeURL = %+v", got)
+	}
+
+	if _, ok := listSNSSubscriptions(t, client)[aws.ToString(sub.SubscriptionArn)]; ok {
+		t.Error("the subscription outlived its UnsubscribeURL")
 	}
 
 	timestamp, _ := envelope["Timestamp"].(string)
