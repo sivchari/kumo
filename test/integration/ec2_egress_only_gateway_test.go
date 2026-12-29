@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -118,22 +119,23 @@ func checkEgressOnlyGatewayDependency(t *testing.T, n *routeNetwork) {
 // a time.
 func TestEC2_EgressOnlyInternetGateway_Pages(t *testing.T) {
 	client := newEC2Client(t)
-	vpcID := newTestVpc(t, client, "10.194.0.0/16")
+	run := uniqueSuffix()
 	want := map[string]bool{}
 
-	for range 6 {
+	// A VPC has one gateway, so each gets its own.
+	for i := range 6 {
 		out := createEgressOnlyGateway(t, client, &ec2.CreateEgressOnlyInternetGatewayInput{
-			VpcId: aws.String(vpcID),
+			VpcId: aws.String(newTestVpc(t, client, fmt.Sprintf("10.%d.0.0/16", 210+i))),
 			TagSpecifications: []types.TagSpecification{{
 				ResourceType: types.ResourceTypeEgressOnlyInternetGateway,
-				Tags:         []types.Tag{{Key: aws.String("page-of"), Value: aws.String(vpcID)}},
+				Tags:         []types.Tag{{Key: aws.String("page-of"), Value: aws.String(run)}},
 			}},
 		})
 		want[aws.ToString(out.EgressOnlyInternetGateway.EgressOnlyInternetGatewayId)] = true
 	}
 
 	input := &ec2.DescribeEgressOnlyInternetGatewaysInput{
-		Filters:    []types.Filter{{Name: aws.String("tag:page-of"), Values: []string{vpcID}}},
+		Filters:    []types.Filter{{Name: aws.String("tag:page-of"), Values: []string{run}}},
 		MaxResults: aws.Int32(5),
 	}
 
@@ -192,6 +194,8 @@ func TestEC2_EgressOnlyInternetGateway_Errors(t *testing.T) {
 
 	tests := map[string]func(context.Context) error{
 		"unknown_vpc": create(ec2.CreateEgressOnlyInternetGatewayInput{VpcId: aws.String("vpc-0123456789abcdef0")}),
+		// The VPC has the gateway of the token already.
+		"second_in_vpc": create(ec2.CreateEgressOnlyInternetGatewayInput{VpcId: aws.String(first)}),
 		"token_of_another_vpc": create(ec2.CreateEgressOnlyInternetGatewayInput{
 			VpcId: aws.String(second), ClientToken: token,
 		}),
@@ -212,7 +216,7 @@ func TestEC2_EgressOnlyInternetGateway_Errors(t *testing.T) {
 	// the closure.
 	got := make(map[string]ec2APIError, len(tests))
 	for name, call := range tests {
-		got[name] = asEC2APIError(t, call(t.Context()))
+		got[name] = asEC2APIErrorMasked(t, call(t.Context()), first)
 	}
 
 	golden.New(t).Assert(t.Name(), got)

@@ -3,6 +3,10 @@
     "Code": "InvalidGatewayID.NotFound",
     "Message": "The gateway ID 'eigw-0123456789abcdef0' does not exist"
   },
+  "second_in_vpc": {
+    "Code": "ResourceLimitExceeded",
+    "Message": "The vpc RESOURCE_ID already has an egress-only internet gateway attached"
+  },
   "token_of_another_vpc": {
     "Code": "IdempotentParameterMismatch",
     "Message": "A request with the same client token was made with different parameters."
