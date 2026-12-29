@@ -90,7 +90,7 @@ func createOneOfEverything(t *testing.T, svc *Service, policy string) [][]string
 		{"Action=PutGroupPolicy", group, inline, testPolicy},
 		{"Action=CreateInstanceProfile", profile},
 		{"Action=AddRoleToInstanceProfile", profile, role},
-		{"Action=CreateOpenIDConnectProvider", "Url=https://example.com", "ClientIDList.member.1=c", "ThumbprintList.member.1=t"},
+		{"Action=CreateOpenIDConnectProvider", "Url=https://example.com", "ClientIDList.member.1=c", "ThumbprintList.member.1=" + strings.Repeat("a", 40)},
 	} {
 		answer(t, svc, write...)
 	}
