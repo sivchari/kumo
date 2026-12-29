@@ -69,13 +69,21 @@ type snsHTTPNotification struct {
 func newSNSHTTPEndpoint(t *testing.T) (string, <-chan snsHTTPPost) {
 	t.Helper()
 
+	return newSNSHTTPEndpointAnswering(t, func(http.Header) int { return http.StatusOK })
+}
+
+// newSNSHTTPEndpointAnswering is newSNSHTTPEndpoint with the status that each
+// request is answered with.
+func newSNSHTTPEndpointAnswering(t *testing.T, status func(http.Header) int) (string, <-chan snsHTTPPost) {
+	t.Helper()
+
 	posts := make(chan snsHTTPPost, 32)
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		posts <- snsHTTPPost{Header: r.Header.Clone(), Body: string(body)}
 
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(status(r.Header))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -414,6 +422,68 @@ func TestSNS_HTTPSubscriptionReturnSubscriptionArn(t *testing.T) {
 	}
 
 	waitSNSHTTPPost(t, posts)
+}
+
+// TestSNS_HTTPDeliveryRetryPolicy publishes to an endpoint that refuses every
+// notification, as often as the delivery policy asks.
+func TestSNS_HTTPDeliveryRetryPolicy(t *testing.T) {
+	tests := map[string]struct {
+		subscription, topic string
+		attempts            int
+	}{
+		"subscription": {subscription: `{"healthyRetryPolicy":{"numRetries":0}}`, attempts: 1},
+		"topic":        {topic: `{"http":{"defaultHealthyRetryPolicy":{"numRetries":1}}}`, attempts: 2},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			client := newSNSClient(t)
+			ctx := t.Context()
+			topicARN := createSNSTestTopic(t, client, "test-retry-policy-"+name+"-topic", nil)
+
+			if _, err := client.SetTopicAttributes(ctx, &sns.SetTopicAttributesInput{
+				TopicArn: topicARN, AttributeName: aws.String("DeliveryPolicy"), AttributeValue: aws.String(tt.topic),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			endpoint, posts := newSNSHTTPEndpointAnswering(t, func(header http.Header) int {
+				if header.Get("X-Amz-Sns-Message-Type") == "Notification" {
+					return http.StatusInternalServerError
+				}
+
+				return http.StatusOK
+			})
+
+			attributes := map[string]string{}
+			if tt.subscription != "" {
+				attributes["DeliveryPolicy"] = tt.subscription
+			}
+
+			if _, err := client.Subscribe(ctx, &sns.SubscribeInput{
+				TopicArn: topicARN, Protocol: aws.String("http"), Endpoint: aws.String(endpoint), Attributes: attributes,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var conf snsConfirmationMessage
+			if err := json.Unmarshal([]byte(waitSNSHTTPPost(t, posts).Body), &conf); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := client.ConfirmSubscription(ctx, &sns.ConfirmSubscriptionInput{TopicArn: topicARN, Token: aws.String(conf.Token)}); err != nil {
+				t.Fatal(err)
+			}
+
+			publishSNSHTTP(t, client, topicARN, "refused")
+
+			for range tt.attempts {
+				waitSNSHTTPPost(t, posts)
+			}
+
+			requireNoSNSHTTPPost(t, posts)
+		})
+	}
 }
 
 // snsSubscriptionCounts are the subscription counts GetTopicAttributes reports.
