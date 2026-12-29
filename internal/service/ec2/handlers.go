@@ -1490,43 +1490,37 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 	}
 
 	out := XMLInstance{
-		InstanceID:         inst.InstanceID,
-		ImageID:            inst.ImageID,
-		InstanceType:       inst.InstanceType,
-		Lifecycle:          inst.Lifecycle,
-		InstanceState:      XMLInstanceState{Code: inst.State.Code, Name: inst.State.Name},
-		PrivateIPAddress:   inst.PrivateIPAddress,
-		IPAddress:          inst.PublicIPAddress,
-		KeyName:            inst.KeyName,
-		LaunchTime:         formatEC2Time(inst.LaunchTime),
-		Placement:          XMLPlacement{AvailabilityZone: inst.AvailabilityZone, Tenancy: inst.Tenancy},
-		SourceDestCheck:    !inst.SourceDestCheckDisabled,
-		EbsOptimized:       inst.EbsOptimized,
-		GroupSet:           XMLGroupSet{Items: groupSet},
-		BlockDeviceMapping: convertToXMLBlockDevices(inst.BlockDeviceMappings),
-		PrivateDNSName:     inst.PrivateDNSName,
-		DNSName:            inst.PublicDNSName,
-		Architecture:       inst.Architecture,
-		RootDeviceType:     rootDeviceEBS,
-		RootDeviceName:     inst.RootDeviceName,
-		VirtualizationType: virtualizationHVM,
-		Hypervisor:         hypervisorXen,
-		EnaSupport:         instanceEnaSupport(inst),
-		SriovNetSupport:    instanceSriovSupport(inst),
-		SubnetID:           inst.SubnetID,
-		VpcID:              inst.VpcID,
-		TagSet:             convertToXMLTagSet(inst.Tags),
-		Monitoring:         XMLMonitor{State: monitoringState(inst)},
-		HibernationOptions: XMLConfigured{Configured: inst.HibernationConfigured},
-		EnclaveOptions:     XMLEnabled{Enabled: inst.EnclaveEnabled},
-		MetadataOptions: XMLMetadataOptions{
-			State:                   metadataStateApplied,
-			HTTPTokens:              inst.Metadata.HTTPTokens,
-			HTTPPutResponseHopLimit: inst.Metadata.HTTPPutResponseHops,
-			HTTPEndpoint:            inst.Metadata.HTTPEndpoint,
-			HTTPProtocolIPv6:        inst.Metadata.HTTPProtocolIPv6,
-			InstanceMetadataTags:    inst.Metadata.InstanceMetadataTags,
-		},
+		InstanceID:            inst.InstanceID,
+		ImageID:               inst.ImageID,
+		AmiLaunchIndex:        inst.LaunchIndex,
+		InstanceType:          inst.InstanceType,
+		Lifecycle:             inst.Lifecycle,
+		InstanceState:         XMLInstanceState{Code: inst.State.Code, Name: inst.State.Name},
+		PrivateIPAddress:      inst.PrivateIPAddress,
+		IPAddress:             inst.PublicIPAddress,
+		KeyName:               inst.KeyName,
+		LaunchTime:            formatEC2Time(inst.LaunchTime),
+		Placement:             XMLPlacement{AvailabilityZone: inst.AvailabilityZone, Tenancy: inst.Tenancy},
+		SourceDestCheck:       !inst.SourceDestCheckDisabled,
+		EbsOptimized:          inst.EbsOptimized,
+		GroupSet:              XMLGroupSet{Items: groupSet},
+		BlockDeviceMapping:    convertToXMLBlockDevices(inst.BlockDeviceMappings),
+		PrivateDNSName:        inst.PrivateDNSName,
+		DNSName:               inst.PublicDNSName,
+		Architecture:          inst.Architecture,
+		RootDeviceType:        rootDeviceEBS,
+		RootDeviceName:        inst.RootDeviceName,
+		VirtualizationType:    virtualizationHVM,
+		Hypervisor:            hypervisorXen,
+		EnaSupport:            instanceEnaSupport(inst),
+		SriovNetSupport:       instanceSriovSupport(inst),
+		SubnetID:              inst.SubnetID,
+		VpcID:                 inst.VpcID,
+		TagSet:                convertToXMLTagSet(inst.Tags),
+		Monitoring:            XMLMonitor{State: monitoringState(inst)},
+		HibernationOptions:    XMLConfigured{Configured: inst.HibernationConfigured},
+		EnclaveOptions:        XMLEnabled{Enabled: inst.EnclaveEnabled},
+		MetadataOptions:       convertToXMLMetadataOptions(&inst.Metadata),
 		MaintenanceOptions:    XMLMaintenanceOptions{AutoRecovery: autoRecoveryDefault},
 		PrivateDNSNameOptions: XMLPrivateDNSNameOptions{HostnameType: hostnameTypeIPName},
 		CapacityReservation:   XMLCapacityReservation{CapacityReservationPreference: capacityReservationOpen},
@@ -1544,6 +1538,18 @@ func convertToXMLInstance(inst *Instance) XMLInstance {
 	}
 
 	return out
+}
+
+// convertToXMLMetadataOptions converts the metadata options of an instance.
+func convertToXMLMetadataOptions(m *InstanceMetadata) XMLMetadataOptions {
+	return XMLMetadataOptions{
+		State:                   metadataStateApplied,
+		HTTPTokens:              m.HTTPTokens,
+		HTTPPutResponseHopLimit: m.HTTPPutResponseHops,
+		HTTPEndpoint:            m.HTTPEndpoint,
+		HTTPProtocolIPv6:        m.HTTPProtocolIPv6,
+		InstanceMetadataTags:    m.InstanceMetadataTags,
+	}
 }
 
 // monitoringState is the detailed monitoring state of an instance.

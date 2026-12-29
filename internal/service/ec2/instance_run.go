@@ -118,10 +118,11 @@ func (m *MemoryStorage) RunInstances(_ context.Context, req *RunInstancesRequest
 func (m *MemoryStorage) pendingViewsLocked(instances []*Instance) []*Instance {
 	launched := make([]*Instance, 0, len(instances))
 
-	for _, inst := range instances {
+	for i, inst := range instances {
 		// AWS answers a launch with pending instances. kumo completes it at
 		// once, so only this response shows them so.
 		view := m.instanceViewLocked(inst)
+		view.LaunchIndex = i
 		view.State = InstanceState{Code: InstanceStatePending, Name: InstanceStateNamePending}
 		launched = append(launched, view)
 	}

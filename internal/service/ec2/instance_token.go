@@ -51,7 +51,7 @@ func (m *MemoryStorage) earlierLaunchLocked(req *RunInstancesRequest) ([]*Instan
 	for id, reservation := range m.Reservations {
 		var launched []*Instance
 
-		for _, member := range reservation.Instances {
+		for i, member := range reservation.Instances {
 			inst, ok := m.Instances[member.InstanceID]
 			if !ok || inst.ClientToken != req.Launch.ClientToken {
 				continue
@@ -61,7 +61,9 @@ func (m *MemoryStorage) earlierLaunchLocked(req *RunInstancesRequest) ([]*Instan
 				return nil, "", "", idempotentParameterMismatch()
 			}
 
-			launched = append(launched, m.instanceViewLocked(inst))
+			view := m.instanceViewLocked(inst)
+			view.LaunchIndex = i
+			launched = append(launched, view)
 		}
 
 		if len(launched) > 0 {

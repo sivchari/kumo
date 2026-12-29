@@ -303,6 +303,7 @@ type XMLInstancesSet struct {
 type XMLInstance struct {
 	InstanceID       string           `xml:"instanceId"`
 	ImageID          string           `xml:"imageId"`
+	AmiLaunchIndex   int              `xml:"amiLaunchIndex"`
 	InstanceType     string           `xml:"instanceType"`
 	Lifecycle        string           `xml:"instanceLifecycle,omitempty"`
 	InstanceState    XMLInstanceState `xml:"instanceState"`

@@ -301,6 +301,59 @@ func TestEC2_RunInstances_ClientToken(t *testing.T) {
 	})
 }
 
+// Each instance of a reservation carries its position in the launch, in every
+// answer that shows it.
+func TestEC2_RunInstances_AmiLaunchIndex(t *testing.T) {
+	client := newEC2Client(t)
+	input := &ec2.RunInstancesInput{
+		ImageId: aws.String(amiAL2023X86), MinCount: aws.Int32(3), MaxCount: aws.Int32(3),
+		ClientToken: aws.String(uniqueSuffix()),
+	}
+
+	launched, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := instanceIDs(launched.Instances)
+
+	t.Cleanup(func() {
+		_, _ = client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: ids})
+	})
+
+	retry, err := client.RunInstances(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	last, err := client.DescribeInstances(t.Context(), &ec2.DescribeInstancesInput{InstanceIds: ids[2:]})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	indexes := func(instances []types.Instance) []int32 {
+		out := make([]int32, 0, len(instances))
+		for _, i := range instances {
+			out = append(out, aws.ToInt32(i.AmiLaunchIndex))
+		}
+
+		return out
+	}
+
+	for name, got := range map[string][]int32{
+		"launch": indexes(launched.Instances),
+		"retry":  indexes(retry.Instances),
+	} {
+		if !slices.Equal(got, []int32{0, 1, 2}) {
+			t.Errorf("indexes of the %s = %v, want 0 1 2", name, got)
+		}
+	}
+
+	if got := indexes(last.Reservations[0].Instances); !slices.Equal(got, []int32{2}) {
+		t.Errorf("index of the third instance described alone = %v, want 2", got)
+	}
+}
+
 // instanceIDs returns the IDs of the instances, in order.
 func instanceIDs(instances []types.Instance) []string {
 	ids := make([]string, 0, len(instances))
