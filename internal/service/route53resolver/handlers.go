@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	errInternalServiceError = "InternalServiceError"
+	errInternalServiceError = "InternalServiceErrorException"
 	errInvalidAction        = "InvalidAction"
 )
 
@@ -20,19 +20,19 @@ const (
 func (s *Service) CreateResolverEndpoint(w http.ResponseWriter, r *http.Request) {
 	var req CreateResolverEndpointRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.CreatorRequestID == "" {
-		writeResolverError(w, errInvalidParameter, "CreatorRequestId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "CreatorRequestId is required")
 
 		return
 	}
 
 	if req.Direction == "" {
-		writeResolverError(w, errInvalidParameter, "Direction is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Direction is required")
 
 		return
 	}
@@ -53,13 +53,13 @@ func (s *Service) CreateResolverEndpoint(w http.ResponseWriter, r *http.Request)
 func (s *Service) GetResolverEndpoint(w http.ResponseWriter, r *http.Request) {
 	var req GetResolverEndpointRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.ResolverEndpointID == "" {
-		writeResolverError(w, errInvalidParameter, "ResolverEndpointId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "ResolverEndpointId is required")
 
 		return
 	}
@@ -80,13 +80,13 @@ func (s *Service) GetResolverEndpoint(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeleteResolverEndpoint(w http.ResponseWriter, r *http.Request) {
 	var req DeleteResolverEndpointRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.ResolverEndpointID == "" {
-		writeResolverError(w, errInvalidParameter, "ResolverEndpointId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "ResolverEndpointId is required")
 
 		return
 	}
@@ -107,7 +107,7 @@ func (s *Service) DeleteResolverEndpoint(w http.ResponseWriter, r *http.Request)
 func (s *Service) ListResolverEndpoints(w http.ResponseWriter, r *http.Request) {
 	var req ListResolverEndpointsRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
@@ -135,25 +135,25 @@ func (s *Service) ListResolverEndpoints(w http.ResponseWriter, r *http.Request) 
 func (s *Service) CreateResolverRule(w http.ResponseWriter, r *http.Request) {
 	var req CreateResolverRuleRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.CreatorRequestID == "" {
-		writeResolverError(w, errInvalidParameter, "CreatorRequestId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "CreatorRequestId is required")
 
 		return
 	}
 
 	if req.DomainName == "" {
-		writeResolverError(w, errInvalidParameter, "DomainName is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "DomainName is required")
 
 		return
 	}
 
 	if req.RuleType == "" {
-		writeResolverError(w, errInvalidParameter, "RuleType is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "RuleType is required")
 
 		return
 	}
@@ -174,13 +174,13 @@ func (s *Service) CreateResolverRule(w http.ResponseWriter, r *http.Request) {
 func (s *Service) GetResolverRule(w http.ResponseWriter, r *http.Request) {
 	var req GetResolverRuleRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.ResolverRuleID == "" {
-		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required")
 
 		return
 	}
@@ -201,13 +201,13 @@ func (s *Service) GetResolverRule(w http.ResponseWriter, r *http.Request) {
 func (s *Service) DeleteResolverRule(w http.ResponseWriter, r *http.Request) {
 	var req DeleteResolverRuleRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.ResolverRuleID == "" {
-		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required")
 
 		return
 	}
@@ -228,7 +228,7 @@ func (s *Service) DeleteResolverRule(w http.ResponseWriter, r *http.Request) {
 func (s *Service) ListResolverRules(w http.ResponseWriter, r *http.Request) {
 	var req ListResolverRulesRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
@@ -256,19 +256,19 @@ func (s *Service) ListResolverRules(w http.ResponseWriter, r *http.Request) {
 func (s *Service) AssociateResolverRule(w http.ResponseWriter, r *http.Request) {
 	var req AssociateResolverRuleRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.ResolverRuleID == "" {
-		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required")
 
 		return
 	}
 
 	if req.VPCID == "" {
-		writeResolverError(w, errInvalidParameter, "VPCId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "VPCId is required")
 
 		return
 	}
@@ -289,19 +289,19 @@ func (s *Service) AssociateResolverRule(w http.ResponseWriter, r *http.Request) 
 func (s *Service) DisassociateResolverRule(w http.ResponseWriter, r *http.Request) {
 	var req DisassociateResolverRuleRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
 
 	if req.ResolverRuleID == "" {
-		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "ResolverRuleId is required")
 
 		return
 	}
 
 	if req.VPCID == "" {
-		writeResolverError(w, errInvalidParameter, "VPCId is required", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "VPCId is required")
 
 		return
 	}
@@ -322,7 +322,7 @@ func (s *Service) DisassociateResolverRule(w http.ResponseWriter, r *http.Reques
 func (s *Service) ListResolverRuleAssociations(w http.ResponseWriter, r *http.Request) {
 	var req ListResolverRuleAssociationsRequest
 	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeResolverError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
 
 		return
 	}
@@ -375,7 +375,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 	case "ListResolverRuleAssociations":
 		s.ListResolverRuleAssociations(w, r)
 	default:
-		writeResolverError(w, errInvalidAction, "The action "+action+" is not valid", http.StatusBadRequest)
+		writeResolverError(w, errInvalidAction, "The action "+action+" is not valid")
 	}
 }
 
@@ -443,21 +443,18 @@ func toResolverRuleAssociationOutput(a *ResolverRuleAssociation) *ResolverRuleAs
 	}
 }
 
-// handleResolverError handles errors and writes appropriate response.
+// handleResolverError handles errors and writes appropriate response. The API
+// reference has every error of Resolver answer 400, a missing resource and an
+// internal error included.
 func handleResolverError(w http.ResponseWriter, err error) {
 	var resolverErr *ResolverError
 	if errors.As(err, &resolverErr) {
-		status := http.StatusBadRequest
-		if resolverErr.Code == errResourceNotFound {
-			status = http.StatusNotFound
-		}
-
-		writeResolverError(w, resolverErr.Code, resolverErr.Message, status)
+		writeResolverError(w, resolverErr.Code, resolverErr.Message)
 
 		return
 	}
 
-	writeResolverError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
+	writeResolverError(w, errInternalServiceError, "Internal server error")
 }
 
 // writeJSONResponse writes a JSON response with HTTP 200 OK.
@@ -465,11 +462,12 @@ func writeJSONResponse(w http.ResponseWriter, v any) {
 	service.WriteJSONResponse(w, service.ContentTypeAmzJSON11, v)
 }
 
-// writeResolverError writes a Route 53 Resolver error response in JSON format.
-func writeResolverError(w http.ResponseWriter, code, message string, status int) {
+// writeResolverError writes a Route 53 Resolver error response in JSON format,
+// with the one status Resolver errors have.
+func writeResolverError(w http.ResponseWriter, code, message string) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 	w.Header().Set("x-amzn-RequestId", uuid.New().String())
-	w.WriteHeader(status)
+	w.WriteHeader(http.StatusBadRequest)
 	_ = json.NewEncoder(w).Encode(ErrorResponse{
 		Type:    code,
 		Message: message,

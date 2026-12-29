@@ -137,15 +137,13 @@ func TestRoute53Resolver_ResolverEndpoint(t *testing.T) {
 		IpAddresses:      addresses,
 	})
 
-	// Not-found refusals are compared by code alone: the API reference has them
-	// answer 400, and kumo answers 404.
 	golden.New(t, ignore).Assert(t.Name(), map[string]any{
 		"create":                full.ResolverEndpoint,
 		"get":                   got.ResolverEndpoint,
 		"listed":                own,
 		"delete":                deleted.ResolverEndpoint.Status,
-		"refusal_get_deleted":   route53RefusalOf(t, getGone).Code,
-		"refusal_delete_again":  route53RefusalOf(t, deleteGone).Code,
+		"refusal_get_deleted":   route53RefusalOf(t, getGone),
+		"refusal_delete_again":  route53RefusalOf(t, deleteGone),
 		"refusal_no_request_id": route53RefusalOf(t, noReference),
 	})
 }
@@ -280,8 +278,8 @@ func TestRoute53Resolver_ResolverRule(t *testing.T) {
 		"refusal_in_use":        route53RefusalOf(t, inUse),
 		"refusal_no_vpc":        route53RefusalOf(t, noVPC),
 		"refusal_no_request_id": route53RefusalOf(t, noReference),
-		"refusal_other_vpc":     route53RefusalOf(t, otherVPC).Code,
-		"refusal_unknown_rule":  route53RefusalOf(t, unknownRule).Code,
-		"refusal_get_deleted":   route53RefusalOf(t, getGone).Code,
+		"refusal_other_vpc":     route53RefusalOf(t, otherVPC),
+		"refusal_unknown_rule":  route53RefusalOf(t, unknownRule),
+		"refusal_get_deleted":   route53RefusalOf(t, getGone),
 	})
 }

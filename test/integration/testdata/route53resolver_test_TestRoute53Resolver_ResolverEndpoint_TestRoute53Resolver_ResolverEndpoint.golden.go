@@ -101,8 +101,14 @@
       "TargetNameServerMetricsEnabled": null
     }
   ],
-  "refusal_delete_again": "ResourceNotFoundException",
-  "refusal_get_deleted": "ResourceNotFoundException",
+  "refusal_delete_again": {
+    "Status": 400,
+    "Code": "ResourceNotFoundException"
+  },
+  "refusal_get_deleted": {
+    "Status": 400,
+    "Code": "ResourceNotFoundException"
+  },
   "refusal_no_request_id": {
     "Status": 400,
     "Code": "InvalidParameterException"
