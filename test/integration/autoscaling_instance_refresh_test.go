@@ -338,9 +338,25 @@ func TestAutoScaling_InstanceRefresh_Rollback(t *testing.T) {
 
 	_, noConfiguration := client.RollbackInstanceRefresh(ctx, rollback)
 
+	// A group on $Latest has no version to go back to.
+	latestGroup := templateGroup(name + "-latest")
+	latestGroup.LaunchTemplate = namedTemplate(name, "$Latest")
+	latestGroup.DesiredCapacity = aws.Int32(1)
+	createASG(t, client, latestGroup)
+	holdASGLaunches(t, client, name+"-latest")
+
+	toFirst := refreshTo(name+"-latest", "")
+	toFirst.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, "1")}
+	must(client.StartInstanceRefresh(ctx, toFirst))
+
+	_, movingVersion := client.RollbackInstanceRefresh(ctx, &autoscaling.RollbackInstanceRefreshInput{
+		AutoScalingGroupName: latestGroup.AutoScalingGroupName,
+	})
+
 	golden.New(t).Assert(t.Name()+"_refused", []asgErrorOutcome{
 		asgErrorOf(t, "noRefresh", nothing),
 		asgErrorOf(t, "noDesiredConfiguration", noConfiguration),
+		asgErrorOf(t, "latestVersion", movingVersion),
 	})
 
 	must(client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{
