@@ -36,6 +36,10 @@ func (g *EgressOnlyInternetGateway) clone() *EgressOnlyInternetGateway {
 	return &out
 }
 
+// errCodeResourceLimitExceeded is the error of a request for more of a resource
+// than EC2 allows.
+const errCodeResourceLimitExceeded = "ResourceLimitExceeded"
+
 // egressOnlyGatewayFilters are the DescribeEgressOnlyInternetGateways filters,
 // which are on tags alone.
 var egressOnlyGatewayFilters = filterTable[*EgressOnlyInternetGateway]{
@@ -74,6 +78,15 @@ func (m *MemoryStorage) CreateEgressOnlyInternetGateway(
 		return nil, &Error{
 			Code:    errCodeInvalidVpcIDNotFound,
 			Message: fmt.Sprintf("The vpc ID '%s' does not exist", req.VpcID),
+		}
+	}
+
+	for _, gateway := range m.EgressOnlyInternetGateways {
+		if gateway.VpcID == req.VpcID {
+			return nil, &Error{
+				Code:    errCodeResourceLimitExceeded,
+				Message: fmt.Sprintf("The vpc %s already has an egress-only internet gateway attached", req.VpcID),
+			}
 		}
 	}
 
