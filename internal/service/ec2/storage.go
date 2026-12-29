@@ -748,40 +748,27 @@ func (m *MemoryStorage) CreateKeyPair(_ context.Context, keyName, keyType string
 	return kp.clone(), nil
 }
 
-// DeleteKeyPair deletes a key pair.
+// DeleteKeyPair deletes the key pair of the ID, or of the name without one.
+// Deleting a key pair that does not exist succeeds.
 func (m *MemoryStorage) DeleteKeyPair(_ context.Context, keyName, keyPairID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if keyPairID != "" {
-		if _, exists := m.KeyPairs[keyPairID]; !exists {
-			return &Error{
-				Code:    errCodeInvalidKeyPairNotFound,
-				Message: fmt.Sprintf("The key pair '%s' does not exist", keyPairID),
+	if keyPairID == "" {
+		for id, kp := range m.KeyPairs {
+			if kp.KeyName == keyName {
+				keyPairID = id
+
+				break
 			}
 		}
-
-		delete(m.KeyPairs, keyPairID)
-
-		m.saveLocked()
-
-		return nil
 	}
 
-	for id, kp := range m.KeyPairs {
-		if kp.KeyName == keyName {
-			delete(m.KeyPairs, id)
+	delete(m.KeyPairs, keyPairID)
 
-			m.saveLocked()
+	m.saveLocked()
 
-			return nil
-		}
-	}
-
-	return &Error{
-		Code:    errCodeInvalidKeyPairNotFound,
-		Message: fmt.Sprintf("The key pair '%s' does not exist", keyName),
-	}
+	return nil
 }
 
 // DescribeKeyPairs describes key pairs.
