@@ -1,14 +1,17 @@
 package sns
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -21,6 +24,12 @@ const (
 	// firstSequenceNumber is the sequence number of the first message of a
 	// FIFO topic: 20 digits, as AWS issues them.
 	firstSequenceNumber uint64 = 10_000_000_000_000_000_000
+
+	// deduplicationWindow is how long a FIFO topic remembers a deduplication
+	// ID, and fifoScopeMessageGroup the FifoThroughputScope under which an ID
+	// is unique within its message group only.
+	deduplicationWindow   = 5 * time.Minute
+	fifoScopeMessageGroup = "MessageGroup"
 
 	maxBatchEntries = 10
 	maxBatchBytes   = 262144
@@ -225,32 +234,38 @@ func (m *MemoryStorage) rulesOf(topicARN string) (topicRules, *TopicError) {
 	}, nil
 }
 
-// publishEntry publishes one message through Publish, the way a single Publish
-// call and every entry of a batch are published. On a FIFO topic it also
-// assigns the message its sequence number.
+// publishEntry publishes one message the way a single Publish call and every
+// entry of a batch are published. On a FIFO topic it assigns the message its
+// sequence number, and does not deliver a duplicate.
 func (m *MemoryStorage) publishEntry(ctx context.Context, topicARN string, entry *PublishBatchEntry, fifo bool) (PublishResult, *TopicError) {
-	var published PublishResult
-
-	if fifo {
-		sequence, err := m.nextSequenceNumber(topicARN)
-		if err != nil {
-			return published, err
-		}
-
-		published.SequenceNumber = sequence
-	}
-
-	messageID, err := m.Publish(ctx, topicARN, entry.Message, entry.MessageStructure, entry.Subject, entry.MessageGroupID, entry.MessageDeduplicationID, entry.MessageAttributes)
+	messages, err := messagesForStructure(entry.Message, entry.MessageStructure)
 	if err != nil {
 		var tErr *TopicError
 		if errors.As(err, &tErr) {
-			return published, tErr
+			return PublishResult{}, tErr
 		}
 
-		return published, &TopicError{Code: errInternalServiceError, Message: "Internal server error"}
+		return PublishResult{}, &TopicError{Code: errInternalServiceError, Message: "Internal server error"}
 	}
 
-	published.MessageID = messageID
+	published := PublishResult{MessageID: uuid.New().String()}
+
+	if fifo {
+		admitted, duplicate, fault := m.admitFIFO(topicARN, entry, published.MessageID)
+		if fault != nil {
+			return PublishResult{}, fault
+		}
+
+		published = PublishResult{MessageID: admitted.MessageID, SequenceNumber: admitted.SequenceNumber}
+
+		if duplicate {
+			return published, nil
+		}
+	}
+
+	if fault := m.fanOut(ctx, topicARN, published.MessageID, messages, entry); fault != nil {
+		return PublishResult{}, fault
+	}
 
 	return published, nil
 }
@@ -299,23 +314,51 @@ func (m *MemoryStorage) PublishMessage(ctx context.Context, topicARN string, mes
 	return &published, nil
 }
 
-// nextSequenceNumber returns the sequence number of the next message of a
-// FIFO topic. Numbers increase by one per message, like the 128-bit numbers
-// AWS assigns.
-func (m *MemoryStorage) nextSequenceNumber(topicARN string) (string, *TopicError) {
+// admitFIFO gives a message of a FIFO topic its sequence number and remembers
+// its deduplication ID. For an ID the topic admitted within the deduplication
+// window it returns what that message was given, and reports a duplicate.
+// Sequence numbers increase by one per message, like the 128-bit numbers AWS
+// assigns.
+// See https://docs.aws.amazon.com/sns/latest/dg/fifo-message-dedup.html
+func (m *MemoryStorage) admitFIFO(topicARN string, entry *PublishBatchEntry, messageID string) (admitted Deduplication, duplicate bool, fault *TopicError) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	topic, exists := m.Topics[topicARN]
 	if !exists {
-		return "", &TopicError{Code: errNotFound, Message: fmt.Sprintf("Topic does not exist: %s", topicARN)}
+		return Deduplication{}, false, &TopicError{Code: errNotFound, Message: fmt.Sprintf("Topic does not exist: %s", topicARN)}
+	}
+
+	now := time.Now()
+
+	maps.DeleteFunc(topic.Deduplications, func(_ string, d Deduplication) bool { return !now.Before(d.Expires) })
+
+	key := cmp.Or(entry.MessageDeduplicationID, contentDeduplicationID(topic.Attributes, entry.Message))
+	if topic.Attributes[attrFifoThroughputScope] == fifoScopeMessageGroup {
+		// Neither ID can hold a space.
+		key = entry.MessageGroupID + " " + key
+	}
+
+	if earlier, ok := topic.Deduplications[key]; ok {
+		return earlier, true, nil
 	}
 
 	topic.LastSequence++
+	admitted = Deduplication{
+		MessageID:      messageID,
+		SequenceNumber: strconv.FormatUint(firstSequenceNumber+topic.LastSequence-1, 10),
+		Expires:        now.Add(deduplicationWindow),
+	}
+
+	if topic.Deduplications == nil {
+		topic.Deduplications = make(map[string]Deduplication)
+	}
+
+	topic.Deduplications[key] = admitted
 
 	m.saveLocked()
 
-	return strconv.FormatUint(firstSequenceNumber+topic.LastSequence-1, 10), nil
+	return admitted, false, nil
 }
 
 // failedEntry reports an entry that could not be published. The topic

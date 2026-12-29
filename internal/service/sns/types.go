@@ -20,6 +20,19 @@ type Topic struct {
 
 	// LastSequence counts the FIFO messages published with a sequence number.
 	LastSequence uint64
+
+	// Deduplications holds what a FIFO topic admitted within the deduplication
+	// window, keyed by deduplication ID, and by message group as well under
+	// the MessageGroup throughput scope.
+	Deduplications map[string]Deduplication
+}
+
+// Deduplication is what a FIFO topic gave a message, so that a duplicate of it
+// is answered the same way.
+type Deduplication struct {
+	MessageID      string
+	SequenceNumber string
+	Expires        time.Time
 }
 
 // SubscriptionCounts is the census of a topic's live subscriptions that

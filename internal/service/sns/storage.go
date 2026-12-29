@@ -1,6 +1,7 @@
 package sns
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -319,12 +320,13 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 }
 
 // snapshot returns a copy of a topic that can be read while other requests
-// update the stored one. It carries no subscriptions, which have reads of
-// their own.
+// update the stored one. It carries neither the subscriptions, which have reads
+// of their own, nor the deduplication state.
 func (t *Topic) snapshot() *Topic {
 	clone := *t
 	clone.Attributes = maps.Clone(t.Attributes)
 	clone.Subscriptions = nil
+	clone.Deduplications = nil
 
 	return &clone
 }
@@ -750,23 +752,43 @@ func (m *MemoryStorage) SubscriptionCounts(_ context.Context, topicARN string) (
 	return counts, nil
 }
 
-// Publish publishes a message to a topic.
 // Publish fans a message out to the topic's subscribers. Like SNS, it
 // validates a json-structured body before it looks the topic up, so a
 // malformed body is reported even when the topic does not exist.
+//
+// It is how other services notify a topic. The checks and the FIFO
+// deduplication of the Publish API are PublishMessage's.
 func (m *MemoryStorage) Publish(ctx context.Context, topicARN, message, messageStructure, subject, messageGroupID, messageDeduplicationID string, attributes map[string]MessageAttribute) (string, error) {
 	messages, err := messagesForStructure(message, messageStructure)
 	if err != nil {
 		return "", err
 	}
 
+	messageID := uuid.New().String()
+
+	if fault := m.fanOut(ctx, topicARN, messageID, messages, &PublishBatchEntry{
+		Message:                message,
+		Subject:                subject,
+		MessageGroupID:         messageGroupID,
+		MessageDeduplicationID: messageDeduplicationID,
+		MessageAttributes:      attributes,
+	}); fault != nil {
+		return "", fault
+	}
+
+	return messageID, nil
+}
+
+// fanOut delivers a message to the subscribers of a topic. A failed delivery is
+// logged and does not fail the publish.
+func (m *MemoryStorage) fanOut(ctx context.Context, topicARN, messageID string, messages protocolMessages, entry *PublishBatchEntry) *TopicError {
 	m.mu.RLock()
 
 	topic, exists := m.Topics[topicARN]
 	if !exists {
 		m.mu.RUnlock()
 
-		return "", &TopicError{
+		return &TopicError{
 			Code:    errNotFound,
 			Message: fmt.Sprintf("Topic does not exist: %s", topicARN),
 		}
@@ -779,16 +801,12 @@ func (m *MemoryStorage) Publish(ctx context.Context, topicARN, message, messageS
 		subscriptions = append(subscriptions, sub.snapshot())
 	}
 
-	if messageDeduplicationID == "" {
-		messageDeduplicationID = contentDeduplicationID(topic.Attributes, message)
-	}
+	deduplicationID := cmp.Or(entry.MessageDeduplicationID, contentDeduplicationID(topic.Attributes, entry.Message))
 	m.mu.RUnlock()
-
-	messageID := uuid.New().String()
 
 	// Deliver to all subscriptions.
 	for _, sub := range subscriptions {
-		if err := m.deliverMessage(ctx, sub, messages, subject, messageID, messageGroupID, messageDeduplicationID, attributes); err != nil {
+		if err := m.deliverMessage(ctx, sub, messages, entry.Subject, messageID, entry.MessageGroupID, deduplicationID, entry.MessageAttributes); err != nil {
 			slog.Error("sns: failed to deliver to subscription",
 				"endpoint", sub.Endpoint,
 				"protocol", sub.Protocol,
@@ -800,7 +818,7 @@ func (m *MemoryStorage) Publish(ctx context.Context, topicARN, message, messageS
 		}
 	}
 
-	return messageID, nil
+	return nil
 }
 
 // contentDeduplicationID returns the deduplication ID a FIFO topic with

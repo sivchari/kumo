@@ -59,6 +59,13 @@ func TestMemoryStorage_TopicsSurviveRestart(t *testing.T) {
 		t.Errorf("tags = %v, %v, want %v", gotTags, err, tags)
 	}
 
+	// The deduplication window outlives the process.
+	if again, err := restored.PublishMessage(ctx, topic.ARN, message); err != nil || *again != *before {
+		t.Errorf("duplicate = %+v, %v, want %+v", again, err, before)
+	}
+
+	message.MessageDeduplicationID = "d2"
+
 	after, err := restored.PublishMessage(ctx, topic.ARN, message)
 	if err != nil {
 		t.Fatalf("Publish: %v", err)

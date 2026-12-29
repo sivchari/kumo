@@ -8,9 +8,69 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
+	snstypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 )
+
+// A FIFO topic answers a duplicate with what it gave the first message, and
+// does not deliver it, even to a standard queue.
+func TestSNS_FIFODeduplication(t *testing.T) {
+	topics := newSNSClient(t)
+	ctx := t.Context()
+	topicARN := createSNSTestTopic(t, topics, "test-fifo-dedup-topic.fifo", map[string]string{"FifoTopic": "true"})
+	queueURL := createSNSTestQueue(t, "test-fifo-dedup-queue", nil)
+	subscribeSNSTestQueue(t, topics, topicARN, "test-fifo-dedup-queue")
+
+	// A rerun within the deduplication window needs IDs of its own.
+	id := aws.String("id-" + uniqueSuffix())
+
+	publish := func(group string) *sns.PublishOutput {
+		out, err := topics.Publish(ctx, &sns.PublishInput{
+			TopicArn: topicARN, Message: aws.String("once"), MessageGroupId: aws.String(group), MessageDeduplicationId: id,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+
+	first := publish("a")
+	// The scope of an ID is the topic unless FifoThroughputScope says otherwise.
+	again := publish("b")
+
+	batch, err := topics.PublishBatch(ctx, &sns.PublishBatchInput{
+		TopicArn: topicARN,
+		PublishBatchRequestEntries: []snstypes.PublishBatchRequestEntry{
+			{Id: aws.String("e"), Message: aws.String("once"), MessageGroupId: aws.String("a"), MessageDeduplicationId: id},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(batch.Successful) != 1 {
+		t.Fatalf("batch result = %+v, want one success", batch)
+	}
+
+	want := [2]string{aws.ToString(first.MessageId), aws.ToString(first.SequenceNumber)}
+
+	for name, got := range map[string][2]string{
+		"Publish":      {aws.ToString(again.MessageId), aws.ToString(again.SequenceNumber)},
+		"PublishBatch": {aws.ToString(batch.Successful[0].MessageId), aws.ToString(batch.Successful[0].SequenceNumber)},
+	} {
+		if got != want {
+			t.Errorf("%s of a duplicate answered %v, want %v", name, got, want)
+		}
+	}
+
+	if got := len(receiveSNSTestMessages(t, queueURL, 1)); got != 1 {
+		t.Errorf("received %d messages, want 1", got)
+	}
+
+	expectNoSNSTestMessages(t, queueURL)
+}
 
 // A FIFO queue without ContentBasedDeduplication gets the ID of a topic that
 // has it.
