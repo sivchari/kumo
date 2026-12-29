@@ -13,7 +13,7 @@ import (
 func dispatchDryRun(t *testing.T, svc *Service, action, value string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	form := url.Values{"Action": {action}, "DryRun": {value}}
+	form := url.Values{actionParam: {action}, "DryRun": {value}}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 		"/?Action="+action, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

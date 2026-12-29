@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -1679,10 +1680,21 @@ func extractAction(r *http.Request) string {
 // writeEC2XMLResponse writes an XML response with HTTP 200 OK.
 func writeEC2XMLResponse(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
-	w.Header().Set("x-amzn-RequestId", uuid.New().String())
+
+	if id := reflect.Indirect(reflect.ValueOf(v)).FieldByName("RequestID"); id.IsValid() {
+		setRequestIDHeaders(w, id.String())
+	}
+
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(v)
+}
+
+// setRequestIDHeaders names the request in the two headers clients read it
+// from, so they agree with the body.
+func setRequestIDHeaders(w http.ResponseWriter, requestID string) {
+	w.Header().Set("x-amz-request-id", requestID)
+	w.Header().Set("x-amzn-RequestId", requestID)
 }
 
 // writeError writes an EC2 error response in XML format.
@@ -1690,7 +1702,7 @@ func writeError(w http.ResponseWriter, code, message string, status int) {
 	requestID := uuid.New().String()
 
 	w.Header().Set("Content-Type", "text/xml; charset=utf-8")
-	w.Header().Set("x-amzn-RequestId", requestID)
+	setRequestIDHeaders(w, requestID)
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(XMLErrorResponse{
