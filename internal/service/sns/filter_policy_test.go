@@ -2,55 +2,65 @@ package sns
 
 import "testing"
 
-// The operators and the way keys and values combine, as
+// What a filter policy reads and how it takes each type of attribute, as
 // https://docs.aws.amazon.com/sns/latest/dg/sns-subscription-filter-policies.html
-// describes them.
+// describes it. The operators themselves are tested with EventBridge patterns.
 func TestMatchesFilterPolicy(t *testing.T) {
 	t.Parallel()
 
 	const (
 		onlyRed = `{"c":["red"]}`
-		blue    = "blue"
+		over100 = `{"n":[{"numeric":[">",100]}]}`
+		redBody = `{"car":{"c":["red"]}}`
 	)
 
+	red := map[string]MessageAttribute{"c": {DataType: dataTypeString, StringValue: "red"}}
+	binary := map[string]MessageAttribute{"b": {DataType: dataTypeBinary, BinaryValue: []byte("x")}}
+	number := func(dataType, value string) map[string]MessageAttribute {
+		return map[string]MessageAttribute{"n": {DataType: dataType, StringValue: value}}
+	}
+	array := map[string]MessageAttribute{"c": {DataType: dataTypeStringArray, StringValue: `["red", 5, true]`}}
+
 	tests := []struct {
-		name   string
-		policy string
-		// attributes are the values of the published String attributes.
-		attributes map[string]string
+		name       string
+		policy     string
+		scope      string
+		message    string
+		attributes map[string]MessageAttribute
 		want       bool
 	}{
-		{name: "no policy", policy: "", want: true},
-		{name: "exact value", policy: onlyRed, attributes: map[string]string{"c": "red"}, want: true},
-		{name: "another value", policy: onlyRed, attributes: map[string]string{"c": blue}},
-		{name: "attribute absent", policy: onlyRed},
-		{name: "any one of the values", policy: `{"c":["red","blue"]}`, attributes: map[string]string{"c": blue}, want: true},
-		{name: "every key has to match", policy: `{"a":["1"],"b":["2"],"c":["3"]}`, attributes: map[string]string{"a": "1", "b": "2"}},
-		{name: "number", policy: `{"n":[100]}`, attributes: map[string]string{"n": "100"}, want: true},
-		{name: "another number", policy: `{"n":[100]}`, attributes: map[string]string{"n": "101"}},
-		{name: "exists, present", policy: `{"c":[{"exists":true}]}`, attributes: map[string]string{"c": "x"}, want: true},
-		{name: "exists, absent", policy: `{"c":[{"exists":true}]}`},
-		{name: "not exists, absent", policy: `{"c":[{"exists":false}]}`, want: true},
-		{name: "not exists, present", policy: `{"c":[{"exists":false}]}`, attributes: map[string]string{"c": "x"}},
-		{name: "prefix", policy: `{"c":[{"prefix":"dark"}]}`, attributes: map[string]string{"c": "darkred"}, want: true},
-		{name: "another prefix", policy: `{"c":[{"prefix":"dark"}]}`, attributes: map[string]string{"c": "reddark"}},
-		{name: "anything but, another value", policy: `{"c":[{"anything-but":"red"}]}`, attributes: map[string]string{"c": blue}, want: true},
-		{name: "anything but, that value", policy: `{"c":[{"anything-but":"red"}]}`, attributes: map[string]string{"c": "red"}},
-		{name: "anything but a list, one of it", policy: `{"c":[{"anything-but":["red","blue"]}]}`, attributes: map[string]string{"c": blue}},
-		{name: "anything but, attribute absent", policy: `{"c":[{"anything-but":["red"]}]}`},
+		{name: "no policy", want: true},
+		{name: "empty policy", policy: `{}`, want: true},
+		{name: "unreadable policy", policy: `{"c":`, attributes: red},
+		{name: "exact value", policy: onlyRed, attributes: red, want: true},
+		{name: "another value", policy: `{"c":["blue"]}`, attributes: red},
+		{name: "not exists, another attribute", policy: `{"d":[{"exists":false}]}`, attributes: red, want: true},
+		{name: "not exists, no attribute", policy: `{"d":[{"exists":false}]}`},
+		{name: "number", policy: over100, attributes: number(dataTypeNumber, "101"), want: true},
+		{name: "number out of range", policy: over100, attributes: number(dataTypeNumber, "99")},
+		{name: "number with a label", policy: over100, attributes: number("Number.float", "100.5"), want: true},
+		{name: "string is not a number", policy: `{"n":[101]}`, attributes: number(dataTypeString, "101")},
+		{name: "array element string", policy: onlyRed, attributes: array, want: true},
+		{name: "array element number", policy: `{"c":[5]}`, attributes: array, want: true},
+		{name: "array without the value", policy: `{"c":["blue"]}`, attributes: array},
+		{name: "binary is ignored", policy: `{"b":[{"exists":true}]}`, attributes: binary},
+		{name: "body", policy: redBody, scope: filterScopeBody, message: `{"car":{"c":"red","n":5}}`, want: true},
+		{name: "body with another value", policy: redBody, scope: filterScopeBody, message: `{"car":{"c":"blue"}}`, attributes: red},
+		{name: "body not an object", policy: `{"c":[{"exists":false}]}`, scope: filterScopeBody, message: `["red"]`},
+		{name: "attribute scope leaves the body", policy: onlyRed, scope: filterScopeAttributes, message: `{"c":"red"}`},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			attributes := make(map[string]MessageAttribute, len(tt.attributes))
-			for name, value := range tt.attributes {
-				attributes[name] = MessageAttribute{DataType: dataTypeString, StringValue: value}
-			}
+			sub := &Subscription{SubscriptionAttributes: map[string]string{
+				subscriptionAttrFilterPolicy:      tt.policy,
+				subscriptionAttrFilterPolicyScope: tt.scope,
+			}}
 
-			if got := matchesFilterPolicy(tt.policy, attributes); got != tt.want {
-				t.Errorf("matchesFilterPolicy(%s, %v) = %t, want %t", tt.policy, tt.attributes, got, tt.want)
+			if got := matchesFilterPolicy(sub, tt.message, tt.attributes); got != tt.want {
+				t.Errorf("matchesFilterPolicy(%s, %q, %v) = %t, want %t", tt.policy, tt.message, tt.attributes, got, tt.want)
 			}
 		})
 	}
