@@ -2,6 +2,7 @@ package autoscaling
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -11,10 +12,12 @@ const (
 	maxScheduledActions = 125
 )
 
-// PutScheduledAction creates or replaces a scheduled action. kumo stores
-// scheduled actions and never runs them.
+// PutScheduledAction creates or replaces a scheduled action.
 func (m *MemoryStorage) PutScheduledAction(_ context.Context, group string, action *ScheduledAction) error {
 	return m.withGroup(group, func(r *groupRecord) error {
+		// Read once, so that a start time the checks accept is not past for
+		// the first run.
+		now := m.now()
 		stored := clone(action)
 		stored.AutoScalingGroupName = group
 
@@ -24,7 +27,7 @@ func (m *MemoryStorage) PutScheduledAction(_ context.Context, group string, acti
 
 		previous := r.ScheduledActions[stored.ScheduledActionName]
 
-		if err := m.checkScheduledAction(stored, previous); err != nil {
+		if err := checkScheduledAction(stored, previous, now); err != nil {
 			return err
 		}
 
@@ -40,14 +43,146 @@ func (m *MemoryStorage) PutScheduledAction(_ context.Context, group string, acti
 		}
 
 		r.ScheduledActions[stored.ScheduledActionName] = stored
+		r.NextRuns[stored.ScheduledActionName] = nextRun(stored, now)
 
 		return nil
 	})
 }
 
+// nextRun returns when a runs first at or after from, or the zero time if it
+// never does. A recurring action runs at its start time too, and its end time
+// is left to the caller.
+func nextRun(a *ScheduledAction, from time.Time) time.Time {
+	if a.StartTime != nil && !a.StartTime.Before(from) {
+		return *a.StartTime
+	}
+
+	c, ok := parseRecurrence(a.Recurrence)
+	if !ok {
+		return time.Time{}
+	}
+
+	next, ok := c.next(from.In(zoneOf(a)))
+	if !ok {
+		return time.Time{}
+	}
+
+	return next.UTC()
+}
+
+// latestRun returns the last run of a between due, its first one not yet made,
+// and now. A run at the end time or later does not happen.
+func latestRun(a *ScheduledAction, due, now time.Time) (time.Time, bool) {
+	until := now
+	if a.EndTime != nil && !until.Before(*a.EndTime) {
+		until = a.EndTime.Add(-time.Nanosecond)
+	}
+
+	if due.IsZero() || due.After(until) {
+		return time.Time{}, false
+	}
+
+	if c, ok := parseRecurrence(a.Recurrence); ok {
+		zone := zoneOf(a)
+		if latest, ok := c.last(due.In(zone), until.In(zone)); ok {
+			return latest.UTC(), true
+		}
+	}
+
+	return due, true
+}
+
+// zoneOf returns the time zone the recurrence of a is in, UTC by default.
+func zoneOf(a *ScheduledAction) *time.Location {
+	zone, err := time.LoadLocation(a.TimeZone)
+	if err != nil {
+		return time.UTC
+	}
+
+	return zone
+}
+
+// scheduledRun is a run of a scheduled action that came due.
+type scheduledRun struct {
+	action *ScheduledAction
+	at     time.Time
+}
+
+// runScheduledLocked makes the runs that came due since the last look at the
+// group, in the order they were due, each action its latest one only. Runs that
+// came due while ScheduledActions is suspended are dropped. An action with
+// nothing left to run is deleted.
+func (m *MemoryStorage) runScheduledLocked(r *groupRecord) {
+	now := m.now()
+	due := []scheduledRun{}
+	changed := false
+
+	for _, name := range slices.Sorted(maps.Keys(r.ScheduledActions)) {
+		a := r.ScheduledActions[name]
+
+		next, ok := r.NextRuns[name]
+		if !ok {
+			// Saved before kumo ran scheduled actions: what is past stays past.
+			next = nextRun(a, now)
+			r.NextRuns[name], changed = next, true
+		}
+
+		if at, ok := latestRun(a, next, now); ok {
+			due = append(due, scheduledRun{action: a, at: at})
+			next = time.Time{}
+
+			if a.Recurrence != "" {
+				next = nextRun(a, now.Add(time.Nanosecond))
+			}
+
+			r.NextRuns[name], changed = next, true
+		}
+
+		if (a.Recurrence == "" && next.IsZero()) || (a.EndTime != nil && !now.Before(*a.EndTime)) {
+			delete(r.ScheduledActions, name)
+			delete(r.NextRuns, name)
+
+			changed = true
+		}
+	}
+
+	if !r.suspended(processScheduledActions) {
+		slices.SortStableFunc(due, func(a, b scheduledRun) int { return a.at.Compare(b.at) })
+
+		for _, run := range due {
+			applyScheduledLocked(r, run)
+		}
+	}
+
+	if changed {
+		m.saveLocked()
+	}
+}
+
+// applyScheduledLocked sets the sizes the action names and keeps the desired
+// capacity between the bounds. Sizes whose bounds would cross are not applied.
+func applyScheduledLocked(r *groupRecord, run scheduledRun) {
+	low, high, desired := r.Group.MinSize, r.Group.MaxSize, r.Group.DesiredCapacity
+	assign(&low, run.action.MinSize)
+	assign(&high, run.action.MaxSize)
+	assign(&desired, run.action.DesiredCapacity)
+
+	if low > high {
+		return
+	}
+
+	desired = min(max(desired, low), high)
+	if desired != r.Group.DesiredCapacity {
+		r.Cause = fmt.Sprintf("At %s a scheduled action update of AutoScalingGroup constraints changing the desired capacity from %d to %d.",
+			run.at.Format(time.RFC3339), r.Group.DesiredCapacity, desired)
+	}
+
+	r.Group.MinSize, r.Group.MaxSize, r.Group.DesiredCapacity = low, high, desired
+}
+
 // checkScheduledAction checks a scheduled action that replaces previous, which
 // is nil for a new one.
-func (m *MemoryStorage) checkScheduledAction(a, previous *ScheduledAction) error {
+func checkScheduledAction(a, previous *ScheduledAction, now time.Time) error {
 	switch {
 	case a.ScheduledActionName == "":
 		return required("ScheduledActionName")
@@ -55,7 +190,7 @@ func (m *MemoryStorage) checkScheduledAction(a, previous *ScheduledAction) error
 		return validationError("At least one of MinSize, MaxSize or DesiredCapacity is required")
 	}
 
-	if err := m.checkScheduledTimes(a, previous); err != nil {
+	if err := checkScheduledTimes(a, previous, now); err != nil {
 		return err
 	}
 
@@ -70,11 +205,11 @@ func startedAlready(a, previous *ScheduledAction) bool {
 }
 
 // checkScheduledTimes checks when a scheduled action is to run.
-func (m *MemoryStorage) checkScheduledTimes(a, previous *ScheduledAction) error {
+func checkScheduledTimes(a, previous *ScheduledAction, now time.Time) error {
 	switch {
 	case a.StartTime == nil && a.Recurrence == "":
 		return validationError("StartTime or Recurrence is required")
-	case a.StartTime != nil && a.StartTime.Before(m.now()) && !startedAlready(a, previous):
+	case a.StartTime != nil && a.StartTime.Before(now) && !startedAlready(a, previous):
 		return validationError("Given start time is in the past")
 	case a.EndTime != nil && a.StartTime != nil && !a.EndTime.After(*a.StartTime):
 		return validationError("EndTime must be after StartTime")
@@ -158,6 +293,7 @@ func (m *MemoryStorage) DeleteScheduledAction(_ context.Context, group, name str
 		}
 
 		delete(r.ScheduledActions, name)
+		delete(r.NextRuns, name)
 
 		return nil
 	})

@@ -180,6 +180,7 @@ func (m *MemoryStorage) buildGroupLocked(in *NewGroup) (*groupRecord, error) {
 		Hooks:            map[string]*LifecycleHook{},
 		Policies:         map[string]*ScalingPolicy{},
 		ScheduledActions: map[string]*ScheduledAction{},
+		NextRuns:         map[string]time.Time{},
 		SubnetZones:      in.Network.SubnetZones,
 	}
 

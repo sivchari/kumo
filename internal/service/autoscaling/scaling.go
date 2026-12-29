@@ -36,7 +36,7 @@ func (m *MemoryStorage) capacityCauseLocked(r *groupRecord, format string, args 
 }
 
 // replaceLocked takes one unhealthy or expired instance out of service. Scale-in
-// protection does not keep an instance from being replaced.
+// protection does not keep an unhealthy instance from being replaced.
 func (m *MemoryStorage) replaceLocked(r *groupRecord) bool {
 	if r.suspended(processReplaceUnhealthy) || r.suspended(processTerminate) {
 		return false
@@ -69,10 +69,12 @@ func (m *MemoryStorage) replaceLocked(r *groupRecord) bool {
 	return false
 }
 
+// expired reports whether the instance is to be replaced for its age. A
+// protected one is not, and none is while its replacement cannot be launched.
 func (m *MemoryStorage) expired(r *groupRecord, inst *instance) bool {
 	lifetime := r.Group.MaxInstanceLifetime
 
-	return lifetime != nil && inst.Phase == phaseInService &&
+	return lifetime != nil && inst.Phase == phaseInService && !inst.Protected && !r.suspended(processLaunch) &&
 		m.now().Sub(inst.LaunchedAt) >= time.Duration(*lifetime)*time.Second
 }
 
@@ -86,7 +88,7 @@ func (m *MemoryStorage) scaleLocked(r *groupRecord) bool {
 	// before the refresh took it out.
 	case current < desired && countAhead(r):
 		return true
-	case current < desired && !r.suspended(processLaunch) && r.failed&launchForCapacity == 0:
+	case current < desired && !r.suspended(processLaunch) && !r.waiting(launchForCapacity, m.now()):
 		return m.fillCapacityLocked(r, current, desired)
 	case current > desired && !r.suspended(processTerminate):
 		return m.scaleInLocked(r, current, desired)
@@ -291,7 +293,7 @@ func roomToReplace(r *groupRecord) bool {
 // few of, or else in the zone with the fewest, so that scaling in then removes
 // one of those it has too many of.
 func (m *MemoryStorage) rebalanceLocked(r *groupRecord) bool {
-	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) || r.failed&launchForRebalance != 0 {
+	if r.suspended(processAZRebalance) || r.suspended(processLaunch) || r.suspended(processTerminate) || r.waiting(launchForRebalance, m.now()) {
 		return false
 	}
 
@@ -395,7 +397,7 @@ func (m *MemoryStorage) fillWarmPoolLocked(r *groupRecord) bool {
 	pooled := r.count(func(i *instance) bool { return i.pooled() || i.Returning })
 
 	switch {
-	case pooled < target && !r.suspended(processLaunch) && r.failed&launchForWarmPool == 0:
+	case pooled < target && !r.suspended(processLaunch) && !r.waiting(launchForWarmPool, m.now()):
 		m.launchLocked(r, true, leastUsedZones(r, true), m.becausef("an instance was launched to fill the warm pool to %d instances", target))
 
 		return true

@@ -215,6 +215,10 @@ func (r *groupRecord) initMaps() {
 	if r.ScheduledActions == nil {
 		r.ScheduledActions = make(map[string]*ScheduledAction)
 	}
+
+	if r.NextRuns == nil {
+		r.NextRuns = make(map[string]time.Time)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -240,6 +244,8 @@ func (m *MemoryStorage) Close() error {
 }
 
 // withGroup runs fn on the named group under the lock and persists the change.
+// Scheduled runs that are due happen first, so that fn does not get overridden
+// by one of them later, and failed launches are tried again after it.
 func (m *MemoryStorage) withGroup(name string, fn func(r *groupRecord) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -249,9 +255,13 @@ func (m *MemoryStorage) withGroup(name string, fn func(r *groupRecord) error) er
 		return groupNotFound(name)
 	}
 
+	m.runScheduledLocked(r)
+
 	if err := fn(r); err != nil {
 		return err
 	}
+
+	r.backoff = nil
 
 	m.saveLocked()
 

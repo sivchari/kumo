@@ -354,7 +354,7 @@ func (m *MemoryStorage) refreshLocked(r *groupRecord) bool {
 		m.failRefreshLocked(r, refresh)
 
 		return true
-	case r.failed&(launchForCapacity|launchForRefresh) != 0:
+	case r.waiting(launchForCapacity|launchForRefresh, m.now()):
 		return false
 	default:
 		return m.terminateOutdatedLocked(r, refresh) || m.launchAheadLocked(r, refresh)
@@ -453,6 +453,8 @@ func (m *MemoryStorage) failRefreshLocked(r *groupRecord, refresh *instanceRefre
 
 		// Instances launched from here on are not those the rollback replaces.
 		r.Generation++
+		// What it launches now may well succeed.
+		r.backoff = nil
 	}
 }
 

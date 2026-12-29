@@ -250,7 +250,8 @@ func TestRefresh_Rollback(t *testing.T) {
 		inService       map[string]int
 	}{
 		"succeeds": {status: refreshRollbackSuccessful, inService: map[string]int{"1": 2}},
-		"fails":    {failing: "1", status: refreshRollbackFailed, inService: map[string]int{"2": 1}},
+		// The rollback launches one of version 1 at once, before that fails too.
+		"fails": {failing: "1", status: refreshRollbackFailed, inService: map[string]int{"1": 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -30,6 +30,8 @@ type fakeCompute struct {
 	onLaunch func()
 	// deadZone is a zone nothing can be launched in.
 	deadZone string
+	// full makes every launch fail.
+	full bool
 }
 
 func (f *fakeCompute) LaunchInstance(_ context.Context, lc *LaunchConfiguration, at Placement, _ map[string]string) (*ComputeInstance, error) {
@@ -40,7 +42,7 @@ func (f *fakeCompute) LaunchInstance(_ context.Context, lc *LaunchConfiguration,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if at.Zone == f.deadZone {
+	if f.full || at.Zone == f.deadZone {
 		return nil, errTestLaunch
 	}
 
@@ -402,19 +404,109 @@ func TestDeleteWarmPool_InstanceWaitingOnLaunchHook(t *testing.T) {
 func TestReconcile_MaxInstanceLifetimeReplaces(t *testing.T) {
 	t.Parallel()
 
+	for name, tc := range map[string]struct {
+		protected, kept bool
+		suspended       string
+	}{
+		"replaced":            {},
+		"protected":           {protected: true, kept: true},
+		"Launch suspended":    {suspended: processLaunch, kept: true},
+		"Terminate suspended": {suspended: processTerminate, kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t, 1)
+			f.reconcile()
+
+			lifetime := minInstanceLifetime
+
+			err := f.storage.UpdateGroup(t.Context(), testGroup, &GroupChange{Settings: &GroupSettings{MaxInstanceLifetime: &lifetime}})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			first := f.view().Instances[0].InstanceID
+			if err := f.storage.SetInstanceProtection(t.Context(), testGroup, []string{first}, tc.protected); err != nil {
+				t.Fatal(err)
+			}
+
+			if tc.suspended != "" {
+				if err := f.storage.SetProcesses(t.Context(), testGroup, []string{tc.suspended}, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			f.clock = f.clock.Add(time.Duration(lifetime) * time.Second)
+			f.reconcile()
+
+			instances := f.view().Instances
+			if len(instances) != 1 || instances[0].LifecycleState != phaseInService || (instances[0].InstanceID == first) != tc.kept {
+				t.Errorf("instances = %v, want %s kept: %t", f.states(), first, tc.kept)
+			}
+		})
+	}
+}
+
+// A launch that fails is tried again later, not at every request.
+func TestReconcile_FailedLaunchBacksOff(t *testing.T) {
+	t.Parallel()
+
 	f := newFixture(t, 1)
-	f.reconcile()
+	f.compute.full = true
 
-	lifetime := minInstanceLifetime
+	failures := func() int {
+		activities, err := f.storage.DescribeScalingActivities(t.Context(), &DescribeScalingActivitiesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	err := f.storage.UpdateGroup(t.Context(), testGroup, &GroupChange{Settings: &GroupSettings{MaxInstanceLifetime: &lifetime}})
-	if err != nil {
+		n := 0
+
+		for _, activity := range activities {
+			if activity.StatusCode == activityFailed {
+				n++
+			}
+		}
+
+		return n
+	}
+	after := func(wait time.Duration, want int) {
+		t.Helper()
+
+		f.clock = f.clock.Add(wait)
+		f.reconcile()
+		f.reconcile()
+
+		if got := failures(); got != want {
+			t.Errorf("%d failed launches after %s more, want %d", got, wait, want)
+		}
+	}
+
+	const first = 5 * time.Second
+
+	after(0, 1)
+	after(first, 2)
+	// The wait doubles with each failure in a row.
+	after(first, 2)
+	after(first, 3)
+
+	// It stays at most a minute however often the launch fails.
+	for attempt := range 10 {
+		after(time.Minute, 4+attempt)
+	}
+
+	// A change to the group tries again at once.
+	if err := f.storage.SetDesiredCapacity(t.Context(), testGroup, 2, false); err != nil {
 		t.Fatal(err)
 	}
 
-	f.clock = f.clock.Add(time.Duration(lifetime) * time.Second)
+	after(0, 14)
+
+	f.compute.full = false
+	f.clock = f.clock.Add(time.Minute)
 	f.reconcile()
-	f.assertStates("i-2 " + phaseInService)
+	f.assertStates("i-1 "+phaseInService, "i-2 "+phaseInService)
 }
 
 // victimCandidates returns four instances and the launch configurations they

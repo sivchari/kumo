@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -139,7 +138,7 @@ func (m *MemoryStorage) endUnfinishedLocked(inst *instance) {
 		return
 	}
 
-	now := time.Now().UTC()
+	now := m.now()
 	activity.EndTime = &now
 	activity.StatusCode = activityCancelled
 	activity.Progress = progressDone
