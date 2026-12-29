@@ -408,16 +408,6 @@ func (m *MemoryStorage) renameInstanceLocked(instance *DBInstance, id string) {
 	}
 }
 
-// instancePortLocked returns the port a new instance of the cluster identifier
-// names listens on: that of the cluster, which its instances share.
-func (m *MemoryStorage) instancePortLocked(identifier string) int32 {
-	if cluster, exists := m.Clusters[identifier]; exists {
-		return cluster.Port
-	}
-
-	return defaultDocDBPort
-}
-
 // setClusterPortLocked sets the port of cluster and of its instances.
 func (m *MemoryStorage) setClusterPortLocked(cluster *DBCluster, port int32) {
 	cluster.Port = port
@@ -504,6 +494,14 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		}
 	}
 
+	cluster, exists := m.Clusters[input.DBClusterIdentifier]
+	if !exists {
+		return nil, &Error{
+			Code:    errDBClusterNotFound,
+			Message: "DB cluster not found: " + input.DBClusterIdentifier,
+		}
+	}
+
 	engine := input.Engine
 	if engine == "" {
 		engine = defaultEngine
@@ -514,23 +512,20 @@ func (m *MemoryStorage) CreateDBInstance(_ context.Context, input *CreateDBInsta
 		DBInstanceArn:        m.dbInstanceArn(input.DBInstanceIdentifier),
 		DBInstanceClass:      input.DBInstanceClass,
 		Engine:               engine,
-		EngineVersion:        m.clusterEngineVersionLocked(input.DBClusterIdentifier),
+		EngineVersion:        cluster.EngineVersion,
 		DBInstanceStatus:     DBInstanceStatusAvailable,
 		DBClusterIdentifier:  input.DBClusterIdentifier,
 		InstanceCreateTime:   time.Now(),
 		Tags:                 rdsapi.MergeTags(nil, input.Tags),
 		Endpoint: &Endpoint{
 			Address: fmt.Sprintf("%s.%s.%s.docdb.amazonaws.com", input.DBInstanceIdentifier, generateID(), m.region),
-			Port:    m.instancePortLocked(input.DBClusterIdentifier),
+			Port:    cluster.Port,
 		},
 	}
 
 	instance.Merge(&input.InstanceSettings)
 	m.Instances[input.DBInstanceIdentifier] = instance
-
-	if cluster, exists := m.Clusters[input.DBClusterIdentifier]; exists {
-		cluster.DBClusterMembers = rdsapi.AddMember(cluster.DBClusterMembers, input.DBInstanceIdentifier)
-	}
+	cluster.DBClusterMembers = rdsapi.AddMember(cluster.DBClusterMembers, input.DBInstanceIdentifier)
 
 	m.saveLocked()
 
@@ -545,16 +540,6 @@ func (m *MemoryStorage) promotionTierLocked(identifier string) *int32 {
 	}
 
 	return nil
-}
-
-// clusterEngineVersionLocked returns the engine version a new instance of the
-// cluster identifier names runs.
-func (m *MemoryStorage) clusterEngineVersionLocked(identifier string) string {
-	if cluster, exists := m.Clusters[identifier]; exists {
-		return cluster.EngineVersion
-	}
-
-	return defaultEngineVer
 }
 
 // DeleteDBInstance deletes a DocumentDB DB instance.

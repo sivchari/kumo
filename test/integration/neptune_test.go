@@ -962,3 +962,24 @@ func TestNeptune_SettingRangeErrors(t *testing.T) {
 		"modify_tier":      rdsErrorOf(t, modifyTierErr),
 	})
 }
+
+func TestNeptune_CreateDBInstanceWithoutCluster(t *testing.T) {
+	client := newNeptuneClient(t)
+	instanceID := "test-neptune-no-cluster-instance"
+
+	create := func(clusterID string) error {
+		_, err := client.CreateDBInstance(t.Context(), &neptune.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String(instanceID),
+			DBInstanceClass:      aws.String("db.r5.large"),
+			Engine:               aws.String("neptune"),
+			DBClusterIdentifier:  aws.String(clusterID),
+		})
+
+		return err
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"none":    rdsErrorOf(t, create("")),
+		"unknown": rdsErrorOf(t, create("test-neptune-unknown-cluster")),
+	})
+}

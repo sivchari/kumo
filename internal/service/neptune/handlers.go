@@ -180,6 +180,12 @@ func (s *Service) CreateDBInstance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.DBClusterIdentifier == "" {
+		missingParameter(w, "DBClusterIdentifier")
+
+		return
+	}
+
 	identifierErr := rdsapi.CheckNewIdentifier("DBInstanceIdentifier", req.DBInstanceIdentifier)
 	if err := cmp.Or(identifierErr, req.Check()); err != nil {
 		handleError(w, err)
