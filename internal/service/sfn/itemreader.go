@@ -278,7 +278,7 @@ func marshalS3ObjectSummaries(objects []s3ObjectSummary) ([]json.RawMessage, err
 
 		encoded, err := json.Marshal(map[string]any{
 			"Etag":         obj.ETag,
-			"Key":          obj.Key,
+			fieldKey:       obj.Key,
 			"LastModified": lastModified.Unix(),
 			"Size":         obj.Size,
 			"StorageClass": obj.StorageClass,

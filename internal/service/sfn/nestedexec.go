@@ -231,6 +231,8 @@ const (
 	fieldStartDate    = "StartDate"
 	fieldOutput       = "Output"
 	fieldName         = "Name"
+	fieldInput        = "Input"
+	fieldKey          = "Key"
 )
 
 // marshalStartExecutionAsyncOutput builds the plain (fire-and-forget)
@@ -258,7 +260,7 @@ func describeExecutionEnvelope(exec *Execution) map[string]any {
 		fieldName:         exec.Name,
 		"Status":          string(exec.Status),
 		fieldStartDate:    float64(exec.StartDate.Unix()),
-		"Input":           exec.Input,
+		fieldInput:        exec.Input,
 	}
 
 	if exec.StopDate != nil {

@@ -145,7 +145,7 @@ func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string,
 
 	e.finishMapRunIfDistributed(mapRunArn, mapRunStatusSucceeded, units, results, totalItems)
 
-	result, err := e.mapStateResult(ctx, state, outputs, input, mapRunArn)
+	result, err := e.mapStateResult(ctx, state, outputs, input, mapRunResults{mapRunArn: mapRunArn, units: units, results: results})
 	if err != nil {
 		return "", fmt.Errorf("map state %q: %w", name, err)
 	}
@@ -155,9 +155,11 @@ func (e *executionEngine) runMapProcessorUnits(ctx context.Context, name string,
 
 // mapStateResult is the item outputs as an array or, with ResultWriter, where
 // they were written.
-func (e *executionEngine) mapStateResult(ctx context.Context, state *stateDefinition, outputs []json.RawMessage, input, mapRunArn string) (string, error) {
+func (e *executionEngine) mapStateResult(
+	ctx context.Context, state *stateDefinition, outputs []json.RawMessage, input string, run mapRunResults,
+) (string, error) {
 	if len(state.ResultWriter) > 0 {
-		return writeMapResultToS3(ctx, e, state.ResultWriter, outputs, input, mapRunArn)
+		return writeMapResultToS3(ctx, e, state.ResultWriter, run, input)
 	}
 
 	result, err := json.Marshal(outputs)

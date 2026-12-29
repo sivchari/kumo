@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -870,17 +871,24 @@ func TestSFN_DistributedMapOverS3(t *testing.T) {
 		got[name] = []string{result.Status, result.Output}
 	}
 
-	for name, writer := range map[string]struct{ batch, config, processor string }{
-		"batched CSV written as JSON": {`"MaxItemsPerBatch": 2`, `{}`, sfnPassProcessor},
+	// state holds further fields of the Map state.
+	for name, writer := range map[string]struct{ batch, config, processor, state string }{
+		"batched CSV written as JSON": {`"MaxItemsPerBatch": 2`, `{"Transformation": "COMPACT"}`, sfnPassProcessor, ""},
 		"flattened JSON lines": {
 			`"MaxItemsPerBatchPath": "$.two"`, `{"OutputType": "JSONL", "Transformation": "FLATTEN"}`,
-			`"StartAt": "P", "States": {"P": {"Type": "Pass", "Result": [1, 2], "End": true}}`,
+			`"StartAt": "P", "States": {"P": {"Type": "Pass", "Result": [1, 2], "End": true}}`, "",
+		},
+		"child executions, the default": {`"MaxItemsPerBatch": 2`, `{}`, sfnPassProcessor, ""},
+		"a failed child has its own file": {
+			`"MaxItemsPerBatch": 2`, `{}`,
+			`"StartAt": "F", "States": {"F": {"Type": "Fail", "Error": "Item.Bad", "Cause": "no"}}`,
+			`"ToleratedFailurePercentage": 100, `,
 		},
 	} {
 		machine := createSFNStateMachine(t, client, sfnDistributedMap(
 			read(`{"InputType": "CSV", "CSVHeaderLocation": "FIRST_ROW", "MaxItems": 3}`, "items.csv")+
 				fmt.Sprintf(`, "ItemBatcher": {%s, "BatchInput": {"tag.$": "$.tag"}}, `, writer.batch)+
-				write(writer.config, bucket), writer.processor))
+				writer.state+write(writer.config, bucket), writer.processor))
 		arn := startSFNExecution(t, client, machine, `{"tag": "t", "two": 2}`)
 
 		var output struct {
@@ -893,20 +901,67 @@ func TestSFN_DistributedMapOverS3(t *testing.T) {
 			t.Fatalf("output of %s: %+v", name, result)
 		}
 
-		written, err := objects.GetObject(t.Context(), &s3.GetObjectInput{
-			Bucket: aws.String(output.ResultWriterDetails.Bucket), Key: aws.String(output.ResultWriterDetails.Key),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		body, err := io.ReadAll(written.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		got[name] = []any{output.ResultWriterDetails.Key, string(body), describeSFNMapRun(t, client, arn)}
+		export := readSFNExport(t, objects, output.ResultWriterDetails.Bucket, output.ResultWriterDetails.Key,
+			machine[strings.LastIndex(machine, ":")+1:])
+		got[name] = []any{export, describeSFNMapRun(t, client, arn)}
 	}
 
 	golden.New(t).Assert(t.Name(), got)
+}
+
+// sfnExportVaries matches what differs between two exports of the same items.
+var sfnExportVaries = []struct {
+	pattern *regexp.Regexp
+	with    string
+}{
+	{regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`), "ID"},
+	{regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z`), "TIME"},
+	{regexp.MustCompile(`"Size":\d+`), `"Size":0`},
+}
+
+// readSFNExport reads the manifest of a Map Run and the result files it names,
+// keyed by object key.
+func readSFNExport(t *testing.T, objects *s3.Client, bucket, manifestKey, machineName string) map[string]string {
+	t.Helper()
+
+	export := map[string]string{}
+	read := func(key string) []byte {
+		t.Helper()
+
+		object, err := objects.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+		if err != nil {
+			t.Fatalf("result object %q: %v", key, err)
+		}
+
+		body, err := io.ReadAll(object.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		content, name := strings.NewReplacer(machineName, "NAME", bucket, "BUCKET").Replace(string(body)), key
+		for _, varies := range sfnExportVaries {
+			content = varies.pattern.ReplaceAllString(content, varies.with)
+			name = varies.pattern.ReplaceAllString(name, varies.with)
+		}
+
+		export[name] = content
+
+		return body
+	}
+
+	var manifest struct {
+		ResultFiles map[string][]struct{ Key string }
+	}
+
+	if err := json.Unmarshal(read(manifestKey), &manifest); err != nil {
+		t.Fatalf("manifest %q: %v", manifestKey, err)
+	}
+
+	for _, files := range manifest.ResultFiles {
+		for _, file := range files {
+			read(file.Key)
+		}
+	}
+
+	return export
 }

@@ -53,7 +53,7 @@ func executionContextObject(exec *Execution, sm *StateMachine) map[string]any {
 	return map[string]any{
 		"Execution": map[string]any{
 			"Id":           exec.ExecutionArn,
-			"Input":        input,
+			fieldInput:     input,
 			fieldName:      exec.Name,
 			"RoleArn":      sm.RoleArn,
 			"StartTime":    exec.StartDate.UTC().Format(contextTimeLayout),

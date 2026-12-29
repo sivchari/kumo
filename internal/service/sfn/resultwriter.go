@@ -8,15 +8,23 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // ResultWriter.Resource. Only s3:putObject is implemented.
 const resultWriterResourceS3PutObject = "arn:aws:states:::s3:putObject"
 
-// resultWriterFileName is the single combined result file kumo writes for
-// every Map Run (see writeMapResultToS3 for why this deviates from AWS's
-// real multi-file layout).
-const resultWriterFileName = "result.json"
+// The objects of an export, under a folder named after the Map Run. kumo writes
+// one result file per status, and none for the items that were never started.
+const (
+	resultWriterManifestName  = "manifest.json"
+	resultWriterSucceededFile = "SUCCEEDED_0.json"
+	resultWriterFailedFile    = "FAILED_0.json"
+)
+
+// errorStatesResultWriterFailed is reported when the results cannot be written.
+const errorStatesResultWriterFailed = "States.ResultWriterFailed"
 
 // ResultWriter.WriterConfig.OutputType values.
 const (
@@ -39,20 +47,23 @@ type resultWriterDef struct {
 	WriterConfig json.RawMessage `json:"writerConfig"`
 }
 
-// resultWriterConfig is the decoded ResultWriter.WriterConfig field (see
-// applyResultWriterTransformation/marshalResultWriterBody for how each
-// value is applied).
+// resultWriterConfig is the decoded ResultWriter.WriterConfig field.
 type resultWriterConfig struct {
 	OutputType     string `json:"outputType"`
 	Transformation string `json:"transformation"`
 }
 
-// writeMapResultToS3 uploads outputs as a single combined file (a
-// deliberate emulator simplification of AWS's manifest.json + per-status
-// SUCCEEDED_n.json/FAILED_n.json layout), returning the documented
-// {MapRunArn, ResultWriterDetails: {Bucket, Key}} shape. mapRunArn is
-// omitted when "" (Map Run could not be recorded).
-func writeMapResultToS3(ctx context.Context, e *executionEngine, raw json.RawMessage, outputs []json.RawMessage, mapInput, mapRunArn string) (string, error) {
+// mapRunResults is what a Map Run's units came to.
+type mapRunResults struct {
+	mapRunArn string
+	units     []mapUnit
+	results   []mapUnitResult
+}
+
+// writeMapResultToS3 exports the results of a Map Run as result files and a
+// manifest that names them, and returns the Map state's output,
+// {MapRunArn, ResultWriterDetails: {Bucket, Key}}.
+func writeMapResultToS3(ctx context.Context, e *executionEngine, raw json.RawMessage, run mapRunResults, mapInput string) (string, error) {
 	var def resultWriterDef
 	if err := json.Unmarshal(raw, &def); err != nil {
 		return "", fmt.Errorf("parse ResultWriter: %w", err)
@@ -81,50 +92,177 @@ func writeMapResultToS3(ctx context.Context, e *executionEngine, raw json.RawMes
 		}
 	}
 
-	transformed, err := applyResultWriterTransformation(outputs, cfg.Transformation)
+	files, err := resultWriterFiles(run, cfg)
 	if err != nil {
 		return "", fmt.Errorf("resultWriter: %w", err)
 	}
 
-	body, err := marshalResultWriterBody(transformed, cfg.OutputType)
+	key, err := e.writeResultFiles(ctx, bucket, resultWriterFolder(prefix, run.mapRunArn), run.mapRunArn, files)
 	if err != nil {
-		return "", fmt.Errorf("resultWriter: %w", err)
+		return "", &failStateError{errorName: errorStatesResultWriterFailed, cause: err.Error()}
 	}
 
-	key := resultWriterKey(prefix)
-
-	if err := e.putS3Object(ctx, bucket, key, body); err != nil {
-		return "", fmt.Errorf("resultWriter: %w", err)
-	}
-
-	return marshalResultWriterOutput(bucket, key, mapRunArn)
+	return marshalResultWriterOutput(bucket, key, run.mapRunArn)
 }
 
-// applyResultWriterTransformation reshapes outputs per
-// WriterConfig.Transformation: "" or COMPACT (the default) passes outputs
-// through unchanged; FLATTEN splices any array-valued entry's elements into
-// the result. NONE is rejected -- it requires per-item child-execution
-// metadata (ExecutionArn, Status, ...) kumo doesn't track since Map units
-// run in-process rather than as real child executions.
-func applyResultWriterTransformation(outputs []json.RawMessage, transformation string) ([]json.RawMessage, error) {
-	switch strings.ToUpper(transformation) {
-	case "", resultWriterTransformationCompact:
-		return outputs, nil
-	case resultWriterTransformationFlatten:
-		return flattenResultWriterOutputs(outputs), nil
-	case resultWriterTransformationNone:
-		return nil, fmt.Errorf(
-			"writerConfig.Transformation %q is not implemented: it requires per-item child-execution metadata kumo does not track for Map units; use COMPACT or FLATTEN instead",
-			resultWriterTransformationNone,
-		)
-	default:
-		return nil, fmt.Errorf("unsupported WriterConfig.Transformation %q", transformation)
+// resultWriterFolder is where the objects of a Map Run go: a folder under
+// prefix named after the run.
+func resultWriterFolder(prefix, mapRunArn string) string {
+	run := mapRunArn[strings.LastIndex(mapRunArn, ":")+1:]
+	if run == "" {
+		run = uuid.NewString()
 	}
+
+	if prefix == "" {
+		return run + "/"
+	}
+
+	return strings.TrimSuffix(prefix, "/") + "/" + run + "/"
+}
+
+// resultFile is the content of one result file of a status.
+type resultFile struct {
+	status string
+	name   string
+	body   []byte
+}
+
+// resultWriterFiles builds the result files of the statuses that have results.
+// Transformation NONE, the default, records each child execution; COMPACT and
+// FLATTEN keep only the outputs of those that succeeded.
+func resultWriterFiles(run mapRunResults, cfg resultWriterConfig) ([]resultFile, error) {
+	var succeeded, failed []json.RawMessage
+
+	transformation := strings.ToUpper(cfg.Transformation)
+
+	for i := range run.results {
+		result := &run.results[i]
+
+		record, err := childExecutionRecord(run.mapRunArn, run.units[i].input, result)
+		if err != nil {
+			return nil, err
+		}
+
+		switch {
+		case result.err != nil:
+			failed = append(failed, record)
+		case transformation == resultWriterTransformationCompact || transformation == resultWriterTransformationFlatten:
+			succeeded = append(succeeded, result.output)
+		default:
+			succeeded = append(succeeded, record)
+		}
+	}
+
+	switch transformation {
+	case "", resultWriterTransformationNone, resultWriterTransformationCompact:
+	case resultWriterTransformationFlatten:
+		succeeded = flattenResultWriterOutputs(succeeded)
+	default:
+		return nil, fmt.Errorf("unsupported WriterConfig.Transformation %q", cfg.Transformation)
+	}
+
+	var files []resultFile
+
+	for _, file := range []struct {
+		status, name string
+		entries      []json.RawMessage
+	}{
+		{string(ExecutionStatusSucceeded), resultWriterSucceededFile, succeeded},
+		{string(ExecutionStatusFailed), resultWriterFailedFile, failed},
+	} {
+		if len(file.entries) == 0 {
+			continue
+		}
+
+		body, err := marshalResultWriterBody(file.entries, cfg.OutputType)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(files, resultFile{status: file.status, name: file.name, body: body})
+	}
+
+	return files, nil
+}
+
+// childExecutionRecord describes a unit as the child workflow execution AWS
+// would have run for it.
+func childExecutionRecord(mapRunArn, input string, result *mapUnitResult) (json.RawMessage, error) {
+	name := uuid.NewString()
+	// A Map Run's ARN ends in the state machine of its children and its own id.
+	machine := mapRunArn[:max(strings.LastIndex(mapRunArn, ":"), 0)]
+	included := map[string]any{"Included": true}
+
+	record := map[string]any{
+		fieldExecutionArn: strings.Replace(machine, ":mapRun:", ":execution:", 1) + ":" + name,
+		"StateMachineArn": strings.Replace(machine, ":mapRun:", ":stateMachine:", 1),
+		fieldName:         name,
+		fieldInput:        input,
+		"InputDetails":    included,
+		"RedriveCount":    0,
+		fieldStartDate:    result.started.UTC().Format(contextTimeLayout),
+		"StopDate":        result.stopped.UTC().Format(contextTimeLayout),
+	}
+
+	if result.err == nil {
+		record["Status"] = ExecutionStatusSucceeded
+		record[fieldOutput] = string(result.output)
+		record["OutputDetails"] = included
+		record["RedriveStatus"] = "NOT_REDRIVABLE"
+		record["RedriveStatusReason"] = "Execution is SUCCEEDED and cannot be redriven"
+	} else {
+		record["Status"] = ExecutionStatusFailed
+		record["Error"] = executionErrorCode(result.err)
+		record["Cause"] = executionErrorCause(result.err)
+		record["RedriveStatus"] = "REDRIVABLE_BY_MAP_RUN"
+	}
+
+	encoded, err := json.Marshal(record)
+	if err != nil {
+		return nil, fmt.Errorf("marshal child execution: %w", err)
+	}
+
+	return encoded, nil
+}
+
+// writeResultFiles writes the result files and then the manifest, so that a
+// manifest names only objects that exist. It returns the manifest's key.
+func (e *executionEngine) writeResultFiles(ctx context.Context, bucket, folder, mapRunArn string, files []resultFile) (string, error) {
+	named := map[ExecutionStatus][]any{
+		ExecutionStatusSucceeded: {}, ExecutionStatusFailed: {}, "PENDING": {},
+	}
+
+	for _, file := range files {
+		key := folder + file.name
+
+		if err := e.putS3Object(ctx, bucket, key, file.body); err != nil {
+			return "", err
+		}
+
+		status := ExecutionStatus(file.status)
+		named[status] = append(named[status], map[string]any{fieldKey: key, "Size": len(file.body)})
+	}
+
+	manifest, err := json.Marshal(map[string]any{
+		"DestinationBucket": bucket,
+		"MapRunArn":         mapRunArn,
+		"ResultFiles":       named,
+	})
+	if err != nil {
+		return "", fmt.Errorf("marshal manifest: %w", err)
+	}
+
+	key := folder + resultWriterManifestName
+
+	if err := e.putS3Object(ctx, bucket, key, manifest); err != nil {
+		return "", err
+	}
+
+	return key, nil
 }
 
 // flattenResultWriterOutputs splices array-valued entries' elements into the
-// result; other entries pass through unchanged. A JSON null entry is
-// dropped this way too, matching a failed unit contributing nothing.
+// result; other entries pass through unchanged.
 func flattenResultWriterOutputs(outputs []json.RawMessage) []json.RawMessage {
 	flattened := make([]json.RawMessage, 0, len(outputs))
 
@@ -142,13 +280,13 @@ func flattenResultWriterOutputs(outputs []json.RawMessage) []json.RawMessage {
 	return flattened
 }
 
-// marshalResultWriterBody serializes outputs per WriterConfig.OutputType:
+// marshalResultWriterBody serializes entries per WriterConfig.OutputType:
 // "" or JSON (the default) as a single JSON array document; JSONL as
 // newline-delimited JSON documents, one per entry.
-func marshalResultWriterBody(outputs []json.RawMessage, outputType string) ([]byte, error) {
+func marshalResultWriterBody(entries []json.RawMessage, outputType string) ([]byte, error) {
 	switch strings.ToUpper(outputType) {
 	case "", resultWriterOutputTypeJSON:
-		body, err := json.Marshal(outputs)
+		body, err := json.Marshal(entries)
 		if err != nil {
 			return nil, fmt.Errorf("marshal ResultWriter output: %w", err)
 		}
@@ -157,8 +295,8 @@ func marshalResultWriterBody(outputs []json.RawMessage, outputType string) ([]by
 	case resultWriterOutputTypeJSONL:
 		var buf bytes.Buffer
 
-		for _, out := range outputs {
-			buf.Write(out)
+		for _, entry := range entries {
+			buf.Write(entry)
 			buf.WriteByte('\n')
 		}
 
@@ -168,15 +306,6 @@ func marshalResultWriterBody(outputs []json.RawMessage, outputType string) ([]by
 	}
 }
 
-// resultWriterKey builds the combined result file's object key under Prefix.
-func resultWriterKey(prefix string) string {
-	if prefix == "" {
-		return resultWriterFileName
-	}
-
-	return strings.TrimSuffix(prefix, "/") + "/" + resultWriterFileName
-}
-
 // marshalResultWriterOutput builds the Map state's
 // {MapRunArn, ResultWriterDetails: {Bucket, Key}} output. Uses a plain map
 // so the wire keys need not be exempted from tagliatelle.
@@ -184,7 +313,7 @@ func marshalResultWriterOutput(bucket, key, mapRunArn string) (string, error) {
 	result := map[string]any{
 		"ResultWriterDetails": map[string]any{
 			"Bucket": bucket,
-			"Key":    key,
+			fieldKey: key,
 		},
 	}
 
