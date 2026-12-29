@@ -126,12 +126,6 @@ type DescribeDBInstancesInput struct {
 // Error represents a Neptune error.
 type Error = service.CodedError
 
-// ErrorResponse represents a Neptune error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
-}
-
 // Error codes are the wire codes AWS sends, which the SDKs and Terraform match
 // on. They differ from the SDK shape names for the instance errors.
 const (

@@ -330,11 +330,6 @@ type CreateDBInstanceInput struct {
 	InstanceSettings
 }
 
-// CreateDBInstanceOutput represents the output for CreateDBInstance.
-type CreateDBInstanceOutput struct {
-	DBInstance *DBInstance `json:"DBInstance,omitempty"`
-}
-
 // DeleteDBInstanceInput represents the input for DeleteDBInstance.
 type DeleteDBInstanceInput struct {
 	DBInstanceIdentifier      string `json:"DBInstanceIdentifier"`
@@ -343,22 +338,11 @@ type DeleteDBInstanceInput struct {
 	DeleteAutomatedBackups    bool   `json:"DeleteAutomatedBackups,omitempty"`
 }
 
-// DeleteDBInstanceOutput represents the output for DeleteDBInstance.
-type DeleteDBInstanceOutput struct {
-	DBInstance *DBInstance `json:"DBInstance,omitempty"`
-}
-
 // DescribeDBInstancesInput represents the input for DescribeDBInstances.
 type DescribeDBInstancesInput struct {
 	DBInstanceIdentifier string `json:"DBInstanceIdentifier,omitempty"`
 	MaxRecords           int32  `json:"MaxRecords,omitempty"`
 	Marker               string `json:"Marker,omitempty"`
-}
-
-// DescribeDBInstancesOutput represents the output for DescribeDBInstances.
-type DescribeDBInstancesOutput struct {
-	DBInstances []DBInstance `json:"DBInstances,omitempty"`
-	Marker      string       `json:"Marker,omitempty"`
 }
 
 // ModifyDBInstanceInput represents the input for ModifyDBInstance.
@@ -389,30 +373,15 @@ type ModifyDBInstanceInput struct {
 	CloudwatchLogsExportConfiguration *rdsapi.LogExports `json:"CloudwatchLogsExportConfiguration,omitempty"`
 }
 
-// ModifyDBInstanceOutput represents the output for ModifyDBInstance.
-type ModifyDBInstanceOutput struct {
-	DBInstance *DBInstance `json:"DBInstance,omitempty"`
-}
-
 // StartDBInstanceInput represents the input for StartDBInstance.
 type StartDBInstanceInput struct {
 	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
-}
-
-// StartDBInstanceOutput represents the output for StartDBInstance.
-type StartDBInstanceOutput struct {
-	DBInstance *DBInstance `json:"DBInstance,omitempty"`
 }
 
 // StopDBInstanceInput represents the input for StopDBInstance.
 type StopDBInstanceInput struct {
 	DBInstanceIdentifier string `json:"DBInstanceIdentifier"`
 	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier,omitempty"`
-}
-
-// StopDBInstanceOutput represents the output for StopDBInstance.
-type StopDBInstanceOutput struct {
-	DBInstance *DBInstance `json:"DBInstance,omitempty"`
 }
 
 // RebootDBInstanceInput represents the input for RebootDBInstance.
@@ -444,11 +413,6 @@ type CreateDBClusterInput struct {
 	DBClusterParameterGroupName string `json:"DBClusterParameterGroupName,omitempty"`
 }
 
-// CreateDBClusterOutput represents the output for CreateDBCluster.
-type CreateDBClusterOutput struct {
-	DBCluster *DBCluster `json:"DBCluster,omitempty"`
-}
-
 // DeleteDBClusterInput represents the input for DeleteDBCluster.
 type DeleteDBClusterInput struct {
 	DBClusterIdentifier       string `json:"DBClusterIdentifier"`
@@ -457,22 +421,11 @@ type DeleteDBClusterInput struct {
 	DeleteDBInstances         bool   `json:"DeleteDBInstances,omitempty"`
 }
 
-// DeleteDBClusterOutput represents the output for DeleteDBCluster.
-type DeleteDBClusterOutput struct {
-	DBCluster *DBCluster `json:"DBCluster,omitempty"`
-}
-
 // DescribeDBClustersInput represents the input for DescribeDBClusters.
 type DescribeDBClustersInput struct {
 	DBClusterIdentifier string `json:"DBClusterIdentifier,omitempty"`
 	MaxRecords          int32  `json:"MaxRecords,omitempty"`
 	Marker              string `json:"Marker,omitempty"`
-}
-
-// DescribeDBClustersOutput represents the output for DescribeDBClusters.
-type DescribeDBClustersOutput struct {
-	DBClusters []DBCluster `json:"DBClusters,omitempty"`
-	Marker     string      `json:"Marker,omitempty"`
 }
 
 // ModifyDBClusterInput represents the input for ModifyDBCluster.
@@ -625,11 +578,6 @@ type CreateDBSnapshotInput struct {
 	Tags                 []Tag  `json:"Tags,omitempty"`
 }
 
-// CreateDBSnapshotOutput represents the output for CreateDBSnapshot.
-type CreateDBSnapshotOutput struct {
-	DBSnapshot *DBSnapshot `json:"DBSnapshot,omitempty"`
-}
-
 // DeleteDBSnapshotInput represents the input for DeleteDBSnapshot.
 type DeleteDBSnapshotInput struct {
 	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier"`
@@ -650,11 +598,6 @@ type ModifyDBSnapshotAttributeInput struct {
 	ValuesToRemove       []string `json:"ValuesToRemove,omitempty"`
 }
 
-// DeleteDBSnapshotOutput represents the output for DeleteDBSnapshot.
-type DeleteDBSnapshotOutput struct {
-	DBSnapshot *DBSnapshot `json:"DBSnapshot,omitempty"`
-}
-
 // DescribeDBSnapshotsInput represents the input for DescribeDBSnapshots.
 type DescribeDBSnapshotsInput struct {
 	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier,omitempty"`
@@ -669,12 +612,6 @@ type DescribeDBSnapshotsInput struct {
 
 // Error represents an RDS error.
 type Error = service.CodedError
-
-// ErrorResponse represents an RDS error response.
-type ErrorResponse struct {
-	Type    string `json:"__type"`
-	Message string `json:"message"`
-}
 
 // Error codes are the wire codes AWS sends. They differ from the SDK shape
 // names for some errors, for example DBInstanceNotFound for
@@ -709,18 +646,14 @@ const (
 // DB instance states.
 const (
 	DBInstanceStatusAvailable = "available"
-	DBInstanceStatusCreating  = "creating"
 	DBInstanceStatusDeleting  = "deleting"
 	DBInstanceStatusStopped   = "stopped"
 	DBInstanceStatusStopping  = "stopping"
-	DBInstanceStatusStarting  = "starting"
-	DBInstanceStatusModifying = "modifying"
 )
 
 // DB cluster states.
 const (
 	DBClusterStatusAvailable = "available"
-	DBClusterStatusCreating  = "creating"
 	DBClusterStatusDeleting  = "deleting"
 	DBClusterStatusStopped   = "stopped"
 )
@@ -781,7 +714,6 @@ const (
 // DB snapshot states.
 const (
 	DBSnapshotStatusAvailable = "available"
-	DBSnapshotStatusCreating  = "creating"
 )
 
 // snapshotTypeManual is the type of the snapshots a caller asks for, which
