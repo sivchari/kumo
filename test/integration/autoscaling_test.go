@@ -269,6 +269,101 @@ func TestAutoScaling_LaunchConfiguration(t *testing.T) {
 	}))
 }
 
+// createASGSecurityGroup creates a security group in the VPC of the subnet and
+// returns its ID.
+func createASGSecurityGroup(t *testing.T, subnet, name string) string {
+	t.Helper()
+
+	client := newEC2Client(t)
+	must := asgCheck(t)
+	subnets := must(client.DescribeSubnets(t.Context(), &ec2.DescribeSubnetsInput{SubnetIds: []string{subnet}})).(*ec2.DescribeSubnetsOutput)
+	group := must(client.CreateSecurityGroup(t.Context(), &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String(name), Description: aws.String(name), VpcId: subnets.Subnets[0].VpcId,
+	})).(*ec2.CreateSecurityGroupOutput)
+	t.Cleanup(func() {
+		_, _ = client.DeleteSecurityGroup(context.Background(), &ec2.DeleteSecurityGroupInput{GroupId: group.GroupId})
+	})
+
+	return aws.ToString(group.GroupId)
+}
+
+// A launch configuration reaches the instances launched from it, and can be
+// derived from an instance, as can a group.
+func TestAutoScaling_InstancesOfLaunchConfiguration(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ec2Client := newEC2Client(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := "asg-it-lc-instance"
+	subnet := createTestSubnet(t, ec2Client, "10.84.0.0/16", "10.84.1.0/24")
+	securityGroup := createASGSecurityGroup(t, subnet, name)
+
+	for _, configuration := range []string{name, name + "-derived", name + "-from-instance"} {
+		t.Cleanup(func() {
+			_, _ = client.DeleteLaunchConfiguration(context.Background(), &autoscaling.DeleteLaunchConfigurationInput{
+				LaunchConfigurationName: aws.String(configuration),
+			})
+		})
+	}
+
+	must(client.CreateLaunchConfiguration(ctx, &autoscaling.CreateLaunchConfigurationInput{
+		LaunchConfigurationName: aws.String(name), ImageId: aws.String(asgImageID), InstanceType: aws.String(asgInstanceType),
+		KeyName: aws.String("asg-key"), SecurityGroups: []string{securityGroup},
+		BlockDeviceMappings: []types.BlockDeviceMapping{{DeviceName: aws.String("/dev/sdf"), Ebs: &types.Ebs{VolumeSize: aws.Int32(20)}}},
+	}))
+	createASG(t, client, &autoscaling.CreateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), LaunchConfigurationName: aws.String(name),
+		MinSize: aws.Int32(0), MaxSize: aws.Int32(1), DesiredCapacity: aws.Int32(1), VPCZoneIdentifier: aws.String(subnet),
+	})
+
+	id := asgInstanceIDs(describeASG(t, client, name))[0]
+	instance := ec2InstancesByID(t, []string{id})[id]
+
+	if len(instance.SecurityGroups) != 1 || aws.ToString(instance.SecurityGroups[0].GroupId) != securityGroup {
+		t.Errorf("security groups = %+v, want %s", instance.SecurityGroups, securityGroup)
+	}
+
+	if instance.Monitoring == nil || instance.Monitoring.State != ec2types.MonitoringStateEnabled {
+		t.Errorf("monitoring = %+v, want enabled by default", instance.Monitoring)
+	}
+
+	if !slices.ContainsFunc(instance.BlockDeviceMappings, func(m ec2types.InstanceBlockDeviceMapping) bool {
+		return aws.ToString(m.DeviceName) == "/dev/sdf"
+	}) {
+		t.Errorf("block devices = %+v, want /dev/sdf among them", instance.BlockDeviceMappings)
+	}
+
+	must(client.CreateLaunchConfiguration(ctx, &autoscaling.CreateLaunchConfigurationInput{
+		LaunchConfigurationName: aws.String(name + "-derived"), InstanceId: aws.String(id), InstanceType: aws.String("t3.small"),
+	}))
+	derived := must(client.DescribeLaunchConfigurations(ctx, &autoscaling.DescribeLaunchConfigurationsInput{
+		LaunchConfigurationNames: []string{name + "-derived"},
+	})).(*autoscaling.DescribeLaunchConfigurationsOutput).LaunchConfigurations
+
+	if len(derived) != 1 || aws.ToString(derived[0].InstanceType) != "t3.small" || aws.ToString(derived[0].ImageId) != asgImageID ||
+		aws.ToString(derived[0].KeyName) != "asg-key" || !slices.Equal(derived[0].SecurityGroups, []string{securityGroup}) {
+		t.Errorf("derived launch configurations = %+v", derived)
+	}
+
+	createASG(t, client, &autoscaling.CreateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name + "-from-instance"), InstanceId: aws.String(id),
+		MinSize: aws.Int32(0), MaxSize: aws.Int32(1),
+	})
+
+	if got := aws.ToString(describeASG(t, client, name+"-from-instance").VPCZoneIdentifier); got != subnet {
+		t.Errorf("VPCZoneIdentifier of a group from an instance = %q, want %q", got, subnet)
+	}
+
+	must(ec2Client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{id}}))
+
+	_, terminated := client.CreateLaunchConfiguration(ctx, &autoscaling.CreateLaunchConfigurationInput{
+		LaunchConfigurationName: aws.String(name + "-terminated"), InstanceId: aws.String(id),
+	})
+	if terminated == nil {
+		t.Error("a launch configuration was derived from a terminated instance")
+	}
+}
+
 func TestAutoScaling_GroupLifecycle(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
@@ -356,10 +451,168 @@ func TestAutoScaling_GroupLifecycle(t *testing.T) {
 		AutoScalingGroupName: aws.String(name),
 		ForceDelete:          aws.Bool(true),
 	}))
-	assertEC2State(t, ids, ec2types.InstanceStateNameTerminated)
+	assertEC2State(t, append(asgInstanceIDs(scaledIn), ids...), ec2types.InstanceStateNameTerminated)
 	assertASG(t, "deleted", must(client.DescribeAutoScalingGroups(ctx, &autoscaling.DescribeAutoScalingGroupsInput{
 		AutoScalingGroupNames: []string{name},
 	})))
+
+	kept := must(client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
+		AutoScalingGroupName: aws.String(name), IncludeDeletedGroups: aws.Bool(true),
+	})).(*autoscaling.DescribeScalingActivitiesOutput)
+
+	if !slices.ContainsFunc(kept.Activities, func(a types.Activity) bool {
+		return strings.Contains(aws.ToString(a.Cause), "a user request update of AutoScalingGroup constraints")
+	}) {
+		t.Errorf("no activity of the deleted group says an update caused it: %+v", kept.Activities)
+	}
+
+	others := must(client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{})).(*autoscaling.DescribeScalingActivitiesOutput)
+	if slices.ContainsFunc(others.Activities, func(a types.Activity) bool { return aws.ToString(a.AutoScalingGroupName) == name }) {
+		t.Error("the activities of a deleted group are listed without IncludeDeletedGroups")
+	}
+}
+
+// Deletion protection refuses the deletions it names.
+func TestAutoScaling_DeletionProtection(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := newTestASG(t, client, "asg-it-protected", 0, 1, 0)
+
+	protect := func(level types.DeletionProtection) {
+		t.Helper()
+		must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+			AutoScalingGroupName: aws.String(name), DeletionProtection: level,
+		}))
+	}
+	remove := func(force bool) error {
+		_, err := client.DeleteAutoScalingGroup(ctx, &autoscaling.DeleteAutoScalingGroupInput{
+			AutoScalingGroupName: aws.String(name), ForceDelete: aws.Bool(force),
+		})
+
+		return err
+	}
+
+	protect(types.DeletionProtectionPreventAllDeletion)
+	all := asgErrorOf(t, "preventAll", remove(false))
+
+	protect(types.DeletionProtectionPreventForceDeletion)
+	forced := asgErrorOf(t, "preventForce", remove(true))
+
+	assertASG(t, "protected", describeASG(t, client, name))
+	assertASG(t, "errors", []asgErrorOutcome{all, forced})
+
+	protect(types.DeletionProtectionNone)
+
+	if err := remove(true); err != nil {
+		t.Errorf("failed to delete an unprotected group: %v", err)
+	}
+}
+
+// Groups are selected by name and by their tags, a page at a time.
+func TestAutoScaling_DescribeGroups(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	blue, green := "asg-it-describe-blue", "asg-it-describe-green"
+
+	createASGLaunchConfiguration(t, client, blue)
+
+	for name, tags := range map[string]map[string]string{
+		blue:  {"asg-it-env": "asg-it-blue"},
+		green: {"asg-it-blue": "asg-it-green", "asg-it-color": "asg-it-green"},
+	} {
+		create := &autoscaling.CreateAutoScalingGroupInput{
+			AutoScalingGroupName: aws.String(name), LaunchConfigurationName: aws.String(blue),
+			MinSize: aws.Int32(1), MaxSize: aws.Int32(2), AvailabilityZones: []string{asgZoneA},
+			NewInstancesProtectedFromScaleIn: aws.Bool(true),
+		}
+		for key, value := range tags {
+			create.Tags = append(create.Tags, types.Tag{Key: aws.String(key), Value: aws.String(value)})
+		}
+
+		createASG(t, client, create)
+	}
+
+	describe := func(input *autoscaling.DescribeAutoScalingGroupsInput) *autoscaling.DescribeAutoScalingGroupsOutput {
+		t.Helper()
+
+		return must(client.DescribeAutoScalingGroups(ctx, input)).(*autoscaling.DescribeAutoScalingGroupsOutput)
+	}
+	tagged := func(filter, value string) string {
+		t.Helper()
+
+		out := describe(&autoscaling.DescribeAutoScalingGroupsInput{
+			Filters: []types.Filter{{Name: aws.String(filter), Values: []string{value}}},
+		})
+
+		names := []string{}
+		for _, group := range out.AutoScalingGroups {
+			names = append(names, aws.ToString(group.AutoScalingGroupName))
+		}
+
+		return strings.Join(names, ",")
+	}
+
+	assertASG(t, "byTag", map[string]string{
+		"key":                   tagged("tag-key", "asg-it-env"),
+		"value":                 tagged("tag-value", "asg-it-blue"),
+		"keyAndValue":           tagged("tag:asg-it-color", "asg-it-green"),
+		"keyWithAnothersValues": tagged("tag:asg-it-env", "asg-it-green"),
+	})
+
+	// The desired capacity defaults to the minimum.
+	assertASG(t, "defaults", describeASG(t, client, blue))
+
+	page := describe(&autoscaling.DescribeAutoScalingGroupsInput{
+		AutoScalingGroupNames: []string{blue, green}, MaxRecords: aws.Int32(1), IncludeInstances: aws.Bool(false),
+	})
+	if len(page.AutoScalingGroups) != 1 || len(page.AutoScalingGroups[0].Instances) != 0 || page.NextToken == nil {
+		t.Fatalf("first page = %d groups, token %v, want one group without instances", len(page.AutoScalingGroups), page.NextToken)
+	}
+
+	rest := describe(&autoscaling.DescribeAutoScalingGroupsInput{
+		AutoScalingGroupNames: []string{blue, green}, MaxRecords: aws.Int32(1), NextToken: page.NextToken,
+	})
+	if len(rest.AutoScalingGroups) != 1 || aws.ToString(rest.AutoScalingGroups[0].AutoScalingGroupName) != green || rest.NextToken != nil {
+		t.Errorf("second page = %+v, want %s alone", rest.AutoScalingGroups, green)
+	}
+
+	limits := must(client.DescribeAccountLimits(ctx, &autoscaling.DescribeAccountLimitsInput{})).(*autoscaling.DescribeAccountLimitsOutput)
+	groups := describe(&autoscaling.DescribeAutoScalingGroupsInput{}).AutoScalingGroups
+	configurations := must(client.DescribeLaunchConfigurations(ctx, &autoscaling.DescribeLaunchConfigurationsInput{})).(*autoscaling.DescribeLaunchConfigurationsOutput)
+
+	if int(aws.ToInt32(limits.NumberOfAutoScalingGroups)) != len(groups) ||
+		int(aws.ToInt32(limits.NumberOfLaunchConfigurations)) != len(configurations.LaunchConfigurations) {
+		t.Errorf("limits count %d groups and %d configurations, want %d and %d", aws.ToInt32(limits.NumberOfAutoScalingGroups),
+			aws.ToInt32(limits.NumberOfLaunchConfigurations), len(groups), len(configurations.LaunchConfigurations))
+	}
+}
+
+// runningASGInstances returns what EC2 runs for the group, asking Auto Scaling
+// nothing.
+func runningASGInstances(t *testing.T, name string) []string {
+	t.Helper()
+
+	out, err := newEC2Client(t).DescribeInstances(t.Context(), &ec2.DescribeInstancesInput{
+		Filters: []ec2types.Filter{
+			{Name: aws.String("tag:" + asgGroupNameTag), Values: []string{name}},
+			{Name: aws.String("instance-state-name"), Values: []string{"running"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("failed to describe instances: %v", err)
+	}
+
+	ids := []string{}
+
+	for _, reservation := range out.Reservations {
+		for _, instance := range reservation.Instances {
+			ids = append(ids, aws.ToString(instance.InstanceId))
+		}
+	}
+
+	return ids
 }
 
 // assertReplaced checks that the group has replaced the instance and is back
@@ -387,6 +640,11 @@ func TestAutoScaling_Replacement(t *testing.T) {
 
 	// Terminated in EC2: the replacement is visible there at once.
 	must(newEC2Client(t).TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: ids[:1]}))
+
+	if running := runningASGInstances(t, name); len(running) != 2 {
+		t.Errorf("EC2 runs %v before Auto Scaling is asked, want a replacement among two", running)
+	}
+
 	ids = assertReplaced(t, client, name, ids[0])
 
 	// Stopped in EC2.
@@ -400,6 +658,11 @@ func TestAutoScaling_Replacement(t *testing.T) {
 	}))
 	must(client.SetInstanceHealth(ctx, &autoscaling.SetInstanceHealthInput{InstanceId: aws.String(ids[0]), HealthStatus: aws.String("Unhealthy")}))
 	ids = assertReplaced(t, client, name, ids[0])
+
+	// Termination protection of EC2 does not bind Auto Scaling.
+	must(newEC2Client(t).ModifyInstanceAttribute(ctx, &ec2.ModifyInstanceAttributeInput{
+		InstanceId: aws.String(ids[0]), DisableApiTermination: &ec2types.AttributeBooleanValue{Value: aws.Bool(true)},
+	}))
 
 	terminated := must(client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
 		InstanceId: aws.String(ids[0]), ShouldDecrementDesiredCapacity: aws.Bool(false),
@@ -417,12 +680,46 @@ func TestAutoScaling_Replacement(t *testing.T) {
 	}))
 	assertASG(t, "decremented", describeASG(t, client, name))
 
-	assertASG(t, "activities", must(client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
+	activities := must(client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
 		AutoScalingGroupName: aws.String(name),
-	})))
+	})).(*autoscaling.DescribeScalingActivitiesOutput)
+	assertASG(t, "activities", activities)
+
+	// The goldens cannot hold a description, which names its instance.
+	for _, activity := range activities.Activities {
+		if !strings.Contains(aws.ToString(activity.Description), "EC2 instance: i-") {
+			t.Errorf("description = %q, want it to name the instance", aws.ToString(activity.Description))
+		}
+	}
+
+	found := func(input autoscaling.DescribeScalingActivitiesInput) int {
+		t.Helper()
+
+		input.AutoScalingGroupName = aws.String(name)
+
+		return len(must(client.DescribeScalingActivities(ctx, &input)).(*autoscaling.DescribeScalingActivitiesOutput).Activities)
+	}
+	filtered := func(filter, value string) int {
+		return found(autoscaling.DescribeScalingActivitiesInput{Filters: []types.Filter{{Name: aws.String(filter), Values: []string{value}}}})
+	}
+
+	if got := found(autoscaling.DescribeScalingActivitiesInput{ActivityIds: []string{aws.ToString(activities.Activities[0].ActivityId)}}); got != 1 {
+		t.Errorf("%d activities for one ID, want 1", got)
+	}
+
+	if got := filtered("Status", "Failed"); got != 0 {
+		t.Errorf("%d failed activities, want none", got)
+	}
+
+	if got := filtered("StartTimeLowerBound", "2099-01-01T00:00:00Z"); got != 0 {
+		t.Errorf("%d activities started after 2099, want none", got)
+	}
 
 	_, belowMin := client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
 		InstanceId: aws.String(ids[1]), ShouldDecrementDesiredCapacity: aws.Bool(true),
+	})
+	_, detachBelowMin := client.DetachInstances(ctx, &autoscaling.DetachInstancesInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: ids[1:], ShouldDecrementDesiredCapacity: aws.Bool(true),
 	})
 	_, unknown := client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
 		InstanceId: aws.String("i-0000000000"), ShouldDecrementDesiredCapacity: aws.Bool(true),
@@ -438,7 +735,58 @@ func TestAutoScaling_Replacement(t *testing.T) {
 		asgErrorOf(t, "badHealthStatus", badStatus),
 		asgErrorOf(t, "healthOfUnknown", unknownHealth),
 		asgErrorOf(t, "badActivityFilter", badFilter),
+		asgErrorOf(t, "detachBelowMinSize", detachBelowMin),
 	})
+
+	// A grace period holds off an unhealthy report unless told not to.
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), HealthCheckGracePeriod: aws.Int32(3600),
+	}))
+
+	report := &autoscaling.SetInstanceHealthInput{InstanceId: aws.String(ids[1]), HealthStatus: aws.String("Unhealthy")}
+	must(client.SetInstanceHealth(ctx, report))
+
+	if got := asgInstanceIDs(describeASG(t, client, name)); !slices.Equal(got, ids[1:]) {
+		t.Errorf("instances = %v after a report within the grace period, want %v", got, ids[1:])
+	}
+
+	report.ShouldRespectGracePeriod = aws.Bool(false)
+	must(client.SetInstanceHealth(ctx, report))
+
+	if got := asgInstanceIDs(describeASG(t, client, name)); len(got) != 1 || got[0] == ids[1] {
+		t.Errorf("instances = %v after a report past the grace period, want %s replaced", got, ids[1])
+	}
+}
+
+// A suspended process holds back what it does.
+func TestAutoScaling_SuspendedProcesses(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := newTestASG(t, client, "asg-it-suspend", 0, 2, 2)
+	ids := asgInstanceIDs(describeASG(t, client, name))
+	processes := []string{"Terminate", "HealthCheck"}
+
+	must(client.SuspendProcesses(ctx, &autoscaling.SuspendProcessesInput{
+		AutoScalingGroupName: aws.String(name), ScalingProcesses: processes,
+	}))
+	must(client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(1)}))
+	must(newEC2Client(t).StopInstances(ctx, &ec2.StopInstancesInput{InstanceIds: ids[:1]}))
+
+	group := describeASG(t, client, name)
+	if got := asgInstanceIDs(group); !slices.Equal(got, ids) {
+		t.Errorf("instances = %v with %v suspended, want %v", got, processes, ids)
+	}
+
+	assertASG(t, "suspended", group)
+
+	must(client.ResumeProcesses(ctx, &autoscaling.ResumeProcessesInput{
+		AutoScalingGroupName: aws.String(name), ScalingProcesses: processes,
+	}))
+
+	if got := asgInstanceIDs(describeASG(t, client, name)); !slices.Equal(got, ids[1:]) {
+		t.Errorf("instances = %v after resuming, want the stopped one gone, %v", got, ids[1:])
+	}
 }
 
 // createASGSubnets creates a VPC with a subnet in each of two zones.
@@ -518,6 +866,58 @@ func TestAutoScaling_Subnets(t *testing.T) {
 		}
 	}
 
+	// Rebalancing into a new zone leaves protected instances where they are,
+	// and launches nothing when there is none it may replace.
+	must(client.SetInstanceProtection(ctx, &autoscaling.SetInstanceProtectionInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: asgInstanceIDs(group), ProtectedFromScaleIn: aws.Bool(true),
+	}))
+
+	activities := func() int {
+		out := must(client.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
+			AutoScalingGroupName: aws.String(name),
+		})).(*autoscaling.DescribeScalingActivitiesOutput)
+
+		return len(out.Activities)
+	}
+	before := activities()
+
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name),
+		VPCZoneIdentifier:    aws.String(strings.Join(subnets, ",")),
+	}))
+
+	if got := asgInstanceIDs(describeASG(t, client, name)); !slices.Equal(got, asgInstanceIDs(group)) {
+		t.Errorf("instances = %v, want the protected %v", got, asgInstanceIDs(group))
+	}
+
+	if after := activities(); after != before {
+		t.Errorf("%d activities after adding a zone beside protected instances, want %d", after, before)
+	}
+
+	// A subnet the group did not have, in another zone, takes the instances.
+	ec2Client := newEC2Client(t)
+	other := must(ec2Client.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{SubnetIds: subnets[1:]})).(*ec2.DescribeSubnetsOutput).Subnets[0]
+	created := must(ec2Client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+		VpcId: other.VpcId, CidrBlock: aws.String("10.57.3.0/24"), AvailabilityZone: other.AvailabilityZone,
+	})).(*ec2.CreateSubnetOutput)
+	added := aws.ToString(created.Subnet.SubnetId)
+	t.Cleanup(func() {
+		_, _ = ec2Client.DeleteSubnet(context.Background(), &ec2.DeleteSubnetInput{SubnetId: aws.String(added)})
+	})
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name),
+		VPCZoneIdentifier:    aws.String(added),
+	}))
+	must(client.SetInstanceProtection(ctx, &autoscaling.SetInstanceProtectionInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: asgInstanceIDs(group), ProtectedFromScaleIn: aws.Bool(false),
+	}))
+
+	for _, instance := range ec2InstancesByID(t, asgInstanceIDs(describeASG(t, client, name))) {
+		if aws.ToString(instance.SubnetId) != added {
+			t.Errorf("instance is in subnet %s, want %s", aws.ToString(instance.SubnetId), added)
+		}
+	}
+
 	_, unknown := client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
 		AutoScalingGroupName: aws.String(name), VPCZoneIdentifier: aws.String("subnet-missing"),
 	})
@@ -592,11 +992,43 @@ func TestAutoScaling_AttachDetachAndProtection(t *testing.T) {
 	_, unknown := client.AttachInstances(ctx, &autoscaling.AttachInstancesInput{
 		AutoScalingGroupName: aws.String(name), InstanceIds: []string{"i-0000000000"},
 	})
+
+	launch := func(zone string, count int32) []string {
+		t.Helper()
+
+		out := must(ec2Client.RunInstances(ctx, &ec2.RunInstancesInput{
+			ImageId: aws.String(asgImageID), MinCount: aws.Int32(count), MaxCount: aws.Int32(count),
+			Placement: &ec2types.Placement{AvailabilityZone: aws.String(zone)},
+		})).(*ec2.RunInstancesOutput)
+
+		ids := []string{}
+		for _, instance := range out.Instances {
+			ids = append(ids, aws.ToString(instance.InstanceId))
+		}
+
+		t.Cleanup(func() {
+			_, _ = ec2Client.TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: ids})
+		})
+
+		return ids
+	}
+	attachNew := func(ids []string) error {
+		_, err := client.AttachInstances(ctx, &autoscaling.AttachInstancesInput{AutoScalingGroupName: aws.String(name), InstanceIds: ids})
+
+		return err
+	}
+
+	stopped := launch(asgZoneA, 1)
+	must(ec2Client.StopInstances(ctx, &ec2.StopInstancesInput{InstanceIds: stopped}))
+
 	assertASG(t, "errors", []asgErrorOutcome{
 		asgErrorOf(t, "attachedAlready", again),
 		asgErrorOf(t, "protectNonMember", notMember),
 		asgErrorOf(t, "detachNonMember", detachOutsider),
 		asgErrorOf(t, "attachUnknown", unknown),
+		asgErrorOf(t, "attachStopped", attachNew(stopped)),
+		asgErrorOf(t, "attachFromAnotherZone", attachNew(launch("us-east-1c", 1))),
+		asgErrorOf(t, "attachAboveMaxSize", attachNew(launch(asgZoneA, 4))),
 	})
 }
 
@@ -658,6 +1090,9 @@ func TestAutoScaling_ClearedSettings(t *testing.T) {
 	set.DefaultInstanceWarmup = aws.Int32(60)
 	set.MaxInstanceLifetime = aws.Int32(86400)
 	set.Context = aws.String("blue")
+	set.HealthCheckType = aws.String("ELB")
+	set.CapacityRebalance = aws.Bool(true)
+	set.TerminationPolicies = []string{"OldestInstance", "Default"}
 
 	if err := update(set); err != nil {
 		t.Fatal(err)
@@ -706,6 +1141,16 @@ func TestAutoScaling_Tags(t *testing.T) {
 		Filters: []types.Filter{{Name: aws.String("tag:env"), Values: []string{"prod"}}},
 	})).(*autoscaling.DescribeAutoScalingGroupsOutput)
 	assertASG(t, "filteredGroups", len(filtered.AutoScalingGroups))
+
+	assertASG(t, "byKey", must(client.DescribeTags(ctx, &autoscaling.DescribeTagsInput{Filters: []types.Filter{
+		{Name: aws.String("auto-scaling-group"), Values: []string{name}}, {Name: aws.String("key"), Values: []string{"app"}},
+	}})))
+
+	// A request with one bad tag changes nothing.
+	_, partly := client.CreateOrUpdateTags(ctx, &autoscaling.CreateOrUpdateTagsInput{Tags: []types.Tag{tag("team", "a"), tag("aws:name", "x")}})
+	if partly == nil {
+		t.Error("a reserved key was accepted")
+	}
 
 	must(client.DeleteTags(ctx, &autoscaling.DeleteTagsInput{Tags: []types.Tag{tag("env", "prod")}}))
 	assertASG(t, "afterDelete", must(client.DescribeTags(ctx, describe)))

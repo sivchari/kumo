@@ -1,0 +1,51 @@
+{
+  "AutoScalingGroupName": "asg-it-protected",
+  "AvailabilityZones": [
+    "us-east-1a",
+    "us-east-1b"
+  ],
+  "CreatedTime": "2026-12-28T23:04:11.477Z",
+  "DefaultCooldown": 300,
+  "DesiredCapacity": 0,
+  "HealthCheckType": "EC2",
+  "MaxSize": 1,
+  "MinSize": 0,
+  "AutoScalingGroupARN": "arn:aws:autoscaling:us-east-1:000000000000:autoScalingGroup:1ab9ea05-c511-4c6a-a8b5-13c05516eb04:autoScalingGroupName/asg-it-protected",
+  "AvailabilityZoneDistribution": {
+    "CapacityDistributionStrategy": "balanced-best-effort"
+  },
+  "AvailabilityZoneIds": null,
+  "AvailabilityZoneImpairmentPolicy": null,
+  "CapacityRebalance": false,
+  "CapacityReservationSpecification": null,
+  "Context": null,
+  "DefaultInstanceWarmup": null,
+  "DeletionProtection": "prevent-force-deletion",
+  "DesiredCapacityType": null,
+  "EnabledMetrics": [],
+  "HealthCheckGracePeriod": 0,
+  "InstanceLifecyclePolicy": null,
+  "InstanceMaintenancePolicy": null,
+  "Instances": [],
+  "LaunchConfigurationName": "asg-it-protected",
+  "LaunchTemplate": null,
+  "LoadBalancerNames": null,
+  "MaxInstanceLifetime": null,
+  "MixedInstancesPolicy": null,
+  "NewInstancesProtectedFromScaleIn": false,
+  "Operator": null,
+  "PlacementGroup": null,
+  "PredictedCapacity": null,
+  "ServiceLinkedRoleARN": "arn:aws:iam::000000000000:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling",
+  "Status": null,
+  "SuspendedProcesses": [],
+  "Tags": [],
+  "TargetGroupARNs": [],
+  "TerminationPolicies": [
+    "Default"
+  ],
+  "TrafficSources": [],
+  "VPCZoneIdentifier": "",
+  "WarmPoolConfiguration": null,
+  "WarmPoolSize": null
+}

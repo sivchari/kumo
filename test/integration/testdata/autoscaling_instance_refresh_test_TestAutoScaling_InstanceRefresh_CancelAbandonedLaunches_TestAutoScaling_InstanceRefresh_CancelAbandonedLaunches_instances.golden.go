@@ -1,4 +1,0 @@
-[
-  "InService",
-  "Pending:Wait"
-]
