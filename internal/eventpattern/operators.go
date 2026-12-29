@@ -1,4 +1,4 @@
-package eventbridge
+package eventpattern
 
 import (
 	"encoding/json"
