@@ -53,9 +53,11 @@ const (
 	// httpDeliveryRetries is the number of retries after a failed POST, the
 	// default numRetries of the SNS delivery policy.
 	httpDeliveryRetries = 3
-	// httpRetryBaseDelay is the wait before the first retry; it doubles for
-	// each further one. SNS waits far longer, which would only slow a local test.
+	// httpRetryBaseDelay is the first of the short waits (see
+	// healthyRetryPolicy.wait).
 	httpRetryBaseDelay = 100 * time.Millisecond
+	// httpPauseStep is how long a wait for a retry may outlast a close.
+	httpPauseStep = 100 * time.Millisecond
 	// httpRetryReserve is the end of a drain in which messages are not retried,
 	// so that those behind a failing one still get an attempt, as long as the
 	// endpoint fails quickly: one that takes long to fail may use up the drain
@@ -77,6 +79,8 @@ type httpRequest struct {
 	// deadLetter moves the message to the dead-letter queue of its
 	// subscription; nil when there is none.
 	deadLetter func()
+	// retry is the policy of the subscription; nil for the default one.
+	retry *healthyRetryPolicy
 }
 
 // redrive moves the message to the dead-letter queue, and reports whether there
@@ -361,6 +365,8 @@ func (d *httpDeliverer) sendRecovered(req httpRequest) (stopped bool) {
 // the dead-letter queue, if there is one. It reports whether it gave req up
 // because kumo is stopping, which leaves it undelivered.
 func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
+	retries := req.retry.retries(d.retries)
+
 	for attempt := 0; ; attempt++ {
 		retryable, err := d.post(req)
 
@@ -369,7 +375,7 @@ func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
 			return false
 		case d.ctx.Err() != nil:
 			return true
-		case !retryable || attempt >= d.retries:
+		case !retryable || attempt >= retries:
 			slog.Error("sns: failed to deliver to http endpoint",
 				"endpoint", req.url,
 				"messageType", req.header.Get(headerMessageType),
@@ -379,7 +385,7 @@ func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
 			req.redrive()
 
 			return false
-		case !d.pause(d.retryDelay << attempt):
+		case !d.pause(req.retry.wait(attempt, retries, d.retryDelay)):
 			// No time is left to retry. Once d is closed there is none to move
 			// the message either.
 			return d.ctx.Err() != nil || !req.redrive()
@@ -388,17 +394,25 @@ func (d *httpDeliverer) send(req httpRequest) (stopped bool) {
 }
 
 // pause waits delay before a retry, and reports whether the retry is to be
-// made. It sleeps rather than selects, since a bubble's clock does not advance
-// while a goroutine waits for a channel made outside of it; the delays are
+// made. It sleeps in short steps rather than selects, since a bubble's clock
+// does not advance while a goroutine waits for a channel made outside of it,
+// and a delivery policy may ask for an hour, which closing or draining cuts
 // short.
 func (d *httpDeliverer) pause(delay time.Duration) bool {
-	if !d.mayRetry(delay) {
-		return false
+	end := time.Now().Add(delay)
+
+	for {
+		remaining := max(time.Until(end), 0)
+		if !d.mayRetry(remaining) {
+			return false
+		}
+
+		if remaining == 0 {
+			return true
+		}
+
+		time.Sleep(min(remaining, httpPauseStep))
 	}
-
-	time.Sleep(delay)
-
-	return d.mayRetry(0)
 }
 
 // mayRetry reports whether a retry may be made after delay.
@@ -487,7 +501,20 @@ func (m *MemoryStorage) deliverConfirmationMessage(sub *Subscription, messageTyp
 		header.Set(headerSubscriptionARN, sub.ARN)
 	}
 
-	m.http.enqueue(sub.ARN, httpRequest{url: sub.Endpoint, header: header, body: body})
+	m.http.enqueue(sub.ARN, httpRequest{url: sub.Endpoint, header: header, body: body, retry: m.retryPolicyOf(sub)})
+}
+
+// retryPolicyOf returns the retry policy of the deliveries of a subscription.
+func (m *MemoryStorage) retryPolicyOf(sub *Subscription) *healthyRetryPolicy {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	var topicPolicy string
+	if topic, ok := m.Topics[sub.TopicARN]; ok {
+		topicPolicy = topic.Attributes[subscriptionAttrDeliveryPolicy]
+	}
+
+	return effectiveRetryPolicy(sub.SubscriptionAttributes[subscriptionAttrDeliveryPolicy], topicPolicy)
 }
 
 // deliverToHTTP queues a notification for an http or https subscription. The
@@ -512,7 +539,7 @@ func (m *MemoryStorage) deliverToHTTP(sub *Subscription, message, subject, messa
 		}
 	}
 
-	req := httpRequest{url: sub.Endpoint, header: header, body: body}
+	req := httpRequest{url: sub.Endpoint, header: header, body: body, retry: m.retryPolicyOf(sub)}
 	if redrive != nil {
 		req.deadLetter = func() { redrive(string(body)) }
 	}
