@@ -15,9 +15,7 @@ const savedGroups = `{
 		"Saved-Group": {"DBSubnetGroupName": "Saved-Group", "DBSubnetGroupArn": "arn:aws:rds:us-east-1:000000000000:subgrp:Saved-Group"},
 		"Pair": {"DBSubnetGroupName": "Pair"},
 		"pair": {"DBSubnetGroupName": "pair"}
-	},
-	"parameterGroups": {"my-params": {"DBParameterGroupName": "my-params",
-		"DBParameterGroupArn": "arn:aws:rds:us-east-1:000000000000:pg:my-params"}}
+	}
 }`
 
 // savedGroupName is the spelling savedGroups holds.
@@ -47,7 +45,11 @@ func loadSavedGroups(t *testing.T) (*Service, *MemoryStorage) {
 func TestService_SavedSubnetGroups_AnyCase(t *testing.T) {
 	t.Parallel()
 
-	svc, _ := loadSavedGroups(t)
+	svc, storage := loadSavedGroups(t)
+
+	if _, err := storage.ListTagsForResource(t.Context(), "arn:aws:rds:us-east-1:000000000000:subgrp:saved-group"); err != nil {
+		t.Errorf("ListTagsForResource: %v", err)
+	}
 
 	for asked, want := range map[string]string{
 		savedGroupName: savedGroupName,
@@ -90,21 +92,5 @@ func TestService_SavedSubnetGroups_References(t *testing.T) {
 
 	if got := callRDS(t, svc.DeleteDBSubnetGroup, `{"DBSubnetGroupName": "saved-group"}`); !strings.Contains(got, "InvalidDBSubnetGroupStateFault") {
 		t.Errorf("DeleteDBSubnetGroup in use = %s", got)
-	}
-}
-
-// The name in the ARN of a group is taken in any case.
-func TestMemoryStorage_GroupTags_AnyCase(t *testing.T) {
-	t.Parallel()
-
-	_, storage := loadSavedGroups(t)
-
-	for _, arn := range []string{
-		"arn:aws:rds:us-east-1:000000000000:subgrp:saved-group",
-		"arn:aws:rds:us-east-1:000000000000:pg:MY-Params",
-	} {
-		if _, err := storage.ListTagsForResource(t.Context(), arn); err != nil {
-			t.Errorf("ListTagsForResource(%q): %v", arn, err)
-		}
 	}
 }

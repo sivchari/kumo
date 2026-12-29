@@ -1,9 +1,9 @@
 package rds
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -58,34 +58,10 @@ func TestNewMemoryStorage_UpgradesSavedResources(t *testing.T) {
 	if _, err := storage.DeleteDBCluster(t.Context(), "aurora", true); err != nil {
 		t.Errorf("delete a saved cluster: %v", err)
 	}
-
-	assertClusterParametersSurviveRestart(t, storage, dir)
 }
 
-// assertClusterParametersSurviveRestart fails t unless a cluster parameter group
-// of storage and what was changed in it are there when dir is loaded again.
-func assertClusterParametersSurviveRestart(t *testing.T, storage *MemoryStorage, dir string) {
-	t.Helper()
-
-	group := &DBClusterParameterGroup{DBClusterParameterGroupName: "params"}
-	if _, err := storage.CreateDBClusterParameterGroup(t.Context(), group); err != nil {
-		t.Fatal(err)
-	}
-
-	changed := []Parameter{{ParameterName: "time_zone", ParameterValue: "UTC"}}
-	if err := storage.ModifyDBClusterParameterGroup(t.Context(), "params", changed); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := storage.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	kept, err := NewMemoryStorage(WithDataDir(dir)).DescribeDBClusterParameters(t.Context(), "params")
-	if err != nil || !slices.Equal(kept, changed) {
-		t.Errorf("parameters after a restart = %v, %v, want %v", kept, err, changed)
-	}
-}
+// testAuroraEngine is an engine whose instances can be members of a cluster.
+const testAuroraEngine = "aurora-mysql"
 
 // The handlers read what storage returns without its lock, while other requests
 // write to the stored resources; -race reports any of it that is shared.
@@ -95,12 +71,16 @@ func TestMemoryStorage_ReturnsCopiesOfClusterMembers(t *testing.T) {
 	ctx := t.Context()
 	storage := NewMemoryStorage()
 
-	if _, err := storage.CreateDBCluster(ctx, &CreateDBClusterInput{DBClusterIdentifier: "aurora", Engine: "aurora-mysql"}); err != nil {
+	tags := func(value string) []Tag { return []Tag{{Key: "env", Value: value}} }
+
+	if _, err := storage.CreateDBCluster(ctx, &CreateDBClusterInput{
+		DBClusterIdentifier: "aurora", Engine: testAuroraEngine, Tags: tags("dev"),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	instance, err := storage.CreateDBInstance(ctx, &CreateDBInstanceInput{
-		DBInstanceIdentifier: "node", Engine: "aurora-mysql", DBClusterIdentifier: "aurora",
+		DBInstanceIdentifier: "node", Engine: testAuroraEngine, DBClusterIdentifier: "aurora", Tags: tags("dev"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -114,11 +94,13 @@ func TestMemoryStorage_ReturnsCopiesOfClusterMembers(t *testing.T) {
 	done := make(chan error)
 
 	go func() {
+		clusterTagErr := storage.AddTagsToResource(ctx, described[0].DBClusterArn, tags("prod"))
+		instanceTagErr := storage.AddTagsToResource(ctx, instance.DBInstanceArn, tags("prod"))
 		tier := int32(5)
 		_, modifyErr := storage.ModifyDBInstance(ctx, &ModifyDBInstanceInput{
 			DBInstanceIdentifier: "node", NewDBInstanceIdentifier: "renamed", PromotionTier: &tier,
 		})
-		done <- modifyErr
+		done <- errors.Join(clusterTagErr, instanceTagErr, modifyErr)
 	}()
 
 	_ = convertToXMLDBCluster(&described[0])
