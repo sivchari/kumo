@@ -258,6 +258,32 @@ func TestEC2_CreateSubnet_RequestRegion(t *testing.T) {
 	}
 }
 
+func TestEC2_ModifySubnetAttribute_AssignIpv6AddressOnCreation(t *testing.T) {
+	client := newEC2Client(t)
+	subnetID := createTestSubnet(t, client, "10.37.0.0/16", "10.37.1.0/24")
+	assigns := func(enabled bool) {
+		t.Helper()
+
+		if _, err := client.ModifySubnetAttribute(t.Context(), &ec2.ModifySubnetAttributeInput{
+			SubnetId: aws.String(subnetID), AssignIpv6AddressOnCreation: &types.AttributeBooleanValue{Value: aws.Bool(enabled)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := client.DescribeSubnets(t.Context(), &ec2.DescribeSubnetsInput{SubnetIds: []string{subnetID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := out.Subnets[0].AssignIpv6AddressOnCreation; got == nil || *got != enabled {
+			t.Errorf("AssignIpv6AddressOnCreation = %v, want %t", got, enabled)
+		}
+	}
+
+	assigns(true)
+	assigns(false)
+}
+
 func TestEC2_DescribeSubnets_Pagination(t *testing.T) {
 	d := newDescribeRun(t)
 	vpcID := d.createVpc(t, "vpc", "dev", "10.85.0.0/16")

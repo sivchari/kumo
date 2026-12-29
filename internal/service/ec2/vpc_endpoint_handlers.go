@@ -154,6 +154,13 @@ func (s *Service) CreateVpcEndpoint(w http.ResponseWriter, r *http.Request) {
 		endpointType = vpcEndpointTypeGateway
 	}
 
+	change, err := parseVpcEndpointChange(r.Form, "")
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
 	endpoint, err := s.storage.CreateVpcEndpoint(r.Context(), &CreateVpcEndpointRequest{
 		Region:          requestRegion(r, s.region),
 		VpcID:           vpcID,
@@ -161,7 +168,7 @@ func (s *Service) CreateVpcEndpoint(w http.ResponseWriter, r *http.Request) {
 		ServiceRegion:   r.Form.Get("ServiceRegion"),
 		VpcEndpointType: endpointType,
 		Tags:            parseTagSpecificationsForResourceType(r.Form, resourceTypeVpcEndpoint),
-		Change:          parseVpcEndpointChange(r.Form, ""),
+		Change:          change,
 		ClientToken:     r.Form.Get("ClientToken"),
 	})
 	if err != nil {
@@ -189,10 +196,14 @@ func (s *Service) ModifyVpcEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.storage.ModifyVpcEndpoint(r.Context(), &ModifyVpcEndpointRequest{
-		VpcEndpointID: id,
-		Change:        parseVpcEndpointChange(r.Form, "Add"),
-	})
+	change, err := parseVpcEndpointChange(r.Form, "Add")
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	err = s.storage.ModifyVpcEndpoint(r.Context(), &ModifyVpcEndpointRequest{VpcEndpointID: id, Change: change})
 	if err != nil {
 		handleError(w, err)
 
@@ -204,7 +215,8 @@ func (s *Service) ModifyVpcEndpoint(w http.ResponseWriter, r *http.Request) {
 
 // parseVpcEndpointChange reads a change from the form. The lists of IDs to add
 // are named with addPrefix, which is empty for a creation.
-func parseVpcEndpointChange(form url.Values, addPrefix string) VpcEndpointChange {
+func parseVpcEndpointChange(form url.Values, addPrefix string) (VpcEndpointChange, error) {
+	bools := formBools{form: form}
 	change := VpcEndpointChange{
 		AddRouteTableIDs:       parseIndexedListFromForm(form, addPrefix+"RouteTableId"),
 		RemoveRouteTableIDs:    parseIndexedListFromForm(form, "RemoveRouteTableId"),
@@ -214,7 +226,7 @@ func parseVpcEndpointChange(form url.Values, addPrefix string) VpcEndpointChange
 		RemoveSecurityGroupIDs: parseIndexedListFromForm(form, "RemoveSecurityGroupId"),
 		PolicyDocument:         form.Get("PolicyDocument"),
 		ResetPolicy:            form.Get("ResetPolicy") == valueTrue,
-		PrivateDNS:             getFormBoolPtr(form, "PrivateDnsEnabled"),
+		PrivateDNS:             bools.get("PrivateDnsEnabled"),
 		IPAddressType:          form.Get("IpAddressType"),
 		DNSRecordIPType:        form.Get("DnsOptions.DnsRecordIpType"),
 		SubnetIPv4:             make(map[string]string),
@@ -226,7 +238,7 @@ func parseVpcEndpointChange(form url.Values, addPrefix string) VpcEndpointChange
 		}
 	}
 
-	return change
+	return change, bools.err
 }
 
 // DeleteVpcEndpoints handles the DeleteVpcEndpoints action. An ID that names

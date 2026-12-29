@@ -92,14 +92,23 @@ func (s *Service) AssociateAddress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	associationID, err := s.storage.AssociateAddress(r.Context(), &AssociateAddressRequest{
+	bools := formBools{form: r.Form}
+	req := &AssociateAddressRequest{
 		AllocationID:       r.Form.Get("AllocationId"),
 		PublicIP:           r.Form.Get("PublicIp"),
 		InstanceID:         r.Form.Get("InstanceId"),
 		NetworkInterfaceID: r.Form.Get("NetworkInterfaceId"),
 		PrivateIPAddress:   r.Form.Get("PrivateIpAddress"),
-		AllowReassociation: getFormBoolPtr(r.Form, "AllowReassociation"),
-	})
+		AllowReassociation: bools.get("AllowReassociation"),
+	}
+
+	if bools.err != nil {
+		handleError(w, bools.err)
+
+		return
+	}
+
+	associationID, err := s.storage.AssociateAddress(r.Context(), req)
 	if err != nil {
 		handleError(w, err)
 

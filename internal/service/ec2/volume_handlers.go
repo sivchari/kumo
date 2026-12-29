@@ -38,14 +38,19 @@ func setFormInt(form url.Values, key string, dst **int) error {
 
 // parseCreateVolumeRequest reads the CreateVolume parameters kumo honours.
 func parseCreateVolumeRequest(form url.Values) (*CreateVolumeRequest, error) {
+	bools := formBools{form: form}
 	req := &CreateVolumeRequest{
 		AvailabilityZone:   form.Get("AvailabilityZone"),
 		SnapshotID:         form.Get("SnapshotId"),
 		VolumeType:         form.Get("VolumeType"),
 		KmsKeyID:           form.Get("KmsKeyId"),
-		Encrypted:          getFormBoolPtr(form, "Encrypted"),
-		MultiAttachEnabled: getFormBoolPtr(form, "MultiAttachEnabled"),
+		Encrypted:          bools.get("Encrypted"),
+		MultiAttachEnabled: bools.get("MultiAttachEnabled"),
 		Tags:               parseTagSpecificationsForResourceType(form, "volume"),
+	}
+
+	if bools.err != nil {
+		return nil, bools.err
 	}
 
 	for _, p := range []struct {

@@ -744,7 +744,10 @@ type Subnet struct {
 	AvailableIPAddressCount int
 	State                   string
 	MapPublicIPOnLaunch     bool
-	Tags                    []Tag
+	// AssignIPv6AddressOnCreation is stored and reported only: kumo gives
+	// no IPv6 addresses.
+	AssignIPv6AddressOnCreation bool
+	Tags                        []Tag
 }
 
 // AvailabilityZoneID is the ID of the zone the subnet is in.
@@ -988,15 +991,16 @@ type XMLCreateSubnetResponse struct {
 
 // XMLSubnet represents a subnet in XML format.
 type XMLSubnet struct {
-	SubnetID                string    `xml:"subnetId"`
-	VpcID                   string    `xml:"vpcId"`
-	CidrBlock               string    `xml:"cidrBlock"`
-	AvailabilityZone        string    `xml:"availabilityZone"`
-	AvailabilityZoneID      string    `xml:"availabilityZoneId"`
-	AvailableIPAddressCount int       `xml:"availableIpAddressCount"`
-	State                   string    `xml:"state"`
-	MapPublicIPOnLaunch     bool      `xml:"mapPublicIpOnLaunch"`
-	TagSet                  XMLTagSet `xml:"tagSet"`
+	SubnetID                    string    `xml:"subnetId"`
+	VpcID                       string    `xml:"vpcId"`
+	CidrBlock                   string    `xml:"cidrBlock"`
+	AvailabilityZone            string    `xml:"availabilityZone"`
+	AvailabilityZoneID          string    `xml:"availabilityZoneId"`
+	AvailableIPAddressCount     int       `xml:"availableIpAddressCount"`
+	State                       string    `xml:"state"`
+	MapPublicIPOnLaunch         bool      `xml:"mapPublicIpOnLaunch"`
+	AssignIPv6AddressOnCreation bool      `xml:"assignIpv6AddressOnCreation"`
+	TagSet                      XMLTagSet `xml:"tagSet"`
 }
 
 // XMLDeleteSubnetResponse is the XML response for DeleteSubnet.
