@@ -154,7 +154,10 @@
     "Status": 400,
     "Code": "ResourceExistsException"
   },
-  "refusal_get_deleted": "ResourceNotFoundException",
+  "refusal_get_deleted": {
+    "Status": 400,
+    "Code": "ResourceNotFoundException"
+  },
   "refusal_in_use": {
     "Status": 400,
     "Code": "ResourceInUseException"
@@ -167,6 +170,12 @@
     "Status": 400,
     "Code": "InvalidParameterException"
   },
-  "refusal_other_vpc": "ResourceNotFoundException",
-  "refusal_unknown_rule": "ResourceNotFoundException"
+  "refusal_other_vpc": {
+    "Status": 400,
+    "Code": "ResourceNotFoundException"
+  },
+  "refusal_unknown_rule": {
+    "Status": 400,
+    "Code": "ResourceNotFoundException"
+  }
 }
