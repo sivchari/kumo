@@ -30,7 +30,61 @@ func newRoute53Cmd() *cobra.Command {
 		newRoute53AssociateVPCWithHostedZoneCmd(),
 		newRoute53DisassociateVPCFromHostedZoneCmd(),
 		newRoute53ListHostedZonesByVPCCmd(),
+		newRoute53GetHostedZoneCountCmd(),
+		newRoute53ListTagsForResourcesCmd(),
 	)
+
+	return cmd
+}
+
+func newRoute53GetHostedZoneCountCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "get-hosted-zone-count",
+		Short: "Get the number of hosted zones",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			out, err := newRoute53Client(&cfg).GetHostedZoneCount(cmd.Context(), &route53.GetHostedZoneCountInput{})
+			if err != nil {
+				return fmt.Errorf("get-hosted-zone-count failed: %w", err)
+			}
+
+			return encodeJSON(out)
+		},
+	}
+}
+
+func newRoute53ListTagsForResourcesCmd() *cobra.Command {
+	var resourceType string
+
+	var resourceIDs []string
+
+	cmd := &cobra.Command{
+		Use:   "list-tags-for-resources",
+		Short: "List the tags of up to ten resources",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			out, err := newRoute53Client(&cfg).ListTagsForResources(cmd.Context(), &route53.ListTagsForResourcesInput{
+				ResourceType: route53Types.TagResourceType(resourceType),
+				ResourceIds:  resourceIDs,
+			})
+			if err != nil {
+				return fmt.Errorf("list-tags-for-resources failed: %w", err)
+			}
+
+			return encodeJSON(out)
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceType, "resource-type", "", "Resource type (hostedzone, healthcheck or healthchecksource)")
+	cmd.Flags().StringSliceVar(&resourceIDs, "resource-ids", nil, "Resource IDs")
 
 	return cmd
 }
