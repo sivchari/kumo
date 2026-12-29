@@ -74,11 +74,9 @@ type snsToSQSPublisher struct {
 	baseURL func() string
 }
 
-// PublishToSQS hands a single message to the SQS storage layer. The
-// MessageId / Subject attributes the SNS layer attaches, along with any
-// publisher-supplied message attributes forwarded for RawMessageDelivery,
-// are mapped field-for-field into SQS message attributes so subscribers
-// can read them.
+// PublishToSQS hands a single message to the SQS storage layer. The message
+// attributes forwarded for RawMessageDelivery are mapped field-for-field into
+// SQS message attributes so subscribers can read them.
 func (p *snsToSQSPublisher) PublishToSQS(ctx context.Context, endpoint, body, messageGroupID, messageDeduplicationID string, attrs map[string]sns.MessageAttribute) error {
 	queueURL := p.endpointToQueueURL(endpoint)
 
