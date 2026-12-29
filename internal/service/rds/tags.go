@@ -21,13 +21,13 @@ const arnParts = 7
 func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 	var req ListTagsForResourceInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.ResourceName == "" {
-		missingParameter(w, "ResourceName")
+		rdsapi.WriteMissingParameter(w, "ResourceName")
 
 		return
 	}
@@ -39,7 +39,7 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLListTagsForResourceResponse{
+	rdsapi.WriteXML(w, XMLListTagsForResourceResponse{
 		Xmlns:     rdsXMLNS,
 		TagList:   convertToXMLTagList(tags),
 		RequestID: uuid.New().String(),
@@ -50,25 +50,25 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
 	var req AddTagsToResourceInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.ResourceName == "":
-		missingParameter(w, "ResourceName")
+		rdsapi.WriteMissingParameter(w, "ResourceName")
 
 		return
 	case len(req.Tags) == 0:
-		missingParameter(w, "Tags")
+		rdsapi.WriteMissingParameter(w, "Tags")
 
 		return
 	}
 
 	for _, tag := range req.Tags {
 		if tag.Key == "" {
-			writeError(w, errInvalidParameterValue, "Tag keys must not be empty.", http.StatusBadRequest)
+			rdsapi.WriteError(w, errInvalidParameterValue, "Tag keys must not be empty.", http.StatusBadRequest)
 
 			return
 		}
@@ -80,7 +80,7 @@ func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLAddTagsToResourceResponse{
+	rdsapi.WriteXML(w, XMLAddTagsToResourceResponse{
 		Xmlns:     rdsXMLNS,
 		RequestID: uuid.New().String(),
 	})
@@ -90,18 +90,18 @@ func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
 func (s *Service) RemoveTagsFromResource(w http.ResponseWriter, r *http.Request) {
 	var req RemoveTagsFromResourceInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.ResourceName == "":
-		missingParameter(w, "ResourceName")
+		rdsapi.WriteMissingParameter(w, "ResourceName")
 
 		return
 	case len(req.TagKeys) == 0:
-		missingParameter(w, "TagKeys")
+		rdsapi.WriteMissingParameter(w, "TagKeys")
 
 		return
 	}
@@ -112,7 +112,7 @@ func (s *Service) RemoveTagsFromResource(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeXMLResponse(w, XMLRemoveTagsFromResourceResponse{
+	rdsapi.WriteXML(w, XMLRemoveTagsFromResourceResponse{
 		Xmlns:     rdsXMLNS,
 		RequestID: uuid.New().String(),
 	})

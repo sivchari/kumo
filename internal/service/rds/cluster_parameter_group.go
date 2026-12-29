@@ -43,7 +43,7 @@ func clusterParameterGroupInUseError(name string) error {
 // a default group.
 func changeableClusterParameterGroup(w http.ResponseWriter, name, action string) (string, bool) {
 	if name == "" {
-		missingParameter(w, paramClusterParameterGroupName)
+		rdsapi.WriteMissingParameter(w, paramClusterParameterGroupName)
 
 		return "", false
 	}
@@ -65,22 +65,22 @@ func changeableClusterParameterGroup(w http.ResponseWriter, name, action string)
 func (s *Service) CreateDBClusterParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBClusterParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.DBClusterParameterGroupName == "":
-		missingParameter(w, paramClusterParameterGroupName)
+		rdsapi.WriteMissingParameter(w, paramClusterParameterGroupName)
 
 		return
 	case req.DBParameterGroupFamily == "":
-		missingParameter(w, "DBParameterGroupFamily")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupFamily")
 
 		return
 	case req.Description == "":
-		missingParameter(w, "Description")
+		rdsapi.WriteMissingParameter(w, "Description")
 
 		return
 	}
@@ -103,7 +103,7 @@ func (s *Service) CreateDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	writeXMLResponse(w, XMLCreateDBClusterParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLCreateDBClusterParameterGroupResponse{
 		Xmlns:                   rdsXMLNS,
 		DBClusterParameterGroup: convertToXMLDBClusterParameterGroup(group),
 		RequestID:               uuid.New().String(),
@@ -118,7 +118,7 @@ func (s *Service) CreateDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 func (s *Service) DescribeDBClusterParameterGroups(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBClusterParameterGroupsInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -152,7 +152,7 @@ func (s *Service) DescribeDBClusterParameterGroups(w http.ResponseWriter, r *htt
 		items = append(items, convertToXMLDBClusterParameterGroup(&groups[i]))
 	}
 
-	writeXMLResponse(w, XMLDescribeDBClusterParameterGroupsResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBClusterParameterGroupsResponse{
 		Xmlns:                    rdsXMLNS,
 		DBClusterParameterGroups: XMLDBClusterParameterGroups{Items: items},
 		Marker:                   nextMarker,
@@ -164,7 +164,7 @@ func (s *Service) DescribeDBClusterParameterGroups(w http.ResponseWriter, r *htt
 func (s *Service) ModifyDBClusterParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBClusterParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -175,7 +175,7 @@ func (s *Service) ModifyDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 	}
 
 	if len(req.Parameters) == 0 {
-		missingParameter(w, "Parameters")
+		rdsapi.WriteMissingParameter(w, "Parameters")
 
 		return
 	}
@@ -193,7 +193,7 @@ func (s *Service) ModifyDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	writeXMLResponse(w, XMLModifyDBClusterParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLModifyDBClusterParameterGroupResponse{
 		Xmlns:                       rdsXMLNS,
 		DBClusterParameterGroupName: name,
 		RequestID:                   uuid.New().String(),
@@ -205,7 +205,7 @@ func (s *Service) ModifyDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 func (s *Service) ResetDBClusterParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req ResetDBClusterParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -230,7 +230,7 @@ func (s *Service) ResetDBClusterParameterGroup(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeXMLResponse(w, XMLResetDBClusterParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLResetDBClusterParameterGroupResponse{
 		Xmlns:                       rdsXMLNS,
 		DBClusterParameterGroupName: name,
 		RequestID:                   uuid.New().String(),
@@ -241,7 +241,7 @@ func (s *Service) ResetDBClusterParameterGroup(w http.ResponseWriter, r *http.Re
 func (s *Service) DeleteDBClusterParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBClusterParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -257,7 +257,7 @@ func (s *Service) DeleteDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	writeXMLResponse(w, XMLDeleteDBClusterParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLDeleteDBClusterParameterGroupResponse{
 		Xmlns:     rdsXMLNS,
 		RequestID: uuid.New().String(),
 	})
@@ -269,13 +269,13 @@ func (s *Service) DeleteDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 func (s *Service) DescribeDBClusterParameters(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBClusterParametersInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.DBClusterParameterGroupName == "" {
-		missingParameter(w, paramClusterParameterGroupName)
+		rdsapi.WriteMissingParameter(w, paramClusterParameterGroupName)
 
 		return
 	}
@@ -313,7 +313,7 @@ func (s *Service) DescribeDBClusterParameters(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	writeXMLResponse(w, XMLDescribeDBClusterParametersResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBClusterParametersResponse{
 		Xmlns:      rdsXMLNS,
 		Parameters: convertToXMLParameters(params),
 		Marker:     nextMarker,

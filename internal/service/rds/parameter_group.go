@@ -134,22 +134,22 @@ func validateParameterInputs(inputs []ParameterInput, requireValue bool) ([]Para
 func (s *Service) CreateDBParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req CreateDBParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.DBParameterGroupName == "":
-		missingParameter(w, "DBParameterGroupName")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupName")
 
 		return
 	case req.DBParameterGroupFamily == "":
-		missingParameter(w, "DBParameterGroupFamily")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupFamily")
 
 		return
 	case req.Description == "":
-		missingParameter(w, "Description")
+		rdsapi.WriteMissingParameter(w, "Description")
 
 		return
 	}
@@ -172,7 +172,7 @@ func (s *Service) CreateDBParameterGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeXMLResponse(w, XMLCreateDBParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLCreateDBParameterGroupResponse{
 		Xmlns:            rdsXMLNS,
 		DBParameterGroup: convertToXMLDBParameterGroup(group),
 		RequestID:        uuid.New().String(),
@@ -186,7 +186,7 @@ func (s *Service) CreateDBParameterGroup(w http.ResponseWriter, r *http.Request)
 func (s *Service) DescribeDBParameterGroups(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBParameterGroupsInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
@@ -217,7 +217,7 @@ func (s *Service) DescribeDBParameterGroups(w http.ResponseWriter, r *http.Reque
 		items = append(items, convertToXMLDBParameterGroup(&groups[i]))
 	}
 
-	writeXMLResponse(w, XMLDescribeDBParameterGroupsResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBParameterGroupsResponse{
 		Xmlns:             rdsXMLNS,
 		DBParameterGroups: XMLDBParameterGroups{Items: items},
 		Marker:            nextMarker,
@@ -232,18 +232,18 @@ func (s *Service) DescribeDBParameterGroups(w http.ResponseWriter, r *http.Reque
 func (s *Service) ModifyDBParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req ModifyDBParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	switch {
 	case req.DBParameterGroupName == "":
-		missingParameter(w, "DBParameterGroupName")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupName")
 
 		return
 	case len(req.Parameters) == 0:
-		missingParameter(w, "Parameters")
+		rdsapi.WriteMissingParameter(w, "Parameters")
 
 		return
 	}
@@ -268,7 +268,7 @@ func (s *Service) ModifyDBParameterGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeXMLResponse(w, XMLModifyDBParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLModifyDBParameterGroupResponse{
 		Xmlns:                rdsXMLNS,
 		DBParameterGroupName: name,
 		RequestID:            uuid.New().String(),
@@ -283,13 +283,13 @@ func (s *Service) ModifyDBParameterGroup(w http.ResponseWriter, r *http.Request)
 func (s *Service) ResetDBParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req ResetDBParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.DBParameterGroupName == "" {
-		missingParameter(w, "DBParameterGroupName")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupName")
 
 		return
 	}
@@ -316,7 +316,7 @@ func (s *Service) ResetDBParameterGroup(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	writeXMLResponse(w, XMLResetDBParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLResetDBParameterGroupResponse{
 		Xmlns:                rdsXMLNS,
 		DBParameterGroupName: name,
 		RequestID:            uuid.New().String(),
@@ -327,13 +327,13 @@ func (s *Service) ResetDBParameterGroup(w http.ResponseWriter, r *http.Request) 
 func (s *Service) DeleteDBParameterGroup(w http.ResponseWriter, r *http.Request) {
 	var req DeleteDBParameterGroupInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.DBParameterGroupName == "" {
-		missingParameter(w, "DBParameterGroupName")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupName")
 
 		return
 	}
@@ -351,7 +351,7 @@ func (s *Service) DeleteDBParameterGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeXMLResponse(w, XMLDeleteDBParameterGroupResponse{
+	rdsapi.WriteXML(w, XMLDeleteDBParameterGroupResponse{
 		Xmlns:     rdsXMLNS,
 		RequestID: uuid.New().String(),
 	})
@@ -365,13 +365,13 @@ func (s *Service) DeleteDBParameterGroup(w http.ResponseWriter, r *http.Request)
 func (s *Service) DescribeDBParameters(w http.ResponseWriter, r *http.Request) {
 	var req DescribeDBParametersInput
 	if err := readQueryRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
 
 		return
 	}
 
 	if req.DBParameterGroupName == "" {
-		missingParameter(w, "DBParameterGroupName")
+		rdsapi.WriteMissingParameter(w, "DBParameterGroupName")
 
 		return
 	}
@@ -407,7 +407,7 @@ func (s *Service) DescribeDBParameters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeXMLResponse(w, XMLDescribeDBParametersResponse{
+	rdsapi.WriteXML(w, XMLDescribeDBParametersResponse{
 		Xmlns:      rdsXMLNS,
 		Parameters: convertToXMLParameters(params),
 		Marker:     nextMarker,

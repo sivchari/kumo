@@ -183,7 +183,11 @@ func codedError(code, message string) error {
 }
 
 func missingParameter(name string) error {
-	return codedError(codeMissingParameter, "The request must contain the parameter "+name)
+	return codedError(codeMissingParameter, missingParameterMessage(name))
+}
+
+func missingParameterMessage(name string) string {
+	return "The request must contain the parameter " + name
 }
 
 type listTagsResponse struct {
