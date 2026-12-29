@@ -3,7 +3,7 @@ package sfn
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
+	"slices"
 )
 
 // This file implements the Amazon States Language's standard data-flow
@@ -47,8 +47,8 @@ func parsePathField(raw json.RawMessage) (path string, isNull bool, err error) {
 // applyInputPath narrows a state's raw input per InputPath (default "$",
 // meaning unchanged). An explicit null InputPath discards the raw input
 // entirely, yielding an empty JSON object as the effective input.
-func applyInputPath(raw json.RawMessage, rawInput string) (string, error) {
-	out, err := applyPathField(raw, rawInput)
+func applyInputPath(raw json.RawMessage, rawInput string, object map[string]any) (string, error) {
+	out, err := applyPathField(raw, rawInput, object)
 	if err != nil {
 		return "", fmt.Errorf("inputPath: %w", err)
 	}
@@ -59,8 +59,8 @@ func applyInputPath(raw json.RawMessage, rawInput string) (string, error) {
 // applyOutputPath narrows a state's output per OutputPath (default "$",
 // meaning unchanged). An explicit null OutputPath discards both the input
 // and result that produced it, yielding an empty JSON object.
-func applyOutputPath(raw json.RawMessage, output string) (string, error) {
-	out, err := applyPathField(raw, output)
+func applyOutputPath(raw json.RawMessage, output string, object map[string]any) (string, error) {
+	out, err := applyPathField(raw, output, object)
 	if err != nil {
 		return "", fmt.Errorf("outputPath: %w", err)
 	}
@@ -71,7 +71,7 @@ func applyOutputPath(raw json.RawMessage, output string) (string, error) {
 // applyPathField implements the InputPath/OutputPath semantics shared by
 // both fields: null discards the data (yielding "{}"), "$" (the default)
 // leaves it unchanged, and any other Path narrows it via resolveAnyJSONPath.
-func applyPathField(raw json.RawMessage, data string) (string, error) {
+func applyPathField(raw json.RawMessage, data string, object map[string]any) (string, error) {
 	path, isNull, err := parsePathField(raw)
 	if err != nil {
 		return "", err
@@ -86,11 +86,11 @@ func applyPathField(raw json.RawMessage, data string) (string, error) {
 	}
 
 	var parsed any
-	if err := json.Unmarshal([]byte(data), &parsed); err != nil {
+	if err := decodeJSON([]byte(data), &parsed); err != nil {
 		return "", fmt.Errorf("parse data for path %q: %w", path, err)
 	}
 
-	resolved, err := resolveAnyJSONPath(path, parsed)
+	resolved, err := resolveAnyJSONPath(path, pathScope{data: parsed, object: object})
 	if err != nil {
 		return "", fmt.Errorf("resolve path %q: %w", path, err)
 	}
@@ -107,8 +107,8 @@ func applyPathField(raw json.RawMessage, data string) (string, error) {
 // Parameters resolved against it. Only for Task/Parallel/Pass -- Map's
 // "Parameters" is the deprecated ItemSelector alias, so Map must not use
 // this helper.
-func resolveEffectiveInput(inputPath json.RawMessage, parameters map[string]any, rawInput string) (string, error) {
-	filtered, err := applyInputPath(inputPath, rawInput)
+func resolveEffectiveInput(inputPath json.RawMessage, parameters map[string]any, rawInput string, object map[string]any) (string, error) {
+	filtered, err := applyInputPath(inputPath, rawInput, object)
 	if err != nil {
 		return "", err
 	}
@@ -117,7 +117,7 @@ func resolveEffectiveInput(inputPath json.RawMessage, parameters map[string]any,
 		return filtered, nil
 	}
 
-	resolved, err := resolveParameters(parameters, filtered)
+	resolved, err := resolveParameters(parameters, filtered, object)
 	if err != nil {
 		return "", fmt.Errorf("parameters: %w", err)
 	}
@@ -133,12 +133,12 @@ func resolveEffectiveInput(inputPath json.RawMessage, parameters map[string]any,
 // applyResultSelector transforms result per ResultSelector, resolved like
 // Parameters but against the result itself, not the state's input. A nil
 // ResultSelector leaves the result unchanged.
-func applyResultSelector(selector map[string]any, result string) (string, error) {
+func applyResultSelector(selector map[string]any, result string, object map[string]any) (string, error) {
 	if selector == nil {
 		return result, nil
 	}
 
-	resolved, err := resolveParameters(selector, result)
+	resolved, err := resolveParameters(selector, result, object)
 	if err != nil {
 		return "", fmt.Errorf("resultSelector: %w", err)
 	}
@@ -177,60 +177,38 @@ func applyResultPath(raw json.RawMessage, rawInput, result string) (string, erro
 	return out, nil
 }
 
-// injectResultPath injects result into base at an arbitrary-depth
-// "$.a.b.c" Reference Path, creating intermediate objects as needed and
-// overwriting the field itself. A base or an intermediate value that is not
-// an object is States.ResultPathMatchFailure.
+// injectResultPath injects result into base at a Reference Path, creating
+// intermediate objects as needed and overwriting the value itself. A base the
+// path does not fit is States.ResultPathMatchFailure.
 func injectResultPath(path, base, result string) (string, error) {
-	field, ok := strings.CutPrefix(path, "$.")
-	if !ok || field == "" {
-		return "", fmt.Errorf("unsupported path %q: must be \"$\" or \"$.field[.field...]\"", path)
+	steps, err := parsePath(path)
+	if err != nil {
+		return "", err
+	}
+
+	if len(steps) == 0 || slices.ContainsFunc(steps, pathStep.selectsMany) {
+		return "", fmt.Errorf("unsupported path %q: not a Reference Path", path)
 	}
 
 	var baseValue any
-	if err := json.Unmarshal([]byte(base), &baseValue); err != nil {
+	if err := decodeJSON([]byte(base), &baseValue); err != nil {
 		return "", fmt.Errorf("path %q: parse input: %w", path, err)
 	}
 
-	mismatch := &failStateError{
-		errorName: errorStatesResultPathMatchFailure,
-		cause:     fmt.Sprintf("unable to apply ResultPath %q to the state's input", path),
-	}
-
-	root, ok := baseValue.(map[string]any)
-	if !ok {
-		if baseValue != nil {
-			return "", mismatch
-		}
-
-		root = map[string]any{}
-	}
-
 	var resultValue any
-	if err := json.Unmarshal([]byte(result), &resultValue); err != nil {
+	if err := decodeJSON([]byte(result), &resultValue); err != nil {
 		return "", fmt.Errorf("path %q: parse result: %w", path, err)
 	}
 
-	parts := strings.Split(field, ".")
-
-	current := root
-	for _, part := range parts[:len(parts)-1] {
-		next, ok := current[part].(map[string]any)
-		if !ok {
-			if current[part] != nil {
-				return "", mismatch
-			}
-
-			next = map[string]any{}
-			current[part] = next
+	merged, ok := setAtPath(baseValue, steps, resultValue)
+	if !ok {
+		return "", &failStateError{
+			errorName: errorStatesResultPathMatchFailure,
+			cause:     fmt.Sprintf("unable to apply ResultPath %q to the state's input", path),
 		}
-
-		current = next
 	}
 
-	current[parts[len(parts)-1]] = resultValue
-
-	out, err := json.Marshal(root)
+	out, err := json.Marshal(merged)
 	if err != nil {
 		return "", fmt.Errorf("path %q: marshal result: %w", path, err)
 	}

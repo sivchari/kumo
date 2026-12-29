@@ -52,16 +52,18 @@ func (e *executionEngine) runRetryCatchResultPipeline(
 ) (string, string, error) {
 	result, err := e.runWithRetry(ctx, state, work)
 	if err != nil {
-		return e.applyCatchResult(name, state, rawInput, err)
+		return e.applyCatchResult(name, state, rawInput, err, contextObjectFrom(ctx))
 	}
 
-	return e.applyResultPipeline(name, state, rawInput, result)
+	return e.applyResultPipeline(name, state, rawInput, result, contextObjectFrom(ctx))
 }
 
 // applyCatchResult scans state's Catchers for a match against workErr,
 // applying OutputPath to the matching Catcher's output. If no Catcher
 // matches, workErr propagates unchanged so the caller fails the state.
-func (e *executionEngine) applyCatchResult(name string, state *stateDefinition, rawInput string, workErr error) (string, string, error) {
+func (e *executionEngine) applyCatchResult(
+	name string, state *stateDefinition, rawInput string, workErr error, object map[string]any,
+) (string, string, error) {
 	catchOutput, catchNext, matched, buildErr := applyCatch(state, rawInput, workErr)
 	if buildErr != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, buildErr)
@@ -71,7 +73,7 @@ func (e *executionEngine) applyCatchResult(name string, state *stateDefinition, 
 		return "", "", workErr
 	}
 
-	out, err := applyOutputPath(state.OutputPath, catchOutput)
+	out, err := applyOutputPath(state.OutputPath, catchOutput, object)
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
@@ -81,8 +83,10 @@ func (e *executionEngine) applyCatchResult(name string, state *stateDefinition, 
 
 // applyResultPipeline turns a successful result into the state's effective
 // output via ResultSelector -> ResultPath -> OutputPath, in that order.
-func (e *executionEngine) applyResultPipeline(name string, state *stateDefinition, rawInput, result string) (string, string, error) {
-	effectiveResult, err := applyResultSelector(state.ResultSelector, result)
+func (e *executionEngine) applyResultPipeline(
+	name string, state *stateDefinition, rawInput, result string, object map[string]any,
+) (string, string, error) {
+	effectiveResult, err := applyResultSelector(state.ResultSelector, result, object)
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
@@ -92,7 +96,7 @@ func (e *executionEngine) applyResultPipeline(name string, state *stateDefinitio
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
 
-	out, err := applyOutputPath(state.OutputPath, merged)
+	out, err := applyOutputPath(state.OutputPath, merged, object)
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}
@@ -107,8 +111,8 @@ func (e *executionEngine) applyResultPipeline(name string, state *stateDefinitio
 func (e *executionEngine) runWithRetry(ctx context.Context, state *stateDefinition, fn func(context.Context) (string, error)) (string, error) {
 	attemptsUsed := make([]int, len(state.Retry))
 
-	for {
-		output, err := fn(ctx)
+	for retries := 0; ; retries++ {
+		output, err := fn(withRetryCount(ctx, retries))
 		if err == nil {
 			return output, nil
 		}

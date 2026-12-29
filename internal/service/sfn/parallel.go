@@ -11,7 +11,7 @@ import (
 // InputPath/Parameters, then runs it through the Retry/Catch/
 // ResultSelector/ResultPath/OutputPath pipeline.
 func (e *executionEngine) executeParallelStateWithPolicy(ctx context.Context, name string, state *stateDefinition, input string) (string, string, error) {
-	effectiveInput, err := resolveEffectiveInput(state.InputPath, state.Parameters, input)
+	effectiveInput, err := resolveEffectiveInput(state.InputPath, state.Parameters, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", "", fmt.Errorf("state %q: %w", name, err)
 	}

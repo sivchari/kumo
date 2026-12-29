@@ -27,13 +27,13 @@ type mapUnit struct {
 // buildProcessorUnits groups items into one mapUnit per item, or, when
 // ItemBatcher is set, into batch envelopes shaped as AWS documents:
 // {"BatchInput": {...}, "Items": [...]}.
-func buildProcessorUnits(raw json.RawMessage, items []json.RawMessage, mapInput string) ([]mapUnit, error) {
+func buildProcessorUnits(raw json.RawMessage, items []json.RawMessage, mapInput string, object map[string]any) ([]mapUnit, error) {
 	if len(raw) == 0 {
 		return itemUnits(items), nil
 	}
 
 	var def itemBatcherDef
-	if err := json.Unmarshal(raw, &def); err != nil {
+	if err := decodeJSON(raw, &def); err != nil {
 		return nil, fmt.Errorf("parse ItemBatcher: %w", err)
 	}
 
@@ -51,7 +51,7 @@ func buildProcessorUnits(raw json.RawMessage, items []json.RawMessage, mapInput 
 		return nil, fmt.Errorf("itemBatcher requires MaxItemsPerBatch(Path) or MaxInputBytesPerBatch(Path)")
 	}
 
-	batchInput, err := resolveBatchInput(def.BatchInput, mapInput)
+	batchInput, err := resolveBatchInput(def.BatchInput, mapInput, object)
 	if err != nil {
 		return nil, err
 	}
@@ -87,12 +87,12 @@ func itemUnits(items []json.RawMessage) []mapUnit {
 // resolveBatchInput resolves ItemBatcher.BatchInput's static/".$" values
 // against the Map state's own input, mirroring how ItemSelector resolves
 // "$." paths (see itemselector.go).
-func resolveBatchInput(batchInput map[string]any, mapInput string) (map[string]any, error) {
+func resolveBatchInput(batchInput map[string]any, mapInput string, object map[string]any) (map[string]any, error) {
 	if batchInput == nil {
 		return map[string]any{}, nil
 	}
 
-	resolved, err := resolveParameters(batchInput, mapInput)
+	resolved, err := resolveParameters(batchInput, mapInput, object)
 	if err != nil {
 		return nil, fmt.Errorf("resolve ItemBatcher BatchInput: %w", err)
 	}

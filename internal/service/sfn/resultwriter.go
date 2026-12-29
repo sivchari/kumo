@@ -62,7 +62,7 @@ func writeMapResultToS3(ctx context.Context, e *executionEngine, raw json.RawMes
 		return "", fmt.Errorf("unsupported ResultWriter resource %q", def.Resource)
 	}
 
-	params, err := resolveParameters(def.Parameters, mapInput)
+	params, err := resolveParameters(def.Parameters, mapInput, contextObjectFrom(ctx))
 	if err != nil {
 		return "", fmt.Errorf("resolve ResultWriter Parameters: %w", err)
 	}

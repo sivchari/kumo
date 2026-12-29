@@ -217,6 +217,45 @@ var sfnStateCases = []struct{ name, definition, input string }{
 		`7`,
 	},
 	{
+		"large integers keep their digits",
+		`{"StartAt": "C", "States": {
+			"C": {"Type": "Choice", "Default": "F", "Choices": [
+				{"Variable": "$.id", "NumericEquals": 9007199254740992, "Next": "F"},
+				{"Variable": "$.id", "NumericEquals": 9007199254740993, "Next": "P"}]},
+			"P": {"Type": "Pass", "Parameters": {"id.$": "$.id", "static": 12345678901234567890},
+				"ResultPath": "$.out", "End": true},
+			"F": {"Type": "Fail", "Error": "Number.Changed"}}}`,
+		`{"id": 9007199254740993}`,
+	},
+	{
+		"Paths select by bracket name, index, slice and wildcard",
+		`{"StartAt": "P", "States": {"P": {"Type": "Pass", "End": true, "Parameters": {
+			"name.$": "$['a b'].c", "dotted.$": "$.x.['d e']",
+			"second.$": "$.list[1]", "last.$": "$.list[-1]", "tail.$": "$.list[1:]",
+			"ids.$": "$.items[*].id", "flat.$": "$.nested[*][*]", "values.$": "$.x.*"}}}}`,
+		`{"a b": {"c": 1}, "x": {"d e": 2}, "list": [10, 20, 30],
+			"items": [{"id": "a"}, {}, {"id": "b"}], "nested": [[1, 2], [], [3]]}`,
+	},
+	{
+		"ResultPath takes an index and a bracket name",
+		`{"StartAt": "P", "States": {"P": {"Type": "Pass", "Result": true,
+			"ResultPath": "$.items[1]['was seen']", "OutputPath": "$.items", "End": true}}}`,
+		`{"items": [{"id": 1}, {"id": 2}]}`,
+	},
+	{
+		"paths read the Context object",
+		`{"StartAt": "C", "States": {
+			"C": {"Type": "Choice", "Default": "F", "Choices": [
+				{"Variable": "$$.State.Name", "StringEquals": "C", "Next": "M"}]},
+			"M": {"Type": "Map", "ItemsPath": "$$.Execution.Input.list", "ResultPath": "$.items", "Next": "P",
+				"ItemProcessor": {"StartAt": "I", "States": {"I": {"Type": "Pass", "End": true}}}},
+			"P": {"Type": "Pass", "End": true, "Parameters": {
+				"state.$": "$$.State.Name", "retries.$": "$$.State.RetryCount",
+				"items.$": "$.items", "input.$": "$$.Execution.Input"}},
+			"F": {"Type": "Fail", "Error": "Context.Missing"}}}`,
+		`{"list": [1, 2]}`,
+	},
+	{
 		"Fail takes ErrorPath and CausePath from its input",
 		`{"StartAt": "F", "States": {"F": {"Type": "Fail", "ErrorPath": "$.name", "CausePath": "$.why"}}}`,
 		`{"name": "Order.Rejected", "why": "no stock"}`,

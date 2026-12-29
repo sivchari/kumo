@@ -2,7 +2,6 @@ package sfn
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -15,7 +14,7 @@ import (
 // the outer execution timeout (MemoryStorage.runExecution), which bounds
 // how long it can actually block.
 func (e *executionEngine) executeWaitState(ctx context.Context, state *stateDefinition, input string) (string, error) {
-	effectiveInput, err := applyInputPath(state.InputPath, input)
+	effectiveInput, err := applyInputPath(state.InputPath, input, contextObjectFrom(ctx))
 	if err != nil {
 		return "", fmt.Errorf("wait state: %w", err)
 	}
@@ -34,7 +33,7 @@ func (e *executionEngine) executeWaitState(ctx context.Context, state *stateDefi
 	case <-timer.C:
 	}
 
-	output, err := applyOutputPath(state.OutputPath, effectiveInput)
+	output, err := applyOutputPath(state.OutputPath, effectiveInput, contextObjectFrom(ctx))
 	if err != nil {
 		return "", fmt.Errorf("wait state: %w", err)
 	}
@@ -102,10 +101,12 @@ func resolveNumberPath(path, input string) (float64, error) {
 		return 0, err
 	}
 
-	n, ok := value.(float64)
+	number, ok := asNumber(value)
 	if !ok {
 		return 0, fmt.Errorf("jsonPath %q did not resolve to a number", path)
 	}
+
+	n, _ := number.Float64()
 
 	return n, nil
 }
@@ -129,7 +130,7 @@ func resolveStringPath(path, input string) (string, error) {
 // resolvePath parses input as JSON and resolves a JSONPath against it.
 func resolvePath(path, input string) (any, error) {
 	var data map[string]any
-	if err := json.Unmarshal([]byte(input), &data); err != nil {
+	if err := decodeJSON([]byte(input), &data); err != nil {
 		return nil, fmt.Errorf("parse input: %w", err)
 	}
 

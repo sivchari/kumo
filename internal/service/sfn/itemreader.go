@@ -71,7 +71,7 @@ func readItemsFromS3(ctx context.Context, e *executionEngine, raw json.RawMessag
 		return nil, fmt.Errorf("parse ItemReader: %w", err)
 	}
 
-	params, err := resolveParameters(def.Parameters, mapInput)
+	params, err := resolveParameters(def.Parameters, mapInput, contextObjectFrom(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("resolve ItemReader Parameters: %w", err)
 	}

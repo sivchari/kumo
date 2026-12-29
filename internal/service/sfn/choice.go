@@ -1,7 +1,9 @@
 package sfn
 
 import (
+	"encoding/json"
 	"fmt"
+	"math/big"
 	"strings"
 	"time"
 )
@@ -30,11 +32,11 @@ type choiceRule struct {
 	StringLessThanEqualsPath    *string `json:"stringLessThanEqualsPath"`
 	StringGreaterThanEqualsPath *string `json:"stringGreaterThanEqualsPath"`
 
-	NumericEquals            *float64 `json:"numericEquals"`
-	NumericLessThan          *float64 `json:"numericLessThan"`
-	NumericGreaterThan       *float64 `json:"numericGreaterThan"`
-	NumericLessThanEquals    *float64 `json:"numericLessThanEquals"`
-	NumericGreaterThanEquals *float64 `json:"numericGreaterThanEquals"`
+	NumericEquals            *numberLiteral `json:"numericEquals"`
+	NumericLessThan          *numberLiteral `json:"numericLessThan"`
+	NumericGreaterThan       *numberLiteral `json:"numericGreaterThan"`
+	NumericLessThanEquals    *numberLiteral `json:"numericLessThanEquals"`
+	NumericGreaterThanEquals *numberLiteral `json:"numericGreaterThanEquals"`
 
 	NumericEqualsPath            *string `json:"numericEqualsPath"`
 	NumericLessThanPath          *string `json:"numericLessThanPath"`
@@ -283,7 +285,7 @@ func stringMatchesGlob(value string, segments []string) bool {
 func evaluateTypeCheck(rule *choiceRule, value any) (matched, handled bool) {
 	switch {
 	case rule.IsNumeric != nil:
-		_, isNumber := value.(float64)
+		_, isNumber := asNumber(value)
 
 		return isNumber == *rule.IsNumeric, true
 	case rule.IsString != nil:
@@ -372,7 +374,7 @@ func evaluateNumericComparison(rule *choiceRule, value, input any) (matched, han
 // compareNumericWith resolves a Numeric* comparator's operand -- from a
 // static value or, for the "*Path" variant, by resolving path against
 // input -- and reports whether value satisfies it per matches.
-func compareNumericWith(value any, static *float64, path *string, input any, matches func(cmp int) bool) (matched, handled bool, err error) {
+func compareNumericWith(value any, static *numberLiteral, path *string, input any, matches func(cmp int) bool) (matched, handled bool, err error) {
 	want, ok, err := resolveNumericOperand(static, path, input)
 	if err != nil {
 		return false, true, err
@@ -390,19 +392,21 @@ func compareNumericWith(value any, static *float64, path *string, input any, mat
 // resolveNumericOperand resolves a Numeric* comparator's operand: the
 // static value if set, else the "*Path" variant's Path resolved against
 // input. ok is false if path resolves to a non-number value.
-func resolveNumericOperand(static *float64, path *string, input any) (want float64, ok bool, err error) {
+func resolveNumericOperand(static *numberLiteral, path *string, input any) (want *big.Float, ok bool, err error) {
 	if static != nil {
-		return *static, true, nil
+		want, ok = asNumber(json.Number(*static))
+
+		return want, ok, nil
 	}
 
 	resolved, err := resolveAnyJSONPath(*path, input)
 	if err != nil {
-		return 0, false, fmt.Errorf("resolve comparator path %q: %w", *path, err)
+		return nil, false, fmt.Errorf("resolve comparator path %q: %w", *path, err)
 	}
 
-	n, isNumber := resolved.(float64)
+	want, ok = asNumber(resolved)
 
-	return n, isNumber, nil
+	return want, ok, nil
 }
 
 // evaluateBooleanComparison evaluates BooleanEquals/BooleanEqualsPath.
@@ -493,23 +497,15 @@ func stringCompare(value any, want string) (cmp int, ok bool) {
 	return strings.Compare(s, want), true
 }
 
-// numericCompare compares value (expected to be a float64, as produced by
-// encoding/json for JSON numbers) against want, returning ok=false if value
-// is not a number.
-func numericCompare(value any, want float64) (cmp int, ok bool) {
-	n, ok := value.(float64)
+// numericCompare compares value against want, returning ok=false if value is
+// not a number.
+func numericCompare(value any, want *big.Float) (cmp int, ok bool) {
+	n, ok := asNumber(value)
 	if !ok {
 		return 0, false
 	}
 
-	switch {
-	case n < want:
-		return -1, true
-	case n > want:
-		return 1, true
-	default:
-		return 0, true
-	}
+	return n.Cmp(want), true
 }
 
 // timestampCompare compares value (expected to be an RFC3339 string) against

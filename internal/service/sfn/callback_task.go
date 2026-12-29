@@ -56,7 +56,9 @@ func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, 
 	// token that was resolved.
 	defer e.tokens.release(token)
 
-	params, err := resolveParametersWithContext(state.Parameters, input, taskTokenContext(token))
+	object := contextWith(contextObjectFrom(ctx), contextTask, map[string]any{"Token": token})
+
+	params, err := resolveParameters(state.Parameters, input, object)
 	if err != nil {
 		return "", fmt.Errorf("resolve parameters: %w", err)
 	}
@@ -71,15 +73,6 @@ func (e *executionEngine) executeCallbackTask(ctx context.Context, name string, 
 	events.submitted()
 
 	return e.awaitTaskToken(ctx, name, token, heartbeat, pending)
-}
-
-// taskTokenContext builds the $$.Task.Token Context object subset a
-// callback/activity Task state's Parameters may reference. kumo does not
-// model the rest of the Context object ($$.Execution, $$.State, ...).
-func taskTokenContext(token string) map[string]any {
-	return map[string]any{
-		stateTypeTask: map[string]any{"Token": token},
-	}
 }
 
 // fireCallbackIntegration performs the "fire" half of a callback task,
