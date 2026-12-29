@@ -13,5 +13,10 @@
     "Name": "unknownGroup",
     "Code": "ValidationError",
     "Message": "AutoScalingGroup name not found - AutoScalingGroup: asg-it-warm-missing not found"
+  },
+  {
+    "Name": "mixedPolicyWithWarmPool",
+    "Code": "ValidationError",
+    "Message": "Warm pools don't support Spot Instances within mixed instance groups. The mixed instances policy must be configured for On-Demand Instances only."
   }
 ]

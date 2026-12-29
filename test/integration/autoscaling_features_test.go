@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	elbv2 "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
@@ -101,10 +102,64 @@ func TestAutoScaling_ScalingPolicies(t *testing.T) {
 	tracking.TargetTrackingConfiguration.TargetValue = aws.Float64(math.Inf(1))
 	_, infinite := client.PutScalingPolicy(ctx, tracking)
 
+	// Putting a policy again keeps its ARN. An older name of
+	// MinAdjustmentMagnitude is reported as that, and a step policy takes a
+	// cooldown of zero.
+	again := must(client.PutScalingPolicy(ctx, &autoscaling.PutScalingPolicyInput{
+		AutoScalingGroupName: aws.String(name), PolicyName: aws.String("simple"),
+		AdjustmentType: aws.String("ExactCapacity"), ScalingAdjustment: aws.Int32(50), Cooldown: aws.Int32(0),
+	})).(*autoscaling.PutScalingPolicyOutput)
+	if got, want := aws.ToString(again.PolicyARN), aws.ToString(simple.(*autoscaling.PutScalingPolicyOutput).PolicyARN); got != want {
+		t.Errorf("PolicyARN = %s after putting the policy again, want %s", got, want)
+	}
+
+	must(client.PutScalingPolicy(ctx, &autoscaling.PutScalingPolicyInput{
+		AutoScalingGroupName: aws.String(name), PolicyName: aws.String("minimum"), PolicyType: aws.String("StepScaling"),
+		AdjustmentType: aws.String("PercentChangeInCapacity"), MinAdjustmentStep: aws.Int32(3), Cooldown: aws.Int32(0),
+		StepAdjustments: []types.StepAdjustment{{MetricIntervalLowerBound: aws.Float64(0), ScalingAdjustment: aws.Int32(-10)}},
+	}))
+	assertASG(t, "byName", must(client.DescribePolicies(ctx, &autoscaling.DescribePoliciesInput{
+		AutoScalingGroupName: aws.String(name), PolicyNames: []string{"minimum"},
+	})))
+
+	// An execution is clamped to the bounds of the group, and starts the
+	// cooldown of its policy, here none.
+	execute.HonorCooldown = nil
+	must(client.ExecutePolicy(ctx, execute))
+	assertASG(t, "executedExact", describeASG(t, client, name))
+
+	execute.HonorCooldown = aws.Bool(true)
+	must(client.ExecutePolicy(ctx, execute))
+
+	// Executing by ARN alone takes effect in EC2 at once.
+	must(client.ExecutePolicy(ctx, &autoscaling.ExecutePolicyInput{
+		PolicyName: described.ScalingPolicies[1].PolicyARN, MetricValue: aws.Float64(75), BreachThreshold: aws.Float64(50),
+	}))
+	setASGCapacity(t, client, name, 2)
+	must(client.ExecutePolicy(ctx, &autoscaling.ExecutePolicyInput{
+		PolicyName: again.PolicyARN,
+	}))
+
+	if running := runningASGInstances(t, name); len(running) != 10 {
+		t.Errorf("EC2 runs %d instances after executing by ARN, want 10", len(running))
+	}
+
+	_, desiredCooldown := client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{
+		AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(3), HonorCooldown: aws.Bool(true),
+	})
+	if desiredCooldown != nil {
+		t.Errorf("SetDesiredCapacity after a cooldown of zero = %v, want success", desiredCooldown)
+	}
+
+	_, desiredCooldown = client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{
+		AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(4), HonorCooldown: aws.Bool(true),
+	})
+
 	must(client.DeletePolicy(ctx, &autoscaling.DeletePolicyInput{AutoScalingGroupName: aws.String(name), PolicyName: aws.String("simple")}))
 	_, gone := client.DeletePolicy(ctx, &autoscaling.DeletePolicyInput{AutoScalingGroupName: aws.String(name), PolicyName: aws.String("simple")})
 	assertASG(t, "errors", []asgErrorOutcome{
 		asgErrorOf(t, "cooldown", normalizeCooldown(cooldown)),
+		asgErrorOf(t, "desiredCapacityInCooldown", normalizeCooldown(desiredCooldown)),
 		asgErrorOf(t, "executeTargetTracking", executeTracking),
 		asgErrorOf(t, "stepWithoutMetric", noMetric),
 		asgErrorOf(t, "missingAdjustment", noAdjustment),
@@ -141,7 +196,35 @@ func TestAutoScaling_ScheduledActions(t *testing.T) {
 	assert("batchPut", batch)
 
 	describe := &autoscaling.DescribeScheduledActionsInput{AutoScalingGroupName: aws.String(name)}
-	assert("describe", must(client.DescribeScheduledActions(ctx, describe)))
+	before := must(client.DescribeScheduledActions(ctx, describe)).(*autoscaling.DescribeScheduledActionsOutput)
+	assert("describe", before)
+
+	ranged := must(client.DescribeScheduledActions(ctx, &autoscaling.DescribeScheduledActionsInput{
+		AutoScalingGroupName: aws.String(name), StartTime: aws.Time(start.AddDate(1, 0, 0)),
+	})).(*autoscaling.DescribeScheduledActionsOutput)
+	for _, action := range ranged.ScheduledUpdateGroupActions {
+		if aws.ToString(action.ScheduledActionName) == "morning" {
+			t.Errorf("an action starting at %s is in a range starting a year later", aws.ToTime(action.StartTime))
+		}
+	}
+
+	must(client.PutScheduledUpdateGroupAction(ctx, &autoscaling.PutScheduledUpdateGroupActionInput{
+		AutoScalingGroupName: aws.String(name), ScheduledActionName: aws.String("night"), Recurrence: aws.String("0 22 * * *"), DesiredCapacity: aws.Int32(0),
+	}))
+	night := func(out *autoscaling.DescribeScheduledActionsOutput) string {
+		for _, action := range out.ScheduledUpdateGroupActions {
+			if aws.ToString(action.ScheduledActionName) == "night" {
+				return aws.ToString(action.ScheduledActionARN)
+			}
+		}
+
+		return ""
+	}
+
+	after := must(client.DescribeScheduledActions(ctx, describe)).(*autoscaling.DescribeScheduledActionsOutput)
+	if night(after) != night(before) {
+		t.Errorf("ARN = %s after putting the action again, want %s", night(after), night(before))
+	}
 
 	must(client.DeleteScheduledAction(ctx, &autoscaling.DeleteScheduledActionInput{
 		AutoScalingGroupName: aws.String(name), ScheduledActionName: aws.String("morning"),
@@ -258,6 +341,11 @@ func TestAutoScaling_TerminatedWhilePending(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatalf("expected one pending instance, got %v", ids)
 	}
+
+	_, detachPending := client.DetachInstances(ctx, &autoscaling.DetachInstancesInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: ids, ShouldDecrementDesiredCapacity: aws.Bool(true),
+	})
+	assertASG(t, "errors", []asgErrorOutcome{asgErrorOf(t, "detachPending", detachPending)})
 
 	must(client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
 		InstanceId: aws.String(ids[0]), ShouldDecrementDesiredCapacity: aws.Bool(true),
@@ -411,6 +499,62 @@ func TestAutoScaling_LifecycleHooks(t *testing.T) {
 	})
 }
 
+// Every launching hook holds an instance, a second put of a hook keeps what it
+// does not name, and deleting the hook still waited for abandons the launch.
+func TestAutoScaling_LifecycleHooks_Several(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	must := asgCheck(t)
+	name := "asg-it-several-hooks"
+	queueURL, queueARN := createASGQueue(t, name)
+
+	createASGLaunchConfiguration(t, client, name)
+	createASG(t, client, &autoscaling.CreateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), LaunchConfigurationName: aws.String(name),
+		MinSize: aws.Int32(0), MaxSize: aws.Int32(1), AvailabilityZones: []string{asgZoneA},
+		LifecycleHookSpecificationList: []types.LifecycleHookSpecification{{
+			LifecycleHookName: aws.String("first"), LifecycleTransition: aws.String("autoscaling:EC2_INSTANCE_LAUNCHING"),
+			NotificationTargetARN: aws.String(queueARN), RoleARN: aws.String("arn:aws:iam::000000000000:role/asg"),
+		}},
+	})
+	must(client.PutLifecycleHook(ctx, &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("first"), HeartbeatTimeout: aws.Int32(600),
+	}))
+	must(client.PutLifecycleHook(ctx, &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("second"),
+		LifecycleTransition: aws.String("autoscaling:EC2_INSTANCE_LAUNCHING"),
+	}))
+	assertASGSetting(t, "describe", must(client.DescribeLifecycleHooks(ctx, &autoscaling.DescribeLifecycleHooksInput{
+		AutoScalingGroupName: aws.String(name),
+	})))
+	drainASGQueue(t, queueURL)
+
+	setASGCapacity(t, client, name, 1)
+	id := asgInstanceIDs(describeASG(t, client, name))[0]
+
+	if messages := strings.Join(drainASGQueue(t, queueURL), "\n"); !strings.Contains(messages, `"Origin":"EC2"`) ||
+		!strings.Contains(messages, `"Destination":"AutoScalingGroup"`) {
+		t.Errorf("notification of a launch = %s, want from EC2 to AutoScalingGroup", messages)
+	}
+
+	complete := &autoscaling.CompleteLifecycleActionInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("first"),
+		LifecycleActionToken: aws.String("00000000-0000-0000-0000-000000000000"), LifecycleActionResult: aws.String("CONTINUE"),
+	}
+	if _, err := client.CompleteLifecycleAction(ctx, complete); err == nil {
+		t.Error("a token of no action completed one")
+	}
+
+	complete.LifecycleActionToken, complete.InstanceId = nil, aws.String(id)
+	must(client.CompleteLifecycleAction(ctx, complete))
+	assertASG(t, "waitingForSecond", describeASG(t, client, name))
+
+	must(client.DeleteLifecycleHook(ctx, &autoscaling.DeleteLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("second"),
+	}))
+	assertEC2State(t, []string{id}, ec2types.InstanceStateNameTerminated)
+}
+
 func TestAutoScaling_WarmPool(t *testing.T) {
 	client := newAutoScalingClient(t)
 	ctx := t.Context()
@@ -427,6 +571,9 @@ func TestAutoScaling_WarmPool(t *testing.T) {
 
 	warm := aws.ToString(pool.Instances[0].InstanceId)
 	assertEC2State(t, []string{warm}, ec2types.InstanceStateNameStopped)
+	assertASG(t, "warmInstance", must(client.DescribeAutoScalingInstances(ctx, &autoscaling.DescribeAutoScalingInstancesInput{
+		InstanceIds: []string{warm},
+	})))
 
 	// Scaling out starts the instance of the warm pool and refills the pool.
 	must(client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(2)}))
@@ -440,12 +587,55 @@ func TestAutoScaling_WarmPool(t *testing.T) {
 
 	assertEC2State(t, []string{warm}, ec2types.InstanceStateNameRunning)
 
-	pool = must(client.DescribeWarmPool(ctx, describe)).(*autoscaling.DescribeWarmPoolOutput)
-	refill := aws.ToString(pool.Instances[0].InstanceId)
+	put := func(step string, input autoscaling.PutWarmPoolInput) []string {
+		t.Helper()
+
+		input.AutoScalingGroupName = aws.String(name)
+		must(client.PutWarmPool(ctx, &input))
+
+		out := must(client.DescribeWarmPool(ctx, describe)).(*autoscaling.DescribeWarmPoolOutput)
+		assertASG(t, step, out)
+
+		ids := []string{}
+		for _, instance := range out.Instances {
+			ids = append(ids, aws.ToString(instance.InstanceId))
+		}
+
+		return ids
+	}
+
+	// What a later call leaves out stays, and the pool shrinks and grows with
+	// its sizes, of which -1 removes the limit.
+	grown := put("grown", autoscaling.PutWarmPoolInput{MinSize: aws.Int32(2)})
+	put("shrunk", autoscaling.PutWarmPoolInput{MinSize: aws.Int32(0)})
+	assertEC2State(t, grown, ec2types.InstanceStateNameTerminated)
+	put("unlimited", autoscaling.PutWarmPoolInput{MaxGroupPreparedCapacity: aws.Int32(-1)})
+
+	must(client.SuspendProcesses(ctx, &autoscaling.SuspendProcessesInput{
+		AutoScalingGroupName: aws.String(name), ScalingProcesses: []string{"Launch"},
+	}))
+	refill := put("launchSuspended", autoscaling.PutWarmPoolInput{MinSize: aws.Int32(2)})
+	must(client.ResumeProcesses(ctx, &autoscaling.ResumeProcessesInput{AutoScalingGroupName: aws.String(name)}))
 
 	must(client.DeleteWarmPool(ctx, &autoscaling.DeleteWarmPoolInput{AutoScalingGroupName: aws.String(name)}))
 	assertASG(t, "deleted", must(client.DescribeWarmPool(ctx, describe)))
-	assertEC2State(t, []string{refill}, ec2types.InstanceStateNameTerminated)
+	assertEC2State(t, refill, ec2types.InstanceStateNameTerminated)
+
+	// A forced deletion does not wait for terminating hooks.
+	forced := put("again", autoscaling.PutWarmPoolInput{MinSize: aws.Int32(1)})
+	must(client.PutLifecycleHook(ctx, &autoscaling.PutLifecycleHookInput{
+		AutoScalingGroupName: aws.String(name), LifecycleHookName: aws.String("drain"),
+		LifecycleTransition: aws.String("autoscaling:EC2_INSTANCE_TERMINATING"),
+	}))
+	must(client.DeleteWarmPool(ctx, &autoscaling.DeleteWarmPoolInput{AutoScalingGroupName: aws.String(name), ForceDelete: aws.Bool(true)}))
+	assertEC2State(t, forced, ec2types.InstanceStateNameTerminated)
+
+	createASGTemplate(t, name, asgTemplateData())
+	put("beforeMixedPolicy", autoscaling.PutWarmPoolInput{})
+	_, mixed := client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), MixedInstancesPolicy: mixedPolicy(name),
+	})
+	must(client.DeleteWarmPool(ctx, &autoscaling.DeleteWarmPoolInput{AutoScalingGroupName: aws.String(name), ForceDelete: aws.Bool(true)}))
 
 	_, noPool := client.DeleteWarmPool(ctx, &autoscaling.DeleteWarmPoolInput{AutoScalingGroupName: aws.String(name)})
 	_, hibernated := client.PutWarmPool(ctx, &autoscaling.PutWarmPoolInput{
@@ -456,7 +646,33 @@ func TestAutoScaling_WarmPool(t *testing.T) {
 		asgErrorOf(t, "noWarmPool", noPool),
 		asgErrorOf(t, "hibernated", hibernated),
 		asgErrorOf(t, "unknownGroup", unknownGroup),
+		asgErrorOf(t, "mixedPolicyWithWarmPool", mixed),
 	})
+}
+
+// asgEvents returns the events the notifications of the queue report.
+func asgEvents(t *testing.T, url string) []string {
+	t.Helper()
+
+	events := []string{}
+
+	for _, body := range drainASGQueue(t, url) {
+		var envelope struct{ Message string }
+
+		var message struct{ Event string }
+
+		if err := json.Unmarshal([]byte(body), &envelope); err != nil {
+			t.Fatalf("unexpected message %s: %v", body, err)
+		}
+
+		if err := json.Unmarshal([]byte(envelope.Message), &message); err != nil {
+			t.Fatalf("unexpected notification %s: %v", envelope.Message, err)
+		}
+
+		events = append(events, message.Event)
+	}
+
+	return events
 }
 
 func TestAutoScaling_MetricsProcessesAndNotifications(t *testing.T) {
@@ -487,14 +703,29 @@ func TestAutoScaling_MetricsProcessesAndNotifications(t *testing.T) {
 	must(client.SuspendProcesses(ctx, &autoscaling.SuspendProcessesInput{
 		AutoScalingGroupName: aws.String(name), ScalingProcesses: []string{"Launch", "AZRebalance"},
 	}))
-	must(client.PutNotificationConfiguration(ctx, &autoscaling.PutNotificationConfigurationInput{
-		AutoScalingGroupName: aws.String(name), TopicARN: topic.TopicArn,
-		NotificationTypes: []string{"autoscaling:EC2_INSTANCE_LAUNCH", "autoscaling:EC2_INSTANCE_TERMINATE"},
-	}))
+	notify := func(group string, kinds ...string) {
+		t.Helper()
+		must(client.PutNotificationConfiguration(ctx, &autoscaling.PutNotificationConfigurationInput{
+			AutoScalingGroupName: aws.String(group), TopicARN: topic.TopicArn, NotificationTypes: kinds,
+		}))
+	}
+	launchType, terminateType := "autoscaling:EC2_INSTANCE_LAUNCH", "autoscaling:EC2_INSTANCE_TERMINATE"
+	failing := name + "-failing"
+	ec2Client := newEC2Client(t)
+	subnet := createTestSubnet(t, ec2Client, "10.86.0.0/16", "10.86.1.0/24")
+	createASG(t, client, &autoscaling.CreateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(failing), LaunchConfigurationName: aws.String(name),
+		MinSize: aws.Int32(0), MaxSize: aws.Int32(1), VPCZoneIdentifier: aws.String(subnet),
+	})
+	notify(failing, launchType, "autoscaling:EC2_INSTANCE_LAUNCH_ERROR")
+
+	// The second configuration of a topic replaces the first.
+	notify(name, launchType, terminateType)
+	notify(name, launchType, terminateType)
 	assertASGSetting(t, "notifications", must(client.DescribeNotificationConfigurations(ctx,
 		&autoscaling.DescribeNotificationConfigurationsInput{AutoScalingGroupNames: []string{name}})))
 
-	must(client.SetDesiredCapacity(ctx, &autoscaling.SetDesiredCapacityInput{AutoScalingGroupName: aws.String(name), DesiredCapacity: aws.Int32(1)}))
+	setASGCapacity(t, client, name, 1)
 	// Launch is suspended, so no instance appears.
 	assertASG(t, "suspended", describeASG(t, client, name))
 	drainASGQueue(t, queueURL)
@@ -504,8 +735,30 @@ func TestAutoScaling_MetricsProcessesAndNotifications(t *testing.T) {
 	}))
 	assertASG(t, "resumed", describeASG(t, client, name))
 
-	if messages := strings.Join(drainASGQueue(t, queueURL), "\n"); !strings.Contains(messages, "autoscaling:EC2_INSTANCE_LAUNCH") {
-		t.Errorf("expected a launch notification, got %q", messages)
+	expect := func(step string, want ...string) {
+		t.Helper()
+
+		if got := asgEvents(t, queueURL); !slices.Equal(got, want) {
+			t.Errorf("events of %s = %v, want %v", step, got, want)
+		}
+	}
+	expect("a launch", launchType)
+
+	setASGCapacity(t, client, name, 0)
+	describeASG(t, client, name)
+	expect("a termination", terminateType)
+
+	notify(name, terminateType)
+	drainASGQueue(t, queueURL)
+	setASGCapacity(t, client, name, 1)
+	describeASG(t, client, name)
+	expect("a launch nobody asked for")
+
+	must(ec2Client.DeleteSubnet(ctx, &ec2.DeleteSubnetInput{SubnetId: aws.String(subnet)}))
+	setASGCapacity(t, client, failing, 1)
+
+	if got := asgEvents(t, queueURL); len(got) == 0 || got[0] != "autoscaling:EC2_INSTANCE_LAUNCH_ERROR" {
+		t.Errorf("events of a failed launch = %v, want a launch error", got)
 	}
 
 	must(client.DeleteNotificationConfiguration(ctx, &autoscaling.DeleteNotificationConfigurationInput{
@@ -570,7 +823,12 @@ func assertASGTargets(t *testing.T, arn string, want ...string) {
 		got[i] = aws.ToString(description.Target.Id)
 	}
 
-	if strings.Join(got, ",") != strings.Join(want, ",") {
+	slices.Sort(got)
+
+	want = slices.Clone(want)
+	slices.Sort(want)
+
+	if !slices.Equal(got, want) {
 		t.Errorf("targets = %v, want %v", got, want)
 	}
 }
@@ -585,7 +843,7 @@ func TestAutoScaling_LoadBalancing(t *testing.T) {
 	createASGLaunchConfiguration(t, client, name)
 	createASG(t, client, &autoscaling.CreateAutoScalingGroupInput{
 		AutoScalingGroupName: aws.String(name), LaunchConfigurationName: aws.String(name),
-		MinSize: aws.Int32(0), MaxSize: aws.Int32(2), DesiredCapacity: aws.Int32(1),
+		MinSize: aws.Int32(0), MaxSize: aws.Int32(3), DesiredCapacity: aws.Int32(1),
 		AvailabilityZones: []string{asgZoneA}, TargetGroupARNs: []string{arn}, HealthCheckType: aws.String("ELB"),
 	})
 
@@ -613,6 +871,41 @@ func TestAutoScaling_LoadBalancing(t *testing.T) {
 	assertASGSetting(t, "trafficSources", must(client.DescribeTrafficSources(ctx, &autoscaling.DescribeTrafficSourcesInput{
 		AutoScalingGroupName: aws.String(name),
 	})))
+
+	// An instance leaves the target group when it leaves the group.
+	setASGCapacity(t, client, name, 2)
+	ids := asgInstanceIDs(describeASG(t, client, name))
+	must(client.TerminateInstanceInAutoScalingGroup(ctx, &autoscaling.TerminateInstanceInAutoScalingGroupInput{
+		InstanceId: aws.String(ids[1]), ShouldDecrementDesiredCapacity: aws.Bool(true),
+	}))
+	assertASGTargets(t, arn, ids[0])
+	must(client.DetachInstances(ctx, &autoscaling.DetachInstancesInput{
+		AutoScalingGroupName: aws.String(name), InstanceIds: ids[:1], ShouldDecrementDesiredCapacity: aws.Bool(false),
+	}))
+	t.Cleanup(func() {
+		_, _ = newEC2Client(t).TerminateInstances(context.Background(), &ec2.TerminateInstancesInput{InstanceIds: ids[:1]})
+	})
+
+	replacement := asgInstanceIDs(describeASG(t, client, name))
+	assertASGTargets(t, arn, replacement...)
+
+	// Nothing registers while AddToLoadBalancer is suspended.
+	processes := []string{"AddToLoadBalancer"}
+	must(client.SuspendProcesses(ctx, &autoscaling.SuspendProcessesInput{
+		AutoScalingGroupName: aws.String(name), ScalingProcesses: processes,
+	}))
+	setASGCapacity(t, client, name, 2)
+	assertASGTargets(t, arn, replacement...)
+	must(client.DetachTrafficSources(ctx, &autoscaling.DetachTrafficSourcesInput{AutoScalingGroupName: aws.String(name), TrafficSources: source}))
+	must(client.AttachTrafficSources(ctx, &autoscaling.AttachTrafficSourcesInput{AutoScalingGroupName: aws.String(name), TrafficSources: source}))
+	assertASGTargets(t, arn)
+
+	must(client.ResumeProcesses(ctx, &autoscaling.ResumeProcessesInput{
+		AutoScalingGroupName: aws.String(name), ScalingProcesses: processes,
+	}))
+	must(client.DetachTrafficSources(ctx, &autoscaling.DetachTrafficSourcesInput{AutoScalingGroupName: aws.String(name), TrafficSources: source}))
+	must(client.AttachTrafficSources(ctx, &autoscaling.AttachTrafficSourcesInput{AutoScalingGroupName: aws.String(name), TrafficSources: source}))
+	assertASGTargets(t, arn, asgInstanceIDs(describeASG(t, client, name))...)
 
 	missing := arn + "-missing"
 	_, unknown := client.AttachLoadBalancerTargetGroups(ctx, &autoscaling.AttachLoadBalancerTargetGroupsInput{
@@ -644,4 +937,9 @@ func TestAutoScaling_LoadBalancing(t *testing.T) {
 		asgErrorOf(t, "trafficSourcesOfUnknownGroup", unknownGroup),
 		asgErrorOf(t, "targetGroupsOfUnknownGroup", unknownTargets),
 	})
+
+	must(client.DeleteAutoScalingGroup(ctx, &autoscaling.DeleteAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), ForceDelete: aws.Bool(true),
+	}))
+	assertASGTargets(t, arn)
 }

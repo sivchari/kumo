@@ -23,5 +23,10 @@
     "Name": "badActivityFilter",
     "Code": "ValidationError",
     "Message": "Unsupported filter: Color"
+  },
+  {
+    "Name": "detachBelowMinSize",
+    "Code": "ValidationError",
+    "Message": "Detaching 1 instances would lower the desired capacity below the min size 1."
   }
 ]

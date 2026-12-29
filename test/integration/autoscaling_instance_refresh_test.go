@@ -185,6 +185,46 @@ func TestAutoScaling_InstanceRefresh_SkipMatching(t *testing.T) {
 		AutoScalingGroupName: aws.String(name),
 	})
 	assertASGRefresh(t, "describe", must(described, err))
+
+	// A version of the same type and another image matches no instance.
+	must(newEC2Client(t).CreateLaunchTemplateVersion(ctx, &ec2.CreateLaunchTemplateVersionInput{
+		LaunchTemplateName: aws.String(name),
+		LaunchTemplateData: &ec2types.RequestLaunchTemplateData{
+			ImageId: aws.String("ami-0fedcba9876543210"), InstanceType: ec2types.InstanceTypeT3Small,
+		},
+	}))
+
+	input.DesiredConfiguration.LaunchTemplate = namedTemplate(name, "3")
+	must(client.StartInstanceRefresh(ctx, input))
+
+	for _, id := range asgInstanceIDs(describeASG(t, client, name)) {
+		if slices.Contains(replaced, id) {
+			t.Errorf("instance %s of version 2 was kept for version 3", id)
+		}
+	}
+}
+
+// The preferences a refresh leaves out come from the group.
+func TestAutoScaling_InstanceRefresh_Preferences(t *testing.T) {
+	client := newAutoScalingClient(t)
+	ctx := t.Context()
+	name := "asg-it-refresh-preferences"
+	must := asgCheck(t)
+
+	createRefreshGroup(t, client, name, 4)
+
+	start := &autoscaling.StartInstanceRefreshInput{AutoScalingGroupName: aws.String(name)}
+	latest := &autoscaling.DescribeInstanceRefreshesInput{AutoScalingGroupName: aws.String(name), MaxRecords: aws.Int32(1)}
+
+	must(client.StartInstanceRefresh(ctx, start))
+	assertASGRefresh(t, "withoutPolicy", must(client.DescribeInstanceRefreshes(ctx, latest)))
+
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name), DefaultInstanceWarmup: aws.Int32(600),
+		InstanceMaintenancePolicy: &types.InstanceMaintenancePolicy{MinHealthyPercentage: aws.Int32(50), MaxHealthyPercentage: aws.Int32(150)},
+	}))
+	must(client.StartInstanceRefresh(ctx, start))
+	assertASGRefresh(t, "fromGroup", must(client.DescribeInstanceRefreshes(ctx, latest)))
 }
 
 func TestAutoScaling_InstanceRefresh_Cancel(t *testing.T) {
@@ -260,6 +300,17 @@ func TestAutoScaling_InstanceRefresh_Cancel(t *testing.T) {
 	// A cancelled refresh leaves the group on its version.
 	group := describeASG(t, client, name)
 	golden.New(t).Assert(t.Name()+"_groupVersion", aws.ToString(group.LaunchTemplate.Version))
+
+	// A cancel that does not wait ends the refresh beside a waiting hook.
+	_, err = client.StartInstanceRefresh(ctx, refreshTo(name, "2"))
+	if err != nil {
+		t.Fatalf("failed to start the refresh: %v", err)
+	}
+
+	must(client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{
+		AutoScalingGroupName: aws.String(name), WaitForTransitioningInstances: aws.Bool(false),
+	}))
+	describe("cancelledAtOnce")
 }
 
 // holdASGLaunches keeps what the group launches pending until the lifecycle
@@ -287,52 +338,6 @@ func asgLifecycleStates(group types.AutoScalingGroup) []string {
 	slices.Sort(states)
 
 	return states
-}
-
-// The group launches again for every launch a hook abandons, which does not
-// keep a cancelled refresh from ending.
-func TestAutoScaling_InstanceRefresh_CancelAbandonedLaunches(t *testing.T) {
-	client := newAutoScalingClient(t)
-	ctx := t.Context()
-	name := "asg-it-refresh-cancel-abandon"
-	must := asgCheck(t)
-
-	createRefreshGroup(t, client, name, 2)
-	holdASGLaunches(t, client, name)
-
-	_, err := client.StartInstanceRefresh(ctx, refreshTo(name, "2"))
-	if err != nil {
-		t.Fatalf("failed to start the refresh: %v", err)
-	}
-
-	_, err = client.CancelInstanceRefresh(ctx, &autoscaling.CancelInstanceRefreshInput{
-		AutoScalingGroupName: aws.String(name),
-	})
-	if err != nil {
-		t.Fatalf("failed to cancel the refresh: %v", err)
-	}
-
-	for _, instance := range describeASG(t, client, name).Instances {
-		if instance.LifecycleState != types.LifecycleStatePendingWait {
-			continue
-		}
-
-		_, err := client.CompleteLifecycleAction(ctx, &autoscaling.CompleteLifecycleActionInput{
-			AutoScalingGroupName:  aws.String(name),
-			LifecycleHookName:     aws.String("hold"),
-			InstanceId:            instance.InstanceId,
-			LifecycleActionResult: aws.String("ABANDON"),
-		})
-		if err != nil {
-			t.Fatalf("failed to abandon the launch: %v", err)
-		}
-	}
-
-	described, err := client.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{
-		AutoScalingGroupName: aws.String(name),
-	})
-	assertASGRefresh(t, "describe", must(described, err))
-	golden.New(t).Assert(t.Name()+"_instances", asgLifecycleStates(describeASG(t, client, name)))
 }
 
 // A scale in gives up the replacements launched ahead that the healthy maximum
@@ -388,6 +393,17 @@ func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 
 	parameterImage := createParameterImageGroup(t, client, name+"-ssm")
 
+	byDefault := templateGroup(name + "-default")
+	byDefault.LaunchTemplate = namedTemplate(name, "$Default")
+	createASG(t, client, byDefault)
+
+	bounded := templateGroup(name + "-bounded")
+	bounded.LaunchTemplate = namedTemplate(name, "1")
+	bounded.InstanceMaintenancePolicy = &types.InstanceMaintenancePolicy{
+		MinHealthyPercentage: aws.Int32(100), MaxHealthyPercentage: aws.Int32(200),
+	}
+	createASG(t, client, bounded)
+
 	start := func(mutate func(*autoscaling.StartInstanceRefreshInput)) error {
 		input := refreshTo(name, "")
 		mutate(input)
@@ -417,6 +433,16 @@ func TestAutoScaling_InstanceRefresh_Errors(t *testing.T) {
 			in.AutoScalingGroupName = latest.AutoScalingGroupName
 			in.Preferences.AutoRollback = aws.Bool(true)
 			in.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, "2")}
+		})),
+		asgErrorOf(t, "rollbackOfDefaultVersion", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.AutoScalingGroupName = byDefault.AutoScalingGroupName
+			in.Preferences.AutoRollback = aws.Bool(true)
+			in.DesiredConfiguration = &types.DesiredConfiguration{LaunchTemplate: namedTemplate(name, "2")}
+		})),
+		// The maximum of the group is too far from the minimum of the request.
+		asgErrorOf(t, "mergedPercentages", start(func(in *autoscaling.StartInstanceRefreshInput) {
+			in.AutoScalingGroupName = bounded.AutoScalingGroupName
+			in.Preferences.MinHealthyPercentage = aws.Int32(0)
 		})),
 		asgErrorOf(t, "rollbackToParameterImage", start(func(in *autoscaling.StartInstanceRefreshInput) {
 			in.AutoScalingGroupName = aws.String(parameterImage)

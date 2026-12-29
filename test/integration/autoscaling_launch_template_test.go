@@ -450,6 +450,23 @@ func TestAutoScaling_MixedInstancesPolicy(t *testing.T) {
 	// Scaling in keeps the On-Demand base.
 	setASGCapacity(t, client, name, 1)
 	golden.New(t).Assert(t.Name()+"_scaledIn", purchaseOptions(t, client, name))
+
+	// An update replaces the overrides it gives, and an empty price removes the
+	// one set before.
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name),
+		MixedInstancesPolicy: &types.MixedInstancesPolicy{
+			InstancesDistribution: &types.InstancesDistribution{SpotMaxPrice: aws.String("0.05")},
+		},
+	}))
+	must(client.UpdateAutoScalingGroup(ctx, &autoscaling.UpdateAutoScalingGroupInput{
+		AutoScalingGroupName: aws.String(name),
+		MixedInstancesPolicy: &types.MixedInstancesPolicy{
+			LaunchTemplate:        &types.LaunchTemplate{Overrides: []types.LaunchTemplateOverrides{{InstanceType: aws.String("t3.large")}}},
+			InstancesDistribution: &types.InstancesDistribution{SpotMaxPrice: aws.String("")},
+		},
+	}))
+	assertASGTemplate(t, "replaced", describeASG(t, client, name))
 }
 
 // mixedSwitch is what a group reports around its switch from a launch

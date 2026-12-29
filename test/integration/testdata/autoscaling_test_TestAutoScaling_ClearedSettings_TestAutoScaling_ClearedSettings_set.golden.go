@@ -4,19 +4,19 @@
     "us-east-1a",
     "us-east-1b"
   ],
-  "CreatedTime": "2026-12-23T07:46:21.092Z",
+  "CreatedTime": "2026-12-28T23:07:47.953Z",
   "DefaultCooldown": 300,
   "DesiredCapacity": 0,
-  "HealthCheckType": "EC2",
+  "HealthCheckType": "ELB",
   "MaxSize": 1,
   "MinSize": 0,
-  "AutoScalingGroupARN": "arn:aws:autoscaling:us-east-1:000000000000:autoScalingGroup:d9156dc7-73bf-47e7-93e4-a618e1528567:autoScalingGroupName/asg-it-clear",
+  "AutoScalingGroupARN": "arn:aws:autoscaling:us-east-1:000000000000:autoScalingGroup:63583517-1fc4-49a0-ae0f-12b5fb83f95c:autoScalingGroupName/asg-it-clear",
   "AvailabilityZoneDistribution": {
     "CapacityDistributionStrategy": "balanced-best-effort"
   },
   "AvailabilityZoneIds": null,
   "AvailabilityZoneImpairmentPolicy": null,
-  "CapacityRebalance": false,
+  "CapacityRebalance": true,
   "CapacityReservationSpecification": null,
   "Context": "blue",
   "DefaultInstanceWarmup": 60,
@@ -45,6 +45,7 @@
   "Tags": [],
   "TargetGroupARNs": [],
   "TerminationPolicies": [
+    "OldestInstance",
     "Default"
   ],
   "TrafficSources": [],

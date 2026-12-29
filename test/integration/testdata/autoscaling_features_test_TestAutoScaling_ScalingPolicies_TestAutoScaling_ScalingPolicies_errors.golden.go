@@ -5,6 +5,11 @@
     "Message": "Scaling activity of group asg-it-policy is in its cooldown"
   },
   {
+    "Name": "desiredCapacityInCooldown",
+    "Code": "ScalingActivityInProgress",
+    "Message": "Scaling activity of group asg-it-policy is in its cooldown"
+  },
+  {
     "Name": "executeTargetTracking",
     "Code": "ValidationError",
     "Message": "kumo executes only SimpleScaling and StepScaling policies"
