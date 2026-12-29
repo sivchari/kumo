@@ -52,6 +52,7 @@ type Schedule struct {
 	ActionAfterCompletion      string
 	CreationDate               time.Time
 	LastModificationDate       time.Time
+	Created                    Creation
 }
 
 // ScheduleGroup represents an EventBridge Scheduler schedule group.
@@ -61,6 +62,7 @@ type ScheduleGroup struct {
 	State        string
 	CreationDate time.Time
 	Tags         map[string]string
+	Created      Creation
 }
 
 // FlexibleTimeWindow represents the flexible time window for a schedule.
