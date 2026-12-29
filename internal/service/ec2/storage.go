@@ -1631,10 +1631,27 @@ func containsString(slice []string, s string) bool {
 	return false
 }
 
+// checkTaggedResourcesLocked refuses a list that names an unknown resource, so
+// that a tag request changes all of its resources or none. The caller must hold
+// the lock.
+func (m *MemoryStorage) checkTaggedResourcesLocked(resourceIDs []string) error {
+	for _, id := range resourceIDs {
+		if _, _, err := m.lookupTagsLocked(id); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // CreateTags adds or overwrites tags on the listed resources.
 func (m *MemoryStorage) CreateTags(_ context.Context, resourceIDs []string, tags []Tag) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkTaggedResourcesLocked(resourceIDs); err != nil {
+		return err
+	}
 
 	for _, id := range resourceIDs {
 		current, _, err := m.lookupTagsLocked(id)
@@ -1710,6 +1727,10 @@ func (m *MemoryStorage) ModifySubnetAttribute(_ context.Context, subnetID string
 func (m *MemoryStorage) DeleteTags(_ context.Context, resourceIDs []string, tags []Tag) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.checkTaggedResourcesLocked(resourceIDs); err != nil {
+		return err
+	}
 
 	for _, id := range resourceIDs {
 		current, _, err := m.lookupTagsLocked(id)
