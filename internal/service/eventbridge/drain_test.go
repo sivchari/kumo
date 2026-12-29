@@ -47,13 +47,15 @@ func TestDrain_WaitsForTheSendUnderWay(t *testing.T) {
 		short, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 
-		if err := s.Drain(short); err == nil {
+		// kumo drains through the service when it shuts down.
+		svc := New(s)
+		if err := svc.Drain(short); err == nil {
 			t.Error("Drain with a send under way succeeded")
 		}
 
 		close(release)
 
-		if err := s.Drain(t.Context()); err != nil {
+		if err := svc.Drain(t.Context()); err != nil {
 			t.Errorf("Drain: %v", err)
 		}
 	})

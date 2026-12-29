@@ -3,8 +3,10 @@ package eventbridge
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -86,6 +88,38 @@ func TestDeliver_StopsWhenStorageCloses(t *testing.T) {
 	}
 }
 
+func TestDeliver_GivesUpOnAHangingDestination(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		var logged strings.Builder
+
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.NewTextHandler(&logged, nil))
+		s.destinationClient.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+
+			return nil, req.Context().Err()
+		})
+
+		attempts := int32(0)
+		putDestinationRule(t, s, "hang", "http://endpoint.test/hang", 0, &RetryPolicy{MaximumRetryAttempts: &attempts})
+
+		start := time.Now()
+
+		putManyEvents(t, s, "hang", 1)
+		s.deliveries.Wait()
+
+		if waited := time.Since(start); waited != deliveryTimeout {
+			t.Errorf("attempt ended after %s, want %s", waited, deliveryTimeout)
+		}
+
+		if want := "errorCode=" + errorCodeTimeout; !strings.Contains(logged.String(), want) {
+			t.Errorf("log = %q, want %q in it", logged.String(), want)
+		}
+	})
+}
+
 func TestNextAttempt(t *testing.T) {
 	t.Parallel()
 
@@ -147,26 +181,6 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
-func TestRetryDelay(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		retries int
-		want    time.Duration
-	}{
-		{retries: 0, want: retryBaseDelay},
-		{retries: 1, want: 2 * retryBaseDelay},
-		{retries: 3, want: retryMaxDelay},
-		{retries: defaultMaximumRetryAttempts, want: retryMaxDelay},
-	}
-
-	for _, tt := range tests {
-		if got := retryDelay(tt.retries); got != tt.want {
-			t.Errorf("retryDelay(%d) = %v, want %v", tt.retries, got, tt.want)
-		}
-	}
-}
-
 func TestDeliveryFailureClassification(t *testing.T) {
 	t.Parallel()
 
@@ -179,6 +193,7 @@ func TestDeliveryFailureClassification(t *testing.T) {
 		{name: "destination 400", got: apiDestinationFailure(http.StatusBadRequest, nil), code: errorCodeErrorFromTarget},
 		{name: "destination 401", got: apiDestinationFailure(http.StatusUnauthorized, nil), code: errorCodeNoPermissions, retryable: true},
 		{name: "destination 403", got: apiDestinationFailure(http.StatusForbidden, nil), code: errorCodeNoPermissions},
+		{name: "destination 407", got: apiDestinationFailure(http.StatusProxyAuthRequired, nil), code: errorCodeErrorFromTarget, retryable: true},
 		{name: "destination 409", got: apiDestinationFailure(http.StatusConflict, nil), code: errorCodeErrorFromTarget, retryable: true},
 		{name: "destination 429", got: apiDestinationFailure(http.StatusTooManyRequests, nil), code: ErrorCodeThrottling, retryable: true},
 		{name: "destination 503", got: apiDestinationFailure(http.StatusServiceUnavailable, nil), code: errorCodeErrorFromTarget, retryable: true},

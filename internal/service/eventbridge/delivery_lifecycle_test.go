@@ -12,15 +12,18 @@ import (
 func TestDelivery_StopsWhenConfigurationIsRemoved(t *testing.T) {
 	t.Parallel()
 
-	const name = "removal"
-
-	ctx := context.Background()
+	name, ctx := "removal", context.Background()
 	tests := []struct {
 		remove func(s *MemoryStorage) error
 		name   string
 	}{
 		{name: "RemoveTargets", remove: func(s *MemoryStorage) error {
 			_, err := s.RemoveTargets(ctx, name, name, []string{testTargetID1}, false)
+
+			return err
+		}},
+		{name: "PutTargets with another ARN", remove: func(s *MemoryStorage) error {
+			_, err := s.PutTargets(ctx, name, name, []TargetInput{{ID: testTargetID1, Arn: testSNSTopicARN}})
 
 			return err
 		}},
@@ -58,7 +61,6 @@ func TestDelivery_StopsWhenConfigurationIsRemoved(t *testing.T) {
 					t.Fatalf("requests before removal = %d, want retries", before)
 				}
 
-				// Returns once the delivery has given up.
 				s.deliveries.Wait()
 
 				if after := len(log.times("/" + name)); after != before {
