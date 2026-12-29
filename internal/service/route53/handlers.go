@@ -633,7 +633,7 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 
 	tags, err := s.storage.ListTagsForResource(resourceType, resourceID)
 	if err != nil {
-		writeErrorResponse(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeZoneError(w, err)
 
 		return
 	}
@@ -678,8 +678,14 @@ func (s *Service) ChangeTagsForResource(w http.ResponseWriter, r *http.Request) 
 		addTags = req.AddTags.Tags
 	}
 
+	if len(addTags) > maxTags || len(req.RemoveTagKeys) > maxTags {
+		writeZoneError(w, invalidInput("A request cannot add or remove more than %d tags", maxTags))
+
+		return
+	}
+
 	if err := s.storage.ChangeTagsForResource(resourceType, resourceID, addTags, req.RemoveTagKeys); err != nil {
-		writeErrorResponse(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeZoneError(w, err)
 
 		return
 	}
