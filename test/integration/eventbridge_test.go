@@ -116,6 +116,91 @@ func TestEventBridge_EventBus(t *testing.T) {
 	}
 }
 
+// TestEventBridge_EventBusByARN verifies that every operation that names a bus
+// takes its ARN and acts on the bus of that name.
+func TestEventBridge_EventBusByARN(t *testing.T) {
+	client := newEventBridgeClient(t)
+	queues := newSQSClient(t)
+	ctx := t.Context()
+	name := "eb-by-arn-bus"
+	bus := createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: aws.String(name)}).EventBusArn
+	queueURL := createEventBridgeQueue(t, queues, "eb-by-arn", nil)
+	rule := aws.String("by-arn")
+
+	described, err := client.DescribeEventBus(ctx, &eventbridge.DescribeEventBusInput{Name: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(described.Name) != name {
+		t.Errorf("DescribeEventBus name = %q, want %q", aws.ToString(described.Name), name)
+	}
+
+	if _, err := client.PutRule(ctx, &eventbridge.PutRuleInput{
+		Name: rule, EventBusName: bus, EventPattern: aws.String(`{"source":["eb.by.arn"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.PutTargets(ctx, &eventbridge.PutTargetsInput{
+		Rule: rule, EventBusName: bus,
+		Targets: []types.Target{{Id: aws.String("queue"), Arn: aws.String(ebQueueARNPrefix + "eb-by-arn")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := client.DescribeRule(ctx, &eventbridge.DescribeRuleInput{Name: rule, EventBusName: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(read.EventBusName) != name {
+		t.Errorf("DescribeRule bus = %q, want %q", aws.ToString(read.EventBusName), name)
+	}
+
+	rules, err := client.ListRules(ctx, &eventbridge.ListRulesInput{EventBusName: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := client.ListTargetsByRule(ctx, &eventbridge.ListTargetsByRuleInput{Rule: rule, EventBusName: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rules.Rules) != 1 || len(targets.Targets) != 1 {
+		t.Errorf("listed by ARN: %d rules and %d targets, want 1 and 1", len(rules.Rules), len(targets.Targets))
+	}
+
+	putEventBridgeOrderEvent(t, client, aws.ToString(bus), "eb.by.arn")
+
+	if got := receiveEventBridgeMessage(t, queues, queueURL); got.Source != "eb.by.arn" {
+		t.Errorf("delivered source = %q, want eb.by.arn", got.Source)
+	}
+
+	if _, err := client.RemoveTargets(ctx, &eventbridge.RemoveTargetsInput{
+		Rule: rule, EventBusName: bus, Ids: []string{"queue"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err = client.ListTargetsByRule(ctx, &eventbridge.ListTargetsByRuleInput{Rule: rule, EventBusName: aws.String(name)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(targets.Targets) != 0 {
+		t.Errorf("targets after RemoveTargets by ARN = %d, want 0", len(targets.Targets))
+	}
+
+	if _, err := client.DeleteRule(ctx, &eventbridge.DeleteRuleInput{Name: rule, EventBusName: bus}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DescribeRule(ctx, &eventbridge.DescribeRuleInput{Name: rule, EventBusName: aws.String(name)})
+	assertAPIErrorCode(t, err, "ResourceNotFoundException")
+}
+
 // TestEventBridge_ListRulesPageSize verifies that ListRules without a Limit
 // answers 100 rules and the token of the rest.
 func TestEventBridge_ListRulesPageSize(t *testing.T) {

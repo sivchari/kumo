@@ -332,11 +332,7 @@ func (s *MemoryStorage) DescribeEventBus(_ context.Context, name string) (*Event
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if name == "" {
-		name = defaultEventBusName
-	}
-
-	eventBus, exists := s.EventBuses[name]
+	eventBus, exists := s.EventBuses[busName(name)]
 	if !exists {
 		return nil, &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
 	}
@@ -359,6 +355,25 @@ func (s *MemoryStorage) ListEventBuses(_ context.Context, namePrefix string, lim
 
 	return pageByName(eventBuses, func(eb *EventBus) string { return eb.Name }, limit, nextToken,
 		"ListEventBuses", namePrefix)
+}
+
+// busName returns the name of the event bus that ref gives by name or ARN, and
+// the default bus's for an empty ref. The region and account of an ARN are not
+// compared, as kumo has one of each.
+func busName(ref string) string {
+	if ref == "" {
+		return defaultEventBusName
+	}
+
+	// arn:partition:events:region:account:event-bus/name
+	fields := strings.SplitN(ref, ":", 6)
+	if len(fields) == 6 && fields[0] == "arn" && fields[2] == "events" {
+		if name, ok := strings.CutPrefix(fields[5], "event-bus/"); ok {
+			return name
+		}
+	}
+
+	return ref
 }
 
 // ruleARN returns the ARN of a rule, which names its event bus only when that
@@ -409,10 +424,7 @@ func (s *MemoryStorage) PutRule(_ context.Context, req *PutRuleRequest) (*Rule, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	eventBusName := req.EventBusName
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName := busName(req.EventBusName)
 
 	if _, exists := s.EventBuses[eventBusName]; !exists {
 		return nil, &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
@@ -458,9 +470,7 @@ func (s *MemoryStorage) DeleteRule(_ context.Context, eventBusName, ruleName str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName = busName(eventBusName)
 
 	rules, exists := s.Rules[eventBusName]
 	if !exists {
@@ -486,9 +496,7 @@ func (s *MemoryStorage) DescribeRule(_ context.Context, eventBusName, ruleName s
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName = busName(eventBusName)
 
 	rules, exists := s.Rules[eventBusName]
 	if !exists {
@@ -508,9 +516,7 @@ func (s *MemoryStorage) ListRules(_ context.Context, eventBusName, namePrefix st
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName = busName(eventBusName)
 
 	if _, exists := s.EventBuses[eventBusName]; !exists {
 		return nil, "", &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
@@ -562,9 +568,7 @@ func (s *MemoryStorage) PutTargets(_ context.Context, eventBusName, ruleName str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName = busName(eventBusName)
 
 	rules, exists := s.Rules[eventBusName]
 	if !exists {
@@ -614,9 +618,7 @@ func (s *MemoryStorage) RemoveTargets(_ context.Context, eventBusName, ruleName 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName = busName(eventBusName)
 
 	targetKey := eventBusName + ":" + ruleName
 
@@ -653,9 +655,7 @@ func (s *MemoryStorage) ListTargetsByRule(_ context.Context, eventBusName, ruleN
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if eventBusName == "" {
-		eventBusName = defaultEventBusName
-	}
+	eventBusName = busName(eventBusName)
 
 	if _, exists := s.EventBuses[eventBusName]; !exists {
 		return nil, "", &ServiceError{Code: errEventBusNotFound, Message: msgEventBusNotFound}
@@ -695,12 +695,7 @@ func (s *MemoryStorage) PutEvents(_ context.Context, entries []PutEventsRequestE
 		eventID := uuid.New().String()
 		results[i] = PutEventsResultEntry{EventID: eventID}
 
-		eventBusName := entry.EventBusName
-		if eventBusName == "" {
-			eventBusName = defaultEventBusName
-		}
-
-		s.matchAndDeliver(eventID, eventBusName, &entry)
+		s.matchAndDeliver(eventID, busName(entry.EventBusName), &entry)
 	}
 
 	s.saveLocked()
