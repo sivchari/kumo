@@ -56,8 +56,10 @@ func TestScheduledAction_RunsWhenDue(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		action ScheduledAction
-		want   time.Time
+		// put is when the action is scheduled, if that matters.
+		put, want time.Time
 	}{
+		"a step from one value":   {action: ScheduledAction{Recurrence: "0/15 * * * *"}, put: day2030(1, 0, 1), want: day2030(1, 0, 15)},
 		"once":                    {action: ScheduledAction{StartTime: &hour}, want: hour},
 		"in a time zone":          {action: ScheduledAction{Recurrence: "30 9 * * *", TimeZone: "Asia/Tokyo"}, want: day2030(1, 0, 30)},
 		"day of month or weekday": {action: ScheduledAction{Recurrence: "0 9 15 * FRI"}, want: day2030(4, 9, 0)},
@@ -72,6 +74,11 @@ func TestScheduledAction_RunsWhenDue(t *testing.T) {
 			f := newFixture(t, 0)
 			one := 1
 			tc.action.DesiredCapacity = &one
+
+			if !tc.put.IsZero() {
+				f.clock = tc.put
+			}
+
 			f.schedule("up", &tc.action)
 
 			if got := f.at(tc.want.Add(-time.Second)).DesiredCapacity; got != 0 {
