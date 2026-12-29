@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,8 +21,9 @@ const (
 	errResourceInUse    = "ResourceInUseException"
 	errInvalidParameter = "InvalidParameterException"
 
-	defaultRegion  = "us-east-1"
-	statusDeleting = "DELETING"
+	defaultRegion     = "us-east-1"
+	statusDeleting    = "DELETING"
+	statusOperational = "OPERATIONAL"
 )
 
 // Storage is the interface for Route 53 Resolver storage operations.
@@ -197,17 +199,17 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 		CreatorRequestID:      req.CreatorRequestID,
 		ARN:                   fmt.Sprintf("arn:aws:route53resolver:%s:%s:resolver-endpoint/%s", s.region, s.accountID, id),
 		Name:                  req.Name,
-		SecurityGroupIDs:      req.SecurityGroupIDs,
+		SecurityGroupIDs:      slices.Clone(req.SecurityGroupIDs),
 		Direction:             req.Direction,
 		IPAddressCount:        len(ipAddresses),
 		HostVPCID:             vpcID,
-		Status:                "OPERATIONAL",
+		Status:                statusOperational,
 		CreationTime:          now,
 		ModificationTime:      now,
 		OutpostArn:            req.OutpostArn,
 		PreferredInstanceType: req.PreferredInstanceType,
 		ResolverEndpointType:  req.ResolverEndpointType,
-		Protocols:             req.Protocols,
+		Protocols:             slices.Clone(req.Protocols),
 		IPAddresses:           ipAddresses,
 	}
 
@@ -223,7 +225,7 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 
 	s.saveLocked()
 
-	return endpoint, nil
+	return endpoint.clone(), nil
 }
 
 // GetResolverEndpoint retrieves a resolver endpoint by ID.
@@ -239,7 +241,7 @@ func (s *MemoryStorage) GetResolverEndpoint(_ context.Context, id string) (*Reso
 		}
 	}
 
-	return endpoint, nil
+	return endpoint.clone(), nil
 }
 
 // DeleteResolverEndpoint deletes a resolver endpoint.
@@ -255,13 +257,14 @@ func (s *MemoryStorage) DeleteResolverEndpoint(_ context.Context, id string) (*R
 		}
 	}
 
-	endpoint.Status = statusDeleting
+	deleted := endpoint.clone()
+	deleted.Status = statusDeleting
 
 	delete(s.Endpoints, id)
 
 	s.saveLocked()
 
-	return endpoint, nil
+	return deleted, nil
 }
 
 // ListResolverEndpoints lists resolver endpoints.
@@ -275,7 +278,7 @@ func (s *MemoryStorage) ListResolverEndpoints(_ context.Context, maxResults int,
 
 	endpoints := make([]*ResolverEndpoint, 0, len(s.Endpoints))
 	for _, endpoint := range s.Endpoints {
-		endpoints = append(endpoints, endpoint)
+		endpoints = append(endpoints, endpoint.clone())
 		if len(endpoints) >= maxResults {
 			break
 		}
@@ -322,7 +325,7 @@ func (s *MemoryStorage) CreateResolverRule(_ context.Context, req *CreateResolve
 
 	s.saveLocked()
 
-	return rule, nil
+	return rule.clone(), nil
 }
 
 // GetResolverRule retrieves a resolver rule by ID.
@@ -338,7 +341,7 @@ func (s *MemoryStorage) GetResolverRule(_ context.Context, id string) (*Resolver
 		}
 	}
 
-	return rule, nil
+	return rule.clone(), nil
 }
 
 // DeleteResolverRule deletes a resolver rule.
@@ -363,13 +366,14 @@ func (s *MemoryStorage) DeleteResolverRule(_ context.Context, id string) (*Resol
 		}
 	}
 
-	rule.Status = statusDeleting
+	deleted := rule.clone()
+	deleted.Status = statusDeleting
 
 	delete(s.Rules, id)
 
 	s.saveLocked()
 
-	return rule, nil
+	return deleted, nil
 }
 
 // ListResolverRules lists resolver rules.
@@ -383,7 +387,7 @@ func (s *MemoryStorage) ListResolverRules(_ context.Context, maxResults int, _ s
 
 	rules := make([]*ResolverRule, 0, len(s.Rules))
 	for _, rule := range s.Rules {
-		rules = append(rules, rule)
+		rules = append(rules, rule.clone())
 		if len(rules) >= maxResults {
 			break
 		}
@@ -427,7 +431,7 @@ func (s *MemoryStorage) AssociateResolverRule(_ context.Context, req *AssociateR
 
 	s.saveLocked()
 
-	return assoc, nil
+	return assoc.clone(), nil
 }
 
 // DisassociateResolverRule disassociates a resolver rule from a VPC.
@@ -436,15 +440,18 @@ func (s *MemoryStorage) DisassociateResolverRule(_ context.Context, ruleID, vpcI
 	defer s.mu.Unlock()
 
 	for id, assoc := range s.Associations {
-		if assoc.ResolverRuleID == ruleID && assoc.VPCID == vpcID {
-			assoc.Status = statusDeleting
-
-			delete(s.Associations, id)
-
-			s.saveLocked()
-
-			return assoc, nil
+		if assoc.ResolverRuleID != ruleID || assoc.VPCID != vpcID {
+			continue
 		}
+
+		deleted := assoc.clone()
+		deleted.Status = statusDeleting
+
+		delete(s.Associations, id)
+
+		s.saveLocked()
+
+		return deleted, nil
 	}
 
 	return nil, &ResolverError{
@@ -464,7 +471,7 @@ func (s *MemoryStorage) ListResolverRuleAssociations(_ context.Context, maxResul
 
 	associations := make([]*ResolverRuleAssociation, 0, len(s.Associations))
 	for _, assoc := range s.Associations {
-		associations = append(associations, assoc)
+		associations = append(associations, assoc.clone())
 		if len(associations) >= maxResults {
 			break
 		}
