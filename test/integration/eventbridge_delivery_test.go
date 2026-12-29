@@ -238,6 +238,59 @@ func TestEventBridge_PutTargetsInvalidDeliverySettings(t *testing.T) {
 	}
 }
 
+// TestEventBridge_PutEvents_InputTransformer verifies that a delivery fills the
+// variables of the event and the reserved ones of the rule that matched it.
+func TestEventBridge_PutEvents_InputTransformer(t *testing.T) {
+	client := newEventBridgeClient(t)
+	queues := newSQSClient(t)
+	queueURL := createEventBridgeQueue(t, queues, "eb-transform", nil)
+
+	bus := putEventBridgeTargetRule(t, client, "eb-transform", "eb.transform", ebtypes.Target{
+		Id:  aws.String("queue"),
+		Arn: aws.String(ebQueueARNPrefix + "eb-transform"),
+		InputTransformer: &ebtypes.InputTransformer{
+			InputPathsMap: map[string]string{"order": "$.detail.orderId"},
+			InputTemplate: aws.String(`{"order": "<order>", "rule": <aws.events.rule-name>, ` +
+				`"arn": <aws.events.rule-arn>, "text": "<order> by <aws.events.rule-name>", ` +
+				`"received": <aws.events.event.ingestion-time>}`),
+		},
+	})
+
+	before := time.Now().Add(-time.Minute)
+
+	putEventBridgeOrderEvent(t, client, bus, "eb.transform")
+
+	var body string
+
+	waitFor(t, ebTargetDeliveryTimeout, "the transformed event reaches the queue", func() bool {
+		out, err := queues.ReceiveMessage(t.Context(), &sqs.ReceiveMessageInput{QueueUrl: aws.String(queueURL)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(out.Messages) == 0 {
+			return false
+		}
+
+		body = aws.ToString(out.Messages[0].Body)
+
+		return true
+	})
+
+	var got map[string]string
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("message body is not the template: %v: %s", err, body)
+	}
+
+	received, err := time.Parse(time.RFC3339, got["received"])
+	if err != nil || received.Before(before) {
+		t.Errorf("ingestion time = %q, want the time of the PutEvents call", got["received"])
+	}
+
+	delete(got, "received")
+	golden.New(t).Assert(t.Name(), got)
+}
+
 func TestEventBridge_PutTargetsExclusiveInputs(t *testing.T) {
 	client := newEventBridgeClient(t)
 
