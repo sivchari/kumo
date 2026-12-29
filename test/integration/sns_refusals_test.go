@@ -42,6 +42,22 @@ func TestSNS_TagsOfNoTopic(t *testing.T) {
 	})
 }
 
+func TestSNS_DeleteMissingTopic(t *testing.T) {
+	client := newSNSClient(t)
+	ctx := t.Context()
+	arn := createSNSTestTopic(t, client, uniqueName("zz-deleted-twice"), nil)
+
+	for range 2 {
+		if _, err := client.DeleteTopic(ctx, &sns.DeleteTopicInput{TopicArn: arn}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := client.DeleteTopic(ctx, &sns.DeleteTopicInput{TopicArn: aws.String("not-an-arn")})
+
+	golden.New(t).Assert(t.Name()+"_not_an_arn", snsErrorOf(t, err))
+}
+
 func TestSNS_ForeignNextToken(t *testing.T) {
 	client := newSNSClient(t)
 	ctx := t.Context()
