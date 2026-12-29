@@ -431,6 +431,93 @@ func TestEventBridge_DeleteRule(t *testing.T) {
 	assertAPIErrorCode(t, err, "ResourceNotFoundException")
 }
 
+// TestEventBridge_TargetLimits verifies that PutTargets refuses the whole
+// request for an invalid entry and for more targets than a request or a rule
+// may have.
+func TestEventBridge_TargetLimits(t *testing.T) {
+	client := newEventBridgeClient(t)
+	ctx := t.Context()
+	bus, rule := aws.String("eb-target-limits-bus"), aws.String("rule")
+	createEventBus(t, client, &eventbridge.CreateEventBusInput{Name: bus})
+
+	if _, err := client.PutRule(ctx, &eventbridge.PutRuleInput{
+		Name: rule, EventBusName: bus, EventPattern: aws.String(`{"source":["eb.target.limits"]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	arn := aws.String(ebQueueARNPrefix + "eb-target-limits")
+	targets := func(n int) []types.Target {
+		list := make([]types.Target, n)
+		for i := range list {
+			list[i] = types.Target{Id: aws.String(fmt.Sprintf("target-%02d", i)), Arn: arn}
+		}
+
+		return list
+	}
+	put := func(list []types.Target) error {
+		_, err := client.PutTargets(ctx, &eventbridge.PutTargetsInput{Rule: rule, EventBusName: bus, Targets: list})
+
+		return err
+	}
+
+	valid := targets(1)[0]
+	with := func(change func(*types.Target)) []types.Target {
+		target := valid
+		change(&target)
+
+		return []types.Target{valid, target}
+	}
+
+	for name, tt := range map[string]struct {
+		targets []types.Target
+		code    string
+	}{
+		"eleven entries":    {targets: targets(11), code: "ValidationException"},
+		"six targets":       {targets: targets(6), code: "LimitExceededException"},
+		"an Id with spaces": {targets: with(func(t *types.Target) { t.Id = aws.String("a b") }), code: "ValidationException"},
+		"an empty Arn":      {targets: with(func(t *types.Target) { t.Arn = aws.String("") }), code: "ValidationException"},
+		"an Input that is not JSON": {
+			targets: with(func(t *types.Target) { t.Input = aws.String("text") }), code: "ValidationException",
+		},
+		"an InputPath without $": {
+			targets: with(func(t *types.Target) { t.InputPath = aws.String("detail") }), code: "ValidationException",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertAPIErrorCode(t, put(tt.targets), tt.code)
+		})
+	}
+
+	listed, err := client.ListTargetsByRule(ctx, &eventbridge.ListTargetsByRuleInput{Rule: rule, EventBusName: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(listed.Targets) != 0 {
+		t.Errorf("refused requests stored %d targets", len(listed.Targets))
+	}
+
+	ids := []string{"target-00", "target-01", "target-02", "target-03", "target-04"}
+	t.Cleanup(func() {
+		_, _ = client.RemoveTargets(context.Background(), &eventbridge.RemoveTargetsInput{Rule: rule, EventBusName: bus, Ids: ids})
+	})
+
+	// Five fit, and replacing one of them is not a sixth.
+	for _, list := range [][]types.Target{targets(5), targets(1)} {
+		if err := put(list); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sixth := valid
+	sixth.Id = aws.String("sixth")
+	assertAPIErrorCode(t, put([]types.Target{sixth}), "LimitExceededException")
+
+	_, err = client.RemoveTargets(ctx, &eventbridge.RemoveTargetsInput{Rule: rule, EventBusName: bus, Ids: make([]string, 11)})
+	assertAPIErrorCode(t, err, "ValidationException")
+}
+
 // TestEventBridge_Targets verifies what targets read back as, that PutTargets
 // replaces the one with the same Id, and that RemoveTargets removes only the
 // named ones.
