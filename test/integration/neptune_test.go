@@ -24,108 +24,6 @@ func newNeptuneClient(t *testing.T) *neptune.Client {
 	})
 }
 
-func TestNeptune_CreateAndDeleteDBCluster(t *testing.T) {
-	client := newNeptuneClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-neptune-cluster"
-
-	createResult, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("neptune"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	g := golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "AllocatedStorage", "AvailabilityZones", "BackupRetentionPeriod", "Port", "ResultMetadata"))
-	g.Assert(t.Name()+"_create", createResult)
-
-	// Describe cluster.
-	descResult, err := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{
-		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.Assert(t.Name()+"_describe", descResult)
-
-	// Delete cluster.
-	_, err = client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		SkipFinalSnapshot:   aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify cluster is deleted.
-	_, err = client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{
-		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err == nil {
-		t.Error("expected error after delete")
-	}
-}
-
-func TestNeptune_CreateAndDeleteDBInstance(t *testing.T) {
-	client := newNeptuneClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-neptune-cluster-for-instance"
-	instanceID := "test-neptune-instance"
-
-	// Create cluster first.
-	_, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("neptune"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{
-			DBInstanceIdentifier: aws.String(instanceID),
-			SkipFinalSnapshot:    aws.Bool(true),
-		})
-		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{
-			DBClusterIdentifier: aws.String(clusterID),
-			SkipFinalSnapshot:   aws.Bool(true),
-		})
-	})
-
-	// Create instance in cluster.
-	createResult, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.r5.large"),
-		Engine:               aws.String("neptune"),
-		DBClusterIdentifier:  aws.String(clusterID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	g := golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "AllocatedStorage", "BackupRetentionPeriod", "AvailabilityZone", "Port", "ResultMetadata"))
-	g.Assert(t.Name()+"_create", createResult)
-
-	// Describe instance.
-	descResult, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.Assert(t.Name()+"_describe", descResult)
-}
-
 func TestNeptune_DescribeGlobalClusters(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()
@@ -344,10 +242,19 @@ func TestNeptune_DeleteClusterWithInstances(t *testing.T) {
 	}
 
 	refusals := make(map[string]*rdsError, len(instanceIDs))
+	members := map[string][]types.DBClusterMember{}
 
-	// The cluster is refused until its last instance is gone.
+	// The cluster is refused until its last instance is gone. Deleting the
+	// writer promotes the reader.
 	for _, id := range instanceIDs {
-		_, err := deleteCluster(ctx)
+		described, err := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+		if err != nil {
+			t.Fatalf("failed to describe cluster: %v", err)
+		}
+
+		members["before_deleting_"+id] = described.DBClusters[0].DBClusterMembers
+
+		_, err = deleteCluster(ctx)
 		refusals["before_deleting_"+id] = rdsErrorOf(t, err)
 
 		if err := deleteInstance(ctx, id); err != nil {
@@ -361,6 +268,7 @@ func TestNeptune_DeleteClusterWithInstances(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), map[string]any{
+		"members":         members,
 		"refusals":        refusals,
 		"deleted_cluster": deleted.DBCluster.Status,
 	})
@@ -624,39 +532,97 @@ func TestNeptune_ErrorCodes(t *testing.T) {
 	}
 
 	_, missingClusterErr := client.DescribeDBClusters(ctx, &neptune.DescribeDBClustersInput{DBClusterIdentifier: aws.String("test-neptune-error-codes-missing")})
-
-	golden.New(t).Assert(t.Name(), map[string]*rdsError{
-		"instance_missing":   rdsErrorOf(t, missingInstanceErr),
-		"instance_duplicate": rdsErrorOf(t, duplicateInstanceErr),
-		"cluster_missing":    rdsErrorOf(t, missingClusterErr),
-		"cluster_duplicate":  rdsErrorOf(t, createCluster()),
-	})
-}
-
-func TestNeptune_ClusterNotFound(t *testing.T) {
-	client := newNeptuneClient(t)
-	ctx := t.Context()
-
-	_, err := client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{
-		DBClusterIdentifier: aws.String("non-existent-cluster"),
+	_, deleteClusterErr := client.DeleteDBCluster(ctx, &neptune.DeleteDBClusterInput{
+		DBClusterIdentifier: aws.String("test-neptune-error-codes-missing"),
 		SkipFinalSnapshot:   aws.Bool(true),
 	})
-	if err == nil {
-		t.Error("expected error")
-	}
+	_, deleteInstanceErr := client.DeleteDBInstance(ctx, &neptune.DeleteDBInstanceInput{
+		DBInstanceIdentifier: aws.String("test-neptune-error-codes-missing"),
+	})
+
+	golden.New(t).Assert(t.Name(), map[string]*rdsError{
+		"instance_missing":        rdsErrorOf(t, missingInstanceErr),
+		"instance_duplicate":      rdsErrorOf(t, duplicateInstanceErr),
+		"cluster_missing":         rdsErrorOf(t, missingClusterErr),
+		"cluster_duplicate":       rdsErrorOf(t, createCluster()),
+		"delete_missing_cluster":  rdsErrorOf(t, deleteClusterErr),
+		"delete_missing_instance": rdsErrorOf(t, deleteInstanceErr),
+	})
 }
 
-func TestNeptune_InstanceNotFound(t *testing.T) {
+// Identifiers are stored in lowercase and name the same resource in any case.
+func TestNeptune_IdentifiersIgnoreCase(t *testing.T) {
 	client := newNeptuneClient(t)
 	ctx := t.Context()
 
-	_, err := client.DeleteDBInstance(ctx, &neptune.DeleteDBInstanceInput{
-		DBInstanceIdentifier: aws.String("non-existent-instance"),
-		SkipFinalSnapshot:    aws.Bool(true),
-	})
-	if err == nil {
-		t.Error("expected error")
+	clusterID, instanceID := "test-neptune-case-cluster", "test-neptune-case-instance"
+
+	// The subnet group is of RDS, which shares its groups with Neptune.
+	_, subnetIDs := createRDSTestNetwork(t, "10.97.0.0/16", "us-east-1a", "us-east-1b")
+	rdsClient, groupName := newRDSClient(t), "test-neptune-case-group"
+	deleteRDSSubnetGroupOnCleanup(t, rdsClient, groupName)
+
+	if _, err := rdsClient.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
+		DBSubnetGroupName:        aws.String(groupName),
+		DBSubnetGroupDescription: aws.String("case"),
+		SubnetIds:                subnetIDs,
+	}); err != nil {
+		t.Fatalf("failed to create the subnet group: %v", err)
 	}
+
+	// Cleanups run last first, so the group outlives what names it.
+	t.Cleanup(func() {
+		_, _ = client.DeleteDBInstance(context.Background(), &neptune.DeleteDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+		_, _ = client.DeleteDBCluster(context.Background(), &neptune.DeleteDBClusterInput{DBClusterIdentifier: aws.String(clusterID), SkipFinalSnapshot: aws.Bool(true)})
+	})
+
+	cluster, err := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("Test-Neptune-Case-Cluster"),
+		Engine:              aws.String("neptune"),
+		DBSubnetGroupName:   aws.String("Test-Neptune-Case-Group"),
+	})
+	if err != nil {
+		t.Fatalf("failed to create cluster: %v", err)
+	}
+
+	instance, err := client.CreateDBInstance(ctx, &neptune.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("Test-Neptune-Case-Instance"),
+		DBInstanceClass:      aws.String("db.r5.large"),
+		Engine:               aws.String("neptune"),
+		DBClusterIdentifier:  aws.String("TEST-NEPTUNE-CASE-CLUSTER"),
+		DBSubnetGroupName:    aws.String("TEST-NEPTUNE-CASE-GROUP"),
+	})
+	if err != nil {
+		t.Fatalf("failed to create instance: %v", err)
+	}
+
+	_, duplicateErr := client.CreateDBCluster(ctx, &neptune.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("TEST-neptune-case-cluster"),
+		Engine:              aws.String("neptune"),
+	})
+
+	described, err := client.DescribeDBInstances(ctx, &neptune.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String("TEST-NEPTUNE-CASE-INSTANCE")})
+	if err != nil {
+		t.Fatalf("failed to describe instance: %v", err)
+	}
+
+	tags, err := client.ListTagsForResource(ctx, &neptune.ListTagsForResourceInput{
+		ResourceName: aws.String("arn:aws:rds:us-east-1:000000000000:db:Test-Neptune-Case-Instance"),
+	})
+	if err != nil {
+		t.Fatalf("failed to list tags: %v", err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"cluster":          cluster.DBCluster.DBClusterIdentifier,
+		"instance":         instance.DBInstance.DBInstanceIdentifier,
+		"instance_cluster": instance.DBInstance.DBClusterIdentifier,
+		"described":        described.DBInstances[0].DBInstanceIdentifier,
+		"tags":             len(tags.TagList),
+		"duplicate":        rdsErrorOf(t, duplicateErr),
+		"cluster_group":    cluster.DBCluster.DBSubnetGroup,
+		"instance_group":   instance.DBInstance.DBSubnetGroup,
+	})
 }
 
 func TestNeptune_Rename(t *testing.T) {

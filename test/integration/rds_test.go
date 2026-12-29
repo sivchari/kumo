@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -27,58 +28,22 @@ func newRDSClient(t *testing.T) *rds.Client {
 	})
 }
 
-func TestRDS_CreateAndDescribeDBInstance(t *testing.T) {
-	client := newRDSClient(t)
-	ctx := t.Context()
+// assertCreatedJustNow fails t unless created, the creation time of a resource
+// made by this test, is the current time.
+func assertCreatedJustNow(t *testing.T, created *time.Time) {
+	t.Helper()
 
-	instanceID := "test-db-instance"
-
-	// Create DB instance
-	createResult, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.t3.micro"),
-		Engine:               aws.String("mysql"),
-		MasterUsername:       aws.String("admin"),
-		MasterUserPassword:   aws.String("password123"),
-		AllocatedStorage:     aws.Int32(20),
-	})
-	if err != nil {
-		t.Fatal(err)
+	if age := time.Since(aws.ToTime(created)); age < -time.Minute || age > time.Minute {
+		t.Errorf("creation time %v is %v old, want now", aws.ToTime(created), age)
 	}
-	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name()+"_create", createResult)
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
-			DBInstanceIdentifier: aws.String(instanceID),
-			SkipFinalSnapshot:    aws.Bool(true),
-		})
-	})
-
-	// Describe DB instances
-	descResult, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
 }
 
-func TestRDS_ModifyDBInstance(t *testing.T) {
+// Every setting given to a create or a modify is what a describe reads back.
+func TestRDS_DBInstanceSettings(t *testing.T) {
 	client := newRDSClient(t)
 	ctx := t.Context()
 
-	instanceID := "test-modify-db-instance"
-
-	// Create DB instance
-	_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.t3.micro"),
-		Engine:               aws.String("postgres"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	instanceID := "test-settings-db-instance"
 
 	t.Cleanup(func() {
 		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
@@ -87,16 +52,76 @@ func TestRDS_ModifyDBInstance(t *testing.T) {
 		})
 	})
 
-	// Modify DB instance
-	modifyResult, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.t3.small"),
-		ApplyImmediately:     aws.Bool(true),
-	})
-	if err != nil {
+	g := golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata"))
+	describe := func(step string) {
+		t.Helper()
+
+		out, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		assertCreatedJustNow(t, out.DBInstances[0].InstanceCreateTime)
+		g.Assert(t.Name()+step, out)
+	}
+
+	if _, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		DBInstanceClass:            aws.String("db.t3.micro"),
+		Engine:                     aws.String("mysql"),
+		EngineVersion:              aws.String("8.0.36"),
+		MasterUsername:             aws.String("admin"),
+		MasterUserPassword:         aws.String("password123"),
+		DBName:                     aws.String("app"),
+		AllocatedStorage:           aws.Int32(50),
+		StorageType:                aws.String("io1"),
+		AvailabilityZone:           aws.String("us-east-1c"),
+		BackupRetentionPeriod:      aws.Int32(3),
+		PreferredBackupWindow:      aws.String("04:00-05:00"),
+		PreferredMaintenanceWindow: aws.String("mon:06:00-mon:07:00"),
+		PubliclyAccessible:         aws.Bool(true),
+		StorageEncrypted:           aws.Bool(true),
+		AutoMinorVersionUpgrade:    aws.Bool(false),
+		CopyTagsToSnapshot:         aws.Bool(true),
+		VpcSecurityGroupIds:        []string{"sg-11111111"},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name(), modifyResult)
+
+	describe("_created")
+
+	if _, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:       aws.String(instanceID),
+		DBInstanceClass:            aws.String("db.t3.small"),
+		EngineVersion:              aws.String("8.4.3"),
+		AllocatedStorage:           aws.Int32(100),
+		StorageType:                aws.String("gp3"),
+		MultiAZ:                    aws.Bool(true),
+		BackupRetentionPeriod:      aws.Int32(7),
+		PreferredBackupWindow:      aws.String("02:00-03:00"),
+		PreferredMaintenanceWindow: aws.String("tue:06:00-tue:07:00"),
+		PubliclyAccessible:         aws.Bool(false),
+		AutoMinorVersionUpgrade:    aws.Bool(true),
+		CopyTagsToSnapshot:         aws.Bool(false),
+		PromotionTier:              aws.Int32(2),
+		VpcSecurityGroupIds:        []string{"sg-22222222", "sg-33333333"},
+		ApplyImmediately:           aws.Bool(true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	describe("_modified")
+
+	// A modify that names a setting alone leaves the others.
+	if _, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier: aws.String(instanceID),
+		DeletionProtection:   aws.Bool(false),
+		ApplyImmediately:     aws.Bool(true),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	describe("_kept")
 }
 
 func TestRDS_Rename(t *testing.T) {
@@ -231,77 +256,44 @@ func TestRDS_StartAndStopDBInstance(t *testing.T) {
 		})
 	})
 
-	// Stop DB instance
-	stopResult, err := client.StopDBInstance(ctx, &rds.StopDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name()+"_stop", stopResult)
+	status := func() string {
+		out, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String(instanceID)})
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	// Start DB instance
-	startResult, err := client.StartDBInstance(ctx, &rds.StartDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
+		return aws.ToString(out.DBInstances[0].DBInstanceStatus)
+	}
+
+	stopped, err := client.StopDBInstance(ctx, &rds.StopDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name()+"_start", startResult)
+
+	whileStopped := status()
+
+	_, stopAgainErr := client.StopDBInstance(ctx, &rds.StopDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+
+	started, err := client.StartDBInstance(ctx, &rds.StartDBInstanceInput{DBInstanceIdentifier: aws.String(instanceID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t).Assert(t.Name(), map[string]any{
+		"stop":          stopped.DBInstance.DBInstanceStatus,
+		"while_stopped": whileStopped,
+		"stop_again":    rdsErrorOf(t, stopAgainErr),
+		"start":         started.DBInstance.DBInstanceStatus,
+		"once_started":  status(),
+	})
 }
 
-func TestRDS_DeleteDBInstance(t *testing.T) {
+// Every setting given to a create or a modify is what a describe reads back.
+func TestRDS_DBClusterSettings(t *testing.T) {
 	client := newRDSClient(t)
 	ctx := t.Context()
 
-	instanceID := "test-delete-db-instance"
-
-	// Create DB instance
-	_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.t3.micro"),
-		Engine:               aws.String("mysql"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Delete DB instance
-	deleteResult, err := client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		SkipFinalSnapshot:    aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBInstanceArn", "DbiResourceId", "InstanceCreateTime", "Address", "ResultMetadata")).Assert(t.Name()+"_delete", deleteResult)
-
-	// Verify instance is deleted
-	_, err = client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err == nil {
-		t.Error("expected error when describing deleted instance, got nil")
-	}
-}
-
-func TestRDS_CreateAndDescribeDBCluster(t *testing.T) {
-	client := newRDSClient(t)
-	ctx := t.Context()
-
-	clusterID := "test-db-cluster"
-
-	// Create DB cluster
-	createResult, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("aurora-mysql"),
-		MasterUsername:      aws.String("admin"),
-		MasterUserPassword:  aws.String("password123"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "ResultMetadata")).Assert(t.Name()+"_create", createResult)
+	clusterID := "test-settings-db-cluster"
 
 	t.Cleanup(func() {
 		_, _ = client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{
@@ -310,48 +302,57 @@ func TestRDS_CreateAndDescribeDBCluster(t *testing.T) {
 		})
 	})
 
-	// Describe DB clusters
-	descResult, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{
+	g := golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "ResultMetadata"))
+	describe := func(step string) {
+		t.Helper()
+
+		out, err := client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String(clusterID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cluster := out.DBClusters[0]
+		assertCreatedJustNow(t, cluster.ClusterCreateTime)
+
+		for _, host := range []string{aws.ToString(cluster.Endpoint), aws.ToString(cluster.ReaderEndpoint)} {
+			if !strings.HasPrefix(host, clusterID) {
+				t.Errorf("endpoint %q does not name the cluster", host)
+			}
+		}
+
+		g.Assert(t.Name()+step, out)
+	}
+
+	if _, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
 		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err != nil {
+		Engine:              aws.String("aurora-mysql"),
+		EngineVersion:       aws.String("8.0.mysql_aurora.3.05.2"),
+		EngineMode:          aws.String("serverless"),
+		MasterUsername:      aws.String("admin"),
+		MasterUserPassword:  aws.String("password123"),
+		DatabaseName:        aws.String("app"),
+		AllocatedStorage:    aws.Int32(30),
+		AvailabilityZones:   []string{"us-east-1b", "us-east-1c"},
+		VpcSecurityGroupIds: []string{"sg-11111111"},
+		StorageEncrypted:    aws.Bool(true),
+		CopyTagsToSnapshot:  aws.Bool(true),
+	}); err != nil {
 		t.Fatal(err)
 	}
-	golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "ResultMetadata")).Assert(t.Name()+"_describe", descResult)
-}
 
-func TestRDS_DeleteDBCluster(t *testing.T) {
-	client := newRDSClient(t)
-	ctx := t.Context()
+	describe("_created")
 
-	clusterID := "test-delete-db-cluster"
-
-	// Create DB cluster
-	_, err := client.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+	if _, err := client.ModifyDBCluster(ctx, &rds.ModifyDBClusterInput{
 		DBClusterIdentifier: aws.String(clusterID),
-		Engine:              aws.String("aurora-postgresql"),
-	})
-	if err != nil {
+		Port:                aws.Int32(3310),
+		VpcSecurityGroupIds: []string{"sg-22222222", "sg-33333333"},
+		CopyTagsToSnapshot:  aws.Bool(false),
+		ApplyImmediately:    aws.Bool(true),
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Delete DB cluster
-	deleteResult, err := client.DeleteDBCluster(context.Background(), &rds.DeleteDBClusterInput{
-		DBClusterIdentifier: aws.String(clusterID),
-		SkipFinalSnapshot:   aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBClusterArn", "DbClusterResourceId", "ClusterCreateTime", "Endpoint", "ReaderEndpoint", "ResultMetadata")).Assert(t.Name()+"_delete", deleteResult)
-
-	// Verify cluster is deleted
-	_, err = client.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{
-		DBClusterIdentifier: aws.String(clusterID),
-	})
-	if err == nil {
-		t.Error("expected error when describing deleted cluster, got nil")
-	}
+	describe("_modified")
 }
 
 func TestRDS_DeletionProtection(t *testing.T) {
@@ -453,86 +454,6 @@ func TestRDS_DeletionProtection(t *testing.T) {
 	})
 }
 
-func TestRDS_CreateAndDeleteDBSnapshot(t *testing.T) {
-	client := newRDSClient(t)
-	ctx := t.Context()
-
-	instanceID := "test-snapshot-db-instance"
-	snapshotID := "test-db-snapshot"
-
-	// Create DB instance first
-	_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
-		DBInstanceIdentifier: aws.String(instanceID),
-		DBInstanceClass:      aws.String("db.t3.micro"),
-		Engine:               aws.String("mysql"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteDBSnapshot(context.Background(), &rds.DeleteDBSnapshotInput{
-			DBSnapshotIdentifier: aws.String(snapshotID),
-		})
-		_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
-			DBInstanceIdentifier: aws.String(instanceID),
-			SkipFinalSnapshot:    aws.Bool(true),
-		})
-	})
-
-	// Create DB snapshot
-	createResult, err := client.CreateDBSnapshot(ctx, &rds.CreateDBSnapshotInput{
-		DBSnapshotIdentifier: aws.String(snapshotID),
-		DBInstanceIdentifier: aws.String(instanceID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBSnapshotArn", "DbiResourceId", "SnapshotCreateTime", "ResultMetadata")).Assert(t.Name()+"_create", createResult)
-
-	// Delete DB snapshot
-	deleteResult, err := client.DeleteDBSnapshot(context.Background(), &rds.DeleteDBSnapshotInput{
-		DBSnapshotIdentifier: aws.String(snapshotID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("DBSnapshotArn", "DbiResourceId", "SnapshotCreateTime", "ResultMetadata")).Assert(t.Name()+"_delete", deleteResult)
-}
-
-func TestRDS_DescribeDBInstances_All(t *testing.T) {
-	client := newRDSClient(t)
-	ctx := t.Context()
-
-	// Create multiple DB instances
-	instanceIDs := []string{"test-db-instance-1", "test-db-instance-2"}
-	for _, id := range instanceIDs {
-		_, err := client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
-			DBInstanceIdentifier: aws.String(id),
-			DBInstanceClass:      aws.String("db.t3.micro"),
-			Engine:               aws.String("mysql"),
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	t.Cleanup(func() {
-		for _, id := range instanceIDs {
-			_, _ = client.DeleteDBInstance(context.Background(), &rds.DeleteDBInstanceInput{
-				DBInstanceIdentifier: aws.String(id),
-				SkipFinalSnapshot:    aws.Bool(true),
-			})
-		}
-	})
-
-	// Describe all DB instances
-	_, err := client.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 // rdsError is the error code, HTTP status and message of a failed RDS call,
 // recorded in goldens.
 type rdsError struct {
@@ -623,7 +544,8 @@ func TestRDS_DBSubnetGroupLifecycle(t *testing.T) {
 	createResult, err := client.CreateDBSubnetGroup(ctx, &rds.CreateDBSubnetGroupInput{
 		DBSubnetGroupName:        aws.String(groupName),
 		DBSubnetGroupDescription: aws.String("123"),
-		SubnetIds:                subnetIDs[:2],
+		// A subnet given twice is one subnet of the group.
+		SubnetIds: []string{subnetIDs[0], subnetIDs[1], subnetIDs[0]},
 		Tags: []types.Tag{
 			{Key: aws.String("Name"), Value: aws.String("lifecycle")},
 			{Key: aws.String("cost-center"), Value: aws.String("100")},
@@ -1788,6 +1710,23 @@ func TestRDS_DBParameterGroupErrors(t *testing.T) {
 	})
 	record("modify_invalid_apply_method", err)
 
+	for name, parameter := range map[string]types.Parameter{
+		"modify_without_name":         {ParameterValue: aws.String("1"), ApplyMethod: types.ApplyMethodImmediate},
+		"modify_without_value":        {ParameterName: aws.String("max_connections"), ApplyMethod: types.ApplyMethodImmediate},
+		"modify_without_apply_method": {ParameterName: aws.String("max_connections"), ParameterValue: aws.String("1")},
+	} {
+		_, err = client.ModifyDBParameterGroup(ctx, &rds.ModifyDBParameterGroupInput{
+			DBParameterGroupName: aws.String(groupName), Parameters: []types.Parameter{parameter},
+		})
+		record(name, err)
+	}
+
+	_, err = client.ResetDBParameterGroup(ctx, &rds.ResetDBParameterGroupInput{
+		DBParameterGroupName: aws.String(groupName),
+		Parameters:           []types.Parameter{{ApplyMethod: types.ApplyMethodImmediate}},
+	})
+	record("reset_without_name", err)
+
 	// None of the failed requests changed the group.
 	paramsResult, err := client.DescribeDBParameters(ctx, &rds.DescribeDBParametersInput{DBParameterGroupName: aws.String(groupName)})
 	if err != nil {
@@ -1928,7 +1867,7 @@ func TestRDS_DBParameterGroupInstanceLinkage(t *testing.T) {
 		DBInstanceIdentifier: aws.String(instanceID),
 		DBInstanceClass:      aws.String("db.t3.micro"),
 		Engine:               aws.String("mysql"),
-		DBParameterGroupName: aws.String(groupName),
+		DBParameterGroupName: aws.String("Test-PG-Linkage"),
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -140,6 +140,20 @@ func TestRDS_ModifyDBInstanceIdentifierCase(t *testing.T) {
 	if got, want := aws.ToString(renamed.DBInstance.DBInstanceIdentifier), "test-renamed-case-instance"; got != want {
 		t.Errorf("DBInstanceIdentifier = %q, want %q", got, want)
 	}
+
+	// A rename to the same name in another case renames nothing.
+	again, err := client.ModifyDBInstance(ctx, &rds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:    aws.String("test-renamed-case-instance"),
+		NewDBInstanceIdentifier: aws.String("TEST-RENAMED-CASE-INSTANCE"),
+		ApplyImmediately:        aws.Bool(true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := aws.ToString(again.DBInstance.DBInstanceIdentifier), "test-renamed-case-instance"; got != want {
+		t.Errorf("DBInstanceIdentifier after a rename in case only = %q, want %q", got, want)
+	}
 }
 
 // TestRDS_CreateDBSnapshotTags covers which tags a manual snapshot takes.
