@@ -69,6 +69,12 @@ func TestSSM_ParameterLifecycle(t *testing.T) {
 		}
 
 		golden.New(t, golden.WithIgnoreFields("LastModifiedDate", "ResultMetadata")).Assert(t.Name()+"_"+step+"_described", described)
+
+		for _, p := range described.Parameters {
+			if modified := p.LastModifiedDate; modified == nil || time.Since(*modified).Abs() > time.Minute {
+				t.Errorf("%s: DescribeParameters LastModifiedDate = %v, want now", step, modified)
+			}
+		}
 	}
 
 	if err := put(&ssm.PutParameterInput{
@@ -86,6 +92,12 @@ func TestSSM_ParameterLifecycle(t *testing.T) {
 	// The SDK sends an empty value, which AWS refuses.
 	if err := put(&ssm.PutParameterInput{Value: aws.String(""), Overwrite: aws.Bool(true)}); err == nil {
 		t.Error("PutParameter accepted an empty Value")
+	}
+
+	if _, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+		Name: aws.String(""), Value: aws.String("v"), Type: types.ParameterTypeString,
+	}); err == nil {
+		t.Error("PutParameter accepted an empty Name")
 	}
 
 	// An overwrite that names no type keeps it.
@@ -448,6 +460,24 @@ func TestSSM_Tags(t *testing.T) {
 
 	if untagged.TagList == nil || len(untagged.TagList) != 0 {
 		t.Errorf("TagList = %#v, want empty", untagged.TagList)
+	}
+
+	// AddTagsToResource adds to the tags the parameter has.
+	for _, key := range []string{"first", "second"} {
+		if _, err := client.AddTagsToResource(ctx, &ssm.AddTagsToResourceInput{
+			ResourceType: resource, ResourceId: name, Tags: []types.Tag{tag(key, "v")},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	added, err := client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{ResourceType: resource, ResourceId: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(added.TagList) != 2 {
+		t.Errorf("tags after adding two one at a time = %d, want 2", len(added.TagList))
 	}
 }
 
