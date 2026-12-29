@@ -349,6 +349,43 @@ func TestEventBridge_Rule(t *testing.T) {
 	list("_customList", bus)
 }
 
+// TestEventBridge_RuleStateWithCloudTrail verifies that the state that adds
+// CloudTrail events reads back as written and leaves the rule enabled.
+func TestEventBridge_RuleStateWithCloudTrail(t *testing.T) {
+	client := newEventBridgeClient(t)
+	queues := newSQSClient(t)
+	queueURL := createEventBridgeQueue(t, queues, "eb-cloudtrail-state", nil)
+
+	const name, source = "eb-cloudtrail-state", "eb.cloudtrail.state"
+
+	bus := putEventBridgeTargetRule(t, client, name, source, types.Target{
+		Id: aws.String("queue"), Arn: aws.String(ebQueueARNPrefix + "eb-cloudtrail-state"),
+	})
+	rule := aws.String(name + "-rule")
+
+	if _, err := client.PutRule(t.Context(), &eventbridge.PutRuleInput{
+		Name: rule, EventBusName: aws.String(bus), EventPattern: aws.String(`{"source":["` + source + `"]}`),
+		State: types.RuleStateEnabledWithAllCloudtrailManagementEvents,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := client.DescribeRule(t.Context(), &eventbridge.DescribeRuleInput{Name: rule, EventBusName: aws.String(bus)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if read.State != types.RuleStateEnabledWithAllCloudtrailManagementEvents {
+		t.Errorf("State = %q, want the written one", read.State)
+	}
+
+	putEventBridgeOrderEvent(t, client, bus, source)
+
+	if got := receiveEventBridgeMessage(t, queues, queueURL); got.Source != source {
+		t.Errorf("delivered source = %q, want %s", got.Source, source)
+	}
+}
+
 // TestEventBridge_Targets verifies what targets read back as, that PutTargets
 // replaces the one with the same Id, and that RemoveTargets removes only the
 // named ones.
@@ -610,6 +647,15 @@ func TestEventBridge_Errors(t *testing.T) {
 		})},
 		{name: "rule_with_invalid_pattern", code: "InvalidEventPatternException", call: putRule(eventbridge.PutRuleInput{
 			Name: missing, EventBusName: existing, EventPattern: aws.String(`{"source":"eb"}`),
+		})},
+		{name: "rule_with_invalid_schedule", code: "ValidationException", call: putRule(eventbridge.PutRuleInput{
+			Name: missing, ScheduleExpression: aws.String("rate(5 minute)"),
+		})},
+		{name: "schedule_on_a_custom_bus", code: "ValidationException", call: putRule(eventbridge.PutRuleInput{
+			Name: missing, EventBusName: existing, ScheduleExpression: aws.String("rate(5 minutes)"),
+		})},
+		{name: "rule_with_unknown_state", code: "ValidationException", call: putRule(eventbridge.PutRuleInput{
+			Name: missing, EventBusName: existing, EventPattern: pattern, State: "BOGUS",
 		})},
 		{name: "describe_missing_rule", code: "ResourceNotFoundException", call: func() error {
 			_, err := client.DescribeRule(ctx, &eventbridge.DescribeRuleInput{Name: missing})

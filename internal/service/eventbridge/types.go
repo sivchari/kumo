@@ -25,6 +25,9 @@ type RuleState string
 const (
 	RuleStateEnabled  RuleState = "ENABLED"
 	RuleStateDisabled RuleState = "DISABLED"
+	// RuleStateEnabledWithCloudTrail also matches AWS management events. kumo
+	// publishes none, so it matches the same events as RuleStateEnabled.
+	RuleStateEnabledWithCloudTrail RuleState = "ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS"
 )
 
 // EventBus represents an event bus.
