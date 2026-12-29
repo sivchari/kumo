@@ -552,7 +552,6 @@ func TestACMPCA_SubordinateChain(t *testing.T) {
 	_, err := client.ImportCertificateAuthorityCertificate(ctx, &acmpca.ImportCertificateAuthorityCertificateInput{
 		CertificateAuthorityArn: aws.String(pendingRootARN),
 		Certificate:             []byte(aws.ToString(sign(pcaCSR(t, client, pendingRootARN)).Certificate)),
-		CertificateChain:        rootPEM,
 	})
 	if err == nil {
 		t.Fatal("a root CA accepted a certificate signed by another CA")
