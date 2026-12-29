@@ -46,6 +46,8 @@ type Storage interface {
 	GetUser(ctx context.Context, userName string) (*User, error)
 	ListUsers(ctx context.Context, pathPrefix string, maxItems int) ([]User, error)
 	UpdateUser(ctx context.Context, userName string, newPath, newUserName *string) error
+	SetUserPermissionsBoundary(ctx context.Context, userName, policyArn string) error
+	SetRolePermissionsBoundary(ctx context.Context, roleName, policyArn string) error
 	TagUser(ctx context.Context, userName string, tags []Tag) error
 	UntagUser(ctx context.Context, userName string, tagKeys []string) error
 	ListUserTags(ctx context.Context, userName string, page PageRequest) ([]Tag, PageInfo, error)
@@ -301,14 +303,19 @@ func (s *MemoryStorage) CreateUser(_ context.Context, req *CreateUserRequest) (*
 		path = defaultPath
 	}
 
+	if err := s.checkBoundaryLocked(req.PermissionsBoundary); err != nil {
+		return nil, err
+	}
+
 	user := &User{
-		UserName:         req.UserName,
-		UserID:           generateID("AIDA"),
-		Arn:              fmt.Sprintf("arn:aws:iam::%s:user%s%s", s.accountID, path, req.UserName),
-		Path:             path,
-		CreateDate:       time.Now().UTC(),
-		Tags:             req.Tags,
-		AttachedPolicies: []AttachedPolicy{},
+		UserName:            req.UserName,
+		UserID:              generateID("AIDA"),
+		Arn:                 fmt.Sprintf("arn:aws:iam::%s:user%s%s", s.accountID, path, req.UserName),
+		Path:                path,
+		CreateDate:          time.Now().UTC(),
+		Tags:                req.Tags,
+		AttachedPolicies:    []AttachedPolicy{},
+		PermissionsBoundary: newBoundary(req.PermissionsBoundary),
 	}
 
 	s.Users[req.UserName] = user
@@ -428,7 +435,12 @@ func (s *MemoryStorage) CreateRole(_ context.Context, req *CreateRoleRequest) (*
 		maxSessionDuration = 3600 // 1 hour default
 	}
 
+	if err := s.checkBoundaryLocked(req.PermissionsBoundary); err != nil {
+		return nil, err
+	}
+
 	role := &Role{
+		PermissionsBoundary:      newBoundary(req.PermissionsBoundary),
 		RoleName:                 req.RoleName,
 		RoleID:                   generateID("AROA"),
 		Arn:                      fmt.Sprintf("arn:aws:iam::%s:role%s%s", s.accountID, path, req.RoleName),
@@ -663,6 +675,10 @@ func (s *MemoryStorage) DeletePolicy(_ context.Context, policyArn string) error 
 			Code:    errDeleteConflict,
 			Message: "Cannot delete a policy attached to entities.",
 		}
+	}
+
+	if s.boundsLocked(policyArn) {
+		return &Error{Code: errDeleteConflict, Message: "Cannot delete a policy used as a permissions boundary."}
 	}
 
 	delete(s.Policies, policyArn)

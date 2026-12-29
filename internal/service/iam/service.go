@@ -122,6 +122,11 @@ func (s *Service) userAndTagActionHandlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		// Users
 		"UpdateUser": s.UpdateUser,
+		// Permissions boundaries
+		"PutUserPermissionsBoundary":    s.PutUserPermissionsBoundary,
+		"DeleteUserPermissionsBoundary": s.DeleteUserPermissionsBoundary,
+		"PutRolePermissionsBoundary":    s.PutRolePermissionsBoundary,
+		"DeleteRolePermissionsBoundary": s.DeleteRolePermissionsBoundary,
 		// Tags
 		"TagUser":      s.TagUser,
 		"UntagUser":    s.UntagUser,
