@@ -85,6 +85,45 @@ func TestMemoryStorage_SubscriptionReadsReturnCopies(t *testing.T) {
 	})
 }
 
+func TestMemoryStorage_TopicReadsReturnCopies(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	store := NewMemoryStorage("")
+	attributes := func(topic *Topic, err error) (map[string]string, error) {
+		if err != nil {
+			return nil, err
+		}
+
+		return topic.Attributes, nil
+	}
+	create := func() (map[string]string, error) {
+		return attributes(store.CreateTopic(ctx, "copies", map[string]string{attrDisplayName: "Copies"}, nil))
+	}
+
+	// The first call creates the topic, the later ones find it.
+	if _, err := create(); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func() (map[string]string, error) {
+		return attributes(store.GetTopic(ctx, store.buildTopicARN("copies")))
+	}
+
+	assertCopies(t, []copyCase{
+		{"GetTopic", get, get},
+		{"CreateTopic", create, get},
+		{"ListTopics", func() (map[string]string, error) {
+			got, _, err := store.ListTopics(ctx, "")
+			if err != nil {
+				return nil, err
+			}
+
+			return got[0].Attributes, nil
+		}, get},
+	})
+}
+
 func TestMemoryStorage_PlatformReadsReturnCopies(t *testing.T) {
 	t.Parallel()
 

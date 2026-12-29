@@ -290,7 +290,7 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 			return nil, err
 		}
 
-		return topic, nil
+		return topic.snapshot(), nil
 	}
 
 	topic := &Topic{
@@ -315,7 +315,18 @@ func (m *MemoryStorage) CreateTopic(_ context.Context, name string, attributes m
 
 	m.saveLocked()
 
-	return topic, nil
+	return topic.snapshot(), nil
+}
+
+// snapshot returns a copy of a topic that can be read while other requests
+// update the stored one. It carries no subscriptions, which have reads of
+// their own.
+func (t *Topic) snapshot() *Topic {
+	clone := *t
+	clone.Attributes = maps.Clone(t.Attributes)
+	clone.Subscriptions = nil
+
+	return &clone
 }
 
 // GetTopic returns the topic with the given ARN, or NotFound.
@@ -328,7 +339,7 @@ func (m *MemoryStorage) GetTopic(_ context.Context, topicARN string) (*Topic, er
 		return nil, &TopicError{Code: errNotFound, Message: "Topic does not exist: " + topicARN}
 	}
 
-	return topic, nil
+	return topic.snapshot(), nil
 }
 
 // SetTopicAttribute writes name=value into the topic's attribute map.
@@ -498,7 +509,7 @@ func (m *MemoryStorage) ListTopics(_ context.Context, nextToken string) ([]*Topi
 
 	allTopics := make([]*Topic, 0, len(m.Topics))
 	for _, topic := range m.Topics {
-		allTopics = append(allTopics, topic)
+		allTopics = append(allTopics, topic.snapshot())
 	}
 
 	sort.Slice(allTopics, func(i, j int) bool {
