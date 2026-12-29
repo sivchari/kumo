@@ -2,13 +2,10 @@ package rds
 
 import (
 	"context"
-	"encoding/xml"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
-
-	"github.com/google/uuid"
 
 	"github.com/sivchari/kumo/internal/service/rdsapi"
 )
@@ -19,103 +16,28 @@ const arnParts = 7
 
 // ListTagsForResource handles the ListTagsForResource action.
 func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
-	var req ListTagsForResourceInput
-	if err := readQueryRequest(r, &req); err != nil {
-		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
+	s.tagCall(w, r, rdsapi.ListTags)
+}
 
-		return
-	}
+// AddTagsToResource handles the AddTagsToResource action.
+func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
+	s.tagCall(w, r, rdsapi.AddTags)
+}
 
-	if req.ResourceName == "" {
-		rdsapi.WriteMissingParameter(w, "ResourceName")
+// RemoveTagsFromResource handles the RemoveTagsFromResource action.
+func (s *Service) RemoveTagsFromResource(w http.ResponseWriter, r *http.Request) {
+	s.tagCall(w, r, rdsapi.RemoveTags)
+}
 
-		return
-	}
-
-	tags, err := s.storage.ListTagsForResource(r.Context(), req.ResourceName)
+func (s *Service) tagCall(w http.ResponseWriter, r *http.Request, call rdsapi.TagCall) {
+	response, err := call(r, s.storage, rdsXMLNS)
 	if err != nil {
 		handleError(w, err)
 
 		return
 	}
 
-	rdsapi.WriteXML(w, XMLListTagsForResourceResponse{
-		Xmlns:     rdsXMLNS,
-		TagList:   convertToXMLTagList(tags),
-		RequestID: uuid.New().String(),
-	})
-}
-
-// AddTagsToResource handles the AddTagsToResource action.
-func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
-	var req AddTagsToResourceInput
-	if err := readQueryRequest(r, &req); err != nil {
-		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
-
-		return
-	}
-
-	switch {
-	case req.ResourceName == "":
-		rdsapi.WriteMissingParameter(w, "ResourceName")
-
-		return
-	case len(req.Tags) == 0:
-		rdsapi.WriteMissingParameter(w, "Tags")
-
-		return
-	}
-
-	for _, tag := range req.Tags {
-		if tag.Key == "" {
-			rdsapi.WriteError(w, errInvalidParameterValue, "Tag keys must not be empty.", http.StatusBadRequest)
-
-			return
-		}
-	}
-
-	if err := s.storage.AddTagsToResource(r.Context(), req.ResourceName, req.Tags); err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	rdsapi.WriteXML(w, XMLAddTagsToResourceResponse{
-		Xmlns:     rdsXMLNS,
-		RequestID: uuid.New().String(),
-	})
-}
-
-// RemoveTagsFromResource handles the RemoveTagsFromResource action.
-func (s *Service) RemoveTagsFromResource(w http.ResponseWriter, r *http.Request) {
-	var req RemoveTagsFromResourceInput
-	if err := readQueryRequest(r, &req); err != nil {
-		rdsapi.WriteError(w, errInvalidParameterValue, "Failed to parse request body", http.StatusBadRequest)
-
-		return
-	}
-
-	switch {
-	case req.ResourceName == "":
-		rdsapi.WriteMissingParameter(w, "ResourceName")
-
-		return
-	case len(req.TagKeys) == 0:
-		rdsapi.WriteMissingParameter(w, "TagKeys")
-
-		return
-	}
-
-	if err := s.storage.RemoveTagsFromResource(r.Context(), req.ResourceName, req.TagKeys); err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	rdsapi.WriteXML(w, XMLRemoveTagsFromResourceResponse{
-		Xmlns:     rdsXMLNS,
-		RequestID: uuid.New().String(),
-	})
+	rdsapi.WriteXML(w, response)
 }
 
 // ListTagsForResource returns the tags of the resource identified by arn.
@@ -142,15 +64,7 @@ func (m *MemoryStorage) AddTagsToResource(_ context.Context, arn string, tags []
 		return err
 	}
 
-	for _, tag := range tags {
-		if i := slices.IndexFunc(*current, func(t Tag) bool { return t.Key == tag.Key }); i >= 0 {
-			(*current)[i].Value = tag.Value
-
-			continue
-		}
-
-		*current = append(*current, tag)
-	}
+	*current = rdsapi.MergeTags(*current, tags)
 
 	m.saveLocked()
 
@@ -168,7 +82,7 @@ func (m *MemoryStorage) RemoveTagsFromResource(_ context.Context, arn string, ke
 		return err
 	}
 
-	*current = slices.DeleteFunc(*current, func(t Tag) bool { return slices.Contains(keys, t.Key) })
+	*current = rdsapi.DeleteTags(*current, keys)
 
 	m.saveLocked()
 
@@ -266,28 +180,6 @@ func (m *MemoryStorage) clusterParameterGroupTagsLocked(arn, id string) (*[]Tag,
 	}
 
 	return nil, clusterParameterGroupNotFoundError(id)
-}
-
-// XMLListTagsForResourceResponse is the XML response for ListTagsForResource.
-type XMLListTagsForResourceResponse struct {
-	XMLName   xml.Name   `xml:"ListTagsForResourceResponse"`
-	Xmlns     string     `xml:"xmlns,attr"`
-	TagList   XMLTagList `xml:"ListTagsForResourceResult>TagList"`
-	RequestID string     `xml:"ResponseMetadata>RequestId"`
-}
-
-// XMLAddTagsToResourceResponse is the XML response for AddTagsToResource.
-type XMLAddTagsToResourceResponse struct {
-	XMLName   xml.Name `xml:"AddTagsToResourceResponse"`
-	Xmlns     string   `xml:"xmlns,attr"`
-	RequestID string   `xml:"ResponseMetadata>RequestId"`
-}
-
-// XMLRemoveTagsFromResourceResponse is the XML response for RemoveTagsFromResource.
-type XMLRemoveTagsFromResourceResponse struct {
-	XMLName   xml.Name `xml:"RemoveTagsFromResourceResponse"`
-	Xmlns     string   `xml:"xmlns,attr"`
-	RequestID string   `xml:"ResponseMetadata>RequestId"`
 }
 
 // XMLTagList is a list of XML tags.

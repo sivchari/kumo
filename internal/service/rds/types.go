@@ -618,23 +618,6 @@ type DescribeDBParametersInput struct {
 	Marker               string `json:"Marker,omitempty"`
 }
 
-// ListTagsForResourceInput represents the input for ListTagsForResource.
-type ListTagsForResourceInput struct {
-	ResourceName string `json:"ResourceName"`
-}
-
-// AddTagsToResourceInput represents the input for AddTagsToResource.
-type AddTagsToResourceInput struct {
-	ResourceName string `json:"ResourceName"`
-	Tags         []Tag  `json:"Tags"`
-}
-
-// RemoveTagsFromResourceInput represents the input for RemoveTagsFromResource.
-type RemoveTagsFromResourceInput struct {
-	ResourceName string   `json:"ResourceName"`
-	TagKeys      []string `json:"TagKeys"`
-}
-
 // CreateDBSnapshotInput represents the input for CreateDBSnapshot.
 type CreateDBSnapshotInput struct {
 	DBSnapshotIdentifier string `json:"DBSnapshotIdentifier"`
