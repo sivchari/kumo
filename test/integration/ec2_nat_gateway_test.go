@@ -11,6 +11,17 @@ import (
 	"github.com/sivchari/golden"
 )
 
+// A public NAT gateway takes an Elastic IP address that exists.
+func TestEC2_CreateNatGateway_UnknownAllocation(t *testing.T) {
+	client := newEC2Client(t)
+	subnetID := createTestSubnet(t, client, "10.35.0.0/16", "10.35.1.0/24")
+
+	_, err := client.CreateNatGateway(t.Context(), &ec2.CreateNatGatewayInput{
+		SubnetId: aws.String(subnetID), AllocationId: aws.String("eipalloc-0123456789abcdef0"),
+	})
+	golden.New(t).Assert(t.Name()+"_error", asEC2APIError(t, err))
+}
+
 func TestEC2_DeleteNatGateway(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := t.Context()

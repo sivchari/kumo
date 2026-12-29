@@ -94,12 +94,16 @@ func (m *MemoryStorage) natGatewayViewLocked(natgw *NatGateway) *NatGateway {
 
 // claimNatAddressLocked binds the Elastic IP address a public NAT gateway is
 // created with, so that it cannot be released or reused while the gateway
-// holds it. An allocation ID that kumo did not allocate is accepted unchecked,
-// as CreateNatGateway always has. The caller must hold the lock.
+// holds it. A gateway created without an allocation ID has no address. The
+// caller must hold the lock.
 func (m *MemoryStorage) claimNatAddressLocked(allocationID string) error {
+	if allocationID == "" {
+		return nil
+	}
+
 	addr, ok := m.Addresses[allocationID]
 	if !ok {
-		return nil
+		return addressAllocationNotFound(allocationID)
 	}
 
 	if addr.AssociationID != "" {
