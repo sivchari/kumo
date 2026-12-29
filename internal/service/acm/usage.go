@@ -158,6 +158,10 @@ const unsupportedCurve = "unsupported elliptic curve"
 // describeStored completes a loaded certificate that a snapshot written by an
 // older kumo describes wrongly or not at all.
 func describeStored(cert *Certificate) {
+	if cert.Type == certificateTypeAmazonIssued {
+		cert.SubjectAlternativeNames = uniqueNames(cert.DomainName, cert.SubjectAlternativeNames)
+	}
+
 	switch {
 	case cert.Type == certificateTypeImported:
 		describeStoredImport(cert)

@@ -23,6 +23,7 @@
   "RevokedAt": null,
   "Status": "ISSUED",
   "SubjectAlternativeNameSummaries": [
+    "requested.acm.example.com",
     "*.requested.acm.example.com",
     "www.requested.acm.example.com"
   ],

@@ -48,6 +48,20 @@
     "Case": "AddTagsToCertificate 128 multibyte key and 256 multibyte value"
   },
   {
+    "Case": "AddTagsToCertificate key with a character tags cannot have",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "AddTagsToCertificate value with a character tags cannot have",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
     "Case": "RequestCertificate reserved key",
     "Error": {
       "Code": "InvalidTagException",

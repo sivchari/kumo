@@ -69,7 +69,7 @@
   "NotBefore": "2026-12-29T00:38:26Z",
   "Options": {
     "CertificateTransparencyLoggingPreference": "ENABLED",
-    "Export": ""
+    "Export": "DISABLED"
   },
   "RenewalEligibility": "INELIGIBLE",
   "RenewalSummary": null,
@@ -80,6 +80,7 @@
   "Status": "ISSUED",
   "Subject": "CN=requested.acm.example.com",
   "SubjectAlternativeNames": [
+    "requested.acm.example.com",
     "*.requested.acm.example.com",
     "www.requested.acm.example.com"
   ],

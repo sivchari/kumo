@@ -110,5 +110,26 @@
       "Code": "ValidationException",
       "HTTPStatus": 400
     }
+  },
+  {
+    "Case": "DescribeCertificate not an ARN",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "DescribeCertificate ARN of no certificate",
+    "Error": {
+      "Code": "InvalidArnException",
+      "HTTPStatus": 400
+    }
+  },
+  {
+    "Case": "ListCertificates unknown status",
+    "Error": {
+      "Code": "ValidationException",
+      "HTTPStatus": 400
+    }
   }
 ]

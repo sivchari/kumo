@@ -8,7 +8,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +30,9 @@ const (
 	errInvalidTag       = "InvalidTagException"
 	errTooManyTags      = "TooManyTagsException"
 	errRequestPending   = "RequestInProgressException"
+	errInvalidArn       = "InvalidArnException"
+	// errInvalidValidationOptions refuses a DomainValidationOptions entry.
+	errInvalidValidationOptions = "InvalidDomainValidationOptionsException"
 )
 
 // maxTagsPerCertificate is the ACM quota on tags per certificate.
@@ -43,6 +48,10 @@ const (
 	maxTagKeyLength   = 128
 	maxTagValueLength = 256
 )
+
+// tagPattern is the pattern of a tag key and value in the API reference.
+// https://docs.aws.amazon.com/acm/latest/APIReference/API_Tag.html
+var tagPattern = regexp.MustCompile(`^[\p{L}\p{Z}\p{N}_.:/=+\-@]*$`)
 
 // reservedTagPrefix marks tag keys reserved for AWS use, which callers cannot
 // add, edit or delete.
@@ -124,8 +133,11 @@ var (
 type MemoryStorage struct {
 	mu           sync.RWMutex            `json:"-"`
 	Certificates map[string]*Certificate `json:"certificates"`
-	dataDir      string
-	region       string
+	// RequestTokens holds the certificate each recent IdempotencyToken
+	// requested.
+	RequestTokens map[string]requestToken `json:"requestTokens,omitempty"`
+	dataDir       string
+	region        string
 	// dnsValidationDelay is how long a DNS-validated certificate stays
 	// PENDING_VALIDATION after it is requested (see WithDNSValidationDelay).
 	dnsValidationDelay time.Duration
@@ -150,10 +162,11 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	s := &MemoryStorage{
-		Certificates: make(map[string]*Certificate),
-		region:       region,
-		now:          time.Now,
-		newKey:       generateKey,
+		Certificates:  make(map[string]*Certificate),
+		RequestTokens: make(map[string]requestToken),
+		region:        region,
+		now:           time.Now,
+		newKey:        generateKey,
 	}
 	for _, o := range opts {
 		o(s)
@@ -205,6 +218,10 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.Certificates = make(map[string]*Certificate)
 	}
 
+	if s.RequestTokens == nil {
+		s.RequestTokens = make(map[string]requestToken)
+	}
+
 	for _, cert := range s.Certificates {
 		cert.Tags = applyTags(nil, cert.Tags)
 		describeStored(cert)
@@ -240,16 +257,13 @@ func (s *MemoryStorage) Close() error {
 }
 
 // buildDomainValidations creates the domain validation options of a newly
-// requested certificate, each PENDING_VALIDATION until the certificate is
-// issued (see markIssued).
-func buildDomainValidations(req *RequestCertificateInput, validationMethod string) []DomainValidation {
-	domains := make([]string, 0, 1+len(req.SubjectAlternativeNames))
-	domains = append(domains, req.DomainName)
-	domains = append(domains, req.SubjectAlternativeNames...)
+// requested certificate for names, each PENDING_VALIDATION until the
+// certificate is issued (see markIssued). requested are the entries of the
+// request, which name the validation domain of a name.
+func buildDomainValidations(names []string, requested []DomainValidation, validationMethod string) []DomainValidation {
+	validations := make([]DomainValidation, 0, len(names))
 
-	validations := make([]DomainValidation, 0, len(domains))
-
-	for _, domain := range domains {
+	for _, domain := range names {
 		dv := DomainValidation{
 			DomainName:       domain,
 			ValidationDomain: domain,
@@ -257,8 +271,20 @@ func buildDomainValidations(req *RequestCertificateInput, validationMethod strin
 			ValidationMethod: validationMethod,
 		}
 
-		if validationMethod == validationMethodDNS {
+		at := slices.IndexFunc(requested, func(r DomainValidation) bool { return strings.EqualFold(r.DomainName, domain) })
+		if at >= 0 {
+			dv.ValidationDomain = requested[at].ValidationDomain
+		}
+
+		switch validationMethod {
+		case validationMethodDNS:
 			dv.ResourceRecord = validationRecord(domain)
+		case validationMethodEmail:
+			if at < 0 {
+				dv.ValidationDomain = defaultValidationDomain(domain)
+			}
+
+			dv.ValidationEmails = validationEmails(dv.ValidationDomain)
 		}
 
 		validations = append(validations, dv)
@@ -310,12 +336,16 @@ func validationRecord(domain string) *ResourceRecord {
 // clients such as the Terraform AWS provider's aws_acm_certificate_validation
 // wait for. Email validation stays pending. The key and the certificate
 // itself are generated on the first GetCertificate.
+//
+// A request repeating an IdempotencyToken within an hour returns the
+// certificate of the first one.
 func (s *MemoryStorage) RequestCertificate(_ context.Context, req *RequestCertificateInput) (*Certificate, error) {
-	if req.DomainName == "" {
-		return nil, &Error{
-			Code:    errInvalidParameter,
-			Message: "DomainName is required",
-		}
+	if err := checkRequest(req); err != nil {
+		return nil, err
+	}
+
+	if cert, ok := s.requestedByToken(req.IdempotencyToken); ok {
+		return cert, nil
 	}
 
 	keyAlgorithm, err := requestKeyAlgorithm(req.KeyAlgorithm)
@@ -333,39 +363,91 @@ func (s *MemoryStorage) RequestCertificate(_ context.Context, req *RequestCertif
 		return nil, fmt.Errorf("failed to generate serial: %w", err)
 	}
 
-	validationMethod := req.ValidationMethod
-	if validationMethod == "" {
-		validationMethod = validationMethodDNS
-	}
-
 	cert := &Certificate{
 		CertificateArn:          s.certificateARN(uuid.New().String()),
 		DomainName:              req.DomainName,
-		SubjectAlternativeNames: req.SubjectAlternativeNames,
+		SubjectAlternativeNames: uniqueNames(req.DomainName, req.SubjectAlternativeNames),
 		Status:                  statusPendingValidation,
 		Type:                    certificateTypeAmazonIssued,
 		KeyAlgorithm:            keyAlgorithm,
 		Serial:                  hex.EncodeToString(serialBytes),
 		Subject:                 fmt.Sprintf("CN=%s", req.DomainName),
 		CreatedAt:               s.now(),
-		DomainValidationOptions: buildDomainValidations(req, validationMethod),
 		RenewalEligibility:      renewalIneligible,
 		Options:                 req.Options,
+		ManagedBy:               req.ManagedBy,
 		Tags:                    tags,
 	}
 
-	if _, err := s.issueIfDueLocked(cert); err != nil {
+	if err := s.issue(cert, req); err != nil {
 		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// A concurrent request with the same token may have been stored first.
+	if existing, ok := s.requestedByTokenLocked(req.IdempotencyToken); ok {
+		return existing, nil
+	}
+
 	s.Certificates[cert.CertificateArn] = cert
+	s.rememberTokenLocked(req.IdempotencyToken, cert.CertificateArn)
 
 	s.saveLocked()
 
 	return cert.clone(), nil
+}
+
+// issue readies cert for validation, which issues it once it is due.
+func (s *MemoryStorage) issue(cert *Certificate, req *RequestCertificateInput) error {
+	validationMethod := req.ValidationMethod
+	if validationMethod == "" {
+		validationMethod = validationMethodDNS
+	}
+
+	cert.DomainValidationOptions = buildDomainValidations(cert.SubjectAlternativeNames, req.DomainValidationOptions, validationMethod)
+	cert.Options = publicOptions(req.Options)
+
+	_, err := s.issueIfDueLocked(cert)
+
+	return err
+}
+
+// requestedByToken returns the certificate a still-remembered token requested.
+func (s *MemoryStorage) requestedByToken(token string) (*Certificate, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.requestedByTokenLocked(token)
+}
+
+func (s *MemoryStorage) requestedByTokenLocked(token string) (*Certificate, bool) {
+	entry, ok := s.RequestTokens[token]
+	if !ok || s.now().Sub(entry.At) > idempotencyWindow {
+		return nil, false
+	}
+
+	cert, ok := s.Certificates[entry.CertificateArn]
+	if !ok {
+		return nil, false
+	}
+
+	return cert.clone(), true
+}
+
+// rememberTokenLocked records that token requested the certificate of arn,
+// unless there is no token, and forgets the tokens past their window.
+func (s *MemoryStorage) rememberTokenLocked(token, arn string) {
+	maps.DeleteFunc(s.RequestTokens, func(_ string, entry requestToken) bool {
+		return s.now().Sub(entry.At) > idempotencyWindow
+	})
+
+	if token == "" {
+		return
+	}
+
+	s.RequestTokens[token] = requestToken{CertificateArn: arn, At: s.now()}
 }
 
 // issueIfDueLocked issues cert if it is a DNS-validated certificate whose
@@ -760,6 +842,13 @@ func validateTags(tags []Tag) error {
 // tagging operation, RemoveTagsFromCertificate included, takes tags of
 // this type.
 func validateTag(key, value string) error {
+	if !tagPattern.MatchString(key) || !tagPattern.MatchString(value) {
+		return &Error{
+			Code:    errInvalidParameter,
+			Message: fmt.Sprintf("tag %q may hold only letters, digits, spaces and _.:/=+-@", key),
+		}
+	}
+
 	if n := utf8.RuneCountInString(key); n == 0 || n > maxTagKeyLength {
 		return &Error{
 			Code:    errInvalidParameter,

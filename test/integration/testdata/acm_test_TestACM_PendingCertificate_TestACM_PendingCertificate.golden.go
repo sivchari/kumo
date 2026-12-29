@@ -8,8 +8,14 @@
       "DomainName": "pending.acm.example.com",
       "HttpRedirect": null,
       "ResourceRecord": null,
-      "ValidationDomain": "pending.acm.example.com",
-      "ValidationEmails": null,
+      "ValidationDomain": "example.com",
+      "ValidationEmails": [
+        "admin@example.com",
+        "administrator@example.com",
+        "hostmaster@example.com",
+        "postmaster@example.com",
+        "webmaster@example.com"
+      ],
       "ValidationMethod": "EMAIL",
       "ValidationStatus": "PENDING_VALIDATION"
     },
@@ -17,8 +23,14 @@
       "DomainName": "www.pending.acm.example.com",
       "HttpRedirect": null,
       "ResourceRecord": null,
-      "ValidationDomain": "www.pending.acm.example.com",
-      "ValidationEmails": null,
+      "ValidationDomain": "pending.acm.example.com",
+      "ValidationEmails": [
+        "admin@pending.acm.example.com",
+        "administrator@pending.acm.example.com",
+        "hostmaster@pending.acm.example.com",
+        "postmaster@pending.acm.example.com",
+        "webmaster@pending.acm.example.com"
+      ],
       "ValidationMethod": "EMAIL",
       "ValidationStatus": "PENDING_VALIDATION"
     }
@@ -31,10 +43,13 @@
   "Issuer": null,
   "KeyAlgorithm": "RSA-2048",
   "KeyUsages": null,
-  "ManagedBy": "",
+  "ManagedBy": "CLOUDFRONT",
   "NotAfter": null,
   "NotBefore": null,
-  "Options": null,
+  "Options": {
+    "CertificateTransparencyLoggingPreference": "ENABLED",
+    "Export": "DISABLED"
+  },
   "RenewalEligibility": "INELIGIBLE",
   "RenewalSummary": null,
   "RevocationReason": "",
@@ -44,6 +59,7 @@
   "Status": "PENDING_VALIDATION",
   "Subject": "CN=pending.acm.example.com",
   "SubjectAlternativeNames": [
+    "pending.acm.example.com",
     "www.pending.acm.example.com"
   ],
   "Type": "AMAZON_ISSUED"

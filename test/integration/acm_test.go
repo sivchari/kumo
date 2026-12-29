@@ -280,7 +280,13 @@ func TestACM_RequestedCertificate(t *testing.T) {
 		SubjectAlternativeNames: []string{"other." + domain},
 	})
 	otherBody, _ := getACM(t, client, other)
-	checkACMIssued(t, describeACM(t, client, other), otherBody, chain, []string{"other." + domain})
+	otherDetail := describeACM(t, client, other)
+	checkACMIssued(t, otherDetail, otherBody, chain, []string{"other." + domain})
+
+	if len(otherDetail.SubjectAlternativeNames) != 1 || len(otherDetail.DomainValidationOptions) != 1 {
+		t.Errorf("names %q with %d validations, want the domain once",
+			otherDetail.SubjectAlternativeNames, len(otherDetail.DomainValidationOptions))
+	}
 
 	if _, err := client.DeleteCertificate(ctx, &acm.DeleteCertificateInput{CertificateArn: arn}); err != nil {
 		t.Fatal(err)
@@ -295,8 +301,9 @@ func TestACM_RequestedCertificate(t *testing.T) {
 }
 
 // TestACM_PendingCertificate requests an email-validated certificate, which
-// stays pending: each domain awaits validation without a DNS record, and the
-// certificate is listed by that status only.
+// stays pending: each domain awaits validation, without a DNS record, by the
+// addresses of its validation domain, and the certificate is listed by that
+// status only.
 func TestACM_PendingCertificate(t *testing.T) {
 	client := newACMClient(t)
 
@@ -304,7 +311,15 @@ func TestACM_PendingCertificate(t *testing.T) {
 		DomainName:              aws.String("pending.acm.example.com"),
 		SubjectAlternativeNames: []string{"www.pending.acm.example.com"},
 		ValidationMethod:        types.ValidationMethodEmail,
+		DomainValidationOptions: []types.DomainValidationOption{
+			{DomainName: aws.String("pending.acm.example.com"), ValidationDomain: aws.String("example.com")},
+		},
+		ManagedBy: types.CertificateManagedByCloudfront,
 	})
+
+	if summary := acmSummaryOf(t, client, arn, &acm.ListCertificatesInput{}); summary == nil || summary.ManagedBy != types.CertificateManagedByCloudfront {
+		t.Errorf("listed %+v, want it managed by CloudFront", summary)
+	}
 
 	golden.New(t, golden.WithIgnoreFields("CertificateArn", "CreatedAt", "Serial")).Assert(t.Name(), describeACM(t, client, arn))
 
@@ -591,6 +606,8 @@ func TestACM_InvalidTags(t *testing.T) {
 	record("AddTagsToCertificate 257 character value", add(acmTag("long-value", strings.Repeat("v", 257))))
 	record("AddTagsToCertificate 128 character key and 256 character value", add(acmTag(strings.Repeat("k", 128), strings.Repeat("v", 256))))
 	record("AddTagsToCertificate 128 multibyte key and 256 multibyte value", add(acmTag(strings.Repeat("鍵", 128), strings.Repeat("値", 256))))
+	record("AddTagsToCertificate key with a character tags cannot have", add(acmTag("a<b>", "v")))
+	record("AddTagsToCertificate value with a character tags cannot have", add(acmTag("key", "a;b")))
 	record("RequestCertificate reserved key", request(reservedKey))
 	record("ImportCertificate reserved key", importWith(reservedKey))
 	record("AddTagsToCertificate reserved key", add(reservedKey))
@@ -654,6 +671,7 @@ func TestACM_ErrorResponses(t *testing.T) {
 	}
 
 	_, requestErr := client.RequestCertificate(ctx, &acm.RequestCertificateInput{DomainName: empty})
+	_, statusErr := client.ListCertificates(ctx, &acm.ListCertificatesInput{CertificateStatuses: []types.CertificateStatus{"BOGUS"}})
 
 	type outcome struct {
 		Case  string
@@ -682,6 +700,9 @@ func TestACM_ErrorResponses(t *testing.T) {
 		{"RequestCertificate empty DomainName", requestErr},
 		{"ImportCertificate empty certificate", importing([]byte{}, material.privateKey)},
 		{"ImportCertificate empty private key", importing(material.certificate, []byte{})},
+		{"DescribeCertificate not an ARN", describe(aws.String("not-an-arn-of-any-resource"))},
+		{"DescribeCertificate ARN of no certificate", describe(aws.String("arn:aws:acm:us-east-1:000000000000:thing/x"))},
+		{"ListCertificates unknown status", statusErr},
 	} {
 		if c.err == nil {
 			t.Fatalf("%s: expected an error", c.name)

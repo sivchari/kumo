@@ -85,8 +85,8 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CertificateArn == "" {
-		writeError(w, errInvalidParameter, "CertificateArn is required", http.StatusBadRequest)
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		handleStorageError(w, err)
 
 		return
 	}
@@ -121,6 +121,8 @@ func (s *Service) DescribeCertificate(w http.ResponseWriter, r *http.Request) {
 		ExtendedKeyUsages:       cert.ExtendedKeyUsages,
 		RenewalEligibility:      cert.RenewalEligibility,
 		Options:                 cert.Options,
+		CertificateAuthorityArn: cert.CertificateAuthorityArn,
+		ManagedBy:               cert.ManagedBy,
 	}
 
 	writeJSONResponse(w, DescribeCertificateOutput{
@@ -216,6 +218,7 @@ func certificateSummary(cert *Certificate) CertificateSummary {
 		InUse:                   len(cert.InUseBy) > 0,
 		KeyUsages:               keyUsages,
 		ExtendedKeyUsages:       extendedKeyUsages,
+		ManagedBy:               cert.ManagedBy,
 	}
 }
 
@@ -228,8 +231,8 @@ func (s *Service) DeleteCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CertificateArn == "" {
-		writeError(w, errInvalidParameter, "CertificateArn is required", http.StatusBadRequest)
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		handleStorageError(w, err)
 
 		return
 	}
@@ -252,8 +255,8 @@ func (s *Service) GetCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CertificateArn == "" {
-		writeError(w, errInvalidParameter, "CertificateArn is required", http.StatusBadRequest)
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		handleStorageError(w, err)
 
 		return
 	}
@@ -280,6 +283,15 @@ func (s *Service) ImportCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A new import names no certificate.
+	if req.CertificateArn != "" {
+		if err := checkCertificateARN(req.CertificateArn); err != nil {
+			handleStorageError(w, err)
+
+			return
+		}
+	}
+
 	cert, err := s.storage.ImportCertificate(r.Context(), &req)
 	if err != nil {
 		handleStorageError(w, err)
@@ -301,8 +313,8 @@ func (s *Service) ListTagsForCertificate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if req.CertificateArn == "" {
-		writeError(w, errInvalidParameter, "CertificateArn is required", http.StatusBadRequest)
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		handleStorageError(w, err)
 
 		return
 	}
@@ -328,8 +340,8 @@ func (s *Service) AddTagsToCertificate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CertificateArn == "" {
-		writeError(w, errInvalidParameter, "CertificateArn is required", http.StatusBadRequest)
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		handleStorageError(w, err)
 
 		return
 	}
@@ -358,8 +370,8 @@ func (s *Service) RemoveTagsFromCertificate(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if req.CertificateArn == "" {
-		writeError(w, errInvalidParameter, "CertificateArn is required", http.StatusBadRequest)
+	if err := checkCertificateARN(req.CertificateArn); err != nil {
+		handleStorageError(w, err)
 
 		return
 	}
