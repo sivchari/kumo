@@ -6,7 +6,7 @@ BUILD_DIR=bin
 GOLANGCI_LINT=go tool -modfile tools/go.mod golangci-lint
 # The toolchain of every target; to use another, pass it to make, as in
 # "make test GOTOOLCHAIN=local" for the installed Go.
-GOTOOLCHAIN=go1.26.8
+GOTOOLCHAIN=go1.26.12
 export GOTOOLCHAIN
 # Fuzzing before go1.27 intermittently reports "context deadline exceeded" as a
 # failure when -fuzztime expires (golang/go#75804, fixed in go1.27 only). Drop
