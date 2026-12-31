@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"os"
 	"sort"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -543,10 +544,13 @@ func (s *MemoryStorage) GetShardIterator(_ context.Context, streamName, shardID,
 		position = 0
 	case string(ShardIteratorTypeLatest):
 		position = len(shardData.Records)
-	case string(ShardIteratorTypeAtSequenceNumber):
-		position = s.findPositionAtSequenceNumber(shardData.Records, startingSeqNum)
-	case string(ShardIteratorTypeAfterSequenceNumber):
-		position = s.findPositionAtSequenceNumber(shardData.Records, startingSeqNum) + 1
+	case string(ShardIteratorTypeAtSequenceNumber), string(ShardIteratorTypeAfterSequenceNumber):
+		after := iteratorType == string(ShardIteratorTypeAfterSequenceNumber)
+
+		var err error
+		if position, err = s.findPositionAtSequenceNumber(shardData.Records, startingSeqNum, after); err != nil {
+			return "", err
+		}
 	default:
 		return "", &ServiceError{Code: errInvalidArgument, Message: "Invalid ShardIteratorType"}
 	}
@@ -627,8 +631,12 @@ func (s *MemoryStorage) DispatchAction(_ string) bool {
 // Helper functions.
 
 func (s *MemoryStorage) nextSequenceNumber() string {
-	seq := atomic.AddUint64(&s.SequenceCounter, 1)
+	return formatSequenceNumber(atomic.AddUint64(&s.SequenceCounter, 1))
+}
 
+// formatSequenceNumber pads the number, so that sequence numbers compare as
+// strings.
+func formatSequenceNumber(seq uint64) string {
 	return fmt.Sprintf("%021d", seq)
 }
 
@@ -651,14 +659,23 @@ func (s *MemoryStorage) findShardForHashKey(sd *StreamData, hashKey string) stri
 	return ""
 }
 
-func (s *MemoryStorage) findPositionAtSequenceNumber(records []*Record, seqNum string) int {
-	for i, r := range records {
-		if r.SequenceNumber == seqNum {
-			return i
-		}
+// findPositionAtSequenceNumber returns the position of the first record at the
+// sequence number, or after it when after is set. No record needs to have the
+// number: the StartingSequenceNumber of a shard comes before its first record.
+// A number that kumo has not issued yet is refused.
+func (s *MemoryStorage) findPositionAtSequenceNumber(records []*Record, seqNum string, after bool) (int, error) {
+	seq, err := strconv.ParseUint(seqNum, 10, 64)
+	if err != nil || seq > atomic.LoadUint64(&s.SequenceCounter) {
+		return 0, &ServiceError{Code: errInvalidArgument, Message: "Invalid StartingSequenceNumber"}
 	}
 
-	return 0
+	if after {
+		seq++
+	}
+
+	first := formatSequenceNumber(seq)
+
+	return sort.Search(len(records), func(i int) bool { return records[i].SequenceNumber >= first }), nil
 }
 
 func computeHashKey(partitionKey string) string {
