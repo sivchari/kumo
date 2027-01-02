@@ -92,6 +92,28 @@ func put(t *testing.T, svc *Service, data string) {
 		base64.StdEncoding.EncodeToString([]byte(data))+`"}}`)
 }
 
+// The time in a key is that of the zone of the destination. The records are put
+// at midnight UTC of the clock of synctest.
+func TestDelivery_CustomTimeZone(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		stored := &buckets{}
+		svc := deliver(stored)
+
+		defer func() { _ = svc.Close() }()
+
+		createS3Stream(t, svc, "bucket", atOnce+`,"CustomTimeZone":"Asia/Tokyo"`)
+		put(t, svc, "a")
+		synctest.Wait()
+
+		objects := stored.objects()
+		if len(objects) != 1 || !strings.HasPrefix(objects[0].key, "2000/01/01/09/s-1-2000-01-01-09-00-00-") {
+			t.Errorf("objects = %v, want one at 09:00 of Tokyo", objects)
+		}
+	})
+}
+
 // A record is delivered when its buffer has the size or the age of the hints,
 // not before.
 func TestDelivery_Buffering(t *testing.T) {
