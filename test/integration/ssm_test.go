@@ -908,6 +908,63 @@ func TestSSM_ParameterLabels(t *testing.T) {
 	golden.New(t, ignored).Assert(t.Name()+"_steps", steps)
 }
 
+// Tags go on parameters that exist, and the "aws:" keys are AWS's own.
+func TestSSM_TagsRefused(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	name, missing := "/zz-tags/existing", "/zz-tags/missing"
+	parameter := types.ResourceTypeForTaggingParameter
+	tags := []types.Tag{{Key: aws.String("env"), Value: aws.String("dev")}}
+	reserved := []types.Tag{{Key: aws.String("aws:env"), Value: aws.String("dev")}}
+
+	ssmDelete(t, client, name, missing)
+
+	put := func(name string, tags []types.Tag) error {
+		_, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: aws.String(name), Value: aws.String("v"), Type: types.ParameterTypeString, Tags: tags,
+		})
+
+		return err
+	}
+
+	if err := put(name, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	refused := map[string]map[string]string{"put_reserved_key": apiErrorOf(t, put(missing, reserved))}
+
+	for step, target := range map[string]struct {
+		resource types.ResourceTypeForTagging
+		id       string
+	}{
+		"missing_parameter": {parameter, missing},
+		"unknown_type":      {"Nonsense", name},
+		"other_type":        {types.ResourceTypeForTaggingDocument, name},
+	} {
+		_, err := client.AddTagsToResource(ctx, &ssm.AddTagsToResourceInput{
+			ResourceType: target.resource, ResourceId: aws.String(target.id), Tags: tags,
+		})
+		refused["add_"+step] = apiErrorOf(t, err)
+
+		_, err = client.ListTagsForResource(ctx, &ssm.ListTagsForResourceInput{
+			ResourceType: target.resource, ResourceId: aws.String(target.id),
+		})
+		refused["list_"+step] = apiErrorOf(t, err)
+
+		_, err = client.RemoveTagsFromResource(ctx, &ssm.RemoveTagsFromResourceInput{
+			ResourceType: target.resource, ResourceId: aws.String(target.id), TagKeys: []string{"env"},
+		})
+		refused["remove_"+step] = apiErrorOf(t, err)
+	}
+
+	_, err := client.AddTagsToResource(ctx, &ssm.AddTagsToResourceInput{
+		ResourceType: parameter, ResourceId: aws.String(name), Tags: reserved,
+	})
+	refused["add_reserved_key"] = apiErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
 func TestSSM_Tags(t *testing.T) {
 	client := newSSMClient(t)
 	ctx := t.Context()

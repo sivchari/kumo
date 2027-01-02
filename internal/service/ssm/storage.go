@@ -422,6 +422,10 @@ func (s *MemoryStorage) ListTagsForResource(_ context.Context, resourceType, res
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	if err := s.checkTaggableLocked(resourceType, resourceID); err != nil {
+		return nil, err
+	}
+
 	tags := s.Tags[tagKey(resourceType, resourceID)]
 	if tags == nil {
 		return []Tag{}, nil
@@ -435,8 +439,16 @@ func (s *MemoryStorage) ListTagsForResource(_ context.Context, resourceType, res
 
 // AddTagsToResource adds or overwrites tags on a resource.
 func (s *MemoryStorage) AddTagsToResource(_ context.Context, resourceType, resourceID string, tags []Tag) error {
+	if err := validateTagKeys(tags); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := s.checkTaggableLocked(resourceType, resourceID); err != nil {
+		return err
+	}
 
 	key := tagKey(resourceType, resourceID)
 	existing := s.Tags[key]
@@ -472,6 +484,10 @@ func (s *MemoryStorage) AddTagsToResource(_ context.Context, resourceType, resou
 func (s *MemoryStorage) RemoveTagsFromResource(_ context.Context, resourceType, resourceID string, tagKeys []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if err := s.checkTaggableLocked(resourceType, resourceID); err != nil {
+		return err
+	}
 
 	key := tagKey(resourceType, resourceID)
 	existing := s.Tags[key]

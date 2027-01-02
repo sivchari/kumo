@@ -49,7 +49,7 @@ func validatePut(req *PutParameterRequest) error {
 		return tooLong("description", maxDescriptionLength)
 	}
 
-	return nil
+	return validateTagKeys(req.Tags)
 }
 
 // validateEnum checks a member that takes one of the values, and may be left

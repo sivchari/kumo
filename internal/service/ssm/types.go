@@ -241,6 +241,8 @@ const (
 	ErrParameterVersionNotFound = "ParameterVersionNotFound"
 	ErrParameterLabelLimit      = "ParameterVersionLabelLimitExceeded"
 	ErrParameterVersionLimit    = "ParameterMaxVersionLimitExceeded"
+	ErrInvalidResourceType      = "InvalidResourceType"
+	ErrInvalidResourceID        = "InvalidResourceId"
 )
 
 // Tag represents an SSM resource tag.
