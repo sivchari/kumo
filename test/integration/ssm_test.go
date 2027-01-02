@@ -375,6 +375,11 @@ func TestSSM_Tags(t *testing.T) {
 	}
 	tag := func(key, value string) types.Tag { return types.Tag{Key: aws.String(key), Value: aws.String(value)} }
 
+	// Overwrite and Tags are refused together even for a new parameter.
+	golden.New(t).Assert(t.Name()+"_new_with_overwrite_and_tags", apiErrorOf(t, put(&ssm.PutParameterInput{
+		Overwrite: aws.Bool(true), Tags: []types.Tag{tag("env", "dev")},
+	})))
+
 	if err := put(&ssm.PutParameterInput{Tags: []types.Tag{tag("env", "dev")}}); err != nil {
 		t.Fatal(err)
 	}
