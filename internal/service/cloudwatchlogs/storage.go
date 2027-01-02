@@ -218,6 +218,10 @@ func (m *MemoryStorage) Close() error {
 
 // CreateLogGroup creates a new log group.
 func (m *MemoryStorage) CreateLogGroup(_ context.Context, req *CreateLogGroupRequest) error {
+	if err := validateLogGroupName(req.LogGroupName); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -340,6 +344,10 @@ func (m *MemoryStorage) DeleteLogGroup(_ context.Context, name string) error {
 
 // CreateLogStream creates a new log stream in a log group.
 func (m *MemoryStorage) CreateLogStream(_ context.Context, groupName, streamName string) error {
+	if err := validateLogStreamName(streamName); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
