@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -82,6 +83,12 @@ func TestSSM_ParameterFilters(t *testing.T) {
 		ParameterFilters: []types.ParameterStringFilter{ssmFilter("Name", "", ssmFilterRole)},
 	})
 	got["refusal_byPath_key"] = apiErrorOf(t, err)
+
+	// A filter key is at most 132 characters, "tag:" included.
+	_, err = client.DescribeParameters(ctx, &ssm.DescribeParametersInput{
+		ParameterFilters: []types.ParameterStringFilter{ssmFilter("tag:"+strings.Repeat("k", 129), "", "v")},
+	})
+	got["refusal_long_key"] = apiErrorOf(t, err)
 
 	golden.New(t).Assert(t.Name(), got)
 }
