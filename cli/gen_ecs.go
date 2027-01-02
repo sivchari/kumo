@@ -33,6 +33,7 @@ func newECSCmd() *cobra.Command {
 		newECSDescribeTasksCmd(),
 		newECSListClustersCmd(),
 		newECSListServicesCmd(),
+		newECSListTasksCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
 		newECSStopTaskCmd(),
@@ -883,6 +884,109 @@ func newECSListServicesCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceManagementType, "resource-management-type", "", "Resource management type")
 
 	cmd.Flags().StringVar(&schedulingStrategy, "scheduling-strategy", "", "Scheduling strategy")
+
+	return cmd
+}
+
+func newECSListTasksCmd() *cobra.Command {
+	var cluster string
+	var containerInstance string
+	var daemonName string
+	var desiredStatus string
+	var family string
+	var launchType string
+	var maxResults int32
+	var nextToken string
+	var serviceName string
+	var startedBy string
+
+	cmd := &cobra.Command{
+		Use:   "list-tasks",
+		Short: "ListTasks",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTasksInput{}
+
+			if cmd.Flags().Changed("cluster") {
+				input.Cluster = aws.String(cluster)
+			}
+
+			if cmd.Flags().Changed("container-instance") {
+				input.ContainerInstance = aws.String(containerInstance)
+			}
+
+			if cmd.Flags().Changed("daemon-name") {
+				input.DaemonName = aws.String(daemonName)
+			}
+
+			if cmd.Flags().Changed("desired-status") {
+				input.DesiredStatus = types.DesiredStatus(desiredStatus)
+			}
+
+			if cmd.Flags().Changed("family") {
+				input.Family = aws.String(family)
+			}
+
+			if cmd.Flags().Changed("launch-type") {
+				input.LaunchType = types.LaunchType(launchType)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("service-name") {
+				input.ServiceName = aws.String(serviceName)
+			}
+
+			if cmd.Flags().Changed("started-by") {
+				input.StartedBy = aws.String(startedBy)
+			}
+
+			out, err := client.ListTasks(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-tasks failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&cluster, "cluster", "", "Cluster")
+
+	cmd.Flags().StringVar(&containerInstance, "container-instance", "", "Container instance")
+
+	cmd.Flags().StringVar(&daemonName, "daemon-name", "", "Daemon name")
+
+	cmd.Flags().StringVar(&desiredStatus, "desired-status", "", "Desired status")
+
+	cmd.Flags().StringVar(&family, "family", "", "Family")
+
+	cmd.Flags().StringVar(&launchType, "launch-type", "", "Launch type")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&serviceName, "service-name", "", "Service name")
+
+	cmd.Flags().StringVar(&startedBy, "started-by", "", "Started by")
 
 	return cmd
 }

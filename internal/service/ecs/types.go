@@ -110,6 +110,43 @@ type Task struct {
 	Group                string      `json:"group,omitempty"`
 	LaunchType           string      `json:"launchType,omitempty"`
 	Tags                 []Tag       `json:"tags,omitempty"`
+	// StartedBy is the deployment of the service that started the task.
+	StartedBy    string       `json:"startedBy,omitempty"`
+	HealthStatus string       `json:"healthStatus,omitempty"`
+	Attachments  []Attachment `json:"attachments,omitempty"`
+}
+
+// Attachment is the network interface of a task of the awsvpc mode.
+type Attachment struct {
+	ID      string         `json:"id"`
+	Type    string         `json:"type"`
+	Status  string         `json:"status"`
+	Details []KeyValuePair `json:"details"`
+}
+
+// NetworkInterface is where a container is reached.
+type NetworkInterface struct {
+	AttachmentID       string `json:"attachmentId"`
+	PrivateIPv4Address string `json:"privateIpv4Address"`
+}
+
+// ListTasksRequest represents a ListTasks request.
+type ListTasksRequest struct {
+	Cluster           string `json:"cluster,omitempty"`
+	ServiceName       string `json:"serviceName,omitempty"`
+	Family            string `json:"family,omitempty"`
+	DesiredStatus     string `json:"desiredStatus,omitempty"`
+	LaunchType        string `json:"launchType,omitempty"`
+	StartedBy         string `json:"startedBy,omitempty"`
+	ContainerInstance string `json:"containerInstance,omitempty"`
+	MaxResults        int    `json:"maxResults,omitempty"`
+	NextToken         string `json:"nextToken,omitempty"`
+}
+
+// ListTasksResponse represents a ListTasks response.
+type ListTasksResponse struct {
+	TaskArns  []string `json:"taskArns"`
+	NextToken string   `json:"nextToken,omitempty"`
 }
 
 // Container represents a container in a task.
@@ -121,6 +158,8 @@ type Container struct {
 	ExitCode        *int             `json:"exitCode,omitempty"`
 	Reason          string           `json:"reason,omitempty"`
 	NetworkBindings []NetworkBinding `json:"networkBindings,omitempty"`
+	// NetworkInterfaces are those of a task of the awsvpc mode.
+	NetworkInterfaces []NetworkInterface `json:"networkInterfaces,omitempty"`
 }
 
 // NetworkBinding represents a network binding.
@@ -263,6 +302,7 @@ type RunTaskRequest struct {
 	Count          int    `json:"count,omitempty"`
 	LaunchType     string `json:"launchType,omitempty"`
 	Group          string `json:"group,omitempty"`
+	StartedBy      string `json:"startedBy,omitempty"`
 	Tags           []Tag  `json:"tags,omitempty"`
 }
 

@@ -43,6 +43,7 @@ func (s *Service) actions() map[string]http.HandlerFunc {
 		"UpdateService":            s.UpdateService,
 		"DescribeServices":         s.DescribeServices,
 		"ListServices":             s.ListServices,
+		"ListTasks":                s.ListTasks,
 	}
 }
 
@@ -283,7 +284,15 @@ func (s *Service) StopTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.scheduling.Lock()
+	defer s.scheduling.Unlock()
+
 	task, err := s.storage.StopTask(r.Context(), req.Cluster, req.Task, req.Reason)
+	if err == nil {
+		// A service starts another in place of the one that stopped.
+		err = s.rescheduleOwner(r, task.TaskArn)
+	}
+
 	if err != nil {
 		var ecsErr *Error
 		if errors.As(err, &ecsErr) {
@@ -351,7 +360,21 @@ func (s *Service) CreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.DesiredCount < 0 {
+		writeECSError(w, errInvalidParameter, "desiredCount must not be negative", http.StatusBadRequest)
+
+		return
+	}
+
+	s.scheduling.Lock()
+	defer s.scheduling.Unlock()
+
+	// The response is the service as it was accepted; its tasks start next.
 	svc, err := s.storage.CreateService(r.Context(), &req)
+	if err == nil {
+		err = s.schedule(r.Context(), svc)
+	}
+
 	if err != nil {
 		var ecsErr *Error
 		if errors.As(err, &ecsErr) {
@@ -385,7 +408,14 @@ func (s *Service) DeleteService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.scheduling.Lock()
+	defer s.scheduling.Unlock()
+
 	svc, err := s.storage.DeleteService(r.Context(), req.Cluster, req.Service, req.Force)
+	if err == nil {
+		err = s.schedule(r.Context(), svc)
+	}
+
 	if err != nil {
 		var ecsErr *Error
 		if errors.As(err, &ecsErr) {
@@ -419,7 +449,20 @@ func (s *Service) UpdateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.DesiredCount != nil && *req.DesiredCount < 0 {
+		writeECSError(w, errInvalidParameter, "desiredCount must not be negative", http.StatusBadRequest)
+
+		return
+	}
+
+	s.scheduling.Lock()
+	defer s.scheduling.Unlock()
+
 	svc, err := s.storage.UpdateService(r.Context(), &req)
+	if err == nil {
+		err = s.schedule(r.Context(), svc)
+	}
+
 	if err != nil {
 		var ecsErr *Error
 		if errors.As(err, &ecsErr) {

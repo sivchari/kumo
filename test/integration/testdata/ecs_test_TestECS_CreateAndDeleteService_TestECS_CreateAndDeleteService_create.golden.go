@@ -22,11 +22,11 @@
     "Deployments": [
       {
         "CapacityProviderStrategy": null,
-        "CreatedAt": "2027-01-02T14:36:18.929Z",
+        "CreatedAt": "2027-01-02T14:53:25.717Z",
         "DesiredCount": 2,
         "FailedTasks": 0,
         "FargateEphemeralStorage": null,
-        "Id": "ea8d350b",
+        "Id": "ecs-svc/639aa5f9",
         "LaunchType": "",
         "NetworkConfiguration": null,
         "PendingCount": 2,
@@ -39,7 +39,7 @@
         "ServiceConnectResources": null,
         "Status": "PRIMARY",
         "TaskDefinition": "arn:aws:ecs:us-east-1:000000000000:task-definition/test-task-service:1",
-        "UpdatedAt": "2027-01-02T14:36:18.929Z",
+        "UpdatedAt": "2027-01-02T14:53:25.717Z",
         "VolumeConfigurations": null,
         "VpcLatticeConfigurations": null
       }

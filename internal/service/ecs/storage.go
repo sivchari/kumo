@@ -54,6 +54,9 @@ type Storage interface {
 	DescribeServices(ctx context.Context, cluster string, services []string) ([]ServiceResource, []Failure, error)
 	ListServices(ctx context.Context, req *ListServicesRequest) ([]string, error)
 	DescribeTaskDefinition(ctx context.Context, taskDefinition string) (*TaskDefinition, error)
+	ListTasks(ctx context.Context, req *ListTasksRequest) ([]string, error)
+	ServiceOfTask(ctx context.Context, taskArn string) (*ServiceResource, bool)
+	ReconcileService(ctx context.Context, serviceArn string, blocks map[string]string) error
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -80,8 +83,10 @@ type MemoryStorage struct {
 	TaskDefFamilies map[string][]string         `json:"taskDefFamilies"`
 	Tasks           map[string]*Task            `json:"tasks"`
 	Services        map[string]*ServiceResource `json:"services"`
-	region          string
-	dataDir         string
+	// ServiceTasks are the running tasks of each service, oldest first.
+	ServiceTasks map[string][]string `json:"serviceTasks,omitempty"`
+	region       string
+	dataDir      string
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -97,6 +102,7 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 		TaskDefFamilies: make(map[string][]string),
 		Tasks:           make(map[string]*Task),
 		Services:        make(map[string]*ServiceResource),
+		ServiceTasks:    make(map[string][]string),
 		region:          region,
 	}
 	for _, o := range opts {
@@ -156,6 +162,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 	if m.Services == nil {
 		m.Services = make(map[string]*ServiceResource)
+	}
+
+	if m.ServiceTasks == nil {
+		m.ServiceTasks = make(map[string][]string)
 	}
 
 	return nil
@@ -269,8 +279,10 @@ func (m *MemoryStorage) DeleteCluster(_ context.Context, cluster string) (*Clust
 	existing.Status = statusInactive
 
 	delete(m.Clusters, arn)
-	// Only deleted services are left; a cluster of the same name starts without.
+	// Only deleted services and stopped tasks are left; a cluster of the same
+	// name starts without them.
 	maps.DeleteFunc(m.Services, func(_ string, svc *ServiceResource) bool { return svc.ClusterArn == arn })
+	maps.DeleteFunc(m.Tasks, func(_ string, task *Task) bool { return task.ClusterArn == arn })
 
 	m.saveLocked()
 
@@ -482,6 +494,7 @@ func (m *MemoryStorage) createSingleTask(clusterArn string, td *TaskDefinition, 
 		Containers:        containers,
 		StartedAt:         newTimestamp(),
 		Group:             req.Group,
+		StartedBy:         req.StartedBy,
 		LaunchType:        launchType,
 		Tags:              req.Tags,
 	}
@@ -528,22 +541,13 @@ func (m *MemoryStorage) StopTask(_ context.Context, cluster, taskID, reason stri
 		}
 	}
 
-	task.LastStatus = statusStopped
-	task.DesiredStatus = statusStopped
-	task.StoppedAt = newTimestamp()
-	task.StoppedReason = reason
-
-	for i := range task.Containers {
-		task.Containers[i].LastStatus = statusStopped
-	}
-
-	if c, ok := m.Clusters[task.ClusterArn]; ok && c.RunningTasksCount > 0 {
-		c.RunningTasksCount--
-	}
+	m.stopTaskLocked(task, reason)
 
 	m.saveLocked()
 
-	return task, nil
+	out := *task
+
+	return &out, nil
 }
 
 // DescribeTasks describes tasks.
@@ -611,7 +615,12 @@ func (m *MemoryStorage) CreateService(_ context.Context, req *CreateServiceReque
 		}
 	}
 
-	svc := newServiceResource(arn, clusterArn, m.resolveTaskDefinitionArn(req.TaskDefinition), req)
+	taskDefinition, err := m.activeDefinitionLocked(req.TaskDefinition)
+	if err != nil {
+		return nil, err
+	}
+
+	svc := newServiceResource(arn, clusterArn, taskDefinition, req)
 	m.Services[arn] = svc
 	cluster.ActiveServicesCount++
 
@@ -627,14 +636,11 @@ func (m *MemoryStorage) DeleteService(_ context.Context, cluster, service string
 
 	svc, ok := m.findServiceLocked(m.resolveClusterArn(cluster), service)
 	if !ok || svc.Status == statusInactive {
-		return nil, &Error{Code: errServiceNotFound, Message: "The specified service was not found"}
+		return nil, &Error{Code: errServiceNotFound, Message: msgServiceNotFound}
 	}
 
-	if svc.RunningCount > 0 && !force {
-		return nil, &Error{
-			Code:    "ServiceNotDrainedException",
-			Message: "The service still has running tasks",
-		}
+	if svc.DesiredCount > 0 && !force {
+		return nil, &Error{Code: errInvalidParameter, Message: "The service cannot be stopped while it is scaled above 0."}
 	}
 
 	// The service stays to be described as INACTIVE, which Terraform waits for.
@@ -659,37 +665,25 @@ func (m *MemoryStorage) UpdateService(_ context.Context, req *UpdateServiceReque
 
 	svc, ok := m.findServiceLocked(m.resolveClusterArn(req.Cluster), req.Service)
 	if !ok {
-		return nil, &Error{Code: errServiceNotFound, Message: "The specified service was not found"}
+		return nil, &Error{Code: errServiceNotFound, Message: msgServiceNotFound}
 	}
 
 	if svc.Status == statusInactive {
 		return nil, &Error{Code: errServiceNotActive, Message: "The specified service is not active"}
 	}
 
-	if req.LoadBalancers != nil {
-		svc.LoadBalancers = req.LoadBalancers
-	}
-
-	if req.NetworkConfiguration != nil {
-		svc.NetworkConfiguration = req.NetworkConfiguration
-	}
-
-	svc.merge(&req.ServiceSettings)
+	taskDefinition := svc.TaskDefinition
 
 	if req.TaskDefinition != "" {
-		svc.TaskDefinition = m.resolveTaskDefinitionArn(req.TaskDefinition)
+		var err error
+
+		taskDefinition, err = m.activeDefinitionLocked(req.TaskDefinition)
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	if req.DesiredCount != nil {
-		svc.DesiredCount = *req.DesiredCount
-		svc.PendingCount = max(*req.DesiredCount-svc.RunningCount, 0)
-	}
-
-	if len(svc.Deployments) > 0 {
-		svc.Deployments[0].TaskDefinition = svc.TaskDefinition
-		svc.Deployments[0].DesiredCount = svc.DesiredCount
-		svc.Deployments[0].UpdatedAt = newTimestamp()
-	}
+	svc.update(req, taskDefinition)
 
 	m.saveLocked()
 
