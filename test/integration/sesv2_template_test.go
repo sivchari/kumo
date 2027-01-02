@@ -109,6 +109,8 @@ func TestSESv2_SendBulkEmail_TemplateRendering(t *testing.T) {
 					ReplacementTemplate: &types.ReplacementTemplate{ReplacementTemplateData: aws.String("")},
 				},
 			},
+			// An object without values takes the default data.
+			entry("object@example.com", `{}`),
 		},
 	}
 
@@ -136,12 +138,12 @@ func TestSESv2_SendBulkEmail_TemplateRendering(t *testing.T) {
 		ids[id] = true
 	}
 
-	for i, label := range map[int]string{0: "replaced", 2: "default", 4: "other"} {
+	for i, label := range map[int]string{0: "replaced", 2: "default", 4: "other", 6: "empty_object"} {
 		golden.New(t).Assert(t.Name()+"_sent_"+label, sesv2SentEmail(t, results[i].MessageId, since))
 	}
 
-	if got := sesv2SentEmailsFrom(t, from); got != sent+3 {
-		t.Errorf("%d messages listed, want only the 3 that succeeded", got-sent)
+	if got := sesv2SentEmailsFrom(t, from); got != sent+4 {
+		t.Errorf("%d messages listed, want only the 4 that succeeded", got-sent)
 	}
 
 	refused := func(change func(*sesv2.SendBulkEmailInput), code string) {

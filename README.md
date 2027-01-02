@@ -507,8 +507,8 @@ scalar `{{name}}` placeholders and nested paths such as `{{contact.firstName}}`,
 `{{this.name}}`, and array indexes (`{{items.0}}` or `{{items.[0]}}`), without HTML
 escaping. A JSON `null` value renders as an empty string. Use `\{{` to emit a
 literal `{{` (for example in CSS or JavaScript); a `{{` that is not escaped must
-be closed with `}}`. Bulk entries use replacement template data when provided
-(including `{}`), otherwise the default template data; replacement data replaces
+be closed with `}}`. Bulk entries use replacement template data when provided,
+otherwise (also for `{}`) the default template data; replacement data replaces
 the whole object, and an empty string fails the entry.
 
 Advanced Handlebars helpers, inline partials, inline templates, and template ARN

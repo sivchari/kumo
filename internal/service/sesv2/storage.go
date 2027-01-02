@@ -715,9 +715,9 @@ func buildBulkEmailEntry(req *SendBulkEmailRequest, entry *BulkEmailEntry, defau
 	}
 }
 
-// bulkTemplateData returns the template data for a bulk entry. Replacement data,
-// when present (including "{}"), is authoritative and replaces the default data
-// entirely; an explicitly empty string is invalid JSON and fails the entry.
+// bulkTemplateData returns the template data for a bulk entry. Replacement data
+// with values replaces the default data entirely, an object without any leaves
+// it, and an empty string is invalid JSON and fails the entry.
 func bulkTemplateData(entry *BulkEmailEntry, defaultTemplate *Template) (string, error) {
 	if entry.ReplacementEmailContent == nil || entry.ReplacementEmailContent.ReplacementTemplate == nil {
 		return defaultTemplate.TemplateData, nil
@@ -730,6 +730,11 @@ func bulkTemplateData(entry *BulkEmailEntry, defaultTemplate *Template) (string,
 
 	if *replacement == "" {
 		return "", fmt.Errorf("ReplacementTemplateData must be a JSON object")
+	}
+
+	var values map[string]any
+	if json.Unmarshal([]byte(*replacement), &values) == nil && values != nil && len(values) == 0 {
+		return defaultTemplate.TemplateData, nil
 	}
 
 	return *replacement, nil
