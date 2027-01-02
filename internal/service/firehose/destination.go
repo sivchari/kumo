@@ -273,15 +273,20 @@ func fillDefaults(description, defaults settings) {
 }
 
 // restoreDestination brings a destination that an earlier version stored to the
-// form of this one: an S3 destination had a member of its own, and no defaults.
+// form of this one: it kept S3 and extended S3 apart, and no defaults.
 func restoreDestination(destination settings) settings {
-	s3, ok := destination[s3DescriptionMember].(settings)
-	if !ok {
+	s3, isS3 := destination[s3DescriptionMember].(settings)
+	extended, isExtended := destination[extendedS3DescriptionMember].(settings)
+
+	if !isS3 && !isExtended {
 		return destination
 	}
 
+	if s3 == nil {
+		s3 = settings{}
+	}
+
 	// An update of the other member left the ARNs that it did not name empty.
-	extended, _ := destination[extendedS3DescriptionMember].(settings)
 	for name, value := range extended {
 		if value != "" {
 			s3[name] = value
