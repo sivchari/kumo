@@ -645,7 +645,9 @@ func TestCloudWatch_QueryProtocol_AlarmSettings(t *testing.T) {
 	name := "test-query-alarm-settings"
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteAlarms(t.Context(), &cloudwatch.DeleteAlarmsInput{AlarmNames: []string{name}})
+		// The context of the test is canceled before its cleanups run.
+		_, _ = client.DeleteAlarms(context.WithoutCancel(t.Context()),
+			&cloudwatch.DeleteAlarmsInput{AlarmNames: []string{name}})
 	})
 
 	postCloudWatchQuery(t.Context(), t, "PutMetricAlarm", url.Values{
