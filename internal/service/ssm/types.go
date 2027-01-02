@@ -32,6 +32,9 @@ type Parameter struct {
 	Description      string
 	// KeyID is the KMS key the caller named for a SecureString.
 	KeyID string
+	// Selector is set on a version read through a reference that selects it. It
+	// is not stored.
+	Selector string `json:"-"`
 }
 
 // ParameterMetadata represents parameter metadata for DescribeParameters.
@@ -88,6 +91,7 @@ type ParameterValue struct {
 	LastModifiedDate float64 `json:"LastModifiedDate"`
 	ARN              string  `json:"ARN"`
 	DataType         string  `json:"DataType,omitempty"`
+	Selector         string  `json:"Selector,omitempty"`
 }
 
 // GetParametersRequest is the request for GetParameters.
@@ -177,6 +181,8 @@ const (
 	ErrInvalidFilterValue     = "InvalidFilterValue"
 	ErrHierarchyLevelLimit    = "HierarchyLevelLimitExceededException"
 	ErrAccessDenied           = "AccessDeniedException"
+
+	ErrParameterVersionNotFound = "ParameterVersionNotFound"
 )
 
 // Tag represents an SSM resource tag.

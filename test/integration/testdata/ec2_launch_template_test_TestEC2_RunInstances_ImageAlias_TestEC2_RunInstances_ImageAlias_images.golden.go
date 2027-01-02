@@ -1,10 +1,10 @@
 {
-  "FromTemplate": "ami-from-parameter",
+  "FromTemplate": "ami-newer",
   "ByVersion": "ami-from-parameter",
   "Refused": {
-    "resolve:ssm:/it-lt/alias/ami:2": {
+    "resolve:ssm:/it-lt/alias/ami:3": {
       "Code": "InvalidParameterValue",
-      "Message": "The image ID resolve:ssm:/it-lt/alias/ami:2 cannot be resolved: only the latest version of a parameter is kept, and no labels"
+      "Message": "The image ID resolve:ssm:/it-lt/alias/ami:3 cannot be resolved: failed to get parameter /it-lt/alias/ami:3: Systems Manager could not find version 3 of /it-lt/alias/ami. Verify the version and try again."
     },
     "resolve:ssm:/it-lt/alias/missing": {
       "Code": "InvalidParameterValue",
