@@ -108,16 +108,17 @@ func TestSecretsManager_ListSecrets_PrimaryRegion(t *testing.T) {
 	ctx := t.Context()
 	name := "sm-primary-region"
 
+	// A GovCloud Region name has more parts than most.
 	if _, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
 		Name:              aws.String(name),
 		SecretString:      aws.String("value"),
-		AddReplicaRegions: []types.ReplicaRegionType{{Region: aws.String("eu-west-1")}},
+		AddReplicaRegions: []types.ReplicaRegionType{{Region: aws.String("eu-west-1")}, {Region: aws.String("us-gov-west-1")}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
 	smCleanup(t, client, name)
-	smReplicaCleanup(t, client, name, "eu-west-1")
+	smReplicaCleanup(t, client, name, "eu-west-1", "us-gov-west-1")
 
 	// The filter reads the primary Region, not those of the replicas.
 	tests := []struct {

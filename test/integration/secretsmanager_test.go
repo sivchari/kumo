@@ -41,8 +41,11 @@ func TestSecretsManager_SecretValue(t *testing.T) {
 	ctx := t.Context()
 	name := "sm-secret-value"
 
+	// A value comes back byte for byte, quotes and markup included.
+	const first = `{"password":"p\"ss<&>é"}`
+
 	created, err := client.CreateSecret(ctx, &secretsmanager.CreateSecretInput{
-		Name: aws.String(name), SecretString: aws.String("one"),
+		Name: aws.String(name), SecretString: aws.String(first),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -59,8 +62,8 @@ func TestSecretsManager_SecretValue(t *testing.T) {
 	for _, id := range []string{name, arn, arn[:strings.LastIndex(arn, "-secret-value-")] + "-secret-value"} {
 		got := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(id)})
 
-		if aws.ToString(got.SecretString) != "one" || aws.ToString(got.ARN) != arn || aws.ToString(got.Name) != name {
-			t.Errorf("GetSecretValue(%s) = %q of %s (%s), want one", id, aws.ToString(got.SecretString), aws.ToString(got.Name), aws.ToString(got.ARN))
+		if aws.ToString(got.SecretString) != first || aws.ToString(got.ARN) != arn || aws.ToString(got.Name) != name {
+			t.Errorf("GetSecretValue(%s) = %q of %s (%s), want %q", id, aws.ToString(got.SecretString), aws.ToString(got.Name), aws.ToString(got.ARN), first)
 		}
 
 		if aws.ToString(got.VersionId) != aws.ToString(created.VersionId) || got.CreatedDate == nil {
@@ -83,8 +86,8 @@ func TestSecretsManager_SecretValue(t *testing.T) {
 	}
 
 	previous := smValue(t, client, &secretsmanager.GetSecretValueInput{SecretId: aws.String(name), VersionStage: aws.String("AWSPREVIOUS")})
-	if aws.ToString(previous.SecretString) != "one" {
-		t.Errorf("AWSPREVIOUS = %q, want one", aws.ToString(previous.SecretString))
+	if aws.ToString(previous.SecretString) != first {
+		t.Errorf("AWSPREVIOUS = %q, want %q", aws.ToString(previous.SecretString), first)
 	}
 
 	updated, err := client.UpdateSecret(ctx, &secretsmanager.UpdateSecretInput{SecretId: aws.String(name), SecretString: aws.String("three")})
@@ -266,6 +269,8 @@ func TestSecretsManager_GetRandomPassword(t *testing.T) {
 		{"no numbers", secretsmanager.GetRandomPasswordInput{ExcludeNumbers: aws.Bool(true)}, func(r rune) bool { return !unicode.IsDigit(r) }},
 		{"no punctuation", secretsmanager.GetRandomPasswordInput{ExcludePunctuation: aws.Bool(true)}, func(r rune) bool { return !strings.ContainsRune(punct, r) }},
 		{"excluded characters", secretsmanager.GetRandomPasswordInput{ExcludeCharacters: aws.String("aeiouAEIOU")}, func(r rune) bool { return !strings.ContainsRune("aeiouAEIOU", r) }},
+		// A type with nothing left is not one of those each password needs.
+		{"every digit excluded", secretsmanager.GetRandomPasswordInput{ExcludeCharacters: aws.String("0123456789")}, func(r rune) bool { return !unicode.IsDigit(r) }},
 		{"only punctuation", secretsmanager.GetRandomPasswordInput{
 			ExcludeUppercase: aws.Bool(true), ExcludeLowercase: aws.Bool(true), ExcludeNumbers: aws.Bool(true),
 		}, func(r rune) bool { return strings.ContainsRune(punct, r) }},
