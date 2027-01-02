@@ -245,7 +245,6 @@ func (s *MemoryStorage) CreateAPI(_ context.Context, req *CreateAPIRequest) (*AP
 		DisableSchemaValidation:   req.DisableSchemaValidation,
 		IPAddressType:             req.IPAddressType,
 		CorsConfiguration:         req.CorsConfiguration,
-		APIEndpoint:               fmt.Sprintf("https://%s.execute-api.%s.amazonaws.com", id, s.region),
 		CreatedDate:               time.Now().UTC(),
 		Tags:                      req.Tags,
 	}

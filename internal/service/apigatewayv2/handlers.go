@@ -3,7 +3,9 @@ package apigatewayv2
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -40,7 +42,7 @@ func (s *Service) CreateAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeResponse(w, toAPIResponse(api), http.StatusCreated)
+	writeResponse(w, s.toAPIResponse(api), http.StatusCreated)
 }
 
 // GetAPI handles the GetApi API.
@@ -54,7 +56,7 @@ func (s *Service) GetAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeResponse(w, toAPIResponse(api), http.StatusOK)
+	writeResponse(w, s.toAPIResponse(api), http.StatusOK)
 }
 
 // GetAPIs handles the GetApis API.
@@ -73,7 +75,7 @@ func (s *Service) GetAPIs(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]APIResponse, 0, len(apis))
 	for _, api := range apis {
-		items = append(items, *toAPIResponse(api))
+		items = append(items, *s.toAPIResponse(api))
 	}
 
 	writeResponse(w, &APIsResponse{Items: items, NextToken: next}, http.StatusOK)
@@ -97,7 +99,7 @@ func (s *Service) UpdateAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeResponse(w, toAPIResponse(api), http.StatusOK)
+	writeResponse(w, s.toAPIResponse(api), http.StatusOK)
 }
 
 // DeleteAPI handles the DeleteApi API.
@@ -655,8 +657,23 @@ func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
 
 // ---- Response conversions ----
 
+// apiEndpoint returns the URL under which kumo serves the HTTP API apiID: the
+// execute-api host under localhost, on the port and scheme kumo listens with.
+// It is worked out for each response, as the port can differ from the one an
+// API was created under.
+func (s *Service) apiEndpoint(apiID string) string {
+	endpoint := url.URL{Scheme: "http", Host: apiID + ".execute-api.localhost"}
+
+	if base, err := url.Parse(s.baseURLOrDefault()); err == nil && base.Port() != "" {
+		endpoint.Scheme = base.Scheme
+		endpoint.Host = net.JoinHostPort(endpoint.Host, base.Port())
+	}
+
+	return endpoint.String()
+}
+
 // toAPIResponse converts an API to an APIResponse with an ISO8601 createdDate.
-func toAPIResponse(api *API) *APIResponse {
+func (s *Service) toAPIResponse(api *API) *APIResponse {
 	return &APIResponse{
 		APIID:                     api.APIID,
 		Name:                      api.Name,
@@ -669,7 +686,7 @@ func toAPIResponse(api *API) *APIResponse {
 		DisableSchemaValidation:   api.DisableSchemaValidation,
 		IPAddressType:             api.IPAddressType,
 		CorsConfiguration:         api.CorsConfiguration,
-		APIEndpoint:               api.APIEndpoint,
+		APIEndpoint:               s.apiEndpoint(api.APIID),
 		APIGatewayManaged:         api.APIGatewayManaged,
 		CreatedDate:               formatTime(api.CreatedDate),
 		Tags:                      api.Tags,
