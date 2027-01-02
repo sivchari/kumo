@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// paramUsername names the user in the parameters of a sign-in.
+const paramUsername = "USERNAME"
+
 // authRequest is a request to start signing in.
 type authRequest struct {
 	flow       AuthFlowType
@@ -62,10 +65,17 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 
 	var authCtx *AuthContext
 
-	if req.flow == AuthFlowRefreshTokenAuth || req.flow == AuthFlowRefreshToken {
+	username := req.parameters[paramUsername]
+
+	switch req.flow {
+	case AuthFlowRefreshTokenAuth, AuthFlowRefreshToken:
 		authCtx, err = s.storage.RefreshAuth(ctx, req.clientID, req.parameters["REFRESH_TOKEN"])
-	} else {
-		authCtx, err = s.storage.Authenticate(ctx, req.clientID, req.parameters["USERNAME"], req.parameters["PASSWORD"])
+	case AuthFlowUserSRPAuth:
+		authCtx, err = s.storage.StartSRP(ctx, req.clientID, username, req.parameters[paramSRPA])
+	case AuthFlowUserPasswordAuth, AuthFlowAdminUserPasswordAuth, AuthFlowAdminNoSRPAuth:
+		authCtx, err = s.storage.Authenticate(ctx, req.clientID, username, req.parameters["PASSWORD"])
+	case AuthFlowCustomAuth:
+		err = invalidParameter("kumo does not run custom authentication")
 	}
 
 	if err != nil {
@@ -79,6 +89,14 @@ func (s *Service) startAuth(ctx context.Context, req authRequest) (*AuthContext,
 func writeAuth(w http.ResponseWriter, r *http.Request, authCtx *AuthContext, err error) {
 	if err != nil {
 		handleError(w, err)
+
+		return
+	}
+
+	if challenge := authCtx.Challenge; challenge != nil {
+		writeResponse(w, &InitiateAuthResponse{
+			ChallengeName: string(challenge.Name), Session: challenge.Session, ChallengeParameters: challenge.Parameters,
+		})
 
 		return
 	}

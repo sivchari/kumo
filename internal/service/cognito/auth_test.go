@@ -75,7 +75,12 @@ func TestAuthenticate_SavedWithoutPassword(t *testing.T) {
 		"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool", "UserStatus": "FORCE_CHANGE_PASSWORD"}}}
 	}`)
 
-	if _, err := store.Authenticate(t.Context(), "client", secondUsername, ""); err == nil {
+	if _, err := store.Authenticate(t.Context(), testClientName, secondUsername, ""); err == nil {
 		t.Error("a user saved without a password signed in without one")
+	}
+
+	// SRP would otherwise prove knowledge of the empty password.
+	if _, err := store.StartSRP(t.Context(), testClientName, secondUsername, "02"); err == nil {
+		t.Error("a user saved without a password was challenged to prove it")
 	}
 }

@@ -49,6 +49,7 @@ type ChallengeNameType string
 // Challenge name types.
 const (
 	ChallengeNewPasswordRequired ChallengeNameType = "NEW_PASSWORD_REQUIRED"
+	ChallengePasswordVerifier    ChallengeNameType = "PASSWORD_VERIFIER"
 	ChallengeSMSMFA              ChallengeNameType = "SMS_MFA"
 	ChallengeSoftwareTokenMFA    ChallengeNameType = "SOFTWARE_TOKEN_MFA"
 )
@@ -748,12 +749,14 @@ type RespondToAuthChallengeRequest struct {
 	Session            string            `json:"Session,omitempty"`
 }
 
-// RespondToAuthChallengeResponse is the response for RespondToAuthChallenge.
-type RespondToAuthChallengeResponse struct {
-	ChallengeName        string                `json:"ChallengeName,omitempty"`
-	Session              string                `json:"Session,omitempty"`
-	ChallengeParameters  map[string]string     `json:"ChallengeParameters,omitempty"`
-	AuthenticationResult *AuthenticationResult `json:"AuthenticationResult,omitempty"`
+// AdminRespondToAuthChallengeRequest is the request for
+// AdminRespondToAuthChallenge.
+type AdminRespondToAuthChallengeRequest struct {
+	UserPoolID         string            `json:"UserPoolId"`
+	ChallengeName      string            `json:"ChallengeName"`
+	ClientID           string            `json:"ClientId"`
+	ChallengeResponses map[string]string `json:"ChallengeResponses,omitempty"`
+	Session            string            `json:"Session,omitempty"`
 }
 
 // ErrorResponse represents a Cognito error response.
