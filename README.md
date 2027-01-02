@@ -508,6 +508,11 @@ and the suppression list are reported and kept, but neither stops a message.
 An account has one contact list; contacts are not supported. SES v2 operations
 that kumo does not implement answer `BadRequestException`.
 
+A message sent with a configuration set reaches the enabled event destinations
+of the set that ask for `SEND`: an SNS topic, an EventBridge bus, a Firehose
+delivery stream or CloudWatch metrics. No other event happens, as no mail is
+delivered, and a Pinpoint destination is only stored.
+
 SES v2 `SendEmail` and `SendBulkEmail` render stored templates (`TemplateName`)
 and templates written into the request (`TemplateContent`) in the captured
 subject, text, and HTML bodies. Both substitute `{{name}}` and `{{{name}}}`, with

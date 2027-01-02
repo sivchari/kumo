@@ -57,6 +57,20 @@ func (p params) list(name string) []string {
 	return result
 }
 
+// members returns the members of the list of structs name.
+func (p params) members(name string) []params {
+	values, _ := p[name].([]any)
+	result := make([]params, 0, len(values))
+
+	for _, value := range values {
+		if fields, ok := value.(map[string]any); ok {
+			result = append(result, fields)
+		}
+	}
+
+	return result
+}
+
 // fieldText undoes the typing of a form value: every value is sent as text.
 func fieldText(value any) string {
 	switch v := value.(type) {

@@ -310,6 +310,9 @@ func (s *Service) configurationSetHandlers() map[string]func(http.ResponseWriter
 		"CreateConfigurationSetTrackingOptions":          s.CreateConfigurationSetTrackingOptions,
 		"UpdateConfigurationSetTrackingOptions":          s.UpdateConfigurationSetTrackingOptions,
 		"DeleteConfigurationSetTrackingOptions":          s.DeleteConfigurationSetTrackingOptions,
+		"CreateConfigurationSetEventDestination":         s.CreateConfigurationSetEventDestination,
+		"UpdateConfigurationSetEventDestination":         s.UpdateConfigurationSetEventDestination,
+		"DeleteConfigurationSetEventDestination":         s.DeleteConfigurationSetEventDestination,
 	}
 }
 

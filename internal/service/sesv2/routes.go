@@ -45,6 +45,13 @@ func (s *Service) registerConfigurationSetRoutes(r service.Router) {
 	r.HandleFunc("PUT", set+"/tracking-options", s.PutConfigurationSetTrackingOptions)
 	r.HandleFunc("PUT", set+"/vdm-options", s.PutConfigurationSetVdmOptions)
 	r.HandleFunc("PUT", set+"/archiving-options", s.PutConfigurationSetArchivingOptions)
+
+	const destination = set + "/event-destinations/{eventDestinationName}"
+
+	r.HandleFunc("POST", set+"/event-destinations", s.CreateConfigurationSetEventDestination)
+	r.HandleFunc("GET", set+"/event-destinations", s.GetConfigurationSetEventDestinations)
+	r.HandleFunc("PUT", destination, s.UpdateConfigurationSetEventDestination)
+	r.HandleFunc("DELETE", destination, s.DeleteConfigurationSetEventDestination)
 }
 
 // registerAccountRoutes registers the operations on the account, its tags,

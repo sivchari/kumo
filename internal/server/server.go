@@ -107,6 +107,7 @@ func wireServices(registry *service.Registry) {
 	wireLambdaToECR(registry)
 	wireLogsFilters(registry)
 	wireFirehose(registry)
+	wireSESEvents(registry)
 }
 
 // New creates a new server with the given configuration.

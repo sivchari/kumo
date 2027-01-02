@@ -125,6 +125,55 @@ type XMLConfigurationSets struct {
 	Member []XMLConfigurationSet `xml:"member"`
 }
 
+// XMLEventDestinations is the list of the event destinations of a
+// configuration set.
+type XMLEventDestinations struct {
+	Member []XMLEventDestination `xml:"member"`
+}
+
+// XMLEventDestination is an event destination.
+type XMLEventDestination struct {
+	Name                       string                    `xml:"Name"`
+	Enabled                    bool                      `xml:"Enabled"`
+	MatchingEventTypes         XMLEventTypes             `xml:"MatchingEventTypes"`
+	KinesisFirehoseDestination *XMLFirehoseDestination   `xml:"KinesisFirehoseDestination,omitempty"`
+	CloudWatchDestination      *XMLCloudWatchDestination `xml:"CloudWatchDestination,omitempty"`
+	SNSDestination             *XMLSNSDestination        `xml:"SNSDestination,omitempty"`
+}
+
+// XMLEventTypes is a list of types of events.
+type XMLEventTypes struct {
+	Member []string `xml:"member"`
+}
+
+// XMLFirehoseDestination is the delivery stream of an event destination.
+type XMLFirehoseDestination struct {
+	IAMRoleARN        string `xml:"IAMRoleARN"`
+	DeliveryStreamARN string `xml:"DeliveryStreamARN"`
+}
+
+// XMLCloudWatchDestination is the metrics of an event destination.
+type XMLCloudWatchDestination struct {
+	DimensionConfigurations XMLDimensionConfigurations `xml:"DimensionConfigurations"`
+}
+
+// XMLDimensionConfigurations is a list of dimensions.
+type XMLDimensionConfigurations struct {
+	Member []XMLDimensionConfiguration `xml:"member"`
+}
+
+// XMLDimensionConfiguration is a dimension of the metrics of events.
+type XMLDimensionConfiguration struct {
+	DimensionName         string `xml:"DimensionName"`
+	DimensionValueSource  string `xml:"DimensionValueSource"`
+	DefaultDimensionValue string `xml:"DefaultDimensionValue"`
+}
+
+// XMLSNSDestination is the topic of an event destination.
+type XMLSNSDestination struct {
+	TopicARN string `xml:"TopicARN"`
+}
+
 // XMLDescribeConfigurationSetResult is the result of DescribeConfigurationSet.
 type XMLDescribeConfigurationSetResult struct {
 	XMLName           xml.Name              `xml:"DescribeConfigurationSetResult"`
@@ -132,6 +181,7 @@ type XMLDescribeConfigurationSetResult struct {
 	DeliveryOptions   *XMLDeliveryOptions   `xml:"DeliveryOptions,omitempty"`
 	TrackingOptions   *XMLTrackingOptions   `xml:"TrackingOptions,omitempty"`
 	ReputationOptions *XMLReputationOptions `xml:"ReputationOptions,omitempty"`
+	EventDestinations *XMLEventDestinations `xml:"EventDestinations,omitempty"`
 }
 
 // XMLDeliveryOptions is the delivery options of a configuration set.

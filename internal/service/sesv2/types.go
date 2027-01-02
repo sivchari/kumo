@@ -78,6 +78,114 @@ type ConfigurationSet struct {
 	VdmOptions         *VdmOptions
 	ArchivingOptions   *ArchivingOptions
 	Tags               []Tag
+	EventDestinations  []*EventDestination
+}
+
+// EventDestination is where the events of the messages of a configuration set
+// go.
+type EventDestination struct {
+	Name                       string                      `json:"Name"`
+	Enabled                    bool                        `json:"Enabled"`
+	MatchingEventTypes         []string                    `json:"MatchingEventTypes"`
+	SnsDestination             *SnsDestination             `json:"SnsDestination,omitempty"`
+	EventBridgeDestination     *EventBridgeDestination     `json:"EventBridgeDestination,omitempty"`
+	KinesisFirehoseDestination *KinesisFirehoseDestination `json:"KinesisFirehoseDestination,omitempty"`
+	CloudWatchDestination      *CloudWatchDestination      `json:"CloudWatchDestination,omitempty"`
+	PinpointDestination        *PinpointDestination        `json:"PinpointDestination,omitempty"`
+}
+
+// SnsDestination names the topic that receives events.
+type SnsDestination struct {
+	TopicArn string `json:"TopicArn"`
+}
+
+// EventBridgeDestination names the event bus that receives events.
+type EventBridgeDestination struct {
+	EventBusArn string `json:"EventBusArn"`
+}
+
+// KinesisFirehoseDestination names the delivery stream that receives events.
+type KinesisFirehoseDestination struct {
+	DeliveryStreamArn string `json:"DeliveryStreamArn"`
+	IamRoleArn        string `json:"IamRoleArn"`
+}
+
+// CloudWatchDestination counts events in metrics.
+type CloudWatchDestination struct {
+	DimensionConfigurations []DimensionConfiguration `json:"DimensionConfigurations"`
+}
+
+// DimensionConfiguration is a dimension of the metrics of events.
+type DimensionConfiguration struct {
+	DimensionName         string `json:"DimensionName"`
+	DimensionValueSource  string `json:"DimensionValueSource"`
+	DefaultDimensionValue string `json:"DefaultDimensionValue"`
+}
+
+// PinpointDestination names the Pinpoint project that receives events.
+type PinpointDestination struct {
+	ApplicationArn string `json:"ApplicationArn"`
+}
+
+// EventDestinationRequest is the request for creating and updating an event
+// destination.
+type EventDestinationRequest struct {
+	EventDestinationName string            `json:"EventDestinationName,omitempty"`
+	EventDestination     *EventDestination `json:"EventDestination,omitempty"`
+}
+
+// destination returns the destination of the request under name.
+func (r *EventDestinationRequest) destination(name string) *EventDestination {
+	destination := &EventDestination{}
+	if r.EventDestination != nil {
+		destination = r.EventDestination
+	}
+
+	destination.Name = name
+
+	return destination
+}
+
+// GetEventDestinationsResponse is the response for
+// GetConfigurationSetEventDestinations.
+type GetEventDestinationsResponse struct {
+	EventDestinations []*EventDestination `json:"EventDestinations"`
+}
+
+// MessageEvent is what SES tells event destinations about a message.
+type MessageEvent struct {
+	EventType string    `json:"eventType"`
+	Mail      EventMail `json:"mail"`
+	Send      struct{}  `json:"send"`
+}
+
+// EventMail describes the message of an event.
+type EventMail struct {
+	Timestamp        string              `json:"timestamp"`
+	MessageID        string              `json:"messageId"`
+	Source           string              `json:"source"`
+	SourceArn        string              `json:"sourceArn"`
+	SendingAccountID string              `json:"sendingAccountId"`
+	Destination      []string            `json:"destination"`
+	HeadersTruncated bool                `json:"headersTruncated"`
+	Headers          []EventHeader       `json:"headers"`
+	CommonHeaders    EventCommonHeaders  `json:"commonHeaders"`
+	Tags             map[string][]string `json:"tags"`
+}
+
+// EventHeader is a header of the message of an event.
+type EventHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// EventCommonHeaders are the usual headers of the message of an event.
+type EventCommonHeaders struct {
+	From      []string `json:"from"`
+	To        []string `json:"to,omitempty"`
+	Cc        []string `json:"cc,omitempty"`
+	Subject   string   `json:"subject"`
+	MessageID string   `json:"messageId"`
 }
 
 // DeliveryOptions represents delivery options for a configuration set.

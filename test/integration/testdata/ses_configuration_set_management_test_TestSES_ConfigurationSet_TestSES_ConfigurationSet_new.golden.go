@@ -3,7 +3,7 @@
     "Name": "ses-v1-managed"
   },
   "DeliveryOptions": null,
-  "EventDestinations": null,
+  "EventDestinations": [],
   "ReputationOptions": {
     "LastFreshStart": null,
     "ReputationMetricsEnabled": false,

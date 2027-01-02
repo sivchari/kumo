@@ -80,7 +80,10 @@ type Storage interface {
 	UpdateEmailTemplate(ctx context.Context, name string, req *UpdateEmailTemplateRequest) (*EmailTemplate, error)
 	DeleteEmailTemplate(ctx context.Context, name string) error
 	ListEmailTemplates(ctx context.Context, nextToken string, pageSize int32) ([]*EmailTemplate, string, error)
+	// SetEventPublisher sets what delivers the events of messages.
+	SetEventPublisher(publisher EventPublisher)
 
+	// Send operations.
 	SendEmail(ctx context.Context, req *SendEmailRequest) (string, error)
 
 	SendBulkEmail(ctx context.Context, req *SendBulkEmailRequest) (*SendBulkEmailResponse, error)
@@ -119,6 +122,9 @@ type MemoryStorage struct {
 	// V1ImportedAt records when the file of SES v1 was imported.
 	V1ImportedAt time.Time `json:"v1ImportedAt,omitzero"`
 	dataDir      string
+	// publisher delivers events; undelivered logs once what it cannot.
+	publisher   EventPublisher
+	undelivered sync.Once
 }
 
 // NewMemoryStorage creates a new in-memory storage.
@@ -533,19 +539,31 @@ func (s *MemoryStorage) ListEmailTemplates(_ context.Context, nextToken string, 
 //
 // A sender that is not verified is accepted, unlike AWS, as many setups send
 // without verifying one first.
-func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (string, error) {
+func (s *MemoryStorage) SendEmail(ctx context.Context, req *SendEmailRequest) (string, error) {
+	sent, err := s.recordSendRequest(req)
+	if err != nil {
+		return "", err
+	}
+
+	s.publishSendEvents(ctx, sent)
+
+	return sent.MessageID, nil
+}
+
+// recordSendRequest adds the message of req to the sent list.
+func (s *MemoryStorage) recordSendRequest(req *SendEmailRequest) (*SentEmail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if req.Content == nil {
-		return "", &IdentityError{
+		return nil, &IdentityError{
 			Code:    errBadRequest,
 			Message: "Content is required",
 		}
 	}
 
 	if req.Content.Raw == nil && req.Content.Simple == nil && req.Content.Template == nil {
-		return "", &IdentityError{
+		return nil, &IdentityError{
 			Code:    errBadRequest,
 			Message: "Content must contain one of Simple, Raw, or Template",
 		}
@@ -559,7 +577,7 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 			len(req.Destination.BccAddresses) > 0)
 
 	if !hasDestination && req.Content.Raw == nil {
-		return "", &IdentityError{
+		return nil, &IdentityError{
 			Code:    errBadRequest,
 			Message: msgDestinationRequired,
 		}
@@ -567,20 +585,20 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 
 	sentEmail := envelopeOf(req)
 	if err := s.populateSentEmailContent(req.Content, sentEmail, hasDestination); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	// Checked after the content, as a raw message may be what names the set.
 	sentEmail.ConfigurationSetName = s.configurationSetFor(sentEmail.ConfigurationSetName, sentEmail.FromEmailAddress)
 	if err := s.checkConfigurationSet(sentEmail.ConfigurationSetName); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	s.SentEmails = append(s.SentEmails, sentEmail)
 
 	s.saveLocked()
 
-	return sentEmail.MessageID, nil
+	return sentEmail, nil
 }
 
 // envelopeOf returns the record of a message with what the request says about
@@ -663,29 +681,46 @@ func (s *MemoryStorage) populateSentEmailContent(content *EmailContent, sent *Se
 // AWS SES v2 returns HTTP 200 with per-entry status even when individual entries
 // fail validation. Errors at the request level (missing entries, missing template,
 // unknown template) result in HTTP 400.
-func (s *MemoryStorage) SendBulkEmail(_ context.Context, req *SendBulkEmailRequest) (*SendBulkEmailResponse, error) {
+func (s *MemoryStorage) SendBulkEmail(ctx context.Context, req *SendBulkEmailRequest) (*SendBulkEmailResponse, error) {
+	sent, response, err := s.recordBulkRequest(req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.publishSendEvents(ctx, sent...)
+
+	return response, nil
+}
+
+// recordBulkRequest adds the messages of req to the sent list and returns them
+// with the results of the entries.
+func (s *MemoryStorage) recordBulkRequest(req *SendBulkEmailRequest) ([]*SentEmail, *SendBulkEmailResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	tmpl, defaultTemplate, err := s.validateBulkEmailRequest(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+
+	var messages []*SentEmail
 
 	results := make([]BulkEmailEntryResult, 0, len(req.BulkEmailEntries))
 
 	for _, entry := range req.BulkEmailEntries {
 		sent, result := buildBulkEmailEntry(req, &entry, defaultTemplate, tmpl)
 		if sent != nil {
-			s.SentEmails = append(s.SentEmails, sent)
+			messages = append(messages, sent)
 		}
 
 		results = append(results, result)
 	}
 
+	s.SentEmails = append(s.SentEmails, messages...)
+
 	s.saveLocked()
 
-	return &SendBulkEmailResponse{BulkEmailEntryResults: results}, nil
+	return messages, &SendBulkEmailResponse{BulkEmailEntryResults: results}, nil
 }
 
 // validateBulkEmailRequest checks the top-level request and resolves the template.

@@ -40,6 +40,26 @@ func (s *ConfigurationSet) clone() *ConfigurationSet {
 		c.SuppressionOptions.SuppressedReasons = slices.Clone(c.SuppressionOptions.SuppressedReasons)
 	}
 
+	c.EventDestinations = nil
+	for _, destination := range s.EventDestinations {
+		c.EventDestinations = append(c.EventDestinations, destination.clone())
+	}
+
+	return &c
+}
+
+func (d *EventDestination) clone() *EventDestination {
+	c := *d
+	c.MatchingEventTypes = slices.Clone(d.MatchingEventTypes)
+	c.SnsDestination = clonePointer(d.SnsDestination)
+	c.EventBridgeDestination = clonePointer(d.EventBridgeDestination)
+	c.KinesisFirehoseDestination = clonePointer(d.KinesisFirehoseDestination)
+	c.PinpointDestination = clonePointer(d.PinpointDestination)
+
+	if c.CloudWatchDestination = clonePointer(d.CloudWatchDestination); c.CloudWatchDestination != nil {
+		c.CloudWatchDestination.DimensionConfigurations = slices.Clone(c.CloudWatchDestination.DimensionConfigurations)
+	}
+
 	return &c
 }
 

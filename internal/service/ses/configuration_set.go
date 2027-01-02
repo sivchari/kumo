@@ -142,6 +142,10 @@ func describe(set *sesv2.ConfigurationSet, names []string) XMLDescribeConfigurat
 		result.ReputationOptions = reputationOptions(set)
 	}
 
+	if slices.Contains(names, attributeEventDestinations) {
+		result.EventDestinations = describeEventDestinations(set.EventDestinations)
+	}
+
 	return result
 }
 

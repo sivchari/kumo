@@ -5,7 +5,7 @@
   "DeliveryOptions": {
     "TlsPolicy": "Require"
   },
-  "EventDestinations": null,
+  "EventDestinations": [],
   "ReputationOptions": {
     "LastFreshStart": null,
     "ReputationMetricsEnabled": true,

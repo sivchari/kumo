@@ -46,6 +46,12 @@ func (s *Service) Name() string {
 	return "sesv2"
 }
 
+// Storage returns the storage, which the server connects to the services that
+// event destinations name.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // SigningName returns the SigV4 credential scope service name for SES.
 func (s *Service) SigningName() string {
 	return "ses"
