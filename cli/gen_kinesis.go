@@ -26,23 +26,30 @@ func newKinesisCmd() *cobra.Command {
 		newKinesisAddTagsToStreamCmd(),
 		newKinesisCreateStreamCmd(),
 		newKinesisDecreaseStreamRetentionPeriodCmd(),
+		newKinesisDeleteResourcePolicyCmd(),
 		newKinesisDeleteStreamCmd(),
+		newKinesisDeregisterStreamConsumerCmd(),
 		newKinesisDescribeAccountSettingsCmd(),
 		newKinesisDescribeLimitsCmd(),
 		newKinesisDescribeStreamCmd(),
+		newKinesisDescribeStreamConsumerCmd(),
 		newKinesisDescribeStreamSummaryCmd(),
 		newKinesisDisableEnhancedMonitoringCmd(),
 		newKinesisEnableEnhancedMonitoringCmd(),
 		newKinesisGetRecordsCmd(),
+		newKinesisGetResourcePolicyCmd(),
 		newKinesisGetShardIteratorCmd(),
 		newKinesisIncreaseStreamRetentionPeriodCmd(),
 		newKinesisListShardsCmd(),
+		newKinesisListStreamConsumersCmd(),
 		newKinesisListStreamsCmd(),
 		newKinesisListTagsForResourceCmd(),
 		newKinesisListTagsForStreamCmd(),
 		newKinesisMergeShardsCmd(),
 		newKinesisPutRecordCmd(),
 		newKinesisPutRecordsCmd(),
+		newKinesisPutResourcePolicyCmd(),
+		newKinesisRegisterStreamConsumerCmd(),
 		newKinesisRemoveTagsFromStreamCmd(),
 		newKinesisSplitShardCmd(),
 		newKinesisStartStreamEncryptionCmd(),
@@ -252,6 +259,49 @@ func newKinesisDecreaseStreamRetentionPeriodCmd() *cobra.Command {
 	return cmd
 }
 
+func newKinesisDeleteResourcePolicyCmd() *cobra.Command {
+	var resourceARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "delete-resource-policy",
+		Short: "DeleteResourcePolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DeleteResourcePolicyInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceARN = aws.String(resourceARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			_, err = client.DeleteResourcePolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-resource-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
 func newKinesisDeleteStreamCmd() *cobra.Command {
 	var enforceConsumerDeletion bool
 	var noEnforceConsumerDeletion bool
@@ -312,6 +362,63 @@ func newKinesisDeleteStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisDeregisterStreamConsumerCmd() *cobra.Command {
+	var consumerARN string
+	var consumerName string
+	var streamARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "deregister-stream-consumer",
+		Short: "DeregisterStreamConsumer",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DeregisterStreamConsumerInput{}
+
+			if cmd.Flags().Changed("consumer-arn") {
+				input.ConsumerARN = aws.String(consumerARN)
+			}
+
+			if cmd.Flags().Changed("consumer-name") {
+				input.ConsumerName = aws.String(consumerName)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			_, err = client.DeregisterStreamConsumer(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("deregister-stream-consumer failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&consumerARN, "consumer-arn", "", "Consumer arn")
+
+	cmd.Flags().StringVar(&consumerName, "consumer-name", "", "Consumer name")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	return cmd
 }
@@ -446,6 +553,67 @@ func newKinesisDescribeStreamCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisDescribeStreamConsumerCmd() *cobra.Command {
+	var consumerARN string
+	var consumerName string
+	var streamARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "describe-stream-consumer",
+		Short: "DescribeStreamConsumer",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.DescribeStreamConsumerInput{}
+
+			if cmd.Flags().Changed("consumer-arn") {
+				input.ConsumerARN = aws.String(consumerARN)
+			}
+
+			if cmd.Flags().Changed("consumer-name") {
+				input.ConsumerName = aws.String(consumerName)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			out, err := client.DescribeStreamConsumer(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("describe-stream-consumer failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&consumerARN, "consumer-arn", "", "Consumer arn")
+
+	cmd.Flags().StringVar(&consumerName, "consumer-name", "", "Consumer name")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	return cmd
 }
@@ -687,6 +855,53 @@ func newKinesisGetRecordsCmd() *cobra.Command {
 	return cmd
 }
 
+func newKinesisGetResourcePolicyCmd() *cobra.Command {
+	var resourceARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "get-resource-policy",
+		Short: "GetResourcePolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.GetResourcePolicyInput{}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceARN = aws.String(resourceARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			out, err := client.GetResourcePolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("get-resource-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
 func newKinesisGetShardIteratorCmd() *cobra.Command {
 	var shardId string
 	var shardIteratorType string
@@ -921,6 +1136,78 @@ func newKinesisListShardsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisListStreamConsumersCmd() *cobra.Command {
+	var streamARN string
+	var maxResults int32
+	var nextToken string
+	var streamCreationTimestamp string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "list-stream-consumers",
+		Short: "ListStreamConsumers",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.ListStreamConsumersInput{}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("stream-creation-timestamp") {
+				parsed, err := time.Parse(time.RFC3339, streamCreationTimestamp)
+				if err != nil {
+					return fmt.Errorf("list-stream-consumers: parse --stream-creation-timestamp: %w", err)
+				}
+				input.StreamCreationTimestamp = &parsed
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			out, err := client.ListStreamConsumers(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-stream-consumers failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&streamCreationTimestamp, "stream-creation-timestamp", "", "Stream creation timestamp (RFC3339)")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	return cmd
 }
@@ -1305,6 +1592,119 @@ func newKinesisPutRecordsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
 
 	cmd.Flags().StringVar(&streamName, "stream-name", "", "Stream name")
+
+	return cmd
+}
+
+func newKinesisPutResourcePolicyCmd() *cobra.Command {
+	var policy string
+	var resourceARN string
+	var streamId string
+
+	cmd := &cobra.Command{
+		Use:   "put-resource-policy",
+		Short: "PutResourcePolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.PutResourcePolicyInput{}
+
+			if cmd.Flags().Changed("policy") {
+				input.Policy = aws.String(policy)
+			}
+
+			if cmd.Flags().Changed("resource-arn") {
+				input.ResourceARN = aws.String(resourceARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			_, err = client.PutResourcePolicy(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-resource-policy failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policy, "policy", "", "Policy")
+
+	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	return cmd
+}
+
+func newKinesisRegisterStreamConsumerCmd() *cobra.Command {
+	var consumerName string
+	var streamARN string
+	var streamId string
+	var tags string
+
+	cmd := &cobra.Command{
+		Use:   "register-stream-consumer",
+		Short: "RegisterStreamConsumer",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := kinesis.NewFromConfig(cfg, func(o *kinesis.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &kinesis.RegisterStreamConsumerInput{}
+
+			if cmd.Flags().Changed("consumer-name") {
+				input.ConsumerName = aws.String(consumerName)
+			}
+
+			if cmd.Flags().Changed("stream-arn") {
+				input.StreamARN = aws.String(streamARN)
+			}
+
+			if cmd.Flags().Changed("stream-id") {
+				input.StreamId = aws.String(streamId)
+			}
+
+			if tags != "" {
+				if err := json.Unmarshal([]byte(tags), &input.Tags); err != nil {
+					return fmt.Errorf("register-stream-consumer: parse --tags: %w", err)
+				}
+			}
+
+			out, err := client.RegisterStreamConsumer(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("register-stream-consumer failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&consumerName, "consumer-name", "", "Consumer name")
+
+	cmd.Flags().StringVar(&streamARN, "stream-arn", "", "Stream arn")
+
+	cmd.Flags().StringVar(&streamId, "stream-id", "", "Stream id")
+
+	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
 
 	return cmd
 }

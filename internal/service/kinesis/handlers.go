@@ -14,23 +14,30 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"AddTagsToStream":               s.AddTagsToStream,
 		"CreateStream":                  s.CreateStream,
 		"DecreaseStreamRetentionPeriod": s.DecreaseStreamRetentionPeriod,
+		"DeleteResourcePolicy":          s.DeleteResourcePolicy,
 		"DeleteStream":                  s.DeleteStream,
+		"DeregisterStreamConsumer":      s.DeregisterStreamConsumer,
 		"DescribeAccountSettings":       s.DescribeAccountSettings,
 		"DescribeLimits":                s.DescribeLimits,
 		"DescribeStream":                s.DescribeStream,
+		"DescribeStreamConsumer":        s.DescribeStreamConsumer,
 		"DescribeStreamSummary":         s.DescribeStreamSummary,
 		"DisableEnhancedMonitoring":     s.DisableEnhancedMonitoring,
 		"EnableEnhancedMonitoring":      s.EnableEnhancedMonitoring,
 		"GetRecords":                    s.GetRecords,
+		"GetResourcePolicy":             s.GetResourcePolicy,
 		"GetShardIterator":              s.GetShardIterator,
 		"IncreaseStreamRetentionPeriod": s.IncreaseStreamRetentionPeriod,
 		"ListShards":                    s.ListShards,
+		"ListStreamConsumers":           s.ListStreamConsumers,
 		"ListStreams":                   s.ListStreams,
 		"ListTagsForResource":           s.ListTagsForResource,
 		"ListTagsForStream":             s.ListTagsForStream,
 		"MergeShards":                   s.MergeShards,
 		"PutRecord":                     s.PutRecord,
 		"PutRecords":                    s.PutRecords,
+		"PutResourcePolicy":             s.PutResourcePolicy,
+		"RegisterStreamConsumer":        s.RegisterStreamConsumer,
 		"RemoveTagsFromStream":          s.RemoveTagsFromStream,
 		"SplitShard":                    s.SplitShard,
 		"StartStreamEncryption":         s.StartStreamEncryption,
@@ -82,12 +89,19 @@ func (s *Service) DeleteStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) deleteStream(ctx context.Context, req *DeleteStreamRequest) (*EmptyResponse, error) {
-	name, err := resolveStreamName(req.StreamName, req.StreamARN)
+	stream, err := s.requestedStream(ctx, req.StreamName, req.StreamARN)
 	if err != nil {
 		return nil, err
 	}
 
-	return done(s.storage.DeleteStream(ctx, name))
+	if stream.ConsumerCount > 0 && !req.EnforceConsumerDeletion {
+		return nil, &ServiceError{
+			Code:    errResourceInUse,
+			Message: "Stream " + stream.StreamName + " has registered consumers; set EnforceConsumerDeletion to delete them",
+		}
+	}
+
+	return done(s.storage.DeleteStream(ctx, stream.StreamName))
 }
 
 // DescribeStream handles the DescribeStream API.
