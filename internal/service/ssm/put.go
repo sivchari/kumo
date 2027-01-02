@@ -55,7 +55,7 @@ func (s *MemoryStorage) nextVersion(req *PutParameterRequest, previous *Paramete
 
 	param := &Parameter{
 		Name:             req.Name,
-		Type:             cmp.Or(req.Type, base.Type, ParameterTypeString),
+		Type:             cmp.Or(req.Type, base.Type),
 		Value:            req.Value,
 		Version:          base.Version + 1,
 		LastModifiedDate: time.Now().UTC(),
@@ -72,7 +72,7 @@ func (s *MemoryStorage) nextVersion(req *PutParameterRequest, previous *Paramete
 
 	keepKeyID(param, previous)
 
-	return param, nil
+	return param, validateVersion(req, param)
 }
 
 // resolveTier returns the tier of the version a put stores, where stored is the

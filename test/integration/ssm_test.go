@@ -201,6 +201,96 @@ func TestSSM_DataTypeAndTier(t *testing.T) {
 	}
 }
 
+func TestSSM_PutParameterRefused(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	existing := "/zz-refused/existing"
+
+	ssmDelete(t, client, existing)
+
+	put := func(in ssm.PutParameterInput) error {
+		if in.Value == nil {
+			in.Value = aws.String("v")
+		}
+
+		_, err := client.PutParameter(ctx, &in)
+
+		return err
+	}
+	text := types.ParameterTypeString
+	named := func(name string) ssm.PutParameterInput {
+		return ssm.PutParameterInput{Name: aws.String(name), Type: text}
+	}
+	overwrite := func(in ssm.PutParameterInput) ssm.PutParameterInput {
+		in.Name, in.Overwrite = aws.String(existing), aws.Bool(true)
+
+		return in
+	}
+
+	if err := put(ssm.PutParameterInput{Name: aws.String(existing), Type: text}); err != nil {
+		t.Fatal(err)
+	}
+
+	refused := map[string]map[string]string{}
+
+	for name, in := range map[string]ssm.PutParameterInput{
+		"no_type":           {},
+		"unknown_type":      {Type: "Bogus"},
+		"unknown_tier":      {Type: text, Tier: "Gold"},
+		"space":             named("/zz-refused/a b"),
+		"at_sign":           named("/zz-refused/a@b"),
+		"aws_name":          named("AWS-zz-refused"),
+		"ssm_name":          named("ssm-zz-refused"),
+		"aws_path":          named("/aws/zz-refused"),
+		"ssm_path":          named("/Ssm/zz-refused"),
+		"sixteen_levels":    named("/zz-refused" + strings.Repeat("/l", 15) + "/name"),
+		"long_name":         named("/zz-refused/" + strings.Repeat("n", 2048)),
+		"large_standard":    {Type: text, Value: aws.String(strings.Repeat("v", 4097))},
+		"large_advanced":    {Type: text, Value: aws.String(strings.Repeat("v", 8193)), Tier: types.ParameterTierAdvanced},
+		"large_overwrite":   overwrite(ssm.PutParameterInput{Value: aws.String(strings.Repeat("v", 4097))}),
+		"long_description":  {Type: text, Description: aws.String(strings.Repeat("d", 1025))},
+		"key_for_a_string":  {Type: text, KeyId: aws.String("alias/zz")},
+		"key_for_overwrite": overwrite(ssm.PutParameterInput{KeyId: aws.String("alias/zz")}),
+	} {
+		// A name of its own keeps a row that is wrongly accepted from changing
+		// what the others answer.
+		if in.Name == nil {
+			in.Name = aws.String("/zz-refused/" + name)
+		}
+
+		refused[name] = apiErrorOf(t, put(in))
+	}
+
+	golden.New(t).Assert(t.Name()+"_refused", refused)
+}
+
+// The limits themselves are accepted, and so is a public parameter's name,
+// which kumo lets a caller provide.
+func TestSSM_PutParameterAtTheLimits(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+
+	for _, in := range []*ssm.PutParameterInput{
+		{Name: aws.String("/zz-limit" + strings.Repeat("/l", 14) + "/Az09_.-")},
+		{Name: aws.String("zz-limit-standard"), Value: aws.String(strings.Repeat("é", 4096))},
+		{Name: aws.String("zz-limit-advanced"), Value: aws.String(strings.Repeat("v", 8192)), Tier: types.ParameterTierAdvanced},
+		{Name: aws.String("zz-limit-description"), Description: aws.String(strings.Repeat("d", 1024))},
+		{Name: aws.String("/aws/service/zz-limit/own")},
+	} {
+		if in.Value == nil {
+			in.Value = aws.String("v")
+		}
+
+		in.Type = types.ParameterTypeString
+
+		ssmDelete(t, client, *in.Name)
+
+		if _, err := client.PutParameter(ctx, in); err != nil {
+			t.Errorf("%s: %v", *in.Name, err)
+		}
+	}
+}
+
 func TestSSM_SecureString(t *testing.T) {
 	client := newSSMClient(t)
 	ctx := t.Context()

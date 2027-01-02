@@ -23,7 +23,8 @@ func TestGetParameter_StoredBeforeRestartWinsOverPublic(t *testing.T) {
 	dir := t.TempDir()
 	first := NewMemoryStorage(WithDataDir(dir))
 
-	if _, err := first.PutParameter(t.Context(), &PutParameterRequest{Name: name, Value: "ami-stored"}); err != nil {
+	stored := &PutParameterRequest{Name: name, Value: "ami-stored", Type: ParameterTypeString}
+	if _, err := first.PutParameter(t.Context(), stored); err != nil {
 		t.Fatal(err)
 	}
 
