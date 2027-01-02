@@ -648,6 +648,53 @@ func TestELBv2_Weights(t *testing.T) {
 	golden.New(t).Assert(t.Name(), got)
 }
 
+// The subnet mappings of a load balancer and the protocol version and address
+// type of a target group read back.
+func TestELBv2_MappingsAndVersions(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb := createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("mapped"), Type: types.LoadBalancerTypeEnumNetwork,
+		SubnetMappings: []types.SubnetMapping{
+			{SubnetId: aws.String("subnet-one"), AllocationId: aws.String("eipalloc-one")},
+			{SubnetId: aws.String("subnet-two"), PrivateIPv4Address: aws.String("10.0.2.10")},
+		},
+	})
+
+	balancers, err := client.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{
+		LoadBalancerArns: []string{aws.ToString(lb)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]any{"zones": elbv2Reported(t, balancers.LoadBalancers[0].AvailabilityZones)}
+
+	grpc := elbv2HTTPGroup("versions-grpc")
+	grpc.ProtocolVersion = aws.String("GRPC")
+	grpc.IpAddressType = types.TargetGroupIpAddressTypeEnumIpv6
+	chosen := elbv2HTTPGroup("versions-code")
+	chosen.ProtocolVersion = aws.String("GRPC")
+	chosen.Matcher = &types.Matcher{GrpcCode: aws.String("0-99")}
+
+	for _, input := range []*elasticloadbalancingv2.CreateTargetGroupInput{elbv2HTTPGroup("versions-plain"), grpc, chosen} {
+		out, err := client.DescribeTargetGroups(ctx, &elasticloadbalancingv2.DescribeTargetGroupsInput{
+			TargetGroupArns: []string{aws.ToString(createELBv2TargetGroup(t, client, input))},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		group := out.TargetGroups[0]
+		got[aws.ToString(group.TargetGroupName)] = elbv2Reported(t, map[string]any{
+			"protocolVersion": group.ProtocolVersion, "ipAddressType": group.IpAddressType,
+			"healthCheckPath": group.HealthCheckPath, "matcher": group.Matcher,
+		})
+	}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)

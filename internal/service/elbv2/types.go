@@ -37,15 +37,25 @@ type LoadBalancerState struct {
 
 // AvailabilityZone represents an availability zone.
 type AvailabilityZone struct {
-	ZoneName         string
-	SubnetID         string
-	LoadBalancerAddr []LoadBalancerAddress
+	ZoneName              string
+	SubnetID              string
+	LoadBalancerAddr      []LoadBalancerAddress
+	SourceNatIpv6Prefixes []string `json:",omitempty"`
 }
 
 // LoadBalancerAddress represents a load balancer address.
 type LoadBalancerAddress struct {
-	IPAddress    string
-	AllocationID string
+	IPAddress          string `xml:"IpAddress,omitempty"`
+	AllocationID       string `xml:"AllocationId,omitempty"`
+	PrivateIPv4Address string `json:",omitempty" xml:"PrivateIPv4Address,omitempty"`
+	IPv6Address        string `json:",omitempty" xml:"IPv6Address,omitempty"`
+}
+
+// SubnetMapping is a subnet of a load balancer and the addresses it uses there.
+type SubnetMapping struct {
+	SubnetID            string
+	Address             LoadBalancerAddress
+	SourceNatIpv6Prefix string
 }
 
 // TargetGroup represents an ELB target group.
@@ -63,7 +73,10 @@ type TargetGroup struct {
 	HealthCheckTimeoutSeconds  int
 	HealthyThresholdCount      int
 	UnhealthyThresholdCount    int
-	Matcher                    string
+	Matcher                    string // HTTP codes
+	GrpcCode                   string `json:",omitempty"` // matcher of a GRPC group
+	ProtocolVersion            string `json:",omitempty"` // HTTP and HTTPS only
+	IPAddressType              string `json:",omitempty"`
 	TargetType                 string // instance | ip | lambda | alb
 	// LoadBalancerArns is filled in when the target group is read, from the
 	// listeners and rules that forward to it.
@@ -294,6 +307,8 @@ type CreateLoadBalancerRequest struct {
 	Type           string
 	IPAddressType  string
 	Tags           map[string]string
+	// SubnetMappings is given instead of Subnets.
+	SubnetMappings []SubnetMapping
 }
 
 // CreateTargetGroupRequest represents a CreateTargetGroup request.
@@ -313,11 +328,14 @@ type CreateTargetGroupRequest struct {
 	Matcher                    *Matcher
 	TargetType                 string
 	Tags                       map[string]string
+	ProtocolVersion            string
+	IPAddressType              string
 }
 
 // Matcher represents target group health check matcher settings.
 type Matcher struct {
 	HTTPCode string
+	GrpcCode string
 }
 
 // CreateListenerRequest represents a CreateListener request.
@@ -410,8 +428,15 @@ type XMLAvailabilityZones struct {
 
 // XMLAvailabilityZone represents an availability zone in XML format.
 type XMLAvailabilityZone struct {
-	ZoneName string `xml:"ZoneName"`
-	SubnetID string `xml:"SubnetId"`
+	ZoneName              string                    `xml:"ZoneName"`
+	SubnetID              string                    `xml:"SubnetId"`
+	LoadBalancerAddresses *XMLLoadBalancerAddresses `xml:"LoadBalancerAddresses,omitempty"`
+	SourceNatIpv6Prefixes *XMLRuleValues            `xml:"SourceNatIpv6Prefixes,omitempty"`
+}
+
+// XMLLoadBalancerAddresses contains the addresses of one zone.
+type XMLLoadBalancerAddresses struct {
+	Members []LoadBalancerAddress `xml:"member"`
 }
 
 // XMLSecurityGroups contains a list of security groups.
@@ -478,6 +503,8 @@ type XMLTargetGroup struct {
 	HealthyThresholdCount      int                 `xml:"HealthyThresholdCount"`
 	UnhealthyThresholdCount    int                 `xml:"UnhealthyThresholdCount"`
 	Matcher                    *XMLMatcher         `xml:"Matcher,omitempty"`
+	ProtocolVersion            string              `xml:"ProtocolVersion,omitempty"`
+	IPAddressType              string              `xml:"IpAddressType,omitempty"`
 	TargetType                 string              `xml:"TargetType"`
 	LoadBalancerArns           XMLLoadBalancerArns `xml:"LoadBalancerArns"`
 }
@@ -485,6 +512,7 @@ type XMLTargetGroup struct {
 // XMLMatcher represents target group matcher settings.
 type XMLMatcher struct {
 	HTTPCode string `xml:"HttpCode,omitempty"`
+	GrpcCode string `xml:"GrpcCode,omitempty"`
 }
 
 // XMLLoadBalancerArns contains a list of load balancer ARNs.
