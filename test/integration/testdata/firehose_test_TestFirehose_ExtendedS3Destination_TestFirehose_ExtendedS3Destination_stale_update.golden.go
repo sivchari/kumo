@@ -5,7 +5,7 @@
   "DeliveryStreamType": "DirectPut",
   "Destinations": [
     {
-      "DestinationId": "d7e0d317-fd96-4470-9bb1-5c15c07944d0",
+      "DestinationId": "348d9fc7-6d91-4275-b2e8-1c89fe9d6178",
       "AmazonOpenSearchServerlessDestinationDescription": null,
       "AmazonopensearchserviceDestinationDescription": null,
       "ElasticsearchDestinationDescription": null,
@@ -16,19 +16,64 @@
           "SizeInMBs": 1
         },
         "CompressionFormat": "ZIP",
-        "EncryptionConfiguration": null,
+        "EncryptionConfiguration": {
+          "KMSEncryptionConfig": {
+            "AWSKMSKeyARN": "arn:aws:kms:us-east-1:000000000000:key/first"
+          },
+          "NoEncryptionConfig": ""
+        },
         "RoleARN": "arn:aws:iam::000000000000:role/firehose-v2",
         "CloudWatchLoggingOptions": {
           "Enabled": true,
           "LogGroupName": "second",
           "LogStreamName": "second-delivery"
         },
-        "CustomTimeZone": null,
-        "DataFormatConversionConfiguration": null,
-        "DynamicPartitioningConfiguration": null,
-        "ErrorOutputPrefix": "errors/v2/",
-        "FileExtension": null,
-        "Prefix": "data/v2/",
+        "CustomTimeZone": "",
+        "DataFormatConversionConfiguration": {
+          "Enabled": false,
+          "InputFormatConfiguration": {
+            "Deserializer": {
+              "HiveJsonSerDe": null,
+              "OpenXJsonSerDe": {
+                "CaseInsensitive": null,
+                "ColumnToJsonKeyMappings": {
+                  "ts": "time"
+                },
+                "ConvertDotsInJsonKeysToUnderscores": null
+              }
+            }
+          },
+          "OutputFormatConfiguration": {
+            "Serializer": {
+              "OrcSerDe": null,
+              "ParquetSerDe": {
+                "BlockSizeBytes": null,
+                "Compression": "SNAPPY",
+                "EnableDictionaryCompression": null,
+                "MaxPaddingBytes": null,
+                "PageSizeBytes": null,
+                "WriterVersion": ""
+              }
+            }
+          },
+          "SchemaConfiguration": {
+            "CatalogId": null,
+            "DatabaseName": "db",
+            "Region": null,
+            "RoleARN": "arn:aws:iam::000000000000:role/firehose",
+            "TableName": "events",
+            "VersionId": null
+          }
+        },
+        "DynamicPartitioningConfiguration": {
+          "Enabled": true,
+          "RetryOptions": {
+            "DurationInSeconds": 60
+          }
+        },
+        "ErrorOutputPrefix": "",
+        "FileExtension": "",
+        "Prefix": "",
         "ProcessingConfiguration": {
           "Enabled": true,
           "Processors": [
@@ -47,22 +92,63 @@
             }
           ]
         },
-        "S3BackupDescription": null,
+        "S3BackupDescription": {
+          "BucketARN": "arn:aws:s3:::fh-backup",
+          "BufferingHints": {
+            "IntervalInSeconds": 300,
+            "SizeInMBs": 5
+          },
+          "CompressionFormat": "UNCOMPRESSED",
+          "EncryptionConfiguration": {
+            "KMSEncryptionConfig": null,
+            "NoEncryptionConfig": "NoEncryption"
+          },
+          "RoleARN": "arn:aws:iam::000000000000:role/firehose",
+          "CloudWatchLoggingOptions": null,
+          "ErrorOutputPrefix": null,
+          "Prefix": "raw/v2/"
+        },
         "S3BackupMode": "Disabled"
       },
       "HttpEndpointDestinationDescription": null,
       "IcebergDestinationDescription": null,
       "RedshiftDestinationDescription": null,
-      "S3DestinationDescription": null,
+      "S3DestinationDescription": {
+        "BucketARN": "arn:aws:s3:::fh-second",
+        "BufferingHints": {
+          "IntervalInSeconds": 60,
+          "SizeInMBs": 1
+        },
+        "CompressionFormat": "ZIP",
+        "EncryptionConfiguration": {
+          "KMSEncryptionConfig": {
+            "AWSKMSKeyARN": "arn:aws:kms:us-east-1:000000000000:key/first"
+          },
+          "NoEncryptionConfig": ""
+        },
+        "RoleARN": "arn:aws:iam::000000000000:role/firehose-v2",
+        "CloudWatchLoggingOptions": {
+          "Enabled": true,
+          "LogGroupName": "second",
+          "LogStreamName": "second-delivery"
+        },
+        "ErrorOutputPrefix": "",
+        "Prefix": ""
+      },
       "SnowflakeDestinationDescription": null,
       "SplunkDestinationDescription": null
     }
   ],
   "HasMoreDestinations": false,
-  "VersionId": "3",
-  "CreateTimestamp": "2027-01-02T14:25:26Z",
-  "DeliveryStreamEncryptionConfiguration": null,
+  "VersionId": "4",
+  "CreateTimestamp": "2027-01-02T15:19:05.529Z",
+  "DeliveryStreamEncryptionConfiguration": {
+    "FailureDescription": null,
+    "KeyARN": null,
+    "KeyType": "",
+    "Status": "DISABLED"
+  },
   "FailureDescription": null,
-  "LastUpdateTimestamp": "2027-01-02T14:25:26Z",
+  "LastUpdateTimestamp": "2027-01-02T15:19:05.541Z",
   "Source": null
 }

@@ -5,11 +5,37 @@
   "DeliveryStreamType": "DirectPut",
   "Destinations": [
     {
-      "DestinationId": "8bedee2b-0630-4d3d-b7e9-9d71c449d7db",
+      "DestinationId": "eba9149b-3dfb-4564-909c-1625d11a6010",
       "AmazonOpenSearchServerlessDestinationDescription": null,
       "AmazonopensearchserviceDestinationDescription": null,
       "ElasticsearchDestinationDescription": null,
-      "ExtendedS3DestinationDescription": null,
+      "ExtendedS3DestinationDescription": {
+        "BucketARN": "arn:aws:s3:::fh-second",
+        "BufferingHints": {
+          "IntervalInSeconds": 60,
+          "SizeInMBs": 1
+        },
+        "CompressionFormat": "ZIP",
+        "EncryptionConfiguration": {
+          "KMSEncryptionConfig": null,
+          "NoEncryptionConfig": "NoEncryption"
+        },
+        "RoleARN": "arn:aws:iam::000000000000:role/firehose-v2",
+        "CloudWatchLoggingOptions": {
+          "Enabled": true,
+          "LogGroupName": "second",
+          "LogStreamName": "second-delivery"
+        },
+        "CustomTimeZone": "UTC",
+        "DataFormatConversionConfiguration": null,
+        "DynamicPartitioningConfiguration": null,
+        "ErrorOutputPrefix": "errors/v2/",
+        "FileExtension": null,
+        "Prefix": "data/v2/",
+        "ProcessingConfiguration": null,
+        "S3BackupDescription": null,
+        "S3BackupMode": "Disabled"
+      },
       "HttpEndpointDestinationDescription": null,
       "IcebergDestinationDescription": null,
       "RedshiftDestinationDescription": null,
@@ -20,7 +46,10 @@
           "SizeInMBs": 1
         },
         "CompressionFormat": "ZIP",
-        "EncryptionConfiguration": null,
+        "EncryptionConfiguration": {
+          "KMSEncryptionConfig": null,
+          "NoEncryptionConfig": "NoEncryption"
+        },
         "RoleARN": "arn:aws:iam::000000000000:role/firehose-v2",
         "CloudWatchLoggingOptions": {
           "Enabled": true,
@@ -36,9 +65,14 @@
   ],
   "HasMoreDestinations": false,
   "VersionId": "3",
-  "CreateTimestamp": "2027-01-02T14:25:26Z",
-  "DeliveryStreamEncryptionConfiguration": null,
+  "CreateTimestamp": "2027-01-02T15:19:05.529Z",
+  "DeliveryStreamEncryptionConfiguration": {
+    "FailureDescription": null,
+    "KeyARN": null,
+    "KeyType": "",
+    "Status": "DISABLED"
+  },
   "FailureDescription": null,
-  "LastUpdateTimestamp": "2027-01-02T14:25:26Z",
+  "LastUpdateTimestamp": "2027-01-02T15:19:05.539Z",
   "Source": null
 }
