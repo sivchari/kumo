@@ -20,6 +20,16 @@ const reservedGroupPrefix = "aws/"
 // groups an older kumo let be created.
 var groupNamePattern = regexp.MustCompile(`^[.\-_/#A-Za-z0-9]*$`)
 
+// The classes of a log group.
+const (
+	classStandard         = "STANDARD"
+	classInfrequentAccess = "INFREQUENT_ACCESS"
+	classDelivery         = "DELIVERY"
+	classEssentials       = "ESSENTIALS"
+)
+
+var logGroupClasses = []string{classStandard, classInfrequentAccess, classDelivery, classEssentials}
+
 // retentionDays are the values retentionInDays can have.
 var retentionDays = []int32{
 	1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731,
@@ -46,6 +56,24 @@ func validateLogStreamName(name string) error {
 	}
 
 	return nil
+}
+
+// validateLogGroupClass reports a logGroupClass that is not one. An empty one
+// is an absent one.
+func validateLogGroupClass(class string) error {
+	if class == "" || slices.Contains(logGroupClasses, class) {
+		return nil
+	}
+
+	return invalidParameter("1 validation error detected: Value at 'logGroupClass' failed to satisfy constraint: Member must satisfy enum value set: [%s]", strings.Join(logGroupClasses, ", "))
+}
+
+// selectsClass reports whether a logGroupClass filter selects a group of class.
+// Either of INFREQUENT_ACCESS and ESSENTIALS selects the groups of both.
+func selectsClass(filter, class string) bool {
+	joined := []string{classInfrequentAccess, classEssentials}
+
+	return filter == class || (slices.Contains(joined, filter) && slices.Contains(joined, class))
 }
 
 // validateRetention reports a retentionInDays AWS does not offer.
