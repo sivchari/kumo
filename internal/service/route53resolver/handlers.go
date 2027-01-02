@@ -1,6 +1,7 @@
 package route53resolver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -628,14 +629,15 @@ func toResolverEndpointOutput(e *ResolverEndpoint) *ResolverEndpointOutput {
 
 // toResolverRuleOutput converts a ResolverRule to ResolverRuleOutput.
 func toResolverRuleOutput(r *ResolverRule) *ResolverRuleOutput {
+	// The defaults are filled in here, so that targets stored without them
+	// answer them too.
 	targetIPs := make([]TargetAddress, 0, len(r.TargetIPs))
+
 	for _, t := range r.TargetIPs {
-		targetIPs = append(targetIPs, TargetAddress{
-			IP:       t.IP,
-			Port:     t.Port,
-			IPv6:     t.IPv6,
-			Protocol: t.Protocol,
-		})
+		target := *t
+		target.Port = cmp.Or(target.Port, defaultTargetPort)
+		target.Protocol = cmp.Or(target.Protocol, protocolDo53)
+		targetIPs = append(targetIPs, target)
 	}
 
 	return &ResolverRuleOutput{

@@ -84,6 +84,8 @@ type TargetAddress struct {
 	Port     int    `json:"Port,omitempty"`
 	IPv6     string `json:"Ipv6,omitempty"`
 	Protocol string `json:"Protocol,omitempty"`
+
+	ServerNameIndication string `json:"ServerNameIndication,omitempty"`
 }
 
 // ResolverRuleAssociation represents an association between a resolver rule and a VPC.

@@ -63,7 +63,7 @@
           "Ip": "10.0.0.2",
           "Ipv6": null,
           "Port": 5353,
-          "Protocol": "",
+          "Protocol": "Do53",
           "ServerNameIndication": null
         }
       ]
