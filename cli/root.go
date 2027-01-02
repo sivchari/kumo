@@ -83,6 +83,7 @@ func NewRootCmd() *cobra.Command {
 		newLogsCmd(),
 		newRoute53ResolverCmd(),
 		newSecretsManagerCmd(),
+		newSESCmd(),
 		newSFNCmd(),
 		newSNSCmd(),
 		newSQSCmd(),

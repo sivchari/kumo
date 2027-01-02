@@ -8,7 +8,9 @@
     "SigningHostedZone": null,
     "Status": "SUCCESS",
     "Tokens": [
-      "6d2bb077-3fe7-4d8f-b"
+      "e5a7dd3a4ca6bf056c07b5f6512337a1",
+      "39a52ffcab8ac23a2dd99a54a7337198",
+      "b4b1910e9ef11459561dfae9aab0cdaa"
     ]
   },
   "IdentityType": "DOMAIN",

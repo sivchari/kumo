@@ -499,7 +499,24 @@ Raw messages are read back decoded: transfer encodings, character sets, encoded
 words and nested multiparts. Data that earlier versions saved for SES v1
 (`ses.json` in `KUMO_DATA_DIR`) is imported into `sesv2.json` at start-up.
 A message that names a configuration set which does not exist, or has sending
-disabled, is refused. A sender that is not verified is accepted, unlike AWS.
+disabled, is refused. One that names none uses the default set of the sender's
+identity. A sender that is not verified is accepted, unlike AWS.
+
+Identities are verified at once. Their DKIM tokens and verification token are
+derived from the name, as there is no DNS to publish them in. The account quota
+and the suppression list are reported and kept, but neither stops a message.
+An account has one contact list; contacts are not supported. SES v2 operations
+that kumo does not implement answer `BadRequestException`.
+
+A message sent with a configuration set reaches the enabled event destinations
+of the set that ask for `SEND`: an SNS topic, an EventBridge bus, a Firehose
+delivery stream or CloudWatch metrics. No other event happens, as no mail is
+delivered, and a Pinpoint destination is only stored.
+
+SES v1 manages the same templates and configuration sets, verifies domains and
+their DKIM keys, reports the send quota and statistics, and sends stored
+templates with `SendTemplatedEmail`. `SendBulkTemplatedEmail`, custom MAIL FROM
+domains and receipt rules are not supported.
 
 SES v2 `SendEmail` and `SendBulkEmail` render stored templates (`TemplateName`)
 and templates written into the request (`TemplateContent`) in the captured

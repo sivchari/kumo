@@ -21,7 +21,7 @@ func (s *MemoryStorage) VerifyEmailIdentity(_ context.Context, name string) {
 		return
 	}
 
-	s.EmailIdentities[name] = newEmailIdentity(name, time.Now())
+	s.EmailIdentities[name] = newEmailIdentity(name)
 
 	s.saveLocked()
 }
@@ -44,24 +44,40 @@ func (s *MemoryStorage) EmailIdentityNames(_ context.Context) []string {
 	return slices.Sorted(maps.Keys(s.EmailIdentities))
 }
 
-// Codes of the errors of RecordEmail, for SES v1 to answer with its own.
+// Codes of the errors of the store, for SES v1 to answer with its own.
 const (
 	CodeNotFound      = errNotFound
+	CodeAlreadyExists = errAlreadyExists
+	CodeBadRequest    = errBadRequest
 	CodeSendingPaused = "SendingPausedException"
 )
 
 // RecordEmail adds a message to the sent list, giving it its message ID and
 // time of sending. It refuses one that names a configuration set which does not
 // exist or does not send.
-func (s *MemoryStorage) RecordEmail(_ context.Context, email *SentEmail) (string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if err := s.checkConfigurationSet(email.ConfigurationSetName); err != nil {
+func (s *MemoryStorage) RecordEmail(ctx context.Context, email *SentEmail) (string, error) {
+	recorded, err := s.addSentEmail(email)
+	if err != nil {
 		return "", err
 	}
 
+	s.publishSendEvents(ctx, recorded)
+
+	return recorded.MessageID, nil
+}
+
+// addSentEmail adds a copy of email to the sent list and returns it.
+func (s *MemoryStorage) addSentEmail(email *SentEmail) (*SentEmail, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	recorded := *email
+	recorded.ConfigurationSetName = s.configurationSetFor(email.ConfigurationSetName, email.FromEmailAddress)
+
+	if err := s.checkConfigurationSet(recorded.ConfigurationSetName); err != nil {
+		return nil, err
+	}
+
 	recorded.MessageID = uuid.New().String()
 	recorded.SentAt = time.Now()
 
@@ -69,7 +85,7 @@ func (s *MemoryStorage) RecordEmail(_ context.Context, email *SentEmail) (string
 
 	s.saveLocked()
 
-	return recorded.MessageID, nil
+	return &recorded, nil
 }
 
 // checkConfigurationSet returns an error unless name is empty or names a set

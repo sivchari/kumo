@@ -1,10 +1,12 @@
 package ses
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -145,7 +147,7 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 		RawData:              string(rawBytes),
 		Destination:          destinations,
 		Tags:                 req.Tags,
-		ConfigurationSetName: req.ConfigurationSetName,
+		ConfigurationSetName: cmp.Or(req.ConfigurationSetName, message.ConfigurationSet),
 		Recipients:           recipients,
 	}
 
@@ -160,28 +162,6 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 		Xmlns: sesXMLNS,
 		SendRawEmailResult: XMLSendRawEmailResult{
 			MessageID: messageID,
-		},
-		ResponseMetadata: ResponseMetadata{
-			RequestID: uuid.New().String(),
-		},
-	})
-}
-
-// ListIdentities handles the ListIdentities action.
-func (s *Service) ListIdentities(w http.ResponseWriter, r *http.Request) {
-	identities, err := s.storage.ListIdentities(r.Context())
-	if err != nil {
-		writeError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	writeXMLResponse(w, XMLListIdentitiesResponse{
-		Xmlns: sesXMLNS,
-		ListIdentitiesResult: XMLListIdentitiesResult{
-			Identities: XMLIdentities{
-				Member: identities,
-			},
 		},
 		ResponseMetadata: ResponseMetadata{
 			RequestID: uuid.New().String(),
@@ -206,45 +186,6 @@ func (s *Service) DeleteIdentity(w http.ResponseWriter, r *http.Request) {
 
 	writeXMLResponse(w, XMLDeleteIdentityResponse{
 		Xmlns: sesXMLNS,
-		ResponseMetadata: ResponseMetadata{
-			RequestID: uuid.New().String(),
-		},
-	})
-}
-
-// GetIdentityVerificationAttributes handles the GetIdentityVerificationAttributes action.
-func (s *Service) GetIdentityVerificationAttributes(w http.ResponseWriter, r *http.Request) {
-	var req GetIdentityVerificationAttributesRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidParameter, "Failed to parse request body", http.StatusBadRequest)
-
-		return
-	}
-
-	attrs, err := s.storage.GetIdentityVerificationAttributes(r.Context(), req.Identities)
-	if err != nil {
-		writeError(w, errInternalServiceError, "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	entries := make([]XMLVerificationEntry, 0, len(attrs))
-	for identity, status := range attrs {
-		entries = append(entries, XMLVerificationEntry{
-			Key: identity,
-			Value: XMLVerificationAttributeValue{
-				VerificationStatus: status,
-			},
-		})
-	}
-
-	writeXMLResponse(w, XMLGetIdentityVerificationAttributesResponse{
-		Xmlns: sesXMLNS,
-		GetIdentityVerificationAttributesResult: XMLGetIdentityVerificationAttributesResult{
-			VerificationAttributes: XMLVerificationAttributes{
-				Entry: entries,
-			},
-		},
 		ResponseMetadata: ResponseMetadata{
 			RequestID: uuid.New().String(),
 		},
@@ -283,13 +224,57 @@ func (s *Service) GetMailbox(w http.ResponseWriter, r *http.Request) {
 
 // actionHandlers returns a map of action names to handler functions.
 func (s *Service) actionHandlers() map[string]func(http.ResponseWriter, *http.Request) {
-	return map[string]func(http.ResponseWriter, *http.Request){
+	handlers := map[string]func(http.ResponseWriter, *http.Request){
 		"VerifyEmailIdentity":               s.VerifyEmailIdentity,
 		"SendEmail":                         s.SendEmail,
 		"SendRawEmail":                      s.SendRawEmail,
 		"ListIdentities":                    s.ListIdentities,
 		"DeleteIdentity":                    s.DeleteIdentity,
 		"GetIdentityVerificationAttributes": s.GetIdentityVerificationAttributes,
+	}
+	maps.Copy(handlers, s.configurationSetHandlers())
+	maps.Copy(handlers, s.identityHandlers())
+	maps.Copy(handlers, s.templateHandlers())
+
+	return handlers
+}
+
+func (s *Service) identityHandlers() map[string]func(http.ResponseWriter, *http.Request) {
+	return map[string]func(http.ResponseWriter, *http.Request){
+		"VerifyDomainIdentity":      s.VerifyDomainIdentity,
+		"VerifyDomainDkim":          s.VerifyDomainDkim,
+		"GetIdentityDkimAttributes": s.GetIdentityDkimAttributes,
+		"GetSendQuota":              s.GetSendQuota,
+		"GetSendStatistics":         s.GetSendStatistics,
+	}
+}
+
+func (s *Service) templateHandlers() map[string]func(http.ResponseWriter, *http.Request) {
+	return map[string]func(http.ResponseWriter, *http.Request){
+		"CreateTemplate":     s.CreateTemplate,
+		"GetTemplate":        s.GetTemplate,
+		"UpdateTemplate":     s.UpdateTemplate,
+		"DeleteTemplate":     s.DeleteTemplate,
+		"ListTemplates":      s.ListTemplates,
+		"SendTemplatedEmail": s.SendTemplatedEmail,
+	}
+}
+
+func (s *Service) configurationSetHandlers() map[string]func(http.ResponseWriter, *http.Request) {
+	return map[string]func(http.ResponseWriter, *http.Request){
+		"CreateConfigurationSet":                         s.CreateConfigurationSet,
+		"DeleteConfigurationSet":                         s.DeleteConfigurationSet,
+		"ListConfigurationSets":                          s.ListConfigurationSets,
+		"DescribeConfigurationSet":                       s.DescribeConfigurationSet,
+		"PutConfigurationSetDeliveryOptions":             s.PutConfigurationSetDeliveryOptions,
+		"UpdateConfigurationSetSendingEnabled":           s.UpdateConfigurationSetSendingEnabled,
+		"UpdateConfigurationSetReputationMetricsEnabled": s.UpdateConfigurationSetReputationMetricsEnabled,
+		"CreateConfigurationSetTrackingOptions":          s.CreateConfigurationSetTrackingOptions,
+		"UpdateConfigurationSetTrackingOptions":          s.UpdateConfigurationSetTrackingOptions,
+		"DeleteConfigurationSetTrackingOptions":          s.DeleteConfigurationSetTrackingOptions,
+		"CreateConfigurationSetEventDestination":         s.CreateConfigurationSetEventDestination,
+		"UpdateConfigurationSetEventDestination":         s.UpdateConfigurationSetEventDestination,
+		"DeleteConfigurationSetEventDestination":         s.DeleteConfigurationSetEventDestination,
 	}
 }
 
@@ -331,6 +316,10 @@ func writeSendError(w http.ResponseWriter, err error) {
 			return
 		case sesv2.CodeSendingPaused:
 			writeError(w, "ConfigurationSetSendingPausedException", refused.Message, http.StatusBadRequest)
+
+			return
+		case sesv2.CodeBadRequest:
+			writeError(w, errInvalidParameter, refused.Message, http.StatusBadRequest)
 
 			return
 		}

@@ -8,7 +8,9 @@
     "SigningHostedZone": null,
     "Status": "SUCCESS",
     "Tokens": [
-      "80ae094f-5311-44bf-a"
+      "5eb4dc431f5da110970f9e097eb68b26",
+      "995c2be82d522067158fee34444357f6",
+      "75ecb9f85c1b8a0b2b1bc22d75194e00"
     ]
   },
   "IdentityType": "EMAIL_ADDRESS",

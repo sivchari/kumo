@@ -69,15 +69,6 @@ type SendRawEmailRequest struct {
 	ConfigurationSetName string             `json:"ConfigurationSetName,omitempty"`
 }
 
-// ListIdentitiesRequest is the request for ListIdentities.
-//
-//nolint:tagliatelle // AWS Query protocol uses PascalCase
-type ListIdentitiesRequest struct {
-	IdentityType string `json:"IdentityType,omitempty"`
-	NextToken    string `json:"NextToken,omitempty"`
-	MaxItems     int    `json:"MaxItems,omitempty"`
-}
-
 // DeleteIdentityRequest is the request for DeleteIdentity.
 //
 //nolint:tagliatelle // AWS Query protocol uses PascalCase
@@ -85,15 +76,113 @@ type DeleteIdentityRequest struct {
 	Identity string `json:"Identity"`
 }
 
-// GetIdentityVerificationAttributesRequest is the request for GetIdentityVerificationAttributes.
-// After formToJSON, "Identities.member.N" -> "Identities".
-//
-//nolint:tagliatelle // AWS Query protocol uses PascalCase
-type GetIdentityVerificationAttributesRequest struct {
-	Identities []string `json:"Identities"`
+// XML response types for Query protocol.
+
+// xmlResponse is the envelope of the response of an action.
+type xmlResponse struct {
+	XMLName          xml.Name
+	Xmlns            string `xml:"xmlns,attr"`
+	Result           any
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
 }
 
-// XML response types for Query protocol.
+// xmlEmptyResult is a result without fields.
+type xmlEmptyResult struct {
+	XMLName xml.Name
+}
+
+// XMLConfigurationSet names a configuration set.
+type XMLConfigurationSet struct {
+	Name string `xml:"Name"`
+}
+
+// XMLListConfigurationSetsResult is the result of ListConfigurationSets.
+type XMLListConfigurationSetsResult struct {
+	XMLName           xml.Name             `xml:"ListConfigurationSetsResult"`
+	ConfigurationSets XMLConfigurationSets `xml:"ConfigurationSets"`
+	NextToken         string               `xml:"NextToken,omitempty"`
+}
+
+// XMLConfigurationSets is a wrapper for configuration set members.
+type XMLConfigurationSets struct {
+	Member []XMLConfigurationSet `xml:"member"`
+}
+
+// XMLEventDestinations is the list of the event destinations of a
+// configuration set.
+type XMLEventDestinations struct {
+	Member []XMLEventDestination `xml:"member"`
+}
+
+// XMLEventDestination is an event destination.
+type XMLEventDestination struct {
+	Name                       string                    `xml:"Name"`
+	Enabled                    bool                      `xml:"Enabled"`
+	MatchingEventTypes         XMLEventTypes             `xml:"MatchingEventTypes"`
+	KinesisFirehoseDestination *XMLFirehoseDestination   `xml:"KinesisFirehoseDestination,omitempty"`
+	CloudWatchDestination      *XMLCloudWatchDestination `xml:"CloudWatchDestination,omitempty"`
+	SNSDestination             *XMLSNSDestination        `xml:"SNSDestination,omitempty"`
+}
+
+// XMLEventTypes is a list of types of events.
+type XMLEventTypes struct {
+	Member []string `xml:"member"`
+}
+
+// XMLFirehoseDestination is the delivery stream of an event destination.
+type XMLFirehoseDestination struct {
+	IAMRoleARN        string `xml:"IAMRoleARN"`
+	DeliveryStreamARN string `xml:"DeliveryStreamARN"`
+}
+
+// XMLCloudWatchDestination is the metrics of an event destination.
+type XMLCloudWatchDestination struct {
+	DimensionConfigurations XMLDimensionConfigurations `xml:"DimensionConfigurations"`
+}
+
+// XMLDimensionConfigurations is a list of dimensions.
+type XMLDimensionConfigurations struct {
+	Member []XMLDimensionConfiguration `xml:"member"`
+}
+
+// XMLDimensionConfiguration is a dimension of the metrics of events.
+type XMLDimensionConfiguration struct {
+	DimensionName         string `xml:"DimensionName"`
+	DimensionValueSource  string `xml:"DimensionValueSource"`
+	DefaultDimensionValue string `xml:"DefaultDimensionValue"`
+}
+
+// XMLSNSDestination is the topic of an event destination.
+type XMLSNSDestination struct {
+	TopicARN string `xml:"TopicARN"`
+}
+
+// XMLDescribeConfigurationSetResult is the result of DescribeConfigurationSet.
+type XMLDescribeConfigurationSetResult struct {
+	XMLName           xml.Name              `xml:"DescribeConfigurationSetResult"`
+	ConfigurationSet  XMLConfigurationSet   `xml:"ConfigurationSet"`
+	DeliveryOptions   *XMLDeliveryOptions   `xml:"DeliveryOptions,omitempty"`
+	TrackingOptions   *XMLTrackingOptions   `xml:"TrackingOptions,omitempty"`
+	ReputationOptions *XMLReputationOptions `xml:"ReputationOptions,omitempty"`
+	EventDestinations *XMLEventDestinations `xml:"EventDestinations,omitempty"`
+}
+
+// XMLDeliveryOptions is the delivery options of a configuration set.
+type XMLDeliveryOptions struct {
+	TLSPolicy string `xml:"TlsPolicy"`
+}
+
+// XMLTrackingOptions is the tracking options of a configuration set.
+type XMLTrackingOptions struct {
+	CustomRedirectDomain string `xml:"CustomRedirectDomain,omitempty"`
+}
+
+// XMLReputationOptions is the reputation options of a configuration set.
+type XMLReputationOptions struct {
+	SendingEnabled           bool   `xml:"SendingEnabled"`
+	ReputationMetricsEnabled bool   `xml:"ReputationMetricsEnabled"`
+	LastFreshStart           string `xml:"LastFreshStart,omitempty"`
+}
 
 // XMLVerifyEmailIdentityResponse is the XML response for VerifyEmailIdentity.
 type XMLVerifyEmailIdentityResponse struct {
@@ -129,22 +218,16 @@ type XMLSendRawEmailResult struct {
 	MessageID string `xml:"MessageId"`
 }
 
-// XMLListIdentitiesResponse is the XML response for ListIdentities.
-type XMLListIdentitiesResponse struct {
-	XMLName              xml.Name                `xml:"ListIdentitiesResponse"`
-	Xmlns                string                  `xml:"xmlns,attr"`
-	ListIdentitiesResult XMLListIdentitiesResult `xml:"ListIdentitiesResult"`
-	ResponseMetadata     ResponseMetadata        `xml:"ResponseMetadata"`
-}
-
-// XMLListIdentitiesResult contains the ListIdentities result.
-type XMLListIdentitiesResult struct {
-	Identities XMLIdentities `xml:"Identities"`
-}
-
-// XMLIdentities is a wrapper for identity members.
-type XMLIdentities struct {
+// XMLStringList is a list of strings.
+type XMLStringList struct {
 	Member []string `xml:"member"`
+}
+
+// XMLListIdentitiesResult is the result of ListIdentities.
+type XMLListIdentitiesResult struct {
+	XMLName    xml.Name      `xml:"ListIdentitiesResult"`
+	Identities XMLStringList `xml:"Identities"`
+	NextToken  string        `xml:"NextToken,omitempty"`
 }
 
 // XMLDeleteIdentityResponse is the XML response for DeleteIdentity.
@@ -155,16 +238,10 @@ type XMLDeleteIdentityResponse struct {
 	ResponseMetadata     ResponseMetadata `xml:"ResponseMetadata"`
 }
 
-// XMLGetIdentityVerificationAttributesResponse is the XML response for GetIdentityVerificationAttributes.
-type XMLGetIdentityVerificationAttributesResponse struct {
-	XMLName                                 xml.Name                                   `xml:"GetIdentityVerificationAttributesResponse"`
-	Xmlns                                   string                                     `xml:"xmlns,attr"`
-	GetIdentityVerificationAttributesResult XMLGetIdentityVerificationAttributesResult `xml:"GetIdentityVerificationAttributesResult"`
-	ResponseMetadata                        ResponseMetadata                           `xml:"ResponseMetadata"`
-}
-
-// XMLGetIdentityVerificationAttributesResult contains the result.
+// XMLGetIdentityVerificationAttributesResult is the result of
+// GetIdentityVerificationAttributes.
 type XMLGetIdentityVerificationAttributesResult struct {
+	XMLName                xml.Name                  `xml:"GetIdentityVerificationAttributesResult"`
 	VerificationAttributes XMLVerificationAttributes `xml:"VerificationAttributes"`
 }
 
@@ -182,6 +259,110 @@ type XMLVerificationEntry struct {
 // XMLVerificationAttributeValue contains the verification status.
 type XMLVerificationAttributeValue struct {
 	VerificationStatus string `xml:"VerificationStatus"`
+	VerificationToken  string `xml:"VerificationToken,omitempty"`
+}
+
+// XMLVerifyDomainIdentityResult is the result of VerifyDomainIdentity.
+type XMLVerifyDomainIdentityResult struct {
+	XMLName           xml.Name `xml:"VerifyDomainIdentityResult"`
+	VerificationToken string   `xml:"VerificationToken"`
+}
+
+// XMLVerifyDomainDkimResult is the result of VerifyDomainDkim.
+type XMLVerifyDomainDkimResult struct {
+	XMLName    xml.Name      `xml:"VerifyDomainDkimResult"`
+	DkimTokens XMLStringList `xml:"DkimTokens"`
+}
+
+// XMLGetIdentityDkimAttributesResult is the result of
+// GetIdentityDkimAttributes.
+type XMLGetIdentityDkimAttributesResult struct {
+	XMLName        xml.Name          `xml:"GetIdentityDkimAttributesResult"`
+	DkimAttributes XMLDkimAttributes `xml:"DkimAttributes"`
+}
+
+// XMLDkimAttributes wraps the DKIM attributes of identities.
+type XMLDkimAttributes struct {
+	Entry []XMLDkimEntry `xml:"entry"`
+}
+
+// XMLDkimEntry is the DKIM attributes of one identity.
+type XMLDkimEntry struct {
+	Key   string                `xml:"key"`
+	Value XMLDkimAttributeValue `xml:"value"`
+}
+
+// XMLDkimAttributeValue describes the DKIM signing of an identity.
+type XMLDkimAttributeValue struct {
+	DkimEnabled            bool           `xml:"DkimEnabled"`
+	DkimVerificationStatus string         `xml:"DkimVerificationStatus"`
+	DkimTokens             *XMLStringList `xml:"DkimTokens,omitempty"`
+}
+
+// XMLGetSendQuotaResult is the result of GetSendQuota.
+type XMLGetSendQuotaResult struct {
+	XMLName         xml.Name `xml:"GetSendQuotaResult"`
+	Max24HourSend   float64  `xml:"Max24HourSend"`
+	MaxSendRate     float64  `xml:"MaxSendRate"`
+	SentLast24Hours float64  `xml:"SentLast24Hours"`
+}
+
+// XMLGetSendStatisticsResult is the result of GetSendStatistics.
+type XMLGetSendStatisticsResult struct {
+	XMLName        xml.Name          `xml:"GetSendStatisticsResult"`
+	SendDataPoints XMLSendDataPoints `xml:"SendDataPoints"`
+}
+
+// XMLSendDataPoints is a list of statistics.
+type XMLSendDataPoints struct {
+	Member []XMLSendDataPoint `xml:"member"`
+}
+
+// XMLSendDataPoint is what was sent in a quarter of an hour.
+type XMLSendDataPoint struct {
+	Timestamp        string `xml:"Timestamp"`
+	DeliveryAttempts int    `xml:"DeliveryAttempts"`
+	Bounces          int    `xml:"Bounces"`
+	Complaints       int    `xml:"Complaints"`
+	Rejects          int    `xml:"Rejects"`
+}
+
+// XMLTemplate is an email template.
+type XMLTemplate struct {
+	TemplateName string `xml:"TemplateName"`
+	SubjectPart  string `xml:"SubjectPart,omitempty"`
+	TextPart     string `xml:"TextPart,omitempty"`
+	HTMLPart     string `xml:"HtmlPart,omitempty"`
+}
+
+// XMLGetTemplateResult is the result of GetTemplate.
+type XMLGetTemplateResult struct {
+	XMLName  xml.Name    `xml:"GetTemplateResult"`
+	Template XMLTemplate `xml:"Template"`
+}
+
+// XMLListTemplatesResult is the result of ListTemplates.
+type XMLListTemplatesResult struct {
+	XMLName           xml.Name             `xml:"ListTemplatesResult"`
+	TemplatesMetadata XMLTemplatesMetadata `xml:"TemplatesMetadata"`
+	NextToken         string               `xml:"NextToken,omitempty"`
+}
+
+// XMLTemplatesMetadata is a list of templates without their content.
+type XMLTemplatesMetadata struct {
+	Member []XMLTemplateMetadata `xml:"member"`
+}
+
+// XMLTemplateMetadata is the name of a template and when it was created.
+type XMLTemplateMetadata struct {
+	Name             string `xml:"Name"`
+	CreatedTimestamp string `xml:"CreatedTimestamp"`
+}
+
+// XMLSendTemplatedEmailResult is the result of SendTemplatedEmail.
+type XMLSendTemplatedEmailResult struct {
+	XMLName   xml.Name `xml:"SendTemplatedEmailResult"`
+	MessageID string   `xml:"MessageId"`
 }
 
 // ResponseMetadata contains the response metadata.

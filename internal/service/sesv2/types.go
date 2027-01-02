@@ -2,6 +2,8 @@
 package sesv2
 
 import (
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -28,7 +30,13 @@ type EmailIdentity struct {
 	IdentityType             string // EMAIL_ADDRESS or DOMAIN
 	VerifiedForSendingStatus bool
 	DkimAttributes           *DkimAttributes
-	CreatedAt                time.Time
+	ConfigurationSetName     string
+	Tags                     []Tag
+	// Feedback is forwarded unless turned off, as the zero value of the
+	// identities saved before it was a setting has to say.
+	FeedbackForwardingDisabled bool
+	MailFromDomain             string
+	BehaviorOnMxFailure        string
 }
 
 // DkimAttributes represents DKIM configuration for an identity.
@@ -39,26 +47,210 @@ type DkimAttributes struct {
 	Tokens                  []string
 }
 
+// requestTime reads the epoch seconds of a request as well as the RFC 3339
+// text that is saved.
+type requestTime struct{ time.Time }
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (t *requestTime) UnmarshalJSON(data []byte) error {
+	var seconds float64
+	if err := json.Unmarshal(data, &seconds); err == nil {
+		t.Time = time.Unix(0, int64(seconds*float64(time.Second))).UTC()
+
+		return nil
+	}
+
+	if err := t.Time.UnmarshalJSON(data); err != nil {
+		return fmt.Errorf("invalid time: %w", err)
+	}
+
+	return nil
+}
+
 // ConfigurationSet represents an SES configuration set.
 type ConfigurationSet struct {
-	Name              string
-	DeliveryOptions   *DeliveryOptions
-	ReputationOptions *ReputationOptions
-	SendingOptions    *SendingOptions
-	TrackingOptions   *TrackingOptions
-	Tags              []Tag
+	Name               string
+	DeliveryOptions    *DeliveryOptions
+	ReputationOptions  *ReputationOptions
+	SendingOptions     *SendingOptions
+	TrackingOptions    *TrackingOptions
+	SuppressionOptions *SuppressionOptions
+	VdmOptions         *VdmOptions
+	ArchivingOptions   *ArchivingOptions
+	Tags               []Tag
+	EventDestinations  []*EventDestination
+}
+
+// EventDestination is where the events of the messages of a configuration set
+// go.
+type EventDestination struct {
+	Name                       string                      `json:"Name"`
+	Enabled                    bool                        `json:"Enabled"`
+	MatchingEventTypes         []string                    `json:"MatchingEventTypes"`
+	SnsDestination             *SnsDestination             `json:"SnsDestination,omitempty"`
+	EventBridgeDestination     *EventBridgeDestination     `json:"EventBridgeDestination,omitempty"`
+	KinesisFirehoseDestination *KinesisFirehoseDestination `json:"KinesisFirehoseDestination,omitempty"`
+	CloudWatchDestination      *CloudWatchDestination      `json:"CloudWatchDestination,omitempty"`
+	PinpointDestination        *PinpointDestination        `json:"PinpointDestination,omitempty"`
+}
+
+// SnsDestination names the topic that receives events.
+type SnsDestination struct {
+	TopicArn string `json:"TopicArn"`
+}
+
+// EventBridgeDestination names the event bus that receives events.
+type EventBridgeDestination struct {
+	EventBusArn string `json:"EventBusArn"`
+}
+
+// KinesisFirehoseDestination names the delivery stream that receives events.
+type KinesisFirehoseDestination struct {
+	DeliveryStreamArn string `json:"DeliveryStreamArn"`
+	IamRoleArn        string `json:"IamRoleArn"`
+}
+
+// CloudWatchDestination counts events in metrics.
+type CloudWatchDestination struct {
+	DimensionConfigurations []DimensionConfiguration `json:"DimensionConfigurations"`
+}
+
+// DimensionConfiguration is a dimension of the metrics of events.
+type DimensionConfiguration struct {
+	DimensionName         string `json:"DimensionName"`
+	DimensionValueSource  string `json:"DimensionValueSource"`
+	DefaultDimensionValue string `json:"DefaultDimensionValue"`
+}
+
+// PinpointDestination names the Pinpoint project that receives events.
+type PinpointDestination struct {
+	ApplicationArn string `json:"ApplicationArn"`
+}
+
+// EventDestinationRequest is the request for creating and updating an event
+// destination.
+type EventDestinationRequest struct {
+	EventDestinationName string            `json:"EventDestinationName,omitempty"`
+	EventDestination     *EventDestination `json:"EventDestination,omitempty"`
+}
+
+// destination returns the destination of the request under name.
+func (r *EventDestinationRequest) destination(name string) *EventDestination {
+	destination := &EventDestination{}
+	if r.EventDestination != nil {
+		destination = r.EventDestination
+	}
+
+	destination.Name = name
+
+	return destination
+}
+
+// GetEventDestinationsResponse is the response for
+// GetConfigurationSetEventDestinations.
+type GetEventDestinationsResponse struct {
+	EventDestinations []*EventDestination `json:"EventDestinations"`
+}
+
+// MessageEvent is what SES tells event destinations about a message.
+type MessageEvent struct {
+	EventType string    `json:"eventType"`
+	Mail      EventMail `json:"mail"`
+	Send      struct{}  `json:"send"`
+}
+
+// EventMail describes the message of an event.
+type EventMail struct {
+	Timestamp        string              `json:"timestamp"`
+	MessageID        string              `json:"messageId"`
+	Source           string              `json:"source"`
+	SourceArn        string              `json:"sourceArn"`
+	SendingAccountID string              `json:"sendingAccountId"`
+	Destination      []string            `json:"destination"`
+	HeadersTruncated bool                `json:"headersTruncated"`
+	Headers          []EventHeader       `json:"headers"`
+	CommonHeaders    EventCommonHeaders  `json:"commonHeaders"`
+	Tags             map[string][]string `json:"tags"`
+}
+
+// EventHeader is a header of the message of an event.
+type EventHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// EventCommonHeaders are the usual headers of the message of an event.
+type EventCommonHeaders struct {
+	From      []string `json:"from"`
+	To        []string `json:"to,omitempty"`
+	Cc        []string `json:"cc,omitempty"`
+	Subject   string   `json:"subject"`
+	MessageID string   `json:"messageId"`
 }
 
 // DeliveryOptions represents delivery options for a configuration set.
 type DeliveryOptions struct {
-	TLSPolicy       string
-	SendingPoolName string
+	TLSPolicy          string `json:"TlsPolicy,omitempty"`
+	SendingPoolName    string `json:"SendingPoolName,omitempty"`
+	MaxDeliverySeconds *int64 `json:"MaxDeliverySeconds,omitempty"`
 }
 
 // ReputationOptions represents reputation options for a configuration set.
 type ReputationOptions struct {
 	ReputationMetricsEnabled bool
-	LastFreshStart           *time.Time
+	LastFreshStart           *requestTime `json:"LastFreshStart,omitempty"`
+}
+
+// reputationOptionsResponse is ReputationOptions as a response gives it.
+type reputationOptionsResponse struct {
+	ReputationMetricsEnabled bool          `json:"ReputationMetricsEnabled"`
+	LastFreshStart           *epochSeconds `json:"LastFreshStart,omitempty"`
+}
+
+// SuppressionOptions represents the suppression list preferences of a
+// configuration set.
+type SuppressionOptions struct {
+	SuppressedReasons []string               `json:"SuppressedReasons,omitempty"`
+	SuppressionScope  string                 `json:"SuppressionScope,omitempty"`
+	ValidationOptions *SuppressionValidation `json:"ValidationOptions,omitempty"`
+}
+
+// SuppressionValidation represents the validation of addresses before sending.
+type SuppressionValidation struct {
+	ConditionThreshold *SuppressionConditionThreshold `json:"ConditionThreshold,omitempty"`
+}
+
+// SuppressionConditionThreshold represents when validation holds a message back.
+type SuppressionConditionThreshold struct {
+	ConditionThresholdEnabled  string                          `json:"ConditionThresholdEnabled,omitempty"`
+	OverallConfidenceThreshold *SuppressionConfidenceThreshold `json:"OverallConfidenceThreshold,omitempty"`
+}
+
+// SuppressionConfidenceThreshold represents the confidence a verdict needs.
+type SuppressionConfidenceThreshold struct {
+	ConfidenceVerdictThreshold string `json:"ConfidenceVerdictThreshold,omitempty"`
+}
+
+// VdmOptions represents the Virtual Deliverability Manager preferences of a
+// configuration set.
+type VdmOptions struct {
+	DashboardOptions *DashboardOptions `json:"DashboardOptions,omitempty"`
+	GuardianOptions  *GuardianOptions  `json:"GuardianOptions,omitempty"`
+}
+
+// DashboardOptions turns the engagement metrics of a set on or off.
+type DashboardOptions struct {
+	EngagementMetrics string `json:"EngagementMetrics,omitempty"`
+}
+
+// GuardianOptions turns the optimized shared delivery of a set on or off.
+type GuardianOptions struct {
+	OptimizedSharedDelivery string `json:"OptimizedSharedDelivery,omitempty"`
+}
+
+// ArchivingOptions names the archive of the messages of a set.
+type ArchivingOptions struct {
+	ArchiveArn string `json:"ArchiveArn,omitempty"`
 }
 
 // SendingOptions represents sending options for a configuration set.
@@ -68,7 +260,8 @@ type SendingOptions struct {
 
 // TrackingOptions represents tracking options for a configuration set.
 type TrackingOptions struct {
-	CustomRedirectDomain string
+	CustomRedirectDomain string `json:"CustomRedirectDomain,omitempty"`
+	HTTPSPolicy          string `json:"HttpsPolicy,omitempty"`
 }
 
 // SentEmail represents a sent email for debugging purposes.
@@ -173,18 +366,175 @@ type CreateEmailIdentityResponse struct {
 
 // GetEmailIdentityResponse is the response for GetEmailIdentity.
 type GetEmailIdentityResponse struct {
-	IdentityType             string          `json:"IdentityType,omitempty"`
-	FeedbackForwardingStatus bool            `json:"FeedbackForwardingStatus"`
-	VerifiedForSendingStatus bool            `json:"VerifiedForSendingStatus"`
-	DkimAttributes           *DkimAttributes `json:"DkimAttributes,omitempty"`
-	ConfigurationSetName     string          `json:"ConfigurationSetName,omitempty"`
-	Tags                     []Tag           `json:"Tags,omitempty"`
+	IdentityType             string              `json:"IdentityType,omitempty"`
+	FeedbackForwardingStatus bool                `json:"FeedbackForwardingStatus"`
+	VerifiedForSendingStatus bool                `json:"VerifiedForSendingStatus"`
+	VerificationStatus       string              `json:"VerificationStatus,omitempty"`
+	DkimAttributes           *DkimAttributes     `json:"DkimAttributes,omitempty"`
+	MailFromAttributes       *MailFromAttributes `json:"MailFromAttributes,omitempty"`
+	ConfigurationSetName     string              `json:"ConfigurationSetName,omitempty"`
+	Tags                     []Tag               `json:"Tags,omitempty"`
 }
 
-// ListEmailIdentitiesRequest is the request for ListEmailIdentities.
-type ListEmailIdentitiesRequest struct {
-	NextToken string `json:"NextToken,omitempty"`
-	PageSize  int32  `json:"PageSize,omitempty"`
+// MailFromAttributes represents the MAIL FROM domain of an identity.
+type MailFromAttributes struct {
+	MailFromDomain       string `json:"MailFromDomain,omitempty"`
+	MailFromDomainStatus string `json:"MailFromDomainStatus,omitempty"`
+	BehaviorOnMxFailure  string `json:"BehaviorOnMxFailure,omitempty"`
+}
+
+// PutMailFromAttributesRequest is the request for
+// PutEmailIdentityMailFromAttributes.
+type PutMailFromAttributesRequest struct {
+	MailFromDomain      string `json:"MailFromDomain,omitempty"`
+	BehaviorOnMxFailure string `json:"BehaviorOnMxFailure,omitempty"`
+}
+
+// PutFeedbackAttributesRequest is the request for
+// PutEmailIdentityFeedbackAttributes.
+type PutFeedbackAttributesRequest struct {
+	EmailForwardingEnabled bool `json:"EmailForwardingEnabled,omitempty"`
+}
+
+// PutDkimAttributesRequest is the request for PutEmailIdentityDkimAttributes.
+type PutDkimAttributesRequest struct {
+	SigningEnabled bool `json:"SigningEnabled,omitempty"`
+}
+
+// PutIdentityConfigurationSetRequest is the request for
+// PutEmailIdentityConfigurationSetAttributes.
+type PutIdentityConfigurationSetRequest struct {
+	ConfigurationSetName string `json:"ConfigurationSetName,omitempty"`
+}
+
+// PutDkimSigningAttributesRequest is the request for
+// PutEmailIdentityDkimSigningAttributes.
+type PutDkimSigningAttributesRequest struct {
+	SigningAttributesOrigin string            `json:"SigningAttributesOrigin,omitempty"`
+	SigningAttributes       *DkimSigningAttrs `json:"SigningAttributes,omitempty"`
+}
+
+// PutDkimSigningAttributesResponse is the response for
+// PutEmailIdentityDkimSigningAttributes.
+type PutDkimSigningAttributesResponse struct {
+	DkimStatus string   `json:"DkimStatus,omitempty"`
+	DkimTokens []string `json:"DkimTokens,omitempty"`
+}
+
+// TagResourceRequest is the request for TagResource.
+type TagResourceRequest struct {
+	ResourceArn string `json:"ResourceArn"`
+	Tags        []Tag  `json:"Tags"`
+}
+
+// ListTagsResponse is the response for ListTagsForResource.
+type ListTagsResponse struct {
+	Tags []Tag `json:"Tags"`
+}
+
+// GetAccountResponse is the response for GetAccount.
+type GetAccountResponse struct {
+	DedicatedIPAutoWarmupEnabled bool                `json:"DedicatedIpAutoWarmupEnabled"`
+	EnforcementStatus            string              `json:"EnforcementStatus"`
+	ProductionAccessEnabled      bool                `json:"ProductionAccessEnabled"`
+	SendingEnabled               bool                `json:"SendingEnabled"`
+	SendQuota                    SendQuota           `json:"SendQuota"`
+	SuppressionAttributes        SuppressionSettings `json:"SuppressionAttributes"`
+}
+
+// SendQuota represents how much an account may send.
+type SendQuota struct {
+	Max24HourSend   float64 `json:"Max24HourSend"`
+	MaxSendRate     float64 `json:"MaxSendRate"`
+	SentLast24Hours float64 `json:"SentLast24Hours"`
+}
+
+// SuppressionSettings represents when the account suppresses an address.
+type SuppressionSettings struct {
+	SuppressedReasons    []string               `json:"SuppressedReasons"`
+	ValidationAttributes *SuppressionValidation `json:"ValidationAttributes,omitempty"`
+}
+
+// SuppressedDestination represents an address of the suppression list.
+type SuppressedDestination struct {
+	EmailAddress   string
+	Reason         string
+	LastUpdateTime time.Time
+}
+
+// PutSuppressedDestinationRequest is the request for PutSuppressedDestination.
+type PutSuppressedDestinationRequest struct {
+	EmailAddress string `json:"EmailAddress"`
+	Reason       string `json:"Reason"`
+}
+
+// suppressedDestinationResponse is SuppressedDestination as a response gives it.
+type suppressedDestinationResponse struct {
+	EmailAddress   string       `json:"EmailAddress"`
+	Reason         string       `json:"Reason"`
+	LastUpdateTime epochSeconds `json:"LastUpdateTime"`
+}
+
+// GetSuppressedDestinationResponse is the response for
+// GetSuppressedDestination.
+type GetSuppressedDestinationResponse struct {
+	SuppressedDestination suppressedDestinationResponse `json:"SuppressedDestination"`
+}
+
+// ListSuppressedDestinationsResponse is the response for
+// ListSuppressedDestinations.
+type ListSuppressedDestinationsResponse struct {
+	SuppressedDestinationSummaries []suppressedDestinationResponse `json:"SuppressedDestinationSummaries"`
+	NextToken                      string                          `json:"NextToken,omitempty"`
+}
+
+// ContactList represents a contact list.
+type ContactList struct {
+	Name                 string    `json:"ContactListName"`
+	Description          string    `json:"Description,omitempty"`
+	Topics               []Topic   `json:"Topics,omitempty"`
+	Tags                 []Tag     `json:"Tags,omitempty"`
+	CreatedTimestamp     time.Time `json:"CreatedAt,omitzero"`
+	LastUpdatedTimestamp time.Time `json:"UpdatedAt,omitzero"`
+}
+
+// Topic represents a subject that the contacts of a list can subscribe to.
+type Topic struct {
+	TopicName                 string `json:"TopicName"`
+	DisplayName               string `json:"DisplayName"`
+	Description               string `json:"Description,omitempty"`
+	DefaultSubscriptionStatus string `json:"DefaultSubscriptionStatus"`
+}
+
+// GetContactListResponse is the response for GetContactList.
+type GetContactListResponse struct {
+	ContactListName      string       `json:"ContactListName"`
+	Description          string       `json:"Description,omitempty"`
+	Topics               []Topic      `json:"Topics,omitempty"`
+	Tags                 []Tag        `json:"Tags,omitempty"`
+	CreatedTimestamp     epochSeconds `json:"CreatedTimestamp"`
+	LastUpdatedTimestamp epochSeconds `json:"LastUpdatedTimestamp"`
+}
+
+// ContactListSummary is an entry of ListContactLists.
+type ContactListSummary struct {
+	ContactListName      string       `json:"ContactListName"`
+	LastUpdatedTimestamp epochSeconds `json:"LastUpdatedTimestamp"`
+}
+
+// ListContactListsResponse is the response for ListContactLists.
+type ListContactListsResponse struct {
+	ContactLists []ContactListSummary `json:"ContactLists"`
+}
+
+// TestRenderEmailTemplateRequest is the request for TestRenderEmailTemplate.
+type TestRenderEmailTemplateRequest struct {
+	TemplateData string `json:"TemplateData"`
+}
+
+// TestRenderEmailTemplateResponse is the response for TestRenderEmailTemplate.
+type TestRenderEmailTemplateResponse struct {
+	RenderedTemplate string `json:"RenderedTemplate"`
 }
 
 // ListEmailIdentitiesResponse is the response for ListEmailIdentities.
@@ -202,28 +552,33 @@ type EmailIdentitySummary struct {
 
 // CreateConfigurationSetRequest is the request for CreateConfigurationSet.
 type CreateConfigurationSetRequest struct {
-	ConfigurationSetName string             `json:"ConfigurationSetName"`
-	DeliveryOptions      *DeliveryOptions   `json:"DeliveryOptions,omitempty"`
-	ReputationOptions    *ReputationOptions `json:"ReputationOptions,omitempty"`
-	SendingOptions       *SendingOptions    `json:"SendingOptions,omitempty"`
-	TrackingOptions      *TrackingOptions   `json:"TrackingOptions,omitempty"`
-	Tags                 []Tag              `json:"Tags,omitempty"`
+	ConfigurationSetName string              `json:"ConfigurationSetName"`
+	DeliveryOptions      *DeliveryOptions    `json:"DeliveryOptions,omitempty"`
+	ReputationOptions    *ReputationOptions  `json:"ReputationOptions,omitempty"`
+	SendingOptions       *SendingOptions     `json:"SendingOptions,omitempty"`
+	TrackingOptions      *TrackingOptions    `json:"TrackingOptions,omitempty"`
+	SuppressionOptions   *SuppressionOptions `json:"SuppressionOptions,omitempty"`
+	VdmOptions           *VdmOptions         `json:"VdmOptions,omitempty"`
+	ArchivingOptions     *ArchivingOptions   `json:"ArchivingOptions,omitempty"`
+	Tags                 []Tag               `json:"Tags,omitempty"`
 }
 
 // GetConfigurationSetResponse is the response for GetConfigurationSet.
 type GetConfigurationSetResponse struct {
-	ConfigurationSetName string             `json:"ConfigurationSetName,omitempty"`
-	DeliveryOptions      *DeliveryOptions   `json:"DeliveryOptions,omitempty"`
-	ReputationOptions    *ReputationOptions `json:"ReputationOptions,omitempty"`
-	SendingOptions       *SendingOptions    `json:"SendingOptions,omitempty"`
-	TrackingOptions      *TrackingOptions   `json:"TrackingOptions,omitempty"`
-	Tags                 []Tag              `json:"Tags,omitempty"`
+	ConfigurationSetName string                     `json:"ConfigurationSetName,omitempty"`
+	DeliveryOptions      *DeliveryOptions           `json:"DeliveryOptions,omitempty"`
+	ReputationOptions    *reputationOptionsResponse `json:"ReputationOptions,omitempty"`
+	SendingOptions       *SendingOptions            `json:"SendingOptions,omitempty"`
+	TrackingOptions      *TrackingOptions           `json:"TrackingOptions,omitempty"`
+	SuppressionOptions   *SuppressionOptions        `json:"SuppressionOptions,omitempty"`
+	VdmOptions           *VdmOptions                `json:"VdmOptions,omitempty"`
+	ArchivingOptions     *ArchivingOptions          `json:"ArchivingOptions,omitempty"`
+	Tags                 []Tag                      `json:"Tags,omitempty"`
 }
 
-// ListConfigurationSetsRequest is the request for ListConfigurationSets.
-type ListConfigurationSetsRequest struct {
-	NextToken string `json:"NextToken,omitempty"`
-	PageSize  int32  `json:"PageSize,omitempty"`
+// PutVdmOptionsRequest is the request for PutConfigurationSetVdmOptions.
+type PutVdmOptionsRequest struct {
+	VdmOptions *VdmOptions `json:"VdmOptions,omitempty"`
 }
 
 // ListConfigurationSetsResponse is the response for ListConfigurationSets.
@@ -313,12 +668,6 @@ type UpdateEmailTemplateRequest struct {
 type GetEmailTemplateResponse struct {
 	TemplateName    string                `json:"TemplateName,omitempty"`
 	TemplateContent *EmailTemplateContent `json:"TemplateContent,omitempty"`
-}
-
-// ListEmailTemplatesRequest is the request for ListEmailTemplates.
-type ListEmailTemplatesRequest struct {
-	NextToken string `json:"NextToken,omitempty"`
-	PageSize  int32  `json:"PageSize,omitempty"`
 }
 
 // ListEmailTemplatesResponse is the response for ListEmailTemplates.

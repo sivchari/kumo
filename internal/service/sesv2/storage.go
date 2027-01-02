@@ -1,9 +1,11 @@
 package sesv2
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -21,7 +23,12 @@ const (
 	errAlreadyExists = "AlreadyExistsException"
 	errBadRequest    = "BadRequestException"
 
-	msgEmailTemplateNotExist = "The email template does not exist"
+	msgEmailTemplateNotExist    = "The email template does not exist"
+	msgConfigurationSetNotExist = "The configuration set does not exist"
+	msgIdentityNotExist         = "The email identity does not exist"
+
+	identityTypeAddress = "EMAIL_ADDRESS"
+	identityTypeDomain  = "DOMAIN"
 
 	msgTemplateNameRequired = "TemplateName is required"
 	msgDestinationRequired  = "Destination is required"
@@ -37,12 +44,35 @@ type Storage interface {
 	GetEmailIdentity(ctx context.Context, emailIdentity string) (*EmailIdentity, error)
 	ListEmailIdentities(ctx context.Context, nextToken string, pageSize int32) ([]*EmailIdentity, string, error)
 	DeleteEmailIdentity(ctx context.Context, emailIdentity string) error
+	UpdateEmailIdentity(ctx context.Context, emailIdentity string, change func(*EmailIdentity) error) error
+
+	// Account operations.
+	GetAccount(ctx context.Context) (*GetAccountResponse, error)
+	PutSuppressionSettings(ctx context.Context, settings *SuppressionSettings) error
+
+	// Tag operations.
+	ListTags(ctx context.Context, arn string) ([]Tag, error)
+	UpdateTags(ctx context.Context, arn string, change func([]Tag) []Tag) error
+
+	// Suppression list operations.
+	PutSuppressedDestination(ctx context.Context, address, reason string) error
+	GetSuppressedDestination(ctx context.Context, address string) (*SuppressedDestination, error)
+	DeleteSuppressedDestination(ctx context.Context, address string) error
+	ListSuppressedDestinations(ctx context.Context) ([]*SuppressedDestination, error)
+
+	// Contact list operations.
+	CreateContactList(ctx context.Context, list *ContactList) error
+	GetContactList(ctx context.Context, name string) (*ContactList, error)
+	ListContactLists(ctx context.Context) ([]*ContactList, error)
+	UpdateContactList(ctx context.Context, list *ContactList) error
+	DeleteContactList(ctx context.Context, name string) error
 
 	// Configuration Set operations.
 	CreateConfigurationSet(ctx context.Context, req *CreateConfigurationSetRequest) (*ConfigurationSet, error)
 	GetConfigurationSet(ctx context.Context, name string) (*ConfigurationSet, error)
 	ListConfigurationSets(ctx context.Context, nextToken string, pageSize int32) ([]string, string, error)
 	DeleteConfigurationSet(ctx context.Context, name string) error
+	UpdateConfigurationSet(ctx context.Context, name string, change func(*ConfigurationSet) error) error
 
 	// Email Template operations.
 	CreateEmailTemplate(ctx context.Context, req *CreateEmailTemplateRequest) (*EmailTemplate, error)
@@ -50,7 +80,10 @@ type Storage interface {
 	UpdateEmailTemplate(ctx context.Context, name string, req *UpdateEmailTemplateRequest) (*EmailTemplate, error)
 	DeleteEmailTemplate(ctx context.Context, name string) error
 	ListEmailTemplates(ctx context.Context, nextToken string, pageSize int32) ([]*EmailTemplate, string, error)
+	// SetEventPublisher sets what delivers the events of messages.
+	SetEventPublisher(publisher EventPublisher)
 
+	// Send operations.
 	SendEmail(ctx context.Context, req *SendEmailRequest) (string, error)
 
 	SendBulkEmail(ctx context.Context, req *SendBulkEmailRequest) (*SendBulkEmailResponse, error)
@@ -82,19 +115,23 @@ type MemoryStorage struct {
 	ConfigurationSets map[string]*ConfigurationSet `json:"configurationSets"`
 	EmailTemplates    map[string]*EmailTemplate    `json:"emailTemplates"`
 	SentEmails        []*SentEmail                 `json:"sentEmails"`
+	// Suppression is nil while the account has the settings of a new one.
+	Suppression            *SuppressionSettings              `json:"suppression,omitempty"`
+	SuppressedDestinations map[string]*SuppressedDestination `json:"suppressedDestinations"`
+	ContactLists           map[string]*ContactList           `json:"contactLists"`
 	// V1ImportedAt records when the file of SES v1 was imported.
 	V1ImportedAt time.Time `json:"v1ImportedAt,omitzero"`
 	dataDir      string
+	// publisher delivers events; undelivered logs once what it cannot.
+	publisher   EventPublisher
+	undelivered sync.Once
 }
 
 // NewMemoryStorage creates a new in-memory storage.
 func NewMemoryStorage(opts ...Option) *MemoryStorage {
-	s := &MemoryStorage{
-		EmailIdentities:   make(map[string]*EmailIdentity),
-		ConfigurationSets: make(map[string]*ConfigurationSet),
-		EmailTemplates:    make(map[string]*EmailTemplate),
-		SentEmails:        make([]*SentEmail, 0),
-	}
+	s := &MemoryStorage{SentEmails: make([]*SentEmail, 0)}
+	s.makeMissingMaps()
+
 	for _, o := range opts {
 		o(s)
 	}
@@ -135,6 +172,14 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("failed to unmarshal: %w", err)
 	}
 
+	s.makeMissingMaps()
+	completeDkimTokens(s.EmailIdentities)
+
+	return nil
+}
+
+// makeMissingMaps makes the maps that are nil.
+func (s *MemoryStorage) makeMissingMaps() {
 	if s.EmailIdentities == nil {
 		s.EmailIdentities = make(map[string]*EmailIdentity)
 	}
@@ -147,7 +192,13 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		s.EmailTemplates = make(map[string]*EmailTemplate)
 	}
 
-	return nil
+	if s.SuppressedDestinations == nil {
+		s.SuppressedDestinations = make(map[string]*SuppressedDestination)
+	}
+
+	if s.ContactLists == nil {
+		s.ContactLists = make(map[string]*ContactList)
+	}
 }
 
 // saveLocked persists the current state to disk while the caller holds the lock.
@@ -191,7 +242,16 @@ func (s *MemoryStorage) CreateEmailIdentity(_ context.Context, req *CreateEmailI
 		}
 	}
 
-	identity := newEmailIdentity(req.EmailIdentity, time.Now())
+	if name := req.ConfigurationSetName; name != "" {
+		if _, exists := s.ConfigurationSets[name]; !exists {
+			return nil, &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
+		}
+	}
+
+	identity := newEmailIdentity(req.EmailIdentity)
+	identity.ConfigurationSetName = req.ConfigurationSetName
+	identity.Tags = slices.Clone(req.Tags)
+	identity.DkimAttributes = dkimFor(req.EmailIdentity, req.DkimSigningAttributes)
 	s.EmailIdentities[req.EmailIdentity] = identity
 
 	s.saveLocked()
@@ -201,23 +261,17 @@ func (s *MemoryStorage) CreateEmailIdentity(_ context.Context, req *CreateEmailI
 
 // newEmailIdentity returns a verified identity: kumo has no mail or DNS to
 // verify it with.
-func newEmailIdentity(name string, createdAt time.Time) *EmailIdentity {
-	identityType := "EMAIL_ADDRESS"
+func newEmailIdentity(name string) *EmailIdentity {
+	identityType := identityTypeAddress
 	if !strings.Contains(name, "@") {
-		identityType = "DOMAIN"
+		identityType = identityTypeDomain
 	}
 
 	return &EmailIdentity{
 		IdentityName:             name,
 		IdentityType:             identityType,
 		VerifiedForSendingStatus: true,
-		DkimAttributes: &DkimAttributes{
-			SigningEnabled:          true,
-			Status:                  "SUCCESS",
-			SigningAttributesOrigin: "AWS_SES",
-			Tokens:                  []string{uuid.New().String()[:20]},
-		},
-		CreatedAt: createdAt,
+		DkimAttributes:           dkimFor(name, nil),
 	}
 }
 
@@ -228,35 +282,23 @@ func (s *MemoryStorage) GetEmailIdentity(_ context.Context, emailIdentity string
 
 	identity, exists := s.EmailIdentities[emailIdentity]
 	if !exists {
-		return nil, &IdentityError{
-			Code:    errNotFound,
-			Message: "The email identity does not exist",
-		}
+		return nil, &IdentityError{Code: errNotFound, Message: msgIdentityNotExist}
 	}
 
 	return identity.clone(), nil
 }
 
 // ListEmailIdentities lists all email identities.
-func (s *MemoryStorage) ListEmailIdentities(_ context.Context, _ string, pageSize int32) ([]*EmailIdentity, string, error) {
+func (s *MemoryStorage) ListEmailIdentities(_ context.Context, nextToken string, pageSize int32) ([]*EmailIdentity, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if pageSize <= 0 {
-		pageSize = 100
-	}
 
 	identities := make([]*EmailIdentity, 0, len(s.EmailIdentities))
 	for _, identity := range s.EmailIdentities {
 		identities = append(identities, identity.clone())
 	}
 
-	// Simple pagination (no actual cursor).
-	if len(identities) > int(pageSize) {
-		identities = identities[:pageSize]
-	}
-
-	return identities, "", nil
+	return Paginate(identities, func(i *EmailIdentity) string { return i.IdentityName }, nextToken, int(pageSize))
 }
 
 // DeleteEmailIdentity deletes an email identity.
@@ -265,10 +307,7 @@ func (s *MemoryStorage) DeleteEmailIdentity(_ context.Context, emailIdentity str
 	defer s.mu.Unlock()
 
 	if _, exists := s.EmailIdentities[emailIdentity]; !exists {
-		return &IdentityError{
-			Code:    errNotFound,
-			Message: "The email identity does not exist",
-		}
+		return &IdentityError{Code: errNotFound, Message: msgIdentityNotExist}
 	}
 
 	delete(s.EmailIdentities, emailIdentity)
@@ -298,12 +337,15 @@ func (s *MemoryStorage) CreateConfigurationSet(_ context.Context, req *CreateCon
 	}
 
 	configSet := &ConfigurationSet{
-		Name:              req.ConfigurationSetName,
-		DeliveryOptions:   req.DeliveryOptions,
-		ReputationOptions: req.ReputationOptions,
-		SendingOptions:    req.SendingOptions,
-		TrackingOptions:   req.TrackingOptions,
-		Tags:              req.Tags,
+		Name:               req.ConfigurationSetName,
+		DeliveryOptions:    req.DeliveryOptions,
+		ReputationOptions:  req.ReputationOptions,
+		SendingOptions:     req.SendingOptions,
+		TrackingOptions:    req.TrackingOptions,
+		SuppressionOptions: req.SuppressionOptions,
+		VdmOptions:         req.VdmOptions,
+		ArchivingOptions:   req.ArchivingOptions,
+		Tags:               req.Tags,
 	}
 
 	if configSet.SendingOptions == nil {
@@ -324,34 +366,43 @@ func (s *MemoryStorage) GetConfigurationSet(_ context.Context, name string) (*Co
 
 	configSet, exists := s.ConfigurationSets[name]
 	if !exists {
-		return nil, &IdentityError{
-			Code:    errNotFound,
-			Message: "The configuration set does not exist",
-		}
+		return nil, &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
 	}
 
 	return configSet.clone(), nil
 }
 
 // ListConfigurationSets lists all configuration sets.
-func (s *MemoryStorage) ListConfigurationSets(_ context.Context, _ string, pageSize int32) ([]string, string, error) {
+func (s *MemoryStorage) ListConfigurationSets(_ context.Context, nextToken string, pageSize int32) ([]string, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	if pageSize <= 0 {
-		pageSize = 100
+	names := slices.Collect(maps.Keys(s.ConfigurationSets))
+
+	return Paginate(names, func(name string) string { return name }, nextToken, int(pageSize))
+}
+
+// UpdateConfigurationSet applies change to the set name. The set stays as it
+// was if change returns an error.
+func (s *MemoryStorage) UpdateConfigurationSet(_ context.Context, name string, change func(*ConfigurationSet) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	set, exists := s.ConfigurationSets[name]
+	if !exists {
+		return &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
 	}
 
-	names := make([]string, 0, len(s.ConfigurationSets))
-	for name := range s.ConfigurationSets {
-		names = append(names, name)
+	changed := set.clone()
+	if err := change(changed); err != nil {
+		return err
 	}
 
-	if len(names) > int(pageSize) {
-		names = names[:pageSize]
-	}
+	s.ConfigurationSets[name] = changed
 
-	return names, "", nil
+	s.saveLocked()
+
+	return nil
 }
 
 // DeleteConfigurationSet deletes a configuration set.
@@ -360,10 +411,7 @@ func (s *MemoryStorage) DeleteConfigurationSet(_ context.Context, name string) e
 	defer s.mu.Unlock()
 
 	if _, exists := s.ConfigurationSets[name]; !exists {
-		return &IdentityError{
-			Code:    errNotFound,
-			Message: "The configuration set does not exist",
-		}
+		return &IdentityError{Code: errNotFound, Message: msgConfigurationSetNotExist}
 	}
 
 	delete(s.ConfigurationSets, name)
@@ -475,43 +523,47 @@ func (s *MemoryStorage) DeleteEmailTemplate(_ context.Context, name string) erro
 }
 
 // ListEmailTemplates lists all email templates.
-func (s *MemoryStorage) ListEmailTemplates(_ context.Context, _ string, pageSize int32) ([]*EmailTemplate, string, error) {
+func (s *MemoryStorage) ListEmailTemplates(_ context.Context, nextToken string, pageSize int32) ([]*EmailTemplate, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	if pageSize <= 0 {
-		pageSize = 100
-	}
 
 	templates := make([]*EmailTemplate, 0, len(s.EmailTemplates))
 	for _, tmpl := range s.EmailTemplates {
 		templates = append(templates, tmpl.clone())
 	}
 
-	if len(templates) > int(pageSize) {
-		templates = templates[:pageSize]
-	}
-
-	return templates, "", nil
+	return Paginate(templates, func(t *EmailTemplate) string { return t.Name }, nextToken, int(pageSize))
 }
 
 // SendEmail sends an email (stores it for testing).
 //
 // A sender that is not verified is accepted, unlike AWS, as many setups send
 // without verifying one first.
-func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (string, error) {
+func (s *MemoryStorage) SendEmail(ctx context.Context, req *SendEmailRequest) (string, error) {
+	sent, err := s.recordSendRequest(req)
+	if err != nil {
+		return "", err
+	}
+
+	s.publishSendEvents(ctx, sent)
+
+	return sent.MessageID, nil
+}
+
+// recordSendRequest adds the message of req to the sent list.
+func (s *MemoryStorage) recordSendRequest(req *SendEmailRequest) (*SentEmail, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if req.Content == nil {
-		return "", &IdentityError{
+		return nil, &IdentityError{
 			Code:    errBadRequest,
 			Message: "Content is required",
 		}
 	}
 
 	if req.Content.Raw == nil && req.Content.Simple == nil && req.Content.Template == nil {
-		return "", &IdentityError{
+		return nil, &IdentityError{
 			Code:    errBadRequest,
 			Message: "Content must contain one of Simple, Raw, or Template",
 		}
@@ -525,26 +577,28 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 			len(req.Destination.BccAddresses) > 0)
 
 	if !hasDestination && req.Content.Raw == nil {
-		return "", &IdentityError{
+		return nil, &IdentityError{
 			Code:    errBadRequest,
 			Message: msgDestinationRequired,
 		}
 	}
 
-	if err := s.checkConfigurationSet(req.ConfigurationSetName); err != nil {
-		return "", err
-	}
-
 	sentEmail := envelopeOf(req)
 	if err := s.populateSentEmailContent(req.Content, sentEmail, hasDestination); err != nil {
-		return "", err
+		return nil, err
+	}
+
+	// Checked after the content, as a raw message may be what names the set.
+	sentEmail.ConfigurationSetName = s.configurationSetFor(sentEmail.ConfigurationSetName, sentEmail.FromEmailAddress)
+	if err := s.checkConfigurationSet(sentEmail.ConfigurationSetName); err != nil {
+		return nil, err
 	}
 
 	s.SentEmails = append(s.SentEmails, sentEmail)
 
 	s.saveLocked()
 
-	return sentEmail.MessageID, nil
+	return sentEmail, nil
 }
 
 // envelopeOf returns the record of a message with what the request says about
@@ -627,29 +681,46 @@ func (s *MemoryStorage) populateSentEmailContent(content *EmailContent, sent *Se
 // AWS SES v2 returns HTTP 200 with per-entry status even when individual entries
 // fail validation. Errors at the request level (missing entries, missing template,
 // unknown template) result in HTTP 400.
-func (s *MemoryStorage) SendBulkEmail(_ context.Context, req *SendBulkEmailRequest) (*SendBulkEmailResponse, error) {
+func (s *MemoryStorage) SendBulkEmail(ctx context.Context, req *SendBulkEmailRequest) (*SendBulkEmailResponse, error) {
+	sent, response, err := s.recordBulkRequest(req)
+	if err != nil {
+		return nil, err
+	}
+
+	s.publishSendEvents(ctx, sent...)
+
+	return response, nil
+}
+
+// recordBulkRequest adds the messages of req to the sent list and returns them
+// with the results of the entries.
+func (s *MemoryStorage) recordBulkRequest(req *SendBulkEmailRequest) ([]*SentEmail, *SendBulkEmailResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	tmpl, defaultTemplate, err := s.validateBulkEmailRequest(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+
+	var messages []*SentEmail
 
 	results := make([]BulkEmailEntryResult, 0, len(req.BulkEmailEntries))
 
 	for _, entry := range req.BulkEmailEntries {
 		sent, result := buildBulkEmailEntry(req, &entry, defaultTemplate, tmpl)
 		if sent != nil {
-			s.SentEmails = append(s.SentEmails, sent)
+			messages = append(messages, sent)
 		}
 
 		results = append(results, result)
 	}
 
+	s.SentEmails = append(s.SentEmails, messages...)
+
 	s.saveLocked()
 
-	return &SendBulkEmailResponse{BulkEmailEntryResults: results}, nil
+	return messages, &SendBulkEmailResponse{BulkEmailEntryResults: results}, nil
 }
 
 // validateBulkEmailRequest checks the top-level request and resolves the template.
@@ -669,6 +740,7 @@ func (s *MemoryStorage) validateBulkEmailRequest(req *SendBulkEmailRequest) (*Em
 		}
 	}
 
+	req.ConfigurationSetName = s.configurationSetFor(req.ConfigurationSetName, req.FromEmailAddress)
 	if err := s.checkConfigurationSet(req.ConfigurationSetName); err != nil {
 		return nil, nil, err
 	}
@@ -771,13 +843,15 @@ func (s *MemoryStorage) GetSentEmails(_ context.Context) ([]*SentEmail, error) {
 	return slices.Clone(s.SentEmails), nil
 }
 
-// populateRawEmail fills sent with what the raw message data shows. The sender
-// and the recipients of the request take precedence over those of the headers.
+// populateRawEmail fills sent with what the raw message data shows. The sender,
+// the recipients and the configuration set of the request take precedence over
+// those of the headers.
 func populateRawEmail(sent *SentEmail, data []byte, hasDestination bool) {
 	message := mailparse.Parse(data)
 
 	sent.RawData = data
 	sent.Subject, sent.Body, sent.HTMLBody = message.Subject, message.Text, message.HTML
+	sent.ConfigurationSetName = cmp.Or(sent.ConfigurationSetName, message.ConfigurationSet)
 
 	if sent.FromEmailAddress == "" {
 		sent.FromEmailAddress = message.From

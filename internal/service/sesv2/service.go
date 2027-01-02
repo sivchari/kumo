@@ -46,6 +46,12 @@ func (s *Service) Name() string {
 	return "sesv2"
 }
 
+// Storage returns the storage, which the server connects to the services that
+// event destinations name.
+func (s *Service) Storage() Storage {
+	return s.storage
+}
+
 // SigningName returns the SigV4 credential scope service name for SES.
 func (s *Service) SigningName() string {
 	return "ses"
@@ -56,28 +62,14 @@ func (s *Service) SigningName() string {
 func (s *Service) RegisterRoutes(r service.Router) {
 	r.HandleFunc("GET", "/kumo/ses/v2/sent-emails", s.GetSentEmails)
 
-	// Email Identity routes.
-	r.HandleFunc("POST", "/v2/email/identities", s.CreateEmailIdentity)
-	r.HandleFunc("GET", "/v2/email/identities", s.ListEmailIdentities)
-	r.HandleFunc("GET", "/v2/email/identities/{emailIdentity}", s.GetEmailIdentity)
-	r.HandleFunc("DELETE", "/v2/email/identities/{emailIdentity}", s.DeleteEmailIdentity)
+	s.registerIdentityRoutes(r)
+	s.registerConfigurationSetRoutes(r)
+	s.registerAccountRoutes(r)
+	s.registerMessageRoutes(r)
 
-	// Configuration Set routes.
-	r.HandleFunc("POST", "/v2/email/configuration-sets", s.CreateConfigurationSet)
-	r.HandleFunc("GET", "/v2/email/configuration-sets", s.ListConfigurationSets)
-	r.HandleFunc("GET", "/v2/email/configuration-sets/{configurationSetName}", s.GetConfigurationSet)
-	r.HandleFunc("DELETE", "/v2/email/configuration-sets/{configurationSetName}", s.DeleteConfigurationSet)
-
-	// Email Template routes.
-	r.HandleFunc("POST", "/v2/email/templates", s.CreateEmailTemplate)
-	r.HandleFunc("GET", "/v2/email/templates", s.ListEmailTemplates)
-	r.HandleFunc("GET", "/v2/email/templates/{templateName}", s.GetEmailTemplate)
-	r.HandleFunc("PUT", "/v2/email/templates/{templateName}", s.UpdateEmailTemplate)
-	r.HandleFunc("DELETE", "/v2/email/templates/{templateName}", s.DeleteEmailTemplate)
-
-	// Send Email routes.
-	r.HandleFunc("POST", "/v2/email/outbound-emails", s.SendEmail)
-	r.HandleFunc("POST", "/v2/email/outbound-bulk-emails", s.SendBulkEmail)
+	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		r.HandleFunc(method, "/v2/email/{path...}", unknownOperation)
+	}
 }
 
 // Close saves the storage state if persistence is enabled.

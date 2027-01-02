@@ -18,6 +18,8 @@ type Storage interface {
 	GetIdentityVerificationAttributes(ctx context.Context, identities []string) (map[string]string, error)
 	SendEmail(ctx context.Context, email *SentEmail) (string, error)
 	GetMailbox(ctx context.Context, email string) ([]*SentEmail, error)
+	// Account returns the store of SES v2, which holds what both APIs manage.
+	Account() sesv2.Storage
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -57,6 +59,11 @@ func NewMemoryStorage(opts ...Option) *MemoryStorage {
 	}
 
 	return s
+}
+
+// Account returns the store of SES v2.
+func (m *MemoryStorage) Account() sesv2.Storage {
+	return m.account
 }
 
 // Close saves the storage state to disk if persistence is enabled.

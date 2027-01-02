@@ -31,6 +31,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/route53resolver"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
+	"github.com/aws/aws-sdk-go-v2/service/ses"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -154,6 +155,11 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(secretsmanager.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/secretsmanager",
 		CLIName:    "SecretsManager",
+	},
+	"ses": {
+		ClientType: reflect.TypeOf(ses.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/ses",
+		CLIName:    "SES",
 	},
 	"sns": {
 		ClientType: reflect.TypeOf(sns.Client{}),

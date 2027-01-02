@@ -31,6 +31,9 @@ type Message struct {
 	// Text and HTML are the first plain text and HTML bodies that are not
 	// attachments.
 	Text, HTML string
+	// ConfigurationSet is the set that the X-SES-CONFIGURATION-SET header
+	// names, which tells SES how to send the message.
+	ConfigurationSet string
 }
 
 // Parse reads an RFC 5322 message. A message whose header cannot be read gives
@@ -47,6 +50,8 @@ func Parse(data []byte) Message {
 		Cc:      addresses(raw.Header.Get("Cc")),
 		Bcc:     addresses(raw.Header.Get("Bcc")),
 		Subject: decodeHeader(raw.Header.Get("Subject")),
+
+		ConfigurationSet: strings.TrimSpace(raw.Header.Get("X-SES-CONFIGURATION-SET")),
 	}
 	m.read(textproto.MIMEHeader(raw.Header), raw.Body, true)
 
