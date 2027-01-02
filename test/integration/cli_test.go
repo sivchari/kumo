@@ -31,7 +31,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
-	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -89,20 +88,19 @@ func TestCLI_SQS_MessageMoveTask(t *testing.T) {
 func TestCLI_Kinesis_StreamLifecycle(t *testing.T) {
 	streamName := "test-cli-kinesis-stream"
 
-	runCLI(t, "kinesis", "create-stream", "--stream-name", streamName, "--shard-count", "1")
+	runCLI(t, "kinesis", "create-stream", "--stream-name", streamName, "--shard-count", "2")
 
 	client := newKinesisClient(t)
-	t.Cleanup(func() {
-		_, _ = client.DeleteStream(context.Background(), &kinesis.DeleteStreamInput{
-			StreamName: aws.String(streamName),
-		})
-	})
+	deleteStreamOnCleanup(t, client, streamName)
+
+	if got := len(listKinesisShards(t, client, streamName)); got != 2 {
+		t.Errorf("create-stream --shard-count 2 made %d shards", got)
+	}
 
 	data := base64.StdEncoding.EncodeToString([]byte("Hello, CLI Kinesis!"))
 
 	putOut := runCLI(t, "kinesis", "put-record", "--stream-name", streamName, "--data", data, "--partition-key", "partition-1")
 	put := decodeCLIJSON(t, putOut)
-	golden.New(t, golden.WithIgnoreFields("SequenceNumber", "ResultMetadata")).Assert(t.Name()+"_put", putOut)
 
 	shardID, _ := put["ShardId"].(string)
 	if shardID == "" {
@@ -119,9 +117,21 @@ func TestCLI_Kinesis_StreamLifecycle(t *testing.T) {
 	}
 
 	recordsOut := runCLI(t, "kinesis", "get-records", "--shard-iterator", shardIterator)
-	golden.New(t, golden.WithIgnoreFields(
-		"NextShardIterator", "SequenceNumber", "ApproximateArrivalTimestamp", "ResultMetadata",
-	)).Assert(t.Name()+"_records", recordsOut)
+	records, _ := decodeCLIJSON(t, recordsOut)["Records"].([]any)
+
+	if len(records) != 1 {
+		t.Fatalf("get-records: want 1 record: %s", recordsOut)
+	}
+
+	record, _ := records[0].(map[string]any)
+
+	for field, want := range map[string]any{
+		"Data": data, "PartitionKey": "partition-1", "SequenceNumber": put["SequenceNumber"],
+	} {
+		if record[field] != want {
+			t.Errorf("get-records: %s %v, want %v", field, record[field], want)
+		}
+	}
 }
 
 func TestCLI_KMS_EncryptDecryptRoundtrip(t *testing.T) {
