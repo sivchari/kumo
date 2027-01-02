@@ -983,7 +983,7 @@ func TestELBv2_TargetGroupAttributes(t *testing.T) {
 }
 
 // The AWS provider of Terraform reads both on every refresh, although kumo
-// keeps neither listener attributes nor reserved capacity.
+// keeps no reserved capacity.
 func TestELBv2_RefreshReads(t *testing.T) {
 	client := newELBv2Client(t)
 	ctx := t.Context()

@@ -555,6 +555,76 @@ func TestELBv2_RefusedCreate(t *testing.T) {
 	golden.New(t).Assert(t.Name(), got)
 }
 
+// A listener has the attributes of its kind, and keeps those that are set.
+func TestELBv2_ListenerAttributes(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "listener-attributes")
+	network := createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("listener-attributes-net"), Type: types.LoadBalancerTypeEnumNetwork,
+		Subnets: []string{"subnet-one"},
+	})
+	tcp := elbv2HTTPGroup("listener-attributes-tcp")
+	tcp.Protocol = types.ProtocolEnumTcp
+	listen := func(lb, group *string, protocol types.ProtocolEnum) *string {
+		out, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+			LoadBalancerArn: lb, Port: aws.Int32(80), Protocol: protocol,
+			DefaultActions: []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: group}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Listeners[0].ListenerArn
+	}
+	web := listen(lb, group, types.ProtocolEnumHttp)
+	plain := listen(network, createELBv2TargetGroup(t, client, tcp), types.ProtocolEnumTcp)
+	lines := func(attributes []types.ListenerAttribute) []string {
+		out := make([]string, 0, len(attributes))
+		for _, attribute := range attributes {
+			out = append(out, aws.ToString(attribute.Key)+"="+aws.ToString(attribute.Value))
+		}
+
+		return out
+	}
+	describe := func(listener *string) []string {
+		out, err := client.DescribeListenerAttributes(ctx, &elasticloadbalancingv2.DescribeListenerAttributesInput{
+			ListenerArn: listener,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return lines(out.Attributes)
+	}
+
+	got := map[string]any{"1 application": describe(web), "2 network TCP": describe(plain)}
+
+	modified, err := client.ModifyListenerAttributes(ctx, &elasticloadbalancingv2.ModifyListenerAttributesInput{
+		ListenerArn: plain,
+		Attributes: []types.ListenerAttribute{
+			{Key: aws.String("tcp.idle_timeout.seconds"), Value: aws.String("60")},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got["3 modified"] = lines(modified.Attributes)
+	got["4 read back"] = describe(plain)
+
+	unknown := aws.String("arn:aws:elasticloadbalancing:us-east-1:000000000000:listener/app/elb-missing/0/0")
+	_, listenerErr := client.DescribeListenerAttributes(ctx, &elasticloadbalancingv2.DescribeListenerAttributesInput{
+		ListenerArn: unknown,
+	})
+	_, capacityErr := client.DescribeCapacityReservation(ctx, &elasticloadbalancingv2.DescribeCapacityReservationInput{
+		LoadBalancerArn: aws.String("arn:aws:elasticloadbalancing:us-east-1:000000000000:loadbalancer/app/elb-missing/0"),
+	})
+	got["5 unknown"] = []string{elbv2Outcome(t, listenerErr), elbv2Outcome(t, capacityErr)}
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)
