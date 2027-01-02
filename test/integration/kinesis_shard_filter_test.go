@@ -17,13 +17,14 @@ func TestKinesis_ListShards_ShardFilter(t *testing.T) {
 	client := newKinesisClient(t)
 	ctx := t.Context()
 	name := "test-shard-filter-stream"
-	createShardPagingStream(t, client, name, 3)
+	createKinesisStream(t, client, name, 3)
 
 	// list names the shards of each page, or the error of the first one.
 	list := func(input *kinesis.ListShardsInput) any {
 		pages := [][]string{}
 
-		for {
+		// A NextToken that does not advance would page for ever.
+		for range 10 {
 			out, err := client.ListShards(ctx, input)
 			if err != nil {
 				return apiErrorOf(t, err)
@@ -42,6 +43,8 @@ func TestKinesis_ListShards_ShardFilter(t *testing.T) {
 
 			input = &kinesis.ListShardsInput{NextToken: out.NextToken, MaxResults: input.MaxResults}
 		}
+
+		return append(pages, []string{"more pages"})
 	}
 	filtered := func(filter types.ShardFilter) any {
 		return list(&kinesis.ListShardsInput{StreamName: aws.String(name), ShardFilter: &filter})
@@ -71,8 +74,11 @@ func TestKinesis_ListShards_ShardFilter(t *testing.T) {
 			ExclusiveStartShardId: aws.String(second),
 			ShardFilter:           &types.ShardFilter{Type: types.ShardFilterTypeAfterShardId, ShardId: aws.String("shardId-000000000000")},
 		}),
-		"refusal unknown type":      filtered(types.ShardFilter{Type: "AT_END"}),
-		"refusal without shard":     filtered(types.ShardFilter{Type: types.ShardFilterTypeAfterShardId}),
+		"refusal unknown type":  filtered(types.ShardFilter{Type: "AT_END"}),
+		"refusal without shard": filtered(types.ShardFilter{Type: types.ShardFilterTypeAfterShardId}),
+		"refusal shard out of pattern": filtered(types.ShardFilter{
+			Type: types.ShardFilterTypeAfterShardId, ShardId: aws.String("shard 0"),
+		}),
 		"refusal without timestamp": filtered(types.ShardFilter{Type: types.ShardFilterTypeAtTimestamp}),
 		"refusal unused shard":      filtered(types.ShardFilter{Type: types.ShardFilterTypeAtLatest, ShardId: aws.String(second)}),
 		"refusal unused timestamp":  filtered(types.ShardFilter{Type: types.ShardFilterTypeAtLatest, Timestamp: hourAgo}),
