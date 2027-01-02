@@ -1,16 +1,17 @@
 package glue
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/sivchari/kumo/internal/storage"
 )
@@ -72,6 +73,28 @@ func tagsOf(t *testing.T, s *MemoryStorage, resource string) map[string]string {
 	return tags
 }
 
+// visibleState returns all that reads tell of what the restart test makes, with
+// their times, as JSON. What does not exist reads as null.
+func visibleState(t *testing.T, s *MemoryStorage) string {
+	t.Helper()
+
+	ctx := t.Context()
+	databases, _, err := s.GetDatabases(ctx, "", 0, "")
+	must(t, err)
+
+	tables, _, _ := s.GetTables(ctx, "", "db", 0, "")
+	versions, _, _ := s.GetTableVersions(ctx, "", "db", "t", 0, "")
+	indexes, _ := s.GetPartitionIndexes(ctx, "", "db", "t")
+
+	data, err := json.Marshal(map[string]any{
+		"databases": databases, "tables": tables, "versions": versions, "indexes": indexes,
+		"databaseTags": tagsOf(t, s, "database/db"), "tableTags": tagsOf(t, s, "table/db/t"), "jobTags": tagsOf(t, s, "job/etl"),
+	})
+	must(t, err)
+
+	return string(data)
+}
+
 // Every change is saved as it is made, so that it is not lost when kumo is
 // killed, and Close saves the rest.
 func TestService_ChangesSurviveRestart(t *testing.T) {
@@ -79,57 +102,62 @@ func TestService_ChangesSurviveRestart(t *testing.T) {
 	s := NewMemoryStorage(WithDataDir(dir))
 	ctx := t.Context()
 	restart := func() *MemoryStorage { return NewMemoryStorage(WithDataDir(dir)) }
+	table := &TableInput{Name: "t", PartitionKeys: []Column{{Name: "day", Type: "date"}}}
+	arn := arnPrefix + "table/db/t"
 
-	// saved returns what a server started after the change reads.
-	saved := func() *MemoryStorage {
+	changes := []struct {
+		name  string
+		apply func() error
+	}{
+		{"CreateDatabase", func() error {
+			return s.CreateDatabase(ctx, "", &DatabaseInput{Name: "db", Tags: map[string]string{"a": "1"}})
+		}},
+		{"UpdateDatabase", func() error { return s.UpdateDatabase(ctx, "", "db", &DatabaseInput{Description: "new"}) }},
+		{"CreateTable", func() error { return s.CreateTable(ctx, "", "db", &TableInput{Name: "t"}) }},
+		{"UpdateTable", func() error { return s.UpdateTable(ctx, "", "db", table, "", false) }},
+		{"CreatePartitionIndex", func() error {
+			return s.CreatePartitionIndex(ctx, "", "db", "t", PartitionIndex{IndexName: "i", Keys: []string{"day"}})
+		}},
+		{"CreateJob", func() error {
+			_, err := s.CreateJob(ctx, &CreateJobInput{Name: "etl", Role: "role", Command: &JobCommand{Name: "glueetl"}})
+
+			return err
+		}},
+		{"TagResource", func() error { return s.TagResource(ctx, arn, map[string]string{"b": "2", "c": "3"}) }},
+		{"UntagResource", func() error { return s.UntagResource(ctx, arn, []string{"b"}) }},
+		{"DeletePartitionIndex", func() error { return s.DeletePartitionIndex(ctx, "", "db", "t", "i") }},
+		{"DeleteTableVersion", func() error { return s.DeleteTableVersion(ctx, "", "db", "t", "0") }},
+		{"DeleteTable", func() error { return s.DeleteTable(ctx, "", "db", "t") }},
+		{"DeleteJob", func() error { return s.DeleteJob(ctx, "etl") }},
+		{"DeleteDatabase", func() error { return s.DeleteDatabase(ctx, "", "db") }},
+	}
+
+	before := visibleState(t, s)
+
+	for _, change := range changes {
+		must(t, change.apply())
+
+		want := visibleState(t, s)
+		if want == before {
+			t.Fatalf("%s changed nothing that a read tells", change.name)
+		}
+
 		storage.FlushSnapshots()
 
-		return restart()
-	}
-	check := func(change string, got, want any) {
-		t.Helper()
-
-		gotJSON, err := json.Marshal(got)
-		must(t, err)
-
-		wantJSON, err := json.Marshal(want)
-		must(t, err)
-
-		if !bytes.Equal(gotJSON, wantJSON) {
-			t.Errorf("after %s and a restart: %s, want %s", change, gotJSON, wantJSON)
+		if got := visibleState(t, restart()); got != want {
+			t.Errorf("after %s and a restart: %s, want %s", change.name, got, want)
 		}
+
+		before = want
 	}
-	jobExists := func(s *MemoryStorage) bool { return tagsOf(t, s, "job/etl") != nil }
-
-	must(t, s.CreateDatabase(ctx, "", &DatabaseInput{Name: "db", Tags: map[string]string{"a": "1"}}))
-	check("CreateDatabase", tagsOf(t, saved(), "database/db"), map[string]string{"a": "1"})
-
-	must(t, s.CreateTable(ctx, "", "db", &TableInput{Name: "t"}))
-	check("CreateTable", tableNames(t, saved(), "db"), []string{"t"})
-
-	_, err := s.CreateJob(ctx, &CreateJobInput{Name: "etl", Role: "role"})
-	must(t, err)
-	check("CreateJob", jobExists(saved()), true)
-
-	must(t, s.TagResource(ctx, arnPrefix+"table/db/t", map[string]string{"b": "2", "c": "3"}))
-	check("TagResource", tagsOf(t, saved(), "table/db/t"), map[string]string{"b": "2", "c": "3"})
-
-	must(t, s.UntagResource(ctx, arnPrefix+"table/db/t", []string{"b"}))
-	check("UntagResource", tagsOf(t, saved(), "table/db/t"), map[string]string{"c": "3"})
-
-	must(t, s.DeleteTable(ctx, "", "db", "t"))
-	check("DeleteTable", tableNames(t, saved(), "db"), []string{})
-
-	must(t, s.DeleteJob(ctx, "etl"))
-	check("DeleteJob", jobExists(saved()), false)
-
-	must(t, s.DeleteDatabase(ctx, "", "db"))
-	check("DeleteDatabase", tableNames(t, saved(), "db"), nil)
 
 	// What is not flushed yet is saved by Close.
 	must(t, s.CreateDatabase(ctx, "", &DatabaseInput{Name: "last"}))
 	must(t, New(s).Close())
-	check("Close", tableNames(t, restart(), "last"), []string{})
+
+	if got := tableNames(t, restart(), "last"); got == nil {
+		t.Error("the database created before Close is gone after a restart")
+	}
 }
 
 // Snapshots written by earlier versions join the names of a key with a plain
@@ -170,6 +198,123 @@ func TestMemoryStorage_UnmarshalJSON_OldSnapshot(t *testing.T) {
 	}
 }
 
+// oldCatalogSnapshot is a snapshot of an earlier version, with names that the
+// account's catalog and lower case make one.
+const oldCatalogSnapshot = `{
+	"databases": {
+		"000000000000/sales": {"Name": "sales", "Description": "account", "CatalogID": "000000000000"},
+		"default/sales": {"Name": "sales", "Description": "lower", "CatalogID": "default"},
+		"default/Sales": {"Name": "Sales", "Description": "upper", "CatalogID": "default",
+			"CreateTime": "2026-01-02T03:04:05.5+09:00", "LocationURI": "s3://bucket/"},
+		"default/Logs": {"Name": "Logs", "CatalogID": "default"}
+	},
+	"tables": {
+		"default/Logs/Events": {"Name": "Events", "Description": "upper", "DatabaseName": "Logs", "CatalogID": "default"},
+		"default/Logs/events": {"Name": "events", "Description": "lower", "DatabaseName": "Logs", "CatalogID": "default"},
+		"default/Sales/t": {"Name": "t", "DatabaseName": "Sales", "CatalogID": "default"}
+	},
+	"tags": {
+		"database/default/Logs": {"of": "logs"},
+		"table/default/Logs/Events": {"of": "upper"},
+		"database/default/sales": {"of": "lower"}
+	}
+}`
+
+// Earlier versions kept what a request without a CatalogId made in a catalog of
+// its own, "default", and kept names as they were sent. Nothing is lost where
+// the account's catalog and lower case make two of them one.
+func TestMemoryStorage_UnmarshalJSON_OldCatalogAndCase(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	must(t, s.UnmarshalJSON([]byte(oldCatalogSnapshot)))
+
+	// A snapshot of this version is not migrated again.
+	data, err := s.MarshalJSON()
+	must(t, err)
+
+	s = NewMemoryStorage()
+	must(t, s.UnmarshalJSON(data))
+
+	// got holds all there is, as "catalog/database" and "catalog/database.table".
+	got := map[string]string{}
+
+	for _, catalogID := range []string{"", "default"} {
+		databases, _, err := s.GetDatabases(t.Context(), catalogID, 0, "")
+		must(t, err)
+
+		for _, db := range databases {
+			path := catalogID + "/" + db.Name
+			got[path] = db.Description + db.LocationURI
+
+			tables, _, err := s.GetTables(t.Context(), catalogID, db.Name, 0, "")
+			must(t, err)
+
+			for _, table := range tables {
+				got[path+"."+table.Name] = table.Description + " version " + table.VersionID
+			}
+		}
+	}
+
+	got["tags of logs"] = fmt.Sprint(tagsOf(t, s, "database/logs"))
+	got["tags of events_2"] = fmt.Sprint(tagsOf(t, s, "table/logs/events_2"))
+
+	moved, err := s.GetTags(t.Context(), "arn:aws:glue:us-east-1:default:database/sales")
+	must(t, err)
+
+	got["tags of the moved sales"] = fmt.Sprint(moved)
+
+	want := map[string]string{
+		"/sales":                  "account",
+		"/logs":                   "",
+		"/logs.events":            "lower version 0",
+		"/logs.events_2":          "upper version 0",
+		"default/sales":           "lower",
+		"default/sales_2":         "uppers3://bucket/",
+		"default/sales_2.t":       " version 0",
+		"tags of logs":            "map[of:logs]",
+		"tags of events_2":        "map[of:upper]",
+		"tags of the moved sales": "map[of:lower]",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("migrated = %v, want %v", got, want)
+	}
+
+	upper, err := s.GetDatabase(t.Context(), "default", "sales_2")
+	must(t, err)
+
+	if created := time.Date(2026, 1, 1, 18, 4, 5, 500_000_000, time.UTC); !upper.CreateTime.Equal(created) {
+		t.Errorf("CreateTime = %v, want %v", upper.CreateTime, created)
+	}
+}
+
+// An update keeps the time a database or a table was created. Requests follow one
+// another within the millisecond the API answers in, so only an old time tells.
+func TestMemoryStorage_UpdatesKeepCreateTime(t *testing.T) {
+	t.Parallel()
+
+	s := NewMemoryStorage()
+	must(t, s.UnmarshalJSON([]byte(`{
+		"format": 1,
+		"databases": {"000000000000/db": {"Name": "db", "CatalogId": "000000000000", "CreateTime": 1000}},
+		"tables": {"000000000000/db/t": {"Name": "t", "DatabaseName": "db", "CatalogId": "000000000000",
+			"VersionId": "0", "CreateTime": 1000, "UpdateTime": 1000}}
+	}`)))
+	must(t, s.UpdateDatabase(t.Context(), "", "db", &DatabaseInput{Description: "new"}))
+	must(t, s.UpdateTable(t.Context(), "", "db", &TableInput{Name: "t"}, "", false))
+
+	db, err := s.GetDatabase(t.Context(), "", "db")
+	must(t, err)
+
+	table, err := s.GetTable(t.Context(), "", "db", "t")
+	must(t, err)
+
+	if db.CreateTime.Unix() != 1000 || table.CreateTime.Unix() != 1000 || table.UpdateTime.Unix() == 1000 {
+		t.Errorf("CreateTime of the database %v, of the table %v, UpdateTime %v, want only the latter to move",
+			db.CreateTime, table.CreateTime, table.UpdateTime)
+	}
+}
+
 // Requests and saves run side by side without racing. The test does not run in
 // parallel with others, so that the race detector fails it and no other.
 func TestMemoryStorage_ParallelUse(t *testing.T) {
@@ -191,7 +336,7 @@ func TestMemoryStorage_ParallelUse(t *testing.T) {
 				item := name + "-" + strconv.Itoa(i)
 				_ = s.CreateDatabase(ctx, "", &DatabaseInput{Name: item})
 				_ = s.CreateTable(ctx, "", "db", &TableInput{Name: item})
-				_, _ = s.CreateJob(ctx, &CreateJobInput{Name: item, Role: "role"})
+				_, _ = s.CreateJob(ctx, &CreateJobInput{Name: item, Role: "role", Command: &JobCommand{Name: "glueetl"}})
 				_ = s.TagResource(ctx, arn, map[string]string{item: item})
 			}
 		})

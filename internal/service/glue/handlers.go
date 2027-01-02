@@ -1,6 +1,7 @@
 package glue
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,392 +42,320 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 // actionHandlers returns the operation → handler map.
 func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
-		"CreateDatabase": s.CreateDatabase,
-		"GetDatabase":    s.GetDatabase,
-		"GetDatabases":   s.GetDatabases,
-		"DeleteDatabase": s.DeleteDatabase,
-		"CreateTable":    s.CreateTable,
-		"GetTable":       s.GetTable,
-		"GetTables":      s.GetTables,
-		"DeleteTable":    s.DeleteTable,
-		"CreateJob":      s.CreateJob,
-		"DeleteJob":      s.DeleteJob,
-		"StartJobRun":    s.StartJobRun,
-		"GetTags":        s.GetTags,
-		"TagResource":    s.TagResource,
-		"UntagResource":  s.UntagResource,
+		"CreateDatabase":          s.CreateDatabase,
+		"GetDatabase":             s.GetDatabase,
+		"GetDatabases":            s.GetDatabases,
+		"UpdateDatabase":          s.UpdateDatabase,
+		"DeleteDatabase":          s.DeleteDatabase,
+		"CreateTable":             s.CreateTable,
+		"GetTable":                s.GetTable,
+		"GetTables":               s.GetTables,
+		"UpdateTable":             s.UpdateTable,
+		"DeleteTable":             s.DeleteTable,
+		"BatchDeleteTable":        s.BatchDeleteTable,
+		"GetTableVersion":         s.GetTableVersion,
+		"GetTableVersions":        s.GetTableVersions,
+		"DeleteTableVersion":      s.DeleteTableVersion,
+		"BatchDeleteTableVersion": s.BatchDeleteTableVersion,
+		"CreatePartitionIndex":    s.CreatePartitionIndex,
+		"GetPartitionIndexes":     s.GetPartitionIndexes,
+		"DeletePartitionIndex":    s.DeletePartitionIndex,
+		"CreateJob":               s.CreateJob,
+		"DeleteJob":               s.DeleteJob,
+		"StartJobRun":             s.StartJobRun,
+		"GetTags":                 s.GetTags,
+		"TagResource":             s.TagResource,
+		"UntagResource":           s.UntagResource,
 	}
 }
 
-// CreateDatabase handles the CreateDatabase operation.
-func (s *Service) CreateDatabase(w http.ResponseWriter, r *http.Request) {
-	var req CreateDatabaseInput
+// serve decodes the request of an operation, runs it and writes what it answers.
+func serve[In any](w http.ResponseWriter, r *http.Request, run func(context.Context, *In) (any, error)) {
+	var req In
 	if err := service.ReadJSONRequest(r, &req); err != nil {
 		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
 
 		return
 	}
 
-	if req.DatabaseInput == nil {
-		writeError(w, errInvalidInput, "DatabaseInput is required", http.StatusBadRequest)
-
-		return
-	}
-
-	req.DatabaseInput.Tags = req.Tags
-
-	if err := s.storage.CreateDatabase(r.Context(), req.CatalogID, req.DatabaseInput); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, struct{}{})
-}
-
-// GetDatabase handles the GetDatabase operation.
-func (s *Service) GetDatabase(w http.ResponseWriter, r *http.Request) {
-	var req GetDatabaseInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.Name == "" {
-		writeError(w, errInvalidInput, "Name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	db, err := s.storage.GetDatabase(r.Context(), req.CatalogID, req.Name)
+	out, err := run(r.Context(), &req)
 	if err != nil {
 		handleStorageError(w, err)
 
 		return
 	}
 
-	writeJSONResponse(w, GetDatabaseOutput{
-		Database: &DatabaseResponse{
-			Name:            db.Name,
-			Description:     db.Description,
-			LocationURI:     db.LocationURI,
-			Parameters:      db.Parameters,
-			CreateTime:      ToAWSTimestamp(db.CreateTime).Ptr(),
-			CatalogID:       db.CatalogID,
-			CreateTableMode: db.CreateTableMode,
-		},
+	writeJSONResponse(w, out)
+}
+
+// required refuses a request that leaves one of the values empty. Each pair is
+// the name of a member and its value.
+func required(pairs ...string) error {
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i+1] == "" {
+			return invalidInput("%s is required", pairs[i])
+		}
+	}
+
+	return nil
+}
+
+// CreateDatabase handles the CreateDatabase operation.
+func (s *Service) CreateDatabase(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *CreateDatabaseInput) (any, error) {
+		if req.DatabaseInput == nil {
+			return nil, invalidInput("DatabaseInput is required")
+		}
+
+		req.DatabaseInput.Tags = req.Tags
+
+		if err := s.storage.CreateDatabase(ctx, req.CatalogID, req.DatabaseInput); err != nil {
+			return nil, fmt.Errorf("create database: %w", err)
+		}
+
+		return struct{}{}, nil
+	})
+}
+
+// GetDatabase handles the GetDatabase operation.
+func (s *Service) GetDatabase(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *GetDatabaseInput) (any, error) {
+		if err := required("Name", req.Name); err != nil {
+			return nil, err
+		}
+
+		db, err := s.storage.GetDatabase(ctx, req.CatalogID, req.Name)
+		if err != nil {
+			return nil, fmt.Errorf("get database: %w", err)
+		}
+
+		return GetDatabaseOutput{Database: db}, nil
 	})
 }
 
 // GetDatabases handles the GetDatabases operation.
 func (s *Service) GetDatabases(w http.ResponseWriter, r *http.Request) {
-	var req GetDatabasesInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *GetDatabasesInput) (any, error) {
+		size, err := pageSize(req.MaxResults)
+		if err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		databases, nextToken, err := s.storage.GetDatabases(ctx, req.CatalogID, size, req.NextToken)
+		if err != nil {
+			return nil, fmt.Errorf("get databases: %w", err)
+		}
 
-	size, err := pageSize(req.MaxResults)
-	if err != nil {
-		handleStorageError(w, err)
+		return GetDatabasesOutput{DatabaseList: databases, NextToken: nextToken}, nil
+	})
+}
 
-		return
-	}
+// UpdateDatabase handles the UpdateDatabase operation.
+func (s *Service) UpdateDatabase(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *UpdateDatabaseInput) (any, error) {
+		if err := required("Name", req.Name); err != nil {
+			return nil, err
+		}
 
-	databases, nextToken, err := s.storage.GetDatabases(r.Context(), req.CatalogID, size, req.NextToken)
-	if err != nil {
-		handleStorageError(w, err)
+		if err := s.storage.UpdateDatabase(ctx, req.CatalogID, req.Name, req.DatabaseInput); err != nil {
+			return nil, fmt.Errorf("update database: %w", err)
+		}
 
-		return
-	}
-
-	dbResponses := make([]*DatabaseResponse, 0, len(databases))
-
-	for _, db := range databases {
-		dbResponses = append(dbResponses, &DatabaseResponse{
-			Name:            db.Name,
-			Description:     db.Description,
-			LocationURI:     db.LocationURI,
-			Parameters:      db.Parameters,
-			CreateTime:      ToAWSTimestamp(db.CreateTime).Ptr(),
-			CatalogID:       db.CatalogID,
-			CreateTableMode: db.CreateTableMode,
-		})
-	}
-
-	writeJSONResponse(w, GetDatabasesOutput{
-		DatabaseList: dbResponses,
-		NextToken:    nextToken,
+		return struct{}{}, nil
 	})
 }
 
 // DeleteDatabase handles the DeleteDatabase operation.
 func (s *Service) DeleteDatabase(w http.ResponseWriter, r *http.Request) {
-	var req DeleteDatabaseInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *DeleteDatabaseInput) (any, error) {
+		if err := required("Name", req.Name); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		if err := s.storage.DeleteDatabase(ctx, req.CatalogID, req.Name); err != nil {
+			return nil, fmt.Errorf("delete database: %w", err)
+		}
 
-	if req.Name == "" {
-		writeError(w, errInvalidInput, "Name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.DeleteDatabase(r.Context(), req.CatalogID, req.Name); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, struct{}{})
+		return struct{}{}, nil
+	})
 }
 
 // CreateTable handles the CreateTable operation.
 func (s *Service) CreateTable(w http.ResponseWriter, r *http.Request) {
-	var req CreateTableInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *CreateTableInput) (any, error) {
+		if err := required("DatabaseName", req.DatabaseName); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		input := req.TableInput
 
-	if req.DatabaseName == "" {
-		writeError(w, errInvalidInput, "DatabaseName is required", http.StatusBadRequest)
+		if req.OpenTableFormatInput != nil {
+			var err error
 
-		return
-	}
+			input, err = s.icebergTable(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+		}
 
-	if req.TableInput == nil {
-		writeError(w, errInvalidInput, "TableInput is required", http.StatusBadRequest)
+		if input == nil {
+			return nil, invalidInput("TableInput is required")
+		}
 
-		return
-	}
+		input.PartitionIndexes = req.PartitionIndexes
 
-	if err := s.storage.CreateTable(r.Context(), req.CatalogID, req.DatabaseName, req.TableInput); err != nil {
-		handleStorageError(w, err)
+		if err := s.storage.CreateTable(ctx, req.CatalogID, req.DatabaseName, input); err != nil {
+			return nil, fmt.Errorf("create table: %w", err)
+		}
 
-		return
-	}
-
-	writeJSONResponse(w, struct{}{})
+		return struct{}{}, nil
+	})
 }
 
 // GetTable handles the GetTable operation.
 func (s *Service) GetTable(w http.ResponseWriter, r *http.Request) {
-	var req GetTableInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *GetTableInput) (any, error) {
+		if err := required("DatabaseName", req.DatabaseName, "Name", req.Name); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		table, err := s.storage.GetTable(ctx, req.CatalogID, req.DatabaseName, req.Name)
+		if err != nil {
+			return nil, fmt.Errorf("get table: %w", err)
+		}
 
-	if req.DatabaseName == "" {
-		writeError(w, errInvalidInput, "DatabaseName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.Name == "" {
-		writeError(w, errInvalidInput, "Name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	table, err := s.storage.GetTable(r.Context(), req.CatalogID, req.DatabaseName, req.Name)
-	if err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, GetTableOutput{
-		Table: &TableResponse{
-			Name:              table.Name,
-			DatabaseName:      table.DatabaseName,
-			Description:       table.Description,
-			Owner:             table.Owner,
-			CreateTime:        ToAWSTimestamp(table.CreateTime).Ptr(),
-			UpdateTime:        ToAWSTimestamp(table.UpdateTime).Ptr(),
-			LastAccessTime:    ToAWSTimestampPtr(table.LastAccessTime),
-			LastAnalyzedTime:  ToAWSTimestampPtr(table.LastAnalyzedTime),
-			Retention:         table.Retention,
-			StorageDescriptor: table.StorageDescriptor,
-			PartitionKeys:     table.PartitionKeys,
-			ViewOriginalText:  table.ViewOriginalText,
-			ViewExpandedText:  table.ViewExpandedText,
-			TableType:         table.TableType,
-			Parameters:        table.Parameters,
-			CatalogID:         table.CatalogID,
-		},
+		return GetTableOutput{Table: table}, nil
 	})
 }
 
 // GetTables handles the GetTables operation.
 func (s *Service) GetTables(w http.ResponseWriter, r *http.Request) {
-	var req GetTablesInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *GetTablesInput) (any, error) {
+		if err := required("DatabaseName", req.DatabaseName); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		size, err := pageSize(req.MaxResults)
+		if err != nil {
+			return nil, err
+		}
 
-	if req.DatabaseName == "" {
-		writeError(w, errInvalidInput, "DatabaseName is required", http.StatusBadRequest)
+		tables, nextToken, err := s.storage.GetTables(ctx, req.CatalogID, req.DatabaseName, size, req.NextToken, WithExpression(req.Expression))
+		if err != nil {
+			return nil, fmt.Errorf("get tables: %w", err)
+		}
 
-		return
-	}
+		return GetTablesOutput{TableList: tables, NextToken: nextToken}, nil
+	})
+}
 
-	size, err := pageSize(req.MaxResults)
-	if err != nil {
-		handleStorageError(w, err)
+// UpdateTable handles the UpdateTable operation.
+func (s *Service) UpdateTable(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *UpdateTableInput) (any, error) {
+		if err := required("DatabaseName", req.DatabaseName); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		err := s.storage.UpdateTable(ctx, req.CatalogID, req.DatabaseName, req.TableInput, req.VersionID, req.SkipArchive)
+		if err != nil {
+			return nil, fmt.Errorf("update table: %w", err)
+		}
 
-	tables, nextToken, err := s.storage.GetTables(r.Context(), req.CatalogID, req.DatabaseName, size, req.NextToken, WithExpression(req.Expression))
-	if err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	tableResponses := make([]*TableResponse, 0, len(tables))
-
-	for _, table := range tables {
-		tableResponses = append(tableResponses, &TableResponse{
-			Name:              table.Name,
-			DatabaseName:      table.DatabaseName,
-			Description:       table.Description,
-			Owner:             table.Owner,
-			CreateTime:        ToAWSTimestamp(table.CreateTime).Ptr(),
-			UpdateTime:        ToAWSTimestamp(table.UpdateTime).Ptr(),
-			LastAccessTime:    ToAWSTimestampPtr(table.LastAccessTime),
-			LastAnalyzedTime:  ToAWSTimestampPtr(table.LastAnalyzedTime),
-			Retention:         table.Retention,
-			StorageDescriptor: table.StorageDescriptor,
-			PartitionKeys:     table.PartitionKeys,
-			ViewOriginalText:  table.ViewOriginalText,
-			ViewExpandedText:  table.ViewExpandedText,
-			TableType:         table.TableType,
-			Parameters:        table.Parameters,
-			CatalogID:         table.CatalogID,
-		})
-	}
-
-	writeJSONResponse(w, GetTablesOutput{
-		TableList: tableResponses,
-		NextToken: nextToken,
+		return struct{}{}, nil
 	})
 }
 
 // DeleteTable handles the DeleteTable operation.
 func (s *Service) DeleteTable(w http.ResponseWriter, r *http.Request) {
-	var req DeleteTableInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *DeleteTableInput) (any, error) {
+		if err := required("DatabaseName", req.DatabaseName, "Name", req.Name); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		if err := s.storage.DeleteTable(ctx, req.CatalogID, req.DatabaseName, req.Name); err != nil {
+			return nil, fmt.Errorf("delete table: %w", err)
+		}
 
-	if req.DatabaseName == "" {
-		writeError(w, errInvalidInput, "DatabaseName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if req.Name == "" {
-		writeError(w, errInvalidInput, "Name is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.DeleteTable(r.Context(), req.CatalogID, req.DatabaseName, req.Name); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, struct{}{})
+		return struct{}{}, nil
+	})
 }
 
 // CreateJob handles the CreateJob operation.
 func (s *Service) CreateJob(w http.ResponseWriter, r *http.Request) {
-	var req CreateJobInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *CreateJobInput) (any, error) {
+		job, err := s.storage.CreateJob(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("create job: %w", err)
+		}
 
-		return
-	}
-
-	job, err := s.storage.CreateJob(r.Context(), &req)
-	if err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, CreateJobOutput{
-		Name: job.Name,
+		return CreateJobOutput{Name: job.Name}, nil
 	})
 }
 
 // DeleteJob handles the DeleteJob operation.
 func (s *Service) DeleteJob(w http.ResponseWriter, r *http.Request) {
-	var req DeleteJobInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *DeleteJobInput) (any, error) {
+		if err := required("JobName", req.JobName); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		if err := s.storage.DeleteJob(ctx, req.JobName); err != nil {
+			return nil, fmt.Errorf("delete job: %w", err)
+		}
 
-	if req.JobName == "" {
-		writeError(w, errInvalidInput, "JobName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.DeleteJob(r.Context(), req.JobName); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, DeleteJobOutput(req))
+		return DeleteJobOutput(*req), nil
+	})
 }
 
 // StartJobRun handles the StartJobRun operation.
 func (s *Service) StartJobRun(w http.ResponseWriter, r *http.Request) {
-	var req StartJobRunInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
+	serve(w, r, func(ctx context.Context, req *StartJobRunInput) (any, error) {
+		if err := required("JobName", req.JobName); err != nil {
+			return nil, err
+		}
 
-		return
-	}
+		jobRun, err := s.storage.StartJobRun(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("start job run: %w", err)
+		}
 
-	if req.JobName == "" {
-		writeError(w, errInvalidInput, "JobName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	jobRun, err := s.storage.StartJobRun(r.Context(), &req)
-	if err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, StartJobRunOutput{
-		JobRunID: jobRun.ID,
+		return StartJobRunOutput{JobRunID: jobRun.ID}, nil
 	})
 }
 
-// Helper functions.
+// GetTags handles the GetTags operation.
+func (s *Service) GetTags(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *GetTagsInput) (any, error) {
+		tags, err := s.storage.GetTags(ctx, req.ResourceArn)
+		if err != nil {
+			return nil, fmt.Errorf("get tags: %w", err)
+		}
+
+		return GetTagsOutput{Tags: tags}, nil
+	})
+}
+
+// TagResource handles the TagResource operation.
+func (s *Service) TagResource(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *TagResourceInput) (any, error) {
+		if err := s.storage.TagResource(ctx, req.ResourceArn, req.TagsToAdd); err != nil {
+			return nil, fmt.Errorf("tag resource: %w", err)
+		}
+
+		return struct{}{}, nil
+	})
+}
+
+// UntagResource handles the UntagResource operation.
+func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
+	serve(w, r, func(ctx context.Context, req *UntagResourceInput) (any, error) {
+		if err := s.storage.UntagResource(ctx, req.ResourceArn, req.TagsToRemove); err != nil {
+			return nil, fmt.Errorf("untag resource: %w", err)
+		}
+
+		return struct{}{}, nil
+	})
+}
 
 // writeJSONResponse writes a JSON response with HTTP 200 OK.
 func writeJSONResponse(w http.ResponseWriter, v any) {
@@ -439,73 +368,14 @@ func writeError(w http.ResponseWriter, code, message string, status int) {
 }
 
 // handleStorageError handles storage errors and writes appropriate response.
+// Glue answers every refusal with HTTP 400.
 func handleStorageError(w http.ResponseWriter, err error) {
 	var glueErr *Error
 	if errors.As(err, &glueErr) {
-		status := http.StatusBadRequest
-		if glueErr.Code == errEntityNotFound {
-			status = http.StatusNotFound
-		}
-
-		writeError(w, glueErr.Code, glueErr.Message, status)
+		writeError(w, glueErr.Code, glueErr.Message, http.StatusBadRequest)
 
 		return
 	}
 
 	writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-}
-
-// GetTags handles the GetTags operation.
-func (s *Service) GetTags(w http.ResponseWriter, r *http.Request) {
-	var req GetTagsInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	tags, err := s.storage.GetTags(r.Context(), req.ResourceArn)
-	if err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, GetTagsOutput{Tags: tags})
-}
-
-// TagResource handles the TagResource operation.
-func (s *Service) TagResource(w http.ResponseWriter, r *http.Request) {
-	var req TagResourceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.TagResource(r.Context(), req.ResourceArn, req.TagsToAdd); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, struct{}{})
-}
-
-// UntagResource handles the UntagResource operation.
-func (s *Service) UntagResource(w http.ResponseWriter, r *http.Request) {
-	var req UntagResourceInput
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errInvalidInput, "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.UntagResource(r.Context(), req.ResourceArn, req.TagsToRemove); err != nil {
-		handleStorageError(w, err)
-
-		return
-	}
-
-	writeJSONResponse(w, struct{}{})
 }
