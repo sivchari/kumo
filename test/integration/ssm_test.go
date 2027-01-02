@@ -120,6 +120,28 @@ func TestSSM_ParameterLifecycle(t *testing.T) {
 
 	read("changed")
 
+	// An overwrite that names only a value keeps the description and the tier.
+	if err := put(&ssm.PutParameterInput{Value: aws.String("c,d"), Overwrite: aws.Bool(true)}); err != nil {
+		t.Fatal(err)
+	}
+
+	read("kept")
+
+	golden.New(t).Assert(t.Name()+"_downgrade", apiErrorOf(t, put(&ssm.PutParameterInput{
+		Value: aws.String("e"), Overwrite: aws.Bool(true), Tier: types.ParameterTierStandard,
+	})))
+
+	// Intelligent-Tiering never takes an advanced parameter back, and an empty
+	// description clears the one there is.
+	if err := put(&ssm.PutParameterInput{
+		Value: aws.String("f"), Overwrite: aws.Bool(true),
+		Tier: types.ParameterTierIntelligentTiering, Description: aws.String(""),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	read("cleared")
+
 	if _, err := client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: name}); err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +151,54 @@ func TestSSM_ParameterLifecycle(t *testing.T) {
 
 	_, err = client.DeleteParameter(ctx, &ssm.DeleteParameterInput{Name: name})
 	golden.New(t).Assert(t.Name()+"_delete_again", apiErrorOf(t, err))
+}
+
+// An overwrite keeps the data type, and Intelligent-Tiering picks the tier the
+// value needs.
+func TestSSM_DataTypeAndTier(t *testing.T) {
+	client := newSSMClient(t)
+	ctx := t.Context()
+	image := aws.String("/zz-data-type/image")
+	small := aws.String("/zz-data-type/small")
+	large := aws.String("/zz-data-type/large")
+
+	ssmDelete(t, client, *image, *small, *large)
+
+	for _, in := range []*ssm.PutParameterInput{
+		{Name: image, Value: aws.String("ami-0123456789"), Type: types.ParameterTypeString, DataType: aws.String("aws:ec2:image")},
+		{Name: image, Value: aws.String("ami-9876543210"), Overwrite: aws.Bool(true)},
+	} {
+		if _, err := client.PutParameter(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: image})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if dataType := aws.ToString(got.Parameter.DataType); dataType != "aws:ec2:image" {
+		t.Errorf("DataType after an overwrite = %q, want aws:ec2:image", dataType)
+	}
+
+	for name, value := range map[*string]string{small: "v", large: strings.Repeat("v", 4097)} {
+		out, err := client.PutParameter(ctx, &ssm.PutParameterInput{
+			Name: name, Value: aws.String(value), Type: types.ParameterTypeString, Tier: types.ParameterTierIntelligentTiering,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		want := types.ParameterTierStandard
+		if name == large {
+			want = types.ParameterTierAdvanced
+		}
+
+		if out.Tier != want {
+			t.Errorf("%s: tier = %q, want %q", *name, out.Tier, want)
+		}
+	}
 }
 
 func TestSSM_SecureString(t *testing.T) {

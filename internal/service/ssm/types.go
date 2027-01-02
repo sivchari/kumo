@@ -48,14 +48,16 @@ type ParameterMetadata struct {
 
 // PutParameterRequest is the request for PutParameter.
 type PutParameterRequest struct {
-	Name        string `json:"Name"`
-	Value       string `json:"Value"`
-	Type        string `json:"Type,omitempty"`
-	Description string `json:"Description,omitempty"`
-	KeyID       string `json:"KeyId,omitempty"`
-	Overwrite   bool   `json:"Overwrite,omitempty"`
-	Tier        string `json:"Tier,omitempty"`
-	DataType    string `json:"DataType,omitempty"`
+	Name  string `json:"Name"`
+	Value string `json:"Value"`
+	Type  string `json:"Type,omitempty"`
+	// Description is nil where the request leaves it out, which keeps the one
+	// of the version it overwrites; an empty one clears it.
+	Description *string `json:"Description,omitempty"`
+	KeyID       string  `json:"KeyId,omitempty"`
+	Overwrite   bool    `json:"Overwrite,omitempty"`
+	Tier        string  `json:"Tier,omitempty"`
+	DataType    string  `json:"DataType,omitempty"`
 	// Tags apply to a new parameter only; AddTagsToResource tags an existing one.
 	Tags []Tag `json:"Tags,omitempty"`
 }

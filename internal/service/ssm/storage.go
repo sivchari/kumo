@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/sivchari/kumo/internal/service"
 	"github.com/sivchari/kumo/internal/storage"
@@ -148,36 +147,6 @@ func (s *MemoryStorage) Close() error {
 	return nil
 }
 
-// keepKeyID gives a SecureString that names no KMS key the one of the version
-// it overwrites, when that was a SecureString too.
-func keepKeyID(param, previous *Parameter) {
-	if previous != nil && param.KeyID == "" &&
-		param.Type == ParameterTypeSecureString && previous.Type == ParameterTypeSecureString {
-		param.KeyID = previous.KeyID
-	}
-}
-
-// refusePut returns why PutParameter refuses the request, if it does. exists
-// reports whether the parameter is already there.
-func refusePut(req *PutParameterRequest, exists bool) error {
-	switch {
-	case req.Overwrite && len(req.Tags) > 0:
-		return &ParameterError{
-			Type: ErrInvalidParameterValue,
-			Message: "Invalid request: tags and overwrite can't be used together. To create a parameter with tags, " +
-				"please remove overwrite flag. To update tags for an existing parameter, please use " +
-				"AddTagsToResource or RemoveTagsFromResource.",
-		}
-	case exists && !req.Overwrite:
-		return &ParameterError{
-			Type:    ErrParameterAlreadyExists,
-			Message: "The parameter already exists. To overwrite this value, set the overwrite option in the request to true.",
-		}
-	default:
-		return nil
-	}
-}
-
 // setNewTagsLocked gives a new parameter only the tags it was created with,
 // even where an older data directory kept those of a deleted one. The caller
 // must hold the lock.
@@ -201,43 +170,10 @@ func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest
 		return nil, err
 	}
 
-	paramType := req.Type
-	if paramType == "" {
-		if exists {
-			paramType = existing.Type
-		} else {
-			paramType = ParameterTypeString
-		}
+	param, err := s.nextVersion(req, existing)
+	if err != nil {
+		return nil, err
 	}
-
-	tier := req.Tier
-	if tier == "" {
-		tier = ParameterTierStandard
-	}
-
-	dataType := req.DataType
-	if dataType == "" {
-		dataType = dataTypeText
-	}
-
-	version := int64(1)
-	if exists {
-		version = existing.Version + 1
-	}
-
-	param := &Parameter{
-		Name:             req.Name,
-		Type:             paramType,
-		Value:            req.Value,
-		Version:          version,
-		LastModifiedDate: time.Now().UTC(),
-		ARN:              fmt.Sprintf("arn:aws:ssm:%s:%s:parameter/%s", s.region, s.accountID, strings.TrimPrefix(req.Name, "/")),
-		DataType:         dataType,
-		Tier:             tier,
-		Description:      req.Description,
-		KeyID:            req.KeyID,
-	}
-	keepKeyID(param, existing)
 
 	s.Parameters[req.Name] = param
 
