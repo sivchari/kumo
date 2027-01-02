@@ -367,35 +367,19 @@ func (s *MemoryStorage) CreateUserPoolClient(_ context.Context, req *CreateUserP
 	now := time.Now()
 
 	client := &UserPoolClient{
-		ClientID:                        clientID,
-		ClientName:                      req.ClientName,
-		UserPoolID:                      req.UserPoolID,
-		CreationDate:                    now,
-		LastModifiedDate:                now,
-		RefreshTokenValidity:            req.RefreshTokenValidity,
-		AccessTokenValidity:             req.AccessTokenValidity,
-		IDTokenValidity:                 req.IDTokenValidity,
-		TokenValidityUnits:              cmp.Or(req.TokenValidityUnits, &TokenValidityUnits{}),
-		ExplicitAuthFlows:               req.ExplicitAuthFlows,
-		SupportedIdentityProviders:      req.SupportedIdentityProviders,
-		CallbackURLs:                    req.CallbackURLs,
-		LogoutURLs:                      req.LogoutURLs,
-		AllowedOAuthFlows:               req.AllowedOAuthFlows,
-		AllowedOAuthScopes:              req.AllowedOAuthScopes,
-		AllowedOAuthFlowsUserPoolClient: req.AllowedOAuthFlowsUserPoolClient,
+		ClientID:         clientID,
+		ClientName:       req.ClientName,
+		UserPoolID:       req.UserPoolID,
+		CreationDate:     now,
+		LastModifiedDate: now,
 	}
 
 	if req.GenerateSecret {
 		client.ClientSecret = generateSecret()
 	}
 
-	if err := client.checkTokenValidity(); err != nil {
+	if err := client.configure(&req.UserPoolClientSettings); err != nil {
 		return nil, err
-	}
-
-	if client.RefreshTokenValidity == 0 {
-		unit := timeUnit(client.units().RefreshToken, day)
-		client.RefreshTokenValidity = int32(defaultRefreshLifetime.Seconds() / unit.Seconds())
 	}
 
 	s.UserPoolClients[clientID] = client

@@ -169,6 +169,12 @@ type UserPoolClient struct {
 	AllowedOAuthFlows               []string
 	AllowedOAuthScopes              []string
 	AllowedOAuthFlowsUserPoolClient bool
+	DefaultRedirectURI              string
+	PreventUserExistenceErrors      string
+	EnableTokenRevocation           *bool // nil when the client says nothing
+	AuthSessionValidity             int32 // 0 when the client says nothing
+	ReadAttributes                  []string
+	WriteAttributes                 []string
 }
 
 // TokenValidityUnits are the units of the token validity of a client.
@@ -482,9 +488,15 @@ type DeleteUserPoolResponse struct{}
 
 // CreateUserPoolClientRequest is the request for CreateUserPoolClient.
 type CreateUserPoolClientRequest struct {
-	UserPoolID                      string              `json:"UserPoolId"`
-	ClientName                      string              `json:"ClientName"`
-	GenerateSecret                  bool                `json:"GenerateSecret,omitempty"`
+	UserPoolClientSettings
+	UserPoolID     string `json:"UserPoolId"`
+	ClientName     string `json:"ClientName"`
+	GenerateSecret bool   `json:"GenerateSecret,omitempty"`
+}
+
+// UserPoolClientSettings are the settings that a request gives a client. One
+// that it leaves out takes its default.
+type UserPoolClientSettings struct {
 	RefreshTokenValidity            int32               `json:"RefreshTokenValidity,omitempty"`
 	AccessTokenValidity             int32               `json:"AccessTokenValidity,omitempty"`
 	IDTokenValidity                 int32               `json:"IdTokenValidity,omitempty"`
@@ -496,6 +508,12 @@ type CreateUserPoolClientRequest struct {
 	AllowedOAuthFlows               []string            `json:"AllowedOAuthFlows,omitempty"`
 	AllowedOAuthScopes              []string            `json:"AllowedOAuthScopes,omitempty"`
 	AllowedOAuthFlowsUserPoolClient bool                `json:"AllowedOAuthFlowsUserPoolClient,omitempty"`
+	DefaultRedirectURI              string              `json:"DefaultRedirectURI,omitempty"`
+	PreventUserExistenceErrors      string              `json:"PreventUserExistenceErrors,omitempty"`
+	EnableTokenRevocation           *bool               `json:"EnableTokenRevocation,omitempty"`
+	AuthSessionValidity             int32               `json:"AuthSessionValidity,omitempty"`
+	ReadAttributes                  []string            `json:"ReadAttributes,omitempty"`
+	WriteAttributes                 []string            `json:"WriteAttributes,omitempty"`
 }
 
 // CreateUserPoolClientResponse is the response for CreateUserPoolClient.
@@ -522,6 +540,12 @@ type UserPoolClientOutput struct {
 	AllowedOAuthFlows               []string            `json:"AllowedOAuthFlows,omitempty"`
 	AllowedOAuthScopes              []string            `json:"AllowedOAuthScopes,omitempty"`
 	AllowedOAuthFlowsUserPoolClient bool                `json:"AllowedOAuthFlowsUserPoolClient"`
+	DefaultRedirectURI              string              `json:"DefaultRedirectURI,omitempty"`
+	PreventUserExistenceErrors      string              `json:"PreventUserExistenceErrors,omitempty"`
+	EnableTokenRevocation           bool                `json:"EnableTokenRevocation"`
+	AuthSessionValidity             int32               `json:"AuthSessionValidity"`
+	ReadAttributes                  []string            `json:"ReadAttributes,omitempty"`
+	WriteAttributes                 []string            `json:"WriteAttributes,omitempty"`
 }
 
 // DescribeUserPoolClientRequest is the request for DescribeUserPoolClient.
