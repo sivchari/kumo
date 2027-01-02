@@ -84,8 +84,7 @@ func mappedQuery(t *Target, r *http.Request, req *Request) string {
 }
 
 // sourceValues returns the values of the source of a mapping: a 'literal', a
-// part of the method request, a stage variable or a context variable. The
-// request body is not a supported source.
+// part of the method request, a stage variable or a context variable.
 func sourceValues(source string, r *http.Request, req *Request) []string {
 	if len(source) >= 2 && strings.HasPrefix(source, "'") && strings.HasSuffix(source, "'") {
 		return []string{source[1 : len(source)-1]}
@@ -102,6 +101,10 @@ func sourceValues(source string, r *http.Request, req *Request) []string {
 	rest, ok := strings.CutPrefix(source, "method.request.")
 	if !ok {
 		return nil
+	}
+
+	if path, ok := strings.CutPrefix(rest, "body"); ok {
+		return bodyValues(req.Body, path)
 	}
 
 	location, name, _ := strings.Cut(rest, ".")
@@ -122,8 +125,38 @@ func sourceValues(source string, r *http.Request, req *Request) []string {
 	}
 }
 
+// bodyValues returns the whole body, or what the JSON path of a source such as
+// body.pets[0].name selects in it.
+func bodyValues(body []byte, path string) []string {
+	if path == "" {
+		return present(string(body))
+	}
+
+	if path[0] != '.' && path[0] != '[' {
+		return nil
+	}
+
+	value, ok := selectJSON(body, path)
+	if !ok {
+		return nil
+	}
+
+	return present(jsonText(value))
+}
+
+// mapsBody reports whether a request parameter of t comes from the body.
+func mapsBody(t *Target) bool {
+	for _, source := range t.RequestParameters {
+		if strings.HasPrefix(source, "method.request.body") {
+			return true
+		}
+	}
+
+	return false
+}
+
 // contextVariable returns the $context variable called name, or "" for one kumo
-// does not have.
+// does not have. $context.requestId differs each time it is read.
 func contextVariable(name string, r *http.Request, req *Request) string {
 	if key, ok := strings.CutPrefix(name, "authorizer."); ok {
 		if value, ok := req.Authorizer.payload1()[key]; ok {

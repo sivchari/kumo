@@ -74,6 +74,9 @@ type Request struct {
 	// Authorizer carries the result of a JWT authorizer evaluation for the
 	// route (v2 payload format only). Nil for routes without an authorizer.
 	Authorizer *AuthorizerContext
+	// Body is the request body, set by Dispatch when a request parameter is
+	// mapped from it.
+	Body []byte
 }
 
 // Dispatch resolves the integration target and writes the HTTP response. It is
@@ -82,6 +85,17 @@ func Dispatch(w http.ResponseWriter, r *http.Request, target *Target, req *Reque
 	// A copy, so that the caller's target keeps its stage variables.
 	t := *target
 	t.URI = substituteStageVariables(t.URI, req.StageVariables)
+
+	if mapsBody(&t) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError)
+
+			return
+		}
+
+		req.Body, r.Body = body, io.NopCloser(bytes.NewReader(body))
+	}
 
 	switch t.Type {
 	case TypeAWSProxy:

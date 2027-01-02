@@ -242,6 +242,37 @@ func TestExecuteAPI_LambdaCustomIntegration(t *testing.T) {
 	}
 }
 
+// A request parameter can come from the body, which the backend still receives.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/request-response-data-mappings.html
+func TestExecuteAPI_MapsFromBody(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_, _ = fmt.Fprintf(w, "%s|%s|%s", r.Header.Get("X-Pet"), r.URL.RawQuery, body)
+	}))
+	t.Cleanup(backend.Close)
+
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "executeapi-body-mapping")
+	post := newRestMethod(t, client, api.Id, aws.String(rootResourceID(t, client, api.Id)), http.MethodPost)
+	post.integrate(t, apigateway.PutIntegrationInput{
+		Type: types.IntegrationTypeHttpProxy, IntegrationHttpMethod: aws.String(http.MethodPost),
+		Uri: aws.String(backend.URL),
+		RequestParameters: map[string]string{
+			"integration.request.header.X-Pet":        "method.request.body.pets[0].name",
+			"integration.request.querystring.count":   "method.request.body.count",
+			"integration.request.querystring.missing": "method.request.body.none",
+		},
+	})
+	deployStage(t, client, api.Id)
+
+	const sent = `{"pets":[{"name":"tama"}],"count":2}`
+
+	resp, body := invokeAPI(t, http.MethodPost, *api.Id, "/dev", sent, nil)
+	if want := "tama|count=2|" + sent; resp.StatusCode != http.StatusOK || body != want {
+		t.Errorf("POST = %d %q, want %q", resp.StatusCode, body, want)
+	}
+}
+
 // Method and integration responses are read back with their method, changed
 // and removed.
 func TestAPIGateway_Responses(t *testing.T) {

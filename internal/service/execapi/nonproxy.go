@@ -353,18 +353,11 @@ func responseValues(source string, r *http.Request, req *Request, got *answer) [
 		return present(got.header.Get(name))
 	case "multivalueheader":
 		return got.header.Values(name)
-	case "body":
-		if name == "" {
-			return present(string(got.body))
-		}
-
-		value, ok := selectJSON(got.body, name)
-		if !ok {
-			return nil
-		}
-
-		return present(jsonText(value))
 	default:
+		if path, ok := strings.CutPrefix(rest, "body"); ok {
+			return bodyValues(got.body, path)
+		}
+
 		return nil
 	}
 }
