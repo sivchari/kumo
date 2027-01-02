@@ -40,6 +40,30 @@ func TestTokenValidity_SavedWithoutUnits(t *testing.T) {
 	}
 }
 
+// A refresh token is good across a restart of kumo and only for as long as the
+// client says.
+func TestRefreshAuth_Lifetime(t *testing.T) {
+	t.Parallel()
+
+	expiring := func(expires time.Time) *MemoryStorage {
+		return restored(t, `{
+			"userPools": {"us-east-1_pool": {"ID": "us-east-1_pool"}},
+			"userPoolClients": {"client": {"ClientID": "client", "UserPoolID": "us-east-1_pool"}},
+			"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool", "Sub": "sub"}}},
+			"refreshTokens": {"token": {"UserPoolID": "us-east-1_pool", "ClientID": "client",
+				"Username": "bob", "Sub": "sub", "Expires": "`+expires.Format(time.RFC3339)+`"}}
+		}`)
+	}
+
+	if _, err := expiring(time.Now().Add(time.Hour)).RefreshAuth(t.Context(), testClientName, "token"); err != nil {
+		t.Errorf("a saved refresh token was refused: %v", err)
+	}
+
+	if _, err := expiring(time.Now().Add(-time.Hour)).RefreshAuth(t.Context(), testClientName, "token"); err == nil {
+		t.Error("an expired refresh token was taken")
+	}
+}
+
 // Earlier versions saved the users whom an administrator created without a
 // temporary password with none.
 func TestAuthenticate_SavedWithoutPassword(t *testing.T) {

@@ -105,13 +105,9 @@ func signRS256(headerJSON, claimsJSON []byte, key *rsa.PrivateKey) (string, erro
 
 // issueTokens builds and signs the RS256 ID and access tokens for a successful
 // authentication. expiresIn is the access token lifetime in seconds.
-func issueTokens(
-	pool *UserPool,
-	client *UserPoolClient,
-	user *User,
-	issuer string,
-	now time.Time,
-) (idToken, accessToken string, expiresIn int32, err error) {
+func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, accessToken string, expiresIn int32, err error) {
+	pool, client, user := auth.Pool, auth.Client, auth.User
+
 	header, err := json.Marshal(map[string]string{"kid": pool.SigningKey.KeyID, "alg": signingAlg})
 	if err != nil {
 		return "", "", 0, fmt.Errorf("marshal jwt header: %w", err)
@@ -126,7 +122,7 @@ func issueTokens(
 		"token_use":        idTokenUse,
 		"cognito:username": user.Username,
 		attrNameEmail:      userAttributeValue(user.Attributes, attrNameEmail),
-		"auth_time":        iat,
+		"auth_time":        auth.AuthTime.Unix(),
 		"iat":              iat,
 		"exp":              now.Add(client.idTokenLifetime()).Unix(),
 		"jti":              uuid.New().String(),
@@ -147,6 +143,7 @@ func issueTokens(
 		"client_id": client.ClientID,
 		"username":  user.Username,
 		"scope":     accessScope,
+		"auth_time": auth.AuthTime.Unix(),
 		"iat":       iat,
 		"exp":       now.Add(client.accessTokenLifetime()).Unix(),
 		"jti":       uuid.New().String(),

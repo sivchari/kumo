@@ -27,7 +27,9 @@ func TestVerifyAccessToken(t *testing.T) {
 	issue := func(username string) (idToken, accessToken string) {
 		t.Helper()
 
-		idToken, accessToken, _, err := issueTokens(pool, client, &User{Username: username}, "http://localhost/"+pool.ID, issued)
+		auth := &AuthContext{Pool: pool, Client: client, User: &User{Username: username}, AuthTime: issued}
+
+		idToken, accessToken, _, err := issueTokens(auth, "http://localhost/"+pool.ID, issued)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -705,7 +705,8 @@ type InitiateAuthRequest struct {
 	AuthParameters map[string]string `json:"AuthParameters,omitempty"`
 }
 
-// InitiateAuthResponse is the response for InitiateAuth.
+// InitiateAuthResponse is the response for InitiateAuth, and for the other
+// requests that sign a user in, whose shape is the same.
 type InitiateAuthResponse struct {
 	ChallengeName        string                `json:"ChallengeName,omitempty"`
 	Session              string                `json:"Session,omitempty"`
@@ -721,14 +722,12 @@ type AdminInitiateAuthRequest struct {
 	AuthParameters map[string]string `json:"AuthParameters,omitempty"`
 }
 
-// AdminInitiateAuthResponse is the response for AdminInitiateAuth. It mirrors
-// InitiateAuthResponse: the admin variant differs only in the auth flow, not
-// the response shape.
-type AdminInitiateAuthResponse struct {
-	ChallengeName        string                `json:"ChallengeName,omitempty"`
-	Session              string                `json:"Session,omitempty"`
-	ChallengeParameters  map[string]string     `json:"ChallengeParameters,omitempty"`
-	AuthenticationResult *AuthenticationResult `json:"AuthenticationResult,omitempty"`
+// GetTokensFromRefreshTokenRequest is the request for
+// GetTokensFromRefreshToken.
+type GetTokensFromRefreshTokenRequest struct {
+	ClientID     string `json:"ClientId"`
+	ClientSecret string `json:"ClientSecret,omitempty"`
+	RefreshToken string `json:"RefreshToken"`
 }
 
 // AuthenticationResult represents authentication result.
