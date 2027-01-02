@@ -395,6 +395,25 @@ func (s *MemoryStorage) findGrantLocked(grantID string) (*Key, int) {
 	return nil, -1
 }
 
+// CheckGrantTokens fails unless every token names a grant that exists.
+func (s *MemoryStorage) CheckGrantTokens(_ context.Context, tokens []string) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for _, token := range tokens {
+		grantID, ok := grantIDFromToken(token)
+		if !ok {
+			return &ServiceError{Code: errInvalidGrantToken, Message: msgInvalidGrantToken}
+		}
+
+		if key, _ := s.findGrantLocked(grantID); key == nil {
+			return &ServiceError{Code: errInvalidGrantToken, Message: msgInvalidGrantToken}
+		}
+	}
+
+	return nil
+}
+
 // dryRunError is the refusal a DryRun request meets once it has passed every check.
 func dryRunError() error {
 	return &ServiceError{Code: errDryRunOperation, Message: msgDryRun}

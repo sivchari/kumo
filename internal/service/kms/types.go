@@ -399,6 +399,7 @@ type DecryptRequest struct {
 	EncryptionAlgorithm string            `json:"EncryptionAlgorithm,omitempty"`
 	Recipient           *RecipientInfo    `json:"Recipient,omitempty"`
 	DryRun              bool              `json:"DryRun,omitempty"`
+	DryRunModifiers     []string          `json:"DryRunModifiers,omitempty"`
 }
 
 // RecipientInfo represents recipient info.
@@ -645,6 +646,7 @@ type ReEncryptRequest struct {
 	DestinationEncryptionAlgorithm string            `json:"DestinationEncryptionAlgorithm,omitempty"`
 	GrantTokens                    []string          `json:"GrantTokens,omitempty"`
 	DryRun                         bool              `json:"DryRun,omitempty"`
+	DryRunModifiers                []string          `json:"DryRunModifiers,omitempty"`
 }
 
 // ReEncryptResponse is the response for ReEncrypt.

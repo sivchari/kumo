@@ -183,6 +183,7 @@ type Storage interface {
 	ListRetirableGrants(ctx context.Context, retiringPrincipal, retiringServicePrincipal string, page GrantPage) ([]*Grant, string, error)
 	RetireGrant(ctx context.Context, params *RetireGrantParams) error
 	RevokeGrant(ctx context.Context, keyID, grantID string, dryRun bool) error
+	CheckGrantTokens(ctx context.Context, tokens []string) error
 }
 
 // Option is a configuration option for MemoryStorage.

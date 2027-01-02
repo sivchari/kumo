@@ -35,7 +35,7 @@ func (s *Service) CreateGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateCreateGrantRequest(w, &req) {
+	if !validateCreateGrantRequest(w, &req) || !s.validateGrantTokens(w, r, req.GrantTokens) {
 		return
 	}
 
@@ -281,12 +281,6 @@ func validateGrantOperations(w http.ResponseWriter, operations []string) bool {
 
 // validateGrantMembers checks the member constraints of a CreateGrant request.
 func validateGrantMembers(w http.ResponseWriter, req *CreateGrantRequest) bool {
-	if len(req.GrantTokens) > maxGrantTokens {
-		writeConstraintError(w, "grantTokens", "["+strings.Join(req.GrantTokens, ", ")+"]", fmt.Sprintf("Member must have length less than or equal to %d", maxGrantTokens))
-
-		return false
-	}
-
 	return validateGrantOperations(w, req.Operations) &&
 		validateStringMember(w, "name", req.Name, maxGrantNameLength, grantNamePattern) &&
 		validateStringMember(w, "granteePrincipal", req.GranteePrincipal, maxPrincipalLength, principalIDPattern) &&
