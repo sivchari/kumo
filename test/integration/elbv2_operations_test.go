@@ -4,6 +4,7 @@ package integration
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,6 +114,63 @@ func TestELBv2_ListenerCertificates(t *testing.T) {
 	}
 
 	add("11 add over the quota", listener, certificate("one-too-many"))
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
+// The policies that the aws_lb_ssl_policy data source of Terraform reads.
+func TestELBv2_DescribeSSLPolicies(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	got := map[string]any{}
+
+	named, err := client.DescribeSSLPolicies(ctx, &elasticloadbalancingv2.DescribeSSLPoliciesInput{
+		Names: []string{"ELBSecurityPolicy-TLS13-1-3-2021-06"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got["named"] = named.SslPolicies
+
+	// The policies of one type, page by page.
+	for _, kind := range []types.LoadBalancerTypeEnum{
+		types.LoadBalancerTypeEnumApplication, types.LoadBalancerTypeEnumNetwork,
+	} {
+		var (
+			marker *string
+			names  []string
+		)
+
+		for {
+			out, err := client.DescribeSSLPolicies(ctx, &elasticloadbalancingv2.DescribeSSLPoliciesInput{
+				LoadBalancerType: kind, PageSize: aws.Int32(20), Marker: marker,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, p := range out.SslPolicies {
+				names = append(names, aws.ToString(p.Name))
+			}
+
+			if marker = out.NextMarker; marker == nil {
+				break
+			}
+		}
+
+		got[string(kind)] = map[string]bool{
+			"2015-05":          slices.Contains(names, "ELBSecurityPolicy-2015-05"),
+			"2016-08":          slices.Contains(names, "ELBSecurityPolicy-2016-08"),
+			"more than a page": len(names) > 20,
+			"sorted":           slices.IsSorted(names),
+		}
+	}
+
+	_, err = client.DescribeSSLPolicies(ctx, &elasticloadbalancingv2.DescribeSSLPoliciesInput{
+		Names: []string{"ELBSecurityPolicy-none"},
+	})
+	got["unknown"] = elbv2CodeOf(t, err)
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }
