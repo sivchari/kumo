@@ -43,7 +43,8 @@ func encodeInstanceProfile(profile *InstanceProfile) InstanceProfile {
 	return out
 }
 
-// encodeInstanceProfiles is encodeInstanceProfile for a list.
+// encodeInstanceProfiles is encodeInstanceProfile for a list, which also leaves
+// out the tags, as IAM listings do.
 func encodeInstanceProfiles(profiles []InstanceProfile) []InstanceProfile {
 	if profiles == nil {
 		return nil
@@ -52,6 +53,7 @@ func encodeInstanceProfiles(profiles []InstanceProfile) []InstanceProfile {
 	encoded := make([]InstanceProfile, len(profiles))
 	for i := range profiles {
 		encoded[i] = encodeInstanceProfile(&profiles[i])
+		encoded[i].Tags = nil
 	}
 
 	return encoded

@@ -80,6 +80,7 @@ type OIDCProvider struct {
 	ClientIDList   []string  `xml:"ClientIDList>member,omitempty"`
 	ThumbprintList []string  `xml:"ThumbprintList>member,omitempty"`
 	CreateDate     time.Time `xml:"CreateDate"`
+	Tags           []Tag     `xml:"Tags>member,omitempty"`
 }
 
 // InstanceProfile represents an IAM instance profile.
@@ -553,6 +554,7 @@ type CreateOpenIDConnectProviderResponse struct {
 // CreateOpenIDConnectProviderResult contains the OIDC provider ARN.
 type CreateOpenIDConnectProviderResult struct {
 	OpenIDConnectProviderArn string `xml:"OpenIDConnectProviderArn"`
+	Tags                     []Tag  `xml:"Tags>member,omitempty"`
 }
 
 // GetOpenIDConnectProviderResponse is the response for GetOpenIDConnectProvider.
@@ -567,6 +569,7 @@ type GetOpenIDConnectProviderResult struct {
 	ClientIDList   []string  `xml:"ClientIDList>member,omitempty"`
 	ThumbprintList []string  `xml:"ThumbprintList>member,omitempty"`
 	CreateDate     time.Time `xml:"CreateDate"`
+	Tags           []Tag     `xml:"Tags>member,omitempty"`
 }
 
 // DeleteOpenIDConnectProviderResponse is the response for DeleteOpenIDConnectProvider.

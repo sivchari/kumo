@@ -50,6 +50,7 @@ func copyOIDCProvider(p *OIDCProvider) *OIDCProvider {
 	out := *p
 	out.ClientIDList = slices.Clone(p.ClientIDList)
 	out.ThumbprintList = slices.Clone(p.ThumbprintList)
+	out.Tags = slices.Clone(p.Tags)
 
 	return &out
 }
