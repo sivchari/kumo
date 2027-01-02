@@ -113,6 +113,36 @@ func TestCognito_UsernameAttributes(t *testing.T) {
 
 	confirmCognitoUser(t, client, emailPool, first)
 
+	// Cognito names such a user by their sub, not by the address they gave.
+	signedIn, err := signInCognitoUser(ctx, client, emailClient, first, cognitoPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claims := tokenClaims(t, signedIn.AuthenticationResult.IdToken)
+	if aws.ToString(reported.Username) != sub || claims["cognito:username"] != sub {
+		t.Errorf("Username = %s and cognito:username = %v, want the sub %s",
+			aws.ToString(reported.Username), claims["cognito:username"], sub)
+	}
+
+	// An administrator's user gets their address and the same kind of name.
+	createCognitoUser(t, client, emailPool, "invited@example.com")
+
+	invited, invitedSub, err := get("invited@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if aws.ToString(invited.Username) != invitedSub || attributeMap(invited.UserAttributes)["email"] != "invited@example.com" {
+		t.Errorf("AdminCreateUser named the user %s with address %q, want the sub %s and the address",
+			aws.ToString(invited.Username), attributeMap(invited.UserAttributes)["email"], invitedSub)
+	}
+
+	_, err = client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(emailPool), Username: aws.String("no-address"),
+	})
+	assertAPIErrorCode(t, err, "InvalidParameterException")
+
 	if err := update(first, renamed); err != nil {
 		t.Fatal(err)
 	}
