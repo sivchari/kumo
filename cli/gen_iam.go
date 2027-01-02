@@ -21,6 +21,7 @@ func newIAMCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		newIAMAddClientIDToOpenIDConnectProviderCmd(),
 		newIAMAddRoleToInstanceProfileCmd(),
 		newIAMAddUserToGroupCmd(),
 		newIAMAttachGroupPolicyCmd(),
@@ -68,6 +69,7 @@ func newIAMCmd() *cobra.Command {
 		newIAMListAttachedGroupPoliciesCmd(),
 		newIAMListAttachedRolePoliciesCmd(),
 		newIAMListAttachedUserPoliciesCmd(),
+		newIAMListEntitiesForPolicyCmd(),
 		newIAMListGroupPoliciesCmd(),
 		newIAMListGroupsCmd(),
 		newIAMListGroupsForUserCmd(),
@@ -90,6 +92,7 @@ func newIAMCmd() *cobra.Command {
 		newIAMPutRolePolicyCmd(),
 		newIAMPutUserPermissionsBoundaryCmd(),
 		newIAMPutUserPolicyCmd(),
+		newIAMRemoveClientIDFromOpenIDConnectProviderCmd(),
 		newIAMRemoveRoleFromInstanceProfileCmd(),
 		newIAMRemoveUserFromGroupCmd(),
 		newIAMSetDefaultPolicyVersionCmd(),
@@ -105,11 +108,55 @@ func newIAMCmd() *cobra.Command {
 		newIAMUntagUserCmd(),
 		newIAMUpdateAccessKeyCmd(),
 		newIAMUpdateAssumeRolePolicyCmd(),
+		newIAMUpdateGroupCmd(),
 		newIAMUpdateLoginProfileCmd(),
 		newIAMUpdateOpenIDConnectProviderThumbprintCmd(),
 		newIAMUpdateRoleCmd(),
 		newIAMUpdateUserCmd(),
 	)
+
+	return cmd
+}
+
+func newIAMAddClientIDToOpenIDConnectProviderCmd() *cobra.Command {
+	var clientID string
+	var openIDConnectProviderArn string
+
+	cmd := &cobra.Command{
+		Use:   "add-client-id-to-open-id-connect-provider",
+		Short: "AddClientIDToOpenIDConnectProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.AddClientIDToOpenIDConnectProviderInput{}
+
+			if cmd.Flags().Changed("client-id") {
+				input.ClientID = aws.String(clientID)
+			}
+
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
+				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
+			}
+
+			_, err = client.AddClientIDToOpenIDConnectProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("add-client-id-to-open-id-connect-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&clientID, "client-id", "", "Client id")
+
+	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
 
 	return cmd
 }
@@ -2311,6 +2358,81 @@ func newIAMListAttachedUserPoliciesCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMListEntitiesForPolicyCmd() *cobra.Command {
+	var policyArn string
+	var entityFilter string
+	var marker string
+	var maxItems int32
+	var pathPrefix string
+	var policyUsageFilter string
+
+	cmd := &cobra.Command{
+		Use:   "list-entities-for-policy",
+		Short: "ListEntitiesForPolicy",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.ListEntitiesForPolicyInput{}
+
+			if cmd.Flags().Changed("policy-arn") {
+				input.PolicyArn = aws.String(policyArn)
+			}
+
+			if cmd.Flags().Changed("entity-filter") {
+				input.EntityFilter = types.EntityType(entityFilter)
+			}
+
+			if cmd.Flags().Changed("marker") {
+				input.Marker = aws.String(marker)
+			}
+
+			if cmd.Flags().Changed("max-items") {
+				input.MaxItems = aws.Int32(maxItems)
+			}
+
+			if cmd.Flags().Changed("path-prefix") {
+				input.PathPrefix = aws.String(pathPrefix)
+			}
+
+			if cmd.Flags().Changed("policy-usage-filter") {
+				input.PolicyUsageFilter = types.PolicyUsageType(policyUsageFilter)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.ListEntitiesForPolicy, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("list-entities-for-policy failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&policyArn, "policy-arn", "", "Policy arn")
+
+	cmd.Flags().StringVar(&entityFilter, "entity-filter", "", "Entity filter")
+
+	cmd.Flags().StringVar(&marker, "marker", "", "Marker")
+
+	cmd.Flags().Int32Var(&maxItems, "max-items", 0, "Max items")
+
+	cmd.Flags().StringVar(&pathPrefix, "path-prefix", "", "Path prefix")
+
+	cmd.Flags().StringVar(&policyUsageFilter, "policy-usage-filter", "", "Policy usage filter")
+
+	return cmd
+}
+
 func newIAMListGroupPoliciesCmd() *cobra.Command {
 	var groupName string
 	var marker string
@@ -3472,6 +3594,49 @@ func newIAMPutUserPolicyCmd() *cobra.Command {
 	return cmd
 }
 
+func newIAMRemoveClientIDFromOpenIDConnectProviderCmd() *cobra.Command {
+	var clientID string
+	var openIDConnectProviderArn string
+
+	cmd := &cobra.Command{
+		Use:   "remove-client-id-from-open-id-connect-provider",
+		Short: "RemoveClientIDFromOpenIDConnectProvider",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.RemoveClientIDFromOpenIDConnectProviderInput{}
+
+			if cmd.Flags().Changed("client-id") {
+				input.ClientID = aws.String(clientID)
+			}
+
+			if cmd.Flags().Changed("open-id-connect-provider-arn") {
+				input.OpenIDConnectProviderArn = aws.String(openIDConnectProviderArn)
+			}
+
+			_, err = client.RemoveClientIDFromOpenIDConnectProvider(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("remove-client-id-from-open-id-connect-provider failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&clientID, "client-id", "", "Client id")
+
+	cmd.Flags().StringVar(&openIDConnectProviderArn, "open-id-connect-provider-arn", "", "Open id connect provider arn")
+
+	return cmd
+}
+
 func newIAMRemoveRoleFromInstanceProfileCmd() *cobra.Command {
 	var instanceProfileName string
 	var roleName string
@@ -4140,6 +4305,56 @@ func newIAMUpdateAssumeRolePolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&policyDocument, "policy-document", "", "Policy document")
 
 	cmd.Flags().StringVar(&roleName, "role-name", "", "Role name")
+
+	return cmd
+}
+
+func newIAMUpdateGroupCmd() *cobra.Command {
+	var groupName string
+	var newGroupName string
+	var newPath string
+
+	cmd := &cobra.Command{
+		Use:   "update-group",
+		Short: "UpdateGroup",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := iam.NewFromConfig(cfg, func(o *iam.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &iam.UpdateGroupInput{}
+
+			if cmd.Flags().Changed("group-name") {
+				input.GroupName = aws.String(groupName)
+			}
+
+			if cmd.Flags().Changed("new-group-name") {
+				input.NewGroupName = aws.String(newGroupName)
+			}
+
+			if cmd.Flags().Changed("new-path") {
+				input.NewPath = aws.String(newPath)
+			}
+
+			_, err = client.UpdateGroup(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-group failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&groupName, "group-name", "", "Group name")
+
+	cmd.Flags().StringVar(&newGroupName, "new-group-name", "", "New group name")
+
+	cmd.Flags().StringVar(&newPath, "new-path", "", "New path")
 
 	return cmd
 }

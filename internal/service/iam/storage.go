@@ -91,6 +91,8 @@ type Storage interface {
 	AddUserToGroup(ctx context.Context, groupName, userName string) error
 	RemoveUserFromGroup(ctx context.Context, groupName, userName string) error
 	ListGroupsForUser(ctx context.Context, userName string, page PageRequest) ([]Group, PageInfo, error)
+	UpdateGroup(ctx context.Context, groupName string, newPath, newGroupName *string) error
+	ListEntitiesForPolicy(ctx context.Context, arn string, filter PolicyEntityFilter, page PageRequest) ([]PolicyEntity, PageInfo, error)
 
 	AttachGroupPolicy(ctx context.Context, groupName, policyArn string) error
 	DetachGroupPolicy(ctx context.Context, groupName, policyArn string) error
@@ -116,6 +118,8 @@ type Storage interface {
 	DeleteOIDCProvider(ctx context.Context, arn string) error
 	ListOIDCProviders(ctx context.Context) ([]string, error)
 	UpdateOIDCProviderThumbprint(ctx context.Context, arn string, thumbprints []string) error
+	AddOIDCClientID(ctx context.Context, arn, clientID string) error
+	RemoveOIDCClientID(ctx context.Context, arn, clientID string) error
 
 	CreateAccessKey(ctx context.Context, userName string) (*AccessKey, error)
 	DeleteAccessKey(ctx context.Context, userName, accessKeyID string) error

@@ -642,6 +642,11 @@ type ListGroupsResult struct {
 	Marker      string         `xml:"Marker,omitempty"`
 }
 
+// UpdateGroupResponse represents an UpdateGroup response.
+type UpdateGroupResponse struct {
+	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
+}
+
 // AddUserToGroupResponse represents an AddUserToGroup response.
 type AddUserToGroupResponse struct {
 	ResponseMetadata ResponseMetadata `xml:"ResponseMetadata"`
