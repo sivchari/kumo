@@ -8,6 +8,7 @@ func (e *ResolverEndpoint) clone() *ResolverEndpoint {
 	c.SecurityGroupIDs = slices.Clone(e.SecurityGroupIDs)
 	c.Protocols = slices.Clone(e.Protocols)
 	c.IPAddresses = cloneEach(e.IPAddresses)
+	c.Tags = slices.Clone(e.Tags)
 
 	return &c
 }
@@ -16,6 +17,7 @@ func (e *ResolverEndpoint) clone() *ResolverEndpoint {
 func (r *ResolverRule) clone() *ResolverRule {
 	c := *r
 	c.TargetIPs = cloneEach(r.TargetIPs)
+	c.Tags = slices.Clone(r.Tags)
 
 	return &c
 }

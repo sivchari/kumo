@@ -349,37 +349,152 @@ func (s *Service) ListResolverRuleAssociations(w http.ResponseWriter, r *http.Re
 	})
 }
 
+// GetResolverRuleAssociation handles the GetResolverRuleAssociation action.
+func (s *Service) GetResolverRuleAssociation(w http.ResponseWriter, r *http.Request) {
+	var req GetResolverRuleAssociationRequest
+	if err := service.ReadJSONRequest(r, &req); err != nil {
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
+
+		return
+	}
+
+	if req.ResolverRuleAssociationID == "" {
+		writeResolverError(w, errInvalidParameter, "ResolverRuleAssociationId is required")
+
+		return
+	}
+
+	assoc, err := s.storage.GetResolverRuleAssociation(r.Context(), req.ResolverRuleAssociationID)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	writeJSONResponse(w, GetResolverRuleAssociationResponse{
+		ResolverRuleAssociation: toResolverRuleAssociationOutput(assoc),
+	})
+}
+
+// ListResolverEndpointIPAddresses handles the ListResolverEndpointIpAddresses
+// action.
+func (s *Service) ListResolverEndpointIPAddresses(w http.ResponseWriter, r *http.Request) {
+	var req ListResolverEndpointIPAddressesRequest
+	if err := service.ReadJSONRequest(r, &req); err != nil {
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
+
+		return
+	}
+
+	if req.ResolverEndpointID == "" {
+		writeResolverError(w, errInvalidParameter, "ResolverEndpointId is required")
+
+		return
+	}
+
+	limit, err := listLimit(req.MaxResults)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	endpoint, err := s.storage.GetResolverEndpoint(r.Context(), req.ResolverEndpointID)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	id := func(a *IPAddressResponse) string { return a.IPAddressID }
+
+	addresses, nextToken, err := pageItems(endpoint.IPAddresses, id, limit, req.NextToken)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	writeJSONResponse(w, ListResolverEndpointIPAddressesResponse{
+		IPAddresses: addresses,
+		MaxResults:  limit,
+		NextToken:   nextToken,
+	})
+}
+
+// ListTagsForResource handles the ListTagsForResource action.
+func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
+	var req ListTagsForResourceRequest
+	if err := service.ReadJSONRequest(r, &req); err != nil {
+		writeResolverError(w, errInvalidParameter, "Failed to parse request body")
+
+		return
+	}
+
+	if req.ResourceARN == "" {
+		writeResolverError(w, errInvalidParameter, "ResourceArn is required")
+
+		return
+	}
+
+	limit, err := listLimit(req.MaxResults)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	tags, err := s.storage.ResourceTags(r.Context(), req.ResourceARN)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	tags, nextToken, err := pageItems(tags, func(t Tag) string { return t.Key }, limit, req.NextToken)
+	if err != nil {
+		handleResolverError(w, err)
+
+		return
+	}
+
+	// A resource without tags answers an empty list.
+	writeJSONResponse(w, ListTagsForResourceResponse{
+		Tags:      append([]Tag{}, tags...),
+		NextToken: nextToken,
+	})
+}
+
+// actionHandlers maps each action name to its handler.
+var actionHandlers = map[string]func(*Service, http.ResponseWriter, *http.Request){
+	"CreateResolverEndpoint":          (*Service).CreateResolverEndpoint,
+	"GetResolverEndpoint":             (*Service).GetResolverEndpoint,
+	"DeleteResolverEndpoint":          (*Service).DeleteResolverEndpoint,
+	"ListResolverEndpoints":           (*Service).ListResolverEndpoints,
+	"ListResolverEndpointIpAddresses": (*Service).ListResolverEndpointIPAddresses,
+	"CreateResolverRule":              (*Service).CreateResolverRule,
+	"GetResolverRule":                 (*Service).GetResolverRule,
+	"DeleteResolverRule":              (*Service).DeleteResolverRule,
+	"ListResolverRules":               (*Service).ListResolverRules,
+	"AssociateResolverRule":           (*Service).AssociateResolverRule,
+	"GetResolverRuleAssociation":      (*Service).GetResolverRuleAssociation,
+	"DisassociateResolverRule":        (*Service).DisassociateResolverRule,
+	"ListResolverRuleAssociations":    (*Service).ListResolverRuleAssociations,
+	"ListTagsForResource":             (*Service).ListTagsForResource,
+}
+
 // DispatchAction routes the request to the appropriate handler based on X-Amz-Target header.
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
-	target := r.Header.Get("X-Amz-Target")
-	action := strings.TrimPrefix(target, "Route53Resolver.")
+	action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), "Route53Resolver.")
 
-	switch action {
-	case "CreateResolverEndpoint":
-		s.CreateResolverEndpoint(w, r)
-	case "GetResolverEndpoint":
-		s.GetResolverEndpoint(w, r)
-	case "DeleteResolverEndpoint":
-		s.DeleteResolverEndpoint(w, r)
-	case "ListResolverEndpoints":
-		s.ListResolverEndpoints(w, r)
-	case "CreateResolverRule":
-		s.CreateResolverRule(w, r)
-	case "GetResolverRule":
-		s.GetResolverRule(w, r)
-	case "DeleteResolverRule":
-		s.DeleteResolverRule(w, r)
-	case "ListResolverRules":
-		s.ListResolverRules(w, r)
-	case "AssociateResolverRule":
-		s.AssociateResolverRule(w, r)
-	case "DisassociateResolverRule":
-		s.DisassociateResolverRule(w, r)
-	case "ListResolverRuleAssociations":
-		s.ListResolverRuleAssociations(w, r)
-	default:
+	handle, ok := actionHandlers[action]
+	if !ok {
 		writeResolverError(w, errInvalidAction, "The action "+action+" is not valid")
+
+		return
 	}
+
+	handle(s, w, r)
 }
 
 // toResolverEndpointOutput converts a ResolverEndpoint to ResolverEndpointOutput.
