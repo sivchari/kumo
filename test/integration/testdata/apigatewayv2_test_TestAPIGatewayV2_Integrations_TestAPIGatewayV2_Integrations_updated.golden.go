@@ -1,7 +1,7 @@
 {
   "ApiGatewayManaged": null,
   "ConnectionId": null,
-  "ConnectionType": "",
+  "ConnectionType": "INTERNET",
   "ContentHandlingStrategy": "",
   "CredentialsArn": null,
   "Description": "updated",

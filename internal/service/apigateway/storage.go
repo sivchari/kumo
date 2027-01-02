@@ -1,6 +1,7 @@
 package apigateway
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -238,8 +239,8 @@ func (s *MemoryStorage) CreateRestAPI(_ context.Context, req *CreateRestAPIReque
 		Description:            req.Description,
 		CreatedDate:            now,
 		Version:                req.Version,
-		APIKeySource:           req.APIKeySource,
-		EndpointConfiguration:  req.EndpointConfiguration,
+		APIKeySource:           cmp.Or(req.APIKeySource, apiKeySourceHeader),
+		EndpointConfiguration:  endpointConfigurationOf(req),
 		DisableExecuteAPIEndpt: req.DisableExecuteAPIEndpt,
 		Tags:                   req.Tags,
 		RootResourceID:         rootResourceID,
@@ -520,7 +521,7 @@ func (s *MemoryStorage) PutIntegration(_ context.Context, restAPIID, resourceID,
 		Type:                req.Type,
 		HTTPMethod:          req.HTTPMethod,
 		URI:                 req.URI,
-		ConnectionType:      req.ConnectionType,
+		ConnectionType:      connectionTypeOf(req),
 		ConnectionID:        req.ConnectionID,
 		PassthroughBehavior: req.PassthroughBehavior,
 		ContentHandling:     req.ContentHandling,

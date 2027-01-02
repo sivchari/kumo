@@ -269,6 +269,36 @@ func TestAPIGatewayV2_Patch(t *testing.T) {
 	}
 }
 
+// A route without an authorization type is open and an integration without a
+// connection type goes over the internet.
+func TestAPIGatewayV2_Defaults(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "apigwv2-defaults")
+
+	route, err := client.CreateRoute(t.Context(), &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /a"),
+	})
+	if err != nil {
+		t.Fatalf("CreateRoute: %v", err)
+	}
+
+	if route.AuthorizationType != types.AuthorizationTypeNone {
+		t.Errorf("authorizationType = %q, want NONE", route.AuthorizationType)
+	}
+
+	integration, err := client.CreateIntegration(t.Context(), &apigatewayv2.CreateIntegrationInput{
+		ApiId: apiID, IntegrationType: types.IntegrationTypeHttpProxy,
+		IntegrationUri: aws.String("http://localhost:1"), IntegrationMethod: aws.String(http.MethodGet),
+	})
+	if err != nil {
+		t.Fatalf("CreateIntegration: %v", err)
+	}
+
+	if integration.ConnectionType != types.ConnectionTypeInternet {
+		t.Errorf("connectionType = %q, want INTERNET", integration.ConnectionType)
+	}
+}
+
 // requireHTTPNotFound fails the test unless err is API Gateway v2's
 // NotFoundException.
 func requireHTTPNotFound(t *testing.T, err error) {
