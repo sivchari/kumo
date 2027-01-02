@@ -78,6 +78,27 @@ func (s *Service) CreateGroup(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// UpdateGroup handles the UpdateGroup action.
+func (s *Service) UpdateGroup(w http.ResponseWriter, r *http.Request) {
+	name, newPath, newName := getFormValue(r, "GroupName"), getFormValue(r, "NewPath"), getFormValue(r, "NewGroupName")
+
+	if !checkParams(w,
+		validateName("GroupName", name),
+		validatePath("NewPath", newPath),
+		validateOptionalNameMax("NewGroupName", newName, maxNameLength),
+	) {
+		return
+	}
+
+	if err := s.storage.UpdateGroup(r.Context(), name, optionalString(newPath), optionalString(newName)); err != nil {
+		handleIAMError(w, err)
+
+		return
+	}
+
+	writeIAMXMLResponse(w, UpdateGroupResponse{ResponseMetadata: newMetadata()})
+}
+
 // DeleteGroup handles the DeleteGroup action.
 func (s *Service) DeleteGroup(w http.ResponseWriter, r *http.Request) {
 	name := getFormValue(r, "GroupName")

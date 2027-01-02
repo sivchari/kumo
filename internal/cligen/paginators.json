@@ -89,6 +89,7 @@
   "eventbridge.ListTargetsByRule": {"in": ["NextToken"], "limit": "Limit", "results": ["Targets"]},
   "iam.GetGroup": {"in": ["Marker"], "limit": "MaxItems", "results": ["Users"], "keep": ["Group"], "more": "IsTruncated"},
   "iam.ListAccessKeys": {"in": ["Marker"], "limit": "MaxItems", "results": ["AccessKeyMetadata"], "more": "IsTruncated"},
+  "iam.ListEntitiesForPolicy": {"in": ["Marker"], "limit": "MaxItems", "results": ["PolicyGroups", "PolicyUsers", "PolicyRoles"], "more": "IsTruncated"},
   "iam.ListAttachedGroupPolicies": {"in": ["Marker"], "limit": "MaxItems", "results": ["AttachedPolicies"], "more": "IsTruncated"},
   "iam.ListAttachedRolePolicies": {"in": ["Marker"], "limit": "MaxItems", "results": ["AttachedPolicies"], "more": "IsTruncated"},
   "iam.ListAttachedUserPolicies": {"in": ["Marker"], "limit": "MaxItems", "results": ["AttachedPolicies"], "more": "IsTruncated"},

@@ -117,11 +117,17 @@ func (s *Service) initActionHandlers() {
 }
 
 // userAndTagActionHandlers returns the actions on users, their policies, login
-// profiles and access keys, together with the user and role tagging actions.
+// profiles and access keys, the tagging actions, and the later additions to
+// groups, policies and OpenID Connect providers.
 func (s *Service) userAndTagActionHandlers() map[string]http.HandlerFunc {
 	return map[string]http.HandlerFunc{
 		// Users
 		"UpdateUser": s.UpdateUser,
+		// Groups, policies and OpenID Connect providers
+		"UpdateGroup":                             s.UpdateGroup,
+		"ListEntitiesForPolicy":                   s.ListEntitiesForPolicy,
+		"AddClientIDToOpenIDConnectProvider":      s.AddClientIDToOpenIDConnectProvider,
+		"RemoveClientIDFromOpenIDConnectProvider": s.RemoveClientIDFromOpenIDConnectProvider,
 		// Permissions boundaries
 		"PutUserPermissionsBoundary":    s.PutUserPermissionsBoundary,
 		"DeleteUserPermissionsBoundary": s.DeleteUserPermissionsBoundary,

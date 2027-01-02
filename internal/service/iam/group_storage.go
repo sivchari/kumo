@@ -138,6 +138,47 @@ func (s *MemoryStorage) CreateGroup(_ context.Context, groupName, path string) (
 	return &out, nil
 }
 
+// UpdateGroup renames a group or moves it to another path; a nil value leaves
+// that part unchanged. A group may take another spelling of its own name.
+func (s *MemoryStorage) UpdateGroup(_ context.Context, groupName string, newPath, newGroupName *string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	group, err := s.groupLocked(groupName)
+	if err != nil {
+		return err
+	}
+
+	name, path := group.GroupName, group.Path
+
+	if newGroupName != nil {
+		name = *newGroupName
+	}
+
+	if newPath != nil {
+		path = *newPath
+	}
+
+	key, newKey := groupKey(group.GroupName), groupKey(name)
+	if _, exists := s.Groups[newKey]; exists && newKey != key {
+		return &Error{
+			Code:    errEntityAlreadyExists,
+			Message: fmt.Sprintf("Group with name %s already exists.", name),
+		}
+	}
+
+	group.GroupName = name
+	group.Path = path
+	group.Arn = fmt.Sprintf("arn:aws:iam::%s:group%s%s", s.accountID, path, name)
+
+	delete(s.Groups, key)
+	s.Groups[newKey] = group
+
+	s.saveLocked()
+
+	return nil
+}
+
 // DeleteGroup deletes a group that holds no users and no policies.
 func (s *MemoryStorage) DeleteGroup(_ context.Context, groupName string) error {
 	s.mu.Lock()
