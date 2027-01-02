@@ -239,6 +239,52 @@ func TestAPIGateway_MethodsAndIntegrations(t *testing.T) {
 	requireNotFound(t, err)
 }
 
+// Deploying to a stage that exists moves the stage to the new deployment and
+// keeps the rest of it; variables given replace those of the stage.
+// https://docs.aws.amazon.com/apigateway/latest/api/API_CreateDeployment.html
+func TestAPIGateway_Redeploy(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "apigw-redeploy")
+	restRoute(t, client, api.Id, aws.String(rootResourceID(t, client, api.Id)), http.MethodGet, "unused")
+
+	deploy := func(input apigateway.CreateDeploymentInput) (string, *apigateway.GetStageOutput) {
+		input.RestApiId, input.StageName = api.Id, aws.String("dev")
+
+		d, err := client.CreateDeployment(t.Context(), &input)
+		if err != nil {
+			t.Fatalf("CreateDeployment: %v", err)
+		}
+
+		stage, err := client.GetStage(t.Context(), &apigateway.GetStageInput{
+			RestApiId: api.Id, StageName: aws.String("dev"),
+		})
+		if err != nil {
+			t.Fatalf("GetStage: %v", err)
+		}
+
+		return aws.ToString(d.Id), stage
+	}
+
+	_, created := deploy(apigateway.CreateDeploymentInput{
+		StageDescription: aws.String("development"), Variables: map[string]string{"a": "1"},
+	})
+	if got := aws.ToString(created.Description); got != "development" || created.Variables["a"] != "1" {
+		t.Errorf("new stage has description %q and variables %v", got, created.Variables)
+	}
+
+	second, kept := deploy(apigateway.CreateDeploymentInput{StageDescription: aws.String("ignored")})
+	if aws.ToString(kept.DeploymentId) != second || aws.ToString(kept.Description) != "development" ||
+		!maps.Equal(kept.Variables, map[string]string{"a": "1"}) || !kept.CreatedDate.Equal(*created.CreatedDate) {
+		t.Errorf("redeployed stage = %q %q %v %v, want %q and what it had",
+			aws.ToString(kept.DeploymentId), aws.ToString(kept.Description), kept.Variables, kept.CreatedDate, second)
+	}
+
+	_, replaced := deploy(apigateway.CreateDeploymentInput{Variables: map[string]string{"b": "2"}})
+	if !maps.Equal(replaced.Variables, map[string]string{"b": "2"}) {
+		t.Errorf("variables = %v, want only b", replaced.Variables)
+	}
+}
+
 // deploymentIDs returns the ids of the API's deployments.
 func deploymentIDs(t *testing.T, client *apigateway.Client, apiID *string) []string {
 	t.Helper()

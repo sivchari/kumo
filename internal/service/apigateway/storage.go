@@ -589,18 +589,36 @@ func (s *MemoryStorage) CreateDeployment(_ context.Context, restAPIID string, re
 	data.Deployments[id] = deployment
 
 	if req.StageName != "" {
-		stage := &Stage{
-			StageName:       req.StageName,
-			DeploymentID:    id,
-			CreatedDate:     now,
-			LastUpdatedDate: now,
-		}
-		data.Stages[req.StageName] = stage
+		data.deployToStage(req, id, now)
 	}
 
 	s.saveLocked()
 
 	return deployment.clone(), nil
+}
+
+// deployToStage points the stage of req at the deployment, creating the stage
+// if there is none. A stage that exists keeps everything else, except that
+// variables given in req replace its own.
+func (d *RestAPIData) deployToStage(req *CreateDeploymentRequest, deploymentID string, now time.Time) {
+	stage, exists := d.Stages[req.StageName]
+	if !exists {
+		stage = &Stage{
+			StageName:           req.StageName,
+			Description:         req.StageDescription,
+			CacheClusterEnabled: req.CacheClusterEnabled,
+			CacheClusterSize:    req.CacheClusterSize,
+			CreatedDate:         now,
+		}
+		d.Stages[req.StageName] = stage
+	}
+
+	stage.DeploymentID = deploymentID
+	stage.LastUpdatedDate = now
+
+	if req.Variables != nil {
+		stage.Variables = req.Variables
+	}
 }
 
 // GetDeployment returns a deployment.
