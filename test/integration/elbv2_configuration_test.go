@@ -5,6 +5,7 @@ package integration
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -347,6 +348,94 @@ func TestELBv2_Deletion(t *testing.T) {
 		"unprotected: "+deleteBalancer(), "deleted again: "+deleteBalancer(),
 		"group: "+deleteGroup(), "group again: "+deleteGroup(),
 	)
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
+// A listener never has two rules of one priority, and its default rule is not
+// changed as a rule.
+func TestELBv2_RulePriorities(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "priorities")
+	forward := []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: group}}
+
+	created, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+		LoadBalancerArn: lb, Port: aws.Int32(80), Protocol: types.ProtocolEnumHttp, DefaultActions: forward,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener := created.Listeners[0].ListenerArn
+	paths := map[string]string{}
+	ruleARN := map[string]*string{}
+	got := map[string]any{}
+	create := func(path string, priority int32) string {
+		out, err := client.CreateRule(ctx, &elasticloadbalancingv2.CreateRuleInput{
+			ListenerArn: listener, Priority: aws.Int32(priority), Actions: forward,
+			Conditions: []types.RuleCondition{{Field: aws.String("path-pattern"), Values: []string{path}}},
+		})
+		if err == nil {
+			ruleARN[path] = out.Rules[0].RuleArn
+			paths[aws.ToString(out.Rules[0].RuleArn)] = path
+		}
+
+		return elbv2Outcome(t, err)
+	}
+	order := func() []string {
+		out, err := client.DescribeRules(ctx, &elasticloadbalancingv2.DescribeRulesInput{ListenerArn: listener})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		lines := make([]string, 0, len(out.Rules))
+		for _, rule := range out.Rules {
+			lines = append(lines, aws.ToString(rule.Priority)+" "+paths[aws.ToString(rule.RuleArn)])
+		}
+
+		return lines
+	}
+	prioritize := func(priorities ...types.RulePriorityPair) string {
+		_, err := client.SetRulePriorities(ctx, &elasticloadbalancingv2.SetRulePrioritiesInput{RulePriorities: priorities})
+
+		return elbv2Outcome(t, err)
+	}
+	pair := func(path string, priority int32) types.RulePriorityPair {
+		return types.RulePriorityPair{RuleArn: ruleARN[path], Priority: aws.Int32(priority)}
+	}
+
+	got["1 create"] = []string{create("/a", 10), create("/b", 20), create("/c", 30)}
+	got["2 priority in use"] = create("/d", 10)
+	got["3 out of range"] = []string{create("/d", 0), create("/d", 50001), create("/d", 50000)}
+	got["4 onto another rule"] = prioritize(pair("/a", 15), pair("/b", 30))
+	got["5 order after the refusals"] = order()
+	got["6 swap"] = prioritize(pair("/a", 20), pair("/b", 10))
+	got["7 order after the swap"] = order()
+
+	standard := aws.String(strings.Replace(aws.ToString(listener), ":listener/", ":listener-rule/", 1) + "/default")
+	_, modifyErr := client.ModifyRule(ctx, &elasticloadbalancingv2.ModifyRuleInput{RuleArn: standard, Actions: forward})
+	_, deleteErr := client.DeleteRule(ctx, &elasticloadbalancingv2.DeleteRuleInput{RuleArn: standard})
+	got["8 default rule"] = []string{
+		elbv2Outcome(t, modifyErr), elbv2Outcome(t, deleteErr),
+		prioritize(types.RulePriorityPair{RuleArn: standard, Priority: aws.Int32(1)}),
+	}
+
+	if _, err := client.AddTags(ctx, &elasticloadbalancingv2.AddTagsInput{
+		ResourceArns: []string{aws.ToString(standard)},
+		Tags:         []types.Tag{{Key: aws.String("role"), Value: aws.String("fallback")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	tags, err := client.DescribeTags(ctx, &elasticloadbalancingv2.DescribeTagsInput{
+		ResourceArns: []string{aws.ToString(standard)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got["9 default rule tags"] = elbv2Reported(t, tags.TagDescriptions[0].Tags)
 
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
 }

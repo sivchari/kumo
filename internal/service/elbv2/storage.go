@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,7 @@ const (
 	errTooManyTags           = "TooManyTags"
 	errResourceInUse         = "ResourceInUse"
 	errOperationNotPermitted = "OperationNotPermitted"
+	errPriorityInUse         = "PriorityInUse"
 )
 
 // Stringly-typed boolean attribute values, as ELBv2's attribute maps
@@ -294,6 +296,7 @@ func (l *Listener) clone() *Listener {
 	out := *l
 	out.DefaultActions = slices.Clone(l.DefaultActions)
 	out.Tags = maps.Clone(l.Tags)
+	out.DefaultRuleTags = maps.Clone(l.DefaultRuleTags)
 	out.Rules = slices.Clone(l.Rules)
 
 	for i := range out.Rules {
@@ -871,11 +874,20 @@ func (m *MemoryStorage) CreateRule(_ context.Context, listenerArn, priority stri
 		return nil, err
 	}
 
+	priority, err := parsePriority(priority)
+	if err != nil {
+		return nil, err
+	}
+
+	if slices.ContainsFunc(listener.Rules, func(r Rule) bool { return r.Priority == priority }) {
+		return nil, priorityInUse(priority)
+	}
+
 	// AWS rule ARNs replace ":listener/" with ":listener-rule/" and append
 	// a unique rule id; reproducing that format keeps the AWS provider's
 	// ARN parser from mis-routing the parent listener ARN.
 	rule := Rule{
-		RuleArn:    ruleArnFromListenerArn(listenerArn) + "/" + uuidLite(),
+		RuleArn:    ruleArnFromListenerArn(listenerArn) + "/" + newRuleID(),
 		Priority:   priority,
 		Conditions: append([]RuleCondition(nil), conditions...),
 		Actions:    append([]Action(nil), actions...),
@@ -929,11 +941,57 @@ func (m *MemoryStorage) DescribeRules(_ context.Context, listenerArn string, rul
 // alongside explicitly-created rules.
 func defaultRuleFor(listener *Listener) Rule {
 	return Rule{
-		RuleArn:   ruleArnFromListenerArn(listener.ListenerArn) + "/default",
+		RuleArn:   defaultRuleArn(listener),
 		Priority:  "default",
 		Actions:   append([]Action(nil), listener.DefaultActions...),
 		IsDefault: true,
+		Tags:      maps.Clone(listener.DefaultRuleTags),
 	}
+}
+
+func defaultRuleArn(listener *Listener) string {
+	return ruleArnFromListenerArn(listener.ListenerArn) + "/default"
+}
+
+// changeableRuleLocked returns the rule of ruleArn and its listener. The default
+// rule follows its listener and cannot be changed as a rule. The caller must
+// hold the lock, and the rule is good until the rules of the listener change.
+func (m *MemoryStorage) changeableRuleLocked(ruleArn string) (*Listener, *Rule, error) {
+	for _, listener := range m.Listeners {
+		if ruleArn == defaultRuleArn(listener) {
+			return nil, nil, &Error{
+				Code:    errOperationNotPermitted,
+				Message: "The default rule cannot be changed; modify the listener instead",
+			}
+		}
+
+		for i := range listener.Rules {
+			if listener.Rules[i].RuleArn == ruleArn {
+				return listener, &listener.Rules[i], nil
+			}
+		}
+	}
+
+	return nil, nil, &Error{Code: errRuleNotFound, Message: "Rule '" + ruleArn + "' not found"}
+}
+
+const maxRulePriority = 50000
+
+// parsePriority returns priority in its canonical form.
+func parsePriority(priority string) (string, error) {
+	n, err := strconv.Atoi(priority)
+	if err != nil || n < 1 || n > maxRulePriority {
+		return "", &Error{
+			Code:    errValidation,
+			Message: fmt.Sprintf("Priority '%s' must be an integer from 1 to %d", priority, maxRulePriority),
+		}
+	}
+
+	return strconv.Itoa(n), nil
+}
+
+func priorityInUse(priority string) *Error {
+	return &Error{Code: errPriorityInUse, Message: "Priority '" + priority + "' is currently in use"}
 }
 
 // ModifyRule replaces the conditions and/or actions on a rule. nil slices
@@ -943,33 +1001,28 @@ func (m *MemoryStorage) ModifyRule(_ context.Context, ruleArn string, conditions
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, listener := range m.Listeners {
-		for i := range listener.Rules {
-			if listener.Rules[i].RuleArn != ruleArn {
-				continue
-			}
-
-			if err := m.checkTargetGroupsLocked(actions); err != nil {
-				return nil, err
-			}
-
-			if conditions != nil {
-				listener.Rules[i].Conditions = append([]RuleCondition(nil), conditions...)
-			}
-
-			if actions != nil {
-				listener.Rules[i].Actions = append([]Action(nil), actions...)
-			}
-
-			m.saveLocked()
-
-			modified := listener.Rules[i].clone()
-
-			return &modified, nil
-		}
+	_, rule, err := m.changeableRuleLocked(ruleArn)
+	if err != nil {
+		return nil, err
 	}
 
-	return nil, &Error{Code: errRuleNotFound, Message: "Rule '" + ruleArn + "' not found"}
+	if err := m.checkTargetGroupsLocked(actions); err != nil {
+		return nil, err
+	}
+
+	if conditions != nil {
+		rule.Conditions = append([]RuleCondition(nil), conditions...)
+	}
+
+	if actions != nil {
+		rule.Actions = append([]Action(nil), actions...)
+	}
+
+	m.saveLocked()
+
+	modified := rule.clone()
+
+	return &modified, nil
 }
 
 // DeleteRule removes a rule by ARN.
@@ -977,59 +1030,68 @@ func (m *MemoryStorage) DeleteRule(_ context.Context, ruleArn string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, listener := range m.Listeners {
-		for i := range listener.Rules {
-			if listener.Rules[i].RuleArn == ruleArn {
-				listener.Rules = append(listener.Rules[:i], listener.Rules[i+1:]...)
-
-				m.saveLocked()
-
-				return nil
-			}
-		}
+	listener, _, err := m.changeableRuleLocked(ruleArn)
+	if err != nil {
+		return err
 	}
 
-	return &Error{Code: errRuleNotFound, Message: "Rule '" + ruleArn + "' not found"}
+	listener.Rules = slices.DeleteFunc(listener.Rules, func(r Rule) bool { return r.RuleArn == ruleArn })
+
+	m.saveLocked()
+
+	return nil
 }
 
-// SetRulePriorities updates the priorities of one or more rules atomically.
+// SetRulePriorities changes the priorities of one or more rules, all or none of
+// them. The rules may swap priorities among themselves.
 func (m *MemoryStorage) SetRulePriorities(_ context.Context, priorities map[string]string) ([]Rule, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	updated := make([]Rule, 0, len(priorities))
+	// In ARN order, so that a request with two faults always reports the same.
+	arns := slices.Sorted(maps.Keys(priorities))
+	listeners := make([]*Listener, len(arns))
+	rules := make([]*Rule, len(arns))
+	changed := make(map[*Rule]string, len(arns))
 
-	for arn, prio := range priorities {
-		found := false
-
-		for _, listener := range m.Listeners {
-			for i := range listener.Rules {
-				if listener.Rules[i].RuleArn == arn {
-					listener.Rules[i].Priority = prio
-					updated = append(updated, listener.Rules[i].clone())
-					found = true
-
-					break
-				}
-			}
-
-			if found {
-				break
-			}
+	for i, arn := range arns {
+		listener, rule, err := m.changeableRuleLocked(arn)
+		if err != nil {
+			return nil, err
 		}
 
-		if !found {
-			return nil, &Error{Code: errRuleNotFound, Message: "Rule '" + arn + "' not found"}
+		priority, err := parsePriority(priorities[arn])
+		if err != nil {
+			return nil, err
+		}
+
+		listeners[i], rules[i], changed[rule] = listener, rule, priority
+	}
+
+	for i, rule := range rules {
+		for j := range listeners[i].Rules {
+			other := &listeners[i].Rules[j]
+			if other != rule && cmp.Or(changed[other], other.Priority) == changed[rule] {
+				return nil, priorityInUse(changed[rule])
+			}
 		}
 	}
 
+	updated := make([]Rule, 0, len(rules))
+
+	for _, rule := range rules {
+		rule.Priority = changed[rule]
+		updated = append(updated, rule.clone())
+	}
+
+	slices.SortFunc(updated, func(a, b Rule) int { return cmp.Compare(ruleKey(&a), ruleKey(&b)) })
 	m.saveLocked()
 
 	return updated, nil
 }
 
-func uuidLite() string {
-	return fmt.Sprintf("rule-%d", time.Now().UnixNano())
+func newRuleID() string {
+	return strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
 }
 
 // defaultLoadBalancerAttributes returns the AWS-default attribute set
@@ -1292,6 +1354,16 @@ func (m *MemoryStorage) tagMapLocked(arn string, allocate bool) (map[string]stri
 		}
 
 		return rule.Tags, nil
+	}
+
+	for _, listener := range m.Listeners {
+		if arn == defaultRuleArn(listener) {
+			if allocate {
+				listener.DefaultRuleTags = tagsOrNew(listener.DefaultRuleTags)
+			}
+
+			return listener.DefaultRuleTags, nil
+		}
 	}
 
 	return nil, taggedResourceNotFound(arn)
