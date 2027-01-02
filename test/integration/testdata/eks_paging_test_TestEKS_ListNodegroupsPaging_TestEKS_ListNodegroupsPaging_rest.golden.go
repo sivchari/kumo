@@ -1,5 +1,0 @@
-{
-  "NextToken": null,
-  "Nodegroups": [],
-  "ResultMetadata": {}
-}
