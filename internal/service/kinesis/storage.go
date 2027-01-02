@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -63,6 +64,12 @@ type Storage interface {
 	DescribeStream(ctx context.Context, streamName string, limit int32, exclusiveStartShardID string) (*Stream, []*Shard, bool, error)
 	ListStreams(ctx context.Context, exclusiveStartStreamName string, limit int32) ([]*Stream, bool, error)
 	ListShards(ctx context.Context, streamName string, afterShardID string, maxResults int32) ([]*Shard, string, error)
+	ListFilteredShards(ctx context.Context, streamName, afterShardID string, maxResults int32, filter ShardFilter) ([]*Shard, string, error)
+
+	// Resharding.
+	SplitShard(ctx context.Context, streamName, shardID, newStartingHashKey string) error
+	MergeShards(ctx context.Context, streamName, shardID, adjacentShardID string) error
+	UpdateShardCount(ctx context.Context, streamName string, target int32) (int32, error)
 
 	// Settings of a stream.
 	IncreaseStreamRetentionPeriod(ctx context.Context, streamName string, hours int32) error
@@ -78,6 +85,7 @@ type Storage interface {
 	PutRecords(ctx context.Context, streamName string, records []PutRecordsRequestEntry) ([]PutRecordsResultEntry, int32, error)
 	GetShardIterator(ctx context.Context, streamName, shardID, iteratorType string, startingSeqNum string, at float64) (string, error)
 	GetRecords(ctx context.Context, shardIterator string, limit int32) ([]*Record, string, int64, error)
+	ChildShards(ctx context.Context, streamName, shardID string) ([]ChildShard, error)
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -385,27 +393,30 @@ func (s *MemoryStorage) newStreamData(req *CreateStreamRequest, mode string) *St
 
 func (s *MemoryStorage) createShards(shardCount int32) map[string]*ShardData {
 	shards := make(map[string]*ShardData)
-	hashKeyRange := calculateHashKeyRanges(shardCount)
 
-	for i := int32(0); i < shardCount; i++ {
-		shardID := fmt.Sprintf("shardId-%012d", i)
-		key := atomic.AddUint64(&s.SequenceCounter, 1)
-
-		shard := &Shard{
-			ShardID:      shardID,
-			HashKeyRange: hashKeyRange[i],
-			SequenceNumberRange: SequenceNumberRange{
-				StartingSequenceNumber: formatSequenceNumber(key, key),
-			},
-		}
-
-		shards[shardID] = &ShardData{
-			Shard:   shard,
-			Records: make([]*Record, 0),
-		}
+	for i, hashKeyRange := range calculateHashKeyRanges(shardCount) {
+		shard := s.newShard(i, hashKeyRange)
+		shards[shard.Shard.ShardID] = shard
 	}
 
 	return shards
+}
+
+// newShard returns the open shard of the index in its stream.
+func (s *MemoryStorage) newShard(index int, hashKeys HashKeyRange) *ShardData {
+	key := atomic.AddUint64(&s.SequenceCounter, 1)
+
+	return &ShardData{
+		Shard: &Shard{
+			ShardID:      fmt.Sprintf("shardId-%012d", index),
+			HashKeyRange: hashKeys,
+			SequenceNumberRange: SequenceNumberRange{
+				StartingSequenceNumber: formatSequenceNumber(key, key),
+			},
+			OpenedAt: time.Now(),
+		},
+		Records: make([]*Record, 0),
+	}
 }
 
 func isValidStreamName(name string) bool {
@@ -539,6 +550,15 @@ func (s *MemoryStorage) ListStreams(_ context.Context, exclusiveStartStreamName 
 // ListShards returns the page of shards that follows afterShardID, and the
 // shard ID the next page follows, which is empty on the last page.
 func (s *MemoryStorage) ListShards(_ context.Context, streamName, afterShardID string, maxResults int32) ([]*Shard, string, error) {
+	return s.listShards(streamName, afterShardID, maxResults, ShardFilter{})
+}
+
+// ListFilteredShards is ListShards with the shards that the filter lists.
+func (s *MemoryStorage) ListFilteredShards(_ context.Context, streamName, afterShardID string, maxResults int32, filter ShardFilter) ([]*Shard, string, error) {
+	return s.listShards(streamName, afterShardID, maxResults, filter)
+}
+
+func (s *MemoryStorage) listShards(streamName, afterShardID string, maxResults int32, filter ShardFilter) ([]*Shard, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -547,12 +567,20 @@ func (s *MemoryStorage) ListShards(_ context.Context, streamName, afterShardID s
 		return nil, "", err
 	}
 
-	page, more := shardsAfter(sd, afterShardID, pageSize(maxResults, maxListedShards))
-	if !more {
-		return page, "", nil
+	horizon := time.Now().Add(-sd.Stream.retention())
+	if created := sd.Stream.StreamCreationTimestamp; created.After(horizon) {
+		horizon = created
 	}
 
-	return page, page[len(page)-1].ShardID, nil
+	shards, _ := shardsAfter(sd, afterShardID, len(sd.Shards))
+	shards = slices.DeleteFunc(shards, func(shard *Shard) bool { return !filter.keeps(shard, horizon) })
+
+	size := pageSize(maxResults, maxListedShards)
+	if len(shards) <= size {
+		return shards, "", nil
+	}
+
+	return shards[:size], shards[size-1].ShardID, nil
 }
 
 func computeHashKey(partitionKey string) string {

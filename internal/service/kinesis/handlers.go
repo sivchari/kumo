@@ -24,13 +24,16 @@ func (s *Service) actionHandlers() map[string]http.HandlerFunc {
 		"ListStreams":                   s.ListStreams,
 		"ListTagsForResource":           s.ListTagsForResource,
 		"ListTagsForStream":             s.ListTagsForStream,
+		"MergeShards":                   s.MergeShards,
 		"PutRecord":                     s.PutRecord,
 		"PutRecords":                    s.PutRecords,
 		"RemoveTagsFromStream":          s.RemoveTagsFromStream,
+		"SplitShard":                    s.SplitShard,
 		"StartStreamEncryption":         s.StartStreamEncryption,
 		"StopStreamEncryption":          s.StopStreamEncryption,
 		"TagResource":                   s.TagResource,
 		"UntagResource":                 s.UntagResource,
+		"UpdateShardCount":              s.UpdateShardCount,
 	}
 }
 
@@ -259,20 +262,23 @@ func (s *Service) listShards(ctx context.Context, req *ListShardsRequest) (*List
 		return nil, err
 	}
 
-	// kumo does not reshard, so every shard is open and only AFTER_SHARD_ID
-	// narrows the listing. That includes AT_TIMESTAMP with a time before the
-	// stream was created, which AWS does not specify: the Kinesis Client Library
-	// sends one for a new stream and fails on an empty list.
-	if filter := req.ShardFilter; filter != nil {
-		if err := filter.validate(); err != nil {
+	if req.ShardFilter != nil {
+		if err := req.ShardFilter.validate(); err != nil {
 			return nil, err
 		}
 
-		// Only AFTER_SHARD_ID carries a ShardId.
-		position.After = max(position.After, filter.ShardID)
+		position.Filter = req.ShardFilter
 	}
 
-	shards, after, err := s.storage.ListShards(ctx, position.Stream, position.After, maxResults)
+	var filter ShardFilter
+	if position.Filter != nil {
+		filter = *position.Filter
+	}
+
+	// Only AFTER_SHARD_ID carries a ShardId.
+	position.After = max(position.After, filter.ShardID)
+
+	shards, after, err := s.storage.ListFilteredShards(ctx, position.Stream, position.After, maxResults, filter)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list shards: %w", err)
 	}
@@ -282,7 +288,7 @@ func (s *Service) listShards(ctx context.Context, req *ListShardsRequest) (*List
 		return resp, nil
 	}
 
-	resp.NextToken, err = shardPageToken{Stream: position.Stream, After: after, Issued: now}.encode()
+	resp.NextToken, err = shardPageToken{Stream: position.Stream, After: after, Filter: position.Filter, Issued: now}.encode()
 	if err != nil {
 		return nil, err
 	}
@@ -396,11 +402,30 @@ func (s *Service) getRecords(ctx context.Context, req *GetRecordsRequest) (*GetR
 		}
 	}
 
-	records, nextIterator, millisBehind, err := s.storage.GetRecords(ctx, req.ShardIterator, limit)
+	records, next, millisBehind, err := s.storage.GetRecords(ctx, req.ShardIterator, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get records: %w", err)
 	}
 
+	resp := &GetRecordsResponse{Records: recordOutputs(records), NextShardIterator: next, MillisBehindLatest: millisBehind}
+	if next != "" {
+		return resp, nil
+	}
+
+	it, err := decodeShardIterator(req.ShardIterator, time.Now())
+	if err != nil {
+		return nil, err
+	}
+
+	resp.ChildShards, err = s.storage.ChildShards(ctx, it.Stream, it.Shard)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get child shards: %w", err)
+	}
+
+	return resp, nil
+}
+
+func recordOutputs(records []*Record) []RecordOutput {
 	outputs := make([]RecordOutput, len(records))
 	for i, record := range records {
 		outputs[i] = RecordOutput{
@@ -412,7 +437,7 @@ func (s *Service) getRecords(ctx context.Context, req *GetRecordsRequest) (*GetR
 		}
 	}
 
-	return &GetRecordsResponse{Records: outputs, NextShardIterator: nextIterator, MillisBehindLatest: millisBehind}, nil
+	return outputs
 }
 
 // checkIteratorStream refuses an iterator of another stream than the ARN names.

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync/atomic"
@@ -98,8 +99,9 @@ func (s *MemoryStorage) GetShardIterator(_ context.Context, streamName, shardID,
 	return it.encode()
 }
 
-// GetRecords returns records from the position of an iterator, the iterator for
-// the records after them, and how far in time that is behind the latest record.
+// GetRecords returns up to limit records from the position of an iterator, the
+// iterator for the records after them, and how far in time they are behind the
+// latest one. A closed shard whose records were all read has no next iterator.
 func (s *MemoryStorage) GetRecords(_ context.Context, iterator string, limit int32) ([]*Record, string, int64, error) {
 	now := time.Now()
 
@@ -127,6 +129,12 @@ func (s *MemoryStorage) GetRecords(_ context.Context, iterator string, limit int
 		for start < len(shardData.Records) && shardData.Records[start].ApproximateArrivalTimestamp.UnixMilli() < *it.Since {
 			start++
 		}
+
+		// Records arrive in order, so none before a time that has passed is
+		// left to skip once the end is reached.
+		if start == len(shardData.Records) && start > 0 && *it.Since <= now.UnixMilli() {
+			it.Position, it.Since = counterOf(shardData.Records[start-1].SequenceNumber)+1, nil
+		}
 	}
 
 	end := pageEnd(shardData.Records, start, limit)
@@ -144,6 +152,10 @@ func (s *MemoryStorage) GetRecords(_ context.Context, iterator string, limit int
 		}
 	}
 
+	if !shardData.Shard.open() && end == len(shardData.Records) {
+		return records, "", millisBehind, nil
+	}
+
 	it.Issued = now
 
 	next, err := it.encode()
@@ -152,6 +164,40 @@ func (s *MemoryStorage) GetRecords(_ context.Context, iterator string, limit int
 	}
 
 	return records, next, millisBehind, nil
+}
+
+// ChildShards returns the shards that the shard was split or merged into.
+func (s *MemoryStorage) ChildShards(_ context.Context, streamName, shardID string) ([]ChildShard, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	sd, err := s.streamLocked(streamName)
+	if err != nil {
+		return nil, err
+	}
+
+	return sd.childShards(shardID), nil
+}
+
+// childShards returns the shards that the shard was split or merged into.
+func (sd *StreamData) childShards(shardID string) []ChildShard {
+	var children []ChildShard
+
+	for _, id := range slices.Sorted(maps.Keys(sd.Shards)) {
+		shard := sd.Shards[id].Shard
+		if shard.ParentShardID != shardID && shard.AdjacentParentShardID != shardID {
+			continue
+		}
+
+		parents := []string{shard.ParentShardID}
+		if shard.AdjacentParentShardID != "" {
+			parents = append(parents, shard.AdjacentParentShardID)
+		}
+
+		children = append(children, ChildShard{ShardID: id, ParentShards: parents, HashKeyRange: shard.HashKeyRange})
+	}
+
+	return children
 }
 
 // pageEnd returns the position after the last record of a page that starts at
