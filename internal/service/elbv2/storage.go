@@ -1,6 +1,7 @@
 package elbv2
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -80,6 +81,7 @@ type Storage interface {
 
 	DescribeListeners(ctx context.Context, listenerArns []string, lbArn string) ([]*Listener, error)
 	ModifyListener(ctx context.Context, listenerArn string, port int, protocol string, defaultActions []Action) (*Listener, error)
+	ModifyListenerSecurity(ctx context.Context, listenerArn string, security ListenerSecurity) (*Listener, error)
 	DescribeTargetHealth(ctx context.Context, targetGroupArn string, targets []Target) ([]TargetDescription, error)
 }
 
@@ -804,13 +806,15 @@ func (m *MemoryStorage) CreateListener(_ context.Context, req *CreateListenerReq
 		m.region, service.AccountID(), lbType, lb.LoadBalancerName, lbID, listenerID)
 
 	listener := &Listener{
-		ListenerArn:     arn,
-		LoadBalancerArn: req.LoadBalancerArn,
-		Port:            req.Port,
-		Protocol:        req.Protocol,
-		DefaultActions:  req.DefaultActions,
-		Tags:            cloneAttributes(req.Tags),
+		ListenerArn:      arn,
+		LoadBalancerArn:  req.LoadBalancerArn,
+		Port:             req.Port,
+		Protocol:         req.Protocol,
+		DefaultActions:   req.DefaultActions,
+		Tags:             cloneAttributes(req.Tags),
+		ListenerSecurity: req.ListenerSecurity,
 	}
+	listener.completeSecurity()
 
 	m.Listeners[arn] = listener
 
@@ -1372,9 +1376,61 @@ func (m *MemoryStorage) ModifyListener(_ context.Context, listenerArn string, po
 		listener.DefaultActions = append([]Action(nil), defaultActions...)
 	}
 
+	listener.completeSecurity()
 	m.saveLocked()
 
 	return listener.clone(), nil
+}
+
+// ModifyListenerSecurity replaces the TLS settings that security gives.
+func (m *MemoryStorage) ModifyListenerSecurity(_ context.Context, listenerArn string, security ListenerSecurity) (*Listener, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	listener, ok := m.Listeners[listenerArn]
+	if !ok {
+		return nil, &Error{Code: errListenerNotFound, Message: "Listener '" + listenerArn + "' not found"}
+	}
+
+	if security.Certificates != nil {
+		listener.Certificates = slices.Clone(security.Certificates)
+	}
+
+	if security.AlpnPolicy != nil {
+		listener.AlpnPolicy = slices.Clone(security.AlpnPolicy)
+	}
+
+	if security.MutualAuthentication != nil {
+		listener.MutualAuthentication = security.MutualAuthentication
+	}
+
+	listener.SslPolicy = cmp.Or(security.SslPolicy, listener.SslPolicy)
+	listener.completeSecurity()
+	m.saveLocked()
+
+	return listener.clone(), nil
+}
+
+// Settings that AWS gives a secure listener that names none.
+const (
+	defaultSslPolicy  = "ELBSecurityPolicy-2016-08"
+	defaultMutualMode = "off"
+)
+
+// completeSecurity drops the TLS settings of a listener that does not use TLS,
+// and gives one that does the defaults of what it lacks.
+func (l *Listener) completeSecurity() {
+	if l.Protocol != "HTTPS" && l.Protocol != "TLS" {
+		l.ListenerSecurity = ListenerSecurity{}
+
+		return
+	}
+
+	l.SslPolicy = cmp.Or(l.SslPolicy, defaultSslPolicy)
+
+	if l.Protocol == "HTTPS" && l.MutualAuthentication == nil {
+		l.MutualAuthentication = &MutualAuthentication{Mode: defaultMutualMode}
+	}
 }
 
 // DescribeTargetHealth returns the health of registered targets in a target

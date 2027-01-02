@@ -65,18 +65,48 @@ func createTargetGroupRequest(form url.Values) (*CreateTargetGroupRequest, error
 func createListenerRequest(form url.Values) (*CreateListenerRequest, error) {
 	port, portErr := intMember(form, "Port")
 	actions, actionsErr := actionList(form, "DefaultActions")
+	security, securityErr := listenerSecurity(form)
 
-	if err := errors.Join(portErr, actionsErr); err != nil {
+	if err := errors.Join(portErr, actionsErr, securityErr); err != nil {
 		return nil, err
 	}
 
 	return &CreateListenerRequest{
-		LoadBalancerArn: form.Get("LoadBalancerArn"),
-		Protocol:        form.Get("Protocol"),
-		Port:            port,
-		DefaultActions:  actions,
-		Tags:            tagMap(tagList(form)),
+		LoadBalancerArn:  form.Get("LoadBalancerArn"),
+		Protocol:         form.Get("Protocol"),
+		Port:             port,
+		DefaultActions:   actions,
+		Tags:             tagMap(tagList(form)),
+		ListenerSecurity: security,
 	}, nil
+}
+
+// listenerSecurity returns the TLS settings that the request gives.
+func listenerSecurity(form url.Values) (ListenerSecurity, error) {
+	security := ListenerSecurity{SslPolicy: form.Get("SslPolicy")}
+
+	for _, member := range memberList(form, "Certificates") {
+		security.Certificates = append(security.Certificates, Certificate{CertificateArn: member.Get("CertificateArn")})
+	}
+
+	if policies := stringList(form, "AlpnPolicy"); len(policies) > 0 {
+		security.AlpnPolicy = policies
+	}
+
+	mutual := structMembers(form, "MutualAuthentication")
+	if mutual == nil {
+		return security, nil
+	}
+
+	ignoreExpiry, err := boolMember(mutual, "IgnoreClientCertificateExpiry")
+	security.MutualAuthentication = &MutualAuthentication{
+		Mode:                          mutual.Get("Mode"),
+		TrustStoreArn:                 mutual.Get("TrustStoreArn"),
+		IgnoreClientCertificateExpiry: ignoreExpiry,
+		AdvertiseTrustStoreCaNames:    mutual.Get("AdvertiseTrustStoreCaNames"),
+	}
+
+	return security, err
 }
 
 // actionList returns the actions of the list name, and nil when there are none.

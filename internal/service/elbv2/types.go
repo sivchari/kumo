@@ -81,6 +81,28 @@ type Listener struct {
 	DefaultActions  []Action
 	Rules           []Rule
 	Tags            map[string]string
+	ListenerSecurity
+}
+
+// ListenerSecurity is how an HTTPS or TLS listener terminates TLS.
+type ListenerSecurity struct {
+	Certificates         []Certificate         `json:",omitempty"`
+	SslPolicy            string                `json:",omitempty"`
+	AlpnPolicy           []string              `json:",omitempty"`
+	MutualAuthentication *MutualAuthentication `json:",omitempty"`
+}
+
+// Certificate is a server certificate of a listener.
+type Certificate struct {
+	CertificateArn string `xml:"CertificateArn"`
+}
+
+// MutualAuthentication is how a listener verifies client certificates.
+type MutualAuthentication struct {
+	Mode                          string `xml:"Mode"`
+	TrustStoreArn                 string `xml:"TrustStoreArn,omitempty"`
+	IgnoreClientCertificateExpiry bool   `xml:"IgnoreClientCertificateExpiry,omitempty"`
+	AdvertiseTrustStoreCaNames    string `xml:"AdvertiseTrustStoreCaNames,omitempty"`
 }
 
 // Action represents a listener action. The legacy single-target form
@@ -299,6 +321,7 @@ type CreateListenerRequest struct {
 	Protocol        string
 	DefaultActions  []Action
 	Tags            map[string]string
+	ListenerSecurity
 }
 
 // tagPair is one entry of a Tags list.
@@ -516,11 +539,20 @@ type XMLListeners struct {
 
 // XMLListener represents a listener in XML format.
 type XMLListener struct {
-	ListenerArn     string     `xml:"ListenerArn"`
-	LoadBalancerArn string     `xml:"LoadBalancerArn"`
-	Port            int        `xml:"Port"`
-	Protocol        string     `xml:"Protocol"`
-	DefaultActions  XMLActions `xml:"DefaultActions"`
+	ListenerArn          string                `xml:"ListenerArn"`
+	LoadBalancerArn      string                `xml:"LoadBalancerArn"`
+	Port                 int                   `xml:"Port"`
+	Protocol             string                `xml:"Protocol"`
+	DefaultActions       XMLActions            `xml:"DefaultActions"`
+	Certificates         *XMLCertificates      `xml:"Certificates,omitempty"`
+	SslPolicy            string                `xml:"SslPolicy,omitempty"`
+	AlpnPolicy           *XMLRuleValues        `xml:"AlpnPolicy,omitempty"`
+	MutualAuthentication *MutualAuthentication `xml:"MutualAuthentication,omitempty"`
+}
+
+// XMLCertificates contains a list of certificates.
+type XMLCertificates struct {
+	Members []Certificate `xml:"member"`
 }
 
 // XMLActions contains a list of actions.
