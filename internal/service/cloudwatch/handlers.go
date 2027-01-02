@@ -878,6 +878,13 @@ func (s *Service) DescribeAlarmsCBOR(w http.ResponseWriter, r *http.Request) {
 			StateReason:                        alarm.StateReason,
 			StateUpdatedTimestamp:              alarm.StateUpdatedTimestamp.Time,
 			AlarmConfigurationUpdatedTimestamp: alarm.AlarmConfigurationUpdatedTimestamp.Time,
+
+			ExtendedStatistic:                alarm.ExtendedStatistic,
+			Unit:                             alarm.Unit,
+			DatapointsToAlarm:                alarm.DatapointsToAlarm,
+			TreatMissingData:                 alarm.TreatMissingData,
+			InsufficientDataActions:          alarm.InsufficientDataActions,
+			EvaluateLowSampleCountPercentile: alarm.EvaluateLowSampleCountPercentile,
 		}
 	}
 

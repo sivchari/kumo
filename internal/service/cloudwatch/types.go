@@ -153,6 +153,16 @@ type Alarm struct {
 	StateReason        string
 	StateUpdatedAt     time.Time
 	CreatedAt          time.Time
+
+	// Snapshots of older versions lack the fields below, whose zero values
+	// mean what leaving them out of PutMetricAlarm means.
+	ExtendedStatistic       string
+	Unit                    string
+	DatapointsToAlarm       int32 // 0 stands for EvaluationPeriods
+	TreatMissingData        string
+	InsufficientDataActions []string
+
+	EvaluateLowSampleCountPercentile string
 }
 
 // PutMetricDataRequest is the request for PutMetricData.
@@ -235,6 +245,14 @@ type PutMetricAlarmRequest struct {
 	ActionsEnabled     *bool       `json:"ActionsEnabled,omitempty"`
 	AlarmActions       []string    `json:"AlarmActions,omitempty"`
 	OKActions          []string    `json:"OKActions,omitempty"`
+	ExtendedStatistic  string      `json:"ExtendedStatistic,omitempty"`
+	Unit               string      `json:"Unit,omitempty"`
+	DatapointsToAlarm  *int32      `json:"DatapointsToAlarm,omitempty"`
+	TreatMissingData   string      `json:"TreatMissingData,omitempty"`
+	Tags               []Tag       `json:"Tags,omitempty"` // only for a new alarm
+
+	InsufficientDataActions          []string `json:"InsufficientDataActions,omitempty"`
+	EvaluateLowSampleCountPercentile string   `json:"EvaluateLowSampleCountPercentile,omitempty"`
 }
 
 // SetAlarmStateRequest is the request for SetAlarmState.
@@ -335,6 +353,12 @@ type MetricAlarm struct {
 	StateReason                        string        `json:"StateReason"`
 	StateUpdatedTimestamp              jsonTimestamp `json:"StateUpdatedTimestamp,omitzero"`
 	AlarmConfigurationUpdatedTimestamp jsonTimestamp `json:"AlarmConfigurationUpdatedTimestamp,omitzero"`
+	ExtendedStatistic                  string        `json:"ExtendedStatistic,omitempty"`
+	Unit                               string        `json:"Unit,omitempty"`
+	DatapointsToAlarm                  int32         `json:"DatapointsToAlarm,omitempty"`
+	TreatMissingData                   string        `json:"TreatMissingData,omitempty"`
+	InsufficientDataActions            []string      `json:"InsufficientDataActions,omitempty"`
+	EvaluateLowSampleCountPercentile   string        `json:"EvaluateLowSampleCountPercentile,omitempty"`
 }
 
 // ListTagsForResourceResponse is the response for ListTagsForResource.
@@ -438,6 +462,12 @@ type MetricAlarmCBOR struct {
 	StateReason                        string      `cbor:"StateReason"`
 	StateUpdatedTimestamp              time.Time   `cbor:"StateUpdatedTimestamp"`
 	AlarmConfigurationUpdatedTimestamp time.Time   `cbor:"AlarmConfigurationUpdatedTimestamp"`
+	ExtendedStatistic                  string      `cbor:"ExtendedStatistic,omitempty"`
+	Unit                               string      `cbor:"Unit,omitempty"`
+	DatapointsToAlarm                  int32       `cbor:"DatapointsToAlarm,omitempty"`
+	TreatMissingData                   string      `cbor:"TreatMissingData,omitempty"`
+	InsufficientDataActions            []string    `cbor:"InsufficientDataActions,omitempty"`
+	EvaluateLowSampleCountPercentile   string      `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
 }
 
 // ListTagsForResourceCBORResponse is the CBOR response for ListTagsForResource.
@@ -492,6 +522,13 @@ type UntagResourceRequest struct {
 	ResourceARN string   `json:"ResourceARN"`
 	TagKeys     []string `json:"TagKeys"`
 }
+
+// States of an alarm.
+const (
+	stateOK               = "OK"
+	stateAlarm            = "ALARM"
+	stateInsufficientData = "INSUFFICIENT_DATA"
+)
 
 // Alarm history constants.
 const (
@@ -609,6 +646,12 @@ type alarmHistoryConfig struct {
 	ActionsEnabled                     bool                    `json:"actionsEnabled"`
 	AlarmActions                       []string                `json:"alarmActions"`
 	OKActions                          []string                `json:"okactions"`
+	ExtendedStatistic                  string                  `json:"extendedStatistic,omitempty"`
+	Unit                               string                  `json:"unit,omitempty"`
+	DatapointsToAlarm                  int32                   `json:"datapointsToAlarm,omitempty"`
+	TreatMissingData                   string                  `json:"treatMissingData,omitempty"`
+	InsufficientDataActions            []string                `json:"insufficientDataActions,omitempty"`
+	EvaluateLowSampleCountPercentile   string                  `json:"evaluateLowSampleCountPercentile,omitempty"`
 }
 
 type alarmHistoryDimension struct {
@@ -638,6 +681,12 @@ func newAlarmHistoryConfig(alarm *Alarm) alarmHistoryConfig {
 		ActionsEnabled:                     alarm.ActionsEnabled,
 		AlarmActions:                       append([]string{}, alarm.AlarmActions...),
 		OKActions:                          append([]string{}, alarm.OKActions...),
+		ExtendedStatistic:                  alarm.ExtendedStatistic,
+		Unit:                               alarm.Unit,
+		DatapointsToAlarm:                  alarm.DatapointsToAlarm,
+		TreatMissingData:                   alarm.TreatMissingData,
+		InsufficientDataActions:            alarm.InsufficientDataActions,
+		EvaluateLowSampleCountPercentile:   alarm.EvaluateLowSampleCountPercentile,
 	}
 }
 

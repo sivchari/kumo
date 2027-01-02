@@ -229,24 +229,32 @@ type xmlMetricAlarmList struct {
 	Members []xmlMetricAlarm `xml:"member"`
 }
 
-// xmlMetricAlarm is a single metric alarm entry. Field set kept tight to
-// what terraform-provider-aws reads on refresh.
+// xmlMetricAlarm is a single metric alarm entry.
 type xmlMetricAlarm struct {
-	AlarmName                          string  `xml:"AlarmName"`
-	AlarmArn                           string  `xml:"AlarmArn"`
-	AlarmDescription                   string  `xml:"AlarmDescription,omitempty"`
-	MetricName                         string  `xml:"MetricName"`
-	Namespace                          string  `xml:"Namespace"`
-	Statistic                          string  `xml:"Statistic,omitempty"`
-	Period                             int32   `xml:"Period"`
-	EvaluationPeriods                  int32   `xml:"EvaluationPeriods"`
-	Threshold                          float64 `xml:"Threshold"`
-	ComparisonOperator                 string  `xml:"ComparisonOperator"`
-	ActionsEnabled                     bool    `xml:"ActionsEnabled"`
-	StateValue                         string  `xml:"StateValue"`
-	StateReason                        string  `xml:"StateReason,omitempty"`
-	StateUpdatedTimestamp              string  `xml:"StateUpdatedTimestamp,omitempty"`
-	AlarmConfigurationUpdatedTimestamp string  `xml:"AlarmConfigurationUpdatedTimestamp,omitempty"`
+	AlarmName                          string           `xml:"AlarmName"`
+	AlarmArn                           string           `xml:"AlarmArn"`
+	AlarmDescription                   string           `xml:"AlarmDescription,omitempty"`
+	MetricName                         string           `xml:"MetricName"`
+	Namespace                          string           `xml:"Namespace"`
+	Statistic                          string           `xml:"Statistic,omitempty"`
+	Dimensions                         xmlDimensionList `xml:"Dimensions"`
+	Period                             int32            `xml:"Period"`
+	EvaluationPeriods                  int32            `xml:"EvaluationPeriods"`
+	Threshold                          float64          `xml:"Threshold"`
+	ComparisonOperator                 string           `xml:"ComparisonOperator"`
+	ActionsEnabled                     bool             `xml:"ActionsEnabled"`
+	AlarmActions                       xmlStringList    `xml:"AlarmActions"`
+	OKActions                          xmlStringList    `xml:"OKActions"`
+	InsufficientDataActions            xmlStringList    `xml:"InsufficientDataActions"`
+	StateValue                         string           `xml:"StateValue"`
+	StateReason                        string           `xml:"StateReason,omitempty"`
+	StateUpdatedTimestamp              string           `xml:"StateUpdatedTimestamp,omitempty"`
+	AlarmConfigurationUpdatedTimestamp string           `xml:"AlarmConfigurationUpdatedTimestamp,omitempty"`
+	ExtendedStatistic                  string           `xml:"ExtendedStatistic,omitempty"`
+	Unit                               string           `xml:"Unit,omitempty"`
+	DatapointsToAlarm                  int32            `xml:"DatapointsToAlarm,omitempty"`
+	TreatMissingData                   string           `xml:"TreatMissingData,omitempty"`
+	EvaluateLowSampleCountPercentile   string           `xml:"EvaluateLowSampleCountPercentile,omitempty"`
 }
 
 // xmlListTagsForResourceResponse echoes the AWS Query shape
@@ -312,6 +320,15 @@ func metricAlarmsToXML(alarms []MetricAlarm) []xmlMetricAlarm {
 			StateReason:                        a.StateReason,
 			StateUpdatedTimestamp:              a.StateUpdatedTimestamp.Format(time.RFC3339),
 			AlarmConfigurationUpdatedTimestamp: a.AlarmConfigurationUpdatedTimestamp.Format(time.RFC3339),
+			Dimensions:                         xmlDimensionList{Members: a.Dimensions},
+			AlarmActions:                       xmlStringList{Members: a.AlarmActions},
+			OKActions:                          xmlStringList{Members: a.OKActions},
+			InsufficientDataActions:            xmlStringList{Members: a.InsufficientDataActions},
+			ExtendedStatistic:                  a.ExtendedStatistic,
+			Unit:                               a.Unit,
+			DatapointsToAlarm:                  a.DatapointsToAlarm,
+			TreatMissingData:                   a.TreatMissingData,
+			EvaluateLowSampleCountPercentile:   a.EvaluateLowSampleCountPercentile,
 		})
 	}
 
