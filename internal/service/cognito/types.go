@@ -675,6 +675,7 @@ type accessTokenClaims struct {
 	TokenUse string `json:"token_use"`
 	Username string `json:"username"`
 	Expires  int64  `json:"exp"`
+	EventID  string `json:"event_id"`
 }
 
 // AdminCreateUserResponse is the response for AdminCreateUser.
@@ -738,6 +739,18 @@ type ChangePasswordRequest struct {
 	AccessToken      string `json:"AccessToken"`
 	PreviousPassword string `json:"PreviousPassword"`
 	ProposedPassword string `json:"ProposedPassword"`
+}
+
+// GlobalSignOutRequest is the request for GlobalSignOut.
+type GlobalSignOutRequest struct {
+	AccessToken string `json:"AccessToken"`
+}
+
+// AdminUserRequest is the request of an administrator's operation that takes
+// only the user it is about.
+type AdminUserRequest struct {
+	UserPoolID string `json:"UserPoolId"`
+	Username   string `json:"Username"`
 }
 
 // AdminDeleteUserRequest is the request for AdminDeleteUser.

@@ -67,6 +67,8 @@ type Storage interface {
 	ChangeOwnAttributes(ctx context.Context, accessToken string, changes []UserAttributeInput) error
 	TokenUser(ctx context.Context, accessToken string) (*User, error)
 	ChangePassword(ctx context.Context, accessToken, previous, proposed string) error
+	GlobalSignOut(ctx context.Context, accessToken string) error
+	AdminUserGlobalSignOut(ctx context.Context, userPoolID, username string) error
 	ListUsers(ctx context.Context, userPoolID string, limit int32, paginationToken string, filter ...string) ([]*User, string, error)
 
 	// Authentication operations.
@@ -719,6 +721,8 @@ type AuthContext struct {
 	AuthTime time.Time
 	// RefreshToken is the one to give out, or "" when the request had one.
 	RefreshToken string
+	// EventID names the sign-in, by which its tokens can be revoked.
+	EventID string
 	// Challenge is set when the user is not signed in yet.
 	Challenge *Challenge
 }
@@ -795,7 +799,10 @@ func (s *MemoryStorage) signInLocked(client *UserPoolClient, pool *UserPool, use
 
 	s.saveLocked()
 
-	return &AuthContext{User: user, Pool: pool, Client: client, AuthTime: now, RefreshToken: refreshToken}, nil
+	return &AuthContext{
+		User: user, Pool: pool, Client: client, AuthTime: now,
+		RefreshToken: refreshToken, EventID: s.RefreshTokens[refreshToken].EventID,
+	}, nil
 }
 
 // editUserLocked stores a copy of user in its place and returns it for the

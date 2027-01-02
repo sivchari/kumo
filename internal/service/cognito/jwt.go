@@ -122,6 +122,23 @@ func attributeClaims(attributes []UserAttribute) map[string]any {
 	return claims
 }
 
+// eventClaims returns the claims that name the sign-in of a token: event_id,
+// and origin_jti when the client's tokens can be revoked.
+func eventClaims(auth *AuthContext) map[string]any {
+	claims := map[string]any{}
+
+	if auth.EventID == "" {
+		return claims
+	}
+
+	claims["event_id"] = auth.EventID
+	if auth.Client.revokesTokens() {
+		claims["origin_jti"] = auth.EventID
+	}
+
+	return claims
+}
+
 // issueTokens builds and signs the RS256 ID and access tokens for a successful
 // authentication. expiresIn is the access token lifetime in seconds.
 func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, accessToken string, expiresIn int32, err error) {
@@ -148,12 +165,14 @@ func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, acce
 		"jti":              uuid.New().String(),
 	})
 
+	maps.Copy(claims, eventClaims(auth))
+
 	idClaims, err := json.Marshal(claims)
 	if err != nil {
 		return "", "", 0, fmt.Errorf("marshal id claims: %w", err)
 	}
 
-	accessClaims, err := json.Marshal(map[string]any{
+	access := map[string]any{
 		attrNameSub: user.Sub,
 		"iss":       issuer,
 		"token_use": accessTokenUse,
@@ -164,7 +183,10 @@ func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, acce
 		"iat":       iat,
 		"exp":       now.Add(client.accessTokenLifetime()).Unix(),
 		"jti":       uuid.New().String(),
-	})
+	}
+	maps.Copy(access, eventClaims(auth))
+
+	accessClaims, err := json.Marshal(access)
 	if err != nil {
 		return "", "", 0, fmt.Errorf("marshal access claims: %w", err)
 	}
@@ -184,7 +206,7 @@ func issueTokens(auth *AuthContext, issuer string, now time.Time) (idToken, acce
 
 // userPoolID returns the ID of the pool that issued the token, which ends the
 // issuer that buildIssuer makes.
-func (c accessTokenClaims) userPoolID() string {
+func (c *accessTokenClaims) userPoolID() string {
 	return path.Base(c.Issuer)
 }
 

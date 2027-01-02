@@ -5,6 +5,8 @@ import (
 	"maps"
 	"net/http"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const msgInvalidRefreshToken = "Invalid Refresh Token"
@@ -17,14 +19,20 @@ type refreshGrant struct {
 	Sub        string
 	AuthTime   time.Time
 	Expires    time.Time
+	// EventID names the sign-in in the tokens that it gave.
+	EventID string
+	// Revoked reports that the tokens of the sign-in are no longer good.
+	Revoked bool
 }
 
 // grantRefreshLocked returns a new refresh token with which the client can get
-// tokens for the user again, and drops those that have expired. The caller must
-// hold s.mu.
+// tokens for the user again, and drops those that no token can come from any
+// more. The caller must hold s.mu.
 func (s *MemoryStorage) grantRefreshLocked(client *UserPoolClient, user *User, authTime time.Time) string {
+	// An access token may outlive the refresh token that it came from, and is
+	// known to be revoked only while the grant is kept.
 	maps.DeleteFunc(s.RefreshTokens, func(_ string, grant refreshGrant) bool {
-		return authTime.After(grant.Expires)
+		return authTime.After(grant.Expires.Add(maxTokenLifetime))
 	})
 
 	token := generateToken()
@@ -35,6 +43,7 @@ func (s *MemoryStorage) grantRefreshLocked(client *UserPoolClient, user *User, a
 		Sub:        user.Sub,
 		AuthTime:   authTime,
 		Expires:    authTime.Add(client.refreshTokenLifetime()),
+		EventID:    uuid.New().String(),
 	}
 
 	return token
@@ -57,6 +66,10 @@ func (s *MemoryStorage) RefreshAuth(_ context.Context, clientID, token string) (
 		return nil, &ServiceError{Code: errNotAuthorized, Message: msgInvalidRefreshToken}
 	}
 
+	if grant.Revoked {
+		return nil, &ServiceError{Code: errNotAuthorized, Message: "Refresh Token has been revoked"}
+	}
+
 	if time.Now().After(grant.Expires) {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "Refresh Token has expired"}
 	}
@@ -75,7 +88,7 @@ func (s *MemoryStorage) RefreshAuth(_ context.Context, clientID, token string) (
 
 	s.saveLocked()
 
-	return &AuthContext{User: user, Pool: pool, Client: client, AuthTime: grant.AuthTime}, nil
+	return &AuthContext{User: user, Pool: pool, Client: client, AuthTime: grant.AuthTime, EventID: grant.EventID}, nil
 }
 
 // GetTokensFromRefreshToken handles the GetTokensFromRefreshToken API. It gives
