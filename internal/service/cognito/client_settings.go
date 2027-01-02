@@ -1,10 +1,58 @@
 package cognito
 
-import "cmp"
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"time"
+)
 
 // defaultAuthSessionMinutes is the AuthSessionValidity of a client that gives
 // none.
 const defaultAuthSessionMinutes = 3
+
+// UpdateUserPoolClient handles the UpdateUserPoolClient API.
+func (s *Service) UpdateUserPoolClient(w http.ResponseWriter, r *http.Request) {
+	var req UpdateUserPoolClientRequest
+	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	client, err := s.storage.UpdateUserPoolClient(r.Context(), &req)
+	if err != nil {
+		handleError(w, err)
+
+		return
+	}
+
+	writeResponse(w, &UpdateUserPoolClientResponse{UserPoolClient: userPoolClientToOutput(client)})
+}
+
+// UpdateUserPoolClient replaces the settings of a client, which keeps its ID,
+// its secret and, unless the request gives one, its name.
+func (s *MemoryStorage) UpdateUserPoolClient(_ context.Context, req *UpdateUserPoolClientRequest) (*UserPoolClient, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	client, ok := s.UserPoolClients[req.ClientID]
+	if !ok || client.UserPoolID != req.UserPoolID {
+		return nil, unknownClient(req.ClientID)
+	}
+
+	updated := *client
+	updated.ClientName = cmp.Or(req.ClientName, client.ClientName)
+	updated.LastModifiedDate = time.Now()
+
+	if err := updated.configure(&req.UserPoolClientSettings); err != nil {
+		return nil, err
+	}
+
+	s.UserPoolClients[req.ClientID] = &updated
+
+	s.saveLocked()
+
+	return &updated, nil
+}
 
 // configure replaces the settings of the client with those of a request, and
 // refuses token validity that Cognito does not take.

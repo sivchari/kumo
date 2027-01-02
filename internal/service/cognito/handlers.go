@@ -44,6 +44,7 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"DeleteUserPool":         s.DeleteUserPool,
 		"CreateUserPoolClient":   s.CreateUserPoolClient,
 		"DescribeUserPoolClient": s.DescribeUserPoolClient,
+		"UpdateUserPoolClient":   s.UpdateUserPoolClient,
 		"ListUserPoolClients":    s.ListUserPoolClients,
 		"DeleteUserPoolClient":   s.DeleteUserPoolClient,
 		"AdminCreateUser":        s.AdminCreateUser,

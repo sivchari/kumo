@@ -514,6 +514,19 @@ type CreateUserPoolClientRequest struct {
 	GenerateSecret bool   `json:"GenerateSecret,omitempty"`
 }
 
+// UpdateUserPoolClientRequest is the request for UpdateUserPoolClient.
+type UpdateUserPoolClientRequest struct {
+	UserPoolClientSettings
+	UserPoolID string `json:"UserPoolId"`
+	ClientID   string `json:"ClientId"`
+	ClientName string `json:"ClientName,omitempty"`
+}
+
+// UpdateUserPoolClientResponse is the response for UpdateUserPoolClient.
+type UpdateUserPoolClientResponse struct {
+	UserPoolClient *UserPoolClientOutput `json:"UserPoolClient"`
+}
+
 // UserPoolClientSettings are the settings that a request gives a client. One
 // that it leaves out takes its default.
 type UserPoolClientSettings struct {

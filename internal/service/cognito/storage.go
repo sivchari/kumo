@@ -53,6 +53,7 @@ type Storage interface {
 	// User Pool Client operations.
 	CreateUserPoolClient(ctx context.Context, req *CreateUserPoolClientRequest) (*UserPoolClient, error)
 	GetUserPoolClient(ctx context.Context, userPoolID, clientID string) (*UserPoolClient, error)
+	UpdateUserPoolClient(ctx context.Context, req *UpdateUserPoolClientRequest) (*UserPoolClient, error)
 	ListUserPoolClients(ctx context.Context, userPoolID string, maxResults int32, nextToken string) ([]*UserPoolClient, string, error)
 	DeleteUserPoolClient(ctx context.Context, userPoolID, clientID string) error
 
