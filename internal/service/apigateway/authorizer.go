@@ -78,7 +78,7 @@ func (s *Service) authorize(r *http.Request, apiID, stage string, resolved *reso
 		return http.StatusInternalServerError
 	}
 
-	methodArn := execapi.MethodARN(apiID, stage, r.Method, resolved.resource.Path)
+	methodArn := execapi.MethodARN(apiID, stage, r.Method, resolved.path)
 
 	event, identity, status := authorizerInput(r, authorizer, apiID, stage, resolved, methodArn)
 	if status != 0 {

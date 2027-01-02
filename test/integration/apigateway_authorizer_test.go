@@ -235,7 +235,7 @@ func contextAuthorizer(w http.ResponseWriter, r *http.Request) {
 
 	_ = json.NewDecoder(r.Body).Decode(&event)
 
-	context := map[string]any{"path": event.Path, "count": 3, "admin": true}
+	context := map[string]any{"path": event.Path, "arn": event.MethodArn, "count": 3, "admin": true}
 	if event.Headers["Authorization"] == "nested" {
 		context["groups"] = []string{"a"}
 	}
@@ -264,7 +264,9 @@ func TestExecuteAPIAuthorizer_Context(t *testing.T) {
 		AuthorizerResultTtlInSeconds: aws.Int32(300),
 	})
 
-	want := map[string]any{"principalId": "ann", "path": "/items/7", "count": "3", "admin": "true"}
+	// The method ARN names the path that was called, not the resource template.
+	arn := "arn:aws:execute-api:us-east-1:000000000000:" + apiID + "/dev/GET/items/7"
+	want := map[string]any{"principalId": "ann", "path": "/items/7", "arn": arn, "count": "3", "admin": "true"}
 
 	// The second answer comes from the cache.
 	for range 2 {
