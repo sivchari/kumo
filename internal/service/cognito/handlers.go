@@ -52,7 +52,8 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminDeleteUser":        s.AdminDeleteUser,
 		"AdminSetUserPassword":   s.AdminSetUserPassword,
 		// Operations of a signed-in user on their own account.
-		"GetUser": s.GetUser,
+		"GetUser":        s.GetUser,
+		"ChangePassword": s.ChangePassword,
 		// Attribute operations.
 		"AdminUpdateUserAttributes":   s.AdminUpdateUserAttributes,
 		"AdminDeleteUserAttributes":   s.AdminDeleteUserAttributes,

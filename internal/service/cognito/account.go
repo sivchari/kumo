@@ -23,6 +23,46 @@ func (s *Service) GetUser(w http.ResponseWriter, r *http.Request) {
 	writeResponse(w, &GetUserResponse{Username: user.Username, UserAttributes: userAttributesOutput(user)})
 }
 
+// ChangePassword handles the ChangePassword API.
+func (s *Service) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var req ChangePasswordRequest
+	if !decodeCognitoRequest(w, r, &req) {
+		return
+	}
+
+	err := s.storage.ChangePassword(r.Context(), req.AccessToken, req.PreviousPassword, req.ProposedPassword)
+	writeEmpty(w, err)
+}
+
+// ChangePassword gives the user of accessToken the proposed password, for which
+// they must also know the one they have.
+func (s *MemoryStorage) ChangePassword(_ context.Context, accessToken, previous, proposed string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	user, err := s.tokenUserLocked(accessToken)
+	if err != nil {
+		return err
+	}
+
+	// Earlier versions saved users without a password, which none gives.
+	if previous == "" || user.Password != previous {
+		return &ServiceError{Code: errNotAuthorized, Message: msgWrongPassword}
+	}
+
+	if err := s.UserPools[user.UserPoolID].checkPassword(proposed); err != nil {
+		return err
+	}
+
+	user = s.editUserLocked(user)
+	user.Password = proposed
+	user.UserLastModified = time.Now()
+
+	s.saveLocked()
+
+	return nil
+}
+
 // TokenUser returns the user whom accessToken stands for.
 func (s *MemoryStorage) TokenUser(_ context.Context, accessToken string) (*User, error) {
 	s.mu.RLock()

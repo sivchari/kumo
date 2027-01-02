@@ -22,7 +22,7 @@ func (s *Service) AdminUpdateUserAttributes(w http.ResponseWriter, r *http.Reque
 	}
 
 	err := s.storage.ChangeUserAttributes(r.Context(), req.UserPoolID, req.Username, req.UserAttributes)
-	writeAttributesChanged(w, err)
+	writeEmpty(w, err)
 }
 
 // AdminDeleteUserAttributes handles the AdminDeleteUserAttributes API.
@@ -33,7 +33,7 @@ func (s *Service) AdminDeleteUserAttributes(w http.ResponseWriter, r *http.Reque
 	}
 
 	changes := blankAttributes(req.UserAttributeNames)
-	writeAttributesChanged(w, s.storage.ChangeUserAttributes(r.Context(), req.UserPoolID, req.Username, changes))
+	writeEmpty(w, s.storage.ChangeUserAttributes(r.Context(), req.UserPoolID, req.Username, changes))
 }
 
 // UpdateUserAttributes handles the UpdateUserAttributes API, with which users
@@ -48,7 +48,7 @@ func (s *Service) UpdateUserAttributes(w http.ResponseWriter, r *http.Request) {
 	changes := slices.DeleteFunc(req.UserAttributes, func(a UserAttributeInput) bool {
 		return a.Name == attrNameEmail+verifiedSuffix || a.Name == attrNamePhoneNumber+verifiedSuffix
 	})
-	writeAttributesChanged(w, s.storage.ChangeOwnAttributes(r.Context(), req.AccessToken, changes))
+	writeEmpty(w, s.storage.ChangeOwnAttributes(r.Context(), req.AccessToken, changes))
 }
 
 // DeleteUserAttributes handles the DeleteUserAttributes API.
@@ -59,7 +59,7 @@ func (s *Service) DeleteUserAttributes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	changes := blankAttributes(req.UserAttributeNames)
-	writeAttributesChanged(w, s.storage.ChangeOwnAttributes(r.Context(), req.AccessToken, changes))
+	writeEmpty(w, s.storage.ChangeOwnAttributes(r.Context(), req.AccessToken, changes))
 }
 
 // requireAttributes reports whether count attributes were given in the request
@@ -72,9 +72,9 @@ func requireAttributes(w http.ResponseWriter, field string, count int) bool {
 	return count > 0
 }
 
-// writeAttributesChanged writes the response to a request that changed
-// attributes, or err when it could not.
-func writeAttributesChanged(w http.ResponseWriter, err error) {
+// writeEmpty writes the response to a request that has nothing to answer with,
+// or err when it could not be done.
+func writeEmpty(w http.ResponseWriter, err error) {
 	if err != nil {
 		handleError(w, err)
 
