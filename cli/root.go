@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/sivchari/kumo/internal/service"
 )
@@ -40,13 +41,7 @@ func NewRootCmd() *cobra.Command {
 		Short: "Lightweight AWS CLI for kumo",
 	}
 
-	cmd.PersistentFlags().StringVar(&endpointURL, "endpoint-url", service.BaseURL(), "kumo endpoint URL (default follows KUMO_HOST / KUMO_PORT)")
-	cmd.PersistentFlags().StringVar(&region, "region", regionFromEnv(),
-		"AWS region (default follows AWS_REGION / AWS_DEFAULT_REGION)")
-	cmd.PersistentFlags().StringVar(&queryFlag, "query", "", "JMESPath query (limited support)")
-	cmd.PersistentFlags().StringVar(&outputFormat, "output", "", "Output format (json|text)")
-	cmd.PersistentFlags().BoolVar(&noPaginate, "no-paginate", false, "Print the first page only of a paginated result")
-	addBinaryFormatFlag(cmd.PersistentFlags())
+	addGlobalFlags(cmd.PersistentFlags())
 
 	cmd.AddCommand(
 		newAmplifyCmd(),
@@ -78,6 +73,7 @@ func NewRootCmd() *cobra.Command {
 		newEC2Cmd(),
 		newECRCmd(),
 		newECSCmd(),
+		newELBv2Cmd(),
 		newEventsCmd(),
 		newFirehoseCmd(),
 		newIAMCmd(),
@@ -96,6 +92,17 @@ func NewRootCmd() *cobra.Command {
 	rejectUnexpectedArgs(cmd)
 
 	return cmd
+}
+
+// addGlobalFlags defines the flags that every command accepts.
+func addGlobalFlags(flags *pflag.FlagSet) {
+	flags.StringVar(&endpointURL, "endpoint-url", service.BaseURL(), "kumo endpoint URL (default follows KUMO_HOST / KUMO_PORT)")
+	flags.StringVar(&region, "region", regionFromEnv(),
+		"AWS region (default follows AWS_REGION / AWS_DEFAULT_REGION)")
+	flags.StringVar(&queryFlag, "query", "", "JMESPath query (limited support)")
+	flags.StringVar(&outputFormat, "output", "", "Output format (json|text)")
+	flags.BoolVar(&noPaginate, "no-paginate", false, "Print the first page only of a paginated result")
+	addBinaryFormatFlag(flags)
 }
 
 func newAWSConfig(ctx context.Context) (aws.Config, error) {

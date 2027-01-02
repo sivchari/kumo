@@ -22,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
+	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/firehose"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -215,6 +216,12 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(ecs.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/ecs",
 		CLIName:    "ECS",
+	},
+	"elasticloadbalancingv2": {
+		ClientType: reflect.TypeOf(elasticloadbalancingv2.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2",
+		CLIName:    "ELBv2",
+		CommandUse: "elbv2",
 	},
 	// The kumo service package is internal/service/cloudwatch, but its
 	// Service.Name() returns "monitoring" (the AWS service ID); the AWS
