@@ -60,6 +60,10 @@
       "shardId-000000000002"
     ]
   ],
+  "refusal shard out of pattern": {
+    "Code": "InvalidArgumentException",
+    "Message": "A valid ShardFilter ShardId goes with AFTER_SHARD_ID only"
+  },
   "refusal unknown type": {
     "Code": "InvalidArgumentException",
     "Message": "Invalid ShardFilter Type"
