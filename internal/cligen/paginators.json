@@ -47,6 +47,7 @@
   "cloudformation.DescribeStacks": {"in": ["NextToken"], "results": ["Stacks"]},
   "cloudformation.ListStacks": {"in": ["NextToken"], "results": ["StackSummaries"]},
   "cloudfront.ListDistributions": {"in": ["Marker"], "out": ["DistributionList.NextMarker"], "limit": "MaxItems", "results": ["DistributionList.Items"], "more": "DistributionList.IsTruncated"},
+  "cloudwatch.DescribeAlarmHistory": {"in": ["NextToken"], "limit": "MaxRecords", "results": ["AlarmHistoryItems"]},
   "cloudwatch.DescribeAlarms": {"in": ["NextToken"], "limit": "MaxRecords", "results": ["MetricAlarms", "CompositeAlarms", "LogAlarms"]},
   "cloudwatch.GetMetricData": {"in": ["NextToken"], "limit": "MaxDatapoints", "results": ["MetricDataResults", "Messages"]},
   "cloudwatch.ListMetrics": {"in": ["NextToken"], "results": ["Metrics", "OwningAccounts"]},
