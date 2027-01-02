@@ -850,6 +850,12 @@ func TestAutoScaling_LoadBalancing(t *testing.T) {
 	id := asgInstanceIDs(describeASG(t, client, name))[0]
 	assertASGTargets(t, arn, id)
 
+	// The instance is registered on the port of the target group.
+	health := must(newELBv2Client(t).DescribeTargetHealth(ctx, &elbv2.DescribeTargetHealthInput{TargetGroupArn: aws.String(arn)})).(*elbv2.DescribeTargetHealthOutput)
+	if port := aws.ToInt32(health.TargetHealthDescriptions[0].Target.Port); port != 80 {
+		t.Errorf("the instance is registered on port %d, want 80", port)
+	}
+
 	targets := &autoscaling.DescribeLoadBalancerTargetGroupsInput{AutoScalingGroupName: aws.String(name)}
 	assertASGSetting(t, "targetGroups", must(client.DescribeLoadBalancerTargetGroups(ctx, targets)))
 
