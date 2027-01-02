@@ -805,7 +805,7 @@ func newEventsListApiDestinationsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListApiDestinations(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListApiDestinations, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-api-destinations failed: %w", err)
 			}
@@ -866,7 +866,7 @@ func newEventsListConnectionsCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListConnections(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListConnections, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-connections failed: %w", err)
 			}
@@ -981,7 +981,7 @@ func newEventsListRuleNamesByTargetCmd() *cobra.Command {
 				input.NextToken = aws.String(nextToken)
 			}
 
-			out, err := client.ListRuleNamesByTarget(cmd.Context(), input)
+			out, err := cligen.Paginate(cmd.Context(), client.ListRuleNamesByTarget, input, noPaginate)
 			if err != nil {
 				return fmt.Errorf("list-rule-names-by-target failed: %w", err)
 			}
