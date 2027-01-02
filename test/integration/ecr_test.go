@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -176,6 +177,12 @@ func TestECR_LifecyclePolicy(t *testing.T) {
 	put(policy("10"))
 	put(policy("20"))
 
+	// Neither a refused policy nor an empty one replaces the stored one.
+	_, err = client.PutLifecyclePolicy(t.Context(), &ecr.PutLifecyclePolicyInput{
+		RepositoryName: repository, LifecyclePolicyText: aws.String(policy("0")),
+	})
+	assertAPIErrorCode(t, err, "InvalidParameterException")
+
 	_, err = client.PutLifecyclePolicy(t.Context(), &ecr.PutLifecyclePolicyInput{
 		RepositoryName: repository, LifecyclePolicyText: aws.String(""),
 	})
@@ -254,39 +261,6 @@ func TestECR_GetAuthorizationToken(t *testing.T) {
 	}
 }
 
-// Terraform lists the tags of a repository whenever it reads one. kumo keeps
-// none, so only the calls are checked.
-func TestECR_ResourceTagCalls(t *testing.T) {
-	client := newECRClient(t)
-	name := createECRRepository(t, client, uniqueName("test-resource-tags"))
-
-	out, err := client.DescribeRepositories(t.Context(), &ecr.DescribeRepositoriesInput{
-		RepositoryNames: []string{name},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	arn := out.Repositories[0].RepositoryArn
-
-	_, err = client.TagResource(t.Context(), &ecr.TagResourceInput{
-		ResourceArn: arn, Tags: []types.Tag{{Key: aws.String("env"), Value: aws.String("test")}},
-	})
-	if err != nil {
-		t.Error(err)
-	}
-
-	if _, err := client.ListTagsForResource(t.Context(), &ecr.ListTagsForResourceInput{ResourceArn: arn}); err != nil {
-		t.Error(err)
-	}
-
-	if _, err := client.UntagResource(t.Context(), &ecr.UntagResourceInput{
-		ResourceArn: arn, TagKeys: []string{"env"},
-	}); err != nil {
-		t.Error(err)
-	}
-}
-
 func TestECR_UnknownRepository(t *testing.T) {
 	client := newECRClient(t)
 	ctx := t.Context()
@@ -329,8 +303,11 @@ func TestECR_UnknownRepository(t *testing.T) {
 	_, err = client.BatchDeleteImage(ctx, &ecr.BatchDeleteImageInput{RepositoryName: missing, ImageIds: ids})
 	record("BatchDeleteImage", err)
 
+	// The policy is a valid one, as an invalid one is refused before the
+	// repository is looked up.
 	_, err = client.PutLifecyclePolicy(ctx, &ecr.PutLifecyclePolicyInput{
-		RepositoryName: missing, LifecyclePolicyText: aws.String("{}"),
+		RepositoryName: missing, LifecyclePolicyText: aws.String(`{"rules":[{"rulePriority":1,"selection":` +
+			`{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":1},"action":{"type":"expire"}}]}`),
 	})
 	record("PutLifecyclePolicy", err)
 
@@ -409,11 +386,16 @@ func TestECR_UnknownAction(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	if err := resp.Body.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	if resp.StatusCode < http.StatusBadRequest || resp.StatusCode >= http.StatusInternalServerError {
-		t.Errorf("status = %d, want a client error", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(string(body), `"UnknownOperationException"`) {
+		t.Errorf("response = %d %s, want 404 UnknownOperationException", resp.StatusCode, body)
 	}
 }

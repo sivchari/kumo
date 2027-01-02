@@ -1,6 +1,6 @@
 {
   "created test-ecr-settings/all": {
-    "CreatedAt": "2027-01-02T09:09:34.934Z",
+    "CreatedAt": "2027-01-02T09:56:35.611Z",
     "EncryptionConfiguration": {
       "EncryptionType": "KMS",
       "KmsKey": "arn:aws:kms:us-east-1:000000000000:key/test-ecr"
@@ -16,9 +16,14 @@
     "RepositoryUri": "000000000000.dkr.ecr.us-east-1.amazonaws.com/test-ecr-settings/all"
   },
   "created test-ecr-settings/default": {
-    "CreatedAt": "2027-01-02T09:09:34.934Z",
-    "EncryptionConfiguration": null,
-    "ImageScanningConfiguration": null,
+    "CreatedAt": "2027-01-02T09:56:35.611Z",
+    "EncryptionConfiguration": {
+      "EncryptionType": "AES256",
+      "KmsKey": null
+    },
+    "ImageScanningConfiguration": {
+      "ScanOnPush": false
+    },
     "ImageTagMutability": "MUTABLE",
     "ImageTagMutabilityExclusionFilters": null,
     "RegistryId": "000000000000",
@@ -27,7 +32,7 @@
     "RepositoryUri": "000000000000.dkr.ecr.us-east-1.amazonaws.com/test-ecr-settings/default"
   },
   "deleted test-ecr-settings/all": {
-    "CreatedAt": "2027-01-02T09:09:34.934Z",
+    "CreatedAt": "2027-01-02T09:56:35.611Z",
     "EncryptionConfiguration": {
       "EncryptionType": "KMS",
       "KmsKey": "arn:aws:kms:us-east-1:000000000000:key/test-ecr"
@@ -43,7 +48,7 @@
     "RepositoryUri": "000000000000.dkr.ecr.us-east-1.amazonaws.com/test-ecr-settings/all"
   },
   "described test-ecr-settings/all": {
-    "CreatedAt": "2027-01-02T09:09:34.934Z",
+    "CreatedAt": "2027-01-02T09:56:35.611Z",
     "EncryptionConfiguration": {
       "EncryptionType": "KMS",
       "KmsKey": "arn:aws:kms:us-east-1:000000000000:key/test-ecr"
@@ -59,9 +64,14 @@
     "RepositoryUri": "000000000000.dkr.ecr.us-east-1.amazonaws.com/test-ecr-settings/all"
   },
   "described test-ecr-settings/default": {
-    "CreatedAt": "2027-01-02T09:09:34.934Z",
-    "EncryptionConfiguration": null,
-    "ImageScanningConfiguration": null,
+    "CreatedAt": "2027-01-02T09:56:35.611Z",
+    "EncryptionConfiguration": {
+      "EncryptionType": "AES256",
+      "KmsKey": null
+    },
+    "ImageScanningConfiguration": {
+      "ScanOnPush": false
+    },
     "ImageTagMutability": "MUTABLE",
     "ImageTagMutabilityExclusionFilters": null,
     "RegistryId": "000000000000",

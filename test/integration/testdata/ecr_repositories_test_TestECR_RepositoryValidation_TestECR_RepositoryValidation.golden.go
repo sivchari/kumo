@@ -1,0 +1,22 @@
+{
+  "describe 101 names": "InvalidParameterException 400: repositoryNames must hold between 1 and 100 names",
+  "describe an empty list": "InvalidParameterException 400: repositoryNames must hold between 1 and 100 names",
+  "encryption: AES256": "ok",
+  "encryption: KMS": "ok",
+  "encryption: KMS_DSSE": "ok",
+  "encryption: unknown": "InvalidParameterException 400: Invalid parameter at 'encryptionConfiguration.encryptionType' failed to satisfy constraint: 'must be one of [AES256 KMS KMS_DSSE]'",
+  "name: 256 characters": "ok",
+  "name: 257 characters": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: empty segment": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: hyphens": "ok",
+  "name: leading slash": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: one character": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: segments": "ok",
+  "name: space": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: tag in the place of a": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: trailing separator": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: two characters": "ok",
+  "name: two periods": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''",
+  "name: two underscores": "ok",
+  "name: upper case": "InvalidParameterException 400: Invalid parameter at 'repositoryName' failed to satisfy constraint: 'must be 2 to 256 characters and satisfy regular expression '^[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\\.|_|__|-+)[a-z0-9]+)*)*$''"
+}

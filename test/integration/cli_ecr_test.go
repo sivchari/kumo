@@ -3,10 +3,39 @@
 package integration
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/sivchari/golden"
 )
+
+// A script tags a repository and logs docker in with these commands.
+func TestCLI_ECR_TagsAndLogin(t *testing.T) {
+	client := newECRClient(t)
+	name := createECRRepository(t, client, uniqueName("test-cli-tags"))
+
+	out, err := client.DescribeRepositories(t.Context(), &ecr.DescribeRepositoriesInput{
+		RepositoryNames: []string{name},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	arn := aws.ToString(out.Repositories[0].RepositoryArn)
+
+	runCLI(t, "ecr", "tag-resource", "--resource-arn", arn, "--tags", "Key=env,Value=dev")
+	runCLI(t, "ecr", "tag-resource", "--resource-arn", arn, "--tags", "Key=owner,Value=a")
+	runCLI(t, "ecr", "untag-resource", "--resource-arn", arn, "--tag-keys", "env")
+
+	listed := runCLI(t, "ecr", "list-tags-for-resource", "--resource-arn", arn)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name(), listed)
+
+	if password := strings.TrimSpace(string(runCLI(t, "ecr", "get-login-password"))); password != "password" {
+		t.Errorf("get-login-password = %q, want the password of the authorization token", password)
+	}
+}
 
 // One round trip shows that the generated ECR commands are part of the CLI and
 // parse their structured flags.
