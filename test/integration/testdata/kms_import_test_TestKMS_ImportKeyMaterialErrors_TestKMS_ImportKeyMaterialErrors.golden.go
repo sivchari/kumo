@@ -27,6 +27,14 @@
     "Code": "UnsupportedOperationException",
     "Message": "\u003cKEY_ARN\u003e origin is AWS_KMS which is not valid for this operation."
   },
+  "import_description_bad_character": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'not allowed!' at 'keyMaterialDescription' failed to satisfy constraint: Member must satisfy regular expression pattern: ^[a-zA-Z0-9:/_\\s.-]+$"
+  },
+  "import_description_too_long": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' at 'keyMaterialDescription' failed to satisfy constraint: Member must have length less than or equal to 256"
+  },
   "import_different_material": {
     "Code": "IncorrectKeyMaterialException",
     "Message": "The key material is not the same key material that was previously imported into the KMS key."
@@ -39,6 +47,10 @@
     "Code": "IncorrectKeyMaterialException",
     "Message": "No key material has been imported into the KMS key, so there is none to reimport."
   },
+  "import_expiration_model_omitted": {
+    "Code": "ValidationException",
+    "Message": "ValidTo is required when ExpirationModel is KEY_MATERIAL_EXPIRES."
+  },
   "import_expires_without_valid_to": {
     "Code": "ValidationException",
     "Message": "ValidTo is required when ExpirationModel is KEY_MATERIAL_EXPIRES."
@@ -47,9 +59,25 @@
     "Code": "InvalidImportTokenException",
     "Message": "The provided import token is invalid or is associated with a different KMS key."
   },
+  "import_hmac_too_long": {
+    "Code": "IncorrectKeyMaterialException",
+    "Message": "The key material does not meet the requirements of HMAC_256: it must be between 256 and 1024 bits long."
+  },
+  "import_hmac_too_short": {
+    "Code": "IncorrectKeyMaterialException",
+    "Message": "The key material does not meet the requirements of HMAC_256: it must be between 256 and 1024 bits long."
+  },
   "import_import_type_on_asymmetric": {
     "Code": "UnsupportedOperationException",
     "Message": "ImportType, KeyMaterialDescription and KeyMaterialId are only supported for symmetric encryption KMS keys."
+  },
+  "import_material_id_not_hex": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz' at 'keyMaterialId' failed to satisfy constraint: Member must satisfy regular expression pattern: ^[a-f0-9]+$"
+  },
+  "import_material_id_too_short": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'abc' at 'keyMaterialId' failed to satisfy constraint: Member must have length equal to 64"
   },
   "import_new_material_again": {
     "Code": "IncorrectKeyMaterialException",
@@ -58,6 +86,10 @@
   "import_not_found": {
     "Code": "NotFoundException",
     "Message": "Key 00000000-0000-0000-0000-000000000000 is not found."
+  },
+  "import_pending_deletion": {
+    "Code": "KMSInvalidStateException",
+    "Message": "\u003cKEY_ARN\u003e is pending deletion."
   },
   "import_short_material": {
     "Code": "IncorrectKeyMaterialException",
@@ -75,6 +107,10 @@
     "Code": "ValidationException",
     "Message": "1 validation error detected: Value 'SOMETIMES' at 'expirationModel' failed to satisfy constraint: Member must satisfy enum value set: [KEY_MATERIAL_EXPIRES, KEY_MATERIAL_DOES_NOT_EXPIRE]"
   },
+  "import_unknown_import_type": {
+    "Code": "ValidationException",
+    "Message": "1 validation error detected: Value 'SOMETIMES' at 'importType' failed to satisfy constraint: Member must satisfy enum value set: [NEW_KEY_MATERIAL, EXISTING_KEY_MATERIAL]"
+  },
   "import_valid_to_beyond_365_days": {
     "Code": "ValidationException",
     "Message": "ValidTo must be within 365 days of the request."
@@ -83,9 +119,17 @@
     "Code": "ValidationException",
     "Message": "ValidTo must be a future date and time."
   },
+  "import_wrong_curve": {
+    "Code": "IncorrectKeyMaterialException",
+    "Message": "The key material does not meet the requirements of ECC_NIST_P384: the private key does not match the key spec."
+  },
   "import_wrong_key_type": {
     "Code": "IncorrectKeyMaterialException",
     "Message": "The key material does not meet the requirements of RSA_2048: it is not a valid PKCS#8 private key."
+  },
+  "import_wrong_rsa_size": {
+    "Code": "IncorrectKeyMaterialException",
+    "Message": "The key material does not meet the requirements of RSA_2048: the private key does not match the key spec."
   },
   "parameters_aws_kms_origin": {
     "Code": "UnsupportedOperationException",
@@ -99,9 +143,17 @@
     "Code": "UnsupportedOperationException",
     "Message": "RSA private key material can only be wrapped with an RSA_AES_KEY_WRAP algorithm."
   },
+  "parameters_p521_oaep": {
+    "Code": "UnsupportedOperationException",
+    "Message": "ECC_NIST_P521 key material cannot be wrapped with an RSA_2048 wrapping key and an RSAES_OAEP algorithm."
+  },
   "parameters_pkcs1_algorithm": {
     "Code": "UnsupportedOperationException",
     "Message": "AWS KMS does not support the RSAES_PKCS1_V1_5 wrapping algorithm."
+  },
+  "parameters_sm2": {
+    "Code": "UnsupportedOperationException",
+    "Message": "The SM2 wrapping algorithm and key spec are only available in the China Regions."
   },
   "parameters_unknown_algorithm": {
     "Code": "ValidationException",

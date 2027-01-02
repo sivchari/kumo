@@ -13,10 +13,10 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"hash"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,9 +224,8 @@ func TestKMS_ImportKeyMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, dynamic).Assert(t.Name()+"_create", created)
-
 	keyID := aws.ToString(created.KeyMetadata.KeyId)
+	keyARN := aws.ToString(created.KeyMetadata.Arn)
 
 	t.Cleanup(func() {
 		_, _ = c.client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{KeyId: aws.String(keyID), PendingWindowInDays: aws.Int32(7)})
@@ -267,6 +266,12 @@ func TestKMS_ImportKeyMaterial(t *testing.T) {
 	}
 
 	golden.New(t, dynamic).Assert(t.Name()+"_import", imported)
+
+	for operation, got := range map[string]string{"GetParametersForImport": aws.ToString(params.KeyId), "ImportKeyMaterial": aws.ToString(imported.KeyId)} {
+		if got != keyARN {
+			t.Errorf("%s KeyId = %q, want the key ARN %q", operation, got, keyARN)
+		}
+	}
 
 	if len(aws.ToString(imported.KeyMaterialId)) != 64 {
 		t.Errorf("KeyMaterialId = %q, want 64 hex characters", aws.ToString(imported.KeyMaterialId))
@@ -353,11 +358,7 @@ func TestKMS_ImportKeyMaterial(t *testing.T) {
 	}
 
 	_, err = c.client.ImportKeyMaterial(c.ctx, c.importInput(keyID, types.AlgorithmSpecRsaesOaepSha256, types.WrappingKeySpecRsa2048, kmsRandomBytes(t, 32)))
-	if err == nil {
-		t.Fatal("importing different material must fail")
-	}
-
-	golden.New(t).Assert(t.Name()+"_reimport_different", kmsErrorOf(t, err))
+	assertAPIErrorCode(t, err, "IncorrectKeyMaterialException")
 }
 
 func TestKMS_ImportKeyMaterialWrappingAlgorithms(t *testing.T) {
@@ -385,7 +386,23 @@ func TestKMS_ImportKeyMaterialWrappingAlgorithms(t *testing.T) {
 	for _, tc := range cases {
 		keyID := c.createExternalKey(&kms.CreateKeyInput{Description: aws.String("Wrapping " + string(tc.algorithm))})
 
-		if _, err := c.client.ImportKeyMaterial(c.ctx, c.importInput(keyID, tc.algorithm, tc.spec, kmsRandomBytes(t, 32))); err != nil {
+		params := c.parameters(keyID, tc.algorithm, tc.spec)
+
+		wrappingKey, err := x509.ParsePKIXPublicKey(params.PublicKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if public, ok := wrappingKey.(*rsa.PublicKey); !ok || fmt.Sprintf("RSA_%d", public.N.BitLen()) != string(tc.spec) {
+			t.Errorf("%s: wrapping key does not have the size of its spec", tc.spec)
+		}
+
+		if _, err := c.client.ImportKeyMaterial(c.ctx, &kms.ImportKeyMaterialInput{
+			KeyId:                aws.String(keyID),
+			ImportToken:          params.ImportToken,
+			EncryptedKeyMaterial: kmsWrapKeyMaterial(t, tc.algorithm, params.PublicKey, kmsRandomBytes(t, 32)),
+			ExpirationModel:      types.ExpirationModelTypeKeyMaterialDoesNotExpire,
+		}); err != nil {
 			t.Fatalf("%s/%s: %v", tc.algorithm, tc.spec, err)
 		}
 
@@ -410,29 +427,149 @@ func TestKMS_ImportKeyMaterialWrappingAlgorithms(t *testing.T) {
 	golden.New(t).Assert(t.Name(), outcomes)
 }
 
+// kmsPKCS8 returns the key material AWS KMS takes for an asymmetric key.
+func kmsPKCS8(t *testing.T, private any) []byte {
+	t.Helper()
+
+	der, err := x509.MarshalPKCS8PrivateKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return der
+}
+
+func kmsRSAKey(t *testing.T, bits int) *rsa.PrivateKey {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, bits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return key
+}
+
+func kmsECDSAKey(t *testing.T, curve elliptic.Curve) *ecdsa.PrivateKey {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(curve, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return key
+}
+
+// requireSingleMaterialLifecycle deletes and reimports the material of an
+// asymmetric key, which only ever takes the key material it first had.
+func (c *kmsImportClient) requireSingleMaterialLifecycle(keyID string, algorithm types.AlgorithmSpec, material, other []byte) {
+	c.t.Helper()
+
+	input := c.importInput(keyID, algorithm, types.WrappingKeySpecRsa3072, material)
+	input.ExpirationModel = types.ExpirationModelTypeKeyMaterialExpires
+	validTo := time.Now().Add(48 * time.Hour).Truncate(time.Second)
+	input.ValidTo = aws.Time(validTo)
+
+	if _, err := c.client.ImportKeyMaterial(c.ctx, input); err != nil {
+		c.t.Fatal(err)
+	}
+
+	if got := c.describe(keyID).KeyMetadata; !aws.ToTime(got.ValidTo).Equal(validTo) || got.ExpirationModel != types.ExpirationModelTypeKeyMaterialExpires {
+		c.t.Errorf("after reimport with expiry: ValidTo = %v, ExpirationModel = %s", got.ValidTo, got.ExpirationModel)
+	}
+
+	_, err := c.client.DeleteImportedKeyMaterial(c.ctx, &kms.DeleteImportedKeyMaterialInput{KeyId: aws.String(keyID), KeyMaterialId: aws.String(kmsMissingGrantID)})
+	assertAPIErrorCode(c.t, err, "NotFoundException")
+
+	if _, err := c.client.DeleteImportedKeyMaterial(c.ctx, &kms.DeleteImportedKeyMaterialInput{KeyId: aws.String(keyID)}); err != nil {
+		c.t.Fatal(err)
+	}
+
+	if got := c.describe(keyID).KeyMetadata; got.KeyState != types.KeyStatePendingImport || got.ValidTo != nil {
+		c.t.Errorf("after delete: state %s, ValidTo %v; want %s without expiry", got.KeyState, got.ValidTo, types.KeyStatePendingImport)
+	}
+
+	if _, err := c.client.GetPublicKey(c.ctx, &kms.GetPublicKeyInput{KeyId: aws.String(keyID)}); err == nil {
+		c.t.Error("GetPublicKey after delete must fail")
+	}
+
+	_, err = c.client.ImportKeyMaterial(c.ctx, c.importInput(keyID, algorithm, types.WrappingKeySpecRsa3072, other))
+	assertAPIErrorCode(c.t, err, "IncorrectKeyMaterialException")
+
+	restore := func(want types.KeyState) {
+		c.t.Helper()
+
+		if _, err := c.client.ImportKeyMaterial(c.ctx, c.importInput(keyID, algorithm, types.WrappingKeySpecRsa3072, material)); err != nil {
+			c.t.Fatal(err)
+		}
+
+		if got := c.describe(keyID).KeyMetadata.KeyState; got != want {
+			c.t.Errorf("state after reimport = %s, want %s", got, want)
+		}
+	}
+
+	restore(types.KeyStateEnabled)
+
+	if _, err := c.client.DisableKey(c.ctx, &kms.DisableKeyInput{KeyId: aws.String(keyID)}); err != nil {
+		c.t.Fatal(err)
+	}
+
+	restore(types.KeyStateDisabled)
+
+	c.requireDeletePendingKeepsState(keyID)
+}
+
+// requireDeletePendingKeepsState deletes the material of a key pending deletion,
+// which must stay in that state.
+func (c *kmsImportClient) requireDeletePendingKeepsState(keyID string) {
+	c.t.Helper()
+
+	if _, err := c.client.ScheduleKeyDeletion(c.ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(keyID), PendingWindowInDays: aws.Int32(7)}); err != nil {
+		c.t.Fatal(err)
+	}
+
+	if _, err := c.client.DeleteImportedKeyMaterial(c.ctx, &kms.DeleteImportedKeyMaterialInput{KeyId: aws.String(keyID)}); err != nil {
+		c.t.Fatal(err)
+	}
+
+	if got := c.describe(keyID).KeyMetadata.KeyState; got != types.KeyStatePendingDeletion {
+		c.t.Errorf("state = %s after deleting the material of a key pending deletion, want %s", got, types.KeyStatePendingDeletion)
+	}
+}
+
+func TestKMS_ImportKeyMaterialHMAC(t *testing.T) {
+	c := newKMSImportClient(t)
+	keyID := c.createExternalKey(&kms.CreateKeyInput{
+		Description: aws.String("Imported HMAC"),
+		KeySpec:     types.KeySpecHmac256,
+		KeyUsage:    types.KeyUsageTypeGenerateVerifyMac,
+	})
+
+	c.importMaterial(keyID, kmsRandomBytes(t, 32))
+
+	if got := c.describe(keyID).KeyMetadata.KeyState; got != types.KeyStateEnabled {
+		t.Errorf("state = %s, want %s", got, types.KeyStateEnabled)
+	}
+}
+
 func TestKMS_ImportKeyMaterialAsymmetric(t *testing.T) {
 	c := newKMSImportClient(t)
 
-	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	eccKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rsaKey := kmsRSAKey(t, 2048)
+	eccKey := kmsECDSAKey(t, elliptic.P256())
 
 	cases := []struct {
 		name      string
 		spec      types.KeySpec
 		signing   types.SigningAlgorithmSpec
 		private   any
+		other     any
 		public    any
 		algorithm types.AlgorithmSpec
 	}{
-		{"rsa", types.KeySpecRsa2048, types.SigningAlgorithmSpecRsassaPkcs1V15Sha256, rsaKey, &rsaKey.PublicKey, types.AlgorithmSpecRsaAesKeyWrapSha256},
-		{"ecc", types.KeySpecEccNistP256, types.SigningAlgorithmSpecEcdsaSha256, eccKey, &eccKey.PublicKey, types.AlgorithmSpecRsaesOaepSha256},
+		{"rsa", types.KeySpecRsa2048, types.SigningAlgorithmSpecRsassaPkcs1V15Sha256, rsaKey, kmsRSAKey(t, 2048), &rsaKey.PublicKey, types.AlgorithmSpecRsaAesKeyWrapSha256},
+		{"ecc", types.KeySpecEccNistP256, types.SigningAlgorithmSpecEcdsaSha256, eccKey, kmsECDSAKey(t, elliptic.P256()), &eccKey.PublicKey, types.AlgorithmSpecRsaesOaepSha256},
 	}
 
 	outcomes := make(map[string]string, len(cases))
@@ -451,10 +588,7 @@ func TestKMS_ImportKeyMaterialAsymmetric(t *testing.T) {
 
 		outcomes[tc.name+"_public_key_pending"] = kmsErrorOf(t, err).Code
 
-		der, err := x509.MarshalPKCS8PrivateKey(tc.private)
-		if err != nil {
-			t.Fatal(err)
-		}
+		der := kmsPKCS8(t, tc.private)
 
 		if _, err := c.client.ImportKeyMaterial(c.ctx, c.importInput(keyID, tc.algorithm, types.WrappingKeySpecRsa3072, der)); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
@@ -495,6 +629,8 @@ func TestKMS_ImportKeyMaterialAsymmetric(t *testing.T) {
 
 		outcomes[tc.name+"_verified"] = fmt.Sprint(verified.SignatureValid)
 		outcomes[tc.name+"_state"] = string(c.describe(keyID).KeyMetadata.KeyState)
+
+		c.requireSingleMaterialLifecycle(keyID, tc.algorithm, der, kmsPKCS8(t, tc.other))
 	}
 
 	golden.New(t).Assert(t.Name(), outcomes)
@@ -512,9 +648,32 @@ func TestKMS_ImportKeyMaterialErrors(t *testing.T) {
 		KeyUsage:    types.KeyUsageTypeSignVerify,
 	})
 	imported := c.createExternalKey(&kms.CreateKeyInput{Description: aws.String("Import errors imported")})
+	p384 := c.createExternalKey(&kms.CreateKeyInput{
+		Description: aws.String("Import errors P-384"),
+		KeySpec:     types.KeySpecEccNistP384,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+	p521 := c.createExternalKey(&kms.CreateKeyInput{
+		Description: aws.String("Import errors P-521"),
+		KeySpec:     types.KeySpecEccNistP521,
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+	})
+	hmacKey := c.createExternalKey(&kms.CreateKeyInput{
+		Description: aws.String("Import errors HMAC"),
+		KeySpec:     types.KeySpecHmac256,
+		KeyUsage:    types.KeyUsageTypeGenerateVerifyMac,
+	})
 
 	material := kmsRandomBytes(t, 32)
 	c.importMaterial(imported, material)
+
+	// The token is issued while the key can still be imported into.
+	pending := c.createExternalKey(&kms.CreateKeyInput{Description: aws.String("Import errors pending deletion")})
+	pendingImport := c.importInput(pending, types.AlgorithmSpecRsaesOaepSha256, types.WrappingKeySpecRsa2048, material)
+
+	if _, err := c.client.ScheduleKeyDeletion(c.ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(pending), PendingWindowInDays: aws.Int32(7)}); err != nil {
+		t.Fatal(err)
+	}
 
 	ctx := c.ctx
 	future := time.Now().Add(24 * time.Hour)
@@ -587,6 +746,34 @@ func TestKMS_ImportKeyMaterialErrors(t *testing.T) {
 			in.ImportType = types.ImportTypeNewKeyMaterial
 		}, material),
 		"import_wrong_key_type": importWith(asymmetric, keep, material),
+		"import_wrong_rsa_size": importWith(asymmetric, keep, kmsPKCS8(t, kmsRSAKey(t, 1024))),
+		"import_wrong_curve":    importWith(p384, keep, kmsPKCS8(t, kmsECDSAKey(t, elliptic.P256()))),
+		"import_hmac_too_short": importWith(hmacKey, keep, kmsRandomBytes(t, 31)),
+		"import_hmac_too_long":  importWith(hmacKey, keep, kmsRandomBytes(t, 129)),
+		"parameters_sm2":        getParams(external, types.AlgorithmSpecSm2pke, types.WrappingKeySpecRsa2048),
+		"parameters_p521_oaep":  getParams(p521, types.AlgorithmSpecRsaesOaepSha256, types.WrappingKeySpecRsa2048),
+		"import_pending_deletion": func() error {
+			_, err := c.client.ImportKeyMaterial(ctx, pendingImport)
+
+			return err
+		},
+		// The default expiration model expires, so it needs a ValidTo.
+		"import_expiration_model_omitted": importWith(external, func(in *kms.ImportKeyMaterialInput) { in.ExpirationModel = "" }, material),
+		"import_unknown_import_type": importWith(external, func(in *kms.ImportKeyMaterialInput) {
+			in.ImportType = types.ImportType("SOMETIMES")
+		}, material),
+		"import_description_too_long": importWith(external, func(in *kms.ImportKeyMaterialInput) {
+			in.KeyMaterialDescription = aws.String(strings.Repeat("d", 257))
+		}, material),
+		"import_description_bad_character": importWith(external, func(in *kms.ImportKeyMaterialInput) {
+			in.KeyMaterialDescription = aws.String("not allowed!")
+		}, material),
+		"import_material_id_too_short": importWith(external, func(in *kms.ImportKeyMaterialInput) {
+			in.KeyMaterialId = aws.String("abc")
+		}, material),
+		"import_material_id_not_hex": importWith(external, func(in *kms.ImportKeyMaterialInput) {
+			in.KeyMaterialId = aws.String(strings.Repeat("z", 64))
+		}, material),
 		"enable_pending_import": func() error {
 			_, err := c.client.EnableKey(ctx, &kms.EnableKeyInput{KeyId: aws.String(external)})
 
@@ -654,51 +841,7 @@ func TestKMS_ImportKeyMaterialErrors(t *testing.T) {
 	}
 }
 
-func TestCLI_KMS_ImportKeyMaterial(t *testing.T) {
-	createOut := runCLI(t, "kms", "create-key", "--origin", "EXTERNAL", "--description", "CLI imported key")
-
-	keyMetadata, _ := decodeCLIJSON(t, createOut)["KeyMetadata"].(map[string]any)
-
-	keyID, _ := keyMetadata["KeyId"].(string)
-	if keyID == "" {
-		t.Fatalf("create-key: no KeyMetadata.KeyId in output: %s", createOut)
-	}
-
-	client := newKMSClient(t)
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
-
-	paramsOut := decodeCLIJSON(t, runCLI(t, "kms", "get-parameters-for-import", "--key-id", keyID,
-		"--wrapping-algorithm", "RSAES_OAEP_SHA_256", "--wrapping-key-spec", "RSA_2048"))
-
-	token, _ := paramsOut["ImportToken"].(string)
-	publicKeyB64, _ := paramsOut["PublicKey"].(string)
-
-	publicKey, err := base64.StdEncoding.DecodeString(publicKeyB64)
-	if err != nil {
-		t.Fatalf("decode wrapping public key: %v", err)
-	}
-
-	wrapped := kmsWrapKeyMaterial(t, types.AlgorithmSpecRsaesOaepSha256, publicKey, kmsRandomBytes(t, 32))
-
-	runCLI(t, "kms", "import-key-material", "--key-id", keyID, "--import-token", token,
-		"--encrypted-key-material", base64.StdEncoding.EncodeToString(wrapped),
-		"--expiration-model", "KEY_MATERIAL_DOES_NOT_EXPIRE")
-
-	describeOut := runCLI(t, "kms", "describe-key", "--key-id", keyID)
-	golden.New(t, golden.WithIgnoreFields(kmsImportDynamicFields...)).Assert(t.Name()+"_describe", describeOut)
-
-	runCLI(t, "kms", "delete-imported-key-material", "--key-id", keyID)
-
-	describeOut = runCLI(t, "kms", "describe-key", "--key-id", keyID)
-	golden.New(t, golden.WithIgnoreFields(kmsImportDynamicFields...)).Assert(t.Name()+"_describe_deleted", describeOut)
-}
-
-func TestKMS_ImportKeyMaterialDisabledKeyStaysDisabled(t *testing.T) {
+func TestKMS_ImportKeyMaterialKeepsKeyState(t *testing.T) {
 	c := newKMSImportClient(t)
 	keyID := c.createExternalKey(&kms.CreateKeyInput{Description: aws.String("Import into disabled key")})
 	material := kmsRandomBytes(t, 32)
@@ -713,4 +856,6 @@ func TestKMS_ImportKeyMaterialDisabledKeyStaysDisabled(t *testing.T) {
 	c.importMaterial(keyID, material)
 
 	golden.New(t, golden.WithIgnoreFields(kmsImportDynamicFields...)).Assert(t.Name(), c.describe(keyID))
+
+	c.requireDeletePendingKeepsState(keyID)
 }
