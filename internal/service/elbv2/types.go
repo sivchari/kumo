@@ -156,112 +156,52 @@ type TargetDescription struct {
 
 // CreateLoadBalancerRequest represents a CreateLoadBalancer request.
 type CreateLoadBalancerRequest struct {
-	Name           string            `json:"Name"`
-	Subnets        []string          `json:"Subnets,omitempty"`
-	SecurityGroups []string          `json:"SecurityGroups,omitempty"`
-	Scheme         string            `json:"Scheme,omitempty"`
-	Type           string            `json:"Type,omitempty"`
-	IPAddressType  string            `json:"IpAddressType,omitempty"`
-	Tags           map[string]string `json:"-"`
-}
-
-// DeleteLoadBalancerRequest represents a DeleteLoadBalancer request.
-type DeleteLoadBalancerRequest struct {
-	LoadBalancerArn string `json:"LoadBalancerArn"`
-}
-
-// DescribeLoadBalancersRequest represents a DescribeLoadBalancers request.
-type DescribeLoadBalancersRequest struct {
-	LoadBalancerArns []string `json:"LoadBalancerArns,omitempty"`
-	Names            []string `json:"Names,omitempty"`
+	Name           string
+	Subnets        []string
+	SecurityGroups []string
+	Scheme         string
+	Type           string
+	IPAddressType  string
+	Tags           map[string]string
 }
 
 // CreateTargetGroupRequest represents a CreateTargetGroup request.
 type CreateTargetGroupRequest struct {
-	Name                       string            `json:"Name"`
-	Protocol                   string            `json:"Protocol,omitempty"`
-	Port                       int               `json:"Port,omitempty"`
-	VpcID                      string            `json:"VpcId,omitempty"`
-	HealthCheckProtocol        string            `json:"HealthCheckProtocol,omitempty"`
-	HealthCheckPort            string            `json:"HealthCheckPort,omitempty"`
-	HealthCheckEnabled         bool              `json:"HealthCheckEnabled,omitempty"`
-	HealthCheckPath            string            `json:"HealthCheckPath,omitempty"`
-	HealthCheckIntervalSeconds int               `json:"HealthCheckIntervalSeconds,omitempty"`
-	HealthCheckTimeoutSeconds  int               `json:"HealthCheckTimeoutSeconds,omitempty"`
-	HealthyThresholdCount      int               `json:"HealthyThresholdCount,omitempty"`
-	UnhealthyThresholdCount    int               `json:"UnhealthyThresholdCount,omitempty"`
-	Matcher                    *Matcher          `json:"Matcher,omitempty"`
-	TargetType                 string            `json:"TargetType,omitempty"`
-	Tags                       map[string]string `json:"-"`
+	Name                       string
+	Protocol                   string
+	Port                       int
+	VpcID                      string
+	HealthCheckProtocol        string
+	HealthCheckPort            string
+	HealthCheckEnabled         bool
+	HealthCheckPath            string
+	HealthCheckIntervalSeconds int
+	HealthCheckTimeoutSeconds  int
+	HealthyThresholdCount      int
+	UnhealthyThresholdCount    int
+	Matcher                    *Matcher
+	TargetType                 string
+	Tags                       map[string]string
 }
 
 // Matcher represents target group health check matcher settings.
 type Matcher struct {
-	HTTPCode string `json:"HttpCode,omitempty"`
-}
-
-// DeleteTargetGroupRequest represents a DeleteTargetGroup request.
-type DeleteTargetGroupRequest struct {
-	TargetGroupArn string `json:"TargetGroupArn"`
-}
-
-// DescribeTargetGroupsRequest represents a DescribeTargetGroups request.
-type DescribeTargetGroupsRequest struct {
-	TargetGroupArns []string `json:"TargetGroupArns,omitempty"`
-	Names           []string `json:"Names,omitempty"`
-	LoadBalancerArn string   `json:"LoadBalancerArn,omitempty"`
-}
-
-// RegisterTargetsRequest represents a RegisterTargets request.
-type RegisterTargetsRequest struct {
-	TargetGroupArn string   `json:"TargetGroupArn"`
-	Targets        []Target `json:"Targets"`
-}
-
-// DeregisterTargetsRequest represents a DeregisterTargets request.
-type DeregisterTargetsRequest struct {
-	TargetGroupArn string   `json:"TargetGroupArn"`
-	Targets        []Target `json:"Targets"`
+	HTTPCode string
 }
 
 // CreateListenerRequest represents a CreateListener request.
 type CreateListenerRequest struct {
-	LoadBalancerArn string   `json:"LoadBalancerArn"`
-	Port            int      `json:"Port"`
-	Protocol        string   `json:"Protocol"`
-	DefaultActions  []Action `json:"DefaultActions"`
-	// Tags is filled from the Query form: the form-to-JSON conversion turns
-	// Tags.member.N into objects whose numeric-looking values lose their
-	// string type.
-	Tags map[string]string `json:"-"`
+	LoadBalancerArn string
+	Port            int
+	Protocol        string
+	DefaultActions  []Action
+	Tags            map[string]string
 }
 
-// describeTagsJSONRequest represents a DescribeTags request.
-type describeTagsJSONRequest struct {
-	ResourceArns []string `json:"ResourceArns"`
-}
-
-// addTagsJSONRequest represents an AddTags request.
-type addTagsJSONRequest struct {
-	ResourceArns []string      `json:"ResourceArns"`
-	Tags         []tagJSONPair `json:"Tags"`
-}
-
-// removeTagsJSONRequest represents a RemoveTags request.
-type removeTagsJSONRequest struct {
-	ResourceArns []string `json:"ResourceArns"`
-	TagKeys      []string `json:"TagKeys"`
-}
-
-// tagJSONPair is a single tag in a JSON request.
-type tagJSONPair struct {
-	Key   string `json:"Key"`
-	Value string `json:"Value"`
-}
-
-// DeleteListenerRequest represents a DeleteListener request.
-type DeleteListenerRequest struct {
-	ListenerArn string `json:"ListenerArn"`
+// tagPair is one entry of a Tags list.
+type tagPair struct {
+	Key   string
+	Value string
 }
 
 // XML Response types.

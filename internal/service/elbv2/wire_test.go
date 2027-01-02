@@ -1,19 +1,20 @@
 package elbv2
 
 import (
+	"net/url"
 	"testing"
 	"time"
 )
 
 // One request names a member by its number, which must not size an allocation.
-func TestApplyTargetGroupTupleField_HugeMemberIndex(t *testing.T) {
+func TestMemberList_HugeMemberNumber(t *testing.T) {
 	t.Parallel()
 
-	cfg := &ForwardActionConfig{}
-	applyTargetGroupTupleField(cfg, "1000000.TargetGroupArn", "arn")
+	form := url.Values{"Targets.member.1000000.Id": {"i-1"}, "Targets.member.2.Id": {"i-2"}}
 
-	if n := len(cfg.TargetGroups); n != 0 {
-		t.Errorf("member 1000000 made a list of %d target groups", n)
+	members := memberList(form, "Targets")
+	if len(members) != 2 || members[0].Get("Id") != "i-2" || members[1].Get("Id") != "i-1" {
+		t.Errorf("members = %v, want i-2 then i-1", members)
 	}
 }
 
