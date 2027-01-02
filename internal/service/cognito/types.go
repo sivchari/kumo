@@ -71,7 +71,10 @@ type UserPool struct {
 	Tags                  map[string]string
 	DeletionProtection    string
 	UsernameConfiguration *UsernameConfiguration
-	SigningKey            *signingKey // RSA key pair used to sign and publish JWTs (lazily generated)
+	// Schema holds the attributes that CreateUserPool declared, as responses
+	// give them.
+	Schema     []SchemaAttributeOutput
+	SigningKey *signingKey // RSA key pair used to sign and publish JWTs (lazily generated)
 }
 
 // UsernameConfiguration says how a pool compares usernames. A pool that was
@@ -209,7 +212,10 @@ type CreateUserPoolRequest struct {
 	PoolName              string                 `json:"PoolName"`
 	UsernameAttributes    []string               `json:"UsernameAttributes,omitempty"`
 	UsernameConfiguration *UsernameConfiguration `json:"UsernameConfiguration,omitempty"`
-	Region                string                 `json:"-"`
+	// Schema is given as responses give it, but with custom attributes named
+	// without their prefix.
+	Schema []SchemaAttributeOutput `json:"Schema,omitempty"`
+	Region string                  `json:"-"`
 }
 
 // UserPoolSettings are the settings that both CreateUserPool and UpdateUserPool

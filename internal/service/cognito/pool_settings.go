@@ -1,5 +1,59 @@
 package cognito
 
+import (
+	"cmp"
+	"slices"
+)
+
+// standardAttributes are the attributes that Cognito has of its own. Any other
+// that a pool declares is a custom one.
+var standardAttributes = []string{
+	attrNameSub, attrNameFullName, "family_name", "given_name", "middle_name", "nickname", "preferred_username",
+	"profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale", "updated_at", "address",
+	attrNameEmail, attrNamePhoneNumber,
+}
+
+// declaredAttributes returns the attributes that a request declares, named as
+// Cognito names them.
+func declaredAttributes(schema []SchemaAttributeOutput) []SchemaAttributeOutput {
+	declared := slices.Clone(schema)
+
+	for i := range declared {
+		attribute := &declared[i]
+		attribute.AttributeDataType = cmp.Or(attribute.AttributeDataType, attributeDataTypeString)
+
+		if slices.Contains(standardAttributes, attribute.Name) {
+			continue
+		}
+
+		attribute.Name = "custom:" + attribute.Name
+		if attribute.DeveloperOnlyAttribute {
+			attribute.Name = "dev:" + attribute.Name
+		}
+	}
+
+	return declared
+}
+
+// schemaAttributes returns the schema of the pool: the attributes of every pool
+// with those it declared in their place or after them.
+func (p *UserPool) schemaAttributes() []SchemaAttributeOutput {
+	schema := defaultSchemaAttributes()
+
+	for _, declared := range p.Schema {
+		named := func(a SchemaAttributeOutput) bool { return a.Name == declared.Name }
+		if i := slices.IndexFunc(schema, named); i >= 0 {
+			schema[i] = declared
+
+			continue
+		}
+
+		schema = append(schema, declared)
+	}
+
+	return schema
+}
+
 // The values of the DeletionProtection of a pool.
 const (
 	deletionProtectionActive   = "ACTIVE"
