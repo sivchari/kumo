@@ -7,8 +7,73 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider"
+	"github.com/aws/aws-sdk-go-v2/service/cognitoidentityprovider/types"
 	"github.com/sivchari/golden"
 )
+
+// TestCognito_GroupClaims checks that tokens name the groups of the user, and
+// the role of the group with the highest precedence as the preferred one.
+func TestCognito_GroupClaims(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "member")
+	confirmCognitoUser(t, client, poolID, "member")
+
+	for _, group := range []struct {
+		name, role string
+		precedence int32
+	}{
+		{name: "readers", role: "arn:aws:iam::000000000000:role/read", precedence: 10},
+		{name: "writers", role: "arn:aws:iam::000000000000:role/write", precedence: 1},
+	} {
+		if _, err := client.CreateGroup(ctx, &cognitoidentityprovider.CreateGroupInput{
+			UserPoolId: aws.String(poolID), GroupName: aws.String(group.name),
+			RoleArn: aws.String(group.role), Precedence: aws.Int32(group.precedence),
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := client.AdminAddUserToGroup(ctx, &cognitoidentityprovider.AdminAddUserToGroupInput{
+			UserPoolId: aws.String(poolID), GroupName: aws.String(group.name), Username: aws.String("member"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tokens := cognitoTokens(t, client, clientID, "member", cognitoPassword)
+	id, access := tokenClaims(t, tokens.IdToken), tokenClaims(t, tokens.AccessToken)
+
+	output := golden.New(t)
+	output.Assert(t.Name()+"_id", map[string]any{
+		"groups": id["cognito:groups"], "roles": id["cognito:roles"], "preferred": id["cognito:preferred_role"],
+	})
+	output.Assert(t.Name()+"_access", map[string]any{"groups": access["cognito:groups"]})
+
+	if _, err := client.AdminRemoveUserFromGroup(ctx, &cognitoidentityprovider.AdminRemoveUserFromGroupInput{
+		UserPoolId: aws.String(poolID), GroupName: aws.String("writers"), Username: aws.String("member"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A refresh names the groups that the user has by then.
+	refreshed, err := client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+		ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeRefreshTokenAuth,
+		AuthParameters: map[string]string{"REFRESH_TOKEN": aws.ToString(tokens.RefreshToken)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claims := tokenClaims(t, refreshed.AuthenticationResult.IdToken)
+	if claims["cognito:preferred_role"] != "arn:aws:iam::000000000000:role/read" {
+		t.Errorf("preferred role after leaving writers = %v", claims["cognito:preferred_role"])
+	}
+}
 
 // TestCognito_Groups checks that groups are created, changed, listed and
 // deleted, and that users join and leave them.

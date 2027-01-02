@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"maps"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -141,6 +142,65 @@ func (s *Service) ListUsersInGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResponse(w, resp)
+}
+
+// groupClaims returns the claims that the groups of a user give their ID token
+// and access token: the names of the groups and, in the ID token, their roles.
+// The preferred role is that of the group with the highest precedence that has
+// one, and is left out when groups of that precedence have different roles.
+func groupClaims(groups []*Group) (id, access map[string]any) {
+	id, access = map[string]any{}, map[string]any{}
+	if len(groups) == 0 {
+		return id, access
+	}
+
+	ordered := slices.Clone(groups)
+	slices.SortStableFunc(ordered, func(a, b *Group) int { return cmp.Compare(a.rank(), b.rank()) })
+
+	var names, roles, preferred []string
+
+	var best int64
+
+	for _, group := range ordered {
+		names = append(names, group.GroupName)
+
+		if group.RoleArn == "" {
+			continue
+		}
+
+		if len(roles) == 0 {
+			best = group.rank()
+		}
+
+		if !slices.Contains(roles, group.RoleArn) {
+			roles = append(roles, group.RoleArn)
+		}
+
+		if group.rank() == best && !slices.Contains(preferred, group.RoleArn) {
+			preferred = append(preferred, group.RoleArn)
+		}
+	}
+
+	id["cognito:groups"], access["cognito:groups"] = names, names
+
+	if len(roles) > 0 {
+		id["cognito:roles"] = roles
+	}
+
+	if len(preferred) == 1 {
+		id["cognito:preferred_role"] = preferred[0]
+	}
+
+	return id, access
+}
+
+// rank is the precedence of a group, of which one without comes last.
+func (g *Group) rank() int64 {
+	if g.Precedence == nil {
+		return math.MaxInt64
+	}
+
+	return int64(*g.Precedence)
 }
 
 // writeGroup writes the response about one group, or err.
