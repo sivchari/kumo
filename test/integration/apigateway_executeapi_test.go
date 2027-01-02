@@ -391,7 +391,7 @@ func echoTarget(t *testing.T) string {
 	t.Helper()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, "%s?%s", r.URL.EscapedPath(), r.URL.RawQuery)
+		_, _ = fmt.Fprintf(w, "%s %s?%s", r.Method, r.URL.EscapedPath(), r.URL.RawQuery)
 	}))
 	t.Cleanup(server.Close)
 
@@ -443,12 +443,95 @@ func TestExecuteAPI_HTTPProxyTarget(t *testing.T) {
 	}
 
 	for target, want := range map[string]string{
-		"/dev/files/a%20b/c?x=1&x=2&y=%26": "/base/a%20b/c?fixed=1&x=1&x=2&y=%26",
-		"/dev/items/7?q=1":                 "/things/7?q=1",
+		"/dev/files/a%20b/c?x=1&x=2&y=%26": "GET /base/a%20b/c?fixed=1&x=1&x=2&y=%26",
+		"/dev/items/7?q=1":                 "GET /things/7?q=1",
 	} {
 		if resp, body := invokeAPI(t, http.MethodGet, *api.Id, target, "", nil); body != want {
 			t.Errorf("%s reached %q (%d), want %q", target, body, resp.StatusCode, want)
 		}
+	}
+}
+
+// echoMapped is a backend that answers with the method, target and X- headers it
+// was called with.
+func echoMapped(t *testing.T) string {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "%s %s?%s", r.Method, r.URL.EscapedPath(), r.URL.RawQuery)
+
+		for _, name := range []string{"X-Caller", "X-Query", "X-Static", "X-Stage"} {
+			_, _ = fmt.Fprintf(w, " %s=%s", name, strings.Join(r.Header.Values(name), ","))
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL
+}
+
+// A REST HTTP_PROXY integration calls its backend with its own method, maps
+// request parameters into the headers, query and path, and reads stage variables
+// in its URI; a Lambda URI can name the function by a stage variable.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/request-response-data-mappings.html
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/aws-api-gateway-stage-variables-reference.html
+func TestExecuteAPI_HTTPProxyMappings(t *testing.T) {
+	client := executeAPIClient(t)
+	api := createRestAPI(t, client, "executeapi-mappings")
+	root := rootResourceID(t, client, api.Id)
+	item := childResource(t, client, api.Id, aws.ToString(childResource(t, client, api.Id, root, "items")), "{id}")
+
+	if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
+		RestApiId: api.Id, ResourceId: item, HttpMethod: aws.String(http.MethodGet),
+		AuthorizationType: aws.String("NONE"),
+	}); err != nil {
+		t.Fatalf("PutMethod: %v", err)
+	}
+
+	if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
+		RestApiId: api.Id, ResourceId: item, HttpMethod: aws.String(http.MethodGet),
+		Type: types.IntegrationTypeHttpProxy, IntegrationHttpMethod: aws.String(http.MethodPut),
+		Uri: aws.String(echoMapped(t) + "/${stageVariables.root}/things/{thing}"),
+		RequestParameters: map[string]string{
+			"integration.request.path.thing":        "method.request.querystring.m",
+			"integration.request.querystring.id":    "method.request.path.id",
+			"integration.request.querystring.user":  "method.request.header.X-User",
+			"integration.request.querystring.stage": "context.stage",
+			"integration.request.header.X-Query":    "method.request.querystring.m",
+			"integration.request.header.X-Static":   "'fixed'",
+			"integration.request.header.X-Stage":    "stageVariables.root",
+			// A source the request does not have maps nothing.
+			"integration.request.header.X-Caller": "method.request.header.X-Absent",
+		},
+	}); err != nil {
+		t.Fatalf("PutIntegration: %v", err)
+	}
+
+	restRoute(t, client, api.Id, childResource(t, client, api.Id, root, "fn"), http.MethodGet, "${stageVariables.fn}")
+
+	deployment, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{RestApiId: api.Id})
+	if err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	if _, err := client.CreateStage(t.Context(), &apigateway.CreateStageInput{
+		RestApiId: api.Id, StageName: aws.String("dev"), DeploymentId: deployment.Id,
+		Variables: map[string]string{
+			"root": "v1",
+			"fn":   lambdaBackend(t, "executeapi-mappings-fn", lambdaAnswer(`{"statusCode":200,"body":"by variable"}`)),
+		},
+	}); err != nil {
+		t.Fatalf("CreateStage: %v", err)
+	}
+
+	const want = "PUT /v1/things/5?id=7&m=5&stage=dev&user=ann X-Caller=own X-Query=5 X-Static=fixed X-Stage=v1"
+
+	header := http.Header{"X-User": {"ann"}, "X-Caller": {"own"}}
+	if resp, body := invokeAPI(t, http.MethodGet, *api.Id, "/dev/items/7?m=5", "", header); body != want {
+		t.Errorf("reached %q (%d), want %q", body, resp.StatusCode, want)
+	}
+
+	if resp, body := invokeAPI(t, http.MethodGet, *api.Id, "/dev/fn", "", nil); body != "by variable" {
+		t.Errorf("stage variable function = %q (%d), want %q", body, resp.StatusCode, "by variable")
 	}
 }
 

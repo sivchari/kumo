@@ -361,8 +361,8 @@ func TestExecuteAPIV2_HTTPProxyTarget(t *testing.T) {
 	apiID := createHTTPAPI(t, client, "executeapi-v2-http")
 
 	integration, err := client.CreateIntegration(t.Context(), &apigatewayv2.CreateIntegrationInput{
-		ApiId: apiID, IntegrationType: types.IntegrationTypeHttpProxy, IntegrationMethod: aws.String("ANY"),
-		IntegrationUri: aws.String(echoTarget(t) + "/base/{id}/{proxy}"),
+		ApiId: apiID, IntegrationType: types.IntegrationTypeHttpProxy, IntegrationMethod: aws.String("POST"),
+		IntegrationUri: aws.String(echoTarget(t) + "/${stageVariables.root}/{id}/{proxy}"),
 	})
 	if err != nil {
 		t.Fatalf("CreateIntegration: %v", err)
@@ -372,9 +372,10 @@ func TestExecuteAPIV2_HTTPProxyTarget(t *testing.T) {
 		ApiId: apiID, RouteKey: aws.String("GET /files/{id}/{proxy+}"),
 		Target: aws.String("integrations/" + aws.ToString(integration.IntegrationId)),
 	})
-	httpStage(t, client, apiID, "$default", nil)
+	httpStage(t, client, apiID, "$default", map[string]string{"root": "base"})
 
-	const want = "/base/7/a/b?q=1"
+	// The integration's method, not the caller's, reaches the backend.
+	const want = "POST /base/7/a/b?q=1"
 	if status, body := callDefaultStage(t, http.MethodGet, *apiID, "/files/7/a/b?q=1"); body != want {
 		t.Errorf("reached %q (%d), want %q", body, status, want)
 	}
