@@ -26,6 +26,7 @@ func newECSCmd() *cobra.Command {
 		newECSCreateServiceCmd(),
 		newECSDeleteClusterCmd(),
 		newECSDeleteServiceCmd(),
+		newECSDeleteTaskDefinitionsCmd(),
 		newECSDeregisterTaskDefinitionCmd(),
 		newECSDescribeClustersCmd(),
 		newECSDescribeServiceDeploymentsCmd(),
@@ -36,6 +37,8 @@ func newECSCmd() *cobra.Command {
 		newECSListServiceDeploymentsCmd(),
 		newECSListServicesCmd(),
 		newECSListTagsForResourceCmd(),
+		newECSListTaskDefinitionFamiliesCmd(),
+		newECSListTaskDefinitionsCmd(),
 		newECSListTasksCmd(),
 		newECSRegisterTaskDefinitionCmd(),
 		newECSRunTaskCmd(),
@@ -525,6 +528,46 @@ func newECSDeleteServiceCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&force, "force", false, "Force")
 	cmd.Flags().BoolVar(&noForce, "no-force", false, "No force")
 	cmd.MarkFlagsMutuallyExclusive("force", "no-force")
+
+	return cmd
+}
+
+func newECSDeleteTaskDefinitionsCmd() *cobra.Command {
+	var taskDefinitions []string
+
+	cmd := &cobra.Command{
+		Use:   "delete-task-definitions",
+		Short: "DeleteTaskDefinitions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.DeleteTaskDefinitionsInput{}
+
+			if len(taskDefinitions) > 0 {
+				input.TaskDefinitions = taskDefinitions
+			}
+
+			out, err := client.DeleteTaskDefinitions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-task-definitions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringArrayVar(&taskDefinitions, "task-definitions", nil, "Task definitions")
 
 	return cmd
 }
@@ -1046,6 +1089,135 @@ func newECSListTagsForResourceCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
+
+	return cmd
+}
+
+func newECSListTaskDefinitionFamiliesCmd() *cobra.Command {
+	var familyPrefix string
+	var maxResults int32
+	var nextToken string
+	var status string
+
+	cmd := &cobra.Command{
+		Use:   "list-task-definition-families",
+		Short: "ListTaskDefinitionFamilies",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTaskDefinitionFamiliesInput{}
+
+			if cmd.Flags().Changed("family-prefix") {
+				input.FamilyPrefix = aws.String(familyPrefix)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.TaskDefinitionFamilyStatus(status)
+			}
+
+			out, err := client.ListTaskDefinitionFamilies(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-task-definition-families failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&familyPrefix, "family-prefix", "", "Family prefix")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
+
+	return cmd
+}
+
+func newECSListTaskDefinitionsCmd() *cobra.Command {
+	var familyPrefix string
+	var maxResults int32
+	var nextToken string
+	var sort string
+	var status string
+
+	cmd := &cobra.Command{
+		Use:   "list-task-definitions",
+		Short: "ListTaskDefinitions",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := ecs.NewFromConfig(cfg, func(o *ecs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &ecs.ListTaskDefinitionsInput{}
+
+			if cmd.Flags().Changed("family-prefix") {
+				input.FamilyPrefix = aws.String(familyPrefix)
+			}
+
+			if cmd.Flags().Changed("max-results") {
+				input.MaxResults = aws.Int32(maxResults)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			if cmd.Flags().Changed("sort") {
+				input.Sort = types.SortOrder(sort)
+			}
+
+			if cmd.Flags().Changed("status") {
+				input.Status = types.TaskDefinitionStatus(status)
+			}
+
+			out, err := client.ListTaskDefinitions(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-task-definitions failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&familyPrefix, "family-prefix", "", "Family prefix")
+
+	cmd.Flags().Int32Var(&maxResults, "max-results", 0, "Max results")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	cmd.Flags().StringVar(&sort, "sort", "", "Sort")
+
+	cmd.Flags().StringVar(&status, "status", "", "Status")
 
 	return cmd
 }

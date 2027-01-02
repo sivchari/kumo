@@ -69,6 +69,7 @@ type TaskDefinition struct {
 	RegisteredAt            *Timestamp            `json:"registeredAt,omitempty"`
 	RegisteredBy            string                `json:"registeredBy,omitempty"`
 	DeregisteredAt          *Timestamp            `json:"deregisteredAt,omitempty"`
+	DeleteRequestedAt       *Timestamp            `json:"deleteRequestedAt,omitempty"`
 	// Members are the others, such as volumes and runtimePlatform.
 	Members Members `json:"-"`
 }

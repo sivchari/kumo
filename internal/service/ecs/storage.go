@@ -43,6 +43,9 @@ type Storage interface {
 
 	RegisterTaskDefinition(ctx context.Context, req *RegisterTaskDefinitionRequest) (*TaskDefinition, error)
 	DeregisterTaskDefinition(ctx context.Context, taskDefinition string) (*TaskDefinition, error)
+	DeleteTaskDefinitions(ctx context.Context, taskDefinitions []string) ([]*TaskDefinition, []Failure)
+	ListTaskDefinitions(ctx context.Context, family, status string) []string
+	ListTaskDefinitionFamilies(ctx context.Context, prefix, status string) []string
 
 	RunTask(ctx context.Context, req *RunTaskRequest) ([]Task, []Failure, error)
 	StopTask(ctx context.Context, cluster, task, reason string) (*Task, error)

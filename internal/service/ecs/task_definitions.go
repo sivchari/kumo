@@ -247,7 +247,7 @@ func (m *MemoryStorage) RegisterTaskDefinition(_ context.Context, req *RegisterT
 	td.Compatibilities = compatibilities(&td)
 	td.RegisteredAt = newTimestamp()
 	td.RegisteredBy = fmt.Sprintf("arn:aws:iam::%s:root", service.AccountID())
-	td.DeregisteredAt = nil
+	td.DeregisteredAt, td.DeleteRequestedAt = nil, nil
 
 	m.TaskDefinitions[td.TaskDefinitionArn] = &td
 	m.TaskDefFamilies[td.Family] = append(m.TaskDefFamilies[td.Family], td.TaskDefinitionArn)
@@ -279,6 +279,10 @@ func (m *MemoryStorage) DeregisterTaskDefinition(_ context.Context, taskDefiniti
 	td, ok := m.TaskDefinitions[m.resolveTaskDefinitionArn(taskDefinition)]
 	if !ok {
 		return nil, &Error{Code: errClient, Message: "The specified task definition was not found"}
+	}
+
+	if td.Status == statusDeleteInProgress {
+		return nil, &Error{Code: errClient, Message: "The specified task definition is being deleted"}
 	}
 
 	td.Status = statusInactive
