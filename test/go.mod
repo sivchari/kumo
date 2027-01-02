@@ -76,7 +76,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/rekognition v1.51.17
 	github.com/aws/aws-sdk-go-v2/service/resiliencehub v1.35.10
 	github.com/aws/aws-sdk-go-v2/service/route53 v1.62.2
-	github.com/aws/aws-sdk-go-v2/service/route53resolver v1.42.2
+	github.com/aws/aws-sdk-go-v2/service/route53resolver v1.57.3
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.97.3
 	github.com/aws/aws-sdk-go-v2/service/s3control v1.68.1
 	github.com/aws/aws-sdk-go-v2/service/s3tables v1.14.0
