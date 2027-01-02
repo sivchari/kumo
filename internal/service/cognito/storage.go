@@ -33,8 +33,9 @@ const (
 	msgUserPoolNotFound = "User pool not found"
 	msgUserNotFound     = "User not found"
 	msgWrongPassword    = "Incorrect username or password"
-	// confirmationCode is the code of every sign-up: kumo sends no mail, so a
-	// user has no way to learn another.
+	msgCodeMismatch     = "Invalid verification code provided, please try again."
+	// confirmationCode is the code wherever Cognito would send one: kumo sends
+	// no mail, so a user has no way to learn another.
 	confirmationCode = "123456"
 )
 
@@ -71,6 +72,8 @@ type Storage interface {
 	// Authentication operations.
 	SignUp(ctx context.Context, req *SignUpRequest) (*User, error)
 	ConfirmSignUp(ctx context.Context, clientID, username, code string) error
+	ForgotPassword(ctx context.Context, clientID, username string) (*CodeDeliveryDetails, error)
+	ConfirmForgotPassword(ctx context.Context, clientID, username, code, password string) error
 	// Authenticate verifies the username/password for the client and returns
 	// the resolved user, pool, and client. It ensures the pool has a signing
 	// key and the user has a stable sub. Token signing is done by the caller
@@ -688,7 +691,7 @@ func (s *MemoryStorage) ConfirmSignUp(_ context.Context, clientID, username, cod
 	}
 
 	if code != confirmationCode {
-		return &ServiceError{Code: errCodeMismatch, Message: "Invalid verification code provided, please try again."}
+		return &ServiceError{Code: errCodeMismatch, Message: msgCodeMismatch}
 	}
 
 	user = s.editUserLocked(user)

@@ -209,6 +209,9 @@ type User struct {
 	// UsernameReplaced is set while the email address or phone number that
 	// Username is in the form of has been changed or deleted.
 	UsernameReplaced bool
+	// ResetExpires is when the code of a password reset that the user asked for
+	// stops being good, and zero when they have none.
+	ResetExpires time.Time
 }
 
 // UserAttribute represents a user attribute.
@@ -797,6 +800,34 @@ type ConfirmSignUpRequest struct {
 
 // ConfirmSignUpResponse is the response for ConfirmSignUp.
 type ConfirmSignUpResponse struct{}
+
+// ForgotPasswordRequest is the request for ForgotPassword.
+type ForgotPasswordRequest struct {
+	ClientID   string `json:"ClientId"`
+	Username   string `json:"Username"`
+	SecretHash string `json:"SecretHash,omitempty"`
+}
+
+// ConfirmForgotPasswordRequest is the request for ConfirmForgotPassword.
+type ConfirmForgotPasswordRequest struct {
+	ClientID         string `json:"ClientId"`
+	Username         string `json:"Username"`
+	ConfirmationCode string `json:"ConfirmationCode"`
+	Password         string `json:"Password"`
+	SecretHash       string `json:"SecretHash,omitempty"`
+}
+
+// CodeDeliveryResponse is the response of an operation that sends a code.
+type CodeDeliveryResponse struct {
+	CodeDeliveryDetails *CodeDeliveryDetails `json:"CodeDeliveryDetails"`
+}
+
+// CodeDeliveryDetails says where a code has gone.
+type CodeDeliveryDetails struct {
+	AttributeName  string `json:"AttributeName"`
+	DeliveryMedium string `json:"DeliveryMedium"`
+	Destination    string `json:"Destination"`
+}
 
 // InitiateAuthRequest is the request for InitiateAuth.
 type InitiateAuthRequest struct {
