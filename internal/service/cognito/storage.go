@@ -517,6 +517,12 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		return nil, &ServiceError{Code: errUserPoolNotFound, Message: msgUserPoolNotFound}
 	}
 
+	if req.TemporaryPassword != "" {
+		if err := pool.checkPassword(req.TemporaryPassword); err != nil {
+			return nil, err
+		}
+	}
+
 	now := time.Now()
 	user := &User{
 		Username:         req.Username,
@@ -526,7 +532,7 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		UserLastModified: now,
 		Enabled:          true,
 		UserStatus:       UserStatusForceChangePassword,
-		Password:         cmp.Or(req.TemporaryPassword, temporaryPassword(pool.minPasswordLength())),
+		Password:         cmp.Or(req.TemporaryPassword, temporaryPassword(int(pool.passwordPolicy().MinimumLength))),
 	}
 
 	if req.UserAttributes != nil {
@@ -609,6 +615,10 @@ func (s *MemoryStorage) AdminSetUserPassword(_ context.Context, req *AdminSetUse
 		return &ServiceError{Code: errInvalidParameter, Message: "password cannot be empty"}
 	}
 
+	if err := s.UserPools[req.UserPoolID].checkPassword(req.Password); err != nil {
+		return err
+	}
+
 	user = s.editUserLocked(user)
 	user.Password = req.Password
 
@@ -679,6 +689,10 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 
 	if userPoolID == "" {
 		return nil, &ServiceError{Code: errInvalidParameter, Message: msgInvalidClientID}
+	}
+
+	if err := s.UserPools[userPoolID].checkPassword(req.Password); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()

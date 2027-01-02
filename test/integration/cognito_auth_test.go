@@ -105,6 +105,71 @@ func TestCognito_TokenValidity(t *testing.T) {
 	}
 }
 
+// Every way of setting a password holds it to the policy of the pool.
+func TestCognito_PasswordPolicy(t *testing.T) {
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		Policies: &types.UserPoolPolicyType{PasswordPolicy: &types.PasswordPolicyType{
+			MinimumLength: aws.Int32(10), RequireUppercase: true, RequireNumbers: true,
+		}},
+	})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	create := func(username, temporary string) error {
+		_, err := client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+			UserPoolId: aws.String(poolID), Username: aws.String(username), TemporaryPassword: aws.String(temporary),
+		})
+
+		return err
+	}
+	set := func(poolID, password string) error {
+		_, err := client.AdminSetUserPassword(ctx, &cognitoidentityprovider.AdminSetUserPasswordInput{
+			UserPoolId: aws.String(poolID), Username: aws.String("alice"), Password: aws.String(password), Permanent: true,
+		})
+
+		return err
+	}
+
+	_, err := client.SignUp(ctx, &cognitoidentityprovider.SignUpInput{
+		ClientId: aws.String(clientID), Username: aws.String("bob"), Password: aws.String("Sh0rt"),
+	})
+	assertAPIErrorCode(t, err, "InvalidPasswordException")
+	assertAPIErrorCode(t, create("alice", "n0-uppercase"), "InvalidPasswordException")
+
+	// The pool asks for no symbol and no lower-case letter.
+	if err := create("alice", "TEMPORARY01"); err != nil {
+		t.Fatal(err)
+	}
+
+	assertAPIErrorCode(t, set(poolID, "NoNumbersHere"), "InvalidPasswordException")
+	assertAPIErrorCode(t, set(poolID, " PADDED0000"), "InvalidPasswordException")
+
+	challenge, err := signInCognitoUser(ctx, client, clientID, "alice", "TEMPORARY01")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	respond := func(password string) error {
+		_, err := client.RespondToAuthChallenge(ctx, &cognitoidentityprovider.RespondToAuthChallengeInput{
+			ClientId: aws.String(clientID), ChallengeName: challenge.ChallengeName, Session: challenge.Session,
+			ChallengeResponses: map[string]string{"USERNAME": "alice", "NEW_PASSWORD": password},
+		})
+
+		return err
+	}
+	assertAPIErrorCode(t, respond("weak"), "InvalidPasswordException")
+
+	if err := respond("CH0SENPASSWORD"); err != nil {
+		t.Error(err)
+	}
+
+	// A pool given no policy asks for every kind of character.
+	byDefault := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	createCognitoUser(t, client, byDefault, "alice")
+	assertAPIErrorCode(t, set(byDefault, "Passw0rdNoSymbol"), "InvalidPasswordException")
+}
+
 // secretHash is what a request for a client with a secret sends to show that it
 // knows it.
 func secretHash(secret, username, clientID string) string {
