@@ -80,6 +80,9 @@ func (r *blobSequenceReader) Close() error {
 	return nil
 }
 
+// contentTypeBinary is the Content-Type of an object that is given none.
+const contentTypeBinary = "application/octet-stream"
+
 // Versioning status constants.
 const (
 	VersioningEnabled   = "Enabled"
@@ -745,7 +748,7 @@ func (s *MemoryStorage) PutObjectIf(_ context.Context, bucket, key string, body 
 	}
 
 	if obj.ContentType == "" {
-		obj.ContentType = "application/octet-stream"
+		obj.ContentType = contentTypeBinary
 	}
 
 	putObjectVersion(b, key, obj)
@@ -1615,7 +1618,7 @@ func (s *MemoryStorage) CompleteMultipartUploadIf(_ context.Context, bucket, key
 		ETag:         etag,
 		Size:         size,
 		LastModified: time.Now(),
-		ContentType:  "application/octet-stream",
+		ContentType:  contentTypeBinary,
 	}
 
 	applyMultipartUploadMetadata(obj, upload.Metadata)
