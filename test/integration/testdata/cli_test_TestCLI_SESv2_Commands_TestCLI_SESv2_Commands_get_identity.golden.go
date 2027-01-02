@@ -1,4 +1,5 @@
 {
+  "ConfigurationSetName": null,
   "DkimAttributes": {
     "CurrentSigningKeyLength": "",
     "LastKeyGenerationTimestamp": null,
@@ -8,10 +9,16 @@
     "SigningHostedZone": null,
     "Status": "SUCCESS",
     "Tokens": [
-      "e5804167-30bc-4f00-a"
+      "80ae094f-5311-44bf-a"
     ]
   },
+  "FeedbackForwardingStatus": true,
   "IdentityType": "EMAIL_ADDRESS",
+  "MailFromAttributes": null,
+  "Policies": null,
   "ResultMetadata": {},
+  "Tags": null,
+  "VerificationInfo": null,
+  "VerificationStatus": "",
   "VerifiedForSendingStatus": true
 }
