@@ -3,152 +3,159 @@
 package integration
 
 import (
-	"context"
-	"encoding/json"
-	"errors"
-	"net/http"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2/types"
-	"github.com/aws/smithy-go"
+	"github.com/sivchari/golden"
 )
 
 func createRenderingTemplate(t *testing.T, client *sesv2.Client, name string) {
 	t.Helper()
 
-	_, err := client.CreateEmailTemplate(t.Context(), &sesv2.CreateEmailTemplateInput{
-		TemplateName: aws.String(name),
-		TemplateContent: &types.EmailTemplateContent{
-			Subject: aws.String("Hello {{contact.name}}"),
-			Text:    aws.String("Welcome {{contact.name}}!"),
-			Html:    aws.String("<p>{{contact.name}}</p>"),
-		},
+	createSESv2Template(t, client, name, &types.EmailTemplateContent{
+		Subject: aws.String("Hello {{contact.name}}"),
+		Text:    aws.String("Welcome {{contact.name}}!"),
+		Html:    aws.String("<p>{{contact.name}}</p>"),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteEmailTemplate(context.Background(), &sesv2.DeleteEmailTemplateInput{
-			TemplateName: aws.String(name),
-		})
-	})
-}
-
-func assertRenderedEmail(t *testing.T, messageID, name string) {
-	t.Helper()
-
-	resp, err := http.Get(testEndpoint() + "/kumo/ses/v2/sent-emails")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	var result struct {
-		SentEmails []struct {
-			MessageID string `json:"MessageId"`
-			Subject   string
-			Body      string
-			HTMLBody  string
-		}
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, email := range result.SentEmails {
-		if email.MessageID != messageID {
-			continue
-		}
-
-		if email.Subject != "Hello "+name || email.Body != "Welcome "+name+"!" || email.HTMLBody != "<p>"+name+"</p>" {
-			t.Fatalf("unexpected rendered email: %#v", email)
-		}
-
-		return
-	}
-
-	t.Fatalf("sent message %q not found", messageID)
 }
 
 func TestSESv2_SendEmail_TemplateRendering(t *testing.T) {
 	client := newSESv2Client(t)
-	name := "single-rendering"
+
+	const (
+		from = "rendering@sesv2.example.com"
+		name = "sesv2-single-rendering"
+	)
+
 	createRenderingTemplate(t, client, name)
 
+	since := time.Now()
 	input := &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String("rendering@example.com"),
+		FromEmailAddress: aws.String(from),
 		Destination:      &types.Destination{ToAddresses: []string{"recipient@example.com"}},
 		Content: &types.EmailContent{Template: &types.Template{
 			TemplateName: aws.String(name),
 			TemplateData: aws.String(`{"contact":{"name":"Ada & Bob"}}`),
 		}},
 	}
+
 	output, err := client.SendEmail(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	assertRenderedEmail(t, aws.ToString(output.MessageId), "Ada & Bob")
+	golden.New(t).Assert(t.Name(), sesv2SentEmail(t, output.MessageId, since))
 
-	input.Content.Template.TemplateData = aws.String(`{}`)
+	sent := sesv2SentEmailsFrom(t, from)
+
+	input.Content.Template.TemplateData = aws.String(`{"contact":{}}`)
 	_, err = client.SendEmail(t.Context(), input)
+	assertAPIErrorCode(t, err, "BadRequestException")
 
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "BadRequestException" {
-		t.Fatalf("expected BadRequestException, got %v", err)
-	}
-
-	input.Content.Template.TemplateName = aws.String("missing-rendering-template")
+	input.Content.Template.TemplateName = aws.String("sesv2-no-such-template")
 	_, err = client.SendEmail(t.Context(), input)
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "NotFoundException" {
-		t.Fatalf("expected NotFoundException, got %v", err)
+	assertAPIErrorCode(t, err, "NotFoundException")
+
+	if got := sesv2SentEmailsFrom(t, from); got != sent {
+		t.Errorf("refused messages are listed: %d messages, want %d", got, sent)
 	}
 }
 
 func TestSESv2_SendBulkEmail_TemplateRendering(t *testing.T) {
 	client := newSESv2Client(t)
-	name := "bulk-rendering"
-	createRenderingTemplate(t, client, name)
 
-	entries := make([]types.BulkEmailEntry, 0, 3)
-	for _, data := range []string{`{"contact":{"name":"Ada"}}`, `{}`, ""} {
-		entry := types.BulkEmailEntry{
-			Destination: &types.Destination{ToAddresses: []string{"recipient@example.com"}},
-		}
-		if data != "" {
-			entry.ReplacementEmailContent = &types.ReplacementEmailContent{
-				ReplacementTemplate: &types.ReplacementTemplate{ReplacementTemplateData: aws.String(data)},
+	const (
+		from = "bulk@sesv2.example.com"
+		name = "sesv2-bulk-rendering"
+		set  = "sesv2-bulk"
+	)
+
+	createRenderingTemplate(t, client, name)
+	createSESv2ConfigurationSet(t, client, &sesv2.CreateConfigurationSetInput{ConfigurationSetName: aws.String(set)})
+
+	entry := func(recipient, replacement string) types.BulkEmailEntry {
+		e := types.BulkEmailEntry{Destination: &types.Destination{ToAddresses: []string{recipient}}}
+		if replacement != "" {
+			e.ReplacementEmailContent = &types.ReplacementEmailContent{
+				ReplacementTemplate: &types.ReplacementTemplate{ReplacementTemplateData: aws.String(replacement)},
 			}
 		}
 
-		entries = append(entries, entry)
+		return e
 	}
 
-	output, err := client.SendBulkEmail(t.Context(), &sesv2.SendBulkEmailInput{
-		FromEmailAddress: aws.String("bulk-rendering@example.com"),
+	since := time.Now()
+	sent := sesv2SentEmailsFrom(t, from)
+	input := &sesv2.SendBulkEmailInput{
+		FromEmailAddress:     aws.String(from),
+		ConfigurationSetName: aws.String(set),
 		DefaultContent: &types.BulkEmailContent{Template: &types.Template{
 			TemplateName: aws.String(name),
 			TemplateData: aws.String(`{"contact":{"name":"Default"}}`),
 		}},
-		BulkEmailEntries: entries,
-	})
+		BulkEmailEntries: []types.BulkEmailEntry{
+			entry("replaced@example.com", `{"contact":{"name":"Ada"}}`),
+			entry("broken@example.com", `{`),
+			entry("default@example.com", ""),
+			{Destination: &types.Destination{}},
+			entry("other@example.com", `{"contact":{"name":"Bob"}}`),
+			// An empty string is not the same as no replacement data.
+			{
+				Destination: &types.Destination{ToAddresses: []string{"empty@example.com"}},
+				ReplacementEmailContent: &types.ReplacementEmailContent{
+					ReplacementTemplate: &types.ReplacementTemplate{ReplacementTemplateData: aws.String("")},
+				},
+			},
+		},
+	}
+
+	output, err := client.SendBulkEmail(t.Context(), input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(output.BulkEmailEntryResults) != 3 {
-		t.Fatalf("expected three entry results, got %d", len(output.BulkEmailEntryResults))
+	golden.New(t, golden.WithIgnoreOrder(false), golden.WithIgnoreFields("MessageId", "ResultMetadata")).
+		Assert(t.Name()+"_results", output)
+
+	results := output.BulkEmailEntryResults
+	if len(results) != len(input.BulkEmailEntries) {
+		t.Fatalf("%d results, want %d", len(results), len(input.BulkEmailEntries))
 	}
 
-	for i, want := range []types.BulkEmailStatus{types.BulkEmailStatusSuccess, types.BulkEmailStatusFailed, types.BulkEmailStatusSuccess} {
-		if got := output.BulkEmailEntryResults[i].Status; got != want {
-			t.Fatalf("entry %d status %q, want %q", i, got, want)
+	ids := map[string]bool{}
+
+	for i, result := range results {
+		id := aws.ToString(result.MessageId)
+		if (id != "") != (result.Status == types.BulkEmailStatusSuccess) || ids[id] && id != "" {
+			t.Errorf("entry %d: status %s with MessageId %q", i, result.Status, id)
 		}
+
+		ids[id] = true
 	}
 
-	assertRenderedEmail(t, aws.ToString(output.BulkEmailEntryResults[0].MessageId), "Ada")
-	assertRenderedEmail(t, aws.ToString(output.BulkEmailEntryResults[2].MessageId), "Default")
+	for i, label := range map[int]string{0: "replaced", 2: "default", 4: "other"} {
+		golden.New(t).Assert(t.Name()+"_sent_"+label, sesv2SentEmail(t, results[i].MessageId, since))
+	}
+
+	if got := sesv2SentEmailsFrom(t, from); got != sent+3 {
+		t.Errorf("%d messages listed, want only the 3 that succeeded", got-sent)
+	}
+
+	refused := func(change func(*sesv2.SendBulkEmailInput), code string) {
+		changed := *input
+		change(&changed)
+		_, err := client.SendBulkEmail(t.Context(), &changed)
+		assertAPIErrorCode(t, err, code)
+	}
+
+	refused(func(in *sesv2.SendBulkEmailInput) { in.BulkEmailEntries = []types.BulkEmailEntry{} }, "BadRequestException")
+	refused(func(in *sesv2.SendBulkEmailInput) { in.DefaultContent = &types.BulkEmailContent{} }, "BadRequestException")
+	refused(func(in *sesv2.SendBulkEmailInput) {
+		in.DefaultContent = &types.BulkEmailContent{Template: &types.Template{
+			TemplateName: aws.String("sesv2-no-such-template"),
+		}}
+	}, "NotFoundException")
 }

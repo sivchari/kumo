@@ -1,6 +1,6 @@
 {
   "ArchivingOptions": null,
-  "ConfigurationSetName": "test-config-set",
+  "ConfigurationSetName": "sesv2-sets-plain",
   "DeliveryOptions": null,
   "ReputationOptions": null,
   "SendingOptions": {

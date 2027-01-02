@@ -4,7 +4,7 @@
     "Subject": "Hi",
     "Text": "Body"
   },
-  "TemplateName": "tmpl-crud",
+  "TemplateName": "sesv2-templates",
   "Tags": null,
   "ResultMetadata": {}
 }

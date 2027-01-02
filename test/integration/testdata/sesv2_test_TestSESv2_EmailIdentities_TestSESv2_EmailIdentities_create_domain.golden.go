@@ -8,10 +8,10 @@
     "SigningHostedZone": null,
     "Status": "SUCCESS",
     "Tokens": [
-      "c0837261-3816-42dc-b"
+      "6d2bb077-3fe7-4d8f-b"
     ]
   },
-  "IdentityType": "EMAIL_ADDRESS",
+  "IdentityType": "DOMAIN",
   "VerifiedForSendingStatus": true,
   "ResultMetadata": {}
 }
