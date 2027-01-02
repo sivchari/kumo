@@ -431,11 +431,12 @@ func (s *MemoryStorage) PutMethod(_ context.Context, restAPIID, resourceID, http
 	}
 
 	method := Method{
-		HTTPMethod:        httpMethod,
-		AuthorizationType: req.AuthorizationType,
-		AuthorizerID:      req.AuthorizerID,
-		APIKeyRequired:    req.APIKeyRequired,
-		OperationName:     req.OperationName,
+		HTTPMethod:          httpMethod,
+		AuthorizationType:   req.AuthorizationType,
+		AuthorizerID:        req.AuthorizerID,
+		AuthorizationScopes: req.AuthorizationScopes,
+		APIKeyRequired:      req.APIKeyRequired,
+		OperationName:       req.OperationName,
 	}
 
 	resource.ResourceMethods[httpMethod] = method
@@ -776,6 +777,7 @@ func (s *MemoryStorage) CreateAuthorizer(_ context.Context, restAPIID string, re
 		RestAPIID:                    restAPIID,
 		Name:                         req.Name,
 		Type:                         req.Type,
+		ProviderARNs:                 req.ProviderARNs,
 		AuthorizerURI:                req.AuthorizerURI,
 		IdentitySource:               req.IdentitySource,
 		IdentityValidationExpression: req.IdentityValidationExpression,

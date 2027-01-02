@@ -42,6 +42,20 @@ const (
 	unauthorizedErrorMessage = "Unauthorized"
 )
 
+// authorizeMethod applies the method's authorization type. It returns 0 to let
+// the request proceed, or the HTTP status to return instead. AWS_IAM methods
+// are open: kumo checks no signatures.
+func (s *Service) authorizeMethod(r *http.Request, apiID, stage string, resolved *resolvedTarget) int {
+	switch resolved.method.AuthorizationType {
+	case authTypeCustom:
+		return s.authorize(r, apiID, stage, resolved)
+	case authorizerTypeCognito:
+		return s.authorizeCognito(r, apiID, resolved)
+	default:
+		return 0
+	}
+}
+
 // authorize runs the CUSTOM (TOKEN or REQUEST Lambda) authorizer for a resolved
 // method. It returns 0 to let the request proceed to the integration, having
 // set resolved.authorizer, or the HTTP status to return instead.
@@ -142,6 +156,10 @@ func authorizerInput(
 ) (event any, identity []string, status int) {
 	if authorizer.Type == authorizerTypeToken {
 		token, status := identityToken(r, authorizer)
+		if status == 0 && !validIdentity(authorizer.IdentityValidationExpression, token) {
+			status = http.StatusUnauthorized
+		}
+
 		if status != 0 {
 			return nil, nil, status
 		}
@@ -158,8 +176,8 @@ func authorizerInput(
 }
 
 // identityToken returns the token a TOKEN or COGNITO_USER_POOLS authorizer takes
-// from the header its identity source names: 401 when the header is missing or
-// does not match the validation expression, 500 when the source is not a header.
+// from the header its identity source names, Authorization without one: 401 when
+// the header is missing, 500 when the source is not a header.
 func identityToken(r *http.Request, authorizer *Authorizer) (string, int) {
 	header := "Authorization"
 
@@ -176,7 +194,7 @@ func identityToken(r *http.Request, authorizer *Authorizer) (string, int) {
 	}
 
 	token := r.Header.Get(header)
-	if token == "" || !validIdentity(authorizer.IdentityValidationExpression, token) {
+	if token == "" {
 		return "", http.StatusUnauthorized
 	}
 

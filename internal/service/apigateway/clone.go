@@ -45,6 +45,7 @@ func (r *Resource) clone() *Resource {
 func (m *Method) clone() Method {
 	out := *m
 	out.MethodIntegration = m.MethodIntegration.clone()
+	out.AuthorizationScopes = slices.Clone(m.AuthorizationScopes)
 
 	return out
 }
@@ -90,6 +91,7 @@ func (a *Authorizer) clone() *Authorizer {
 	}
 
 	out := *a
+	out.ProviderARNs = slices.Clone(a.ProviderARNs)
 
 	return &out
 }

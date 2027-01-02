@@ -522,11 +522,12 @@ func toResourceResponse(res *Resource) *ResourceResponse {
 // toMethodOutput converts a Method to MethodOutput.
 func toMethodOutput(m *Method) *MethodOutput {
 	output := &MethodOutput{
-		HTTPMethod:        m.HTTPMethod,
-		AuthorizationType: m.AuthorizationType,
-		AuthorizerID:      m.AuthorizerID,
-		APIKeyRequired:    m.APIKeyRequired,
-		OperationName:     m.OperationName,
+		HTTPMethod:          m.HTTPMethod,
+		AuthorizationType:   m.AuthorizationType,
+		AuthorizerID:        m.AuthorizerID,
+		APIKeyRequired:      m.APIKeyRequired,
+		AuthorizationScopes: m.AuthorizationScopes,
+		OperationName:       m.OperationName,
 	}
 
 	if m.MethodIntegration != nil {
@@ -606,6 +607,7 @@ func toAuthorizerResponse(a *Authorizer) *AuthorizerResponse {
 		ID:                           a.ID,
 		Name:                         a.Name,
 		Type:                         a.Type,
+		ProviderARNs:                 a.ProviderARNs,
 		AuthorizerURI:                a.AuthorizerURI,
 		IdentitySource:               a.IdentitySource,
 		IdentityValidationExpression: a.IdentityValidationExpression,
