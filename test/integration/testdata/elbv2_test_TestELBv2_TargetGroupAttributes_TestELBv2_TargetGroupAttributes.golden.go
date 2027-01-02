@@ -1,20 +1,34 @@
 {
   "1 default": [
     "deregistration_delay.timeout_seconds=300",
+    "load_balancing.algorithm.anomaly_mitigation=off",
     "load_balancing.algorithm.type=round_robin",
-    "proxy_protocol_v2.enabled=false",
+    "load_balancing.cross_zone.enabled=use_load_balancer_configuration",
     "slow_start.duration_seconds=0",
+    "stickiness.app_cookie.cookie_name=",
+    "stickiness.app_cookie.duration_seconds=86400",
     "stickiness.enabled=false",
     "stickiness.lb_cookie.duration_seconds=86400",
-    "stickiness.type=lb_cookie"
+    "stickiness.type=lb_cookie",
+    "target_group_health.dns_failover.minimum_healthy_targets.count=1",
+    "target_group_health.dns_failover.minimum_healthy_targets.percentage=off",
+    "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count=1",
+    "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage=off"
   ],
   "2 read back": [
     "deregistration_delay.timeout_seconds=60",
+    "load_balancing.algorithm.anomaly_mitigation=off",
     "load_balancing.algorithm.type=round_robin",
-    "proxy_protocol_v2.enabled=false",
+    "load_balancing.cross_zone.enabled=use_load_balancer_configuration",
     "slow_start.duration_seconds=0",
+    "stickiness.app_cookie.cookie_name=",
+    "stickiness.app_cookie.duration_seconds=86400",
     "stickiness.enabled=true",
     "stickiness.lb_cookie.duration_seconds=86400",
-    "stickiness.type=lb_cookie"
+    "stickiness.type=lb_cookie",
+    "target_group_health.dns_failover.minimum_healthy_targets.count=1",
+    "target_group_health.dns_failover.minimum_healthy_targets.percentage=off",
+    "target_group_health.unhealthy_state_routing.minimum_healthy_targets.count=1",
+    "target_group_health.unhealthy_state_routing.minimum_healthy_targets.percentage=off"
   ]
 }

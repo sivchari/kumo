@@ -44,7 +44,7 @@ func defaultListenerAttributes(lbType, protocol string) map[string]string {
 	case lbType == "gateway":
 		out["tcp.idle_timeout.seconds"] = "350"
 		out["send_tcp_reset.on_idle_timeout.enabled"] = attrValueFalse
-	case protocol == "TCP":
+	case protocol == protocolTCP:
 		out["tcp.idle_timeout.seconds"] = "350"
 	}
 

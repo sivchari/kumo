@@ -550,41 +550,61 @@ func getTargetGroupDefaults(req *CreateTargetGroupRequest) targetGroupDefaults {
 		defaults.targetType = "instance"
 	}
 
-	if defaults.healthCheckPort == "" {
-		defaults.healthCheckPort = "traffic-port"
-	}
+	checks := healthCheckDefaultsFor(req.Protocol, defaults.targetType)
+	defaults.healthCheckPort = cmp.Or(defaults.healthCheckPort, checks.healthCheckPort)
+	defaults.healthCheckProtocol = cmp.Or(defaults.healthCheckProtocol, checks.healthCheckProtocol)
 
-	if defaults.healthCheckProtocol == "" {
-		defaults.healthCheckProtocol = req.Protocol
-		if defaults.healthCheckProtocol == "" {
-			defaults.healthCheckProtocol = protocolHTTP
-		}
-	}
-
-	if defaults.healthCheckPath == "" && (defaults.healthCheckProtocol == protocolHTTP || defaults.healthCheckProtocol == protocolHTTPS) {
-		defaults.healthCheckPath = "/"
+	if isHTTP(defaults.healthCheckProtocol) {
+		path := "/"
 		if req.ProtocolVersion == protocolVersionGRPC {
-			defaults.healthCheckPath = "/AWS.ALB/healthcheck"
+			path = "/AWS.ALB/healthcheck"
 		}
+
+		defaults.healthCheckPath = cmp.Or(defaults.healthCheckPath, path)
 	}
 
-	if defaults.healthCheckInterval == 0 {
-		defaults.healthCheckInterval = 30
-	}
-
-	if defaults.healthCheckTimeout == 0 {
-		defaults.healthCheckTimeout = 5
-	}
-
-	if defaults.healthyThreshold == 0 {
-		defaults.healthyThreshold = 5
-	}
-
-	if defaults.unhealthyThreshold == 0 {
-		defaults.unhealthyThreshold = 2
-	}
+	defaults.healthCheckInterval = cmp.Or(defaults.healthCheckInterval, checks.healthCheckInterval)
+	defaults.healthCheckTimeout = cmp.Or(defaults.healthCheckTimeout, checks.healthCheckTimeout)
+	defaults.healthyThreshold = cmp.Or(defaults.healthyThreshold, checks.healthyThreshold)
+	defaults.unhealthyThreshold = cmp.Or(defaults.unhealthyThreshold, checks.unhealthyThreshold)
 
 	return defaults
+}
+
+// healthCheckDefaultsFor returns the health check that AWS gives a group of the
+// protocol and target type.
+func healthCheckDefaultsFor(protocol, targetType string) targetGroupDefaults {
+	checks := targetGroupDefaults{
+		healthCheckPort:     "traffic-port",
+		healthCheckProtocol: protocolTCP,
+		healthCheckInterval: 30,
+		healthCheckTimeout:  10,
+		healthyThreshold:    5,
+		unhealthyThreshold:  2,
+	}
+
+	switch {
+	case targetType == targetTypeLambda:
+		checks.healthCheckProtocol = protocolHTTP
+		checks.healthCheckInterval = 35
+		checks.healthCheckTimeout = 30
+		checks.unhealthyThreshold = 5
+	case protocol == protocolGeneve:
+		checks.healthCheckPort = "80"
+		checks.healthCheckInterval = 10
+		checks.healthCheckTimeout = 5
+	case protocol == protocolHTTP:
+		checks.healthCheckProtocol = protocolHTTP
+		checks.healthCheckTimeout = 6
+	case protocol == protocolHTTPS:
+		checks.healthCheckProtocol = protocolHTTP
+	}
+
+	return checks
+}
+
+func isHTTP(protocol string) bool {
+	return protocol == protocolHTTP || protocol == protocolHTTPS
 }
 
 // CreateTargetGroup creates a new target group.
@@ -672,7 +692,7 @@ func (tg *TargetGroup) completeSettings() {
 }
 
 // applyMatcher sets the success codes that given asks for, and the defaults of
-// an HTTP, HTTPS or GRPC group.
+// an HTTP, HTTPS or GRPC health check.
 func (tg *TargetGroup) applyMatcher(given *Matcher) {
 	var wanted Matcher
 	if given != nil {
@@ -682,8 +702,15 @@ func (tg *TargetGroup) applyMatcher(given *Matcher) {
 	switch {
 	case tg.ProtocolVersion == protocolVersionGRPC:
 		tg.GrpcCode = cmp.Or(wanted.GrpcCode, "12")
-	case tg.Protocol == protocolHTTP || tg.Protocol == protocolHTTPS:
-		tg.Matcher = cmp.Or(wanted.HTTPCode, "200")
+	case isHTTP(tg.HealthCheckProtocol):
+		// Application Load Balancer groups, the lambda ones without a
+		// protocol among them, expect 200 alone.
+		fallback := "200-399"
+		if isHTTP(tg.Protocol) || tg.TargetType == targetTypeLambda {
+			fallback = "200"
+		}
+
+		tg.Matcher = cmp.Or(wanted.HTTPCode, fallback)
 	default:
 		tg.Matcher = wanted.HTTPCode
 	}
@@ -1220,120 +1247,6 @@ func (m *MemoryStorage) SetRulePriorities(_ context.Context, priorities map[stri
 
 func newRuleID() string {
 	return strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
-}
-
-// defaultLoadBalancerAttributes returns the AWS-default attribute set
-// surfaced on a freshly-created load balancer.
-func defaultLoadBalancerAttributes() map[string]string {
-	return map[string]string{
-		"access_logs.s3.enabled":                          attrValueFalse,
-		"access_logs.s3.bucket":                           "",
-		"access_logs.s3.prefix":                           "",
-		"deletion_protection.enabled":                     attrValueFalse,
-		"idle_timeout.timeout_seconds":                    "60",
-		"routing.http2.enabled":                           attrValueTrue,
-		"routing.http.drop_invalid_header_fields.enabled": attrValueFalse,
-		"load_balancing.cross_zone.enabled":               attrValueTrue,
-	}
-}
-
-// defaultTargetGroupAttributes returns the AWS-default attribute set for a
-// freshly-created target group.
-func defaultTargetGroupAttributes() map[string]string {
-	return map[string]string{
-		"deregistration_delay.timeout_seconds":  "300",
-		"stickiness.enabled":                    attrValueFalse,
-		"stickiness.type":                       "lb_cookie",
-		"stickiness.lb_cookie.duration_seconds": "86400",
-		"slow_start.duration_seconds":           "0",
-		"load_balancing.algorithm.type":         "round_robin",
-		"proxy_protocol_v2.enabled":             attrValueFalse,
-	}
-}
-
-// ModifyLoadBalancerAttributes upserts attributes on a load balancer.
-func (m *MemoryStorage) ModifyLoadBalancerAttributes(_ context.Context, lbArn string, attrs map[string]string) (map[string]string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	lb, ok := m.LoadBalancers[lbArn]
-	if !ok {
-		return nil, &Error{Code: errLoadBalancerNotFound, Message: "Load balancer '" + lbArn + "' not found"}
-	}
-
-	if lb.Attributes == nil {
-		lb.Attributes = defaultLoadBalancerAttributes()
-	}
-
-	for k, v := range attrs {
-		lb.Attributes[k] = v
-	}
-
-	m.saveLocked()
-
-	return cloneAttributes(lb.Attributes), nil
-}
-
-// DescribeLoadBalancerAttributes returns the attribute set, lazy-initializing
-// to the AWS defaults if Modify has never been called.
-func (m *MemoryStorage) DescribeLoadBalancerAttributes(_ context.Context, lbArn string) (map[string]string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	lb, ok := m.LoadBalancers[lbArn]
-	if !ok {
-		return nil, &Error{Code: errLoadBalancerNotFound, Message: "Load balancer '" + lbArn + "' not found"}
-	}
-
-	if lb.Attributes == nil {
-		lb.Attributes = defaultLoadBalancerAttributes()
-	}
-
-	m.saveLocked()
-
-	return cloneAttributes(lb.Attributes), nil
-}
-
-// ModifyTargetGroupAttributes upserts attributes on a target group.
-func (m *MemoryStorage) ModifyTargetGroupAttributes(_ context.Context, tgArn string, attrs map[string]string) (map[string]string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	tg, ok := m.TargetGroups[tgArn]
-	if !ok {
-		return nil, &Error{Code: errTargetGroupNotFound, Message: "Target group '" + tgArn + "' not found"}
-	}
-
-	if tg.Attributes == nil {
-		tg.Attributes = defaultTargetGroupAttributes()
-	}
-
-	for k, v := range attrs {
-		tg.Attributes[k] = v
-	}
-
-	m.saveLocked()
-
-	return cloneAttributes(tg.Attributes), nil
-}
-
-// DescribeTargetGroupAttributes returns the attribute set with AWS defaults.
-func (m *MemoryStorage) DescribeTargetGroupAttributes(_ context.Context, tgArn string) (map[string]string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	tg, ok := m.TargetGroups[tgArn]
-	if !ok {
-		return nil, &Error{Code: errTargetGroupNotFound, Message: "Target group '" + tgArn + "' not found"}
-	}
-
-	if tg.Attributes == nil {
-		tg.Attributes = defaultTargetGroupAttributes()
-	}
-
-	m.saveLocked()
-
-	return cloneAttributes(tg.Attributes), nil
 }
 
 func cloneAttributes(in map[string]string) map[string]string {
