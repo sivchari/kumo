@@ -34,6 +34,8 @@ type Storage interface {
 	DeleteResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
 	UpdateResolverEndpoint(ctx context.Context, req *UpdateResolverEndpointRequest) (*ResolverEndpoint, error)
 	ListResolverEndpoints(ctx context.Context, maxResults int, nextToken string, filters ...Filter) ([]*ResolverEndpoint, string, error)
+	AssociateResolverEndpointIPAddress(ctx context.Context, endpointID string, address *IPAddressUpdate) (*ResolverEndpoint, error)
+	DisassociateResolverEndpointIPAddress(ctx context.Context, endpointID string, address *IPAddressUpdate) (*ResolverEndpoint, error)
 
 	// Resolver Rules
 	CreateResolverRule(ctx context.Context, req *CreateResolverRuleRequest) (*ResolverRule, error)
@@ -179,15 +181,7 @@ func attachedAddresses(requested []IPAddressRequest, now string) []*IPAddressRes
 	addresses := make([]*IPAddressResponse, 0, len(requested))
 
 	for i, request := range requested {
-		address := &IPAddressResponse{
-			IPAddressID:      "rslvr-ip-" + uuid.New().String()[:8],
-			SubnetID:         request.SubnetID,
-			IP:               request.IP,
-			IPv6:             request.IPv6,
-			Status:           "ATTACHED",
-			CreationTime:     now,
-			ModificationTime: now,
-		}
+		address := newAddress(request.SubnetID, request.IP, request.IPv6, now)
 
 		if address.IP == "" {
 			address.IP = fmt.Sprintf("10.0.%d.%d", i, i+1)
@@ -240,6 +234,11 @@ func (s *MemoryStorage) CreateResolverEndpoint(_ context.Context, req *CreateRes
 
 	if endpoint.ResolverEndpointType == "" {
 		endpoint.ResolverEndpointType = endpointTypeIPv4
+	}
+
+	// Resolver chooses the IPv6 addresses a dual-stack request leaves out.
+	if endpoint.ResolverEndpointType == endpointTypeDualStack {
+		endpoint.changeType(endpointTypeDualStack, nil)
 	}
 
 	if len(endpoint.Protocols) == 0 {
