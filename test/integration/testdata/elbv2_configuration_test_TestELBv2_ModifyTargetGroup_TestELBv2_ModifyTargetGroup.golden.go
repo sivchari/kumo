@@ -1,0 +1,49 @@
+[
+  [
+    "HTTP",
+    "traffic-port",
+    "/ready",
+    30,
+    6,
+    5,
+    2,
+    {
+      "HttpCode": "200-204"
+    }
+  ],
+  [
+    "HTTP",
+    "traffic-port",
+    "/ready",
+    17,
+    7,
+    3,
+    2,
+    {
+      "HttpCode": "200-204"
+    }
+  ],
+  [
+    "TCP",
+    "81",
+    null,
+    17,
+    7,
+    3,
+    2,
+    null
+  ],
+  [
+    "HTTPS",
+    "81",
+    "/",
+    17,
+    7,
+    3,
+    4,
+    {
+      "HttpCode": "200"
+    }
+  ],
+  "TargetGroupNotFound"
+]

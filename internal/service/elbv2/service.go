@@ -56,6 +56,7 @@ func (s *Service) Actions() []string {
 		"DeleteLoadBalancer",
 		"DescribeLoadBalancers",
 		"CreateTargetGroup",
+		"ModifyTargetGroup",
 		"DeleteTargetGroup",
 		"DescribeTargetGroups",
 		"RegisterTargets",
