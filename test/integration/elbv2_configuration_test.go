@@ -223,6 +223,76 @@ func TestELBv2_ConditionTypes(t *testing.T) {
 	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), conditions)
 }
 
+// elbv2TLSSettings is what a listener reports of how it terminates TLS.
+func elbv2TLSSettings(t *testing.T, client *elasticloadbalancingv2.Client, listener *string) any {
+	t.Helper()
+
+	out, err := client.DescribeListeners(t.Context(), &elasticloadbalancingv2.DescribeListenersInput{
+		ListenerArns: []string{aws.ToString(listener)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := out.Listeners[0]
+
+	return elbv2Reported(t, map[string]any{
+		"protocol":     got.Protocol,
+		"certificates": got.Certificates,
+		"sslPolicy":    got.SslPolicy,
+		"alpnPolicy":   got.AlpnPolicy,
+		"mutual":       got.MutualAuthentication,
+	})
+}
+
+// A listener keeps its certificate and TLS settings until its protocol no
+// longer uses them.
+func TestELBv2_ListenerTLS(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb, group := elbv2Listener(t, client, "tls")
+	certificate := func(name string) []types.Certificate {
+		return []types.Certificate{{CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/" + name)}}
+	}
+
+	created, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+		LoadBalancerArn: lb, Port: aws.Int32(443), Protocol: types.ProtocolEnumHttps,
+		Certificates:   certificate("first"),
+		DefaultActions: []types.Action{{Type: types.ActionTypeEnumForward, TargetGroupArn: group}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	listener := created.Listeners[0].ListenerArn
+	got := map[string]any{"1 created": elbv2TLSSettings(t, client, listener)}
+
+	modify := func(step string, input *elasticloadbalancingv2.ModifyListenerInput) {
+		input.ListenerArn = listener
+		if _, err := client.ModifyListener(ctx, input); err != nil {
+			t.Fatal(err)
+		}
+
+		got[step] = elbv2TLSSettings(t, client, listener)
+	}
+
+	modify("2 settings", &elasticloadbalancingv2.ModifyListenerInput{
+		Certificates: certificate("second"),
+		SslPolicy:    aws.String("ELBSecurityPolicy-TLS13-1-2-2021-06"),
+		MutualAuthentication: &types.MutualAuthenticationAttributes{
+			Mode: aws.String("verify"), IgnoreClientCertificateExpiry: aws.Bool(true),
+			TrustStoreArn: aws.String("arn:aws:elasticloadbalancing:us-east-1:000000000000:truststore/clients/0123456789abcdef"),
+		},
+	})
+	modify("3 port only", &elasticloadbalancingv2.ModifyListenerInput{Port: aws.Int32(8443)})
+	modify("4 plain HTTP", &elasticloadbalancingv2.ModifyListenerInput{Protocol: types.ProtocolEnumHttp})
+	modify("5 TLS", &elasticloadbalancingv2.ModifyListenerInput{
+		Protocol: types.ProtocolEnumTls, Certificates: certificate("third"), AlpnPolicy: []string{"HTTP2Preferred"},
+	})
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
+
 // String members that look like numbers or booleans stay strings.
 func TestELBv2_StringsThatLookLikeNumbers(t *testing.T) {
 	client := newELBv2Client(t)

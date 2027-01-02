@@ -746,13 +746,25 @@ func convertToXMLListener(l *Listener) XMLListener {
 		actions = append(actions, convertActionToXML(&l.DefaultActions[i]))
 	}
 
-	return XMLListener{
-		ListenerArn:     l.ListenerArn,
-		LoadBalancerArn: l.LoadBalancerArn,
-		Port:            l.Port,
-		Protocol:        l.Protocol,
-		DefaultActions:  XMLActions{Members: actions},
+	out := XMLListener{
+		ListenerArn:          l.ListenerArn,
+		LoadBalancerArn:      l.LoadBalancerArn,
+		Port:                 l.Port,
+		Protocol:             l.Protocol,
+		DefaultActions:       XMLActions{Members: actions},
+		SslPolicy:            l.SslPolicy,
+		MutualAuthentication: l.MutualAuthentication,
 	}
+
+	if len(l.Certificates) > 0 {
+		out.Certificates = &XMLCertificates{Members: l.Certificates}
+	}
+
+	if len(l.AlpnPolicy) > 0 {
+		out.AlpnPolicy = &XMLRuleValues{Members: l.AlpnPolicy}
+	}
+
+	return out
 }
 
 // extractAction extracts the action name from the request.
@@ -933,14 +945,19 @@ func (s *Service) ModifyListener(w http.ResponseWriter, r *http.Request) {
 
 	port, portErr := intMember(r.Form, "Port")
 	actions, actionsErr := actionList(r.Form, "DefaultActions")
+	security, securityErr := listenerSecurity(r.Form)
 
-	if err := errors.Join(portErr, actionsErr); err != nil {
+	if err := errors.Join(portErr, actionsErr, securityErr); err != nil {
 		handleELBError(w, err)
 
 		return
 	}
 
 	listener, err := s.storage.ModifyListener(r.Context(), arn, port, r.Form.Get("Protocol"), actions)
+	if err == nil {
+		listener, err = s.storage.ModifyListenerSecurity(r.Context(), arn, security)
+	}
+
 	if err != nil {
 		handleELBError(w, err)
 
