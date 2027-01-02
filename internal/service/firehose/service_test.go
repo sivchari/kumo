@@ -238,6 +238,10 @@ func TestCreateDeliveryStream_Members(t *testing.T) {
 // its own member, which an update of the other member left partly empty, a
 // start time that is a string, and no defaults.
 const earlierSnapshot = `{"streams":{` +
+	`"extended":{"stream":{"DeliveryStreamName":"extended",` +
+	`"Destinations":[{"DestinationId":"d587db10","ExtendedS3DestinationDescription":` +
+	`{"BucketARN":"arn:aws:s3:::bucket","RoleARN":"arn:aws:iam::000000000000:role/firehose"}}]},` +
+	`"records":[]},` +
 	`"s3":{"stream":{"DeliveryStreamName":"s3",` +
 	`"DeliveryStreamARN":"arn:aws:firehose:us-east-1:000000000000:deliverystream/s3",` +
 	`"DeliveryStreamStatus":"ACTIVE","DeliveryStreamType":"DirectPut",` +
@@ -270,9 +274,15 @@ func TestMemoryStorage_EarlierSnapshot(t *testing.T) {
 	svc := New(NewMemoryStorage(WithDataDir(dir)))
 
 	got := map[string]any{
+		"extended":     describe(t, svc, "extended")["Destinations"],
 		"destinations": describe(t, svc, "s3")["Destinations"],
 		"source":       describe(t, svc, "sourced")["Source"],
 	}
+
+	const extendedSettings = `"BucketARN":"arn:aws:s3:::bucket",` +
+		`"RoleARN":"arn:aws:iam::000000000000:role/firehose",` +
+		`"BufferingHints":{"SizeInMBs":5,"IntervalInSeconds":300},"CompressionFormat":"UNCOMPRESSED",` +
+		`"EncryptionConfiguration":{"NoEncryptionConfig":"NoEncryption"}`
 
 	const s3Settings = `"BucketARN":"arn:aws:s3:::bucket","Prefix":"old/",` +
 		`"RoleARN":"arn:aws:iam::000000000000:role/firehose",` +
@@ -281,7 +291,10 @@ func TestMemoryStorage_EarlierSnapshot(t *testing.T) {
 
 	var want map[string]any
 
-	if err := json.Unmarshal([]byte(`{"destinations":[{"DestinationId":"d17fb30f",`+
+	if err := json.Unmarshal([]byte(`{"extended":[{"DestinationId":"d587db10",`+
+		`"S3DestinationDescription":{`+extendedSettings+`},`+
+		`"ExtendedS3DestinationDescription":{`+extendedSettings+`,"S3BackupMode":"Disabled","CustomTimeZone":"UTC"}}],`+
+		`"destinations":[{"DestinationId":"d17fb30f",`+
 		`"S3DestinationDescription":{`+s3Settings+`},`+
 		`"ExtendedS3DestinationDescription":{`+s3Settings+`,"S3BackupMode":"Disabled","CustomTimeZone":"UTC"}}],`+
 		`"source":{"KinesisStreamSourceDescription":{`+
@@ -295,8 +308,7 @@ func TestMemoryStorage_EarlierSnapshot(t *testing.T) {
 	}
 }
 
-// An operation that kumo lacks, such as StartDeliveryStreamEncryption, must not
-// look as if it had worked.
+// An operation that kumo lacks must not look as if it had worked.
 func TestDispatchAction_Unknown(t *testing.T) {
 	t.Parallel()
 
