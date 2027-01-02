@@ -9,13 +9,9 @@ import (
 	"strings"
 )
 
-// AWS rejects per-target weights outside [0, 1000]. kumo enforces the
-// same range at the parser so storage never holds a weight the SDK
-// would refuse to acknowledge on read.
-const (
-	minTargetGroupWeight = 0
-	maxTargetGroupWeight = 1000
-)
+// maxTargetGroupWeight is the greatest weight of a target group in a forward
+// action.
+const maxTargetGroupWeight = 999
 
 // resourceName is the form of a load balancer or target group name: up to 32
 // letters, digits and hyphens, no hyphen first or last.
@@ -192,7 +188,12 @@ func actionList(form url.Values, name string) ([]Action, error) {
 // the defaults of what they leave out.
 func actionConfigs(form url.Values, action *Action) error {
 	if forward := structMembers(form, "ForwardConfig"); forward != nil {
-		action.ForwardConfig = forwardConfig(forward)
+		cfg, err := forwardConfig(forward)
+		if err != nil {
+			return err
+		}
+
+		action.ForwardConfig = cfg
 	}
 
 	if redirect := structMembers(form, "RedirectConfig"); redirect != nil {
@@ -291,25 +292,30 @@ func jwtValidationConfig(form url.Values) *JwtValidationActionConfig {
 	return cfg
 }
 
-func forwardConfig(form url.Values) *ForwardActionConfig {
+func forwardConfig(form url.Values) (*ForwardActionConfig, error) {
 	cfg := &ForwardActionConfig{}
 
 	for _, member := range memberList(form, "TargetGroups") {
-		tuple := TargetGroupTuple{TargetGroupArn: member.Get(fieldTargetGroupArn)}
-
-		// A weight that is no number or out of range leaves the tuple at zero.
 		weight, err := intMember(member, "Weight")
-		if err == nil && weight >= minTargetGroupWeight && weight <= maxTargetGroupWeight {
-			tuple.Weight = weight
+		if err != nil {
+			return nil, err
 		}
 
-		cfg.TargetGroups = append(cfg.TargetGroups, tuple)
+		if weight < 0 || weight > maxTargetGroupWeight {
+			return nil, &Error{
+				Code:    errValidation,
+				Message: fmt.Sprintf("Weight must be from 0 to %d", maxTargetGroupWeight),
+			}
+		}
+
+		cfg.TargetGroups = append(cfg.TargetGroups,
+			TargetGroupTuple{TargetGroupArn: member.Get(fieldTargetGroupArn), Weight: weight})
 	}
 
 	if stickiness := structMembers(form, "TargetGroupStickinessConfig"); stickiness != nil {
 		duration, err := intMember(stickiness, "DurationSeconds")
 		if err != nil {
-			duration = 0
+			return nil, err
 		}
 
 		cfg.StickinessConfig = &TargetGroupStickinessConfig{
@@ -318,7 +324,7 @@ func forwardConfig(form url.Values) *ForwardActionConfig {
 		}
 	}
 
-	return cfg
+	return cfg, nil
 }
 
 // conditionList returns the conditions of the Conditions list, each with the
