@@ -14,23 +14,31 @@
       "UnusedAccountValidityDays": 0
     },
     "AliasAttributes": [],
-    "Arn": "arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_473315123",
-    "AutoVerifiedAttributes": [],
-    "CreationDate": "2026-05-10T10:13:22Z",
+    "Arn": "arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_435efd192",
+    "AutoVerifiedAttributes": [
+      "phone_number"
+    ],
+    "CreationDate": "2027-01-02T06:51:25Z",
     "CustomDomain": null,
     "DeletionProtection": "INACTIVE",
     "DeviceConfiguration": null,
     "Domain": null,
-    "EmailConfiguration": null,
+    "EmailConfiguration": {
+      "ConfigurationSet": null,
+      "EmailSendingAccount": "COGNITO_DEFAULT",
+      "From": null,
+      "ReplyToEmailAddress": null,
+      "SourceArn": null
+    },
     "EmailConfigurationFailure": null,
     "EmailVerificationMessage": null,
     "EmailVerificationSubject": null,
     "EstimatedNumberOfUsers": 0,
-    "Id": "us-east-1_473315123",
+    "Id": "us-east-1_435efd192",
     "LambdaConfig": {
       "CreateAuthChallenge": null,
       "CustomEmailSender": null,
-      "CustomMessage": null,
+      "CustomMessage": "arn:aws:lambda:us-east-1:000000000000:function:custom-message",
       "CustomSMSSender": null,
       "DefineAuthChallenge": null,
       "InboundFederation": null,
@@ -44,18 +52,18 @@
       "UserMigration": null,
       "VerifyAuthChallengeResponse": null
     },
-    "LastModifiedDate": "2026-05-10T10:13:22Z",
-    "MfaConfiguration": "OFF",
-    "Name": "test-user-pool",
+    "LastModifiedDate": "2027-01-02T06:51:25Z",
+    "MfaConfiguration": "ON",
+    "Name": "test-configured-pool",
     "Policies": {
       "PasswordPolicy": {
-        "MinimumLength": 8,
+        "MinimumLength": 12,
         "PasswordHistorySize": null,
         "RequireLowercase": true,
-        "RequireNumbers": true,
-        "RequireSymbols": false,
-        "RequireUppercase": true,
-        "TemporaryPasswordValidityDays": 0
+        "RequireNumbers": false,
+        "RequireSymbols": true,
+        "RequireUppercase": false,
+        "TemporaryPasswordValidityDays": 5
       },
       "SignInPolicy": null
     },
@@ -106,7 +114,9 @@
     "UserPoolAddOns": null,
     "UserPoolTags": {},
     "UserPoolTier": "ESSENTIALS",
-    "UsernameAttributes": [],
+    "UsernameAttributes": [
+      "email"
+    ],
     "UsernameConfiguration": null,
     "VerificationMessageTemplate": {
       "DefaultEmailOption": "CONFIRM_WITH_CODE",

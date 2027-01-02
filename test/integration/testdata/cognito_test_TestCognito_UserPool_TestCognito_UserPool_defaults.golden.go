@@ -14,9 +14,9 @@
       "UnusedAccountValidityDays": 0
     },
     "AliasAttributes": [],
-    "Arn": "arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_473315123",
+    "Arn": "arn:aws:cognito-idp:us-east-1:000000000000:userpool/us-east-1_0d409864a",
     "AutoVerifiedAttributes": [],
-    "CreationDate": "2026-05-10T10:13:22Z",
+    "CreationDate": "2027-01-02T06:51:25Z",
     "CustomDomain": null,
     "DeletionProtection": "INACTIVE",
     "DeviceConfiguration": null,
@@ -26,7 +26,7 @@
     "EmailVerificationMessage": null,
     "EmailVerificationSubject": null,
     "EstimatedNumberOfUsers": 0,
-    "Id": "us-east-1_473315123",
+    "Id": "us-east-1_0d409864a",
     "LambdaConfig": {
       "CreateAuthChallenge": null,
       "CustomEmailSender": null,
@@ -44,18 +44,18 @@
       "UserMigration": null,
       "VerifyAuthChallengeResponse": null
     },
-    "LastModifiedDate": "2026-05-10T10:13:22Z",
+    "LastModifiedDate": "2027-01-02T06:51:25Z",
     "MfaConfiguration": "OFF",
-    "Name": "test-user-pool",
+    "Name": "test-cognito-pool",
     "Policies": {
       "PasswordPolicy": {
         "MinimumLength": 8,
         "PasswordHistorySize": null,
         "RequireLowercase": true,
         "RequireNumbers": true,
-        "RequireSymbols": false,
+        "RequireSymbols": true,
         "RequireUppercase": true,
-        "TemporaryPasswordValidityDays": 0
+        "TemporaryPasswordValidityDays": 7
       },
       "SignInPolicy": null
     },

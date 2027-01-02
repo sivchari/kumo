@@ -3,8 +3,6 @@
 package integration
 
 import (
-	"context"
-	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -13,32 +11,9 @@ import (
 	"github.com/sivchari/golden"
 )
 
-// createUsernameAttributePool returns the ID of a new pool that signs users in
-// by the given attributes, or by their username without any.
-func createUsernameAttributePool(t *testing.T, client *cognitoidentityprovider.Client, attributes ...types.UsernameAttributeType) string {
-	t.Helper()
-
-	out, err := client.CreateUserPool(t.Context(), &cognitoidentityprovider.CreateUserPoolInput{
-		PoolName: aws.String("test-username-attribute-pool"), UsernameAttributes: attributes,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	id := aws.ToString(out.UserPool.Id)
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteUserPool(context.Background(), &cognitoidentityprovider.DeleteUserPoolInput{
-			UserPoolId: aws.String(id),
-		})
-	})
-
-	return id
-}
-
-// usersWithAttributes returns the users that the filter selects, each with its
-// attributes other than sub.
-func usersWithAttributes(t *testing.T, client *cognitoidentityprovider.Client, poolID, filter string) map[string]map[string]string {
+// usersWithAttributes returns the attributes, but sub, of the users that the
+// filter selects.
+func usersWithAttributes(t *testing.T, client *cognitoidentityprovider.Client, poolID, filter string) []map[string]string {
 	t.Helper()
 
 	out, err := client.ListUsers(t.Context(), &cognitoidentityprovider.ListUsersInput{
@@ -48,18 +23,13 @@ func usersWithAttributes(t *testing.T, client *cognitoidentityprovider.Client, p
 		t.Fatalf("ListUsers with filter %s: %v", filter, err)
 	}
 
-	users := map[string]map[string]string{}
+	users := make([]map[string]string, 0, len(out.Users))
 
 	for _, user := range out.Users {
-		attributes := map[string]string{}
+		attributes := attributeMap(user.Attributes)
+		delete(attributes, "sub")
 
-		for _, attribute := range user.Attributes {
-			if name := aws.ToString(attribute.Name); name != "sub" {
-				attributes[name] = aws.ToString(attribute.Value)
-			}
-		}
-
-		users[aws.ToString(user.Username)] = attributes
+		users = append(users, attributes)
 	}
 
 	return users
@@ -67,44 +37,135 @@ func usersWithAttributes(t *testing.T, client *cognitoidentityprovider.Client, p
 
 func TestCognito_UsernameAttributes(t *testing.T) {
 	client := newCognitoClient(t)
-	emailPool := createUsernameAttributePool(t, client, types.UsernameAttributeTypeEmail)
-	phonePool := createUsernameAttributePool(t, client, types.UsernameAttributeTypePhoneNumber)
-	plainPool := createUsernameAttributePool(t, client)
+	ctx := t.Context()
+	newPool := func(attributes ...types.UsernameAttributeType) (poolID, clientID string) {
+		poolID = createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{UsernameAttributes: attributes})
 
-	signUp := func(poolID, username string) error {
-		_, err := client.SignUp(t.Context(), &cognitoidentityprovider.SignUpInput{
-			ClientId: aws.String(createPagingPoolClient(t, client, poolID, "test-username-attribute-client")),
-			Username: aws.String(username), Password: aws.String("Passw0rd!"),
+		return poolID, createCognitoClientID(t, client, poolID)
+	}
+	emailPool, emailClient := newPool(types.UsernameAttributeTypeEmail)
+	phonePool, phoneClient := newPool(types.UsernameAttributeTypePhoneNumber)
+	plainPool, plainClient := newPool()
+
+	signUp := func(clientID, username string, namesAndValues ...string) (string, error) {
+		out, err := signUpCognitoUser(ctx, client, clientID, username, namesAndValues...)
+		if err != nil {
+			return "", err
+		}
+
+		return aws.ToString(out.UserSub), nil
+	}
+	mustSignUp := func(clientID, username string, namesAndValues ...string) string {
+		t.Helper()
+
+		sub, err := signUp(clientID, username, namesAndValues...)
+		if err != nil {
+			t.Fatalf("SignUp %s: %v", username, err)
+		}
+
+		return sub
+	}
+
+	const first, renamed = "first@example.com", "renamed@example.com"
+
+	// What the request says about another address does not stay with this one.
+	sub := mustSignUp(emailClient, first, "email", "other@example.com", "email_verified", "true")
+
+	mustSignUp(phoneClient, "+15550003333")
+	mustSignUp(plainClient, "plain@example.com")
+
+	golden.New(t).Assert(t.Name(), map[string][]map[string]string{
+		"email pool":                 usersWithAttributes(t, client, emailPool, ""),
+		"phone number pool filtered": usersWithAttributes(t, client, phonePool, `phone_number = "+15550003333"`),
+		"pool without them":          usersWithAttributes(t, client, plainPool, ""),
+	})
+
+	// A user signed up under a form the pool does not take could never be found.
+	for clientID, username := range map[string]string{emailClient: "+15550009999", phoneClient: "no-number@example.com"} {
+		_, err := signUp(clientID, username)
+		assertAPIErrorCode(t, err, "InvalidParameterException")
+	}
+
+	get := func(username string) (*cognitoidentityprovider.AdminGetUserOutput, string, error) {
+		out, err := client.AdminGetUser(ctx, &cognitoidentityprovider.AdminGetUserInput{
+			UserPoolId: aws.String(emailPool), Username: aws.String(username),
+		})
+		if err != nil {
+			return nil, "", err
+		}
+
+		return out, attributeMap(out.UserAttributes)["sub"], nil
+	}
+
+	reported, _, err := get(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	update := func(username, email string) error {
+		_, err := client.AdminUpdateUserAttributes(ctx, &cognitoidentityprovider.AdminUpdateUserAttributesInput{
+			UserPoolId: aws.String(emailPool), Username: aws.String(username),
+			UserAttributes: userAttributes("email", email),
 		})
 
 		return err
 	}
 
-	for poolID, username := range map[string]string{
-		emailPool: "signed-up@example.com", phonePool: "+15550003333", plainPool: "plain@example.com",
-	} {
-		if err := signUp(poolID, username); err != nil {
-			t.Fatalf("SignUp %s: %v", username, err)
-		}
-	}
+	confirmCognitoUser(t, client, emailPool, first)
 
-	var invalid *types.InvalidParameterException
-	if err := signUp(emailPool, "no-address"); !errors.As(err, &invalid) {
-		t.Errorf("SignUp with a username in neither form: error = %v, want InvalidParameterException", err)
-	}
-
-	// AdminCreateUser stores only the attributes it is given.
-	if _, err := client.AdminCreateUser(t.Context(), &cognitoidentityprovider.AdminCreateUserInput{
-		UserPoolId: aws.String(emailPool), Username: aws.String("created@example.com"),
-		UserAttributes: []types.AttributeType{{Name: aws.String("name"), Value: aws.String("Created")}},
-	}); err != nil {
+	if err := update(first, renamed); err != nil {
 		t.Fatal(err)
 	}
 
-	golden.New(t).Assert(t.Name(), map[string]map[string]map[string]string{
-		"email pool":                 usersWithAttributes(t, client, emailPool, ""),
-		"email pool filtered":        usersWithAttributes(t, client, emailPool, `email = "signed-up@example.com"`),
-		"phone number pool filtered": usersWithAttributes(t, client, phonePool, `phone_number = "+15550003333"`),
-		"pool without them":          usersWithAttributes(t, client, plainPool, ""),
-	})
+	// The new address, sub and the Username reported before all mean the user.
+	for _, username := range []string{renamed, sub, aws.ToString(reported.Username)} {
+		if _, got, err := get(username); got != sub {
+			t.Errorf("AdminGetUser(%s) found %q, %v, want %q", username, got, err, sub)
+		}
+	}
+
+	signsIn := func(username string) bool {
+		_, err := signInCognitoUser(ctx, client, emailClient, username, cognitoPassword)
+
+		return err == nil
+	}
+
+	if !signsIn(renamed) || !signsIn(sub) || signsIn(first) {
+		t.Errorf("after the change, sign-in as new = %v, sub = %v, old = %v",
+			signsIn(renamed), signsIn(sub), signsIn(first))
+	}
+
+	_, err = signUp(emailClient, renamed)
+	assertAPIErrorCode(t, err, "UsernameExistsException")
+
+	// An address answers to the user who took it last, or cannot be taken.
+	if second, err := signUp(emailClient, first); err == nil {
+		if _, got, err := get(first); got != second {
+			t.Errorf("AdminGetUser(%s) found %q, %v, want the user who signed up with it", first, got, err)
+		}
+	}
+
+	mustSignUp(emailClient, "second@example.com")
+
+	assertAPIErrorCode(t, update("second@example.com", renamed), "AliasExistsException")
+
+	if _, err := client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(emailPool), Username: aws.String("third@example.com"),
+		UserAttributes: userAttributes("email", renamed),
+	}); err == nil {
+		t.Error("AdminCreateUser took an address in use")
+	}
+
+	// A deleted address no longer signs in, and comes back when it is set again.
+	if err := update(sub, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if signsIn(renamed) || signsIn(first) {
+		t.Errorf("after deleting the address, sign-in as it = %v, as the one before it = %v", signsIn(renamed), signsIn(first))
+	}
+
+	if err := update(sub, renamed); err != nil || !signsIn(renamed) {
+		t.Errorf("after setting the address back: error = %v, signs in = %v", err, signsIn(renamed))
+	}
 }

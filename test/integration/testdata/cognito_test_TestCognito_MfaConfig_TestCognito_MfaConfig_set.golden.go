@@ -1,7 +1,14 @@
 {
   "EmailMfaConfiguration": null,
   "MfaConfiguration": "OPTIONAL",
-  "SmsMfaConfiguration": null,
+  "SmsMfaConfiguration": {
+    "SmsAuthenticationMessage": "Your code is {####}",
+    "SmsConfiguration": {
+      "SnsCallerArn": "arn:aws:iam::000000000000:role/sms",
+      "ExternalId": "external",
+      "SnsRegion": null
+    }
+  },
   "SoftwareTokenMfaConfiguration": {
     "Enabled": true
   },
