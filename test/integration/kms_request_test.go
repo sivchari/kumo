@@ -396,6 +396,66 @@ func TestKMS_PendingDeletionKey(t *testing.T) {
 	}
 }
 
+// CancelKeyDeletion is the only way back for a key scheduled for deletion by
+// mistake.
+func TestKMS_CancelKeyDeletion(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Cancel deletion")})
+	external := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Cancel deletion external"), Origin: types.OriginTypeExternal})
+	arn := aws.ToString(describeKMSKey(t, client, keyID).Arn)
+
+	scheduled, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(scheduled.KeyId); got != arn {
+		t.Errorf("ScheduleKeyDeletion KeyId = %s, want the key ARN %s", got, arn)
+	}
+
+	requireDaysAway(t, scheduled.DeletionDate, 30)
+
+	canceled, err := client.CancelKeyDeletion(ctx, &kms.CancelKeyDeletionInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(canceled.KeyId); got != arn {
+		t.Errorf("CancelKeyDeletion KeyId = %s, want the key ARN %s", got, arn)
+	}
+
+	if key := describeKMSKey(t, client, keyID); key.KeyState != types.KeyStateDisabled || key.DeletionDate != nil {
+		t.Errorf("after CancelKeyDeletion: state %s, deletion date %v; want a disabled key without one", key.KeyState, key.DeletionDate)
+	}
+
+	// A key that never had material comes back waiting for it.
+	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(external)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := client.CancelKeyDeletion(ctx, &kms.CancelKeyDeletionInput{KeyId: aws.String(external)}); err != nil {
+		t.Fatal(err)
+	}
+
+	if state := describeKMSKey(t, client, external).KeyState; state != types.KeyStatePendingImport {
+		t.Errorf("external key state after CancelKeyDeletion = %s, want %s", state, types.KeyStatePendingImport)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	_, err = client.CancelKeyDeletion(ctx, &kms.CancelKeyDeletionInput{KeyId: aws.String(keyID)})
+	outcomes["cancel_not_pending"] = kmsErrorOf(t, err)
+
+	for name, days := range map[string]int32{"window_zero": 0, "window_too_short": 6, "window_too_long": 31} {
+		_, err = client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(keyID), PendingWindowInDays: aws.Int32(days)})
+		outcomes[name] = kmsErrorOf(t, err)
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
 // A data key of a size AWS never hands out breaks the cipher it is used with.
 func TestKMS_GenerateDataKeySize(t *testing.T) {
 	client := newKMSClient(t)

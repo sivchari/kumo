@@ -675,13 +675,17 @@ func (s *MemoryStorage) stopExpiryLocked(keyID, materialID string) {
 	}
 }
 
-// stopExpiries cancels every pending expiry.
-func (s *MemoryStorage) stopExpiries() {
+// stopTimers cancels every pending expiry and deletion.
+func (s *MemoryStorage) stopTimers() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	for id := range s.expiry {
 		s.stopExpiryLocked(id.keyID, id.materialID)
+	}
+
+	for keyID := range s.deletions {
+		s.stopDeletionLocked(keyID)
 	}
 }
 
