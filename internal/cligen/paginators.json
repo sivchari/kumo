@@ -53,6 +53,8 @@
   "cloudwatch.ListMetrics": {"in": ["NextToken"], "results": ["Metrics", "OwningAccounts"]},
   "cloudwatchlogs.DescribeLogGroups": {"in": ["NextToken"], "limit": "Limit", "results": ["LogGroups"]},
   "cloudwatchlogs.DescribeLogStreams": {"in": ["NextToken"], "limit": "Limit", "results": ["LogStreams"]},
+  "cloudwatchlogs.DescribeMetricFilters": {"in": ["NextToken"], "limit": "Limit", "results": ["MetricFilters"]},
+  "cloudwatchlogs.DescribeSubscriptionFilters": {"in": ["NextToken"], "limit": "Limit", "results": ["SubscriptionFilters"]},
   "cloudwatchlogs.FilterLogEvents": {"in": ["NextToken"], "limit": "Limit", "results": ["Events", "SearchedLogStreams"]},
   "dynamodb.ListBackups": {"in": ["ExclusiveStartBackupArn"], "out": ["LastEvaluatedBackupArn"], "limit": "Limit", "results": ["BackupSummaries"]},
   "dynamodb.ListTables": {"in": ["ExclusiveStartTableName"], "out": ["LastEvaluatedTableName"], "limit": "Limit", "results": ["TableNames"]},

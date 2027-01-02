@@ -24,6 +24,21 @@ func init() {
 type Service struct {
 	storage Storage
 	baseURL string
+
+	// metrics and destinations are where the filters of log groups lead. The
+	// server wires them before it serves; without them nothing is sent.
+	metrics      MetricPublisher
+	destinations Destinations
+}
+
+// SetMetricPublisher sets what metric filters publish to.
+func (s *Service) SetMetricPublisher(publisher MetricPublisher) {
+	s.metrics = publisher
+}
+
+// SetDestinations sets what subscription filters deliver through.
+func (s *Service) SetDestinations(destinations Destinations) {
+	s.destinations = destinations
 }
 
 // New creates a new CloudWatch Logs service.

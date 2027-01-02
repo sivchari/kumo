@@ -35,6 +35,7 @@ const (
 const (
 	errResourceNotFoundException = "ResourceNotFoundException"
 	errTooManyTagsException      = "TooManyTagsException"
+	errLimitExceeded             = "LimitExceededException"
 )
 
 // Storage defines the CloudWatch Logs storage interface.
@@ -53,6 +54,12 @@ type Storage interface {
 	ListTags(ctx context.Context, groupNameOrArn string) (map[string]string, error)
 	Tag(ctx context.Context, groupNameOrArn string, tags map[string]string) error
 	Untag(ctx context.Context, groupNameOrArn string, keys []string) error
+	PutMetricFilter(ctx context.Context, filter *MetricFilter) error
+	DescribeMetricFilters(ctx context.Context, req *DescribeMetricFiltersRequest) (*DescribeMetricFiltersResponse, error)
+	DeleteMetricFilter(ctx context.Context, groupName, filterName string) error
+	PutSubscriptionFilter(ctx context.Context, filter *SubscriptionFilter) error
+	DescribeSubscriptionFilters(ctx context.Context, req *DescribeSubscriptionFiltersRequest) (*DescribeSubscriptionFiltersResponse, error)
+	DeleteSubscriptionFilter(ctx context.Context, groupName, filterName string) error
 }
 
 // LogStreamData holds log stream data with events.
@@ -65,6 +72,9 @@ type LogStreamData struct {
 type LogGroupData struct {
 	Group   *LogGroup                 `json:"group"`
 	Streams map[string]*LogStreamData `json:"streams"`
+	// The filters are by name. A snapshot of an older kumo holds none.
+	MetricFilters       map[string]*MetricFilter       `json:"metricFilters,omitempty"`
+	SubscriptionFilters map[string]*SubscriptionFilter `json:"subscriptionFilters,omitempty"`
 }
 
 // Option is a configuration option for MemoryStorage.
@@ -472,6 +482,7 @@ func (m *MemoryStorage) PutLogEvents(_ context.Context, groupName, streamName st
 	return &PutLogEventsResponse{
 		NextSequenceToken:     newToken,
 		RejectedLogEventsInfo: rejected,
+		ingestion:             ingestionLocked(groupData, groupName, streamName, accepted, len(streamData.Events)-len(accepted)),
 	}, nil
 }
 
@@ -616,11 +627,17 @@ const maxFilterPatternLength = 1024
 
 // filterMatcher returns the matcher of the filterPattern of a request.
 func (m *MemoryStorage) filterMatcher(pattern string) (filterpattern.Matcher, error) {
+	return patternMatcher(pattern, m.parsePattern)
+}
+
+// patternMatcher returns the matcher that parse makes of the filterPattern of a
+// request.
+func patternMatcher(pattern string, parse func(string) (filterpattern.Matcher, error)) (filterpattern.Matcher, error) {
 	if utf8.RuneCountInString(pattern) > maxFilterPatternLength {
 		return nil, invalidParameter("1 validation error detected: Value at 'filterPattern' failed to satisfy constraint: Member must have length less than or equal to %d", maxFilterPatternLength)
 	}
 
-	matches, err := m.parsePattern(pattern)
+	matches, err := parse(pattern)
 	if err != nil {
 		return nil, invalidParameter("%s", err)
 	}

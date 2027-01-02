@@ -26,17 +26,24 @@ func newLogsCmd() *cobra.Command {
 		newLogsCreateLogStreamCmd(),
 		newLogsDeleteLogGroupCmd(),
 		newLogsDeleteLogStreamCmd(),
+		newLogsDeleteMetricFilterCmd(),
 		newLogsDeleteRetentionPolicyCmd(),
+		newLogsDeleteSubscriptionFilterCmd(),
 		newLogsDescribeLogGroupsCmd(),
 		newLogsDescribeLogStreamsCmd(),
+		newLogsDescribeMetricFiltersCmd(),
+		newLogsDescribeSubscriptionFiltersCmd(),
 		newLogsFilterLogEventsCmd(),
 		newLogsGetLogEventsCmd(),
 		newLogsListTagsForResourceCmd(),
 		newLogsListTagsLogGroupCmd(),
 		newLogsPutLogEventsCmd(),
+		newLogsPutMetricFilterCmd(),
 		newLogsPutRetentionPolicyCmd(),
+		newLogsPutSubscriptionFilterCmd(),
 		newLogsTagLogGroupCmd(),
 		newLogsTagResourceCmd(),
+		newLogsTestMetricFilterCmd(),
 		newLogsUntagLogGroupCmd(),
 		newLogsUntagResourceCmd(),
 	)
@@ -239,6 +246,49 @@ func newLogsDeleteLogStreamCmd() *cobra.Command {
 	return cmd
 }
 
+func newLogsDeleteMetricFilterCmd() *cobra.Command {
+	var filterName string
+	var logGroupName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-metric-filter",
+		Short: "DeleteMetricFilter",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.DeleteMetricFilterInput{}
+
+			if cmd.Flags().Changed("filter-name") {
+				input.FilterName = aws.String(filterName)
+			}
+
+			if cmd.Flags().Changed("log-group-name") {
+				input.LogGroupName = aws.String(logGroupName)
+			}
+
+			_, err = client.DeleteMetricFilter(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-metric-filter failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filterName, "filter-name", "", "Filter name")
+
+	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
+
+	return cmd
+}
+
 func newLogsDeleteRetentionPolicyCmd() *cobra.Command {
 	var logGroupName string
 
@@ -269,6 +319,49 @@ func newLogsDeleteRetentionPolicyCmd() *cobra.Command {
 			return nil
 		},
 	}
+
+	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
+
+	return cmd
+}
+
+func newLogsDeleteSubscriptionFilterCmd() *cobra.Command {
+	var filterName string
+	var logGroupName string
+
+	cmd := &cobra.Command{
+		Use:   "delete-subscription-filter",
+		Short: "DeleteSubscriptionFilter",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.DeleteSubscriptionFilterInput{}
+
+			if cmd.Flags().Changed("filter-name") {
+				input.FilterName = aws.String(filterName)
+			}
+
+			if cmd.Flags().Changed("log-group-name") {
+				input.LogGroupName = aws.String(logGroupName)
+			}
+
+			_, err = client.DeleteSubscriptionFilter(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("delete-subscription-filter failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filterName, "filter-name", "", "Filter name")
 
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
 
@@ -456,6 +549,142 @@ func newLogsDescribeLogStreamsCmd() *cobra.Command {
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	cmd.Flags().StringVar(&orderBy, "order-by", "", "Order by")
+
+	return cmd
+}
+
+func newLogsDescribeMetricFiltersCmd() *cobra.Command {
+	var filterNamePrefix string
+	var limit int32
+	var logGroupName string
+	var metricName string
+	var metricNamespace string
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-metric-filters",
+		Short: "DescribeMetricFilters",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.DescribeMetricFiltersInput{}
+
+			if cmd.Flags().Changed("filter-name-prefix") {
+				input.FilterNamePrefix = aws.String(filterNamePrefix)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("log-group-name") {
+				input.LogGroupName = aws.String(logGroupName)
+			}
+
+			if cmd.Flags().Changed("metric-name") {
+				input.MetricName = aws.String(metricName)
+			}
+
+			if cmd.Flags().Changed("metric-namespace") {
+				input.MetricNamespace = aws.String(metricNamespace)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeMetricFilters, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("describe-metric-filters failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filterNamePrefix, "filter-name-prefix", "", "Filter name prefix")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
+
+	cmd.Flags().StringVar(&metricName, "metric-name", "", "Metric name")
+
+	cmd.Flags().StringVar(&metricNamespace, "metric-namespace", "", "Metric namespace")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newLogsDescribeSubscriptionFiltersCmd() *cobra.Command {
+	var logGroupName string
+	var filterNamePrefix string
+	var limit int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "describe-subscription-filters",
+		Short: "DescribeSubscriptionFilters",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.DescribeSubscriptionFiltersInput{}
+
+			if cmd.Flags().Changed("log-group-name") {
+				input.LogGroupName = aws.String(logGroupName)
+			}
+
+			if cmd.Flags().Changed("filter-name-prefix") {
+				input.FilterNamePrefix = aws.String(filterNamePrefix)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := cligen.Paginate(cmd.Context(), client.DescribeSubscriptionFilters, input, noPaginate)
+			if err != nil {
+				return fmt.Errorf("describe-subscription-filters failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
+
+	cmd.Flags().StringVar(&filterNamePrefix, "filter-name-prefix", "", "Filter name prefix")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	return cmd
 }
@@ -862,6 +1091,93 @@ func newLogsPutLogEventsCmd() *cobra.Command {
 	return cmd
 }
 
+func newLogsPutMetricFilterCmd() *cobra.Command {
+	var filterName string
+	var filterPattern string
+	var logGroupName string
+	var metricTransformations string
+	var applyOnTransformedLogs bool
+	var noApplyOnTransformedLogs bool
+	var emitSystemFieldDimensions []string
+	var fieldSelectionCriteria string
+
+	cmd := &cobra.Command{
+		Use:   "put-metric-filter",
+		Short: "PutMetricFilter",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.PutMetricFilterInput{}
+
+			if cmd.Flags().Changed("filter-name") {
+				input.FilterName = aws.String(filterName)
+			}
+
+			if cmd.Flags().Changed("filter-pattern") {
+				input.FilterPattern = aws.String(filterPattern)
+			}
+
+			if cmd.Flags().Changed("log-group-name") {
+				input.LogGroupName = aws.String(logGroupName)
+			}
+
+			if metricTransformations != "" {
+				if err := json.Unmarshal([]byte(metricTransformations), &input.MetricTransformations); err != nil {
+					return fmt.Errorf("put-metric-filter: parse --metric-transformations: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("apply-on-transformed-logs") {
+				input.ApplyOnTransformedLogs = applyOnTransformedLogs
+			}
+
+			if cmd.Flags().Changed("no-apply-on-transformed-logs") {
+				input.ApplyOnTransformedLogs = !noApplyOnTransformedLogs
+			}
+
+			if len(emitSystemFieldDimensions) > 0 {
+				input.EmitSystemFieldDimensions = emitSystemFieldDimensions
+			}
+
+			if cmd.Flags().Changed("field-selection-criteria") {
+				input.FieldSelectionCriteria = aws.String(fieldSelectionCriteria)
+			}
+
+			_, err = client.PutMetricFilter(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-metric-filter failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filterName, "filter-name", "", "Filter name")
+
+	cmd.Flags().StringVar(&filterPattern, "filter-pattern", "", "Filter pattern")
+
+	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
+
+	cmd.Flags().StringVar(&metricTransformations, "metric-transformations", "", "Metric transformations (JSON)")
+
+	cmd.Flags().BoolVar(&applyOnTransformedLogs, "apply-on-transformed-logs", false, "Apply on transformed logs")
+	cmd.Flags().BoolVar(&noApplyOnTransformedLogs, "no-apply-on-transformed-logs", false, "No apply on transformed logs")
+	cmd.MarkFlagsMutuallyExclusive("apply-on-transformed-logs", "no-apply-on-transformed-logs")
+
+	cmd.Flags().StringArrayVar(&emitSystemFieldDimensions, "emit-system-field-dimensions", nil, "Emit system field dimensions")
+
+	cmd.Flags().StringVar(&fieldSelectionCriteria, "field-selection-criteria", "", "Field selection criteria")
+
+	return cmd
+}
+
 func newLogsPutRetentionPolicyCmd() *cobra.Command {
 	var logGroupName string
 	var retentionInDays int32
@@ -901,6 +1217,105 @@ func newLogsPutRetentionPolicyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
 
 	cmd.Flags().Int32Var(&retentionInDays, "retention-in-days", 0, "Retention in days")
+
+	return cmd
+}
+
+func newLogsPutSubscriptionFilterCmd() *cobra.Command {
+	var destinationArn string
+	var filterName string
+	var filterPattern string
+	var logGroupName string
+	var applyOnTransformedLogs bool
+	var noApplyOnTransformedLogs bool
+	var distribution string
+	var emitSystemFields []string
+	var fieldSelectionCriteria string
+	var roleArn string
+
+	cmd := &cobra.Command{
+		Use:   "put-subscription-filter",
+		Short: "PutSubscriptionFilter",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.PutSubscriptionFilterInput{}
+
+			if cmd.Flags().Changed("destination-arn") {
+				input.DestinationArn = aws.String(destinationArn)
+			}
+
+			if cmd.Flags().Changed("filter-name") {
+				input.FilterName = aws.String(filterName)
+			}
+
+			if cmd.Flags().Changed("filter-pattern") {
+				input.FilterPattern = aws.String(filterPattern)
+			}
+
+			if cmd.Flags().Changed("log-group-name") {
+				input.LogGroupName = aws.String(logGroupName)
+			}
+
+			if cmd.Flags().Changed("apply-on-transformed-logs") {
+				input.ApplyOnTransformedLogs = applyOnTransformedLogs
+			}
+
+			if cmd.Flags().Changed("no-apply-on-transformed-logs") {
+				input.ApplyOnTransformedLogs = !noApplyOnTransformedLogs
+			}
+
+			if cmd.Flags().Changed("distribution") {
+				input.Distribution = types.Distribution(distribution)
+			}
+
+			if len(emitSystemFields) > 0 {
+				input.EmitSystemFields = emitSystemFields
+			}
+
+			if cmd.Flags().Changed("field-selection-criteria") {
+				input.FieldSelectionCriteria = aws.String(fieldSelectionCriteria)
+			}
+
+			if cmd.Flags().Changed("role-arn") {
+				input.RoleArn = aws.String(roleArn)
+			}
+
+			_, err = client.PutSubscriptionFilter(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("put-subscription-filter failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&destinationArn, "destination-arn", "", "Destination arn")
+
+	cmd.Flags().StringVar(&filterName, "filter-name", "", "Filter name")
+
+	cmd.Flags().StringVar(&filterPattern, "filter-pattern", "", "Filter pattern")
+
+	cmd.Flags().StringVar(&logGroupName, "log-group-name", "", "Log group name")
+
+	cmd.Flags().BoolVar(&applyOnTransformedLogs, "apply-on-transformed-logs", false, "Apply on transformed logs")
+	cmd.Flags().BoolVar(&noApplyOnTransformedLogs, "no-apply-on-transformed-logs", false, "No apply on transformed logs")
+	cmd.MarkFlagsMutuallyExclusive("apply-on-transformed-logs", "no-apply-on-transformed-logs")
+
+	cmd.Flags().StringVar(&distribution, "distribution", "", "Distribution")
+
+	cmd.Flags().StringArrayVar(&emitSystemFields, "emit-system-fields", nil, "Emit system fields")
+
+	cmd.Flags().StringVar(&fieldSelectionCriteria, "field-selection-criteria", "", "Field selection criteria")
+
+	cmd.Flags().StringVar(&roleArn, "role-arn", "", "Role arn")
 
 	return cmd
 }
@@ -991,6 +1406,53 @@ func newLogsTagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceArn, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringVar(&tags, "tags", "", "Tags (JSON)")
+
+	return cmd
+}
+
+func newLogsTestMetricFilterCmd() *cobra.Command {
+	var filterPattern string
+	var logEventMessages []string
+
+	cmd := &cobra.Command{
+		Use:   "test-metric-filter",
+		Short: "TestMetricFilter",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := cloudwatchlogs.NewFromConfig(cfg, func(o *cloudwatchlogs.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &cloudwatchlogs.TestMetricFilterInput{}
+
+			if cmd.Flags().Changed("filter-pattern") {
+				input.FilterPattern = aws.String(filterPattern)
+			}
+
+			if len(logEventMessages) > 0 {
+				input.LogEventMessages = logEventMessages
+			}
+
+			out, err := client.TestMetricFilter(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("test-metric-filter failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&filterPattern, "filter-pattern", "", "Filter pattern")
+
+	cmd.Flags().StringArrayVar(&logEventMessages, "log-event-messages", nil, "Log event messages")
 
 	return cmd
 }
