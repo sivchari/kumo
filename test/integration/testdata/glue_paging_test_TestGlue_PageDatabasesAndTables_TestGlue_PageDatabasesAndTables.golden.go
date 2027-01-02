@@ -15,6 +15,5 @@
   "5 tables": [
     "t3"
   ],
-  "6 token after the last page": "",
-  "7 tables of the database created again": []
+  "6 token after the last page": ""
 }

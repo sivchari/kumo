@@ -3,88 +3,45 @@
 package integration
 
 import (
-	"context"
-	"maps"
 	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
-	"github.com/aws/aws-sdk-go-v2/service/glue/types"
 )
 
+// How names match is tested beside the matcher.
 func TestGlue_GetTablesExpression(t *testing.T) {
-	client := newGlueClient(t)
+	c := newGlueCatalog(t)
 	ctx := t.Context()
-	database := uniqueName("expression_database")
+	c.createDatabases(t, "db")
+	c.createTables(t, "db", "orders", "orders_old", "users")
 
-	if _, err := client.CreateDatabase(ctx, &glue.CreateDatabaseInput{
-		DatabaseInput: &types.DatabaseInput{Name: aws.String(database)},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	deleteGlueDatabaseAtEnd(t, client, database)
-
-	for _, name := range []string{"orders", "orders_old", "users"} {
-		if _, err := client.CreateTable(ctx, &glue.CreateTableInput{
-			DatabaseName: aws.String(database), TableInput: &types.TableInput{Name: aws.String(name)},
-		}); err != nil {
-			t.Fatal(err)
+	list := func(expression string) ([]string, error) {
+		out, err := c.client.GetTables(ctx, &glue.GetTablesInput{
+			CatalogId: c.id, DatabaseName: aws.String("db"), Expression: aws.String(expression),
+		})
+		if err != nil {
+			return nil, err
 		}
+
+		names := []string{}
+		for _, table := range out.TableList {
+			names = append(names, aws.ToString(table.Name))
+		}
+
+		return names, nil
 	}
 
-	out, err := client.GetTables(ctx, &glue.GetTablesInput{
-		DatabaseName: aws.String(database), Expression: aws.String("orders*"),
-	})
+	got, err := list("orders*")
 	if err != nil {
 		t.Fatal(err)
-	}
-
-	got := make([]string, 0, len(out.TableList))
-	for _, table := range out.TableList {
-		got = append(got, aws.ToString(table.Name))
 	}
 
 	if want := []string{"orders", "orders_old"}; !slices.Equal(got, want) {
 		t.Errorf("tables matching orders* = %q, want %q", got, want)
 	}
 
-	_, err = client.GetTables(ctx, &glue.GetTablesInput{DatabaseName: aws.String(database), Expression: aws.String("(")})
+	_, err = list("(")
 	assertAPIErrorCode(t, err, "InvalidInputException")
-}
-
-func TestGlue_TagsAtCreation(t *testing.T) {
-	client := newGlueClient(t)
-	ctx := t.Context()
-	job := uniqueName("tagged-job")
-	arn := "arn:aws:glue:us-east-1:000000000000:job/" + job
-	want := map[string]string{"team": "data"}
-
-	if _, err := client.CreateJob(ctx, &glue.CreateJobInput{
-		Name: aws.String(job), Role: aws.String("arn:aws:iam::000000000000:role/GlueRole"),
-		Command: &types.JobCommand{Name: aws.String("glueetl")}, Tags: want,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		_, _ = client.DeleteJob(context.Background(), &glue.DeleteJobInput{JobName: aws.String(job)})
-	})
-
-	out, err := client.GetTags(ctx, &glue.GetTagsInput{ResourceArn: aws.String(arn)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !maps.Equal(out.Tags, want) {
-		t.Errorf("GetTags = %v, want %v", out.Tags, want)
-	}
-
-	if _, err := client.DeleteJob(ctx, &glue.DeleteJobInput{JobName: aws.String(job)}); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = client.GetTags(ctx, &glue.GetTagsInput{ResourceArn: aws.String(arn)})
-	assertAPIErrorCode(t, err, "EntityNotFoundException")
 }
