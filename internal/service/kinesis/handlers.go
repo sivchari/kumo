@@ -44,7 +44,7 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeError(w, "InvalidAction", "The action "+action+" is not valid for this endpoint.", http.StatusBadRequest)
+	writeError(w, r, "InvalidAction", "The action "+action+" is not valid for this endpoint.", http.StatusBadRequest)
 }
 
 // CreateStream handles the CreateStream API.
