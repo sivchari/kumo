@@ -3,11 +3,7 @@
   "Tags": [
     {
       "TagKey": "Env",
-      "TagValue": "test"
-    },
-    {
-      "TagKey": "Project",
-      "TagValue": "kumo"
+      "TagValue": "prod"
     }
   ],
   "Truncated": false,

@@ -1,0 +1,31 @@
+{
+  "KeyId": "3c1e1b0d-9eed-4826-99aa-00479e69d3de",
+  "AWSAccountId": "000000000000",
+  "Arn": "arn:aws:kms:us-east-1:000000000000:key/3c1e1b0d-9eed-4826-99aa-00479e69d3de",
+  "CloudHsmClusterId": null,
+  "CreationDate": "2026-12-29T00:51:37Z",
+  "CurrentKeyMaterialId": null,
+  "CustomKeyStoreId": null,
+  "CustomerMasterKeySpec": "RSA_2048",
+  "DeletionDate": null,
+  "Description": "Usage errors RSA encryption",
+  "Enabled": true,
+  "EncryptionAlgorithms": [
+    "RSAES_OAEP_SHA_1",
+    "RSAES_OAEP_SHA_256"
+  ],
+  "ExpirationModel": "",
+  "KeyAgreementAlgorithms": null,
+  "KeyManager": "CUSTOMER",
+  "KeySpec": "RSA_2048",
+  "KeyState": "Enabled",
+  "KeyUsage": "ENCRYPT_DECRYPT",
+  "MacAlgorithms": null,
+  "MultiRegion": false,
+  "MultiRegionConfiguration": null,
+  "Origin": "AWS_KMS",
+  "PendingDeletionWindowInDays": null,
+  "SigningAlgorithms": null,
+  "ValidTo": null,
+  "XksKeyConfiguration": null
+}

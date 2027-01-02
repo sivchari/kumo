@@ -1,0 +1,30 @@
+{
+  "KeyId": "c32e37d2-9956-4e08-b47f-7caa570c7474",
+  "AWSAccountId": "000000000000",
+  "Arn": "arn:aws:kms:us-east-1:000000000000:key/c32e37d2-9956-4e08-b47f-7caa570c7474",
+  "CloudHsmClusterId": null,
+  "CreationDate": "2026-12-29T00:51:37Z",
+  "CurrentKeyMaterialId": "55ad31eb88dfa1c33aa852b6ae54d3dac2aaf3f7d305c4fb193931fb1c27298c",
+  "CustomKeyStoreId": null,
+  "CustomerMasterKeySpec": "SYMMETRIC_DEFAULT",
+  "DeletionDate": "2027-01-28T00:51:37Z",
+  "Description": "Test deletion key",
+  "Enabled": false,
+  "EncryptionAlgorithms": [
+    "SYMMETRIC_DEFAULT"
+  ],
+  "ExpirationModel": "",
+  "KeyAgreementAlgorithms": null,
+  "KeyManager": "CUSTOMER",
+  "KeySpec": "SYMMETRIC_DEFAULT",
+  "KeyState": "PendingDeletion",
+  "KeyUsage": "ENCRYPT_DECRYPT",
+  "MacAlgorithms": null,
+  "MultiRegion": false,
+  "MultiRegionConfiguration": null,
+  "Origin": "AWS_KMS",
+  "PendingDeletionWindowInDays": 30,
+  "SigningAlgorithms": null,
+  "ValidTo": null,
+  "XksKeyConfiguration": null
+}
