@@ -1,4 +1,8 @@
 {
+  "lower_case_type": {
+    "Status": 400,
+    "Code": "InvalidInput"
+  },
   "max_items": {
     "Status": 400,
     "Code": "InvalidInput"

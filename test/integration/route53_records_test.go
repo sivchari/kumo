@@ -158,6 +158,27 @@ func TestRoute53_RecordSetsReadBack(t *testing.T) {
 			"count":      recordSetCount(t, client, zoneID),
 			"records":    listRecordSets(t, client, zoneID),
 		})
+
+	// A page that stops in front of a routed record set names its identifier.
+	page, err := client.ListResourceRecordSets(ctx, &route53.ListResourceRecordSetsInput{
+		HostedZoneId: aws.String(zoneID), MaxItems: aws.Int32(1),
+		StartRecordName: aws.String("plain.r53-records.example."), StartRecordType: types.RRTypeA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := aws.ToString(page.NextRecordIdentifier); got != "blue" {
+		t.Errorf("NextRecordIdentifier = %q, want blue", got)
+	}
+
+	// An identifier without a type is ignored.
+	if _, err := client.ListResourceRecordSets(ctx, &route53.ListResourceRecordSetsInput{
+		HostedZoneId: aws.String(zoneID), StartRecordName: aws.String("weighted.r53-records.example."),
+		StartRecordIdentifier: aws.String("blue"),
+	}); err != nil {
+		t.Errorf("identifier without a type: %v", err)
+	}
 }
 
 // A name is the same record set however it is spelled, and each type of a name
@@ -292,8 +313,9 @@ func TestRoute53_ListResourceRecordSetsOrder(t *testing.T) {
 
 	// Names are ordered with their labels reversed: a character before "." in
 	// ASCII makes a longer label sort first, an escape stands for its
-	// character, and an escaped dot does not end a label.
-	labels := []string{"www", "www!1", "www-1", "a.b", "b", "api", "1", `\052`, `a\056b`, "b.a"}
+	// character, an escaped dot does not end a label, and bytes above ASCII
+	// stay apart.
+	labels := []string{"www", "www!1", "www-1", "a.b", "b", "api", "1", `\052`, `a\056b`, "b.a", `\200`, `\201`}
 
 	changes := make([]types.Change, 0, len(labels)+1)
 	for _, label := range labels {
@@ -352,8 +374,25 @@ func TestRoute53_ListResourceRecordSetsOrder(t *testing.T) {
 		"from_missing_name":  startAt("c."+zoneName, ""),
 		"from_type":          startAt("b."+zoneName, types.RRTypeMx),
 		"from_other_case":    startAt("B.R53-ORDER.example", types.RRTypeTxt),
-		"from_past_the_last": startAt("zzz."+zoneName, ""),
+		"from_high_byte":     startAt(`\201.`+zoneName, ""),
+		"from_past_the_last": startAt(`\377.`+zoneName, ""),
 	})
+}
+
+// A listing can start at each type the SDK knows.
+func TestRoute53_ListResourceRecordSetsTypes(t *testing.T) {
+	t.Parallel()
+
+	client := newRoute53Client(t)
+	zoneID := createZone(t, client, "r53-types.example", nil)
+
+	for _, recordType := range types.RRType("").Values() {
+		if _, err := client.ListResourceRecordSets(t.Context(), &route53.ListResourceRecordSetsInput{
+			HostedZoneId: aws.String(zoneID), StartRecordName: aws.String("r53-types.example"), StartRecordType: recordType,
+		}); err != nil {
+			t.Errorf("%s: %v", recordType, err)
+		}
+	}
 }
 
 // A page holds at most 300 record sets, and MaxItems echoes what was asked
@@ -424,6 +463,7 @@ func TestRoute53_ListResourceRecordSetsRefusals(t *testing.T) {
 		"max_items":         refusal(route53.ListResourceRecordSetsInput{MaxItems: aws.Int32(0)}),
 		"type_without_name": refusal(route53.ListResourceRecordSetsInput{StartRecordType: types.RRTypeA}),
 		"unlisted_type":     refusal(route53.ListResourceRecordSetsInput{StartRecordName: name, StartRecordType: "FOO"}),
+		"lower_case_type":   refusal(route53.ListResourceRecordSetsInput{StartRecordName: name, StartRecordType: "a"}),
 		"unknown_zone":      refusal(route53.ListResourceRecordSetsInput{HostedZoneId: aws.String("ZZZMISSING")}),
 	})
 }

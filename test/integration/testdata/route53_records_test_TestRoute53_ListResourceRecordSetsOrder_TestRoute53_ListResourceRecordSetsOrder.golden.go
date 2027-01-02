@@ -12,7 +12,12 @@
     "a.b.r53-order.example. A",
     "www!1.r53-order.example. A",
     "www-1.r53-order.example. A",
-    "www.r53-order.example. A"
+    "www.r53-order.example. A",
+    "\\200.r53-order.example. A",
+    "\\201.r53-order.example. A"
+  ],
+  "from_high_byte": [
+    "\\201.r53-order.example. A"
   ],
   "from_missing_name": [
     "www!1.r53-order.example. A",
