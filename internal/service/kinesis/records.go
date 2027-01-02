@@ -163,17 +163,16 @@ func (s *MemoryStorage) appendRecordLocked(sd *StreamData, entry PutRecordsReque
 // or each open shard in turn when there is no hash key. The ranges of the open
 // shards of a stream cover every hash key that checkRecord lets through.
 func (s *MemoryStorage) placeRecordLocked(sd *StreamData, hashKey string) string {
-	open := sd.openShards()
 	if hashKey == "" {
+		open := sd.openShards()
+
 		return open[s.SequenceCounter%uint64(len(open))].ShardID
 	}
 
-	want, _ := new(big.Int).SetString(hashKey, 10)
-
-	for _, shard := range open {
-		start, end := shard.hashKeys()
-		if want.Cmp(start) >= 0 && want.Cmp(end) <= 0 {
-			return shard.ShardID
+	// The open ranges do not overlap, so the order of the map does not matter.
+	for _, data := range sd.Shards {
+		if data.Shard.open() && data.Shard.covers(hashKey) {
+			return data.Shard.ShardID
 		}
 	}
 
