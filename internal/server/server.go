@@ -101,6 +101,7 @@ func wireServices(registry *service.Registry) {
 	wireBudgetsActions(registry)
 	wireAutoScaling(registry)
 	wireRAMToOrganizations(registry)
+	wireLambdaToECR(registry)
 }
 
 // New creates a new server with the given configuration.

@@ -59,6 +59,9 @@ func (s *Service) CreateFunction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The digest is kumo's to set, whatever the request says.
+	req.Code.ImageDigest = s.imageDigest(r.Context(), req.Code.ImageURI)
+
 	fn, err := s.storage.CreateFunction(r.Context(), &req)
 	if err != nil {
 		handleFunctionError(w, err)
@@ -284,6 +287,8 @@ func (s *Service) UpdateFunctionCode(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	req.imageDigest = s.imageDigest(r.Context(), req.ImageURI)
 
 	fn, err := s.storage.UpdateFunctionCode(r.Context(), functionName, &req)
 	if err != nil {

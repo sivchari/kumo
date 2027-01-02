@@ -377,6 +377,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 
 	if req.packageTypeOf() == packageTypeImage {
 		_, codeSha256 = resolveImage(req.Code.ImageURI)
+		codeSha256 = cmp.Or(req.Code.ImageDigest, codeSha256)
 	}
 
 	timeout := defaultTimeout
@@ -428,6 +429,7 @@ func (s *MemoryStorage) buildFunction(req *CreateFunctionRequest) *Function {
 			S3Key:           req.Code.S3Key,
 			S3ObjectVersion: req.Code.S3ObjectVersion,
 			ImageURI:        req.Code.ImageURI,
+			ImageDigest:     req.Code.ImageDigest,
 			SourceKMSKeyArn: req.Code.SourceKMSKeyArn,
 		},
 	}
@@ -678,6 +680,8 @@ func (f *Function) applyCode(req *UpdateFunctionCodeRequest) {
 
 	if f.PackageType == packageTypeImage && req.ImageURI != "" {
 		_, f.CodeSha256 = resolveImage(req.ImageURI)
+		f.CodeSha256 = cmp.Or(req.imageDigest, f.CodeSha256)
+		f.Code.ImageDigest = req.imageDigest
 	}
 
 	// kumo does not fetch these, so it cannot tell unchanged content apart:

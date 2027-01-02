@@ -36,6 +36,8 @@ type Service struct {
 	// draw picks, in [0,1), the version an invocation of a weighted alias
 	// reaches.
 	draw func() float64
+	// images holds the container images of kumo's registry, if wired to it.
+	images ImageResolver
 }
 
 // New creates a new Lambda service. An empty baseURL resolves to
