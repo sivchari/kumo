@@ -195,6 +195,10 @@ func (m *MemoryStorage) UnmarshalJSON(data []byte) error {
 
 // upgradeLocked completes state that an earlier version saved.
 func (m *MemoryStorage) upgradeLocked() {
+	for _, group := range m.TargetGroups {
+		group.completeSettings()
+	}
+
 	// Targets registered without a port were stored without one.
 	for arn, targets := range m.Targets {
 		if group, ok := m.TargetGroups[arn]; ok {
@@ -342,7 +346,7 @@ func sameLoadBalancer(a, b *LoadBalancer) bool {
 	subnets := func(lb *LoadBalancer) []string {
 		out := make([]string, 0, len(lb.AvailabilityZones))
 		for _, az := range lb.AvailabilityZones {
-			out = append(out, az.SubnetID)
+			out = append(out, fmt.Sprintf("%s %v %v", az.SubnetID, az.LoadBalancerAddr, az.SourceNatIpv6Prefixes))
 		}
 
 		return slices.Sorted(slices.Values(out))
@@ -401,11 +405,14 @@ func (m *MemoryStorage) buildLoadBalancer(req *CreateLoadBalancerRequest, defaul
 	dnsName := fmt.Sprintf("%s-%s.%s.elb.amazonaws.com", req.Name, lbID[:8], m.region)
 
 	azs := make([]AvailabilityZone, 0, len(req.Subnets))
+
 	for i, subnet := range req.Subnets {
-		azs = append(azs, AvailabilityZone{
+		zone := AvailabilityZone{
 			ZoneName: fmt.Sprintf("%s%c", m.region, 'a'+byte(i%3)),
 			SubnetID: subnet,
-		})
+		}
+		zone.applyMapping(req.SubnetMappings)
+		azs = append(azs, zone)
 	}
 
 	return &LoadBalancer{
@@ -422,6 +429,24 @@ func (m *MemoryStorage) buildLoadBalancer(req *CreateLoadBalancerRequest, defaul
 		SecurityGroups:        req.SecurityGroups,
 		IPAddressType:         defaults.ipAddressType,
 		Tags:                  cloneAttributes(req.Tags),
+	}
+}
+
+// applyMapping gives the zone the addresses that the mapping of its subnet asks
+// for.
+func (z *AvailabilityZone) applyMapping(mappings []SubnetMapping) {
+	for i := range mappings {
+		if mappings[i].SubnetID != z.SubnetID {
+			continue
+		}
+
+		if mappings[i].Address != (LoadBalancerAddress{}) {
+			z.LoadBalancerAddr = []LoadBalancerAddress{mappings[i].Address}
+		}
+
+		if prefix := mappings[i].SourceNatIpv6Prefix; prefix != "" {
+			z.SourceNatIpv6Prefixes = []string{prefix}
+		}
 	}
 }
 
@@ -538,6 +563,9 @@ func getTargetGroupDefaults(req *CreateTargetGroupRequest) targetGroupDefaults {
 
 	if defaults.healthCheckPath == "" && (defaults.healthCheckProtocol == protocolHTTP || defaults.healthCheckProtocol == protocolHTTPS) {
 		defaults.healthCheckPath = "/"
+		if req.ProtocolVersion == protocolVersionGRPC {
+			defaults.healthCheckPath = "/AWS.ALB/healthcheck"
+		}
 	}
 
 	if defaults.healthCheckInterval == 0 {
@@ -597,7 +625,7 @@ func (m *MemoryStorage) buildTargetGroup(req *CreateTargetGroupRequest, defaults
 	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:targetgroup/%s/%s",
 		m.region, service.AccountID(), req.Name, tgID)
 
-	return &TargetGroup{
+	group := &TargetGroup{
 		TargetGroupArn:             arn,
 		TargetGroupName:            req.Name,
 		Protocol:                   req.Protocol,
@@ -611,10 +639,53 @@ func (m *MemoryStorage) buildTargetGroup(req *CreateTargetGroupRequest, defaults
 		HealthCheckTimeoutSeconds:  defaults.healthCheckTimeout,
 		HealthyThresholdCount:      defaults.healthyThreshold,
 		UnhealthyThresholdCount:    defaults.unhealthyThreshold,
-		Matcher:                    matcherFromRequest(req),
 		TargetType:                 defaults.targetType,
+		ProtocolVersion:            req.ProtocolVersion,
+		IPAddressType:              req.IPAddressType,
 		LoadBalancerArns:           []string{},
 		Tags:                       cloneAttributes(req.Tags),
+	}
+	group.completeSettings()
+	group.applyMatcher(req.Matcher)
+
+	return group
+}
+
+const (
+	protocolVersionHTTP1 = "HTTP1"
+	protocolVersionGRPC  = "GRPC"
+	targetTypeLambda     = "lambda"
+)
+
+// completeSettings gives the group the protocol version and address type it
+// lacks, where its protocol and target type have one.
+func (tg *TargetGroup) completeSettings() {
+	if tg.TargetType == targetTypeLambda {
+		return
+	}
+
+	tg.IPAddressType = cmp.Or(tg.IPAddressType, "ipv4")
+
+	if tg.Protocol == protocolHTTP || tg.Protocol == protocolHTTPS {
+		tg.ProtocolVersion = cmp.Or(tg.ProtocolVersion, protocolVersionHTTP1)
+	}
+}
+
+// applyMatcher sets the success codes that given asks for, and the defaults of
+// an HTTP, HTTPS or GRPC group.
+func (tg *TargetGroup) applyMatcher(given *Matcher) {
+	var wanted Matcher
+	if given != nil {
+		wanted = *given
+	}
+
+	switch {
+	case tg.ProtocolVersion == protocolVersionGRPC:
+		tg.GrpcCode = cmp.Or(wanted.GrpcCode, "12")
+	case tg.Protocol == protocolHTTP || tg.Protocol == protocolHTTPS:
+		tg.Matcher = cmp.Or(wanted.HTTPCode, "200")
+	default:
+		tg.Matcher = wanted.HTTPCode
 	}
 }
 
@@ -626,20 +697,6 @@ func healthCheckEnabled(req *CreateTargetGroupRequest, targetType string) bool {
 	}
 
 	return true
-}
-
-// matcherFromRequest returns the success codes, defaulting to 200 for HTTP
-// and HTTPS target groups.
-func matcherFromRequest(req *CreateTargetGroupRequest) string {
-	if req.Matcher != nil && req.Matcher.HTTPCode != "" {
-		return req.Matcher.HTTPCode
-	}
-
-	if req.Protocol == protocolHTTP || req.Protocol == protocolHTTPS {
-		return "200"
-	}
-
-	return ""
 }
 
 // DeleteTargetGroup deletes a target group.

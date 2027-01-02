@@ -648,11 +648,21 @@ func xmlTags(tags map[string]string) XMLTagList {
 // convertToXMLLoadBalancer converts a LoadBalancer to XMLLoadBalancer.
 func convertToXMLLoadBalancer(lb *LoadBalancer) XMLLoadBalancer {
 	azs := make([]XMLAvailabilityZone, 0, len(lb.AvailabilityZones))
+
 	for _, az := range lb.AvailabilityZones {
-		azs = append(azs, XMLAvailabilityZone{
+		zone := XMLAvailabilityZone{
 			ZoneName: az.ZoneName,
 			SubnetID: az.SubnetID,
-		})
+		}
+		if len(az.LoadBalancerAddr) > 0 {
+			zone.LoadBalancerAddresses = &XMLLoadBalancerAddresses{Members: az.LoadBalancerAddr}
+		}
+
+		if len(az.SourceNatIpv6Prefixes) > 0 {
+			zone.SourceNatIpv6Prefixes = &XMLRuleValues{Members: az.SourceNatIpv6Prefixes}
+		}
+
+		azs = append(azs, zone)
 	}
 
 	return XMLLoadBalancer{
@@ -687,18 +697,20 @@ func convertToXMLTargetGroup(tg *TargetGroup) XMLTargetGroup {
 		HealthCheckTimeoutSeconds:  tg.HealthCheckTimeoutSeconds,
 		HealthyThresholdCount:      tg.HealthyThresholdCount,
 		UnhealthyThresholdCount:    tg.UnhealthyThresholdCount,
-		Matcher:                    xmlMatcher(tg.Matcher),
+		Matcher:                    xmlMatcher(tg.Matcher, tg.GrpcCode),
+		ProtocolVersion:            tg.ProtocolVersion,
+		IPAddressType:              tg.IPAddressType,
 		TargetType:                 tg.TargetType,
 		LoadBalancerArns:           XMLLoadBalancerArns{Members: tg.LoadBalancerArns},
 	}
 }
 
-func xmlMatcher(httpCode string) *XMLMatcher {
-	if httpCode == "" {
+func xmlMatcher(httpCode, grpcCode string) *XMLMatcher {
+	if httpCode == "" && grpcCode == "" {
 		return nil
 	}
 
-	return &XMLMatcher{HTTPCode: httpCode}
+	return &XMLMatcher{HTTPCode: httpCode, GrpcCode: grpcCode}
 }
 
 // convertActionToXML serialises an Action for the wire. The legacy

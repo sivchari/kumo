@@ -55,15 +55,46 @@ func createLoadBalancerRequest(form url.Values) (*CreateLoadBalancerRequest, err
 		return nil, err
 	}
 
+	subnets := stringList(form, "Subnets")
+	mappings := subnetMappings(form)
+
+	if len(subnets) > 0 && len(mappings) > 0 {
+		return nil, &Error{Code: errValidation, Message: "Specify either Subnets or SubnetMappings"}
+	}
+
+	for i := range mappings {
+		subnets = append(subnets, mappings[i].SubnetID)
+	}
+
 	return &CreateLoadBalancerRequest{
 		Name:           name,
-		Subnets:        stringList(form, "Subnets"),
+		Subnets:        subnets,
+		SubnetMappings: mappings,
 		SecurityGroups: stringList(form, "SecurityGroups"),
 		Scheme:         form.Get("Scheme"),
 		Type:           form.Get("Type"),
 		IPAddressType:  form.Get("IpAddressType"),
 		Tags:           tags,
 	}, nil
+}
+
+func subnetMappings(form url.Values) []SubnetMapping {
+	members := memberList(form, "SubnetMappings")
+	mappings := make([]SubnetMapping, 0, len(members))
+
+	for _, member := range members {
+		mappings = append(mappings, SubnetMapping{
+			SubnetID: member.Get("SubnetId"),
+			Address: LoadBalancerAddress{
+				AllocationID:       member.Get("AllocationId"),
+				PrivateIPv4Address: member.Get("PrivateIPv4Address"),
+				IPv6Address:        member.Get("IPv6Address"),
+			},
+			SourceNatIpv6Prefix: member.Get("SourceNatIpv6Prefix"),
+		})
+	}
+
+	return mappings
 }
 
 func createTargetGroupRequest(form url.Values) (*CreateTargetGroupRequest, error) {
@@ -97,10 +128,12 @@ func createTargetGroupRequest(form url.Values) (*CreateTargetGroupRequest, error
 		UnhealthyThresholdCount:    unhealthy,
 		TargetType:                 form.Get("TargetType"),
 		Tags:                       tags,
+		ProtocolVersion:            form.Get("ProtocolVersion"),
+		IPAddressType:              form.Get("IpAddressType"),
 	}
 
-	if code := form.Get("Matcher.HttpCode"); code != "" {
-		req.Matcher = &Matcher{HTTPCode: code}
+	if matcher := structMembers(form, "Matcher"); matcher != nil {
+		req.Matcher = &Matcher{HTTPCode: matcher.Get("HttpCode"), GrpcCode: matcher.Get("GrpcCode")}
 	}
 
 	return req, nil
