@@ -70,6 +70,42 @@ func TestDelivery_StopsWhenConfigurationIsRemoved(t *testing.T) {
 	}
 }
 
+func TestDelivery_RetriesFollowAnUpdatedDestination(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const name = "moved"
+
+		s := NewMemoryStorage()
+		s.logger = slog.New(slog.DiscardHandler)
+		log := &sendLog{status: http.StatusInternalServerError}
+		s.destinationClient = log.client()
+
+		putBusDestinationRule(t, s, name, "http://endpoint.test/old")
+
+		entry := PutEventsRequestEntry{EventBusName: name, Source: name, DetailType: testDetailTypeOrder, Detail: `{}`}
+		if _, err := s.PutEvents(t.Context(), []PutEventsRequestEntry{entry}); err != nil {
+			t.Fatalf("PutEvents: %v", err)
+		}
+
+		time.Sleep(time.Second)
+		synctest.Wait()
+
+		update := &UpdateAPIDestinationRequest{Name: name, InvocationEndpoint: "http://endpoint.test/new"}
+		if _, err := s.UpdateAPIDestination(t.Context(), update); err != nil {
+			t.Fatalf("UpdateAPIDestination: %v", err)
+		}
+
+		before := len(log.times("/old"))
+
+		s.deliveries.Wait()
+
+		if old, moved := len(log.times("/old")), len(log.times("/new")); old != before || moved == 0 {
+			t.Errorf("requests after the update = %d old and %d new, want only new ones", old-before, moved)
+		}
+	})
+}
+
 // putBusDestinationRule creates an event bus, an API destination for endpoint
 // and a rule between them, all called name.
 func putBusDestinationRule(t *testing.T, s *MemoryStorage, name, endpoint string) {

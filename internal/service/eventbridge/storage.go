@@ -39,6 +39,9 @@ const (
 
 	msgEventBusNotFound = "Event bus not found"
 	msgRuleNotFound     = "Rule not found"
+
+	msgConnectionNotFound     = "Connection not found"
+	msgAPIDestinationNotFound = "API destination not found"
 )
 
 // Storage defines the EventBridge storage interface.
@@ -72,8 +75,13 @@ type Storage interface {
 	CreateConnection(ctx context.Context, req *CreateConnectionRequest) (*Connection, error)
 	DescribeConnection(ctx context.Context, name string) (*Connection, error)
 	DeleteConnection(ctx context.Context, name string) (*Connection, error)
+	ListConnections(ctx context.Context, namePrefix, state string, limit int32, nextToken string) ([]*Connection, string, error)
+	UpdateConnection(ctx context.Context, req *UpdateConnectionRequest) (*Connection, error)
+	DeauthorizeConnection(ctx context.Context, name string) (*Connection, error)
 
 	// API Destination operations.
+	ListAPIDestinations(ctx context.Context, namePrefix, connectionARN string, limit int32, nextToken string) ([]*APIDestination, string, error)
+	UpdateAPIDestination(ctx context.Context, req *UpdateAPIDestinationRequest) (*APIDestination, error)
 	CreateAPIDestination(ctx context.Context, req *CreateAPIDestinationRequest) (*APIDestination, error)
 	DescribeAPIDestination(ctx context.Context, name string) (*APIDestination, error)
 	DeleteAPIDestination(ctx context.Context, name string) error
@@ -827,7 +835,7 @@ func (s *MemoryStorage) targetSender(target *Target, event []byte, rule matchedR
 
 	switch {
 	case dest != nil:
-		return func() error { return s.deliverToHTTP(dest, target, payload) }
+		return func() error { return s.deliverToHTTP(s.latestDestination(dest), target, payload) }
 	case strings.Contains(target.Arn, ":api-destination/"):
 		return func() error {
 			return &DeliveryError{Code: ErrorCodeNoResource, Message: "API destination does not exist: " + target.Arn}
@@ -1007,9 +1015,7 @@ func (s *MemoryStorage) deliverToHTTP(dest *APIDestination, target *Target, payl
 		method = http.MethodPost
 	}
 
-	conn := s.connection(dest.ConnectionArn)
-
-	token, err := s.oauthToken(s.deliveryCtx, conn)
+	conn, token, err := s.authorization(dest.ConnectionArn)
 	if err != nil {
 		return err
 	}
@@ -1253,7 +1259,7 @@ func (s *MemoryStorage) CreateConnection(_ context.Context, req *CreateConnectio
 	conn := &Connection{
 		Name:               req.Name,
 		Arn:                fmt.Sprintf("arn:aws:events:%s:%s:connection/%s", s.region, s.accountID, req.Name),
-		ConnectionState:    "AUTHORIZED",
+		ConnectionState:    connectionAuthorized,
 		AuthorizationType:  req.AuthorizationType,
 		AuthParameters:     req.AuthParameters,
 		Description:        req.Description,
@@ -1276,7 +1282,7 @@ func (s *MemoryStorage) DescribeConnection(_ context.Context, name string) (*Con
 
 	conn, exists := s.Connections[name]
 	if !exists {
-		return nil, &ServiceError{Code: errEventBusNotFound, Message: "Connection not found"}
+		return nil, &ServiceError{Code: errEventBusNotFound, Message: msgConnectionNotFound}
 	}
 
 	return conn, nil
@@ -1289,7 +1295,7 @@ func (s *MemoryStorage) DeleteConnection(_ context.Context, name string) (*Conne
 
 	conn, exists := s.Connections[name]
 	if !exists {
-		return nil, &ServiceError{Code: errEventBusNotFound, Message: "Connection not found"}
+		return nil, &ServiceError{Code: errEventBusNotFound, Message: msgConnectionNotFound}
 	}
 
 	delete(s.Connections, name)
@@ -1350,7 +1356,7 @@ func (s *MemoryStorage) DescribeAPIDestination(_ context.Context, name string) (
 
 	dest, exists := s.APIDestinations[name]
 	if !exists {
-		return nil, &ServiceError{Code: errEventBusNotFound, Message: "API destination not found"}
+		return nil, &ServiceError{Code: errEventBusNotFound, Message: msgAPIDestinationNotFound}
 	}
 
 	return dest, nil
@@ -1362,7 +1368,7 @@ func (s *MemoryStorage) DeleteAPIDestination(_ context.Context, name string) err
 	defer s.mu.Unlock()
 
 	if _, exists := s.APIDestinations[name]; !exists {
-		return &ServiceError{Code: errEventBusNotFound, Message: "API destination not found"}
+		return &ServiceError{Code: errEventBusNotFound, Message: msgAPIDestinationNotFound}
 	}
 
 	delete(s.APIDestinations, name)

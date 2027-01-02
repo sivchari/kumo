@@ -89,8 +89,13 @@ func (s *MemoryStorage) deliveryCheck(eventBusName, ruleName string, target *Tar
 			return errDeliveryAbandoned
 		}
 
-		if dest != nil && s.APIDestinations[dest.Name] != dest {
-			return &DeliveryError{Code: ErrorCodeNoResource, Message: "API destination does not exist: " + target.Arn}
+		if dest != nil {
+			// An update keeps the creation time, which a destination deleted
+			// and created again does not share.
+			current, exists := s.APIDestinations[dest.Name]
+			if !exists || !current.CreationTime.Equal(dest.CreationTime) {
+				return &DeliveryError{Code: ErrorCodeNoResource, Message: "API destination does not exist: " + target.Arn}
+			}
 		}
 
 		return nil

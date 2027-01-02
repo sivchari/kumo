@@ -572,6 +572,101 @@ type DescribeConnectionResponse struct {
 	AuthParameters AuthParameters `json:"AuthParameters"`
 }
 
+// ListConnectionsRequest is the request for ListConnections.
+type ListConnectionsRequest struct {
+	NamePrefix      string `json:"NamePrefix,omitempty"`
+	ConnectionState string `json:"ConnectionState,omitempty"`
+	Limit           *int32 `json:"Limit,omitempty"`
+	NextToken       string `json:"NextToken,omitempty"`
+}
+
+// ConnectionSummary is a connection in ListConnections.
+type ConnectionSummary struct {
+	Name               string  `json:"Name"`
+	ConnectionArn      string  `json:"ConnectionArn"`
+	ConnectionState    string  `json:"ConnectionState"`
+	AuthorizationType  string  `json:"AuthorizationType"`
+	CreationTime       float64 `json:"CreationTime"`
+	LastModifiedTime   float64 `json:"LastModifiedTime"`
+	LastAuthorizedTime float64 `json:"LastAuthorizedTime"`
+}
+
+// ListConnectionsResponse is the response for ListConnections.
+type ListConnectionsResponse struct {
+	Connections []ConnectionSummary `json:"Connections"`
+	NextToken   string              `json:"NextToken,omitempty"`
+}
+
+// UpdateConnectionRequest is the request for UpdateConnection. An absent member
+// leaves the setting as it is.
+type UpdateConnectionRequest struct {
+	Name              string          `json:"Name"`
+	Description       *string         `json:"Description,omitempty"`
+	AuthorizationType string          `json:"AuthorizationType,omitempty"`
+	AuthParameters    *AuthParameters `json:"AuthParameters,omitempty"`
+}
+
+// DeauthorizeConnectionRequest is the request for DeauthorizeConnection.
+type DeauthorizeConnectionRequest struct {
+	Name string `json:"Name"`
+}
+
+// ConnectionStateResponse is the response for UpdateConnection and
+// DeauthorizeConnection.
+type ConnectionStateResponse struct {
+	ConnectionArn      string  `json:"ConnectionArn"`
+	ConnectionState    string  `json:"ConnectionState"`
+	CreationTime       float64 `json:"CreationTime"`
+	LastModifiedTime   float64 `json:"LastModifiedTime"`
+	LastAuthorizedTime float64 `json:"LastAuthorizedTime"`
+}
+
+// ListAPIDestinationsRequest is the request for ListApiDestinations.
+type ListAPIDestinationsRequest struct {
+	NamePrefix    string `json:"NamePrefix,omitempty"`
+	ConnectionArn string `json:"ConnectionArn,omitempty"`
+	Limit         *int32 `json:"Limit,omitempty"`
+	NextToken     string `json:"NextToken,omitempty"`
+}
+
+// APIDestinationSummary is an API destination in ListApiDestinations.
+type APIDestinationSummary struct {
+	Name                         string  `json:"Name"`
+	APIDestinationArn            string  `json:"ApiDestinationArn"`
+	APIDestinationState          string  `json:"ApiDestinationState"`
+	ConnectionArn                string  `json:"ConnectionArn"`
+	InvocationEndpoint           string  `json:"InvocationEndpoint"`
+	HTTPMethod                   string  `json:"HttpMethod"`
+	InvocationRateLimitPerSecond int32   `json:"InvocationRateLimitPerSecond"`
+	CreationTime                 float64 `json:"CreationTime"`
+	LastModifiedTime             float64 `json:"LastModifiedTime"`
+}
+
+// ListAPIDestinationsResponse is the response for ListApiDestinations.
+type ListAPIDestinationsResponse struct {
+	APIDestinations []APIDestinationSummary `json:"ApiDestinations"`
+	NextToken       string                  `json:"NextToken,omitempty"`
+}
+
+// UpdateAPIDestinationRequest is the request for UpdateApiDestination. An
+// absent member leaves the setting as it is.
+type UpdateAPIDestinationRequest struct {
+	Name                         string  `json:"Name"`
+	ConnectionArn                string  `json:"ConnectionArn,omitempty"`
+	InvocationEndpoint           string  `json:"InvocationEndpoint,omitempty"`
+	HTTPMethod                   string  `json:"HttpMethod,omitempty"`
+	InvocationRateLimitPerSecond int32   `json:"InvocationRateLimitPerSecond,omitempty"`
+	Description                  *string `json:"Description,omitempty"`
+}
+
+// UpdateAPIDestinationResponse is the response for UpdateApiDestination.
+type UpdateAPIDestinationResponse struct {
+	APIDestinationArn   string  `json:"ApiDestinationArn"`
+	APIDestinationState string  `json:"ApiDestinationState"`
+	CreationTime        float64 `json:"CreationTime"`
+	LastModifiedTime    float64 `json:"LastModifiedTime"`
+}
+
 // DeleteConnectionRequest is the request for DeleteConnection.
 type DeleteConnectionRequest struct {
 	Name string `json:"Name"`

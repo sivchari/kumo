@@ -25,6 +25,7 @@ func newEventsCmd() *cobra.Command {
 		newEventsCreateApiDestinationCmd(),
 		newEventsCreateConnectionCmd(),
 		newEventsCreateEventBusCmd(),
+		newEventsDeauthorizeConnectionCmd(),
 		newEventsDeleteApiDestinationCmd(),
 		newEventsDeleteConnectionCmd(),
 		newEventsDeleteEventBusCmd(),
@@ -35,6 +36,8 @@ func newEventsCmd() *cobra.Command {
 		newEventsDescribeRuleCmd(),
 		newEventsDisableRuleCmd(),
 		newEventsEnableRuleCmd(),
+		newEventsListApiDestinationsCmd(),
+		newEventsListConnectionsCmd(),
 		newEventsListEventBusesCmd(),
 		newEventsListRuleNamesByTargetCmd(),
 		newEventsListRulesCmd(),
@@ -47,6 +50,8 @@ func newEventsCmd() *cobra.Command {
 		newEventsTagResourceCmd(),
 		newEventsTestEventPatternCmd(),
 		newEventsUntagResourceCmd(),
+		newEventsUpdateApiDestinationCmd(),
+		newEventsUpdateConnectionCmd(),
 		newEventsUpdateEventBusCmd(),
 	)
 
@@ -297,6 +302,46 @@ func newEventsCreateEventBusCmd() *cobra.Command {
 	cmd.Flags().StringVar(&logConfig, "log-config", "", "Log config (key=value,key2=value2)")
 
 	cmd.Flags().StringArrayVar(&tags, "tags", nil, "Tags (key=value,key2=value2, repeatable)")
+
+	return cmd
+}
+
+func newEventsDeauthorizeConnectionCmd() *cobra.Command {
+	var name string
+
+	cmd := &cobra.Command{
+		Use:   "deauthorize-connection",
+		Short: "DeauthorizeConnection",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.DeauthorizeConnectionInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			out, err := client.DeauthorizeConnection(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("deauthorize-connection failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	return cmd
 }
@@ -719,6 +764,128 @@ func newEventsEnableRuleCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
+
+	return cmd
+}
+
+func newEventsListApiDestinationsCmd() *cobra.Command {
+	var connectionArn string
+	var limit int32
+	var namePrefix string
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-api-destinations",
+		Short: "ListApiDestinations",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.ListApiDestinationsInput{}
+
+			if cmd.Flags().Changed("connection-arn") {
+				input.ConnectionArn = aws.String(connectionArn)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("name-prefix") {
+				input.NamePrefix = aws.String(namePrefix)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListApiDestinations(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-api-destinations failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&connectionArn, "connection-arn", "", "Connection arn")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&namePrefix, "name-prefix", "", "Name prefix")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newEventsListConnectionsCmd() *cobra.Command {
+	var connectionState string
+	var limit int32
+	var namePrefix string
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-connections",
+		Short: "ListConnections",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.ListConnectionsInput{}
+
+			if cmd.Flags().Changed("connection-state") {
+				input.ConnectionState = types.ConnectionState(connectionState)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("name-prefix") {
+				input.NamePrefix = aws.String(namePrefix)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListConnections(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-connections failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&connectionState, "connection-state", "", "Connection state")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
+
+	cmd.Flags().StringVar(&namePrefix, "name-prefix", "", "Name prefix")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
 	return cmd
 }
@@ -1399,6 +1566,160 @@ func newEventsUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newEventsUpdateApiDestinationCmd() *cobra.Command {
+	var name string
+	var connectionArn string
+	var description string
+	var httpMethod string
+	var invocationEndpoint string
+	var invocationRateLimitPerSecond int32
+
+	cmd := &cobra.Command{
+		Use:   "update-api-destination",
+		Short: "UpdateApiDestination",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.UpdateApiDestinationInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("connection-arn") {
+				input.ConnectionArn = aws.String(connectionArn)
+			}
+
+			if cmd.Flags().Changed("description") {
+				input.Description = aws.String(description)
+			}
+
+			if cmd.Flags().Changed("http-method") {
+				input.HttpMethod = types.ApiDestinationHttpMethod(httpMethod)
+			}
+
+			if cmd.Flags().Changed("invocation-endpoint") {
+				input.InvocationEndpoint = aws.String(invocationEndpoint)
+			}
+
+			if cmd.Flags().Changed("invocation-rate-limit-per-second") {
+				input.InvocationRateLimitPerSecond = aws.Int32(invocationRateLimitPerSecond)
+			}
+
+			out, err := client.UpdateApiDestination(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-api-destination failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&connectionArn, "connection-arn", "", "Connection arn")
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	cmd.Flags().StringVar(&httpMethod, "http-method", "", "Http method")
+
+	cmd.Flags().StringVar(&invocationEndpoint, "invocation-endpoint", "", "Invocation endpoint")
+
+	cmd.Flags().Int32Var(&invocationRateLimitPerSecond, "invocation-rate-limit-per-second", 0, "Invocation rate limit per second")
+
+	return cmd
+}
+
+func newEventsUpdateConnectionCmd() *cobra.Command {
+	var name string
+	var authParameters string
+	var authorizationType string
+	var description string
+	var invocationConnectivityParameters string
+	var kmsKeyIdentifier string
+
+	cmd := &cobra.Command{
+		Use:   "update-connection",
+		Short: "UpdateConnection",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.UpdateConnectionInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if authParameters != "" {
+				if err := json.Unmarshal([]byte(authParameters), &input.AuthParameters); err != nil {
+					return fmt.Errorf("update-connection: parse --auth-parameters: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("authorization-type") {
+				input.AuthorizationType = types.ConnectionAuthorizationType(authorizationType)
+			}
+
+			if cmd.Flags().Changed("description") {
+				input.Description = aws.String(description)
+			}
+
+			if invocationConnectivityParameters != "" {
+				if err := json.Unmarshal([]byte(invocationConnectivityParameters), &input.InvocationConnectivityParameters); err != nil {
+					return fmt.Errorf("update-connection: parse --invocation-connectivity-parameters: %w", err)
+				}
+			}
+
+			if cmd.Flags().Changed("kms-key-identifier") {
+				input.KmsKeyIdentifier = aws.String(kmsKeyIdentifier)
+			}
+
+			out, err := client.UpdateConnection(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-connection failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&authParameters, "auth-parameters", "", "Auth parameters (JSON)")
+
+	cmd.Flags().StringVar(&authorizationType, "authorization-type", "", "Authorization type")
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	cmd.Flags().StringVar(&invocationConnectivityParameters, "invocation-connectivity-parameters", "", "Invocation connectivity parameters (JSON)")
+
+	cmd.Flags().StringVar(&kmsKeyIdentifier, "kms-key-identifier", "", "Kms key identifier")
 
 	return cmd
 }
