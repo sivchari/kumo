@@ -54,8 +54,9 @@ func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID
 
 	execapi.Dispatch(w, r,
 		execapi.Target{
-			Type: resolved.method.MethodIntegration.Type,
-			URI:  resolved.method.MethodIntegration.URI,
+			Type:              resolved.method.MethodIntegration.Type,
+			URI:               resolved.method.MethodIntegration.URI,
+			RequestParameters: resolved.method.MethodIntegration.RequestParameters,
 		},
 		&execapi.Request{
 			BaseURL:        s.baseURLOrDefault(),

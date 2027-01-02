@@ -399,6 +399,73 @@ func TestExecuteAPI_Routing(t *testing.T) {
 	}
 }
 
+// echoTarget is an HTTP backend that answers with the path and query it was
+// asked for, as they came over the wire.
+func echoTarget(t *testing.T) string {
+	t.Helper()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "%s?%s", r.URL.EscapedPath(), r.URL.RawQuery)
+	}))
+	t.Cleanup(server.Close)
+
+	return server.URL
+}
+
+// An HTTP_PROXY integration keeps the query string and fills the placeholders of
+// its URI with path parameters.
+// https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-set-up-simple-proxy.html
+func TestExecuteAPI_HTTPProxyTarget(t *testing.T) {
+	client := executeAPIClient(t)
+	backend := echoTarget(t)
+
+	api := createRestAPI(t, client, "executeapi-http-target")
+	files := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "files")
+	item := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "items")
+
+	for _, route := range []struct {
+		resource *string
+		uri      string
+		mapping  map[string]string
+	}{
+		{resource: childResource(t, client, api.Id, aws.ToString(files), "{proxy+}"), uri: "/base/{proxy}?fixed=1"},
+		{
+			resource: childResource(t, client, api.Id, aws.ToString(item), "{id}"), uri: "/things/{thing}",
+			mapping: map[string]string{"integration.request.path.thing": "method.request.path.id"},
+		},
+	} {
+		if _, err := client.PutMethod(t.Context(), &apigateway.PutMethodInput{
+			RestApiId: api.Id, ResourceId: route.resource, HttpMethod: aws.String("ANY"),
+			AuthorizationType: aws.String("NONE"),
+		}); err != nil {
+			t.Fatalf("PutMethod: %v", err)
+		}
+
+		if _, err := client.PutIntegration(t.Context(), &apigateway.PutIntegrationInput{
+			RestApiId: api.Id, ResourceId: route.resource, HttpMethod: aws.String("ANY"),
+			Type: types.IntegrationTypeHttpProxy, IntegrationHttpMethod: aws.String("ANY"),
+			Uri: aws.String(backend + route.uri), RequestParameters: route.mapping,
+		}); err != nil {
+			t.Fatalf("PutIntegration: %v", err)
+		}
+	}
+
+	if _, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{
+		RestApiId: api.Id, StageName: aws.String("dev"),
+	}); err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	for target, want := range map[string]string{
+		"/dev/files/a%20b/c?x=1&x=2&y=%26": "/base/a%20b/c?fixed=1&x=1&x=2&y=%26",
+		"/dev/items/7?q=1":                 "/things/7?q=1",
+	} {
+		if resp, body := invokeAPI(t, http.MethodGet, *api.Id, target, "", nil); body != want {
+			t.Errorf("%s reached %q (%d), want %q", target, body, resp.StatusCode, want)
+		}
+	}
+}
+
 // An HTTP_PROXY integration passes the request on and the response back.
 func TestExecuteAPI_HTTPProxy(t *testing.T) {
 	client := executeAPIClient(t)
