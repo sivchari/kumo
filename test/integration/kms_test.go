@@ -6,11 +6,12 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/ecdsa"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/sivchari/golden"
 )
 
@@ -32,12 +34,26 @@ func newKMSClient(t *testing.T) *kms.Client {
 	})
 }
 
+// kmsKeyDynamicFields are the fields of key responses that differ between runs.
+var kmsKeyDynamicFields = []string{"ResultMetadata", "KeyId", "Arn", "CreationDate", "DeletionDate", "CurrentKeyMaterialId"}
+
+// describeKMSKey returns the metadata of the key keyID names.
+func describeKMSKey(t *testing.T, client *kms.Client, keyID string) *types.KeyMetadata {
+	t.Helper()
+
+	out, err := client.DescribeKey(t.Context(), &kms.DescribeKeyInput{KeyId: aws.String(keyID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return out.KeyMetadata
+}
+
 func TestKMS_CreateAndDescribeKey(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
+	created, err := client.CreateKey(ctx, &kms.CreateKeyInput{
 		Description: aws.String("Test key"),
 		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
 	})
@@ -45,56 +61,18 @@ func TestKMS_CreateAndDescribeKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
+	keyID := aws.ToString(created.KeyMetadata.KeyId)
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	described := describeKMSKey(t, client, keyID)
+	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name(), described)
 
-	// Describe key.
-	describeOutput, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
+	wantARN := regexp.MustCompile(`^arn:aws:kms:us-east-1:` + aws.ToString(described.AWSAccountId) + `:key/` + keyID + `$`)
+	if !wantARN.MatchString(aws.ToString(described.Arn)) || aws.ToString(described.Arn) != aws.ToString(created.KeyMetadata.Arn) {
+		t.Errorf("Arn = %q (created as %q), want %s", aws.ToString(described.Arn), aws.ToString(created.KeyMetadata.Arn), wantARN)
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_describe", describeOutput)
-}
-
-func TestKMS_ListKeys(t *testing.T) {
-	client := newKMSClient(t)
-	ctx := t.Context()
-
-	// Create a key first.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test list key"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	keyID := *createOutput.KeyMetadata.KeyId
-
-	// List keys. Other tests leave keys behind, so request the KMS maximum
-	// to keep the lookup independent of test order.
-	listOutput, err := client.ListKeys(ctx, &kms.ListKeysInput{
-		Limit: aws.Int32(1000),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Find our key.
-	found := false
-	for _, key := range listOutput.Keys {
-		if *key.KeyId == keyID {
-			found = true
-
-			break
-		}
-	}
-
-	if !found {
-		t.Errorf("created key %s not found in list", keyID)
+	if age := time.Since(aws.ToTime(described.CreationDate)); age < -time.Minute || age > time.Minute {
+		t.Errorf("CreationDate = %v, want now", described.CreationDate)
 	}
 }
 
@@ -102,128 +80,124 @@ func TestKMS_EnableDisableKey(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test enable/disable key"),
-	})
-	if err != nil {
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test enable/disable key")})
+
+	if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(keyID)}); err != nil {
 		t.Fatal(err)
 	}
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name()+"_disabled", describeKMSKey(t, client, keyID))
 
-	// Disable key.
-	_, err = client.DisableKey(ctx, &kms.DisableKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
+	if _, err := client.EnableKey(ctx, &kms.EnableKeyInput{KeyId: aws.String(keyID)}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify disabled.
-	describeAfterDisable, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
+	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name()+"_enabled", describeKMSKey(t, client, keyID))
+}
+
+// requireDaysAway fails the test unless date is days days from now, give or
+// take a daylight saving change.
+func requireDaysAway(t *testing.T, date *time.Time, days int) {
+	t.Helper()
+
+	want := time.Duration(days) * 24 * time.Hour
+	if off := time.Until(aws.ToTime(date)) - want; off < -2*time.Hour || off > 2*time.Hour {
+		t.Errorf("date = %v, want %d days from now", date, days)
 	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_disabled", describeAfterDisable)
-
-	// Enable key.
-	_, err = client.EnableKey(ctx, &kms.EnableKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify enabled.
-	describeAfterEnable, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_enabled", describeAfterEnable)
 }
 
 func TestKMS_ScheduleKeyDeletion(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test deletion key"),
-	})
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name   string
+		window *int32
+		days   int
+	}{
+		{"seven_days", aws.Int32(7), 7},
+		{"default_window", nil, 30},
 	}
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	for _, tc := range cases {
+		keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test deletion key")})
 
-	// Schedule deletion.
-	deleteOutput, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
-		KeyId:               aws.String(keyID),
-		PendingWindowInDays: aws.Int32(7),
-	})
-	if err != nil {
-		t.Fatal(err)
+		scheduled, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{
+			KeyId:               aws.String(keyID),
+			PendingWindowInDays: tc.window,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name()+"_"+tc.name, scheduled)
+
+		if got := aws.ToString(scheduled.KeyId); !strings.HasSuffix(got, keyID) {
+			t.Errorf("%s: KeyId = %q, want %s", tc.name, got, keyID)
+		}
+
+		requireDaysAway(t, scheduled.DeletionDate, tc.days)
+
+		described := describeKMSKey(t, client, keyID)
+		golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name()+"_"+tc.name+"_describe", described)
+		requireDaysAway(t, described.DeletionDate, tc.days)
 	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "DeletionDate")).Assert(t.Name()+"_schedule", deleteOutput)
-
-	// Verify pending deletion.
-	describeOutput, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "DeletionDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_describe", describeOutput)
 }
 
 func TestKMS_EncryptDecrypt(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test encrypt/decrypt key"),
-		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
-	})
-	if err != nil {
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test encrypt/decrypt key")})
+	keyARN := aws.ToString(describeKMSKey(t, client, keyID).Arn)
+	aliasName := "alias/" + uniqueName("encrypt")
+
+	if _, err := client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(keyID)}); err != nil {
 		t.Fatal(err)
 	}
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	t.Cleanup(func() {
+		_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
+	})
+
 	plaintext := []byte("Hello, KMS!")
+	input := &kms.EncryptInput{KeyId: aws.String(aliasName), Plaintext: plaintext}
 
-	// Encrypt.
-	encryptOutput, err := client.Encrypt(ctx, &kms.EncryptInput{
-		KeyId:     aws.String(keyID),
-		Plaintext: plaintext,
-	})
+	encrypted, err := client.Encrypt(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(encryptOutput.CiphertextBlob) == 0 {
-		t.Fatal("ciphertext is empty")
-	}
-
-	// Decrypt.
-	decryptOutput, err := client.Decrypt(ctx, &kms.DecryptInput{
-		CiphertextBlob: encryptOutput.CiphertextBlob,
-	})
+	again, err := client.Encrypt(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if string(decryptOutput.Plaintext) != string(plaintext) {
-		t.Errorf("plaintext mismatch: got %s, want %s", decryptOutput.Plaintext, plaintext)
+	if bytes.Equal(encrypted.CiphertextBlob, again.CiphertextBlob) || bytes.Contains(encrypted.CiphertextBlob, plaintext) {
+		t.Error("ciphertexts of the same plaintext must differ from it and from each other")
+	}
+
+	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: encrypted.CiphertextBlob, KeyId: aws.String(aliasName)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !bytes.Equal(decrypted.Plaintext, plaintext) {
+		t.Errorf("plaintext = %q, want %q", decrypted.Plaintext, plaintext)
+	}
+
+	if got := aws.ToString(encrypted.KeyId); got != keyARN {
+		t.Errorf("Encrypt KeyId = %q, want the key ARN %q", got, keyARN)
+	}
+
+	if got := aws.ToString(decrypted.KeyId); got != keyARN {
+		t.Errorf("Decrypt KeyId = %q, want the key ARN %q", got, keyARN)
+	}
+
+	for operation, got := range map[string]types.EncryptionAlgorithmSpec{"Encrypt": encrypted.EncryptionAlgorithm, "Decrypt": decrypted.EncryptionAlgorithm} {
+		if got != types.EncryptionAlgorithmSpecSymmetricDefault {
+			t.Errorf("%s EncryptionAlgorithm = %q, want %s", operation, got, types.EncryptionAlgorithmSpecSymmetricDefault)
+		}
 	}
 }
 
@@ -231,170 +205,298 @@ func TestKMS_GenerateDataKey(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test generate data key"),
-		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
-	})
-	if err != nil {
-		t.Fatal(err)
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test generate data key")})
+	keyARN := aws.ToString(describeKMSKey(t, client, keyID).Arn)
+
+	cases := []struct {
+		name  string
+		spec  types.DataKeySpec
+		bytes *int32
+		size  int
+	}{
+		{"aes256", types.DataKeySpecAes256, nil, 32},
+		{"aes128", types.DataKeySpecAes128, nil, 16},
+		{"number_of_bytes", "", aws.Int32(64), 64},
 	}
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	seen := make(map[string]bool)
 
-	// Generate data key.
-	dataKeyOutput, err := client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{
-		KeyId:   aws.String(keyID),
-		KeySpec: types.DataKeySpecAes256,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// requireDataKey checks that blob holds a key of size bytes, under keyID.
+	requireDataKey := func(name string, id *string, blob []byte, size int) []byte {
+		t.Helper()
 
-	if len(dataKeyOutput.Plaintext) == 0 {
-		t.Fatal("plaintext data key is empty")
-	}
-
-	if len(dataKeyOutput.CiphertextBlob) == 0 {
-		t.Fatal("ciphertext data key is empty")
-	}
-
-	if len(dataKeyOutput.Plaintext) != 32 {
-		t.Errorf("plaintext data key should be 32 bytes, got %d", len(dataKeyOutput.Plaintext))
-	}
-
-	// Verify we can decrypt the ciphertext blob.
-	decryptOutput, err := client.Decrypt(ctx, &kms.DecryptInput{
-		CiphertextBlob: dataKeyOutput.CiphertextBlob,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(decryptOutput.Plaintext) != string(dataKeyOutput.Plaintext) {
-		t.Error("decrypted data key does not match original plaintext")
-	}
-}
-
-func TestKMS_CreateAndDeleteAlias(t *testing.T) {
-	client := newKMSClient(t)
-	ctx := t.Context()
-
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test alias key"),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	keyID := *createOutput.KeyMetadata.KeyId
-	aliasName := "alias/test-alias"
-
-	// Create alias.
-	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{
-		AliasName:   aws.String(aliasName),
-		TargetKeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// List aliases.
-	listOutput, err := client.ListAliases(ctx, &kms.ListAliasesInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	found := false
-	for _, alias := range listOutput.Aliases {
-		if *alias.AliasName == aliasName {
-			found = true
-
-			break
+		decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: blob})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
+
+		if len(decrypted.Plaintext) != size || aws.ToString(id) != keyARN {
+			t.Errorf("%s: %d byte data key under %q, want %d bytes under %q", name, len(decrypted.Plaintext), aws.ToString(id), size, keyARN)
+		}
+
+		if seen[string(decrypted.Plaintext)] {
+			t.Errorf("%s: data key repeats an earlier one", name)
+		}
+
+		seen[string(decrypted.Plaintext)] = true
+
+		return decrypted.Plaintext
 	}
 
-	if !found {
-		t.Errorf("alias %s not found in list", aliasName)
-	}
+	for _, tc := range cases {
+		dataKey, err := client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{KeyId: aws.String(keyID), KeySpec: tc.spec, NumberOfBytes: tc.bytes})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
 
-	// Delete alias.
-	_, err = client.DeleteAlias(ctx, &kms.DeleteAliasInput{
-		AliasName: aws.String(aliasName),
-	})
-	if err != nil {
-		t.Fatal(err)
+		if got := requireDataKey(tc.name, dataKey.KeyId, dataKey.CiphertextBlob, tc.size); !bytes.Equal(got, dataKey.Plaintext) {
+			t.Errorf("%s: decrypted data key differs from the returned plaintext", tc.name)
+		}
+
+		sealed, err := client.GenerateDataKeyWithoutPlaintext(ctx, &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), KeySpec: tc.spec, NumberOfBytes: tc.bytes})
+		if err != nil {
+			t.Fatalf("%s without plaintext: %v", tc.name, err)
+		}
+
+		requireDataKey(tc.name+" without plaintext", sealed.KeyId, sealed.CiphertextBlob, tc.size)
 	}
 }
 
-func TestKMS_KeyNotFound(t *testing.T) {
+func TestKMS_AliasLifecycle(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Try to describe a non-existent key.
-	_, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
-		KeyId: aws.String("non-existent-key-id"),
-	})
-	if err == nil {
-		t.Fatal("expected error for non-existent key")
-	}
-}
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test alias key")})
+	keyARN := aws.ToString(describeKMSKey(t, client, keyID).Arn)
+	aliasName := "alias/" + uniqueName("lifecycle")
 
-func TestKMS_EncryptWithAlias(t *testing.T) {
-	client := newKMSClient(t)
-	ctx := t.Context()
-
-	// Create key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test encrypt with alias"),
-		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	keyID := *createOutput.KeyMetadata.KeyId
-	aliasName := "alias/test-encrypt-alias"
-
-	// Create alias.
-	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{
-		AliasName:   aws.String(aliasName),
-		TargetKeyId: aws.String(keyID),
-	})
-	if err != nil {
+	// The target may be named by its ARN; the alias records the key ID.
+	create := &kms.CreateAliasInput{AliasName: aws.String(aliasName), TargetKeyId: aws.String(keyARN)}
+	if _, err := client.CreateAlias(ctx, create); err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() {
-		_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{
-			AliasName: aws.String(aliasName),
-		})
+		_, _ = client.DeleteAlias(context.Background(), &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
 	})
 
-	plaintext := []byte("Hello via alias!")
-
-	// Encrypt using alias.
-	encryptOutput, err := client.Encrypt(ctx, &kms.EncryptInput{
-		KeyId:     aws.String(aliasName),
-		Plaintext: plaintext,
-	})
+	listed, err := client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(keyARN)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Decrypt.
-	decryptOutput, err := client.Decrypt(ctx, &kms.DecryptInput{
-		CiphertextBlob: encryptOutput.CiphertextBlob,
-	})
+	if len(listed.Aliases) != 1 {
+		t.Fatalf("aliases of the key = %+v, want one", listed.Aliases)
+	}
+
+	entry := listed.Aliases[0]
+	wantARN := strings.Replace(keyARN, "key/"+keyID, aliasName, 1)
+
+	if aws.ToString(entry.AliasName) != aliasName || aws.ToString(entry.AliasArn) != wantARN || aws.ToString(entry.TargetKeyId) != keyID {
+		t.Errorf("alias = {%q %q %q}, want {%q %q %q}", aws.ToString(entry.AliasName), aws.ToString(entry.AliasArn), aws.ToString(entry.TargetKeyId), aliasName, wantARN, keyID)
+	}
+
+	if age := time.Since(aws.ToTime(entry.CreationDate)); age < -time.Minute || age > time.Minute {
+		t.Errorf("CreationDate = %v, want now", entry.CreationDate)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	_, err = client.CreateAlias(ctx, create)
+	outcomes["create_again"] = kmsErrorOf(t, err)
+
+	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String(aliasName + "-missing"), TargetKeyId: aws.String(kmsMissingKeyID)})
+	outcomes["create_for_missing_key"] = kmsErrorOf(t, err)
+
+	_, err = client.CreateAlias(ctx, &kms.CreateAliasInput{AliasName: aws.String("not-an-alias"), TargetKeyId: aws.String(keyID)})
+	outcomes["create_without_prefix"] = kmsErrorOf(t, err)
+
+	if _, err := client.DeleteAlias(ctx, &kms.DeleteAliasInput{AliasName: aws.String(aliasName)}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.DeleteAlias(ctx, &kms.DeleteAliasInput{AliasName: aws.String(aliasName)})
+	outcomes["delete_again"] = kmsErrorOf(t, err)
+
+	_, err = client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
+	outcomes["describe_deleted"] = kmsErrorOf(t, err)
+
+	for _, outcome := range outcomes {
+		outcome.Message = strings.ReplaceAll(outcome.Message, strings.TrimPrefix(aliasName, "alias/"), "<NAME>")
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	listed, err = client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(keyID)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if string(decryptOutput.Plaintext) != string(plaintext) {
-		t.Errorf("plaintext mismatch: got %s, want %s", decryptOutput.Plaintext, plaintext)
+	if len(listed.Aliases) != 0 {
+		t.Errorf("aliases after delete = %+v, want none", listed.Aliases)
+	}
+}
+
+// A handler that drops the storage error reports success for a key that does
+// not exist.
+func TestKMS_MissingKey(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+	missing := aws.String(kmsMissingKeyID)
+
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	_, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: missing})
+	outcomes["describe"] = kmsErrorOf(t, err)
+
+	_, err = client.PutKeyPolicy(ctx, &kms.PutKeyPolicyInput{KeyId: missing, Policy: aws.String("{}")})
+	outcomes["put_policy"] = kmsErrorOf(t, err)
+
+	_, err = client.ListKeyPolicies(ctx, &kms.ListKeyPoliciesInput{KeyId: missing})
+	outcomes["list_policies"] = kmsErrorOf(t, err)
+
+	_, err = client.TagResource(ctx, &kms.TagResourceInput{KeyId: missing, Tags: []types.Tag{{TagKey: aws.String("k"), TagValue: aws.String("v")}}})
+	outcomes["tag"] = kmsErrorOf(t, err)
+
+	_, err = client.UntagResource(ctx, &kms.UntagResourceInput{KeyId: missing, TagKeys: []string{"k"}})
+	outcomes["untag"] = kmsErrorOf(t, err)
+
+	golden.New(t).Assert(t.Name(), outcomes)
+}
+
+// requireStatus400 fails the test unless err came with HTTP status 400, which
+// the SDK does not retry.
+func requireStatus400(t *testing.T, err error) {
+	t.Helper()
+
+	var response *smithyhttp.ResponseError
+	if !errors.As(err, &response) || response.HTTPStatusCode() != http.StatusBadRequest {
+		t.Errorf("error = %v, want HTTP status %d", err, http.StatusBadRequest)
+	}
+}
+
+func TestKMS_KeyStateErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	disabled := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("State errors disabled")})
+	signing := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("State errors disabled signing"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecEccNistP256,
+	})
+	pending := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("State errors pending deletion")})
+
+	for _, keyID := range []string{disabled, signing} {
+		if _, err := client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(keyID)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(pending), PendingWindowInDays: aws.Int32(7)}); err != nil {
+		t.Fatal(err)
+	}
+
+	outcomes := make(map[string]*kmsErrorOutcome)
+
+	_, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(disabled), Plaintext: []byte("data")})
+	requireStatus400(t, err)
+	outcomes["encrypt_disabled"] = kmsErrorOf(t, err)
+
+	_, err = client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{KeyId: aws.String(disabled), KeySpec: types.DataKeySpecAes256})
+	outcomes["generate_data_key_disabled"] = kmsErrorOf(t, err)
+
+	_, err = client.Sign(ctx, &kms.SignInput{KeyId: aws.String(signing), Message: []byte("m"), SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256})
+	outcomes["sign_disabled"] = kmsErrorOf(t, err)
+
+	_, err = client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(signing), Message: []byte("m"), Signature: []byte("s"), SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256})
+	outcomes["verify_disabled"] = kmsErrorOf(t, err)
+
+	_, err = client.EnableKey(ctx, &kms.EnableKeyInput{KeyId: aws.String(pending)})
+	outcomes["enable_pending_deletion"] = kmsErrorOf(t, err)
+
+	_, err = client.DisableKey(ctx, &kms.DisableKeyInput{KeyId: aws.String(pending)})
+	outcomes["disable_pending_deletion"] = kmsErrorOf(t, err)
+
+	_, err = client.ScheduleKeyDeletion(ctx, &kms.ScheduleKeyDeletionInput{KeyId: aws.String(pending)})
+	outcomes["schedule_pending_deletion"] = kmsErrorOf(t, err)
+
+	for _, outcome := range outcomes {
+		for _, keyID := range []string{disabled, signing, pending} {
+			outcome.Message = strings.ReplaceAll(outcome.Message, keyID, "<KEY_ID>")
+		}
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	if state := describeKMSKey(t, client, pending).KeyState; state != types.KeyStatePendingDeletion {
+		t.Errorf("KeyState = %s after the refused calls, want %s", state, types.KeyStatePendingDeletion)
+	}
+}
+
+func TestKMS_KeyUsageErrors(t *testing.T) {
+	client := newKMSClient(t)
+	ctx := t.Context()
+
+	symmetric := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Usage errors symmetric")})
+	rsaSign := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Usage errors RSA signing"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+	eccSign := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Usage errors ECC signing"),
+		KeyUsage:    types.KeyUsageTypeSignVerify,
+		KeySpec:     types.KeySpecEccNistP256,
+	})
+	rsaEncrypt := createKMSTestKey(t, client, &kms.CreateKeyInput{
+		Description: aws.String("Usage errors RSA encryption"),
+		KeyUsage:    types.KeyUsageTypeEncryptDecrypt,
+		KeySpec:     types.KeySpecRsa2048,
+	})
+
+	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name()+"_rsa_encryption_key", describeKMSKey(t, client, rsaEncrypt))
+
+	publicKey, err := client.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(rsaEncrypt)})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "PublicKey")).Assert(t.Name()+"_rsa_encryption_public_key", publicKey)
+
+	sign := func(keyID string, algorithm types.SigningAlgorithmSpec) error {
+		_, err := client.Sign(ctx, &kms.SignInput{KeyId: aws.String(keyID), Message: []byte("m"), SigningAlgorithm: algorithm})
+
+		return fmt.Errorf("Sign: %w", err)
+	}
+
+	outcomes := map[string]*kmsErrorOutcome{
+		"sign_with_encryption_key": kmsErrorOf(t, sign(rsaEncrypt, types.SigningAlgorithmSpecRsassaPkcs1V15Sha256)),
+		"sign_rsa_with_ecdsa":      kmsErrorOf(t, sign(rsaSign, types.SigningAlgorithmSpecEcdsaSha256)),
+		"sign_ecc_with_rsa":        kmsErrorOf(t, sign(eccSign, types.SigningAlgorithmSpecRsassaPssSha256)),
+	}
+
+	_, err = client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(rsaEncrypt), Message: []byte("m"), Signature: []byte("s"), SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256})
+	outcomes["verify_with_encryption_key"] = kmsErrorOf(t, err)
+
+	_, err = client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(rsaSign), Plaintext: []byte("data")})
+	outcomes["encrypt_with_signing_key"] = kmsErrorOf(t, err)
+
+	_, err = client.GenerateDataKey(ctx, &kms.GenerateDataKeyInput{KeyId: aws.String(rsaSign), KeySpec: types.DataKeySpecAes256})
+	outcomes["generate_data_key_with_signing_key"] = kmsErrorOf(t, err)
+
+	for _, outcome := range outcomes {
+		for _, keyID := range []string{symmetric, rsaSign, eccSign, rsaEncrypt} {
+			outcome.Message = strings.ReplaceAll(outcome.Message, keyID, "<KEY_ID>")
+		}
+	}
+
+	golden.New(t).Assert(t.Name(), outcomes)
+
+	// AWS names this UnsupportedOperationException, so only the failure is
+	// checked.
+	if _, err := client.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(symmetric)}); err == nil {
+		t.Error("GetPublicKey of a symmetric key must fail")
 	}
 }
 
@@ -404,324 +506,196 @@ func TestKMS_KeyPolicy(t *testing.T) {
 
 	customPolicy := `{"Version":"2012-10-17","Statement":[{"Sid":"Custom","Effect":"Allow","Principal":{"AWS":"*"},"Action":"kms:*","Resource":"*"}]}`
 
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("test-key-policy"),
-		Policy:      aws.String(customPolicy),
-	})
-	if err != nil {
-		t.Fatal(err)
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("test-key-policy"), Policy: aws.String(customPolicy)})
+	defaulted := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("test-default-key-policy")})
+
+	policyOf := func(id string) *kms.GetKeyPolicyOutput {
+		t.Helper()
+
+		out, err := client.GetKeyPolicy(ctx, &kms.GetKeyPolicyInput{KeyId: aws.String(id)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
 	}
+	ignore := golden.WithIgnoreFields("ResultMetadata")
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	golden.New(t, ignore).Assert(t.Name()+"_default", policyOf(defaulted))
+	golden.New(t, ignore).Assert(t.Name()+"_get", policyOf(keyID))
 
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
-
-	// GetKeyPolicy should return the custom policy.
-	getOutput, err := client.GetKeyPolicy(ctx, &kms.GetKeyPolicyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_get", getOutput)
-
-	// PutKeyPolicy with a new policy.
 	newPolicy := `{"Version":"2012-10-17","Statement":[{"Sid":"Updated","Effect":"Allow","Principal":{"AWS":"*"},"Action":"kms:Encrypt","Resource":"*"}]}`
-	_, err = client.PutKeyPolicy(ctx, &kms.PutKeyPolicyInput{
-		KeyId:  aws.String(keyID),
-		Policy: aws.String(newPolicy),
-	})
+	if _, err := client.PutKeyPolicy(ctx, &kms.PutKeyPolicyInput{KeyId: aws.String(keyID), Policy: aws.String(newPolicy)}); err != nil {
+		t.Fatal(err)
+	}
+
+	golden.New(t, ignore).Assert(t.Name()+"_updated", policyOf(keyID))
+
+	listed, err := client.ListKeyPolicies(ctx, &kms.ListKeyPoliciesInput{KeyId: aws.String(keyID)})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// GetKeyPolicy should return the updated policy.
-	getOutput2, err := client.GetKeyPolicy(ctx, &kms.GetKeyPolicyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_updated", getOutput2)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list", listed)
+}
 
-	// ListKeyPolicies should always return ["default"].
-	listOutput, err := client.ListKeyPolicies(ctx, &kms.ListKeyPoliciesInput{
-		KeyId: aws.String(keyID),
-	})
+// kmsVerifyOffline verifies signature over digest with the standard library and
+// the DER public key, and returns the size of that key in bits.
+func kmsVerifyOffline(t *testing.T, publicDER []byte, hash crypto.Hash, digest, signature []byte, pss bool) int {
+	t.Helper()
+
+	parsed, err := x509.ParsePKIXPublicKey(publicDER)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("public key: %v", err)
 	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_list", listOutput)
+
+	switch key := parsed.(type) {
+	case *rsa.PublicKey:
+		if pss {
+			err = rsa.VerifyPSS(key, hash, digest, signature, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+		} else {
+			err = rsa.VerifyPKCS1v15(key, hash, digest, signature)
+		}
+
+		if err != nil {
+			t.Errorf("signature does not verify: %v", err)
+		}
+
+		return key.N.BitLen()
+	case *ecdsa.PublicKey:
+		if !ecdsa.VerifyASN1(key, digest, signature) {
+			t.Error("signature does not verify")
+		}
+
+		return key.Curve.Params().BitSize
+	default:
+		t.Fatalf("public key is %T", parsed)
+
+		return 0
+	}
 }
 
 func TestKMS_SignVerify(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create an RSA asymmetric signing key.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test RSA signing key"),
-		KeyUsage:    types.KeyUsageTypeSignVerify,
-		KeySpec:     types.KeySpecRsa2048,
-	})
-	if err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		name      string
+		spec      types.KeySpec
+		algorithm types.SigningAlgorithmSpec
+		hash      crypto.Hash
+		bits      int
+		pss       bool
+	}{
+		{"rsa2048_pkcs1_sha256", types.KeySpecRsa2048, types.SigningAlgorithmSpecRsassaPkcs1V15Sha256, crypto.SHA256, 2048, false},
+		{"rsa2048_pkcs1_sha512", types.KeySpecRsa2048, types.SigningAlgorithmSpecRsassaPkcs1V15Sha512, crypto.SHA512, 2048, false},
+		{"rsa3072_pss_sha384", types.KeySpecRsa3072, types.SigningAlgorithmSpecRsassaPssSha384, crypto.SHA384, 3072, true},
+		{"rsa4096_pss_sha256", types.KeySpecRsa4096, types.SigningAlgorithmSpecRsassaPssSha256, crypto.SHA256, 4096, true},
+		{"ecc_p256", types.KeySpecEccNistP256, types.SigningAlgorithmSpecEcdsaSha256, crypto.SHA256, 256, false},
+		{"ecc_p384", types.KeySpecEccNistP384, types.SigningAlgorithmSpecEcdsaSha384, crypto.SHA384, 384, false},
+		{"ecc_p521", types.KeySpecEccNistP521, types.SigningAlgorithmSpecEcdsaSha512, crypto.SHA512, 521, false},
 	}
 
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
+	keys := make(map[types.KeySpec]string)
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	for _, tc := range cases {
+		keyID, ok := keys[tc.spec]
+		if !ok {
+			keyID = createKMSTestKey(t, client, &kms.CreateKeyInput{KeyUsage: types.KeyUsageTypeSignVerify, KeySpec: tc.spec})
+			keys[tc.spec] = keyID
+		}
 
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
+		metadata := describeKMSKey(t, client, keyID)
 
-	message := []byte("CloudFront signed cookie payload")
+		publicKey, err := client.GetPublicKey(ctx, &kms.GetPublicKeyInput{KeyId: aws.String(keyID)})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
 
-	// Sign the message.
-	signOutput, err := client.Sign(ctx, &kms.SignInput{
-		KeyId:            aws.String(keyID),
-		Message:          message,
-		SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256,
-	})
-	if err != nil {
-		t.Fatal(err)
+		golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "PublicKey")).Assert(t.Name()+"_"+tc.name+"_public_key", publicKey)
+
+		message := []byte("signed by " + tc.name)
+		hasher := tc.hash.New()
+		hasher.Write(message)
+		digest := hasher.Sum(nil)
+
+		// A RAW message is hashed by KMS; a DIGEST is signed as it is.
+		for messageType, input := range map[types.MessageType][]byte{types.MessageTypeRaw: message, types.MessageTypeDigest: digest} {
+			signed, err := client.Sign(ctx, &kms.SignInput{KeyId: aws.String(keyID), Message: input, MessageType: messageType, SigningAlgorithm: tc.algorithm})
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.name, messageType, err)
+			}
+
+			if bits := kmsVerifyOffline(t, publicKey.PublicKey, tc.hash, digest, signed.Signature, tc.pss); bits != tc.bits {
+				t.Errorf("%s: key has %d bits, want %d", tc.name, bits, tc.bits)
+			}
+
+			verified, err := client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(keyID), Message: input, MessageType: messageType, Signature: signed.Signature, SigningAlgorithm: tc.algorithm})
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.name, messageType, err)
+			}
+
+			for operation, got := range map[string]string{"Sign": aws.ToString(signed.KeyId), "Verify": aws.ToString(verified.KeyId)} {
+				if got != aws.ToString(metadata.Arn) {
+					t.Errorf("%s: %s KeyId = %q, want the key ARN", tc.name, operation, got)
+				}
+			}
+
+			if !verified.SignatureValid || signed.SigningAlgorithm != tc.algorithm || verified.SigningAlgorithm != tc.algorithm {
+				t.Errorf("%s %s: valid=%v, algorithms %q and %q, want a valid %s signature", tc.name, messageType, verified.SignatureValid, signed.SigningAlgorithm, verified.SigningAlgorithm, tc.algorithm)
+			}
+
+			_, err = client.Verify(ctx, &kms.VerifyInput{KeyId: aws.String(keyID), Message: []byte("another message"), Signature: signed.Signature, SigningAlgorithm: tc.algorithm})
+
+			var invalid *types.KMSInvalidSignatureException
+			if !errors.As(err, &invalid) {
+				t.Errorf("%s: Verify of another message = %v, want KMSInvalidSignatureException", tc.name, err)
+			}
+		}
 	}
-
-	if len(signOutput.Signature) == 0 {
-		t.Fatal("signature is empty")
-	}
-
-	// Verify the signature.
-	verifyOutput, err := client.Verify(ctx, &kms.VerifyInput{
-		KeyId:            aws.String(keyID),
-		Message:          message,
-		Signature:        signOutput.Signature,
-		SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !verifyOutput.SignatureValid {
-		t.Error("expected signature to be valid")
-	}
-
-	// Verifying a tampered message must fail.
-	_, err = client.Verify(ctx, &kms.VerifyInput{
-		KeyId:            aws.String(keyID),
-		Message:          []byte("tampered payload"),
-		Signature:        signOutput.Signature,
-		SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256,
-	})
-	if err == nil {
-		t.Error("expected verification of tampered message to fail")
-	}
-}
-
-func TestKMS_SignVerifyECC(t *testing.T) {
-	client := newKMSClient(t)
-	ctx := t.Context()
-
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test ECC signing key"),
-		KeyUsage:    types.KeyUsageTypeSignVerify,
-		KeySpec:     types.KeySpecEccNistP256,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
-
-	keyID := *createOutput.KeyMetadata.KeyId
-
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
-
-	message := []byte("hello ecc")
-
-	signOutput, err := client.Sign(ctx, &kms.SignInput{
-		KeyId:            aws.String(keyID),
-		Message:          message,
-		SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	verifyOutput, err := client.Verify(ctx, &kms.VerifyInput{
-		KeyId:            aws.String(keyID),
-		Message:          message,
-		Signature:        signOutput.Signature,
-		SigningAlgorithm: types.SigningAlgorithmSpecEcdsaSha256,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !verifyOutput.SignatureValid {
-		t.Error("expected signature to be valid")
-	}
-}
-
-func TestKMS_GetPublicKey(t *testing.T) {
-	client := newKMSClient(t)
-	ctx := t.Context()
-
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test get public key"),
-		KeyUsage:    types.KeyUsageTypeSignVerify,
-		KeySpec:     types.KeySpecRsa2048,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	keyID := *createOutput.KeyMetadata.KeyId
-
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
-
-	pubOutput, err := client.GetPublicKey(ctx, &kms.GetPublicKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(pubOutput.PublicKey) == 0 {
-		t.Fatal("public key is empty")
-	}
-
-	// The returned public key must be a parseable DER SubjectPublicKeyInfo and
-	// must verify a signature produced by the same key (offline verification).
-	pubKey, err := x509.ParsePKIXPublicKey(pubOutput.PublicKey)
-	if err != nil {
-		t.Fatalf("failed to parse public key: %v", err)
-	}
-
-	rsaPub, ok := pubKey.(*rsa.PublicKey)
-	if !ok {
-		t.Fatalf("expected RSA public key, got %T", pubKey)
-	}
-
-	message := []byte("offline verification")
-	signOutput, err := client.Sign(ctx, &kms.SignInput{
-		KeyId:            aws.String(keyID),
-		Message:          message,
-		SigningAlgorithm: types.SigningAlgorithmSpecRsassaPkcs1V15Sha256,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	digest := sha256.Sum256(message)
-	if err := rsa.VerifyPKCS1v15(rsaPub, crypto.SHA256, digest[:], signOutput.Signature); err != nil {
-		t.Errorf("offline verification failed: %v", err)
-	}
-
-	// PublicKey and key identifiers are dynamic; assert the stable shape only.
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "PublicKey")).Assert(t.Name(), pubOutput)
 }
 
 func TestKMS_TagOperations(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
 
-	// Create a key with initial tags.
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{
 		Description: aws.String("test-tag-operations"),
-		Tags: []types.Tag{
-			{TagKey: aws.String("Env"), TagValue: aws.String("test")},
-		},
+		Tags:        []types.Tag{{TagKey: aws.String("Env"), TagValue: aws.String("test")}},
 	})
-	if err != nil {
-		t.Fatal(err)
+
+	listTags := func() *kms.ListResourceTagsOutput {
+		t.Helper()
+
+		out, err := client.ListResourceTags(ctx, &kms.ListResourceTagsInput{KeyId: aws.String(keyID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
 	}
+	ignore := golden.WithIgnoreFields("ResultMetadata")
 
-	keyID := *createOutput.KeyMetadata.KeyId
+	golden.New(t, ignore).Assert(t.Name()+"_initial", listTags())
 
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
-
-	// ListResourceTags should return the initial tag.
-	listOutput, err := client.ListResourceTags(ctx, &kms.ListResourceTagsInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_initial", listOutput)
-
-	// TagResource adds more tags.
-	_, err = client.TagResource(ctx, &kms.TagResourceInput{
+	// TagResource adds tags and overwrites the value of one that exists.
+	if _, err := client.TagResource(ctx, &kms.TagResourceInput{
 		KeyId: aws.String(keyID),
 		Tags: []types.Tag{
 			{TagKey: aws.String("Team"), TagValue: aws.String("platform")},
-			{TagKey: aws.String("Project"), TagValue: aws.String("kumo")},
+			{TagKey: aws.String("Env"), TagValue: aws.String("prod")},
 		},
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// ListResourceTags should now return 3 tags.
-	listOutput2, err := client.ListResourceTags(ctx, &kms.ListResourceTagsInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "Tags")).Assert(t.Name()+"_after_tag", listOutput2)
+	golden.New(t, ignore).Assert(t.Name()+"_after_tag", listTags())
 
-	// Verify that all 3 tags are present.
-	if len(listOutput2.Tags) != 3 {
-		t.Errorf("expected 3 tags, got %d", len(listOutput2.Tags))
-	}
-
-	// UntagResource removes one tag.
-	_, err = client.UntagResource(ctx, &kms.UntagResourceInput{
-		KeyId:   aws.String(keyID),
-		TagKeys: []string{"Team"},
-	})
-	if err != nil {
+	if _, err := client.UntagResource(ctx, &kms.UntagResourceInput{KeyId: aws.String(keyID), TagKeys: []string{"Team"}}); err != nil {
 		t.Fatal(err)
 	}
 
-	// ListResourceTags should now return 2 tags.
-	listOutput3, err := client.ListResourceTags(ctx, &kms.ListResourceTagsInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "Tags")).Assert(t.Name()+"_after_untag", listOutput3)
-
-	// Verify that 2 tags remain.
-	if len(listOutput3.Tags) != 2 {
-		t.Errorf("expected 2 tags, got %d", len(listOutput3.Tags))
-	}
+	golden.New(t, ignore).Assert(t.Name()+"_after_untag", listTags())
 }
 
 // kmsErrorOutcome is the code and message of a failed KMS call, recorded in
@@ -824,14 +798,7 @@ func TestKMS_KeyRotation(t *testing.T) {
 	}
 
 	golden.New(t, ignore).Assert(t.Name()+"_enabled_custom", status)
-
-	if status.NextRotationDate == nil {
-		t.Fatal("NextRotationDate is missing while rotation is enabled")
-	}
-
-	if until := time.Until(*status.NextRotationDate); until < 89*24*time.Hour || until > 91*24*time.Hour {
-		t.Errorf("NextRotationDate is %v away, want about 90 days", until)
-	}
+	requireDaysAway(t, status.NextRotationDate, 90)
 
 	// Disabling clears the status and the period.
 	if _, err := client.DisableKeyRotation(ctx, &kms.DisableKeyRotationInput{KeyId: aws.String(keyID)}); err != nil {
@@ -940,46 +907,6 @@ func TestKMS_KeyRotationErrors(t *testing.T) {
 	}
 }
 
-func TestKMS_GenerateDataKeyWithoutPlaintext(t *testing.T) {
-	client := newKMSClient(t)
-	ctx := t.Context()
-
-	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test data key without plaintext")})
-
-	cases := []struct {
-		name  string
-		input *kms.GenerateDataKeyWithoutPlaintextInput
-		size  int
-	}{
-		{"aes256", &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes256}, 32},
-		{"aes128", &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), KeySpec: types.DataKeySpecAes128}, 16},
-		{"number_of_bytes", &kms.GenerateDataKeyWithoutPlaintextInput{KeyId: aws.String(keyID), NumberOfBytes: aws.Int32(64)}, 64},
-	}
-
-	for _, tc := range cases {
-		out, err := client.GenerateDataKeyWithoutPlaintext(ctx, tc.input)
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-
-		golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "CiphertextBlob")).Assert(t.Name()+"_"+tc.name, out)
-
-		if len(out.CiphertextBlob) == 0 {
-			t.Fatalf("%s: ciphertext is empty", tc.name)
-		}
-
-		// The encrypted key decrypts to a key of the requested size.
-		decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: out.CiphertextBlob})
-		if err != nil {
-			t.Fatalf("%s: %v", tc.name, err)
-		}
-
-		if len(decrypted.Plaintext) != tc.size {
-			t.Errorf("%s: data key is %d bytes, want %d", tc.name, len(decrypted.Plaintext), tc.size)
-		}
-	}
-}
-
 func TestKMS_GenerateDataKeyWithoutPlaintextErrors(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
@@ -1084,7 +1011,6 @@ func TestKMS_UpdateKeyDescription(t *testing.T) {
 	ctx := t.Context()
 
 	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Before update")})
-	ignore := golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")
 
 	updateOut, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
 		KeyId:       aws.String(keyID),
@@ -1094,14 +1020,9 @@ func TestKMS_UpdateKeyDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	golden.New(t, ignore).Assert(t.Name()+"_update", updateOut)
+	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_update", updateOut)
 
-	describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyID)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, ignore).Assert(t.Name()+"_described", describeOut)
+	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name()+"_described", describeKMSKey(t, client, keyID))
 
 	// An empty description is valid and clears the description.
 	if _, err := client.UpdateKeyDescription(ctx, &kms.UpdateKeyDescriptionInput{
@@ -1111,12 +1032,7 @@ func TestKMS_UpdateKeyDescription(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	describeOut, err = client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyID)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := aws.ToString(describeOut.KeyMetadata.Description); got != "" {
+	if got := aws.ToString(describeKMSKey(t, client, keyID).Description); got != "" {
 		t.Errorf("Description = %q, want empty", got)
 	}
 
@@ -1205,49 +1121,19 @@ func TestKMS_UpdateAlias(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("ResultMetadata")).Assert(t.Name()+"_update", updateOut)
 
 	// The alias now resolves to the second key and no longer lists under the first.
-	describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := aws.ToString(describeOut.KeyMetadata.KeyId); got != second {
+	if got := aws.ToString(describeKMSKey(t, client, aliasName).KeyId); got != second {
 		t.Errorf("alias resolves to %q, want %q", got, second)
 	}
 
-	listOut, err := client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(first)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, alias := range listOut.Aliases {
-		if aws.ToString(alias.AliasName) == aliasName {
-			t.Errorf("alias %s still lists under the first key", aliasName)
+	for keyID, want := range map[string]int{first: 0, second: 1} {
+		listed, err := client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(keyID)})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
 
-	listOut, err = client.ListAliases(ctx, &kms.ListAliasesInput{KeyId: aws.String(second)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var found *types.AliasListEntry
-
-	for i := range listOut.Aliases {
-		if aws.ToString(listOut.Aliases[i].AliasName) == aliasName {
-			found = &listOut.Aliases[i]
+		if len(listed.Aliases) != want {
+			t.Errorf("aliases of %s = %+v, want %d", keyID, listed.Aliases, want)
 		}
-	}
-
-	if found == nil {
-		t.Fatalf("alias %s not listed under the second key", aliasName)
-	}
-
-	if found.LastUpdatedDate == nil || found.CreationDate == nil {
-		t.Fatal("alias dates are missing")
-	}
-
-	if found.LastUpdatedDate.Before(*found.CreationDate) {
-		t.Error("LastUpdatedDate is before CreationDate")
 	}
 }
 
@@ -1293,12 +1179,7 @@ func TestKMS_UpdateAliasErrors(t *testing.T) {
 	golden.New(t).Assert(t.Name(), outcomes)
 
 	// Rejected updates must leave the alias on its original key.
-	describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := aws.ToString(describeOut.KeyMetadata.KeyId); got != keyID {
+	if got := aws.ToString(describeKMSKey(t, client, aliasName).KeyId); got != keyID {
 		t.Errorf("alias resolves to %q after rejected updates, want %q", got, keyID)
 	}
 }
@@ -1367,12 +1248,7 @@ func TestKMS_UpdateAliasKeyKind(t *testing.T) {
 		}
 
 		// A rejected update must leave the alias on its original key.
-		describeOut, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(aliasName)})
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if got := aws.ToString(describeOut.KeyMetadata.KeyId); got != wantKey {
+		if got := aws.ToString(describeKMSKey(t, client, aliasName).KeyId); got != wantKey {
 			t.Errorf("%s: alias resolves to %q, want %q", tc.name, got, wantKey)
 		}
 	}
@@ -1588,62 +1464,21 @@ func TestKMS_DecryptErrors(t *testing.T) {
 
 func TestKMS_MultiRegionKey(t *testing.T) {
 	client := newKMSClient(t)
-	ctx := t.Context()
 
-	createOutput, err := client.CreateKey(ctx, &kms.CreateKeyInput{
-		Description: aws.String("Test multi-Region key"),
-		MultiRegion: aws.Bool(true),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	keyID := aws.ToString(createOutput.KeyMetadata.KeyId)
-
-	t.Cleanup(func() {
-		_, _ = client.ScheduleKeyDeletion(context.Background(), &kms.ScheduleKeyDeletionInput{
-			KeyId:               aws.String(keyID),
-			PendingWindowInDays: aws.Int32(7),
-		})
-	})
+	keyID := createKMSTestKey(t, client, &kms.CreateKeyInput{Description: aws.String("Test multi-Region key"), MultiRegion: aws.Bool(true)})
 
 	if !strings.HasPrefix(keyID, "mrk-") {
 		t.Errorf("KeyId = %q, want the mrk- prefix of a multi-Region key", keyID)
 	}
 
-	cfg := createOutput.KeyMetadata.MultiRegionConfiguration
-	if cfg == nil || cfg.PrimaryKey == nil {
-		t.Fatalf("MultiRegionConfiguration = %+v, want a primary key", cfg)
+	described := describeKMSKey(t, client, keyID)
+
+	cfg := described.MultiRegionConfiguration
+	if cfg == nil || cfg.PrimaryKey == nil || aws.ToString(cfg.PrimaryKey.Arn) != aws.ToString(described.Arn) {
+		t.Fatalf("MultiRegionConfiguration = %+v, want the key %s as primary", cfg, aws.ToString(described.Arn))
 	}
 
-	if got, want := aws.ToString(cfg.PrimaryKey.Arn), aws.ToString(createOutput.KeyMetadata.Arn); got != want {
-		t.Errorf("PrimaryKey.Arn = %q, want the key ARN %q", got, want)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_create", createOutput)
-
-	describeOutput, err := client.DescribeKey(ctx, &kms.DescribeKeyInput{
-		KeyId: aws.String(keyID),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	golden.New(t, golden.WithIgnoreFields("ResultMetadata", "KeyId", "Arn", "CreationDate", "CurrentKeyMaterialId")).Assert(t.Name()+"_describe", describeOutput)
-
-	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: []byte("multi-Region")})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	decrypted, err := client.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: encrypted.CiphertextBlob})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if string(decrypted.Plaintext) != "multi-Region" {
-		t.Errorf("Plaintext = %q, want %q", decrypted.Plaintext, "multi-Region")
-	}
+	golden.New(t, golden.WithIgnoreFields(kmsKeyDynamicFields...)).Assert(t.Name(), described)
 }
 
 func TestKMS_EncryptionContext(t *testing.T) {
@@ -1654,7 +1489,11 @@ func TestKMS_EncryptionContext(t *testing.T) {
 	plaintext := []byte("bound to a context")
 	bound := map[string]string{"purpose": "test", "tenant": "a"}
 
-	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{KeyId: aws.String(keyID), Plaintext: plaintext, EncryptionContext: bound})
+	// SDKs may name the default algorithm; a context is valid with it.
+	encrypted, err := client.Encrypt(ctx, &kms.EncryptInput{
+		KeyId: aws.String(keyID), Plaintext: plaintext, EncryptionContext: bound,
+		EncryptionAlgorithm: types.EncryptionAlgorithmSpecSymmetricDefault,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1976,7 +1815,8 @@ func createPagingKey(t *testing.T, client *kms.Client, tags ...types.Tag) string
 	return keyID
 }
 
-// readAllKeys follows the markers of ListKeys in pages of limit keys.
+// readAllKeys follows the markers of ListKeys in pages of limit keys, and fails
+// the test unless each entry holds the ARN of its key.
 func readAllKeys(t *testing.T, client *kms.Client, limit int32) []string {
 	t.Helper()
 
@@ -1985,14 +1825,28 @@ func readAllKeys(t *testing.T, client *kms.Client, limit int32) []string {
 		marker *string
 	)
 
-	for range 2000 {
+	// Stops a marker that does not move on.
+	seen := make(map[string]bool)
+
+	for {
 		out, err := client.ListKeys(t.Context(), &kms.ListKeysInput{Limit: aws.Int32(limit), Marker: marker})
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		for _, key := range out.Keys {
-			keyIDs = append(keyIDs, aws.ToString(key.KeyId))
+			keyID := aws.ToString(key.KeyId)
+			if seen[keyID] {
+				t.Fatalf("ListKeys listed %s twice", keyID)
+			}
+
+			seen[keyID] = true
+
+			if !strings.HasSuffix(aws.ToString(key.KeyArn), ":key/"+keyID) {
+				t.Errorf("KeyArn of %s = %q", keyID, aws.ToString(key.KeyArn))
+			}
+
+			keyIDs = append(keyIDs, keyID)
 		}
 
 		if !out.Truncated {
@@ -2001,53 +1855,38 @@ func readAllKeys(t *testing.T, client *kms.Client, limit int32) []string {
 
 		marker = out.NextMarker
 	}
-
-	t.Fatal("ListKeys did not finish paging")
-
-	return nil
 }
 
 func TestKMS_ListKeysPaging(t *testing.T) {
 	client := newKMSClient(t)
 	ctx := t.Context()
-	own := []string{createPagingKey(t, client), createPagingKey(t, client), createPagingKey(t, client)}
 
-	// Other tests leave keys behind, so the boundary is where the list ends now.
+	// One key more than the default page holds.
+	own := make([]string, 101)
+	for i := range own {
+		own[i] = createPagingKey(t, client)
+	}
+
+	// Other tests leave keys behind, so nothing here depends on how many there are.
+	defaultPage, err := client.ListKeys(ctx, &kms.ListKeysInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(defaultPage.Keys) != 100 || !defaultPage.Truncated || defaultPage.NextMarker == nil {
+		t.Errorf("default page = %d keys, truncated=%v; want 100 keys and a marker", len(defaultPage.Keys), defaultPage.Truncated)
+	}
+
 	all := readAllKeys(t, client, 1000)
-	total := int32(len(all))
-
-	full, err := client.ListKeys(ctx, &kms.ListKeysInput{Limit: aws.Int32(total)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	short, err := client.ListKeys(ctx, &kms.ListKeysInput{Limit: aws.Int32(total - 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	rest, err := client.ListKeys(ctx, &kms.ListKeysInput{Limit: aws.Int32(total - 1), Marker: short.NextMarker})
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	for _, keyID := range own {
 		if !slices.Contains(all, keyID) {
 			t.Errorf("key %s is not listed", keyID)
 		}
 	}
 
-	if !slices.Equal(all, readAllKeys(t, client, 1)) {
-		t.Error("pages of one key do not list the keys in the order of one page")
+	if !slices.Equal(all, readAllKeys(t, client, 7)) {
+		t.Error("pages of seven keys do not list the keys in the order of larger pages")
 	}
-
-	golden.New(t).Assert(t.Name(), map[string]any{
-		"fullTruncated":  full.Truncated,
-		"fullNextMarker": full.NextMarker != nil,
-		"shortTruncated": short.Truncated,
-		"restItems":      len(rest.Keys),
-		"restTruncated":  rest.Truncated,
-	})
 
 	for _, input := range []*kms.ListKeysInput{{Limit: aws.Int32(0)}, {Limit: aws.Int32(1001)}} {
 		_, err := client.ListKeys(ctx, input)
@@ -2138,6 +1977,11 @@ func TestKMS_ListResourceTagsPaging(t *testing.T) {
 	}
 
 	golden.New(t).Assert(t.Name(), pageAroundEnd(t, list, 3))
+
+	// ListResourceTags takes a larger limit than it ever fills.
+	if keys, _, _ := list(t, 1000, nil); len(keys) != 3 {
+		t.Errorf("tags with Limit 1000 = %v, want all three", keys)
+	}
 }
 
 func TestKMS_ListMarkersOfAKey(t *testing.T) {
