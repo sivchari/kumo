@@ -203,12 +203,9 @@ func (s *MemoryStorage) UnmarshalJSON(data []byte) error {
 		client.adoptEarlierTokenValidity()
 	}
 
-	// Earlier versions marked a temporary password RESET_REQUIRED.
 	for _, users := range s.Users {
 		for _, user := range users {
-			if user.UserStatus == UserStatusResetRequired {
-				user.UserStatus = UserStatusForceChangePassword
-			}
+			user.adoptEarlierRecord()
 		}
 	}
 
@@ -529,24 +526,22 @@ func (s *MemoryStorage) AdminCreateUser(_ context.Context, req *AdminCreateUserR
 		}
 	}
 
+	attributes, err := newUserAttributes(req.UserAttributes)
+	if err != nil {
+		return nil, err
+	}
+
 	now := time.Now()
 	user := &User{
 		Username:         req.Username,
 		UserPoolID:       req.UserPoolID,
 		Sub:              uuid.New().String(),
+		Attributes:       attributes,
 		UserCreateDate:   now,
 		UserLastModified: now,
 		Enabled:          true,
 		UserStatus:       UserStatusForceChangePassword,
 		Password:         cmp.Or(req.TemporaryPassword, temporaryPassword(int(pool.passwordPolicy().MinimumLength))),
-	}
-
-	if req.UserAttributes != nil {
-		user.Attributes = make([]UserAttribute, len(req.UserAttributes))
-
-		for i, attr := range req.UserAttributes {
-			user.Attributes[i] = UserAttribute(attr)
-		}
 	}
 
 	if s.usernameTakenLocked(user) {
@@ -701,24 +696,22 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 		return nil, err
 	}
 
+	attributes, err := newUserAttributes(req.UserAttributes)
+	if err != nil {
+		return nil, err
+	}
+
 	now := time.Now()
 	user := &User{
 		Username:         req.Username,
 		UserPoolID:       userPoolID,
-		Sub:              userSubFromAttributes(req.UserAttributes),
+		Sub:              uuid.New().String(),
+		Attributes:       attributes,
 		UserCreateDate:   now,
 		UserLastModified: now,
 		Enabled:          true,
 		UserStatus:       UserStatusUnconfirmed,
 		Password:         req.Password,
-	}
-
-	if req.UserAttributes != nil {
-		user.Attributes = make([]UserAttribute, len(req.UserAttributes))
-
-		for i, attr := range req.UserAttributes {
-			user.Attributes[i] = UserAttribute(attr)
-		}
 	}
 
 	if err := user.storeUsernameAttribute(s.UserPools[userPoolID]); err != nil {
@@ -727,10 +720,6 @@ func (s *MemoryStorage) SignUp(_ context.Context, req *SignUpRequest) (*User, er
 
 	if s.usernameTakenLocked(user) {
 		return nil, &ServiceError{Code: errUsernameExists, Message: "User already exists"}
-	}
-
-	if s.subInUseLocked(userPoolID, user.Sub) {
-		return nil, &ServiceError{Code: errInvalidParameter, Message: "The sub attribute is already in use"}
 	}
 
 	s.Users[userPoolID][req.Username] = user
@@ -1003,16 +992,36 @@ func (u *User) storeUsernameAttribute(pool *UserPool) error {
 	return nil
 }
 
-// userSubFromAttributes returns the explicit "sub" attribute if present,
-// otherwise a fresh stable UUID for the user's JWT "sub" claim.
-func userSubFromAttributes(attrs []UserAttributeInput) string {
-	for _, attr := range attrs {
-		if attr.Name == attrNameSub {
-			return attr.Value
-		}
+// newUserAttributes returns the attributes that a request gives a new user.
+// Cognito gives each user their sub, which no request chooses.
+func newUserAttributes(inputs []UserAttributeInput) ([]UserAttribute, error) {
+	if inputs == nil {
+		return nil, nil
 	}
 
-	return uuid.New().String()
+	attributes := make([]UserAttribute, len(inputs))
+
+	for i, input := range inputs {
+		if input.Name == attrNameSub {
+			return nil, invalidParameter("Cannot change the immutable attribute sub")
+		}
+
+		attributes[i] = UserAttribute(input)
+	}
+
+	return attributes, nil
+}
+
+// adoptEarlierRecord rewrites what earlier versions saved differently: they
+// marked a temporary password RESET_REQUIRED, and kept among the attributes a
+// sub that a request chose, which was not always the one of the user.
+func (u *User) adoptEarlierRecord() {
+	if u.UserStatus == UserStatusResetRequired {
+		u.UserStatus = UserStatusForceChangePassword
+	}
+
+	u.Sub = cmp.Or(u.Sub, userAttributeValue(u.Attributes, attrNameSub))
+	u.Attributes = setAttribute(u.Attributes, attrNameSub, "")
 }
 
 // GetUserPoolMfaConfig retrieves the MFA configuration for a user pool.

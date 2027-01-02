@@ -2,6 +2,7 @@ package cognito
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 )
@@ -83,6 +84,27 @@ func TestAuthenticate_SavedResetRequired(t *testing.T) {
 
 	if authCtx.Challenge == nil || authCtx.Challenge.Name != ChallengeNewPasswordRequired {
 		t.Errorf("challenge = %+v, want NEW_PASSWORD_REQUIRED", authCtx.Challenge)
+	}
+}
+
+// Earlier versions kept among the attributes a sub that a request chose, which
+// was reported in place of the one that the user's tokens carry.
+func TestUserAttributes_SavedWithChosenSub(t *testing.T) {
+	t.Parallel()
+
+	store := restored(t, `{
+		"users": {"us-east-1_pool": {"bob": {"Username": "bob", "UserPoolID": "us-east-1_pool", "Sub": "real",
+			"Attributes": [{"Name": "sub", "Value": "chosen"}]}}}
+	}`)
+
+	user, err := store.AdminGetUser(t.Context(), "us-east-1_pool", secondUsername)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []UserAttributeOutput{{Name: attrNameSub, Value: "real"}}
+	if got := userAttributesOutput(user); !slices.Equal(got, want) {
+		t.Errorf("attributes = %v, want %v", got, want)
 	}
 }
 
