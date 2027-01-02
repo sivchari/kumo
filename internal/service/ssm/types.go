@@ -32,6 +32,8 @@ type Parameter struct {
 	Description      string
 	// KeyID is the KMS key the caller named for a SecureString.
 	KeyID string
+	// Labels are the labels attached to this version.
+	Labels []string
 	// Selector is set on a version read through a reference that selects it. It
 	// is not stored.
 	Selector string `json:"-"`
@@ -92,6 +94,60 @@ type ParameterValue struct {
 	ARN              string  `json:"ARN"`
 	DataType         string  `json:"DataType,omitempty"`
 	Selector         string  `json:"Selector,omitempty"`
+}
+
+// GetParameterHistoryRequest is the request for GetParameterHistory.
+type GetParameterHistoryRequest struct {
+	Name           string `json:"Name"`
+	WithDecryption bool   `json:"WithDecryption,omitempty"`
+	MaxResults     *int   `json:"MaxResults,omitempty"`
+	NextToken      string `json:"NextToken,omitempty"`
+}
+
+// ParameterHistory is a version of a parameter in its history.
+type ParameterHistory struct {
+	Name             string   `json:"Name"`
+	Type             string   `json:"Type"`
+	KeyID            string   `json:"KeyId,omitempty"`
+	Description      string   `json:"Description,omitempty"`
+	Value            string   `json:"Value"`
+	Version          int64    `json:"Version"`
+	LastModifiedDate float64  `json:"LastModifiedDate"`
+	Labels           []string `json:"Labels,omitempty"`
+	Tier             string   `json:"Tier,omitempty"`
+	DataType         string   `json:"DataType,omitempty"`
+}
+
+// GetParameterHistoryResponse is the response for GetParameterHistory.
+type GetParameterHistoryResponse struct {
+	Parameters []*ParameterHistory `json:"Parameters"`
+	NextToken  string              `json:"NextToken,omitempty"`
+}
+
+// LabelParameterVersionRequest is the request for LabelParameterVersion.
+type LabelParameterVersionRequest struct {
+	Name             string   `json:"Name"`
+	ParameterVersion *int64   `json:"ParameterVersion,omitempty"`
+	Labels           []string `json:"Labels"`
+}
+
+// LabelParameterVersionResponse is the response for LabelParameterVersion.
+type LabelParameterVersionResponse struct {
+	InvalidLabels    []string `json:"InvalidLabels"`
+	ParameterVersion int64    `json:"ParameterVersion"`
+}
+
+// UnlabelParameterVersionRequest is the request for UnlabelParameterVersion.
+type UnlabelParameterVersionRequest struct {
+	Name             string   `json:"Name"`
+	ParameterVersion *int64   `json:"ParameterVersion"`
+	Labels           []string `json:"Labels"`
+}
+
+// UnlabelParameterVersionResponse is the response for UnlabelParameterVersion.
+type UnlabelParameterVersionResponse struct {
+	RemovedLabels []string `json:"RemovedLabels"`
+	InvalidLabels []string `json:"InvalidLabels"`
 }
 
 // GetParametersRequest is the request for GetParameters.
@@ -183,6 +239,8 @@ const (
 	ErrAccessDenied           = "AccessDeniedException"
 
 	ErrParameterVersionNotFound = "ParameterVersionNotFound"
+	ErrParameterLabelLimit      = "ParameterVersionLabelLimitExceeded"
+	ErrParameterVersionLimit    = "ParameterMaxVersionLimitExceeded"
 )
 
 // Tag represents an SSM resource tag.

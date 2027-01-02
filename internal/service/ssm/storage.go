@@ -29,6 +29,9 @@ type Storage interface {
 	DeleteParameter(ctx context.Context, name string) error
 	DeleteParameters(ctx context.Context, names []string) ([]string, []string, error)
 	DescribeParameters(ctx context.Context, filters []ParameterFilter, maxResults int, nextToken string) ([]*Parameter, string, error)
+	GetParameterHistory(ctx context.Context, name string, maxResults int, nextToken string) ([]*Parameter, string, error)
+	LabelParameterVersion(ctx context.Context, name string, version *int64, labels []string) ([]string, int64, error)
+	UnlabelParameterVersion(ctx context.Context, name string, version int64, labels []string) ([]string, []string, error)
 	ListTagsForResource(ctx context.Context, resourceType, resourceID string) ([]Tag, error)
 	AddTagsToResource(ctx context.Context, resourceType, resourceID string, tags []Tag) error
 	RemoveTagsFromResource(ctx context.Context, resourceType, resourceID string, tagKeys []string) error
@@ -191,6 +194,8 @@ func (s *MemoryStorage) PutParameter(_ context.Context, req *PutParameterRequest
 		if err := validateNewName(req.Name); err != nil {
 			return nil, err
 		}
+	} else if err := s.checkRoomForVersionLocked(req.Name); err != nil {
+		return nil, err
 	}
 
 	param, err := s.nextVersion(req, existing)
@@ -261,9 +266,16 @@ func (s *MemoryStorage) GetParametersByPath(_ context.Context, path string, recu
 
 	var matches []*Parameter
 
-	for name, param := range s.Parameters {
-		if matchesPath(name, path, recursive) && s.matchFiltersLocked(param, filters) {
-			matches = append(matches, param)
+	for name, latest := range s.Parameters {
+		if !matchesPath(name, path, recursive) {
+			continue
+		}
+
+		candidates := s.candidatesLocked(latest, filters)
+		i := slices.IndexFunc(candidates, func(p *Parameter) bool { return s.matchFiltersLocked(p, filters) })
+
+		if i >= 0 {
+			matches = append(matches, candidates[i])
 		}
 	}
 
@@ -278,6 +290,20 @@ func (s *MemoryStorage) GetParametersByPath(_ context.Context, path string, recu
 	}
 
 	return pageOfParameters(matches, listing, nextToken, maxResults)
+}
+
+// candidatesLocked returns the versions of a parameter a listing by path
+// chooses from: every one when it asks for a label, else the latest. The caller
+// must hold the lock.
+func (s *MemoryStorage) candidatesLocked(latest *Parameter, filters []ParameterFilter) []*Parameter {
+	byLabel := slices.ContainsFunc(filters, func(f ParameterFilter) bool {
+		return f.Key == filterLabel && len(f.Values) > 0
+	})
+	if byLabel {
+		return s.versionsLocked(latest)
+	}
+
+	return []*Parameter{latest}
 }
 
 // matchesPath checks if a parameter name matches the given path.
