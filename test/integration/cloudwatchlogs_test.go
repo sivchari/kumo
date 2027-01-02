@@ -59,8 +59,7 @@ func logGroupNames(groups []types.LogGroup) []string {
 	return names
 }
 
-// createStandardLogGroup is createPagingLogGroup with the class named: kumo
-// describes a group created without one with none.
+// createStandardLogGroup is createPagingLogGroup with the class named.
 func createStandardLogGroup(t *testing.T, client *cloudwatchlogs.Client, name string) {
 	t.Helper()
 
