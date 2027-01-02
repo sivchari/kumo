@@ -87,6 +87,63 @@ func TestMemoryStorage_Restart(t *testing.T) {
 	}
 }
 
+// TestEmailTemplate_ReadWhileUpdated reads returned templates while the stored
+// one is replaced, for the race detector to see.
+func TestEmailTemplate_ReadWhileUpdated(t *testing.T) {
+	ctx := t.Context()
+	s := NewMemoryStorage()
+	seedStorage(t, s)
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		update := &UpdateEmailTemplateRequest{TemplateContent: &EmailTemplateContent{Subject: "New"}}
+
+		for range 50 {
+			if _, err := s.UpdateEmailTemplate(ctx, "template", update); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	wg.Go(func() {
+		for range 50 {
+			got, getErr := s.GetEmailTemplate(ctx, "template")
+			listed, _, listErr := s.ListEmailTemplates(ctx, "", 0)
+
+			if err := errors.Join(getErr, listErr); err != nil || got.TemplateContent == nil || listed[0].TemplateContent == nil {
+				t.Errorf("template without content: %v", err)
+			}
+		}
+	})
+	wg.Wait()
+}
+
+func TestMemoryStorage_ReturnsCopies(t *testing.T) {
+	ctx := t.Context()
+	s := NewMemoryStorage()
+	seedStorage(t, s)
+	want := describeStorage(t, s)
+
+	identity, identityErr := s.GetEmailIdentity(ctx, "example.com")
+	set, setErr := s.GetConfigurationSet(ctx, "set")
+	template, templateErr := s.GetEmailTemplate(ctx, "template")
+
+	if err := errors.Join(identityErr, setErr, templateErr); err != nil {
+		t.Fatal(err)
+	}
+
+	const changed = "changed"
+
+	identity.DkimAttributes.Tokens[0] = changed
+	set.SendingOptions.SendingEnabled = true
+	set.Tags[0].Value = changed
+	template.TemplateContent.Subject = changed
+
+	if got := describeStorage(t, s); got != want {
+		t.Errorf("a returned record reaches the stored one:\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestSendEmail_Concurrent(t *testing.T) {
 	s := NewMemoryStorage()
 
