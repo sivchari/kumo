@@ -20,7 +20,7 @@ func TestVerifyAccessToken(t *testing.T) {
 
 	pool := &UserPool{ID: testRegionName + "_pool", SigningKey: key}
 	client := &UserPoolClient{
-		ClientID: "client", IDTokenValidity: 60, AccessTokenValidity: 30,
+		ClientID: testClientName, IDTokenValidity: 60, AccessTokenValidity: 30,
 		TokenValidityUnits: &TokenValidityUnits{AccessToken: unitMinutes, IDToken: unitMinutes},
 	}
 	issued := time.Unix(testNow, 0)
@@ -65,10 +65,27 @@ func TestVerifyAccessToken(t *testing.T) {
 	}
 }
 
-// TestUserAttributes_ChangedWhileRead fails under the race detector when a
-// change of attributes writes to a user that a response is being made from.
-func TestUserAttributes_ChangedWhileRead(t *testing.T) {
+// send makes a request to the service, which must succeed.
+func send(t *testing.T, svc *Service, action, body string) {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body))
+	req.Header.Set("X-Amz-Target", "AWSCognitoIdentityProviderService."+action)
+
+	w := httptest.NewRecorder()
+	svc.DispatchAction(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("%s %s: status %d, %s", action, body, w.Code, w.Body)
+	}
+}
+
+// TestStoredRecords_ChangedWhileRead fails under the race detector when a change
+// writes to a record that a response is being made from.
+func TestStoredRecords_ChangedWhileRead(t *testing.T) {
 	t.Parallel()
+
+	const changes = 100
 
 	store := NewMemoryStorage()
 	svc := New(store)
@@ -78,36 +95,50 @@ func TestUserAttributes_ChangedWhileRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.AdminCreateUser(t.Context(), &AdminCreateUserRequest{
-		UserPoolID: pool.ID, Username: secondUsername,
-	}); err != nil {
+	client, err := store.CreateUserPoolClient(t.Context(), &CreateUserPoolClientRequest{UserPoolID: pool.ID, ClientName: testClientName})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	send := func(action, fields string) {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(
-			`{"UserPoolId":"`+pool.ID+`","Username":"`+secondUsername+`"`+fields+`}`))
-		req.Header.Set("X-Amz-Target", "AWSCognitoIdentityProviderService."+action)
+	send := func(action, body string) { send(t, svc, action, body) }
+	// user returns the body of a request about the i'th user.
+	user := func(i int, fields string) string {
+		return `{"UserPoolId":"` + pool.ID + `","Username":"user` + strconv.Itoa(i) + `"` + fields + `}`
+	}
+	ofPool := `{"UserPoolId":"` + pool.ID + `"}`
 
-		w := httptest.NewRecorder()
-		svc.DispatchAction(w, req)
-
-		if w.Code != http.StatusOK {
-			t.Errorf("%s: status %d, %s", action, w.Code, w.Body)
-		}
+	for i := range changes {
+		send("SignUp", `{"ClientId":"`+client.ClientID+`","Username":"user`+strconv.Itoa(i)+`","Password":"`+testPassword+`"}`)
 	}
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() {
-		for i := range 100 {
-			send("AdminUpdateUserAttributes", `,"UserAttributes":[{"Name":"name","Value":"`+strconv.Itoa(i)+`"}]`)
-		}
-	})
-	wg.Go(func() {
-		for range 100 {
-			send("AdminGetUser", "")
-		}
-	})
-	wg.Wait()
+	// race sends change and read at the same time, many times over.
+	race := func(change func(i int), read func(i int)) {
+		wg.Go(func() {
+			for i := range changes {
+				change(i)
+			}
+		})
+		wg.Go(func() {
+			for i := range changes {
+				read(i)
+			}
+		})
+		wg.Wait()
+	}
+	getFirst := func(int) { send("AdminGetUser", user(0, "")) }
+
+	race(func(int) {
+		send("AdminUpdateUserAttributes", user(0, `,"UserAttributes":[{"Name":"name","Value":"n"}]`))
+	}, getFirst)
+	race(func(i int) {
+		send("ConfirmSignUp", `{"ClientId":"`+client.ClientID+`","Username":"user`+strconv.Itoa(i)+`","ConfirmationCode":"123456"}`)
+	}, func(i int) { send("AdminGetUser", user(i, "")) })
+	race(func(int) {
+		send("AdminSetUserPassword", user(0, `,"Password":"`+testPassword+`","Permanent":true`))
+	}, getFirst)
+	race(func(int) {
+		send("UpdateUserPool", `{"UserPoolId":"`+pool.ID+`","AutoVerifiedAttributes":["email"]}`)
+	}, func(int) { send("DescribeUserPool", ofPool) })
 }

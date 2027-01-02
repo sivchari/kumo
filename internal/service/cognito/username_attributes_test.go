@@ -10,6 +10,7 @@ const (
 	testAddress    = "user@example.com"
 	testPassword   = "Passw0rd!"
 	testNow        = 1_700_000_000
+	testClientName = "client"
 	// secondUsername is a username in the form of no attribute.
 	secondUsername = "bob"
 )
