@@ -33,7 +33,10 @@ func newEventsCmd() *cobra.Command {
 		newEventsDescribeConnectionCmd(),
 		newEventsDescribeEventBusCmd(),
 		newEventsDescribeRuleCmd(),
+		newEventsDisableRuleCmd(),
+		newEventsEnableRuleCmd(),
 		newEventsListEventBusesCmd(),
+		newEventsListRuleNamesByTargetCmd(),
 		newEventsListRulesCmd(),
 		newEventsListTagsForResourceCmd(),
 		newEventsListTargetsByRuleCmd(),
@@ -42,7 +45,9 @@ func newEventsCmd() *cobra.Command {
 		newEventsPutTargetsCmd(),
 		newEventsRemoveTargetsCmd(),
 		newEventsTagResourceCmd(),
+		newEventsTestEventPatternCmd(),
 		newEventsUntagResourceCmd(),
+		newEventsUpdateEventBusCmd(),
 	)
 
 	return cmd
@@ -632,6 +637,92 @@ func newEventsDescribeRuleCmd() *cobra.Command {
 	return cmd
 }
 
+func newEventsDisableRuleCmd() *cobra.Command {
+	var name string
+	var eventBusName string
+
+	cmd := &cobra.Command{
+		Use:   "disable-rule",
+		Short: "DisableRule",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.DisableRuleInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("event-bus-name") {
+				input.EventBusName = aws.String(eventBusName)
+			}
+
+			_, err = client.DisableRule(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("disable-rule failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
+
+	return cmd
+}
+
+func newEventsEnableRuleCmd() *cobra.Command {
+	var name string
+	var eventBusName string
+
+	cmd := &cobra.Command{
+		Use:   "enable-rule",
+		Short: "EnableRule",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.EnableRuleInput{}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			if cmd.Flags().Changed("event-bus-name") {
+				input.EventBusName = aws.String(eventBusName)
+			}
+
+			_, err = client.EnableRule(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("enable-rule failed: %w", err)
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
+
+	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
+
+	return cmd
+}
+
 func newEventsListEventBusesCmd() *cobra.Command {
 	var limit int32
 	var namePrefix string
@@ -680,6 +771,67 @@ func newEventsListEventBusesCmd() *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&namePrefix, "name-prefix", "", "Name prefix")
+
+	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
+
+	return cmd
+}
+
+func newEventsListRuleNamesByTargetCmd() *cobra.Command {
+	var targetArn string
+	var eventBusName string
+	var limit int32
+	var nextToken string
+
+	cmd := &cobra.Command{
+		Use:   "list-rule-names-by-target",
+		Short: "ListRuleNamesByTarget",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.ListRuleNamesByTargetInput{}
+
+			if cmd.Flags().Changed("target-arn") {
+				input.TargetArn = aws.String(targetArn)
+			}
+
+			if cmd.Flags().Changed("event-bus-name") {
+				input.EventBusName = aws.String(eventBusName)
+			}
+
+			if cmd.Flags().Changed("limit") {
+				input.Limit = aws.Int32(limit)
+			}
+
+			if cmd.Flags().Changed("next-token") {
+				input.NextToken = aws.String(nextToken)
+			}
+
+			out, err := client.ListRuleNamesByTarget(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("list-rule-names-by-target failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&targetArn, "target-arn", "", "Target arn")
+
+	cmd.Flags().StringVar(&eventBusName, "event-bus-name", "", "Event bus name")
+
+	cmd.Flags().Int32Var(&limit, "limit", 0, "Limit")
 
 	cmd.Flags().StringVar(&nextToken, "next-token", "", "Next token")
 
@@ -1161,6 +1313,53 @@ func newEventsTagResourceCmd() *cobra.Command {
 	return cmd
 }
 
+func newEventsTestEventPatternCmd() *cobra.Command {
+	var event string
+	var eventPattern string
+
+	cmd := &cobra.Command{
+		Use:   "test-event-pattern",
+		Short: "TestEventPattern",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.TestEventPatternInput{}
+
+			if cmd.Flags().Changed("event") {
+				input.Event = aws.String(event)
+			}
+
+			if cmd.Flags().Changed("event-pattern") {
+				input.EventPattern = aws.String(eventPattern)
+			}
+
+			out, err := client.TestEventPattern(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("test-event-pattern failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&event, "event", "", "Event")
+
+	cmd.Flags().StringVar(&eventPattern, "event-pattern", "", "Event pattern")
+
+	return cmd
+}
+
 func newEventsUntagResourceCmd() *cobra.Command {
 	var resourceARN string
 	var tagKeys []string
@@ -1200,6 +1399,82 @@ func newEventsUntagResourceCmd() *cobra.Command {
 	cmd.Flags().StringVar(&resourceARN, "resource-arn", "", "Resource arn")
 
 	cmd.Flags().StringArrayVar(&tagKeys, "tag-keys", nil, "Tag keys")
+
+	return cmd
+}
+
+func newEventsUpdateEventBusCmd() *cobra.Command {
+	var deadLetterConfig string
+	var description string
+	var kmsKeyIdentifier string
+	var logConfig string
+	var name string
+
+	cmd := &cobra.Command{
+		Use:   "update-event-bus",
+		Short: "UpdateEventBus",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := newAWSConfig(cmd.Context())
+			if err != nil {
+				return err
+			}
+
+			client := eventbridge.NewFromConfig(cfg, func(o *eventbridge.Options) {
+				o.BaseEndpoint = aws.String(endpointURL)
+			})
+
+			input := &eventbridge.UpdateEventBusInput{}
+
+			if deadLetterConfig != "" {
+				var val types.DeadLetterConfig
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), deadLetterConfig); err != nil {
+					return fmt.Errorf("update-event-bus: parse --dead-letter-config: %w", err)
+				}
+				input.DeadLetterConfig = &val
+			}
+
+			if cmd.Flags().Changed("description") {
+				input.Description = aws.String(description)
+			}
+
+			if cmd.Flags().Changed("kms-key-identifier") {
+				input.KmsKeyIdentifier = aws.String(kmsKeyIdentifier)
+			}
+
+			if logConfig != "" {
+				var val types.LogConfig
+				if err := cligen.SetFieldsFromKV(reflect.ValueOf(&val).Elem(), logConfig); err != nil {
+					return fmt.Errorf("update-event-bus: parse --log-config: %w", err)
+				}
+				input.LogConfig = &val
+			}
+
+			if cmd.Flags().Changed("name") {
+				input.Name = aws.String(name)
+			}
+
+			out, err := client.UpdateEventBus(cmd.Context(), input)
+			if err != nil {
+				return fmt.Errorf("update-event-bus failed: %w", err)
+			}
+
+			if err := writeOutput(out); err != nil {
+				return err
+			}
+
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&deadLetterConfig, "dead-letter-config", "", "Dead letter config (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&description, "description", "", "Description")
+
+	cmd.Flags().StringVar(&kmsKeyIdentifier, "kms-key-identifier", "", "Kms key identifier")
+
+	cmd.Flags().StringVar(&logConfig, "log-config", "", "Log config (key=value,key2=value2)")
+
+	cmd.Flags().StringVar(&name, "name", "", "Name")
 
 	return cmd
 }

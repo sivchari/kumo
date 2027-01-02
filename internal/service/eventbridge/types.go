@@ -267,6 +267,57 @@ type DescribeRuleResponse struct {
 	CreatedBy          string `json:"CreatedBy,omitempty"`
 }
 
+// RuleStateRequest is the request for EnableRule and DisableRule.
+type RuleStateRequest struct {
+	Name         string `json:"Name"`
+	EventBusName string `json:"EventBusName,omitempty"`
+}
+
+// ListRuleNamesByTargetRequest is the request for ListRuleNamesByTarget.
+type ListRuleNamesByTargetRequest struct {
+	TargetArn    string `json:"TargetArn"`
+	EventBusName string `json:"EventBusName,omitempty"`
+	Limit        *int32 `json:"Limit,omitempty"`
+	NextToken    string `json:"NextToken,omitempty"`
+}
+
+// ListRuleNamesByTargetResponse is the response for ListRuleNamesByTarget.
+type ListRuleNamesByTargetResponse struct {
+	RuleNames []string `json:"RuleNames"`
+	NextToken string   `json:"NextToken,omitempty"`
+}
+
+// TestEventPatternRequest is the request for TestEventPattern.
+type TestEventPatternRequest struct {
+	Event        string `json:"Event"`
+	EventPattern string `json:"EventPattern"`
+}
+
+// TestEventPatternResponse is the response for TestEventPattern.
+type TestEventPatternResponse struct {
+	Result bool `json:"Result"`
+}
+
+// UpdateEventBusRequest is the request for UpdateEventBus. A nil member leaves
+// the setting as it is.
+type UpdateEventBusRequest struct {
+	Name             string            `json:"Name,omitempty"`
+	Description      *string           `json:"Description,omitempty"`
+	DeadLetterConfig *DeadLetterConfig `json:"DeadLetterConfig,omitempty"`
+	KmsKeyIdentifier *string           `json:"KmsKeyIdentifier,omitempty"`
+	LogConfig        *LogConfig        `json:"LogConfig,omitempty"`
+}
+
+// UpdateEventBusResponse is the response for UpdateEventBus.
+type UpdateEventBusResponse struct {
+	Arn              string            `json:"Arn"`
+	Name             string            `json:"Name"`
+	Description      string            `json:"Description,omitempty"`
+	DeadLetterConfig *DeadLetterConfig `json:"DeadLetterConfig,omitempty"`
+	KmsKeyIdentifier string            `json:"KmsKeyIdentifier,omitempty"`
+	LogConfig        *LogConfig        `json:"LogConfig,omitempty"`
+}
+
 // ListRulesRequest is the request for ListRules.
 type ListRulesRequest struct {
 	EventBusName string `json:"EventBusName,omitempty"`
