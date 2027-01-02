@@ -22,9 +22,7 @@ const (
 // PutParameter handles the PutParameter API.
 func (s *Service) PutParameter(w http.ResponseWriter, r *http.Request) {
 	var req PutParameterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -58,9 +56,7 @@ func (s *Service) PutParameter(w http.ResponseWriter, r *http.Request) {
 // GetParameter handles the GetParameter API.
 func (s *Service) GetParameter(w http.ResponseWriter, r *http.Request) {
 	var req GetParameterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -87,9 +83,7 @@ func (s *Service) GetParameter(w http.ResponseWriter, r *http.Request) {
 // GetParameters handles the GetParameters API.
 func (s *Service) GetParameters(w http.ResponseWriter, r *http.Request) {
 	var req GetParametersRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -122,9 +116,7 @@ func (s *Service) GetParameters(w http.ResponseWriter, r *http.Request) {
 // GetParametersByPath handles the GetParametersByPath API.
 func (s *Service) GetParametersByPath(w http.ResponseWriter, r *http.Request) {
 	var req GetParametersByPathRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -161,9 +153,7 @@ func (s *Service) GetParametersByPath(w http.ResponseWriter, r *http.Request) {
 // DeleteParameter handles the DeleteParameter API.
 func (s *Service) DeleteParameter(w http.ResponseWriter, r *http.Request) {
 	var req DeleteParameterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -186,9 +176,7 @@ func (s *Service) DeleteParameter(w http.ResponseWriter, r *http.Request) {
 // DeleteParameters handles the DeleteParameters API.
 func (s *Service) DeleteParameters(w http.ResponseWriter, r *http.Request) {
 	var req DeleteParametersRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -217,9 +205,7 @@ func (s *Service) DeleteParameters(w http.ResponseWriter, r *http.Request) {
 // DescribeParameters handles the DescribeParameters API.
 func (s *Service) DescribeParameters(w http.ResponseWriter, r *http.Request) {
 	var req DescribeParametersRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -352,9 +338,7 @@ func writeJSONResponse(w http.ResponseWriter, v any) {
 // ListTagsForResource handles the ListTagsForResource API.
 func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 	var req ListTagsForResourceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -371,9 +355,7 @@ func (s *Service) ListTagsForResource(w http.ResponseWriter, r *http.Request) {
 // AddTagsToResource handles the AddTagsToResource API.
 func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
 	var req AddTagsToResourceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
@@ -389,9 +371,7 @@ func (s *Service) AddTagsToResource(w http.ResponseWriter, r *http.Request) {
 // RemoveTagsFromResource handles the RemoveTagsFromResource API.
 func (s *Service) RemoveTagsFromResource(w http.ResponseWriter, r *http.Request) {
 	var req RemoveTagsFromResourceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeSSMError(w, ErrInvalidParameterValue, "Invalid request body", http.StatusBadRequest)
-
+	if !decodeRequest(w, r, &req) {
 		return
 	}
 
