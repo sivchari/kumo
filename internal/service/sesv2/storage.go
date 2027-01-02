@@ -1,6 +1,7 @@
 package sesv2
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -540,12 +541,13 @@ func (s *MemoryStorage) SendEmail(_ context.Context, req *SendEmailRequest) (str
 		}
 	}
 
-	if err := s.checkConfigurationSet(req.ConfigurationSetName); err != nil {
+	sentEmail := envelopeOf(req)
+	if err := s.populateSentEmailContent(req.Content, sentEmail, hasDestination); err != nil {
 		return "", err
 	}
 
-	sentEmail := envelopeOf(req)
-	if err := s.populateSentEmailContent(req.Content, sentEmail, hasDestination); err != nil {
+	// Checked after the content, as a raw message may be what names the set.
+	if err := s.checkConfigurationSet(sentEmail.ConfigurationSetName); err != nil {
 		return "", err
 	}
 
@@ -780,13 +782,15 @@ func (s *MemoryStorage) GetSentEmails(_ context.Context) ([]*SentEmail, error) {
 	return slices.Clone(s.SentEmails), nil
 }
 
-// populateRawEmail fills sent with what the raw message data shows. The sender
-// and the recipients of the request take precedence over those of the headers.
+// populateRawEmail fills sent with what the raw message data shows. The sender,
+// the recipients and the configuration set of the request take precedence over
+// those of the headers.
 func populateRawEmail(sent *SentEmail, data []byte, hasDestination bool) {
 	message := mailparse.Parse(data)
 
 	sent.RawData = data
 	sent.Subject, sent.Body, sent.HTMLBody = message.Subject, message.Text, message.HTML
+	sent.ConfigurationSetName = cmp.Or(sent.ConfigurationSetName, message.ConfigurationSet)
 
 	if sent.FromEmailAddress == "" {
 		sent.FromEmailAddress = message.From

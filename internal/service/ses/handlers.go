@@ -1,6 +1,7 @@
 package ses
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
@@ -146,7 +147,7 @@ func (s *Service) SendRawEmail(w http.ResponseWriter, r *http.Request) {
 		RawData:              string(rawBytes),
 		Destination:          destinations,
 		Tags:                 req.Tags,
-		ConfigurationSetName: req.ConfigurationSetName,
+		ConfigurationSetName: cmp.Or(req.ConfigurationSetName, message.ConfigurationSet),
 		Recipients:           recipients,
 	}
 
