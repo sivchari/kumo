@@ -23,7 +23,13 @@ func (s *ConfigurationSet) clone() *ConfigurationSet {
 	c.ReputationOptions = clonePointer(s.ReputationOptions)
 	c.SendingOptions = clonePointer(s.SendingOptions)
 	c.TrackingOptions = clonePointer(s.TrackingOptions)
+	c.VdmOptions = clonePointer(s.VdmOptions)
+	c.ArchivingOptions = clonePointer(s.ArchivingOptions)
 	c.Tags = slices.Clone(s.Tags)
+
+	if c.SuppressionOptions = clonePointer(s.SuppressionOptions); c.SuppressionOptions != nil {
+		c.SuppressionOptions.SuppressedReasons = slices.Clone(c.SuppressionOptions.SuppressedReasons)
+	}
 
 	return &c
 }

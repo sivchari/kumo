@@ -67,6 +67,13 @@ func (s *Service) RegisterRoutes(r service.Router) {
 	r.HandleFunc("GET", "/v2/email/configuration-sets", s.ListConfigurationSets)
 	r.HandleFunc("GET", "/v2/email/configuration-sets/{configurationSetName}", s.GetConfigurationSet)
 	r.HandleFunc("DELETE", "/v2/email/configuration-sets/{configurationSetName}", s.DeleteConfigurationSet)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/sending", s.PutConfigurationSetSendingOptions)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/delivery-options", s.PutConfigurationSetDeliveryOptions)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/reputation-options", s.PutConfigurationSetReputationOptions)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/suppression-options", s.PutConfigurationSetSuppressionOptions)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/tracking-options", s.PutConfigurationSetTrackingOptions)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/vdm-options", s.PutConfigurationSetVdmOptions)
+	r.HandleFunc("PUT", "/v2/email/configuration-sets/{configurationSetName}/archiving-options", s.PutConfigurationSetArchivingOptions)
 
 	// Email Template routes.
 	r.HandleFunc("POST", "/v2/email/templates", s.CreateEmailTemplate)

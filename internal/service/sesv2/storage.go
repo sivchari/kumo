@@ -302,12 +302,15 @@ func (s *MemoryStorage) CreateConfigurationSet(_ context.Context, req *CreateCon
 	}
 
 	configSet := &ConfigurationSet{
-		Name:              req.ConfigurationSetName,
-		DeliveryOptions:   req.DeliveryOptions,
-		ReputationOptions: req.ReputationOptions,
-		SendingOptions:    req.SendingOptions,
-		TrackingOptions:   req.TrackingOptions,
-		Tags:              req.Tags,
+		Name:               req.ConfigurationSetName,
+		DeliveryOptions:    req.DeliveryOptions,
+		ReputationOptions:  req.ReputationOptions,
+		SendingOptions:     req.SendingOptions,
+		TrackingOptions:    req.TrackingOptions,
+		SuppressionOptions: req.SuppressionOptions,
+		VdmOptions:         req.VdmOptions,
+		ArchivingOptions:   req.ArchivingOptions,
+		Tags:               req.Tags,
 	}
 
 	if configSet.SendingOptions == nil {

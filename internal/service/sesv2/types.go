@@ -2,6 +2,8 @@
 package sesv2
 
 import (
+	"encoding/json"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -39,26 +41,102 @@ type DkimAttributes struct {
 	Tokens                  []string
 }
 
+// requestTime reads the epoch seconds of a request as well as the RFC 3339
+// text that is saved.
+type requestTime struct{ time.Time }
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (t *requestTime) UnmarshalJSON(data []byte) error {
+	var seconds float64
+	if err := json.Unmarshal(data, &seconds); err == nil {
+		t.Time = time.Unix(0, int64(seconds*float64(time.Second))).UTC()
+
+		return nil
+	}
+
+	if err := t.Time.UnmarshalJSON(data); err != nil {
+		return fmt.Errorf("invalid time: %w", err)
+	}
+
+	return nil
+}
+
 // ConfigurationSet represents an SES configuration set.
 type ConfigurationSet struct {
-	Name              string
-	DeliveryOptions   *DeliveryOptions
-	ReputationOptions *ReputationOptions
-	SendingOptions    *SendingOptions
-	TrackingOptions   *TrackingOptions
-	Tags              []Tag
+	Name               string
+	DeliveryOptions    *DeliveryOptions
+	ReputationOptions  *ReputationOptions
+	SendingOptions     *SendingOptions
+	TrackingOptions    *TrackingOptions
+	SuppressionOptions *SuppressionOptions
+	VdmOptions         *VdmOptions
+	ArchivingOptions   *ArchivingOptions
+	Tags               []Tag
 }
 
 // DeliveryOptions represents delivery options for a configuration set.
 type DeliveryOptions struct {
-	TLSPolicy       string
-	SendingPoolName string
+	TLSPolicy          string `json:"TlsPolicy,omitempty"`
+	SendingPoolName    string `json:"SendingPoolName,omitempty"`
+	MaxDeliverySeconds *int64 `json:"MaxDeliverySeconds,omitempty"`
 }
 
 // ReputationOptions represents reputation options for a configuration set.
 type ReputationOptions struct {
 	ReputationMetricsEnabled bool
-	LastFreshStart           *time.Time
+	LastFreshStart           *requestTime `json:"LastFreshStart,omitempty"`
+}
+
+// reputationOptionsResponse is ReputationOptions as a response gives it.
+type reputationOptionsResponse struct {
+	ReputationMetricsEnabled bool          `json:"ReputationMetricsEnabled"`
+	LastFreshStart           *epochSeconds `json:"LastFreshStart,omitempty"`
+}
+
+// SuppressionOptions represents the suppression list preferences of a
+// configuration set.
+type SuppressionOptions struct {
+	SuppressedReasons []string               `json:"SuppressedReasons,omitempty"`
+	SuppressionScope  string                 `json:"SuppressionScope,omitempty"`
+	ValidationOptions *SuppressionValidation `json:"ValidationOptions,omitempty"`
+}
+
+// SuppressionValidation represents the validation of addresses before sending.
+type SuppressionValidation struct {
+	ConditionThreshold *SuppressionConditionThreshold `json:"ConditionThreshold,omitempty"`
+}
+
+// SuppressionConditionThreshold represents when validation holds a message back.
+type SuppressionConditionThreshold struct {
+	ConditionThresholdEnabled  string                          `json:"ConditionThresholdEnabled,omitempty"`
+	OverallConfidenceThreshold *SuppressionConfidenceThreshold `json:"OverallConfidenceThreshold,omitempty"`
+}
+
+// SuppressionConfidenceThreshold represents the confidence a verdict needs.
+type SuppressionConfidenceThreshold struct {
+	ConfidenceVerdictThreshold string `json:"ConfidenceVerdictThreshold,omitempty"`
+}
+
+// VdmOptions represents the Virtual Deliverability Manager preferences of a
+// configuration set.
+type VdmOptions struct {
+	DashboardOptions *DashboardOptions `json:"DashboardOptions,omitempty"`
+	GuardianOptions  *GuardianOptions  `json:"GuardianOptions,omitempty"`
+}
+
+// DashboardOptions turns the engagement metrics of a set on or off.
+type DashboardOptions struct {
+	EngagementMetrics string `json:"EngagementMetrics,omitempty"`
+}
+
+// GuardianOptions turns the optimized shared delivery of a set on or off.
+type GuardianOptions struct {
+	OptimizedSharedDelivery string `json:"OptimizedSharedDelivery,omitempty"`
+}
+
+// ArchivingOptions names the archive of the messages of a set.
+type ArchivingOptions struct {
+	ArchiveArn string `json:"ArchiveArn,omitempty"`
 }
 
 // SendingOptions represents sending options for a configuration set.
@@ -68,7 +146,8 @@ type SendingOptions struct {
 
 // TrackingOptions represents tracking options for a configuration set.
 type TrackingOptions struct {
-	CustomRedirectDomain string
+	CustomRedirectDomain string `json:"CustomRedirectDomain,omitempty"`
+	HTTPSPolicy          string `json:"HttpsPolicy,omitempty"`
 }
 
 // SentEmail represents a sent email for debugging purposes.
@@ -181,12 +260,6 @@ type GetEmailIdentityResponse struct {
 	Tags                     []Tag           `json:"Tags,omitempty"`
 }
 
-// ListEmailIdentitiesRequest is the request for ListEmailIdentities.
-type ListEmailIdentitiesRequest struct {
-	NextToken string `json:"NextToken,omitempty"`
-	PageSize  int32  `json:"PageSize,omitempty"`
-}
-
 // ListEmailIdentitiesResponse is the response for ListEmailIdentities.
 type ListEmailIdentitiesResponse struct {
 	EmailIdentities []EmailIdentitySummary `json:"EmailIdentities,omitempty"`
@@ -202,28 +275,33 @@ type EmailIdentitySummary struct {
 
 // CreateConfigurationSetRequest is the request for CreateConfigurationSet.
 type CreateConfigurationSetRequest struct {
-	ConfigurationSetName string             `json:"ConfigurationSetName"`
-	DeliveryOptions      *DeliveryOptions   `json:"DeliveryOptions,omitempty"`
-	ReputationOptions    *ReputationOptions `json:"ReputationOptions,omitempty"`
-	SendingOptions       *SendingOptions    `json:"SendingOptions,omitempty"`
-	TrackingOptions      *TrackingOptions   `json:"TrackingOptions,omitempty"`
-	Tags                 []Tag              `json:"Tags,omitempty"`
+	ConfigurationSetName string              `json:"ConfigurationSetName"`
+	DeliveryOptions      *DeliveryOptions    `json:"DeliveryOptions,omitempty"`
+	ReputationOptions    *ReputationOptions  `json:"ReputationOptions,omitempty"`
+	SendingOptions       *SendingOptions     `json:"SendingOptions,omitempty"`
+	TrackingOptions      *TrackingOptions    `json:"TrackingOptions,omitempty"`
+	SuppressionOptions   *SuppressionOptions `json:"SuppressionOptions,omitempty"`
+	VdmOptions           *VdmOptions         `json:"VdmOptions,omitempty"`
+	ArchivingOptions     *ArchivingOptions   `json:"ArchivingOptions,omitempty"`
+	Tags                 []Tag               `json:"Tags,omitempty"`
 }
 
 // GetConfigurationSetResponse is the response for GetConfigurationSet.
 type GetConfigurationSetResponse struct {
-	ConfigurationSetName string             `json:"ConfigurationSetName,omitempty"`
-	DeliveryOptions      *DeliveryOptions   `json:"DeliveryOptions,omitempty"`
-	ReputationOptions    *ReputationOptions `json:"ReputationOptions,omitempty"`
-	SendingOptions       *SendingOptions    `json:"SendingOptions,omitempty"`
-	TrackingOptions      *TrackingOptions   `json:"TrackingOptions,omitempty"`
-	Tags                 []Tag              `json:"Tags,omitempty"`
+	ConfigurationSetName string                     `json:"ConfigurationSetName,omitempty"`
+	DeliveryOptions      *DeliveryOptions           `json:"DeliveryOptions,omitempty"`
+	ReputationOptions    *reputationOptionsResponse `json:"ReputationOptions,omitempty"`
+	SendingOptions       *SendingOptions            `json:"SendingOptions,omitempty"`
+	TrackingOptions      *TrackingOptions           `json:"TrackingOptions,omitempty"`
+	SuppressionOptions   *SuppressionOptions        `json:"SuppressionOptions,omitempty"`
+	VdmOptions           *VdmOptions                `json:"VdmOptions,omitempty"`
+	ArchivingOptions     *ArchivingOptions          `json:"ArchivingOptions,omitempty"`
+	Tags                 []Tag                      `json:"Tags,omitempty"`
 }
 
-// ListConfigurationSetsRequest is the request for ListConfigurationSets.
-type ListConfigurationSetsRequest struct {
-	NextToken string `json:"NextToken,omitempty"`
-	PageSize  int32  `json:"PageSize,omitempty"`
+// PutVdmOptionsRequest is the request for PutConfigurationSetVdmOptions.
+type PutVdmOptionsRequest struct {
+	VdmOptions *VdmOptions `json:"VdmOptions,omitempty"`
 }
 
 // ListConfigurationSetsResponse is the response for ListConfigurationSets.
@@ -313,12 +391,6 @@ type UpdateEmailTemplateRequest struct {
 type GetEmailTemplateResponse struct {
 	TemplateName    string                `json:"TemplateName,omitempty"`
 	TemplateContent *EmailTemplateContent `json:"TemplateContent,omitempty"`
-}
-
-// ListEmailTemplatesRequest is the request for ListEmailTemplates.
-type ListEmailTemplatesRequest struct {
-	NextToken string `json:"NextToken,omitempty"`
-	PageSize  int32  `json:"PageSize,omitempty"`
 }
 
 // ListEmailTemplatesResponse is the response for ListEmailTemplates.

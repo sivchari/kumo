@@ -11,27 +11,13 @@ import (
 // CreateEmailIdentity handles the CreateEmailIdentity operation.
 func (s *Service) CreateEmailIdentity(w http.ResponseWriter, r *http.Request) {
 	var req CreateEmailIdentityRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
-
+	if !readRequest(w, r, &req) {
 		return
 	}
 
 	identity, err := s.storage.CreateEmailIdentity(r.Context(), &req)
 	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errAlreadyExists {
-				status = http.StatusConflict
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -45,28 +31,9 @@ func (s *Service) CreateEmailIdentity(w http.ResponseWriter, r *http.Request) {
 
 // GetEmailIdentity handles the GetEmailIdentity operation.
 func (s *Service) GetEmailIdentity(w http.ResponseWriter, r *http.Request) {
-	emailIdentity := r.PathValue("emailIdentity")
-	if emailIdentity == "" {
-		writeError(w, errBadRequest, "EmailIdentity is required", http.StatusBadRequest)
-
-		return
-	}
-
-	identity, err := s.storage.GetEmailIdentity(r.Context(), emailIdentity)
+	identity, err := s.storage.GetEmailIdentity(r.Context(), r.PathValue("emailIdentity"))
 	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -86,7 +53,7 @@ func (s *Service) ListEmailIdentities(w http.ResponseWriter, r *http.Request) {
 
 	identities, nextTokenOut, err := s.storage.ListEmailIdentities(r.Context(), nextToken, pageSize)
 	if err != nil {
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -108,101 +75,50 @@ func (s *Service) ListEmailIdentities(w http.ResponseWriter, r *http.Request) {
 
 // DeleteEmailIdentity handles the DeleteEmailIdentity operation.
 func (s *Service) DeleteEmailIdentity(w http.ResponseWriter, r *http.Request) {
-	emailIdentity := r.PathValue("emailIdentity")
-	if emailIdentity == "" {
-		writeError(w, errBadRequest, "EmailIdentity is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.DeleteEmailIdentity(r.Context(), emailIdentity); err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	writeEmpty(w, s.storage.DeleteEmailIdentity(r.Context(), r.PathValue("emailIdentity")))
 }
 
 // CreateConfigurationSet handles the CreateConfigurationSet operation.
 func (s *Service) CreateConfigurationSet(w http.ResponseWriter, r *http.Request) {
 	var req CreateConfigurationSetRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
-
+	if !readRequest(w, r, &req) {
 		return
 	}
 
 	_, err := s.storage.CreateConfigurationSet(r.Context(), &req)
-	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errAlreadyExists {
-				status = http.StatusConflict
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	writeEmpty(w, err)
 }
 
 // GetConfigurationSet handles the GetConfigurationSet operation.
 func (s *Service) GetConfigurationSet(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("configurationSetName")
-	if name == "" {
-		writeError(w, errBadRequest, "ConfigurationSetName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	configSet, err := s.storage.GetConfigurationSet(r.Context(), name)
+	set, err := s.storage.GetConfigurationSet(r.Context(), r.PathValue("configurationSetName"))
 	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
 
-	writeJSONResponse(w, GetConfigurationSetResponse{
-		ConfigurationSetName: configSet.Name,
-		DeliveryOptions:      configSet.DeliveryOptions,
-		ReputationOptions:    configSet.ReputationOptions,
-		SendingOptions:       configSet.SendingOptions,
-		TrackingOptions:      configSet.TrackingOptions,
-		Tags:                 configSet.Tags,
-	})
+	response := GetConfigurationSetResponse{
+		ConfigurationSetName: set.Name,
+		DeliveryOptions:      set.DeliveryOptions,
+		SendingOptions:       set.SendingOptions,
+		TrackingOptions:      set.TrackingOptions,
+		SuppressionOptions:   set.SuppressionOptions,
+		VdmOptions:           set.VdmOptions,
+		ArchivingOptions:     set.ArchivingOptions,
+		Tags:                 set.Tags,
+	}
+
+	if options := set.ReputationOptions; options != nil {
+		response.ReputationOptions = &reputationOptionsResponse{ReputationMetricsEnabled: options.ReputationMetricsEnabled}
+
+		if options.LastFreshStart != nil {
+			started := epochSeconds(options.LastFreshStart.Time)
+			response.ReputationOptions.LastFreshStart = &started
+		}
+	}
+
+	writeJSONResponse(w, response)
 }
 
 // ListConfigurationSets handles the ListConfigurationSets operation.
@@ -212,7 +128,7 @@ func (s *Service) ListConfigurationSets(w http.ResponseWriter, r *http.Request) 
 
 	names, nextTokenOut, err := s.storage.ListConfigurationSets(r.Context(), nextToken, pageSize)
 	if err != nil {
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -225,89 +141,25 @@ func (s *Service) ListConfigurationSets(w http.ResponseWriter, r *http.Request) 
 
 // DeleteConfigurationSet handles the DeleteConfigurationSet operation.
 func (s *Service) DeleteConfigurationSet(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("configurationSetName")
-	if name == "" {
-		writeError(w, errBadRequest, "ConfigurationSetName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.DeleteConfigurationSet(r.Context(), name); err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	writeEmpty(w, s.storage.DeleteConfigurationSet(r.Context(), r.PathValue("configurationSetName")))
 }
 
 // CreateEmailTemplate handles the CreateEmailTemplate operation.
 func (s *Service) CreateEmailTemplate(w http.ResponseWriter, r *http.Request) {
 	var req CreateEmailTemplateRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
-
+	if !readRequest(w, r, &req) {
 		return
 	}
 
 	_, err := s.storage.CreateEmailTemplate(r.Context(), &req)
-	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errAlreadyExists {
-				status = http.StatusConflict
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	writeEmpty(w, err)
 }
 
 // GetEmailTemplate handles the GetEmailTemplate operation.
 func (s *Service) GetEmailTemplate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("templateName")
-	if name == "" {
-		writeError(w, errBadRequest, "TemplateName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	tmpl, err := s.storage.GetEmailTemplate(r.Context(), name)
+	tmpl, err := s.storage.GetEmailTemplate(r.Context(), r.PathValue("templateName"))
 	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -320,70 +172,18 @@ func (s *Service) GetEmailTemplate(w http.ResponseWriter, r *http.Request) {
 
 // UpdateEmailTemplate handles the UpdateEmailTemplate operation.
 func (s *Service) UpdateEmailTemplate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("templateName")
-	if name == "" {
-		writeError(w, errBadRequest, "TemplateName is required", http.StatusBadRequest)
-
-		return
-	}
-
 	var req UpdateEmailTemplateRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
-
+	if !readRequest(w, r, &req) {
 		return
 	}
 
-	_, err := s.storage.UpdateEmailTemplate(r.Context(), name, &req)
-	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	_, err := s.storage.UpdateEmailTemplate(r.Context(), r.PathValue("templateName"), &req)
+	writeEmpty(w, err)
 }
 
 // DeleteEmailTemplate handles the DeleteEmailTemplate operation.
 func (s *Service) DeleteEmailTemplate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("templateName")
-	if name == "" {
-		writeError(w, errBadRequest, "TemplateName is required", http.StatusBadRequest)
-
-		return
-	}
-
-	if err := s.storage.DeleteEmailTemplate(r.Context(), name); err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
-
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	writeEmpty(w, s.storage.DeleteEmailTemplate(r.Context(), r.PathValue("templateName")))
 }
 
 // ListEmailTemplates handles the ListEmailTemplates operation.
@@ -393,7 +193,7 @@ func (s *Service) ListEmailTemplates(w http.ResponseWriter, r *http.Request) {
 
 	templates, nextTokenOut, err := s.storage.ListEmailTemplates(r.Context(), nextToken, pageSize)
 	if err != nil {
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -415,27 +215,13 @@ func (s *Service) ListEmailTemplates(w http.ResponseWriter, r *http.Request) {
 // SendBulkEmail handles the SendBulkEmail operation.
 func (s *Service) SendBulkEmail(w http.ResponseWriter, r *http.Request) {
 	var req SendBulkEmailRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
-
+	if !readRequest(w, r, &req) {
 		return
 	}
 
 	resp, err := s.storage.SendBulkEmail(r.Context(), &req)
 	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -446,27 +232,13 @@ func (s *Service) SendBulkEmail(w http.ResponseWriter, r *http.Request) {
 // SendEmail handles the SendEmail operation.
 func (s *Service) SendEmail(w http.ResponseWriter, r *http.Request) {
 	var req SendEmailRequest
-	if err := service.ReadJSONRequest(r, &req); err != nil {
-		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
-
+	if !readRequest(w, r, &req) {
 		return
 	}
 
 	messageID, err := s.storage.SendEmail(r.Context(), &req)
 	if err != nil {
-		var sErr *IdentityError
-		if errors.As(err, &sErr) {
-			status := http.StatusBadRequest
-			if sErr.Code == errNotFound {
-				status = http.StatusNotFound
-			}
-
-			writeError(w, sErr.Code, sErr.Message, status)
-
-			return
-		}
-
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -480,7 +252,7 @@ func (s *Service) SendEmail(w http.ResponseWriter, r *http.Request) {
 func (s *Service) GetSentEmails(w http.ResponseWriter, r *http.Request) {
 	emails, err := s.storage.GetSentEmails(r.Context())
 	if err != nil {
-		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+		writeStorageError(w, err)
 
 		return
 	}
@@ -491,6 +263,46 @@ func (s *Service) GetSentEmails(w http.ResponseWriter, r *http.Request) {
 }
 
 // Helper functions.
+
+// readRequest decodes the body of r into req, answering r if it cannot.
+func readRequest(w http.ResponseWriter, r *http.Request, req any) bool {
+	if err := service.ReadJSONRequest(r, req); err != nil {
+		writeError(w, errBadRequest, "Invalid request body", http.StatusBadRequest)
+
+		return false
+	}
+
+	return true
+}
+
+// writeEmpty answers an operation that returns nothing but whether it failed.
+func writeEmpty(w http.ResponseWriter, err error) {
+	if err != nil {
+		writeStorageError(w, err)
+
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+// writeStorageError answers an error of the storage. AWS answers what does not
+// exist with status 404 and every other refusal with 400.
+func writeStorageError(w http.ResponseWriter, err error) {
+	var sErr *IdentityError
+	if !errors.As(err, &sErr) {
+		writeError(w, "InternalServiceError", "Internal server error", http.StatusInternalServerError)
+
+		return
+	}
+
+	status := http.StatusBadRequest
+	if sErr.Code == errNotFound {
+		status = http.StatusNotFound
+	}
+
+	writeError(w, sErr.Code, sErr.Message, status)
+}
 
 // writeJSONResponse writes a JSON response with HTTP 200 OK.
 func writeJSONResponse(w http.ResponseWriter, v any) {
@@ -504,10 +316,7 @@ func writeError(w http.ResponseWriter, code, message string, status int) {
 
 // parsePageSize parses the page size from a string, returning 100 as default.
 func parsePageSize(s string) int32 {
-	const (
-		defaultPageSize = 100
-		maxPageSize     = 1000
-	)
+	const maxPageSize = 1000
 
 	if s == "" {
 		return defaultPageSize
