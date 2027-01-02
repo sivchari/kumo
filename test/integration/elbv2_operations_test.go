@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -10,6 +12,110 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	"github.com/sivchari/golden"
 )
+
+// The certificate list of a listener holds each certificate once beside the
+// default one, which cannot be removed.
+func TestELBv2_ListenerCertificates(t *testing.T) {
+	client := newELBv2Client(t)
+	ctx := t.Context()
+	lb := createELBv2LoadBalancer(t, client, &elasticloadbalancingv2.CreateLoadBalancerInput{
+		Name: aws.String("certified"), Subnets: []string{"subnet-one"},
+	})
+	group := createELBv2TargetGroup(t, client, elbv2HTTPGroup("certified"))
+	certificate := func(name string) []types.Certificate {
+		return []types.Certificate{{CertificateArn: aws.String("arn:aws:acm:us-east-1:000000000000:certificate/" + name)}}
+	}
+	listen := func(port int32, protocol types.ProtocolEnum, certificates []types.Certificate) *string {
+		t.Helper()
+
+		out, err := client.CreateListener(ctx, &elasticloadbalancingv2.CreateListenerInput{
+			LoadBalancerArn: lb, Port: aws.Int32(port), Protocol: protocol,
+			Certificates: certificates, DefaultActions: elbv2Forward(group),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out.Listeners[0].ListenerArn
+	}
+	listener := listen(443, types.ProtocolEnumHttps, certificate("default"))
+	plain := listen(80, types.ProtocolEnumHttp, nil)
+	got := map[string]any{}
+	list := func(state string, size *int32) {
+		t.Helper()
+
+		var (
+			marker *string
+			pages  [][]string
+		)
+
+		for {
+			out, err := client.DescribeListenerCertificates(ctx, &elasticloadbalancingv2.DescribeListenerCertificatesInput{
+				ListenerArn: listener, PageSize: size, Marker: marker,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			page := []string{}
+			for _, c := range out.Certificates {
+				arn := aws.ToString(c.CertificateArn)
+				page = append(page, fmt.Sprintf("%s default=%t", arn[strings.LastIndex(arn, "/")+1:], aws.ToBool(c.IsDefault)))
+			}
+
+			pages = append(pages, page)
+
+			if marker = out.NextMarker; marker == nil {
+				break
+			}
+		}
+
+		got[state] = pages
+	}
+	outcome := func(state string, err error) {
+		t.Helper()
+
+		got[state] = "ok"
+		if err != nil {
+			got[state] = elbv2CodeOf(t, err)
+		}
+	}
+	add := func(state string, to *string, certificates []types.Certificate) {
+		t.Helper()
+
+		_, err := client.AddListenerCertificates(ctx, &elasticloadbalancingv2.AddListenerCertificatesInput{
+			ListenerArn: to, Certificates: certificates,
+		})
+		outcome(state, err)
+	}
+	remove := func(state string, certificates []types.Certificate) {
+		t.Helper()
+
+		_, err := client.RemoveListenerCertificates(ctx, &elasticloadbalancingv2.RemoveListenerCertificatesInput{
+			ListenerArn: listener, Certificates: certificates,
+		})
+		outcome(state, err)
+	}
+
+	add("1 add", listener, certificate("second"))
+	add("2 add again", listener, certificate("second"))
+	add("3 add another", listener, certificate("third"))
+	add("4 add to HTTP", plain, certificate("second"))
+	list("5 list", nil)
+	list("6 list by one", aws.Int32(1))
+	remove("7 remove the default", certificate("default"))
+	remove("8 remove", certificate("second"))
+	remove("9 remove again", certificate("second"))
+
+	// The default certificate fills no place in the list.
+	for i := range 24 {
+		add("10 add up to the quota", listener, certificate(fmt.Sprintf("many-%02d", i)))
+	}
+
+	add("11 add over the quota", listener, certificate("one-too-many"))
+
+	golden.New(t, golden.WithIgnoreOrder(false)).Assert(t.Name(), got)
+}
 
 // elbv2Described returns what DescribeLoadBalancers reports of the load
 // balancer that an operation changes.

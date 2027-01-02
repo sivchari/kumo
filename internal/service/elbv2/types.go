@@ -103,6 +103,9 @@ type Listener struct {
 	// Attributes are those that were set; the others have their defaults.
 	Attributes map[string]string `json:",omitempty"`
 	ListenerSecurity
+	// AdditionalCertificates is the certificate list, besides the default
+	// certificate.
+	AdditionalCertificates []string `json:",omitempty"`
 }
 
 // ListenerSecurity is how an HTTPS or TLS listener terminates TLS.
