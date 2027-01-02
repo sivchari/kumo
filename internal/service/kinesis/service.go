@@ -4,6 +4,7 @@ package kinesis
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 
 	"github.com/sivchari/kumo/internal/service"
@@ -14,14 +15,18 @@ var _ io.Closer = (*Service)(nil)
 
 // Service is the Kinesis service.
 type Service struct {
-	storage Storage
+	storage  Storage
+	handlers map[string]http.HandlerFunc
 }
 
 // New creates a new Kinesis service.
 func New(storage Storage) *Service {
-	return &Service{
+	s := &Service{
 		storage: storage,
 	}
+	s.handlers = s.actionHandlers()
+
+	return s
 }
 
 // Name returns the service name.

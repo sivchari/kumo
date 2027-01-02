@@ -2,45 +2,33 @@ package kinesis
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
-
-	"github.com/sivchari/kumo/internal/service"
 )
 
-// handlerFunc is a type alias for handler functions.
-type handlerFunc func(http.ResponseWriter, *http.Request)
-
-// getActionHandlers returns a map of action names to handler functions.
-func (s *Service) getActionHandlers() map[string]handlerFunc {
-	return map[string]handlerFunc{
+// actionHandlers returns the handler of each action the service implements.
+func (s *Service) actionHandlers() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
 		"CreateStream":          s.CreateStream,
 		"DeleteStream":          s.DeleteStream,
 		"DescribeStream":        s.DescribeStream,
-		"ListStreams":           s.ListStreams,
+		"DescribeStreamSummary": s.DescribeStreamSummary,
+		"GetRecords":            s.GetRecords,
+		"GetShardIterator":      s.GetShardIterator,
 		"ListShards":            s.ListShards,
+		"ListStreams":           s.ListStreams,
 		"PutRecord":             s.PutRecord,
 		"PutRecords":            s.PutRecords,
-		"GetShardIterator":      s.GetShardIterator,
-		"GetRecords":            s.GetRecords,
-		"DescribeStreamSummary": s.DescribeStreamSummary,
 	}
 }
 
 // DispatchAction dispatches the request to the appropriate handler.
 func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
-	target := r.Header.Get("X-Amz-Target")
-	action := strings.TrimPrefix(target, "Kinesis_20131202.")
+	action := strings.TrimPrefix(r.Header.Get("X-Amz-Target"), s.TargetPrefix()+".")
 
-	handlers := s.getActionHandlers()
-	if handler, ok := handlers[action]; ok {
+	if handler, ok := s.handlers[action]; ok {
 		handler(w, r)
 
 		return
@@ -51,82 +39,80 @@ func (s *Service) DispatchAction(w http.ResponseWriter, r *http.Request) {
 
 // CreateStream handles the CreateStream API.
 func (s *Service) CreateStream(w http.ResponseWriter, r *http.Request) {
-	var req CreateStreamRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.createStream)
+}
 
-		return
+func (s *Service) createStream(ctx context.Context, req *CreateStreamRequest) (*EmptyResponse, error) {
+	return done(s.storage.CreateStream(ctx, req))
+}
+
+// done is the result of an operation that returns nothing.
+func done(err error) (*EmptyResponse, error) {
+	if err != nil {
+		return nil, fmt.Errorf("failed to update stream: %w", err)
 	}
 
-	if err := s.storage.CreateStream(r.Context(), &req); err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	writeResponse(w, &CreateStreamResponse{})
+	return &EmptyResponse{}, nil
 }
 
 // DeleteStream handles the DeleteStream API.
 func (s *Service) DeleteStream(w http.ResponseWriter, r *http.Request) {
-	var req DeleteStreamRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.deleteStream)
+}
 
-		return
+func (s *Service) deleteStream(ctx context.Context, req *DeleteStreamRequest) (*EmptyResponse, error) {
+	name, err := resolveStreamName(req.StreamName, req.StreamARN)
+	if err != nil {
+		return nil, err
 	}
 
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
-		}
-	}
-
-	if err := s.storage.DeleteStream(r.Context(), streamName); err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	writeResponse(w, &DeleteStreamResponse{})
+	return done(s.storage.DeleteStream(ctx, name))
 }
 
 // DescribeStream handles the DescribeStream API.
 func (s *Service) DescribeStream(w http.ResponseWriter, r *http.Request) {
-	var req DescribeStreamRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.describeStream)
+}
 
-		return
-	}
-
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
-		}
+func (s *Service) describeStream(ctx context.Context, req *DescribeStreamRequest) (*DescribeStreamResponse, error) {
+	name, err := resolveStreamName(req.StreamName, req.StreamARN)
+	if err != nil {
+		return nil, err
 	}
 
 	limit, err := requestedPageSize("Limit", req.Limit)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, err
 	}
 
-	stream, shards, hasMoreShards, err := s.storage.DescribeStream(r.Context(), streamName, limit, req.ExclusiveStartShardID)
+	stream, shards, hasMoreShards, err := s.storage.DescribeStream(ctx, name, limit, req.ExclusiveStartShardID)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, fmt.Errorf("failed to describe stream: %w", err)
 	}
 
-	shardOutputs := make([]ShardOutput, len(shards))
+	return &DescribeStreamResponse{
+		StreamDescription: StreamDescription{
+			StreamName:              stream.StreamName,
+			StreamARN:               stream.StreamARN,
+			StreamStatus:            string(stream.StreamStatus),
+			StreamModeDetails:       stream.StreamModeDetails,
+			Shards:                  shardOutputs(shards),
+			HasMoreShards:           hasMoreShards,
+			RetentionPeriodHours:    stream.RetentionPeriodHours,
+			StreamCreationTimestamp: newTimestamp(stream.StreamCreationTimestamp),
+			EnhancedMonitoring:      stream.EnhancedMonitoring,
+			EncryptionType:          stream.EncryptionType,
+			KeyID:                   stream.KeyID,
+			OpenShardCount:          stream.OpenShardCount,
+			ConsumerCount:           stream.ConsumerCount,
+		},
+	}, nil
+}
+
+func shardOutputs(shards []*Shard) []ShardOutput {
+	outputs := make([]ShardOutput, len(shards))
 	for i, shard := range shards {
-		shardOutputs[i] = ShardOutput{
+		outputs[i] = ShardOutput{
 			ShardID:               shard.ShardID,
 			ParentShardID:         shard.ParentShardID,
 			AdjacentParentShardID: shard.AdjacentParentShardID,
@@ -135,77 +121,63 @@ func (s *Service) DescribeStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp := &DescribeStreamResponse{
-		StreamDescription: StreamDescription{
-			StreamName:              stream.StreamName,
-			StreamARN:               stream.StreamARN,
-			StreamStatus:            string(stream.StreamStatus),
-			StreamModeDetails:       stream.StreamModeDetails,
-			Shards:                  shardOutputs,
-			HasMoreShards:           hasMoreShards,
-			RetentionPeriodHours:    stream.RetentionPeriodHours,
-			StreamCreationTimestamp: float64(stream.StreamCreationTimestamp.Unix()),
-			EnhancedMonitoring:      stream.EnhancedMonitoring,
-			EncryptionType:          stream.EncryptionType,
-			KeyID:                   stream.KeyID,
-			OpenShardCount:          stream.OpenShardCount,
-			ConsumerCount:           stream.ConsumerCount,
-		},
-	}
-
-	writeResponse(w, resp)
+	return outputs
 }
 
 // DescribeStreamSummary handles the DescribeStreamSummary API.
 func (s *Service) DescribeStreamSummary(w http.ResponseWriter, r *http.Request) {
-	var req DescribeStreamSummaryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.describeStreamSummary)
+}
 
-		return
+func (s *Service) describeStreamSummary(ctx context.Context, req *DescribeStreamSummaryRequest) (*DescribeStreamSummaryResponse, error) {
+	name, err := resolveStreamName(req.StreamName, req.StreamARN)
+	if err != nil {
+		return nil, err
 	}
 
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
+	stream, err := s.storage.Stream(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to describe stream: %w", err)
+	}
+
+	summary := StreamDescriptionSummary{
+		StreamName:              stream.StreamName,
+		StreamARN:               stream.StreamARN,
+		StreamStatus:            string(stream.StreamStatus),
+		StreamModeDetails:       stream.StreamModeDetails,
+		RetentionPeriodHours:    stream.RetentionPeriodHours,
+		StreamCreationTimestamp: newTimestamp(stream.StreamCreationTimestamp),
+		EnhancedMonitoring:      stream.EnhancedMonitoring,
+		EncryptionType:          stream.EncryptionType,
+		KeyID:                   stream.KeyID,
+		OpenShardCount:          stream.OpenShardCount,
+		ConsumerCount:           stream.ConsumerCount,
+		MaxRecordSizeInKiB:      stream.MaxRecordSizeInKiB,
+	}
+
+	if stream.WarmThroughputMiBps != nil {
+		summary.WarmThroughput = &WarmThroughput{
+			TargetMiBps:  *stream.WarmThroughputMiBps,
+			CurrentMiBps: *stream.WarmThroughputMiBps,
 		}
 	}
 
-	stream, _, _, err := s.storage.DescribeStream(r.Context(), streamName, 0, "")
-	if err != nil {
-		handleError(w, err)
-
-		return
+	if stream.StreamModeDetails != nil && stream.StreamModeDetails.StreamMode == streamModeOnDemand {
+		summary.RecordDistributionStrategy = distributionUserPartitionKey
+		if stream.RecordDistributionStrategy != "" {
+			summary.RecordDistributionStrategy = stream.RecordDistributionStrategy
+		}
 	}
 
-	writeResponse(w, &DescribeStreamSummaryResponse{
-		StreamDescriptionSummary: StreamDescriptionSummary{
-			StreamName:              stream.StreamName,
-			StreamARN:               stream.StreamARN,
-			StreamStatus:            string(stream.StreamStatus),
-			StreamModeDetails:       stream.StreamModeDetails,
-			RetentionPeriodHours:    stream.RetentionPeriodHours,
-			StreamCreationTimestamp: float64(stream.StreamCreationTimestamp.Unix()),
-			EnhancedMonitoring:      stream.EnhancedMonitoring,
-			EncryptionType:          stream.EncryptionType,
-			KeyID:                   stream.KeyID,
-			OpenShardCount:          stream.OpenShardCount,
-			ConsumerCount:           stream.ConsumerCount,
-		},
-	})
+	return &DescribeStreamSummaryResponse{StreamDescriptionSummary: summary}, nil
 }
 
 // ListStreams handles the ListStreams API.
 func (s *Service) ListStreams(w http.ResponseWriter, r *http.Request) {
-	var req ListStreamsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.listStreams)
+}
 
-		return
-	}
-
+func (s *Service) listStreams(ctx context.Context, req *ListStreamsRequest) (*ListStreamsResponse, error) {
 	// Use NextToken as ExclusiveStartStreamName if provided.
 	// NextToken takes precedence over ExclusiveStartStreamName per AWS API behavior.
 	exclusiveStartStreamName := req.ExclusiveStartStreamName
@@ -215,16 +187,12 @@ func (s *Service) ListStreams(w http.ResponseWriter, r *http.Request) {
 
 	limit, err := requestedPageSize("Limit", req.Limit)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, err
 	}
 
-	streams, hasMoreStreams, err := s.storage.ListStreams(r.Context(), exclusiveStartStreamName, limit)
+	streams, hasMoreStreams, err := s.storage.ListStreams(ctx, exclusiveStartStreamName, limit)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, fmt.Errorf("failed to list streams: %w", err)
 	}
 
 	streamNames := make([]string, len(streams))
@@ -237,7 +205,7 @@ func (s *Service) ListStreams(w http.ResponseWriter, r *http.Request) {
 			StreamARN:               stream.StreamARN,
 			StreamStatus:            string(stream.StreamStatus),
 			StreamModeDetails:       stream.StreamModeDetails,
-			StreamCreationTimestamp: float64(stream.StreamCreationTimestamp.Unix()),
+			StreamCreationTimestamp: newTimestamp(stream.StreamCreationTimestamp),
 		}
 	}
 
@@ -251,57 +219,34 @@ func (s *Service) ListStreams(w http.ResponseWriter, r *http.Request) {
 		resp.NextToken = streamNames[len(streamNames)-1]
 	}
 
-	writeResponse(w, resp)
+	return resp, nil
 }
 
 // ListShards handles the ListShards API.
 func (s *Service) ListShards(w http.ResponseWriter, r *http.Request) {
-	var req ListShardsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
-
-		return
-	}
-
-	shards, nextToken, err := s.listShardsPage(r.Context(), &req)
-	if err != nil {
-		handleError(w, err)
-
-		return
-	}
-
-	shardOutputs := make([]ShardOutput, len(shards))
-	for i, shard := range shards {
-		shardOutputs[i] = ShardOutput{
-			ShardID:               shard.ShardID,
-			ParentShardID:         shard.ParentShardID,
-			AdjacentParentShardID: shard.AdjacentParentShardID,
-			HashKeyRange:          shard.HashKeyRange,
-			SequenceNumberRange:   shard.SequenceNumberRange,
-		}
-	}
-
-	resp := &ListShardsResponse{
-		Shards:    shardOutputs,
-		NextToken: nextToken,
-	}
-
-	writeResponse(w, resp)
+	serve(w, r, s.listShards)
 }
 
-// listShardsPage returns the shards a ListShards request selects and the
-// NextToken for the shards after them, which is empty on the last page.
-func (s *Service) listShardsPage(ctx context.Context, req *ListShardsRequest) ([]*Shard, string, error) {
+func (s *Service) listShards(ctx context.Context, req *ListShardsRequest) (*ListShardsResponse, error) {
 	maxResults, err := requestedPageSize("MaxResults", req.MaxResults)
 	if err != nil {
-		return nil, "", err
+		return nil, err
+	}
+
+	// A NextToken names the stream, so the request need not.
+	var streamName string
+	if req.NextToken == "" || req.StreamARN != "" {
+		streamName, err = resolveStreamName(req.StreamName, req.StreamARN)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	now := time.Now()
 
-	position, err := shardPosition(req, now)
+	position, err := shardPosition(req, streamName, now)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 
 	// kumo does not reshard, so every shard is open and only AFTER_SHARD_ID
@@ -310,7 +255,7 @@ func (s *Service) listShardsPage(ctx context.Context, req *ListShardsRequest) ([
 	// sends one for a new stream and fails on an empty list.
 	if filter := req.ShardFilter; filter != nil {
 		if err := filter.validate(); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 
 		// Only AFTER_SHARD_ID carries a ShardId.
@@ -319,192 +264,155 @@ func (s *Service) listShardsPage(ctx context.Context, req *ListShardsRequest) ([
 
 	shards, after, err := s.storage.ListShards(ctx, position.Stream, position.After, maxResults)
 	if err != nil {
-		return nil, "", fmt.Errorf("failed to list shards: %w", err)
+		return nil, fmt.Errorf("failed to list shards: %w", err)
 	}
 
+	resp := &ListShardsResponse{Shards: shardOutputs(shards)}
 	if after == "" {
-		return shards, "", nil
+		return resp, nil
 	}
 
-	nextToken, err := shardPageToken{Stream: position.Stream, After: after, Issued: now}.encode()
+	resp.NextToken, err = shardPageToken{Stream: position.Stream, After: after, Issued: now}.encode()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 
-	return shards, nextToken, nil
+	return resp, nil
 }
 
 // PutRecord handles the PutRecord API.
 func (s *Service) PutRecord(w http.ResponseWriter, r *http.Request) {
-	var req PutRecordRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.putRecord)
+}
 
-		return
-	}
-
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
-		}
-	}
-
-	shardID, seqNum, err := s.storage.PutRecord(r.Context(), streamName, req.Data, req.PartitionKey, req.ExplicitHashKey)
+func (s *Service) putRecord(ctx context.Context, req *PutRecordRequest) (*PutRecordResponse, error) {
+	stream, err := s.requestedStream(ctx, req.StreamName, req.StreamARN)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, err
 	}
 
-	resp := &PutRecordResponse{
-		ShardID:        shardID,
-		SequenceNumber: seqNum,
+	shardID, seqNum, err := s.storage.PutRecord(ctx, stream.StreamName, req.Data, req.PartitionKey, req.ExplicitHashKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to put record: %w", err)
 	}
 
-	writeResponse(w, resp)
+	return &PutRecordResponse{ShardID: shardID, SequenceNumber: seqNum, EncryptionType: stream.EncryptionType}, nil
+}
+
+// requestedStream returns the stream that a request names.
+func (s *Service) requestedStream(ctx context.Context, name, arn string) (*Stream, error) {
+	name, err := resolveStreamName(name, arn)
+	if err != nil {
+		return nil, err
+	}
+
+	stream, err := s.storage.Stream(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get stream: %w", err)
+	}
+
+	return stream, nil
 }
 
 // PutRecords handles the PutRecords API.
 func (s *Service) PutRecords(w http.ResponseWriter, r *http.Request) {
-	var req PutRecordsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.putRecords)
+}
 
-		return
-	}
-
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
-		}
-	}
-
-	results, failedCount, err := s.storage.PutRecords(r.Context(), streamName, req.Records)
+func (s *Service) putRecords(ctx context.Context, req *PutRecordsRequest) (*PutRecordsResponse, error) {
+	stream, err := s.requestedStream(ctx, req.StreamName, req.StreamARN)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, err
 	}
 
-	resp := &PutRecordsResponse{
-		FailedRecordCount: failedCount,
-		Records:           results,
+	results, failedCount, err := s.storage.PutRecords(ctx, stream.StreamName, req.Records)
+	if err != nil {
+		return nil, fmt.Errorf("failed to put records: %w", err)
 	}
 
-	writeResponse(w, resp)
+	return &PutRecordsResponse{FailedRecordCount: failedCount, Records: results, EncryptionType: stream.EncryptionType}, nil
 }
 
 // GetShardIterator handles the GetShardIterator API.
 func (s *Service) GetShardIterator(w http.ResponseWriter, r *http.Request) {
-	var req GetShardIteratorRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.getShardIterator)
+}
 
-		return
-	}
-
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		parts := strings.Split(req.StreamARN, "/")
-		if len(parts) >= 2 {
-			streamName = parts[len(parts)-1]
-		}
-	}
-
-	iterator, err := s.storage.GetShardIterator(r.Context(), streamName, req.ShardID, req.ShardIteratorType, req.StartingSequenceNumber, req.Timestamp)
+func (s *Service) getShardIterator(ctx context.Context, req *GetShardIteratorRequest) (*GetShardIteratorResponse, error) {
+	name, err := resolveStreamName(req.StreamName, req.StreamARN)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, err
 	}
 
-	resp := &GetShardIteratorResponse{
-		ShardIterator: iterator,
+	var seconds float64
+
+	if ShardIteratorType(req.ShardIteratorType) == ShardIteratorTypeAtTimestamp {
+		if req.Timestamp == nil {
+			return nil, &ServiceError{Code: errInvalidArgument, Message: "AT_TIMESTAMP requires a Timestamp"}
+		}
+
+		seconds = req.Timestamp.seconds()
 	}
 
-	writeResponse(w, resp)
+	iterator, err := s.storage.GetShardIterator(ctx, name, req.ShardID, req.ShardIteratorType, req.StartingSequenceNumber, seconds)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get shard iterator: %w", err)
+	}
+
+	return &GetShardIteratorResponse{ShardIterator: iterator}, nil
 }
 
 // GetRecords handles the GetRecords API.
 func (s *Service) GetRecords(w http.ResponseWriter, r *http.Request) {
-	var req GetRecordsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, "ValidationException", "Invalid request body", http.StatusBadRequest)
+	serve(w, r, s.getRecords)
+}
 
-		return
+func (s *Service) getRecords(ctx context.Context, req *GetRecordsRequest) (*GetRecordsResponse, error) {
+	var limit int32
+
+	if req.Limit != nil {
+		limit = *req.Limit
+		if limit < 1 || limit > maxRecordsPerGet {
+			return nil, &ServiceError{
+				Code:    errInvalidArgument,
+				Message: fmt.Sprintf("Limit must be between 1 and %d", maxRecordsPerGet),
+			}
+		}
 	}
 
-	records, nextIterator, millisBehind, err := s.storage.GetRecords(r.Context(), req.ShardIterator, req.Limit)
+	if req.StreamARN != "" {
+		if err := checkIteratorStream(req.ShardIterator, req.StreamARN); err != nil {
+			return nil, err
+		}
+	}
+
+	records, nextIterator, millisBehind, err := s.storage.GetRecords(ctx, req.ShardIterator, limit)
 	if err != nil {
-		handleError(w, err)
-
-		return
+		return nil, fmt.Errorf("failed to get records: %w", err)
 	}
 
-	recordOutputs := make([]RecordOutput, len(records))
+	outputs := make([]RecordOutput, len(records))
 	for i, record := range records {
-		recordOutputs[i] = RecordOutput{
-			Data:                        base64.StdEncoding.EncodeToString(record.Data),
+		outputs[i] = RecordOutput{
+			Data:                        record.Data,
 			PartitionKey:                record.PartitionKey,
 			SequenceNumber:              record.SequenceNumber,
-			ApproximateArrivalTimestamp: float64(record.ApproximateArrivalTimestamp.Unix()),
+			ApproximateArrivalTimestamp: newTimestamp(record.ApproximateArrivalTimestamp),
 			EncryptionType:              record.EncryptionType,
 		}
 	}
 
-	resp := &GetRecordsResponse{
-		Records:            recordOutputs,
-		NextShardIterator:  nextIterator,
-		MillisBehindLatest: millisBehind,
+	return &GetRecordsResponse{Records: outputs, NextShardIterator: nextIterator, MillisBehindLatest: millisBehind}, nil
+}
+
+// checkIteratorStream refuses an iterator of another stream than the ARN names.
+func checkIteratorStream(iterator, arn string) error {
+	it, err := decodeShardIterator(iterator, time.Now())
+	if err != nil {
+		return err
 	}
 
-	writeResponse(w, resp)
-}
+	_, err = resolveStreamName(it.Stream, arn)
 
-// writeResponse writes a JSON response.
-func writeResponse(w http.ResponseWriter, resp any) {
-	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
-	w.Header().Set("x-amzn-RequestId", uuid.New().String())
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(resp)
-}
-
-// writeError writes an error response.
-func writeError(w http.ResponseWriter, code, message string, status int) {
-	service.WriteJSONError(w, service.ContentTypeAmzJSON11, code, message, status)
-}
-
-// handleError handles service errors.
-func handleError(w http.ResponseWriter, err error) {
-	var svcErr *ServiceError
-	if errors.As(err, &svcErr) {
-		status := getErrorStatus(svcErr.Code)
-		writeError(w, svcErr.Code, svcErr.Message, status)
-
-		return
-	}
-
-	writeError(w, "InternalServiceError", err.Error(), http.StatusInternalServerError)
-}
-
-// getErrorStatus returns the HTTP status code for a given error code.
-func getErrorStatus(code string) int {
-	switch code {
-	case errResourceNotFound:
-		return http.StatusNotFound
-	case errResourceInUse:
-		return http.StatusConflict
-	case errInvalidArgument:
-		return http.StatusBadRequest
-	case errValidation:
-		return http.StatusBadRequest
-	case errExpiredIterator:
-		return http.StatusBadRequest
-	default:
-		return http.StatusBadRequest
-	}
+	return err
 }

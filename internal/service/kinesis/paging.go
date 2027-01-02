@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -69,18 +68,14 @@ func decodeShardPageToken(token string, now time.Time) (shardPageToken, error) {
 
 // shardPosition returns where a ListShards request starts: the stream it lists
 // and the shard ID its page follows. A NextToken names both, so a request that
-// carries one must not name either itself.
-func shardPosition(req *ListShardsRequest, now time.Time) (shardPageToken, error) {
-	streamName := req.StreamName
-	if streamName == "" && req.StreamARN != "" {
-		streamName = req.StreamARN[strings.LastIndex(req.StreamARN, "/")+1:]
-	}
-
+// carries one must not name either itself. streamName is the stream the request
+// names, which is empty when it names none.
+func shardPosition(req *ListShardsRequest, streamName string, now time.Time) (shardPageToken, error) {
 	if req.NextToken == "" {
 		return shardPageToken{Stream: streamName, After: req.ExclusiveStartShardID}, nil
 	}
 
-	if req.StreamName != "" || req.ExclusiveStartShardID != "" || req.StreamCreationTimestamp != 0 {
+	if req.StreamName != "" || req.ExclusiveStartShardID != "" || req.StreamCreationTimestamp != nil {
 		return shardPageToken{}, &ServiceError{
 			Code:    errInvalidArgument,
 			Message: "NextToken cannot be used with StreamName, ExclusiveStartShardId or StreamCreationTimestamp",
