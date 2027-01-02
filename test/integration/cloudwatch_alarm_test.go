@@ -186,6 +186,28 @@ func TestCloudWatch_RefusedMetricMathAlarms(t *testing.T) {
 			input.MetricName = aws.String("Errors")
 		}),
 		math("periodAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) { input.Period = aws.Int32(60) }),
+		math("namespaceAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) { input.Namespace = aws.String("Kumo") }),
+		math("dimensionsAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) { input.Dimensions = dimensions("Host", "a") }),
+		math("unitAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) { input.Unit = types.StandardUnitCount }),
+		math("statisticAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) { input.Statistic = types.StatisticSum }),
+		math("extendedStatisticAndMetrics", func(input *cloudwatch.PutMetricAlarmInput) {
+			input.ExtendedStatistic = aws.String("p99")
+		}),
+		math("duplicateId", func(input *cloudwatch.PutMetricAlarmInput) { input.Metrics[1].Id = aws.String("errors") }),
+		math("elevenMetrics", func(input *cloudwatch.PutMetricAlarmInput) {
+			for i := range 9 {
+				metric := input.Metrics[0]
+				metric.Id = aws.String("extra" + strconv.Itoa(i))
+				input.Metrics = append(input.Metrics, metric)
+			}
+		}),
+		math("elevenExpressions", func(input *cloudwatch.PutMetricAlarmInput) {
+			for i := range 10 {
+				input.Metrics = append(input.Metrics, types.MetricDataQuery{
+					Id: aws.String("extra" + strconv.Itoa(i)), Expression: aws.String("errors"), ReturnData: aws.Bool(false),
+				})
+			}
+		}),
 		math("twoReturned", func(input *cloudwatch.PutMetricAlarmInput) { input.Metrics[0].ReturnData = aws.Bool(true) }),
 		math("noneReturned", func(input *cloudwatch.PutMetricAlarmInput) { input.Metrics[2].ReturnData = aws.Bool(false) }),
 		math("search", expression(`SEARCH('{Kumo} x', 'Sum', 60)`)),
@@ -481,15 +503,23 @@ func TestCloudWatch_SetAlarmState_Refused(t *testing.T) {
 	})
 }
 
-// The SDK refuses to send a SetAlarmState without StateReason.
-func TestCloudWatch_JSONProtocol_SetAlarmStateWithoutReason(t *testing.T) {
+// The SDK refuses to send a SetAlarmState without StateReason or StateValue.
+func TestCloudWatch_JSONProtocol_SetAlarmStateWithoutMembers(t *testing.T) {
 	client := newCloudWatchClient(t)
-	name := "test-json-state-without-reason"
+	name := "test-json-state-without-members"
 	putAlarm(t, client, validAlarm(name))
 
-	response := sendCloudWatchJSON(t.Context(), t, "SetAlarmState", `{"AlarmName":"`+name+`","StateValue":"ALARM"}`)
+	answers := map[string]any{}
 
-	golden.New(t).Assert(t.Name(), map[string]any{"status": response.status, "body": string(response.body)})
+	for label, member := range map[string]string{
+		"withoutStateReason": `"StateValue":"ALARM"`,
+		"withoutStateValue":  `"StateReason":"test"`,
+	} {
+		response := sendCloudWatchJSON(t.Context(), t, "SetAlarmState", `{"AlarmName":"`+name+`",`+member+`}`)
+		answers[label] = map[string]any{"status": response.status, "body": string(response.body)}
+	}
+
+	golden.New(t).Assert(t.Name(), answers)
 }
 
 // A deleted alarm and an alarm never created have no tags to read or change.
