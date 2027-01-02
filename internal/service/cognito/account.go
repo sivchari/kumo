@@ -78,6 +78,10 @@ func (s *MemoryStorage) tokenUserLocked(accessToken string) (*User, error) {
 		return nil, &ServiceError{Code: errNotAuthorized, Message: "Invalid Access Token"}
 	}
 
+	if s.revokedLocked(claims.EventID) {
+		return nil, &ServiceError{Code: errNotAuthorized, Message: msgRevokedAccessToken}
+	}
+
 	// The token carries the stored name, under which a user created again is
 	// someone else.
 	user, ok := s.Users[claims.userPoolID()][claims.Username]

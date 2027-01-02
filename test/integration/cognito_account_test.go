@@ -192,6 +192,58 @@ func TestCognito_ForgotPassword(t *testing.T) {
 	assertAPIErrorCode(t, err, "NotAuthorizedException")
 }
 
+// TestCognito_GlobalSignOut checks that signing out everywhere, by the user or
+// by an administrator, ends every session of the user and no later one.
+func TestCognito_GlobalSignOut(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{})
+	clientID := createCognitoClientID(t, client, poolID)
+
+	createCognitoUser(t, client, poolID, "self")
+	confirmCognitoUser(t, client, poolID, "self")
+
+	assertSignedOut := func(tokens *types.AuthenticationResultType) {
+		t.Helper()
+
+		_, err := client.GetUser(ctx, &cognitoidentityprovider.GetUserInput{AccessToken: tokens.AccessToken})
+		assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+		_, err = client.InitiateAuth(ctx, &cognitoidentityprovider.InitiateAuthInput{
+			ClientId: aws.String(clientID), AuthFlow: types.AuthFlowTypeRefreshTokenAuth,
+			AuthParameters: map[string]string{"REFRESH_TOKEN": aws.ToString(tokens.RefreshToken)},
+		})
+		assertAPIErrorCode(t, err, "NotAuthorizedException")
+	}
+
+	first := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+	second := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+
+	if _, err := client.GlobalSignOut(ctx, &cognitoidentityprovider.GlobalSignOutInput{
+		AccessToken: first.AccessToken,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertSignedOut(first)
+	assertSignedOut(second)
+
+	third := cognitoTokens(t, client, clientID, "self", cognitoPassword)
+	if _, err := client.GetUser(ctx, &cognitoidentityprovider.GetUserInput{AccessToken: third.AccessToken}); err != nil {
+		t.Errorf("signing in again: %v", err)
+	}
+
+	if _, err := client.AdminUserGlobalSignOut(ctx, &cognitoidentityprovider.AdminUserGlobalSignOutInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("self"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	assertSignedOut(third)
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {
