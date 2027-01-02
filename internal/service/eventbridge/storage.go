@@ -60,6 +60,10 @@ type Storage interface {
 	RemoveTargets(ctx context.Context, eventBusName, ruleName string, ids []string, force bool) ([]RemoveTargetsResultEntry, error)
 	ListTargetsByRule(ctx context.Context, eventBusName, ruleName string, limit int32, nextToken string) ([]*Target, string, error)
 
+	SetRuleState(ctx context.Context, eventBusName, ruleName string, state RuleState) error
+	ListRuleNamesByTarget(ctx context.Context, eventBusName, targetARN string, limit int32, nextToken string) ([]string, string, error)
+	UpdateEventBus(ctx context.Context, req *UpdateEventBusRequest) (*EventBus, error)
+
 	// Event operations.
 	PutEvents(ctx context.Context, entries []PutEventsRequestEntry) ([]PutEventsResultEntry, error)
 	GetDeliveredEvents(ctx context.Context) []DeliveredEvent
