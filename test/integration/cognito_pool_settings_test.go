@@ -22,6 +22,34 @@ func describeCognitoPool(t *testing.T, client *cognitoidentityprovider.Client, p
 	return out.UserPool
 }
 
+func TestCognito_Schema(t *testing.T) {
+	client := newCognitoClient(t)
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		Schema: []types.SchemaAttributeType{
+			{Name: aws.String("email"), Required: aws.Bool(true), Mutable: aws.Bool(true)},
+			{
+				Name: aws.String("department"), AttributeDataType: types.AttributeDataTypeString, Mutable: aws.Bool(true),
+				StringAttributeConstraints: &types.StringAttributeConstraintsType{MaxLength: aws.String("10")},
+			},
+		},
+	})
+
+	schema := map[string]types.SchemaAttributeType{}
+	for _, attribute := range describeCognitoPool(t, client, poolID).SchemaAttributes {
+		schema[aws.ToString(attribute.Name)] = attribute
+	}
+
+	custom := schema["custom:department"]
+	if custom.StringAttributeConstraints == nil || aws.ToString(custom.StringAttributeConstraints.MaxLength) != "10" {
+		t.Errorf("custom:department = %+v, want it with a maximum length of 10", custom)
+	}
+
+	if !aws.ToBool(schema["email"].Required) || schema["sub"].Name == nil {
+		t.Errorf("email required = %v and sub declared = %v, want both",
+			aws.ToBool(schema["email"].Required), schema["sub"].Name != nil)
+	}
+}
+
 func TestCognito_CaseInsensitiveUsernames(t *testing.T) {
 	client := newCognitoClient(t)
 	ctx := t.Context()

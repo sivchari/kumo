@@ -530,7 +530,7 @@ func userPoolToOutput(pool *UserPool) *UserPoolOutput {
 		AdminCreateUserConfig:       adminCreateUserConfigToOutput(pool.AdminCreateUserConfig),
 		AccountRecoverySetting:      defaultAccountRecoverySetting(),
 		VerificationMessageTemplate: defaultVerificationMessageTemplate(),
-		SchemaAttributes:            defaultSchemaAttributes(),
+		SchemaAttributes:            pool.schemaAttributes(),
 		UserPoolTags:                map[string]string{},
 		EstimatedNumberOfUsers:      0,
 		DeletionProtection:          cmp.Or(pool.DeletionProtection, deletionProtectionInactive),
