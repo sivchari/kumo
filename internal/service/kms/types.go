@@ -71,6 +71,7 @@ const (
 	EncryptionAlgorithmSymmetricDefault EncryptionAlgorithm = "SYMMETRIC_DEFAULT"
 	EncryptionAlgorithmRSAESOAEPSha1    EncryptionAlgorithm = "RSAES_OAEP_SHA_1"
 	EncryptionAlgorithmRSAESOAEPSha256  EncryptionAlgorithm = "RSAES_OAEP_SHA_256"
+	EncryptionAlgorithmSM2PKE           EncryptionAlgorithm = "SM2PKE"
 )
 
 // MessageType represents whether a Sign/Verify message is RAW or a DIGEST.

@@ -229,6 +229,11 @@ func (s *Service) Encrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validateData(w, "plaintext", req.Plaintext, maxPlaintextBytes) ||
+		!validateEncryptionAlgorithm(w, "encryptionAlgorithm", req.EncryptionAlgorithm) {
+		return
+	}
+
 	key, err := s.storage.GetKey(r.Context(), req.KeyID)
 	if err != nil {
 		handleKMSError(w, err)
@@ -237,6 +242,12 @@ func (s *Service) Encrypt(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := rejectContextForAlgorithm(req.EncryptionAlgorithm, req.EncryptionContext); err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	if err := checkEncryptionAlgorithm(key, req.EncryptionAlgorithm); err != nil {
 		handleKMSError(w, err)
 
 		return
@@ -265,10 +276,26 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) ||
+		!validateEncryptionAlgorithm(w, "encryptionAlgorithm", req.EncryptionAlgorithm) {
+		return
+	}
+
 	if err := rejectContextForAlgorithm(req.EncryptionAlgorithm, req.EncryptionContext); err != nil {
 		handleKMSError(w, err)
 
 		return
+	}
+
+	// A key pair named by the request never matches a symmetric ciphertext, so
+	// answer what is wrong with the request instead. Storage reports a KeyId
+	// that names no key.
+	if named, err := s.storage.GetKey(r.Context(), req.KeyID); err == nil && named.KeySpec != KeySpecSymmetricDefault {
+		if err := checkEncryptionAlgorithm(named, req.EncryptionAlgorithm); err != nil {
+			handleKMSError(w, err)
+
+			return
+		}
 	}
 
 	plaintext, keyID, err := s.storage.Decrypt(r.Context(), req.CiphertextBlob, req.EncryptionContext, req.KeyID)
@@ -280,6 +307,12 @@ func (s *Service) Decrypt(w http.ResponseWriter, r *http.Request) {
 
 	key, err := s.storage.GetKey(r.Context(), keyID)
 	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	if err := checkEncryptionAlgorithm(key, req.EncryptionAlgorithm); err != nil {
 		handleKMSError(w, err)
 
 		return
@@ -988,16 +1021,15 @@ func rejectContextForAlgorithm(algorithm string, encryptionContext map[string]st
 }
 
 // ReEncrypt handles the ReEncrypt API.
-// Algorithms are accepted but not enforced, except that an encryption context requires SYMMETRIC_DEFAULT.
 func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
 	var req ReEncryptRequest
 	if !decodeKMSRequest(w, r, &req) {
 		return
 	}
 
-	if len(req.CiphertextBlob) == 0 {
-		writeConstraintError(w, "ciphertextBlob", "", "Member must not be null")
-
+	if !validateData(w, "ciphertextBlob", req.CiphertextBlob, maxCiphertextBytes) ||
+		!validateEncryptionAlgorithm(w, "sourceEncryptionAlgorithm", req.SourceEncryptionAlgorithm) ||
+		!validateEncryptionAlgorithm(w, "destinationEncryptionAlgorithm", req.DestinationEncryptionAlgorithm) {
 		return
 	}
 
@@ -1023,6 +1055,16 @@ func (s *Service) ReEncrypt(w http.ResponseWriter, r *http.Request) {
 
 	ciphertext, source, destination, err := s.storage.ReEncrypt(r.Context(), req.CiphertextBlob, req.SourceKeyID, req.DestinationKeyID, req.SourceEncryptionContext, req.DestinationEncryptionContext)
 	if err != nil {
+		handleKMSError(w, err)
+
+		return
+	}
+
+	// The new ciphertext is handed out only if both algorithms fit their keys.
+	if err := errors.Join(
+		checkEncryptionAlgorithm(source, req.SourceEncryptionAlgorithm),
+		checkEncryptionAlgorithm(destination, req.DestinationEncryptionAlgorithm),
+	); err != nil {
 		handleKMSError(w, err)
 
 		return
