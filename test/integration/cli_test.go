@@ -1027,6 +1027,20 @@ func TestCLI_IAM_CreateAndGetUser(t *testing.T) {
 	golden.New(t, golden.WithIgnoreFields("UserId", "CreateDate", "ResultMetadata")).Assert(t.Name(), userOut)
 }
 
+// TestCLI_IAM_ServiceSpecificCredential checks the commands of a credential,
+// whose lists and flags come from the generator.
+func TestCLI_IAM_ServiceSpecificCredential(t *testing.T) {
+	const userName = "test-cli-iam-credential-user"
+
+	client := newIAMClient(t)
+	createIAMCredentialUser(t, client, userName)
+
+	runCLI(t, "iam", "create-service-specific-credential", "--user-name", userName, "--service-name", "codecommit.amazonaws.com")
+
+	listOut := runCLI(t, "iam", "list-service-specific-credentials", "--user-name", userName)
+	golden.New(t, golden.WithIgnoreFields("CreateDate", "ServiceSpecificCredentialId", "ResultMetadata")).Assert(t.Name(), listOut)
+}
+
 func TestCLI_SNS_MobilePushLifecycle(t *testing.T) {
 	ignore := golden.WithIgnoreFields("PlatformApplicationArn", "EndpointArn", "ResultMetadata")
 
