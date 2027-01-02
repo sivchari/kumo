@@ -93,10 +93,15 @@ func checkOneOf(field, value string, allowed []string) error {
 	return nil
 }
 
-// checkTags checks the number of tags of a create request.
+// checkTags checks the tags of a create request. The create operations do not
+// list InvalidTagException, which TagResource answers for a bad tag.
 func checkTags(tags []Tag) error {
-	if len(tags) > maxTags {
-		return invalidParameter("Tags must have at most %d items", maxTags)
+	if err := checkTagCount(tags); err != nil {
+		return err
+	}
+
+	if i := invalidTagIndex(tags); i >= 0 {
+		return invalidParameter("Tag '%s' is not valid", tags[i].Key)
 	}
 
 	return nil

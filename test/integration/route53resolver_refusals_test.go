@@ -168,5 +168,16 @@ func TestRoute53Resolver_CreateRefusals(t *testing.T) {
 	refuseRule("rule_name", func(in *route53resolver.CreateResolverRuleInput) { in.Name = aws.String("42") })
 	refuseRule("reused_rule_reference", func(in *route53resolver.CreateResolverRuleInput) { in.CreatorRequestId = aws.String(ruleReference) })
 
+	tagged := func(key, value string) []types.Tag {
+		return []types.Tag{{Key: aws.String(key), Value: aws.String(value)}}
+	}
+	refuseEndpoint("long_tag_key", func(in *route53resolver.CreateResolverEndpointInput) {
+		in.Tags = tagged(strings.Repeat("k", 129), "v")
+	})
+	refuseRule("empty_tag_key", func(in *route53resolver.CreateResolverRuleInput) { in.Tags = tagged("", "v") })
+	refuseRule("long_tag_value", func(in *route53resolver.CreateResolverRuleInput) {
+		in.Tags = tagged("k", strings.Repeat("v", 257))
+	})
+
 	golden.New(t).Assert(t.Name(), refusals)
 }
