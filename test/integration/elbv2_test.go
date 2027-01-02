@@ -71,6 +71,12 @@ func createELBv2LoadBalancer(t *testing.T, client *elasticloadbalancingv2.Client
 	arn := out.LoadBalancers[0].LoadBalancerArn
 
 	t.Cleanup(func() {
+		// A test may leave the load balancer protected, which would leave it to
+		// the next run under the same name.
+		_, _ = client.ModifyLoadBalancerAttributes(context.Background(), &elasticloadbalancingv2.ModifyLoadBalancerAttributesInput{
+			LoadBalancerArn: arn,
+			Attributes:      []types.LoadBalancerAttribute{{Key: aws.String("deletion_protection.enabled"), Value: aws.String("false")}},
+		})
 		_, _ = client.DeleteLoadBalancer(context.Background(), &elasticloadbalancingv2.DeleteLoadBalancerInput{LoadBalancerArn: arn})
 	})
 
