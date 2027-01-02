@@ -11,8 +11,10 @@ import (
 const (
 	// unitNone is the unit of data published without one.
 	unitNone = "None"
-	// highResolution is the StorageResolution of a metric kept to the second.
-	highResolution = 1
+	// highResolution is the StorageResolution of a metric kept to the second,
+	// and standardResolution, the default, of one kept to the minute.
+	highResolution     = 1
+	standardResolution = 60
 	// maxDistinctValues is how many different values a record keeps for
 	// percentiles before only its aggregates remain.
 	maxDistinctValues = 1000
