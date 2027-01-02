@@ -16,6 +16,7 @@ import (
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway/types"
+	"github.com/aws/smithy-go"
 	"github.com/sivchari/golden"
 )
 
@@ -340,6 +341,108 @@ func TestAPIGateway_Paging(t *testing.T) {
 	})
 	if !errors.As(err, &badRequest) {
 		t.Errorf("a position nobody gave: %v, want a BadRequestException", err)
+	}
+}
+
+// What API Gateway refuses to make of a REST API.
+func TestAPIGateway_Refusals(t *testing.T) {
+	client := executeAPIClient(t)
+	ctx := t.Context()
+	api := createRestAPI(t, client, "apigw-refusals")
+	root := aws.String(rootResourceID(t, client, api.Id))
+	verb := aws.String(http.MethodGet)
+
+	refused := func(what, code string, err error) {
+		t.Helper()
+
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != code {
+			t.Errorf("%s: %v, want a %s", what, err, code)
+		}
+	}
+
+	resource := func(parent *string, part string) error {
+		_, err := client.CreateResource(ctx, &apigateway.CreateResourceInput{
+			RestApiId: api.Id, ParentId: parent, PathPart: aws.String(part),
+		})
+
+		return err
+	}
+	method := func(verb, authorizationType string) error {
+		_, err := client.PutMethod(ctx, &apigateway.PutMethodInput{
+			RestApiId: api.Id, ResourceId: root, HttpMethod: aws.String(verb),
+			AuthorizationType: aws.String(authorizationType),
+		})
+
+		return err
+	}
+	deploy := func(stage string) (*apigateway.CreateDeploymentOutput, error) {
+		return client.CreateDeployment(ctx, &apigateway.CreateDeploymentInput{
+			RestApiId: api.Id, StageName: aws.String(stage),
+		})
+	}
+
+	_, err := deploy("dev")
+	refused("deploying an API without methods", "BadRequestException", err)
+
+	if err := method(http.MethodGet, "NONE"); err != nil {
+		t.Fatalf("PutMethod: %v", err)
+	}
+
+	refused("putting a method twice", "ConflictException", method(http.MethodGet, "NONE"))
+	refused("an unknown HTTP method", "BadRequestException", method("FETCH", "NONE"))
+	refused("CUSTOM without an authorizer", "BadRequestException", method(http.MethodPost, "CUSTOM"))
+
+	_, err = deploy("dev")
+	refused("deploying a method without an integration", "BadRequestException", err)
+
+	integration := &apigateway.PutIntegrationInput{
+		RestApiId: api.Id, ResourceId: root, HttpMethod: verb,
+		Type: types.IntegrationTypeHttpProxy, Uri: aws.String("http://localhost:9/backend"),
+	}
+	_, err = client.PutIntegration(ctx, integration)
+	refused("HTTP_PROXY without an integration method", "BadRequestException", err)
+
+	integration.IntegrationHttpMethod = verb
+	if _, err := client.PutIntegration(ctx, integration); err != nil {
+		t.Fatalf("PutIntegration: %v", err)
+	}
+
+	_, err = deploy("no spaces")
+	refused("a stage name with a space", "BadRequestException", err)
+
+	deployment, err := deploy("dev")
+	if err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	_, err = client.CreateStage(ctx, &apigateway.CreateStageInput{
+		RestApiId: api.Id, StageName: aws.String("dev"), DeploymentId: deployment.Id,
+	})
+	refused("creating a stage twice", "ConflictException", err)
+
+	_, err = client.DeleteDeployment(ctx, &apigateway.DeleteDeploymentInput{
+		RestApiId: api.Id, DeploymentId: deployment.Id,
+	})
+	refused("deleting the deployment of a stage", "BadRequestException", err)
+
+	items := childResource(t, client, api.Id, aws.ToString(root), "items")
+	item := childResource(t, client, api.Id, aws.ToString(items), "{id}")
+	childResource(t, client, api.Id, aws.ToString(item), "parts")
+
+	refused("a second resource of one name", "ConflictException", resource(root, "items"))
+	refused("a second path variable", "BadRequestException", resource(items, "{name}"))
+	refused("a path part with a slash", "BadRequestException", resource(root, "a/b"))
+
+	// A resource goes with everything below it.
+	if _, err := client.DeleteResource(ctx, &apigateway.DeleteResourceInput{
+		RestApiId: api.Id, ResourceId: items,
+	}); err != nil {
+		t.Fatalf("DeleteResource: %v", err)
+	}
+
+	if parents := resourceParents(t, client, api.Id); !maps.Equal(parents, map[string]string{"/": ""}) {
+		t.Errorf("resources after deleting /items = %v, want only the root", parents)
 	}
 }
 
