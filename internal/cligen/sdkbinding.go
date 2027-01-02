@@ -25,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	"github.com/aws/aws-sdk-go-v2/service/firehose"
+	"github.com/aws/aws-sdk-go-v2/service/glue"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -242,5 +243,10 @@ var sdkBindings = map[string]sdkBinding{
 		ClientType: reflect.TypeOf(firehose.Client{}),
 		ImportPath: "github.com/aws/aws-sdk-go-v2/service/firehose",
 		CLIName:    "Firehose",
+	},
+	"glue": {
+		ClientType: reflect.TypeOf(glue.Client{}),
+		ImportPath: "github.com/aws/aws-sdk-go-v2/service/glue",
+		CLIName:    "Glue",
 	},
 }
