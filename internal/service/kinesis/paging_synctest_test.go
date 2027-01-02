@@ -1,52 +1,57 @@
 package kinesis
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 )
 
-// TestShardPosition_NextTokenLifetime verifies a ListShards NextToken is
-// accepted for 300 seconds and rejected after that.
-func TestShardPosition_NextTokenLifetime(t *testing.T) {
+// TestListShards_NextTokenLifetime checks that a NextToken is accepted for 300
+// seconds and refused after that.
+func TestListShards_NextTokenLifetime(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		age      time.Duration
-		wantCode string
-	}{
-		{name: "at the end of the lifetime", age: shardPageTokenLifetime},
-		{name: "past the lifetime", age: shardPageTokenLifetime + time.Nanosecond, wantCode: errExpiredNextToken},
-	}
+	synctest.Test(t, func(t *testing.T) {
+		store := NewMemoryStorage()
+		createKinesisTestStream(t, store)
+		svc := New(store)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		listShards := func(body string) (int, string) {
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(body))
+			req.Header.Set("X-Amz-Target", svc.TargetPrefix()+".ListShards")
 
-			synctest.Test(t, func(t *testing.T) {
-				token, err := shardPageToken{Stream: testStreamName, After: "shardId-000000000000", Issued: time.Now()}.encode()
-				if err != nil {
-					t.Fatalf("encode: %v", err)
-				}
+			rec := httptest.NewRecorder()
+			svc.DispatchAction(rec, req)
 
-				time.Sleep(tt.age)
+			return rec.Code, rec.Body.String()
+		}
+		nextPage := func() string {
+			_, body := listShards(`{"StreamName":"` + testStreamName + `","MaxResults":1}`)
 
-				position, err := shardPosition(&ListShardsRequest{NextToken: token}, time.Now())
-				if tt.wantCode != "" {
-					expectKinesisErrorCode(t, err, tt.wantCode)
+			var page struct{ NextToken string }
+			if err := json.Unmarshal([]byte(body), &page); err != nil || page.NextToken == "" {
+				t.Fatalf("no NextToken in %s: %v", body, err)
+			}
 
-					return
-				}
+			return `{"NextToken":"` + page.NextToken + `"}`
+		}
 
-				if err != nil {
-					t.Fatalf("shardPosition: %v", err)
-				}
+		token := nextPage()
 
-				if position.Stream != testStreamName || position.After != "shardId-000000000000" {
-					t.Fatalf("got position %+v", position)
-				}
-			})
-		})
-	}
+		time.Sleep(300 * time.Second)
+
+		if code, body := listShards(token); code != http.StatusOK {
+			t.Errorf("after 300s: %d %s", code, body)
+		}
+
+		time.Sleep(time.Nanosecond)
+
+		if _, body := listShards(token); !strings.Contains(body, errExpiredNextToken) {
+			t.Errorf("past 300s: %s", body)
+		}
+	})
 }
