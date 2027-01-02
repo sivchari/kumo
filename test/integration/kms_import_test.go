@@ -719,7 +719,11 @@ func TestKMS_ImportKeyMaterialErrors(t *testing.T) {
 		"import_garbage_token":          importWith(external, func(in *kms.ImportKeyMaterialInput) { in.ImportToken = []byte("not a token") }, material),
 		"import_token_of_other_key":     importWith(external, func(in *kms.ImportKeyMaterialInput) { in.KeyId = aws.String(other) }, material),
 		"import_undecryptable_material": importWith(external, func(in *kms.ImportKeyMaterialInput) { in.EncryptedKeyMaterial = kmsRandomBytes(t, 256) }, material),
-		"import_short_material":         importWith(external, keep, kmsRandomBytes(t, 16)),
+		// The key wrap has its own integrity check, behind the RSA layer.
+		"import_tampered_key_wrap": importWith(asymmetric, func(in *kms.ImportKeyMaterialInput) {
+			in.EncryptedKeyMaterial[len(in.EncryptedKeyMaterial)-1] ^= 1
+		}, material),
+		"import_short_material": importWith(external, keep, kmsRandomBytes(t, 16)),
 		"import_expires_without_valid_to": importWith(external, func(in *kms.ImportKeyMaterialInput) {
 			in.ExpirationModel = types.ExpirationModelTypeKeyMaterialExpires
 		}, material),
