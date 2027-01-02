@@ -424,6 +424,29 @@ func TestExecuteAPIV2_InferredResponse(t *testing.T) {
 	}
 }
 
+// An HTTP API whose default endpoint is disabled answers nothing on it.
+func TestExecuteAPIV2_DisabledEndpoint(t *testing.T) {
+	client := executeAPIV2Client(t)
+	apiID := createHTTPAPI(t, client, "exec-v2-disabled")
+
+	httpRoute(t, client, &apigatewayv2.CreateRouteInput{
+		ApiId: apiID, RouteKey: aws.String("GET /items"),
+		Target: aws.String(httpIntegration(t, client, apiID, "exec-v2-disabled-fn")),
+	})
+	httpStage(t, client, apiID, "$default", nil)
+
+	if _, err := client.UpdateApi(t.Context(), &apigatewayv2.UpdateApiInput{
+		ApiId: apiID, DisableExecuteApiEndpoint: aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("UpdateApi: %v", err)
+	}
+
+	status, body := callDefaultStage(t, http.MethodGet, *apiID, "/items")
+	if status != http.StatusForbidden || !strings.Contains(body, `"Forbidden"`) {
+		t.Errorf("call = %d %s, want 403 Forbidden", status, body)
+	}
+}
+
 // unsignedJWT returns a token of claims without a signature, which kumo does not
 // check.
 func unsignedJWT(t *testing.T, claims map[string]any) string {

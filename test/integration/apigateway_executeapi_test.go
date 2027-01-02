@@ -452,6 +452,36 @@ func TestExecuteAPI_HTTPProxyTarget(t *testing.T) {
 	}
 }
 
+// An API whose default endpoint is disabled answers nothing on it.
+func TestExecuteAPI_DisabledEndpoint(t *testing.T) {
+	client := executeAPIClient(t)
+
+	api, err := client.CreateRestApi(t.Context(), &apigateway.CreateRestApiInput{
+		Name: aws.String("exec-disabled"), DisableExecuteApiEndpoint: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRestApi: %v", err)
+	}
+
+	t.Cleanup(func() {
+		_, _ = client.DeleteRestApi(context.Background(), &apigateway.DeleteRestApiInput{RestApiId: api.Id})
+	})
+
+	items := childResource(t, client, api.Id, rootResourceID(t, client, api.Id), "items")
+	restRoute(t, client, api.Id, items, http.MethodGet, "exec-disabled-fn")
+
+	if _, err := client.CreateDeployment(t.Context(), &apigateway.CreateDeploymentInput{
+		RestApiId: api.Id, StageName: aws.String("dev"),
+	}); err != nil {
+		t.Fatalf("CreateDeployment: %v", err)
+	}
+
+	status, body := callStage(t, http.MethodGet, *api.Id, "dev", "/items")
+	if status != http.StatusForbidden || !strings.Contains(body, `"Forbidden"`) {
+		t.Errorf("call = %d %s, want 403 Forbidden", status, body)
+	}
+}
+
 // echoMapped is a backend that answers with the method, target and X- headers it
 // was called with.
 func echoMapped(t *testing.T) string {

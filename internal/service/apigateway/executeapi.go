@@ -19,8 +19,15 @@ const maxExecuteResources = 10000
 // returns false when apiID is not a REST API managed by this service, so the
 // router can try the v2 service.
 func (s *Service) HandleExecuteAPI(w http.ResponseWriter, r *http.Request, apiID, invokePath string) bool {
-	if _, err := s.storage.GetRestAPI(r.Context(), apiID); err != nil {
+	api, err := s.storage.GetRestAPI(r.Context(), apiID)
+	if err != nil {
 		return false
+	}
+
+	if api.DisableExecuteAPIEndpt {
+		writeExecuteError(w, http.StatusForbidden, "Forbidden")
+
+		return true
 	}
 
 	// invokePath is /{stage}/{resource-path}; the first segment is the stage.
