@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ type handlerFunc func(http.ResponseWriter, *http.Request)
 
 // getActionHandlers returns a map of action names to handler functions.
 func (s *Service) getActionHandlers() map[string]handlerFunc {
-	return map[string]handlerFunc{
+	handlers := map[string]handlerFunc{
 		"CreateUserPool":         s.CreateUserPool,
 		"UpdateUserPool":         s.UpdateUserPool,
 		"DescribeUserPool":       s.DescribeUserPool,
@@ -54,16 +55,6 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminGetUser":           s.AdminGetUser,
 		"AdminDeleteUser":        s.AdminDeleteUser,
 		"AdminSetUserPassword":   s.AdminSetUserPassword,
-		// Operations of a signed-in user on their own account.
-		"GetUser":               s.GetUser,
-		"ChangePassword":        s.ChangePassword,
-		"ForgotPassword":        s.ForgotPassword,
-		"ConfirmForgotPassword": s.ConfirmForgotPassword,
-		"GlobalSignOut":         s.GlobalSignOut,
-		"RevokeToken":           s.RevokeToken,
-		"DeleteUser":            s.DeleteUser,
-		// Codes of a user who has yet to sign in.
-		"ResendConfirmationCode": s.ResendConfirmationCode,
 		// Operations of an administrator on a user.
 		"AdminUserGlobalSignOut": s.AdminUserGlobalSignOut,
 		"AdminConfirmSignUp":     s.AdminConfirmSignUp,
@@ -100,6 +91,26 @@ func (s *Service) getActionHandlers() map[string]handlerFunc {
 		"AdminRespondToAuthChallenge": s.AdminRespondToAuthChallenge,
 		"GetUserPoolMfaConfig":        s.GetUserPoolMfaConfig,
 		"SetUserPoolMfaConfig":        s.SetUserPoolMfaConfig,
+	}
+	maps.Copy(handlers, s.ownAccountHandlers())
+
+	return handlers
+}
+
+// ownAccountHandlers returns the handlers of the operations with which users
+// look after their own account.
+func (s *Service) ownAccountHandlers() map[string]handlerFunc {
+	return map[string]handlerFunc{
+		"GetUser":                          s.GetUser,
+		"DeleteUser":                       s.DeleteUser,
+		"ChangePassword":                   s.ChangePassword,
+		"ForgotPassword":                   s.ForgotPassword,
+		"ConfirmForgotPassword":            s.ConfirmForgotPassword,
+		"ResendConfirmationCode":           s.ResendConfirmationCode,
+		"GetUserAttributeVerificationCode": s.GetUserAttributeVerificationCode,
+		"VerifyUserAttribute":              s.VerifyUserAttribute,
+		"GlobalSignOut":                    s.GlobalSignOut,
+		"RevokeToken":                      s.RevokeToken,
 	}
 }
 

@@ -221,6 +221,9 @@ type User struct {
 	// ResetDemanded is set when an administrator reset the password, which
 	// tells the status RESET_REQUIRED from what earlier versions saved as it.
 	ResetDemanded bool
+	// VerificationExpires is when the codes that verify an email address or
+	// phone number stop being good, by the name of the attribute.
+	VerificationExpires map[string]time.Time
 	// Groups are the names of the groups of the user, in order.
 	Groups []string
 }
@@ -764,6 +767,25 @@ type AdminResetUserPasswordRequest struct {
 	UserPoolID    string `json:"UserPoolId"`
 	Username      string `json:"Username"`
 	MessageAction string `json:"MessageAction,omitempty"`
+}
+
+// GetUserAttributeVerificationCodeRequest is the request for
+// GetUserAttributeVerificationCode.
+type GetUserAttributeVerificationCodeRequest struct {
+	AccessToken   string `json:"AccessToken"`
+	AttributeName string `json:"AttributeName"`
+}
+
+// VerifyUserAttributeRequest is the request for VerifyUserAttribute.
+type VerifyUserAttributeRequest struct {
+	AccessToken   string `json:"AccessToken"`
+	AttributeName string `json:"AttributeName"`
+	Code          string `json:"Code"`
+}
+
+// UpdateUserAttributesResponse is the response for UpdateUserAttributes.
+type UpdateUserAttributesResponse struct {
+	CodeDeliveryDetailsList []CodeDeliveryDetails `json:"CodeDeliveryDetailsList,omitempty"`
 }
 
 // DeleteUserRequest is the request for DeleteUser.

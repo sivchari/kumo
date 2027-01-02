@@ -71,6 +71,8 @@ type Storage interface {
 	ChangeOwnAttributes(ctx context.Context, accessToken string, changes []UserAttributeInput) error
 	TokenUser(ctx context.Context, accessToken string) (*User, error)
 	DeleteTokenUser(ctx context.Context, accessToken string) error
+	SendAttributeCode(ctx context.Context, accessToken, name string) (*CodeDeliveryDetails, error)
+	VerifyAttribute(ctx context.Context, accessToken, name, code string) error
 	ChangePassword(ctx context.Context, accessToken, previous, proposed string) error
 	GlobalSignOut(ctx context.Context, accessToken string) error
 	AdminUserGlobalSignOut(ctx context.Context, userPoolID, username string) error
