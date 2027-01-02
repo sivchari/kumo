@@ -6,7 +6,15 @@ import (
 	"time"
 )
 
-const msgUserDisabled = "User is disabled."
+// checkEnabled refuses a disabled user anything that their password, or a code
+// sent to them, would let them do.
+func (u *User) checkEnabled() error {
+	if !u.Enabled {
+		return &ServiceError{Code: errNotAuthorized, Message: "User is disabled."}
+	}
+
+	return nil
+}
 
 // AdminConfirmSignUp handles the AdminConfirmSignUp API.
 func (s *Service) AdminConfirmSignUp(w http.ResponseWriter, r *http.Request) {

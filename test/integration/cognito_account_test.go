@@ -401,6 +401,84 @@ func TestCognito_ResendConfirmationCode(t *testing.T) {
 	assertAPIErrorCode(t, err, "InvalidParameterException")
 }
 
+// TestCognito_DisableUser_HalfwayThroughNewPassword checks that a user disabled
+// between asking for a new password and giving it does not get one.
+func TestCognito_DisableUser_HalfwayThroughNewPassword(t *testing.T) {
+	t.Parallel()
+
+	client := newCognitoClient(t)
+	ctx := t.Context()
+	poolID := createCognitoPool(t, client, &cognitoidentityprovider.CreateUserPoolInput{
+		AutoVerifiedAttributes: []types.VerifiedAttributeType{types.VerifiedAttributeTypeEmail},
+	})
+	clientID := createCognitoClientID(t, client, poolID)
+	setEnabled := func(username string, enabled bool) {
+		t.Helper()
+
+		var err error
+		if enabled {
+			_, err = client.AdminEnableUser(ctx, &cognitoidentityprovider.AdminEnableUserInput{
+				UserPoolId: aws.String(poolID), Username: aws.String(username),
+			})
+		} else {
+			_, err = client.AdminDisableUser(ctx, &cognitoidentityprovider.AdminDisableUserInput{
+				UserPoolId: aws.String(poolID), Username: aws.String(username),
+			})
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A reset that was asked for before.
+	signUpConfirmed(t, client, clientID, "forgetful", "email", "forgetful@example.com")
+
+	if _, err := client.ForgotPassword(ctx, &cognitoidentityprovider.ForgotPasswordInput{
+		ClientId: aws.String(clientID), Username: aws.String("forgetful"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	setEnabled("forgetful", false)
+
+	_, err := client.ConfirmForgotPassword(ctx, &cognitoidentityprovider.ConfirmForgotPasswordInput{
+		ClientId: aws.String(clientID), Username: aws.String("forgetful"),
+		ConfirmationCode: aws.String(cognitoCode), Password: aws.String("Reset123!"),
+	})
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	setEnabled("forgetful", true)
+	cognitoTokens(t, client, clientID, "forgetful", cognitoPassword)
+
+	// A challenge for a new password that was given before.
+	if _, err := client.AdminCreateUser(ctx, &cognitoidentityprovider.AdminCreateUserInput{
+		UserPoolId: aws.String(poolID), Username: aws.String("invited"), TemporaryPassword: aws.String("Temporary123!"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	challenge, err := signInCognitoUser(ctx, client, clientID, "invited", "Temporary123!")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	setEnabled("invited", false)
+
+	_, err = client.RespondToAuthChallenge(ctx, &cognitoidentityprovider.RespondToAuthChallengeInput{
+		ClientId: aws.String(clientID), ChallengeName: types.ChallengeNameTypeNewPasswordRequired, Session: challenge.Session,
+		ChallengeResponses: map[string]string{"USERNAME": "invited", "NEW_PASSWORD": "Chosen123!"},
+	})
+	assertAPIErrorCode(t, err, "NotAuthorizedException")
+
+	setEnabled("invited", true)
+
+	again, err := signInCognitoUser(ctx, client, clientID, "invited", "Temporary123!")
+	if err != nil || again.ChallengeName != types.ChallengeNameTypeNewPasswordRequired {
+		t.Errorf("temporary password after enabling = %+v, %v, want the challenge again", again, err)
+	}
+}
+
 // TestCognito_UpdateUserPoolClient checks that an update keeps the ID, secret
 // and name of a client and resets the settings that it leaves out.
 func TestCognito_UpdateUserPoolClient(t *testing.T) {
